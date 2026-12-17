@@ -5,7 +5,7 @@ const rule = 'block-opener-overindented'
 
 function warnings(source: string, mode: 'data' | 'code') {
   process.env.CARVE_LINT_RULES = mode
-  return lint(source).filter((entry) => entry.code === rule).map((entry) => [entry.range?.startOffset ?? 0, entry.message] as const)
+  return lint(source, { rules: { [rule]: 'on' } }).filter((entry) => entry.code === rule).map((entry) => [entry.range?.startOffset ?? 0, entry.message] as const)
 }
 
 afterEach(() => { delete process.env.CARVE_LINT_RULES })

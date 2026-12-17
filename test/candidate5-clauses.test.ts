@@ -168,7 +168,7 @@ describe('C2-W-062, C2-W-136: the writer of vertical alignment', () => {
 
 describe('lint of vertical alignment', () => {
   it('C2-B-211: `table-column-arity` for a short `valigns`', () => {
-    expect(codes('{valigns="top"}\n| a | b |')).toContain('table-column-arity')
+    expect(codes('{valigns="top"}\n| a | b |', { rules: { 'table-column-arity': 'on' } })).toContain('table-column-arity')
   })
 
   it('C2-B-213: `table-column-overlap` per axis: Example 273 reports column 2 only', () => {

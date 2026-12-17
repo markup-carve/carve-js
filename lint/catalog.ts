@@ -40,7 +40,7 @@ export const CATALOG = {
   ], conditions: [
     "",
   ] },
-  "block-opener-overindented": { severity: "warning", default: "on", messages: [
+  "block-opener-overindented": { severity: "warning", default: "off", messages: [
     [
       "This ${kind} is indented ${past} ${columns} past the content column ",
       "of ${owner}, and it still opens a ${kind}, measured from its own lin",
@@ -599,7 +599,7 @@ export const CATALOG = {
     "the empty definition has a link label without a leading `^`",
     "the empty definition has a footnote label beginning with `^`",
   ] },
-  "fence-closer-indented": { severity: "hint", default: "on", messages: [
+  "fence-closer-indented": { severity: "hint", default: "off", messages: [
     [
       "This line closes the block opened on line ${line} although it is ind",
       "ented differently. If it is content, make the outer fence longer.",
@@ -642,7 +642,7 @@ export const CATALOG = {
   ], conditions: [
     "",
   ] },
-  "figure-group-single-panel": { severity: "warning", default: "on", messages: [
+  "figure-group-single-panel": { severity: "warning", default: "off", messages: [
     [
       "This \"::: figure\" group holds a single panel; a plain captioned figu",
       "re renders the same content without the group wrapper.",
@@ -716,7 +716,7 @@ export const CATALOG = {
   ], conditions: [
     "",
   ] },
-  "heading-marker-mixed": { severity: "hint", default: "on", messages: [
+  "heading-marker-mixed": { severity: "hint", default: "off", messages: [
     [
       "This document mixes the two heading markers. carve fmt rewrites the ",
       "hash to the equals sign.",
@@ -798,7 +798,7 @@ export const CATALOG = {
   ], conditions: [
     "",
   ] },
-  "list-item-block-overindented": { severity: "warning", default: "on", messages: [
+  "list-item-block-overindented": { severity: "warning", default: "off", messages: [
     [
       "This block opener is past the list item's canonical content column $",
       "{contentColumn}; it now parses structurally and the formatter will c",
@@ -907,7 +907,7 @@ export const CATALOG = {
   ], conditions: [
     "",
   ] },
-  "plus-attach": { severity: "hint", default: "on", messages: [
+  "plus-attach": { severity: "hint", default: "off", messages: [
     "This `+` attaches a block; write the plus-free form.",
   ], conditions: [
     "",
@@ -938,7 +938,7 @@ export const CATALOG = {
   ], conditions: [
     "",
   ] },
-  "references-placement-in-container": { status: "void", severity: "warning", default: "on", messages: [
+  "references-placement-in-container": { status: "void", severity: "warning", default: "off", messages: [
     [
       "This \"::: references\" marker is inside a container and does not plac",
       "e the reference list. Move it to document level, or remove it if no ",
@@ -1007,7 +1007,7 @@ export const CATALOG = {
   ], conditions: [
     "",
   ] },
-  "slash-emphasis-across-lines": { severity: "hint", default: "on", messages: [
+  "slash-emphasis-across-lines": { severity: "hint", default: "off", messages: [
     [
       "This emphasis runs across a line break. If the slashes are text, esc",
       "ape one (`\\/`); if the emphasis is meant, write `{/ /}`.",
@@ -1040,7 +1040,7 @@ export const CATALOG = {
   ], conditions: [
     "",
   ] },
-  "table-column-arity": { severity: "warning", default: "on", messages: [
+  "table-column-arity": { severity: "warning", default: "off", messages: [
     [
       "${key} supplies ${count} column entries for a ${widest}-column table",
       "; the unset tail is valid but may be accidental.",

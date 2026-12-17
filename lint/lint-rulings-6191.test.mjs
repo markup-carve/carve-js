@@ -2,9 +2,9 @@
 import { describe, expect, it } from 'vitest'
 import { lint } from './lint.ts'
 
-const ranges = (source, code) => lint(source).filter((entry) => entry.code === code)
+const ranges = (source, code) => lint(source, { rules: { [code]: 'on' } }).filter((entry) => entry.code === code)
   .map((entry) => [entry.range.startOffset, entry.range.endOffset])
-const messageOf = (source, code) => lint(source).find((entry) => entry.code === code)?.message
+const messageOf = (source, code) => lint(source, { rules: { [code]: 'on' } }).find((entry) => entry.code === code)?.message
 
 describe('lint rulings of 20 November', () => {
   it('carve#6191: blockquote-marker-without-space is the line without trailing blanks, in frontmatter too', () => {

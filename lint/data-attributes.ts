@@ -1,4 +1,5 @@
-import { type Node, type TableCellNode, type TableColumnNode } from '../src/ast.ts'
+import { headMarks } from '../src/resolve.ts'
+import { type Node } from '../src/ast.ts'
 import { type AttributeSink, emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 import { braceBlockEnd, cellMarksLength, skipSpaces } from '../src/lines.ts'
 import { readOpenerInfo } from '../src/opener.ts'
@@ -85,20 +86,17 @@ export class AttributeOwner {
   get align_overlap(): string { return this.overlaps()[0] }
   get valign_overlap(): string { return this.overlaps()[1] }
 
-  // C2-B-213: the columns where `aligns` or `valigns` and a mark of the first head row set the same axis.
+  // C2-B-213: compare the column defaults with the last applicable head mark on each axis.
   private overlaps(): [string, string] {
     if (this.overlapCache !== undefined) return this.overlapCache
     const align: number[] = []
     const valign: number[] = []
-    const node = this.node
-    const head = node.type === 'table' ? node.children.find((child) => child.type === 'table_head') : undefined
-    const first = head?.type === 'table_head' ? head.children.find((child) => child.type === 'table_row') : undefined
-    if (node.type === 'table' && first?.type === 'table_row') {
-      node.columns.forEach((column: TableColumnNode, at) => {
-        const cell = first.children[at] as TableCellNode | undefined
-        if (cell === undefined) return
-        if (column.align !== undefined && cell.align !== undefined) align.push(at + 1)
-        else if (column.valign !== undefined && cell.valign !== undefined) valign.push(at + 1)
+    if (this.node.type === 'table') {
+      const horizontal = headMarks(this.node, 'align', undefined)
+      const vertical = headMarks(this.node, 'valign', undefined)
+      this.node.columns.forEach((column, at) => {
+        if (column.align !== undefined && horizontal[at] !== undefined && horizontal[at] !== column.align) align.push(at + 1)
+        else if (column.valign !== undefined && vertical[at] !== undefined && vertical[at] !== column.valign) valign.push(at + 1)
       })
     }
     return (this.overlapCache = [align.join(' '), valign.join(' ')])

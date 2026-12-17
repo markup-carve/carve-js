@@ -34,7 +34,7 @@ describe('lint inside a claimed div', () => {
         children: [], fallback: claim.node.children,
         slots: { body: claim.node.children.flatMap((block) => block.type === 'paragraph' ? block.children : []) },
         ...(claim.node.pos === undefined ? {} : { pos: claim.node.pos }) } : null }
-    expect(lint('::: inline\n[link] (url)\n:::\n', { extensions: [inlineOnly] })
+    expect(lint('::: inline\n[link] (/url)\n:::\n', { extensions: [inlineOnly] })
       .map((finding) => finding.code)).toContain('link-gap-before-destination')
   })
 

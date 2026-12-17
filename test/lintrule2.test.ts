@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { lint } from '../lint/lint.ts'
 
-const spans = (source: string, code: string) => lint(source).filter((finding) => finding.code === code)
+const spans = (source: string, code: string) => lint(source, { rules: { 'list-item-block-overindented': 'on', 'block-opener-overindented': 'on' } }).filter((finding) => finding.code === code)
   .map(({ range }) => [range?.startOffset, range?.endOffset])
 
 describe('0.2 list lint rulings', () => {

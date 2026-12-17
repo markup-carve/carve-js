@@ -4,7 +4,8 @@ import { lint } from './lint.ts'
 import { citations } from '../src/extensions/citations.ts'
 import { glossary } from '../src/extensions/glossary.ts'
 
-const codes = (source, options) => lint(source, options).map((entry) => entry.code)
+const codes = (source, options) => lint(source, { rules: { 'block-opener-overindented': 'on', 'list-item-block-overindented': 'on',
+    'fence-closer-indented': 'on' }, ...options }).map((entry) => entry.code)
 
 describe('lint difference classes', () => {
   it('C2-B-003 and C2-B-025: owner columns exclude quote prefixes and include div opener indentation', () => {

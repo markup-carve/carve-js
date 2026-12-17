@@ -8,7 +8,8 @@ import { type NodeLayout } from '../src/layout.ts'
 import { shapeOf } from './data-shape.ts'
 import { groupOf, pipeTables, rowIndexOf, TableLines } from './data-table.ts'
 import { type Line, type LintContext } from './types.ts'
-import { attributeScanText, bracketPairEndsForLeaf, scansBrackets } from './inline-source-facts.ts'
+import { TextRunRecord } from './template-text.ts'
+import { globSlash, attributeScanText, bracketPairEndsForLeaf, scansBrackets } from './inline-source-facts.ts'
 
 /** The shared line model of `data/lint-model.json`: one record per source line and per block. */
 export interface ModelLine {
@@ -84,6 +85,8 @@ export interface ModelBlock {
 
 /** An inline record: one node of an inline content, with the leaf block that holds it. */
 export interface ModelInline {
+  readonly template_text?: string
+  readonly glob_slash?: boolean
   type: Node['type'] | 'text_run'
   path: string
   start: number
@@ -638,7 +641,7 @@ class InlineRecord implements ModelInline {
   readonly leaf: string
   readonly parent: string
   readonly node: Node
-  private readonly source: string
+  private readonly context: LintContext
   private readonly chars: Uint32Array
   private readonly layouts: LintContext['layouts']
 
@@ -651,17 +654,20 @@ class InlineRecord implements ModelInline {
     this.end = context.chars[node.pos?.endOffset ?? 0] ?? context.source.length
     this.leaf = leaf
     this.parent = parent
-    this.source = context.source
+    this.context = context
     this.chars = context.chars
   }
 
-  get text(): string { return this.source.slice(this.start, this.end) }
+  get text(): string { return this.context.source.slice(this.start, this.end) }
+  get glob_slash(): boolean {
+    return this.text.includes('/') && globSlash(this.node, this.context)
+  }
   get tail_start(): number | undefined {
     if (this.node.type !== 'link') return undefined
     const last = this.node.children.at(-1)
     const from = last?.pos === undefined ? this.start : (this.chars[last.pos.endOffset] ?? this.start)
     for (let at = from; at + 1 < this.end; at++) {
-      if (this.source[at] === ']' && this.source[at + 1] === '(') return at + 2
+      if (this.context.source[at] === ']' && this.context.source[at + 1] === '(') return at + 2
     }
     return undefined
   }
@@ -703,32 +709,6 @@ function mergeByStart(tree: readonly ModelId[], extra: ModelId[]): ModelId[] {
   while (next < extra.length) all.push(extra[next++]!)
   all.forEach((record, index) => { record.index = index })
   return all
-}
-
-/** A text run record: the text and soft breaks that stand next to each other among the children of one inline parent. */
-class TextRunRecord implements ModelInline {
-  readonly type = 'text_run'
-  readonly node = undefined
-  readonly path: string
-  readonly start: number
-  end: number
-  readonly leaf: string
-  readonly parent: string
-  next: number
-  private readonly source: string
-
-  constructor(path: string, start: number, end: number, next: number, leaf: string, parent: string, source: string) {
-    this.path = path
-    this.start = start
-    this.end = end
-    this.next = next
-    this.leaf = leaf
-    this.parent = parent
-    this.source = source
-  }
-
-  get text(): string { return this.source.slice(this.start, this.end) }
-  get has_attrs(): boolean { return false }
 }
 
 /**
@@ -881,7 +861,7 @@ export class DataWalk {
       open.next = index + 1
       return
     }
-    const record = new TextRunRecord(parentPath, start, end, index + 1, leaf, parent.type, this.context.source)
+    const record = new TextRunRecord(parentPath, start, end, index + 1, leaf, parent.type, this.context)
     this.open = record
     this.inline.push(record)
   }

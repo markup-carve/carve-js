@@ -7,7 +7,7 @@ const NINE = new Set(['consumed-key-near-miss', 'deprecated-table-attribute', 's
   'table-row-count-clamped', 'table-width-total'])
 
 function findings(source, options) {
-  return lint(source, options).filter((entry) => NINE.has(entry.code))
+  return lint(source, { rules: { 'table-column-arity': 'on' }, ...options }).filter((entry) => NINE.has(entry.code))
     .map((entry) => `${entry.code}@${entry.range.startOffset}-${entry.range.endOffset}`)
 }
 
@@ -16,8 +16,8 @@ it('C2-W-148: the attribute rows report what the hand-written rules reported on 
     ['{header-rows=1}\n| a |\n| b |\n', ['deprecated-table-attribute@0-27']],
     ['{tabel}\n```csv\na,b\n```\n', ['consumed-key-near-miss@8-22']],
     ['# H\n\n{kbd=x}\npara\n', ['semantic-attribute-outside-span@6-9']],
-    ['{aligns=left,right}\n|={<} a |={>} b |\n| c | d |\n', ['table-column-overlap@1-7', 'table-column-overlap@1-7']],
-    ['{valigns=top}\n|={<^} a |\n', ['table-column-overlap@1-8']],
+    ['{aligns=left,right}\n|={<} a |={>} b |\n| c | d |\n', []],
+    ['{valigns=top}\n|={<^} a |\n', []],
     ['-{kbd} b\n', ['semantic-attribute-outside-span@2-5']],
     ['- {kbd}\n  b\n', ['semantic-attribute-outside-span@3-6']],
     ['{widths=50}\n| a | b |\n', ['table-column-arity@1-7']],

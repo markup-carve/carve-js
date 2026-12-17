@@ -12,13 +12,13 @@ describe('plus-attach fix', () => {
     ['- Step\n+\n* first\n* +\n- Next\n', '- Step\n\n  * first\n  * \\+\n- Next\n'],
     ['> a\n+\n- +\n', '> a\n>\n> - +\n'],
   ])('rewrites %j to its plus-free form', (source, fixed) => {
-    expect(fixSource(source, {}).output).toBe(fixed)
+    expect(fixSource(source, { rules: { 'plus-attach': 'on' } }).output).toBe(fixed)
   })
 
   it('leaves a plus form whose rewrite would turn the refused plus below it effective', () => {
     // The `+` on line 3 stands below a line of quote marks, so it is text; after `- >` it would attach.
     const source = '- +\n>\n+\n> b\n'
-    const output = fixSource(source, {}).output
+    const output = fixSource(source, { rules: { 'plus-attach': 'on' } }).output
     expect(tree(output)).toBe(tree(source))
   })
 })
