@@ -46,9 +46,8 @@ function testLineStart(nodes: readonly Node[], at: number, found: Map<TextNode, 
   // C2-A-161 compares adjacent text as one run. The escape still belongs to the first node.
   let value = node.value
   let next = at + 1
-  while (nodes[next]?.type === 'text') {
-    value += nodes[next].value
-    next++
+  for (let part = nodes[next]; part?.type === 'text'; part = nodes[++next]) {
+    value += part.value
   }
   if (CARET_LINE.test(value) || (CARET_ALONE.test(value) && contentBehind(nodes, next, inCaption))) found.set(node, [0])
 }
