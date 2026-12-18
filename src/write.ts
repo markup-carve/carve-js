@@ -596,11 +596,12 @@ function bareDashAfterLiteralLabel(document: DocumentNode, output: WriteOutput):
 }
 
 /** Copy only AST slots. Opaque data and attributes keep their original values and getters. */
-function copyOccurrences(document: DocumentNode): DocumentNode {
+export function copyOccurrences(document: DocumentNode, copyText = false): DocumentNode {
   const copied = new WeakMap<object, SlotContainer>()
   function visit<T extends Node>(node: T): T {
     // Other writer rules, such as hyphen runs, rely on shared text retaining its identity.
-    if (node.type === 'text' && !node.value.startsWith('^') && node.metadata === undefined && !Object.isFrozen(node)) return node
+    if (!copyText && node.type === 'text' && !node.value.startsWith('^') && node.metadata === undefined &&
+      !Object.isFrozen(node)) return node
     const copy = { ...node }
     const rule = RULES.get(node.type)
     if (rule !== undefined && isRecord(node)) {
@@ -670,18 +671,22 @@ function slotContainer(parent: SlotContainer, key: string, copied: WeakMap<objec
   return copy
 }
 
+function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {
+  if (node.type === 'text' ? !node.value.startsWith('^') : node.type !== 'code' || !node.value.includes('\n')) return false
+  if (seen.has(node)) return true
+  seen.add(node)
+  return false
+}
+
 /** Escape maps use node identity. A caller can reuse text at positions with different line rules. */
 function writableTree(document: DocumentNode): DocumentNode {
-  const seen = new Set<TextNode>()
+  const seen = new Set<Node>()
   const pending: Node[] = [document]
   while (pending.length > 0) {
     const node = pending.pop()
     if (node === undefined) break
-    if (node.type === 'text') {
-      if (seen.has(node)) return copyOccurrences(document)
-      if (node.value.startsWith('^')) seen.add(node)
-      if (node.metadata === undefined) continue
-    }
+    if (needsOccurrenceCopy(node, seen)) return copyOccurrences(document)
+    if (node.type === 'text' && node.metadata === undefined) continue
     forEachSlot(node, children => {
       for (const child of children) pending.push(child)
     }, undefined, document.extensions)

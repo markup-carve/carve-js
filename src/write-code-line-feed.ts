@@ -374,6 +374,9 @@ export function repairCodeLineFeeds(document: DocumentNode, first: Written, enab
   if (retained.length === 0) return checkedFirst
   const checkedCurrent = dropSpelledCodeLosses(document, current.output)
   const losses = valueLossPaths(checkedCurrent)
+  for (const entry of checkedCurrent.diagnostics) {
+    if (entry.code === 'structure-unspellable') losses.add(`${entry.path}/value`)
+  }
   const additional = retained.filter(repair => !losses.has(repair.path)).map(repair => repair.entry)
   const diagnostics = inDocumentOrder(document, [...checkedCurrent.diagnostics, ...additional])
   return { output: { ...checkedCurrent, diagnostics }, stats: combineStats(passes) }
