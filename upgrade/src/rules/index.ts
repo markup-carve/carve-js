@@ -79,7 +79,7 @@ export const LATE_VARIANTS: readonly (readonly Rule[])[] = [
   [...RULES.map((rule) => rule === definitions ? definitionsKeptAfter : rule), ...LATE_RULES],
   REPAIRS,
   [...RULES, ...LATE_RULES, termDescriptionMarks],
-  [noteBoundaries],
+  [...RULES.filter((rule) => rule !== definitions), noteBoundaries],
 ]
 
 /** The repairs variant, which a fused comment block opener tries first. */

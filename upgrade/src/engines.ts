@@ -15,6 +15,8 @@ export interface Pos {
 /** A node of the 0.1 tree, read structurally: the tool only looks at the fields it names. */
 export interface Node01 {
   type: string
+  footnoteDefPos?: Record<string, Pos>
+  footnoteDefs?: Record<string, Node01[]>
   pos?: Pos
   children?: Node01[]
   content?: string | Node01[]
@@ -65,7 +67,7 @@ function codePointTable(src: string): Uint32Array {
  * Rewrites the code point offsets of every `pos` in a 0.1 tree of `src` into UTF-16 offsets, in place, so that the
  * tool can slice `src` with them. Lines are kept; columns are not read by the tool and stay as 0.1 counts them.
  */
-export function utf16Positions<T>(src: string, tree: T): T {
+export function utf16Positions<T extends Node01>(src: string, tree: T): T {
   if (!SURROGATE.test(src)) return tree
   const table = codePointTable(src)
   const at = (offset: number): number => table[Math.min(offset, table.length - 1)]!
@@ -73,6 +75,11 @@ export function utf16Positions<T>(src: string, tree: T): T {
   const convert = (pos: Partial<Pos>): void => {
     if (typeof pos.startOffset === 'number') pos.startOffset = at(pos.startOffset)
     if (typeof pos.endOffset === 'number') pos.endOffset = at(pos.endOffset)
+  }
+  // Definition positions are direct dictionary values, not nested under a pos field.
+  for (const note of Object.values(tree.footnoteDefPos ?? {})) {
+    seen.add(note)
+    convert(note)
   }
   const stack: unknown[] = [tree]
   while (stack.length > 0) {
