@@ -82,13 +82,22 @@ function writtenAt(w: DiagnosticWriter, frame: Frame): boolean {
   return true
 }
 
-/** A blank line ends an inline verbatim node in the readback, at each occurrence in the tree. */
-function blankLineVerbatimLeaves(document: DocumentNode, w: DiagnosticWriter, order: FindingOrder): Diagnostic[] {
+/** C2-A-069: each stanza line has its own inline children, so even one break ends code. */
+function crossesLineBoundary(frame: Frame): boolean {
+  const node = frame.node
+  if (node.type !== 'code' || !node.value.includes('\n')) return false
+  for (let at = frame.above; at !== null; at = at.above) {
+    if (at.node.type === 'line') return true
+  }
+  return false
+}
+
+function interruptedVerbatimLeaves(document: DocumentNode, w: DiagnosticWriter, order: FindingOrder): Diagnostic[] {
   const leaves: Diagnostic[] = []
   walkPlaces(document, (frame, ordinal) => {
     const node = frame.node
     if (!['code', 'literal_inline', 'math'].includes(node.type) || !('value' in node) ||
-      !/\r?\n[ \t]*\r?\n/u.test(node.value) || !writtenAt(w, frame)) return
+      (!/\r?\n[ \t]*\r?\n/u.test(node.value) && !crossesLineBoundary(frame)) || !writtenAt(w, frame)) return
     const entry: Diagnostic = { code: 'structure-unspellable', severity: 'warning', channel: 'render-loss',
       message: `Carve source cannot spell a ${node.type} node here` }
     const place = placeAt(entry, node, placeOf(frame, ordinal), '')
@@ -125,10 +134,10 @@ function shortenProbeText(document: DocumentNode): void {
 }
 
 /** C2-W-124: a wrapper's mismatch is due to the unspellable leaf if it vanishes when that leaf reads back. */
-function reattributeBlankLineLeaves(document: DocumentNode, w: DiagnosticWriter, diagnostics: Diagnostic[],
+function reattributeInterruptedLeaves(document: DocumentNode, w: DiagnosticWriter, diagnostics: Diagnostic[],
   order: FindingOrder): Diagnostic[] {
   if (diagnostics.length === 0) return diagnostics
-  const located = blankLineVerbatimLeaves(document, w, order)
+  const located = interruptedVerbatimLeaves(document, w, order)
   if (located.length === 0) return diagnostics
   const control = structuredClone(document)
   for (const entry of located) {
@@ -388,7 +397,7 @@ export function writerDiagnostics(document: DocumentNode, w: DiagnosticWriter, s
   const order: FindingOrder = new Map()
   const diagnostics = markerFieldLosses(document, w, locatedLosses(document, w, order), order)
   const complete = check ? completeEmptyCodeLosses(document, w, source, diagnostics, order) : diagnostics
-  return inDocumentOrder(document, check ? reattributeBlankLineLeaves(document, w, complete, order) : complete, order)
+  return inDocumentOrder(document, check ? reattributeInterruptedLeaves(document, w, complete, order) : complete, order)
 }
 
 /** Reconcile the original code siblings with the nodes their emitted source reads back. */
