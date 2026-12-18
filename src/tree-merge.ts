@@ -123,6 +123,43 @@ function foldProse(items: Value[]): void {
   }
 }
 
+// Only unique plain runs can supply base line boundaries without guessing.
+class LineRuns {
+  private readonly runs = new Map<string, Value[] | null>()
+
+  constructor(base: Value[]) {
+    this.walk(base, (text, run) => {
+      this.runs.set(text, this.runs.has(text) ? null : run)
+      return run
+    })
+  }
+
+  align(side: Value[]): Value[] {
+    return this.walk(side, (text, run) => this.runs.get(text) ?? run)
+  }
+
+  private walk(items: Value[], visit: (text: string, run: Value[]) => Value[]): Value[] {
+    const result: Value[] = []
+    for (let at = 0; at < items.length;) {
+      const start = at
+      const first = required(items[at++])
+      if (!record(first) || first['type'] !== 'text' || Object.keys(first).length !== 2) {
+        result.push(first)
+        continue
+      }
+      const words = [String(first['value'])]
+      while (at + 1 < items.length && equal(items[at], { type: 'soft_break' })) {
+        const next = required(items[at + 1])
+        if (!record(next) || !joinableText(first, next)) break
+        words.push(String(next['value']))
+        at += 2
+      }
+      for (const item of visit(words.join(' '), items.slice(start, at))) result.push(item)
+    }
+    return result
+  }
+}
+
 /** Keep the original siblings attached to their folded sequence, even across block moves. */
 class GitWraps {
   // An outer retry can encounter the same nested merge at a different index.
@@ -419,7 +456,8 @@ class MergePlanner {
     if (original === base) return folded
     // Only a clean merge against actual base boundaries can supersede a conflict.
     const retry = new MergePlanner(wraps)
-    const result = retry.mergeArray(original, wraps.original(ours), wraps.original(theirs), path)
+    const runs = new LineRuns(original)
+    const result = retry.mergeArray(original, runs.align(wraps.original(ours)), runs.align(wraps.original(theirs)), path)
     if (retry.conflicts.length) return folded
     this.conflicts.length = start
     return result
@@ -504,7 +542,7 @@ class MergePlanner {
   private conflictingGaps(path: string, base: Value[], oursMatches: Map<number, number>,
     theirsMatches: Map<number, number>, oursGaps: Map<number, Value[]>, theirsGaps: Map<number, Value[]>): boolean {
     if (this.insertionCollision(path, oursGaps, theirsGaps)) return true
-    if (!this.wraps || !oursGaps.size || !theirsGaps.size) return false
+    if (!this.wraps || (!oursGaps.size && !theirsGaps.size)) return false
     // Each insertion can replace a run of deleted siblings up to the next match.
     // Compare the runs even when they start at different gaps.
     let left: number | undefined
@@ -512,7 +550,12 @@ class MergePlanner {
     for (let at = 0; at < base.length; at++) {
       left = this.replacementStart(at, left, oursMatches, oursGaps)
       right = this.replacementStart(at, right, theirsMatches, theirsGaps)
-      if (left === undefined || right === undefined) continue
+      if (oursMatches.has(at) || theirsMatches.has(at)) continue
+      if (left === undefined && right === undefined) continue
+      if (left === undefined || right === undefined) {
+        this.conflict(pointer(path, at), 'delete-edit', base[at])
+        return true
+      }
       if (left === right && (at > left || equal(oursGaps.get(left), theirsGaps.get(right)))) continue
       this.conflict(pointer(path, at), 'both-changed', base[at])
       return true
