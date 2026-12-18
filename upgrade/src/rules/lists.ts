@@ -194,9 +194,18 @@ function emptyFirst(ctx: Context, host: Visit, from: number, text: string): void
   change(ctx, 'U-017', lineStart(ctx.lines, line + 1), lineStart(ctx.lines, line + 1), `${marks}\n`, message)
 }
 
+/** Move a flush-left caption and its continuation together, preserving their relative indentation. */
+function indentQuoteCaption(ctx: Context, figure: Node01, column: number): void {
+  const pos = figure.pos!
+  const first = pos.startLine + 1
+  const missing = column - indentOf(lineText(ctx.lines, first))
+  indentLines(ctx, 'U-017', first, lastLine(pos), missing, 'quote caption moved to the item content column')
+}
+
 /** C2-B-244: moving a whole column-zero quote leaves no continuation lines to reindent. Its caption stays in the item. */
 function singleLineQuote(first: Node01): boolean {
   const quote = first.type === 'figure' ? first.target : first
+  if (typeof quote === 'string') return false
   return quote?.type === 'block_quote' && quote.pos?.startColumn === 1 && quote.pos.startLine === quote.pos.endLine
 }
 
@@ -218,7 +227,10 @@ function plusFirst(ctx: Context, visit: Visit): void {
   }
   if (first.pos === undefined || first.pos.startLine !== line + 1) return
   const column = markerEnd + 1 - lineStart(ctx.lines, line)
-  if (first.type !== 'paragraph' && first.pos.startColumn - 1 !== column && !singleLineQuote(first)) return
+  if (first.type !== 'paragraph' && first.pos.startColumn - 1 !== column) {
+    if (!singleLineQuote(first)) return
+    if (first.type === 'figure') indentQuoteCaption(ctx, first, column)
+  }
   change(
     ctx,
     'U-017',
