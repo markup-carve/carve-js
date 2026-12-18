@@ -125,6 +125,8 @@ function foldProse(items: Value[]): void {
 
 /** Keep the original siblings attached to their folded sequence, even across block moves. */
 class GitWraps {
+  // An outer retry can encounter the same nested merge at a different index.
+  readonly decisions = new WeakMap<Value[], { ours: Value[], theirs: Value[], result: Value[] | null }>()
   private readonly originals = new WeakMap<Value[], Value[]>()
 
   fold(items: Value[]): Value[] {
@@ -396,15 +398,28 @@ class MergePlanner {
   constructor(wraps?: GitWraps) { this.wraps = wraps }
 
   private mergeSequence(base: Value[], ours: Value[], theirs: Value[], path: string): Value[] {
+    if (!this.wraps) return this.mergeArray(base, ours, theirs, path)
+    const prior = this.wraps.decisions.get(base)
+    if (prior?.ours === ours && prior.theirs === theirs) {
+      // Only a retry can revisit these siblings. Any conflict disqualifies that retry.
+      if (!prior.result) this.conflict(path, 'concurrent-sequence-edit', undefined)
+      return prior.result ?? base
+    }
+    const start = this.conflicts.length
+    const result = this.mergeWrapped(base, ours, theirs, path, this.wraps)
+    this.wraps.decisions.set(base, { ours, theirs, result: this.conflicts.length === start ? result : null })
+    return result
+  }
+
+  private mergeWrapped(base: Value[], ours: Value[], theirs: Value[], path: string, wraps: GitWraps): Value[] {
     const start = this.conflicts.length
     const folded = this.mergeArray(base, ours, theirs, path)
-    if (!this.wraps || this.conflicts.length === start) return folded
-    const original = this.wraps.original(base)
+    if (this.conflicts.length === start) return folded
+    const original = wraps.original(base)
     if (original === base) return folded
     // Only a clean merge against actual base boundaries can supersede a conflict.
-    // Keep Git replacement checks but do not recursively retry nested sequences.
-    const retry = new MergePlanner(new GitWraps())
-    const result = retry.mergeArray(original, this.wraps.original(ours), this.wraps.original(theirs), path)
+    const retry = new MergePlanner(wraps)
+    const result = retry.mergeArray(original, wraps.original(ours), wraps.original(theirs), path)
     if (retry.conflicts.length) return folded
     this.conflicts.length = start
     return result
@@ -480,17 +495,29 @@ class MergePlanner {
     return displaced.size > 0
   }
 
+  private replacementStart(at: number, previous: number | undefined, matches: Map<number, number>,
+    gaps: Map<number, Value[]>): number | undefined {
+    if (matches.has(at)) return undefined
+    return gaps.has(at) ? at : previous
+  }
+
   private conflictingGaps(path: string, base: Value[], oursMatches: Map<number, number>,
     theirsMatches: Map<number, number>, oursGaps: Map<number, Value[]>, theirsGaps: Map<number, Value[]>): boolean {
-    // A gap that replaces a shared deletion is not a pair of independent insertions.
-    if (this.wraps) for (const [gap, values] of oursGaps) {
-      const other = theirsGaps.get(gap)
-      if (gap < base.length && !oursMatches.has(gap) && !theirsMatches.has(gap) && other && !equal(values, other)) {
-        this.conflict(pointer(path, gap), 'both-changed', base[gap])
-        return true
-      }
+    if (this.insertionCollision(path, oursGaps, theirsGaps)) return true
+    if (!this.wraps || !oursGaps.size || !theirsGaps.size) return false
+    // Each insertion can replace a run of deleted siblings up to the next match.
+    // Compare the runs even when they start at different gaps.
+    let left: number | undefined
+    let right: number | undefined
+    for (let at = 0; at < base.length; at++) {
+      left = this.replacementStart(at, left, oursMatches, oursGaps)
+      right = this.replacementStart(at, right, theirsMatches, theirsGaps)
+      if (left === undefined || right === undefined) continue
+      if (left === right && (at > left || equal(oursGaps.get(left), theirsGaps.get(right)))) continue
+      this.conflict(pointer(path, at), 'both-changed', base[at])
+      return true
     }
-    return this.insertionCollision(path, oursGaps, theirsGaps)
+    return false
   }
 
   private mergeArray(base: Value[], ours: Value[], theirs: Value[], path: string): Value[] {

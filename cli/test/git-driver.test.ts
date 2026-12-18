@@ -120,6 +120,8 @@ it('accepts Git rename metadata and keeps structural comment boundaries', () => 
 })
 
 it.each([
+  ['one *x* two\nthree\n', 'one *x* [two](a)\nthree\n', 'one\n*three*\n'],
+  ['one *x* two\nthree\n', 'one\n*three*\n', 'one *x* [two](a)\nthree\n'],
   ['one two\n', 'one\nred\n', 'one\nblue\n'],
   ['one\ntwo\n', 'one\n[two](a)\n', 'one\n[two](b)\n'],
   ['one two\n', 'one red\n', 'one\n[two](b)\n'],
@@ -142,6 +144,7 @@ it.each([
   ['a\nb\n', 'a\n', 'A\nb\n', 'A\n'],
   ['a\nb\n', 'ab\n', 'a\nB\n', 'aB\n'],
   ['a\nb *x* c d\n', 'A b *x* c\nd\n', 'a\nb *x* c d more\n', 'A b *x* c d more\n'],
+  ['a\nb *x\ny*\n', 'A\nb *X\ny*\n', 'a\nB *x\nY*\n', 'A\nB *X\nY*\n'],
   ['one\ntwo\n', 'ONE\ntwo\n', 'one\n[two](b)\n', 'ONE\n[two](b)\n'],
 ])('combines independent edits locally in %j', (base, ours, theirs, expected) => {
   const { driver, save, read } = repository()
