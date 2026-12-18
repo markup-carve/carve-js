@@ -196,6 +196,17 @@ function markupInside(ctx: Context, link: Node01, escaped = false): void {
   }
 }
 
+/** C2-I-018 keeps both bracket pairs opaque, including abbreviation keys that a backslash cannot escape. */
+function literalReference(ctx: Context, link: Node01): void {
+  const { startOffset: start, endOffset: end } = link.pos!
+  const source = ctx.src.slice(start, end)
+  let width = 1
+  for (const run of source.matchAll(/`+/gu)) width = Math.max(width, run[0].length + 1)
+  const ticks = '`'.repeat(width)
+  change(ctx, 'U-111', start, end, `!${ticks}${source}${ticks}`,
+    'unresolved wrapped reference kept verbatim in a literal text span')
+}
+
 /** U-110 to U-113: references 0.1 left text and 0.2 resolves or renders. */
 function reference(ctx: Context, index: number, headings: Set<string>): void {
   const link = ctx.visits[index]!.node
@@ -215,6 +226,7 @@ function reference(ctx: Context, index: number, headings: Set<string>): void {
       'label that starts with a caret escaped, it would be a footnote reference in 0.2'
     )
   } else if (ref.includes('\n')) {
+    if (ctx.late) return literalReference(ctx, link)
     // C2-I-080: a label may wrap in 0.2.
     change(
       ctx,
