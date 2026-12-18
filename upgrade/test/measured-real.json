@@ -1824,10 +1824,10 @@
     "path": "resources/examples/edge-cases/0856-a-wide-gap-before-a-task-box-leaves-the-lazy-frame-out-of-a-term.md",
     "line": 12,
     "input": "-  [ ] - [^f]: :: t\n          c\n\n[^f]\n",
-    "check": "mismatch",
+    "check": "explained",
     "entries": [
-      "U-106",
-      "U-163"
+      "U-038",
+      "U-133"
     ]
   },
   {

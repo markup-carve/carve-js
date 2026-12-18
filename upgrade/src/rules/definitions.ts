@@ -66,7 +66,7 @@ function definitionSpans(ctx: Context): Span[] {
 }
 
 /** Length of what stands before the definition on its first line: quote marks and indentation. */
-function prefixLength(text: string): number {
+export function prefixLength(text: string): number {
   const marks = quotePrefix(text, quoteDepth(text)).length
   return marks + indentOf(text.slice(marks))
 }
@@ -384,8 +384,8 @@ function droppedNoteDefinitions(ctx: Context): void {
   }
 }
 
-export function definitions(ctx: Context): void {
-  const spans = definitionSpans(ctx)
+export function definitions(ctx: Context, moved?: ReadonlySet<number>): void {
+  const spans = definitionSpans(ctx).filter((span) => !moved?.has(span.first))
   enclosing.clear()
   innerLines.clear()
   if (nested) markNested(spans)
