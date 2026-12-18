@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
+import { decodeTree, writeWithDiagnostics } from '../src/index.ts'
 
 it.each([
   [
@@ -16,4 +17,20 @@ it.each([
   const result = importDocument(html, { from: 'html' })
   expect(result.source).toBe(source)
   expect(result.diagnostics).toEqual([expect.objectContaining({ code: 'structure-unspellable', path })])
+})
+
+it('ignores math in an unused extension fallback when a sibling has a warning', () => {
+  const extension = { name: 'demo.widget', version: '1' }
+  const widget = {
+    type: 'inline_extension', ...extension, children: [],
+    fallback: [{ type: 'math', display: false, value: 'a\nb' }],
+    source: { form: 'inline', name: 'kbd', body: 'x' },
+  }
+  const doc = decodeTree(JSON.stringify({
+    type: 'document', astVersion: '3.0', extensions: [{ ...extension, required: false, slots: [] }],
+    children: [{ type: 'line_block', children: [{ type: 'line', children: [widget, { type: 'image', src: 'u' }] }] }],
+  }))
+  const result = writeWithDiagnostics(doc)
+  expect(result.source).toBe('::: |\n:kbd[x]![](u)\n:::\n')
+  expect(result.diagnostics.map(entry => entry.code)).toEqual(['image-alt-unknown'])
 })
