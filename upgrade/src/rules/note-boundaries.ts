@@ -40,22 +40,30 @@ function lift(ctx: Context, pos: Pos, itemEnds: Map<number, number>): void {
   }
 }
 
-/** A late alternative for edits that would otherwise split or overwrite a note move. */
-export function noteBoundaries(ctx: Context): void {
-  const positions = ctx.doc.footnoteDefPos as Record<string, Pos> | undefined
-  const bodies = ctx.doc.footnoteDefs as Record<string, Node01[]> | undefined
-  if (positions === undefined || bodies === undefined) return
-  lists(ctx)
-  orderedTasks(ctx)
-  taskBoxSpacing(ctx)
+function listItemEnds(ctx: Context): Map<number, number> {
   const itemEnds = new Map<number, number>()
   for (const { node } of ctx.visits) {
     if (node.type === 'list_item' && node.pos !== undefined) {
       itemEnds.set(node.pos.startLine, node.pos.endLine)
     }
   }
+  return itemEnds
+}
+
+/** A late alternative for edits that would otherwise split or overwrite a note move. */
+export function noteBoundaries(ctx: Context): void {
+  const positions = ctx.doc.footnoteDefPos as Record<string, Pos> | undefined
+  const bodies = ctx.doc.footnoteDefs as Record<string, Node01[]> | undefined
+  if (positions === undefined || bodies === undefined) return
+  // Overlapping notes cannot be lifted as independent slices (including U-251).
+  const notes = Object.entries(positions).sort((a, b) => a[1].startLine - b[1].startLine)
+  if (notes.some(([, pos], i) => i > 0 && pos.startLine <= notes[i - 1]![1].endLine)) return
+  lists(ctx)
+  orderedTasks(ctx)
+  taskBoxSpacing(ctx)
+  const itemEnds = listItemEnds(ctx)
   const moved: string[] = []
-  for (const [label, pos] of Object.entries(positions)) {
+  for (const [label, pos] of notes) {
     const next = pos.endLine + 1
     if (isAttributeGap(ctx, next) && /^\s/u.test(lineText(ctx.lines, next)) && lineText(ctx.lines, next + 1).trim() === '') {
       removeLine(ctx, 'U-003', next, 'unattached attribute at the end of the old note omitted')
