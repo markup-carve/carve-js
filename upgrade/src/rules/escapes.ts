@@ -1,13 +1,13 @@
 // Contract 3: text that 0.1 left text and 0.2 reads as a construct.
-import { ancestor, quotesOf } from '../blocks.ts'
+import { ancestor, isInside, quotesOf } from '../blocks.ts'
 import { foldLabel } from '../../../src/ast-attributes.ts'
 import { change, type Context, type Visit } from '../context.ts'
-import { type Node01, probe02 } from '../engines.ts'
+import { type Node01, type Pos, probe02 } from '../engines.ts'
 import { indentOf, isBlank, lineEnd, lineStart, lineText } from '../source.ts'
 import { quotePrefix } from './blank-lines.ts'
 import { QUOTED_COLON_TAG } from './replay-fallbacks.ts'
 import { insideQuotes, isGap, trimmedEnd } from './lines.ts'
-import { headingTexts, plainText } from './references.ts'
+import { headingTexts, isUnresolved, plainText } from './references.ts'
 
 const EQUALS = 0x3d
 const HEADING_MAX = 6
@@ -194,6 +194,42 @@ function markupInside(ctx: Context, link: Node01, escaped = false): void {
     if (end - start > 1 && last === ctx.src[start] && !'[]{}'.includes(last))
       change(ctx, 'U-113', end - 1, end - 1, '\\', message)
   }
+}
+
+/** C2-I-018 keeps both bracket pairs opaque, including abbreviation keys that a backslash cannot escape. */
+function literalReference(ctx: Context, pos: Pos): void {
+  const { startOffset: start, endOffset: end } = pos
+  const source = ctx.src.slice(start, end)
+  let width = 1
+  for (const run of source.matchAll(/`+/gu)) width = Math.max(width, run[0].length + 1)
+  const ticks = '`'.repeat(width)
+  const gap = ctx.src[end] === '`' ? '{% %}' : ''
+  change(ctx, 'U-111', start, start, `!${ticks}`, 'unresolved wrapped reference opened as literal text')
+  change(ctx, 'U-111', end, end, ticks + gap, 'literal text closed after the wrapped reference')
+}
+
+function wrappedReference(node: Node01): boolean {
+  return node.type === 'link' && node.href === '' && typeof node.rawRef === 'string'
+    && typeof node.ref === 'string' && node.ref.includes('\n') && !node.ref.startsWith('^')
+}
+
+/** Hide the reference subtree from inline rules on this retry only. Block edits still reach its lines. */
+export function literalEscapes(ctx: Context): void {
+  const headings = headingTexts(ctx)
+  const visible: Visit[] = []
+  let protectedLink: Visit | undefined
+  for (const [index, visit] of ctx.visits.entries()) {
+    if (protectedLink !== undefined && isInside(visit, protectedLink)) continue
+    protectedLink = undefined
+    if (visit.node.pos === undefined || !wrappedReference(visit.node)) {
+      visible.push(visit)
+      continue
+    }
+    // A collapsed reference may already link to a heading even with an empty href.
+    if (isUnresolved(ctx, index, headings)) literalReference(ctx, visit.node.pos)
+    protectedLink = visit
+  }
+  ctx.visits = visible
 }
 
 /** U-110 to U-113: references 0.1 left text and 0.2 resolves or renders. */
