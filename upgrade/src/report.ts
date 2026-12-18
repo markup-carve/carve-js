@@ -85,3 +85,12 @@ export function formatRecord(file: string, record: ReportRecord): string {
   const lint = record.lint === undefined ? '' : ` [${record.lint}]`
   return `${place}: ${record.entry} ${record.class}: ${record.message}${range}${lint}`
 }
+
+/** An explained literal reading cannot preserve an empty span at a rewritten quote boundary. */
+export function losesQuoteRun(records: readonly ReportRecord[]): boolean {
+  const boundaries = new Set<number>()
+  for (const record of records) {
+    if (record.entry === 'U-125') boundaries.add(record.line)
+  }
+  return records.some(({ entry, line }) => entry === 'U-439' && (boundaries.has(line) || boundaries.has(line + 1)))
+}

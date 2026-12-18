@@ -9,7 +9,7 @@ node upgrade/src/cli.ts [--check] [--write] [--json] [--force] [--registered-ext
 ```
 
 - Without `--write` the rewritten source of one file goes to stdout and the report to stderr.
-- `--write` writes a file only when its self-check is `pass` or `explained`.
+- `--write` writes a file only when its self-check is `pass` or `explained`. An explained U-439 loss at a rewritten quote boundary still blocks writing because the inline value has no 0.2 spelling.
 - `--force` is accepted by both commands for existing scripts. It does not override the HTML check or permit a mismatched rewrite to be written.
 - `--check` writes nothing and exits 1 when a file would change or needs a person.
 - `--json` prints the report as JSON on stdout.

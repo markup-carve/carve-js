@@ -4,7 +4,7 @@ import { change, type Context, note, noteRange, type Visit } from '../context.ts
 import { type Node01, orderedLists02 } from '../engines.ts'
 import { indentOf, isBlank, lineEnd, lineStart, lineText } from '../source.ts'
 import { quotePrefix } from './blank-lines.ts'
-import { refusedCloserRun } from './fences.ts'
+import { attachedFenceEnd } from './fences.ts'
 import {
   attributeLinesAbove,
   bodyOffset,
@@ -60,8 +60,7 @@ function plusInBody(ctx: Context, column: number, visit: Visit, line: number): v
     ctx,
     id,
     first,
-    // U-049 closes such a block on its own last line, so the line where 0.1 ended it stays outside.
-    refusedCloserRun(ctx, child) > 0 ? lastLine(child.pos!) : child.pos!.endLine,
+    attachedFenceEnd(ctx, visit, column, keep),
     column - bodyOffset(lineText(ctx.lines, first), depth),
     message,
     depth
@@ -239,6 +238,12 @@ function plusFirstInQuote(ctx: Context, visit: Visit): void {
     return
   }
   if (first.pos === undefined || first.pos.startLine !== line + 1 || first.type !== 'paragraph') return
+  const next = quote.children?.[1]
+  if (next?.type === 'paragraph' && next.pos?.startLine === lastLine(first.pos) + 1) {
+    const at = lineStart(ctx.lines, next.pos.startLine)
+    change(ctx, 'U-125', at, at, text.slice(0, text.lastIndexOf('>') + 1) + '\n',
+      'a marked blank keeps the following quote paragraph separate')
+  }
   change(
     ctx,
     'U-017',
