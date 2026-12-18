@@ -79,6 +79,6 @@ class QuotePreview {
 
   private offset(at: number): number {
     const line = lineOf(this.after, at)
-    return lineStart(this.before, this.originalLines[line]!) + at - lineStart(this.after, line)
+    return lineStart(this.before, this.originalLines[line] ?? line) + at - lineStart(this.after, line)
   }
 }

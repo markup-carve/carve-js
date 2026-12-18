@@ -205,7 +205,8 @@ function tildeReplacement(ctx: Context, start: number, openerEnd: number, end: n
  * than every backtick run in the body; an info string with a backtick has no backtick fence (C2-B-118).
  */
 function tildeFence(ctx: Context, node: Node01): void {
-  const { startLine, endLine, startOffset: start, endOffset: end } = node.pos!
+  if (!node.pos) return
+  const { startLine, endLine, startOffset: start, endOffset: end } = node.pos
   const length = runLength(ctx.src, start, TILDE)
   if (length < 3) return
   const openerEnd = lineEnd(ctx.lines, startLine)
@@ -216,7 +217,7 @@ function tildeFence(ctx: Context, node: Node01): void {
   }
   const message = 'tilde fence written as a backtick fence'
   change(ctx, 'U-116', start, start + length, run, message)
-  if (!closedAtEnd(node) || lastLine(node.pos!) !== endLine) return
+  if (!closedAtEnd(node) || lastLine(node.pos) !== endLine) return
   const text = lineText(ctx.lines, endLine)
   const inner = insideQuotes(text)
   const closer = text.length - inner.length + indentOf(inner)
