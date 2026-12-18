@@ -619,7 +619,7 @@ function lateHosts(input: string, parsed: Context): boolean[] {
     list && hasLateEdits(parsed, itemParagraphBreaks), list && hasLateEdits(parsed, nestedOrderedBreaks), types.has('table'),
     definitions,
     true,
-    types.has('definition_list'),
+    types.has('definition_list'), parsed.doc.footnoteDefPos !== undefined,
   ]
 }
 
