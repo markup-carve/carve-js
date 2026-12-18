@@ -123,6 +123,43 @@ function foldProse(items: Value[]): void {
   }
 }
 
+// Only unique plain runs can supply base line boundaries without guessing.
+class LineRuns {
+  private readonly runs = new Map<string, Value[] | null>()
+
+  constructor(base: Value[]) {
+    this.walk(base, (text, run) => {
+      this.runs.set(text, this.runs.has(text) ? null : run)
+      return run
+    })
+  }
+
+  align(side: Value[]): Value[] {
+    return this.walk(side, (text, run) => this.runs.get(text) ?? run)
+  }
+
+  private walk(items: Value[], visit: (text: string, run: Value[]) => Value[]): Value[] {
+    const result: Value[] = []
+    for (let at = 0; at < items.length;) {
+      const start = at
+      const first = required(items[at++])
+      if (!record(first) || first['type'] !== 'text' || Object.keys(first).length !== 2) {
+        result.push(first)
+        continue
+      }
+      const words = [String(first['value'])]
+      while (at + 1 < items.length && equal(items[at], { type: 'soft_break' })) {
+        const next = required(items[at + 1])
+        if (!record(next) || !joinableText(first, next)) break
+        words.push(String(next['value']))
+        at += 2
+      }
+      for (const item of visit(words.join(' '), items.slice(start, at))) result.push(item)
+    }
+    return result
+  }
+}
+
 /** Keep the original siblings attached to their folded sequence, even across block moves. */
 class GitWraps {
   // An outer retry can encounter the same nested merge at a different index.
@@ -136,6 +173,10 @@ class GitWraps {
     const result = coalescedTexts(folded)
     this.originals.set(result, items)
     return result
+  }
+
+  hasBoundary(items: Value[]): boolean {
+    return this.originals.has(items) || items.some(item => record(item) && item['type'] === 'hard_break')
   }
 
   original(items: Value[]): Value[] {
@@ -416,10 +457,11 @@ class MergePlanner {
     const folded = this.mergeArray(base, ours, theirs, path)
     if (this.conflicts.length === start) return folded
     const original = wraps.original(base)
-    if (original === base) return folded
+    if (original === base || (!wraps.hasBoundary(ours) && !wraps.hasBoundary(theirs))) return folded
     // Only a clean merge against actual base boundaries can supersede a conflict.
     const retry = new MergePlanner(wraps)
-    const result = retry.mergeArray(original, wraps.original(ours), wraps.original(theirs), path)
+    const runs = new LineRuns(original)
+    const result = retry.mergeArray(original, runs.align(wraps.original(ours)), runs.align(wraps.original(theirs)), path)
     if (retry.conflicts.length) return folded
     this.conflicts.length = start
     return result
@@ -501,10 +543,94 @@ class MergePlanner {
     return gaps.has(at) ? at : previous
   }
 
+  // A line or text fragment from the base may have been deleted on the
+  // shorter side. Leave it for the original-line retry to resolve.
+  private possibleDeletion(item: Value, text: string, wrapped: boolean): boolean {
+    if (!record(item)) return false
+    if (item['type'] === 'soft_break') return wrapped
+    if (item['type'] !== 'text') return false
+    const fragment = String(item['value']).trim()
+    return fragment.length > 0 && text.includes(fragment)
+  }
+
+  private lineBoundary(item: Value): boolean {
+    return record(item) && (item['type'] === 'text' || item['type'] === 'soft_break')
+  }
+
+  // Folding can hide a deleted line. Only trust a shared replacement at
+  // that level if its visible text accounts for the complete base run.
+  private visibleText(items: Value[]): string {
+    let text = ''
+    for (const item of items) {
+      if (!record(item)) continue
+      if (item['type'] === 'text') text += String(item['value'])
+      else if (item['type'] === 'soft_break') text += ' '
+      else if (Array.isArray(item['children'])) text += this.visibleText(item['children'])
+    }
+    return text
+  }
+
+  private coversRun(text: string, visible: string, wrapped: boolean): boolean {
+    if (visible === text) return true
+    if (wrapped) return false
+    // A subsequence of the original words can conceal an interior deletion.
+    const words = text.split(/\s+/u)
+    let at = 0
+    for (const word of visible.split(/\s+/u)) {
+      if (!word) continue
+      at = words.indexOf(word, at)
+      if (at < 0) return true
+      at++
+    }
+    return false
+  }
+
+  // An insertion next to a retained sibling may already belong to the
+  // replacement on the opposite side. Do not emit it a second time.
+  private ambiguousInsertion(at: number, start: number | undefined, matches: Map<number, number>,
+    gaps: Map<number, Value[]>): boolean {
+    return start === at && matches.has(at) && gaps.has(at + 1)
+  }
+
+  // Keep the longer gap in its authored order when the other replacement is
+  // a complete subsequence. Ordinary insertions still use ours-first ordering.
+  private sharedReplacement(at: number, base: Value[], single: boolean, ours: Map<number, Value[]>, theirs: Map<number, Value[]>): boolean {
+    const a = required(ours.get(at))
+    const b = required(theirs.get(at))
+    const [short, long] = a.length <= b.length ? [a, b] : [b, a]
+    if (short.length === long.length) return equal(short, long)
+    const source = required(base[at])
+    if (!single || !record(source) || source['type'] !== 'text') return false
+    const text = String(source['value'])
+    const wrapped = this.wraps?.original(base) !== base
+    if (!this.coversRun(text, this.visibleText(short), wrapped)) return false
+    let matched = 0
+    for (const item of long) {
+      if (equal(short[matched], item)) matched++
+      else if (this.possibleDeletion(item, text, wrapped)) return false
+    }
+    if (matched !== short.length) return false
+    if (a.length < b.length) ours.delete(at)
+    else theirs.delete(at)
+    return true
+  }
+
+  private replacementConflict(at: number, left: number | undefined, right: number | undefined,
+    base: Value[], single: boolean, ours: Map<number, Value[]>, theirs: Map<number, Value[]>): MergeConflictReason | undefined {
+    if (left === undefined || right === undefined) {
+      // A replacement starting at an earlier, surviving anchor may be
+      // followed by a common deletion. Only oppose edits at this boundary.
+      return (left ?? right) === at && this.lineBoundary(required(base[at])) ? 'delete-edit' : undefined
+    }
+    if (left !== right) return 'both-changed'
+    if (at === left && !this.sharedReplacement(left, base, single, ours, theirs)) return 'both-changed'
+    return undefined
+  }
+
   private conflictingGaps(path: string, base: Value[], oursMatches: Map<number, number>,
     theirsMatches: Map<number, number>, oursGaps: Map<number, Value[]>, theirsGaps: Map<number, Value[]>): boolean {
     if (this.insertionCollision(path, oursGaps, theirsGaps)) return true
-    if (!this.wraps || !oursGaps.size || !theirsGaps.size) return false
+    if (!this.wraps || (!oursGaps.size && !theirsGaps.size)) return false
     // Each insertion can replace a run of deleted siblings up to the next match.
     // Compare the runs even when they start at different gaps.
     let left: number | undefined
@@ -512,9 +638,16 @@ class MergePlanner {
     for (let at = 0; at < base.length; at++) {
       left = this.replacementStart(at, left, oursMatches, oursGaps)
       right = this.replacementStart(at, right, theirsMatches, theirsGaps)
-      if (left === undefined || right === undefined) continue
-      if (left === right && (at > left || equal(oursGaps.get(left), theirsGaps.get(right)))) continue
-      this.conflict(pointer(path, at), 'both-changed', base[at])
+      if (this.ambiguousInsertion(at, left, theirsMatches, theirsGaps) ||
+        this.ambiguousInsertion(at, right, oursMatches, oursGaps)) {
+        this.conflict(pointer(path, at), 'concurrent-sequence-edit', base[at])
+        return true
+      }
+      if (oursMatches.has(at) || theirsMatches.has(at)) continue
+      const single = at + 1 === base.length || (oursMatches.has(at + 1) && theirsMatches.has(at + 1))
+      const reason = this.replacementConflict(at, left, right, base, single, oursGaps, theirsGaps)
+      if (!reason) continue
+      this.conflict(pointer(path, at), reason, base[at])
       return true
     }
     return false
