@@ -46,7 +46,7 @@ export interface UpgradeResult {
 
 /**
  * Rewrites the Carve 0.1 document `source` into Carve 0.2 and checks the result against both engines. `records` name
- * the upgrade rows that applied; `check` is `pass` or `explained` when the HTML check succeeds. An explained U-439 loss at a rewritten quote boundary blocks CLI writes.
+ * the upgrade rows that applied; `check` is `pass` or `explained` when the HTML check succeeds. An explained U-439 loss at a rewritten attachment boundary blocks CLI writes.
  */
 export function upgrade(source: string, options?: UpgradeOptions): UpgradeResult {
   checkOptions(options, { edits: 'boolean', registeredExtensions: 'extension-names' })

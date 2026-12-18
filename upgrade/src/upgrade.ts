@@ -2,7 +2,7 @@ import { compareHtml, compareHtmlExact, dropOnlyItemParagraphs, keepImageParagra
 import { type Context, type Finding, makeContext, type Rule } from './context.ts'
 import { applyEdits, type Edit, offsetAfter, offsetBefore, selectEdits } from './edits.ts'
 import { ENGINE_01_VERSION, html01, html02, withUpgradeSession, type Node01 } from './engines.ts'
-import { ENTRIES, losesQuoteRun, needsPerson, recordOf, type ReportRecord } from './report.ts'
+import { ENTRIES, losesAttachedRun, needsPerson, recordOf, type ReportRecord } from './report.ts'
 import { rescuePlus } from './plus-rescue.ts'
 import { readWithoutPlusForms } from '../../src/plus.ts'
 import { escapePlusForms } from '../../src/plus-free.ts'
@@ -846,5 +846,5 @@ export function needsAttention(result: UpgradeResult): boolean {
 }
 
 export function canWriteUpgrade(result: UpgradeResult): boolean {
-  return result.check === 'pass' || (result.check === 'explained' && !losesQuoteRun(result.records))
+  return result.check === 'pass' || (result.check === 'explained' && !losesAttachedRun(result.records))
 }

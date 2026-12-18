@@ -13,6 +13,12 @@ describe('0.1 attachment boundaries', () => {
     expect(canWriteUpgrade(result)).toBe(true)
   })
 
+  it('refuses a lost run at a nested attachment that ends before the outer paragraph', () => {
+    const result = upgrade('> > +\n: ```\n> > q\n')
+    expect(result.check).toBe('explained')
+    expect(canWriteUpgrade(result)).toBe(false)
+  })
+
   it.each([
     ['> +\n: ```\n> q\n', '> : ```\n>\n> q\n', ['```']],
     ['> +\n: ````\n> q```\n', '> : ````\n>\n> q```\n', ['````', '```']],
