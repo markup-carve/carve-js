@@ -17,6 +17,7 @@ it('keeps deletions and shared replacements in either order', () => {
     ['a\nb *x* c\nd', '[a](u)\nb *x* c d', 'a\nB *x* c', '[a](u)\nB *x* c'],
     ['see one\ntwo', 'see [one](a)\ntwo', 'see [one](a)', 'see [one](a)'],
     ['= Title\n\nbody', '= Title', '= Updated', '= Updated'],
+    ['one\ntwo', 'one [two](a)', 'one [two](a) and more', 'one [two](a) and more'],
     ['one two', 'one [two](a)', 'one [two](a) and more', 'one [two](a) and more'],
   ] as const) {
     check(base, left, right, expected)
@@ -48,6 +49,9 @@ it('preserves both edits or reports delete-edit in 1,000 seeded triples', () => 
 it('does not absorb a deleted line or block into a shared replacement', () => {
   for (const [base, left, right] of [
     ['one\ntwo', 'one *new*', 'one *new*\nTWO'],
+    ['one\ntwo', 'one *new*', 'one *new* TWO'],
+    ['one\ntwo', 'one', 'one red *bold*'],
+    ['one\ntwo', 'one', 'one red'],
     ['= Title\n\nBody', '= New title', '= New title\n\nBody edited\n\nMore'],
   ] as const) {
     for (const [ours, theirs] of [[left, right], [right, left]] as const) {

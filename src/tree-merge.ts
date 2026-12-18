@@ -453,7 +453,7 @@ class MergePlanner {
     const folded = this.mergeArray(base, ours, theirs, path)
     if (this.conflicts.length === start) return folded
     const original = wraps.original(base)
-    if (original === base) return folded
+    if (original === base || (wraps.original(ours) === ours && wraps.original(theirs) === theirs)) return folded
     // Only a clean merge against actual base boundaries can supersede a conflict.
     const retry = new MergePlanner(wraps)
     const runs = new LineRuns(original)
@@ -553,6 +553,19 @@ class MergePlanner {
     return record(item) && (item['type'] === 'text' || item['type'] === 'soft_break')
   }
 
+  // Folding can hide a deleted line. Only trust a shared replacement at
+  // that level if its visible text accounts for the complete base run.
+  private visibleText(items: Value[]): string {
+    let text = ''
+    for (const item of items) {
+      if (!record(item)) continue
+      if (item['type'] === 'text') text += String(item['value'])
+      else if (item['type'] === 'soft_break') text += ' '
+      else if (Array.isArray(item['children'])) text += this.visibleText(item['children'])
+    }
+    return text
+  }
+
   // Keep the longer gap in its authored order when the other replacement is
   // a complete subsequence. Ordinary insertions still use ours-first ordering.
   private sharedReplacement(at: number, base: Value[], single: boolean, ours: Map<number, Value[]>, theirs: Map<number, Value[]>): boolean {
@@ -564,6 +577,7 @@ class MergePlanner {
     if (!single || !record(source) || source['type'] !== 'text') return false
     const text = String(source['value'])
     const wrapped = this.wraps?.original(base) !== base
+    if (wrapped && this.visibleText(short) !== text) return false
     let matched = 0
     for (const item of long) {
       if (equal(short[matched], item)) matched++
