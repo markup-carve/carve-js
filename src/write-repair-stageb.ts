@@ -665,6 +665,9 @@ function isBacktickSpan(node: Node): node is BacktickSpan {
 function narrowStageBLosses(w: Pick<Writer, 'lost'>,
   group: readonly Node[], losses: readonly [Node, string | null][]): [Node, string | null][] {
   const parents = new Map<Node, Node>()
+  // The comparison uses the document as the owner of the group (C2-W-124).
+  const root = losses.find(([node]) => node.type === 'document')?.[0]
+  if (root !== undefined) for (const block of group) parents.set(block, root)
   const pending = [...group]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     for (const child of childNodes(node)) {
