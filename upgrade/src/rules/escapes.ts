@@ -1,5 +1,5 @@
 // Contract 3: text that 0.1 left text and 0.2 reads as a construct.
-import { ancestor, quotesOf } from '../blocks.ts'
+import { ancestor, isInside, quotesOf } from '../blocks.ts'
 import { foldLabel } from '../../../src/ast-attributes.ts'
 import { change, type Context, type Visit } from '../context.ts'
 import { type Node01, probe02 } from '../engines.ts'
@@ -203,7 +203,8 @@ function literalReference(ctx: Context, link: Node01): void {
   let width = 1
   for (const run of source.matchAll(/`+/gu)) width = Math.max(width, run[0].length + 1)
   const ticks = '`'.repeat(width)
-  change(ctx, 'U-111', start, end, `!${ticks}${source}${ticks}`,
+  const gap = ctx.src[end] === '`' ? '{% %}' : ''
+  change(ctx, 'U-111', start, end, `!${ticks}${source}${ticks}${gap}`,
     'unresolved wrapped reference kept verbatim in a literal text span')
 }
 
@@ -226,7 +227,6 @@ function reference(ctx: Context, index: number, headings: Set<string>): void {
       'label that starts with a caret escaped, it would be a footnote reference in 0.2'
     )
   } else if (ref.includes('\n')) {
-    if (ctx.late) return literalReference(ctx, link)
     // C2-I-080: a label may wrap in 0.2.
     change(
       ctx,
@@ -418,19 +418,44 @@ function paragraphEscapes(ctx: Context, visit: Visit): void {
   rowAttribute(ctx, node)
 }
 
+function wrappedReference(node: Node01): boolean {
+  return node.type === 'link' && node.href === '' && typeof node.rawRef === 'string'
+    && typeof node.ref === 'string' && node.ref.includes('\n') && !node.ref.startsWith('^')
+}
+
+/** A separate retry keeps the ordinary escapes available when a different rule needed a late pass. */
+export function literalEscapes(ctx: Context): void {
+  collectEscapes(ctx, true)
+}
+
 export function escapes(ctx: Context): void {
+  collectEscapes(ctx, false)
+}
+
+function collectEscapes(ctx: Context, literal: boolean): void {
   const headings = headingTexts(ctx)
   for (let index = 0; index < ctx.visits.length; index++) {
     const visit = ctx.visits[index]!
     const node = visit.node
     if (node.pos === undefined) continue
-    if (node.type === 'link') reference(ctx, index, headings)
-    else if (node.type === 'heading') underHeading(ctx, visit)
-    else if (node.type === 'text') {
-      delimiterInBraces(ctx, visit)
-      if (!inDelimitedTable(ctx, visit)) flagRuns(ctx, node)
-    } else if (node.type === 'smart_punctuation') bracedEnDash(ctx, node)
-    else if (node.type === 'paragraph') paragraphEscapes(ctx, visit)
-    if (visit.parent !== null && SHORT_INDENT.has(node.type)) shortIndent(ctx, visit)
+    if (literal && wrappedReference(node)) {
+      literalReference(ctx, node)
+      while (index + 1 < ctx.visits.length && isInside(ctx.visits[index + 1]!, visit)) index++
+      continue
+    }
+    escapeNode(ctx, index, headings)
   }
+}
+
+function escapeNode(ctx: Context, index: number, headings: Set<string>): void {
+  const visit = ctx.visits[index]!
+  const node = visit.node
+  if (node.type === 'link') reference(ctx, index, headings)
+  else if (node.type === 'heading') underHeading(ctx, visit)
+  else if (node.type === 'text') {
+    delimiterInBraces(ctx, visit)
+    if (!inDelimitedTable(ctx, visit)) flagRuns(ctx, node)
+  } else if (node.type === 'smart_punctuation') bracedEnDash(ctx, node)
+  else if (node.type === 'paragraph') paragraphEscapes(ctx, visit)
+  if (visit.parent !== null && SHORT_INDENT.has(node.type)) shortIndent(ctx, visit)
 }

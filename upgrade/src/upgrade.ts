@@ -620,6 +620,7 @@ function lateHosts(input: string, parsed: Context): boolean[] {
     definitions,
     true,
     types.has('definition_list'), parsed.doc.footnoteDefPos !== undefined,
+    types.has('link') && input.includes(']['),
   ]
 }
 

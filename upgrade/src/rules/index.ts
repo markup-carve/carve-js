@@ -11,7 +11,7 @@ import {
 import {
   abbreviationContinuation, definitions, definitionsAtTop, definitionsKept, definitionsKeptAfter, definitionsNested
 } from './definitions.ts'
-import { escapes } from './escapes.ts'
+import { escapes, literalEscapes } from './escapes.ts'
 import { extensionSuffixes } from './extension-suffix.ts'
 import { fences } from './fences.ts'
 import { inline, inlineBraced, unclosedRuns } from './inline.ts'
@@ -80,6 +80,7 @@ export const LATE_VARIANTS: readonly (readonly Rule[])[] = [
   REPAIRS,
   [...RULES, ...LATE_RULES, termDescriptionMarks],
   [...RULES.filter((rule) => rule !== definitions), noteBoundaries],
+  [...RULES.map((rule) => rule === escapes ? literalEscapes : rule), ...LATE_RULES],
 ]
 
 /** The repairs variant, which a fused comment block opener tries first. */
