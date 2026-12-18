@@ -126,7 +126,10 @@ export function attachedFenceEnd(ctx: Context, visit: Visit, column: number, pre
   const last = lastLine(pos)
   if (last === pos.endLine || refusedCloserRun(ctx, node) > 0) return last
   if (!followingFence(visit, pos.endLine)) return pos.endLine
-  const run = /^`{3,}/u.exec(ctx.src.slice(pos.startOffset, lineEnd(ctx.lines, pos.startLine)))?.[0]
+  const openerEnd = lineEnd(ctx.lines, pos.startLine)
+  const run = ctx.src.startsWith('~~~', pos.startOffset)
+    ? tildeReplacement(ctx, openerEnd, pos.endOffset)
+    : /^`{3,}/u.exec(ctx.src.slice(pos.startOffset, openerEnd))?.[0]
   if (run !== undefined && pos.startLine + bodyLines(node) === last && pos.endOffset < ctx.src.length) {
     const at = lineEnd(ctx.lines, last)
     change(ctx, 'U-014', at, at, '\n' + prefix + ' '.repeat(column) + run,
@@ -192,6 +195,10 @@ function closedAtEnd(node: Node01): boolean {
   return last === undefined || last.endLine < endLine
 }
 
+function tildeReplacement(ctx: Context, openerEnd: number, end: number): string {
+  return '`'.repeat(Math.max(3, longestRun(ctx.src.slice(openerEnd, end), BACKTICK) + 1))
+}
+
 /**
  * U-116: 0.2 has no tilde fence (C2-B-108). The opener and the closer become a backtick run longer
  * than every backtick run in the body; an info string with a backtick has no backtick fence (C2-B-118).
@@ -206,10 +213,10 @@ function tildeFence(ctx: Context, node: Node01): void {
     note(ctx, 'U-116', startLine, 'tilde fence left as it is: no backtick fence carries an info string with a backtick')
     return
   }
-  const run = '`'.repeat(Math.max(3, longestRun(ctx.src.slice(openerEnd, end), BACKTICK) + 1))
+  const run = tildeReplacement(ctx, openerEnd, end)
   const message = 'tilde fence written as a backtick fence'
   change(ctx, 'U-116', start, start + length, run, message)
-  if (!closedAtEnd(node)) return
+  if (!closedAtEnd(node) || lastLine(node.pos!) !== endLine) return
   const text = lineText(ctx.lines, endLine)
   const inner = insideQuotes(text)
   const closer = text.length - inner.length + indentOf(inner)

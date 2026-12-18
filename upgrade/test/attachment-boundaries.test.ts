@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { carveToHtml } from '../../build/engine-0.1/index.js'
 import { render } from '../../src/index.ts'
-import { canWriteUpgrade, upgrade } from '../src/index.ts'
+import { canWriteUpgrade } from '../src/index.ts'
+import { previewUpgrade as upgrade } from '../src/preview.ts'
 
 describe('0.1 attachment boundaries', () => {
   it('1031 closes the item fence before moving the parent opener to column zero', () => {
@@ -13,10 +14,24 @@ describe('0.1 attachment boundaries', () => {
     expect(canWriteUpgrade(result)).toBe(true)
   })
 
-  it('refuses a lost run at a nested attachment that ends before the outer paragraph', () => {
-    const result = upgrade('> > +\n: ```\n> > q\n')
+  it('uses the converted tilde opener for the new closer', () => {
+    const source = '- p\n+\n~~~js\na\n\n ~~~\n  zq\n'
+    const result = upgrade(source)
+    expect(result.check).toBe('pass')
+    expect(render(result.output)).toBe(carveToHtml(source))
+  })
+
+  it('leaves a later quote with a closed span alone', () => {
+    const sibling = '\n> more `ok`\n> here\n'
+    const result = upgrade('> +\n: ```\n> q\n' + sibling)
+    expect(result.output).toBe('> : ```\n>\n> q\n' + sibling)
     expect(result.check).toBe('explained')
     expect(canWriteUpgrade(result)).toBe(false)
+  })
+
+  it('keeps an unrelated table difference out of the explanation', () => {
+    const source = '> +\n: ```\n> q\n\n{valigns=top,bottom widths=40}\n| a | b | c |'
+    expect(upgrade(source).check).toBe('mismatch')
   })
 
   it.each([

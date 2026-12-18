@@ -13,7 +13,6 @@ import {
   insideQuotes,
   isBlankInQuotes,
   isGap,
-  lastLine,
   quoteDepth,
   removeAttribute
 } from './lines.ts'
@@ -238,12 +237,6 @@ function plusFirstInQuote(ctx: Context, visit: Visit): void {
     return
   }
   if (first.pos === undefined || first.pos.startLine !== line + 1 || first.type !== 'paragraph') return
-  const next = quote.children?.[1]
-  if (next?.type === 'paragraph' && next.pos?.startLine === lastLine(first.pos) + 1) {
-    const at = lineStart(ctx.lines, next.pos.startLine)
-    change(ctx, 'U-125', at, at, text.slice(0, text.lastIndexOf('>') + 1) + '\n',
-      'a marked blank keeps the following quote paragraph separate')
-  }
   change(
     ctx,
     'U-017',
