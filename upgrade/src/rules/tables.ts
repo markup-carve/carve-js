@@ -205,7 +205,11 @@ function coveredCell(ctx: Context, row: Node01, column: number, span: Node01, me
 function escapedLastPipe(ctx: Context, row: Node01): void {
   const end = trimmedEnd(ctx, row.pos!.endLine)
   if (!ctx.src.startsWith('\\|', end - 2) || ctx.src[end - 3] === '\\') return
-  change(ctx, 'U-057', end, end, ' |', 'row closed with a pipe after its escaped pipe')
+  // The old cell boundary can implicitly close code. Close it before the new separator (C2-I-015).
+  const last = cellsOf(row).at(-1)?.children?.at(-1)
+  const closer = last?.type === 'code' && last.pos?.endOffset === end
+    ? /^`+/u.exec(ctx.src.slice(last.pos.startOffset, end))?.[0] ?? '' : ''
+  change(ctx, 'U-057', end, end, closer + ' |', 'row closed with a pipe after its escaped pipe')
 }
 
 function keyValue(node: Node01, key: string): string | undefined {

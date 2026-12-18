@@ -194,9 +194,15 @@ function emptyFirst(ctx: Context, host: Visit, from: number, text: string): void
   change(ctx, 'U-017', lineStart(ctx.lines, line + 1), lineStart(ctx.lines, line + 1), `${marks}\n`, message)
 }
 
+/** C2-B-244: moving a whole column-zero quote leaves no continuation lines to reindent. Its caption stays in the item. */
+function singleLineQuote(first: Node01): boolean {
+  const quote = first.type === 'figure' ? first.target : first
+  return quote?.type === 'block_quote' && quote.pos?.startColumn === 1 && quote.pos.startLine === quote.pos.endLine
+}
+
 /**
  * U-017: an item may start with any block on its marker line (C2-B-057), so the `+` after the
- * marker goes. A paragraph joins the marker line from any column; another block only from the
+ * marker goes. A paragraph joins from any column, a single-line quote also from column zero. Other blocks join from the
  * content column, where its later lines already stand.
  */
 function plusFirst(ctx: Context, visit: Visit): void {
@@ -212,7 +218,7 @@ function plusFirst(ctx: Context, visit: Visit): void {
   }
   if (first.pos === undefined || first.pos.startLine !== line + 1) return
   const column = markerEnd + 1 - lineStart(ctx.lines, line)
-  if (first.type !== 'paragraph' && first.pos.startColumn - 1 !== column) return
+  if (first.type !== 'paragraph' && first.pos.startColumn - 1 !== column && !singleLineQuote(first)) return
   change(
     ctx,
     'U-017',
