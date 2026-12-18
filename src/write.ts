@@ -596,11 +596,12 @@ function bareDashAfterLiteralLabel(document: DocumentNode, output: WriteOutput):
 }
 
 /** Copy only AST slots. Opaque data and attributes keep their original values and getters. */
-function copyOccurrences(document: DocumentNode): DocumentNode {
+export function copyOccurrences(document: DocumentNode, copyText = false): DocumentNode {
   const copied = new WeakMap<object, SlotContainer>()
   function visit<T extends Node>(node: T): T {
     // Other writer rules, such as hyphen runs, rely on shared text retaining its identity.
-    if (node.type === 'text' && !node.value.startsWith('^') && node.metadata === undefined && !Object.isFrozen(node)) return node
+    if (!copyText && node.type === 'text' && !node.value.startsWith('^') && node.metadata === undefined &&
+      !Object.isFrozen(node)) return node
     const copy = { ...node }
     const rule = RULES.get(node.type)
     if (rule !== undefined && isRecord(node)) {

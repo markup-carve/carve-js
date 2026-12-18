@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
+import { type DocumentNode, parse, writeWithDiagnostics } from '../src/index.ts'
 
 it.each(['a\n%% c\nb', 'a\nb', 'a\n\nb'])('reports only the missing stanza code for %j', value => {
   const html = `<div class="line-block" data-carve-line-block=""><p><code>${value}</code></p></div>`
@@ -8,4 +9,42 @@ it.each(['a\n%% c\nb', 'a\nb', 'a\n\nb'])('reports only the missing stanza code 
   expect(result.diagnostics).toEqual([expect.objectContaining({
     code: 'structure-unspellable', path: '/children/0/children/0/children/0',
   })])
+})
+
+it.each([':::', ' ::::', '%%%'])('keeps a stanza fence %j from consuming following content', fence => {
+  const html = `<div class="line-block" data-carve-line-block=""><p><code>a\n${fence}\nb</code></p></div><p>outside</p>`
+  const result = importDocument(html, { from: 'html' })
+  expect(parse(result.source).children.map(node => node.type)).toEqual(['line_block', 'paragraph'])
+})
+
+it('does not report displaced stanza lines that survive the code loss', () => {
+  const html = '<div class="line-block" data-carve-line-block=""><p><code>a\n%% c\nb</code><br>after</p></div>'
+  const result = importDocument(html, { from: 'html' })
+  expect(result.diagnostics.map(entry => entry.path)).toEqual(['/children/0/children/0/children/0'])
+})
+
+it('does not enter an omitted image description on a stanza line', () => {
+  const result = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [
+    { type: 'line_block', children: [{ type: 'line', children: [
+      { type: 'image', src: 'u', alt: 'x', longDescription: [
+        { type: 'paragraph', children: [{ type: 'code', value: 'a\nb' }] },
+      ] },
+    ] }] },
+  ] })
+  expect(result.diagnostics.map(entry => entry.path)).toEqual(['/children/0/children/0/children/0/longDescription'])
+})
+
+it('probes proxy and inherited stanza children without changing the original', () => {
+  class SuppliedDocument {
+    readonly type = 'document'
+    readonly astVersion = '3.0'
+    get children(): DocumentNode['children'] {
+      return [{ type: 'line_block', children: [{ type: 'line', children: [{ type: 'code', value: 'a\nb' }] }] }]
+    }
+  }
+  const doc = new SuppliedDocument()
+  for (const tree of [doc, new Proxy(doc, {})]) {
+    const result = writeWithDiagnostics(tree)
+    expect(result.diagnostics.map(entry => entry.path)).toEqual(['/children/0/children/0/children/0'])
+  }
 })

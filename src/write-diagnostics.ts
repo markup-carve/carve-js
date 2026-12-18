@@ -1,8 +1,9 @@
 // Attribute source losses to the written tree.
 import {
-  nodeAt, onlyLineFeedLeaf, writeWithDiagnostics, rootMetadataLosses, type WriterStats, type LossBudget,
+  copyOccurrences, nodeAt, onlyLineFeedLeaf, writeWithDiagnostics, rootMetadataLosses, type WriterStats, type LossBudget,
 } from './write.ts'
 import { childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { crossesLineBoundary, shortenProbeText, survivingLines } from './write-stanza-loss.ts'
 import { treesEqual } from './ast-json.ts'
 import {
   addFinding, byPlaces, type Diagnostic, type FindingOrder, type FindingPlace, type Frame, inDocumentOrder,
@@ -82,16 +83,6 @@ function writtenAt(w: DiagnosticWriter, frame: Frame): boolean {
   return true
 }
 
-/** C2-A-069: each stanza line has its own inline children, so even one break ends code. */
-function crossesLineBoundary(frame: Frame): boolean {
-  const node = frame.node
-  if (node.type !== 'code' || !node.value.includes('\n')) return false
-  for (let at = frame.above; at !== null; at = at.above) {
-    if (at.node.type === 'line') return true
-  }
-  return false
-}
-
 function interruptedVerbatimLeaves(document: DocumentNode, w: DiagnosticWriter, order: FindingOrder): Diagnostic[] {
   const leaves: Diagnostic[] = []
   walkPlaces(document, (frame, ordinal) => {
@@ -119,27 +110,13 @@ function ancestorPaths(entries: readonly Diagnostic[]): Set<string> {
   return ancestors
 }
 
-/** Plain ASCII words cannot open markup; their edges alone decide the shape of the probe's neighbors. */
-function shortenProbeText(document: DocumentNode): void {
-  const pending: Node[] = [document]
-  while (pending.length > 0) {
-    const node = pending.pop()!
-    if (node.type === 'text' && node.value.length > 256 && /^[A-Za-z0-9 ]+$/u.test(node.value) &&
-      Object.keys(node).every(key => ['type', 'value', 'pos'].includes(key))) {
-      node.value = node.value.slice(0, 32) + node.value.slice(-32)
-    }
-    if (node.type === 'include') continue
-    for (const child of childNodes(node)) pending.push(child)
-  }
-}
-
 /** C2-W-124: a wrapper's mismatch is due to the unspellable leaf if it vanishes when that leaf reads back. */
 function reattributeInterruptedLeaves(document: DocumentNode, w: DiagnosticWriter, diagnostics: Diagnostic[],
-  order: FindingOrder): Diagnostic[] {
+  order: FindingOrder, source: string): Diagnostic[] {
   if (diagnostics.length === 0) return diagnostics
   const located = interruptedVerbatimLeaves(document, w, order)
   if (located.length === 0) return diagnostics
-  const control = structuredClone(document)
+  const control = copyOccurrences(document, true)
   for (const entry of located) {
     const leaf = nodeAt(control, entry.path ?? '')
     if (leaf !== null && 'value' in leaf) (leaf as { value: string }).value = 'x'
@@ -150,7 +127,9 @@ function reattributeInterruptedLeaves(document: DocumentNode, w: DiagnosticWrite
   const ancestors = ancestorPaths(located)
   const controlStructural = new Set(controlLosses.filter(entry => entry.code === 'structure-unspellable')
     .map(entry => entry.path ?? ''))
+  const survived = survivingLines(document, w, source, ancestors)
   const kept = diagnostics.filter(entry => {
+    if (survived(entry.path)) return false
     if (entry.code === 'field-unspellable' && entry.path?.endsWith('/value') === true &&
       leafPaths.has(entry.path.slice(0, -6))) return false
     return entry.code !== 'structure-unspellable' || controlStructural.has(entry.path ?? '') ||
@@ -397,7 +376,7 @@ export function writerDiagnostics(document: DocumentNode, w: DiagnosticWriter, s
   const order: FindingOrder = new Map()
   const diagnostics = markerFieldLosses(document, w, locatedLosses(document, w, order), order)
   const complete = check ? completeEmptyCodeLosses(document, w, source, diagnostics, order) : diagnostics
-  return inDocumentOrder(document, check ? reattributeInterruptedLeaves(document, w, complete, order) : complete, order)
+  return inDocumentOrder(document, check ? reattributeInterruptedLeaves(document, w, complete, order, source) : complete, order)
 }
 
 /** Reconcile the original code siblings with the nodes their emitted source reads back. */
