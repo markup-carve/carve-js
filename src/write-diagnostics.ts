@@ -127,9 +127,11 @@ function reattributeInterruptedLeaves(document: DocumentNode, w: DiagnosticWrite
   const ancestors = ancestorPaths(located)
   const controlStructural = new Set(controlLosses.filter(entry => entry.code === 'structure-unspellable')
     .map(entry => entry.path ?? ''))
+  const independent = new Set(controlLosses.map(entry => entry.path))
   const survived = survivingLines(document, w, source, ancestors)
   const kept = diagnostics.filter(entry => {
-    if (survived(entry.path)) return false
+    if ((entry.code === 'field-unspellable' || entry.code === 'structure-unspellable') &&
+      !independent.has(entry.path) && survived(entry.path)) return false
     if (entry.code === 'field-unspellable' && entry.path?.endsWith('/value') === true &&
       leafPaths.has(entry.path.slice(0, -6))) return false
     return entry.code !== 'structure-unspellable' || controlStructural.has(entry.path ?? '') ||

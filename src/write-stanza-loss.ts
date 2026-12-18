@@ -1,7 +1,7 @@
-import { childNodes, type DocumentNode, type Node } from './ast.ts'
+import { childNodes, type DocumentNode, type LineBlockNode, type Node } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
 import type { Frame } from './diagnostics.ts'
-import { nodeAt } from './write.ts'
+import { nodeAtPointer as nodeAt } from './annotation-text.ts'
 import { parseWritten } from './write-readback.ts'
 import type { ReadbackWriter } from './write-state.ts'
 
@@ -12,12 +12,35 @@ export function crossesLineBoundary(frame: Frame): boolean {
   if (/\n[ \t]*(?:%{3,}|:{3,}[ \t]*\r?\n)/u.test(node.value)) return false
   for (let at = frame; at.above !== null; at = at.above) {
     if (!at.step.startsWith('children/') && !at.step.startsWith('fallback/')) return false
-    if (at.above.node.type === 'line') return true
+    if (at.above.node.type === 'line') return stanzaIsWritten(at.above)
   }
   return false
 }
 
-/** A broken span displaces later lines. Only discard losses for a matching readback suffix. */
+function stanzaIsWritten(line: Frame): boolean {
+  for (let at = line.above; at !== null; at = at.above) {
+    if (at.node.type === 'caption' || at.node.type === 'table_cell' || at.step.startsWith('longDescription/')) return false
+  }
+  return true
+}
+
+function matchDisplacedLines(path: string, block: LineBlockNode, actual: LineBlockNode,
+  ancestors: ReadonlySet<string>, intact: Set<string>): void {
+  let cursor = 0
+  for (const [at, line] of block.children.entries()) {
+    const key = `${path}/children/${at}`
+    if (ancestors.has(key)) {
+      cursor++
+      continue
+    }
+    while (cursor < actual.children.length && !treesEqual(line, actual.children[cursor]!)) cursor++
+    if (cursor === actual.children.length) break
+    if (cursor > at) intact.add(key)
+    cursor++
+  }
+}
+
+/** Displaced lines still read back in order, even between two interrupted spans. */
 export function survivingLines(document: DocumentNode, w: ReadbackWriter, source: string,
   ancestors: ReadonlySet<string>): (path: string | undefined) => boolean {
   const intact = new Set<string>()
@@ -28,11 +51,7 @@ export function survivingLines(document: DocumentNode, w: ReadbackWriter, source
     parsed ??= parseWritten(w, source)
     const actual = nodeAt(parsed, path)
     if (actual?.type !== 'line_block' || actual.children.length <= block.children.length) continue
-    let end = actual.children.length
-    for (let at = block.children.length - 1; at >= 0; at--) {
-      if (!treesEqual(block.children[at]!, actual.children[--end]!)) break
-      intact.add(`${path}/children/${at}`)
-    }
+    matchDisplacedLines(path, block, actual, ancestors, intact)
   }
   return path => {
     if (intact.size === 0 || path === undefined) return false
