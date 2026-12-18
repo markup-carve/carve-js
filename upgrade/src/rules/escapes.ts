@@ -2,7 +2,7 @@
 import { ancestor, isInside, quotesOf } from '../blocks.ts'
 import { foldLabel } from '../../../src/ast-attributes.ts'
 import { change, type Context, type Visit } from '../context.ts'
-import { type Node01, probe02 } from '../engines.ts'
+import { type Node01, type Pos, probe02 } from '../engines.ts'
 import { indentOf, isBlank, lineEnd, lineStart, lineText } from '../source.ts'
 import { quotePrefix } from './blank-lines.ts'
 import { QUOTED_COLON_TAG } from './replay-fallbacks.ts'
@@ -197,8 +197,8 @@ function markupInside(ctx: Context, link: Node01, escaped = false): void {
 }
 
 /** C2-I-018 keeps both bracket pairs opaque, including abbreviation keys that a backslash cannot escape. */
-function literalReference(ctx: Context, link: Node01): void {
-  const { startOffset: start, endOffset: end } = link.pos!
+function literalReference(ctx: Context, pos: Pos): void {
+  const { startOffset: start, endOffset: end } = pos
   const source = ctx.src.slice(start, end)
   let width = 1
   for (const run of source.matchAll(/`+/gu)) width = Math.max(width, run[0].length + 1)
@@ -209,7 +209,7 @@ function literalReference(ctx: Context, link: Node01): void {
 }
 
 function wrappedReference(node: Node01): boolean {
-  return node.type === 'link' && node.href === '' && node.pos !== undefined && typeof node.rawRef === 'string'
+  return node.type === 'link' && node.href === '' && typeof node.rawRef === 'string'
     && typeof node.ref === 'string' && node.ref.includes('\n') && !node.ref.startsWith('^')
 }
 
@@ -217,15 +217,17 @@ function wrappedReference(node: Node01): boolean {
 export function literalEscapes(ctx: Context): void {
   const headings = headingTexts(ctx)
   const visible: Visit[] = []
-  for (let index = 0; index < ctx.visits.length; index++) {
-    const visit = ctx.visits[index]!
-    if (!wrappedReference(visit.node)) {
+  let protectedLink: Visit | undefined
+  for (const [index, visit] of ctx.visits.entries()) {
+    if (protectedLink !== undefined && isInside(visit, protectedLink)) continue
+    protectedLink = undefined
+    if (visit.node.pos === undefined || !wrappedReference(visit.node)) {
       visible.push(visit)
       continue
     }
     // A collapsed reference may already link to a heading even with an empty href.
-    if (isUnresolved(ctx, index, headings)) literalReference(ctx, visit.node)
-    while (index + 1 < ctx.visits.length && isInside(ctx.visits[index + 1]!, visit)) index++
+    if (isUnresolved(ctx, index, headings)) literalReference(ctx, visit.node.pos)
+    protectedLink = visit
   }
   ctx.visits = visible
 }
