@@ -13,6 +13,13 @@ describe('U-111 keeps failed wrapped references verbatim', () => {
     ['887, collapsed abbreviation', '*[y]: z\n\n[*x*\ny][]\n', '*[y]: z\n\n!`[*x*\ny][]`\n'],
     ['887, explicit abbreviation', '*[y]: z\n\n[x][y\nq]\n', '*[y]: z\n\n!`[x][y\nq]`\n'],
     ['adjacent code', '*[y]: z\n\n[--option][y\nq]`z`\n', '*[y]: z\n\n!`[--option][y\nq]`{% %}`z`\n'],
+    ['quote continuation', '*[y]: z\n\n> a\n+\n[x][y\nq]\n', '*[y]: z\n\n> a\n>\n> !`[x][y\n> q]`\n'],
+    ['comment', '*[y]: z\n\n[a %% c][y\nq]\n', '*[y]: z\n\n!`[a %% c][y\nq]`\n'],
+    [
+      'heading link beside a failed reference',
+      '# a b\n\n[a\nb][]\n\n*[y]: z\n\n[x][y\nq]\n',
+      '# a b\n\n[a\nb][]\n\n*[y]: z\n\n!`[x][y\nq]`\n',
+    ],
     ['quoted code', '*[y]: z\n\n> [`x`][y\n> q]\n', '*[y]: z\n\n> !``[`x`][y\n> q]``\n'],
   ])('%s', (_name, source, output) => {
     const result = upgrade(source)

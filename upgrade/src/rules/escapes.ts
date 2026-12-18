@@ -7,7 +7,7 @@ import { indentOf, isBlank, lineEnd, lineStart, lineText } from '../source.ts'
 import { quotePrefix } from './blank-lines.ts'
 import { QUOTED_COLON_TAG } from './replay-fallbacks.ts'
 import { insideQuotes, isGap, trimmedEnd } from './lines.ts'
-import { headingTexts, plainText } from './references.ts'
+import { headingTexts, isUnresolved, plainText } from './references.ts'
 
 const EQUALS = 0x3d
 const HEADING_MAX = 6
@@ -204,8 +204,30 @@ function literalReference(ctx: Context, link: Node01): void {
   for (const run of source.matchAll(/`+/gu)) width = Math.max(width, run[0].length + 1)
   const ticks = '`'.repeat(width)
   const gap = ctx.src[end] === '`' ? '{% %}' : ''
-  change(ctx, 'U-111', start, end, `!${ticks}${source}${ticks}${gap}`,
-    'unresolved wrapped reference kept verbatim in a literal text span')
+  change(ctx, 'U-111', start, start, `!${ticks}`, 'unresolved wrapped reference opened as literal text')
+  change(ctx, 'U-111', end, end, ticks + gap, 'literal text closed after the wrapped reference')
+}
+
+function wrappedReference(node: Node01): boolean {
+  return node.type === 'link' && node.href === '' && node.pos !== undefined && typeof node.rawRef === 'string'
+    && typeof node.ref === 'string' && node.ref.includes('\n') && !node.ref.startsWith('^')
+}
+
+/** Hide the reference subtree from inline rules on this retry only. Block edits still reach its lines. */
+export function literalEscapes(ctx: Context): void {
+  const headings = headingTexts(ctx)
+  const visible: Visit[] = []
+  for (let index = 0; index < ctx.visits.length; index++) {
+    const visit = ctx.visits[index]!
+    if (!wrappedReference(visit.node)) {
+      visible.push(visit)
+      continue
+    }
+    // A collapsed reference may already link to a heading even with an empty href.
+    if (isUnresolved(ctx, index, headings)) literalReference(ctx, visit.node)
+    while (index + 1 < ctx.visits.length && isInside(ctx.visits[index + 1]!, visit)) index++
+  }
+  ctx.visits = visible
 }
 
 /** U-110 to U-113: references 0.1 left text and 0.2 resolves or renders. */
@@ -418,44 +440,19 @@ function paragraphEscapes(ctx: Context, visit: Visit): void {
   rowAttribute(ctx, node)
 }
 
-function wrappedReference(node: Node01): boolean {
-  return node.type === 'link' && node.href === '' && typeof node.rawRef === 'string'
-    && typeof node.ref === 'string' && node.ref.includes('\n') && !node.ref.startsWith('^')
-}
-
-/** A separate retry keeps the ordinary escapes available when a different rule needed a late pass. */
-export function literalEscapes(ctx: Context): void {
-  collectEscapes(ctx, true)
-}
-
 export function escapes(ctx: Context): void {
-  collectEscapes(ctx, false)
-}
-
-function collectEscapes(ctx: Context, literal: boolean): void {
   const headings = headingTexts(ctx)
   for (let index = 0; index < ctx.visits.length; index++) {
     const visit = ctx.visits[index]!
     const node = visit.node
     if (node.pos === undefined) continue
-    if (literal && wrappedReference(node)) {
-      literalReference(ctx, node)
-      while (index + 1 < ctx.visits.length && isInside(ctx.visits[index + 1]!, visit)) index++
-      continue
-    }
-    escapeNode(ctx, index, headings)
+    if (node.type === 'link') reference(ctx, index, headings)
+    else if (node.type === 'heading') underHeading(ctx, visit)
+    else if (node.type === 'text') {
+      delimiterInBraces(ctx, visit)
+      if (!inDelimitedTable(ctx, visit)) flagRuns(ctx, node)
+    } else if (node.type === 'smart_punctuation') bracedEnDash(ctx, node)
+    else if (node.type === 'paragraph') paragraphEscapes(ctx, visit)
+    if (visit.parent !== null && SHORT_INDENT.has(node.type)) shortIndent(ctx, visit)
   }
-}
-
-function escapeNode(ctx: Context, index: number, headings: Set<string>): void {
-  const visit = ctx.visits[index]!
-  const node = visit.node
-  if (node.type === 'link') reference(ctx, index, headings)
-  else if (node.type === 'heading') underHeading(ctx, visit)
-  else if (node.type === 'text') {
-    delimiterInBraces(ctx, visit)
-    if (!inDelimitedTable(ctx, visit)) flagRuns(ctx, node)
-  } else if (node.type === 'smart_punctuation') bracedEnDash(ctx, node)
-  else if (node.type === 'paragraph') paragraphEscapes(ctx, visit)
-  if (visit.parent !== null && SHORT_INDENT.has(node.type)) shortIndent(ctx, visit)
 }
