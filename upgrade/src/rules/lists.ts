@@ -1,7 +1,7 @@
 // Contract 2.2: lists. `+` lines, tightness, marker columns, marker spellings and task boundaries.
 import { ancestor, isContainer, isInside, quotesOf } from '../blocks.ts'
 import { change, type Context, note, noteRange, type Visit } from '../context.ts'
-import { type Node01, orderedLists02 } from '../engines.ts'
+import { type Node01, orderedLists02, type Pos } from '../engines.ts'
 import { indentOf, isBlank, lineEnd, lineStart, lineText } from '../source.ts'
 import { quotePrefix } from './blank-lines.ts'
 import { attachedFenceEnd } from './fences.ts'
@@ -13,6 +13,7 @@ import {
   insideQuotes,
   isBlankInQuotes,
   isGap,
+  lastLine,
   quoteDepth,
   removeAttribute
 } from './lines.ts'
@@ -195,8 +196,7 @@ function emptyFirst(ctx: Context, host: Visit, from: number, text: string): void
 }
 
 /** Move a flush-left caption and its continuation together, preserving their relative indentation. */
-function indentQuoteCaption(ctx: Context, figure: Node01, column: number): void {
-  const pos = figure.pos!
+function indentQuoteCaption(ctx: Context, pos: Pos, column: number): void {
   const first = pos.startLine + 1
   const missing = column - indentOf(lineText(ctx.lines, first))
   indentLines(ctx, 'U-017', first, lastLine(pos), missing, 'quote caption moved to the item content column')
@@ -229,7 +229,7 @@ function plusFirst(ctx: Context, visit: Visit): void {
   const column = markerEnd + 1 - lineStart(ctx.lines, line)
   if (first.type !== 'paragraph' && first.pos.startColumn - 1 !== column) {
     if (!singleLineQuote(first)) return
-    if (first.type === 'figure') indentQuoteCaption(ctx, first, column)
+    if (first.type === 'figure') indentQuoteCaption(ctx, first.pos, column)
   }
   change(
     ctx,
