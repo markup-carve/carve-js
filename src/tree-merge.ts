@@ -110,7 +110,7 @@ function omittedNodeField(key: string, value: Fields, results: readonly ResultFi
 
 /** Git compares the same authored fields as merge, with paragraph wrapping folded into text. */
 export function gitDocument(tree: DocumentNode): DocumentNode {
-  return decodeTree(JSON.stringify(semantic(JSON.parse(encodeTree(tree)) as Value, true, [], true)))
+  return decodeTree(JSON.stringify(semantic(JSON.parse(encodeTree(tree)) as Value, true, [], new GitWraps())))
 }
 
 function foldProse(items: Value[]): void {
@@ -123,10 +123,33 @@ function foldProse(items: Value[]): void {
   }
 }
 
-function semantic(value: Value, node: boolean, paths: readonly string[] = [], foldWraps = false): Value {
+/** Keep the original siblings attached to their folded sequence, even across block moves. */
+class GitWraps {
+  private readonly originals = new WeakMap<Value[], { items: Value[], breaks: number }>()
+
+  fold(items: Value[]): Value[] {
+    const breaks = items.filter(item => record(item) && item['type'] === 'soft_break').length
+    if (!breaks) return coalescedTexts(items)
+    const folded = items.slice()
+    foldProse(folded)
+    const result = coalescedTexts(folded)
+    this.originals.set(result, { items, breaks })
+    return result
+  }
+
+  aligned(base: Value[], ours: Value[], theirs: Value[]): [Value[], Value[], Value[]] | undefined {
+    const b = this.originals.get(base)
+    const o = this.originals.get(ours)
+    const t = this.originals.get(theirs)
+    if (!b || b.breaks !== o?.breaks || b.breaks !== t?.breaks) return undefined
+    return [b.items, o.items, t.items]
+  }
+}
+
+function semantic(value: Value, node: boolean, paths: readonly string[] = [], wraps?: GitWraps): Value {
   if (Array.isArray(value)) {
-    const items = value.map((item) => semantic(item, node, paths, foldWraps))
-    if (node && foldWraps) foldProse(items)
+    const items = value.map((item) => semantic(item, node, paths, wraps))
+    if (node && wraps) return wraps.fold(items)
     return node ? coalescedTexts(items) : items
   }
   if (!record(value)) return value
@@ -137,7 +160,7 @@ function semantic(value: Value, node: boolean, paths: readonly string[] = [], fo
   for (const [key, child] of Object.entries(value)) {
     if (node && omittedNodeField(key, value, results)) continue
     const slot = slotPath(slots, key)
-    copy[key] = semantic(child, slot.node, slot.nested, foldWraps)
+    copy[key] = semantic(child, slot.node, slot.nested, wraps)
   }
   return copy
 }
@@ -373,6 +396,14 @@ function insertedIdentities(gaps: Map<number, Value[]>): Map<string, { gap: numb
 /** Own conflict collection and the recursive merge walk. */
 class MergePlanner {
   readonly conflicts: MergeConflict[] = []
+  private readonly wraps: GitWraps | undefined
+
+  constructor(wraps?: GitWraps) { this.wraps = wraps }
+
+  private mergeSequence(base: Value[], ours: Value[], theirs: Value[], path: string): Value[] {
+    const aligned = this.wraps?.aligned(base, ours, theirs)
+    return aligned ? this.mergeArray(...aligned, path) : this.mergeArray(base, ours, theirs, path)
+  }
 
   private conflict(path: string, reason: MergeConflictReason, base: Value | undefined,
     oursPath?: string, theirsPath?: string): void {
@@ -444,6 +475,19 @@ class MergePlanner {
     return displaced.size > 0
   }
 
+  private conflictingGaps(path: string, base: Value[], oursMatches: Map<number, number>,
+    theirsMatches: Map<number, number>, oursGaps: Map<number, Value[]>, theirsGaps: Map<number, Value[]>): boolean {
+    // A gap that replaces a shared deletion is not a pair of independent insertions.
+    if (this.wraps) for (const [gap, values] of oursGaps) {
+      const other = theirsGaps.get(gap)
+      if (gap < base.length && !oursMatches.has(gap) && !theirsMatches.has(gap) && other && !equal(values, other)) {
+        this.conflict(pointer(path, gap), 'both-changed', base[gap])
+        return true
+      }
+    }
+    return this.insertionCollision(path, oursGaps, theirsGaps)
+  }
+
   private mergeArray(base: Value[], ours: Value[], theirs: Value[], path: string): Value[] {
     ours = bridgedTextRun(base, ours)
     theirs = bridgedTextRun(base, theirs)
@@ -467,7 +511,7 @@ class MergePlanner {
     const order = [...chosen, ...natural.filter((at) => !chosenSet.has(at))]
     const oursGaps = additions(ours, oursMatches, base.length)
     const theirsGaps = additions(theirs, theirsMatches, base.length)
-    if (this.insertionCollision(path, oursGaps, theirsGaps)) return base
+    if (this.conflictingGaps(path, base, oursMatches, theirsMatches, oursGaps, theirsGaps)) return base
     const result: Value[] = []
     this.appendGap(result, path, 0, oursGaps.get(0) ?? [], theirsGaps.get(0) ?? [])
     for (const index of order) {
@@ -506,7 +550,7 @@ class MergePlanner {
       this.conflict(path, 'delete-edit', base)
       return base
     }
-    if (Array.isArray(base) && Array.isArray(ours) && Array.isArray(theirs)) return this.mergeArray(base, ours, theirs, path)
+    if (Array.isArray(base) && Array.isArray(ours) && Array.isArray(theirs)) return this.mergeSequence(base, ours, theirs, path)
     if (record(base) && record(ours) && record(theirs) && base['type'] === ours['type'] && base['type'] === theirs['type']) {
       return this.mergeFields(base, ours, theirs, path)
     }
@@ -526,13 +570,21 @@ class MergePlanner {
 /** Merge two semantic revisions of a common 2.0 tree without changing the inputs. */
 export function mergeTree(base: DocumentNode, ours: DocumentNode, theirs: DocumentNode,
   options: { extensions?: readonly ExtensionDefinition[] } = {}): MergeResult {
-  const extensions = options.extensions ?? []
+  return mergeDocuments(base, ours, theirs, options.extensions ?? [])
+}
+
+export function mergeGitDocuments(base: DocumentNode, ours: DocumentNode, theirs: DocumentNode): MergeResult {
+  return mergeDocuments(base, ours, theirs, [], new GitWraps())
+}
+
+function mergeDocuments(base: DocumentNode, ours: DocumentNode, theirs: DocumentNode,
+  extensions: readonly ExtensionDefinition[], wraps?: GitWraps): MergeResult {
   validateTree(base, undefined, undefined, extensions)
   validateTree(ours, undefined, undefined, extensions)
   validateTree(theirs, undefined, undefined, extensions)
-  const planner = new MergePlanner()
-  const merged = planner.mergeValue(semantic(JSON.parse(encodeTree(base)) as Value, true),
-    semantic(JSON.parse(encodeTree(ours)) as Value, true), semantic(JSON.parse(encodeTree(theirs)) as Value, true), '')
+  const planner = new MergePlanner(wraps)
+  const prepare = (tree: DocumentNode) => semantic(JSON.parse(encodeTree(tree)) as Value, true, [], wraps)
+  const merged = planner.mergeValue(prepare(base), prepare(ours), prepare(theirs), '')
   if (planner.conflicts.length > 0) return { status: 'conflicted', tree: null, conflicts: planner.conflicts }
   if (merged === undefined) throw new CarveMergeError('inconsistent-state', 'the merged root was removed')
   try { return { status: 'merged', tree: decodeTree(JSON.stringify(merged), undefined, extensions), conflicts: [] } }

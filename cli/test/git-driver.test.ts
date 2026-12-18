@@ -118,3 +118,33 @@ it('accepts Git rename metadata and keeps structural comment boundaries', () => 
   expect(driver('-h').stdout).toContain('Usage:')
   expect(driver('-V').stdout).toContain('carve-js')
 })
+
+it.each([
+  ['one two\n', 'one\nred\n', 'one\nblue\n'],
+  ['one\ntwo\n', 'one\n[two](a)\n', 'one\n[two](b)\n'],
+  ['one two\n', 'one red\n', 'one\n[two](b)\n'],
+  ['> one\n> two\n', '> one\n> *red*\n', '> one\n> /blue/\n'],
+])('conflicts on competing replacements of %j with or without markers', (base, ours, theirs) => {
+  const { driver, save, read } = repository()
+  save(base, 'base')
+  save(ours)
+  save(theirs, 'other')
+  const files = ['base', file, 'other', file]
+  expect(driver('merge', ...files).status).toBe(1)
+  expect(read()).toBe(ours)
+  expect(driver('merge', '--markers', ...files).status).toBe(1)
+  expect(read()).toBe(`<<<<<<< ours\n${ours}=======\n${theirs}>>>>>>> theirs\n`)
+})
+
+it.each([
+  ['a\nb\nc\n\none two\n', 'A\nb\nc\n\none\ntwo\n', 'a\nb\nC\n\none three\n', 'A\nb\nC\n\none three\n'],
+  ['one\ntwo\n', 'ONE\ntwo\n', 'one\n[two](b)\n', 'ONE\n[two](b)\n'],
+])('combines independent edits locally in %j', (base, ours, theirs, expected) => {
+  const { driver, save, read } = repository()
+  save(base, 'base')
+  save(ours)
+  save(theirs, 'other')
+  const result = driver('merge', '--markers', 'base', file, 'other', file)
+  expect(result.status, result.stderr).toBe(0)
+  expect(read()).toBe(expected)
+})
