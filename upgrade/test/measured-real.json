@@ -1916,10 +1916,9 @@
     "path": "resources/examples/edge-cases/0887-a-reference-label-across-a-line-stays-verbatim-in-every-form.md",
     "line": 70,
     "input": "*[y]: z\n\n[x][y\nq]\n",
-    "check": "mismatch",
+    "check": "pass",
     "entries": [
-      "U-111",
-      "U-161"
+      "U-111"
     ]
   },
   {
