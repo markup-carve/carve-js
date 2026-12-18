@@ -539,6 +539,20 @@ class MergePlanner {
     return gaps.has(at) ? at : previous
   }
 
+  // Keep the longer gap in its authored order when the other replacement is
+  // a complete subsequence. Ordinary insertions still use ours-first ordering.
+  private sharedReplacement(at: number, ours: Map<number, Value[]>, theirs: Map<number, Value[]>): boolean {
+    const a = required(ours.get(at))
+    const b = required(theirs.get(at))
+    const [short, long] = a.length <= b.length ? [a, b] : [b, a]
+    let matched = 0
+    for (const item of long) if (equal(short[matched], item)) matched++
+    if (matched !== short.length) return false
+    if (a.length < b.length) ours.delete(at)
+    else theirs.delete(at)
+    return true
+  }
+
   private conflictingGaps(path: string, base: Value[], oursMatches: Map<number, number>,
     theirsMatches: Map<number, number>, oursGaps: Map<number, Value[]>, theirsGaps: Map<number, Value[]>): boolean {
     if (this.insertionCollision(path, oursGaps, theirsGaps)) return true
@@ -556,7 +570,7 @@ class MergePlanner {
         this.conflict(pointer(path, at), 'delete-edit', base[at])
         return true
       }
-      if (left === right && (at > left || equal(oursGaps.get(left), theirsGaps.get(right)))) continue
+      if (left === right && (at > left || this.sharedReplacement(left, oursGaps, theirsGaps))) continue
       this.conflict(pointer(path, at), 'both-changed', base[at])
       return true
     }
