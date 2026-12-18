@@ -80,7 +80,8 @@ function emptyRun(ctx: Context, visit: Visit): void {
     return
   }
   noteRange(ctx, node.type === 'math' ? 'U-396' : 'U-439', startLine, start, end,
-    'the empty 0.1 inline value has no verified 0.2 spelling')
+    node.type === 'code' ? 'empty 0.1 code span has no 0.2 spelling, the backticks become text'
+      : 'the empty 0.1 inline value has no verified 0.2 spelling')
 }
 
 function hasContent(node: Node01): boolean {

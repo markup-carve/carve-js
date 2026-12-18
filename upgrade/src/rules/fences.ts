@@ -117,6 +117,35 @@ function indentedCloser(ctx: Context, node: Node01): void {
   change(ctx, 'U-049', end, end, '\n' + closerPrefix(ctx, start, startLine) + run, message)
 }
 
+// A first-column end belongs to the next block. Close the attached fence before
+// that line moves to its parent column. U-049 supplies its own widened closer.
+export function attachedFenceEnd(ctx: Context, visit: Visit, column: number, prefix: string): number {
+  const node = visit.node
+  const pos = node.pos!
+  if (node.type !== 'code_block') return pos.endLine
+  const last = lastLine(pos)
+  if (last === pos.endLine || refusedCloserRun(ctx, node) > 0) return last
+  if (!followingFence(visit, pos.endLine)) return pos.endLine
+  const openerEnd = lineEnd(ctx.lines, pos.startLine)
+  const run = ctx.src.startsWith('~~~', pos.startOffset)
+    ? tildeReplacement(ctx, pos.startOffset, openerEnd, pos.endOffset)
+    : /^`{3,}/u.exec(ctx.src.slice(pos.startOffset, openerEnd))?.[0]
+  if (run !== undefined && pos.startLine + bodyLines(node) === last && pos.endOffset < ctx.src.length) {
+    const at = lineEnd(ctx.lines, last)
+    change(ctx, 'U-014', at, at, '\n' + prefix + ' '.repeat(column) + run,
+      'close the attached fence before the next block of its parent')
+  }
+  return last
+}
+
+function followingFence(visit: Visit, line: number): boolean {
+  for (let host = visit.parent; host !== null; host = host.parent) {
+    const next = host.siblings[host.index + 1]
+    if (next !== undefined) return next.type === 'code_block' && next.pos?.startLine === line
+  }
+  return false
+}
+
 /** The number of lines 0.1 kept in the body of the code block `node`, trailing blank lines included. */
 function bodyLines(node: Node01): number {
   const content = node.content as string
@@ -166,24 +195,29 @@ function closedAtEnd(node: Node01): boolean {
   return last === undefined || last.endLine < endLine
 }
 
+function tildeReplacement(ctx: Context, start: number, openerEnd: number, end: number): string | undefined {
+  if (ctx.src.slice(start, openerEnd).includes('`')) return undefined
+  return '`'.repeat(Math.max(3, longestRun(ctx.src.slice(openerEnd, end), BACKTICK) + 1))
+}
+
 /**
  * U-116: 0.2 has no tilde fence (C2-B-108). The opener and the closer become a backtick run longer
  * than every backtick run in the body; an info string with a backtick has no backtick fence (C2-B-118).
  */
 function tildeFence(ctx: Context, node: Node01): void {
-  const { startLine, endLine, startOffset: start, endOffset: end } = node.pos!
+  if (!node.pos) return
+  const { startLine, endLine, startOffset: start, endOffset: end } = node.pos
   const length = runLength(ctx.src, start, TILDE)
   if (length < 3) return
   const openerEnd = lineEnd(ctx.lines, startLine)
-  const info = ctx.src.slice(start + length, openerEnd)
-  if (info.includes('`')) {
+  const run = tildeReplacement(ctx, start, openerEnd, end)
+  if (run === undefined) {
     note(ctx, 'U-116', startLine, 'tilde fence left as it is: no backtick fence carries an info string with a backtick')
     return
   }
-  const run = '`'.repeat(Math.max(3, longestRun(ctx.src.slice(openerEnd, end), BACKTICK) + 1))
   const message = 'tilde fence written as a backtick fence'
   change(ctx, 'U-116', start, start + length, run, message)
-  if (!closedAtEnd(node)) return
+  if (!closedAtEnd(node) || lastLine(node.pos) !== endLine) return
   const text = lineText(ctx.lines, endLine)
   const inner = insideQuotes(text)
   const closer = text.length - inner.length + indentOf(inner)

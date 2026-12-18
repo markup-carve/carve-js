@@ -3,7 +3,8 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { ENGINE_01_VERSION } from './engines.ts'
 import { formatRecord, HOST_OPTIONS_NOTICE, recordsInBytes, REPORT_SCHEMA_VERSION } from './report.ts'
-import { canWriteUpgrade, needsAttention, upgrade, type UpgradeResult } from './upgrade.ts'
+import { canWriteUpgrade, needsAttention, type UpgradeResult } from './upgrade.ts'
+import { previewUpgrade as upgrade } from './preview.ts'
 import { decodeUpgradeBytes } from './bytes.ts'
 import { type RegisteredExtension } from './extension-respell.ts'
 

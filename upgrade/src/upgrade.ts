@@ -41,9 +41,9 @@ import { respellExtensions, sameExtensionHosts, type RegisteredExtension } from 
 import { includeExplainsMismatch, withoutIncludeEdits } from './include-preservation.ts'
 
 export interface UpgradeResult {
-  /** The Carve 0.2 source. */
   output: string
   changed: boolean
+  previewOnly?: true
   records: ReportRecord[]
   /** Only `pass` and `explained` may clear the write gate. */
   check: 'pass' | 'explained' | 'mismatch'
@@ -846,5 +846,5 @@ export function needsAttention(result: UpgradeResult): boolean {
 }
 
 export function canWriteUpgrade(result: UpgradeResult): boolean {
-  return result.check === 'pass' || result.check === 'explained'
+  return result.check === 'pass' || (result.check === 'explained' && !result.previewOnly)
 }
