@@ -175,6 +175,10 @@ class GitWraps {
     return result
   }
 
+  hasBoundary(items: Value[]): boolean {
+    return this.originals.has(items) || items.some(item => record(item) && item['type'] === 'hard_break')
+  }
+
   original(items: Value[]): Value[] {
     return this.originals.get(items) ?? items
   }
@@ -453,7 +457,7 @@ class MergePlanner {
     const folded = this.mergeArray(base, ours, theirs, path)
     if (this.conflicts.length === start) return folded
     const original = wraps.original(base)
-    if (original === base || (wraps.original(ours) === ours && wraps.original(theirs) === theirs)) return folded
+    if (original === base || (!wraps.hasBoundary(ours) && !wraps.hasBoundary(theirs))) return folded
     // Only a clean merge against actual base boundaries can supersede a conflict.
     const retry = new MergePlanner(wraps)
     const runs = new LineRuns(original)
@@ -566,6 +570,28 @@ class MergePlanner {
     return text
   }
 
+  private coversRun(text: string, visible: string, wrapped: boolean): boolean {
+    if (visible === text) return true
+    if (wrapped) return false
+    // A subsequence of the original words can conceal an interior deletion.
+    const words = text.split(/\s+/u)
+    let at = 0
+    for (const word of visible.split(/\s+/u)) {
+      if (!word) continue
+      at = words.indexOf(word, at)
+      if (at < 0) return true
+      at++
+    }
+    return false
+  }
+
+  // An insertion next to a retained sibling may already belong to the
+  // replacement on the opposite side. Do not emit it a second time.
+  private ambiguousInsertion(at: number, start: number | undefined, matches: Map<number, number>,
+    gaps: Map<number, Value[]>): boolean {
+    return start === at && matches.has(at) && gaps.has(at + 1)
+  }
+
   // Keep the longer gap in its authored order when the other replacement is
   // a complete subsequence. Ordinary insertions still use ours-first ordering.
   private sharedReplacement(at: number, base: Value[], single: boolean, ours: Map<number, Value[]>, theirs: Map<number, Value[]>): boolean {
@@ -577,7 +603,7 @@ class MergePlanner {
     if (!single || !record(source) || source['type'] !== 'text') return false
     const text = String(source['value'])
     const wrapped = this.wraps?.original(base) !== base
-    if (wrapped && this.visibleText(short) !== text) return false
+    if (!this.coversRun(text, this.visibleText(short), wrapped)) return false
     let matched = 0
     for (const item of long) {
       if (equal(short[matched], item)) matched++
@@ -612,6 +638,11 @@ class MergePlanner {
     for (let at = 0; at < base.length; at++) {
       left = this.replacementStart(at, left, oursMatches, oursGaps)
       right = this.replacementStart(at, right, theirsMatches, theirsGaps)
+      if (this.ambiguousInsertion(at, left, theirsMatches, theirsGaps) ||
+        this.ambiguousInsertion(at, right, oursMatches, oursGaps)) {
+        this.conflict(pointer(path, at), 'concurrent-sequence-edit', base[at])
+        return true
+      }
       if (oursMatches.has(at) || theirsMatches.has(at)) continue
       const single = at + 1 === base.length || (oursMatches.has(at + 1) && theirsMatches.has(at + 1))
       const reason = this.replacementConflict(at, left, right, base, single, oursGaps, theirsGaps)
