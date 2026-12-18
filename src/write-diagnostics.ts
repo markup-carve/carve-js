@@ -197,8 +197,9 @@ function keyValueStep(index: number): string {
 /** Whether a loss from a descendant written through `step` belongs in the writer result. */
 function keepsLineFeedLosses(w: DiagnosticWriter, parent: Node, step: string): boolean {
   if (parent.type === 'include' || step.startsWith('metadata/')) return false
-  const fallbackOnly = (parent.type === 'block_extension' || parent.type === 'inline_extension') && w.lost.has(parent)
-  return !fallbackOnly || step === 'fallback' || step.startsWith('fallback/')
+  if (parent.type !== 'block_extension' && parent.type !== 'inline_extension') return true
+  const fallback = step === 'fallback' || step.startsWith('fallback/')
+  return fallback === w.lost.has(parent)
 }
 
 /** Whether the losses ask `locatedLosses` for the line-feed candidates of the tree. */
