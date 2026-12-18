@@ -21,6 +21,7 @@ export interface Node01 {
   children?: Node01[]
   content?: string | Node01[]
   items?: Node01[]
+  target?: Node01 | string
   attrs?: Record<string, unknown>
   [field: string]: unknown
 }
