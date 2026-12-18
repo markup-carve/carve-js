@@ -34,6 +34,26 @@ describe('0.1 attachment boundaries', () => {
     expect(upgrade(source).check).toBe('mismatch')
   })
 
+  it('blocks an already explained quote loss beside a repaired fence', () => {
+    const source = '> +\n: ```\n>\n> q\n\n- p\n+\n```\na\n\n ```\n  zq\n'
+    const result = upgrade(source)
+    expect(result.check).toBe('explained')
+    expect(canWriteUpgrade(result)).toBe(false)
+  })
+
+  it('reports the successful candidate on the original lines and keeps the BOM only once', () => {
+    const source = '\uFEFF> +\n: ```\n> q `ok\n'
+    const result = upgrade(source)
+    expect(result.output).toBe('\uFEFF> : ```\n>\n> q `ok`\n')
+    expect(result.records).toContainEqual(expect.objectContaining({ entry: 'U-258', line: 3 }))
+  })
+
+  it('does not close a tilde opener that U-116 cannot convert', () => {
+    const result = upgrade('- p\n+\n~~~ js "a`b"\na\n\n ```\n  zq\n')
+    expect(result.output).not.toContain('  ```\n```')
+    expect(canWriteUpgrade(result)).toBe(false)
+  })
+
   it.each([
     ['> +\n: ```\n> q\n', '> : ```\n>\n> q\n', ['```']],
     ['> +\n: ````\n> q```\n', '> : ````\n>\n> q```\n', ['````', '```']],

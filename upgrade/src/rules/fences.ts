@@ -128,7 +128,7 @@ export function attachedFenceEnd(ctx: Context, visit: Visit, column: number, pre
   if (!followingFence(visit, pos.endLine)) return pos.endLine
   const openerEnd = lineEnd(ctx.lines, pos.startLine)
   const run = ctx.src.startsWith('~~~', pos.startOffset)
-    ? tildeReplacement(ctx, openerEnd, pos.endOffset)
+    ? tildeReplacement(ctx, pos.startOffset, openerEnd, pos.endOffset)
     : /^`{3,}/u.exec(ctx.src.slice(pos.startOffset, openerEnd))?.[0]
   if (run !== undefined && pos.startLine + bodyLines(node) === last && pos.endOffset < ctx.src.length) {
     const at = lineEnd(ctx.lines, last)
@@ -195,7 +195,8 @@ function closedAtEnd(node: Node01): boolean {
   return last === undefined || last.endLine < endLine
 }
 
-function tildeReplacement(ctx: Context, openerEnd: number, end: number): string {
+function tildeReplacement(ctx: Context, start: number, openerEnd: number, end: number): string | undefined {
+  if (ctx.src.slice(start, openerEnd).includes('`')) return undefined
   return '`'.repeat(Math.max(3, longestRun(ctx.src.slice(openerEnd, end), BACKTICK) + 1))
 }
 
@@ -208,12 +209,11 @@ function tildeFence(ctx: Context, node: Node01): void {
   const length = runLength(ctx.src, start, TILDE)
   if (length < 3) return
   const openerEnd = lineEnd(ctx.lines, startLine)
-  const info = ctx.src.slice(start + length, openerEnd)
-  if (info.includes('`')) {
+  const run = tildeReplacement(ctx, start, openerEnd, end)
+  if (run === undefined) {
     note(ctx, 'U-116', startLine, 'tilde fence left as it is: no backtick fence carries an info string with a backtick')
     return
   }
-  const run = tildeReplacement(ctx, openerEnd, end)
   const message = 'tilde fence written as a backtick fence'
   change(ctx, 'U-116', start, start + length, run, message)
   if (!closedAtEnd(node) || lastLine(node.pos!) !== endLine) return
