@@ -125,24 +125,19 @@ function foldProse(items: Value[]): void {
 
 /** Keep the original siblings attached to their folded sequence, even across block moves. */
 class GitWraps {
-  private readonly originals = new WeakMap<Value[], { items: Value[], breaks: number }>()
+  private readonly originals = new WeakMap<Value[], Value[]>()
 
   fold(items: Value[]): Value[] {
-    const breaks = items.filter(item => record(item) && item['type'] === 'soft_break').length
-    if (!breaks) return coalescedTexts(items)
+    if (!items.some(item => record(item) && item['type'] === 'soft_break')) return coalescedTexts(items)
     const folded = items.slice()
     foldProse(folded)
     const result = coalescedTexts(folded)
-    this.originals.set(result, { items, breaks })
+    this.originals.set(result, items)
     return result
   }
 
-  aligned(base: Value[], ours: Value[], theirs: Value[]): [Value[], Value[], Value[]] | undefined {
-    const b = this.originals.get(base)
-    const o = this.originals.get(ours)
-    const t = this.originals.get(theirs)
-    if (!b || b.breaks !== o?.breaks || b.breaks !== t?.breaks) return undefined
-    return [b.items, o.items, t.items]
+  original(items: Value[]): Value[] {
+    return this.originals.get(items) ?? items
   }
 }
 
@@ -401,8 +396,18 @@ class MergePlanner {
   constructor(wraps?: GitWraps) { this.wraps = wraps }
 
   private mergeSequence(base: Value[], ours: Value[], theirs: Value[], path: string): Value[] {
-    const aligned = this.wraps?.aligned(base, ours, theirs)
-    return aligned ? this.mergeArray(...aligned, path) : this.mergeArray(base, ours, theirs, path)
+    const start = this.conflicts.length
+    const folded = this.mergeArray(base, ours, theirs, path)
+    if (!this.wraps || this.conflicts.length === start) return folded
+    const original = this.wraps.original(base)
+    if (original === base) return folded
+    // Only a clean merge against actual base boundaries can supersede a conflict.
+    // Keep Git replacement checks but do not recursively retry nested sequences.
+    const retry = new MergePlanner(new GitWraps())
+    const result = retry.mergeArray(original, this.wraps.original(ours), this.wraps.original(theirs), path)
+    if (retry.conflicts.length) return folded
+    this.conflicts.length = start
+    return result
   }
 
   private conflict(path: string, reason: MergeConflictReason, base: Value | undefined,

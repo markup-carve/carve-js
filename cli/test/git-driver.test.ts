@@ -138,6 +138,10 @@ it.each([
 
 it.each([
   ['a\nb\nc\n\none two\n', 'A\nb\nc\n\none\ntwo\n', 'a\nb\nC\n\none three\n', 'A\nb\nC\n\none three\n'],
+  ['a\nb\nc\n', 'A\nb\nc\n', 'a\nb\n', 'A\nb\n'],
+  ['a\nb\n', 'a\n', 'A\nb\n', 'A\n'],
+  ['a\nb\n', 'ab\n', 'a\nB\n', 'aB\n'],
+  ['a\nb *x* c d\n', 'A b *x* c\nd\n', 'a\nb *x* c d more\n', 'A b *x* c d more\n'],
   ['one\ntwo\n', 'ONE\ntwo\n', 'one\n[two](b)\n', 'ONE\n[two](b)\n'],
 ])('combines independent edits locally in %j', (base, ours, theirs, expected) => {
   const { driver, save, read } = repository()
