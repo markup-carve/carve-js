@@ -539,18 +539,52 @@ class MergePlanner {
     return gaps.has(at) ? at : previous
   }
 
+  // A line or text fragment from the base may have been deleted on the
+  // shorter side. Leave it for the original-line retry to resolve.
+  private possibleDeletion(item: Value, text: string, wrapped: boolean): boolean {
+    if (!record(item)) return false
+    if (item['type'] === 'soft_break') return wrapped
+    if (item['type'] !== 'text') return false
+    const fragment = String(item['value']).trim()
+    return fragment.length > 0 && text.includes(fragment)
+  }
+
+  private lineBoundary(item: Value): boolean {
+    return record(item) && (item['type'] === 'text' || item['type'] === 'soft_break')
+  }
+
   // Keep the longer gap in its authored order when the other replacement is
   // a complete subsequence. Ordinary insertions still use ours-first ordering.
-  private sharedReplacement(at: number, ours: Map<number, Value[]>, theirs: Map<number, Value[]>): boolean {
+  private sharedReplacement(at: number, base: Value[], single: boolean, ours: Map<number, Value[]>, theirs: Map<number, Value[]>): boolean {
     const a = required(ours.get(at))
     const b = required(theirs.get(at))
     const [short, long] = a.length <= b.length ? [a, b] : [b, a]
+    if (short.length === long.length) return equal(short, long)
+    const source = required(base[at])
+    if (!single || !record(source) || source['type'] !== 'text') return false
+    const text = String(source['value'])
+    const wrapped = this.wraps?.original(base) !== base
     let matched = 0
-    for (const item of long) if (equal(short[matched], item)) matched++
+    for (const item of long) {
+      if (equal(short[matched], item)) matched++
+      else if (this.possibleDeletion(item, text, wrapped)) return false
+    }
     if (matched !== short.length) return false
     if (a.length < b.length) ours.delete(at)
     else theirs.delete(at)
     return true
+  }
+
+  private replacementConflict(at: number, left: number | undefined, right: number | undefined,
+    base: Value[], single: boolean, ours: Map<number, Value[]>, theirs: Map<number, Value[]>): MergeConflictReason | undefined {
+    if (left === undefined || right === undefined) {
+      // A replacement starting at an earlier, surviving anchor may be
+      // followed by a common deletion. Only oppose edits at this boundary.
+      return (left ?? right) === at && this.lineBoundary(required(base[at])) ? 'delete-edit' : undefined
+    }
+    if (left !== right) return 'both-changed'
+    if (at === left && !this.sharedReplacement(left, base, single, ours, theirs)) return 'both-changed'
+    return undefined
   }
 
   private conflictingGaps(path: string, base: Value[], oursMatches: Map<number, number>,
@@ -565,13 +599,10 @@ class MergePlanner {
       left = this.replacementStart(at, left, oursMatches, oursGaps)
       right = this.replacementStart(at, right, theirsMatches, theirsGaps)
       if (oursMatches.has(at) || theirsMatches.has(at)) continue
-      if (left === undefined && right === undefined) continue
-      if (left === undefined || right === undefined) {
-        this.conflict(pointer(path, at), 'delete-edit', base[at])
-        return true
-      }
-      if (left === right && (at > left || this.sharedReplacement(left, oursGaps, theirsGaps))) continue
-      this.conflict(pointer(path, at), 'both-changed', base[at])
+      const single = at + 1 === base.length || (oursMatches.has(at + 1) && theirsMatches.has(at + 1))
+      const reason = this.replacementConflict(at, left, right, base, single, oursGaps, theirsGaps)
+      if (!reason) continue
+      this.conflict(pointer(path, at), reason, base[at])
       return true
     }
     return false

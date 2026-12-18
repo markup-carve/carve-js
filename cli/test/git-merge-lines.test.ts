@@ -15,6 +15,8 @@ it('keeps deletions and shared replacements in either order', () => {
   for (const [base, left, right, expected] of [
     ['one\ntwo', 'one', 'one\nred *bold*', null],
     ['a\nb *x* c\nd', '[a](u)\nb *x* c d', 'a\nB *x* c', '[a](u)\nB *x* c'],
+    ['see one\ntwo', 'see [one](a)\ntwo', 'see [one](a)', 'see [one](a)'],
+    ['= Title\n\nbody', '= Title', '= Updated', '= Updated'],
     ['one two', 'one [two](a)', 'one [two](a) and more', 'one [two](a) and more'],
   ] as const) {
     check(base, left, right, expected)
@@ -40,5 +42,16 @@ it('preserves both edits or reports delete-edit in 1,000 seeded triples', () => 
     const [base, left, right, expected] = cases[(seed >> 3) % 4]!
     if (seed & 1) check(base, left, right, expected)
     else check(base, right, left, expected)
+  }
+})
+
+it('does not absorb a deleted line or block into a shared replacement', () => {
+  for (const [base, left, right] of [
+    ['one\ntwo', 'one *new*', 'one *new*\nTWO'],
+    ['= Title\n\nBody', '= New title', '= New title\n\nBody edited\n\nMore'],
+  ] as const) {
+    for (const [ours, theirs] of [[left, right], [right, left]] as const) {
+      expect(mergeGitDocuments(parse(base), parse(ours), parse(theirs)).status).toBe('conflicted')
+    }
   }
 })
