@@ -12,11 +12,16 @@ import { longestBareRun } from './write-fences.ts'
 import { writeTree, writeWithLinkKeys, writerHasLoss } from './write.ts'
 import type { ExtensionSource } from './extensions/types.ts'
 
-
 function sourceLines(body: string): string[] {
   const lines = body.split('\n')
   if (lines.at(-1) === '') lines.pop()
   return lines
+}
+
+function sourceFence(lines: readonly string[], div: boolean): string {
+  const mark = div ? COLON_MARK : CODE_FENCE_MARK
+  const minimum = div ? DIV_MIN : CODE_MIN
+  return mark.repeat(Math.max(minimum, longestBareRun(lines, mark.charCodeAt(0)) + 1))
 }
 
 /** Whether an opener reads the whole of `title` between its quotes. */
@@ -33,10 +38,9 @@ export function sourceSpelling(source: ExtensionSource): string | null {
   if (source.form === 'leaf') return `::${source.name}[${source.body}]\n`
   if (source.form === 'div' && source.title !== undefined && !standsInQuotes(source.title)) return null
   const lines = sourceLines(source.body)
-  const mark = source.form === 'div' ? COLON_MARK : CODE_FENCE_MARK
   // The writer gives an empty div a blank line.
   if (source.form === 'div' && lines.length === 0) lines.push('')
-  const run = mark.repeat(Math.max(source.form === 'div' ? DIV_MIN : CODE_MIN, longestBareRun(lines, mark.charCodeAt(0)) + 1))
+  const run = sourceFence(lines, source.form === 'div')
   // C2-B-120: the title of a div is inline content, recorded as it stands between the quotes; a fence title is text.
   const title = source.title === undefined ? '' : ` ${source.form === 'div' ? `"${source.title}"` : quoted(source.title)}`
   const label = source.groupLabel === undefined ? '' : ` [${source.groupLabel}]`
