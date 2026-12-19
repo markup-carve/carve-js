@@ -1,4 +1,5 @@
 import { parse } from '../../src/api.ts'
+import { divRunLength, termMarkEnd } from '../../src/lines.ts'
 import { documentOf, type ImportDiagnostic, type ImportResult } from './kit.ts'
 
 type Kind = 'atxHeading' | 'paragraph' | 'strong' | 'emphasis' | 'codeText' | 'codeFenced'
@@ -41,7 +42,15 @@ function paragraph(input: string, line: number, diagnostics: ImportDiagnostic[])
     if (token.kind !== undefined) diagnostics.push(assessment(token.kind, line))
     at = token.end
   }
+  // A term or div can open even on an item marker line.
+  if (output.startsWith('::') && opensColonBlock(output)) {
+    return `\\${output}`
+  }
   return output
+}
+
+function opensColonBlock(line: string): boolean {
+  return termMarkEnd(line, 0, line.length) >= 0 || divRunLength(line, 0, line.length) > 0
 }
 
 interface InlineToken { source: string, end: number, kind?: Kind }
