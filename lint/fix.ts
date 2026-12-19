@@ -42,7 +42,7 @@ export interface Plan {
   starts: boolean
 }
 
-type Fixer = (bytes: Uint8Array, start: number, end: number, codeBlocks?: readonly Span[]) => Plan | null
+type Fixer = (bytes: Uint8Array, start: number, end: number, codeBlocks?: readonly FenceSpan[]) => Plan | null
 
 function pair(open: string, close: string, replaceOpen: string, replaceClose: string, node: Node['type']): Fixer {
   return (bytes, start, end) => {
@@ -87,41 +87,47 @@ const plusAttach: Fixer = (bytes, start) => {
 
 const thematicBreak: Fixer = (_bytes, start, end) => ({ edits: [{ start, end, text: '***' }], at: start, node: 'thematic_break', starts: true })
 
-function existingFenceAttributes(line: string): Set<string> | null {
-  const brace = line.indexOf('{')
-  if (brace !== 0 || line.trimEnd().at(-1) !== '}') return null
-  const attrs = new Set<string>()
-  const sink = { id: () => {}, lang: () => {}, className: (name: string) => { attrs.add(`class:${name}`) },
-    key: (key: string) => { attrs.add(key) } }
-  return readAttributeBlock(line, brace, line.length, emptyMemo(), sink) === line.trimEnd().length ? attrs : null
+interface FenceSpan { start: number, end: number, keys: Set<string> }
+
+function fenceSpans(bytes: Uint8Array): FenceSpan[] {
+  const result: FenceSpan[] = []
+  const pending: Node[] = [parse(bytes, { positions: true })]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'code_block' && node.pos !== undefined) {
+      const keys = new Set(node.attrs?.classes?.map(name => `class:${name}`))
+      for (const [key] of node.attrs?.keyValues ?? []) keys.add(key.toLowerCase())
+      result.push({ start: node.pos.startOffset, end: node.pos.endOffset, keys })
+    }
+    forEachSlot(node, children => { for (const child of children) pending.push(child) })
+  }
+  return result
 }
 
 function listFenceContinuation(prefix: string, lineStart: number): Edit[] {
   let changed = false
-  const continuation = prefix.replace(/(^|[ >])((?:[-+*]|[0-9]+[.)]|[A-Za-z]+[.)]) )/gu, (_match, lead: string, marker: string) => {
+  const continuation = prefix.replace(/(?<![^ >])((?:[-+*.]|[0-9]+[.)]|[A-Za-z]+[.)]) )/gu, (_match, marker: string) => {
     changed = true
-    return lead + ' '.repeat(marker.length)
+    return ' '.repeat(marker.length)
   })
   if (!changed) return []
   return [{ start: lineStart, end: lineStart + encoder.encode(prefix).length, text: continuation }]
 }
 
-function priorFenceAttributes(previousLine: string, prefix: string, hasListMarker: boolean, attached: boolean): Set<string> | null {
-  if (!attached) return null
-  const brace = previousLine.indexOf('{')
-  if (brace < 0) return null
-  const priorPrefix = previousLine.slice(0, brace)
-  if (priorPrefix === prefix && hasListMarker) return null
-  if (priorPrefix !== prefix && listFenceContinuation(priorPrefix, 0)[0]?.text !== prefix) return null
-  return existingFenceAttributes(previousLine.slice(brace))
-}
-
 function previousFenceLine(bytes: Uint8Array, lineStart: number): { start: number, end: number, text: string } {
-  let end = lineStart - 1
+  let end = Math.max(0, lineStart - 1)
   if (end > 0 && bytes[end - 1] === 0x0d) end--
   let start = end
   while (start > 0 && bytes[start - 1] !== 0x0a) start--
   return { start, end, text: decoder.decode(bytes.subarray(start, end)) }
+}
+
+function attributeClose(bytes: Uint8Array, line: ReturnType<typeof previousFenceLine>, start: number): number | null {
+  let prior = line
+  while (prior.start > start && /^[^{]*%%/u.test(prior.text)) {
+    prior = previousFenceLine(bytes, prior.start)
+  }
+  // TextDecoder strips a leading BOM, so keep the offset in source bytes.
+  return prior.text.trimEnd().endsWith('}') ? bytes.lastIndexOf(0x7d, prior.end - 1) : null
 }
 
 function fenceSuffixStart(bytes: Uint8Array, lineStart: number, start: number): number {
@@ -142,13 +148,13 @@ const fenceTitleOptions: Fixer = (bytes, start, end, codeBlocks) => {
   const marker = lineStart + encoder.encode(prefix).length
   const previous = previousFenceLine(bytes, lineStart)
   const listEdit = listFenceContinuation(prefix, lineStart)
-  const attached = codeBlocks?.some((span) => span.start <= previous.end && span.end > marker) ?? false
-  const existing = priorFenceAttributes(previous.text, prefix, listEdit.length > 0, attached)
-  const parts = fenceLineAttributeParts(options, existing ?? new Set())
+  const attached = codeBlocks?.find(span => span.start < lineStart && span.end > marker)
+  const parts = fenceLineAttributeParts(options, attached?.keys)
   const suffixStart = fenceSuffixStart(bytes, lineStart, start)
   const edits: Edit[] = [{ start: suffixStart, end, text: '' }]
-  if (parts.length > 0 && existing !== null) {
-    const close = previous.start + encoder.encode(previous.text.trimEnd()).length - 1
+  if (parts.length > 0 && attached !== undefined) {
+    const close = attributeClose(bytes, previous, attached.start)
+    if (close === null) return null
     edits.push({ start: close, end: close, text: ` ${parts.join(' ')}` })
   } else if (parts.length > 0) {
     const separator = previous.text !== '' && !attached && prefix === '' ? '\n' : ''
@@ -341,7 +347,8 @@ function hasPriorFenceAttributeShape(bytes: Uint8Array, entry: Diagnostic): bool
   if (entry.code !== 'fence-title-syntax' || entry.range === undefined) return false
   let lineStart = entry.range.startOffset
   while (lineStart > 0 && bytes[lineStart - 1] !== 0x0a) lineStart--
-  return previousFenceLine(bytes, lineStart).text.trimEnd().endsWith('}')
+  const prior = previousFenceLine(bytes, lineStart).text
+  return prior.trimEnd().endsWith('}') || prior.includes('%%')
 }
 
 function fixableEntry(entry: Diagnostic): boolean {
@@ -351,7 +358,7 @@ function fixableEntry(entry: Diagnostic): boolean {
 }
 
 function planForEntry(bytes: Uint8Array, entry: Diagnostic, headingPlans: ReadonlyMap<number, Plan>,
-  semanticPlans: SemanticFixContext, codeBlocks: readonly Span[]): Plan | null {
+  semanticPlans: SemanticFixContext, codeBlocks: readonly FenceSpan[]): Plan | null {
   if (!fixableEntry(entry) || entry.range === undefined) return null
   if (entry.code === 'deprecated-semantic-name-form' && semanticPlans.withheld.has(entry.range.startOffset)) return null
   const plan = entry.code === 'snippet-in-heading-id' ? headingPlans.get(entry.range.startOffset) ?? null
@@ -372,7 +379,7 @@ function candidates(bytes: Uint8Array, entries: readonly Diagnostic[], settings?
   const semanticPlans = entries.some(entry => entry.code === 'deprecated-semantic-name-form')
     ? semanticBracketEdits(bytes) : { brackets: new Map<number, Edit[]>(), withheld: new Set<number>() }
   const codeBlocks = entries.some(entry => hasPriorFenceAttributeShape(bytes, entry))
-    ? spans(bytes).filter((span) => span.type === 'code_block') : []
+    ? fenceSpans(bytes) : []
   for (const entry of entries) {
     const plan = planForEntry(bytes, entry, headingPlans, semanticPlans, codeBlocks)
     if (plan === null || entry.range === undefined) continue
