@@ -358,17 +358,18 @@ function braceBesidePair(w: Pick<Writer, 'kindsBelow' | 'bracedAnyway' | 'forms'
   if (!escapes.includes(at)) w.escapes.set(node, [...escapes, at].sort((a, b) => a - b))
 }
 
-function placeEscapes(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number, afterBang: boolean): void {
+function placeEscapes(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number, afterBang: boolean): TextNode | undefined {
   const node = nodes[at]!
   if (node.type === 'text') {
-    doubleLastBackslash(w, node, nodes, end, flags)
     escapeGluedBacktick(w, node, nodes[at - 1])
     braceBeforeCommentCloser(w, node, nodes[end], nodes[end + 1], flags)
     spanClosingBracket(w, node, nodes[at - 1])
     braceBesidePair(w, node, nodes[end], nodes[end + 1], end === nodes.length, flags)
+    return trailingBackslash(w, node, nodes[end])
   }
   // Behind an unescaped `!` the bracket reads as span text whatever the caret starts.
   if (node.type === 'span' && !afterBang) escapeLeadingCaret(w, node.children, flags)
+  return undefined
 }
 
 function inlinePart(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number,
@@ -394,14 +395,23 @@ function afterLineEnd(part: string, flags: number, last: number): string {
   return (flags & IN_CELL) !== 0 && last === 10 && part.charCodeAt(0) === 10 ? part.slice(1) : part
 }
 
+function partLast(node: Node, part: string): number {
+  // A plain link ends with its destination's `)`. Inspecting its complete spelling here
+  // flattens the nested label string at every link depth in V8.
+  return node.type === 'link' && node.key === undefined && braceBlock(node) === ''
+    ? LINK_CLOSE : part.charCodeAt(part.length - 1)
+}
+
 export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): string {
   let out = ''
   // Whether `out` is empty or ends a line. Asking the string itself would flatten it once per node.
   let lineStart = true
   // The last character of `out`, kept apart for the same reason.
   let last = -1
+  let pending: TextNode | undefined
   for (let at = 0; at < nodes.length;) {
     const node = nodes[at]!
+    const boundary = out.length
     // C2-I-023: a line comment starts at the start of a line or after whitespace, which it takes with it.
     if (node.type === 'comment' && node.form !== 'braced' && !lineStart) {
       out += ' '
@@ -414,13 +424,12 @@ export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): 
       last = 10
     }
     const end = partEnd(w, nodes, at)
-    placeEscapes(w, nodes, at, end, flags, last === IMAGE_CODE && out.charCodeAt(out.length - 2) !== BACKSLASH)
+    const trailing = placeEscapes(w, nodes, at, end, flags, last === IMAGE_CODE && out.charCodeAt(out.length - 2) !== BACKSLASH)
     const part = afterLineEnd(inlinePart(w, nodes, at, end, flags, last, lineStart), flags, last)
+    if (pending !== undefined) out = finishBackslash(w, pending, part, out, boundary)
+    pending = trailing
     out += part
-    // A plain link ends with its destination's `)`. Inspecting its complete spelling here
-    // flattens the nested label string at every link depth in V8.
-    last = part === '' ? last : node.type === 'link' && node.key === undefined && braceBlock(node) === ''
-      ? LINK_CLOSE : part.charCodeAt(part.length - 1)
+    if (part !== '') last = partLast(node, part)
     lineStart = last === 10 || (lineStart && part === '')
     at = end
   }
@@ -433,21 +442,23 @@ export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): 
  * its node or the end of the content. The second backslash is kept as an escape of the text, so
  * the test of a parse counts it where it counts the others.
  */
-function doubleLastBackslash(w: Writer, node: TextNode, nodes: readonly Node[], next: number, flags: number): void {
-  const value = node.value
-  const last = value.length - 1
-  if (last < 0 || value.charCodeAt(last) !== BACKSLASH) return
+function trailingBackslash(w: Writer, node: TextNode, after: Node | undefined): TextNode | undefined {
+  const last = node.value.length - 1
+  if (last < 0 || node.value.charCodeAt(last) !== BACKSLASH) return undefined
   const escapes = w.escapes.get(node)
-  if (escapes?.[escapes.length - 1] === last) return
-  const after = nodes[next]
-  // Direct spelling protects the final slash conservatively. Writing the next subtree
-  // to discover its first character can double the work at each level.
-  if (!w.directSpelling && after !== undefined && after.type !== 'soft_break' && after.type !== 'hard_break') {
-    const spelled = writePart(w, nodes, next, partEnd(w, nodes, next), flags)
-    const code = spelled.charCodeAt(0)
-    if (spelled !== '' && code !== SPACE && !isAsciiPunctuation(code)) return
-  }
+  if (escapes?.[escapes.length - 1] === last) return undefined
+  // Either spelling ends in a backslash, so the next part sees the same left neighbor.
+  if (!w.directSpelling && after !== undefined && !isBreak(after)) return node
   w.escapes.set(node, [...(escapes ?? []), last])
+  return undefined
+}
+
+/** Use the part we just wrote, before any comment spacing or continuation prefix. */
+function finishBackslash(w: Writer, node: TextNode, part: string, out: string, boundary: number): string {
+  const code = part.charCodeAt(0)
+  if (part !== '' && code !== SPACE && !isAsciiPunctuation(code)) return out
+  w.escapes.set(node, [...(w.escapes.get(node) ?? []), node.value.length - 1])
+  return boundary === out.length ? out + '\\' : out.slice(0, boundary) + '\\' + out.slice(boundary)
 }
 
 /**
