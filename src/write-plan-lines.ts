@@ -3,7 +3,11 @@
 // decision. The first line of a paragraph and its later lines have rules of their own, and so do
 // lines inside an item, a description or a footnote body (C2-B-015) and inside a quote.
 import {
-  BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, OPEN_BRACE, isAttributeQuote, isBracedOpener,
+  BLOCK_IMAGE_CODE, BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, BREAK_MIN, BULLET_CODE, BULLET_STAR, CAPTION_CODE,
+  CODE_FENCE_CODE, CODE_MIN, COLON_CODE, COMMENT_CODE, COMMENT_MIN, CONTAINER_MARKS, CONTINUATION_CODE, DEFINITION_END, DIV_MIN,
+  DOT_CODE, ESCAPE_CODE, FRONTMATTER_OPEN, HEADING_MAX, INCLUDE_OPEN, ORDERED_DIGITS, ORDERED_LETTERS, PAREN_CODE, QUOTE_CODE,
+  ROMAN_LOWER, ROMAN_UPPER, ROW_CODE, STAR_CODE, TASK_CLOSE_CODE, TASK_OPEN_CODE, TERM_MARK, isAttributeQuote, isBracedOpener,
+  isHeadingCode, isItemCode, isOrderedCode,
 } from './write-tables.ts'
 import { charsText } from './arrays.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
@@ -105,7 +109,7 @@ function lastOfLine(leaf: Leaf, at: number): number {
 /** C2-B-151, C2-B-152: one to six `=` or `#` and a blank start a heading. */
 function heading(leaf: Leaf, at: number, value: number): number {
   const end = runEnd(leaf, at, value)
-  if (end - at > 6) return NO_ESCAPE
+  if (end - at > HEADING_MAX) return NO_ESCAPE
   if (code(leaf, end) === SPACE) return at
   if (code(leaf, end) === TAB) return UNDECIDED
   return isLineEnd(code(leaf, end)) ? UNDECIDED : NO_ESCAPE
@@ -116,7 +120,7 @@ function digits(leaf: Leaf, at: number): number {
   let end = at
   while (code(leaf, end) >= 48 && code(leaf, end) <= 57) end++
   const mark = code(leaf, end)
-  if (end - at > 9 || (mark !== 46 && mark !== 41)) return NO_ESCAPE
+  if (end - at > ORDERED_DIGITS || !isOrderedCode(mark)) return NO_ESCAPE
   // C2-B-101: the attributes of an item abut its marker.
   if (code(leaf, end + 1) === BRACE_OPEN) return markerBlock(leaf, end + 1)
   // C2-B-033: a bare marker is text.
@@ -134,17 +138,17 @@ function bullet(leaf: Leaf, at: number): number {
 /** C2-B-014, C2-B-159, C2-B-166: what opens on every line: a fence run, a star run alone, a table row. */
 function anyLine(leaf: Leaf, at: number, value: number): number {
   const end = runEnd(leaf, at, value)
-  if (value === 96) return end - at >= 3 && !tickBehind(leaf, end) ? at : NO_ESCAPE
-  if (value === 58) return end - at < 3 ? NO_ESCAPE : divLine(leaf, at, end)
-  if (value === 37) return end - at < 3 ? NO_ESCAPE : fence(leaf, at, end)
-  if (value === 42) return end - at >= 3 && restIsBlank(leaf, end) ? at : NO_ESCAPE
-  if (value === 124) return pipeLine(leaf, at)
+  if (value === CODE_FENCE_CODE) return end - at >= CODE_MIN && !tickBehind(leaf, end) ? at : NO_ESCAPE
+  if (value === COLON_CODE) return end - at < DIV_MIN ? NO_ESCAPE : divLine(leaf, at, end)
+  if (value === COMMENT_CODE) return end - at < COMMENT_MIN ? NO_ESCAPE : fence(leaf, at, end)
+  if (value === STAR_CODE) return end - at >= BREAK_MIN && restIsBlank(leaf, end) ? at : NO_ESCAPE
+  if (value === ROW_CODE) return pipeLine(leaf, at)
   return NO_ESCAPE
 }
 
 /** C2-B-118: a backtick in the info string makes the run no fence opener. */
 function tickBehind(leaf: Leaf, from: number): boolean {
-  for (let at = from; !isLineEnd(code(leaf, at)); at++) if (code(leaf, at) === 96) return true
+  for (let at = from; !isLineEnd(code(leaf, at)); at++) if (code(leaf, at) === CODE_FENCE_CODE) return true
   return false
 }
 
@@ -180,7 +184,7 @@ function bareDot(leaf: Leaf, at: number): number {
   while (isBlank(code(leaf, content))) content++
   const next = code(leaf, content + 1)
   // A dot that ends the line has no space behind it, so the first dot stays a marker.
-  return code(leaf, content) === 46 && isBlank(next) ? NO_ESCAPE : at
+  return code(leaf, content) === DOT_CODE && isBlank(next) ? NO_ESCAPE : at
 }
 
 /** C2-B-160, C2-B-161: a hyphen run is text, but on line 1 three hyphens open frontmatter. */
@@ -190,12 +194,12 @@ function markerBlock(leaf: Leaf, at: number): number {
 }
 
 function hyphenLine(leaf: Leaf, at: number, place: LeafPlace): number {
-  const end = runEnd(leaf, at, 45)
+  const end = runEnd(leaf, at, BULLET_CODE)
   // C2-B-159, C2-B-161: a break is a run of stars, a frontmatter fence exactly three hyphens on line 1 with no more
   // than a format name behind, and a hyphen run opens no item, so a longer run with content behind it is text.
-  const fence = place.documentStart && end - at === 3
-  if (end - at >= 3 && !fence && hasContentBehind(leaf, end - 1, true)) return NO_ESCAPE
-  if (end - at < 3 || !place.documentStart) return bullet(leaf, at)
+  const fence = place.documentStart && end - at === FRONTMATTER_OPEN.length
+  if (end - at >= FRONTMATTER_OPEN.length && !fence && hasContentBehind(leaf, end - 1, true)) return NO_ESCAPE
+  if (end - at < FRONTMATTER_OPEN.length || !place.documentStart) return bullet(leaf, at)
   for (let unit = at; unit < end; unit++) if (leaf.kinds[unit] !== TEXT) return UNDECIDED
   return bullet(leaf, at)
 }
@@ -207,11 +211,11 @@ function hyphenLine(leaf: Leaf, at: number, place: LeafPlace): number {
 function pipeLine(leaf: Leaf, at: number): number {
   // C2-B-166: the opening pipe cannot also be the row's closing pipe.
   let close = at + 1
-  while (!isLineEnd(code(leaf, close)) && code(leaf, close) !== 124) close++
-  if (code(leaf, close) !== 124) return NO_ESCAPE
-  if (lineEndsWith(leaf, at, 124)) return leaf.kinds[lastOfLine(leaf, at)] === TEXT ? at : UNDECIDED
+  while (!isLineEnd(code(leaf, close)) && code(leaf, close) !== ROW_CODE) close++
+  if (code(leaf, close) !== ROW_CODE) return NO_ESCAPE
+  if (lineEndsWith(leaf, at, ROW_CODE)) return leaf.kinds[lastOfLine(leaf, at)] === TEXT ? at : UNDECIDED
   let last = at
-  for (let unit = at + 1; unit < leaf.codes.length && leaf.codes[unit] !== LF; unit++) if (leaf.codes[unit] === 124) last = unit
+  for (let unit = at + 1; unit < leaf.codes.length && leaf.codes[unit] !== LF; unit++) if (leaf.codes[unit] === ROW_CODE) last = unit
   if (last === at) return NO_ESCAPE
   return leaf.kinds[last] !== TEXT || mayCloseRow(leaf, last + 1) ? UNDECIDED : NO_ESCAPE
 }
@@ -227,7 +231,7 @@ function mayCloseRow(leaf: Leaf, at: number): boolean {
   const blanks = unit
   while (isBlank(code(leaf, unit))) unit++
   const value = code(leaf, unit)
-  return isLineEnd(value) || (unit > blanks && value === 37 && code(leaf, unit + 1) === 37)
+  return isLineEnd(value) || (unit > blanks && value === COMMENT_CODE && code(leaf, unit + 1) === COMMENT_CODE)
 }
 
 /**
@@ -246,7 +250,7 @@ function braceBlocksEnd(leaf: Leaf, at: number): number {
   // Behind the last `}` of the line nothing can close a block, so what stands there decides nothing.
   for (let unit = at; unit < close; unit++) {
     const value = leaf.codes[unit]!
-    if (leaf.kinds[unit] !== TEXT || isAttributeQuote(value) || value === 92) return UNDECIDED
+    if (leaf.kinds[unit] !== TEXT || isAttributeQuote(value) || value === ESCAPE_CODE) return UNDECIDED
   }
   const text = charsText(leaf.codes, at, end)
   let block = 0
@@ -260,29 +264,29 @@ function braceBlocksEnd(leaf: Leaf, at: number): number {
 
 /** C2-B-133: a line comment at the start of a line. */
 function percent(leaf: Leaf, at: number): number {
-  return code(leaf, at + 1) === 37 ? at : NO_ESCAPE
+  return code(leaf, at + 1) === COMMENT_CODE ? at : NO_ESCAPE
 }
 
 /** The rule for the first line of a paragraph, by its first character. */
 function firstLine(leaf: Leaf, at: number, place: LeafPlace): number {
   const value = code(leaf, at)
-  if (value === 35 || value === 61) return heading(leaf, at, value)
+  if (isHeadingCode(value)) return heading(leaf, at, value)
   if (value >= 48 && value <= 57) return digits(leaf, at)
   switch (value) {
-    case 62: return quoteMark(leaf, at)
-    case 45: return hyphenLine(leaf, at, place)
-    case 42: return runEnd(leaf, at, 42) - at >= 3 ? anyLine(leaf, at, 42) : starLine(leaf, at, place)
-    case 46: return bareDot(leaf, at)
-    case 58: return colon(leaf, at, place)
+    case QUOTE_CODE: return quoteMark(leaf, at)
+    case BULLET_CODE: return hyphenLine(leaf, at, place)
+    case STAR_CODE: return runEnd(leaf, at, STAR_CODE) - at >= BREAK_MIN ? anyLine(leaf, at, STAR_CODE) : starLine(leaf, at, place)
+    case DOT_CODE: return bareDot(leaf, at)
+    case COLON_CODE: return colon(leaf, at, place)
     default: return otherLine(leaf, at, value, place, true)
   }
 }
 
 /** C2-B-016, C2-W-088: a term mark opens a description list; a description mark opens below one. */
 function colon(leaf: Leaf, at: number, place: LeafPlace): number {
-  const end = runEnd(leaf, at, 58)
-  if (end - at >= 3) return divLine(leaf, at, end)
-  if (end - at === 2) {
+  const end = runEnd(leaf, at, COLON_CODE)
+  if (end - at >= DIV_MIN) return divLine(leaf, at, end)
+  if (end - at === TERM_MARK.length) {
     if (code(leaf, end) === SPACE) return at
     if (code(leaf, end) === TAB) return UNDECIDED
     const last = lastOfLine(leaf, at) + 1
@@ -298,10 +302,10 @@ function colon(leaf: Leaf, at: number, place: LeafPlace): number {
  * directly after paragraph text inside an item is a lazy line (C2-B-024).
  */
 function laterColon(leaf: Leaf, at: number, place: LeafPlace): number {
-  const run = runEnd(leaf, at, 58) - at
+  const run = runEnd(leaf, at, COLON_CODE) - at
   // C2-B-016, C2-B-071: a later term line stands at the content column, not at the list's, so a mark there is text.
-  if (place.term && run < 3) return NO_ESCAPE
-  return place.inItem && run === 2 ? NO_ESCAPE : colon(leaf, at, place)
+  if (place.term && run < DIV_MIN) return NO_ESCAPE
+  return place.inItem && run === TERM_MARK.length ? NO_ESCAPE : colon(leaf, at, place)
 }
 
 /** A later line of a paragraph: list markers only inside an item (C2-B-015). */
@@ -309,11 +313,11 @@ function laterLine(leaf: Leaf, at: number, place: LeafPlace): number {
   const value = code(leaf, at)
   // C2-B-092: an attribute line is no interrupter, so below a line of the paragraph it is text.
   if (value === BRACE_OPEN) return NO_ESCAPE
-  if (place.inDescriptionList && value === 58) return laterColon(leaf, at, place)
+  if (place.inDescriptionList && value === COLON_CODE) return laterColon(leaf, at, place)
   // C2-B-036: an ordered marker interrupts a paragraph only with the number 1.
   if (place.inItem && value >= 48 && value <= 57) return value === 49 && code(leaf, at + 1) < 48 ? digits(leaf, at) : NO_ESCAPE
-  if (place.inItem && (value === 45 || value === 42 || value === 46)) return firstLine(leaf, at, place)
-  if (value === 42 && runEnd(leaf, at, 42) - at < 3) return NO_ESCAPE
+  if (place.inItem && isItemCode(value)) return firstLine(leaf, at, place)
+  if (value === STAR_CODE && runEnd(leaf, at, STAR_CODE) - at < BREAK_MIN) return NO_ESCAPE
   return laterOther(leaf, at, value, place)
 }
 
@@ -333,16 +337,16 @@ function decidedIf(condition: boolean): number {
 // Each depends on more than its line, so it is left to the repair. A `+` line is text: a continuation row stands
 // directly below a row (C2-B-175), and a paragraph line below a blank line (C2-W-017) or paragraph text.
 const OTHER_RULES: ReadonlyMap<number, LineRule> = new Map<number, LineRule>([
-  [96, (leaf, at) => anyLine(leaf, at, 96)],
-  [58, (leaf, at) => anyLine(leaf, at, 58)],
-  [42, (leaf, at) => anyLine(leaf, at, 42)],
-  [124, (leaf, at) => anyLine(leaf, at, 124)],
-  [37, percent],
+  [CODE_FENCE_CODE, (leaf, at) => anyLine(leaf, at, CODE_FENCE_CODE)],
+  [COLON_CODE, (leaf, at) => anyLine(leaf, at, COLON_CODE)],
+  [STAR_CODE, (leaf, at) => anyLine(leaf, at, STAR_CODE)],
+  [ROW_CODE, (leaf, at) => anyLine(leaf, at, ROW_CODE)],
+  [COMMENT_CODE, percent],
   [SPACE, () => UNDECIDED],
   [TAB, () => UNDECIDED],
   [BRACKET_OPEN_CODE, bracketLine],
   [BRACE_OPEN, braceLine],
-  [94, caption],
+  [CAPTION_CODE, caption],
 ])
 
 /** The rules that hold on the first and on later lines, and the openers left to the repair. */
@@ -372,7 +376,7 @@ function caption(leaf: Leaf, at: number, place: LeafPlace, first: boolean): numb
   for (; unit >= 0 && leaf.codes[unit] !== LF; unit--) {
     if (leaf.kinds[unit] !== TEXT && leaf.kinds[unit] !== ESCAPE) return UNDECIDED
   }
-  if (code(leaf, unit + 1) !== 33) return NO_ESCAPE
+  if (code(leaf, unit + 1) !== BLOCK_IMAGE_CODE) return NO_ESCAPE
   let above = ''
   for (let char = unit + 1; char < at - 1; char++) above += String.fromCharCode(leaf.codes[char]!)
   return isImageOnly(above, 0, above.length) ? UNDECIDED : NO_ESCAPE
@@ -418,7 +422,7 @@ function attributeLine(leaf: Leaf, at: number, place: LeafPlace, first: boolean)
   if (!whole) return UNDECIDED
   // C2-B-090: a line of braces that is no valid block is text. An include shape (C2-B-156) and a quote or a backslash,
   // whose escape may make the block valid, are left to the repair.
-  if (!isAttributeLine(line, 0, line.length)) return line.startsWith(OPEN_BRACE.repeat(2)) || mayTakeEscape(line) ? UNDECIDED : NO_ESCAPE
+  if (!isAttributeLine(line, 0, line.length)) return line.startsWith(INCLUDE_OPEN) || mayTakeEscape(line) ? UNDECIDED : NO_ESCAPE
   const below = at + line.length + 1
   const next = nextStructuralLine(leaf, below)
   // C2-B-090, C2-B-137: a last line stacks on the attribute line of the paragraph itself, which is then text, takes
@@ -476,14 +480,15 @@ function isLineComment(leaf: Leaf, at: number): boolean {
 function mayTakeEscape(line: string): boolean {
   for (let at = 0; at < line.length; at++) {
     const value = line.charCodeAt(at)
-    if (isAttributeQuote(value) || value === 92) return true
+    if (isAttributeQuote(value) || value === ESCAPE_CODE) return true
   }
   return false
 }
 
-function definitionShape(leaf: Leaf, at: number): boolean {
+/** C2-B-081: a label and a colon at the start of a line. */
+export function definitionShape(leaf: Leaf, at: number): boolean {
   for (let unit = at; unit < leaf.codes.length && leaf.codes[unit] !== LF; unit++) {
-    if (leaf.codes[unit] === BRACKET_CLOSE_CODE && code(leaf, unit + 1) === 58) return true
+    if (leaf.codes[unit] === BRACKET_CLOSE_CODE && code(leaf, unit + 1) === DEFINITION_END) return true
   }
   return false
 }
@@ -511,14 +516,14 @@ function starLine(leaf: Leaf, at: number, place: LeafPlace): number {
   const mark = leaf.kinds[at] !== TEXT
   // The bracket of a shortcut reference is no text and takes none.
   if (mark && leaf.kinds[at + 1] !== TEXT) return decidedIf(isDefinitionLine(leaf, at, isAbbreviation))
-  const shape = mark ? `*${lineShape(leaf, at + 1)}` : lineShape(leaf, at)
+  const shape = mark ? `${BULLET_STAR}${lineShape(leaf, at + 1)}` : lineShape(leaf, at)
   if (!isAbbreviation(shape, 0, shape.length)) return NO_ESCAPE
   return mark ? at + 1 : at
 }
 
 /** C2-B-046: a task box stands directly after the marker, so only the first line of the first block of an item has one. */
 function taskBoxLine(leaf: Leaf, at: number, item: 'plain' | 'task'): number {
-  if (code(leaf, at + 2) !== BRACKET_CLOSE_CODE) return NO_ESCAPE
+  if (code(leaf, at + 2) !== TASK_CLOSE_CODE) return NO_ESCAPE
   if (item === 'task') return UNDECIDED
   const shape = lineShape(leaf, at)
   return taskBoxEnd(shape, 0, shape.length) >= 0 ? at : NO_ESCAPE
@@ -555,8 +560,6 @@ function textOfLine(leaf: Leaf, at: number): [string, boolean] {
   return [charsText(leaf.codes, at, end), end === leaf.codes.length || leaf.codes[end] === LF]
 }
 
-const ROMAN_LOWER = 'ivxlcdm'
-const ROMAN_UPPER = 'IVXLCDM'
 
 function isLetter(value: number): boolean {
   return (value >= 65 && value <= 90) || (value >= 97 && value <= 122)
@@ -568,9 +571,9 @@ function isLetter(value: number): boolean {
  */
 function letterMarker(leaf: Leaf, at: number): number {
   let end = at
-  while (end - at < 10 && isLetter(code(leaf, end))) end++
+  while (end - at <= ORDERED_LETTERS && isLetter(code(leaf, end))) end++
   const after = code(leaf, end)
-  if (end === at || end - at > 9 || (after !== 46 && after !== 41)) return NO_ESCAPE
+  if (end === at || end - at > ORDERED_LETTERS || !isOrderedCode(after)) return NO_ESCAPE
   const glued = code(leaf, end + 1) === BRACE_OPEN
   if (!glued && !isBlank(code(leaf, end + 1)) && !isLineEnd(code(leaf, end + 1))) return NO_ESCAPE
   const letters = charsText(leaf.codes, at, end)
@@ -597,7 +600,7 @@ function lineStartRule(leaf: Leaf, at: number, first: boolean): number | null {
   if (owner?.type === 'comment') return first && owner.form === 'line' ? UNDECIDED : NO_ESCAPE
   const value = code(leaf, at)
   // C2-B-133, C2-I-014: a `%%` line inside the value of a span that runs over the line end is a line of that value.
-  if (value === 37 && insideRawValue(leaf, at)) return NO_ESCAPE
+  if (value === COMMENT_CODE && insideRawValue(leaf, at)) return NO_ESCAPE
   // C2-B-165: a byte-order mark at the start of the source is skipped.
   if (value === 0xfeff && first) return UNDECIDED
   return value < 0 || value >= 128 ? NO_ESCAPE : null
@@ -610,8 +613,8 @@ function lineStartRule(leaf: Leaf, at: number, first: boolean): number | null {
 function opensContainer(leaf: Leaf, at: number): boolean {
   const value = code(leaf, at)
   // A run of three marks may close an outer div or break a line, which the depth cap does not stop.
-  if (value === 42 || value === 58) return runEnd(leaf, at, value) - at < 3
-  return value === 62 || value === 45 || value === 46 || (value >= 48 && value <= 57) || isLetter(value)
+  if (value === STAR_CODE || value === COLON_CODE) return runEnd(leaf, at, value) - at < (value === STAR_CODE ? BREAK_MIN : DIV_MIN)
+  return value === QUOTE_CODE || value === BULLET_CODE || value === DOT_CODE || (value >= 48 && value <= 57) || isLetter(value)
 }
 
 /**
@@ -621,21 +624,21 @@ function opensContainer(leaf: Leaf, at: number): boolean {
 function cappedLineEscape(leaf: Leaf, at: number, place: LeafPlace): number | null {
   if (!place.capped) return null
   const value = code(leaf, at)
-  if (value === 43 && restIsBlank(leaf, at + 1)) {
+  if (value === CONTINUATION_CODE && restIsBlank(leaf, at + 1)) {
     return !place.inQuote && leaf.kinds[at] === TEXT ? at : UNDECIDED
   }
   // A later escaped fence can expose a task or parenthesized list marker below the cap.
-  if (value === 42 && code(leaf, at + 1) === BRACKET_OPEN_CODE || value >= 48 && value <= 57 && code(leaf, at + 1) === 41) {
+  if (value === STAR_CODE && code(leaf, at + 1) === TASK_OPEN_CODE || value >= 48 && value <= 57 && code(leaf, at + 1) === PAREN_CODE) {
     return UNDECIDED
   }
   if (opensContainer(leaf, at)) return NO_ESCAPE
-  return value === 58 ? cappedColonEscape(leaf, at) : null
+  return value === COLON_CODE ? cappedColonEscape(leaf, at) : null
 }
 
 function cappedColonEscape(leaf: Leaf, at: number): number {
   // C2-B-190, C2-B-228 (carve#6610): past the cap a run with words behind it opens nothing, and only a bare run closes.
-  const end = runEnd(leaf, at, 58)
-  if (end - at >= 3 && !restIsBlank(leaf, end)) return NO_ESCAPE
+  const end = runEnd(leaf, at, COLON_CODE)
+  if (end - at >= DIV_MIN && !restIsBlank(leaf, end)) return NO_ESCAPE
   // C2-B-125: past the cap a colon line still meets the fences of the outer divs, whose length the writer picks.
   return leaf.kinds[at] === TEXT ? at : UNDECIDED
 }
@@ -651,9 +654,6 @@ export function lineEscape(leaf: Leaf, at: number, first: boolean, place: LeafPl
   return mayOpenBehindMarker(leaf, escape) ? UNDECIDED : escape
 }
 
-// The marks that end a container marker: a bullet, a quote mark, a description mark, an ordered delimiter.
-const CONTAINER_MARKS: ReadonlySet<number> = new Set([42, 43, 45, 46, 41, 58, 62])
-
 /**
  * C2-W-088: a block opener behind the marker of another block on the same line takes its own escape. The plan escapes
  * only the marker, so a line where text that may open a block follows the marker is left to the repair, which escapes
@@ -668,5 +668,5 @@ function mayOpenBehindMarker(leaf: Leaf, escape: number): boolean {
   if (value >= 33 && value <= 126 && !isLetter(value) && !(value >= 48 && value <= 57)) return true
   let end = behind
   while (isLetter(code(leaf, end)) || (code(leaf, end) >= 48 && code(leaf, end) <= 57)) end++
-  return end > behind && (code(leaf, end) === 46 || code(leaf, end) === 41)
+  return end > behind && isOrderedCode(code(leaf, end))
 }

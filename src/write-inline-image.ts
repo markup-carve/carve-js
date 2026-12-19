@@ -1,8 +1,8 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
 import {
-  ALT_BRACKET_RISK, BRACKET_CLOSE, BRACKET_OPEN, COMMENT_MARK, EDITORIAL_MARK, LABEL_MARK, OPEN_BRACE, TAIL_CLOSE, TAIL_OPEN,
-  TITLE_QUOTES, isBracketMark,
+  ALT_BRACKET_RISK, BRACKET_CLOSE, BRACKET_OPEN, COLON_MARK, COMMENT_FENCE, COMMENT_MARK, EDITORIAL_MARK, LABEL_MARK, OPEN_BRACE,
+  TAIL_CLOSE, TAIL_OPEN, TITLE_QUOTES, isBracketMark,
 } from './write-tables.ts'
 import { foldLabel } from './ast-attributes.ts'
 import { inlineContent } from './ast-blocks.ts'
@@ -187,10 +187,10 @@ export function altListMarkers(alt: string, lone: Set<number>): void {
 
 /** Escape the first punctuation mark of a continued alt line's block opener. */
 function altLineMarker(alt: string, start: number, end: number): number {
-  if (alt[start] === ':') {
+  if (alt[start] === COLON_MARK) {
     const line = alt.slice(start, end) + (end === alt.length ? BRACKET_CLOSE : '')
     if (divRunLength(line, 0, line.length) > 0) return start
-  } else if (alt.startsWith('%%%', start)) return start
+  } else if (alt.startsWith(COMMENT_FENCE, start)) return start
   if (!isListMarker(alt, start, end)) return -1
   const delimiter = orderedDelimiter(alt, start, end)
   return delimiter < 0 ? start : delimiter

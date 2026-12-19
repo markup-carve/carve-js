@@ -1,7 +1,7 @@
 // C2-I-118, C2-W-069, C2-W-088: the reader's opener scan and pairing pass expose
 // the pairs of one paragraph without constructing its inline tree. The writer
 // checks this result against its tree readback while the counter is developed.
-import { BRACKET_OPEN, OPEN_BRACE } from './write-tables.ts'
+import { BRACKET_OPEN, COUNTER_MARK, DECIMAL_LINE, DEFINITION_LINE, OPEN_BRACE } from './write-tables.ts'
 import type { Node } from './ast.ts'
 import { foldLabel } from './ast-attributes.ts'
 import { ENTER, EventCursor, SPAN } from './events.ts'
@@ -237,9 +237,9 @@ function safeParagraphLines(lines: readonly string[]): boolean {
 
 function safeParagraphLine(line: string): boolean {
   if (badEdge(line)) return false
-  if (/^[#=*+\-:>|`%^!{]/u.test(line)) return false
-  if (/^\d{1,9}[.)][ \t]/u.test(line)) return false
-  return line[0] !== BRACKET_OPEN || !/^\[(?:\\.|[^\\\]])*\]:[ \t]/u.test(line)
+  if (COUNTER_MARK.test(line)) return false
+  if (DECIMAL_LINE.test(line)) return false
+  return line[0] !== BRACKET_OPEN || !DEFINITION_LINE.test(line)
 }
 
 function badEdge(line: string): boolean {

@@ -1,3 +1,4 @@
+import { STANZA_FENCE } from './write-tables.ts'
 import { childNodes, type DocumentNode, type LineBlockNode, type Node } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
 import type { Frame } from './diagnostics.ts'
@@ -9,7 +10,7 @@ import type { ReadbackWriter } from './write-state.ts'
 export function crossesLineBoundary(frame: Frame): boolean {
   const node = frame.node
   if ((node.type !== 'code' && node.type !== 'math') || !node.value.includes('\n')) return false
-  if (/\n[ \t]*(?:%{3,}|:{3,}[ \t]*\r?\n)/u.test(node.value)) return false
+  if (STANZA_FENCE.test(node.value)) return false
   for (let at = frame; at.above !== null; at = at.above) {
     if (!at.step.startsWith('children/') && !at.step.startsWith('fallback/')) return false
     if (at.above.node.type === 'line') return stanzaIsWritten(at.above)

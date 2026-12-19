@@ -1,4 +1,7 @@
-import { BRACKET_CLOSE, DESTINATION_ESCAPES, ESCAPE_MARK, LABEL_MARK, BRACKET_OPEN, isBracketMark } from './write-tables.ts'
+import {
+  BARE_DIV_LINE, BRACKET_CLOSE, BRACKET_OPEN, DESTINATION_ESCAPES, ESCAPE_MARK, FRONTMATTER_OPEN, HEADING_MAX, LABEL_MARK,
+  ORDERED_DOT, UPPER_DOT_GAP, isBracketMark,
+} from './write-tables.ts'
 import { frontmatter } from './write-block-fenced.ts'
 // The block nodes as Carve source: the layout of C2-W-017 to C2-W-034 and the canonical forms of
 // C2-W-035 to C2-W-060. A block writes its lines behind `prefix`, the prefix of its containers.
@@ -52,8 +55,6 @@ import { writeTable } from './write-table.ts'
 /** A writer per block type, each of which reads a node of its own type. */
 type BlockWriters = { [T in keyof NodeOfType]?: (w: Writer, node: NodeOfType[T], prefix: string, flags: number) => void }
 
-export const MIN_RUN = 3
-const MAX_HEADING_LEVEL = 6
 /** C2-W-028: the blank lines that keep two lists of one kind apart. */
 export const LIST_BOUNDARY_BLANKS = 3
 export const NONE: readonly never[] = []
@@ -94,7 +95,7 @@ function textLeaf(
  */
 function indentTypedOpener(w: Writer, node: ParagraphNode, first: number, attributed: boolean): void {
   const line = w.lines[first]
-  if (line === undefined || node.children[0]?.type === 'text' || !line.startsWith('---')) return
+  if (line === undefined || node.children[0]?.type === 'text' || !line.startsWith(FRONTMATTER_OPEN)) return
   if (!isTypedFrontmatterOpener(line, 0, line.length)) return
   const before = w.topBlocks.get(node)
   const keep = attributed || !INDENT_TAKERS.has(before?.type ?? '') || keptByDeparture(w, node)
@@ -110,9 +111,9 @@ function indentTypedOpener(w: Writer, node: ParagraphNode, first: number, attrib
 /** C2-W-035: `=`, one per level, and one space; a continuation line stands at the column of the heading's text. */
 function heading(w: Writer, node: HeadingNode, prefix: string, flags: number): void {
   let level = node.level
-  if (level > MAX_HEADING_LEVEL) {
+  if (level > HEADING_MAX) {
     lose(w, node, 'level')
-    level = MAX_HEADING_LEVEL
+    level = HEADING_MAX
   }
   textLeaf(w, node, prefix, flags, `${'='.repeat(level)} `, ' '.repeat(level + 1))
 }
@@ -367,7 +368,7 @@ function footnote(w: Writer, node: FootnoteNode, prefix: string, flags: number):
 /** C2-W-025, C2-B-040: an uppercase marker with a dot, a letter or a roman numeral, takes two spaces. */
 function markerGap(marker: string): string {
   const code = marker.charCodeAt(0)
-  return marker.length >= 2 && marker.endsWith('.') && code >= 65 && code <= 90 ? '  ' : ' '
+  return marker.length >= 2 && marker.endsWith(ORDERED_DOT) && code >= 65 && code <= 90 ? ' '.repeat(UPPER_DOT_GAP) : ' '
 }
 
 function listItem(w: Writer, node: ListItemNode, prefix: string, flags: number, marker: string, tight: boolean): void {
@@ -377,7 +378,7 @@ function listItem(w: Writer, node: ListItemNode, prefix: string, flags: number, 
   // C2-W-046: the task box holds the character of `task.mark`.
   const task = node.task
   const box = task === undefined ? '' : `[${task.mark}] `
-  w.bareDotLead = marker === '.' && box === '' ? head + gap : null
+  w.bareDotLead = marker === ORDERED_DOT && box === '' ? head + gap : null
   const mark = head + gap + box
   // C2-W-128: the task box and the attributes widen no continuation line; definitionList() indents its descriptions.
   body(w, node, prefix, flags, mark, marker.length + gap.length, tight)
@@ -555,7 +556,7 @@ function lineBlock(w: Writer, node: LineBlockNode, prefix: string, flags: number
 function closerFreeComment(w: RepairWriter, node: CommentNode): CommentNode {
   if (node.form !== 'block') return node
   const lines = node.value.split('\n')
-  const kept = lines.filter((line) => !/^[ \t]*:{3,}[ \t]*$/u.test(line))
+  const kept = lines.filter((line) => !BARE_DIV_LINE.test(line))
   if (kept.length === lines.length) return node
   lose(w, node, 'value')
   return { ...node, value: kept.join('\n') }

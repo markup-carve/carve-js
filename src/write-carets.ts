@@ -1,10 +1,9 @@
 // C2-W-146, C2-W-092: a caret and a space that start a line of paragraph or line block text stay text that
 // `unattached-caption` reports, so the caret takes a backslash. The plan places it in its line rule
 // (write-plan-lines.ts); the repair reads no difference there and takes it from this walk.
+import { CAPTION_MARK, CARET_ALONE, CARET_LINE } from './write-tables.ts'
 import { childNodes, forEachSlot, type Node, type TextNode } from './ast.ts'
 
-const CARET_LINE = /^\^ [ \t]*[^ \t]/
-const CARET_ALONE = /^\^ [ \t]*$/
 
 /** The caret escapes of the paragraphs and terms in `group`, by text node. */
 export function caretLineEscapes(group: readonly Node[]): Map<TextNode, number[]> {
@@ -46,7 +45,7 @@ function keyedLabel(node: Node): boolean {
 
 function testLineStart(nodes: readonly Node[], at: number, found: Map<TextNode, number[]>, inCaption = false): void {
   const node = nodes[at]
-  if (node?.type !== 'text' || !node.value.startsWith('^')) return
+  if (node?.type !== 'text' || !node.value.startsWith(CAPTION_MARK)) return
   // C2-A-161 compares adjacent text as one run. The escape still belongs to the first node.
   let value = node.value
   let next = at + 1

@@ -1,6 +1,7 @@
 // Plan groups, pairing, references, and ordered repair attempts.
 import {
-  ATTRIBUTE_QUOTE_TEXT, BRACKET_OPEN, CLOSE_BRACE, EDITORIAL_MARK, EDITORIAL_OPEN, EMPTY_LABEL_END, MARK, OPEN_BRACE, isBareMark,
+  ATTRIBUTE_QUOTE_TEXT, BRACKET_OPEN, CLOSE_BRACE, EDITORIAL_MARK, EDITORIAL_OPEN, EMPTY_LABEL_END, MARK, OPEN_BRACE, QUOTE_CODE,
+  isBareMark,
 } from './write-tables.ts'
 import { captionOf, childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { normalizeAuthoredContent } from './write-authored-content.ts'
@@ -515,7 +516,7 @@ function withoutPrefixes(text: string, prefix: string, quotes: RegExp | null): s
 /** The leading quote markers of a line, as many as stand before byte `from` on its line; null where none do. */
 function quoteMarkers(source: Uint8Array, from: number): RegExp | null {
   let depth = 0
-  for (let at = source.lastIndexOf(0x0a, from - 1) + 1; at < from; at++) if (source[at] === 0x3e) depth++
+  for (let at = source.lastIndexOf(0x0a, from - 1) + 1; at < from; at++) if (source[at] === QUOTE_CODE) depth++
   return depth === 0 ? null : new RegExp(`^(?:[ \\t]*>[ \\t]?){1,${depth}}`, 'u')
 }
 

@@ -186,5 +186,83 @@ export function isBareCode(code: number): boolean {
   return code === 47 || code === 42
 }
 
+/** C2-W-092. Line-start and interruption tests for the planner, repairs and checks. */
+export const ORDERED_DOT = "."
+export const DOT_CODE = 46
+export const PAREN_CODE = 41
+export const ORDERED_DIGITS = 9
+export const ORDERED_LETTERS = 9
+export const UPPER_DOT_GAP = 2
+export const ROMAN_LOWER = "cdilmvx"
+export const ROMAN_UPPER = "CDILMVX"
+export const ORDERED_INTERRUPT = /^[ \t]*(?:(?:1|[ai])[\.\)][ \t]+|[AI](?:\)[ \t]+|\.[ \t]{2,}))/u
+export const DECIMAL_LINE = /^\d{1,9}[\.\)][ \t]/u
+export function isOrderedDelimiter(char: string | undefined): boolean {
+  return char?.length === 1 && ORDERED_DELIMITERS.includes(char)
+}
+
+export function isOrderedCode(code: number): boolean {
+  return code === 46 || code === 41
+}
+
+export const LINE_FIRST = "!#$%*+-.:=>[^`{|"
+export const HEADING_MAX = 6
+export const BULLET_STAR = "*"
+export const STAR_CODE = 42
+export const BULLET_CODE = 45
+export const CAPTION_MARK = "^"
+export const CAPTION_CODE = 94
+export const QUOTE_CODE = 62
+export const COLON_MARK = ":"
+export const COLON_CODE = 58
+export const TERM_MARK = "::"
+export const CONTINUATION_CODE = 43
+export const ROW_CODE = 124
+export const BLOCK_IMAGE_CODE = 33
+export const INCLUDE_OPEN = "{{"
+export const DEFINITION_END = 58
+export const TASK_OPEN_CODE = 91
+export const TASK_CLOSE_CODE = 93
+export const CONTAINER_MARKS: ReadonlySet<number> = new Set([42,45,43,46,41,58,62])
+export function isHeadingCode(code: number): boolean {
+  return code === 35 || code === 61
+}
+
+export function isItemCode(code: number): boolean {
+  return code === 42 || code === 45 || code === 46
+}
+
+export function isSpacedLineCode(code: number): boolean {
+  return code === 62 || code === 94
+}
+
+export function isRepeatedLineCode(code: number): boolean {
+  return code === 96 || code === 37
+}
+
+export const QUOTE_PREFIX = /^.*>[ \t]?/u
+export const BLANK_IN_CONTAINERS = /^[ \t>]*\r?$/
+export const QUOTE_CHAIN = /^(?:[ \t]*>)*/
+export const CARET_LINE = /^\^ [ \t]*[^ \t]/
+export const CARET_ALONE = /^\^ [ \t]*$/
+export const COUNTER_MARK = /^[#=\*\x2d\+:>\|`%\^!\{]/u
+export const DEFINITION_LINE = /^\[(?:\\.|[^\\\]])*\]:[ \t]/u
+export const CODE_INTERRUPT = /^[ \t]*(?:%%|:::|#{1,6}[ \t]|[\*\x2d\+][ \t])/u
+export const NEXT_LINE_CONTROL = /%% carve-lint-disable-next-line(?![^ ,])/
+export const DIV_FENCE = ":::"
+export const CODE_FENCE_MARK = "`"
+export const COMMENT_FENCE = "%%%"
+export const CODE_FENCE_CODE = 96
+export const DIV_MIN = 3
+export const CODE_MIN = 3
+export const COMMENT_MIN = 3
+export const BREAK_MIN = 3
+export const FRONTMATTER_OPEN = "---"
+export const FRONTMATTER_CLOSE = "---"
+export const LINE_COMMENT = "%%"
+export const DIV_PREFIX = /^:*/
+export const BARE_DIV_LINE = /^[ \t]*:{3,}[ \t]*$/u
+export const STANZA_FENCE = /\n[ \t]*(?:%{3,}|:{3,}[ \t]*\r?\n)/u
+
 /** Parser-linked opener predicates, with escape placement, from the pinned specification. */
 export const OPENER_KINDS = [...OPENER_KINDS_A, ...OPENER_KINDS_B]
