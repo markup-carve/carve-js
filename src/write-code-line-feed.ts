@@ -1,5 +1,6 @@
 // C2-W-016 and C2-W-117: a supplied code value can lose a later line to a block opener.
 // Retry only a reported value, and keep each line feed that the reader can still spell.
+import { CODE_INTERRUPT, ORDERED_INTERRUPT } from './write-tables.ts'
 import { nodeAtPointer } from './annotation-text.ts'
 import { childNodes, cloneTree, type DocumentNode, type Node } from './ast.ts'
 import { buildSource } from './ast-blocks.ts'
@@ -10,7 +11,6 @@ import type { WriteOutput, WriterStats } from './write.ts'
 type Written = { output: WriteOutput, stats: WriterStats }
 interface CodeRepair { path: string, value: string, entry: Diagnostic }
 type ProbeContainer = 'list' | 'quote' | 'plain'
-const ORDERED_INTERRUPT = /^[ \t]*(?:1[.)][ \t]+|[ai][.)][ \t]+|[AI][)][ \t]+|[AI]\.[ \t]{2,})/u
 
 function valuePath(entry: Diagnostic): string | null {
   return entry.code === 'field-unspellable' && entry.path?.endsWith('/value') === true
@@ -135,7 +135,7 @@ class CodeValueRepair {
     const next = this.valueLines[at + 1] ?? ''
     return this.separators[at] !== ' ' || /[ \t\r]$/u.test(this.valueLines[at] ?? '') ||
       (this.container === 'list' && ORDERED_INTERRUPT.test(next)) ||
-      /^[ \t]*(?:%%|:::|#{1,6}[ \t]|[-*+][ \t])/u.test(next) || /^[ \t]{4}/u.test(next)
+      CODE_INTERRUPT.test(next) || /^[ \t]{4}/u.test(next)
   }
 }
 

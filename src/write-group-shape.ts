@@ -1,5 +1,5 @@
 // Group blocks and classify repair escapes by their tree shape.
-import { OPEN_BRACE } from './write-tables.ts'
+import { OPEN_BRACE, isOrderedDelimiter } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { treesEqual } from './ast-json.ts'
 import { childNodes, type DocumentNode, forEachSlot, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
@@ -27,7 +27,7 @@ function hasOpenerLine(value: string): boolean {
     if (!isAsciiAlphanumeric(value.charCodeAt(start))) return true
     let end = start
     while (end < value.length && isAsciiAlphanumeric(value.charCodeAt(end))) end++
-    if (value[end] === '.' || value[end] === ')') return true
+    if (isOrderedDelimiter(value[end])) return true
   }
   return false
 }

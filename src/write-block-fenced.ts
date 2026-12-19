@@ -1,6 +1,9 @@
 // The block nodes as Carve source: the layout of C2-W-017 to C2-W-034 and the canonical forms of
 // C2-W-035 to C2-W-060. A block writes its lines behind `prefix`, the prefix of its containers.
-import { BRACKET_CLOSE } from './write-tables.ts'
+import {
+  BRACKET_CLOSE, CODE_FENCE_CODE, CODE_FENCE_MARK, CODE_MIN, COLON_MARK, COMMENT_CODE, COMMENT_MARK, COMMENT_MIN, DIV_MIN, DIV_PREFIX,
+  FRONTMATTER_CLOSE, FRONTMATTER_OPEN,
+} from './write-tables.ts'
 import { plainText } from './ast-text.ts'
 import {
   type AdmonitionNode,
@@ -14,7 +17,7 @@ import {
 } from './ast.ts'
 import { isFenceWord } from './opener.ts'
 import { quoted } from './write-attributes.ts'
-import { attributeLine, MIN_RUN } from './write-blocks.ts'
+import { attributeLine } from './write-blocks.ts'
 import { sourceSpelling } from './write-extension-source.ts'
 import { longestBareRun } from './write-fences.ts'
 import {
@@ -41,7 +44,7 @@ export function hasColonRun(w: FenceFacts, node: Node): boolean {
 /** The colon run of the source form of `node`, or 0 where that form has none. */
 export function extensionRun(node: BlockExtensionNode): number {
   const spelling = node.source?.form === 'div' ? sourceSpelling(node.source) : null
-  return spelling === null ? 0 : /^:*/.exec(spelling)![0].length
+  return spelling === null ? 0 : DIV_PREFIX.exec(spelling)![0].length
 }
 
 /** The longest colon run among the blocks below `node`, or 0. */
@@ -54,14 +57,14 @@ export function runsBelow(w: ColonRuns, node: Node): number {
       : hasColonRun(w, child) ? runsBelow(w, child) + 1 : runsBelow(w, child))
   }
   // A run has at least three colons, so the first level counts three.
-  if (longest > 0 && longest < MIN_RUN) longest = MIN_RUN
+  if (longest > 0 && longest < DIV_MIN) longest = DIV_MIN
   w.colonRuns.set(node, longest)
   return longest
 }
 
 /** C2-W-039: the shortest colon run of at least three that is longer than the run of every div inside. */
 export function colonRun(w: ColonRuns, node: Node): string {
-  return ':'.repeat(Math.max(MIN_RUN, runsBelow(w, node) + 1))
+  return COLON_MARK.repeat(Math.max(DIV_MIN, runsBelow(w, node) + 1))
 }
 
 /**
@@ -166,7 +169,7 @@ export function bodyPrefix(w: Pick<Writer, 'lead' | 'leadSkip'>, prefix: string,
 export function codeBlock(w: Writer, node: CodeBlockNode | RawBlockNode, prefix: string): void {
   attributeLine(w, node, prefix)
   const lines = valueLines(w, node)
-  const run = '`'.repeat(Math.max(MIN_RUN, longestBareRun(lines, 96) + 1))
+  const run = CODE_FENCE_MARK.repeat(Math.max(CODE_MIN, longestBareRun(lines, CODE_FENCE_CODE) + 1))
   let info = fenceInfo(w, node)
   if (node.type === 'code_block') {
     const title = spellableInfo(w, node, 'title', codeTitle(w, node))
@@ -189,7 +192,7 @@ export function comment(w: Writer, node: CommentNode, prefix: string): void {
     return
   }
   const lines = value === '' ? [] : value.split('\n')
-  const run = '%'.repeat(Math.max(MIN_RUN, longestBareRun(lines, 37) + 1))
+  const run = COMMENT_MARK.repeat(Math.max(COMMENT_MIN, longestBareRun(lines, COMMENT_CODE) + 1))
   const inner = bodyPrefix(w, prefix, lines)
   emit(w, prefix, run)
   for (const line of lines) emit(w, inner, line)
@@ -201,7 +204,7 @@ export function frontmatter(w: Writer, node: FrontmatterNode, prefix: string): v
   // Prototype: after line 1 only a typed opener opens a metadata block, so a later block always names its format.
   const later = w.leadingFrontmatter !== node
   if (later) attributeLine(w, node as never, prefix)
-  emit(w, prefix, node.format === 'yaml' && !later ? '---' : `---${node.format}`)
+  emit(w, prefix, node.format === 'yaml' && !later ? FRONTMATTER_OPEN : FRONTMATTER_OPEN + node.format)
   for (const line of valueLines(w, node)) emit(w, prefix, line)
-  emit(w, prefix, '---')
+  emit(w, prefix, FRONTMATTER_CLOSE)
 }

@@ -1,5 +1,5 @@
 // Whitespace in source-backed leaf content used by the writer's repair fallback.
-import { COMMENT_OPEN } from './write-tables.ts'
+import { COMMENT_OPEN, QUOTE_PREFIX } from './write-tables.ts'
 import { childNodes, type Node } from './ast.ts'
 
 interface SourcePrefix {
@@ -15,7 +15,7 @@ function contentIndent({ source, from, prefix, quotes }: SourcePrefix): number {
   const start = source.lastIndexOf(0x0a, from - 1) + 1
   const leading = new TextDecoder().decode(source.subarray(start, from))
   // A list marker can stand before the quote; only the bytes after its last marker indent the content.
-  const quotePrefix = quotes === null ? '' : /^.*>[ \t]?/u.exec(leading)?.[0] ?? ''
+  const quotePrefix = quotes === null ? '' : QUOTE_PREFIX.exec(leading)?.[0] ?? ''
   return leading.length - quotePrefix.length
 }
 

@@ -1,5 +1,5 @@
 // C2-W-088: a round escapes every potential opener of each kind its parse reports in a leaf block.
-import { BRACE_OPEN, COMMENT_MARK, EDITORIAL_MARK, MARK, OPEN_BRACE, canOpenBare, isBareCode } from './write-tables.ts'
+import { BRACE_OPEN, COMMENT_MARK, EDITORIAL_MARK, LINE_FIRST, MARK, OPEN_BRACE, canOpenBare, isBareCode } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { locateTexts, writtenNodes, type TextStarts } from './write-text-locations.ts'
 export { locateTexts, writtenTextStarts } from './write-text-locations.ts'
@@ -479,9 +479,6 @@ export function escapePartnerClosers(check: Check, group: readonly Node[]): void
     }
   }
 }
-
-// The first characters of the block line shapes of data/line-shapes.json; digits and letters start ordered markers.
-const LINE_FIRST = '!#$%*+-.:=>[^`{|'
 
 function isLineOpener(leaf: { text: TextNode, lineStart: boolean }, at: number): boolean {
   if (!leaf.lineStart) return false

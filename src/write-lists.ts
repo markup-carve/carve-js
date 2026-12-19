@@ -1,4 +1,5 @@
 // The markers of a list (C2-W-044, C2-W-045) and whether two lists would read as one (C2-W-028).
+import { ORDERED_DIGITS, ORDERED_DOT, ORDERED_LETTERS } from './write-tables.ts'
 import type { ListNode, Node } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
 import type { Writer } from './write-state.ts'
@@ -6,8 +7,7 @@ import type { Writer } from './write-state.ts'
 type ListWriter = Pick<Writer, 'bareDotLead' | 'lead' | 'facts'>
 
 /** C2-B-036: a number marker has at most nine digits, and a roman numeral at most nine letters. */
-const MAX_MARKER_LENGTH = 9
-const MAX_DECIMAL = 999999999
+const MAX_DECIMAL = 10 ** ORDERED_DIGITS - 1
 const MAX_ROMAN = 3999
 const LETTERS = 26
 /** The values of the one-letter roman numerals, which an alphabetic list reads as letters (C2-B-042). */
@@ -42,7 +42,7 @@ function letterMarker(style: string, value: number): string | null {
   let text: string | null = null
   if (lower === 'a') text = value >= 1 && value <= LETTERS ? String.fromCharCode(96 + value) : null
   else if (value >= 1 && value <= MAX_ROMAN) text = roman(value)
-  if (text === null || text.length > MAX_MARKER_LENGTH) return null
+  if (text === null || text.length > ORDERED_LETTERS) return null
   return style === lower ? text : text.toUpperCase()
 }
 
@@ -78,7 +78,7 @@ function decimalMarkers(w: ListWriter, node: ListNode, delimiter: string, author
   // C2-W-044, C2-B-229: only a dot directly behind the bare dot reads as text; a task box or quote
   // mark between them leaves it a marker.
   const behindBareDot = w.bareDotLead !== null && (w.lead?.endsWith(w.bareDotLead) ?? false)
-  const bare = delimiter === '.' && !behindBareDot && !node.children.some(opensWithDot) &&
+  const bare = delimiter === ORDERED_DOT && !behindBareDot && !node.children.some(opensWithDot) &&
     (w.facts?.get(node)?.bare ?? true)
   if (!bare) return numberedMarkers(delimiter, start, count)
   return { markers: new Array<string>(count).fill('.'), start: start === 1 ? null : String(start) }
@@ -93,7 +93,7 @@ function opensWithDot(item: ListNode['children'][number]): boolean {
   const first = item.children[0]
   if (first?.type !== 'paragraph' || braceBlock(first) !== '') return false
   const lead = first.children[0]
-  return lead?.type === 'text' && lead.value.startsWith('. ')
+  return lead?.type === 'text' && lead.value.startsWith(ORDERED_DOT + ' ')
 }
 
 /** The markers of the items of `node`, and the start value for its attribute line. */

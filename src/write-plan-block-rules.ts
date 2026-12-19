@@ -3,9 +3,10 @@
 // to the resolver of its context. A resolver returns bare, an escape, or no decision; a leaf with no
 // decision is left to the repair of write.ts.
 import {
-  BLOCK_BRACED_MARKS, BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, LINE_TRIGGERS, ORDERED_DELIMITERS,
+  BLOCK_BRACED_MARKS, BRACE_CLOSE, BRACE_OPEN, BRACKET_OPEN_CODE, CAPTION_CODE, COLON_CODE, COMMENT_CODE, COMMENT_MIN, DIV_MIN,
+  DOT_CODE, LINE_TRIGGERS, ORDERED_DIGITS, STAR_CODE, isHeadingCode, isOrderedCode, isRepeatedLineCode, isSpacedLineCode,
 } from './write-tables.ts'
-import { type LeafPlace, lineEscape, UNDECIDED } from './write-plan-lines.ts'
+import { definitionShape, type LeafPlace, lineEscape, UNDECIDED } from './write-plan-lines.ts'
 import {
   type Leaf,
   TEXT,
@@ -38,7 +39,7 @@ export function opensBlock(leaf: Leaf, at: number): boolean {
   if (first === SPACE || first === TAB) return true
   if (first < 0 || first >= 128) return false
   if (isAsciiAlphanumeric(first)) return orderedMarker(leaf, at)
-  if (first === 46) return isSpace(code(leaf, at + 1))
+  if (first === DOT_CODE) return isSpace(code(leaf, at + 1))
   if (LINE_TRIGGERS[first] === 0) return false
   return lineOpener(leaf, at, first)
 }
@@ -46,9 +47,9 @@ export function opensBlock(leaf: Leaf, at: number): boolean {
 /** C2-B-036: a number, a letter or a numeral before `.` or `)` and a space. */
 export function orderedMarker(leaf: Leaf, at: number): boolean {
   let end = at
-  while (end - at < 10 && isAsciiAlphanumeric(code(leaf, end))) end++
+  while (end - at <= ORDERED_DIGITS && isAsciiAlphanumeric(code(leaf, end))) end++
   const after = code(leaf, end)
-  return after >= 0 && ORDERED_DELIMITERS.includes(String.fromCharCode(after)) && isSpace(code(leaf, end + 1))
+  return isOrderedCode(after) && isSpace(code(leaf, end + 1))
 }
 
 export function lineEndsWith(leaf: Leaf, at: number, value: number): boolean {
@@ -60,15 +61,12 @@ export function lineEndsWith(leaf: Leaf, at: number, value: number): boolean {
 
 export function lineOpener(leaf: Leaf, at: number, first: number): boolean {
   const next = code(leaf, at + 1)
+  if (isHeadingCode(first)) return isSpace(code(leaf, at + runLength(leaf, at, first)))
+  if (isSpacedLineCode(first)) return isSpace(next)
+  if (isRepeatedLineCode(first)) return first === next
   switch (first) {
-    case 35:
-    case 61: return isSpace(code(leaf, at + runLength(leaf, at, first)))
-    case 62:
-    case 94: return isSpace(next)
-    case 42: return isSpace(next) || next === 42 || next === BRACKET_OPEN_CODE
-    case 58: return isSpace(next) || next === 58
-    case 96: return next === 96
-    case 37: return next === 37
+    case STAR_CODE: return isSpace(next) || next === STAR_CODE || next === BRACKET_OPEN_CODE
+    case COLON_CODE: return isSpace(next) || next === COLON_CODE
     // C2-B-090: a braced opener is no attribute block, so it opens no attribute line.
     case BRACE_OPEN: return !nextIs(leaf, at, BLOCK_BRACED_MARKS) && lineEndsWith(leaf, at, BRACE_CLOSE)
     case BRACKET_OPEN_CODE: return definitionShape(leaf, at)
@@ -76,13 +74,7 @@ export function lineOpener(leaf: Leaf, at: number, first: number): boolean {
   }
 }
 
-/** C2-B-081: a label and a colon at the start of a line. */
-export function definitionShape(leaf: Leaf, at: number): boolean {
-  for (let unit = at; unit < leaf.codes.length && leaf.codes[unit] !== LF; unit++) {
-    if (leaf.codes[unit] === BRACKET_CLOSE_CODE && code(leaf, unit + 1) === 58) return true
-  }
-  return false
-}
+export { definitionShape } from './write-plan-lines.ts'
 
 /**
  * C2-B-123, C2-B-125: a line of a line block opens nothing but its closer and a comment block; the
@@ -100,12 +92,15 @@ export function mayCloseLineBlock(leaf: Leaf): boolean {
 /** A comment block opener or a bare colon run at `at`, behind the spaces that lead a line of a line block. */
 export function lineBlockFence(leaf: Leaf, at: number): boolean {
   const first = code(leaf, at)
-  if (first === 37 && code(leaf, at + 1) === 37 && code(leaf, at + 2) === 37) return true
-  if (first !== 58) return false
-  const end = runLength(leaf, at, 58) + at
+  if (first === COMMENT_CODE) {
+    for (let i = 1; i < COMMENT_MIN; i++) if (code(leaf, at + i) !== first) return false
+    return true
+  }
+  if (first !== COLON_CODE) return false
+  const end = runLength(leaf, at, COLON_CODE) + at
   let rest = end
   while (code(leaf, rest) === SPACE || code(leaf, rest) === TAB) rest++
-  return end - at >= 3 && (code(leaf, rest) < 0 || code(leaf, rest) === LF)
+  return end - at >= DIV_MIN && (code(leaf, rest) < 0 || code(leaf, rest) === LF)
 }
 
 /** The first unit of a fence of text behind leading spaces, which a backslash keeps a line of text (C2-I-010); else -1. */
@@ -117,7 +112,7 @@ export function lineBlockFenceEscape(leaf: Leaf): number {
 
 /** C2-W-146: a line of a line block that starts with a caret and a space is text that `unattached-caption` reports. */
 export function caretLine(leaf: Leaf): boolean {
-  if (code(leaf, 0) !== 94 || leaf.kinds[0] !== TEXT || code(leaf, 1) !== SPACE) return false
+  if (code(leaf, 0) !== CAPTION_CODE || leaf.kinds[0] !== TEXT || code(leaf, 1) !== SPACE) return false
   let at = 2
   while (code(leaf, at) === SPACE || code(leaf, at) === TAB) at++
   return at < leaf.codes.length && code(leaf, at) !== LF

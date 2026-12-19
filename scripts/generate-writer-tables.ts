@@ -2,6 +2,7 @@
 //   node scripts/generate-writer-tables.ts
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { blockTables } from './generate-writer-blocks.ts'
 import { bracketTables } from './generate-writer-brackets.ts'
 import { delimiterTables, readAttributes } from './generate-writer-delimiters.ts'
 import { wrapJson } from './wrap-literal.ts'
@@ -163,6 +164,7 @@ export function generateWriterTables(read: DataReader): string {
     '',
     ...bracketTables(read, catalog, inline),
     ...delimiterTables(read, catalog, attrs, marks.join('')),
+    ...blockTables(read, catalog),
     '/** Parser-linked opener predicates, with escape placement, from the pinned specification. */',
     'export const OPENER_KINDS = [...OPENER_KINDS_A, ...OPENER_KINDS_B]',
     '',

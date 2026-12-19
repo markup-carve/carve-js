@@ -5,7 +5,7 @@
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import {
   ATTR_EQUALS, BRACED_PAIR, BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE, JOINING, LABEL_MARK, LABEL_OPEN,
-  NON_BRACE_OR_CARET, NOTE_OPEN, NOTE_PREFIX, OPEN_BRACE, isBracketCode, isBracketMark, joinsMarkup,
+  NON_BRACE_OR_CARET, NOTE_OPEN, NOTE_PREFIX, OPEN_BRACE, isBracketCode, isBracketMark, isOrderedDelimiter, joinsMarkup,
 } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { childNodes, isBreak, type LinkNode, type Node, type TextNode, writtenInlines } from './ast.ts'
@@ -57,7 +57,7 @@ export function openerOffsets(value: string): number[] {
   offsets.push(0)
   let end = 0
   while (end < value.length && isAsciiAlphanumeric(value.charCodeAt(end))) end++
-  if (end > 0 && (value[end] === '.' || value[end] === ')')) offsets.push(end)
+  if (end > 0 && (isOrderedDelimiter(value[end]))) offsets.push(end)
   return offsets
 }
 

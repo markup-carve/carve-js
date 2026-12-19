@@ -1,5 +1,6 @@
 // What one run of the writer holds (spec/0.2/writer.md): the lines written so far, the escapes
 // and spellings the reparse asked for (C2-W-089), the facts of the sidecar and the losses.
+import { LINE_COMMENT } from './write-tables.ts'
 import type { DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, TextNode } from './ast.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
@@ -367,7 +368,7 @@ export function emitLines(w: PlanWriter, prefix: string, indent: string, text: s
     if (end < 0) return
     start = end + 1
     // C2-W-059, C2-B-138: a comment-only line stands at the column of the leaf that holds it, not at its content column.
-    inner = text.startsWith('%%', start) ? prefix : prefix + indent
+    inner = text.startsWith(LINE_COMMENT, start) ? prefix : prefix + indent
   }
 }
 

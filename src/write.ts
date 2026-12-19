@@ -8,7 +8,9 @@ export {
   repairGroup, restoreGroup, saveGroup, writeOrdinaryGroup, writeSimpleSpanForest
 } from './write-repair-group.ts'
 export { refuseRepair, resetLines } from './write-repair-state.ts'
-import { ESCAPED_LABEL, LITERAL_LABEL_DASH, BRACKET_OPEN } from './write-tables.ts'
+import {
+  BLANK_IN_CONTAINERS, BRACKET_OPEN, CAPTION_MARK, ESCAPED_LABEL, LITERAL_LABEL_DASH, NEXT_LINE_CONTROL, QUOTE_CHAIN,
+} from './write-tables.ts'
 import { CarveError } from './error.ts'
 import { treesEqual } from './ast-json.ts'
 import { buildSource } from './ast-blocks.ts'
@@ -311,8 +313,6 @@ export function rootMetadataLosses(document: DocumentNode, diagnostics: Diagnost
   })
 }
 
-const NEXT_LINE_CONTROL = /%% carve-lint-disable-next-line(?![^ ,])/
-const BLANK_IN_CONTAINERS = /^[ \t>]*\r?$/
 /** C2-B-215: the keyword starts the comment, and the comment ends or a space or a comma follows it. */
 const CONTROL_VALUE = /^carve-lint-disable-next-line(?![^ ,])/
 /** The parse work of the C2-W-144 check, as a multiple of the document length, so that it stays linear. */
@@ -397,7 +397,7 @@ function restoreBlanksBelow(w: ReadbackWriter,
     live[index] !== true && comment.pos !== undefined && suppressesBelow(comment, lines) ? [comment.pos.endLine] : []))
   if (at.size === 0) return written
   // The blank line keeps the quote marks of the comment line, so that it stays inside the quote.
-  const candidate = lines.flatMap((line, index) => at.has(index) ? [/^(?:[ \t]*>)*/.exec(lines[index - 1]!)![0], line] : [line])
+  const candidate = lines.flatMap((line, index) => at.has(index) ? [QUOTE_CHAIN.exec(lines[index - 1]!)![0], line] : [line])
     .join('\n')
   return sameControls(w, candidate, tree, live) ? candidate : written
 }
@@ -601,7 +601,7 @@ export function copyOccurrences(document: DocumentNode, copyText = false): Docum
   const copied = new WeakMap<object, SlotContainer>()
   function visit<T extends Node>(node: T): T {
     // Other writer rules, such as hyphen runs, rely on shared text retaining its identity.
-    if (!copyText && node.type === 'text' && !node.value.startsWith('^') && node.metadata === undefined &&
+    if (!copyText && node.type === 'text' && !node.value.startsWith(CAPTION_MARK) && node.metadata === undefined &&
       !Object.isFrozen(node)) return node
     const copy = { ...node }
     const rule = RULES.get(node.type)
@@ -673,7 +673,7 @@ function slotContainer(parent: SlotContainer, key: string, copied: WeakMap<objec
 }
 
 function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {
-  if (node.type === 'text' ? !node.value.startsWith('^') : node.type !== 'code' || !node.value.includes('\n')) return false
+  if (node.type === 'text' ? !node.value.startsWith(CAPTION_MARK) : node.type !== 'code' || !node.value.includes('\n')) return false
   if (seen.has(node)) return true
   seen.add(node)
   return false

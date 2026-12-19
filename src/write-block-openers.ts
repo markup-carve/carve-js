@@ -1,5 +1,5 @@
 // Map written paragraph content to readback block openers.
-import { BRACKET_OPEN } from './write-tables.ts'
+import { BRACKET_OPEN, DIV_FENCE } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import {
   childNodes, captionOf, isBreak, isInlineParent, type CellParagraphNode, type CitationDefinitionNode,
@@ -419,7 +419,7 @@ function interruptsAsLine(c: Check, starts: Starts, line: number, nodes: readonl
  * reported openers alone keep the fence pair text (carve#7936, as carve-rs does).
  */
 function laterDivFence(starts: Starts, line: number, node: Node | undefined): boolean {
-  return line >= starts.firstDiv && node?.type === 'text' && node.value.startsWith(':::')
+  return line >= starts.firstDiv && node?.type === 'text' && node.value.startsWith(DIV_FENCE)
 }
 
 /**

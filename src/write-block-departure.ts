@@ -1,5 +1,6 @@
 // The block nodes as Carve source: the layout of C2-W-017 to C2-W-034 and the canonical forms of
 // C2-W-035 to C2-W-060. A block writes its lines behind `prefix`, the prefix of its containers.
+import { FRONTMATTER_OPEN } from './write-tables.ts'
 import {
   childNodes,
   type Node
@@ -158,7 +159,7 @@ export function openerDepartures(w: DepartureWriter, nodes: readonly Node[]): Op
 export function opensTypedBelow(w: Pick<Writer, 'topBlocks'>, before: Node, node: Node): boolean {
   if (!INDENT_TAKERS.has(before.type) || node.type !== 'paragraph' || !w.topBlocks.has(node) || node.attrs !== undefined) return false
   const [lead, next, after] = node.children
-  if (lead?.type !== 'smart_punctuation' || lead.source !== '---') return false
+  if (lead?.type !== 'smart_punctuation' || lead.source !== FRONTMATTER_OPEN) return false
   if (after !== undefined && after.type !== 'soft_break') return false
   const line = `---${next?.type === 'text' ? next.value : ''}`
   return isTypedFrontmatterOpener(line, 0, line.length)

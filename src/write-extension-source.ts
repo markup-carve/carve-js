@@ -1,3 +1,4 @@
+import { CODE_FENCE_MARK, CODE_MIN, COLON_MARK, DIV_FENCE, DIV_MIN } from './write-tables.ts'
 import { type BlockExtensionNode, captionedFence, captionOf, childNodes,
   type DocumentNode, type Inline, type InlineExtensionNode, type Node } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
@@ -11,7 +12,6 @@ import { longestBareRun } from './write-fences.ts'
 import { writeTree, writeWithLinkKeys, writerHasLoss } from './write.ts'
 import type { ExtensionSource } from './extensions/types.ts'
 
-const MIN_RUN = 3
 
 function sourceLines(body: string): string[] {
   const lines = body.split('\n')
@@ -21,8 +21,8 @@ function sourceLines(body: string): string[] {
 
 /** Whether an opener reads the whole of `title` between its quotes. */
 function standsInQuotes(title: string): boolean {
-  const opener = `::: "${title}"`
-  return readOpenerInfo(opener, MIN_RUN).titleEnd === opener.length - 1
+  const opener = `${DIV_FENCE} "${title}"`
+  return readOpenerInfo(opener, DIV_MIN).titleEnd === opener.length - 1
 }
 
 /** C2-X-027: the block source form of `source` without attributes, or null where it has none. */
@@ -33,10 +33,10 @@ export function sourceSpelling(source: ExtensionSource): string | null {
   if (source.form === 'leaf') return `::${source.name}[${source.body}]\n`
   if (source.form === 'div' && source.title !== undefined && !standsInQuotes(source.title)) return null
   const lines = sourceLines(source.body)
-  const mark = source.form === 'div' ? ':' : '`'
+  const mark = source.form === 'div' ? COLON_MARK : CODE_FENCE_MARK
   // The writer gives an empty div a blank line.
   if (source.form === 'div' && lines.length === 0) lines.push('')
-  const run = mark.repeat(Math.max(MIN_RUN, longestBareRun(lines, mark.charCodeAt(0)) + 1))
+  const run = mark.repeat(Math.max(source.form === 'div' ? DIV_MIN : CODE_MIN, longestBareRun(lines, mark.charCodeAt(0)) + 1))
   // C2-B-120: the title of a div is inline content, recorded as it stands between the quotes; a fence title is text.
   const title = source.title === undefined ? '' : ` ${source.form === 'div' ? `"${source.title}"` : quoted(source.title)}`
   const label = source.groupLabel === undefined ? '' : ` [${source.groupLabel}]`

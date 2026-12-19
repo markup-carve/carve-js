@@ -1,5 +1,6 @@
 // Tables as Carve source (C2-W-061 to C2-W-068, C2-W-118): a pipe table, with the continuation
 // rows the sidecar records, or a delimited table.
+import { CODE_FENCE_CODE, CODE_FENCE_MARK, CODE_MIN } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
 import {
@@ -19,7 +20,6 @@ import { separatorPipes } from './lines.ts'
 const ALIGN_MARKS = new Map([['left', '<'], ['right', '>'], ['center', '~']])
 const VALIGN_MARKS = new Map([['top', '^'], ['middle', '~'], ['bottom', 'v']])
 const SPAN_MARKS = new Map([['rowspan', '^'], ['colspan', '<']])
-const MIN_RUN = 3
 
 /** One row as written: per line, the segment of each cell (C2-W-118), and the row attribute. */
 interface WrittenRow {
@@ -561,7 +561,7 @@ function delimitedTable(w: Writer, table: TableNode, prefix: string, format: str
   else emit(w, prefix, block)
   const body = delimitedBody(table, separator)
   const lines = body.join('\n').split('\n')
-  const run = '`'.repeat(Math.max(MIN_RUN, longestBareRun(lines, 96) + 1))
+  const run = CODE_FENCE_MARK.repeat(Math.max(CODE_MIN, longestBareRun(lines, CODE_FENCE_CODE) + 1))
   emit(w, prefix, run + format)
   if (body.length > 0) for (const line of lines) emit(w, prefix, line)
   emit(w, prefix, run)

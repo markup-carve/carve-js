@@ -1,6 +1,7 @@
 // Stage B writer group repair and diagnostic accounting.
 import {
-  ATTR_EQUALS, ATTR_KEY_END, ATTR_QUOTE, BRACKET_OPEN, ESCAPED_HEADER, NOTE_PREFIX, OPEN_BRACE, PAIR_RUN, TABLE_PAIR_RUN,
+  ATTR_EQUALS, ATTR_KEY_END, ATTR_QUOTE, BRACKET_OPEN, ESCAPED_HEADER, LINE_COMMENT, NOTE_PREFIX, OPEN_BRACE, PAIR_RUN,
+  TABLE_PAIR_RUN,
 } from './write-tables.ts'
 import { childNodes, forEachSlot, isBreak, type DocumentNode, type Node, type TextNode } from './ast.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
@@ -120,7 +121,6 @@ function stageBWithinBudget(w: Pick<Writer, 'lines' | 'work' | 'losses'>, group:
   if (host !== undefined) refuseRepair(w, host)
   return false
 }
-
 /** Prepare bulk kinds and table repairs from the one bare comparison. */
 interface StageBChoices {
   moved: Set<[TextNode, number]>
@@ -202,11 +202,11 @@ function holdsText(root: Node, texts: ReadonlySet<TextNode>): boolean {
 
 /** A line comment can erase its containing link before the comparison reaches its text opener. */
 function escapeCommentText(check: Check, group: readonly Node[]): void {
-  if (!check.source?.includes('%%')) return
+  if (!check.source?.includes(LINE_COMMENT)) return
   for (const node of groupNodes(group)) {
     if (node.type !== 'text') continue
     const value = node.value
-    for (let at = value.indexOf('%%'); at >= 0; at = value.indexOf('%%', at + 2)) {
+    for (let at = value.indexOf(LINE_COMMENT); at >= 0; at = value.indexOf(LINE_COMMENT, at + LINE_COMMENT.length)) {
       if (at > 0 && isBoundarySpace(value.charCodeAt(at - 1)) && !isEscapedAt(value, at)) check.escapes.push([node, at])
     }
   }
