@@ -106,7 +106,7 @@ function signTables(data: SmartData, catalog: WriterCatalog): string[] {
     throw new Error('Inconsistent comparison and arrow runs')
   }
   const dots = run('ellipsis')
-  if (dots !== dots[0].repeat(3) || trademark.length !== 4 || trademark[0] !== catalog.row('inline_run', 'link_tail').opener) {
+  if (dots !== dots.charAt(0).repeat(3) || trademark.length !== 4 || trademark[0] !== catalog.row('inline_run', 'link_tail').opener) {
     throw new Error('Inconsistent ellipsis or trademark shape')
   }
   const firsts = signs.map(sign => sign[0]).join('')
@@ -118,7 +118,7 @@ function signTables(data: SmartData, catalog: WriterCatalog): string[] {
       LESS_CODE: less.charCodeAt(0), GREATER_CODE: greater.charCodeAt(0), GREATER_MARK: greater,
       NOT_EQUAL: run('not_equal'), COMPARISON_STARTS: firsts, COMPARISON_NEIGHBORS: firsts + equal,
       BEFORE_GREATER: hyphen + equal + less, AFTER_EQUAL: equal + greater, AFTER_IMAGE_SIGIL: tick + equal,
-      ELLIPSIS_MARK: dots[0], ELLIPSIS_CODE: dots.charCodeAt(0),
+      ELLIPSIS_MARK: dots.charAt(0), ELLIPSIS_CODE: dots.charCodeAt(0),
       TRADEMARK_FIRST: trademark.charAt(1), TRADEMARK_SECOND: trademark.charCodeAt(2),
       RUN_CHARACTERS: [...new Set(punctuation)].join(''),
     }),
