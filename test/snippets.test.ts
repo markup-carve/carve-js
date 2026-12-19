@@ -410,6 +410,29 @@ describe('caption snippet expansion', () => {
     expect(result.html).toContain('<figcaption>Listing 1: See <a href="#A">A</a>.</figcaption>')
   })
 
+  it('keeps the expanded caption if a transform removes the included content', () => {
+    const remove = [{ name: 'remove', transform: (view: DocumentNode) => {
+      const block = view.children.at(-1)
+      if (block?.type === 'include') {
+        delete block.children
+        delete block.file
+      }
+      return view
+    } }]
+    const input = '{$s}: Text\n\n{{ file.js @code:js }}\n^ {{ $s }} and {{ $s }}\n'
+    const result = renderWithDocumentTransforms(input, remove, { includes })
+    expect(result.html).toContain('<p>Text and Text</p>')
+    expect(result.diagnostics.map((entry) => entry.code)).toEqual(['include-unresolved'])
+  })
+
+  it('reports the include chain of the caption, excluding the code file', () => {
+    const resolver = ({ path }: { path: string }) => ({ id: path,
+      text: path === 'a.crv' ? '{{ file.js @code:js }}\n^ {{ $missing }}\n' : 'x\n' })
+    const result = renderWithDiagnostics('{{ a.crv }}\n', { includes: resolver })
+    expect(result.diagnostics).toMatchObject([{ code: 'snippet-unresolved', file: 'a.crv',
+      includedBy: [{ range: { startOffset: 0, endOffset: 11 } }] }])
+  })
+
   it('keeps snippet facts for authored captions without positions', () => {
     expect(render('{$s}: Text\n\n|= H |\n| x |\n^ {{ $s }}\n')).toContain('<caption>Text</caption>')
   })

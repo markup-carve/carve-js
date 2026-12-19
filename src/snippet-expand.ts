@@ -234,6 +234,7 @@ interface Pass {
   admitted: number
   findings: Findings
   authored: Map<Node, Node>
+  captionSources?: Map<Node[], Node[]>
   settings: ExpandSettings
   /** The `N` of the innermost expanded use the walk is in, or 0. */
   current: number
@@ -416,6 +417,13 @@ function walkRange(pass: Pass, list: Node[], from: number, count: number): numbe
     const node = list[at]!
     if (node.type === 'snippet_use') {
       const length = expandUse(pass, list, at, node)
+      // A transform may remove the include's children. Keep its fallback spelling in sync
+      // without expanding twice, and retain the original list for diagnostic pointers.
+      const source = pass.captionSources?.get(list)
+      if (source !== undefined && source[at] === pass.authored.get(node)) {
+        keepAuthoredList(source)
+        source.splice(at, 1, ...structuredClone(list.slice(at, at + length)))
+      }
       end += length - 1
       at += length
       continue
@@ -438,6 +446,10 @@ function matchCaptionUses(pass: Pass, source: Node, copy: Node): void {
   forEachSlot(copy, (nodes, step) => {
     const originals = slots.get(step)
     if (originals === undefined) return
+    if (nodes.some((child) => child.type === 'snippet_use')) {
+      pass.captionSources ??= new Map()
+      pass.captionSources.set(nodes as Node[], originals as Node[])
+    }
     for (let i = 0; i < Math.min(nodes.length, originals.length); i++) matchCaptionUses(pass, originals[i]!, nodes[i]!)
   }, undefined, pass.extensions)
 }
