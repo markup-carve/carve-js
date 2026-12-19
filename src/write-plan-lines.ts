@@ -245,7 +245,7 @@ function braceBlocksEnd(leaf: Leaf, at: number): number {
   }
   // Behind the last `}` of the line nothing can close a block, so what stands there decides nothing.
   for (let unit = at; unit < close; unit++) {
-    const value = leaf.codes[unit]
+    const value = leaf.codes[unit]!
     if (leaf.kinds[unit] !== TEXT || isAttributeQuote(value) || value === 92) return UNDECIDED
   }
   const text = charsText(leaf.codes, at, end)
