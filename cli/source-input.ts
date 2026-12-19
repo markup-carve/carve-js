@@ -12,7 +12,7 @@ export function nameOf(path: string): string {
   return path === '-' ? '<stdin>' : path
 }
 
-export function readBytes(path: string): Uint8Array {
+export function readBytes(path: string): Buffer {
   try { return path === '-' ? readFileSync(0) : readFileSync(path) }
   catch (error) { throw new CliError('input-unreadable', `${nameOf(path)}: ${String(error)}`) }
 }
