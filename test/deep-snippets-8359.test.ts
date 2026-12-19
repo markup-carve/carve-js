@@ -35,6 +35,13 @@ describe('deep snippet copies (carve#8359)', () => {
     expect(result.diagnostics).toEqual([])
   })
 
+  it('searches task descendants when the expanded item contains no label text', () => {
+    const input = definitions(16, 200).replace('X', ':sample:') + '\n\n- [x] {{ $s0 }}'
+    const result = renderWithDiagnostics(input)
+    expect(result.html).toContain(`aria-label="Task"> ${spans(':sample:', 3200)}`)
+    expect(result.diagnostics).toEqual([])
+  })
+
   it('walks titles and description terms again during definition lookup', () => {
     const input = definitions(16, 200) + '\n\n::: note "See {{ $s0 }}"\nbody\n:::\n\n:: {{ $s0 }}\n: value'
     const result = renderWithDiagnostics(input)

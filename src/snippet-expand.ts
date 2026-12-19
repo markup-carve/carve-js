@@ -134,12 +134,17 @@ interface Copy {
   bytes: number
 }
 
-function copyAttrs(copy: Copy, value: Record<string, unknown>): Record<string, unknown> | undefined {
-  const attrs = structuredClone(value)
-  delete attrs['id']
-  if (Object.keys(attrs).length === 0) return undefined
-  copy.bytes += opaqueBytes(attrs['classes'], false)
-  for (const pair of (attrs['keyValues'] ?? []) as [string, string][]) copy.bytes += utf8Length(pair[0]) + utf8Length(pair[1])
+function copyAttrs(copy: Copy, { classes, keyValues }: Attrs): Attrs | undefined {
+  if (classes === undefined && keyValues === undefined) return undefined
+  const attrs: Attrs = {}
+  if (classes !== undefined) {
+    attrs.classes = classes.slice()
+    copy.bytes += opaqueBytes(classes, false)
+  }
+  if (keyValues !== undefined) attrs.keyValues = keyValues.map(([key, value]) => {
+    copy.bytes += utf8Length(key) + utf8Length(value)
+    return [key, value]
+  })
   return attrs
 }
 
@@ -179,7 +184,7 @@ function isNode(value: unknown): value is Node {
 
 /** The copy of one field of a node, or undefined where the copy leaves the field out. */
 function copyField(copy: Copy, field: string, value: unknown, clone: (node: Node) => Node): unknown {
-  if (field === 'attrs') return copyAttrs(copy, value as Record<string, unknown>)
+  if (field === 'attrs') return copyAttrs(copy, value as Attrs)
   if (field === 'data') return copyData(copy, value as Record<string, unknown>)
   if (field === 'metadata') return copyMetadata(copy, value, clone)
   // The slots of an extension node hold nodes of the copy; the names of the slots are no string of the tree.
@@ -192,7 +197,7 @@ function copyField(copy: Copy, field: string, value: unknown, clone: (node: Node
     if (isNode(value)) return clone(value)
   }
   copy.bytes += opaqueBytes(value, OPAQUE.has(field))
-  return structuredClone(value)
+  return value !== null && typeof value === 'object' ? structuredClone(value) : value
 }
 
 /**

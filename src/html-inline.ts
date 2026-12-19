@@ -122,6 +122,8 @@ function verseText(r: Render, text: string, lead: boolean): string {
 }
 
 export function inlineHtml(r: Render, nodes: readonly Inline[]): string {
+  const first = nodes[0]
+  if (nodes.length === 1 && first?.type === 'text' && !r.verse) return escapeTextNode(r, first.value)
   return inlineList(r, nodes, false)
 }
 
@@ -166,9 +168,10 @@ function revisionElement(name: string): InlineWriter {
 
 /** C2-H-075: a span with the key `abbr`, `time` or `kbd` is that element; several nest, and the rest goes on the outermost. */
 function* span(node: SpanNode, r: Render): ParentWriter {
+  if (node.attrs?.keyValues === undefined) return yield* SPAN(node, r)
   const found: (readonly [string, string | null, string])[] = []
   for (const [key, target] of r.settings.semanticKeys) {
-    const value = node.attrs?.keyValues?.find(([name]) => name === key)?.[1]
+    const value = node.attrs.keyValues.find(([name]) => name === key)?.[1]
     if (value !== undefined) found.push([key, target, value])
   }
   const quote = found[found.length - 1]?.[0] === 'q'

@@ -123,6 +123,7 @@ class InlineText {
     this.push(nodes)
     for (let node = this.pending.pop(); node !== undefined; node = this.pending.pop()) {
       if (typeof node === 'string') out += node
+      else if (symbols !== undefined && (node.type === 'ruby' || node.type === 'inline_extension')) out += plainText([node])
       else if (node.type === 'ruby') this.ruby(node)
       else if (source && node.type === 'smart_punctuation') out += node.source
       else if (node.type === 'symbol' && symbols !== undefined) out += symbolText(node.name, symbols)
@@ -173,27 +174,26 @@ export function taskText(nodes: readonly Block[], declarations: readonly Extensi
   const direct = blockText(nodes)
   if (direct.trim() !== '') return direct
   const parts: string[] = []
-  function visitSlots(node: Node): void {
-    forEachSlot(node, (slot, step) => {
-      if (step === 'title') {
-        if ('title' in node && node.title !== undefined) {
-          const text = writtenText(node.title).trim()
-          if (text !== '') parts.push(text)
-        }
-      } else for (const child of slot) visit(child)
-    }, SOURCE_ORDER, declarations)
-  }
-  function visit(node: Node): void {
+  const pending: (Node | string)[] = []
+  pushReversed(pending, nodes)
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (typeof node === 'string') {
+      if (node !== '') parts.push(node)
+      continue
+    }
     if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'line' || node.type === 'cell_paragraph' ||
       node.type === 'definition_term' || node.type === 'leaf_extension') {
       const text = writtenText(node.children).trim()
       if (text !== '') parts.push(text)
     }
-    visitSlots(node)
-  }
-  for (const node of nodes) {
-    if (node.type === 'paragraph' || node.type === 'heading') visitSlots(node)
-    else visit(node)
+    const parent = node
+    const children: (Node | string)[] = []
+    forEachSlot(parent, (slot, step) => {
+      if (step === 'title') {
+        if ('title' in parent && parent.title !== undefined) children.push(writtenText(parent.title).trim())
+      } else for (const child of slot) children.push(child)
+    }, SOURCE_ORDER, declarations)
+    pushReversed(pending, children)
   }
   return parts.join(' ')
 }
