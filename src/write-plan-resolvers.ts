@@ -3,8 +3,9 @@
 // to the resolver of its context. A resolver returns bare, an escape, or no decision; a leaf with no
 // decision is left to the repair of write.ts.
 import {
-  BRACED_CLOSER_MARKS, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, BRACKET_CLOSE, IMAGE_CODE, IMAGE_PREFIX, LABEL_MARK, NOTE_PREFIX,
-  BRACKET_OPEN, TAIL_OPEN,
+  AFTER_CODE_MARKS, ATTR_EQUALS, BLOCK_BRACED_MARKS, BRACED_CLOSER_MARKS, BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE, BRACKET_CLOSE_CODE,
+  BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE, COMMENT_CODE, COMMENT_MARK, EDITORIAL_CODE, IMAGE_CODE, IMAGE_PREFIX, LABEL_MARK, MARK,
+  NOTE_PREFIX, OPEN_BRACE, TAIL_OPEN,
 } from './write-tables.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { ARROW_MAX_BARS, BRACED_MARKS } from './inline-tables.ts'
@@ -68,9 +69,9 @@ export function hyphen(leaf: Leaf, at: number, escaped: Uint8Array): void {
   const after = code(leaf, end)
   // C2-I-115, C2-I-117: an arrow, a braced mark or `+-` that the run could make with its neighbors.
   // C2-I-057: `-}` closes only while a `{-` is open, so with none before the run it is text.
-  const closer = after === 125 && firstOpen(leaf, 45) < at
+  const closer = after === BRACE_CLOSE && firstOpen(leaf, 45) < at
   if (before === 43) return plusHyphen(leaf, at, end, closer, escaped)
-  if (end - at > 1 && (before === 123 || before === 60 || closer || after === 62)) return undecide(leaf, 'hyphen neighbor')
+  if (end - at > 1 && (before === BRACE_OPEN || before === 60 || closer || after === 62)) return undecide(leaf, 'hyphen neighbor')
   for (let unit = at + 1; unit < end; unit += 2) escaped[unit] = 1
 }
 
@@ -84,7 +85,7 @@ export function firstOpen(leaf: Leaf, value: number): number {
   if (leaf.opens === null) {
     const opens = new Int32Array(128).fill(leaf.codes.length)
     for (let at = leaf.codes.length - 2; at >= 0; at--) {
-      const mark = leaf.codes[at] === 123 ? leaf.codes[at + 1]! : 128
+      const mark = leaf.codes[at] === BRACE_OPEN ? leaf.codes[at + 1]! : 128
       if (mark < 128) opens[mark] = at
     }
     leaf.opens = opens
@@ -99,7 +100,7 @@ export function firstOpen(leaf: Leaf, value: number): number {
 export function plusMinus(leaf: Leaf, at: number, end: number): boolean {
   if (end - at !== 1 || leaf.kinds[at - 1] !== TEXT || code(leaf, end) === 43) return false
   const outer = code(leaf, at - 2)
-  return outer < 0 || (leaf.kinds[at - 2] === TEXT && outer !== 43 && outer !== 45 && outer !== 123)
+  return outer < 0 || (leaf.kinds[at - 2] === TEXT && outer !== 43 && outer !== 45 && outer !== BRACE_OPEN)
 }
 
 /** C2-W-095: a straight quote of text would read as a smart quote. */
@@ -202,7 +203,7 @@ export function readFootnoteLabel(leaf: Leaf, at: number): number {
   for (let unit = at + 2; unit < leaf.codes.length; unit++) {
     const value = leaf.codes[unit]!
     if (lineCommentAt(leaf, unit)) return NO_REFERENCE
-    if ((leaf.kinds[unit] !== TEXT && leaf.kinds[unit] !== ESCAPE) || value === 37) return UNREAD
+    if ((leaf.kinds[unit] !== TEXT && leaf.kinds[unit] !== ESCAPE) || value === COMMENT_CODE) return UNREAD
     if (value === BRACKET_CLOSE_CODE && leaf.kinds[unit - 1] !== ESCAPE) return blank ? NO_REFERENCE : REFERENCE
     if (value !== 32 && value !== 9 && value !== LF) blank = false
   }
@@ -258,8 +259,8 @@ export function behindCode(leaf: Leaf, at: number): boolean {
 export function closesOnLine(leaf: Leaf, at: number): boolean {
   if (at < leaf.braceFailEnd) return false
   let end = at + 1
-  while (end < leaf.codes.length && leaf.codes[end] !== 10 && leaf.codes[end] !== 125) end++
-  if (leaf.codes[end] === 125) return true
+  while (end < leaf.codes.length && leaf.codes[end] !== 10 && leaf.codes[end] !== BRACE_CLOSE) end++
+  if (leaf.codes[end] === BRACE_CLOSE) return true
   leaf.braceFailEnd = end
   return false
 }
@@ -274,7 +275,7 @@ export const ESCAPED = 1
  */
 export function hostBlock(leaf: Leaf, at: number, escaped: Uint8Array): number {
   // C2-I-043: a valid block comes before a comment, so `{%` and `{#` are read as a block first.
-  if (nextIs(leaf, at, '=')) return UNDECIDED
+  if (nextIs(leaf, at, ATTR_EQUALS)) return UNDECIDED
   let end = at
   const codes = leaf.codes
   while (end < codes.length && end - at < LONGEST_BLOCK && codes[end] !== LF && leaf.kinds[end] === TEXT && escaped[end] === 0) end++
@@ -289,7 +290,8 @@ export function brace(leaf: Leaf, at: number, escaped: Uint8Array): void {
   if (isLiteral(leaf, at, escaped)) return
   if (opensSnippetUse(leaf, at, escaped)) return void (escaped[at] = 1)
   // C2-I-028: behind a host the brace may open its attribute block; a braced opener is no attribute block.
-  if (behindHost(leaf, at) && !nextIs(leaf, at, behindCode(leaf, at) ? '*+,-/^~' : '*+,-/^~=') && closesOnLine(leaf, at)) {
+  if (behindHost(leaf, at) && !nextIs(leaf, at, behindCode(leaf, at) ? AFTER_CODE_MARKS : BLOCK_BRACED_MARKS) &&
+    closesOnLine(leaf, at)) {
     const reading = hostBlock(leaf, at, escaped)
     if (reading === UNDECIDED) return undecide(leaf, 'attribute block')
     if (reading === ESCAPED) return void (escaped[at] = 1)
@@ -297,7 +299,8 @@ export function brace(leaf: Leaf, at: number, escaped: Uint8Array): void {
   // C2-I-025, C2-I-043: `{%` and `{#` open a comment only where a `%}` or a `#}` follows in the content, behind the
   // mark of the opener and, for `{#`, one character more.
   const next = code(leaf, at + 1)
-  undecidedIf((next === 37 || next === 35) && lastClose(leaf, next) >= at + (next === 35 ? 4 : 3), leaf, 'brace')
+  undecidedIf((next === COMMENT_CODE || next === EDITORIAL_CODE) &&
+    lastClose(leaf, next) >= at + (next === EDITORIAL_CODE ? 4 : 3), leaf, 'brace')
   // C2-W-096: the source of an atom may start a braced mark that the pairs of text do not see.
   // C2-I-060: with no closer of that mark later in the leaf, the opener is text and the atom keeps its source.
   const opens = leaf.kinds[at + 1] === ATOM && nextIs(leaf, at, BRACED_CLOSER_MARKS)
@@ -306,11 +309,11 @@ export function brace(leaf: Leaf, at: number, escaped: Uint8Array): void {
 
 /** C2-I-128: text that reads as a snippet use from `at`, every unit of it bare text; its first `{` takes the backslash. */
 export function opensSnippetUse(leaf: Leaf, at: number, escaped: Uint8Array): boolean {
-  if (code(leaf, at + 1) !== 123) return false
+  if (code(leaf, at + 1) !== BRACE_OPEN) return false
   // The scan stops at the first unit no use holds, so a run of braces costs one step each.
   let end = at + 2
   while (end < leaf.codes.length && isUseUnit(leaf.codes[end]!)) end++
-  if (code(leaf, end) !== 125 || code(leaf, end + 1) !== 125) return false
+  if (code(leaf, end) !== BRACE_CLOSE || code(leaf, end + 1) !== BRACE_CLOSE) return false
   for (let unit = at; unit <= end + 1; unit++) if (leaf.kinds[unit] !== TEXT || escaped[unit] === 1) return false
   const text = String.fromCharCode(...leaf.codes.slice(at, end + 2))
   return snippetUseEnd(text, 0, text.length) === text.length
@@ -325,7 +328,7 @@ export function lastClose(leaf: Leaf, value: number): number {
   if (leaf.closes === null) {
     const closes = new Int32Array(128).fill(-1)
     for (let at = leaf.codes.length - 1; at > 0; at--) {
-      const mark = leaf.codes[at] === 125 ? leaf.codes[at - 1]! : 128
+      const mark = leaf.codes[at] === BRACE_CLOSE ? leaf.codes[at - 1]! : 128
       if (mark < 128 && closes[mark]! < 0) closes[mark] = at
     }
     leaf.closes = closes
@@ -443,11 +446,11 @@ export function plannedTick(leaf: Leaf, at: number): boolean {
 export function caret(leaf: Leaf, at: number, escaped: Uint8Array): void {
   const before = code(leaf, at - 1)
   const textBefore = leaf.kinds[at - 1] === TEXT
-  if (before === 123 && textBefore && !isLiteral(leaf, at - 1, escaped)) return
+  if (before === BRACE_OPEN && textBefore && !isLiteral(leaf, at - 1, escaped)) return
   // C2-I-089: inside a note a caret pair opens nothing. Glued to the bracket of a node, as a link, the bare pair can
   // keep the note from closing where the tree has it, so the repair decides it.
   if (inNote(leaf, at)) return undecidedIf(nextIs(leaf, at, BRACKET_OPEN) && leaf.kinds[at + 1] !== TEXT, leaf, 'note caret pair')
-  if ((before === 123 && !textBefore) ||
+  if ((before === BRACE_OPEN && !textBefore) ||
     (before === BRACKET_OPEN_CODE && leaf.lastBracket > at && !footnotePlanned(leaf, at - 1, escaped))) {
     return undecide(leaf, 'footnote bracket')
   }
@@ -482,16 +485,16 @@ function equalsRunAfter(leaf: Leaf, at: number): number {
 export function percent(leaf: Leaf, at: number, escaped: Uint8Array): void {
   // C2-I-025: `%}` closes only a braced comment of text, whose `{%` the brace resolver leaves to the repair.
   // C2-I-023: a line comment starts only on a line of content, which a title is not.
-  if (leaf.inTitle || isLiteral(leaf, at, escaped) || !nextIs(leaf, at, '%')) return
+  if (leaf.inTitle || isLiteral(leaf, at, escaped) || !nextIs(leaf, at, COMMENT_MARK)) return
   const before = code(leaf, at - 1)
-  if (before === 37 || before === 123) return undecidedIf(!percentBehindText(leaf, at, before, escaped), leaf, 'mark %')
+  if (before === COMMENT_CODE || before === BRACE_OPEN) return undecidedIf(!percentBehindText(leaf, at, before, escaped), leaf, 'mark %')
   // C2-B-135: in the body of a line block `%%` is text.
   if (isSpace(before) && !leaf.inLine) escaped[at] = 1
 }
 
 /** C2-I-055: a bare `{` of text before the mark of a node reads as a braced opener with it, so it takes the backslash. */
 export function bracesBeforeMarks(leaf: Leaf, escaped: Uint8Array): void {
-  for (let at = leaf.codes.indexOf(123); at >= 0; at = leaf.codes.indexOf(123, at + 1)) {
+  for (let at = leaf.codes.indexOf(BRACE_OPEN); at >= 0; at = leaf.codes.indexOf(BRACE_OPEN, at + 1)) {
     const next = leaf.kinds[at + 1]
     if (leaf.kinds[at] !== TEXT || isLiteral(leaf, at, escaped) || (next !== OPEN && next !== CLOSE)) continue
     if (BRACED_MARKS.includes(String.fromCharCode(leaf.codes[at + 1]!))) escaped[at] = 1
@@ -504,7 +507,7 @@ export function bracesBeforeMarks(leaf: Leaf, escaped: Uint8Array): void {
  */
 export function percentBehindText(leaf: Leaf, at: number, before: number, escaped: Uint8Array): boolean {
   if (leaf.kinds[at - 1] !== TEXT) return false
-  return before === 37 || isLiteral(leaf, at - 1, escaped) || lastClose(leaf, 37) < at + 2
+  return before === COMMENT_CODE || isLiteral(leaf, at - 1, escaped) || lastClose(leaf, COMMENT_CODE) < at + 2
 }
 
 /** C2-I-069, C2-I-072: a `(` glued to a shortcut reference takes its brackets for a link tail, closed or not. */
@@ -529,15 +532,15 @@ export const RESOLVERS: Readonly<Record<string, Resolver>> = {
   '"': quote,
   '#': (leaf, at, escaped) => { if (!isLiteral(leaf, at, escaped)) sigil(leaf, at, escaped) },
   '$': (leaf, at, escaped) => gluedSigil(leaf, at, escaped, opensCode, '$'),
-  '%': percent,
+  [COMMENT_MARK]: percent,
   '\'': quote,
   [TAIL_OPEN]: parenthesis,
-  '*': () => undefined,
+  [MARK.strong]: () => undefined,
   '+': signRun('-', ''),
-  ',': () => undefined,
+  [MARK.subscript]: () => undefined,
   '-': hyphen,
   '.': (leaf, at, escaped) => { if (!isLiteral(leaf, at, escaped)) dots(leaf, at) },
-  '/': () => undefined,
+  [MARK.emphasis]: () => undefined,
   ':': (leaf, at, escaped) => { if (!isLiteral(leaf, at, escaped)) colon(leaf, at, escaped) },
   '<': angle,
   '=': signRun('=>', '!<>'),
@@ -552,12 +555,12 @@ export const RESOLVERS: Readonly<Record<string, Resolver>> = {
   },
   [BRACKET_CLOSE]: () => undefined,
   [NOTE_PREFIX]: caret,
-  '_': () => undefined,
+  [MARK.underline]: () => undefined,
   '`': backtick,
-  '{': brace,
+  [OPEN_BRACE]: brace,
   '|': () => undefined,
-  '}': closingBrace,
-  '~': () => undefined,
+  [CLOSE_BRACE]: closingBrace,
+  [MARK.strike]: () => undefined,
 }
 
 export const TICK_BARE = 1
@@ -593,7 +596,7 @@ export function tickPlan(leaf: Leaf): Uint8Array {
 
 /** Whether the unit `at` starts the comment of a comment-only line: a line comment of the tree behind a line feed. */
 export function startsCommentLine(leaf: Leaf, at: number): boolean {
-  if (leaf.kinds[at] === TEXT || leaf.owners[at]?.type !== 'comment' || leaf.codes[at] !== 37) return false
+  if (leaf.kinds[at] === TEXT || leaf.owners[at]?.type !== 'comment' || leaf.codes[at] !== COMMENT_CODE) return false
   if (leaf.owners[at - 1] === leaf.owners[at]) return false
   let before = at - 1
   while (leaf.codes[before] === 32 || leaf.codes[before] === 9) before--

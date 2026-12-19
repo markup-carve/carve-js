@@ -1,6 +1,8 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
-import { BRACKET_CLOSE, IMAGE_CODE, LINK_CLOSE, NESTED_NOTE } from './write-tables.ts'
+import {
+  BRACE_OPEN, BRACKET_CLOSE, CLOSE_BRACE, IMAGE_CODE, LINK_CLOSE, MARK, NESTED_NOTE, OPEN_BRACE, REPAIR_MARKS,
+} from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
 import {
   type AutolinkNode, childNodes, type CitationGroupNode, type CommentNode,
@@ -41,7 +43,6 @@ export const TICKED_CELL = 256
 
 const TAB = 9
 const BACKTICK = 96
-const BRACE = 123
 
 /** A writer per inline node type, each of which reads a node of its own type. */
 type InlineWriters = { [T in keyof NodeOfType]?: (w: Writer, node: NodeOfType[T], flags: number) => string }
@@ -179,15 +180,15 @@ const WRITERS: InlineWriters = {
   text: textNode,
   soft_break: () => '\n',
   hard_break: hardBreak,
-  emphasis: paired('/', 1, IN_EMPHASIS),
-  strong: paired('*', 2, IN_STRONG),
-  underline: braced('_', '_'),
-  strike: braced('~', '~'),
-  highlight: braced('=', '='),
-  superscript: braced('^', '^'),
-  subscript: braced(',', ','),
-  insert: braced('+', '+'),
-  delete: braced('-', '-'),
+  emphasis: paired(MARK.emphasis, 1, IN_EMPHASIS),
+  strong: paired(MARK.strong, 2, IN_STRONG),
+  underline: braced(MARK.underline),
+  strike: braced(MARK.strike),
+  highlight: braced(MARK.highlight),
+  superscript: braced(MARK.superscript),
+  subscript: braced(MARK.subscript),
+  insert: braced(MARK.insert),
+  delete: braced(MARK.delete),
   critic_comment: (w, node, flags) => `{#${cellValue(w, node, node.value, flags)}#}`,
   span: (w, node, flags) => `[${writeInlines(w, node.children, flags)}]`,
   link: linkNode,
@@ -298,7 +299,7 @@ function startsWithWord(node: Node | undefined): boolean {
  */
 function gluedPart(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number, before: number): string {
   const node = nodes[at]!
-  const mark = node.type === 'emphasis' ? '/' : node.type === 'strong' ? '*' : null
+  const mark = node.type === 'emphasis' || node.type === 'strong' ? MARK[node.type] : null
   if (mark !== null) markForm(w, node, mark, nodes[end], before)
   const part = writePart(w, nodes, at, end, flags)
   if ((node.type !== 'emphasis' && node.type !== 'strong') || part === '' || part.charCodeAt(0) !== before) return part
@@ -306,7 +307,7 @@ function gluedPart(w: Writer, nodes: readonly Node[], at: number, end: number, f
   if (!w.forms.has(node)) w.glued.add(node)
   w.forms.set(node, 1)
   // A braced part already opens with `{`; writing it again gives the same bytes and doubles the cost per level.
-  return part.charCodeAt(0) === BRACE ? part : writePart(w, nodes, at, end, flags)
+  return part.charCodeAt(0) === BRACE_OPEN ? part : writePart(w, nodes, at, end, flags)
 }
 
 /** C2-I-102: in a hard-break block a line ending alone at the start of a line is a blank line, so the break keeps its backslash. */
@@ -327,8 +328,8 @@ function unclosedBraces(value: string, start: number): number[] {
   const open: { mark: string, at: number }[] = []
   for (let at = start; at + 1 < value.length; at++) {
     if (value[at] === '\\' && isAsciiPunctuation(value.charCodeAt(at + 1))) { at++; continue }
-    if (value[at] === '{' && '*/-='.includes(value[at + 1]!)) open.push({ mark: value[at + 1]!, at })
-    else if (value[at + 1] === '}' && open.at(-1)?.mark === value[at]) open.pop()
+    if (value[at] === OPEN_BRACE && REPAIR_MARKS.includes(value[at + 1]!)) open.push({ mark: value[at + 1]!, at })
+    else if (value[at + 1] === CLOSE_BRACE && open.at(-1)?.mark === value[at]) open.pop()
   }
   return open.map((entry) => entry.at)
 }
@@ -345,10 +346,10 @@ function spanClosingBracket(w: Pick<Writer, 'escapes'>, node: TextNode, before: 
 function braceBesidePair(w: Pick<Writer, 'kindsBelow' | 'bracedAnyway' | 'forms' | 'escapes'>,
   node: TextNode, next: Node | undefined, after: Node | undefined, atEnd: boolean,
   flags: number): void {
-  if (!node.value.endsWith('{')) return
+  if (!node.value.endsWith(OPEN_BRACE)) return
   // C2-W-069: the text behind the pair can brace it (`markForm`), and a brace before a braced pair opens nothing more.
-  const pairedNext = next?.type === 'strong' ? !bracedPair(w, next, flags, 2, IN_STRONG) && !bracedBy(after, '*')
-    : next?.type === 'emphasis' && !bracedPair(w, next, flags, 1, IN_EMPHASIS) && !bracedBy(after, '/')
+  const pairedNext = next?.type === 'strong' ? !bracedPair(w, next, flags, 2, IN_STRONG) && !bracedBy(after, MARK.strong)
+    : next?.type === 'emphasis' && !bracedPair(w, next, flags, 1, IN_EMPHASIS) && !bracedBy(after, MARK.emphasis)
   const pairedEnd = atEnd && (flags & AT_PAIRED_END) !== 0
   if (!pairedNext && !pairedEnd) return
   const at = node.value.length - 1

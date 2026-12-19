@@ -2,7 +2,9 @@
 // looked up by its code in the tables of write-tables.ts, and a unit that can start a construct goes
 // to the resolver of its context. A resolver returns bare, an escape, or no decision; a leaf with no
 // decision is left to the repair of write.ts.
-import { BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, LINE_TRIGGERS, ORDERED_DELIMITERS } from './write-tables.ts'
+import {
+  BLOCK_BRACED_MARKS, BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, LINE_TRIGGERS, ORDERED_DELIMITERS,
+} from './write-tables.ts'
 import { type LeafPlace, lineEscape, UNDECIDED } from './write-plan-lines.ts'
 import {
   type Leaf,
@@ -68,7 +70,7 @@ export function lineOpener(leaf: Leaf, at: number, first: number): boolean {
     case 96: return next === 96
     case 37: return next === 37
     // C2-B-090: a braced opener is no attribute block, so it opens no attribute line.
-    case 123: return !nextIs(leaf, at, '*+,-/^~=') && lineEndsWith(leaf, at, 125)
+    case BRACE_OPEN: return !nextIs(leaf, at, BLOCK_BRACED_MARKS) && lineEndsWith(leaf, at, BRACE_CLOSE)
     case BRACKET_OPEN_CODE: return definitionShape(leaf, at)
     default: return true
   }

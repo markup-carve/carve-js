@@ -1,5 +1,6 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
+import { BRACE_OPEN, CLOSE_BRACE, OPEN_BRACE, SLASH, STAR, canOpenBare } from './write-tables.ts'
 import {
   childNodes,
   type InlineParent,
@@ -79,7 +80,7 @@ export function pairingMark(node: InlineParent, mark: number): boolean {
     // A delimiter split from the following smart punctuation can pair in the bare form.
     if (next?.type === 'smart_punctuation' && value.endsWith(char)) return true
     if (openingTextMark(value, mark, char) || splitCloseMark(value, mark, next)) return true
-    for (let at = value.indexOf(`${char}}`, 1); at > 0; at = value.indexOf(`${char}}`, at + 1)) {
+    for (let at = value.indexOf(`${char}${CLOSE_BRACE}`, 1); at > 0; at = value.indexOf(`${char}${CLOSE_BRACE}`, at + 1)) {
       const previous = value.charCodeAt(at - 1)
       // C2-I-049, C2-I-055: a run is text, and behind a `{` the mark is a braced opener.
       if (previous !== mark && previous !== BRACE_OPEN && !isBoundarySpace(codeBefore(value, at))) return true
@@ -92,21 +93,18 @@ export function openingTextMark(value: string, mark: number, char: string): bool
   for (let at = value.indexOf(char, 1); at > 0 && at + 1 < value.length; at = value.indexOf(char, at + 1)) {
     const previous = codeBefore(value, at)
     const following = value.codePointAt(at + 1)!
-    if (previous !== mark && previous !== BRACE_OPEN && !isWordCharacter(previous) &&
-      !isBoundarySpace(following) && following !== mark) return true
+    if (previous !== mark && previous !== BRACE_OPEN && canOpenBare(previous, following) && following !== mark) return true
   }
   return false
 }
 
 export function splitCloseMark(value: string, mark: number, next: Node | undefined): boolean {
-  return next?.type === 'text' && next.value.startsWith('}') && value.length > 1 &&
+  return next?.type === 'text' && next.value.startsWith(CLOSE_BRACE) && value.length > 1 &&
     value.charCodeAt(value.length - 1) === mark && value.charCodeAt(value.length - 2) !== mark &&
     value.charCodeAt(value.length - 2) !== BRACE_OPEN && !isBoundarySpace(codeBefore(value, value.length - 1))
 }
 
-export const BRACE_OPEN = 0x7b
-export const SLASH = 0x2f
-export const STAR = 0x2a
+export { BRACE_OPEN, SLASH, STAR } from './write-tables.ts'
 
 export function codeBefore(value: string, at: number): number {
   const low = value.charCodeAt(at - 1)
@@ -145,7 +143,7 @@ export function paired(mark: string, bit: number, inside: number): InlineWriter 
     const content = contentOf(w, node, flags | inside | AT_PAIRED_END)
     if (content === null) return ''
     const braced = bracedPair(w, node, flags, bit, inside)
-    return braced ? `{${mark}${content}${mark}}` : `${mark}${content}${mark}`
+    return braced ? `${OPEN_BRACE}${mark}${content}${mark}${CLOSE_BRACE}` : `${mark}${content}${mark}`
   }
 }
 
@@ -226,9 +224,9 @@ export function wordJoinedMark(node: InlineParent, mark: number): boolean {
 }
 
 /** C2-W-071, C2-W-116: a span that has only a braced form. */
-export function braced(open: string, close: string): InlineWriter {
+export function braced(mark: string): InlineWriter {
   return (w, node, flags) => {
     const content = contentOf(w, node, flags)
-    return content === null ? '' : `{${open}${content}${close}}`
+    return content === null ? '' : `${OPEN_BRACE}${mark}${content}${mark}${CLOSE_BRACE}`
   }
 }

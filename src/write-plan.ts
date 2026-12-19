@@ -2,7 +2,10 @@
 // looked up by its code in the tables of write-tables.ts, and a unit that can start a construct goes
 // to the resolver of its context. A resolver returns bare, an escape, or no decision; a leaf with no
 // decision is left to the repair of write.ts.
-import { BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, COMMENT_BEFORE_BRACKET, INLINE_TRIGGERS, LABEL_CODE, NOTE_CODE } from './write-tables.ts'
+import {
+  isSmartQuoteCode, ATTR_EQUALS_CODE, BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, COMMENT_BEFORE_BRACKET, COMMENT_CODE,
+  DELIMITER_CODES, INLINE_TRIGGERS, LABEL_CODE, NOTE_CODE, TEXT_OPENER_CODES, UNDERLINE_CODE,
+} from './write-tables.ts'
 import { charsText, pushAll } from './arrays.ts'
 import { forEachSlot, type Node, type TextNode } from './ast.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
@@ -176,13 +179,15 @@ function startsNoteCandidate(leaf: Leaf, at: number, escaped: Uint8Array): boole
  */
 function openMark(leaf: Leaf, at: number, escaped: Uint8Array): void {
   leaf.openDepth++
-  if (leaf.codes[at] !== 123 || code(leaf, at + 1) !== 95) return
+  if (leaf.codes[at] !== BRACE_OPEN || code(leaf, at + 1) !== UNDERLINE_CODE) return
   let end = at
   while (end < leaf.codes.length && leaf.codes[end] !== LF) end++
   if (!readsAsBlock(leaf, at, end, escaped)) return
   let equals = at + 2
   while (leaf.kinds[equals] === TEXT && isKeyRest(leaf.codes[equals]!)) equals++
-  if (leaf.kinds[equals] !== TEXT || leaf.codes[equals] !== 61 || escaped[equals] !== 0) return undecide(leaf, 'attribute block')
+  if (leaf.kinds[equals] !== TEXT || leaf.codes[equals] !== ATTR_EQUALS_CODE || escaped[equals] !== 0) {
+    return undecide(leaf, 'attribute block')
+  }
   escaped[equals] = 1
   if (readsAsBlock(leaf, at, end, escaped)) {
     escaped[equals] = 0
@@ -287,7 +292,7 @@ function opensBesideNames(leaf: Leaf): number {
   for (let at = 0; at < leaf.codes.length; at++) {
     const kind = leaf.kinds[at]
     if (kind === OPEN || kind === CLOSE) found = MARKS
-    else if (kind === TEXT && leaf.codes[at] === 123 && leaf.kinds[at + 1] !== ATOM) return OPENS
+    else if (kind === TEXT && leaf.codes[at] === BRACE_OPEN && leaf.kinds[at + 1] !== ATOM) return OPENS
     if (kind !== ATOM || continuesAtom(leaf, at)) continue
     const type = leaf.owners[at]!.type
     if (type !== 'mention' && type !== 'tag' && type !== 'smart_punctuation') return OPENS
@@ -303,7 +308,7 @@ function textUnit(leaf: Leaf, at: number, escaped: Uint8Array): number {
   // A line feed of text is left to the reparse.
   if (value === LF) undecide(leaf, 'control')
   if (value >= 128 || INLINE_TRIGGERS[value] === 0) return at + 1
-  const block = value === 123 ? attributeBlockEnd(leaf, at, escaped) : -1
+  const block = value === BRACE_OPEN ? attributeBlockEnd(leaf, at, escaped) : -1
   if (block >= 0 && behindHost(leaf, at)) hostBlockEscape(leaf, at, block, escaped)
   else if (block >= 0) return opaqueBlock(leaf, at, block)
   RESOLVERS[String.fromCharCode(value)]?.(leaf, at, escaped)
@@ -315,18 +320,6 @@ function textUnit(leaf: Leaf, at: number, escaped: Uint8Array): number {
 
 // C2-I-028: a valid attribute block stands on one line; a longer stretch is left to the repair.
 export const LONGEST_BLOCK = 256
-const DELIMITER_CHARACTERS = '*+,-/=^_~{'
-// The characters of text that can open a construct whose end lies further on.
-const TEXT_OPENERS = '*+,-/=^_~{[<!$:@#%&`"\''
-const DELIMITER_CODES = codeTable(DELIMITER_CHARACTERS)
-const TEXT_OPENER_CODES = codeTable(TEXT_OPENERS)
-
-function codeTable(chars: string): Uint8Array {
-  const table = new Uint8Array(128)
-  for (let at = 0; at < chars.length; at++) table[chars.charCodeAt(at)] = 1
-  return table
-}
-
 /**
  * C2-I-043: the end of the valid attribute block that the text brace at `at` opens, or -1. A quoted value may hold a
  * closing brace (C2-I-033), so the reader's grammar reads the line, not the text up to the first `}`.
@@ -335,7 +328,7 @@ function attributeBlockEnd(leaf: Leaf, at: number, escaped: Uint8Array): number 
   if (isLiteral(leaf, at, escaped)) return -1
   let end = at + 1
   let closes = false
-  for (; end < leaf.codes.length && end - at < LONGEST_BLOCK && leaf.codes[end] !== LF; end++) closes ||= leaf.codes[end] === 125
+  for (; end < leaf.codes.length && end - at < LONGEST_BLOCK && leaf.codes[end] !== LF; end++) closes ||= leaf.codes[end] === BRACE_CLOSE
   if (!closes) return -1
   const text = writtenText(leaf, at, end, escaped)
   const block = readAttributeBlock(text, 0, text.length, emptyMemo(), null)
@@ -492,7 +485,7 @@ function analyze(w: Pick<Writer, 'plan' | 'abbreviations' | 'linkKeys'>,
 function quotesBehindEscapes(leaf: Leaf, escaped: Uint8Array): void {
   for (let at = 1; at < leaf.codes.length; at++) {
     const unit = leaf.codes[at]!
-    if (leaf.kinds[at] !== ATOM || (unit !== 34 && unit !== 39) || leaf.owners[at]?.type !== 'smart_punctuation') continue
+    if (leaf.kinds[at] !== ATOM || !isSmartQuoteCode(unit) || leaf.owners[at]?.type !== 'smart_punctuation') continue
     for (let before = at - 1; before >= 0 && leaf.kinds[before] === TEXT && isAsciiPunctuation(leaf.codes[before]!); before--) {
       if (escaped[before] !== 0) return undecide(leaf, 'quote behind an escape')
     }
@@ -501,10 +494,10 @@ function quotesBehindEscapes(leaf: Leaf, escaped: Uint8Array): void {
 
 /** C2-I-023: a text opener can make a later `%%` text, but the reader decides whether it paired. */
 function percentsWithinTextOpeners(leaf: Leaf, escaped: Uint8Array): void {
-  if (leaf.codes.indexOf(37) < 0 || (leaf.codes.indexOf(BRACKET_OPEN_CODE) < 0 && leaf.codes.indexOf(123) < 0)) return
+  if (leaf.codes.indexOf(COMMENT_CODE) < 0 || (leaf.codes.indexOf(BRACKET_OPEN_CODE) < 0 && leaf.codes.indexOf(BRACE_OPEN) < 0)) return
   const depth: CommentDepth = { brackets: 0, textBrackets: 0, textBraces: 0, bracesByMark: new Uint32Array(128) }
   for (let at = 0; at < leaf.codes.length; at++) {
-    if (leaf.kinds[at] === TEXT && leaf.codes[at] === 37 && leaf.codes[at + 1] === 37 &&
+    if (leaf.kinds[at] === TEXT && leaf.codes[at] === COMMENT_CODE && leaf.codes[at + 1] === COMMENT_CODE &&
       escaped[at] !== 0 && (depth.textBrackets > 0 || depth.textBraces > 0)) {
       return undecide(leaf, 'percent behind text opener')
     }
@@ -555,10 +548,10 @@ function advanceCommentDepth(leaf: Leaf, at: number, escaped: Uint8Array, depth:
 function advanceCommentBraces(leaf: Leaf, at: number, escaped: Uint8Array, depth: CommentDepth): void {
   const code = leaf.codes[at]!
   if (at === 0 || leaf.kinds[at - 1] !== TEXT || !BRACED_MARKS.includes(String.fromCharCode(code))) return
-  if (leaf.codes[at - 1] === 123 && !isLiteral(leaf, at - 1, escaped)) {
+  if (leaf.codes[at - 1] === BRACE_OPEN && !isLiteral(leaf, at - 1, escaped)) {
     depth.bracesByMark[code] = depth.bracesByMark[code]! + 1
     depth.textBraces++
-  } else if (leaf.codes[at + 1] === 125 && depth.bracesByMark[code]! > 0) {
+  } else if (leaf.codes[at + 1] === BRACE_CLOSE && depth.bracesByMark[code]! > 0) {
     depth.bracesByMark[code] = depth.bracesByMark[code]! - 1
     depth.textBraces--
   }
@@ -570,7 +563,7 @@ function advanceCommentBraces(leaf: Leaf, at: number, escaped: Uint8Array, depth
  */
 function closesAfterComment(leaf: Leaf, at: number, depth: CommentDepth): boolean {
   if (leaf.codes[at] === BRACKET_CLOSE_CODE) return depth.textBraces === 0
-  return (leaf.codes[at] === 125 || leaf.codes[at + 1] === 125) && depth.textBrackets === 0
+  return (leaf.codes[at] === BRACE_CLOSE || leaf.codes[at + 1] === BRACE_CLOSE) && depth.textBrackets === 0
 }
 
 /**
@@ -580,7 +573,7 @@ function closesAfterComment(leaf: Leaf, at: number, depth: CommentDepth): boolea
 function endsAComment(leaf: Leaf, at: number, depth: CommentDepth): boolean {
   if (leaf.kinds[at] !== TEXT || leaf.codes[at] === LF) return false
   if (leaf.codes[at] === BRACKET_CLOSE_CODE) return depth.brackets === 0
-  return BRACED_MARKS.includes(String.fromCharCode(leaf.codes[at]!)) && leaf.codes[at + 1] === 125
+  return BRACED_MARKS.includes(String.fromCharCode(leaf.codes[at]!)) && leaf.codes[at + 1] === BRACE_CLOSE
 }
 
 function record(plan: Plan, leaf: Leaf, escaped: Uint8Array): void {

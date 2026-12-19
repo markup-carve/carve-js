@@ -4,8 +4,8 @@
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import {
-  BRACKETED, BRACKET_OPEN_CODE, BRACKET_CLOSE, JOINING, LABEL_MARK, LABEL_OPEN, NOTE_OPEN, NOTE_PREFIX, BRACKET_OPEN,
-  isBracketCode, isBracketMark, joinsMarkup,
+  ATTR_EQUALS, BRACED_PAIR, BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE, JOINING, LABEL_MARK, LABEL_OPEN,
+  NON_BRACE_OR_CARET, NOTE_OPEN, NOTE_PREFIX, OPEN_BRACE, isBracketCode, isBracketMark, joinsMarkup,
 } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { childNodes, isBreak, type LinkNode, type Node, type TextNode, writtenInlines } from './ast.ts'
@@ -121,7 +121,7 @@ function escapeLeadingLineMarkup(c: Check, nodes: readonly Node[], from: number,
   // inline node takes its own escape; a later brace line is left to `dropTextBraceRepairs` (CC-3339).
   if (c.stageB && owner.type === 'paragraph' && nodes === childNodes(owner)) {
     const last = c.escapes.at(-1)
-    if (last !== undefined && (from === 0 || last[0].value[last[1]] !== '{')) c.constructs.add(last)
+    if (last !== undefined && (from === 0 || last[0].value[last[1]] !== OPEN_BRACE)) c.constructs.add(last)
   }
   return true
 }
@@ -198,7 +198,7 @@ export function escapeEnd(c: Check, text: TextNode | null, braces: boolean, behi
   const last = value[value.length - 1]
   if (last !== undefined && JOINING.includes(last) && (behind === null || joinsMarkup(last, behind)) &&
     escapeAt(c, text, value.length - 1)) return true
-  return braces && escapeAt(c, text, value.lastIndexOf('{'))
+  return braces && escapeAt(c, text, value.lastIndexOf(OPEN_BRACE))
 }
 
 /**
@@ -352,8 +352,8 @@ export function escapeContentOpener(c: Check, es: readonly Node[], i: number): b
   let found = false
   for (const child of e.children) {
     // A run made entirely of openers follows the ordinary repair and budget rule.
-    if (child.type !== 'text' || !/[^{^]/.test(child.value)) continue
-    for (let at = child.value.indexOf(`{${mark}`); at >= 0; at = child.value.indexOf(`{${mark}`, at + 1)) {
+    if (child.type !== 'text' || !NON_BRACE_OR_CARET.test(child.value)) continue
+    for (let at = child.value.indexOf(`${OPEN_BRACE}${mark}`); at >= 0; at = child.value.indexOf(`${OPEN_BRACE}${mark}`, at + 1)) {
       found = escapeAt(c, child, at) || found
     }
   }
@@ -366,7 +366,7 @@ export function escapeFootnoteBrace(c: Check, e: Node): boolean {
   const last = e.children.at(-1)
   if (first?.type !== 'text' || last?.type !== 'comment' || last.form !== 'line') return false
   if (!e.children.some((node) => node.type === 'strong' || node.type === 'emphasis')) return false
-  const brace = first.value.search(/\{[*/]/)
+  const brace = first.value.search(BRACED_PAIR)
   return brace >= 0 && escapeAt(c, first, brace)
 }
 
@@ -396,8 +396,8 @@ export function escapeInside(c: Check, es: readonly Node[], i: number): boolean 
 export function escapeCloserBeforeBrace(c: Check, es: readonly Node[], i: number): boolean {
   const e = es[i]
   const next = es[i + 1]
-  if (e === undefined || next?.type !== 'text' || !next.value.startsWith('}')) return false
-  if (lastText(e)?.value.includes('{') !== true) return false
+  if (e === undefined || next?.type !== 'text' || !next.value.startsWith(CLOSE_BRACE)) return false
+  if (lastText(e)?.value.includes(OPEN_BRACE) !== true) return false
   return escapeInContent(c, e)
 }
 
@@ -530,9 +530,9 @@ export function escapeAttributeKey(c: Check, es: readonly Node[], i: number): bo
   const first = childNodes(es[i]!)[0]
   if (first?.type !== 'text') return false
   const equals = classRunEnd(first.value, 0, first.value.length, CLASS_KEY_REST)
-  if (first.value[equals] !== '=') return false
+  if (first.value[equals] !== ATTR_EQUALS) return false
   const text = writeInlines(c.w, es.slice(i), c.flags)
-  if (text[0] !== '{' || readAttributeBlock(text, 0, text.length, emptyMemo(), null) < 0) return false
+  if (text[0] !== OPEN_BRACE || readAttributeBlock(text, 0, text.length, emptyMemo(), null) < 0) return false
   return escapeAt(c, first, equals)
 }
 

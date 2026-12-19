@@ -1,4 +1,5 @@
 // Project C2-W-094 onto text, UTF-16 units and the ASCII bytes used by the repair scans.
+import { literal, named } from './writer-table-utils.ts'
 import type { DataReader, WriterCatalog } from './generate-writer-tables.ts'
 
 interface Bracket {
@@ -18,12 +19,6 @@ interface Atom {
 interface Lines {
   shapes: { name: string, sequence: { part: string, text?: string }[] }[]
   refs: { name: string, quotes?: string[] }[]
-}
-
-function named<T extends { name: string }>(rows: readonly T[], name: string): T {
-  const found = rows.find(row => row.name === name)
-  if (!found) throw new Error(`Missing parser row ${name}`)
-  return found
 }
 
 function required(value: string | undefined, field: string): string {
@@ -77,11 +72,6 @@ function bracketData(read: DataReader, catalog: WriterCatalog) {
 }
 
 type Brackets = ReturnType<typeof bracketData>
-
-// Escape both standalone punctuation and punctuation inside a regular expression class.
-function literal(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replaceAll('-', '\\x2d')
-}
 
 function patterns(b: Brackets, dash: string): string[] {
   const open = literal(b.open)

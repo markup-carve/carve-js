@@ -1,13 +1,14 @@
 // C2-W-146: the text the escaping procedure wrote is tested with the pair rules of lint, and each
 // mark of a reported opening run takes a backslash, so canonical output does not fail them.
+import { CLOSE_BRACE, MARK, PAIR_MARK, PAIR_MARKS } from './write-tables.ts'
 import { forEachSlot, INLINE_PARENTS, inlineTitleOf, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { isEdgeSpaceAt, nextPair, pairEnd } from './pair-marks.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
 
 const PAIR_RULES = [
-  ['_', 'deprecated-bare-underline'], ['~', 'deprecated-bare-strike'], ['=', 'deprecated-bare-highlight'],
-  ['~~', 'markdown-strikethrough-double-tilde'], ['**', 'markdown-strong-double-star'],
+  [MARK.underline, 'deprecated-bare-underline'], [MARK.strike, 'deprecated-bare-strike'], [MARK.highlight, 'deprecated-bare-highlight'],
+  [MARK.strike.repeat(2), 'markdown-strikethrough-double-tilde'], [MARK.strong.repeat(2), 'markdown-strong-double-star'],
 ] as const
 
 const PARENTS: ReadonlySet<string> = new Set(INLINE_PARENTS)
@@ -35,8 +36,8 @@ function readText(value: string): number {
   for (let at = 0; at < value.length; at++) {
     const code = value.charCodeAt(at)
     const kind = code < 128 ? PLAIN[code]! : plainPoint(value, at)
-    if (kind === 0) return marks | (/[~_=*]/.test(value.slice(at)) ? HOLDS_MARKS : 0)
-    if (kind === MARK) marks = HOLDS_MARKS
+    if (kind === 0) return marks | (PAIR_MARK.test(value.slice(at)) ? HOLDS_MARKS : 0)
+    if (kind === PAIR_CODE) marks = HOLDS_MARKS
     else if (kind === ASTRAL) at++
   }
   return marks | ONLY_PLAIN
@@ -49,17 +50,17 @@ function plainPoint(value: string, at: number): number {
   return point > 0xffff ? ASTRAL : 1
 }
 
-const MARK = 2
+const PAIR_CODE = 2
 const ASTRAL = 3
 const PLAIN = new Uint8Array(128)
 for (const ch of '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ .,;:!?-') PLAIN[ch.charCodeAt(0)] = 1
-for (const ch of '_~=*') PLAIN[ch.charCodeAt(0)] = MARK
+for (const ch of PAIR_MARKS) PLAIN[ch.charCodeAt(0)] = PAIR_CODE
 
 export function hasMarksBelow(node: Node): boolean {
   const stack = [node]
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
     if (next.type === 'text') {
-      if (/[~_=*]/.test(next.value)) return true
+      if (PAIR_MARK.test(next.value)) return true
       continue
     }
     forEachSlot(next, (nodes) => { for (const child of nodes) stack.push(child) })
@@ -280,11 +281,11 @@ function testChildren(children: readonly Node[], escapes: ReadonlyMap<TextNode, 
 
 /** Only spelling characters that affect a bare highlight pair need to cross an inline node boundary. */
 function pairBoundary(node: Node): readonly [string, string] {
-  if (node.type === 'autolink') return ['<', braceBlock(node) === '' ? '>' : '}']
+  if (node.type === 'autolink') return ['<', braceBlock(node) === '' ? '>' : CLOSE_BRACE]
   if (node.type === 'xref') return ['<', '>']
   if (node.type === 'image' || node.type === 'literal_inline') return ['!', '']
   if (node.type === 'smart_punctuation') return [node.source[0] ?? '', node.source.at(-1) ?? '']
-  if (node.type === 'citation_group') return [node.raw[0] ?? '', braceBlock(node) === '' ? node.raw.at(-1) ?? '' : '}']
+  if (node.type === 'citation_group') return [node.raw[0] ?? '', braceBlock(node) === '' ? node.raw.at(-1) ?? '' : CLOSE_BRACE]
   return ['', '']
 }
 

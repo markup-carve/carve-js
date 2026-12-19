@@ -1,4 +1,5 @@
 // Preserve authored heading targets, reference URLs, and image alternatives.
+import { OPEN_BRACE } from './write-tables.ts'
 import {
   type DocumentNode, type FootnoteNode, type InlineFootnoteNode, forEachSlot, type LinkNode, type Node,
   SOURCE_ORDER,
@@ -68,7 +69,7 @@ function headingHrefs(document: DocumentNode): Map<string, string | undefined> {
 
 /** A simple source has no authored ids or nested headings, so its current heading slugs suffice. */
 function simpleHeadingHrefs(document: DocumentNode, source: string, w: SourceLinkWriter): Map<string, string | undefined> | null {
-  if (source.includes('{') || w.losses.entries.length > 0) return null
+  if (source.includes(OPEN_BRACE) || w.losses.entries.length > 0) return null
   const found = new Map<string, string | undefined>()
   const seen = new Set<string>()
   for (const node of document.children) {

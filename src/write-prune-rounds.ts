@@ -1,4 +1,5 @@
 // Remove redundant writer backslashes with bounded readback rounds.
+import { OPEN_BRACE } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import type { Node, TextNode } from './ast.ts'
 import { utf8Length } from './positions.ts'
@@ -16,8 +17,8 @@ const MAX_PRUNE_ROUNDS = 16
 
 /** A backslash placed by a reported brace kind stays even when removing it would still read back. */
 function reportedBraceEscape(w: Pick<Writer, 'reportedBraceKinds'>, source: string, at: number): boolean {
-  if (source[at + 1] !== '{') return false
-  return w.reportedBraceKinds.has('{') || w.reportedBraceKinds.has(`{${source[at + 2] ?? ''}`)
+  if (source[at + 1] !== OPEN_BRACE) return false
+  return w.reportedBraceKinds.has(OPEN_BRACE) || w.reportedBraceKinds.has(`${OPEN_BRACE}${source[at + 2] ?? ''}`)
 }
 
 /** The prunable backslashes of `source`, by their offset. */

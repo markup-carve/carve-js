@@ -1,6 +1,7 @@
 // Generated from data/conformance/writer-escape-tables.json
 // by scripts/generate-writer-tables.ts. Do not edit.
 
+import { isBoundarySpace, isWordCharacter } from './unicode.ts'
 import type { Node } from './ast.ts'
 import { OPENER_KINDS_A } from './write-opener-tables-a.ts'
 import { OPENER_KINDS_B } from './write-opener-tables-b.ts'
@@ -98,6 +99,91 @@ export function isBracketTail(code: number | undefined): boolean {
 export function joinsMarkup(last: string, behind: string): boolean {
   if (last === ESCAPE_MARK || last === CODE_MARK) return behind !== ""
   return behind.startsWith(last === MATH_PREFIX ? CODE_MARK : BRACKET_OPEN)
+}
+
+/** C2-W-093, C2-W-096 and C2-W-146. Delimiters, brace dispatch and lint pair candidates. */
+export const MARK = {
+  delete: "-",
+  emphasis: "/",
+  highlight: "=",
+  insert: "+",
+  strike: "~",
+  strong: "*",
+  subscript: ",",
+  superscript: "^",
+  underline: "_",
+} as const
+export const SLASH = 47
+export const STAR = 42
+export const UNDERLINE_CODE = 95
+export const DASH_MARK = "-"
+export const COMMENT_OPEN = "{%"
+export const EDITORIAL_OPEN = "{#"
+export const EDITORIAL_MARK = "#"
+export const COMMENT_MARK = "%"
+export const EDITORIAL_CODE = 35
+export const REPAIR_MARKS = "/*-="
+export const BRACED_CLOSER = /[\*\+,\x2d\/=\^_~]\}/
+export const BRACED_PAIR = /\{[\/\*]/
+export const NON_BRACE_OR_CARET = /[^\{\^]/
+export const PAIR_MARKS = "~_=*"
+export const ESCAPED_HEADER = "\\|="
+export const PAIR_MARK = /[~_=\*]/
+export const PAIR_RUN = /[~_=]|\*\*/
+export const TABLE_PAIR_RUN = /[~_]|\*\*|(?:^|[^\|])=/
+export function isBracedOpener(value: number): boolean {
+  return value >= 0 && BLOCK_BRACED_MARKS.includes(String.fromCharCode(value))
+}
+
+export const DELIMITER_CODES: readonly number[] = [
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1,
+  0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0,
+]
+export const TEXT_OPENER_CODES: readonly number[] = [
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 1,
+  0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+  0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0,
+]
+export function isSmartQuoteCode(code: number): boolean {
+  return code === 39 || code === 34
+}
+
+export const OPEN_BRACE = "{"
+export const CLOSE_BRACE = "}"
+export const BRACE_OPEN = 123
+export const BRACE_CLOSE = 125
+export const ATTR_EQUALS = "="
+export const ATTR_EQUALS_CODE = 61
+export const ATTR_QUOTE = "\""
+export const ATTR_KEY_END = " \t={\""
+export const NONBARE_KEY_STARTS = "_"
+export const BLOCK_BRACED_MARKS = "*+,-/=^~"
+export const AFTER_CODE_MARKS = "*+,-/^~"
+export const ATTRIBUTE_START = /^[\.#][^\s\{\}]|^[A-Z_a-z][\x2d0-9A-Z_a-z:\.]*=/u
+export const ATTRIBUTE_QUOTE_TEXT = /\{[^\{\}\n]*="\{$/u
+export function isAttributeQuote(code: number): boolean {
+  return code === 34 || code === 39
+}
+
+export function needsAttributeQuote(code: number): boolean {
+  return code === 9 || code === 32 || code === 34 || code === 39 || code === 92 || code === 124 || code === 125
+}
+
+export function canOpenBare(before: number, after: number): boolean {
+  return !isWordCharacter(before) && !isBoundarySpace(after)
+}
+
+export function canCloseBare(before: number, after: number): boolean {
+  return !isBoundarySpace(before) && !isWordCharacter(after)
+}
+
+export function isBareMark(mark: string | undefined): boolean {
+  return mark === "/" || mark === "*"
+}
+
+export function isBareCode(code: number): boolean {
+  return code === 47 || code === 42
 }
 
 /** Parser-linked opener predicates, with escape placement, from the pinned specification. */

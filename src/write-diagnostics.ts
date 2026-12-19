@@ -1,4 +1,5 @@
 // Attribute source losses to the written tree.
+import { OPEN_BRACE } from './write-tables.ts'
 import {
   copyOccurrences, nodeAt, onlyLineFeedLeaf, writeWithDiagnostics, rootMetadataLosses, type WriterStats, type LossBudget,
 } from './write.ts'
@@ -648,7 +649,7 @@ function relatedCodeParents(document: DocumentNode, readback: DocumentNode, pare
   const actual = childrenAt(readback, candidate).filter(node => node.type === 'code')
   return actual.some(node => node.type === 'code' && supplied.some(original =>
     original.type === 'code' && (original.value === node.value && original.value !== '' ||
-      original.attrs !== undefined && node.value.includes('{'))))
+      original.attrs !== undefined && node.value.includes(OPEN_BRACE))))
 }
 
 function codeAttrsKey(node: Extract<Node, { type: 'code' }>): string {

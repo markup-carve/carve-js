@@ -1,7 +1,7 @@
 // C2-I-118, C2-W-069, C2-W-088: the reader's opener scan and pairing pass expose
 // the pairs of one paragraph without constructing its inline tree. The writer
 // checks this result against its tree readback while the counter is developed.
-import { BRACKET_OPEN } from './write-tables.ts'
+import { BRACKET_OPEN, OPEN_BRACE } from './write-tables.ts'
 import type { Node } from './ast.ts'
 import { foldLabel } from './ast-attributes.ts'
 import { ENTER, EventCursor, SPAN } from './events.ts'
@@ -158,7 +158,7 @@ function reportedKindAt(leaf: ReturnType<typeof createLeaf>, source: string,
   let unit = 0
   while (unit < source.length && byteAt[unit]! < offset) unit++
   if (byteAt[unit] !== offset || leaf.kinds[unit] !== TEXT || leaf.owners[unit]?.type !== 'text') return null
-  return source[unit] === '{' ? source.slice(unit, unit + 2) : source[unit] ?? null
+  return source[unit] === OPEN_BRACE ? source.slice(unit, unit + 2) : source[unit] ?? null
 }
 
 function samePair(a: Pair, b: Pair): boolean {

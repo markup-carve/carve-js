@@ -1,4 +1,5 @@
 // Whitespace in source-backed leaf content used by the writer's repair fallback.
+import { COMMENT_OPEN } from './write-tables.ts'
 import { childNodes, type Node } from './ast.ts'
 
 interface SourcePrefix {
@@ -38,7 +39,7 @@ export function normalizeAuthoredContent(text: string, children: readonly Node[]
   const trimmed = text.replace(/(\\*)[ \t]+\n/gu, (_, slashes: string) =>
     slashes.length % 2 === 0 ? `${slashes}\n` : `${slashes} \n`)
   // The common source-backed fallback has no multiline comment and keeps its former trim path.
-  if (!trimmed.includes('{%') || !trimmed.includes('\n')) return trimmed.replace(/\n[ \t]+/gu, '\n')
+  if (!trimmed.includes(COMMENT_OPEN) || !trimmed.includes('\n')) return trimmed.replace(/\n[ \t]+/gu, '\n')
   const continuation = bracedCommentContinuationLines(children)
   if (continuation.size === 0) return trimmed.replace(/\n[ \t]+/gu, '\n')
   const firstLine = children[0]?.pos?.startLine ?? leaf.pos?.startLine ?? 1

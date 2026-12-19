@@ -1,6 +1,7 @@
 // Classify authored escapes and readback positions before pruning.
 import {
-  BRACKET_OPEN_CODE, BRACKET_CLOSE, EMPTY_LABEL_END, LABEL_MARK, NOTE_PREFIX, BRACKET_OPEN, isBracketPrefixCode,
+  BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE, EDITORIAL_MARK, EMPTY_LABEL_END, LABEL_MARK, MARK, NOTE_PREFIX,
+  OPEN_BRACE, isBareMark, isBracketPrefixCode,
 } from './write-tables.ts'
 import { pushAll, pushReversed } from './arrays.ts'
 import { childNodes, type DocumentNode, isInlineParent, type Node } from './ast.ts'
@@ -143,14 +144,14 @@ function prunableBracket(w: PruneWriter, source: string, at: number, scan: Prune
 
 export function prunableOpener(w: PruneWriter, source: string, at: number, scan: PruneScan): boolean {
   const next = source[at + 1]
-  if (next === '*') return prunableStar(w, source, at, scan)
+  if (next === MARK.strong) return prunableStar(w, source, at, scan)
   // C2-W-125, case five: behind a text `^[` whose caret pairs are ordinary brackets, link text can start with a bare caret.
   if (next === LABEL_MARK) return source[at - 1] === BRACKET_OPEN && !isNoteBracket(source, at - 1) && behindNoteOpener(source, at)
   if (next === BRACKET_OPEN) return prunableBracket(w, source, at, scan)
-  if (next !== '{') return false
-  if (source[at + 2] === '/' || source[at + 2] === '*') return !opensBarePair(w, source, at, scan)
-  if (source[at + 2] !== '#') return false
-  const close = nextIndex(scan, source, '}', at + 3)
+  if (next !== OPEN_BRACE) return false
+  if (isBareMark(source[at + 2])) return !opensBarePair(w, source, at, scan)
+  if (source[at + 2] !== EDITORIAL_MARK) return false
+  const close = nextIndex(scan, source, CLOSE_BRACE, at + 3)
   const escapedDash = nextIndex(scan, source, '\\-', at + 3)
   if (close < 0) return false
   if (escapedDash < 0 || escapedDash > close) return true

@@ -1,5 +1,7 @@
 // Stage B writer group repair and diagnostic accounting.
-import { NOTE_PREFIX, BRACKET_OPEN } from './write-tables.ts'
+import {
+  ATTR_EQUALS, ATTR_KEY_END, ATTR_QUOTE, BRACKET_OPEN, ESCAPED_HEADER, NOTE_PREFIX, OPEN_BRACE, PAIR_RUN, TABLE_PAIR_RUN,
+} from './write-tables.ts'
 import { childNodes, forEachSlot, isBreak, type DocumentNode, type Node, type TextNode } from './ast.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
 import { escaped as isEscapedAt } from './pair-marks.ts'
@@ -86,7 +88,6 @@ function countRepaired(w: Writer, run: WriterRun, start: number): void {
   run.stats.repaired++
   run.stats.work.push([w.lines.join('\n').length, w.work.chars - start])
 }
-
 /**
  * C2-W-069, C2-W-088: the bare text carries the braced forms its own parse asks for, so the kinds come from the
  * parse of that text (carve#7900). A form is kept only where that parse reads back or still reports a kind or a form.
@@ -110,7 +111,6 @@ function bareWithForms(w: Writer, document: DocumentNode, group: readonly Node[]
   writeBlocks(w, group, '', 0, false)
   return bare
 }
-
 /** C2-W-133 counts every group parse against the one document repair budget. */
 function stageBWithinBudget(w: Pick<Writer, 'lines' | 'work' | 'losses'>, group: readonly Node[], start: number): boolean {
   const size = w.lines.reduce((total, line) => total + line.length + 1, 0) + 1
@@ -267,7 +267,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
   }
   dropTextBraceRepairs(fallback, group)
   const fallbackKinds = constructKinds(fallback, group)
-  if (w.lines.some((line) => line.includes('"'))) {
+  if (w.lines.some((line) => line.includes(ATTR_QUOTE))) {
     const quoted = quotedAttributeOpeners(group)
     if (quoted.found && stageBQuoteRescue(w, group, first, end, start, fallback, quoted.escapes)) return
   }
@@ -467,7 +467,7 @@ function quotedOpenersInText(node: TextNode): { found: boolean; escapes: [TextNo
   const escapes: [TextNode, number][] = []
   let found = false
   const value = node.value
-  for (let at = value.indexOf('{'); at >= 0; at = value.indexOf('{', at + 1)) {
+  for (let at = value.indexOf(OPEN_BRACE); at >= 0; at = value.indexOf(OPEN_BRACE, at + 1)) {
     const quote = quoteBeforeValueBrace(value, at)
     if (quote === null) continue
     found = true
@@ -480,16 +480,16 @@ function quotedOpenersInText(node: TextNode): { found: boolean; escapes: [TextNo
 function quoteBeforeValueBrace(value: string, brace: number): { at: number; brace: boolean } | null {
   let at = brace + 1
   const keyStart = at
-  while (at < value.length && !' \t={"'.includes(value[at] ?? '')) at++
+  while (at < value.length && !ATTR_KEY_END.includes(value[at] ?? '')) at++
   if (!isKey(value.slice(keyStart, at))) return null
   while (value[at] === ' ' || value[at] === '\t') at++
-  if (value[at] !== '=') return null
+  if (value[at] !== ATTR_EQUALS) return null
   at++
   while (value[at] === ' ' || value[at] === '\t') at++
-  if (value[at] !== '"') return null
+  if (value[at] !== ATTR_QUOTE) return null
   const quote = at++
-  while (at < value.length && value[at] !== '"' && value[at] !== '{') at++
-  return { at: quote, brace: value[at] === '{' }
+  while (at < value.length && value[at] !== ATTR_QUOTE && value[at] !== OPEN_BRACE) at++
+  return { at: quote, brace: value[at] === OPEN_BRACE }
 }
 
 /**
@@ -772,8 +772,8 @@ function finishStageBLint(w: Writer, group: readonly Node[], first: boolean, end
   const marks = w.lines.join('\n')
   // A sole table's unescaped |= head mark is syntax, not a text pair opener.
   const table = group.length === 1 && group[0]?.type === 'table'
-  const pairMark = table ? /[~_]|\*\*|(?:^|[^|])=/.test(marks) || marks.includes('\\|=') : /[~_=]|\*\*/.test(marks)
-  const hasCaret = marks.includes('^')
+  const pairMark = table ? TABLE_PAIR_RUN.test(marks) || marks.includes(ESCAPED_HEADER) : PAIR_RUN.test(marks)
+  const hasCaret = marks.includes(NOTE_PREFIX)
   if (!pairMark && !hasCaret) return
   const caret = hasCaret ? caretLineEscapes(group) : new Map<TextNode, number[]>()
   const pairMarks = pairMark && group.some(hasMarksBelow)

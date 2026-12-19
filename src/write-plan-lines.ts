@@ -2,7 +2,9 @@
 // or an interrupter. A rule gives the unit that takes the backslash (C2-W-090), no escape, or no
 // decision. The first line of a paragraph and its later lines have rules of their own, and so do
 // lines inside an item, a description or a footnote body (C2-B-015) and inside a quote.
-import { BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE } from './write-tables.ts'
+import {
+  BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, OPEN_BRACE, isAttributeQuote, isBracedOpener,
+} from './write-tables.ts'
 import { charsText } from './arrays.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { isImageOnly } from './image-line.ts'
@@ -44,7 +46,6 @@ export const UNDECIDED = -2
 
 const LF = 10
 const SPACE = 32
-const BRACE_OPEN = 123
 const TAB = 9
 
 function code(leaf: Leaf, at: number): number {
@@ -239,13 +240,13 @@ function braceBlocksEnd(leaf: Leaf, at: number): number {
   let end = at
   let close = -1
   while (end < leaf.codes.length && leaf.codes[end] !== LF) {
-    if (leaf.codes[end] === 125) close = end
+    if (leaf.codes[end] === BRACE_CLOSE) close = end
     end++
   }
   // Behind the last `}` of the line nothing can close a block, so what stands there decides nothing.
   for (let unit = at; unit < close; unit++) {
     const value = leaf.codes[unit]
-    if (leaf.kinds[unit] !== TEXT || value === 34 || value === 39 || value === 92) return UNDECIDED
+    if (leaf.kinds[unit] !== TEXT || isAttributeQuote(value) || value === 92) return UNDECIDED
   }
   const text = charsText(leaf.codes, at, end)
   let block = 0
@@ -307,7 +308,7 @@ function laterColon(leaf: Leaf, at: number, place: LeafPlace): number {
 function laterLine(leaf: Leaf, at: number, place: LeafPlace): number {
   const value = code(leaf, at)
   // C2-B-092: an attribute line is no interrupter, so below a line of the paragraph it is text.
-  if (value === 123) return NO_ESCAPE
+  if (value === BRACE_OPEN) return NO_ESCAPE
   if (place.inDescriptionList && value === 58) return laterColon(leaf, at, place)
   // C2-B-036: an ordered marker interrupts a paragraph only with the number 1.
   if (place.inItem && value >= 48 && value <= 57) return value === 49 && code(leaf, at + 1) < 48 ? digits(leaf, at) : NO_ESCAPE
@@ -340,7 +341,7 @@ const OTHER_RULES: ReadonlyMap<number, LineRule> = new Map<number, LineRule>([
   [SPACE, () => UNDECIDED],
   [TAB, () => UNDECIDED],
   [BRACKET_OPEN_CODE, bracketLine],
-  [123, braceLine],
+  [BRACE_OPEN, braceLine],
   [94, caption],
 ])
 
@@ -411,13 +412,13 @@ function blankOrImage(leaf: Leaf, unit: number): boolean {
  * hold a node are left to the repair.
  */
 function attributeLine(leaf: Leaf, at: number, place: LeafPlace, first: boolean): number {
-  if (isBracedOpener(code(leaf, at + 1)) || !lineEndsWith(leaf, at, 125)) return NO_ESCAPE
+  if (isBracedOpener(code(leaf, at + 1)) || !lineEndsWith(leaf, at, BRACE_CLOSE)) return NO_ESCAPE
   if (!first) return UNDECIDED
   const [line, whole] = textOfLine(leaf, at)
   if (!whole) return UNDECIDED
   // C2-B-090: a line of braces that is no valid block is text. An include shape (C2-B-156) and a quote or a backslash,
   // whose escape may make the block valid, are left to the repair.
-  if (!isAttributeLine(line, 0, line.length)) return line.startsWith('{{') || mayTakeEscape(line) ? UNDECIDED : NO_ESCAPE
+  if (!isAttributeLine(line, 0, line.length)) return line.startsWith(OPEN_BRACE.repeat(2)) || mayTakeEscape(line) ? UNDECIDED : NO_ESCAPE
   const below = at + line.length + 1
   const next = nextStructuralLine(leaf, below)
   // C2-B-090, C2-B-137: a last line stacks on the attribute line of the paragraph itself, which is then text, takes
@@ -475,13 +476,9 @@ function isLineComment(leaf: Leaf, at: number): boolean {
 function mayTakeEscape(line: string): boolean {
   for (let at = 0; at < line.length; at++) {
     const value = line.charCodeAt(at)
-    if (value === 34 || value === 39 || value === 92) return true
+    if (isAttributeQuote(value) || value === 92) return true
   }
   return false
-}
-
-function isBracedOpener(value: number): boolean {
-  return value >= 0 && '*+,-/^~='.includes(String.fromCharCode(value))
 }
 
 function definitionShape(leaf: Leaf, at: number): boolean {
