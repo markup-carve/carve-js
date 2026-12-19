@@ -3,17 +3,18 @@
 import { pushReversed } from './arrays.ts'
 import { AST_RESULTS } from './ast-tables.ts'
 import {
-  type Attrs, captionOf, cloneExpanded, type DocumentNode, forEachSlot, type IncludeNode, type Node, type SnippetDefinitionNode,
+  type Attrs, captionOf, cloneExpanded, cloneTree, type DocumentNode, forEachSlot, type IncludeNode, type Node, type SnippetDefinitionNode,
   type SnippetOrigin, type SnippetUseNode,
 } from './ast.ts'
+import { DEPTH_CAP } from './inline-tables.ts'
 import { derivedTextBudget } from './derived-text.ts'
 import { harnessLimits } from './harness-limits.ts'
 import { addFinding, type Findings, keepAuthoredList, setStandIn } from './diagnostics.ts'
 import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { utf8Length } from './positions.ts'
 import {
-  AUTHORED_DEFINITIONS, carryNodeMarks, COPY_SCOPE, MARKED_VIEWS, SNIPPET_BUDGETS, type SnippetBudget, SNIPPET_CARRIERS, SNIPPET_MARKS,
-  type SnippetCarrier, TRANSFORM_DEFINITIONS,
+  AUTHORED_DEFINITIONS, carryNodeMarks, COPY_SCOPE, DEEP_VIEWS, MARKED_VIEWS, SNIPPET_BUDGETS, type SnippetBudget, SNIPPET_CARRIERS,
+  SNIPPET_MARKS, type SnippetCarrier, TRANSFORM_DEFINITIONS,
 } from './snippet-marks.ts'
 import { snippetUseSpelling } from './snippets.ts'
 
@@ -238,6 +239,7 @@ export interface ExpandSettings {
 }
 
 interface Pass {
+  deep: boolean
   registry: Map<string, SnippetEntry>
   stack: SnippetDefinitionNode[]
   depth: number
@@ -432,7 +434,7 @@ function mirrorCaptionUse(pass: Pass, list: Node[], at: number, use: SnippetUseN
   const original = pass.authored.get(use)
   if (source === undefined || original === undefined || source[at] !== original) return
   const placed = list.slice(at, at + length)
-  const fallback = cloneExpanded(placed)
+  const fallback = pass.deep ? cloneExpanded(placed) : cloneTree(placed)
   carryNodeMarks(placed, fallback)
   // Refused uses retain the authored range. An admitted copy carries its definition scope instead.
   if (length === 1 && fallback[0]?.type === 'text' && !COPY_SCOPE.has(fallback[0]) && original.pos !== undefined) {
@@ -484,6 +486,7 @@ function enterNode(pass: Pass, node: Node): void {
   }, undefined, pass.extensions)
   if (slots.length === 0) return
   pass.ancestors.push(node)
+  if (pass.ancestors.length > DEPTH_CAP) pass.deep = true
   pass.pending.push(() => { pass.ancestors.pop() })
   pushReversed(pass.pending, slots)
 }
@@ -517,11 +520,13 @@ export function expandSnippets(document: DocumentNode, findings: Findings, setti
   const registry = snippetRegistry(document)
   const budget = derivedTextBudget(budgetOf, settings.source)
   const pass: Pass = {
-    registry, stack: [], depth: harnessLimits()?.snippetDepth ?? SNIPPET_DEPTH, limit: harnessLimits()?.snippetNodes ?? SNIPPET_NODES,
+    registry, deep: false, stack: [],
+    depth: harnessLimits()?.snippetDepth ?? SNIPPET_DEPTH, limit: harnessLimits()?.snippetNodes ?? SNIPPET_NODES,
     total: 0, budget: { budget, left: budget, reported: false }, admitted: 0, findings, authored: new Map(), settings, current: 0,
     extensions: document.extensions, touched: new Set(), ancestors: [], pending: [], origin: undefined,
   }
   walkView(pass, document)
+  if (pass.deep) DEEP_VIEWS.add(document)
   SNIPPET_BUDGETS.set(document, pass.budget)
   return pass.touched
 }

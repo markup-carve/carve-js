@@ -55,6 +55,24 @@ describe('deep snippet copies (carve#8359)', () => {
     expect(result.diagnostics).toEqual([])
   })
 
+  it('copies each occurrence independently between transforms', () => {
+    const result = renderWithDocumentTransforms('{$x}: Hello\n\n{{ $x }}', [
+      { name: 'repeat', transform: (view) => {
+        const last = view.children.at(-1)
+        if (last?.type === 'paragraph') view.children.push(last)
+        return view
+      } },
+      { name: 'edit', transform: (view) => {
+        const last = view.children.at(-1)
+        const text = last?.type === 'paragraph' ? last.children[0] : undefined
+        if (text?.type === 'text') text.value = 'World'
+        return view
+      } },
+    ])
+    expect(result.html).toBe('<p>Hello</p>\n<p>World</p>')
+    expect(result.diagnostics).toEqual([])
+  })
+
   it('walks titles and description terms again during definition lookup', () => {
     const input = definitions(16, 200) + '\n\n::: note "See {{ $s0 }}"\nbody\n:::\n\n:: {{ $s0 }}\n: value'
     const result = renderWithDiagnostics(input)

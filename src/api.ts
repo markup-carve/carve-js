@@ -14,7 +14,7 @@ import { addFinding, type Diagnostic, type Findings, locateFindings } from './di
 import {
   expandSnippets, markDefinitions, holdsSnippetNode, holdsSnippetUse, refuseTransformSnippets,
 } from './snippet-expand.ts'
-import { carrySnippetBudget, carrySnippetMarks, SNIPPET_BUDGETS } from './snippet-marks.ts'
+import { carrySnippetBudget, carrySnippetMarks, DEEP_VIEWS } from './snippet-marks.ts'
 import { CarveError } from './error.ts'
 import { type DocumentTransform, type NamedDocumentTransform } from './extensions/types.ts'
 export type { DocumentTransform, NamedDocumentTransform } from './extensions/types.ts'
@@ -545,7 +545,7 @@ function applies(entry: DocumentTransform, view: DocumentNode): boolean {
 /** One transform of a copy of `view`; the copy carries the snippet side tables, and a new root the budget. */
 function runTransform(entry: DocumentTransform, view: DocumentNode, rootOwners?: readonly number[]):
   { next: DocumentNode, nextOwners?: number[] } {
-  const input = SNIPPET_BUDGETS.has(view) ? cloneExpanded(view) : cloneTree(view)
+  const input = DEEP_VIEWS.has(view) ? cloneExpanded(view) : cloneTree(view)
   const rootRefs = rootOwners === undefined ? undefined : new WeakMap<Node, number>()
   if (rootRefs !== undefined) for (const [index, node] of input.children.entries()) {
     rememberRootNodes(node, rootOwners?.[index] ?? index, rootRefs, view.extensions)

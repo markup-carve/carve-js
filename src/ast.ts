@@ -421,29 +421,31 @@ function cloneObject(value: Record<string, unknown>): unknown {
   return copy
 }
 
-/** Expanded views contain only plain data, but can exceed the stack of structuredClone itself. */
-export function cloneExpanded<T extends DocumentNode | Node[]>(root: T): T {
-  type Field = object | string | number | boolean | null | undefined
-  const pending: [object, object][] = []
-  const copies = new Map<object, object>()
-  const shell = (source: object): object => {
-    const known = copies.get(source)
-    if (known !== undefined) return known
-    const copy = Array.isArray(source) ? [] : {}
-    copies.set(source, copy)
-    pending.push([source, copy])
-    return copy
-  }
-  const result = shell(root)
-  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
-    const [source, copy] = pair
-    for (const [key, value] of Object.entries(source as Record<string, Field>)) {
-      const field = typeof value === 'object' && value !== null ? shell(value) : value
+type ExpandedField = string | number | boolean | null | undefined | ExpandedRecord | ExpandedField[]
+interface ExpandedRecord { [key: string]: ExpandedField }
+
+/** The view has only ordinary tree data. Every occurrence has its own copy, including repeated transform output. */
+export function cloneExpanded(root: DocumentNode): DocumentNode
+export function cloneExpanded(root: Node[]): Node[]
+export function cloneExpanded(root: DocumentNode | Node[]): DocumentNode | Node[] {
+  const result = Array.isArray(root) ? root.slice() : { ...root }
+  const pending: (DocumentNode | Node[] | ExpandedRecord | ExpandedField[])[] = [result]
+  for (let copy = pending.pop(); copy !== undefined; copy = pending.pop()) {
+    for (const key of Object.keys(copy)) {
+      const field = Array.isArray(copy) ? copy[Number(key)] : ownField(copy, key)
+      if (typeof field !== 'object' || field === null || !isExpandedContainer(field)) continue
+      const child = Array.isArray(field) ? field.slice() : { ...field }
       // An opaque payload can have an own __proto__ key.
-      Object.defineProperty(copy, key, { value: field, writable: true, enumerable: true, configurable: true })
+      Object.defineProperty(copy, key, { value: child, writable: true, enumerable: true, configurable: true })
+      pending.push(child)
     }
   }
-  return result as T
+  return result
+}
+
+/** Only arrays and plain records occur below the validated roots. */
+function isExpandedContainer(field: object): field is ExpandedRecord | ExpandedField[] {
+  return Array.isArray(field) || isRecord(field)
 }
 
 /**
