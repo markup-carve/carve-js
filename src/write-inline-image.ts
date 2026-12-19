@@ -1,5 +1,8 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
+import {
+  ALT_BRACKET_RISK, BRACKET_CLOSE, LABEL_MARK, BRACKET_OPEN, TAIL_CLOSE, TAIL_OPEN, TITLE_QUOTES, isBracketMark,
+} from './write-tables.ts'
 import { foldLabel } from './ast-attributes.ts'
 import { inlineContent } from './ast-blocks.ts'
 import type {
@@ -56,9 +59,9 @@ export function unpartnered(alt: string, raw: Uint8Array, lone: Set<number>, swa
   const notes: number[] = []
   for (let at = 0; at < alt.length; at++) {
     if (raw[at] === 1) continue
-    if (alt[at] === '[') open.push(at)
-    else if (alt[at] !== ']') continue
-    else if (at >= 2 && alt[at - 1] === '^' && open.at(-1) === at - 2) lone.add(at)
+    if (alt[at] === BRACKET_OPEN) open.push(at)
+    else if (alt[at] !== BRACKET_CLOSE) continue
+    else if (at >= 2 && alt[at - 1] === LABEL_MARK && open.at(-1) === at - 2) lone.add(at)
     else if (open.length > 0) at = closeBracket(alt, open.pop()!, at, notes, raw)
     else lone.add((swap ? notes.pop() : undefined) ?? at)
   }
@@ -71,8 +74,8 @@ export function tailEnd(alt: string, at: number): number {
   let p = at + 1
   // The writer doubles every backslash before punctuation (C2-W-097), so no backslash of the alt escapes a parenthesis.
   for (; p < alt.length && !isLabelSpace(alt[p]!); p++) {
-    if (alt[p] === '(') level++
-    else if (alt[p] === ')' && level-- === 0) return p + 1
+    if (alt[p] === TAIL_OPEN) level++
+    else if (alt[p] === TAIL_CLOSE && level-- === 0) return p + 1
   }
   return level === 0 && alt[p] === ' ' ? titleTailEnd(alt, p + 1) : -1
 }
@@ -80,22 +83,22 @@ export function tailEnd(alt: string, at: number): number {
 /** C2-I-068: the end of a quoted title at `at` of `alt`, optional spaces and `)`, or -1. */
 export function titleTailEnd(alt: string, at: number): number {
   const quote = alt[at]
-  if (quote !== '"' && quote !== "'") return -1
+  if (quote === undefined || !TITLE_QUOTES.includes(quote)) return -1
   let q = at + 1
   while (q < alt.length && alt[q] !== quote && alt[q] !== '\n') q++
   if (alt[q] !== quote) return -1
   q++
   while (alt[q] === ' ') q++
-  return alt[q] === ')' ? q + 1 : -1
+  return alt[q] === TAIL_CLOSE ? q + 1 : -1
 }
 
 /** Closes the pair `opener` at `at` and returns the offset the scan goes on from: a link tail glued to it is an atom. */
 export function closeBracket(alt: string, opener: number, at: number, notes: number[], raw: Uint8Array): number {
-  if (alt[opener + 1] === '^') {
+  if (alt[opener + 1] === LABEL_MARK) {
     notes.push(at)
     return at
   }
-  const end = alt[at + 1] === '(' && raw[at + 1] !== 1 ? tailEnd(alt, at + 1) : -1
+  const end = alt[at + 1] === TAIL_OPEN && raw[at + 1] !== 1 ? tailEnd(alt, at + 1) : -1
   return end < 0 ? at : end - 1
 }
 
@@ -184,7 +187,7 @@ export function altListMarkers(alt: string, lone: Set<number>): void {
 /** Escape the first punctuation mark of a continued alt line's block opener. */
 function altLineMarker(alt: string, start: number, end: number): number {
   if (alt[start] === ':') {
-    const line = alt.slice(start, end) + (end === alt.length ? ']' : '')
+    const line = alt.slice(start, end) + (end === alt.length ? BRACKET_CLOSE : '')
     if (divRunLength(line, 0, line.length) > 0) return start
   } else if (alt.startsWith('%%%', start)) return start
   if (!isListMarker(alt, start, end)) return -1
@@ -194,7 +197,7 @@ function altLineMarker(alt: string, start: number, end: number): number {
 
 /** Every bracket of `alt` outside raw content, which then pairs with nothing. */
 export function everyBracket(alt: string, raw: Uint8Array, lone: Set<number>): void {
-  for (let at = 0; at < alt.length; at++) if (raw[at] !== 1 && (alt[at] === '[' || alt[at] === ']')) lone.add(at)
+  for (let at = 0; at < alt.length; at++) if (raw[at] !== 1 && isBracketMark(alt[at])) lone.add(at)
 }
 
 /**
@@ -223,7 +226,7 @@ export function imageAlt(node: ImageNode, bare: boolean): string {
  * these pair as C2-W-097 counts them.
  */
 export function mayMisread(alt: string): boolean {
-  return (alt.includes('[') || alt.includes(']')) && /[\^(<`{]|\]\[/u.test(alt)
+  return (alt.includes(BRACKET_OPEN) || alt.includes(BRACKET_CLOSE)) && ALT_BRACKET_RISK.test(alt)
 }
 
 /** Whether `![spelled]` with `tail` reads as one image whose alt is `alt` (C2-I-074). */

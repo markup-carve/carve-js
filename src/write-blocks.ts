@@ -1,3 +1,4 @@
+import { BRACKET_CLOSE, DESTINATION_ESCAPES, ESCAPE_MARK, LABEL_MARK, BRACKET_OPEN, isBracketMark } from './write-tables.ts'
 import { frontmatter } from './write-block-fenced.ts'
 // The block nodes as Carve source: the layout of C2-W-017 to C2-W-034 and the canonical forms of
 // C2-W-035 to C2-W-060. A block writes its lines behind `prefix`, the prefix of its containers.
@@ -231,7 +232,7 @@ function escapeTextBrackets(w: Pick<Writer, 'escapes'>, nodes: readonly Node[]):
   for (const node of nodes) {
     if (node.type === 'text') {
       for (let at = 0; at < node.value.length; at++) {
-        if (node.value[at] === '[' || node.value[at] === ']') addEscape(w, node, at)
+        if (isBracketMark(node.value[at])) addEscape(w, node, at)
       }
     } else if ('children' in node) escapeTextBrackets(w, node.children)
   }
@@ -262,9 +263,9 @@ function escapeUnpairedBrackets(w: Writer, nodes: readonly Node[], flags: number
   const spelled = (text: string): void => {
     for (let at = 0; at < text.length; at++) {
       const char = text[at]
-      if (char === '\\') at++
-      else if (char === '[') open.push([null, at])
-      else if (char === ']') close([null, at])
+      if (char === ESCAPE_MARK) at++
+      else if (char === BRACKET_OPEN) open.push([null, at])
+      else if (char === BRACKET_CLOSE) close([null, at])
     }
   }
   const visit = (list: readonly Node[]): void => {
@@ -290,8 +291,8 @@ function textBrackets(w: Pick<Writer, 'escapes'>,
   const escaped = escapeOffsets(w, node, flags)
   for (let at = 0; at < value.length; at++) {
     const char = value[at]
-    if ((char !== '[' && char !== ']') || escaped.includes(at)) continue
-    if (char === '[') open.push([node, at])
+    if (!isBracketMark(char) || escaped.includes(at)) continue
+    if (char === BRACKET_OPEN) open.push([node, at])
     else close([node, at])
   }
 }
@@ -319,7 +320,7 @@ function definitionDestination(href: string): string {
   let out = ''
   for (let at = 0; at < href.length; at++) {
     const char = href[at]!
-    if (char === '\\' && at + 1 < href.length && '()\\'.includes(href[at + 1]!)) out += '\\'
+    if (char === ESCAPE_MARK && at + 1 < href.length && DESTINATION_ESCAPES.includes(href[at + 1]!)) out += '\\'
     out += char
   }
   return out
@@ -334,7 +335,7 @@ function linkDefinition(w: Writer, node: LinkReferenceDefinitionNode, prefix: st
   const title = authored === undefined ? '' : ` ${quoted(authored)}`
   // C2-W-022: a definition with no destination ends at its colon.
   // C2-I-078: a label that starts with a caret opens a footnote definition; the space folds away.
-  const label = `${node.key.startsWith('^') ? ' ' : ''}${labelText(node.key)}`
+  const label = `${node.key.startsWith(LABEL_MARK) ? ' ' : ''}${labelText(node.key)}`
   emit(w, prefix, `[${label}]:${href === '' && title === '' ? '' : ' '}${href}${title}`)
 }
 

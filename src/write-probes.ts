@@ -3,6 +3,7 @@
 // and compared with the tree they were written from. Where the parse reads a construct that the
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
+import { BRACKET_OPEN } from './write-tables.ts'
 import { childNodes, writtenInlines, isBreak, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { writeInlines } from './write-inline.ts'
 import type { Writer } from './write-state.ts'
@@ -114,7 +115,7 @@ export function addProbeEscapes(w: Pick<Writer, 'escapes'>, taken: readonly [Tex
 export function advanceProbeChain(c: Check, w: Writer, e: Node, expected: readonly Node[], flags: number, takes: Takes,
   only: [TextNode, number] | undefined, chains: [TextNode, number][][], remaining: number):
   { chains: [TextNode, number][][], skipped: number } {
-  if (only === undefined || only[0].value[only[1]] !== '[') return { chains: [], skipped: 0 }
+  if (only === undefined || only[0].value[only[1]] !== BRACKET_OPEN) return { chains: [], skipped: 0 }
   const following = chains.find((chain) => chain[0]?.[0] === only[0] && chain[0]?.[1] === only[1])
   if (following !== undefined) {
     const candidates = following === chains[0] ? openersBefore(w, expected, only) : forwardProbeOpeners(w, expected, only)
@@ -161,7 +162,7 @@ export function trialProbeBatch(c: Check, w: Pick<Writer, 'escapes'>, expected: 
   const trial: Check = { ...c, w: parent, escapes: [...c.escapes],
     marks: new Map([...c.marks].map(([node, offsets]) => [node, new Map(offsets)])),
     leadTrials: new Set(c.leadTrials) }
-  if (candidates.slice(0, size).every(([node, offset]) => node.value === '[' && offset === 0)) {
+  if (candidates.slice(0, size).every(([node, offset]) => node.value === BRACKET_OPEN && offset === 0)) {
     const charged = fastProbeCharge(c, expected, flags, candidates, size, trial, probe)
     if (charged !== undefined) return charged === null ? null : { trial, probe, charged }
   }
@@ -198,12 +199,12 @@ export function fastProbeCharge(c: Check, expected: readonly Node[], flags: numb
 export function forwardProbeOpeners(w: Pick<Writer, 'escapes'>,
   expected: readonly Node[], [node]: [TextNode, number]): [TextNode, number][] {
   const from = expected.indexOf(node)
-  if (from < 0 || node.value !== '[') return []
+  if (from < 0 || node.value !== BRACKET_OPEN) return []
   const openers: [TextNode, number][] = []
   for (let at = from + 1; at < expected.length; at++) {
     const next = expected[at]!
     if (next.type === 'code') continue
-    if (next.type !== 'text' || next.value !== '[') break
+    if (next.type !== 'text' || next.value !== BRACKET_OPEN) break
     if (!(w.escapes.get(next) ?? []).includes(0)) openers.push([next, 0])
   }
   return openers

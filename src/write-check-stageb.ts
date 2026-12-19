@@ -1,4 +1,5 @@
 // Ordered Stage B repairs for missing writer nodes.
+import { BRACKET_CLOSE, BRACKET_OPEN } from './write-tables.ts'
 import { childNodes, forEachSlot, isBreak, type Node, type NodeOfType, type TextNode } from './ast.ts'
 import { writerEqual } from './write-plan-readback.ts'
 import { plainNameEnd } from './inline-atoms.ts'
@@ -52,7 +53,7 @@ export function repairExposedOwnerClosers(c: Check, roots: readonly Node[], sinc
     const mark = CLOSING_MARKS.get(node.type)
     for (const child of childNodes(node)) {
       if (child.type !== 'text') pending.push(child)
-      else if (mark !== undefined && mark !== ']') escapeFreedClosers(c, child, mark, added.get(child))
+      else if (mark !== undefined && mark !== BRACKET_CLOSE) escapeFreedClosers(c, child, mark, added.get(child))
     }
   }
 }
@@ -141,7 +142,7 @@ export function tableRepair(c: Check, es: readonly Node[], i: number): boolean {
 
 /** A bracket repair inside a pair may restore its bare spelling before a form change is needed. */
 export function repairedBracketBelow(c: Check, root: Node): boolean {
-  const brackets = new Set(c.escapes.filter(([text, at]) => text.value[at] === '[').map(([text]) => text))
+  const brackets = new Set(c.escapes.filter(([text, at]) => text.value[at] === BRACKET_OPEN).map(([text]) => text))
   if (brackets.size === 0) return false
   const pending = [...childNodes(root)]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
@@ -317,7 +318,7 @@ function escapeBraceAtContentTail(c: Check, es: readonly Node[], i: number): boo
 /** C2-W-088 rescue rounds: a bare closer of the enclosing pair inside a missing node ends that pair early. */
 function escapeOwnerCloserInside(c: Check, root: Node): boolean {
   const mark = c.owner === null ? undefined : CLOSING_MARKS.get(c.owner.type)
-  if (mark === undefined || mark === ']' || root === c.owner) return false
+  if (mark === undefined || mark === BRACKET_CLOSE || root === c.owner) return false
   for (const text of textsIn([root])) {
     for (let at = text.value.indexOf(mark); at >= 0; at = text.value.indexOf(mark, at + 1)) if (escapeAt(c, text, at)) return bareRow(c)
   }

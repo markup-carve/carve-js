@@ -3,6 +3,7 @@
 // and compared with the tree they were written from. Where the parse reads a construct that the
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
+import { BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, LABEL_CODE, BRACKET_OPEN, SHORTCUT_TAIL, isBracketMark } from './write-tables.ts'
 import { repairDashBoundary } from './write-check-stageb.ts'
 import { pushAll } from './arrays.ts'
 import { treesEqual } from './ast-json.ts'
@@ -10,7 +11,7 @@ import {
   childNodes, isBreak, writtenInlines, type EmphasisNode,
   type Node, type StrongNode, type TextNode,
 } from './ast.ts'
-import { BACKSLASH, BRACKET_CLOSE, BRACKET_OPEN, CARET } from './chars.ts'
+import { BACKSLASH } from './chars.ts'
 import { BRACED_MARKS, CHARACTER_CLASSES, CLASS_MENTION } from './inline-tables.ts'
 import { codePointAt, isMark, isWordCharacter } from './unicode.ts'
 import { utf8Length } from './positions.ts'
@@ -47,7 +48,6 @@ export interface Cursor {
 export function isPaired(node: Node): node is EmphasisNode | StrongNode {
   return node.type === 'emphasis' || node.type === 'strong'
 }
-
 /** `escapeMark` for the closing mark of a node that ended early; the escape is kept as one of `c.closers`. */
 export function escapeCloser(c: Check, nodes: readonly Node[], start: number, from: number, mark: string): boolean {
   if (!escapeMark(c, nodes, start, from, mark)) return false
@@ -57,7 +57,7 @@ export function escapeCloser(c: Check, nodes: readonly Node[], start: number, fr
 
 /** C2-A-175: ruby pair text takes the escapes of a bracket, not those of a paired mark. */
 export function markContent(node: Node, mark: string): readonly Node[] {
-  return mark === '[' || mark === ']' ? writtenInlines(node) : childNodes(node)
+  return isBracketMark(mark) ? writtenInlines(node) : childNodes(node)
 }
 
 /** Asks for a backslash before the first bare `mark` in the text below `nodes`, from the offset `from` of the first node on. */
@@ -203,8 +203,8 @@ export function escapeNoteReference(c: Check, node: TextNode, to: number): boole
   for (let at = 0; at < to; at++) {
     const code = value.charCodeAt(at)
     if (code === BACKSLASH) at++
-    else if (code === BRACKET_CLOSE) open = -1
-    else if (open < 0 && code === BRACKET_OPEN && value.charCodeAt(at + 1) === CARET && !isEscaped(c, node, at)) open = at
+    else if (code === BRACKET_CLOSE_CODE) open = -1
+    else if (open < 0 && code === BRACKET_OPEN_CODE && value.charCodeAt(at + 1) === LABEL_CODE && !isEscaped(c, node, at)) open = at
   }
   return open >= 0 && escapeAt(c, node, open)
 }
@@ -441,7 +441,7 @@ export function recordCappedRun(c: Check, e: TextNode, from: number, end: number
   let at = from
   while (at < stop && (value[at] === ' ' || value[at] === '\t')) at++
   at += shift
-  if (value[at] === '[' && c.marks.get(e)?.get(at) === true) c.capped.push([e, at, stop])
+  if (value[at] === BRACKET_OPEN && c.marks.get(e)?.get(at) === true) c.capped.push([e, at, stop])
 }
 
 /**
@@ -456,7 +456,7 @@ export function escapeCappedRun(c: Check): void {
   const [e, opener, stop] = capped
   if (c.escapes[0]![0] !== e || c.escapes[0]![1] !== opener) return
   const value = e.value
-  for (let at = value.indexOf('[', opener + 1); at >= 0 && at < stop; at = value.indexOf('[', at + 1)) {
+  for (let at = value.indexOf(BRACKET_OPEN, opener + 1); at >= 0 && at < stop; at = value.indexOf(BRACKET_OPEN, at + 1)) {
     if (escapeAt(c, e, at)) c.w.cappedRuns.push([e, at])
   }
 }
@@ -528,8 +528,8 @@ export function bracketsBalance(c: Check, e: TextNode, from: number, to: number)
   let depth = 0
   for (let at = from; at < to; at++) {
     const char = e.value[at]
-    if ((char !== '[' && char !== ']') || isEscaped(c, e, at)) continue
-    depth += char === '[' ? 1 : -1
+    if (!isBracketMark(char) || isEscaped(c, e, at)) continue
+    depth += char === BRACKET_OPEN ? 1 : -1
     if (depth < 0) return false
   }
   return depth === 0
@@ -694,7 +694,7 @@ export function sigilBracket(c: Check, next: TextNode): number {
   if (value[0] !== ':') return -1
   let bracket = 1
   while (bracket < value.length && isExtensionNameChar(value.charCodeAt(bracket))) bracket++
-  return bracket === 1 || value[bracket] !== '[' || isEscaped(c, next, bracket) ? -1 : bracket
+  return bracket === 1 || value[bracket] !== BRACKET_OPEN || isEscaped(c, next, bracket) ? -1 : bracket
 }
 
 /** C2-W-125, case seven: the second character of a comparison sign can take the escape without flipping a quote. */
@@ -723,7 +723,7 @@ export function moveSigilEscape(c: Check, next: TextNode): boolean {
  */
 export function readsOn(node: Node, next: TextNode): boolean {
   if (node.attrs !== undefined) return false
-  if (node.type === 'link' || node.type === 'image') return node.refForm === 'shortcut' && /^[([]/u.test(next.value)
+  if (node.type === 'link' || node.type === 'image') return node.refForm === 'shortcut' && SHORTCUT_TAIL.test(next.value)
   if (node.type === 'mention' || node.type === 'tag') return continuesName(next.value)
   return (node.type === 'code' || node.type === 'literal_inline' || node.type === 'math') && next.value.startsWith('`')
 }

@@ -2,6 +2,10 @@
 // looked up by its code in the tables of write-tables.ts, and a unit that can start a construct goes
 // to the resolver of its context. A resolver returns bare, an escape, or no decision; a leaf with no
 // decision is left to the repair of write.ts.
+import {
+  BRACED_CLOSER_MARKS, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, BRACKET_CLOSE, IMAGE_CODE, IMAGE_PREFIX, LABEL_MARK, NOTE_PREFIX,
+  BRACKET_OPEN, TAIL_OPEN,
+} from './write-tables.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { ARROW_MAX_BARS, BRACED_MARKS } from './inline-tables.ts'
 import { snippetUseEnd } from './snippets.ts'
@@ -19,7 +23,6 @@ import {
 } from './write-plan-model.ts'
 import { colonName, NAME, sigilName, UNKNOWN } from './write-plan-sigil.ts'
 import { atomStart, LONGEST_BLOCK, startsName, writtenText } from './write-plan.ts'
-import { BRACED_CLOSER_MARKS } from './write-tables.ts'
 
 
 export const LF = 10
@@ -178,7 +181,7 @@ export function openedBefore(leaf: Leaf, at: number, escaped: Uint8Array): numbe
   if (leaf.extensions.has(at)) return UNREAD
   if (leaf.kinds[at - 1] !== TEXT) return -1
   const before = code(leaf, at - 1)
-  if (before === 33) return UNREAD
+  if (before === IMAGE_CODE) return UNREAD
   return isFootnoteCaret(leaf, at - 1, escaped) ? NO_REFERENCE : -1
 }
 
@@ -200,7 +203,7 @@ export function readFootnoteLabel(leaf: Leaf, at: number): number {
     const value = leaf.codes[unit]!
     if (lineCommentAt(leaf, unit)) return NO_REFERENCE
     if ((leaf.kinds[unit] !== TEXT && leaf.kinds[unit] !== ESCAPE) || value === 37) return UNREAD
-    if (value === 93 && leaf.kinds[unit - 1] !== ESCAPE) return blank ? NO_REFERENCE : REFERENCE
+    if (value === BRACKET_CLOSE_CODE && leaf.kinds[unit - 1] !== ESCAPE) return blank ? NO_REFERENCE : REFERENCE
     if (value !== 32 && value !== 9 && value !== LF) blank = false
   }
   return NO_REFERENCE
@@ -223,7 +226,7 @@ export function footnotePlanned(leaf: Leaf, at: number, escaped: Uint8Array): bo
  * are checked in write-plan-brackets.ts.
  */
 export function bracket(leaf: Leaf, at: number, escaped: Uint8Array): void {
-  if (isLiteral(leaf, at, escaped) || !nextIs(leaf, at, '^') || inNote(leaf, at)) return
+  if (isLiteral(leaf, at, escaped) || !nextIs(leaf, at, LABEL_MARK) || inNote(leaf, at)) return
   const reading = leaf.kinds[at + 1] === TEXT ? footnoteReading(leaf, at, escaped) : UNREAD
   if (reading === UNREAD) undecide(leaf, 'footnote bracket')
   else if (reading === REFERENCE) escaped[at] = 1
@@ -394,7 +397,7 @@ export function continuesAtom(leaf: Leaf, at: number): boolean {
 /** Whether the unit `at` is an opening bracket of the tree: a mark, or the start of an atom. */
 export function treeBracket(leaf: Leaf, at: number): boolean {
   const kind = leaf.kinds[at]
-  return leaf.codes[at] === 91 && (kind === OPEN || (kind === ATOM && !continuesAtom(leaf, at)))
+  return leaf.codes[at] === BRACKET_OPEN_CODE && (kind === OPEN || (kind === ATOM && !continuesAtom(leaf, at)))
 }
 
 export function opensLink(leaf: Leaf, at: number): boolean {
@@ -443,8 +446,9 @@ export function caret(leaf: Leaf, at: number, escaped: Uint8Array): void {
   if (before === 123 && textBefore && !isLiteral(leaf, at - 1, escaped)) return
   // C2-I-089: inside a note a caret pair opens nothing. Glued to the bracket of a node, as a link, the bare pair can
   // keep the note from closing where the tree has it, so the repair decides it.
-  if (inNote(leaf, at)) return undecidedIf(nextIs(leaf, at, '[') && leaf.kinds[at + 1] !== TEXT, leaf, 'note caret pair')
-  if ((before === 123 && !textBefore) || (before === 91 && leaf.lastBracket > at && !footnotePlanned(leaf, at - 1, escaped))) {
+  if (inNote(leaf, at)) return undecidedIf(nextIs(leaf, at, BRACKET_OPEN) && leaf.kinds[at + 1] !== TEXT, leaf, 'note caret pair')
+  if ((before === 123 && !textBefore) ||
+    (before === BRACKET_OPEN_CODE && leaf.lastBracket > at && !footnotePlanned(leaf, at - 1, escaped))) {
     return undecide(leaf, 'footnote bracket')
   }
   gluedSigil(leaf, at, escaped, treeBracket, '')
@@ -511,12 +515,12 @@ export function parenthesis(leaf: Leaf, at: number, escaped: Uint8Array): void {
 
 export function behindShortcut(leaf: Leaf, at: number): boolean {
   const owner = leaf.owners[at - 1]
-  return code(leaf, at - 1) === 93 && leaf.kinds[at - 1] !== TEXT &&
+  return code(leaf, at - 1) === BRACKET_CLOSE_CODE && leaf.kinds[at - 1] !== TEXT &&
     (owner?.type === 'link' || owner?.type === 'image') && owner.refForm === 'shortcut'
 }
 
 export const RESOLVERS: Readonly<Record<string, Resolver>> = {
-  '!': (leaf, at, escaped) => {
+  [IMAGE_PREFIX]: (leaf, at, escaped) => {
     if (nextIs(leaf, at, '=') && ((leaf.kinds[at - 1] !== TEXT && at > 0) || comparisonNeighbor(leaf, at))) undecide(leaf, 'sigil !')
     else if (nextIs(leaf, at, '=') && leaf.kinds[at + 1] === TEXT && !isLiteral(leaf, at, escaped)) escaped[at] = 1
     else if (treeBracket(leaf, at + 1) && !opensLink(leaf, at + 1)) undecide(leaf, 'sigil !')
@@ -527,7 +531,7 @@ export const RESOLVERS: Readonly<Record<string, Resolver>> = {
   '$': (leaf, at, escaped) => gluedSigil(leaf, at, escaped, opensCode, '$'),
   '%': percent,
   '\'': quote,
-  '(': parenthesis,
+  [TAIL_OPEN]: parenthesis,
   '*': () => undefined,
   '+': signRun('-', ''),
   ',': () => undefined,
@@ -539,15 +543,15 @@ export const RESOLVERS: Readonly<Record<string, Resolver>> = {
   '=': signRun('=>', '!<>'),
   '>': signRun('=', '-=<', true),
   '@': (leaf, at, escaped) => { if (!isLiteral(leaf, at, escaped)) sigil(leaf, at, escaped) },
-  '[': bracket,
+  [BRACKET_OPEN]: bracket,
   // C2-W-097: a backslash the writer leaves single before punctuation stands in what it takes for a quoted brace
   // value (C2-I-033); an escape of the plan may have undone that quote.
   '\\': (leaf, at) => {
     const next = code(leaf, at + 1)
     undecidedIf(leaf.kinds[at - 1] !== ESCAPE && (next === 32 || isAsciiPunctuation(next)), leaf, 'backslash')
   },
-  ']': () => undefined,
-  '^': caret,
+  [BRACKET_CLOSE]: () => undefined,
+  [NOTE_PREFIX]: caret,
   '_': () => undefined,
   '`': backtick,
   '{': brace,

@@ -4,6 +4,7 @@
 // that would follow are taken as a batch of the brackets before it, and one real round decides whether the procedure
 // would have reached that state: it must ask, as its only change, for the next bracket. Where it does not, the batch
 // is halved down to the round-by-round procedure. The skipped rounds are charged to the budget as they would be.
+import { BRACKET_OPEN } from './write-tables.ts'
 import type { Node, TextNode } from './ast.ts'
 import { openersBefore } from './write-bracket-chain.ts'
 import { progression, type TextOrder, textOrder } from './write-chain-progression.ts'
@@ -184,7 +185,7 @@ function continueChain(w: Writer, chain: Chain, history: ChainHistory, group: re
       return
     }
   }
-  if (escape[0].value[escape[1]] !== '[') chain.last = null
+  if (escape[0].value[escape[1]] !== BRACKET_OPEN) chain.last = null
   else if (before === null || chain.last === null) chain.last = escape
   else startChain(w, chain, history, step, openersBefore(w, group, escape), BRACKETS)
 }

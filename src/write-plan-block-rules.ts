@@ -2,6 +2,7 @@
 // looked up by its code in the tables of write-tables.ts, and a unit that can start a construct goes
 // to the resolver of its context. A resolver returns bare, an escape, or no decision; a leaf with no
 // decision is left to the repair of write.ts.
+import { BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, LINE_TRIGGERS, ORDERED_DELIMITERS } from './write-tables.ts'
 import { type LeafPlace, lineEscape, UNDECIDED } from './write-plan-lines.ts'
 import {
   type Leaf,
@@ -10,7 +11,6 @@ import {
 } from './write-plan-model.ts'
 import { code, isAsciiAlphanumeric, isSpace, LF, nextIs, SPACE, TAB, undecidedIf } from './write-plan-resolvers.ts'
 import { LINE_START } from './write-plan.ts'
-import { LINE_TRIGGERS, ORDERED_DELIMITERS } from './write-tables.ts'
 
 
 /**
@@ -63,13 +63,13 @@ export function lineOpener(leaf: Leaf, at: number, first: number): boolean {
     case 61: return isSpace(code(leaf, at + runLength(leaf, at, first)))
     case 62:
     case 94: return isSpace(next)
-    case 42: return isSpace(next) || next === 42 || next === 91
+    case 42: return isSpace(next) || next === 42 || next === BRACKET_OPEN_CODE
     case 58: return isSpace(next) || next === 58
     case 96: return next === 96
     case 37: return next === 37
     // C2-B-090: a braced opener is no attribute block, so it opens no attribute line.
     case 123: return !nextIs(leaf, at, '*+,-/^~=') && lineEndsWith(leaf, at, 125)
-    case 91: return definitionShape(leaf, at)
+    case BRACKET_OPEN_CODE: return definitionShape(leaf, at)
     default: return true
   }
 }
@@ -77,7 +77,7 @@ export function lineOpener(leaf: Leaf, at: number, first: number): boolean {
 /** C2-B-081: a label and a colon at the start of a line. */
 export function definitionShape(leaf: Leaf, at: number): boolean {
   for (let unit = at; unit < leaf.codes.length && leaf.codes[unit] !== LF; unit++) {
-    if (leaf.codes[unit] === 93 && code(leaf, unit + 1) === 58) return true
+    if (leaf.codes[unit] === BRACKET_CLOSE_CODE && code(leaf, unit + 1) === 58) return true
   }
   return false
 }

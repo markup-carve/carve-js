@@ -1,5 +1,6 @@
 // The block nodes as Carve source: the layout of C2-W-017 to C2-W-034 and the canonical forms of
 // C2-W-035 to C2-W-060. A block writes its lines behind `prefix`, the prefix of its containers.
+import { BRACKET_CLOSE } from './write-tables.ts'
 import { plainText } from './ast-text.ts'
 import {
   type AdmonitionNode,
@@ -94,7 +95,7 @@ export function openerTail(
   else if (title !== null) out += ` "${spelled}"`
   const label = node.groupLabel
   if (label === undefined) return out
-  if (label.includes(']') || label.includes('\n')) lose(w, node, 'groupLabel')
+  if (label.includes(BRACKET_CLOSE) || label.includes('\n')) lose(w, node, 'groupLabel')
   else out += ` [${label}]`
   return out
 }

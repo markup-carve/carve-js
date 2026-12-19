@@ -1,5 +1,6 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
+import { BRACKET_CLOSE, IMAGE_CODE, LINK_CLOSE, NESTED_NOTE } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
 import {
   type AutolinkNode, childNodes, type CitationGroupNode, type CommentNode,
@@ -38,8 +39,6 @@ export const AT_PAIRED_END = 128
 /** C2-B-169: a cell of a row whose quoted titles pair a backtick across a cell pipe; each such backtick is escaped. */
 export const TICKED_CELL = 256
 
-const EXCLAMATION = 33
-const CLOSE_PAREN = 41
 const TAB = 9
 const BACKTICK = 96
 const BRACE = 123
@@ -336,8 +335,9 @@ function unclosedBraces(value: string, start: number): number[] {
 
 function spanClosingBracket(w: Pick<Writer, 'escapes'>, node: TextNode, before: Node | undefined): void {
   if (before?.type !== 'strong' && before?.type !== 'emphasis') return
-  if (!node.value.includes(']') || !before.children.some((child) => child.type === 'text' && /^\^\[[^\]]*\[/.test(child.value))) return
-  const closing = node.value.indexOf(']')
+  if (!node.value.includes(BRACKET_CLOSE)) return
+  if (!before.children.some((child) => child.type === 'text' && NESTED_NOTE.test(child.value))) return
+  const closing = node.value.indexOf(BRACKET_CLOSE)
   const escapes = w.escapes.get(node) ?? []
   if (!escapes.includes(closing)) w.escapes.set(node, [...escapes, closing].sort((a, b) => a - b))
 }
@@ -412,13 +412,13 @@ export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): 
       last = 10
     }
     const end = partEnd(w, nodes, at)
-    placeEscapes(w, nodes, at, end, flags, last === EXCLAMATION && out.charCodeAt(out.length - 2) !== BACKSLASH)
+    placeEscapes(w, nodes, at, end, flags, last === IMAGE_CODE && out.charCodeAt(out.length - 2) !== BACKSLASH)
     const part = afterLineEnd(inlinePart(w, nodes, at, end, flags, last, lineStart), flags, last)
     out += part
     // A plain link ends with its destination's `)`. Inspecting its complete spelling here
     // flattens the nested label string at every link depth in V8.
     last = part === '' ? last : node.type === 'link' && node.key === undefined && braceBlock(node) === ''
-      ? CLOSE_PAREN : part.charCodeAt(part.length - 1)
+      ? LINK_CLOSE : part.charCodeAt(part.length - 1)
     lineStart = last === 10 || (lineStart && part === '')
     at = end
   }

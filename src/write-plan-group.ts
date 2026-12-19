@@ -1,4 +1,5 @@
 // Plan groups, pairing, references, and ordered repair attempts.
+import { EMPTY_LABEL_END, BRACKET_OPEN } from './write-tables.ts'
 import { captionOf, childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { normalizeAuthoredContent } from './write-authored-content.ts'
 import { writeBlocks } from './write-block-sequence.ts'
@@ -171,7 +172,7 @@ function mayPrune(lines: readonly string[], group: readonly Node[]): boolean {
     for (let at = line.indexOf('\\'); at >= 0; at = line.indexOf('\\', at + 1)) {
       const next = line[at + 1]
       if (next === '{' && (line[at + 2] === '/' || line[at + 2] === '*' || line[at + 2] === '#')) return true
-      if (next === '[' && (line.startsWith('^]', at + 2) || line.startsWith('----', at + 2))) return true
+      if (next === BRACKET_OPEN && (line.startsWith(EMPTY_LABEL_END, at + 2) || line.startsWith('----', at + 2))) return true
       if (next === '*' && (breaks ??= breakInPair(group))) return true
     }
   }

@@ -1,4 +1,5 @@
 // The unmatched text brackets before one that a repair escaped, nearest first.
+import { BRACKET_CLOSE, isBracketMark } from './write-tables.ts'
 import { forEachSlot, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
 import type { Writer } from './write-state.ts'
 
@@ -27,8 +28,8 @@ export function openersBefore(w: Pick<Writer, 'escapes'>, group: readonly Node[]
     const escaped = new Set(w.escapes.get(text))
     for (let i = (text === node ? at : text.value.length) - 1; i >= 0; i--) {
       const char = text.value[i]
-      if ((char !== '[' && char !== ']') || escaped.has(i)) continue
-      if (char === ']') depth++
+      if (!isBracketMark(char) || escaped.has(i)) continue
+      if (char === BRACKET_CLOSE) depth++
       else if (depth > 0) depth--
       else openers.push([text, i])
     }
