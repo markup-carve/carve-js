@@ -1,6 +1,6 @@
 // C2-W-088: the chains of braced closers and openers that one repeated round of the kind rescue escapes
 // (carve#8014, carve#8023, carve-js#6499).
-import { BRACKET_CLOSE } from './write-tables.ts'
+import { BRACED_CLOSER_MARKS, BRACE_CLOSE, BRACE_OPEN, OPEN_BRACE } from './write-tables.ts'
 import { childNodes, forEachSlot, type DocumentNode, type Node, type TextNode } from './ast.ts'
 import { CLOSING_MARKS } from './write-closing-marks.ts'
 import type { Check } from './write-check-state.ts'
@@ -12,9 +12,6 @@ type Escape = [TextNode, number]
 type TextChains = Map<TextNode, number[]>
 type OwnerChains = Map<Node, Map<string, TextChains>>
 
-const OPEN_BRACE = 0x7b
-const CLOSE_BRACE = 0x7d
-const BRACED_MARKS: ReadonlySet<string> = new Set([...CLOSING_MARKS.values()].filter((mark) => mark !== BRACKET_CLOSE))
 const ENCODER = new TextEncoder()
 
 /**
@@ -28,7 +25,7 @@ export function laterClosers(failed: Check, parsed: DocumentNode | null, group: 
   const closers = closerOffsets(failed)
   for (const [text, at] of [...failed.closers, ...failed.escapes]) {
     const mark = text.value.charAt(at)
-    if (text.value.charCodeAt(at + 1) !== CLOSE_BRACE || !BRACED_MARKS.has(mark)) continue
+    if (text.value.charCodeAt(at + 1) !== BRACE_CLOSE || !BRACED_CLOSER_MARKS.includes(mark)) continue
     const owner = owners.get(text)
     if (owner === undefined || CLOSING_MARKS.get(owner.type) !== mark) {
       if (!closers.get(text)?.has(at)) continue
@@ -119,7 +116,7 @@ class Chain {
     this.text = text
     this.mark = mark
     this.value = text.value
-    this.opener = `{${mark}`
+    this.opener = `${OPEN_BRACE}${mark}`
     this.closer = `${mark}}`
   }
 
@@ -163,7 +160,7 @@ class Chain {
     bytes.forEach((offset, index) => {
       const byte = start.byte + offset
       // The text was written as spelled here only where its `{m` stands at that byte.
-      if (source[byte] === OPEN_BRACE && source[byte + 1] === markByte) spelled.set(wanted[index] ?? -1, byte)
+      if (source[byte] === BRACE_OPEN && source[byte + 1] === markByte) spelled.set(wanted[index] ?? -1, byte)
     })
     return spelled
   }
@@ -240,7 +237,7 @@ export function earlierOpeners(failed: Check): Escape[] {
     const low = new Map<string, number>()
     for (const at of starts.sort((a, b) => b - a)) {
       const mark = text.value.charAt(at + 1)
-      if (!BRACED_MARKS.has(mark) || at >= (low.get(mark) ?? Infinity)) continue
+      if (!BRACED_CLOSER_MARKS.includes(mark) || at >= (low.get(mark) ?? Infinity)) continue
       low.set(mark, scanBack(failed, text, mark, at, earlier))
     }
   }
@@ -255,7 +252,7 @@ function scanBack(failed: Check, text: TextNode, mark: string, at: number, earli
   const value = text.value
   for (let k = at - 2; k >= 0; k--) {
     if (value.startsWith(`${mark}}`, k) && !isEscaped(failed, text, k)) return k
-    if (value.startsWith(`{${mark}`, k) && !isEscaped(failed, text, k)) earlier.push([text, k])
+    if (value.startsWith(`${OPEN_BRACE}${mark}`, k) && !isEscaped(failed, text, k)) earlier.push([text, k])
   }
   return 0
 }

@@ -1,7 +1,8 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
 import {
-  ALT_BRACKET_RISK, BRACKET_CLOSE, LABEL_MARK, BRACKET_OPEN, TAIL_CLOSE, TAIL_OPEN, TITLE_QUOTES, isBracketMark,
+  ALT_BRACKET_RISK, BRACKET_CLOSE, BRACKET_OPEN, COMMENT_MARK, EDITORIAL_MARK, LABEL_MARK, OPEN_BRACE, TAIL_CLOSE, TAIL_OPEN,
+  TITLE_QUOTES, isBracketMark,
 } from './write-tables.ts'
 import { foldLabel } from './ast-attributes.ts'
 import { inlineContent } from './ast-blocks.ts'
@@ -108,7 +109,7 @@ export function closeBracket(alt: string, opener: number, at: number, notes: num
  */
 export function atomEnd(alt: string, at: number): number {
   if (alt[at] === '<') return angleAtomEnd(alt, at)
-  if (alt[at] === '{' && (alt[at + 1] === '#' || alt[at + 1] === '%')) {
+  if (alt[at] === OPEN_BRACE && (alt[at + 1] === EDITORIAL_MARK || alt[at + 1] === COMMENT_MARK)) {
     const close = alt.indexOf(`${alt[at + 1]!}}`, at + 2)
     return close < 0 ? -1 : close + 2
   }

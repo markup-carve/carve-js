@@ -1,5 +1,5 @@
 // Ordered Stage B repairs for missing writer nodes.
-import { BRACKET_CLOSE, BRACKET_OPEN } from './write-tables.ts'
+import { ATTRIBUTE_START, ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, CLOSE_BRACE, OPEN_BRACE } from './write-tables.ts'
 import { childNodes, forEachSlot, isBreak, type Node, type NodeOfType, type TextNode } from './ast.ts'
 import { writerEqual } from './write-plan-readback.ts'
 import { plainNameEnd } from './inline-atoms.ts'
@@ -45,7 +45,7 @@ export function repairBracketContent(c: Check, roots: readonly Node[]): void {
 export function repairExposedOwnerClosers(c: Check, roots: readonly Node[], since: number): void {
   const added = new Map<TextNode, Set<number>>()
   for (const [text, at] of c.escapes.slice(since)) {
-    if (text.value[at] === '{') added.set(text, (added.get(text) ?? new Set<number>()).add(at))
+    if (text.value[at] === OPEN_BRACE) added.set(text, (added.get(text) ?? new Set<number>()).add(at))
   }
   if (added.size === 0) return
   const pending = [...roots]
@@ -75,10 +75,10 @@ function ownerClosers(text: TextNode, mark: string, escaped: (at: number) => boo
   const closers: number[] = []
   let depth = 0
   for (let at = 0; at + 1 < value.length; at++) {
-    if (value[at] === '{' && value[at + 1] === mark && !escaped(at)) {
+    if (value[at] === OPEN_BRACE && value[at + 1] === mark && !escaped(at)) {
       depth++
       at++
-    } else if (value[at] === mark && value[at + 1] === '}' && !escaped(at)) {
+    } else if (value[at] === mark && value[at + 1] === CLOSE_BRACE && !escaped(at)) {
       if (depth > 0) depth--
       else closers.push(at)
       at++
@@ -298,9 +298,9 @@ function escapeBraceBeforeOwnAttribute(c: Check, es: readonly Node[], i: number)
   const first = childNodes(node)[0]
   if (first?.type !== 'text') return false
   const equals = classRunEnd(first.value, 0, first.value.length, CLASS_KEY_REST)
-  if (first.value[equals] !== '=' || first.value[equals + 1] !== '{') return false
+  if (first.value[equals] !== ATTR_EQUALS || first.value[equals + 1] !== OPEN_BRACE) return false
   const text = writeInlines(c.w, es.slice(i), c.flags)
-  if (text[0] !== '{' || readAttributeBlock(text, 0, text.length, emptyMemo(), null) < 0) return false
+  if (text[0] !== OPEN_BRACE || readAttributeBlock(text, 0, text.length, emptyMemo(), null) < 0) return false
   return escapeAt(c, first, equals + 1)
 }
 
@@ -308,11 +308,11 @@ function escapeBraceBeforeOwnAttribute(c: Check, es: readonly Node[], i: number)
 function escapeBraceAtContentTail(c: Check, es: readonly Node[], i: number): boolean {
   const node = es[i]
   const after = es[i + 1]
-  if (node === undefined || !CLOSING_MARKS.has(node.type) || after?.type !== 'text' || !after.value.startsWith('}')) return false
+  if (node === undefined || !CLOSING_MARKS.has(node.type) || after?.type !== 'text' || !after.value.startsWith(CLOSE_BRACE)) return false
   const text = lastText(node)
   if (text === null) return false
-  const brace = text.value.lastIndexOf('{')
-  return brace >= 0 && text.value.slice(brace + 1).includes('=') && escapeAt(c, text, brace)
+  const brace = text.value.lastIndexOf(OPEN_BRACE)
+  return brace >= 0 && text.value.slice(brace + 1).includes(ATTR_EQUALS) && escapeAt(c, text, brace)
 }
 
 /** C2-W-088 rescue rounds: a bare closer of the enclosing pair inside a missing node ends that pair early. */
@@ -329,7 +329,7 @@ function escapeOwnerCloserInside(c: Check, root: Node): boolean {
 function escapeLastContentBrace(c: Check, root: Node): boolean {
   if (!CLOSING_MARKS.has(root.type)) return false
   for (const text of textsIn(childNodes(root)).reverse()) {
-    for (let at = text.value.lastIndexOf('{'); at >= 0; at = at > 0 ? text.value.lastIndexOf('{', at - 1) : -1) {
+    for (let at = text.value.lastIndexOf(OPEN_BRACE); at >= 0; at = at > 0 ? text.value.lastIndexOf(OPEN_BRACE, at - 1) : -1) {
       if ((c.rescueRound || braceOpens(text.value, at)) && escapeAt(c, text, at)) return bareRow(c)
     }
   }
@@ -346,7 +346,7 @@ function bareRow(c: Check): true {
 /** A brace that starts a braced opener or an attribute block, so it can read on past the closer behind it. */
 function braceOpens(value: string, at: number): boolean {
   const next = value[at + 1]
-  return next !== undefined && (BRACED_MARKS.includes(next) || /^[.#][^\s{}]|^[A-Za-z_][\w:.-]*=/u.test(value.slice(at + 1)))
+  return next !== undefined && (BRACED_MARKS.includes(next) || ATTRIBUTE_START.test(value.slice(at + 1)))
 }
 
 /** The text nodes below `roots`, in document order. */
@@ -366,7 +366,7 @@ function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number, acr
   if (node === undefined || node.type === 'text') return false
   // A rescue round looks at the parse of this node only and also reaches a node that reads on.
   const after = textAt(es, i + 1)
-  if (!c.rescueRound && after !== null && after.value[0] !== '}' && readsOn(node, after)) return false
+  if (!c.rescueRound && after !== null && after.value[0] !== CLOSE_BRACE && readsOn(node, after)) return false
   const plain = c.rescueRound
     ? c.parsed.slice(c.parsedAt, c.parsedAt + 1).every((node) => node.type === 'text' || acrossBreaks && isBreak(node))
     : plainOnLines(c, es, i, acrossBreaks, (node) => nodeBreaks(c, node))
@@ -384,7 +384,7 @@ function escapeNearestBrace(c: Check, es: readonly Node[], i: number): boolean {
       crossed = true
       continue
     }
-    const brace = node.value.lastIndexOf('{')
+    const brace = node.value.lastIndexOf(OPEN_BRACE)
     if (brace < 0) continue
     // Past another node, only a brace this round already escaped reads on into both: one overlapping stretch.
     return crossed ? isEscaped(c, node, brace) : escapeAt(c, node, brace)
@@ -395,7 +395,7 @@ function escapeNearestBrace(c: Check, es: readonly Node[], i: number): boolean {
 /** A brace glued to another brace before the node reads on into it whatever the rest of the parse holds. */
 function escapeGluedBrace(c: Check, es: readonly Node[], i: number): boolean {
   const before = textAt(es, i - 1)
-  return before !== null && before.value.endsWith('{{') && escapeAt(c, before, before.value.length - 1)
+  return before !== null && before.value.endsWith(OPEN_BRACE.repeat(2)) && escapeAt(c, before, before.value.length - 1)
 }
 
 /**
@@ -693,7 +693,7 @@ function attributeLineCount(a: Node): number {
 /** The line `line`, led by the text `first`, is written as an attribute line. */
 function isBraceLine(c: Check, first: TextNode, line: readonly Node[]): boolean {
   const text = writeInlines(c.w, line, c.flags).replace(/[ \t]+$/u, '')
-  return first.value.startsWith('{') && isAttributeLine(text, 0, text.length)
+  return first.value.startsWith(OPEN_BRACE) && isAttributeLine(text, 0, text.length)
 }
 
 /** The brace line at `nodes[from]` reports its line kind `{`. */

@@ -1,4 +1,5 @@
 // C2-W-088: a round escapes every potential opener of each kind its parse reports in a leaf block.
+import { BRACE_OPEN, COMMENT_MARK, EDITORIAL_MARK, MARK, OPEN_BRACE, canOpenBare, isBareCode } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { locateTexts, writtenNodes, type TextStarts } from './write-text-locations.ts'
 export { locateTexts, writtenTextStarts } from './write-text-locations.ts'
@@ -6,7 +7,7 @@ export type { TextStarts } from './write-text-locations.ts'
 import type { Node, TextNode } from './ast-nodes.ts'
 import { childNodes, inlineTitleOf, isBreak, isInlineParent, writtenCaption } from './ast.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
-import { isAsciiAlphanumeric, isBoundarySpace, isWordCharacter } from './unicode.ts'
+import { isAsciiAlphanumeric } from './unicode.ts'
 import { usesHardBreakOpener } from './write-blocks.ts'
 import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscaped } from './write-check.ts'
 
@@ -104,8 +105,6 @@ function breakLeaf(node: Node, bareBreaks: boolean): Leaf {
   return node.type === 'hard_break' && !bareBreaks ? { text: null, kind: 'break', backslash: true } : { text: null, kind: 'break' }
 }
 
-const SLASH = 0x2f
-const STAR = 0x2a
 const BACKSLASH = 0x5c
 
 /**
@@ -116,9 +115,9 @@ function kindKey(block: KindBlock, index: number, at: number, line: boolean): st
   const value = textOf(block, index)
   if (line) return `L${lineShape(value)}`
   const ch = value[at]!
-  if (ch === '{' && at + 1 < value.length && BRACED_MARKS.includes(value[at + 1]!)) return `{${value[at + 1]}`
+  if (ch === OPEN_BRACE && at + 1 < value.length && BRACED_MARKS.includes(value[at + 1]!)) return `${OPEN_BRACE}${value[at + 1]}`
   // C2-W-088: a brace that ends its text reads as a braced opener with the mark of the markup behind it.
-  if (ch === '{') return at + 1 < value.length ? '{' : `{${markBehind(block, index) ?? ''}`
+  if (ch === OPEN_BRACE) return at + 1 < value.length ? OPEN_BRACE : `${OPEN_BRACE}${markBehind(block, index) ?? ''}`
   if (ch === '-' && ((hyphenFollowers(block, index)[at] ?? 0) > 0 || (at === 0 && isDash(block.leaves[index - 1])) ||
     besideDash(block, index, at))) return '--'
   return ch
@@ -215,11 +214,11 @@ function hyphenOffsets(block: KindBlock, index: number): number[] {
 function charOffsets(key: string, block: KindBlock, index: number, value: string): number[] {
   const offsets: number[] = []
   const ch = key.charCodeAt(0)
-  const delimiter = ch === SLASH || ch === STAR
+  const delimiter = isBareCode(ch)
   for (let at = value.indexOf(key[0]!); at >= 0; at = value.indexOf(key[0]!, at + 1)) {
     if (key.length === 2 && (at + 1 < value.length ? value[at + 1] : markBehind(block, index)) !== key[1]) continue
     const opens = delimiter ? canOpen(block, index, at) :
-      key.length > 1 && ch === 0x7b || value.charCodeAt(at - 1) !== ch
+      key.length > 1 && ch === BRACE_OPEN || value.charCodeAt(at - 1) !== ch
     if (opens) offsets.push(at)
   }
   return offsets
@@ -240,7 +239,7 @@ function canOpen(block: KindBlock, index: number, at: number): boolean {
   const before = at > 0 ? value.codePointAt(at - 1 - (isLow(value, at - 1) ? 1 : 0))! : edge(block, index, -1)
   const after = at + 1 < value.length ? value.codePointAt(at + 1)! : edge(block, index, 1)
   if (before === ch || after === ch) return false
-  return !isWordCharacter(before) && after !== -1 && !isBoundarySpace(after)
+  return after !== -1 && canOpenBare(before, after)
 }
 
 function isLow(value: string, at: number): boolean {
@@ -292,7 +291,7 @@ export type ReportedKinds = readonly (readonly [KindBlock, string])[]
 export function constructKinds(check: Check, group: readonly Node[]): ReportedKinds {
   const openers = [...check.constructs]
   if (openers.length === 0) return []
-  const braces = openers.some(([node, at]) => node.value[at] === '{') ? braceContext(check, group) : null
+  const braces = openers.some(([node, at]) => node.value[at] === OPEN_BRACE) ? braceContext(check, group) : null
   const owners = groupKindBlocks(check, group)
   const kinds: [KindBlock, string][] = []
   for (const [node, at] of openers) {
@@ -300,7 +299,7 @@ export function constructKinds(check: Check, group: readonly Node[]): ReportedKi
     if (block === undefined) continue
     const index = block.places?.get(node) ?? -1
     const inline = commentKind(braces, node, at) ?? kindKey(block, index, at, false)
-    const line = at === 0 && (block.leaves[index] as { lineStart?: boolean })?.lineStart === true && inline === '{'
+    const line = at === 0 && (block.leaves[index] as { lineStart?: boolean })?.lineStart === true && inline === OPEN_BRACE
     kinds.push([block, line ? kindKey(block, index, at, true) : inline])
   }
   return kinds
@@ -325,7 +324,7 @@ function reportedKinds(check: Check, group: readonly Node[], noKind: ReadonlySet
   const trials = new Set(check.trials)
   const candidates = check.escapes.filter((escape) => check.ownEscapes.get(escape[0])?.has(escape[1]) !== true &&
     !trials.has(escape) && !noKind.has(escape) && !check.lengthening.has(escape))
-  const braces = candidates.some(([node, at]) => node.value[at] === '{') ? braceContext(check, group, starts) : null
+  const braces = candidates.some(([node, at]) => node.value[at] === OPEN_BRACE) ? braceContext(check, group, starts) : null
   const reported = candidates.filter(([node, at]) => reportedBrace(braces, node, at))
   const kinds: [KindBlock, string][] = []
   if (reported.length === 0) return kinds
@@ -345,11 +344,11 @@ function reportedKinds(check: Check, group: readonly Node[], noKind: ReadonlySet
 
 function addKinds(check: Check, kinds: readonly [KindBlock, string][]): void {
   for (const [block, key] of kinds) {
-    if (key.startsWith('{')) check.w.reportedBraceKinds.add(key)
+    if (key.startsWith(OPEN_BRACE)) check.w.reportedBraceKinds.add(key)
     block.leaves.forEach((leaf, index) => {
       if (leaf.text === null) return
       for (const offset of kindOffsets(key, block, index)) {
-        if (key === '*' && !block.reference) {
+        if (key === MARK.strong && !block.reference) {
           const reported = check.w.reportedStarEscapes.get(leaf.text) ?? new Set<number>()
           reported.add(offset)
           check.w.reportedStarEscapes.set(leaf.text, reported)
@@ -364,7 +363,7 @@ function reportedKey(check: Check, block: KindBlock, node: TextNode, at: number,
   const index = block.places?.get(node) ?? -1
   const inline = commentKind(braces, node, at) ?? kindKey(block, index, at, false)
   const line = check.lineEscapes.get(node)?.has(at) === true ||
-    (at === 0 && (block.leaves[index] as { lineStart?: boolean })?.lineStart === true && inline === '{')
+    (at === 0 && (block.leaves[index] as { lineStart?: boolean })?.lineStart === true && inline === OPEN_BRACE)
   return line ? kindKey(block, index, at, true) : inline
 }
 
@@ -396,7 +395,7 @@ export function dropTextBraceRepairs(check: Check, group: readonly Node[]): void
 
 /** A line-start brace of text that the comparison proposed to escape. */
 function unclaimedBraceLine(check: Check, [node, at]: [TextNode, number]): boolean {
-  return at === 0 && node.value.startsWith('{') && check.lineEscapes.get(node)?.has(0) === true
+  return at === 0 && node.value.startsWith(OPEN_BRACE) && check.lineEscapes.get(node)?.has(0) === true
 }
 
 /** The parse holds the leaf as one text node of exactly its written span, so nothing beside it changed how it reads. */
@@ -437,7 +436,7 @@ function parsedTextRanges(nodes: readonly Node[], comments: Set<number>): [numbe
 
 /** A brace still held by parsed text is a case repair, not a reported construct. */
 function reportedBrace(context: BraceContext | null, text: TextNode, at: number): boolean {
-  const byte = text.value[at] === '{' ? braceByte(context, text, at) : undefined
+  const byte = text.value[at] === OPEN_BRACE ? braceByte(context, text, at) : undefined
   if (byte === undefined || context === null) return true
   const low = rangeAfter(context.ranges, byte)
   return low === 0 || byte >= context.ranges[low - 1]![1]
@@ -459,9 +458,9 @@ function braceByte(context: BraceContext | null, text: TextNode, at: number): nu
  */
 function commentKind(context: BraceContext | null, text: TextNode, at: number): string | undefined {
   const mark = text.value[at + 1]
-  if (text.value[at] !== '{' || (mark !== '%' && mark !== '#')) return undefined
+  if (text.value[at] !== OPEN_BRACE || (mark !== COMMENT_MARK && mark !== EDITORIAL_MARK)) return undefined
   const byte = braceByte(context, text, at)
-  return byte !== undefined && context!.comments.has(byte) ? `{${mark}` : undefined
+  return byte !== undefined && context!.comments.has(byte) ? `${OPEN_BRACE}${mark}` : undefined
 }
 
 /**
@@ -499,7 +498,7 @@ function planKinds(block: KindBlock, escapes: ReadonlyMap<TextNode, readonly num
     for (const at of escapes.get(leaf.text) ?? []) {
       const line = isLineOpener(leaf, at)
       const inline = kindKey(block, index, at, false)
-      if (!line || inline !== '{') keys.add(inline)
+      if (!line || inline !== OPEN_BRACE) keys.add(inline)
       if (line) keys.add(kindKey(block, index, at, true))
     }
   })

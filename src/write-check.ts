@@ -2,7 +2,7 @@
 // and compared with the tree they were written from. Where the parse reads a construct that the
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
-import { BRACKET_CLOSE, NOTE_PREFIX, BRACKET_OPEN } from './write-tables.ts'
+import { BRACKET_CLOSE, BRACKET_OPEN, MARK, NOTE_PREFIX, OPEN_BRACE, REPAIR_MARKS } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import {
   captionedFence, captionOf, childNodes, withoutCaption, writtenCaption, type CommentNode,
@@ -189,7 +189,7 @@ export function repairCommentCloser(c: Check, es: readonly Node[], at: number, e
 function repairBracketBeforeComment(c: Check, es: readonly Node[], at: number): boolean {
   const before = es[at - 1]
   if (before?.type !== 'text' || !before.value.includes(BRACKET_OPEN + '{*{*')) return false
-  if (before.value.slice(before.value.lastIndexOf(BRACKET_OPEN)).includes('{*')) return false
+  if (before.value.slice(before.value.lastIndexOf(BRACKET_OPEN)).includes(OPEN_BRACE + MARK.strong)) return false
   const last = before.value.length - 1
   return (before.value[last] === BRACKET_CLOSE || before.value[last] === NOTE_PREFIX) && escapeAt(c, before, last)
 }
@@ -209,7 +209,7 @@ function repairBraceBeforeComment(c: Check, es: readonly Node[], at: number): vo
     if (node?.type === 'soft_break' || node?.type === 'hard_break') return
     if (node?.type !== 'text') continue
     for (let brace = node.value.length - 2; brace >= 0; brace--) {
-      if (node.value[brace] === '{' && '*/-='.includes(node.value[brace + 1]!) && escapeAt(c, node, brace)) return
+      if (node.value[brace] === OPEN_BRACE && REPAIR_MARKS.includes(node.value[brace + 1]!) && escapeAt(c, node, brace)) return
     }
   }
 }

@@ -1,5 +1,5 @@
 // Settle readback repairs and track repeated group attempts.
-import { NOTE_PREFIX, BRACKET_OPEN } from './write-tables.ts'
+import { BRACKET_OPEN, MARK, NOTE_PREFIX, OPEN_BRACE } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
 import { childNodes, type DocumentNode, forEachSlot, isBreak, type Node, type TextNode } from './ast.ts'
 import { addFinding } from './diagnostics.ts'
@@ -139,7 +139,10 @@ export function dropLinkFallback(w: Pick<Writer, 'linkPlaced' | 'escapes'>): voi
 /** A reported construct's opener can settle the tree before repairs beside its marks are needed. */
 function dropEscapesAfterConstruct(w: Writer, group: readonly Node[], first: boolean, check: Check): void {
   if (check.constructs.size === 0 || check.escapes.length <= check.constructs.size || check.forms.length > 0 ||
-    ![...check.constructs].every(([node, at]) => node.value?.slice(at, at + 2) === '{-' || node.value?.slice(at, at + 2) === '{+')) return
+    ![...check.constructs].every(([node, at]) => {
+      const pair = node.value?.slice(at, at + 2)
+      return pair === OPEN_BRACE + MARK.delete || pair === OPEN_BRACE + MARK.insert
+    })) return
   const kept = check.escapes.filter((escape) => check.constructs.has(escape))
   if (kept.length === 0) return
   const savedEscapes = w.escapes

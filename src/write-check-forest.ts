@@ -4,8 +4,8 @@
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import {
-  ACROSS_OPENERS, BRACKET_OR_INVALID, CHAIN_OPENERS, BRACKET_CLOSE, CROSSING_ATOMS, LABEL_MARK, NOTE_OPEN,
-  NOTE_PREFIX, BRACKET_OPEN, isBracketMark, isBracketPrefix,
+  ACROSS_OPENERS, BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OR_INVALID, CHAIN_OPENERS, CROSSING_ATOMS, LABEL_MARK, DASH_MARK, NOTE_OPEN,
+  NOTE_PREFIX, OPEN_BRACE, canCloseBare, canOpenBare, isBracketMark, isBracketPrefix,
 } from './write-tables.ts'
 import {
   childNodes,
@@ -15,7 +15,7 @@ import {
   type TextNode,
 } from './ast.ts'
 import { isSecondHalf, unitBytes } from './positions.ts'
-import { isBoundarySpace, isWordCharacter } from './unicode.ts'
+import { BRACED_NODES } from './inline-tables.ts'
 import { braceBlock, isKey } from './write-attributes.ts'
 import { leadingCaret } from './write-inline-links.ts'
 import { escapeOffsets } from './write-inline-text.ts'
@@ -257,7 +257,7 @@ export function holdsPairingMark(value: string, mark: string): boolean {
     if (at === 0 || at === value.length - 1) return true
     const before = value.codePointAt(isSecondHalf(value, at - 1) ? at - 2 : at - 1)!
     const after = value.codePointAt(at + 1)!
-    if ((!isWordCharacter(before) && !isBoundarySpace(after)) || (!isBoundarySpace(before) && !isWordCharacter(after))) return true
+    if (canOpenBare(before, after) || canCloseBare(before, after)) return true
   }
   return false
 }
@@ -268,9 +268,7 @@ export function textsBelow(node: Node, content: (node: Node) => readonly Node[] 
 }
 
 // The nodes spelled with one mark before and one after their content, or with a brace around those marks.
-export const PAIRED_MARKS: readonly string[] = [
-  'emphasis', 'strong', 'underline', 'strike', 'highlight', 'superscript', 'subscript', 'insert', 'delete', 'link',
-]
+export const PAIRED_MARKS: readonly string[] = [...BRACED_NODES, 'link']
 
 export function isPairedMark(node: Node): node is Node & { children: Node[] } {
   return PAIRED_MARKS.includes(node.type) && 'children' in node
@@ -323,7 +321,7 @@ export function openerShift(a: Node): number {
   if (a.type !== 'smart_punctuation') return 0
   const source = a.source
   // The second hyphen, also of the braced en dash `{--}` (C2-I-043).
-  return source.startsWith('{-') ? 2 : source.startsWith('-') ? 1 : 0
+  return source.startsWith(OPEN_BRACE + DASH_MARK) ? 2 : source.startsWith(DASH_MARK) ? 1 : 0
 }
 
 /** The text of `e` holds, at `at`, what the parse read as the construct `a`. */

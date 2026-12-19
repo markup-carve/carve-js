@@ -2,17 +2,15 @@
 // C2-I-047 to C2-I-061) over the written units, with no parse. A pair is wanted when both of its
 // marks are the marks of one node of the tree; every other pair, and a wanted mark left unpaired,
 // leaves the leaf undecided.
-import { BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, JOINING_OR_BRACE } from './write-tables.ts'
+import {
+  BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, JOINING_OR_BRACE, MARK, canCloseBare, canOpenBare, isBareCode,
+  isBareMark,
+} from './write-tables.ts'
 import type { Node } from './ast.ts'
-import { DEPTH_CAP } from './inline-tables.ts'
-import { isBoundarySpace, isJoining, isWordCharacter, NO_CHARACTER } from './unicode.ts'
+import { BRACED_MARKS as MARKS, BRACED_NODES, DEPTH_CAP } from './inline-tables.ts'
+import { isJoining, isWordCharacter, NO_CHARACTER } from './unicode.ts'
 import { ATOM, CLOSE, ESCAPE, type Leaf, OPEN, TEXT, undecide } from './write-plan-model.ts'
 
-const BRACE_OPEN = 123
-const BRACE_CLOSE = 125
-const SLASH = 47
-const STAR = 42
-const MARKS = '*+,-/=^_~'
 const MARK_INDEX = new Int8Array(128).fill(-1)
 for (let index = 0; index < MARKS.length; index++) MARK_INDEX[MARKS.charCodeAt(index)] = index
 
@@ -127,11 +125,9 @@ function codeAfter(leaf: Leaf, at: number): number {
 export function flanking(leaf: Leaf, at: number): number {
   const before = codeBefore(leaf, at)
   const after = codeAfter(leaf, at + 1)
-  const wordBefore = isWordCharacter(before)
-  const wordAfter = isWordCharacter(after)
-  let flags = wordBefore && wordAfter ? BETWEEN_WORDS : 0
-  if (!wordBefore && !isBoundarySpace(after)) flags |= CAN_OPEN
-  if (!isBoundarySpace(before) && !wordAfter) flags |= CAN_CLOSE
+  let flags = isWordCharacter(before) && isWordCharacter(after) ? BETWEEN_WORDS : 0
+  if (canOpenBare(before, after)) flags |= CAN_OPEN
+  if (canCloseBare(before, after)) flags |= CAN_CLOSE
   return flags
 }
 
@@ -196,7 +192,7 @@ function scanAt(tokens: Token[], leaf: Leaf, at: number, escaped: Uint8Array): n
       return at + 2
     }
   }
-  if (code === SLASH || code === STAR) return bareMark(tokens, leaf, at, escaped)
+  if (isBareCode(code)) return bareMark(tokens, leaf, at, escaped)
   const mark = markIndex(code)
   if (mark >= 0 && isPlain(leaf, escaped, at + 1) && codes[at + 1] === BRACE_CLOSE) {
     addToken(tokens, BRACED_CLOSE, at, at + 2, mark, 0)
@@ -277,7 +273,7 @@ function closeBare(s: Stack, at: number, token: number, lastBetweenWords: number
 
 function bareDelimiter(s: Stack, token: number): void {
   const t = s.tokens[token]!
-  const slash = t.mark === MARKS.indexOf('/')
+  const slash = t.mark === MARKS.indexOf(MARK.emphasis)
   const cls = slash ? BARE_CLASS : BARE_CLASS + 1
   const top = s.top[cls]!
   if ((t.flags & BETWEEN_WORDS) !== 0) {
@@ -378,7 +374,7 @@ function freeToken(s: Stack, at: number): void {
   if (token === undefined) return
   s.freed.push(token.start)
   // Behind an escaped brace a slash or a star is a bare delimiter that could open in turn.
-  if (token.kind === BRACED_OPEN && (MARKS[token.mark] === '/' || MARKS[token.mark] === '*')) s.freed.push(token.start + 1)
+  if (token.kind === BRACED_OPEN && isBareMark(MARKS[token.mark])) s.freed.push(token.start + 1)
 }
 
 function pairAll(tokens: Token[], freeable: Uint8Array | null = null): Stack {
@@ -396,9 +392,6 @@ function pairAll(tokens: Token[], freeable: Uint8Array | null = null): Stack {
   }
   return s
 }
-
-const DELIMITED: readonly string[] = ['emphasis', 'strong', 'underline', 'strike', 'highlight', 'superscript', 'subscript',
-  'insert', 'delete']
 
 /** The nodes whose marks pair as one node of the tree. Null where a pair is not a node of the tree. */
 function formedNodes(leaf: Leaf, tokens: readonly Token[]): Set<Node> | null {
@@ -503,7 +496,7 @@ function imageMarks(leaf: Leaf): number {
 }
 
 function isPunctuation(code: number): boolean {
-  return (code >= 33 && code <= 47) || (code >= 58 && code <= 64) || (code >= 91 && code <= 96) || (code >= 123 && code <= 126)
+  return (code >= 33 && code <= 47) || (code >= 58 && code <= 64) || (code >= 91 && code <= 96) || (code >= BRACE_OPEN && code <= 126)
 }
 
 /** Pair text marks in successive scans, placing all openers from one scan together. */
@@ -536,7 +529,7 @@ export function checkPairs(leaf: Leaf, escaped: Uint8Array): void {
   for (let at = 0; at < leaf.codes.length && leaf.undecided === null; at++) {
     leaf.cursor = at
     const owner = leaf.owners[at]!
-    if (leaf.kinds[at] !== OPEN || !DELIMITED.includes(owner.type) || formed.has(owner)) continue
+    if (leaf.kinds[at] !== OPEN || !BRACED_NODES.includes(owner.type) || formed.has(owner)) continue
     if (leaf.codes[at] === BRACE_OPEN) return undecide(leaf, 'mark of the tree does not pair')
     respell(leaf, at, owner)
   }

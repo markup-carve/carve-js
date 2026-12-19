@@ -1,4 +1,5 @@
 // Repair written groups, compare readback, and bound repeat attempts.
+import { OPEN_BRACE } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { joinedValue, leadingTexts } from './write-check-openers.ts'
 import { beyondParserLevels, nodeLevels } from './ast-validate.ts'
@@ -644,7 +645,7 @@ function assertCounterGroup(w: Writer, group: readonly Node[], parsed: DocumentN
   const kinds = counterReportedKinds(w, group[0]!, w.lines)
   if (kinds !== null) {
     const reported = [...new Set([...check.constructs].map(([node, at]) =>
-      node.value[at] === '{' ? node.value.slice(at, at + 2) : node.value[at]!))].sort()
+      node.value[at] === OPEN_BRACE ? node.value.slice(at, at + 2) : node.value[at]!))].sort()
     if (JSON.stringify(kinds) !== JSON.stringify(reported)) {
       throw new Error(`C2-W-088 counter/tree reported kinds mismatch: model ${kinds}, tree ${reported}, ` +
         `${w.lines.length} lines, ${JSON.stringify(w.lines[0])}`)

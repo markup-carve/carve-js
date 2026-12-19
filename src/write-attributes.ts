@@ -1,4 +1,5 @@
 // The brace block of a node (C2-W-047 to C2-W-050): the id, the classes, the language, the keys.
+import { ATTR_QUOTE, CLOSE_BRACE, NONBARE_KEY_STARTS, OPEN_BRACE, needsAttributeQuote } from './write-tables.ts'
 import { forEachSlot, type Node } from './ast.ts'
 import { BACKSLASH, QUOTE_MARK, UNDERSCORE } from './chars.ts'
 import { isAsciiLetter, isAsciiNameCharacter, isAsciiPunctuation } from './unicode.ts'
@@ -21,7 +22,7 @@ function isUnquoted(value: string): boolean {
   if (value.length === 0) return false
   for (let at = 0; at < value.length; at++) {
     const code = value.charCodeAt(at)
-    if (code === 32 || code === 9 || code === 34 || code === 39 || code === 92 || code === 124 || code === 125) return false
+    if (needsAttributeQuote(code)) return false
   }
   return true
 }
@@ -31,15 +32,15 @@ function isUnquoted(value: string): boolean {
  * would otherwise be read as an escape, which is one before ASCII punctuation or the closing quote.
  */
 export function quoted(value: string, pipes = false, ticks = false): string {
-  let out = '"'
+  let out: string = ATTR_QUOTE
   for (let at = 0; at < value.length; at++) {
     const char = value[at]!
-    const next = at + 1 < value.length ? value.charCodeAt(at + 1) : 34
-    if (char === '"' || (char === '\\' && isAsciiPunctuation(next)) || (pipes && char === '|') ||
+    const next = at + 1 < value.length ? value.charCodeAt(at + 1) : ATTR_QUOTE.charCodeAt(0)
+    if (char === ATTR_QUOTE || (char === '\\' && isAsciiPunctuation(next)) || (pipes && char === '|') ||
       (ticks && char === '`')) out += '\\'
     out += char
   }
-  return `${out}"`
+  return `${out}${ATTR_QUOTE}`
 }
 
 /** C2-W-050: an attribute block is one line, so a line feed of a value is written as a space (reported by the writer). */
@@ -50,7 +51,7 @@ export function spelledValue(value: string): string {
 /** C2-W-049, C2-W-050: one key with its value. */
 function keyPart(key: string, value: string, pipes: boolean): string {
   // C2-I-031: a bare key does not start with `_`.
-  if (value === '') return key.startsWith('_') ? `${key}=""` : key
+  if (value === '') return key.length > 0 && NONBARE_KEY_STARTS.includes(key[0]!) ? `${key}=""` : key
   const spelled = spelledValue(value)
   return `${key}=${isUnquoted(spelled) ? spelled : quoted(spelled, pipes)}`
 }
@@ -109,7 +110,7 @@ function partsBlock(node: Node, extra: BlockParts | undefined): string {
   keyParts(attrs?.keyValues ?? NONE, parts, extra)
   const mark = extra?.mark ?? ''
   if (mark !== '') parts.unshift(mark)
-  return parts.length === 0 ? '' : `{${parts.join(' ')}}`
+  return parts.length === 0 ? '' : `${OPEN_BRACE}${parts.join(' ')}${CLOSE_BRACE}`
 }
 
 function keysOnly(node: Node): boolean {
@@ -119,8 +120,8 @@ function keysOnly(node: Node): boolean {
 /** `braceBlock` of a node with keys only. */
 function keysBlock(keyValues: readonly [string, string][]): string {
   let block = ''
-  for (const [key, value] of keyValues) if (isKey(key)) block += `${block === '' ? '{' : ' '}${keyPart(key, value, false)}`
-  return block === '' ? '' : `${block}}`
+  for (const [key, value] of keyValues) if (isKey(key)) block += `${block === '' ? OPEN_BRACE : ' '}${keyPart(key, value, false)}`
+  return block === '' ? '' : `${block}${CLOSE_BRACE}`
 }
 
 /** Whether a value of `keyValues` holds a line feed (C2-W-050). */
@@ -155,7 +156,7 @@ export function withSpelledValues(tree: Node): Node | undefined {
  * title or an attribute value writes it bare; the inline writer already escapes one of text.
  */
 export function titleQuotes(spelled: string): string {
-  if (!spelled.includes('"')) return spelled
+  if (!spelled.includes(ATTR_QUOTE)) return spelled
   let out = ''
   let from = 0
   for (let at = 0; at < spelled.length; at++) {

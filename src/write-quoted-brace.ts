@@ -1,4 +1,5 @@
 // Opaque quoted attribute values keep their authored backslashes.
+import { BRACE_CLOSE, BRACE_OPEN, isAttributeQuote } from './write-tables.ts'
 
 export interface BraceQuoteCursor {
   at: number
@@ -16,9 +17,9 @@ export function inQuotedBrace(value: string, at: number, cursor: BraceQuoteCurso
         continue
       }
       if (code === cursor.quote) cursor.quote = 0
-    } else if (code === 123) cursor.brace = true
-    else if (code === 125) cursor.brace = false
-    else if (cursor.brace && (code === 34 || code === 39)) cursor.quote = code
+    } else if (code === BRACE_OPEN) cursor.brace = true
+    else if (code === BRACE_CLOSE) cursor.brace = false
+    else if (cursor.brace && isAttributeQuote(code)) cursor.quote = code
     cursor.at++
   }
   return cursor.quote !== 0

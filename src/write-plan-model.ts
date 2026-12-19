@@ -2,7 +2,8 @@
 // spellings, with the origin of every code unit: a text node and its offset, a mark of a node, or the
 // body of an atom (C2-W-088). The planner compares it with what the writer wrote for the leaf.
 import {
-  BRACKET_CLOSE, BRACKET_CLOSE_CODE, BRACKET_OPEN, BRACKET_OPEN_CODE, IMAGE_CODE, LABEL_CODE, LABEL_OPEN, NOTE_OPEN,
+  BRACED_CLOSER, BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE, BRACKET_CLOSE_CODE, BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE, IMAGE_CODE,
+  LABEL_CODE, LABEL_OPEN, MARK, NOTE_OPEN, OPEN_BRACE,
 } from './write-tables.ts'
 import { append } from './append.ts'
 import { charsText } from './arrays.ts'
@@ -111,8 +112,8 @@ function push(leaf: Leaf, code: number, kind: number, owner: Node, offset: numbe
   if (read) {
     if (code === BRACKET_OPEN_CODE) leaf.openBrackets++
     else if (code === BRACKET_CLOSE_CODE && leaf.openBrackets > 0) leaf.openBrackets--
-    else if (code === 123) leaf.openBraces++
-    else if (code === 125 && leaf.openBraces > 0) leaf.openBraces--
+    else if (code === BRACE_OPEN) leaf.openBraces++
+    else if (code === BRACE_CLOSE && leaf.openBraces > 0) leaf.openBraces--
   }
   if (code === 96 && kind === ATOM) leaf.lastAtomTick = leaf.codes.length
   if (code === BRACKET_CLOSE_CODE) leaf.lastBracket = leaf.codes.length
@@ -157,8 +158,8 @@ function pushText(leaf: Leaf, code: number, owner: Node, offset: number): void {
   if (leaf.kinds[length - 1] !== ESCAPE) {
     if (code === BRACKET_OPEN_CODE) leaf.openBrackets++
     else if (code === BRACKET_CLOSE_CODE && leaf.openBrackets > 0) leaf.openBrackets--
-    else if (code === 123) leaf.openBraces++
-    else if (code === 125 && leaf.openBraces > 0) leaf.openBraces--
+    else if (code === BRACE_OPEN) leaf.openBraces++
+    else if (code === BRACE_CLOSE && leaf.openBraces > 0) leaf.openBraces--
   }
   if (code === BRACKET_CLOSE_CODE) leaf.lastBracket = length
   leaf.codes.push(code)
@@ -190,7 +191,7 @@ function paired(mark: string, bit: number): ContainerModel<'emphasis' | 'strong'
     const inside = bit === 1 ? IN_EMPHASIS : IN_STRONG
     const braced = (flags & inside) !== 0 || (kindsBelow(w, node) & bit) !== 0 || (w.forms.get(node) ?? 0) > 0 || edgeComment(node) ||
       edgeSpace(node) || pairingMark(node, mark.charCodeAt(0))
-    around(w, leaf, node, node.children, braced ? `{${mark}` : mark, braced ? `${mark}}` : mark, flags | inside)
+    around(w, leaf, node, node.children, braced ? `${OPEN_BRACE}${mark}` : mark, braced ? `${mark}${CLOSE_BRACE}` : mark, flags | inside)
     return true
   }
 }
@@ -199,7 +200,7 @@ function paired(mark: string, bit: number): ContainerModel<'emphasis' | 'strong'
 function braced(mark: string): ContainerModel<'underline' | 'strike' | 'highlight' | 'superscript' | 'subscript' | 'insert' | 'delete'> {
   return (w, leaf, node, flags) => {
     if (node.children.length === 0) return false
-    around(w, leaf, node, node.children, `{${mark}`, `${mark}}`, flags)
+    around(w, leaf, node, node.children, `${OPEN_BRACE}${mark}`, `${mark}${CLOSE_BRACE}`, flags)
     return true
   }
 }
@@ -235,15 +236,15 @@ type ContainerModel<T extends keyof NodeOfType> = (w: Writer, leaf: Leaf, node: 
 
 /** The nodes with content between marks, each read by a model of its own type; every other node is an atom. */
 const CONTAINERS: { [T in keyof NodeOfType]?: ContainerModel<T> } = {
-  emphasis: paired('/', 1),
-  strong: paired('*', 2),
-  underline: braced('_'),
-  strike: braced('~'),
-  highlight: braced('='),
-  superscript: braced('^'),
-  subscript: braced(','),
-  insert: braced('+'),
-  delete: braced('-'),
+  emphasis: paired(MARK.emphasis, 1),
+  strong: paired(MARK.strong, 2),
+  underline: braced(MARK.underline),
+  strike: braced(MARK.strike),
+  highlight: braced(MARK.highlight),
+  superscript: braced(MARK.superscript),
+  subscript: braced(MARK.subscript),
+  insert: braced(MARK.insert),
+  delete: braced(MARK.delete),
   span: (w, leaf, node, flags) => {
     // C2-W-125, case five: behind a text `^[` a bare leading caret can let the span form; the repair finds out.
     if ((flags & IN_NOTE) === 0 && leadingCaret(node)) undecide(leaf, 'span caret')
@@ -311,7 +312,6 @@ function commentBeforeTextCloser(leaf: Leaf, node: Node, after: Node | undefined
     && after.value.startsWith(BRACKET_CLOSE) && leaf.openBraces > 0
 }
 
-const BRACED_CLOSER = /[*+,\-/=^_~]\}/
 
 function markLineComment(leaf: Leaf, node: Node): void {
   leaf.hasLineComment ||= node.type === 'comment' && node.form === 'line'

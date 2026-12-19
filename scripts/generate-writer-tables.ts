@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { bracketTables } from './generate-writer-brackets.ts'
+import { delimiterTables, readAttributes } from './generate-writer-delimiters.ts'
 import { wrapJson } from './wrap-literal.ts'
 
 export type DataReader = (file: string) => string
@@ -137,10 +138,12 @@ export function generateWriterTables(read: DataReader): string {
   // C2-W-093: the closer of a braced span is its mark before a closing brace.
   const marks = [...new Set(catalog.kind('braced_opener').predicates.map((entry) => entry.opener.slice(1)))].sort()
   for (const mark of marks) inline[mark.charCodeAt(0)] = 1
-  inline['}'.charCodeAt(0)] = 1
+  const attrs = readAttributes(read)
+  inline[attrs.block.closer.charCodeAt(0)] = 1
   const ordered = catalog.kind('ordered_delimiter').predicates.map((entry) => entry.opener).join('')
   return [
     ...HEADER,
+    "import { isBoundarySpace, isWordCharacter } from './unicode.ts'",
     "import type { Node } from './ast.ts'",
     "import { OPENER_KINDS_A } from './write-opener-tables-a.ts'",
     "import { OPENER_KINDS_B } from './write-opener-tables-b.ts'",
@@ -159,6 +162,7 @@ export function generateWriterTables(read: DataReader): string {
     `export const ORDERED_DELIMITERS = ${JSON.stringify(ordered)}`,
     '',
     ...bracketTables(read, catalog, inline),
+    ...delimiterTables(read, catalog, attrs, marks.join('')),
     '/** Parser-linked opener predicates, with escape placement, from the pinned specification. */',
     'export const OPENER_KINDS = [...OPENER_KINDS_A, ...OPENER_KINDS_B]',
     '',

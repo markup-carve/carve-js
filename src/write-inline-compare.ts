@@ -1,9 +1,11 @@
-// Inline node comparison and escape requests during writer readback.
 // The escaping test of the writer (C2-W-088 to C2-W-091): the written blocks are parsed again
 // and compared with the tree they were written from. Where the parse reads a construct that the
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
-import { BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, LABEL_CODE, BRACKET_OPEN, SHORTCUT_TAIL, isBracketMark } from './write-tables.ts'
+import {
+  BRACKET_CLOSE_CODE, BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE, DASH_MARK, LABEL_CODE, MARK, OPEN_BRACE,
+  SHORTCUT_TAIL, isBareMark, isBracketMark,
+} from './write-tables.ts'
 import { repairDashBoundary } from './write-check-stageb.ts'
 import { pushAll } from './arrays.ts'
 import { treesEqual } from './ast-json.ts'
@@ -54,12 +56,10 @@ export function escapeCloser(c: Check, nodes: readonly Node[], start: number, fr
   c.closers.add(c.escapes[c.escapes.length - 1]!)
   return true
 }
-
 /** C2-A-175: ruby pair text takes the escapes of a bracket, not those of a paired mark. */
 export function markContent(node: Node, mark: string): readonly Node[] {
   return isBracketMark(mark) ? writtenInlines(node) : childNodes(node)
 }
-
 /** Asks for a backslash before the first bare `mark` in the text below `nodes`, from the offset `from` of the first node on. */
 export function escapeMark(c: Check, nodes: readonly Node[], start: number, from: number, mark: string): boolean {
   for (let at = start; at < nodes.length; at++) {
@@ -73,7 +73,6 @@ export function escapeMark(c: Check, nodes: readonly Node[], start: number, from
   }
   return false
 }
-
 /**
  * The content of an emphasis or strong node ended in the parse at the offset `vi` of `es[i]`: a
  * delimiter in the content closed it. C2-W-069: the braced form holds such content; where the
@@ -104,7 +103,7 @@ export function openerLine(es: readonly Node[], from: number): number {
 }
 
 export function isBraceLine(node: Node | undefined): boolean {
-  return node?.type === 'text' && node.value.startsWith('{') && node.value.endsWith('}')
+  return node?.type === 'text' && node.value.startsWith(OPEN_BRACE) && node.value.endsWith(CLOSE_BRACE)
 }
 
 /** The content of `owner` ended in the parse before the expected node `es[i]`. */
@@ -176,7 +175,7 @@ function repairMismatchedCharacter(c: Check, e: TextNode, other: string, at: Cur
 /** A brace behind equals is the case-one repair when it prevents its owner from forming. */
 function caseOneBraceAt(c: Check, owner: Node, text: TextNode, at: number): number {
   return c.stageB && CLOSING_MARKS.has(owner.type) &&
-    text.value[at + 1] === '{' ? at + 1 : at
+    text.value[at + 1] === OPEN_BRACE ? at + 1 : at
 }
 
 /** A case-one brace in the node before this text has already repaired the same closer overlap. */
@@ -185,7 +184,7 @@ function earlierBraceRepair(c: Check, es: readonly Node[], i: number, at: number
   const current = es[i]
   if (at !== 0 || before === undefined || current === undefined || !startsWithCloser(before, current)) return false
   const inside = new Set(textsBelow(before))
-  return c.escapes.some(([text, offset]) => inside.has(text) && text.value[offset] === '{')
+  return c.escapes.some(([text, offset]) => inside.has(text) && text.value[offset] === OPEN_BRACE)
 }
 
 /** C2-I-089: a footnote reference shape in a note reads as its source, its backslashes too, so its bracket takes one. */
@@ -350,7 +349,7 @@ export function escapeOpeningBrace(c: Check, owner: Node): boolean {
   if (text === null) return false
   const value = text.value
   const closer = CLOSING_MARKS.get(owner.type) ?? ''
-  for (let at = value.lastIndexOf('{'); at >= 0; at = value.lastIndexOf('{', at - 1)) {
+  for (let at = value.lastIndexOf(OPEN_BRACE); at >= 0; at = value.lastIndexOf(OPEN_BRACE, at - 1)) {
     const next = at + 1 < value.length ? value[at + 1]! : closer
     if (next !== '' && BRACED_MARKS.includes(next) && !isEscaped(c, text, at)) {
       const placed = escapeAt(c, text, at)
@@ -549,7 +548,7 @@ export function keepOpenerEscapes(c: Check, escapes: readonly [TextNode, number]
  * goes before the repairs beside it.
  */
 export function readsIntoCloser(owner: Node, [text, at]: [TextNode, number]): boolean {
-  return text.value[at] === '{' && at === text.value.length - 1 && lastText(owner) === text &&
+  return text.value[at] === OPEN_BRACE && at === text.value.length - 1 && lastText(owner) === text &&
     !BRACKETED.has(owner.type) && CLOSING_MARKS.has(owner.type)
 }
 
@@ -623,7 +622,7 @@ export function readsBackAsText(source: string, kind: string, prior: Node | unde
 
 /** C2-I-047: a slash or star with no following character cannot open a paired span. */
 export function terminalDelimiter(next: TextNode, es: readonly Node[], index: number): boolean {
-  return (next.value === '/' || next.value === '*') && index === es.length - 1
+  return isBareMark(next.value) && index === es.length - 1
 }
 
 /** C2-W-125, case seven: escaping a comparison's first character would turn the preceding right quote left. */
@@ -632,20 +631,21 @@ export function comparisonBehindQuote(prior: Node | undefined, before: Node | un
   const neighbor = prior?.type === 'text' ? prior.value.at(-1) : undefined
   return before?.type === 'smart_punctuation' &&
     (before.kind === 'right_single_quote' || before.kind === 'right_double_quote') &&
-    (neighbor === '/' || neighbor === '-') &&
+    (neighbor === MARK.emphasis || neighbor === DASH_MARK) &&
     parsed.type === 'smart_punctuation' &&
     (parsed.kind === 'not_equal' || parsed.kind === 'less_than_or_equal' || parsed.kind === 'greater_than_or_equal') &&
     '!<>'.includes(text.value[at] ?? '') && text.value[at + 1] === '='
 }
 
 /**
- * Whether the parse read `es[i]` differently because of the text beside it, which then takes a
- * backslash. C2-I-036: a brace block in the text behind a host was read as its attributes.
+ * C2-I-036: the parse can read the brace block beside `es[i]` as its attributes.
  * C2-I-105: the side a quote opens to, and the length of a dash, follow from the characters around.
  */
 export function readsNeighbor(c: Check, e: Node, es: readonly Node[], i: number, a: Node): boolean {
   const next = textAt(es, i + 1)
-  if (next !== null && a.attrs !== undefined && !sameValue(e.attrs, a.attrs) && next.value.startsWith('{')) return escapeAt(c, next, 0)
+  if (next !== null && a.attrs !== undefined && !sameValue(e.attrs, a.attrs) && next.value.startsWith(OPEN_BRACE)) {
+    return escapeAt(c, next, 0)
+  }
   // C2-I-015: a backtick behind a closing run makes it longer, so the span reads on into the text behind it.
   // C2-I-090: a name character behind a mention or a tag makes the name longer.
   if (next !== null && readsOn(e, next) && differingField(c, e, a) !== null) {

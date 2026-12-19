@@ -1,4 +1,5 @@
 // Group blocks and classify repair escapes by their tree shape.
+import { OPEN_BRACE } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { treesEqual } from './ast-json.ts'
 import { childNodes, type DocumentNode, forEachSlot, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
@@ -235,14 +236,14 @@ function trialOpensBracedConstruct(
   const type = kind < 0 ? undefined : BRACED_NODES[kind]
   const source = check.source
   const parsed = check.w.parsed
-  if (text.value[at] !== '{' || type === undefined || source === null || parsed === null) return false
+  if (text.value[at] !== OPEN_BRACE || type === undefined || source === null || parsed === null) return false
   const located = starts.get(text)
   if (located === undefined) return false
   const [start, escapes] = located
   let before = 0
   while (escapes[before] !== undefined && escapes[before]! < at) before++
   const sourceAt = start + at + before
-  if (source[sourceAt] !== '{') return false
+  if (source[sourceAt] !== OPEN_BRACE) return false
   return opened(type, bytes[sourceAt]!)
 }
 
