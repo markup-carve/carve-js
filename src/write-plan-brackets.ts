@@ -1,15 +1,14 @@
 // C2-W-094: the brackets of a planned leaf, paired the way the reader pairs them (C2-I-006). A pair
 // of text brackets is literal where the closing bracket starts no destination, reference, attribute
 // block or definition and its label can name no reference; every other pair is left to the repair.
+import {
+  ATTRIBUTE_OPEN, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, COMMENT_CODE, ESCAPE_CODE, LABEL_CODE, LINK_CLOSE, LINK_OPEN,
+  NOTE_CODE, REFERENCE_OPEN, RESERVED_CODE, isBracketCode, isBracketPrefixCode, isBracketTail,
+} from './write-tables.ts'
 import { charsText } from './arrays.ts'
 import { emptyBlockEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
 import { ATOM, CLOSE, ESCAPE, inNote, type Leaf, OPEN, TEXT, undecide } from './write-plan-model.ts'
-
-const OPENING = 91
-const CLOSING = 93
-// `(` destination, `[` reference, `{` attribute block (C2-I-064, C2-I-066, C2-I-072).
-const FOLLOWERS = '([{'
 
 function isBracket(leaf: Leaf, at: number, escaped: Uint8Array): boolean {
   const kind = leaf.kinds[at]
@@ -24,8 +23,8 @@ function isReadText(leaf: Leaf, at: number, escaped: Uint8Array): boolean {
 
 /** C2-I-089, C2-I-055: a bare caret of text opens `^[`, unless a bare `{` of text before it makes `{^` of it. */
 export function isFootnoteCaret(leaf: Leaf, at: number, escaped: Uint8Array): boolean {
-  if (leaf.codes[at] !== 94 || !isReadText(leaf, at, escaped) || inNote(leaf, at)) return false
-  return !(leaf.codes[at - 1] === 123 && isReadText(leaf, at - 1, escaped))
+  if (leaf.codes[at] !== NOTE_CODE || !isReadText(leaf, at, escaped) || inNote(leaf, at)) return false
+  return !(leaf.codes[at - 1] === ATTRIBUTE_OPEN && isReadText(leaf, at - 1, escaped))
 }
 
 const LITERAL = 0
@@ -38,13 +37,13 @@ const NO_DECISION = 2
  */
 function labelEnd(leaf: Leaf, at: number, full = true): number {
   // C2-I-078: a label whose first character is an at-sign is reserved for citations and is no reference label.
-  if (full && leaf.codes[at] === 64) return LITERAL
+  if (full && leaf.codes[at] === RESERVED_CODE) return LITERAL
   let blank = true
   for (let unit = at; unit < leaf.codes.length; unit++) {
     const value = leaf.codes[unit]!
-    if (value === 37) return NO_DECISION
+    if (value === COMMENT_CODE) return NO_DECISION
     // C2-I-079: a label that holds only spaces, tabs or a line break is none, and the brackets are text.
-    if (value === CLOSING && leaf.kinds[unit - 1] !== ESCAPE) return blank && unit > at ? LITERAL : ESCAPE_OPENER
+    if (value === BRACKET_CLOSE_CODE && leaf.kinds[unit - 1] !== ESCAPE) return blank && unit > at ? LITERAL : ESCAPE_OPENER
     if (value !== 32 && value !== 9 && value !== 10) blank = false
   }
   return LITERAL
@@ -67,7 +66,7 @@ function braceReading(leaf: Leaf, at: number, escaped: Uint8Array): number {
 /** C2-I-072, C2-I-075, C2-I-079: a full reference reads the label behind the pair, a collapsed one the pair's own. */
 function referenceReading(leaf: Leaf, opener: number, closer: number): number {
   if (closer === opener + 1) return NO_DECISION
-  return leaf.codes[closer + 2] === CLOSING ? labelEnd(leaf, opener + 1, false) : labelEnd(leaf, closer + 2)
+  return leaf.codes[closer + 2] === BRACKET_CLOSE_CODE ? labelEnd(leaf, opener + 1, false) : labelEnd(leaf, closer + 2)
 }
 
 /**
@@ -79,15 +78,12 @@ function pairReading(scan: Scan, opener: number, closer: number): number {
   const { leaf, escaped } = scan
   if (scan.hasKeys) return NO_DECISION
   if (isFootnoteCaret(leaf, opener - 1, escaped)) return ESCAPE_OPENER
-  if (leaf.codes[opener + 1] === 94) return NO_DECISION
-  const next = closer + 1 < leaf.codes.length ? String.fromCharCode(leaf.codes[closer + 1]!) : ''
-  if (next === '[' && isReadText(leaf, closer + 1, escaped)) return referenceReading(leaf, opener, closer)
-  if (next === '{' && isReadText(leaf, closer + 1, escaped)) return braceReading(leaf, closer + 1, escaped)
-  // C2-B-081, C2-B-084: a definition or an abbreviation opens only at the start of a paragraph's first line, which the
-  // line rules decide with the reader's shapes.
-  if (next === ':') return LITERAL
-  if (next === '(') return closesOnLine(scan, closer + 2) ? NO_DECISION : LITERAL
-  return next === '' || !FOLLOWERS.includes(next) ? LITERAL : NO_DECISION
+  if (leaf.codes[opener + 1] === LABEL_CODE) return NO_DECISION
+  const next = leaf.codes[closer + 1]
+  if (next === LINK_OPEN) return closesOnLine(scan, closer + 2) ? NO_DECISION : LITERAL
+  if (!isBracketTail(next)) return LITERAL
+  if (!isReadText(leaf, closer + 1, escaped)) return NO_DECISION
+  return next === REFERENCE_OPEN ? referenceReading(leaf, opener, closer) : braceReading(leaf, closer + 1, escaped)
 }
 
 interface Scan {
@@ -106,7 +102,7 @@ function closesOnLine(scan: Scan, at: number): boolean {
     const closes = new Uint8Array(codes.length + 1)
     for (let unit = codes.length - 1; unit >= 0; unit--) {
       const value = codes[unit]
-      closes[unit] = value === 41 ? 1 : value === 10 ? 0 : (closes[unit + 1] ?? 0)
+      closes[unit] = value === LINK_CLOSE ? 1 : value === 10 ? 0 : (closes[unit + 1] ?? 0)
     }
     scan.closes = closes
   }
@@ -143,8 +139,8 @@ function keepsBracket(scan: Scan, opener: number, closer: number): boolean {
   if (!isFootnoteCaret(leaf, opener - 1, scan.escaped)) return false
   const last = leaf.owners[closer - 1]
   // The bracket then pairs as an ordinary one, so nothing glued to its closer may make a construct of it.
-  const next = closer + 1 < leaf.codes.length ? String.fromCharCode(leaf.codes[closer + 1]!) : ''
-  return last?.type === 'comment' && last.form === 'line' && !FOLLOWERS.includes(next === '' ? ' ' : next)
+  const next = leaf.codes[closer + 1]
+  return last?.type === 'comment' && last.form === 'line' && !isBracketTail(next)
 }
 
 export function checkBrackets(leaf: Leaf, escaped: Uint8Array, hasKeys: boolean): void {
@@ -156,12 +152,12 @@ export function checkBrackets(leaf: Leaf, escaped: Uint8Array, hasKeys: boolean)
     else if (leaf.kinds[at] === CLOSE) nodes--
     const value = codes[at]
     decideBareCloser(scan, at)
-    if ((value !== OPENING && value !== CLOSING) || !isBracket(leaf, at, escaped)) continue
+    if (!isBracketCode(value) || !isBracket(leaf, at, escaped)) continue
     leaf.cursor = at
     // C2-I-118, C2-B-190: an opening bracket is text where the open nodes and the open brackets of the content reach the
     // cap; no block counts. The open delimiters count too, so the leaf is left to the repair near the cap.
-    if (value === OPENING && scan.openers.length + nodes >= DEPTH_CAP) return undecide(leaf, 'depth cap')
-    if (value === OPENING) scan.openers.push(at)
+    if (value === BRACKET_OPEN_CODE && scan.openers.length + nodes >= DEPTH_CAP) return undecide(leaf, 'depth cap')
+    if (value === BRACKET_OPEN_CODE) scan.openers.push(at)
     else closePair(scan, at)
   }
   // An unmatched text opener can turn the preceding source-spelled reference into a full reference.
@@ -177,7 +173,7 @@ export function checkBrackets(leaf: Leaf, escaped: Uint8Array, hasKeys: boolean)
  */
 function decideBareCloser(scan: Scan, at: number): void {
   const { leaf, openers } = scan
-  if (leaf.codes[at] !== CLOSING || leaf.kinds[at] !== TEXT || leaf.kinds[at - 1] !== ESCAPE) return
+  if (leaf.codes[at] !== BRACKET_CLOSE_CODE || leaf.kinds[at] !== TEXT || leaf.kinds[at - 1] !== ESCAPE) return
   const top = openers[openers.length - 1]
   if (top === undefined || leaf.kinds[top] !== OPEN || leaf.owners[top]?.type !== 'link') return
   if (!openers.some((opener) => leaf.kinds[opener] === TEXT)) return
@@ -187,9 +183,9 @@ function decideBareCloser(scan: Scan, at: number): void {
 /** Escapes the text openers below the link opener `top` where the bare closer `at` lets each form an inline link. */
 function escapesOpenersBelow(scan: Scan, top: number, at: number): boolean {
   const { leaf, openers, escaped } = scan
-  if (scan.hasKeys || leaf.codes[top + 1] === 94) return false
+  if (scan.hasKeys || leaf.codes[top + 1] === LABEL_CODE) return false
   const next = leaf.codes[at + 1]
-  if (next === OPENING || next === 123 || !onlyBareCloser(leaf, top, at)) return false
+  if (next === REFERENCE_OPEN || next === ATTRIBUTE_OPEN || !onlyBareCloser(leaf, top, at)) return false
   const below = openers.slice(0, -1)
   if (!plainTextBetween(leaf, below[0]!, top) || !below.every((opener) => plainOpener(leaf, opener))) return false
   // C2-W-088: the closer reports only the nearest opener; of the others only the first bracket of a run is a potential opener.
@@ -207,23 +203,23 @@ function onlyBareCloser(leaf: Leaf, top: number, at: number): boolean {
   for (; close < leaf.codes.length && leaf.kinds[close] !== CLOSE; close++) {
     if (leaf.kinds[close] !== TEXT || isTextBracket(leaf, close)) return false
   }
-  return leaf.owners[close] === leaf.owners[top] && leaf.codes[close + 1] === 40 && leaf.kinds[close + 1] === ATOM
+  return leaf.owners[close] === leaf.owners[top] && leaf.codes[close + 1] === LINK_OPEN && leaf.kinds[close + 1] === ATOM
 }
 
 /** Whether the text opener `at` stands right behind a bare text `[`, so it starts no run. */
 function runContinues(leaf: Leaf, at: number): boolean {
-  return leaf.codes[at - 1] === OPENING && leaf.kinds[at - 1] === TEXT && leaf.kinds[at - 2] !== ESCAPE
+  return leaf.codes[at - 1] === BRACKET_OPEN_CODE && leaf.kinds[at - 1] === TEXT && leaf.kinds[at - 2] !== ESCAPE
 }
 
 function isTextBracket(leaf: Leaf, at: number): boolean {
   const value = leaf.codes[at]
-  return (value === OPENING || value === CLOSING) && leaf.kinds[at] === TEXT
+  return isBracketCode(value) && leaf.kinds[at] === TEXT
 }
 
 /** Whether only unescaped text without a closing bracket stands from the first opener `from` to the link opener `top`. */
 function plainTextBetween(leaf: Leaf, from: number, top: number): boolean {
   for (let unit = from; unit < top; unit++) {
-    if (leaf.kinds[unit] !== TEXT || leaf.codes[unit] === CLOSING) return false
+    if (leaf.kinds[unit] !== TEXT || leaf.codes[unit] === BRACKET_CLOSE_CODE) return false
   }
   return true
 }
@@ -231,7 +227,7 @@ function plainTextBetween(leaf: Leaf, from: number, top: number): boolean {
 /** A text opener that no caret, `!`, backslash, inline extension or note turns into another construct. */
 function plainOpener(leaf: Leaf, opener: number): boolean {
   const before = leaf.codes[opener - 1]
-  return before !== 94 && before !== 33 && before !== 92 && !leaf.extensions.has(opener) && !inNote(leaf, opener)
+  return !isBracketPrefixCode(before) && before !== ESCAPE_CODE && !leaf.extensions.has(opener) && !inNote(leaf, opener)
 }
 
 function checkSourceLinkBoundary(scan: Scan): void {
@@ -251,5 +247,5 @@ function checkSourceLinkBoundary(scan: Scan): void {
 }
 
 function followsSourceLink(leaf: Leaf, at: number): boolean {
-  return leaf.kinds[at] === TEXT && at > 0 && leaf.codes[at - 1] === CLOSING && leaf.owners[at - 1]?.type === 'link'
+  return leaf.kinds[at] === TEXT && at > 0 && leaf.codes[at - 1] === BRACKET_CLOSE_CODE && leaf.owners[at - 1]?.type === 'link'
 }

@@ -1,4 +1,5 @@
 // Settle readback repairs and track repeated group attempts.
+import { NOTE_PREFIX, BRACKET_OPEN } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
 import { childNodes, type DocumentNode, forEachSlot, isBreak, type Node, type TextNode } from './ast.ts'
 import { addFinding } from './diagnostics.ts'
@@ -99,14 +100,14 @@ function asksNothing(check: Check): boolean {
 function reportsConstruct(check: Check, group: readonly Node[]): boolean {
   if (check.constructs.size === 0) return false
   if (!group.some(holdsCaretPair)) return true
-  for (const [node, at] of check.constructs) if (node.value[at] === '[' && node.value[at - 1] !== '^') return true
+  for (const [node, at] of check.constructs) if (node.value[at] === BRACKET_OPEN && node.value[at - 1] !== NOTE_PREFIX) return true
   return false
 }
 
 /** C2-W-125 case eight places the repair for a text `^[` in its link, not on that opener. */
 function caretLinkRepair(check: Check, group: readonly Node[]): boolean {
   if (check.constructs.size === 0 ||
-    ![...check.constructs].every(([node, at]) => node.value[at] === '[' && node.value[at - 1] === '^')) return false
+    ![...check.constructs].every(([node, at]) => node.value[at] === BRACKET_OPEN && node.value[at - 1] === NOTE_PREFIX)) return false
   const asked = new Set<Node>()
   for (const [node] of check.escapes) asked.add(node)
   for (const [node] of check.losses) asked.add(node)

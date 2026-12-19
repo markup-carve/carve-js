@@ -1,5 +1,9 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
+import {
+  BRACKET_CLOSE, DESTINATION_ESCAPES, DESTINATION_SPECIAL, ESCAPE_MARK, LABEL_MARK, BRACKET_OPEN, RESERVED_LABEL,
+  TAIL_CLOSE, TAIL_OPEN,
+} from './write-tables.ts'
 import { foldLabel } from './ast-attributes.ts'
 import { inlineContent } from './ast-blocks.ts'
 import { treesEqual } from './ast-json.ts'
@@ -21,22 +25,23 @@ import { lose, recordedRaw, type ReadbackWriter, type Writer } from './write-sta
 
 /** C2-I-013: a destination reads only the escaped parenthesis and the escaped backslash; C2-W-098: in a cell a pipe too. */
 export function destination(value: string, pipes: boolean): string {
-  return /[()\\]/u.test(value) || (pipes && value.includes('|')) ? escapedDestination(value, pipes) : value
+  return DESTINATION_SPECIAL.test(value) || (pipes && value.includes('|')) ? escapedDestination(value, pipes) : value
 }
 
 export function escapedDestination(value: string, pipes: boolean): string {
   const unmatched = new Set<number>()
   const open: number[] = []
   for (let at = 0; at < value.length; at++) {
-    if (value[at] === '(') open.push(at)
-    else if (value[at] === ')' && open.pop() === undefined) unmatched.add(at)
+    if (value[at] === TAIL_OPEN) open.push(at)
+    else if (value[at] === TAIL_CLOSE && open.pop() === undefined) unmatched.add(at)
   }
   for (const at of open) unmatched.add(at)
   let out = ''
   for (let at = 0; at < value.length; at++) {
     const char = value[at]!
-    const next = at + 1 < value.length ? value[at + 1]! : ')'
-    if (unmatched.has(at) || (char === '\\' && ('()\\'.includes(next) || (pipes && next === '|'))) || (pipes && char === '|')) out += '\\'
+    const next = at + 1 < value.length ? value[at + 1]! : TAIL_CLOSE
+    const escapesNext = char === ESCAPE_MARK && (DESTINATION_ESCAPES.includes(next) || (pipes && next === '|'))
+    if (unmatched.has(at) || escapesNext || (pipes && char === '|')) out += '\\'
     out += char
   }
   return out
@@ -48,7 +53,7 @@ export function referenceLabel(node: LinkNode | ImageNode, key: string, pipes: b
   if (node.refForm === 'shortcut') return ''
   const label = pipes ? escapePipes(key) : key
   // C2-I-078: a label that starts with a caret or an at-sign is no reference label; the space folds away.
-  return key.startsWith('^') || key.startsWith('@') ? `[ ${labelText(label)}]` : `[${labelText(label)}]`
+  return RESERVED_LABEL.test(key) ? `[ ${labelText(label)}]` : `[${labelText(label)}]`
 }
 
 /** C2-W-098: in a table cell every pipe is written with a backslash (C2-B-169). */
@@ -105,7 +110,7 @@ export function trimLineEnds(raw: string): string {
 export function escapeLeadingCaret(w: Pick<Writer, 'escapes'>, children: readonly Inline[], flags: number): void {
   const first = children[0]
   if ((flags & IN_NOTE) !== 0) return
-  if (first?.type === 'text' && first.value.startsWith('^')) {
+  if (first?.type === 'text' && first.value.startsWith(LABEL_MARK)) {
     const escapes = w.escapes.get(first) ?? []
     if (escapes[0] !== 0) w.escapes.set(first, [0, ...escapes])
   }
@@ -115,12 +120,12 @@ export function escapeLeadingCaret(w: Pick<Writer, 'escapes'>, children: readonl
 export function leadingCaret(node: Node): boolean {
   if (node.type !== 'link' && node.type !== 'span') return false
   const first = node.children[0]
-  return first?.type === 'text' && first.value.startsWith('^')
+  return first?.type === 'text' && first.value.startsWith(LABEL_MARK)
 }
 
 /** C2-I-079: a collapsed or shortcut reference whose key, its content, starts with a caret. */
 export function keyIsContent(node: LinkNode): boolean {
-  return (node.refForm === 'collapsed' || node.refForm === 'shortcut') && node.key?.startsWith('^') === true
+  return (node.refForm === 'collapsed' || node.refForm === 'shortcut') && node.key?.startsWith(LABEL_MARK) === true
 }
 
 export type BracketPlace = { node: TextNode, at: number }
@@ -148,10 +153,10 @@ export function popBrackets(scan: BracketScan, count: number): void {
 
 export function textBracketPlaces(node: TextNode, scan: BracketScan): void {
   for (let at = 0; at < node.value.length; at++) {
-    if (node.value[at] === '[') {
+    if (node.value[at] === BRACKET_OPEN) {
       scan.open.push({ node, at })
       scan.size++
-    } else if (node.value[at] === ']') {
+    } else if (node.value[at] === BRACKET_CLOSE) {
       if (scan.size > 0) popBrackets(scan, 1)
       else {
         scan.lone.push({ node, at })

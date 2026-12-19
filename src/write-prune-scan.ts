@@ -1,4 +1,7 @@
 // Classify authored escapes and readback positions before pruning.
+import {
+  BRACKET_OPEN_CODE, BRACKET_CLOSE, EMPTY_LABEL_END, LABEL_MARK, NOTE_PREFIX, BRACKET_OPEN, isBracketPrefixCode,
+} from './write-tables.ts'
 import { pushAll, pushReversed } from './arrays.ts'
 import { childNodes, type DocumentNode, isInlineParent, type Node } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
@@ -130,10 +133,10 @@ function barePairStarts(nodes: readonly Node[]): Set<number> {
 }
 
 function prunableBracket(w: PruneWriter, source: string, at: number, scan: PruneScan): boolean {
-  if (source.startsWith('^]', at + 2)) return !reportsBracketKind(w, source, scanByte(scan, source, at))
+  if (source.startsWith(EMPTY_LABEL_END, at + 2)) return !reportsBracketKind(w, source, scanByte(scan, source, at))
   if (!source.startsWith('----', at + 2)) return false
-  if (source[at - 1] !== '^') return true
-  const close = nextIndex(scan, source, ']', at + 2)
+  if (source[at - 1] !== NOTE_PREFIX) return true
+  const close = nextIndex(scan, source, BRACKET_CLOSE, at + 2)
   const lineEnd = nextIndex(scan, source, '\n', at + 2)
   return close < 0 || (lineEnd >= 0 && close > lineEnd)
 }
@@ -142,8 +145,8 @@ export function prunableOpener(w: PruneWriter, source: string, at: number, scan:
   const next = source[at + 1]
   if (next === '*') return prunableStar(w, source, at, scan)
   // C2-W-125, case five: behind a text `^[` whose caret pairs are ordinary brackets, link text can start with a bare caret.
-  if (next === '^') return source[at - 1] === '[' && !isNoteBracket(source, at - 1) && behindNoteOpener(source, at)
-  if (next === '[') return prunableBracket(w, source, at, scan)
+  if (next === LABEL_MARK) return source[at - 1] === BRACKET_OPEN && !isNoteBracket(source, at - 1) && behindNoteOpener(source, at)
+  if (next === BRACKET_OPEN) return prunableBracket(w, source, at, scan)
   if (next !== '{') return false
   if (source[at + 2] === '/' || source[at + 2] === '*') return !opensBarePair(w, source, at, scan)
   if (source[at + 2] !== '#') return false
@@ -239,11 +242,11 @@ function noteSpans(source: string, lineStart: number): Set<number> {
   let notes = 0
   for (let at = lineStart; at < source.length && source[at] !== '\n'; at++) {
     if (notes > 0) inside.add(at)
-    if (source[at] === '[') {
+    if (source[at] === BRACKET_OPEN) {
       const note = isNoteBracket(source, at)
       open.push(note)
       if (note) notes++
-    } else if (source[at] === ']' && source[at - 1] !== '\\' && open.pop() === true) {
+    } else if (source[at] === BRACKET_CLOSE && source[at - 1] !== '\\' && open.pop() === true) {
       notes--
     }
   }
@@ -252,7 +255,7 @@ function noteSpans(source: string, lineStart: number): Set<number> {
 
 /** Whether the bracket at `at` follows a caret, with or without a backslash between them. */
 function isNoteBracket(source: string, at: number): boolean {
-  return source[at - 1] === '^' || (source[at - 1] === '\\' && source[at - 2] === '^')
+  return source[at - 1] === NOTE_PREFIX || (source[at - 1] === '\\' && source[at - 2] === NOTE_PREFIX)
 }
 
 /**
@@ -310,7 +313,7 @@ function moreBracketNodes(bare: Node, tree: Node, bytes: Uint8Array): boolean {
   const counts = new Map<string, number>()
   for (const node of descendants(bare)) {
     const start = node.pos?.startOffset ?? -1
-    const opens = bytes[start] === 0x5b || (bytes[start + 1] === 0x5b && (bytes[start] === 0x21 || bytes[start] === 0x5e))
+    const opens = bytes[start] === BRACKET_OPEN_CODE || (bytes[start + 1] === BRACKET_OPEN_CODE && isBracketPrefixCode(bytes[start]))
     if (start >= 0 && opens) counts.set(node.type, (counts.get(node.type) ?? 0) + 1)
   }
   for (const node of descendants(tree)) {

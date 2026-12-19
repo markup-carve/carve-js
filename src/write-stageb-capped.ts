@@ -1,4 +1,5 @@
 // C2-I-118, C2-W-088: take several identical capped-opener kind rescue rounds per parse.
+import { BRACKET_OPEN } from './write-tables.ts'
 import { forEachSlot, type Node, type TextNode } from './ast.ts'
 import type { Check } from './write-check.ts'
 import type { SavedGroup } from './write-repair-group.ts'
@@ -36,7 +37,7 @@ class CappedRuns {
         .reduce((end, [, at]) => Math.min(end, at), recorded[2])
       const held = new Set(w.escapes.get(node))
       const offsets = [opener]
-      for (let at = node.value.indexOf('[', opener + 1); at >= 0 && at < next; at = node.value.indexOf('[', at + 1)) {
+      for (let at = node.value.indexOf(BRACKET_OPEN, opener + 1); at >= 0 && at < next; at = node.value.indexOf(BRACKET_OPEN, at + 1)) {
         if (!held.has(at)) offsets.push(at)
       }
       runs.push({ node, offsets })

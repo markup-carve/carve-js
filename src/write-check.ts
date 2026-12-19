@@ -2,6 +2,7 @@
 // and compared with the tree they were written from. Where the parse reads a construct that the
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
+import { BRACKET_CLOSE, NOTE_PREFIX, BRACKET_OPEN } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import {
   captionedFence, captionOf, childNodes, withoutCaption, writtenCaption, type CommentNode,
@@ -174,11 +175,11 @@ function stepIntoLeftover(at: Cursor, text: TextNode, tail: string, offset: numb
 
 export function repairCommentCloser(c: Check, es: readonly Node[], at: number, expected: Node, actual: Node): void {
   if (expected.type !== 'comment' || actual.type !== 'comment' || expected.form !== 'line') return
-  if (!expected.value.includes(']') && actual.value.includes(']')) {
+  if (!expected.value.includes(BRACKET_CLOSE) && actual.value.includes(BRACKET_CLOSE)) {
     if (!repairBracketBeforeComment(c, es, at)) repairBraceBeforeComment(c, es, at)
     return
   }
-  if (!expected.value.includes(']') || actual.value.includes(']')) return
+  if (!expected.value.includes(BRACKET_CLOSE) || actual.value.includes(BRACKET_CLOSE)) return
   const before = es[at - 1]
   if (before?.type !== 'text') return
   for (const bracket of bracketsBeforeComment(before.value)) if (escapeAt(c, before, bracket)) return
@@ -187,17 +188,17 @@ export function repairCommentCloser(c: Check, es: readonly Node[], at: number, e
 /** The adjacent open braces remain text when the final bracket or caret keeps the comment inside its bracket. */
 function repairBracketBeforeComment(c: Check, es: readonly Node[], at: number): boolean {
   const before = es[at - 1]
-  if (before?.type !== 'text' || !before.value.includes('[{*{*')) return false
-  if (before.value.slice(before.value.lastIndexOf('[')).includes('{*')) return false
+  if (before?.type !== 'text' || !before.value.includes(BRACKET_OPEN + '{*{*')) return false
+  if (before.value.slice(before.value.lastIndexOf(BRACKET_OPEN)).includes('{*')) return false
   const last = before.value.length - 1
-  return (before.value[last] === ']' || before.value[last] === '^') && escapeAt(c, before, last)
+  return (before.value[last] === BRACKET_CLOSE || before.value[last] === NOTE_PREFIX) && escapeAt(c, before, last)
 }
 
 function bracketsBeforeComment(value: string): number[] {
   const open: number[] = []
   for (let index = 0; index < value.length; index++) {
-    if (value[index] === '[') open.push(index)
-    else if (value[index] === ']' && open.length > 0) open.pop()
+    if (value[index] === BRACKET_OPEN) open.push(index)
+    else if (value[index] === BRACKET_CLOSE && open.length > 0) open.pop()
   }
   return open
 }
@@ -679,7 +680,7 @@ function itemText(item: Node): TextNode | undefined {
 function escapeTaskBox(c: Check, e: Node, a: Node): boolean {
   if (e.type !== 'list_item' || a.type !== 'list_item' || e.task !== undefined || a.task === undefined) return false
   const lead = itemText(e)
-  if (lead === undefined || !lead.value.startsWith('[') || !escapeAt(c, lead, 0)) return false
+  if (lead === undefined || !lead.value.startsWith(BRACKET_OPEN) || !escapeAt(c, lead, 0)) return false
   if (c.stageB) {
     const last = c.escapes.at(-1)
     if (last !== undefined) c.constructs.add(last)

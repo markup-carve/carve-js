@@ -2,6 +2,7 @@
 // looked up by its code in the tables of write-tables.ts, and a unit that can start a construct goes
 // to the resolver of its context. A resolver returns bare, an escape, or no decision; a leaf with no
 // decision is left to the repair of write.ts.
+import { BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, COMMENT_BEFORE_BRACKET, INLINE_TRIGGERS, LABEL_CODE, NOTE_CODE } from './write-tables.ts'
 import { charsText, pushAll } from './arrays.ts'
 import { forEachSlot, type Node, type TextNode } from './ast.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
@@ -26,7 +27,6 @@ import {
 } from './write-plan-resolvers.ts'
 import { checkSmart } from './write-plan-smart.ts'
 import type { Writer } from './write-state.ts'
-import { INLINE_TRIGGERS } from './write-tables.ts'
 
 
 /** What one planned write of a group collects. */
@@ -134,7 +134,7 @@ function shiftDown(units: number[]): void {
 function relocate(leaf: Leaf): void {
   leaf.lastAtomTick = -1
   for (let at = 0; at < leaf.codes.length; at++) if (leaf.codes[at] === 96 && leaf.kinds[at] === ATOM) leaf.lastAtomTick = at
-  leaf.lastBracket = leaf.codes.lastIndexOf(93)
+  leaf.lastBracket = leaf.codes.lastIndexOf(BRACKET_CLOSE_CODE)
 }
 
 function scanUnits(leaf: Leaf, escaped: Uint8Array): void {
@@ -161,11 +161,11 @@ function scanUnits(leaf: Leaf, escaped: Uint8Array): void {
 
 /** C2-I-089: an inner bracket may demote an earlier text `^[`, so its reading needs the full readback. */
 function noteCandidateBracket(leaf: Leaf, at: number): boolean {
-  return leaf.codes[at] === 91 && leaf.codes[at + 1] === 94 && leaf.kinds[at + 1] === TEXT
+  return leaf.codes[at] === BRACKET_OPEN_CODE && leaf.codes[at + 1] === LABEL_CODE && leaf.kinds[at + 1] === TEXT
 }
 
 function startsNoteCandidate(leaf: Leaf, at: number, escaped: Uint8Array): boolean {
-  return leaf.codes[at] === 91 && leaf.codes[at - 1] === 94 && leaf.kinds[at - 1] === TEXT &&
+  return leaf.codes[at] === BRACKET_OPEN_CODE && leaf.codes[at - 1] === NOTE_CODE && leaf.kinds[at - 1] === TEXT &&
     escaped[at - 1] === 0 && leaf.kinds[at - 2] !== ESCAPE
 }
 
@@ -390,7 +390,7 @@ type Pending = [readonly Node[], number, number, LeafPlace]
 
 /** C2-W-075: comment-held image brackets can reframe a reference, and label escapes can change a collapsed key. */
 function referenceNeedsCheck(node: Node): boolean {
-  if (node.type === 'image') return node.alt !== undefined && /%%[^\r\n]*\[/u.test(node.alt)
+  if (node.type === 'image') return node.alt !== undefined && COMMENT_BEFORE_BRACKET.test(node.alt)
   return node.type === 'link' && node.refForm === 'collapsed' && node.children.some((child) => child.type === 'comment')
 }
 
@@ -501,7 +501,7 @@ function quotesBehindEscapes(leaf: Leaf, escaped: Uint8Array): void {
 
 /** C2-I-023: a text opener can make a later `%%` text, but the reader decides whether it paired. */
 function percentsWithinTextOpeners(leaf: Leaf, escaped: Uint8Array): void {
-  if (leaf.codes.indexOf(37) < 0 || (leaf.codes.indexOf(91) < 0 && leaf.codes.indexOf(123) < 0)) return
+  if (leaf.codes.indexOf(37) < 0 || (leaf.codes.indexOf(BRACKET_OPEN_CODE) < 0 && leaf.codes.indexOf(123) < 0)) return
   const depth: CommentDepth = { brackets: 0, textBrackets: 0, textBraces: 0, bracesByMark: new Uint32Array(128) }
   for (let at = 0; at < leaf.codes.length; at++) {
     if (leaf.kinds[at] === TEXT && leaf.codes[at] === 37 && leaf.codes[at + 1] === 37 &&
@@ -544,11 +544,11 @@ function advanceCommentDepth(leaf: Leaf, at: number, escaped: Uint8Array, depth:
   const kind = leaf.kinds[at]
   const code = leaf.codes[at]!
   const read = kind === OPEN || kind === CLOSE || (kind === TEXT && !isLiteral(leaf, at, escaped))
-  if (read && code === 91) depth.brackets++
-  else if (read && code === 93 && depth.brackets > 0) depth.brackets--
+  if (read && code === BRACKET_OPEN_CODE) depth.brackets++
+  else if (read && code === BRACKET_CLOSE_CODE && depth.brackets > 0) depth.brackets--
   if (kind !== TEXT || !read) return
-  if (code === 91) depth.textBrackets++
-  else if (code === 93 && depth.textBrackets > 0) depth.textBrackets--
+  if (code === BRACKET_OPEN_CODE) depth.textBrackets++
+  else if (code === BRACKET_CLOSE_CODE && depth.textBrackets > 0) depth.textBrackets--
   advanceCommentBraces(leaf, at, escaped, depth)
 }
 
@@ -569,7 +569,7 @@ function advanceCommentBraces(leaf: Leaf, at: number, escaped: Uint8Array, depth
  * bracket of text the reader reads is open, which would be the innermost form.
  */
 function closesAfterComment(leaf: Leaf, at: number, depth: CommentDepth): boolean {
-  if (leaf.codes[at] === 93) return depth.textBraces === 0
+  if (leaf.codes[at] === BRACKET_CLOSE_CODE) return depth.textBraces === 0
   return (leaf.codes[at] === 125 || leaf.codes[at + 1] === 125) && depth.textBrackets === 0
 }
 
@@ -579,7 +579,7 @@ function closesAfterComment(leaf: Leaf, at: number, depth: CommentDepth): boolea
  */
 function endsAComment(leaf: Leaf, at: number, depth: CommentDepth): boolean {
   if (leaf.kinds[at] !== TEXT || leaf.codes[at] === LF) return false
-  if (leaf.codes[at] === 93) return depth.brackets === 0
+  if (leaf.codes[at] === BRACKET_CLOSE_CODE) return depth.brackets === 0
   return BRACED_MARKS.includes(String.fromCharCode(leaf.codes[at]!)) && leaf.codes[at + 1] === 125
 }
 

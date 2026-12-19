@@ -1,6 +1,9 @@
 // The content of one inline leaf as the reader sees it, built from the tree with the writer's own
 // spellings, with the origin of every code unit: a text node and its offset, a mark of a node, or the
 // body of an atom (C2-W-088). The planner compares it with what the writer wrote for the leaf.
+import {
+  BRACKET_CLOSE, BRACKET_CLOSE_CODE, BRACKET_OPEN, BRACKET_OPEN_CODE, IMAGE_CODE, LABEL_CODE, LABEL_OPEN, NOTE_OPEN,
+} from './write-tables.ts'
 import { append } from './append.ts'
 import { charsText } from './arrays.ts'
 import { type CommentNode, forEachSlot, type LinkNode, type Node, type NodeOfType, type TextNode } from './ast.ts'
@@ -96,7 +99,7 @@ export function inNote(leaf: Leaf, at: number): boolean {
       const note = leaf.owners[unit]?.type === 'inline_footnote'
       if (note && leaf.kinds[unit] === CLOSE) depth--
       notes[unit] = depth > 0 ? 1 : 0
-      if (note && leaf.kinds[unit] === OPEN && leaf.codes[unit] === 91) depth++
+      if (note && leaf.kinds[unit] === OPEN && leaf.codes[unit] === BRACKET_OPEN_CODE) depth++
     }
     leaf.notes = notes
   }
@@ -106,13 +109,13 @@ export function inNote(leaf: Leaf, at: number): boolean {
 function push(leaf: Leaf, code: number, kind: number, owner: Node, offset: number): void {
   const read = kind === OPEN || kind === CLOSE || (kind === TEXT && leaf.kinds[leaf.kinds.length - 1] !== ESCAPE)
   if (read) {
-    if (code === 91) leaf.openBrackets++
-    else if (code === 93 && leaf.openBrackets > 0) leaf.openBrackets--
+    if (code === BRACKET_OPEN_CODE) leaf.openBrackets++
+    else if (code === BRACKET_CLOSE_CODE && leaf.openBrackets > 0) leaf.openBrackets--
     else if (code === 123) leaf.openBraces++
     else if (code === 125 && leaf.openBraces > 0) leaf.openBraces--
   }
   if (code === 96 && kind === ATOM) leaf.lastAtomTick = leaf.codes.length
-  if (code === 93) leaf.lastBracket = leaf.codes.length
+  if (code === BRACKET_CLOSE_CODE) leaf.lastBracket = leaf.codes.length
   leaf.codes.push(code)
   leaf.kinds.push(kind)
   leaf.owners.push(owner)
@@ -152,12 +155,12 @@ function textUnits(w: Pick<Writer, 'escapes' | 'wrapPoints'>, leaf: Leaf, node: 
 function pushText(leaf: Leaf, code: number, owner: Node, offset: number): void {
   const length = leaf.codes.length
   if (leaf.kinds[length - 1] !== ESCAPE) {
-    if (code === 91) leaf.openBrackets++
-    else if (code === 93 && leaf.openBrackets > 0) leaf.openBrackets--
+    if (code === BRACKET_OPEN_CODE) leaf.openBrackets++
+    else if (code === BRACKET_CLOSE_CODE && leaf.openBrackets > 0) leaf.openBrackets--
     else if (code === 123) leaf.openBraces++
     else if (code === 125 && leaf.openBraces > 0) leaf.openBraces--
   }
-  if (code === 93) leaf.lastBracket = length
+  if (code === BRACKET_CLOSE_CODE) leaf.lastBracket = length
   leaf.codes.push(code)
   leaf.kinds.push(TEXT)
   leaf.owners.push(owner)
@@ -215,15 +218,15 @@ function coverSource(w: Pick<Writer, 'plan'>, node: Node): void {
 function linkUnits(w: Writer, leaf: Leaf, node: LinkNode, flags: number): boolean {
   const raw = rawReference(w, node, flags)
   // C2-W-125, case five: whether a bare leading caret of link text lets the link form is the repair's to find.
-  if ((flags & IN_NOTE) === 0 && (raw === null ? leadingCaret(node) : raw.startsWith('[^'))) undecide(leaf, 'link caret')
+  if ((flags & IN_NOTE) === 0 && (raw === null ? leadingCaret(node) : raw.startsWith(LABEL_OPEN))) undecide(leaf, 'link caret')
   if (raw !== null) {
     pushString(leaf, raw, ATOM, node)
     coverSource(w, node)
     return true
   }
-  pushString(leaf, '[', OPEN, node)
+  pushString(leaf, BRACKET_OPEN, OPEN, node)
   modelInlines(w, leaf, node.children, flags | IN_BRACKET)
-  pushString(leaf, ']', CLOSE, node)
+  pushString(leaf, BRACKET_CLOSE, CLOSE, node)
   pushString(leaf, target(node, node.href, (flags & IN_CELL) !== 0, (flags & TICKED_CELL) !== 0), ATOM, node)
   return true
 }
@@ -244,17 +247,17 @@ const CONTAINERS: { [T in keyof NodeOfType]?: ContainerModel<T> } = {
   span: (w, leaf, node, flags) => {
     // C2-W-125, case five: behind a text `^[` a bare leading caret can let the span form; the repair finds out.
     if ((flags & IN_NOTE) === 0 && leadingCaret(node)) undecide(leaf, 'span caret')
-    around(w, leaf, node, node.children, '[', ']', flags)
+    around(w, leaf, node, node.children, BRACKET_OPEN, BRACKET_CLOSE, flags)
     return true
   },
   inline_footnote: (w, leaf, node, flags) => {
-    around(w, leaf, node, node.children, '^[', ']', flags)
+    around(w, leaf, node, node.children, NOTE_OPEN, BRACKET_CLOSE, flags)
     return true
   },
   link: linkUnits,
   inline_extension: (w, leaf, node, flags) => {
     if (node.name.includes('.')) return false
-    around(w, leaf, node, node.children, `:${node.name}[`, ']', flags)
+    around(w, leaf, node, node.children, `:${node.name}${BRACKET_OPEN}`, BRACKET_CLOSE, flags)
     return true
   },
 }
@@ -290,8 +293,8 @@ function nodeUnits(w: Writer, leaf: Leaf, node: Node, flags: number, lineStart: 
 function lineComment(leaf: Leaf, node: CommentNode, lineStart: boolean): boolean {
   if (!lineStart) push(leaf, SPACE, ATOM, node, -1)
   const opener = leaf.codes.length - (lineStart ? 1 : 2)
-  const emptyImage = node.value === '' && leaf.codes[opener] === 91 && leaf.codes[opener - 1] === 33
-  const bracket = (node.value.includes(']') || node.value.endsWith('\\') || emptyImage)
+  const emptyImage = node.value === '' && leaf.codes[opener] === BRACKET_OPEN_CODE && leaf.codes[opener - 1] === IMAGE_CODE
+  const bracket = (node.value.includes(BRACKET_CLOSE) || node.value.endsWith('\\') || emptyImage)
     && leaf.openBrackets > 0 && !insideFootnoteLabel(leaf)
   if (!bracket && !(BRACED_CLOSER.test(node.value) && leaf.openBraces > 0)) return false
   undecide(leaf, 'comment bracket')
@@ -299,13 +302,13 @@ function lineComment(leaf: Leaf, node: CommentNode, lineStart: boolean): boolean
 }
 
 function insideFootnoteLabel(leaf: Leaf): boolean {
-  const bracket = leaf.codes.lastIndexOf(91)
-  return bracket >= 0 && leaf.kinds[bracket] === TEXT && leaf.codes[bracket + 1] === 94
+  const bracket = leaf.codes.lastIndexOf(BRACKET_OPEN_CODE)
+  return bracket >= 0 && leaf.kinds[bracket] === TEXT && leaf.codes[bracket + 1] === LABEL_CODE
 }
 
 function commentBeforeTextCloser(leaf: Leaf, node: Node, after: Node | undefined): boolean {
   return node.type === 'comment' && node.form === 'line' && after?.type === 'text'
-    && after.value.startsWith(']') && leaf.openBraces > 0
+    && after.value.startsWith(BRACKET_CLOSE) && leaf.openBraces > 0
 }
 
 const BRACED_CLOSER = /[*+,\-/=^_~]\}/

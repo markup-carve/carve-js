@@ -8,6 +8,7 @@ export {
   repairGroup, restoreGroup, saveGroup, writeOrdinaryGroup, writeSimpleSpanForest
 } from './write-repair-group.ts'
 export { refuseRepair, resetLines } from './write-repair-state.ts'
+import { ESCAPED_LABEL, LITERAL_LABEL_DASH, BRACKET_OPEN } from './write-tables.ts'
 import { CarveError } from './error.ts'
 import { treesEqual } from './ast-json.ts'
 import { buildSource } from './ast-blocks.ts'
@@ -566,7 +567,7 @@ function hasNestedBracketText(document: DocumentNode): boolean {
   while (pending.length > 0) {
     const node = pending.pop()
     if (node === undefined) continue
-    if (node.type === 'text' && node.value.includes('[[')) return true
+    if (node.type === 'text' && node.value.includes(BRACKET_OPEN.repeat(2))) return true
     forEachSlot(node, children => pending.push(...children))
   }
   return false
@@ -588,8 +589,8 @@ function repairReadsBack(document: DocumentNode, output: WriteOutput): boolean {
 
 /** Once the footnote label is literal, a following dash cannot open a list on that line. */
 function bareDashAfterLiteralLabel(document: DocumentNode, output: WriteOutput): WriteOutput {
-  if (!output.source.includes('\\[^')) return output
-  const source = output.source.replace(/^(\\\[\^[^\]\n]+\]: )\\-/gmu, '$1-')
+  if (!output.source.includes(ESCAPED_LABEL)) return output
+  const source = output.source.replace(LITERAL_LABEL_DASH, '$1-')
   if (source === output.source) return output
   const candidate = { ...output, source }
   return repairReadsBack(document, candidate) ? candidate : output

@@ -1,4 +1,5 @@
 // Stage B writer group repair and diagnostic accounting.
+import { NOTE_PREFIX, BRACKET_OPEN } from './write-tables.ts'
 import { childNodes, forEachSlot, isBreak, type DocumentNode, type Node, type TextNode } from './ast.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
 import { escaped as isEscapedAt } from './pair-marks.ts'
@@ -81,7 +82,6 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
     w.work.spent += w.work.chars - start
   }
 }
-
 function countRepaired(w: Writer, run: WriterRun, start: number): void {
   run.stats.repaired++
   run.stats.work.push([w.lines.join('\n').length, w.work.chars - start])
@@ -147,8 +147,8 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
   repairs.push(...caseEight)
   const splitNotes = splitTextNoteOpeners(group)
   const moved = new Set([...bare.constructs].filter(([node, at]) =>
-    (caseEight.length > 0 || bare.earlyCloser) && node.value[at] === '[' &&
-    (node.value[at - 1] === '^' || (at === 0 && splitNotes.has(node)))))
+    (caseEight.length > 0 || bare.earlyCloser) && node.value[at] === BRACKET_OPEN &&
+    (node.value[at - 1] === NOTE_PREFIX || (at === 0 && splitNotes.has(node)))))
   const noKind = new Set([...moved, ...bare.closers,
     ...bare.escapes.filter((escape) => !bare.constructs.has(escape) && !isLineEscape(bare, escape))])
   const bulkFrom = bare.escapes.length
@@ -233,9 +233,9 @@ function splitTextNoteOpeners(roots: readonly Node[]): Set<TextNode> {
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     const children = childNodes(node)
     for (let at = 1; at < children.length; at++) {
-      const before = children[at - 1]
-      const after = children[at]
-      if (before?.type === 'text' && before.value.endsWith('^') && after?.type === 'text' && after.value.startsWith('[')) found.add(after)
+      const before = children[at - 1], after = children[at]
+      if (before?.type === 'text' && before.value.endsWith(NOTE_PREFIX) &&
+        after?.type === 'text' && after.value.startsWith(BRACKET_OPEN)) found.add(after)
     }
     pending.push(...children)
   }
@@ -256,7 +256,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
   const labelTexts = collapsedReferenceTexts(group)
   const verifiedRepairs = verified.escapes.filter((escape) => !verified.constructs.has(escape) && !labelTexts.has(escape[0]))
   addEscapes(w, [...reported, ...choices.repairs, ...verifiedRepairs].filter(([text, at]) =>
-    !labelTexts.has(text) || text.value[at] !== '['))
+    !labelTexts.has(text) || text.value[at] !== BRACKET_OPEN))
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
@@ -565,9 +565,9 @@ function addDepthCapRunEscapes(w: Pick<Writer, 'escapes'>, capRuns: ReadonlyMap<
 function depthCapRunOffsets(value: string): number[] {
   const offsets: number[] = []
   for (let at = 0; at < value.length;) {
-    if (value[at] !== '[') { at++; continue }
+    if (value[at] !== BRACKET_OPEN) { at++; continue }
     const start = at
-    while (value[at] === '[') at++
+    while (value[at] === BRACKET_OPEN) at++
     for (let extra = start + DEPTH_CAP; extra < at; extra++) offsets.push(extra)
   }
   return offsets

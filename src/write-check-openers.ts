@@ -3,6 +3,10 @@
 // and compared with the tree they were written from. Where the parse reads a construct that the
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
+import {
+  BRACKETED, BRACKET_OPEN_CODE, BRACKET_CLOSE, JOINING, LABEL_MARK, LABEL_OPEN, NOTE_OPEN, NOTE_PREFIX, BRACKET_OPEN,
+  isBracketCode, isBracketMark, joinsMarkup,
+} from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { childNodes, isBreak, type LinkNode, type Node, type TextNode, writtenInlines } from './ast.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
@@ -181,9 +185,7 @@ export function endsLineWithCr(value: string, at: number): boolean {
   return value.charCodeAt(k) === CR
 }
 
-/** The characters that read on into markup that stands directly behind them: `\\(`, `![`, `^[`, `$` and a backtick run. */
-export const JOINING = '\\!^$`'
-export { CLOSING_MARKS }
+export { BRACKETED, CLOSING_MARKS }
 
 /**
  * Asks for a backslash in `text` where its end reads on into the markup behind it: before a last
@@ -194,19 +196,9 @@ export function escapeEnd(c: Check, text: TextNode | null, braces: boolean, behi
   if (text === null) return false
   const value = text.value
   const last = value[value.length - 1]
-  if (last !== undefined && JOINING.includes(last) && (behind === null || joins(last, behind)) &&
+  if (last !== undefined && JOINING.includes(last) && (behind === null || joinsMarkup(last, behind)) &&
     escapeAt(c, text, value.length - 1)) return true
   return braces && escapeAt(c, text, value.lastIndexOf('{'))
-}
-
-/**
- * Whether the character `last` reads on into the markup `behind`: a backslash escapes it, a backtick run opens a code
- * span over it, `!` and `^` join a bracket and `$` a backtick. Before any other markup it is text, and the brace of
- * C2-W-125, case one, is tried.
- */
-export function joins(last: string, behind: string): boolean {
-  if (last === '\\' || last === '`') return behind !== ''
-  return last === '$' ? behind.startsWith('`') : behind.startsWith('[')
 }
 
 /**
@@ -219,8 +211,8 @@ export function joins(last: string, behind: string): boolean {
 export function escapeInContent(c: Check, e: Node): boolean {
   const mark = CLOSING_MARKS.get(e.type)
   if (mark === undefined || !('children' in e)) return false
-  if (mark === ']' && (escapeLoneClosers(c, e) || (!readsBracketConstruct(c, e) && escapeUnclosedBrackets(c, e)))) return true
-  return escapeCloser(c, e.children, 0, 0, mark) || (mark === ']' && escapeMark(c, e.children, 0, 0, '['))
+  if (mark === BRACKET_CLOSE && (escapeLoneClosers(c, e) || (!readsBracketConstruct(c, e) && escapeUnclosedBrackets(c, e)))) return true
+  return escapeCloser(c, e.children, 0, 0, mark) || (mark === BRACKET_CLOSE && escapeMark(c, e.children, 0, 0, BRACKET_OPEN))
 }
 
 export function escapeLoneClosers(c: Check, e: Node): boolean {
@@ -230,9 +222,6 @@ export function escapeLoneClosers(c: Check, e: Node): boolean {
   }
   return asked
 }
-
-/** The nodes whose content a `]` closes. */
-export const BRACKETED: ReadonlySet<string> = new Set(['link', 'span', 'inline_footnote', 'inline_extension'])
 
 /**
  * The bare `]` in `nodes`, the content of a bracketed node, each with the bare `[` of that content it closes, or
@@ -260,14 +249,11 @@ export function pairBrackets(node: TextNode, bare: (node: TextNode, at: number) 
   const value = node.value
   for (let at = 0; at < value.length; at++) {
     const ch = value.charCodeAt(at)
-    if ((ch !== OPEN_BRACKET && ch !== CLOSE_BRACKET) || !bare(node, at)) continue
-    if (ch === OPEN_BRACKET) open.push([node, at])
+    if (!isBracketCode(ch) || !bare(node, at)) continue
+    if (ch === BRACKET_OPEN_CODE) open.push([node, at])
     else closers.push([node, at, open.pop() ?? null])
   }
 }
-
-export const OPEN_BRACKET = 0x5b
-export const CLOSE_BRACKET = 0x5d
 
 /** Whether the text before `es[i]` ends in a character that reads on into the markup of `es[i]` (C2-W-125). */
 export function joinsNext(es: readonly Node[], i: number): boolean {
@@ -282,13 +268,13 @@ export function joinsNext(es: readonly Node[], i: number): boolean {
 export function escapeOwnerMark(c: Check, e: Node): boolean {
   const mark = c.owner === null ? undefined : CLOSING_MARKS.get(c.owner.type)
   if (mark === undefined || !('children' in e)) return false
-  if (mark === ']' && BRACKETED.has(c.owner!.type)) return false
+  if (mark === BRACKET_CLOSE && BRACKETED.has(c.owner!.type)) return false
   // C2-W-069, C2-W-093: a paired owner whose delimiter pairs in the content takes the braced form, as in `closedEarly`.
   if (isPaired(c.owner!) && hasOtherForm(c, c.owner!) && textsBelow(e).some((text) => holdsPairingMark(text.value, mark))) {
     changeForm(c, c.owner!)
     return true
   }
-  return escapeCloser(c, e.children, 0, 0, mark) || (mark === ']' && escapeMark(c, e.children, 0, 0, '['))
+  return escapeCloser(c, e.children, 0, 0, mark) || (mark === BRACKET_CLOSE && escapeMark(c, e.children, 0, 0, BRACKET_OPEN))
 }
 
 /**
@@ -332,7 +318,7 @@ export function escapeBeforeExtension(c: Check, es: readonly Node[], i: number):
 
 /** C2-W-125, case three: the sigil `:name` glued before the bracket of `e` reads it as an extension, so its colon takes the backslash. */
 export function escapeNameSigil(c: Check, text: TextNode | null, e: Node): boolean {
-  if (text === null || !writeInlines(c.w, [e], c.flags).startsWith('[')) return false
+  if (text === null || !writeInlines(c.w, [e], c.flags).startsWith(BRACKET_OPEN)) return false
   const value = text.value
   if (value.endsWith('-') || value.endsWith('_')) return false
   let start = value.length
@@ -354,7 +340,7 @@ export function isExtensionNameChar(code: number): boolean {
 export function escapeContentStart(c: Check, e: Node): boolean {
   const mark = CLOSING_MARKS.get(e.type)
   const first = 'children' in e ? e.children[0] : undefined
-  return mark !== undefined && mark !== ']' && first?.type === 'text' && first.value.startsWith(mark) && escapeAt(c, first, 0)
+  return mark !== undefined && mark !== BRACKET_CLOSE && first?.type === 'text' && first.value.startsWith(mark) && escapeAt(c, first, 0)
 }
 
 /** An opener in superscript text mixed with other content can take the wrapper's closer. */
@@ -572,7 +558,7 @@ export function inContentAlone(c: Check, es: readonly Node[], i: number, attempt
 export function escapeKeyCaret(c: Check, e: Node): boolean {
   if (e.type !== 'link' || (c.flags & IN_NOTE) !== 0 || !keyIsContent(e)) return false
   const first = e.children[0]
-  return first?.type === 'text' && first.value.startsWith('^') && !isEscaped(c, first, 0) && escapeAt(c, first, 0)
+  return first?.type === 'text' && first.value.startsWith(LABEL_MARK) && !isEscaped(c, first, 0) && escapeAt(c, first, 0)
 }
 
 /**
@@ -602,7 +588,7 @@ export function escapeTextNote(c: Check, es: readonly Node[], i: number): boolea
   for (let j = from; j < i; j++) {
     const text = es[j]!
     if (text.type !== 'text') continue
-    for (let at = text.value.indexOf('^['); at >= 0; at = text.value.indexOf('^[', at + 1)) {
+    for (let at = text.value.indexOf(NOTE_OPEN); at >= 0; at = text.value.indexOf(NOTE_OPEN, at + 1)) {
       if (!isEscaped(c, text, at) && !isEscaped(c, text, at + 1)) asked = escapeAt(c, text, at + 1) || asked
     }
   }
@@ -623,7 +609,7 @@ export function escapeLoneBracket(c: Check, es: readonly Node[], i: number): boo
   // C2-W-088: where the parse holds no construct of its own there, the backslash is one of C2-W-125 and gives no kind.
   const kindless = !readsBracketConstruct(c, e)
   for (const [text, at] of open) asked = (kindless ? escapeBracket(c, text, at) : escapeAt(c, text, at)) || asked
-  return asked || escapeMark(c, e.children as Node[], 0, 0, '[')
+  return asked || escapeMark(c, e.children as Node[], 0, 0, BRACKET_OPEN)
 }
 
 export function escapeUnclosedOpeners(c: Check, e: Node): boolean {
@@ -638,8 +624,8 @@ export function unclosedOpeners(c: Check, e: Node): [TextNode, number][] {
   for (const text of textsBelow(e)) {
     for (let at = 0; at < text.value.length; at++) {
       const char = text.value[at]
-      if ((char !== '[' && char !== ']') || isEscaped(c, text, at)) continue
-      if (char === '[') open.push([text, at])
+      if (!isBracketMark(char) || isEscaped(c, text, at)) continue
+      if (char === BRACKET_OPEN) open.push([text, at])
       else open.pop()
     }
   }
@@ -711,13 +697,13 @@ function transparentNoteToken(node: Node): boolean { return node.type === 'code'
 /** Link text that is a lone caret: `^a` or `^ a` would read as a footnote key, and the rounds decide those. */
 export function caretText(link: LinkNode): boolean {
   const first = link.children[0]
-  return link.children.length === 1 && first?.type === 'text' && first.value === '^'
+  return link.children.length === 1 && first?.type === 'text' && first.value === NOTE_PREFIX
 }
 
 /** C2-W-075: a reference written as authored keeps its caret as spelled, so only a bare one keeps it bare here. */
 export function bareAuthoredCaret(w: ReadbackWriter | undefined, link: LinkNode): boolean {
   const raw = w === undefined ? undefined : recordedRaw(w, link)
-  return raw === undefined || raw.startsWith('[^')
+  return raw === undefined || raw.startsWith(LABEL_OPEN)
 }
 
 export interface TextNoteScan { depth: number, closers: [TextNode, number][], caret: boolean }
@@ -725,20 +711,20 @@ export interface TextNoteScan { depth: number, closers: [TextNode, number][], ca
 export function scanTextNote(text: TextNode, scan: TextNoteScan): void {
   const value = text.value
   let at = 0
-  if (scan.caret && value[0] === '[') {
+  if (scan.caret && value[0] === BRACKET_OPEN) {
     scan.depth = 1
     scan.closers = []
     at = 1
   }
-  scan.caret = value.endsWith('^')
+  scan.caret = value.endsWith(NOTE_PREFIX)
   for (; at < value.length; at++) {
-    if ((scan.depth === 0 || scan.closers.length > 0) && value.startsWith('^[', at)) {
+    if ((scan.depth === 0 || scan.closers.length > 0) && value.startsWith(NOTE_OPEN, at)) {
       scan.depth = 1
       at++
     }
-    else if (scan.depth > 0 && value[at] === '[') scan.depth++
-    else if (scan.depth === 1 && value[at] === ']') scan.closers.push([text, at])
-    else if (scan.depth > 1 && value[at] === ']') scan.depth--
+    else if (scan.depth > 0 && value[at] === BRACKET_OPEN) scan.depth++
+    else if (scan.depth === 1 && value[at] === BRACKET_CLOSE) scan.closers.push([text, at])
+    else if (scan.depth > 1 && value[at] === BRACKET_CLOSE) scan.depth--
   }
 }
 
@@ -747,8 +733,8 @@ export function priorNoteOpeners(check: Check, children: readonly Node[], found:
   for (const child of children) {
     if (child.type === 'text') {
       for (let at = 0; at < child.value.length; at++) {
-        if (child.value.startsWith('^[', at)) { open.push([child, at + 1]); at++ }
-        else if (child.value[at] === ']' && open.length > 0) open.pop()
+        if (child.value.startsWith(NOTE_OPEN, at)) { open.push([child, at + 1]); at++ }
+        else if (child.value[at] === BRACKET_CLOSE && open.length > 0) open.pop()
       }
     } else if (child.type === 'inline_footnote' && earlyNoteOpeners(check, child).length > 0) {
       pushAll(found, open)
@@ -759,7 +745,7 @@ export function priorNoteOpeners(check: Check, children: readonly Node[], found:
 /** Inside a note, these caret pairs are literal text and cannot open another note. */
 export function earlyNoteOpeners(check: Check, node: Node): [TextNode, number][] {
   if (node.type !== 'inline_footnote' || !node.children.every((child) => child.type === 'text') ||
-    !node.children.some((child) => child.type === 'text' && child.value.includes('^['))) return []
+    !node.children.some((child) => child.type === 'text' && child.value.includes(NOTE_OPEN))) return []
   const open = unclosedOpeners(check, node)
   const first = open[0]
   if (first === undefined) return []
@@ -770,7 +756,7 @@ export function earlyNoteOpeners(check: Check, node: Node): [TextNode, number][]
     if (child === first[0]) break
   }
   // A completed pair before the lone opener can have reported the `[` kind in the bare round.
-  return before.includes(']') ? [] : open
+  return before.includes(BRACKET_CLOSE) ? [] : open
 }
 
 /** The flags the content of `e` is written with. */

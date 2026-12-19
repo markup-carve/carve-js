@@ -2,6 +2,7 @@
 //   node scripts/generate-writer-tables.ts
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { bracketTables } from './generate-writer-brackets.ts'
 import { wrapJson } from './wrap-literal.ts'
 
 export type DataReader = (file: string) => string
@@ -92,30 +93,55 @@ export function generateWriterRepairTables(read: DataReader): string {
   ].join('\n')
 }
 
-/** The bounded entry table and compatibility exports for the pinned table checks. */
-export function generateWriterTables(read: DataReader): string {
-  const table = JSON.parse(read('conformance/writer-escape-tables.json')) as Contexts
-  const contexts = table.contexts
-  const kinds = table.opener_kinds
-  const kind = (name: string): OpenerKind => {
-    const found = kinds.find((entry) => entry.name === name)
-    if (found === undefined) throw new Error(`missing writer opener kind ${name}`)
+/** Named lookups keep writer projections independent of catalog ordering. */
+export class WriterCatalog {
+  readonly contexts: Context[]
+  private readonly kinds: OpenerKind[]
+
+  constructor(read: DataReader) {
+    const table = JSON.parse(read('conformance/writer-escape-tables.json')) as Contexts
+    this.contexts = table.contexts
+    this.kinds = table.opener_kinds
+  }
+
+  kind(name: string): OpenerKind {
+    const found = this.kinds.find(entry => entry.name === name)
+    if (!found) throw new Error(`Missing writer opener kind ${name}`)
     return found
   }
+
+  row(kind: string, name: string): Predicate {
+    const row = this.kind(kind).predicates.find(entry => entry.parser_row === name)
+    if (!row) throw new Error(`Missing writer predicate ${kind}.${name}`)
+    return row
+  }
+
+  triggers(name: string): string[] {
+    const context = this.contexts.find(entry => entry.name === name)
+    if (!context) throw new Error(`Missing writer context ${name}`)
+    return context.triggers
+  }
+}
+
+/** The bounded entry table and compatibility exports for the pinned table checks. */
+export function generateWriterTables(read: DataReader): string {
+  const catalog = new WriterCatalog(read)
+  const contexts = catalog.contexts
   // C2-B-133: a line comment also opens after whitespace inside a line.
   const inline = firstCodes(contexts, (context) => context.group !== 'block' || context.positions.includes('after_whitespace'))
   const line = firstCodes(contexts, (context) => context.group === 'block')
   // C2-W-095: the runs that smart typography replaces where the tree holds text.
   const sources = ['smart_dash', 'smart_punctuation_run', 'smart_quote']
-    .flatMap((name) => kind(name).predicates.map((entry) => entry.opener))
+    .flatMap((name) => catalog.kind(name).predicates.map((entry) => entry.opener))
   for (const source of sources) inline[source.charCodeAt(0)] = 1
   // C2-W-093: the closer of a braced span is its mark before a closing brace.
-  const marks = [...new Set(kind('braced_opener').predicates.map((entry) => entry.opener.slice(1)))].sort()
+  const marks = [...new Set(catalog.kind('braced_opener').predicates.map((entry) => entry.opener.slice(1)))].sort()
   for (const mark of marks) inline[mark.charCodeAt(0)] = 1
   inline['}'.charCodeAt(0)] = 1
-  const ordered = kind('ordered_delimiter').predicates.map((entry) => entry.opener).join('')
+  const ordered = catalog.kind('ordered_delimiter').predicates.map((entry) => entry.opener).join('')
   return [
     ...HEADER,
+    "import type { Node } from './ast.ts'",
     "import { OPENER_KINDS_A } from './write-opener-tables-a.ts'",
     "import { OPENER_KINDS_B } from './write-opener-tables-b.ts'",
     "export { REPAIR_PROCEDURE, REPAIR_CASES, REPAIR_FALLBACK } from './write-repair-tables.ts'",
@@ -132,6 +158,7 @@ export function generateWriterTables(read: DataReader): string {
     `export const BRACED_CLOSER_MARKS = ${JSON.stringify(marks.join(''))}`,
     `export const ORDERED_DELIMITERS = ${JSON.stringify(ordered)}`,
     '',
+    ...bracketTables(read, catalog),
     '/** Parser-linked opener predicates, with escape placement, from the pinned specification. */',
     'export const OPENER_KINDS = [...OPENER_KINDS_A, ...OPENER_KINDS_B]',
     '',

@@ -4,6 +4,10 @@
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import {
+  ACROSS_OPENERS, BRACKET_OR_INVALID, CHAIN_OPENERS, BRACKET_CLOSE, CROSSING_ATOMS, LABEL_MARK, NOTE_OPEN,
+  NOTE_PREFIX, BRACKET_OPEN, isBracketMark, isBracketPrefix,
+} from './write-tables.ts'
+import {
   childNodes,
   isBreak,
   writtenInlines, type EmphasisNode,
@@ -39,7 +43,7 @@ export function unformable(node: Node, flags: number): boolean {
 
 /** Text of a simple span forest, with its potential openers. */
 export function forestText(node: TextNode, inside: boolean, escapes: Map<TextNode, number[]>): boolean {
-  if (!inside || node.value !== '[ ') return false
+  if (!inside || node.value !== BRACKET_OPEN + ' ') return false
   escapes.set(node, [0])
   return true
 }
@@ -68,7 +72,7 @@ export function forestKeyCanForm(key: string): boolean {
  * value does.
  */
 export function forestValueCanForm(value: string): boolean {
-  return !/[\0\r[\]\uD800-\uDFFF]/u.test(value)
+  return !BRACKET_OR_INVALID.test(value)
 }
 
 export function forestSpanAttrsCanForm(node: Node): boolean {
@@ -183,7 +187,7 @@ export function closerOf(w: Writer, node: Node, flags: number): string | null {
   const content = writeInlines(w, node.children as Node[], (flags & ~AT_PAIRED_END) | contentFlag(type))
   if (type === 'link') return spelled.slice(1 + content.length)
   if (PAIRED_MARKS.includes(type)) return spelled.slice(spelled.length - (spelled.length - content.length) / 2)
-  const start = type === 'inline_footnote' ? 2 : spelled.indexOf('[') + 1
+  const start = type === 'inline_footnote' ? 2 : spelled.indexOf(BRACKET_OPEN) + 1
   return start > 0 && spelled.slice(start, start + content.length) === content ? spelled.slice(start + content.length) : null
 }
 
@@ -204,9 +208,9 @@ export function textCanCross(w: Pick<Writer, 'escapes'>, node: TextNode, flags: 
       continue
     }
     const char = node.value[at]
-    if (char === '`' || char === '<' || char === '{' || char === '$' || char === ':') return true
-    if (char === '[') state.brackets++
-    else if (char === ']' && state.brackets > 0) state.brackets--
+    if (CROSSING_ATOMS.includes(char!)) return true
+    if (char === BRACKET_OPEN) state.brackets++
+    else if (char === BRACKET_CLOSE && state.brackets > 0) state.brackets--
   }
   return false
 }
@@ -237,9 +241,6 @@ export function canCrossLinkCloser(w: Pick<Writer, 'escapes'>, children: readonl
 
 // The inlines behind a node that a probe across its closing mark reads, at most.
 export const MAX_ACROSS = 16
-
-/** Whether `value` holds the opener of a construct that can run on over a closing mark: a bracket, a backtick, `<`, `{`, `$` or `:`. */
-export const ACROSS_OPENERS = '[`<{$:'
 
 export function opensAcross(value: string): boolean {
   for (const opener of ACROSS_OPENERS) if (value.includes(opener)) return true
@@ -344,7 +345,9 @@ export function escapeOpener(c: Check, es: readonly Node[], i: number, at: numbe
   }
   if (escapeAt(c, holder, shifted)) {
     const opener = holder.value[shifted]
-    if ((opener === '[' && isChainOpener(a)) || (opener === '`' && SPAN_TYPES.includes(a.type))) c.chains.push([holder, shifted, a])
+    if ((opener === BRACKET_OPEN && isChainOpener(a)) || (opener === '`' && SPAN_TYPES.includes(a.type))) {
+      c.chains.push([holder, shifted, a])
+    }
   } else if (!escapeAt(c, e, start)) c.losses.push([e, 'value'])
 }
 
@@ -357,7 +360,7 @@ export function escapeEarlyNoteCloser(c: Check, es: readonly Node[], i: number, 
   // The `[` of the opener can start the next text node of a supplied tree.
   const split = start + 1 === value.length
   const bracket = split ? es[i + 1]?.type === 'text' && (es[i + 1] as TextNode).value[0] : value[start + 1]
-  if (value[start] !== '^' || bracket !== '[' || !es.slice(i + 1).some(holdsCaretPair)) return false
+  if (value[start] !== NOTE_PREFIX || bracket !== BRACKET_OPEN || !es.slice(i + 1).some(holdsCaretPair)) return false
   if (c.notesDone.get(es[i] as TextNode)?.has(start) === true) return true
   const closer = split ? earlyNoteCloser(c, es, i + 1, 1) : earlyNoteCloser(c, es, i, start + 2)
   if (closer === null || !escapeCloserOf(c, closer)) return false
@@ -380,7 +383,7 @@ export function laterNoteClosers(c: Check, es: readonly Node[], i: number, from:
   for (let k = i; k < es.length; k++) {
     const text = es[k]!
     if (text.type !== 'text' || !es.slice(k + 1).some(holdsCaretPair)) continue
-    for (let at = text.value.indexOf('^[', k === i ? from : 0); at >= 0; at = text.value.indexOf('^[', at + 2)) {
+    for (let at = text.value.indexOf(NOTE_OPEN, k === i ? from : 0); at >= 0; at = text.value.indexOf(NOTE_OPEN, at + 2)) {
       if (isEscaped(c, text, at) || isEscaped(c, text, at + 1)) continue
       const closer = earlyNoteCloser(c, es, k, at + 2)
       if (closer === null || !escapeCloserOf(c, closer)) continue
@@ -405,8 +408,8 @@ export function earlyNoteCloser(c: Check, es: readonly Node[], i: number, from: 
 export function unpairedCloser(c: Check, text: TextNode, from: number, open: { depth: number }): number {
   for (let at = from; at < text.value.length; at++) {
     const char = text.value[at]
-    if ((char !== '[' && char !== ']') || isEscaped(c, text, at)) continue
-    if (char === '[') open.depth++
+    if (!isBracketMark(char) || isEscaped(c, text, at)) continue
+    if (char === BRACKET_OPEN) open.depth++
     else if (open.depth-- === 0) return at
   }
   return -1
@@ -429,14 +432,14 @@ export function holdsCaretPair(node: Node): boolean {
  */
 export function isChainOpener(a: Node): boolean {
   if (a.type === 'footnote_ref') return true
-  if (a.type !== 'link' && a.type !== 'image' && a.type !== 'span' && a.type !== 'inline_footnote') return false
+  if (!CHAIN_OPENERS.has(a.type)) return false
   return !('key' in a && a.key !== undefined)
 }
 
 /** Whether the content of `node`, its text or the alternative text of an image, holds `]`, which may close a bracket of it. */
 export function holdsCloser(node: Node): boolean {
-  if (node.type === 'image' && node.alt?.includes(']') === true) return true
-  return childNodes(node).some((child) => (child.type === 'text' ? child.value.includes(']') : holdsCloser(child)))
+  if (node.type === 'image' && node.alt?.includes(BRACKET_CLOSE) === true) return true
+  return childNodes(node).some((child) => (child.type === 'text' ? child.value.includes(BRACKET_CLOSE) : holdsCloser(child)))
 }
 
 /**
@@ -452,20 +455,20 @@ export function escapeBrackets(c: Check, node: TextNode, at: number, a: Node): v
   const value = node.value
   const [start, end] = bracketRun(value, at)
   // The closer stands in this text: one in a later node, such as a code span, can be taken from it by another construct.
-  if (!value.includes(']', end)) return
+  if (!value.includes(BRACKET_CLOSE, end)) return
   if (a.type === 'footnote_ref') return escapeLabels(c, node, at, end)
   // Only a bracket with the sigil of this one opens the same construct, and a bare `[^` opens no bracket pair (C2-I-087).
   // A `]` of the content pairs with a bracket the round escapes, and the freed `]` takes the next bracket (carve#6681).
   if (holdsCloser(a)) return
   const sigil = sigilOf(value, at)
-  const opens = (k: number): boolean => sigilOf(value, k) === sigil && (sigil === '^' || value[k + 1] !== '^')
+  const opens = (k: number): boolean => sigilOf(value, k) === sigil && (sigil === NOTE_PREFIX || value[k + 1] !== LABEL_MARK)
   for (let k = at - 1; k >= start; k--) {
-    if (value[k] !== '[') continue
+    if (value[k] !== BRACKET_OPEN) continue
     if (!opens(k)) break
     escapeAt(c, node, k)
   }
   for (let k = at + 1; k < end; k++) {
-    if (value[k] !== '[') continue
+    if (value[k] !== BRACKET_OPEN) continue
     if (!opens(k)) return
     escapeAt(c, node, k)
   }
@@ -474,12 +477,12 @@ export function escapeBrackets(c: Check, node: TextNode, at: number, a: Node): v
 /** The image or footnote sigil glued before the bracket at `at`, or none. */
 export function sigilOf(value: string, at: number): string {
   const before = value[at - 1]
-  return before === '!' || before === '^' ? before : ''
+  return isBracketPrefix(before) ? before : ''
 }
 
 /** The start and the end of the run of brackets around `at`, each with an image or footnote sigil at most. */
 export function bracketRun(value: string, at: number): [number, number] {
-  const inRun = (k: number): boolean => value[k] === '[' || ((value[k] === '!' || value[k] === '^') && value[k + 1] === '[')
+  const inRun = (k: number): boolean => value[k] === BRACKET_OPEN || (isBracketPrefix(value[k]) && value[k + 1] === BRACKET_OPEN)
   let start = at
   while (start > 0 && inRun(start - 1)) start--
   let end = at + 1
@@ -491,8 +494,8 @@ export function bracketRun(value: string, at: number): [number, number] {
 export function escapeLabels(c: Check, node: TextNode, at: number, end: number): void {
   const value = node.value
   for (let k = at + 1; k < end; k++) {
-    if (value[k] !== '[') continue
-    if (value[k + 1] !== '^' || k + 2 >= end) return
+    if (value[k] !== BRACKET_OPEN) continue
+    if (value[k + 1] !== LABEL_MARK || k + 2 >= end) return
     escapeAt(c, node, k)
   }
 }

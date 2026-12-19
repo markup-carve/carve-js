@@ -1,4 +1,5 @@
 // Map written paragraph content to readback block openers.
+import { BRACKET_OPEN } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import {
   childNodes, captionOf, isBreak, isInlineParent, type CellParagraphNode, type CitationDefinitionNode,
@@ -222,7 +223,7 @@ function reportUnheldNodes(c: Check, map: WrittenMap, lines: readonly [number, n
     }
     const [text, offset] = opener
     // In Stage B, a nested construct on literal bracket content reports its kind; a case-five repair alone does not.
-    if (!c.stageB && text.node.value[offset] === '[' && BRACKETED.has(text.owner.type)) continue
+    if (!c.stageB && text.node.value[offset] === BRACKET_OPEN && BRACKETED.has(text.owner.type)) continue
     const place = constructEscape(c, text.owner, text.node, offset)
     if (place !== undefined) c.constructs.add(place)
   }
@@ -402,7 +403,7 @@ function opensOn(c: Check, starts: Starts, line: number, first: number): boolean
   // Every later colon fence takes its escape in this round, so a line below the first div is a line of that div.
   const belowDiv = starts.firstDiv > first && line > starts.firstDiv
   if (start.container <= first && !belowDiv) return false
-  return c.w.lines[line]?.[start.column] !== '['
+  return c.w.lines[line]?.[start.column] !== BRACKET_OPEN
 }
 
 /**

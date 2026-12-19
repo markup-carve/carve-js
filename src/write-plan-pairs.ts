@@ -2,6 +2,7 @@
 // C2-I-047 to C2-I-061) over the written units, with no parse. A pair is wanted when both of its
 // marks are the marks of one node of the tree; every other pair, and a wanted mark left unpaired,
 // leaves the leaf undecided.
+import { BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, JOINING_OR_BRACE } from './write-tables.ts'
 import type { Node } from './ast.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
 import { isBoundarySpace, isJoining, isWordCharacter, NO_CHARACTER } from './unicode.ts'
@@ -11,8 +12,6 @@ const BRACE_OPEN = 123
 const BRACE_CLOSE = 125
 const SLASH = 47
 const STAR = 42
-const BRACKET_OPEN = 91
-const BRACKET_CLOSE = 93
 const MARKS = '*+,-/=^_~'
 const MARK_INDEX = new Int8Array(128).fill(-1)
 for (let index = 0; index < MARKS.length; index++) MARK_INDEX[MARKS.charCodeAt(index)] = index
@@ -31,8 +30,6 @@ const LEAVE = 4
 const CAN_OPEN = 1
 const CAN_CLOSE = 2
 const BETWEEN_WORDS = 4
-
-const BRACKET_OPEN_CODE = 91
 
 interface Token {
   kind: number
@@ -169,11 +166,11 @@ function isPlain(leaf: Leaf, escaped: Uint8Array, at: number): boolean {
 function bracketToken(tokens: Token[], leaf: Leaf, at: number): boolean {
   const kind = leaf.kinds[at]
   const code = leaf.codes[at]
-  if (kind === OPEN && code === BRACKET_OPEN) {
+  if (kind === OPEN && code === BRACKET_OPEN_CODE) {
     addToken(tokens, ENTER, at, at + 1, -1, 0)
     return true
   }
-  if (kind === CLOSE && code === BRACKET_CLOSE) {
+  if (kind === CLOSE && code === BRACKET_CLOSE_CODE) {
     addToken(tokens, LEAVE, at, at + 1, -1, 0)
     return true
   }
@@ -419,9 +416,6 @@ function formedNodes(leaf: Leaf, tokens: readonly Token[]): Set<Node> | null {
   return formed
 }
 
-// C2-W-125: the characters before a mark that the repair escapes before it gives a node its other spelling.
-const JOINING = '\\!^$`{'
-
 /** The unit of the closing mark of `owner` behind `at`. */
 function closerOf(leaf: Leaf, at: number, owner: Node): number {
   for (let unit = at + 1; unit < leaf.codes.length; unit++) if (leaf.kinds[unit] === CLOSE && leaf.owners[unit] === owner) return unit
@@ -438,7 +432,7 @@ function respell(leaf: Leaf, at: number, owner: Node): void {
   if ((owner.type !== 'emphasis' && owner.type !== 'strong') || close < 0) return undecide(leaf, 'mark of the tree does not pair')
   const before = at > 0 && leaf.kinds[at - 1] === TEXT ? String.fromCharCode(leaf.codes[at - 1]!) : ''
   const intrinsic = (flanking(leaf, at) & CAN_OPEN) === 0 || (flanking(leaf, close) & CAN_CLOSE) === 0
-  if (!intrinsic || (before !== '' && JOINING.includes(before))) return undecide(leaf, 'mark of the tree does not pair')
+  if (!intrinsic || (before !== '' && JOINING_OR_BRACE.includes(before))) return undecide(leaf, 'mark of the tree does not pair')
   leaf.respell.push(owner)
 }
 
@@ -484,7 +478,7 @@ function beyondCap(leaf: Leaf, tokens: readonly Token[], s: Stack): boolean {
   let brackets = 0
   for (let at = 0; at < leaf.codes.length; at++) {
     if (leaf.kinds[at] === TEXT && leaf.codes[at] === BRACKET_OPEN_CODE) brackets = Math.max(brackets, ++open)
-    else if (leaf.kinds[at] === TEXT && leaf.codes[at] === BRACKET_CLOSE && open > 0) open--
+    else if (leaf.kinds[at] === TEXT && leaf.codes[at] === BRACKET_CLOSE_CODE && open > 0) open--
     if (open > 0) inside[at] = 1
   }
   let stuck = 0

@@ -2,6 +2,7 @@
 // or an interrupter. A rule gives the unit that takes the backslash (C2-W-090), no escape, or no
 // decision. The first line of a paragraph and its later lines have rules of their own, and so do
 // lines inside an item, a description or a footnote body (C2-B-015) and inside a quote.
+import { BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE } from './write-tables.ts'
 import { charsText } from './arrays.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { isImageOnly } from './image-line.ts'
@@ -338,7 +339,7 @@ const OTHER_RULES: ReadonlyMap<number, LineRule> = new Map<number, LineRule>([
   [37, percent],
   [SPACE, () => UNDECIDED],
   [TAB, () => UNDECIDED],
-  [91, bracketLine],
+  [BRACKET_OPEN_CODE, bracketLine],
   [123, braceLine],
   [94, caption],
 ])
@@ -485,7 +486,7 @@ function isBracedOpener(value: number): boolean {
 
 function definitionShape(leaf: Leaf, at: number): boolean {
   for (let unit = at; unit < leaf.codes.length && leaf.codes[unit] !== LF; unit++) {
-    if (leaf.codes[unit] === 93 && code(leaf, unit + 1) === 58) return true
+    if (leaf.codes[unit] === BRACKET_CLOSE_CODE && code(leaf, unit + 1) === 58) return true
   }
   return false
 }
@@ -508,7 +509,7 @@ function bracketLine(leaf: Leaf, at: number, place: LeafPlace, first: boolean): 
 
 /** C2-B-084, C2-B-081: on the first line outside every container, `*[` opens an abbreviation where its shape matches. */
 function starLine(leaf: Leaf, at: number, place: LeafPlace): number {
-  if (code(leaf, at + 1) !== 91 || place.nested) return bullet(leaf, at)
+  if (code(leaf, at + 1) !== BRACKET_OPEN_CODE || place.nested) return bullet(leaf, at)
   // The opener of a strong is written as the `*`, so its bracket takes the backslash (C2-W-005).
   const mark = leaf.kinds[at] !== TEXT
   // The bracket of a shortcut reference is no text and takes none.
@@ -520,7 +521,7 @@ function starLine(leaf: Leaf, at: number, place: LeafPlace): number {
 
 /** C2-B-046: a task box stands directly after the marker, so only the first line of the first block of an item has one. */
 function taskBoxLine(leaf: Leaf, at: number, item: 'plain' | 'task'): number {
-  if (code(leaf, at + 2) !== 93) return NO_ESCAPE
+  if (code(leaf, at + 2) !== BRACKET_CLOSE_CODE) return NO_ESCAPE
   if (item === 'task') return UNDECIDED
   const shape = lineShape(leaf, at)
   return taskBoxEnd(shape, 0, shape.length) >= 0 ? at : NO_ESCAPE
@@ -627,7 +628,7 @@ function cappedLineEscape(leaf: Leaf, at: number, place: LeafPlace): number | nu
     return !place.inQuote && leaf.kinds[at] === TEXT ? at : UNDECIDED
   }
   // A later escaped fence can expose a task or parenthesized list marker below the cap.
-  if (value === 42 && code(leaf, at + 1) === 91 || value >= 48 && value <= 57 && code(leaf, at + 1) === 41) {
+  if (value === 42 && code(leaf, at + 1) === BRACKET_OPEN_CODE || value >= 48 && value <= 57 && code(leaf, at + 1) === 41) {
     return UNDECIDED
   }
   if (opensContainer(leaf, at)) return NO_ESCAPE

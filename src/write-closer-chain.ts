@@ -1,5 +1,6 @@
 // C2-W-088: the chains of braced closers and openers that one repeated round of the kind rescue escapes
 // (carve#8014, carve#8023, carve-js#6499).
+import { BRACKET_CLOSE } from './write-tables.ts'
 import { childNodes, forEachSlot, type DocumentNode, type Node, type TextNode } from './ast.ts'
 import { CLOSING_MARKS } from './write-closing-marks.ts'
 import type { Check } from './write-check-state.ts'
@@ -13,7 +14,7 @@ type OwnerChains = Map<Node, Map<string, TextChains>>
 
 const OPEN_BRACE = 0x7b
 const CLOSE_BRACE = 0x7d
-const BRACED_MARKS: ReadonlySet<string> = new Set([...CLOSING_MARKS.values()].filter((mark) => mark !== ']'))
+const BRACED_MARKS: ReadonlySet<string> = new Set([...CLOSING_MARKS.values()].filter((mark) => mark !== BRACKET_CLOSE))
 const ENCODER = new TextEncoder()
 
 /**
