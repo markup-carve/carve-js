@@ -9,6 +9,8 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-18
+
 ### Fixes
 
 - GFM import keeps indented paragraph text, footnote calls, and renamed table notes in order (#6615, #6616, #6617).
@@ -953,7 +955,8 @@ references and external fragment links need manual review. See the
 - Two touching backtick runs, such as adjacent code spans, are separated by an empty comment `{%  %}` (#1818, #1833) in the Carve writer and the HTML importer, instead of merging into one span.
 - The Markdown importer ends a fence in a list item where the item ends (#1823), measures a fence's indent from its item's content column (#1825), and writes a fence on an item's first line as code without converting its body (#1836).
 
-[Unreleased]: https://github.com/markup-carve/carve-js/compare/0.2.0...HEAD
+[Unreleased]: https://github.com/markup-carve/carve-js/compare/0.2.3...HEAD
+[0.2.3]: https://github.com/markup-carve/carve-js/compare/0.2.2...0.2.3
 [0.2.0]: https://github.com/markup-carve/carve-js/compare/0.1.17...0.2.0
 [0.1.17]: https://github.com/markup-carve/carve-js/compare/0.1.16...0.1.17
 [0.1.16]: https://github.com/markup-carve/carve-js/compare/0.1.15...0.1.16
