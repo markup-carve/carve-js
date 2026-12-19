@@ -1,6 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
+import { Ajv2020 } from 'ajv/dist/2020.js'
+import { isRecord } from '../../src/ast.ts'
 import type { DocumentNode, ExtensionDefinition, WriteOptions } from '../../src/index.ts'
 import { extensionsValue } from '../../src/options.ts'
 import * as standard from '../../public/extensions.ts'
@@ -70,6 +72,51 @@ export function extensionsFor(registry: ReturnType<typeof presets>, settings?: S
   })
 }
 
+const settings = {
+  type: 'object',
+  properties: {
+    extensions: { type: 'array', items: { type: 'string' } },
+    normalize: { type: 'boolean' }, alignTables: { type: 'boolean' },
+  },
+}
+const expected = { type: 'object', properties: { carve: { type: 'string' } } }
+const common = { id: { type: 'string', minLength: 1 }, options: settings, input: { type: 'string' }, expected }
+const validator = new Ajv2020()
+
+// Validate the envelope we consume. The public writer itself checks trees and sidecars,
+// including the negative fixtures, so don't filter invalid layouts out of the denominator.
+const entries = validator.compile<Entry[]>({
+  type: 'array', items: {
+    type: 'object', required: ['id', 'expected'],
+    properties: {
+      ...common,
+      kind: { enum: ['write', 'render', 'lint', 'include', 'parse', 'layout', 'position', 'diff', 'patch', 'fingerprint',
+        'export', 'view', 'source-patch', 'reversible-patch', 'format', 'import', 'cli', 'tree', 'migrate'] },
+      files: { type: 'object' }, tree: { type: 'object' }, layout: { type: 'object' },
+      inputBytes: { type: 'string', pattern: '^[a-fA-F0-9]{2}( [a-fA-F0-9]{2})*$' },
+    },
+  },
+})
+const frozen = validator.compile<FrozenRow>({
+  type: 'object', required: ['id', 'kind'],
+  properties: { ...common, kind: { enum: ['format', 'export', 'import'] } },
+})
+
+export function frozenRow(line: string): FrozenRow {
+  const row = JSON.parse(line) as object
+  if (!frozen(row)) throw new Error(validator.errorsText(frozen.errors))
+  if (row.kind === 'import' ? typeof row.expected?.carve !== 'string' : typeof row.input !== 'string') {
+    throw new Error(`Missing frozen source for ${row.id}`)
+  }
+  return row
+}
+
+export function conformanceRows(data: string, key: 'cases' | 'examples'): Entry[] {
+  const pack = JSON.parse(data) as object
+  if (!isRecord(pack) || !entries(pack[key])) throw new Error(`Invalid ${key}: ${validator.errorsText(entries.errors)}`)
+  return pack[key]
+}
+
 function* sourceSamples(group: string, row: SourceRow): Generator<Sample> {
   const { id, kind, options, input } = row
   if (kind === 'format' && row.expected.refusal && options) {
@@ -105,11 +152,10 @@ function* sweep(): Generator<Sample> {
   const path = join(DATA, '../spec/tests/sweep-corpus/corpus.jsonl.gz')
   const rows = gunzipSync(readFileSync(path)).toString().trimEnd().split('\n')
   for (const line of rows) {
-    const row = JSON.parse(line) as FrozenRow
+    const row = frozenRow(line)
     const { kind, id, options } = row
     // Foreign input belongs to the importer. Feed the frozen Carve result to both writers.
     const source = row.kind === 'import' ? row.expected.carve : row.input
-    if (typeof source !== 'string') throw new Error(`Missing frozen source for ${id}`)
     const group = kind === 'import' ? 'Frozen import results' : kind === 'export' ? 'Frozen export sources' : 'Frozen format'
     yield { group, id, input: source, ...kind === 'format' && options && { options } }
   }
@@ -134,8 +180,8 @@ function* fuzz(rows: Entry[]): Generator<Sample> {
 
 export function* samples(): Generator<Sample> {
   const read = (file: string): string => readFileSync(join(DATA, 'conformance', file), 'utf8')
-  const { cases } = JSON.parse(read('clause-cases.json')) as { cases: Entry[] }
-  const { examples } = JSON.parse(read('examples.json')) as { examples: Entry[] }
+  const cases = conformanceRows(read('clause-cases.json'), 'cases')
+  const examples = conformanceRows(read('examples.json'), 'examples')
   yield* conformance('Clauses', cases)
   yield* conformance('Examples', examples)
   yield* fuzz([...examples, ...cases])

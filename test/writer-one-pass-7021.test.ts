@@ -7,6 +7,7 @@ import * as opener from '../src/opener.ts'
 import * as lines from '../src/lines.ts'
 import * as core from '../src/core-read.ts'
 import * as reader from '../src/write-readback.ts'
+import { frozenRow, conformanceRows } from '../scripts/one-pass/inputs.ts'
 import { onePass } from '../scripts/one-pass/writer.ts'
 
 afterEach(() => { vi.restoreAllMocks() })
@@ -65,6 +66,21 @@ describe('carve#7021 direct escape experiment', () => {
     const input = '\\{a='.repeat(8000) + '`x`}\n'
     const tree = api.parse(input)
     expect(onePass(tree)).toContain('`x`')
+  })
+
+  it.each([
+    '![a\n' + '^\ta\n'.repeat(2000) + 'b](url)\n',
+    '![a' + '\\</#'.repeat(2000) + '](u)\n',
+    '![a' + '[]('.repeat(2000) + '](u)\n',
+  ])('spells multiline and overlapping alt content without retrying ($#)', input => {
+    const tree = api.parse(input)
+    expect(api.treesEqual(tree, api.parse(onePass(tree)))).toBe(true)
+  })
+
+  it('rejects unsupported kinds and malformed measurement sources', () => {
+    expect(() => frozenRow('{"kind":"future","input":"a","id":"x"}')).toThrow()
+    expect(() => frozenRow('{"kind":"import","id":"x"}')).toThrow()
+    expect(() => conformanceRows('{"cases":[{"id":"x","input":42,"expected":{}}]}', 'cases')).toThrow()
   })
 
   it('protects table title ticks before spelling a row', () => {

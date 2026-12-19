@@ -272,10 +272,17 @@ class Decisions {
     }
   }
 
+  private startsLine(at: number, caption: boolean): boolean {
+    if (at === 0) return !caption
+    const leaf = this.leaf
+    // An atom owns its internal lines. Its own speller protects them.
+    return leaf.codes[at - 1] === LF && !(leaf.kinds[at] === ATOM && leaf.owners[at] === leaf.owners[at - 1])
+  }
+
   run(place: LeafPlace | undefined, caption: boolean): void {
     const leaf = this.leaf
     for (let at = 0; at < leaf.codes.length; at++) {
-      if (place && !leaf.inTitle && ((at === 0 && !caption) || leaf.codes[at - 1] === LF)) this.line(at, place)
+      if (place && !leaf.inTitle && this.startsLine(at, caption)) this.line(at, place)
       switch (leaf.kinds[at]!) {
         case OPEN: this.enter(at); break
         case CLOSE: this.leave(at); break

@@ -23,7 +23,7 @@ export function imageNode(w: ReadbackWriter & RepairWriter & Pick<Writer, 'forms
   if (raw !== null) return `!${raw}`
   const pipes = (flags & IN_CELL) !== 0
   if (node.key === undefined && /[\r\n]/u.test(node.tooltip ?? '')) lose(w, node, 'tooltip')
-  const alt = w.directSpelling ? altSource(node.alt ?? '') : collapsedAlt(node, imageAlt(node, w.bareAlts))
+  const alt = w.directSpelling ? directAlt(node.alt ?? '') : collapsedAlt(node, imageAlt(node, w.bareAlts))
   return `![${pipes ? escapePipes(alt) : protectAltLines(alt)}]${target(node, node.src, pipes, (flags & TICKED_CELL) !== 0)}`
 }
 
@@ -163,6 +163,31 @@ export function altSource(alt: string, bare = false, swap = true, every = false)
   const raw = rawAtoms(alt, lone)
   if (every) everyBracket(alt, raw, lone)
   else if (!bare) unpartnered(alt, raw, lone, swap)
+  return escapeAlt(alt, lone)
+}
+
+/** The experiment quotes raw openers locally. Repeated failed starts must never scan the same suffix. */
+function directAlt(alt: string): string {
+  const lone = new Set<number>()
+  const open: number[] = []
+  for (let at = 0; at < alt.length; at++) {
+    const char = alt[at]
+    if (char === BRACKET_OPEN) open.push(at)
+    else if (char === BRACKET_CLOSE) {
+      const start = open.pop()
+      if (start === undefined) lone.add(at)
+      else if (alt[start + 1] === LABEL_MARK || alt[at + 1] === TAIL_OPEN) {
+        lone.add(start)
+        lone.add(at)
+      }
+    } else if (char === CODE_MARK || char === ANGLE_OPEN ||
+      (char === OPEN_BRACE && (alt[at + 1] === EDITORIAL_MARK || alt[at + 1] === COMMENT_MARK))) lone.add(at)
+  }
+  for (const at of open) lone.add(at)
+  return escapeAlt(alt, lone)
+}
+
+function escapeAlt(alt: string, lone: Set<number>): string {
   altListMarkers(alt, lone)
   let out = ''
   for (let at = 0; at < alt.length; at++) {
