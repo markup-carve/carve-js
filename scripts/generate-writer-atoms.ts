@@ -1,6 +1,6 @@
 // Project writer-only positions and the parser rows shared by the inline and table scans.
 import { isDeepStrictEqual } from 'node:util'
-import type { Node } from '../src/ast.ts'
+import type { Inline } from '../src/ast-nodes.ts'
 import { NODE_TYPES } from '../src/package-info.ts'
 import { codesOf } from './generate-inline.ts'
 import type { DataReader, WriterCatalog } from './generate-writer-tables.ts'
@@ -36,7 +36,7 @@ export interface Positions {
   }
   ownership: {
     hyphen_offset_when_second_starts_tree_dash: number
-    code_run_edges: { starts_with_run: Node['type'][], ends_with_run: Node['type'][], end_requires_no_attributes: boolean }
+    code_run_edges: { starts_with_run: Inline['type'][], ends_with_run: Inline['type'][], end_requires_no_attributes: boolean }
   }
   probes: {
     edge: { quote_retry_neighbors: string[], braced_dash_offset: number, defer_in_group_after_name: string }
@@ -59,6 +59,16 @@ function hasEntries(values: readonly string[]): boolean {
   return Array.isArray(values) && values.length > 0 && values.every(value => typeof value === 'string' && value.length > 0)
 }
 
+function checkClass(entries: string[]): void {
+  if (!hasEntries(entries)) throw new Error('Incomplete writer position lists')
+  for (const entry of entries) {
+    if (entry.length === 1) code(entry)
+    else if (entry.length !== 3 || entry[1] !== '-' || code(entry[0]) > code(entry[2])) {
+      throw new Error('Invalid ASCII character range ' + entry)
+    }
+  }
+}
+
 function checkEdges(edges: Positions['ownership']['code_run_edges']): void {
   if (typeof edges.end_requires_no_attributes !== 'boolean') throw new Error('Missing code run attribute guard')
   for (const types of [edges.starts_with_run, edges.ends_with_run]) {
@@ -79,10 +89,12 @@ export function readPositions(read: DataReader): Positions {
   const marks = [spelling.snippet_sigil, spelling.heading_mark, spelling.output_quote, spelling.qualified_name_separator,
     spelling.email_label_separator, probes.edge.defer_in_group_after_name]
   for (const mark of marks) code(mark)
-  const lists = [spelling.snippet_name_first, spelling.snippet_name_rest_extra, spelling.label_padding_before?.reference,
-    spelling.label_padding_before?.definition,
+  checkClass(spelling.snippet_name_first)
+  checkClass(spelling.snippet_name_rest_extra)
+  const lists = [spelling.label_padding_before?.reference, spelling.label_padding_before?.definition,
     probes.edge.quote_retry_neighbors, probes.brace.key_rest_extra]
   if (!lists.every(hasEntries)) throw new Error('Incomplete writer position lists')
+  for (const mark of lists.flat()) code(mark)
   const offsets = [ownership.hyphen_offset_when_second_starts_tree_dash, probes.edge.braced_dash_offset]
   if (!offsets.every(offset => Number.isSafeInteger(offset) && offset >= 0)) throw new Error('Invalid writer position offset')
   return positions
@@ -110,7 +122,7 @@ function codeTables(catalog: WriterCatalog, edges: Positions['ownership']['code_
   const prefix = (name: string) => catalog.row('inline_atom_prefix', name).opener
   const slash = catalog.row('inline_run', 'backslash_escape').opener
   const guard = edges.end_requires_no_attributes ? 'node.attrs === undefined && ' : ''
-  const types = (name: string, kinds: Node['type'][]) =>
+  const types = (name: string, kinds: Inline['type'][]) =>
     `export const ${name}: ReadonlySet<Node['type']> = new Set(${JSON.stringify(kinds)})`
   if (prefix('literal_text_span') !== catalog.row('bracket_opener', 'image').opener[0] + tick ||
     prefix('math_inline') !== catalog.triggers('math_prefix')[0] + tick) throw new Error('Inconsistent glued code prefixes')
@@ -190,6 +202,7 @@ function codeTest(name: string, chars: string[]): string[] {
 
 // A parser class may spell the same alphabet with ranges, singletons or a mix.
 function characters(entries: string[]): string[] {
+  checkClass(entries)
   return [...new Set(codesOf(entries))].sort((a, b) => a - b).map(unit => String.fromCharCode(unit))
 }
 

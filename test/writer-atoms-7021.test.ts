@@ -142,6 +142,32 @@ describe('C2-W-125 writer position data', () => {
     expect(() => change('dash')).toThrow('Inconsistent smart punctuation source')
   })
 
+  it('distinguishes character ranges from single-unit retry neighbors', () => {
+    const change = (field: 'range' | 'neighbor') => project('writer-repairs.json', data => {
+      const copy = JSON.parse(data) as { positions: Positions }
+      if (field === 'range') copy.positions.spelling.snippet_name_first = ['Z-A']
+      else copy.positions.probes.edge.quote_retry_neighbors = ['--']
+      return JSON.stringify(copy)
+    })
+    expect(() => change('range')).toThrow('Invalid ASCII character range')
+    expect(() => change('neighbor')).toThrow('Expected one ASCII mark')
+  })
+
+  it('rejects a conflicting hyphen stride or escape offset', () => {
+    const change = (field: 'opener' | 'offset') => project('conformance/writer-escape-tables.json', data => {
+      type Predicate = { parser_row: string, opener: string, escape_offset: number }
+      const copy = JSON.parse(data) as { opener_kinds: { predicates: Predicate[] }[] }
+      for (const row of copy.opener_kinds.flatMap(entry => entry.predicates)) {
+        if (row.parser_row !== 'hyphen_run') continue
+        if (field === 'opener') row.opener = '---'
+        else row.escape_offset = 0
+      }
+      return JSON.stringify(copy)
+    })
+    expect(() => change('opener')).toThrow('Inconsistent hyphen run')
+    expect(() => change('offset')).toThrow('Inconsistent dash placement')
+  })
+
   it('rejects a conflicting smart source', () => {
     expect(() => project('smart-punctuation.json', data => data.replace('"!="', '"!?"')))
       .toThrow('Inconsistent smart punctuation source')

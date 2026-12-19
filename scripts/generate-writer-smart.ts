@@ -12,7 +12,6 @@ type Run = (Source & { replaced: true }) | { source: string, replaced: false }
 
 interface SmartData {
   quotes: (Source & { glyph: string })[]
-  dashes: Source[]
   runs: Run[]
 }
 
@@ -37,17 +36,32 @@ function checkSources(catalog: WriterCatalog, family: 'smart_punctuation_run' | 
   }
 }
 
+/** C2-W-099: escape the second unit, then advance by the full minimum run. */
+function checkDashPlacement(catalog: WriterCatalog, min: number): void {
+  const dash = catalog.row('hyphen_run', 'hyphen_run')
+  const en = catalog.row('smart_dash', 'en_dash')
+  const em = catalog.row('smart_dash', 'em_dash')
+  const mark = dash.escape_target
+  if (min !== 2 || dash.value !== min || mark.length !== 1 || dash.opener !== mark.repeat(min) ||
+    en.opener !== dash.opener || em.opener !== en.opener + mark) throw new Error('Inconsistent hyphen run')
+  for (const row of [dash, en, em]) {
+    if (row.escape_target !== mark || row.escape_offset !== min - 1) throw new Error('Inconsistent dash placement')
+  }
+}
+
 function readSmart(read: DataReader, catalog: WriterCatalog): SmartData {
   const data = JSON.parse(read('smart-punctuation.json')) as {
     quotes: SmartData['quotes']
     dashes: Source[]
+    hyphen_run: { min: number }
     runs: InputRun[]
   }
   const runs = data.runs.map(readRun)
   checkSources(catalog, 'smart_punctuation_run', runs.filter(row => row.replaced))
   checkSources(catalog, 'smart_quote', data.quotes)
   checkSources(catalog, 'smart_dash', data.dashes)
-  return { quotes: data.quotes, dashes: data.dashes, runs }
+  checkDashPlacement(catalog, data.hyphen_run.min)
+  return { quotes: data.quotes, runs }
 }
 
 function quoteTables(data: SmartData, positions: Positions): string[] {
