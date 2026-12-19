@@ -1,10 +1,10 @@
 // Contract 2.2: lists. `+` lines, tightness, marker columns, marker spellings and task boundaries.
 import { ancestor, isContainer, isInside, quotesOf } from '../blocks.ts'
 import { change, type Context, note, noteRange, type Visit } from '../context.ts'
-import { type Node01, orderedLists02 } from '../engines.ts'
+import { type Node01, orderedLists02, type Pos } from '../engines.ts'
 import { indentOf, isBlank, lineEnd, lineStart, lineText } from '../source.ts'
 import { quotePrefix } from './blank-lines.ts'
-import { refusedCloserRun } from './fences.ts'
+import { attachedFenceEnd } from './fences.ts'
 import {
   attributeLinesAbove,
   bodyOffset,
@@ -60,8 +60,7 @@ function plusInBody(ctx: Context, column: number, visit: Visit, line: number): v
     ctx,
     id,
     first,
-    // U-049 closes such a block on its own last line, so the line where 0.1 ended it stays outside.
-    refusedCloserRun(ctx, child) > 0 ? lastLine(child.pos!) : child.pos!.endLine,
+    attachedFenceEnd(ctx, visit, column, keep),
     column - bodyOffset(lineText(ctx.lines, first), depth),
     message,
     depth
@@ -196,9 +195,23 @@ function emptyFirst(ctx: Context, host: Visit, from: number, text: string): void
   change(ctx, 'U-017', lineStart(ctx.lines, line + 1), lineStart(ctx.lines, line + 1), `${marks}\n`, message)
 }
 
+/** Move a flush-left caption and its continuation together, preserving their relative indentation. */
+function indentQuoteCaption(ctx: Context, pos: Pos, column: number): void {
+  const first = pos.startLine + 1
+  const missing = column - indentOf(lineText(ctx.lines, first))
+  indentLines(ctx, 'U-017', first, lastLine(pos), missing, 'quote caption moved to the item content column')
+}
+
+/** C2-B-244: moving a whole column-zero quote leaves no continuation lines to reindent. Its caption stays in the item. */
+function singleLineQuote(first: Node01): boolean {
+  const quote = first.type === 'figure' ? first.target : first
+  if (typeof quote === 'string') return false
+  return quote?.type === 'block_quote' && quote.pos?.startColumn === 1 && quote.pos.startLine === quote.pos.endLine
+}
+
 /**
  * U-017: an item may start with any block on its marker line (C2-B-057), so the `+` after the
- * marker goes. A paragraph joins the marker line from any column; another block only from the
+ * marker goes. A paragraph joins from any column, a single-line quote also from column zero. Other blocks join from the
  * content column, where its later lines already stand.
  */
 function plusFirst(ctx: Context, visit: Visit): void {
@@ -214,7 +227,10 @@ function plusFirst(ctx: Context, visit: Visit): void {
   }
   if (first.pos === undefined || first.pos.startLine !== line + 1) return
   const column = markerEnd + 1 - lineStart(ctx.lines, line)
-  if (first.type !== 'paragraph' && first.pos.startColumn - 1 !== column) return
+  if (first.type !== 'paragraph' && first.pos.startColumn - 1 !== column) {
+    if (!singleLineQuote(first)) return
+    if (first.type === 'figure') indentQuoteCaption(ctx, first.pos, column)
+  }
   change(
     ctx,
     'U-017',

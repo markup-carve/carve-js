@@ -1,3 +1,4 @@
+import { noteBoundaries } from './note-boundaries.ts'
 import { type Context, type Rule } from '../context.ts'
 import { attributeLinkQuotes } from './attribute-link-quotes.ts'
 import { attributeLines, openers } from './attributes.ts'
@@ -10,7 +11,7 @@ import {
 import {
   abbreviationContinuation, definitions, definitionsAtTop, definitionsKept, definitionsKeptAfter, definitionsNested
 } from './definitions.ts'
-import { escapes } from './escapes.ts'
+import { escapes, literalEscapes } from './escapes.ts'
 import { extensionSuffixes } from './extension-suffix.ts'
 import { fences } from './fences.ts'
 import { inline, inlineBraced, unclosedRuns } from './inline.ts'
@@ -78,6 +79,8 @@ export const LATE_VARIANTS: readonly (readonly Rule[])[] = [
   [...RULES.map((rule) => rule === definitions ? definitionsKeptAfter : rule), ...LATE_RULES],
   REPAIRS,
   [...RULES, ...LATE_RULES, termDescriptionMarks],
+  [...RULES.filter((rule) => rule !== definitions), noteBoundaries],
+  [literalEscapes, ...RULES, ...LATE_RULES],
 ]
 
 /** The repairs variant, which a fused comment block opener tries first. */

@@ -5,16 +5,20 @@ import { createRequire } from 'node:module'
 import { readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parse, treesEqual, write } from '../src/index.ts'
-import { gitDocument, mergeTree } from '../src/tree-merge.ts'
+import { gitDocument, mergeGitDocuments } from '../src/tree-merge.ts'
 import { diffTree, type PatchOperation } from '../src/tree-patch.ts'
 
 const usage = `Usage: carve git diff PATH OLD_FILE OLD_HEX OLD_MODE NEW_FILE NEW_HEX NEW_MODE
        carve git merge [--markers] BASE OURS THEIRS [PATH]
 `
 
-function document(bytes: Uint8Array | string) {
+function parsed(bytes: Uint8Array | string) {
   if (typeof bytes !== 'string' && !isUtf8(bytes)) throw new Error('invalid UTF-8 input')
-  return gitDocument(parse(bytes, { positions: false }))
+  return parse(bytes, { positions: false })
+}
+
+function document(bytes: Uint8Array | string) {
+  return gitDocument(parsed(bytes))
 }
 
 function printable(text: string): string {
@@ -69,11 +73,8 @@ function merge(basePath: string, oursPath: string, theirsPath: string, path: str
   const base = readFileSync(basePath)
   const ours = readFileSync(oursPath)
   const theirs = readFileSync(theirsPath)
-  const current = document(ours)
-  const normalized = mergeTree(document(base), current, document(theirs))
-  // Retain independent line edits when folding the paragraph lost their anchors.
-  const result = normalized.conflicts.some(conflict => conflict.reason === 'both-changed')
-    ? mergeTree(parse(base), parse(ours), parse(theirs)) : normalized
+  const current = parsed(ours)
+  const result = mergeGitDocuments(parsed(base), current, parsed(theirs))
   if (result.status === 'conflicted') {
     for (const conflict of result.conflicts) {
       process.stderr.write(`${quoted(path)}: ${conflict.reason} at ${quoted(conflict.path)}\n`)
@@ -81,8 +82,8 @@ function merge(basePath: string, oursPath: string, theirsPath: string, path: str
     if (markers) replace(oursPath, `<<<<<<< ours\n${block(ours)}=======\n${block(theirs)}>>>>>>> theirs\n`)
     return 1
   }
-  const expected = result === normalized ? result.tree : gitDocument(result.tree)
-  if (!treesEqual(current, expected)) {
+  const expected = gitDocument(result.tree)
+  if (!treesEqual(gitDocument(current), expected)) {
     const source = write(result.tree)
     if (!treesEqual(document(source), expected)) throw new Error('merged source changed meaning on readback')
     replace(oursPath, source)

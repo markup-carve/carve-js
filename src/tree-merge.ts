@@ -110,7 +110,7 @@ function omittedNodeField(key: string, value: Fields, results: readonly ResultFi
 
 /** Git compares the same authored fields as merge, with paragraph wrapping folded into text. */
 export function gitDocument(tree: DocumentNode): DocumentNode {
-  return decodeTree(JSON.stringify(semantic(JSON.parse(encodeTree(tree)) as Value, true, [], true)))
+  return decodeTree(JSON.stringify(semantic(JSON.parse(encodeTree(tree)) as Value, true, [], new GitWraps())))
 }
 
 function foldProse(items: Value[]): void {
@@ -123,10 +123,71 @@ function foldProse(items: Value[]): void {
   }
 }
 
-function semantic(value: Value, node: boolean, paths: readonly string[] = [], foldWraps = false): Value {
+// Only unique plain runs can supply base line boundaries without guessing.
+class LineRuns {
+  private readonly runs = new Map<string, Value[] | null>()
+
+  constructor(base: Value[]) {
+    this.walk(base, (text, run) => {
+      this.runs.set(text, this.runs.has(text) ? null : run)
+      return run
+    })
+  }
+
+  align(side: Value[]): Value[] {
+    return this.walk(side, (text, run) => this.runs.get(text) ?? run)
+  }
+
+  private walk(items: Value[], visit: (text: string, run: Value[]) => Value[]): Value[] {
+    const result: Value[] = []
+    for (let at = 0; at < items.length;) {
+      const start = at
+      const first = required(items[at++])
+      if (!record(first) || first['type'] !== 'text' || Object.keys(first).length !== 2) {
+        result.push(first)
+        continue
+      }
+      const words = [String(first['value'])]
+      while (at + 1 < items.length && equal(items[at], { type: 'soft_break' })) {
+        const next = required(items[at + 1])
+        if (!record(next) || !joinableText(first, next)) break
+        words.push(String(next['value']))
+        at += 2
+      }
+      for (const item of visit(words.join(' '), items.slice(start, at))) result.push(item)
+    }
+    return result
+  }
+}
+
+/** Keep the original siblings attached to their folded sequence, even across block moves. */
+class GitWraps {
+  // An outer retry can encounter the same nested merge at a different index.
+  readonly decisions = new WeakMap<Value[], { ours: Value[], theirs: Value[], result: Value[] | null }>()
+  private readonly originals = new WeakMap<Value[], Value[]>()
+
+  fold(items: Value[]): Value[] {
+    if (!items.some(item => record(item) && item['type'] === 'soft_break')) return coalescedTexts(items)
+    const folded = items.slice()
+    foldProse(folded)
+    const result = coalescedTexts(folded)
+    this.originals.set(result, items)
+    return result
+  }
+
+  hasBoundary(items: Value[]): boolean {
+    return this.originals.has(items) || items.some(item => record(item) && item['type'] === 'hard_break')
+  }
+
+  original(items: Value[]): Value[] {
+    return this.originals.get(items) ?? items
+  }
+}
+
+function semantic(value: Value, node: boolean, paths: readonly string[] = [], wraps?: GitWraps): Value {
   if (Array.isArray(value)) {
-    const items = value.map((item) => semantic(item, node, paths, foldWraps))
-    if (node && foldWraps) foldProse(items)
+    const items = value.map((item) => semantic(item, node, paths, wraps))
+    if (node && wraps) return wraps.fold(items)
     return node ? coalescedTexts(items) : items
   }
   if (!record(value)) return value
@@ -137,7 +198,7 @@ function semantic(value: Value, node: boolean, paths: readonly string[] = [], fo
   for (const [key, child] of Object.entries(value)) {
     if (node && omittedNodeField(key, value, results)) continue
     const slot = slotPath(slots, key)
-    copy[key] = semantic(child, slot.node, slot.nested, foldWraps)
+    copy[key] = semantic(child, slot.node, slot.nested, wraps)
   }
   return copy
 }
@@ -373,6 +434,38 @@ function insertedIdentities(gaps: Map<number, Value[]>): Map<string, { gap: numb
 /** Own conflict collection and the recursive merge walk. */
 class MergePlanner {
   readonly conflicts: MergeConflict[] = []
+  private readonly wraps: GitWraps | undefined
+
+  constructor(wraps?: GitWraps) { this.wraps = wraps }
+
+  private mergeSequence(base: Value[], ours: Value[], theirs: Value[], path: string): Value[] {
+    if (!this.wraps) return this.mergeArray(base, ours, theirs, path)
+    const prior = this.wraps.decisions.get(base)
+    if (prior?.ours === ours && prior.theirs === theirs) {
+      // Only a retry can revisit these siblings. Any conflict disqualifies that retry.
+      if (!prior.result) this.conflict(path, 'concurrent-sequence-edit', undefined)
+      return prior.result ?? base
+    }
+    const start = this.conflicts.length
+    const result = this.mergeWrapped(base, ours, theirs, path, this.wraps)
+    this.wraps.decisions.set(base, { ours, theirs, result: this.conflicts.length === start ? result : null })
+    return result
+  }
+
+  private mergeWrapped(base: Value[], ours: Value[], theirs: Value[], path: string, wraps: GitWraps): Value[] {
+    const start = this.conflicts.length
+    const folded = this.mergeArray(base, ours, theirs, path)
+    if (this.conflicts.length === start) return folded
+    const original = wraps.original(base)
+    if (original === base || (!wraps.hasBoundary(ours) && !wraps.hasBoundary(theirs))) return folded
+    // Only a clean merge against actual base boundaries can supersede a conflict.
+    const retry = new MergePlanner(wraps)
+    const runs = new LineRuns(original)
+    const result = retry.mergeArray(original, runs.align(wraps.original(ours)), runs.align(wraps.original(theirs)), path)
+    if (retry.conflicts.length) return folded
+    this.conflicts.length = start
+    return result
+  }
 
   private conflict(path: string, reason: MergeConflictReason, base: Value | undefined,
     oursPath?: string, theirsPath?: string): void {
@@ -444,6 +537,122 @@ class MergePlanner {
     return displaced.size > 0
   }
 
+  private replacementStart(at: number, previous: number | undefined, matches: Map<number, number>,
+    gaps: Map<number, Value[]>): number | undefined {
+    if (matches.has(at)) return undefined
+    return gaps.has(at) ? at : previous
+  }
+
+  // A line or text fragment from the base may have been deleted on the
+  // shorter side. Leave it for the original-line retry to resolve.
+  private possibleDeletion(item: Value, text: string, wrapped: boolean): boolean {
+    if (!record(item)) return false
+    if (item['type'] === 'soft_break') return wrapped
+    if (item['type'] !== 'text') return false
+    const fragment = String(item['value']).trim()
+    return fragment.length > 0 && text.includes(fragment)
+  }
+
+  private lineBoundary(item: Value): boolean {
+    return record(item) && (item['type'] === 'text' || item['type'] === 'soft_break')
+  }
+
+  // Folding can hide a deleted line. Only trust a shared replacement at
+  // that level if its visible text accounts for the complete base run.
+  private visibleText(items: Value[]): string {
+    let text = ''
+    for (const item of items) {
+      if (!record(item)) continue
+      if (item['type'] === 'text') text += String(item['value'])
+      else if (item['type'] === 'soft_break') text += ' '
+      else if (Array.isArray(item['children'])) text += this.visibleText(item['children'])
+    }
+    return text
+  }
+
+  private coversRun(text: string, visible: string, wrapped: boolean): boolean {
+    if (visible === text) return true
+    if (wrapped) return false
+    // A subsequence of the original words can conceal an interior deletion.
+    const words = text.split(/\s+/u)
+    let at = 0
+    for (const word of visible.split(/\s+/u)) {
+      if (!word) continue
+      at = words.indexOf(word, at)
+      if (at < 0) return true
+      at++
+    }
+    return false
+  }
+
+  // An insertion next to a retained sibling may already belong to the
+  // replacement on the opposite side. Do not emit it a second time.
+  private ambiguousInsertion(at: number, start: number | undefined, matches: Map<number, number>,
+    gaps: Map<number, Value[]>): boolean {
+    return start === at && matches.has(at) && gaps.has(at + 1)
+  }
+
+  // Keep the longer gap in its authored order when the other replacement is
+  // a complete subsequence. Ordinary insertions still use ours-first ordering.
+  private sharedReplacement(at: number, base: Value[], single: boolean, ours: Map<number, Value[]>, theirs: Map<number, Value[]>): boolean {
+    const a = required(ours.get(at))
+    const b = required(theirs.get(at))
+    const [short, long] = a.length <= b.length ? [a, b] : [b, a]
+    if (short.length === long.length) return equal(short, long)
+    const source = required(base[at])
+    if (!single || !record(source) || source['type'] !== 'text') return false
+    const text = String(source['value'])
+    const wrapped = this.wraps?.original(base) !== base
+    if (!this.coversRun(text, this.visibleText(short), wrapped)) return false
+    let matched = 0
+    for (const item of long) {
+      if (equal(short[matched], item)) matched++
+      else if (this.possibleDeletion(item, text, wrapped)) return false
+    }
+    if (matched !== short.length) return false
+    if (a.length < b.length) ours.delete(at)
+    else theirs.delete(at)
+    return true
+  }
+
+  private replacementConflict(at: number, left: number | undefined, right: number | undefined,
+    base: Value[], single: boolean, ours: Map<number, Value[]>, theirs: Map<number, Value[]>): MergeConflictReason | undefined {
+    if (left === undefined || right === undefined) {
+      // A replacement starting at an earlier, surviving anchor may be
+      // followed by a common deletion. Only oppose edits at this boundary.
+      return (left ?? right) === at && this.lineBoundary(required(base[at])) ? 'delete-edit' : undefined
+    }
+    if (left !== right) return 'both-changed'
+    if (at === left && !this.sharedReplacement(left, base, single, ours, theirs)) return 'both-changed'
+    return undefined
+  }
+
+  private conflictingGaps(path: string, base: Value[], oursMatches: Map<number, number>,
+    theirsMatches: Map<number, number>, oursGaps: Map<number, Value[]>, theirsGaps: Map<number, Value[]>): boolean {
+    if (this.insertionCollision(path, oursGaps, theirsGaps)) return true
+    if (!this.wraps || (!oursGaps.size && !theirsGaps.size)) return false
+    // Each insertion can replace a run of deleted siblings up to the next match.
+    // Compare the runs even when they start at different gaps.
+    let left: number | undefined
+    let right: number | undefined
+    for (let at = 0; at < base.length; at++) {
+      left = this.replacementStart(at, left, oursMatches, oursGaps)
+      right = this.replacementStart(at, right, theirsMatches, theirsGaps)
+      if (this.ambiguousInsertion(at, left, theirsMatches, theirsGaps) ||
+        this.ambiguousInsertion(at, right, oursMatches, oursGaps)) {
+        this.conflict(pointer(path, at), 'concurrent-sequence-edit', base[at])
+        return true
+      }
+      if (oursMatches.has(at) || theirsMatches.has(at)) continue
+      const single = at + 1 === base.length || (oursMatches.has(at + 1) && theirsMatches.has(at + 1))
+      const reason = this.replacementConflict(at, left, right, base, single, oursGaps, theirsGaps)
+      if (!reason) continue
+      this.conflict(pointer(path, at), reason, base[at])
+      return true
+    }
+    return false
+  }
+
   private mergeArray(base: Value[], ours: Value[], theirs: Value[], path: string): Value[] {
     ours = bridgedTextRun(base, ours)
     theirs = bridgedTextRun(base, theirs)
@@ -467,7 +676,7 @@ class MergePlanner {
     const order = [...chosen, ...natural.filter((at) => !chosenSet.has(at))]
     const oursGaps = additions(ours, oursMatches, base.length)
     const theirsGaps = additions(theirs, theirsMatches, base.length)
-    if (this.insertionCollision(path, oursGaps, theirsGaps)) return base
+    if (this.conflictingGaps(path, base, oursMatches, theirsMatches, oursGaps, theirsGaps)) return base
     const result: Value[] = []
     this.appendGap(result, path, 0, oursGaps.get(0) ?? [], theirsGaps.get(0) ?? [])
     for (const index of order) {
@@ -506,7 +715,7 @@ class MergePlanner {
       this.conflict(path, 'delete-edit', base)
       return base
     }
-    if (Array.isArray(base) && Array.isArray(ours) && Array.isArray(theirs)) return this.mergeArray(base, ours, theirs, path)
+    if (Array.isArray(base) && Array.isArray(ours) && Array.isArray(theirs)) return this.mergeSequence(base, ours, theirs, path)
     if (record(base) && record(ours) && record(theirs) && base['type'] === ours['type'] && base['type'] === theirs['type']) {
       return this.mergeFields(base, ours, theirs, path)
     }
@@ -526,13 +735,21 @@ class MergePlanner {
 /** Merge two semantic revisions of a common 2.0 tree without changing the inputs. */
 export function mergeTree(base: DocumentNode, ours: DocumentNode, theirs: DocumentNode,
   options: { extensions?: readonly ExtensionDefinition[] } = {}): MergeResult {
-  const extensions = options.extensions ?? []
+  return mergeDocuments(base, ours, theirs, options.extensions ?? [])
+}
+
+export function mergeGitDocuments(base: DocumentNode, ours: DocumentNode, theirs: DocumentNode): MergeResult {
+  return mergeDocuments(base, ours, theirs, [], new GitWraps())
+}
+
+function mergeDocuments(base: DocumentNode, ours: DocumentNode, theirs: DocumentNode,
+  extensions: readonly ExtensionDefinition[], wraps?: GitWraps): MergeResult {
   validateTree(base, undefined, undefined, extensions)
   validateTree(ours, undefined, undefined, extensions)
   validateTree(theirs, undefined, undefined, extensions)
-  const planner = new MergePlanner()
-  const merged = planner.mergeValue(semantic(JSON.parse(encodeTree(base)) as Value, true),
-    semantic(JSON.parse(encodeTree(ours)) as Value, true), semantic(JSON.parse(encodeTree(theirs)) as Value, true), '')
+  const planner = new MergePlanner(wraps)
+  const prepare = (tree: DocumentNode) => semantic(JSON.parse(encodeTree(tree)) as Value, true, [], wraps)
+  const merged = planner.mergeValue(prepare(base), prepare(ours), prepare(theirs), '')
   if (planner.conflicts.length > 0) return { status: 'conflicted', tree: null, conflicts: planner.conflicts }
   if (merged === undefined) throw new CarveMergeError('inconsistent-state', 'the merged root was removed')
   try { return { status: 'merged', tree: decodeTree(JSON.stringify(merged), undefined, extensions), conflicts: [] } }

@@ -41,9 +41,9 @@ import { respellExtensions, sameExtensionHosts, type RegisteredExtension } from 
 import { includeExplainsMismatch, withoutIncludeEdits } from './include-preservation.ts'
 
 export interface UpgradeResult {
-  /** The Carve 0.2 source. */
   output: string
   changed: boolean
+  previewOnly?: true
   records: ReportRecord[]
   /** Only `pass` and `explained` may clear the write gate. */
   check: 'pass' | 'explained' | 'mismatch'
@@ -619,7 +619,8 @@ function lateHosts(input: string, parsed: Context): boolean[] {
     list && hasLateEdits(parsed, itemParagraphBreaks), list && hasLateEdits(parsed, nestedOrderedBreaks), types.has('table'),
     definitions,
     true,
-    types.has('definition_list'),
+    types.has('definition_list'), parsed.doc.footnoteDefPos !== undefined,
+    types.has('link') && input.includes(']['),
   ]
 }
 
@@ -846,5 +847,5 @@ export function needsAttention(result: UpgradeResult): boolean {
 }
 
 export function canWriteUpgrade(result: UpgradeResult): boolean {
-  return result.check === 'pass' || result.check === 'explained'
+  return result.check === 'pass' || (result.check === 'explained' && !result.previewOnly)
 }

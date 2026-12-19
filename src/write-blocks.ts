@@ -541,7 +541,7 @@ function lineBlock(w: Writer, node: LineBlockNode, prefix: string, flags: number
       let end = line.children.length
       while (end > 1 && isLineComment(line.children[end - 1])) end--
       const children = end === line.children.length ? line.children : line.children.slice(0, end)
-      emit(w, prefix, lineContent(w, children, flags | BARE_BREAKS))
+      emitLines(w, prefix, '', lineContent(w, children, flags | BARE_BREAKS))
       for (const lazy of line.children.slice(end)) lazyComment(w, lazy as CommentNode, prefix)
     }
   })

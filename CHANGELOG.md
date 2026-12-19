@@ -17,8 +17,11 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - Editing a table preserves untouched rows and comments inside continued rows (#6619, #6621).
 - Diagnostics use original byte counts and highlight denied URLs, escaped destinations, and fields lost during formatting. Lint handles initial byte order marks and unusual line separators (#6624, #6625, #6626, #6628, #6630).
 - The writer preserves escaped punctuation, literal hyphens, image descriptions, and multiline code. It identifies lost links, wrappers, and blank lines (#6629, #6631, #6644, #6646, #6648).
+- The writer keeps stanza code lines and stanza continuations inside quotes and list items, and reports lost stanza code, multiline stanza math, and a missing child of a split block group once, at the lost node (#6657, #6658, #6659, #6660).
 - Parsing respects list depth limits, hard breaks after carets, and trailing attributes on div and code fences (#6632, #6634, #6640).
 - Lint flags comment-like emphasis only when literal stars appear at both ends (#6635, #6637).
+- The Git merge driver keeps local line anchors, deletions, and shared replacements, and reports a replacement that overlaps a deletion as a conflict (#6650, #6655).
+- `carve upgrade` keeps 0.1 fence, quote, note, term, and table code boundaries, and leaves an unresolved wrapped reference literal instead of refusing or changing the output (#6651, #6652, #6653, #6654).
 
 ### Improvements
 
