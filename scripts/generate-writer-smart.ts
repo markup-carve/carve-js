@@ -16,6 +16,8 @@ interface SmartData {
 }
 
 function readRun(row: InputRun): Run {
+  // Literal runs also contribute neighbors to the writer's conservative run check.
+  if (typeof row.source !== 'string' || row.source.length === 0) throw new Error('Invalid smart punctuation source')
   if (row.replaced === false) return { source: row.source, replaced: false }
   if (row.replaced !== true || !row.kind || !SMART_KIND_NAMES.includes(row.kind)) {
     throw new Error('Invalid smart punctuation replacement ' + row.source)

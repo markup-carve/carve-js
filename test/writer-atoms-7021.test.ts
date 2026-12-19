@@ -168,6 +168,11 @@ describe('C2-W-125 writer position data', () => {
     expect(() => change('offset')).toThrow('Inconsistent dash placement')
   })
 
+  it.each(['{}', '""'])('rejects a malformed source %s on a literal run', source => {
+    expect(() => project('smart-punctuation.json', data => data.replace('"(c)"', source)))
+      .toThrow('Invalid smart punctuation source')
+  })
+
   it('rejects a conflicting smart source', () => {
     expect(() => project('smart-punctuation.json', data => data.replace('"!="', '"!?"')))
       .toThrow('Inconsistent smart punctuation source')
