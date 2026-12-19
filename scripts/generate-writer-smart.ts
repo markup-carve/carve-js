@@ -12,7 +12,9 @@ function quoteTables(data: SmartData, catalog: WriterCatalog, positions: Positio
   const opening = (kind: string) => {
     const row = data.quotes.find(quote => quote.kind === kind)
     if (!row || row.source !== catalog.row('smart_quote', kind).opener) throw new Error(`Missing smart quote ${kind}`)
-    return row
+    const glyph = row.glyph.codePointAt(0)
+    if (glyph === undefined || [...row.glyph].length !== 1) throw new Error(`Invalid smart quote glyph for ${kind}`)
+    return { source: row.source, glyph }
   }
   const single = opening('left_single_quote')
   const double = opening('left_double_quote')
@@ -20,7 +22,7 @@ function quoteTables(data: SmartData, catalog: WriterCatalog, positions: Positio
   return [
     ...constants({
       SINGLE_QUOTE: single.source, DOUBLE_QUOTE: double.source,
-      LEFT_SINGLE: single.glyph.codePointAt(0)!, LEFT_DOUBLE: double.glyph.codePointAt(0)!,
+      LEFT_SINGLE: single.glyph, LEFT_DOUBLE: double.glyph,
     }),
     'export function isQuoteRetryNeighbor(char: string | undefined): boolean {',
     `  return ${neighbors.map(mark => 'char === ' + JSON.stringify(mark)).join(' || ')}`,
@@ -63,7 +65,7 @@ function signTables(data: SmartData, catalog: WriterCatalog): string[] {
       RUN_CHARACTERS: [...new Set(punctuation)].join(''),
     }),
     'export function startsComparison(text: string, at: number): boolean {',
-    '  return at >= 0 && text[at + 1] === EQUAL_MARK && COMPARISON_STARTS.includes(text[at]!)',
+    '  return at >= 0 && text[at + 1] === EQUAL_MARK && COMPARISON_STARTS.includes(text.charAt(at))',
     '}', '',
   ]
 }

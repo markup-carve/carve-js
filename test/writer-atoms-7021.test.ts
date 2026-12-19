@@ -93,6 +93,11 @@ describe('C2-W-125 writer position data', () => {
       .toThrow('Inconsistent table boundaries')
   })
 
+  it.each(['', 'ab'])('rejects an opening quote with an invalid glyph %j', glyph => {
+    expect(() => project('smart-punctuation.json', data => data.replace('"‘"', JSON.stringify(glyph))))
+      .toThrow('Invalid smart quote glyph for left_single_quote')
+  })
+
   it('rejects a conflicting smart source', () => {
     expect(() => project('smart-punctuation.json', data => data.replace('"!="', '"!?"')))
       .toThrow('Inconsistent smart punctuation source')

@@ -342,11 +342,11 @@ export function invalidSymbolEnd(code: number | undefined): boolean {
 }
 
 export function isExtensionNameChar(code: number): boolean {
-  return code >= 0 && code < 128 && (CHARACTER_CLASSES[code]! & CLASS_EXTENSION_REST) !== 0
+  return ((CHARACTER_CLASSES[code] ?? 0) & CLASS_EXTENSION_REST) !== 0
 }
 
 export function isExtensionStart(code: number): boolean {
-  return code >= 0 && code < 128 && (CHARACTER_CLASSES[code]! & CLASS_EXTENSION_FIRST) !== 0
+  return ((CHARACTER_CLASSES[code] ?? 0) & CLASS_EXTENSION_FIRST) !== 0
 }
 
 /** C2-W-095, C2-W-099 and C2-W-125. Run boundaries and repair offsets. */
@@ -391,7 +391,7 @@ export const TRADEMARK_FIRST = "t"
 export const TRADEMARK_SECOND = 109
 export const RUN_CHARACTERS = "!=()+->.<"
 export function startsComparison(text: string, at: number): boolean {
-  return at >= 0 && text[at + 1] === EQUAL_MARK && COMPARISON_STARTS.includes(text[at]!)
+  return at >= 0 && text[at + 1] === EQUAL_MARK && COMPARISON_STARTS.includes(text.charAt(at))
 }
 
 /** Parser-linked opener predicates, with escape placement, from the pinned specification. */

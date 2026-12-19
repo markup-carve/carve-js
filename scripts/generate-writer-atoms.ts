@@ -49,8 +49,8 @@ interface TableMarks {
   span_marks: { joins: 'cell_above' | 'cell_to_left', mark: string }[]
 }
 
-function code(char: string): number {
-  if (char.length !== 1 || char.charCodeAt(0) >= 128) throw new Error(`Expected one ASCII mark, got ${char}`)
+function code(char: string | undefined): number {
+  if (!char || char.length !== 1 || char.charCodeAt(0) >= 128) throw new Error(`Expected one ASCII mark, got ${char}`)
   return char.charCodeAt(0)
 }
 
@@ -65,7 +65,7 @@ function angleTables(read: DataReader, catalog: WriterCatalog, spelling: Positio
   }
   return constants({
     ANGLE_OPEN: link.opener, ANGLE_CLOSE: link.closer, ANGLE_END_CODE: code(link.closer),
-    XREF_OPEN: opener, XREF_SLASH: code(opener[1]!), XREF_HASH: code(opener[2]!),
+    XREF_OPEN: opener, XREF_SLASH: code(opener[1]), XREF_HASH: code(opener[2]),
     URL_SEPARATOR: code(link.url.separator), EMAIL_SEPARATOR: code(link.email.separator),
     EMAIL_DOT: code(spelling.email_label_separator),
   })
@@ -82,7 +82,7 @@ function codeTables(catalog: WriterCatalog, edges: Positions['ownership']['code_
     prefix('math_inline') !== catalog.triggers('math_prefix')[0] + tick) throw new Error('Inconsistent glued code prefixes')
   return [
     ...constants({
-      CODE_UNIT: code(tick), MATH_CODE: code(prefix('math_inline')[0]!), PADDED_OPEN: ' ' + tick, PADDED_CLOSE: tick + ' ',
+      CODE_UNIT: code(tick), MATH_CODE: code(prefix('math_inline')[0]), PADDED_OPEN: ' ' + tick, PADDED_CLOSE: tick + ' ',
       HARD_BREAK_END: slash + '\n',
     }),
     `export const INITIAL_CODE_RUN = /^${literal(tick)}+/u`,
@@ -184,10 +184,10 @@ function sigilTables(read: DataReader, catalog: WriterCatalog, positions: Positi
     ...codeTest('invalidExtensionEnd', ext.name_shape.not_last),
     ...codeTest('invalidSymbolEnd', symbol.name_shape.not_last),
     'export function isExtensionNameChar(code: number): boolean {',
-    '  return code >= 0 && code < 128 && (CHARACTER_CLASSES[code]! & CLASS_EXTENSION_REST) !== 0',
+    '  return ((CHARACTER_CLASSES[code] ?? 0) & CLASS_EXTENSION_REST) !== 0',
     '}', '',
     'export function isExtensionStart(code: number): boolean {',
-    '  return code >= 0 && code < 128 && (CHARACTER_CLASSES[code]! & CLASS_EXTENSION_FIRST) !== 0',
+    '  return ((CHARACTER_CLASSES[code] ?? 0) & CLASS_EXTENSION_FIRST) !== 0',
     '}', '',
   ]
 }
