@@ -22,7 +22,7 @@ class DirectWriter {
   private readonly context = createPlan()
 
   constructor(options: WriteOptions) {
-    this.state = createWriter(options.layout === undefined ? null : new Map(), options.alignTables === true)
+    this.state = createWriter(options.layout === undefined ? null : new Map(), options.alignTables === true, undefined, options.extensions)
     this.state.directSpelling = true
   }
 
@@ -38,7 +38,7 @@ class DirectWriter {
     if (node.type === 'cell_paragraph') flags |= IN_CELL
     forEachSlot(node, (children, slot) => {
       if (slot === 'title' || slot === 'short' || (slot === 'children' && isInlineParent(node))) {
-        const context = { title: slot === 'title', caption: captionBody || slot === 'short' }
+        const context = { title: slot === 'title', caption: captionBody || slot === 'short', label: node.type === 'leaf_extension' }
         decideLeaf(w, children, flags, this.context.places.get(children), context)
       } else {
         for (const child of children) this.visit(child, flags, node.type === 'caption')

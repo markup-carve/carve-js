@@ -40,12 +40,14 @@ class Decisions {
   private readonly leaf: Leaf
   private readonly w: Writer
   private readonly escaped: Uint8Array
+  private readonly label: boolean
   private readonly memo = emptyMemo()
   private source?: string
   private literalEnd = 0
   private readonly scopes = [new Scope()]
 
-  constructor(w: Writer, leaf: Leaf) {
+  constructor(w: Writer, leaf: Leaf, label: boolean) {
+    this.label = label
     this.w = w
     this.leaf = leaf
     this.escaped = new Uint8Array(leaf.codes.length)
@@ -100,7 +102,7 @@ class Decisions {
 
   private enter(at: number): void {
     const leaf = this.leaf
-    if (leaf.owners[at] === leaf.owners[at - 1]) return
+    if (leaf.kinds[at - 1] === OPEN && leaf.owners[at] === leaf.owners[at - 1]) return
     const first = code(leaf, at)
     const mark = first === BRACE_OPEN ? code(leaf, at + 1) : first
     const owner = leaf.owners[at]!
@@ -110,7 +112,7 @@ class Decisions {
 
   private leave(at: number): void {
     const leaf = this.leaf
-    if (leaf.owners[at] === leaf.owners[at - 1]) return
+    if (leaf.kinds[at - 1] === CLOSE && leaf.owners[at] === leaf.owners[at - 1]) return
     const scope = this.scopes.pop()!
     if (code(leaf, at) === BRACKET_CLOSE_CODE) {
       for (const open of scope.brackets) this.escaped[open] = 1
@@ -119,6 +121,11 @@ class Decisions {
   }
 
   private bracket(at: number): void {
+    // Leaf labels count even brackets inside code. Protect their text without trying a candidate.
+    if (this.label) {
+      this.escaped[at] = 1
+      return
+    }
     const leaf = this.leaf
     const scope = this.scope()
     if (leaf.codes[at] === BRACKET_OPEN_CODE) {
@@ -284,12 +291,12 @@ function protectText(w: Writer, nodes: readonly Node[]): void {
 }
 
 export function decideLeaf(w: Writer, nodes: readonly Node[], flags: number, place: LeafPlace | undefined,
-  context: { title: boolean, caption: boolean }): void {
+  context: { title: boolean, caption: boolean, label: boolean }): void {
   const leaf = createLeaf()
   leaf.inCell = (flags & IN_CELL) !== 0
   leaf.inTitle = context.title
   leaf.inLine = place?.line === true
   modelInlines(w, leaf, nodes, flags)
   if (leaf.undecided !== null) return protectText(w, nodes)
-  new Decisions(w, leaf).run(place, context.caption)
+  new Decisions(w, leaf, context.label).run(place, context.caption)
 }

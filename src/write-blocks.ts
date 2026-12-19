@@ -124,7 +124,7 @@ function include(w: Writer, node: IncludeNode, prefix: string, flags: number): v
   // C2-B-202, C2-W-117: an empty path and a path with a line break have no spelling.
   if (node.path === '' || node.path.includes('\n')) lose(w, node, 'path')
   const source = includeSource(node, w.facts?.get(node)?.optionSpelling)
-  const unread = unreadField(node, source)
+  const unread = w.directSpelling ? null : unreadField(node, source)
   if (unread !== null) lose(w, node, unread)
   emit(w, prefix, source)
   // C2-N-080: the caption of a code include stands below its directive.
@@ -196,10 +196,10 @@ function snippetUse(w: PlanWriter, node: SnippetUseNode, prefix: string): void {
 
 function leafExtension(w: Writer, node: LeafExtensionNode, prefix: string, flags: number): void {
   escapeLabelBackticks(w, node.children)
-  escapeUnpairedBrackets(w, node.children, flags)
+  if (!w.directSpelling) escapeUnpairedBrackets(w, node.children, flags)
   let label = writeInlines(w, node.children, flags)
   // Another escape rule can take one bracket of a pair, as in `[a](b)`; then every text bracket takes one.
-  if (!closesLeafLabel(node.name, label)) {
+  if (!w.directSpelling && !closesLeafLabel(node.name, label)) {
     escapeTextBrackets(w, node.children)
     label = writeInlines(w, node.children, flags)
   }

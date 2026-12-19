@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../public/index.ts'
 import * as blocks from '../src/ast-blocks.ts'
+import { detailsExtension } from '../public/extensions.ts'
+import * as include from '../src/include.ts'
+import * as lines from '../src/lines.ts'
 import * as core from '../src/core-read.ts'
 import * as reader from '../src/write-readback.ts'
 import { onePass } from '../scripts/one-pass/writer.ts'
@@ -26,6 +29,28 @@ describe('carve#7021 direct escape experiment', () => {
     expect(label).not.toHaveBeenCalled()
     expect(document).not.toHaveBeenCalled()
     expect(parsed).toEqual(original)
+  })
+
+  it('uses no label trial or include reparse during block emission', () => {
+    const { tree, layout } = api.parseWithLayout('::a[[x] `[`\\]]\n\n{{ file.crv }}\n')
+    expect(tree.children.map(node => node.type)).toEqual(['leaf_extension', 'include'])
+    const label = vi.spyOn(lines, 'leafExtensionParts')
+    const field = vi.spyOn(include, 'unreadField')
+    onePass(tree, { layout })
+    expect(label).not.toHaveBeenCalled()
+    expect(field).not.toHaveBeenCalled()
+  })
+
+  it('uses registered div names when choosing the form of a plain div', () => {
+    const extensions = [detailsExtension]
+    const { tree, layout } = api.parseWithLayout('{.details}\n:::\nx\n:::\n', { extensions })
+    const direct = onePass(tree, { layout, extensions })
+    expect(api.treesEqual(tree, api.parse(direct, { extensions }))).toBe(true)
+  })
+
+  it('closes empty link scopes before trailing text', () => {
+    const input = '[]() ]\n'
+    expect(onePass(api.parse(input))).toBe(input)
   })
 
   it.each([

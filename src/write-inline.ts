@@ -163,7 +163,7 @@ function inlineExtension(w: Writer, node: InlineExtensionNode, flags: number): s
   const source = node.source
   if (source?.form === 'inline') {
     const form = `:${source.name}[${source.body}]`
-    let same = w.extensions.length === 0
+    let same = w.directSpelling || w.extensions.length === 0
     if (!same) {
       try {
         const parsed = parseChunk(w, `${form}${braceBlock(node)}\n`).children[0]
