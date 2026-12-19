@@ -8,20 +8,21 @@ import {
 } from './ast.ts'
 import {
   attributeBlockText, attributes, deniesUrl, destination, escapeCarrierText, escapeText, escapeTextNode, isDenied, keyValue, loss,
-  type Pair, type Render, snippetCarriers, type TagParts,
+  type ExtensionContent, type Pair, type Render, snippetCarriers, type TagParts,
 } from './html-attributes.ts'
 import { inlinesText, type XrefTexts } from './profile.ts'
 import { quotedGlyph } from './ast-text.ts'
 import { socialUrl } from './social.ts'
 import { drawDerivedText } from './derived-text.ts'
-import { withUnresolvedFallback, xrefDisplayText } from './resolve.ts'
+import { unresolveFallback, xrefDisplayText } from './resolve.ts'
 import { utf8Length } from './positions.ts'
 import { verseLeadTextIndex, verseSpacing } from './verse.ts'
 import { SNIPPET_CARRIERS, SNIPPET_MARKS } from './snippet-marks.ts'
 import { frozenHeadingUse } from './extensions/navigation/common.ts'
 
 /** A parent yields its next slot and resumes with that slot's HTML. */
-type ParentWriter = Generator<readonly Inline[], string, string>
+type Slot = readonly Inline[] | ExtensionContent
+type ParentWriter = Generator<Slot, string, string>
 type InlineWriter = (node: InlineParent, r: Render) => ParentWriter
 type InlineWriters = { [T in keyof NodeOfType]?: ((node: NodeOfType[T], r: Render) => string | ParentWriter) |
   (T extends NodeOfType['comment' | 'snippet_use']['type'] ? null : never) }
@@ -71,42 +72,71 @@ interface InlineFrame {
   at: number
   out: string
   writer: ParentWriter
+  lead: number
+  nested: boolean
+  bidi: boolean
 }
 
-function writeInline(r: Render, nodes: readonly Inline[], at: number, nested: boolean, lead: number, depth: number): string | ParentWriter {
+function writeInline(r: Render, nodes: readonly Inline[], at: number, nested: boolean, lead: number): string | ParentWriter {
   const node = nodes[at]!
-  if (node.type === 'text') return r.verse ? verseText(r, node.value, depth === 0 && at === lead) : escapeTextNode(r, node.value)
-  if (isBreak(node) && isSkippedBreak(nodes, at, nested || depth > 0)) return ''
+  if (node.type === 'text') return r.verse ? verseText(r, node.value, at === lead) : escapeTextNode(r, node.value)
+  if (isBreak(node) && isSkippedBreak(nodes, at, nested)) return ''
   return writeOwn(r, node.type, node) ?? ''
 }
 
+/** Let a renderer catch errors in its content and restore its checkpoint (C2-X-050). */
+function unwind(r: Render, stack: InlineFrame[], error: Error): [InlineFrame, IteratorResult<Slot, string>] {
+  for (let frame = stack.pop(); frame !== undefined; frame = stack.pop()) {
+    r.bidi = frame.bidi
+    try { return [frame, frame.writer.throw(error)] }
+    catch (cause) { error = cause instanceof Error ? cause : new Error(String(cause)) }
+  }
+  throw error
+}
+
 /** Resume each parent only after its children, including copies spanning many inline contents (C2-N-091). */
-function inlineList(r: Render, nodes: readonly Inline[], nested: boolean): string {
-  const leadText = r.verse && !nested ? verseLeadTextIndex(nodes) : -1
+function inlineList(r: Render, nodes: readonly Inline[]): string {
+  let lead = r.verse ? verseLeadTextIndex(nodes) : -1
+  let nested = false
   const stack: InlineFrame[] = []
   let at = 0
   let out = ''
   for (;;) {
     let writer: ParentWriter
-    let result: IteratorResult<readonly Inline[], string>
-    if (at === nodes.length) {
-      const parent = stack.pop()
-      if (parent === undefined) return out
-      writer = parent.writer
-      result = writer.next(out)
-      nodes = parent.nodes
-      at = parent.at
-      out = parent.out
-    } else {
-      const value = writeInline(r, nodes, at++, nested, leadText, stack.length)
-      if (typeof value === 'string') { out += value; continue }
-      writer = value
-      result = writer.next()
+    let result: IteratorResult<Slot, string>
+    try {
+      if (at === nodes.length) {
+        const parent = stack.pop()
+        if (parent === undefined) return out
+        r.bidi = parent.bidi
+        writer = parent.writer
+        result = writer.next(out)
+        ;({ nodes, at, out, lead, nested } = parent)
+      } else {
+        const value = writeInline(r, nodes, at++, nested, lead)
+        if (typeof value === 'string') { out += value; continue }
+        writer = value
+        result = writer.next()
+      }
+    } catch (error) {
+      const [parent, resumed] = unwind(r, stack, error instanceof Error ? error : new Error(String(error)))
+      ;({ nodes, at, out, lead, nested, writer } = parent)
+      result = resumed
     }
     if (result.done) out += result.value
     else {
-      stack.push({ nodes, at, out, writer })
-      nodes = result.value
+      stack.push({ nodes, at, out, writer, lead, nested, bidi: r.bidi })
+      const slot = result.value
+      if ('content' in slot) {
+        nodes = slot.content
+        nested = false
+        r.bidi = true
+        lead = r.verse ? verseLeadTextIndex(nodes) : -1
+      } else {
+        nodes = slot
+        nested = true
+        lead = -1
+      }
       at = 0
       out = ''
     }
@@ -124,7 +154,7 @@ function verseText(r: Render, text: string, lead: boolean): string {
 export function inlineHtml(r: Render, nodes: readonly Inline[]): string {
   const first = nodes[0]
   if (nodes.length === 1 && first?.type === 'text' && !r.verse) return escapeTextNode(r, first.value)
-  return inlineList(r, nodes, false)
+  return inlineList(r, nodes)
 }
 
 function element(name: string, parts: TagParts = {}): InlineWriter {
@@ -504,13 +534,14 @@ function* ruby(node: RubyNode, r: Render): ParentWriter {
 function* inlineExtension(node: InlineExtensionNode, r: Render): ParentWriter {
   const name = node.name
   if (!name.includes('.')) return `<span${attributes(r, node, { base: [`ext-${name}`] })}>${yield node.children}</span>`
-  const rendered = r.renderExtension(node)
+  const rendered = yield* r.renderInlineExtension(node)
   if (rendered !== null) return rendered
   if (r.failedExtension !== node) {
     loss(r, node, 'extension-fallback-rendered', `Rendered the fallback of the extension "${name}", which has no matching renderer`)
   }
-  const writeFallback = () => inlineList(r, node.fallback ?? node.children, true)
-  const fallback = r.failedExtension === node ? withUnresolvedFallback(node, writeFallback) : yield node.fallback ?? node.children
+  const restoreRefs = r.failedExtension === node ? unresolveFallback(node) : undefined
+  let fallback: string
+  try { fallback = yield node.fallback ?? node.children } finally { restoreRefs?.() }
   // C2-X-035: the attributes of the node go on a span around its fallback.
   const tag = attributes(r, node, {})
   return tag === '' ? fallback : `<span${tag}>${fallback}</span>`

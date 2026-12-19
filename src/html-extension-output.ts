@@ -4,8 +4,10 @@ import { NODE_TABLE } from './ast-validate.ts'
 import type { ContentOutput, ElementOutput, OutputAttribute, OutputNode } from './extensions/output.ts'
 import type { ExtensionRenderer } from './extensions/types.ts'
 import {
-  deniesUrl, escapeAttribute, escapeText, isDroppedAttribute, keyValue, loss, prefixAttribute, type Render, urlListValue,
+  deniesUrl, escapeAttribute, escapeText, type ExtensionWriter, isDroppedAttribute, keyValue, loss, prefixAttribute, type Render,
+  urlListValue,
 } from './html-attributes.ts'
+import { pushReversed } from './arrays.ts'
 import { writeBlocks } from './html-block-core.ts'
 import { inlineHtml } from './html-inline.ts'
 import { URL_LIST_ATTRIBUTES } from './render-tables.ts'
@@ -240,26 +242,29 @@ export function inlinesHtml(r: Render, nodes: readonly Inline[]): string {
   finally { r.bidi = bidi }
 }
 
-/** C2-X-085: writes checked output with no whitespace of its own. */
-export function serializeOutput(r: Render, output: OutputNode, context: OutputContext): string {
-  switch (output.type) {
-    case 'text': return escapeText(output.value)
-    case 'raw': return output.html
-    case 'fragment': return serializeChildren(r, output.children, context)
-    case 'content': return output.block
-      ? blocksHtml(r, output.nodes, output.depth ?? 0)
-      : inlinesHtml(r, output.nodes.filter(isInline))
-    case 'element': {
-      const folded = output.name.toLowerCase()
-      const open = `<${output.name}${writeAttributes(r, folded, output.attributes, context)}>`
-      if (VOID_ELEMENTS.has(folded)) return open
-      return `${open}${output.children === undefined ? '' : serializeChildren(r, output.children, context)}</${output.name}>`
+/** C2-X-085: write output in order. Inline content resumes here after the core writer finishes its list. */
+export function* serializeOutput(r: Render, output: OutputNode, context: OutputContext): ExtensionWriter {
+  const pending: (OutputNode | string)[] = [output]
+  let out = ''
+  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+    if (typeof item === 'string') { out += item; continue }
+    switch (item.type) {
+      case 'text': out += escapeText(item.value); break
+      case 'raw': out += item.html; break
+      case 'fragment': pushReversed(pending, item.children); break
+      case 'content':
+        if (item.block) out += blocksHtml(r, item.nodes, item.depth ?? 0)
+        else out += yield { content: item.nodes.filter(isInline) }
+        break
+      case 'element': {
+        const folded = item.name.toLowerCase()
+        out += `<${item.name}${writeAttributes(r, folded, item.attributes, context)}>`
+        if (!VOID_ELEMENTS.has(folded)) {
+          pending.push(`</${item.name}>`)
+          if (item.children !== undefined) pushReversed(pending, item.children)
+        }
+      }
     }
   }
-}
-
-function serializeChildren(r: Render, children: readonly OutputNode[], context: OutputContext): string {
-  let out = ''
-  for (const child of children) out += serializeOutput(r, child, context)
   return out
 }

@@ -185,7 +185,6 @@ function isNode(value: unknown): value is Node {
 
 /** The copy of one field of a node, or undefined where the copy leaves the field out. */
 function copyField(copy: Copy, field: string, value: unknown, clone: (node: Node) => Node): unknown {
-  if (field === 'attrs') return copyAttrs(copy, value as Attrs)
   if (field === 'data') return copyData(copy, value as Record<string, unknown>)
   if (field === 'metadata') return copyMetadata(copy, value, clone)
   // The slots of an extension node hold nodes of the copy; the names of the slots are no string of the tree.
@@ -213,7 +212,7 @@ function copyNodes(nodes: readonly Node[], authored: Map<Node, Node>, placed: bo
     const out: Record<string, unknown> = {}
     for (const [field, value] of Object.entries(node)) {
       if (droppedField(node, field) || value === undefined) continue
-      const copied = copyField(copy, field, value, clone)
+      const copied = field === 'attrs' && node.attrs !== undefined ? copyAttrs(copy, node.attrs) : copyField(copy, field, value, clone)
       if (copied !== undefined) out[field] = copied
     }
     const copied = out as unknown as Node

@@ -7,12 +7,12 @@ import {
 import { plainText } from './ast-text.ts'
 import { NODE_TABLE } from './ast-validate.ts'
 import { type ExtensionRenderHost } from './extensions/types.ts'
-import { attributePairs, attributes, loss, type Render } from './html-attributes.ts'
-import { admitsSvgDataSource, checkOutput, serializeOutput } from './html-extension-output.ts'
+import { attributePairs, attributes, type ExtensionWriter, loss, type Render } from './html-attributes.ts'
+import { admitsSvgDataSource, checkOutput, inlinesHtml, serializeOutput } from './html-extension-output.ts'
 import { captionLine, line, NO_CLASSES, tag, writeBlocks, writeBody } from './html-block-core.ts'
 import { captioned, LINE_KEYS, splitAttrs, withAttrs } from './html-figures.ts'
 import { attributesAct } from './include.ts'
-import { withUnresolvedFallback } from './resolve.ts'
+import { unresolveFallback } from './resolve.ts'
 
 /** C2-X-082: the keys of a captioned fence that its renderer reads (C2-X-059), which stay with its output. */
 const RENDERER_KEYS: ReadonlySet<string> = new Set([...LINE_KEYS, 'alt', 'inline'])
@@ -32,7 +32,7 @@ function captionedExtension(r: Render, node: BlockExtensionNode, fence: Captione
   delete inner.dir
   const markup = r.resolution.markupLines.get(node)
   if (node.pos !== undefined && markup !== undefined) inner.pos = { ...node.pos, startLine: markup }
-  const rendered = r.renderExtension(inner, level + 1, node)
+  const rendered = renderBlockOutput(r, inner, level + 1, node)
   if (rendered === null) {
     reportFallback(r, node)
     const block = withAttrs({ ...fence }, node.attrs)
@@ -52,7 +52,7 @@ function captionedExtension(r: Render, node: BlockExtensionNode, fence: Captione
 export function blockExtension(r: Render, node: BlockExtensionNode, level: number, base: readonly string[] = NO_CLASSES): void {
   const fence = captionedFence(node)
   if (fence !== undefined) return captionedExtension(r, node, fence, level, base)
-  const rendered = r.renderExtension(node, level)
+  const rendered = renderBlockOutput(r, node, level)
   if (rendered !== null) { line(r, level, rendered); return }
   reportFallback(r, node)
   // C2-X-035: the attributes of the node go on a div around its fallback.
@@ -63,8 +63,21 @@ export function blockExtension(r: Render, node: BlockExtensionNode, level: numbe
     writeBody(r, node.fallback, level + 1)
     line(r, level, '</div>')
   }
-  if (r.failedExtension === node) withUnresolvedFallback(node, writeFallback)
-  else writeFallback()
+  const restoreRefs = r.failedExtension === node ? unresolveFallback(node) : undefined
+  try { writeFallback() } finally { restoreRefs?.() }
+}
+
+/** A block starts a new inline writer for each content slot of its output. */
+function renderBlockOutput(r: Render, node: BlockExtensionNode, level: number, claimed?: BlockExtensionNode): string | null {
+  const writer = callRenderer(r, node, level, claimed)
+  let result = writer.next()
+  while (!result.done) {
+    let html: string
+    try { html = inlinesHtml(r, result.value.content) }
+    catch (error) { result = writer.throw(error); continue }
+    result = writer.next(html)
+  }
+  return result.value
 }
 
 function rendererHost(r: Render, blockDepth: number, captioned: boolean): ExtensionRenderHost {
@@ -163,17 +176,20 @@ function restore(r: Render, before: RenderCheckpoint): void {
  * The output of the renderer of `node` for the mode of the render, or null where none matches its name and version or
  * the renderer fails; a failure undoes what the call wrote and is reported as a loss on `claimed` or `node`.
  */
-export function callRenderer(r: Render, node: BlockExtensionNode | InlineExtensionNode, level = 0,
-  claimed?: BlockExtensionNode): string | null {
+export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtensionNode, level = 0,
+  claimed?: BlockExtensionNode): ExtensionWriter {
   const renderer = r.settings.renderers[node.name]
   if (renderer === undefined || renderer.version !== node.version) return null
   const channel = r.settings.mode === 'static' ? renderer.buildTime : renderer.render
   if (channel === undefined) return null
   const before = checkpoint(r)
+  const active = r.activeExtensions ??= new Set()
+  if (active.has(node)) throw new Error('an extension rendered itself as content')
+  active.add(node)
   try {
     const output = channel(node, rendererHost(r, level, claimed !== undefined))
     checkOutput(output, renderer.trustedRaw === true)
-    return serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: admitsSvgDataSource(renderer) })
+    return yield* serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: admitsSvgDataSource(renderer) })
   } catch (error) {
     restore(r, before)
     const detail = error instanceof Error ? error.message : String(error)
@@ -182,5 +198,7 @@ export function callRenderer(r: Render, node: BlockExtensionNode | InlineExtensi
     loss(r, claimed ?? node, 'extension-renderer-failed', message)
     r.failedExtension = claimed ?? node
     return null
+  } finally {
+    active.delete(node)
   }
 }

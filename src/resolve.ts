@@ -355,7 +355,7 @@ const ALL_ADMITTED: Admitted = { block: true, inline: true }
 const INACTIVE_FALLBACK_REFS = new WeakMap<BlockExtensionNode | InlineExtensionNode, Reference[]>()
 
 /** C2-X-050: write failed renderer fallbacks with unresolved references, then restore the render view. */
-export function withUnresolvedFallback<T>(node: BlockExtensionNode | InlineExtensionNode, write: () => T): T {
+export function unresolveFallback(node: BlockExtensionNode | InlineExtensionNode): () => void {
   const refs = INACTIVE_FALLBACK_REFS.get(node) ?? []
   const saved = refs.map((ref) => ({ ref, href: ref.type === 'link' ? ref.href : ref.src, tooltip: ref.tooltip }))
   for (const ref of refs) {
@@ -363,7 +363,7 @@ export function withUnresolvedFallback<T>(node: BlockExtensionNode | InlineExten
     else delete ref.src
     delete ref.tooltip
   }
-  try { return write() } finally {
+  return () => {
     for (const { ref, href, tooltip } of saved) {
       if (ref.type === 'link') { if (href === undefined) delete ref.href; else ref.href = href }
       else if (href !== undefined) ref.src = href

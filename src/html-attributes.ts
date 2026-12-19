@@ -3,7 +3,8 @@ import { destinationRange, destinationSearchStart } from './destination-range.ts
 import { deniedAttributeRange, definitionRange } from './html-denied-attribute.ts'
 import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
-  type Block, type BlockExtensionNode, type DocumentNode, type InlineExtensionNode, type ListItemNode, type Node, type ParagraphNode,
+  type Block, type BlockExtensionNode, type DocumentNode, type Inline, type InlineExtensionNode, type ListItemNode,
+  type Node, type ParagraphNode,
 } from './ast.ts'
 import { type DerivedBudget } from './derived-text.ts'
 import { addFinding, type Diagnostic, type Findings, markTopLevelRange, standIn } from './diagnostics.ts'
@@ -14,13 +15,18 @@ import { DROPPED_NAMES, DROPPED_PREFIXES, PROBE_REMOVED, STYLE_PATTERNS, URL_LIS
 import { type Resolution } from './resolve.ts'
 import { BIDI_FIRST, isAsciiLetter, isBidiControl } from './unicode.ts'
 
+/** An extension's content is a fresh inline list, including its own comment and verse boundaries. */
+export interface ExtensionContent { content: readonly Inline[] }
+export type ExtensionWriter = Generator<ExtensionContent, string | null, string>
+
 /** The state of one render. */
 export interface Render {
   taskLabels: ReadonlyMap<ListItemNode, string> | undefined
   extensionIds: number
   /** The ids in use, each hyphen-led prefix of them, and the order of additions, so a failed renderer can undo its own. */
   usedIds: { ids: Set<string>, prefixes: Set<string>, log: [Set<string>, string][] }
-  renderExtension: (node: BlockExtensionNode | InlineExtensionNode, level?: number, claimed?: BlockExtensionNode) => string | null
+  renderInlineExtension: (node: InlineExtensionNode) => ExtensionWriter
+  activeExtensions?: Set<Node>
   failedExtension: BlockExtensionNode | InlineExtensionNode | null
   /** Writes blocks through the writer of their type: the dispatcher of html-blocks.ts, which the block families call back. */
   blockWriter: (r: Render, nodes: readonly Node[], level: number) => void

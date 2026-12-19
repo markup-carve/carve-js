@@ -259,9 +259,8 @@ export function renderDocument(
     document, source, snippets: SNIPPET_BUDGETS.has(document), derived, xrefTextCache: new Map(),
     silenced: new Set(),
     usedIds: Object.keys(settings.renderers).length === 0 ? { ids: new Set(), prefixes: new Set(), log: [] } : authoredIds(document),
-    renderExtension: () => null, failedExtension: null, blockWriter: dispatchBlocks,
+    renderInlineExtension: (node) => callRenderer(r, node), failedExtension: null, blockWriter: dispatchBlocks,
   }
-  r.renderExtension = (node, level, claimed) => callRenderer(r, node, level, claimed)
   if (settings.roundtrip) reportExpanded(r, document)
   writeDocument(r, document, fragments, rootOwners)
   return { html: r.out.slice(1), losses: r.losses }

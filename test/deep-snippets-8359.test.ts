@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import type { DocumentNode, Inline } from '../src/ast.ts'
+import { element } from '../public/extensions.ts'
 import { parse, render, renderView, renderWithDiagnostics, renderWithDocumentTransforms } from '../src/index.ts'
 
 function definitions(count: number, width: number, alternating = false): string {
@@ -85,6 +87,26 @@ describe('deep snippet copies (carve#8359)', () => {
     })
     expect(out).toContain('<caption>Example 1: inner</caption>')
     expect(out).toContain('<figcaption>Example 2: outer</figcaption>')
+  })
+
+  it('resumes registered inline renderers around deep extension content', () => {
+    const name = 'test.wrapper'
+    const doc: DocumentNode = { type: 'document', astVersion: '3.0', children: [],
+      extensions: [{ name, version: '1', required: false, slots: [] }] }
+    const use = (i: number): Inline => ({ type: 'snippet_use', name: `s${i}`, mode: 'inline' })
+    for (let i = 0; i < 16; i++) {
+      let node: Inline = i === 15 ? { type: 'text', value: 'X' } : use(i + 1)
+      for (let j = 0; j < 32; j++) {
+        node = { type: 'inline_extension', name, version: '1', children: [node], fallback: [{ type: 'text', value: 'F' }] }
+      }
+      doc.children.push({ type: 'snippet_definition', name: `s${i}`, children: [node] })
+    }
+    doc.children.push({ type: 'paragraph', children: [use(0)] })
+    const result = renderWithDiagnostics(doc, { renderers: { [name]: { version: '1',
+      render: (node, host) => element('span', [], [element('span', [], [host.inlines(node.children)])]),
+    } } })
+    expect(result.html).toBe(`<p>${'<span>'.repeat(1024)}X${'</span>'.repeat(1024)}</p>`)
+    expect(result.diagnostics).toEqual([])
   })
 
   it('walks titles and description terms again during definition lookup', () => {
