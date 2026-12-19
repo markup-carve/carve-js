@@ -414,7 +414,7 @@ function definitionList(w: Writer, node: DefinitionListNode, prefix: string, fla
 }
 
 /** A block between an opener and a closer of one colon run. C2-W-032: an empty body is one blank line. */
-function fenced(w: PlanWriter & Pick<Writer, 'facts' | 'colonRuns' | 'openColons'>,
+function fenced(w: PlanWriter & Pick<Writer, 'facts' | 'colonRuns' | 'openColons' | 'directSpelling'>,
   node: Node, prefix: string, opener: string, blankWhenEmpty: boolean, write: () => void): void {
   const run = colonRun(w, node)
   emit(w, prefix, run + opener)
@@ -594,8 +594,8 @@ function childrenOnly(w: Writer, node: Node, prefix: string, flags: number): voi
   writeBlocks(w, fallback ?? childNodes(node), prefix, flags, false)
 }
 
-function extensionSpelling(node: BlockExtensionNode): string | null {
-  const spelling = node.source === undefined ? null : sourceSpelling(node.source)
+function extensionSpelling(node: BlockExtensionNode, direct: boolean): string | null {
+  const spelling = node.source === undefined ? null : sourceSpelling(node.source, direct)
   return spelling === null || node.source?.form !== 'leaf' ? spelling : `${spelling.trimEnd()}${braceBlock(node)}\n`
 }
 
@@ -607,7 +607,7 @@ function blockExtension(w: Writer, node: BlockExtensionNode, prefix: string, fla
 
 /** Writes the source form of `node` without its caption, or returns false where it has none that reads back. */
 function extensionSource(w: Writer, node: BlockExtensionNode, prefix: string): boolean {
-  const spelling = extensionSpelling(node)
+  const spelling = extensionSpelling(node, w.directSpelling)
   if (spelling !== null) {
     let source = w.extensionSources.get(node)
     if (source === undefined) {

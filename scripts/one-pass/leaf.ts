@@ -20,7 +20,7 @@ import type { Writer } from '../../src/write-state.ts'
 import {
   ATTR_EQUALS_CODE, BRACE_CLOSE, BRACE_OPEN, BRACED_CLOSER_MARKS, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE,
   BRACKETED, canCloseBare, canOpenBare, COLON_CODE, GREATER_CODE, HYPHEN_CODE, INLINE_TRIGGERS, LESS_CODE,
-  isBareCode, isBracketTail, isNameEndPunctuation, LABEL_CODE, LINE_TRIGGERS, NOTE_CODE, PLUS_CODE, UNDERLINE_CODE, XREF_HASH,
+  isBareCode, isBracketTail, isNameEndPunctuation, LABEL_CODE, LINE_TRIGGERS, NOTE_CODE, PLUS_CODE, UNDERLINE_CODE, XREF_HASH, XREF_SLASH,
 } from '../../src/write-tables.ts'
 
 /** Text delimiters and brackets cannot consume the closing mark of their enclosing node. */
@@ -43,7 +43,6 @@ class Decisions {
   private readonly w: Writer
   private readonly escaped: Uint8Array
   private readonly label: boolean
-  private readonly memo = emptyMemo()
   private source?: string
   private literalEnd = 0
   private readonly scopes = [new Scope()]
@@ -97,6 +96,9 @@ class Decisions {
     if (owner?.type === 'strong') return setForm(this.w, owner)
     if (owner?.type === 'footnote_ref' || owner?.type === 'link') {
       let end = at + 1
+      if (leaf.kinds[at] === OPEN) {
+        while (end < leaf.codes.length && !(leaf.owners[end] === owner && leaf.kinds[end] === CLOSE)) end++
+      }
       while (leaf.owners[end] === owner) end++
       if (leaf.codes[end] === COLON_CODE) this.escaped[end] = 1
     } else this.escaped[at] = 1
@@ -194,16 +196,21 @@ class Decisions {
     // Overlapping unquoted attribute values can all end at the same distant brace.
     // Use the planner's existing lookahead bound for each candidate.
     const limit = Math.min(source.length, at + LONGEST_BLOCK)
-    const end = readAttributeBlock(source, at, limit, this.memo, null)
-    if (end < 0) return false
+    const end = readAttributeBlock(source, at, limit, emptyMemo(), null)
+    if (end < 0) {
+      // Do not hand a host-adjacent brace back to the unbounded closing-brace scan.
+      if (!behindHost(leaf, at)) return false
+      this.escaped[at] = 1
+      return true
+    }
     for (let i = at + 1; i < end; i++) {
       if (leaf.kinds[i] !== TEXT) {
         this.escaped[at] = 1
         return true
       }
     }
-    if (behindHost(leaf, at)) return false
-    this.literalEnd = end
+    if (behindHost(leaf, at)) this.escaped[at] = 1
+    else this.literalEnd = end
     return true
   }
 
@@ -235,6 +242,13 @@ class Decisions {
   private literal(at: number, value: number): boolean {
     if (at < this.literalEnd || INLINE_TRIGGERS[value] !== 1 || isLiteral(this.leaf, at, this.escaped)) return true
     if (value === BRACE_OPEN) return this.attribute(at)
+    // An overlapping cross-reference can share its terminator with every later opener.
+    // Protect the text opener locally, including the slash that could then pair as emphasis.
+    if (value === LESS_CODE && code(this.leaf, at + 1) === XREF_SLASH && code(this.leaf, at + 2) === XREF_HASH) {
+      this.escaped[at] = 1
+      if (this.leaf.kinds[at + 1] === TEXT) this.escaped[at + 1] = 1
+      return true
+    }
     return (value === HYPHEN_CODE || value === ATTR_EQUALS_CODE) && this.longArrow(at, value)
   }
 

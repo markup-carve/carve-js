@@ -3,8 +3,9 @@
 import { type DocumentNode, forEachSlot, isInlineParent, type Node, writtenCaption } from '../../src/ast.ts'
 import { writeBlocks } from '../../src/write-block-sequence.ts'
 import { usesHardBreakOpener } from '../../src/write-blocks.ts'
+import { canSpellSource } from '../../src/write-extension-source.ts'
 import { flattenSlots } from '../../src/write-flatten.ts'
-import { BARE_BREAKS, IN_CELL } from '../../src/write-inline.ts'
+import { BARE_BREAKS, IN_CELL, TICKED_CELL } from '../../src/write-inline.ts'
 import { addAsked } from '../../src/write-layout-sidecar.ts'
 import { pairEscapes } from '../../src/write-pairs.ts'
 import { createPlan, notePlaces } from '../../src/write-plan.ts'
@@ -24,18 +25,19 @@ class DirectWriter {
   constructor(options: WriteOptions) {
     this.state = createWriter(options.layout === undefined ? null : new Map(), options.alignTables === true, undefined, options.extensions)
     this.state.directSpelling = true
+    this.state.kindRounds = false
   }
 
   private visit(node: Node, flags: number, captionBody = false): void {
     const w = this.state
-    if (node.type === 'block_extension' && node.source !== undefined) {
+    if (node.type === 'block_extension' && node.source !== undefined && canSpellSource(node.source, true)) {
       // Keep the extension's own source without asking the core reader to validate its body.
       const caption = writtenCaption(node)
       if (caption !== undefined) this.visit(caption, flags)
       return
     }
     if (node.type === 'line_block' || (node.type === 'div' && usesHardBreakOpener(w, node))) flags |= BARE_BREAKS
-    if (node.type === 'cell_paragraph') flags |= IN_CELL
+    if (node.type === 'cell_paragraph') flags |= IN_CELL | TICKED_CELL
     forEachSlot(node, (children, slot) => {
       if (slot === 'title' || slot === 'short' || (slot === 'children' && isInlineParent(node))) {
         const context = { title: slot === 'title', caption: captionBody || slot === 'short', label: node.type === 'leaf_extension' }

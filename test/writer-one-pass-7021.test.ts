@@ -3,6 +3,7 @@ import * as api from '../public/index.ts'
 import * as blocks from '../src/ast-blocks.ts'
 import { detailsExtension } from '../public/extensions.ts'
 import * as include from '../src/include.ts'
+import * as opener from '../src/opener.ts'
 import * as lines from '../src/lines.ts'
 import * as core from '../src/core-read.ts'
 import * as reader from '../src/write-readback.ts'
@@ -64,6 +65,32 @@ describe('carve#7021 direct escape experiment', () => {
     const input = '\\{a='.repeat(8000) + '`x`}\n'
     const tree = api.parse(input)
     expect(onePass(tree)).toContain('`x`')
+  })
+
+  it('protects table title ticks before spelling a row', () => {
+    const input = '|= [a](/x "t\\`") |= `b` |\n'
+    const { tree, layout } = api.parseWithLayout(input)
+    const separators = vi.spyOn(lines, 'separatorPipes')
+    expect(onePass(tree, { layout })).toBe(input)
+    expect(separators).not.toHaveBeenCalled()
+  })
+
+  it('uses the same extension title decision inside a fence without an opener trial', () => {
+    const extensions = [detailsExtension]
+    const { tree, layout } = api.parseWithLayout('::::\n::: details "X"\ny\n:::\n::::\n', { extensions })
+    const probe = vi.spyOn(opener, 'readOpenerInfo')
+    expect(onePass(tree, { layout, extensions })).toContain('::: details "X"')
+    expect(probe).not.toHaveBeenCalled()
+  })
+
+  it('protects a colon after a shortcut label without a sidecar', () => {
+    const tree = api.parse('[a]\\: x\n\n[a]: /u\n')
+    expect(api.treesEqual(tree, api.parse(onePass(tree)))).toBe(true)
+  })
+
+  it('checks nested attribute candidates against their own window', () => {
+    const tree = api.parse('x \\{a=' + 'a'.repeat(247) + '\\{b=`x`}')
+    expect(api.treesEqual(tree, api.parse(onePass(tree)))).toBe(true)
   })
 
   it.each([

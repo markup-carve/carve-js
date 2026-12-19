@@ -301,6 +301,7 @@ function gluedPart(w: Writer, nodes: readonly Node[], at: number, end: number, f
   const node = nodes[at]!
   const mark = node.type === 'emphasis' || node.type === 'strong' ? MARK[node.type] : null
   if (mark !== null) markForm(w, node, mark, nodes[end], before)
+  if (w.directSpelling && mark !== null && before === mark.charCodeAt(0)) w.forms.set(node, 1)
   const part = writePart(w, nodes, at, end, flags)
   if ((node.type !== 'emphasis' && node.type !== 'strong') || part === '' || part.charCodeAt(0) !== before) return part
   // The glue depends on the form of the node before, so the next write of the group decides it again (carve#6420).

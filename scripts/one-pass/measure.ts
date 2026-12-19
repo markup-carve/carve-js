@@ -18,13 +18,23 @@ function isEngine(api: object): api is Engine {
     'writeWithDiagnostics' in api && typeof api.writeWithDiagnostics === 'function'
 }
 
+function publicOptions(sample: Extract<Sample, { tree: DocumentNode }>, options: FormatOptions): current.WriteOptions {
+  const write: current.WriteOptions = { extensions: options.extensions ?? [], alignTables: options.alignTables === true }
+  if (!sample.layout) return write
+  try {
+    return { ...write, layout: validateLayout(sample.layout, sample.tree) }
+  } catch (error) {
+    if (!(error instanceof current.CarveLayoutError)) throw error
+    // Deliberately malformed fixtures must reach both public validators unchanged.
+    return { ...write, layout: sample.layout } as current.WriteOptions
+  }
+}
+
 function rounds(api: Engine, sample: Sample, options: FormatOptions): Result {
   try {
     const result = 'input' in sample
       ? api.formatWithDiagnostics(sample.input, options)
-      // Negative sidecars must reach the public validator unchanged. Only the test invocation
-      // crosses this type boundary. The direct writer receives the result of validateLayout.
-      : api.writeWithDiagnostics(sample.tree, { ...options, ...sample.layout && { layout: sample.layout } } as current.WriteOptions)
+      : api.writeWithDiagnostics(sample.tree, publicOptions(sample, options))
     return { ...result, loss: writerHasLoss(result.diagnostics) }
   } catch (error) {
     if (!(error instanceof Error) || !['CarveOptionError', 'CarveLayoutError', 'CarveTreeError'].includes(error.name)) throw error

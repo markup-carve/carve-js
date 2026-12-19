@@ -44,7 +44,7 @@ function measure(mode: Mode, size: number, dir: string): void {
 }
 
 function benchmark(): void {
-  const dir = mkdtempSync(resolve('_counter-'))
+  const dir = mkdtempSync(resolve(import.meta.dirname, '_counter-'))
   execFileSync('mkfifo', [dir + '/control', dir + '/ack'])
   console.log('KiB mode input output sameTree instructions')
   for (const size of [2, 8, 12, 16, 32]) {
