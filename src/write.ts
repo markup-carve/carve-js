@@ -461,7 +461,7 @@ function writeFlattened(w: Writer, run: WriterRun, document: DocumentNode, origi
   }
 }
 
-function prepareDocumentWriter(w: Writer, document: DocumentNode, layout: WriteOptions['layout'],
+export function prepareDocumentWriter(w: Writer, document: DocumentNode, layout: WriteOptions['layout'],
   linkKeys?: ReadonlySet<string>, abbreviations?: ReadonlyMap<string, string>): void {
   w.linkKeys = linkKeys ??
     new Set(document.children.filter((node) => node.type === 'link_reference_definition').map((node) => node.key))

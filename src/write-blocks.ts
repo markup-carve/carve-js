@@ -611,10 +611,10 @@ function extensionSource(w: Writer, node: BlockExtensionNode, prefix: string): b
   if (spelling !== null) {
     let source = w.extensionSources.get(node)
     if (source === undefined) {
-      source = { canonical: canonicalExtensionBody(node, w) }
+      source = { canonical: w.directSpelling || canonicalExtensionBody(node, w) }
       w.extensionSources.set(node, source)
     }
-    if (source.canonical && (source.readsBack ??= sourceFormReadsBack(w, node, spelling))) {
+    if (w.directSpelling || (source.canonical && (source.readsBack ??= sourceFormReadsBack(w, node, spelling)))) {
       w.plan?.opaqueBlocks.add(node)
       if (node.source?.form !== 'leaf') attributeLine(w, node, prefix)
       for (const line of spelling.trimEnd().split('\n')) emit(w, prefix, line)

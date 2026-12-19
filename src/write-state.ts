@@ -230,6 +230,8 @@ export interface LayoutWriter {
 
 /** Definitions, parse cache, and budget shared by the readback phase. */
 export interface ReadbackState {
+  /** Only the test writer skips local spelling probes. No public option maps to this field. */
+  directSpelling: boolean
   extensions: readonly ExtensionDefinition[]
   spellClaimed: ClaimSpeller
   facts: Map<Node, WriterFacts> | null
@@ -291,6 +293,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
   spellClaimed: ClaimSpeller = () => { throw new Error('Extension claim spelling service is unavailable') },
   extensions: readonly ExtensionDefinition[] = []): Writer {
   return {
+    directSpelling: false,
     extensions,
     spellClaimed,
     lines: [], lead: null, leadSkip: 0, bareDotLead: null, escapes: new Map(), escapeTrace: null, prunedFrom: new Map(),

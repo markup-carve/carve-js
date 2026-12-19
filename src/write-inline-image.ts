@@ -23,7 +23,7 @@ export function imageNode(w: ReadbackWriter & RepairWriter & Pick<Writer, 'forms
   if (raw !== null) return `!${raw}`
   const pipes = (flags & IN_CELL) !== 0
   if (node.key === undefined && /[\r\n]/u.test(node.tooltip ?? '')) lose(w, node, 'tooltip')
-  const alt = collapsedAlt(node, imageAlt(node, w.bareAlts))
+  const alt = w.directSpelling ? altSource(node.alt ?? '') : collapsedAlt(node, imageAlt(node, w.bareAlts))
   return `![${pipes ? escapePipes(alt) : protectAltLines(alt)}]${target(node, node.src, pipes, (flags & TICKED_CELL) !== 0)}`
 }
 
