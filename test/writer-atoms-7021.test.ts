@@ -188,6 +188,34 @@ describe('C2-W-125 writer position data', () => {
       .toThrow('Invalid smart punctuation source')
   })
 
+  it.each([['(tm)', '()'], ['...', '..?']])('rejects unsupported run shapes even if both sources agree on %s', (from, to) => {
+    const changed = () => generateWriterTables(name => {
+      const data = readFileSync(new URL('../data/' + name, import.meta.url), 'utf8')
+      return data.replaceAll(JSON.stringify(from), JSON.stringify(to))
+    })
+    expect(changed).toThrow('Inconsistent ellipsis or trademark shape')
+  })
+
+  it('rejects a span mark that would split the cell', () => {
+    expect(() => project('table-marks.json', data => data.replace('"mark": "<"', '"mark": "|"')))
+      .toThrow('Invalid table span marks')
+  })
+
+  it.each(['image', 'math_inline', 'literal_text_span', 'rightwards_arrow', 'long_rightwards_arrow'])(
+    'checks the repair position of %s against its opener', name => {
+      const changed = () => project('conformance/writer-escape-tables.json', data => {
+        type Row = { parser_row: string, escape_offset: number, when_glued_target_is_tree_node?: { escape_target: string } }
+        const copy = JSON.parse(data) as { opener_kinds: { predicates: Row[] }[] }
+        for (const row of copy.opener_kinds.flatMap(entry => entry.predicates)) {
+          if (row.parser_row !== name) continue
+          if (row.when_glued_target_is_tree_node) row.when_glued_target_is_tree_node.escape_target = '?'
+          else row.escape_offset = 0
+        }
+        return JSON.stringify(copy)
+      })
+      expect(changed).toThrow(name.endsWith('arrow') ? 'Inconsistent dash placement' : 'Inconsistent glued target')
+    })
+
   it('rejects a conflicting smart source', () => {
     expect(() => project('smart-punctuation.json', data => data.replace('"!="', '"!?"')))
       .toThrow('Inconsistent smart punctuation source')

@@ -121,6 +121,14 @@ function codeTables(catalog: WriterCatalog, edges: Positions['ownership']['code_
   const tick = catalog.row('inline_run_with_count', 'code_span').opener
   const prefix = (name: string) => catalog.row('inline_atom_prefix', name).opener
   const slash = catalog.row('inline_run', 'backslash_escape').opener
+  for (const kind of ['inline_atom_prefix', 'bracket_opener']) {
+    for (const row of catalog.kind(kind).predicates) {
+      const glued = row.when_glued_target_is_tree_node
+      if (glued && (glued.escape_offset !== row.escape_offset - 1 || glued.escape_target !== row.opener[glued.escape_offset])) {
+        throw new Error('Inconsistent glued target for ' + row.parser_row)
+      }
+    }
+  }
   const guard = edges.end_requires_no_attributes ? 'node.attrs === undefined && ' : ''
   const types = (name: string, kinds: Inline['type'][]) =>
     `export const ${name}: ReadonlySet<Node['type']> = new Set(${JSON.stringify(kinds)})`
@@ -162,7 +170,9 @@ function cellTables(read: DataReader, catalog: WriterCatalog): string[] {
   const span = (joins: TableMarks['span_marks'][number]['joins']) => table.span_marks.find(row => row.joins === joins)?.mark
   const above = span('cell_above')
   const left = span('cell_to_left')
-  if (!above || !left || above === left || table.span_marks.length !== 2) throw new Error('Invalid table span marks')
+  if (!above || !left || new Set([above, left, pipe]).size !== 3 || table.span_marks.length !== 2) {
+    throw new Error('Invalid table span marks')
+  }
   code(above)
   code(left)
   if (catalog.triggers('cell_pipe')[0] !== pipe || catalog.triggers('table_row_pipe')[0] !== pipe ||

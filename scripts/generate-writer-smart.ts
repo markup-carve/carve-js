@@ -46,7 +46,8 @@ function checkDashPlacement(catalog: WriterCatalog, min: number): void {
   const mark = dash.escape_target
   if (min !== 2 || dash.value !== min || mark.length !== 1 || dash.opener !== mark.repeat(min) ||
     en.opener !== dash.opener || em.opener !== en.opener + mark) throw new Error('Inconsistent hyphen run')
-  for (const row of [dash, en, em]) {
+  const led = catalog.kind('smart_punctuation_run').predicates.filter(row => row.opener.startsWith(dash.opener))
+  for (const row of [dash, en, em, ...led]) {
     if (row.escape_target !== mark || row.escape_offset !== min - 1) throw new Error('Inconsistent dash placement')
   }
 }
@@ -104,6 +105,10 @@ function signTables(data: SmartData, catalog: WriterCatalog): string[] {
     run('rightwards_double_arrow') !== equal.repeat(2) + greater || run('leftwards_double_arrow') !== less + equal.repeat(2)) {
     throw new Error('Inconsistent comparison and arrow runs')
   }
+  const dots = run('ellipsis')
+  if (dots !== dots[0].repeat(3) || trademark.length !== 4 || trademark[0] !== catalog.row('inline_run', 'link_tail').opener) {
+    throw new Error('Inconsistent ellipsis or trademark shape')
+  }
   const firsts = signs.map(sign => sign[0]).join('')
   const tick = catalog.row('inline_run_with_count', 'code_span').opener
   const punctuation = data.runs.map(row => row.source).join('').replace(/[A-Za-z]/gu, '')
@@ -113,7 +118,7 @@ function signTables(data: SmartData, catalog: WriterCatalog): string[] {
       LESS_CODE: less.charCodeAt(0), GREATER_CODE: greater.charCodeAt(0), GREATER_MARK: greater,
       NOT_EQUAL: run('not_equal'), COMPARISON_STARTS: firsts, COMPARISON_NEIGHBORS: firsts + equal,
       BEFORE_GREATER: hyphen + equal + less, AFTER_EQUAL: equal + greater, AFTER_IMAGE_SIGIL: tick + equal,
-      ELLIPSIS_MARK: run('ellipsis').charAt(0), ELLIPSIS_CODE: run('ellipsis').charCodeAt(0),
+      ELLIPSIS_MARK: dots[0], ELLIPSIS_CODE: dots.charCodeAt(0),
       TRADEMARK_FIRST: trademark.charAt(1), TRADEMARK_SECOND: trademark.charCodeAt(2),
       RUN_CHARACTERS: [...new Set(punctuation)].join(''),
     }),
