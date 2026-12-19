@@ -341,10 +341,11 @@ const STEPS = new Map<string, Step>([
 
 /** C2-X-082: the extension node hosts the caption of the fence it claimed, rendered or not. */
 function visitClaimedCaption(node: BlockExtensionNode, caption: CaptionNode, panel: boolean, walk: Walk): void {
-  walk.captions.push({ caption, host: node, panel })
-  const line = walk.markupLine?.(node)
-  if (line !== undefined) walk.resolution.markupLines.set(node, line)
-  visit(walk, caption, node)
+  visit(walk, caption, node, () => {
+    walk.captions.push({ caption, host: node, panel })
+    const line = walk.markupLine?.(node)
+    if (line !== undefined) walk.resolution.markupLines.set(node, line)
+  })
 }
 
 type Renderers = Readonly<Record<string, { version: string }>>
@@ -472,19 +473,16 @@ function mayResolve(walk: Walk, node: Node): boolean {
 }
 
 /** Copy roots switch file scope. Store the surrounding visitor state with each deferred child. */
-interface Visit {
+interface Visit extends Pick<Walk, 'scope' | 'rendered' | 'extensionDepth' | 'numberedFigures'> {
   node: Node
   parent: Node | null
-  scope: Scope
-  rendered: boolean
-  extensionDepth: number
-  numberedFigures: number
+  before: (() => void) | undefined
 }
 
-function visit(walk: Walk, node: Node, parent: Node | null): void {
-  if (!walk.snippets) return visitNode(walk, node, parent)
+function visit(walk: Walk, node: Node, parent: Node | null, before?: () => void): void {
+  if (!walk.snippets) { before?.(); return visitNode(walk, node, parent) }
   const { scope, rendered, extensionDepth, numberedFigures } = walk
-  const entry = { node, parent, scope, rendered, extensionDepth, numberedFigures }
+  const entry = { node, parent, scope, rendered, extensionDepth, numberedFigures, before }
   if (walk.children !== undefined) {
     walk.children.push(entry)
     return
@@ -499,6 +497,7 @@ function visit(walk: Walk, node: Node, parent: Node | null): void {
     walk.rendered = next.rendered
     walk.extensionDepth = next.extensionDepth
     walk.numberedFigures = next.numberedFigures
+    next.before?.()
     visitNode(walk, next.node, next.parent)
     pushReversed(pending, children)
     children.length = 0

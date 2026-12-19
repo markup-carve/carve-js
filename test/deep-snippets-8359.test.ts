@@ -73,6 +73,20 @@ describe('deep snippet copies (carve#8359)', () => {
     expect(result.diagnostics).toEqual([])
   })
 
+  it('numbers claimed fence captions after their active slots during snippet resolution', () => {
+    const input = '```demo\nx\n```\n^ Example #: outer\n\n{$s}: snippet\n'
+    const out = render(input, {
+      extensions: [{ name: 'test.demo', version: '1', matcher: { form: 'fence', name: 'demo' }, props: {},
+        slots: { note: { kind: 'block' } }, transform: (claim) => claim.form !== 'fence' ? null : {
+          type: 'block_extension', name: 'test.demo', version: '1', children: [], fallback: [claim.node],
+          slots: { note: parse('| abc |\n^ Example #: inner\n', { positions: false }).children },
+        } }],
+      renderers: { 'test.demo': { version: '1', render: (node, host) => host.blocks(node.slots?.['note'] ?? []) } },
+    })
+    expect(out).toContain('<caption>Example 1: inner</caption>')
+    expect(out).toContain('<figcaption>Example 2: outer</figcaption>')
+  })
+
   it('walks titles and description terms again during definition lookup', () => {
     const input = definitions(16, 200) + '\n\n::: note "See {{ $s0 }}"\nbody\n:::\n\n:: {{ $s0 }}\n: value'
     const result = renderWithDiagnostics(input)

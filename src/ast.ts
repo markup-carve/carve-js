@@ -433,8 +433,12 @@ export function cloneExpanded(root: DocumentNode | Node[]): DocumentNode | Node[
   for (let copy = pending.pop(); copy !== undefined; copy = pending.pop()) {
     for (const key of Object.keys(copy)) {
       const field = Array.isArray(copy) ? copy[Number(key)] : ownField(copy, key)
-      if (typeof field !== 'object' || field === null || !isExpandedContainer(field)) continue
-      const child = Array.isArray(field) ? field.slice() : { ...field }
+      if (typeof field !== 'object' || field === null) continue
+      if (!isExpandedContainer(field)) {
+        Object.defineProperty(copy, key, { value: structuredClone(field) })
+        continue
+      }
+      const child = copyContainer(field)
       // An opaque payload can have an own __proto__ key.
       Object.defineProperty(copy, key, { value: child, writable: true, enumerable: true, configurable: true })
       pending.push(child)
@@ -443,9 +447,13 @@ export function cloneExpanded(root: DocumentNode | Node[]): DocumentNode | Node[
   return result
 }
 
+function copyContainer(field: ExpandedRecord | ExpandedField[]): ExpandedRecord | ExpandedField[] {
+  return Array.isArray(field) ? field.slice() : { ...field }
+}
+
 /** Only arrays and plain records occur below the validated roots. */
 function isExpandedContainer(field: object): field is ExpandedRecord | ExpandedField[] {
-  return Array.isArray(field) || isRecord(field)
+  return Array.isArray(field) || Object.getPrototypeOf(field) === Object.prototype || Object.getPrototypeOf(field) === null
 }
 
 /**
