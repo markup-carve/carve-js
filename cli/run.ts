@@ -188,19 +188,19 @@ function requestedOffsets(entries: readonly Diagnostic[]): Map<string | undefine
   return requested
 }
 
-function lines(display: string, input: string, entries: readonly Diagnostic[], bytes?: Uint8Array): string {
+function lines(display: string, input: string | Uint8Array, entries: readonly Diagnostic[]): string {
   if (entries.length === 0) return ''
   const requested = requestedOffsets(entries)
-  const own = locationIndex(bytes ?? input, requested.get(undefined) ?? new Set())
+  const own = locationIndex(input, requested.get(undefined) ?? new Set())
   const included = new Map<string, LocationIndex>()
   return entries.map((entry) => diagnosticLine(display, entry, own, included, requested)).join('')
 }
 
 /** C2-T-020: an entry with `line` and `column` added where it has a range. */
-function located(input: string, entries: readonly Diagnostic[], bytes?: Uint8Array): object[] {
+function located(input: string | Uint8Array, entries: readonly Diagnostic[]): object[] {
   if (entries.length === 0) return []
   const requested = requestedOffsets(entries)
-  const own = locationIndex(bytes ?? input, requested.get(undefined) ?? new Set())
+  const own = locationIndex(input, requested.get(undefined) ?? new Set())
   const included = new Map<string, LocationIndex>()
   return entries.map((entry) => {
     const place = location(indexFor(entry, own, included, requested), entry)
@@ -242,7 +242,7 @@ function writerRefusal(display: string, bytes: Uint8Array, error: CarveWriteErro
   const losses = error.diagnostics.filter((entry) => writerHasLoss([entry])).map((entry) => `${entry.code} at ${entry.path || '/'}`)
   const others = error.diagnostics.filter((entry) => !writerHasLoss([entry]))
   return new FileFailure('writer-refused', `${display}: ${losses.join(', ')}`, { status: 1 },
-    lines(display, lenientText(bytes), others, bytes))
+    lines(display, bytes, others))
 }
 
 const NO_EXTENSIONS: Registration = { extensions: [], renderers: {} }
@@ -342,12 +342,13 @@ function exportFile(path: string, display: string, bytes: Uint8Array, args: Pars
   const entries = [...(parsed?.diagnostics ?? []), ...result.diagnostics]
   const { losses, retained, suppressed } = lossesOf(args, entries)
   const strict = strictEntries(entries, retained)
+  const locationSource = fromAst ? '' : bytes
   const file: FileResult = { status: 0, losses: { file: display,
-    diagnostics: located(source, retained, fromAst ? undefined : bytes), suppressed } }
+    diagnostics: located(locationSource, retained), suppressed } }
   if (args.values['report-includes'] !== undefined) file.includes = includeEntry(display, document)
   const strictLosses = args.values['strict-losses'] === true && losses.length > 0
   if (strictLosses) process.stderr.write(`carve[render-loss]: ${display}: ${losses.length} render losses under --strict-losses\n`)
-  process.stderr.write(lines(display, source, retained, fromAst ? undefined : bytes))
+  if (retained.length > 0) process.stderr.write(lines(display, locationSource, retained))
   if (strictLosses) return { ...file, status: 1 }
   file.status = strictStatus(args, strict)
   emit(result.output)
@@ -366,25 +367,26 @@ function renderSettings(args: ParsedArgs, includeOptions: ReturnType<typeof incl
   return readOptions({ ...options(args), ...includeOptions, ...UNLIMITED }, 'render')
 }
 
-function renderFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs): FileResult {
+function renderFile(path: string, display: string, bytes: Buffer, args: ParsedArgs): FileResult {
   const fromAst = args.values['from-ast'] === true
   const input = fromAst ? tree(strictText(path, bytes)) : bytes
-  const source = fromAst ? '' : lenientText(bytes)
-  // An include needs the ASCII {{ opener. Avoid resolving the file's include root when none can occur.
-  const includeOptions = !fromAst && source.includes('{{') ? includesOf(path, args) : {}
+  // The ASCII opener can be checked before decoding, even in malformed UTF-8.
+  const includeOptions = !fromAst && bytes.includes('{{')
+    ? includesOf(path, args) : {}
   const settings = renderSettings(args, includeOptions)
   const result = renderWithSettings(input, settings)
   const { losses, retained, suppressed } = lossesOf(args, result.diagnostics)
   const strict = strictEntries(result.diagnostics, retained)
+  const locationSource = fromAst ? '' : bytes
   const file: FileResult = { status: 0, losses: { file: display,
-    diagnostics: located(source, retained, fromAst ? undefined : bytes), suppressed } }
+    diagnostics: located(locationSource, retained), suppressed } }
   if (args.values['report-includes'] !== undefined) {
     const document = fromAst ? input as DocumentNode : parseWithDiagnostics(bytes, includeOptions).tree
     file.includes = includeEntry(display, document)
   }
   const strictLosses = args.values['strict-losses'] === true && losses.length > 0
   if (strictLosses) process.stderr.write(`carve[render-loss]: ${display}: ${losses.length} render losses under --strict-losses\n`)
-  process.stderr.write(lines(display, source, retained, fromAst ? undefined : bytes))
+  if (retained.length > 0) process.stderr.write(lines(display, locationSource, retained))
   if (strictLosses) return { ...file, status: 1 }
   file.status = strictStatus(args, strict)
   rawHtmlEscaped ||= settings.rawHtml !== true && holdsRawHtml(fromAst ? input as DocumentNode : bytes)
@@ -520,12 +522,11 @@ const INCLUDE_CAUSES: ReadonlySet<string> = new Set(includeTable.causes.map((cau
 
 /** `flatten` (C2-T-003): the expanded tree as one Carve file; an include that did not expand refuses the file. */
 function flattenFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs): FileResult {
-  const source = lenientText(bytes)
   const result = parseWithDiagnostics(bytes, includesOf(path, args))
   const failures = result.diagnostics.filter((entry) => INCLUDE_CAUSES.has(entry.code))
   if (failures.length > 0) {
     throw new FileFailure('include-unresolved', `${display}: ${failures.length} includes did not expand`,
-      { status: 1 }, lines(display, source, failures, bytes))
+      { status: 1 }, lines(display, bytes, failures))
   }
   let flat: ReturnType<typeof flatten>
   try { flat = flatten(result.tree) }
@@ -542,11 +543,10 @@ function flattenFile(path: string, display: string, bytes: Uint8Array, args: Par
 
 /** C2-T-032: the entries of the parse channel, status 0 whatever they report. */
 function diagnosticsFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs): FileResult {
-  const source = lenientText(bytes)
   const result = parseWithDiagnostics(bytes, includesOf(path, args))
   const entries = result.diagnostics.filter((entry) => entry.channel === 'parse')
-  if (args.values['json'] !== true) emit(lines(display, source, entries, bytes))
-  const report = { file: display, diagnostics: located(source, entries, bytes), suppressed: result.suppressedDiagnostics }
+  if (args.values['json'] !== true) emit(lines(display, bytes, entries))
+  const report = { file: display, diagnostics: located(bytes, entries), suppressed: result.suppressedDiagnostics }
   return { status: 0, diagnostics: report, includes: includeEntry(display, result.tree) }
 }
 
