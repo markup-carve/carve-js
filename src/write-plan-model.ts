@@ -63,6 +63,8 @@ export interface Leaf {
   opens: Int32Array | null
   /** The unit of the last `]` of the leaf, of any kind, or -1. */
   lastBracket: number
+  /** Last opening bracket, including atoms and escaped text, for line comments in labels. */
+  lastOpenBracket: number
   /** C2-I-094: the opening bracket of each inline extension of text, with its colon. */
   extensions: Map<number, number>
   /** Whether a delimiter character of text came before the unit in the scan. */
@@ -87,7 +89,7 @@ export function createLeaf(): Leaf {
     angleFailEnd: -1, inCell: false, inTitle: false, inLine: false, lastAtomTick: -1, ticks: null, closes: null, opens: null,
     extensions: new Map(),
     textMark: false, textOpener: false, hasLineComment: false, openDepth: 0, openBrackets: 0, openBraces: 0,
-    lastBracket: -1, braceFailEnd: -1, lostValues: [], notes: null,
+    lastBracket: -1, lastOpenBracket: -1, braceFailEnd: -1, lostValues: [], notes: null,
   }
 }
 
@@ -117,6 +119,7 @@ function push(leaf: Leaf, code: number, kind: number, owner: Node, offset: numbe
   }
   if (code === CODE_UNIT && kind === ATOM) leaf.lastAtomTick = leaf.codes.length
   if (code === BRACKET_CLOSE_CODE) leaf.lastBracket = leaf.codes.length
+  else if (code === BRACKET_OPEN_CODE) leaf.lastOpenBracket = leaf.codes.length
   leaf.codes.push(code)
   leaf.kinds.push(kind)
   leaf.owners.push(owner)
@@ -161,6 +164,7 @@ function pushText(leaf: Leaf, code: number, owner: Node, offset: number): void {
     else if (code === BRACE_CLOSE && leaf.openBraces > 0) leaf.openBraces--
   }
   if (code === BRACKET_CLOSE_CODE) leaf.lastBracket = length
+  else if (code === BRACKET_OPEN_CODE) leaf.lastOpenBracket = length
   leaf.codes.push(code)
   leaf.kinds.push(TEXT)
   leaf.owners.push(owner)
@@ -302,7 +306,7 @@ function lineComment(leaf: Leaf, node: CommentNode, lineStart: boolean): boolean
 }
 
 function insideFootnoteLabel(leaf: Leaf): boolean {
-  const bracket = leaf.codes.lastIndexOf(BRACKET_OPEN_CODE)
+  const bracket = leaf.lastOpenBracket
   return bracket >= 0 && leaf.kinds[bracket] === TEXT && leaf.codes[bracket + 1] === LABEL_CODE
 }
 

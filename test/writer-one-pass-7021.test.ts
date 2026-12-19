@@ -8,7 +8,7 @@ import * as lines from '../src/lines.ts'
 import * as core from '../src/core-read.ts'
 import * as rules from '../src/write-plan-block-rules.ts'
 import * as reader from '../src/write-readback.ts'
-import { frozenRow, conformanceRows } from '../scripts/one-pass/inputs.ts'
+import { conformance, conformanceRows, frozenRow } from '../scripts/one-pass/inputs.ts'
 import { onePass } from '../scripts/one-pass/writer.ts'
 
 afterEach(() => { vi.restoreAllMocks() })
@@ -101,6 +101,20 @@ describe('carve#7021 direct escape experiment', () => {
       const row = { id: 'x', options: {}, expected: {}, ...fields }
       expect(() => conformanceRows(JSON.stringify({ cases: [row] }), 'cases')).toThrow()
     }
+  })
+
+  it('rejects invalid write trees before they can count as refusal cases', () => {
+    const row = { id: 'x', kind: 'write', options: {}, expected: {}, tree: {} }
+    const rows = conformanceRows(JSON.stringify({ cases: [row] }), 'cases')
+    expect(() => [...conformance('Clauses', rows)]).toThrow(api.CarveTreeError)
+  })
+
+  it.each([
+    '![' + 'a'.repeat(2000) + '](u)\n' + '^\tx\n'.repeat(2000),
+    'x [^abc\n' + '%% ]\n'.repeat(2000) + 'z\n',
+  ])('protects continued captions and comment brackets in one pass ($#)', input => {
+    const tree = api.parse(input)
+    expect(api.treesEqual(tree, api.parse(onePass(tree)))).toBe(true)
   })
 
   it('protects table title ticks before spelling a row', () => {

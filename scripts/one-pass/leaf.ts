@@ -19,7 +19,7 @@ import { behindHost, code, isLiteral, lastClose, LF, RESOLVERS } from '../../src
 import type { Writer } from '../../src/write-state.ts'
 import {
   ATTR_EQUALS_CODE, BRACE_CLOSE, BRACE_OPEN, BRACED_CLOSER_MARKS, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE,
-  BRACKETED, canCloseBare, canOpenBare, COLON_CODE, GREATER_CODE, HYPHEN_CODE, INLINE_TRIGGERS, LESS_CODE,
+  BRACKETED, canCloseBare, canOpenBare, CAPTION_CODE, COLON_CODE, GREATER_CODE, HYPHEN_CODE, INLINE_TRIGGERS, LESS_CODE,
   isBareCode, isBracketTail, isNameEndPunctuation, LABEL_CODE, LINE_TRIGGERS, NOTE_CODE, PLUS_CODE, UNDERLINE_CODE, XREF_HASH, XREF_SLASH,
 } from '../../src/write-tables.ts'
 
@@ -58,22 +58,36 @@ class Decisions {
     return this.scopes[this.scopes.length - 1]!
   }
 
+  private stanza(at: number): void {
+    if (at !== 0) return
+    const leaf = this.leaf
+    const fence = lineBlockFenceEscape(leaf)
+    if (fence >= 0) this.escaped[fence] = 1
+    if (lineBlockFence(leaf, 0) || caretLine(leaf)) this.escaped[0] = 1
+  }
+
   private line(at: number, place: LeafPlace): void {
     const leaf = this.leaf
-    if (place.line) {
-      if (at !== 0) return
-      const fence = lineBlockFenceEscape(leaf)
-      if (fence >= 0) this.escaped[fence] = 1
-      if (lineBlockFence(leaf, 0) || caretLine(leaf)) this.escaped[0] = 1
+    if (place.line) return this.stanza(at)
+    if (!place.paragraph && !(place.term && at > 0)) return
+    // A literal caption marker is safe to quote without searching the paragraph above it.
+    if (leaf.codes[at] === CAPTION_CODE) {
+      this.captionMarker(at)
       return
     }
-    if (!place.paragraph && !(place.term && at > 0)) return
     const target = lineEscape(leaf, at, at === 0, place)
     if (target >= 0) this.escaped[target] = 1
     else if (target === UNDECIDED) this.ambiguousLine(at)
     else if (place.item && leaf.codes[at] === PLUS_CODE && (at + 1 === leaf.codes.length || leaf.codes[at + 1] === LF)) {
       this.escaped[at] = 1
     }
+  }
+
+  private captionMarker(at: number): void {
+    const leaf = this.leaf
+    if (leaf.kinds[at] !== TEXT) return
+    const next = leaf.codes[at + 1]
+    if (next === 32 || next === 9) this.escaped[at] = 1
   }
 
   private ambiguousLine(at: number): void {

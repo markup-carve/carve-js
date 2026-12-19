@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import { isRecord } from '../../src/ast.ts'
-import type { DocumentNode, ExtensionDefinition, WriteOptions } from '../../src/index.ts'
+import type { DocumentNode, ExtensionDefinition } from '../../src/index.ts'
+import { validateTree } from '../../public/index.ts'
 import { extensionsValue } from '../../src/options.ts'
 import * as standard from '../../public/extensions.ts'
 import { DATA, hexBytes } from '../corpus.ts'
@@ -15,7 +16,11 @@ interface Settings {
 }
 
 // The public reader receives the original sidecar, including negative validation fixtures.
-type RawLayout = NonNullable<WriteOptions['layout']>
+type RawLayout = object
+type LayoutRefusal = { error: 'CarveLayoutError', path: string }
+type OptionRefusal = { error: 'CarveOptionError', path: string }
+type WriteFixture = Row & { kind: 'write', tree: object, layout?: RawLayout,
+  expected: { refusal?: LayoutRefusal | { error: 'CarveWriteError' } } }
 
 interface RejectedOptions extends Settings {
   profile?: string
@@ -29,12 +34,12 @@ interface Row {
 }
 
 type SourceRow = Row & { input: string } & (
-  | { kind: 'format', options: RejectedOptions, expected: { refusal?: { error: 'CarveOptionError', path: string } } }
+  | { kind: 'format', options: RejectedOptions, expected: { refusal?: OptionRefusal } }
   | { kind?: 'write' | 'render' | 'lint' | 'include' | 'parse' | 'layout' | 'position' | 'diff' | 'patch' | 'fingerprint' |
       'export' | 'view' | 'source-patch' | 'reversible-patch' }
 )
 type Entry = SourceRow
-  | Row & { kind: 'write', tree: DocumentNode, layout?: RawLayout }
+  | WriteFixture
   | Row & { kind: 'import', expected: { carve?: string } }
   | Row & { kind: 'position' | 'fingerprint', inputBytes: string }
   | Row & { kind: 'cli' | 'tree' | 'migrate' | 'render' | 'fingerprint' }
@@ -42,7 +47,7 @@ type Entry = SourceRow
 type FrozenRow = Row & ({ kind: 'import', expected: { carve: string } } | { kind: 'format' | 'export', input: string })
 
 type Source = { input: string } | { tree: DocumentNode, layout?: RawLayout }
-export type Sample = Source & { group: string, id: string, options?: Settings }
+export type Sample = Source & { group: string, id: string, options?: Settings, refusal?: LayoutRefusal | OptionRefusal }
 
 // Presets carry engine-local identities. Each build must supply its own registrations.
 type Presets = Pick<typeof standard, 'tabs' | 'detailsExtension' | 'spoilerBlockExtension' | 'mathBlock' | 'mermaid'>
@@ -88,6 +93,18 @@ const inputKinds = ['write', 'render', 'lint', 'include', 'parse', 'layout', 'po
 const formatRefusal = {
   type: 'object', required: ['error', 'path'], properties: { error: { const: 'CarveOptionError' }, path: { type: 'string' } },
 }
+const treeVariant = {
+  required: ['kind', 'tree'], properties: {
+    kind: { enum: ['write', 'render', 'tree', 'migrate'] }, input: false, inputBytes: false,
+  },
+  if: { properties: { kind: { const: 'write' } } },
+  then: { properties: { expected: { type: 'object', properties: { refusal: {
+    type: 'object', required: ['error'], oneOf: [
+      { properties: { error: { const: 'CarveWriteError' } } },
+      { required: ['path'], properties: { error: { const: 'CarveLayoutError' }, path: { type: 'string' } } },
+    ],
+  } } } } },
+}
 const sourceVariant = {
   required: ['input'], properties: { kind: { enum: inputKinds }, tree: false, inputBytes: false, layout: false },
   if: { required: ['kind'], properties: { kind: { const: 'format' } } },
@@ -108,9 +125,7 @@ const entries = validator.compile<Entry[]>({
     },
     oneOf: [
       sourceVariant,
-      { required: ['kind', 'tree'], properties: {
-        kind: { enum: ['write', 'render', 'tree', 'migrate'] }, input: false, inputBytes: false,
-      } },
+      treeVariant,
       { required: ['kind', 'inputBytes'], properties: {
         kind: { enum: ['position', 'fingerprint'] }, input: false, tree: false, layout: false,
       } },
@@ -146,7 +161,7 @@ function* sourceSamples(group: string, row: SourceRow): Generator<Sample> {
   const { id, kind, options, input } = row
   if (kind === 'format' && row.expected.refusal && options) {
     // Count the negative API test separately so its source also reaches both writers.
-    yield { group: 'Rejected options', id, input, options }
+    yield { group: 'Rejected options', id, input, options, refusal: row.expected.refusal }
     yield { group, id, input }
     return
   }
@@ -155,14 +170,22 @@ function* sourceSamples(group: string, row: SourceRow): Generator<Sample> {
   yield { group, id, input, ...settings }
 }
 
-function* conformance(group: string, rows: Entry[]): Generator<Sample> {
+function treeSample(row: WriteFixture, registry: ReturnType<typeof presets>): Sample {
+  const { id, tree, layout, options, expected } = row
+  validateTree(tree, { extensions: extensionsFor(registry, options) })
+  // writeWithDiagnostics returns the spelling for a CarveWriteError fixture.
+  const refusal = expected.refusal?.error === 'CarveLayoutError' ? expected.refusal : undefined
+  return { group: 'Supplied trees', id, tree, ...layout && { layout }, ...options && { options }, ...refusal && { refusal } }
+}
+
+export function* conformance(group: string, rows: Entry[]): Generator<Sample> {
+  const registry = presets()
   for (const row of rows) {
-    const { id, kind, options } = row
+    const { id, kind } = row
     if ('input' in row && typeof row.input === 'string') {
       yield* sourceSamples(group, row)
     } else if (kind === 'write' && 'tree' in row && row.tree) {
-      const { tree, layout } = row
-      yield { group: 'Supplied trees', id, tree, ...layout && { layout }, ...options && { options } }
+      yield treeSample(row, registry)
     } else if ('inputBytes' in row) {
       yield { group, id, input: new TextDecoder().decode(hexBytes(row.inputBytes)) }
     } else if (kind === 'import') {

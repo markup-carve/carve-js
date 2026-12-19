@@ -52,6 +52,14 @@ function original(sample: Sample, options: FormatOptions): { tree: DocumentNode,
   return { tree, write: { ...options, ...!options.normalize && { layout } } }
 }
 
+function checkRefusal(sample: Sample, result: Result): void {
+  if ('refusal' in result) {
+    if (sample.refusal?.error !== result.refusal || sample.refusal.path !== result.path) {
+      throw new Error(`Unexpected ${result.refusal} at ${result.path}: ${result.message}`)
+    }
+  } else if (sample.refusal) throw new Error(`Expected ${sample.refusal.error} at ${sample.refusal.path}`)
+}
+
 function counts() {
   return { inputs: 0, offChanged: 0, refused: 0, losses: 0, different: 0, sameTree: 0, changedTree: 0,
     bothChangedTree: 0, identicalChangedTree: 0, backslashOnly: 0, backslashOnlySameTree: 0 }
@@ -106,6 +114,7 @@ class Comparison {
       tally.offChanged++
       this.offDifferences.push({ id, group, before, after })
     }
+    checkRefusal(sample, after)
     if ('refusal' in after) {
       tally.refused++
       return
@@ -150,6 +159,8 @@ async function main(): Promise<void> {
     try { comparison.add(sample) } catch (cause) { throw new Error(`${sample.group} ${sample.id}`, { cause }) }
   }
   const { groups, offDifferences, differences } = comparison
+  const missing = only.filter(group => !groups.has(group))
+  if (missing.length > 0) throw new Error(`No matching samples for ${missing.join(', ')}`)
   if (groups.size === 0) throw new Error('No matching samples')
   console.error(Object.fromEntries(groups))
   console.log(JSON.stringify({ groups: Object.fromEntries(groups), offDifferences, differences }))
