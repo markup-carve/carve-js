@@ -18,6 +18,9 @@ import { BIDI_FIRST, isAsciiLetter, isBidiControl } from './unicode.ts'
 /** An extension's content is a fresh inline list, including its own comment and verse boundaries. */
 export interface ExtensionContent { content: readonly Inline[] }
 export type ExtensionWriter = Generator<ExtensionContent, string | null, string>
+export type ContentRequest = ExtensionContent | { blocks: readonly Node[], depth: number }
+export type ContentWriter<T> = Generator<ContentRequest, T, string>
+export type BlockWriter = ContentWriter<void>
 
 /** The state of one render. */
 export interface Render {
@@ -26,10 +29,10 @@ export interface Render {
   /** The ids in use, each hyphen-led prefix of them, and the order of additions, so a failed renderer can undo its own. */
   usedIds: { ids: Set<string>, prefixes: Set<string>, log: [Set<string>, string][] }
   renderInlineExtension: (node: InlineExtensionNode) => ExtensionWriter
-  activeExtensions?: Map<Node, Set<number>>
+  activeExtensions?: { nodes: Map<Node, Set<number>>, count: number }
   failedExtension: BlockExtensionNode | InlineExtensionNode | null
   /** Writes blocks through the writer of their type: the dispatcher of html-blocks.ts, which the block families call back. */
-  blockWriter: (r: Render, nodes: readonly Node[], level: number) => void
+  blockWriter: (r: Render, nodes: readonly Node[], level: number) => BlockWriter
   settings: Settings
   resolution: Resolution
   /** The output: every line with a line break before it, so the first character is cut off at the end. */
@@ -159,6 +162,7 @@ function invalidHtmlWidth(text: string, at: number): number {
  * controls, so this is for text known to hold none and for the text of a roundtrip carrier (C2-H-172).
  */
 export function escapeCarrierText(text: string): string {
+  if (typeof text !== 'string') throw new TypeError('expected a string to escape')
   if (!CHECK_TEXT.test(text)) return text
   let out = ''
   let from = 0
@@ -193,6 +197,7 @@ export function escapeTextNode(r: Render, text: string): string {
  * which are never written there. A short text is read once for both.
  */
 export function escapeText(text: string): string {
+  if (typeof text !== 'string') throw new TypeError('expected a string to escape')
   if (!CHECK_TEXT.test(text)) return text
   let out = ''
   let from = 0
@@ -230,6 +235,7 @@ function attributeEntity(code: number): string {
 
 /** C2-H-003: the five characters of an attribute value. A no-break space stays the character. */
 export function escapeAttribute(text: string): string {
+  if (typeof text !== 'string') throw new TypeError('expected a string to escape')
   if (!CHECK_ATTRIBUTE.test(text)) return text
   let out = ''
   let from = 0

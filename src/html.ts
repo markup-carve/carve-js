@@ -7,7 +7,8 @@ import { type Findings } from './diagnostics.ts'
 import { type DerivedBudget, startDerivedBudget } from './derived-text.ts'
 import { attributes, escapeCarrierText, loss, type Render } from './html-attributes.ts'
 import { attr, expandedBlocks, expandedNode, headingHtml, headingId, idCarriers, line } from './html-block-core.ts'
-import { dispatchBlocks, writeBlock } from './html-blocks.ts'
+import { contentBlocks, dispatchBlocks, writeBlock } from './html-blocks.ts'
+import { resumeContent } from './html-extension-output.ts'
 import { authoredIds, callRenderer } from './html-extensions.ts'
 import { writeNotes } from './html-notes.ts'
 import { type Settings } from './options.ts'
@@ -259,7 +260,7 @@ export function renderDocument(
     document, source, snippets: SNIPPET_BUDGETS.has(document), derived, xrefTextCache: new Map(),
     silenced: new Set(),
     usedIds: Object.keys(settings.renderers).length === 0 ? { ids: new Set(), prefixes: new Set(), log: [] } : authoredIds(document),
-    renderInlineExtension: (node) => callRenderer(r, node), failedExtension: null, blockWriter: dispatchBlocks,
+    renderInlineExtension: (node) => resumeContent(r, callRenderer(r, node)), failedExtension: null, blockWriter: contentBlocks,
   }
   if (settings.roundtrip) reportExpanded(r, document)
   writeDocument(r, document, fragments, rootOwners)

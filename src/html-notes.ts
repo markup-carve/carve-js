@@ -1,7 +1,7 @@
 // The footnote section of spec/0.2/html.md (C2-H-089 to C2-H-091).
 import { type Block, type DirectiveNode, isBreak, type Node } from './ast.ts'
 import { escapeAttribute, type Render } from './html-attributes.ts'
-import { attr, isTextParagraph, isVisible, line, onlyComments, writeBlocks, writeTitle } from './html-block-core.ts'
+import { attr, finishBlock, isTextParagraph, isVisible, line, onlyComments, writeBlocks, writeTitle } from './html-block-core.ts'
 import { type Note } from './resolve.ts'
 
 /** C2-H-091: one backlink per reference of the note. */
@@ -53,7 +53,7 @@ function writeNote(r: Render, note: Note, level: number): void {
   r.backlinks = backlinksHtml(r, note)
   r.backlinkHost = isTextParagraph(last) && last.children.length > 0 && !onlyComments(last.children) ? last : null
   line(r, level, `<li id="${attr(r, 'id', note.id)}"${noteCarriers(r, note)}>`)
-  writeBlocks(r, blocks, level + 1)
+  finishBlock(r, writeBlocks(r, blocks, level + 1))
   if (r.backlinkHost === null) line(r, level + 1, `<p>${r.backlinks}</p>`)
   r.backlinkHost = null
   line(r, level, '</li>')
@@ -68,7 +68,7 @@ export function writeNotes(r: Render, level: number, directive: DirectiveNode | 
   const label = r.settings.labels['endnotes'] ?? ''
   const name = id === undefined ? `aria-label="${escapeAttribute(label)}"` : `aria-labelledby="${attr(r, 'aria-labelledby', id)}"`
   line(r, level, `<section role="doc-endnotes" ${name}>`)
-  if (directive !== null) writeTitle(r, directive, level + 1, id ?? null)
+  if (directive !== null) finishBlock(r, writeTitle(r, directive, level + 1, id ?? null))
   line(r, level + 1, '<hr>')
   line(r, level + 1, '<ol>')
   for (const note of r.resolution.notes) writeNote(r, note, level + 2)

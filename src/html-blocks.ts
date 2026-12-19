@@ -6,9 +6,11 @@ import {
   type TableNode,
 } from './ast.ts'
 import { plainText, taskText } from './ast-text.ts'
-import { carriesAttributes, escapeAttribute, escapeText, loss, type Pair, type Render, type TagParts } from './html-attributes.ts'
 import {
-  bareParagraph, captionLine, expandedBlocks, headingHtml, includeParagraph, isBareImage, isIncludeParagraph, isSilenced,
+  type BlockWriter, carriesAttributes, type ContentWriter, escapeAttribute, escapeText, loss, type Pair, type Render, type TagParts,
+} from './html-attributes.ts'
+import {
+  bareParagraph, captionLine, expandedBlocks, finishBlock, headingTags, includeParagraph, isBareImage, isIncludeParagraph, isSilenced,
   isTextParagraph, line, NO_CLASSES, onlyComments, paragraphHtml, rawLine, tag, visibleBlocks, writeBody, writeTitle,
 } from './html-block-core.ts'
 import { blockExtension } from './html-extensions.ts'
@@ -19,7 +21,7 @@ import { CarveOptionError } from './options.ts'
 import { hasAuthoredName } from './resolve.ts'
 import { LINE_BLOCK_CLASS, TASK_CHECKED, TASK_NO_STATE } from './tree-tables.ts'
 
-type BlockWriters = { [T in keyof NodeOfType]?: ((r: Render, node: NodeOfType[T], level: number) => void) |
+type BlockWriters = { [T in keyof NodeOfType]?: ((r: Render, node: NodeOfType[T], level: number) => void | BlockWriter) |
   (T extends NodeOfType['comment' | 'snippet_use']['type'] ? null : never) }
 type RequiredBlockWriters = { [T in Block['type']]-?: Exclude<BlockWriters[T], undefined> }
 /** A node with children. */
@@ -31,32 +33,42 @@ const PANEL_CLASSES: readonly string[] = ['carve-figure-panel']
 
 /** Writes `node` through the writer of its type, where it has one. */
 export function writeBlock<T extends keyof NodeOfType>(r: Render, type: T, node: NodeOfType[T], level: number): void {
+  finishBlock(r, contentBlock(r, type, node, level))
+}
+
+function* contentBlock<T extends keyof NodeOfType>(r: Render, type: T, node: NodeOfType[T], level: number): BlockWriter {
   const start = r.longDescriptions.length
-  if (isCaptionedBlock(node)) captioned(r, node, level, NO_CLASSES)
-  else BLOCKS[type]?.(r, node, level)
+  const writer = isCaptionedBlock(node) ? captioned(r, node, level, NO_CLASSES) : BLOCKS[type]?.(r, node, level)
+  if (writer !== undefined) yield* writer
   if (r.longDescriptions.length === start) return
   const descriptions = r.longDescriptions.splice(start)
-  for (const blocks of descriptions) dispatchBlocks(r, blocks, level)
+  for (const blocks of descriptions) yield* contentBlocks(r, blocks, level)
 }
 
 export function dispatchBlocks(r: Render, nodes: readonly Node[], level: number): void {
   for (const node of nodes) writeBlock(r, node.type, node, level)
 }
 
-function container(name: string): (r: Render, node: Parent, level: number) => void {
-  return (r, node, level) => {
+export function* contentBlocks(r: Render, nodes: readonly Node[], level: number): BlockWriter {
+  for (const node of nodes) yield* contentBlock(r, node.type, node, level)
+}
+
+function container(name: string): (r: Render, node: Parent, level: number) => BlockWriter {
+  return function* (r, node, level) {
     line(r, level, `<${name}${tag(r, node)}>`)
-    writeBody(r, node.children, level + 1)
+    yield* writeBody(r, node.children, level + 1)
     line(r, level, `</${name}>`)
   }
 }
 
 const BLOCKQUOTE = container('blockquote')
 
-function paragraph(r: Render, node: ParagraphNode, level: number): void {
+function* paragraph(r: Render, node: ParagraphNode, level: number): BlockWriter {
   if (onlyComments(node.children) || isSilenced(r, node)) return
-  if (!isBareImage(node)) return line(r, level, paragraphHtml(r, node))
-  line(r, level, inlineHtml(r, node.children.map((child) => withParagraphAttributes(node, child))))
+  const bare = isBareImage(node)
+  const children = bare ? node.children.map((child) => withParagraphAttributes(node, child)) : node.children
+  const html = r.activeExtensions === undefined ? inlineHtml(r, children) : yield { content: children }
+  line(r, level, bare ? html : paragraphHtml(r, node, html))
 }
 
 /** C2-H-020: the attributes and the `lang` of a block image's paragraph go on the image, as its first glued block. */
@@ -69,18 +81,21 @@ function withParagraphAttributes(paragraph: ParagraphNode, child: Inline): Inlin
 }
 
 /** C2-H-006: a quote whose only visible child is one paragraph without a caption is written on one line. */
-function quote(r: Render, node: BlockQuoteNode, level: number): void {
-  const visible = visibleBlocks(r, node.children).filter((child) => child.type !== 'raw_block' || child.format === 'html')
+function* quote(r: Render, node: BlockQuoteNode, level: number): BlockWriter {
+  const children = visibleBlocks(r, node.children)
+  const visible = children.some((child) => child.type === 'raw_block')
+    ? children.filter((child) => child.type !== 'raw_block' || child.format === 'html') : children
   const first = visible[0]
   if (visible.length === 1 && (isTextParagraph(first) || isIncludeParagraph(first))) {
     for (const child of expandedBlocks(node.children)) {
       if (child.type === 'raw_block' && child.format !== 'html') rawBlock(r, child, level + 1)
     }
-    const content = isTextParagraph(first) ? paragraphHtml(r, first) : includeParagraph(r, first, false)
+    const content = isTextParagraph(first)
+      ? paragraphHtml(r, first, yield { content: first.children }) : includeParagraph(r, first, false)
     line(r, level, `<blockquote${tag(r, node)}>${content}</blockquote>`)
     return
   }
-  BLOCKQUOTE(r, node, level)
+  yield* BLOCKQUOTE(r, node, level)
 }
 
 /** C2-H-030, C2-H-031: the attributes an ordered list derives from its marker. */
@@ -92,7 +107,7 @@ function orderedAttributes(marker: Marker): Pair[] {
   return structural
 }
 
-function listParts(r: Render, node: ListNode): TagParts {
+function listParts(r: Render, node: ListNode): TagParts | undefined {
   const marker = node.marker
   const structural: Pair[] = marker.kind === 'ordered' ? orderedAttributes(marker) : []
   if (r.settings.roundtrip) {
@@ -102,13 +117,14 @@ function listParts(r: Render, node: ListNode): TagParts {
     else if (node.children.length > 1) structural.push(['data-carve-loose', null])
   }
   const tasks = node.children.some((item) => item.task !== undefined)
-  return tasks ? { structural, base: ['task-list'] } : { structural }
+  if (tasks) return { structural, base: ['task-list'] }
+  return structural.length === 0 ? undefined : { structural }
 }
 
-function list(r: Render, node: ListNode, level: number): void {
+function* list(r: Render, node: ListNode, level: number): BlockWriter {
   const name = node.marker.kind === 'ordered' ? 'ol' : 'ul'
   line(r, level, `<${name}${tag(r, node, listParts(r, node))}>`)
-  for (const item of node.children) listItem(r, item, level + 1, node.spacing === 'tight', node.marker.kind === 'bullet')
+  for (const item of node.children) yield* listItem(r, item, level + 1, node.spacing === 'tight', node.marker.kind === 'bullet')
   line(r, level, `</${name}>`)
 }
 
@@ -132,7 +148,7 @@ function itemOpen(r: Render, node: ListItemNode, bullet: boolean): string {
 }
 
 /** C2-H-007, C2-H-034, C2-H-035: the first paragraph stands on the line of `<li>`, bare in a tight list. */
-function listItem(r: Render, node: ListItemNode, level: number, tight: boolean, bullet: boolean): void {
+function* listItem(r: Render, node: ListItemNode, level: number, tight: boolean, bullet: boolean): BlockWriter {
   const blocks = visibleBlocks(r, node.children)
   const first = blocks[0]
   let open = itemOpen(r, node, bullet)
@@ -142,7 +158,8 @@ function listItem(r: Render, node: ListItemNode, level: number, tight: boolean, 
     // one that a following bare block image would join into its run (C2-H-018, C2-M-012).
     const next = blocks[1]
     const joins = next?.type === 'paragraph' && next.caption === undefined && isBareImage(next)
-    open += tight && !carriesAttributes(r, first) && !joins ? bareParagraph(r, first) : paragraphHtml(r, first)
+    const html = r.activeExtensions === undefined ? inlineHtml(r, first.children) : yield { content: first.children }
+    open += tight && !carriesAttributes(r, first) && !joins ? bareParagraph(r, first, html) : paragraphHtml(r, first, html)
     rest = blocks.slice(1)
   } else if (isIncludeParagraph(first)) {
     open += includeParagraph(r, first, tight)
@@ -153,12 +170,12 @@ function listItem(r: Render, node: ListItemNode, level: number, tight: boolean, 
     return
   }
   line(r, level, open)
-  dispatchBlocks(r, rest, level + 1)
+  yield* contentBlocks(r, rest, level + 1)
   line(r, level, '</li>')
 }
 
 /** C2-H-040: a description with one visible block writes a paragraph bare, unless it carries attributes (C2-H-018). */
-function description(r: Render, node: DefinitionDescriptionNode, level: number): void {
+function* description(r: Render, node: DefinitionDescriptionNode, level: number): BlockWriter {
   const blocks = visibleBlocks(r, node.children)
   const first = blocks[0]
   if (blocks.length === 1 && isIncludeParagraph(first)) {
@@ -167,24 +184,27 @@ function description(r: Render, node: DefinitionDescriptionNode, level: number):
   }
   if (blocks.length <= 1 && (first === undefined || isTextParagraph(first))) {
     let text = ''
-    if (first !== undefined) text = carriesAttributes(r, first) ? paragraphHtml(r, first) : bareParagraph(r, first)
+    if (first !== undefined) {
+      const html = yield { content: first.children }
+      text = carriesAttributes(r, first) ? paragraphHtml(r, first, html) : bareParagraph(r, first, html)
+    }
     line(r, level, `<dd${tag(r, node)}>${text}</dd>`)
     return
   }
   line(r, level, `<dd${tag(r, node)}>`)
-  dispatchBlocks(r, blocks, level + 1)
+  yield* contentBlocks(r, blocks, level + 1)
   line(r, level, '</dd>')
 }
 
 /** C2-H-042, C2-H-157, C2-H-158: a div, and a directive that places nothing, are `<div>` with no name. */
-function div(r: Render, node: DivNode | DirectiveNode, level: number): void {
+function* div(r: Render, node: DivNode | DirectiveNode, level: number): BlockWriter {
   const base = node.type === 'directive' ? [node.kind] : NO_CLASSES
   const attrs = tag(r, node, { base, alignStyle: true })
   // C2-H-114: a div with no other attribute.
   line(r, level, `<div${attrs === '' && r.settings.roundtrip ? ' data-carve-div' : attrs}>`)
   const before = r.count
-  writeTitle(r, node, level + 1, null)
-  dispatchBlocks(r, node.children, level + 1)
+  yield* writeTitle(r, node, level + 1, null)
+  yield* contentBlocks(r, node.children, level + 1)
   if (r.count === before) rawLine(r, '')
   line(r, level, '</div>')
 }
@@ -204,34 +224,34 @@ function admonitionName(r: Render, node: AdmonitionNode, id: string | null): Pai
 }
 
 /** C2-H-154: an admonition is `<aside>` with the classes `admonition` and its kind. */
-function admonition(r: Render, node: AdmonitionNode, level: number): void {
+function* admonition(r: Render, node: AdmonitionNode, level: number): BlockWriter {
   const id = r.resolution.labelIds.get(node) ?? null
   line(r, level, `<aside${tag(r, node, { base: ['admonition', node.kind], generated: admonitionName(r, node, id) })}>`)
   const before = r.count
-  writeTitle(r, node, level + 1, id)
-  dispatchBlocks(r, node.children, level + 1)
+  yield* writeTitle(r, node, level + 1, id)
+  yield* contentBlocks(r, node.children, level + 1)
   if (r.count === before) rawLine(r, '')
   line(r, level, '</aside>')
 }
 
-function tablePanel(r: Render, node: TableNode, level: number): void {
+function* tablePanel(r: Render, node: TableNode, level: number): BlockWriter {
   line(r, level, `<figure${tag(r, node, { base: PANEL_CLASSES, bare: true })}>`)
-  writeBlock(r, node.type, node, level + 1)
+  yield* contentBlock(r, node.type, node, level + 1)
   line(r, level, '</figure>')
 }
 
-function figureGroup(r: Render, node: FigureGroupNode, level: number): void {
+function* figureGroup(r: Render, node: FigureGroupNode, level: number): BlockWriter {
   line(r, level, `<figure${tag(r, node, { base: GROUP_CLASSES })}>`)
   const before = r.count
   for (const child of node.children) {
     // C2-H-064, C2-A-084: each panel of a group, a captioned block or a table; a table keeps its caption and attributes (C2-H-061).
-    if (isCaptionedBlock(child)) captioned(r, child, level + 1, PANEL_CLASSES)
-    else if (child.type === 'block_extension') blockExtension(r, child, level + 1, PANEL_CLASSES)
-    else if (child.type === 'table') tablePanel(r, child, level + 1)
-    else writeBlock(r, child.type, child, level + 1)
+    if (isCaptionedBlock(child)) yield* captioned(r, child, level + 1, PANEL_CLASSES)
+    else if (child.type === 'block_extension') yield* blockExtension(r, child, level + 1, PANEL_CLASSES)
+    else if (child.type === 'table') yield* tablePanel(r, child, level + 1)
+    else yield* contentBlock(r, child.type, child, level + 1)
   }
   const caption = node.caption
-  if (caption !== undefined) captionLine(r, caption, 'figcaption', level + 1)
+  if (caption !== undefined) yield* captionLine(r, caption, 'figcaption', level + 1)
   if (r.count === before) rawLine(r, '')
   line(r, level, '</figure>')
 }
@@ -276,10 +296,10 @@ function rawBlock(r: Render, node: RawBlockNode, level: number): void {
 }
 
 /** C2-H-043: a line writes the spaces and tabs of its text nodes with their columns (see `verseText`). */
-function lineHtml(r: Render, node: LineNode): string {
+function* lineHtml(r: Render, node: LineNode): ContentWriter<string> {
   r.verse = true
   try {
-    return inlineHtml(r, node.children)
+    return yield { content: node.children }
   } finally {
     r.verse = false
   }
@@ -291,7 +311,7 @@ function joinsNext(line: LineNode, next: LineBlockNode['children'][number] | und
 }
 
 /** C2-H-043: one `<p>` per stanza, and every line break in it is `<br>`. */
-function lineBlock(r: Render, node: LineBlockNode, level: number): void {
+function* lineBlock(r: Render, node: LineBlockNode, level: number): BlockWriter {
   const structural: Pair[] = r.settings.roundtrip ? [['data-carve-line-block', null]] : []
   line(r, level, `<div${tag(r, node, { last: [LINE_BLOCK_CLASS], structural, alignStyle: true })}>`)
   const before = r.count
@@ -300,21 +320,24 @@ function lineBlock(r: Render, node: LineBlockNode, level: number): void {
     if (stanza.length > 0) line(r, level + 1, `<p>${stanza.join('<br>\n')}</p>`)
     stanza = []
   }
-  node.children.forEach((child, at) => {
-    if (child.type === 'comment') return
+  for (const [at, child] of node.children.entries()) {
+    if (child.type === 'comment') continue
     if (child.children.length === 0) flush()
-    else stanza.push(lineHtml(r, joinsNext(child, node.children[at + 1]) ? { ...child, children: child.children.slice(0, -1) } : child))
-  })
+    else {
+      const joins = joinsNext(child, node.children[at + 1])
+      stanza.push(yield* lineHtml(r, joins ? { ...child, children: child.children.slice(0, -1) } : child))
+    }
+  }
   flush()
   if (r.count === before) rawLine(r, '')
   line(r, level, '</div>')
 }
 
 /** C2-H-133: an include directive that was not expanded is a paragraph that holds the directive as text, written as in C2-W-058. */
-function include(r: Render, node: IncludeNode, level: number): void {
+function* include(r: Render, node: IncludeNode, level: number): BlockWriter {
   const children = node.children
   if (children !== undefined) {
-    dispatchBlocks(r, children, level)
+    yield* contentBlocks(r, children, level)
     return
   }
   line(r, level, includeParagraph(r, node, false))
@@ -324,17 +347,22 @@ function include(r: Render, node: IncludeNode, level: number): void {
   if (text !== '') line(r, level, `<p>${escapeText(text)}</p>`)
 }
 
-function leafExtension(r: Render, node: LeafExtensionNode, level: number): void {
-  line(r, level, `<div${tag(r, node, { base: [`ext-${node.name}`] })}>${inlineHtml(r, node.children)}</div>`)
+function* leafExtension(r: Render, node: LeafExtensionNode, level: number): BlockWriter {
+  line(r, level, `<div${tag(r, node, { base: [`ext-${node.name}`] })}>${yield { content: node.children }}</div>`)
 }
 export const BLOCKS: BlockWriters = {
   comment: null, snippet_use: null,
   paragraph,
-  heading: (r, node, level) => line(r, level, headingHtml(r, node, false)),
+  *heading(r, node, level): BlockWriter {
+    const { open, close } = headingTags(r, node, false)
+    line(r, level, open + (yield { content: node.children }) + close)
+  },
   block_quote: quote,
   list,
   definition_list: container('dl'),
-  definition_term: (r, node, level) => line(r, level, `<dt${tag(r, node)}>${inlineHtml(r, node.children)}</dt>`),
+  *definition_term(r, node, level): BlockWriter {
+    line(r, level, `<dt${tag(r, node)}>${yield { content: node.children }}</dt>`)
+  },
   definition_description: description,
   div,
   directive: div,

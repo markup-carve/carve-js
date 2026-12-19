@@ -4,12 +4,11 @@ import { NODE_TABLE } from './ast-validate.ts'
 import type { ContentOutput, ElementOutput, OutputAttribute, OutputNode } from './extensions/output.ts'
 import type { ExtensionRenderer } from './extensions/types.ts'
 import {
-  deniesUrl, escapeAttribute, escapeText, type ExtensionContent, type ExtensionWriter, isDroppedAttribute, keyValue, loss,
+  deniesUrl, escapeAttribute, escapeText, type ContentRequest, type ContentWriter, type ExtensionContent,
+  type ExtensionWriter, isDroppedAttribute, keyValue, loss,
   prefixAttribute, type Render, urlListValue,
 } from './html-attributes.ts'
 import { pushReversed } from './arrays.ts'
-import { headingHtml, isSilenced, isTextParagraph, line, onlyComments, paragraphHtml, tag, writeBlocks } from './html-block-core.ts'
-import { inlineHtml } from './html-inline.ts'
 import { URL_LIST_ATTRIBUTES } from './render-tables.ts'
 
 /** C2-X-084: output nested deeper than this, the nodes of a `content` node not counted, fails the check. */
@@ -209,7 +208,7 @@ function writeAttributes(r: Render, element: string, pairs: readonly (readonly [
 }
 
 /** The core HTML of blocks at `depth`, every line as the core writes it there (a raw HTML line keeps its column). */
-function* blocksHtml(r: Render, nodes: readonly Node[], depth: number): Generator<ExtensionContent, string, string> {
+function* blocksHtml(r: Render, nodes: readonly Node[], depth: number): ContentWriter<string> {
   const previous = r.out
   const bidi = r.bidi
   const count = r.count
@@ -218,7 +217,7 @@ function* blocksHtml(r: Render, nodes: readonly Node[], depth: number): Generato
   try {
     for (const node of nodes) {
       r.out = ''
-      yield* writeContentBlock(r, node, depth)
+      yield* r.blockWriter(r, [node], depth)
       if (r.out === '') continue
       // carve-js#5637: no fixed indent cut; a raw HTML line is written at its own column (C2-H-134).
       html += (html === '' ? '' : '\n') + r.out.slice(1)
@@ -231,41 +230,68 @@ function* blocksHtml(r: Render, nodes: readonly Node[], depth: number): Generato
   }
 }
 
-/** A renderer may put inline children in a block. Resume that leaf without opening a second inline writer. */
-function* writeContentBlock(r: Render, node: Node, depth: number): Generator<ExtensionContent, void, string> {
-  const start = r.longDescriptions.length
-  if (isTextParagraph(node)) {
-    if (onlyComments(node.children) || isSilenced(r, node)) return
-    line(r, depth, paragraphHtml(r, node, yield { content: node.children }))
-  } else if (node.type === 'heading') {
-    line(r, depth, headingHtml(r, node, false, yield { content: node.children }))
-  } else if (node.type === 'leaf_extension') {
-    const attrs = tag(r, node, { base: [`ext-${node.name}`] })
-    line(r, depth, `<div${attrs}>${yield { content: node.children }}</div>`)
-  } else return writeBlocks(r, [node], depth)
-  if (r.longDescriptions.length > start) {
-    for (const blocks of r.longDescriptions.splice(start)) writeBlocks(r, blocks, depth)
-  }
-}
-
 function isInline(node: Node): node is Inline {
   return INLINE_TYPES.has(node.type)
 }
 
-export function inlinesHtml(r: Render, nodes: readonly Inline[]): string {
+type ContentResult = string | null | void
+type BlockRequest = Exclude<ContentRequest, ExtensionContent>
+
+/** Feed the inline slots back to the same writer until it requests a block or finishes. */
+function* nextBlock(
+  writer: ContentWriter<ContentResult>, input: string, failure: Error | undefined,
+): Generator<ExtensionContent, IteratorResult<BlockRequest, ContentResult>, string> {
+  let result = failure === undefined ? writer.next(input) : writer.throw(failure)
+  while (!result.done) {
+    if ('blocks' in result.value) return { done: false, value: result.value }
+    let html: string
+    try { html = yield result.value }
+    catch (error) { result = writer.throw(error); continue }
+    result = writer.next(html)
+  }
+  return result
+}
+
+/** A host can put more registered renderers in a block. Keep their suspended writers off the JS stack. */
+export function* resumeContent(r: Render, root: ContentWriter<ContentResult>): ExtensionWriter {
+  const stack: ContentWriter<ContentResult>[] = []
+  let writer = root
+  let input = ''
+  let failure: Error | undefined
+  for (;;) {
+    let result: IteratorResult<BlockRequest, ContentResult>
+    try { result = yield* nextBlock(writer, input, failure) }
+    catch (error) {
+      const parent = stack.pop()
+      if (parent === undefined) throw error
+      writer = parent
+      failure = error instanceof Error ? error : new Error(String(error))
+      continue
+    }
+    failure = undefined
+    if (!result.done) {
+      stack.push(writer)
+      writer = blocksHtml(r, result.value.blocks, result.value.depth)
+      input = ''
+      continue
+    }
+    const parent = stack.pop()
+    if (parent === undefined) return result.value ?? null
+    writer = parent
+    input = result.value ?? ''
+  }
+}
+
+function* writeContent(r: Render, item: ContentOutput): ContentWriter<string> {
+  if (item.block) return yield { blocks: item.nodes, depth: item.depth ?? 0 }
   const bidi = r.bidi
   r.bidi = true
-  try { return inlineHtml(r, nodes) }
+  try { return yield { content: item.nodes.filter(isInline) } }
   finally { r.bidi = bidi }
 }
 
-function* writeContent(r: Render, item: ContentOutput): Generator<ExtensionContent, string, string> {
-  if (item.block) return yield* blocksHtml(r, item.nodes, item.depth ?? 0)
-  return yield { content: item.nodes.filter(isInline) }
-}
-
 /** C2-X-085: write output in order. Inline content resumes here after the core writer finishes its list. */
-export function* serializeOutput(r: Render, output: OutputNode, context: OutputContext): ExtensionWriter {
+export function* serializeOutput(r: Render, output: OutputNode, context: OutputContext): ContentWriter<string> {
   const pending: (OutputNode | string)[] = [output]
   let out = ''
   for (let item = pending.pop(); item !== undefined; item = pending.pop()) {

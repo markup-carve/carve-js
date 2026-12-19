@@ -1,6 +1,6 @@
 // C2-H-062, C2-H-063: a captioned block written as a figure, and the attributes that stay on the block inside it.
 import { type Attrs, type BlockQuoteNode, type CaptionNode, type CodeBlockNode, type Node, type ParagraphNode } from './ast.ts'
-import { type Render } from './html-attributes.ts'
+import { type BlockWriter, type Render } from './html-attributes.ts'
 import { captionLine, line, tag, writeBlocks } from './html-block-core.ts'
 
 const LINE_NUMBERS = 'line-numbers'
@@ -18,7 +18,7 @@ export function isCaptionedBlock(node: Node): node is CaptionedBlock {
  * language, the direction and the first line of the block; the block inside carries only what it generates and the
  * line of its own markup.
  */
-export function captioned(r: Render, node: CaptionedBlock, level: number, base: readonly string[], origin: Node = node): void {
+export function* captioned(r: Render, node: CaptionedBlock, level: number, base: readonly string[], origin: Node = node): BlockWriter {
   const [outer, kept] = node.type === 'code_block' ? splitAttrs(node.attrs, LINE_KEYS) : [node.attrs, undefined]
   const figure = outer === node.attrs ? node : withAttrs(node, outer)
   line(r, level, `<figure${tag(r, figure, { base, origin })}>`)
@@ -31,8 +31,8 @@ export function captioned(r: Render, node: CaptionedBlock, level: number, base: 
   const pos = node.pos
   const markup = r.resolution.markupLines.get(node)
   if (pos !== undefined && markup !== undefined) inner.pos = { ...pos, startLine: markup }
-  writeBlocks(r, [inner], level + 1)
-  captionLine(r, node.caption, 'figcaption', level + 1)
+  yield* writeBlocks(r, [inner], level + 1)
+  yield* captionLine(r, node.caption, 'figcaption', level + 1)
   line(r, level, '</figure>')
 }
 

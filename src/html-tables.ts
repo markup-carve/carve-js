@@ -4,7 +4,7 @@ import {
   type Block, type CellParagraphNode, type Node, type TableBodyNode, type TableCellNode, type TableColumnNode, type TableFootNode,
   type TableHeadNode, type TableNode, type TableRowNode,
 } from './ast.ts'
-import { attributes, type Pair, type Render } from './html-attributes.ts'
+import { attributes, type BlockWriter, type ContentWriter, type Pair, type Render } from './html-attributes.ts'
 import { captionLine, isTextParagraph, line, paragraphHtml, tag, visibleBlocks, writeBlocks } from './html-block-core.ts'
 import { inlineHtml } from './html-inline.ts'
 import { headMarks } from './resolve.ts'
@@ -41,16 +41,20 @@ function isCellParagraph(block: Block | CellParagraphNode): block is CellParagra
  * paragraph stays on the row line; any other cell is laid out as an item with more blocks (C2-H-007), its blocks one
  * level deeper than the row at `level` and the closing tag at the indent of the row.
  */
-function cellContent(r: Render, cell: TableCellNode, level: number): string {
+function* cellContent(r: Render, cell: TableCellNode, level: number): ContentWriter<string> {
   const blocks = cell.children
-  if (blocks.every(isCellParagraph)) return blocks.map((block) => inlineHtml(r, block.children)).join(' ')
+  if (blocks.every(isCellParagraph)) {
+    const parts: string[] = []
+    for (const block of blocks) parts.push(yield { content: block.children })
+    return parts.join(' ')
+  }
   const visible = visibleBlocks(r, blocks)
   const first = visible[0]
-  const open = isTextParagraph(first) ? paragraphHtml(r, first) : ''
+  const open = isTextParagraph(first) ? paragraphHtml(r, first, yield { content: first.children }) : ''
   const rest = open === '' ? visible : visible.slice(1)
   if (rest.length === 0) return open
   const inner: Render = { ...r, out: '', count: 0 }
-  writeBlocks(inner, rest, level + 1)
+  yield* writeBlocks(inner, rest, level + 1)
   return `${open}${inner.out}\n${'  '.repeat(level)}`
 }
 
@@ -61,10 +65,22 @@ const SPAN_KEYS: readonly string[] = ['rowspan', 'colspan']
 function cellHtml(
   r: Render, cell: TableCellNode, column: TableColumnNode | undefined, headValign: string | undefined, inHead: boolean,
   level: number, rowHead = false,
-): string {
+): string | ContentWriter<string> {
   // C2-H-056: a cell in the first `rowHeadColumns` columns of a body is written as a header cell.
   const header = cell.header || rowHead
   const name = header ? 'th' : 'td'
+  const written = cellAttributes(r, cell, column, headValign, header, inHead)
+  const blocks = cell.children
+  if (r.activeExtensions === undefined && blocks.every(isCellParagraph)) {
+    const html = blocks.map((block) => inlineHtml(r, block.children)).join(' ')
+    return `<${name}${written}>${html}</${name}>`
+  }
+  return cellWithContent(r, cell, level, name, written)
+}
+
+function cellAttributes(
+  r: Render, cell: TableCellNode, column: TableColumnNode | undefined, headValign: string | undefined, header: boolean, inHead: boolean,
+): string {
   const structural: Pair[] = []
   const rowspan = cell.rowspan
   if (rowspan !== undefined && rowspan > 1) structural.push(['rowspan', String(rowspan)])
@@ -73,8 +89,12 @@ function cellHtml(
   if (header) structural.push(['scope', cell.scope ?? (inHead ? 'col' : 'row')])
   else if (cell.scope !== undefined) structural.push(['scope', cell.scope])
   if (cell.headerIds !== undefined) structural.push(['headers', cell.headerIds.join(' ')])
-  const written = attributes(r, cell, { structural, style: cellStyle(cell, column, headValign), withheld: SPAN_KEYS })
-  return `<${name}${written}>${cellContent(r, cell, level)}</${name}>`
+  const style = cellStyle(cell, column, headValign)
+  return attributes(r, cell, style === '' ? { structural, withheld: SPAN_KEYS } : { structural, style, withheld: SPAN_KEYS })
+}
+
+function* cellWithContent(r: Render, cell: TableCellNode, level: number, name: string, written: string): ContentWriter<string> {
+  return `<${name}${written}>${yield* cellContent(r, cell, level)}</${name}>`
 }
 
 /** The columns of a table, and the vertical mark each takes from the head (C2-B-213). */
@@ -88,15 +108,22 @@ interface TableLayout {
   row: number
 }
 
+/** A marked row carries its own span placeholders. */
+function columnWidth(marked: boolean, colspan: number): number {
+  return marked ? 1 : colspan
+}
+
 /**
  * The cells of one row with their columns. A row with span marks holds one cell per column
  * (C2-A-092); a row with counts alone covers the positions its counts give (C2-A-093).
  */
-function rowHtml(r: Render, row: TableRowNode, layout: TableLayout, covered: number[], inHead: boolean, level: number): string {
+function* rowHtml(
+  r: Render, row: TableRowNode, layout: TableLayout, covered: number[], inHead: boolean, level: number,
+): ContentWriter<string> {
   const cells = row.children
   const grid = layout.grid
   if (grid !== undefined) {
-    return `<tr${tag(r, row)}>${markedRowHtml(r, cells, grid, layout, inHead, level)}</tr>`
+    return `<tr${tag(r, row)}>${yield* markedRowHtml(r, cells, grid, layout, inHead, level)}</tr>`
   }
   const marked = cells.some((cell) => cell.span !== undefined)
   let html = ''
@@ -108,33 +135,35 @@ function rowHtml(r: Render, row: TableRowNode, layout: TableLayout, covered: num
       // A marked row names its covered columns explicitly, so consume the prior row span here.
       covered[column] = Math.max(0, (covered[column] ?? 0) - 1)
     } else if (cell.span === undefined) {
-      html += cellHtml(r, cell, layout.columns[column], layout.headValign[column], inHead, level, column < layout.rowHeads)
+      const part = cellHtml(r, cell, layout.columns[column], layout.headValign[column], inHead, level, column < layout.rowHeads)
+      html += typeof part === 'string' ? part : yield* part
       const below = (cell.rowspan ?? 1) - 1
       for (let more = 0; more < colspan; more++) covered[column + more] = below
     }
-    column += marked ? 1 : colspan
+    column += columnWidth(marked, colspan)
   }
   if (!marked) ageCovered(covered, column)
   return `<tr${tag(r, row)}>${html}</tr>`
 }
 
-function markedRowHtml(
+function* markedRowHtml(
   r: Render, cells: readonly TableCellNode[], grid: MarkedTableGrid, layout: TableLayout, inHead: boolean, level: number,
-): string {
+): ContentWriter<string> {
   const row = layout.row++
   let html = ''
   for (let at = 0; at < cells.length; at++) {
     const cell = cells[at]
     if (cell === undefined || cell.span !== undefined) continue
     const column = grid.column(row, at)
-    html += cellHtml(r, cell, layout.columns[column], layout.headValign[column], inHead, level, column < layout.rowHeads)
+    const part = cellHtml(r, cell, layout.columns[column], layout.headValign[column], inHead, level, column < layout.rowHeads)
+    html += typeof part === 'string' ? part : yield* part
   }
   return html
 }
 
-function writeRows(r: Render, layout: TableLayout, group: TableGroup, level: number, covered: number[]): void {
+function* writeRows(r: Render, layout: TableLayout, group: TableGroup, level: number, covered: number[]): BlockWriter {
   for (const row of group.children) {
-    if (row.type === 'table_row') line(r, level, rowHtml(r, row, layout, covered, group.type === 'table_head', level))
+    if (row.type === 'table_row') line(r, level, yield* rowHtml(r, row, layout, covered, group.type === 'table_head', level))
   }
 }
 
@@ -148,14 +177,14 @@ function isGroup(node: TableNode['children'][number]): node is TableGroup {
   return node.type !== 'comment'
 }
 
-function writeGroups(r: Render, layout: TableLayout, groups: readonly TableGroup[], level: number): void {
+function* writeGroups(r: Render, layout: TableLayout, groups: readonly TableGroup[], level: number): BlockWriter {
   for (const group of groups) {
     // C2-H-055: an empty group is not written.
     if (!group.children.some(isRow)) continue
     const name = GROUP_ELEMENTS[group.type]
     layout.rowHeads = group.type === 'table_body' ? group.rowHeadColumns ?? 0 : 0
     line(r, level, `<${name}${tag(r, group)}>`)
-    writeRows(r, layout, group, level + 1, [])
+    yield* writeRows(r, layout, group, level + 1, [])
     line(r, level, `</${name}>`)
   }
 }
@@ -180,13 +209,13 @@ function withoutTableKeys(node: TableNode): TableNode {
   return { ...node, attrs: { ...node.attrs, keyValues: keyValues.filter(([key]) => !TABLE_KEYS.includes(key.toLowerCase())) } }
 }
 
-export function table(r: Render, node: TableNode, level: number): void {
+export function* table(r: Render, node: TableNode, level: number): BlockWriter {
   line(r, level, `<table${tag(r, withoutTableKeys(node))}>`)
   const caption = node.caption
-  if (caption !== undefined) captionLine(r, caption, 'caption', level + 1)
+  if (caption !== undefined) yield* captionLine(r, caption, 'caption', level + 1)
   const grid = r.resolution.tableGrids.get(node)
   const layout: TableLayout = { columns: node.columns, headValign: headMarks(node, 'valign', grid), rowHeads: 0, grid, row: 0 }
   writeColumnGroup(r, layout.columns, level + 1)
-  writeGroups(r, layout, node.children.filter(isGroup), level + 1)
+  yield* writeGroups(r, layout, node.children.filter(isGroup), level + 1)
   line(r, level, '</table>')
 }
