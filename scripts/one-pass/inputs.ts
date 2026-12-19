@@ -52,7 +52,7 @@ type Source = { input: string } | { tree: DocumentNode, layout?: RawLayout }
 export type Sample = Source & { group: string, id: string, options?: Settings, refusal?: LayoutRefusal | OptionRefusal }
 
 // Presets carry engine-local identities. Each build must supply its own registrations.
-interface Presets {
+interface BaselinePresets {
   tabs(): object
   mathBlock(): object
   mermaid(): object
@@ -60,7 +60,7 @@ interface Presets {
   spoilerBlockExtension: object
 }
 
-export function isPresetModule(api: object): api is Presets {
+function isPresetModule(api: object): api is BaselinePresets {
   return 'tabs' in api && typeof api.tabs === 'function' && 'detailsExtension' in api && isRecord(api.detailsExtension) &&
     'spoilerBlockExtension' in api && isRecord(api.spoilerBlockExtension) &&
     'mathBlock' in api && typeof api.mathBlock === 'function' && 'mermaid' in api && typeof api.mermaid === 'function'
@@ -71,11 +71,25 @@ function registrations(bundle: object): readonly ExtensionDefinition[] {
   return extensionsValue(bundle['extensions'])
 }
 
-export function presets(api: Presets = standard): ReadonlyMap<string, readonly ExtensionDefinition[]> {
-  const registry = new Map<string, readonly ExtensionDefinition[]>([
-    ['carve.tabs', registrations(api.tabs())], ['carve.details', extensionsValue([api.detailsExtension])],
-    ['carve.spoilerBlock', extensionsValue([api.spoilerBlockExtension])], ['carve.mathBlock', registrations(api.mathBlock())],
-    ['carve.fencedRender.mermaid', registrations(api.mermaid())],
+type Registry = ReadonlyMap<string, readonly ExtensionDefinition[]>
+
+export function baselinePresets(api: object): Registry {
+  if (!isPresetModule(api)) throw new Error('Baseline lacks standard extension presets')
+  return registryFor(registrations(api.tabs()), extensionsValue([api.detailsExtension]),
+    extensionsValue([api.spoilerBlockExtension]), registrations(api.mathBlock()), registrations(api.mermaid()))
+}
+
+export function presets(): Registry {
+  return registryFor(standard.tabs().extensions, [standard.detailsExtension], [standard.spoilerBlockExtension],
+    standard.mathBlock().extensions, standard.mermaid().extensions)
+}
+
+type Definitions = standard.ExtensionBundle['extensions']
+
+function registryFor(tabs: Definitions, details: Definitions, spoiler: Definitions, math: Definitions, mermaid: Definitions): Registry {
+  const registry = new Map<string, Definitions>([
+    ['carve.tabs', tabs], ['carve.details', details], ['carve.spoilerBlock', spoiler],
+    ['carve.mathBlock', math], ['carve.fencedRender.mermaid', mermaid],
   ])
   for (const [name, entries] of registry) {
     if (!entries.some(entry => entry.name === name)) throw new Error(`Missing registration for ${name}`)

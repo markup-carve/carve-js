@@ -440,7 +440,9 @@ function doubleLastBackslash(w: Writer, node: TextNode, nodes: readonly Node[], 
   const escapes = w.escapes.get(node)
   if (escapes?.[escapes.length - 1] === last) return
   const after = nodes[next]
-  if (after !== undefined && after.type !== 'soft_break' && after.type !== 'hard_break') {
+  // Direct spelling protects the final slash conservatively. Writing the next subtree
+  // to discover its first character can double the work at each level.
+  if (!w.directSpelling && after !== undefined && after.type !== 'soft_break' && after.type !== 'hard_break') {
     const spelled = writePart(w, nodes, next, partEnd(w, nodes, next), flags)
     const code = spelled.charCodeAt(0)
     if (spelled !== '' && code !== SPACE && !isAsciiPunctuation(code)) return

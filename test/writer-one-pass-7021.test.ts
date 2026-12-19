@@ -10,7 +10,7 @@ import * as rules from '../src/write-plan-block-rules.ts'
 import { COMMENT_BEFORE_BRACKET } from '../src/write-tables.ts'
 import * as reader from '../src/write-readback.ts'
 import { conformance, conformanceRows, frozenRow } from '../scripts/one-pass/inputs.ts'
-import { checkRefusal, rounds } from '../scripts/one-pass/measure.ts'
+import { baselineEngine, checkRefusal, rounds } from '../scripts/one-pass/measure.ts'
 import { onePass } from '../scripts/one-pass/writer.ts'
 
 afterEach(() => { vi.restoreAllMocks() })
@@ -135,6 +135,16 @@ describe('carve#7021 direct escape experiment', () => {
     }
   })
 
+  it('emits nested fallback children once behind a trailing backslash', () => {
+    let child: api.Node = { type: 'small_caps', children: [{ type: 'text', value: 'b' }] }
+    for (let depth = 0; depth < 32; depth++) {
+      child = { type: 'small_caps', children: [{ type: 'text', value: 'a\\' }, child] }
+    }
+    const tree: api.DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [child] }] }
+    api.validateTree(tree)
+    expect(onePass(tree)).toBe('a\\\\'.repeat(32) + 'b\n')
+  })
+
   it('passes leading byte order marks through to the parser', () => {
     const row = { id: 'x', kind: 'position', options: {}, expected: {}, inputBytes: 'EF BB BF EF BB BF 61' }
     const rows = conformanceRows(JSON.stringify({ cases: [row] }), 'cases')
@@ -147,7 +157,7 @@ describe('carve#7021 direct escape experiment', () => {
     const engine = { formatWithDiagnostics: api.formatWithDiagnostics, writeWithDiagnostics: write }
     rounds(engine, sample, {})
     expect(write).toHaveBeenCalledWith(sample.tree, expect.objectContaining({ check: false }))
-    expect(() => rounds({ ...engine, writeWithDiagnostics: () => ({ source: 'a', diagnostics: [{}] }) }, sample, {}))
+    expect(() => rounds(baselineEngine({ ...engine, writeWithDiagnostics: () => ({ source: 'a', diagnostics: [{}] }) }), sample, {}))
       .toThrow('Invalid writer result')
   })
 

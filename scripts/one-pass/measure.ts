@@ -8,13 +8,14 @@ import { DIAGNOSTIC_CODES } from '../../src/diagnostic-codes.ts'
 import * as current from '../../public/index.ts'
 import { validateLayout, type Diagnostic, type DocumentNode, type FormatOptions, type WriteOptions } from '../../src/index.ts'
 import { writerHasLoss } from '../../src/write.ts'
-import { extensionsFor, isPresetModule, presets, type Sample, samples } from './inputs.ts'
+import { baselinePresets, extensionsFor, presets, type Sample, samples } from './inputs.ts'
 import { onePass } from './writer.ts'
 
 // A dynamically loaded build is only a pair of callable exports until its results pass validation.
-interface Engine {
+type Engine = Pick<typeof current, 'formatWithDiagnostics' | 'writeWithDiagnostics'>
+interface BaselineExports {
   formatWithDiagnostics(source: string, options: FormatOptions): object
-  writeWithDiagnostics(tree: DocumentNode, options: current.WriteOptions): object
+  writeWithDiagnostics(tree: Parameters<Engine['writeWithDiagnostics']>[0], options: current.WriteOptions): object
 }
 
 const range = {
@@ -38,9 +39,22 @@ const output = new Ajv2020().compile<current.WriteOutput>({
 type Result = { source: string, loss: boolean, diagnostics: readonly Diagnostic[] }
   | { refusal: string, path: string, reason: string, message: string }
 
-function isEngine(api: object): api is Engine {
+function isEngine(api: object): api is BaselineExports {
   return 'formatWithDiagnostics' in api && typeof api.formatWithDiagnostics === 'function' &&
     'writeWithDiagnostics' in api && typeof api.writeWithDiagnostics === 'function'
+}
+
+function checkedResult(result: object): current.WriteOutput {
+  if (!output(result)) throw new Error(`Invalid writer result: ${JSON.stringify(output.errors)}`)
+  return result
+}
+
+export function baselineEngine(api: object): Engine {
+  if (!isEngine(api)) throw new Error('Baseline lacks writer methods')
+  return {
+    formatWithDiagnostics: (input, options = {}) => checkedResult(api.formatWithDiagnostics(input, options)),
+    writeWithDiagnostics: (tree, options = {}) => checkedResult(api.writeWithDiagnostics(tree, options)),
+  }
 }
 
 function publicOptions(sample: Extract<Sample, { tree: DocumentNode }>, options: FormatOptions): current.WriteOptions {
@@ -61,7 +75,6 @@ export function rounds(api: Engine, sample: Sample, options: FormatOptions): Res
     const result = 'input' in sample
       ? api.formatWithDiagnostics(sample.input, options)
       : api.writeWithDiagnostics(sample.tree, publicOptions(sample, options))
-    if (!output(result)) throw new Error(`Invalid writer result: ${JSON.stringify(output.errors)}`)
     return { ...result, loss: writerHasLoss(result.diagnostics) }
   } catch (error) {
     if (!(error instanceof Error) || !['CarveOptionError', 'CarveLayoutError', 'CarveTreeError'].includes(error.name)) throw error
@@ -179,8 +192,7 @@ async function main(): Promise<void> {
   const url = pathToFileURL(resolve(base))
   const registry = await import(new URL('extensions.js', url).href) as object
   const api = await import(url.href) as object
-  if (!isEngine(api) || !isPresetModule(registry)) throw new Error('Baseline lacks writer methods or standard extension presets')
-  const comparison = new Comparison(api, presets(registry))
+  const comparison = new Comparison(baselineEngine(api), baselinePresets(registry))
   const only = process.argv.slice(3)
   for (const sample of samples()) {
     if (only.length > 0 && !only.includes(sample.group)) continue
