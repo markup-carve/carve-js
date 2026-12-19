@@ -158,7 +158,7 @@ export function generateWriterTables(read: DataReader): string {
     `export const BRACED_CLOSER_MARKS = ${JSON.stringify(marks.join(''))}`,
     `export const ORDERED_DELIMITERS = ${JSON.stringify(ordered)}`,
     '',
-    ...bracketTables(read, catalog),
+    ...bracketTables(read, catalog, inline),
     '/** Parser-linked opener predicates, with escape placement, from the pinned specification. */',
     'export const OPENER_KINDS = [...OPENER_KINDS_A, ...OPENER_KINDS_B]',
     '',

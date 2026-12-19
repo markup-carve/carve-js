@@ -31,17 +31,22 @@ describe('C2-W-094 bracket positions', () => {
   })
 
   it('projects changes to the link tail from the parser data', () => {
-    const generated = generateWriterTables(file => {
+    const withTail = (opener: string, closer?: string) => generateWriterTables(file => {
       const data = readFileSync(new URL('../data/' + file, import.meta.url), 'utf8')
       if (file !== 'inline-atoms.json') return data
-      const copy = JSON.parse(data) as { atoms: { name: string, opener: string, closer: string }[] }
+      const copy = JSON.parse(data) as { atoms: { name: string, opener?: string, closer?: string }[] }
       const tail = copy.atoms.find(atom => atom.name === 'link_tail')!
-      tail.opener = '<'
-      tail.closer = '>'
+      tail.opener = opener
+      if (closer) tail.closer = closer
+      else delete tail.closer
       return JSON.stringify(copy)
     })
-    expect(generated).toContain('export const TAIL_OPEN = "<"')
-    expect(generated).toContain('export const LINK_CLOSE = 62')
-    expect(generated).toContain('export const SHORTCUT_TAIL = /^[<')
+    expect(() => withTail('<', '>')).toThrow('collides with an inline resolver')
+    expect(() => withTail('?')).toThrow('Missing bracket data for link_tail')
+    expect(() => withTail('?', ';')).toThrow('must share the trademark resolver')
+    const generated = withTail('(', ';')
+    expect(generated).toContain('export const TAIL_OPEN = "("')
+    expect(generated).toContain('export const LINK_CLOSE = 59')
+    expect(generated).toContain('export const SHORTCUT_TAIL = /^[\\(')
   })
 })

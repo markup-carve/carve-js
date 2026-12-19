@@ -83,7 +83,7 @@ export function isBracketCode(code: number | undefined): boolean {
   return code === BRACKET_OPEN_CODE || code === BRACKET_CLOSE_CODE
 }
 
-export function isBracketPrefix(char: string | undefined): char is string {
+export function isBracketPrefix(char: string | undefined): char is "!" | "^" {
   return char?.length === 1 && BRACKET_PREFIXES.includes(char)
 }
 

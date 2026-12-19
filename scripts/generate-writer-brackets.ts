@@ -11,8 +11,8 @@ interface Bracket {
 
 interface Atom {
   name: string
-  opener: string
-  closer: string
+  opener?: string
+  closer?: string
 }
 
 interface Lines {
@@ -26,34 +26,48 @@ function named<T extends { name: string }>(rows: readonly T[], name: string): T 
   return found
 }
 
+function required(value: string | undefined, field: string): string {
+  if (!value) throw new Error(`Missing bracket data for ${field}`)
+  return value
+}
+
+function followersOf(brackets: Bracket[], atoms: Atom[]) {
+  const follow = (name: string) => required(named(brackets, name).glued_after, name)
+  const atom = named(atoms, follow('inline_link'))
+  const tail = { opener: required(atom.opener, atom.name), closer: required(atom.closer, atom.name) }
+  const brace = required(named(atoms, follow('span')).opener, 'span')
+  const reference = follow('full_reference').charAt(0)
+  const alternatives = named(brackets, 'image').glued_after_any
+  if (!alternatives?.length) throw new Error('Missing image tails')
+  const followers = alternatives.map(name => name === atom.name ? tail.opener : required(name[0], 'image'))
+  return { tail, brace, reference, shortcut: [...new Set(followers)].join('') }
+}
+
 function bracketData(read: DataReader, catalog: WriterCatalog) {
   const { brackets } = JSON.parse(read('inline-brackets.json')) as { brackets: Bracket[] }
   const { atoms } = JSON.parse(read('inline-atoms.json')) as { atoms: Atom[] }
   const lines = JSON.parse(read('line-shapes.json')) as Lines
-  const { sigils } = JSON.parse(read('inline-sigils.json')) as { sigils: { name: string, glued_after: string }[] }
-  const extension = named(sigils, 'inline_extension').glued_after
+  const { sigils } = JSON.parse(read('inline-sigils.json')) as { sigils: { name: string, glued_after?: string }[] }
+  const extension = required(named(sigils, 'inline_extension').glued_after, 'inline_extension')
   const pair = catalog.triggers('bracket_pair_with_tail')
   const open = catalog.row('bracket_opener', 'plain_pair').escape_target
   const close = pair.find(char => char !== open)
   const definition = named(lines.shapes, 'link_definition').sequence.find(part => part.text?.startsWith(close ?? ''))?.text
   const quotes = named(lines.refs, 'link_title').quotes
   if (!close || !pair.includes(open) || !definition || !quotes) throw new Error('Incomplete bracket data')
-  const tail = named(atoms, named(brackets, 'inline_link').glued_after!)
-  const brace = named(atoms, named(brackets, 'span').glued_after!).opener
+  const { tail, brace, reference, shortcut } = followersOf(brackets, atoms)
   // A full and a collapsed reference are alternate spellings of a link. An image has source, not child inlines.
   const owners = brackets.filter(row => row.host && row.content === 'inline' && !row.name.endsWith('_reference'))
     .map(row => row.name === 'inline_link' ? 'link' : row.name)
-  const reference = named(brackets, 'full_reference').glued_after![0]!
-  const followers = named(brackets, 'image').glued_after_any!.map(name => name === 'link_tail' ? tail.opener : name[0]!)
-  const shortcut = [...new Set(followers)].join('')
   const prefixes = catalog.kind('bracket_opener').predicates.flatMap(row =>
     row.when_glued_target_is_tree_node?.escape_target ?? [])
-  const prefix = (name: string) => catalog.row('bracket_opener', name).when_glued_target_is_tree_node!.escape_target
+  const prefix = (name: string, kind = 'bracket_opener') =>
+    required(catalog.row(kind, name).when_glued_target_is_tree_node?.escape_target, name)
   const note = catalog.row('bracket_opener', 'inline_footnote').opener
   const label = catalog.row('bracket_opener', 'footnote_reference').opener
   const run = (name: string) => catalog.row('inline_run', name).opener
   const tick = catalog.row('inline_run_with_count', 'code_span').opener
-  const math = catalog.row('inline_atom_prefix', 'math_inline').when_glued_target_is_tree_node!.escape_target
+  const math = prefix('math_inline', 'inline_atom_prefix')
   const slash = run('backslash_escape')
   const across = tick + run('autolink') + brace + math + catalog.row('sigil_opener', 'inline_extension').opener
   const joining = [...new Set([slash, ...prefixes, math, tick])].join('')
@@ -87,8 +101,14 @@ function patterns(b: Brackets, dash: string): string[] {
   ]
 }
 
-export function bracketTables(read: DataReader, catalog: WriterCatalog): string[] {
+export function bracketTables(read: DataReader, catalog: WriterCatalog, inline: readonly number[]): string[] {
   const b = bracketData(read, catalog)
+  // The link resolver also handles the trademark opener. No other resolver can share its key.
+  const key = b.tail.opener
+  if (inline[key.charCodeAt(0)] && key !== catalog.row('smart_punctuation_run', 'trademark').opener[0]) {
+    throw new Error(`Link tail collides with an inline resolver: ${key}`)
+  }
+  if (!inline[key.charCodeAt(0)]) throw new Error('Link tail must share the trademark resolver')
   const values = {
     BRACKET_OPEN: b.open, BRACKET_CLOSE: b.close, NOTE_PREFIX: b.caret, IMAGE_PREFIX: b.image,
     NOTE_OPEN: b.note, LABEL_OPEN: b.label, EMPTY_LABEL_END: b.label.slice(1) + b.close,
@@ -128,7 +148,7 @@ function bracketPredicates(b: Brackets): string[] {
     '  return code === BRACKET_OPEN_CODE || code === BRACKET_CLOSE_CODE',
     '}',
     '',
-    'export function isBracketPrefix(char: string | undefined): char is string {',
+    `export function isBracketPrefix(char: string | undefined): char is ${b.prefixes.map(c => JSON.stringify(c)).join(' | ')} {`,
     '  return char?.length === 1 && BRACKET_PREFIXES.includes(char)',
     '}',
     '',

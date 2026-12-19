@@ -73,7 +73,7 @@ export function target(node: LinkNode | ImageNode, href: string | undefined, pip
   const tooltip = node.tooltip
   // C2-I-069: a link tail occupies one line. Keep the link when only its title cannot be spelled.
   const title = tooltip === undefined ? '' : ` ${quoted(tooltip.replace(/\r\n?|\n/gu, ' '), pipes, ticks)}`
-  return `(${destination(href ?? '', pipes)}${title})`
+  return `${TAIL_OPEN}${destination(href ?? '', pipes)}${title}${TAIL_CLOSE}`
 }
 
 /** C2-W-075, C2-W-084: the verbatim text of a reference, where the sidecar holds it and the reparse did not refuse it. */
