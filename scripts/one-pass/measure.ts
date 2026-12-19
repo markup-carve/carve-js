@@ -22,7 +22,9 @@ function rounds(api: Engine, sample: Sample, options: FormatOptions): Result {
   try {
     const result = 'input' in sample
       ? api.formatWithDiagnostics(sample.input, options)
-      : api.writeWithDiagnostics(sample.tree, { ...options, ...sample.layout && { layout: sample.layout } })
+      // Negative sidecars must reach the public validator unchanged. Only the test invocation
+      // crosses this type boundary. The direct writer receives the result of validateLayout.
+      : api.writeWithDiagnostics(sample.tree, { ...options, ...sample.layout && { layout: sample.layout } } as current.WriteOptions)
     return { ...result, loss: writerHasLoss(result.diagnostics) }
   } catch (error) {
     if (!(error instanceof Error) || !['CarveOptionError', 'CarveLayoutError', 'CarveTreeError'].includes(error.name)) throw error
