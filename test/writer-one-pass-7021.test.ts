@@ -6,6 +6,7 @@ import * as include from '../src/include.ts'
 import * as opener from '../src/opener.ts'
 import * as lines from '../src/lines.ts'
 import * as core from '../src/core-read.ts'
+import * as rules from '../src/write-plan-block-rules.ts'
 import * as reader from '../src/write-readback.ts'
 import { frozenRow, conformanceRows } from '../scripts/one-pass/inputs.ts'
 import { onePass } from '../scripts/one-pass/writer.ts'
@@ -81,6 +82,25 @@ describe('carve#7021 direct escape experiment', () => {
     expect(() => frozenRow('{"kind":"future","input":"a","id":"x"}')).toThrow()
     expect(() => frozenRow('{"kind":"import","id":"x"}')).toThrow()
     expect(() => conformanceRows('{"cases":[{"id":"x","input":42,"expected":{}}]}', 'cases')).toThrow()
+  })
+
+  it('checks a stanza fence just once for a line with embedded newlines', () => {
+    const fence = vi.spyOn(rules, 'lineBlockFenceEscape')
+    const value = ' '.repeat(2000) + 'x' + '\na'.repeat(2000)
+    onePass({ type: 'document', astVersion: '3.0', children: [
+      { type: 'line_block', children: [{ type: 'line', children: [{ type: 'text', value }] }] },
+    ] })
+    expect(fence).toHaveBeenCalledTimes(1)
+  })
+
+  it('requires a single matching conformance payload', () => {
+    for (const fields of [
+      { kind: 'import', input: 'foreign' }, { kind: 'format' }, { kind: 'format', input: 'a', options: undefined },
+      { kind: 'write', input: 'source', tree: {} }, { kind: 'parse', inputBytes: '61' },
+    ]) {
+      const row = { id: 'x', options: {}, expected: {}, ...fields }
+      expect(() => conformanceRows(JSON.stringify({ cases: [row] }), 'cases')).toThrow()
+    }
   })
 
   it('protects table title ticks before spelling a row', () => {

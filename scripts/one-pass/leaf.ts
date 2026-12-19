@@ -61,6 +61,7 @@ class Decisions {
   private line(at: number, place: LeafPlace): void {
     const leaf = this.leaf
     if (place.line) {
+      if (at !== 0) return
       const fence = lineBlockFenceEscape(leaf)
       if (fence >= 0) this.escaped[fence] = 1
       if (lineBlockFence(leaf, 0) || caretLine(leaf)) this.escaped[0] = 1

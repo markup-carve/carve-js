@@ -6,7 +6,7 @@ import { isRecord } from '../../src/ast.ts'
 import type { DocumentNode, ExtensionDefinition, WriteOptions } from '../../src/index.ts'
 import { extensionsValue } from '../../src/options.ts'
 import * as standard from '../../public/extensions.ts'
-import { type CorpusFile, DATA, hexBytes } from '../corpus.ts'
+import { DATA, hexBytes } from '../corpus.ts'
 
 interface Settings {
   extensions?: string[]
@@ -24,7 +24,7 @@ interface RejectedOptions extends Settings {
 
 interface Row {
   id: string
-  files?: Record<string, CorpusFile>
+  files?: object
   options?: Settings
 }
 
@@ -83,31 +83,56 @@ const expected = { type: 'object', properties: { carve: { type: 'string' } } }
 const common = { id: { type: 'string', minLength: 1 }, options: settings, input: { type: 'string' }, expected }
 const validator = new Ajv2020()
 
-// Validate the envelope we consume. The public writer itself checks trees and sidecars,
-// including the negative fixtures, so don't filter invalid layouts out of the denominator.
+const inputKinds = ['write', 'render', 'lint', 'include', 'parse', 'layout', 'position', 'diff', 'patch',
+  'fingerprint', 'export', 'view', 'source-patch', 'reversible-patch', 'format']
+const formatRefusal = {
+  type: 'object', required: ['error', 'path'], properties: { error: { const: 'CarveOptionError' }, path: { type: 'string' } },
+}
+const sourceVariant = {
+  required: ['input'], properties: { kind: { enum: inputKinds }, tree: false, inputBytes: false, layout: false },
+  if: { required: ['kind'], properties: { kind: { const: 'format' } } },
+  then: { properties: {
+    expected: { type: 'object', properties: { refusal: formatRefusal } },
+    options: { type: 'object', properties: { profile: { type: 'string' }, headingShift: { type: 'number' } } },
+  } },
+}
+
+// Select the source before giving the tree and layout to the public validators. The
+// negative fixtures must reach both writers unchanged, including malformed sidecars.
 const entries = validator.compile<Entry[]>({
   type: 'array', items: {
-    type: 'object', required: ['id', 'expected'],
+    type: 'object', required: ['id', 'expected', 'options'],
     properties: {
-      ...common,
-      kind: { enum: ['write', 'render', 'lint', 'include', 'parse', 'layout', 'position', 'diff', 'patch', 'fingerprint',
-        'export', 'view', 'source-patch', 'reversible-patch', 'format', 'import', 'cli', 'tree', 'migrate'] },
-      files: { type: 'object' }, tree: { type: 'object' }, layout: { type: 'object' },
+      ...common, files: { type: 'object' }, tree: { type: 'object' }, layout: { type: 'object' },
       inputBytes: { type: 'string', pattern: '^[a-fA-F0-9]{2}( [a-fA-F0-9]{2})*$' },
     },
+    oneOf: [
+      sourceVariant,
+      { required: ['kind', 'tree'], properties: {
+        kind: { enum: ['write', 'render', 'tree', 'migrate'] }, input: false, inputBytes: false,
+      } },
+      { required: ['kind', 'inputBytes'], properties: {
+        kind: { enum: ['position', 'fingerprint'] }, input: false, tree: false, layout: false,
+      } },
+      { required: ['kind'], properties: {
+        kind: { enum: ['import', 'cli', 'tree', 'fingerprint'] }, input: false, tree: false, inputBytes: false, layout: false,
+      } },
+    ],
   },
 })
 const frozen = validator.compile<FrozenRow>({
-  type: 'object', required: ['id', 'kind'],
-  properties: { ...common, kind: { enum: ['format', 'export', 'import'] } },
+  type: 'object', required: ['id', 'kind'], properties: common,
+  oneOf: [
+    { required: ['expected'], properties: {
+      kind: { const: 'import' }, expected: { type: 'object', required: ['carve'] },
+    } },
+    { required: ['input'], properties: { kind: { enum: ['format', 'export'] } } },
+  ],
 })
 
 export function frozenRow(line: string): FrozenRow {
   const row = JSON.parse(line) as object
   if (!frozen(row)) throw new Error(validator.errorsText(frozen.errors))
-  if (row.kind === 'import' ? typeof row.expected?.carve !== 'string' : typeof row.input !== 'string') {
-    throw new Error(`Missing frozen source for ${row.id}`)
-  }
   return row
 }
 
