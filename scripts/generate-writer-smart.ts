@@ -1,17 +1,59 @@
 // C2-I-104 to C2-I-117. Select smart sources by kind, independent of catalog order.
+import type { SmartPunctuationNode } from '../src/ast-nodes.ts'
+import { SMART_KIND_NAMES } from '../src/inline-tables.ts'
 import type { Positions } from './generate-writer-atoms.ts'
 import type { DataReader, WriterCatalog } from './generate-writer-tables.ts'
 import { constants, literal } from './writer-table-utils.ts'
 
+type Kind = SmartPunctuationNode['kind']
+type Source = { kind: Kind, source: string }
+type InputRun = { source: string, replaced: boolean, kind?: Kind }
+type Run = (Source & { replaced: true }) | { source: string, replaced: false }
+
 interface SmartData {
-  quotes: { kind: string, source: string, glyph: string }[]
-  runs: { kind?: string, source: string, replaced: boolean }[]
+  quotes: (Source & { glyph: string })[]
+  dashes: Source[]
+  runs: Run[]
 }
 
-function quoteTables(data: SmartData, catalog: WriterCatalog, positions: Positions): string[] {
-  const opening = (kind: string) => {
+function readRun(row: InputRun): Run {
+  if (row.replaced === false) return { source: row.source, replaced: false }
+  if (row.replaced !== true || !row.kind || !SMART_KIND_NAMES.includes(row.kind)) {
+    throw new Error('Invalid smart punctuation replacement ' + row.source)
+  }
+  return { source: row.source, replaced: true, kind: row.kind }
+}
+
+/** Each active parser row has exactly one writer predicate, and conversely. */
+function checkSources(catalog: WriterCatalog, family: 'smart_punctuation_run' | 'smart_dash' | 'smart_quote',
+  rows: Source[]): void {
+  const kinds = new Set(rows.map(row => row.kind))
+  const predicates = catalog.kind(family).predicates
+  if (kinds.size !== rows.length || rows.length !== predicates.length) throw new Error('Incomplete writer sources for ' + family)
+  for (const { kind, source } of rows) {
+    if (!SMART_KIND_NAMES.includes(kind) || !source || catalog.row(family, kind).opener !== source) {
+      throw new Error('Inconsistent smart punctuation source ' + source)
+    }
+  }
+}
+
+function readSmart(read: DataReader, catalog: WriterCatalog): SmartData {
+  const data = JSON.parse(read('smart-punctuation.json')) as {
+    quotes: SmartData['quotes']
+    dashes: Source[]
+    runs: InputRun[]
+  }
+  const runs = data.runs.map(readRun)
+  checkSources(catalog, 'smart_punctuation_run', runs.filter(row => row.replaced))
+  checkSources(catalog, 'smart_quote', data.quotes)
+  checkSources(catalog, 'smart_dash', data.dashes)
+  return { quotes: data.quotes, dashes: data.dashes, runs }
+}
+
+function quoteTables(data: SmartData, positions: Positions): string[] {
+  const opening = (kind: Kind) => {
     const row = data.quotes.find(quote => quote.kind === kind)
-    if (!row || row.source !== catalog.row('smart_quote', kind).opener) throw new Error(`Missing smart quote ${kind}`)
+    if (!row) throw new Error(`Missing smart quote ${kind}`)
     const glyph = row.glyph.codePointAt(0)
     if (glyph === undefined || [...row.glyph].length !== 1) throw new Error(`Invalid smart quote glyph for ${kind}`)
     return { source: row.source, glyph }
@@ -34,13 +76,8 @@ function quoteTables(data: SmartData, catalog: WriterCatalog, positions: Positio
 }
 
 function signTables(data: SmartData, catalog: WriterCatalog): string[] {
-  for (const { kind, source, replaced } of data.runs) {
-    if (replaced && (!kind || catalog.row('smart_punctuation_run', kind).opener !== source)) {
-      throw new Error('Inconsistent smart punctuation source ' + source)
-    }
-  }
-  const run = (kind: string) => catalog.row('smart_punctuation_run', kind).opener
-  const signs = ['not_equal', 'less_than_or_equal', 'greater_than_or_equal'].map(run)
+  const run = (kind: Kind) => catalog.row('smart_punctuation_run', kind).opener
+  const signs = [run('not_equal'), run('less_than_or_equal'), run('greater_than_or_equal')]
   const equal = run('not_equal').charAt(1)
   const less = run('less_than_or_equal').charAt(0)
   const greater = run('greater_than_or_equal').charAt(0)
@@ -71,7 +108,7 @@ function signTables(data: SmartData, catalog: WriterCatalog): string[] {
 }
 
 export function smartTables(read: DataReader, catalog: WriterCatalog, positions: Positions): string[] {
-  const data = JSON.parse(read('smart-punctuation.json')) as SmartData
+  const data = readSmart(read, catalog)
   const dash = catalog.row('hyphen_run', 'hyphen_run')
   const en = catalog.row('smart_dash', 'en_dash').opener
   const em = catalog.row('smart_dash', 'em_dash').opener
@@ -86,7 +123,7 @@ export function smartTables(read: DataReader, catalog: WriterCatalog, positions:
       DOUBLE_DASH_RUN: en.repeat(2),
     }),
     `export const ONLY_HYPHENS = /^${literal(dash.escape_target)}+$/u`,
-    ...quoteTables(data, catalog, positions),
+    ...quoteTables(data, positions),
     ...signTables(data, catalog),
   ]
 }

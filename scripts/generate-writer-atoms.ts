@@ -151,6 +151,15 @@ function codeTest(name: string, chars: string[]): string[] {
   ]
 }
 
+// A parser class may spell the same alphabet with ranges, singletons or a mix.
+function characters(entries: string[]): string[] {
+  return [...new Set(codesOf(entries))].sort((a, b) => a - b).map(unit => String.fromCharCode(unit))
+}
+
+function nameShape({ name_shape: shape }: Sigil) {
+  return { ...shape, chars: characters(shape.chars ?? []), not_last: characters(shape.not_last) }
+}
+
 function sigilTables(read: DataReader, catalog: WriterCatalog, positions: Positions): string[] {
   const { sigils } = JSON.parse(read('inline-sigils.json')) as { sigils: Sigil[] }
   const mention = named(sigils, 'mention')
@@ -160,9 +169,9 @@ function sigilTables(read: DataReader, catalog: WriterCatalog, positions: Positi
   for (const row of [mention, tag, ext, symbol]) {
     if (catalog.row('sigil_opener', row.name).opener !== row.sigil) throw new Error(`Inconsistent sigil for ${row.name}`)
   }
-  const name = mention.name_shape
-  const punct = name.chars?.filter(char => char.length === 1) ?? []
-  if (!name.joiner || !punct.length || !isDeepStrictEqual(name, tag.name_shape)) {
+  const name = nameShape(mention)
+  const punct = name.chars.filter(char => !/[a-zA-Z0-9]/u.test(char))
+  if (!name.joiner || !punct.length || !isDeepStrictEqual(name, nameShape(tag))) {
     throw new Error('Expected shared mention and tag shape')
   }
   if (!symbol.glued_after || symbol.sigil !== ext.sigil || !ext.not_after?.length) throw new Error('Missing colon boundaries')
@@ -181,8 +190,8 @@ function sigilTables(read: DataReader, catalog: WriterCatalog, positions: Positi
     ...codeTest('isNameEndPunctuation', [...new Set([...punct, name.joiner])]),
     ...codeTest('isTrimmedNameEnd', name.not_last),
     ...codeTest('blocksExtension', ext.not_after),
-    ...codeTest('invalidExtensionEnd', ext.name_shape.not_last),
-    ...codeTest('invalidSymbolEnd', symbol.name_shape.not_last),
+    ...codeTest('invalidExtensionEnd', characters(ext.name_shape.not_last)),
+    ...codeTest('invalidSymbolEnd', characters(symbol.name_shape.not_last)),
     'export function isExtensionNameChar(code: number): boolean {',
     '  return ((CHARACTER_CLASSES[code] ?? 0) & CLASS_EXTENSION_REST) !== 0',
     '}', '',

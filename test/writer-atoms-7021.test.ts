@@ -98,6 +98,32 @@ describe('C2-W-125 writer position data', () => {
       .toThrow('Invalid smart quote glyph for left_single_quote')
   })
 
+  it('normalizes ranges before comparing name alphabets and selecting punctuation', () => {
+    const generated = project('inline-sigils.json', data => {
+      const copy = JSON.parse(data) as { sigils: { name: string, name_shape: { chars: string[], not_last: string[] } }[] }
+      for (const row of copy.sigils) {
+        if (row.name !== 'mention') continue
+        row.name_shape.chars = ['0', '1-9', 'A-Z', '_', '-', 'a-z']
+        row.name_shape.not_last = ['--.']
+      }
+      return JSON.stringify(copy)
+    })
+    expect(generated).toBe(project('inline-sigils.json', data => data))
+  })
+
+  it('rejects missing and inactive parser replacements and disagreeing dash sources', () => {
+    const change = (edit: 'missing' | 'inactive' | 'dash') => project('smart-punctuation.json', data => {
+      const copy = JSON.parse(data) as { runs: { source: string, replaced: boolean }[], dashes: { source: string }[] }
+      if (edit === 'missing') copy.runs = copy.runs.filter(row => row.source !== '(tm)')
+      if (edit === 'inactive') for (const row of copy.runs) if (row.source === '(tm)') row.replaced = false
+      if (edit === 'dash') for (const row of copy.dashes) if (row.source === '--') row.source = '-'
+      return JSON.stringify(copy)
+    })
+    expect(() => change('missing')).toThrow('Incomplete writer sources for smart_punctuation_run')
+    expect(() => change('inactive')).toThrow('Incomplete writer sources for smart_punctuation_run')
+    expect(() => change('dash')).toThrow('Inconsistent smart punctuation source')
+  })
+
   it('rejects a conflicting smart source', () => {
     expect(() => project('smart-punctuation.json', data => data.replace('"!="', '"!?"')))
       .toThrow('Inconsistent smart punctuation source')
