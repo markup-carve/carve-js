@@ -1,5 +1,8 @@
 // C2-W-088: a round escapes every potential opener of each kind its parse reports in a leaf block.
-import { BRACE_OPEN, COMMENT_MARK, EDITORIAL_MARK, LINE_FIRST, MARK, OPEN_BRACE, canOpenBare, isBareCode } from './write-tables.ts'
+import {
+  BRACE_OPEN, COMMENT_MARK, DASH_MARK, DASH_OFFSET, DASH_START, EDITORIAL_MARK, ESCAPE_CODE, LINE_FIRST, MARK, ONLY_HYPHENS,
+  OPEN_BRACE, TREE_DASH_OFFSET, canOpenBare, isBareCode,
+} from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { locateTexts, writtenNodes, type TextStarts } from './write-text-locations.ts'
 export { locateTexts, writtenTextStarts } from './write-text-locations.ts'
@@ -90,7 +93,7 @@ function flatten(nodes: readonly Node[], out: Leaf[], bareBreaks: boolean): void
     else if (node.type === 'non_breaking_space') out.push({ text: null, kind: 'space' })
     else {
       // The source of a smart dash is hyphens that the written text joins (C2-W-099).
-      const dash = node.type === 'smart_punctuation' && /^-+$/.test(node.source)
+      const dash = node.type === 'smart_punctuation' && ONLY_HYPHENS.test(node.source)
       out.push({ text: null, kind: 'markup', dash })
       flatten(childNodes(node), out, bareBreaks)
       // The closer of a paired node starts with its mark in either form, so a text brace before it reads as `{` and that mark.
@@ -105,8 +108,6 @@ function breakLeaf(node: Node, bareBreaks: boolean): Leaf {
   return node.type === 'hard_break' && !bareBreaks ? { text: null, kind: 'break', backslash: true } : { text: null, kind: 'break' }
 }
 
-const BACKSLASH = 0x5c
-
 /**
  * The kind of the opener escaped at `at`, as a key: `L` and the shape for a line start, else the escaped character,
  * with the mark of a braced opener and `-` twice for the second hyphen of a run (C2-W-090, C2-W-099).
@@ -118,16 +119,17 @@ function kindKey(block: KindBlock, index: number, at: number, line: boolean): st
   if (ch === OPEN_BRACE && at + 1 < value.length && BRACED_MARKS.includes(value[at + 1]!)) return `${OPEN_BRACE}${value[at + 1]}`
   // C2-W-088: a brace that ends its text reads as a braced opener with the mark of the markup behind it.
   if (ch === OPEN_BRACE) return at + 1 < value.length ? OPEN_BRACE : `${OPEN_BRACE}${markBehind(block, index) ?? ''}`
-  if (ch === '-' && ((hyphenFollowers(block, index)[at] ?? 0) > 0 || (at === 0 && isDash(block.leaves[index - 1])) ||
-    besideDash(block, index, at))) return '--'
+  if (ch === DASH_MARK && ((hyphenFollowers(block, index)[at] ?? 0) > 0 || (at === 0 && isDash(block.leaves[index - 1])) ||
+    dashNeighborOffset(block, index, at) !== undefined)) return DASH_START
   return ch
 }
 
-/** A lone hyphen of a text whose run goes on into a written dash beside it (C2-I-111). */
-function besideDash(block: KindBlock, index: number, at: number): boolean {
+/** C2-W-090 and C2-W-125 case four: the escape relative to a lone text hyphen beside a tree dash. */
+function dashNeighborOffset(block: KindBlock, index: number, at: number): number | undefined {
   const value = textOf(block, index)
-  if (value[at - 1] === '-' || value[at + 1] === '-') return false
-  return (at === 0 && isDash(block.leaves[index - 1])) || (at === value.length - 1 && isDash(block.leaves[index + 1]))
+  if (value[at - 1] === DASH_MARK || value[at + 1] === DASH_MARK) return undefined
+  if (at === value.length - 1 && isDash(block.leaves[index + 1])) return TREE_DASH_OFFSET
+  return at === 0 && isDash(block.leaves[index - 1]) ? 0 : undefined
 }
 
 function isDash(leaf: KindBlock['leaves'][number] | undefined): boolean {
@@ -157,7 +159,7 @@ function scanHyphenFollowers(block: KindBlock): (Uint8Array | undefined)[] {
     const value = leaf.text.value
     const positions = new Uint8Array(value.length)
     for (let at = 0; at < value.length; at++) {
-      if (value[at] === '-') {
+      if (value[at] === DASH_MARK) {
         positions[at] = position
         position = Math.min(position + 1, 2)
       } else position = 0
@@ -193,7 +195,7 @@ function lineOffsets(key: string, leaf: { text: TextNode, lineStart: boolean }):
   const value = leaf.text.value
   if (!leaf.lineStart || value === '' || `L${lineShape(value)}` !== key) return []
   if (key.startsWith('L0')) return [markerEnd(value)]
-  return [value.startsWith('--') ? 1 : 0]
+  return [value.startsWith(DASH_START) ? DASH_OFFSET : 0]
 }
 
 /**
@@ -204,8 +206,9 @@ function hyphenOffsets(block: KindBlock, index: number): number[] {
   const value = textOf(block, index)
   const offsets: number[] = []
   const followers = hyphenFollowers(block, index)
-  for (let at = value.indexOf('-'); at >= 0; at = value.indexOf('-', at + 1)) {
-    if (followers[at] === 1 || besideDash(block, index, at)) offsets.push(at)
+  for (let at = value.indexOf(DASH_MARK); at >= 0; at = value.indexOf(DASH_MARK, at + 1)) {
+    const offset = followers[at] === DASH_OFFSET ? 0 : dashNeighborOffset(block, index, at)
+    if (offset !== undefined) offsets.push(at + offset)
   }
   return offsets
 }
@@ -228,7 +231,7 @@ function charOffsets(key: string, block: KindBlock, index: number, value: string
 function kindOffsets(key: string, block: KindBlock, index: number): number[] {
   const leaf = block.leaves[index] as { text: TextNode, lineStart: boolean }
   if (key.startsWith('L')) return lineOffsets(key, leaf)
-  if (key === '--') return hyphenOffsets(block, index)
+  if (key === DASH_START) return hyphenOffsets(block, index)
   return charOffsets(key, block, index, leaf.text.value)
 }
 
@@ -250,7 +253,7 @@ function isLow(value: string, at: number): boolean {
 /** The character next to a leaf, where a text leaf stands there; -1 at a line edge, 0 beside other markup. */
 function edge(block: KindBlock, index: number, step: number): number {
   const next = block.leaves[index + step]
-  if (next !== undefined && next.text === null && next.backslash === true && step > 0) return BACKSLASH
+  if (next !== undefined && next.text === null && next.backslash === true && step > 0) return ESCAPE_CODE
   if (next !== undefined && next.text === null && next.kind === 'space') return 0x20
   if (next === undefined || next.text === null) return next !== undefined && next.kind === 'markup' ? 0x21 : -1
   const value = next.text.value

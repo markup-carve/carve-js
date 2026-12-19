@@ -2,18 +2,15 @@
 // back as itself where its neighbors do not lengthen its run and, for a quote, where the neighbor before
 // it gives the direction its kind names (C2-I-104, C2-I-105, C2-I-111 to C2-I-117). Every other place is
 // left to the repair.
+import { DOUBLE_QUOTE, EM_DASH, EN_DASH, HYPHEN_CODE, LEFT_DOUBLE, LEFT_SINGLE, RUN_CHARACTERS, SINGLE_QUOTE } from './write-tables.ts'
 import type { Node } from './ast.ts'
 import { smartGlyph } from './ast-text.ts'
 import { CHARACTER_CLASSES, CLASS_QUOTE_OPENS_AFTER } from './inline-tables.ts'
 import { AFTER_NODE, isAsciiDigit, isBoundarySpace, isWordCharacter, NO_CHARACTER } from './unicode.ts'
 import { ATOM, CLOSE, type Leaf, OPEN, TEXT, undecide } from './write-plan-model.ts'
 
-const LEFT_SINGLE = 0x2018
-const LEFT_DOUBLE = 0x201c
 const LF = 10
 const NO_BREAK_SPACE = 0xa0
-// The characters that a run of smart punctuation can continue with (data/smart-punctuation.json).
-const RUN_CHARACTERS = '!+-.<=>()'
 
 function inClass(code: number, mask: number): boolean {
   return code >= 0 && code < 128 && (CHARACTER_CLASSES[code]! & mask) !== 0
@@ -101,7 +98,7 @@ function singleKind(leaf: Leaf, end: number, previous: number, next: number): st
 
 /** C2-I-104, C2-I-105: the kind the reader gives a straight quote `source` between two text characters. */
 export function textQuoteKind(source: string, previous: number, next: number): string {
-  if (source === '"') return quoteOpens(previous) ? 'left_double_quote' : 'right_double_quote'
+  if (source === DOUBLE_QUOTE) return quoteOpens(previous) ? 'left_double_quote' : 'right_double_quote'
   return singleQuoteKind(previous, next)
 }
 
@@ -116,8 +113,8 @@ function readsBack(leaf: Leaf, at: number, end: number, node: Node): boolean {
   const next = nextOf(leaf, end)
   if (previous === null || next === null) return false
   const source = node.source
-  if (source === '"') return (quoteOpens(previous) ? 'left_double_quote' : 'right_double_quote') === node.kind
-  if (source === '\'') return singleKind(leaf, end, previous, next) === node.kind
+  if (source === DOUBLE_QUOTE) return (quoteOpens(previous) ? 'left_double_quote' : 'right_double_quote') === node.kind
+  if (source === SINGLE_QUOTE) return singleKind(leaf, end, previous, next) === node.kind
   return !isRunCharacter(previous) && !isRunCharacter(next)
 }
 
@@ -133,7 +130,7 @@ export function checkSmart(leaf: Leaf, at: number, node: Node): void {
 
 function isDashUnit(leaf: Leaf, at: number): boolean {
   const owner = leaf.owners[at]
-  return leaf.kinds[at] === ATOM && leaf.codes[at] === 45 && owner?.type === 'smart_punctuation'
+  return leaf.kinds[at] === ATOM && leaf.codes[at] === HYPHEN_CODE && owner?.type === 'smart_punctuation'
     && (owner.kind === 'en_dash' || owner.kind === 'em_dash')
 }
 
@@ -144,12 +141,12 @@ function isDashUnit(leaf: Leaf, at: number): boolean {
 function dashKinds(length: number): string[] {
   const kinds: string[] = []
   let rest = length
-  while (rest % 3 !== 0 && rest % 2 !== 0) {
+  while (rest % EM_DASH.length !== 0 && rest % EN_DASH.length !== 0) {
     kinds.push('em_dash')
-    rest -= 3
+    rest -= EM_DASH.length
   }
-  const kind = rest % 3 === 0 ? 'em_dash' : 'en_dash'
-  for (let count = rest / (kind === 'em_dash' ? 3 : 2); count > 0; count--) kinds.push(kind)
+  const kind = rest % EM_DASH.length === 0 ? 'em_dash' : 'en_dash'
+  for (let count = rest / (kind === 'em_dash' ? EM_DASH.length : EN_DASH.length); count > 0; count--) kinds.push(kind)
   return kinds
 }
 

@@ -1,6 +1,6 @@
 // C2-W-146: the text the escaping procedure wrote is tested with the pair rules of lint, and each
 // mark of a reported opening run takes a backslash, so canonical output does not fail them.
-import { CLOSE_BRACE, MARK, PAIR_MARK, PAIR_MARKS } from './write-tables.ts'
+import { ANGLE_CLOSE, ANGLE_OPEN, CLOSE_BRACE, ESCAPE_MARK, IMAGE_PREFIX, MARK, PAIR_MARK, PAIR_MARKS } from './write-tables.ts'
 import { forEachSlot, INLINE_PARENTS, inlineTitleOf, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { isEdgeSpaceAt, nextPair, pairEnd } from './pair-marks.ts'
 import { isAsciiPunctuation } from './unicode.ts'
@@ -151,14 +151,14 @@ function doubled(value: string, at: number): boolean {
 /** The doubled backslashes of `value` (C2-W-097), ascending. */
 function doubledBackslashes(value: string): number[] {
   const out: number[] = []
-  for (let at = value.indexOf('\\'); at >= 0; at = value.indexOf('\\', at + 1)) if (doubled(value, at)) out.push(at)
+  for (let at = value.indexOf(ESCAPE_MARK); at >= 0; at = value.indexOf(ESCAPE_MARK, at + 1)) if (doubled(value, at)) out.push(at)
   return out
 }
 
 function spell(run: Run, node: TextNode, escapes: ReadonlyMap<TextNode, readonly number[]>): void {
   const value = node.value
   const asked = escapes.get(node) ?? []
-  const slashes = value.includes('\\') ? doubledBackslashes(value) : []
+  const slashes = value.includes(ESCAPE_MARK) ? doubledBackslashes(value) : []
   run.parts.push(node)
   run.starts.push(run.plain)
   let from = 0
@@ -266,7 +266,7 @@ function opensNothing(value: string, asked: readonly number[]): boolean {
 function testChildren(children: readonly Node[], escapes: ReadonlyMap<TextNode, readonly number[]>, found: Asked,
   early = false): void {
   const only = children.length === 1 ? children[0] : undefined
-  if (only?.type === 'text' && !only.value.includes('\\') && !escapes.has(only)) {
+  if (only?.type === 'text' && !only.value.includes(ESCAPE_MARK) && !escapes.has(only)) {
     testPlainText(only, found, early)
     return
   }
@@ -281,9 +281,9 @@ function testChildren(children: readonly Node[], escapes: ReadonlyMap<TextNode, 
 
 /** Only spelling characters that affect a bare highlight pair need to cross an inline node boundary. */
 function pairBoundary(node: Node): readonly [string, string] {
-  if (node.type === 'autolink') return ['<', braceBlock(node) === '' ? '>' : CLOSE_BRACE]
-  if (node.type === 'xref') return ['<', '>']
-  if (node.type === 'image' || node.type === 'literal_inline') return ['!', '']
+  if (node.type === 'autolink') return [ANGLE_OPEN, braceBlock(node) === '' ? ANGLE_CLOSE : CLOSE_BRACE]
+  if (node.type === 'xref') return [ANGLE_OPEN, ANGLE_CLOSE]
+  if (node.type === 'image' || node.type === 'literal_inline') return [IMAGE_PREFIX, '']
   if (node.type === 'smart_punctuation') return [node.source[0] ?? '', node.source.at(-1) ?? '']
   if (node.type === 'citation_group') return [node.raw[0] ?? '', braceBlock(node) === '' ? node.raw.at(-1) ?? '' : CLOSE_BRACE]
   return ['', '']

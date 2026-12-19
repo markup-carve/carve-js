@@ -4,8 +4,10 @@
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import {
-  ATTR_EQUALS, BRACED_PAIR, BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE, JOINING, LABEL_MARK, LABEL_OPEN,
-  NON_BRACE_OR_CARET, NOTE_OPEN, NOTE_PREFIX, OPEN_BRACE, isBracketCode, isBracketMark, isOrderedDelimiter, joinsMarkup,
+  ATTR_EQUALS, BRACED_PAIR, BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE, CODE_MARK, DASH_OFFSET,
+  DASH_START, EXTENSION_MARK, JOINING, LABEL_MARK, LABEL_OPEN, NON_BRACE_OR_CARET, NOTE_OPEN, NOTE_PREFIX, OPEN_BRACE,
+  blocksExtension, invalidExtensionEnd, isBracketCode, isBracketMark, isExtensionNameChar, isExtensionStart, isOrderedDelimiter,
+  joinsMarkup,
 } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { childNodes, isBreak, type LinkNode, type Node, type TextNode, writtenInlines } from './ast.ts'
@@ -53,7 +55,7 @@ import { CLOSING_MARKS } from './write-closing-marks.ts'
  */
 export function openerOffsets(value: string): number[] {
   const offsets: number[] = []
-  if (value.startsWith('--')) offsets.push(1)
+  if (value.startsWith(DASH_START)) offsets.push(DASH_OFFSET)
   offsets.push(0)
   let end = 0
   while (end < value.length && isAsciiAlphanumeric(value.charCodeAt(end))) end++
@@ -305,7 +307,7 @@ export function escapeBefore(c: Check, es: readonly Node[], i: number): boolean 
 /** C2-I-129: the literal colon before an extension must be escaped so that the extension still forms. */
 export function escapeBeforeExtension(c: Check, es: readonly Node[], i: number): boolean {
   const e = es[i]!
-  if (e.type !== 'inline_extension' || !writeInlines(c.w, [e], c.flags).startsWith(':')) return false
+  if (e.type !== 'inline_extension' || !writeInlines(c.w, [e], c.flags).startsWith(EXTENSION_MARK)) return false
   let at = i - 1
   while (at >= 0) {
     const node = es[at]!
@@ -313,24 +315,20 @@ export function escapeBeforeExtension(c: Check, es: readonly Node[], i: number):
     at--
   }
   const text = at >= 0 ? lastText(es[at]) : null
-  return text?.value.endsWith(':') === true && escapeAt(c, text, text.value.length - 1)
+  return text?.value.endsWith(EXTENSION_MARK) === true && escapeAt(c, text, text.value.length - 1)
 }
 
 /** C2-W-125, case three: the sigil `:name` glued before the bracket of `e` reads it as an extension, so its colon takes the backslash. */
 export function escapeNameSigil(c: Check, text: TextNode | null, e: Node): boolean {
   if (text === null || !writeInlines(c.w, [e], c.flags).startsWith(BRACKET_OPEN)) return false
   const value = text.value
-  if (value.endsWith('-') || value.endsWith('_')) return false
+  if (invalidExtensionEnd(value.charCodeAt(value.length - 1))) return false
   let start = value.length
   while (start > 0 && isExtensionNameChar(value.charCodeAt(start - 1))) start--
   // C2-I-094: the name starts with a letter or `_`.
-  while (start < value.length && (value[start] === '-' || (value.charCodeAt(start) >= 48 && value.charCodeAt(start) <= 57))) start++
-  return start < value.length && value[start - 1] === ':' && value[start - 2] !== ':' && escapeAt(c, text, start - 1)
-}
-
-/** C2-I-094: a character of the name of an inline extension after its first. */
-export function isExtensionNameChar(code: number): boolean {
-  return isAsciiAlphanumeric(code) || code === 95 || code === 45
+  while (start < value.length && !isExtensionStart(value.charCodeAt(start))) start++
+  return start < value.length && value[start - 1] === EXTENSION_MARK && !blocksExtension(value.charCodeAt(start - 2)) &&
+    escapeAt(c, text, start - 1)
 }
 
 /**
@@ -467,7 +465,7 @@ export function isTrial(c: Check, step: RespellStep, escape: [TextNode, number])
  * a character that opens nothing.
  */
 export function stopsCodeSpan(step: RespellStep, [node, at]: [TextNode, number]): boolean {
-  return (step === acrossCloserStep || step === contentConstruct || step === escapeInside) && node.value[at] === '`'
+  return (step === acrossCloserStep || step === contentConstruct || step === escapeInside) && node.value[at] === CODE_MARK
 }
 
 export const contentConstruct: RespellStep = (c, es, i) => escapeContentConstruct(c, es[i]!)

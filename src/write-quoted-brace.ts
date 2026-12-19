@@ -1,5 +1,5 @@
 // Opaque quoted attribute values keep their authored backslashes.
-import { BRACE_CLOSE, BRACE_OPEN, isAttributeQuote } from './write-tables.ts'
+import { BRACE_CLOSE, BRACE_OPEN, ESCAPE_CODE, ESCAPE_MARK, isAttributeQuote } from './write-tables.ts'
 
 export interface BraceQuoteCursor {
   at: number
@@ -12,7 +12,7 @@ export function inQuotedBrace(value: string, at: number, cursor: BraceQuoteCurso
   while (cursor.at < at) {
     const code = value.charCodeAt(cursor.at)
     if (cursor.quote !== 0) {
-      if (code === 92) {
+      if (code === ESCAPE_CODE) {
         cursor.at += 2
         continue
       }
@@ -27,8 +27,8 @@ export function inQuotedBrace(value: string, at: number, cursor: BraceQuoteCurso
 
 /** An opaque quoted value keeps its authored backslash, which also shields the pipe in a table cell. */
 export function quotedPipeAlreadyEscaped(value: string, at: number, cursor: BraceQuoteCursor): boolean {
-  if (value[at - 1] !== '\\' || !inQuotedBrace(value, at, cursor)) return false
+  if (value[at - 1] !== ESCAPE_MARK || !inQuotedBrace(value, at, cursor)) return false
   let backslashes = 0
-  for (let before = at - 1; before >= 0 && value[before] === '\\'; before--) backslashes++
+  for (let before = at - 1; before >= 0 && value[before] === ESCAPE_MARK; before--) backslashes++
   return backslashes % 2 === 1
 }

@@ -1,7 +1,8 @@
 // Classify authored escapes and readback positions before pruning.
 import {
-  BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE, EDITORIAL_MARK, EMPTY_LABEL_END, LABEL_MARK, MARK, NOTE_PREFIX,
-  OPEN_BRACE, isBareMark, isBracketPrefixCode,
+  BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE, DASH_MARK, DOUBLE_DASH_RUN, EDITORIAL_MARK, EMPTY_LABEL_END,
+  ESCAPED_DASH, ESCAPE_CODE, ESCAPE_MARK, LABEL_MARK, MARK, MENTION_MARK, NAME_CHARACTER, NOTE_PREFIX, OPEN_BRACE, TAG_MARK,
+  isBareMark, isBracketPrefixCode, isNameEndPunctuation,
 } from './write-tables.ts'
 import { pushAll, pushReversed } from './arrays.ts'
 import { childNodes, type DocumentNode, isInlineParent, type Node } from './ast.ts'
@@ -135,7 +136,7 @@ function barePairStarts(nodes: readonly Node[]): Set<number> {
 
 function prunableBracket(w: PruneWriter, source: string, at: number, scan: PruneScan): boolean {
   if (source.startsWith(EMPTY_LABEL_END, at + 2)) return !reportsBracketKind(w, source, scanByte(scan, source, at))
-  if (!source.startsWith('----', at + 2)) return false
+  if (!source.startsWith(DOUBLE_DASH_RUN, at + 2)) return false
   if (source[at - 1] !== NOTE_PREFIX) return true
   const close = nextIndex(scan, source, BRACKET_CLOSE, at + 2)
   const lineEnd = nextIndex(scan, source, '\n', at + 2)
@@ -152,7 +153,7 @@ export function prunableOpener(w: PruneWriter, source: string, at: number, scan:
   if (isBareMark(source[at + 2])) return !opensBarePair(w, source, at, scan)
   if (source[at + 2] !== EDITORIAL_MARK) return false
   const close = nextIndex(scan, source, CLOSE_BRACE, at + 3)
-  const escapedDash = nextIndex(scan, source, '\\-', at + 3)
+  const escapedDash = nextIndex(scan, source, ESCAPED_DASH, at + 3)
   if (close < 0) return false
   if (escapedDash < 0 || escapedDash > close) return true
   // C2-W-125: a round that reports a construct keeps the case backslash it placed beside it (C2-W-091).
@@ -163,7 +164,7 @@ export function prunableOpener(w: PruneWriter, source: string, at: number, scan:
 /** The case-six escapes behind a name between the brace at `at` and its closer. */
 export function bracedNameEscapes(source: string, at: number, close: number): number {
   let count = 0
-  for (let slash = source.indexOf('\\', at + 2); slash >= 0 && slash < close; slash = source.indexOf('\\', slash + 2)) {
+  for (let slash = source.indexOf(ESCAPE_MARK, at + 2); slash >= 0 && slash < close; slash = source.indexOf(ESCAPE_MARK, slash + 2)) {
     if (behindName(source, slash)) count++
   }
   return count
@@ -185,10 +186,10 @@ function otherBackslashes(w: PruneWriter, scan: PruneScan, source: string): numb
   const bytes = new TextEncoder().encode(source)
   let count = 0
   let range = 0
-  for (let at = bytes.indexOf(92); at >= 0; at = bytes.indexOf(92, at + 2)) {
+  for (let at = bytes.indexOf(ESCAPE_CODE); at >= 0; at = bytes.indexOf(ESCAPE_CODE, at + 2)) {
     while (range < ranges.length && ranges[range]![1] <= at) range++
     const inText = range < ranges.length && ranges[range]![0] <= at
-    if (inText && bytes[at + 1] !== 92 && isAsciiPunctuation(bytes[at + 1]!)) count++
+    if (inText && bytes[at + 1] !== ESCAPE_CODE && isAsciiPunctuation(bytes[at + 1]!)) count++
   }
   return scan.others = count
 }
@@ -196,7 +197,7 @@ function otherBackslashes(w: PruneWriter, scan: PruneScan, source: string): numb
 /** C2-W-125 case six: the backslash at `at` stands directly behind a tag or mention name, not in a hyphen run. */
 function behindName(source: string, at: number): boolean {
   const next = source[at + 1]
-  if (next !== '_' && next !== '.' && (next !== '-' || inHyphenRun(source, at))) return false
+  if (!isNameEndPunctuation(source.charCodeAt(at + 1)) || (next === DASH_MARK && inHyphenRun(source, at))) return false
   let start = at
   for (;;) {
     const low = source.charCodeAt(start - 1)
@@ -204,11 +205,9 @@ function behindName(source: string, at: number): boolean {
     if (start - width < 0 || !NAME_CHARACTER.test(source.slice(start - width, start))) break
     start -= width
   }
-  return start < at && (source[start - 1] === '#' || source[start - 1] === '@')
+  return start < at && (source[start - 1] === TAG_MARK || source[start - 1] === MENTION_MARK)
 }
 
-// The characters a tag or mention name can hold before its end (C2-I-090, C2-I-092).
-const NAME_CHARACTER = /^[\p{L}\p{N}_-]$/u
 // A longer brace keeps its backslash, so the scan of each candidate stays short.
 const LONGEST_TAG_BRACE = 256
 
@@ -219,7 +218,7 @@ const LONGEST_TAG_BRACE = 256
  * `x{#a\--w}`, but `x\{#a\---}` and `x\{#a\-w} \*s*`.
  */
 export function inHyphenRun(source: string, at: number): boolean {
-  return source[at - 1] === '-' || (source[at + 2] === '-' && source[at + 3] === '-')
+  return source[at - 1] === DASH_MARK || (source[at + 2] === DASH_MARK && source[at + 3] === DASH_MARK)
 }
 
 /**
@@ -247,7 +246,7 @@ function noteSpans(source: string, lineStart: number): Set<number> {
       const note = isNoteBracket(source, at)
       open.push(note)
       if (note) notes++
-    } else if (source[at] === BRACKET_CLOSE && source[at - 1] !== '\\' && open.pop() === true) {
+    } else if (source[at] === BRACKET_CLOSE && source[at - 1] !== ESCAPE_MARK && open.pop() === true) {
       notes--
     }
   }
@@ -256,7 +255,7 @@ function noteSpans(source: string, lineStart: number): Set<number> {
 
 /** Whether the bracket at `at` follows a caret, with or without a backslash between them. */
 function isNoteBracket(source: string, at: number): boolean {
-  return source[at - 1] === NOTE_PREFIX || (source[at - 1] === '\\' && source[at - 2] === NOTE_PREFIX)
+  return source[at - 1] === NOTE_PREFIX || (source[at - 1] === ESCAPE_MARK && source[at - 2] === NOTE_PREFIX)
 }
 
 /**

@@ -2,8 +2,8 @@
 // spellings, with the origin of every code unit: a text node and its offset, a mark of a node, or the
 // body of an atom (C2-W-088). The planner compares it with what the writer wrote for the leaf.
 import {
-  BRACED_CLOSER, BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE, BRACKET_CLOSE_CODE, BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE, IMAGE_CODE,
-  LABEL_CODE, LABEL_OPEN, MARK, NOTE_OPEN, OPEN_BRACE,
+  BRACED_CLOSER, BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE, BRACKET_CLOSE_CODE, BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE,
+  CODE_UNIT, ESCAPE_CODE, ESCAPE_MARK, IMAGE_CODE, LABEL_CODE, LABEL_OPEN, MARK, NOTE_OPEN, OPEN_BRACE, QUALIFIED_SEPARATOR,
 } from './write-tables.ts'
 import { append } from './append.ts'
 import { charsText } from './arrays.ts'
@@ -115,7 +115,7 @@ function push(leaf: Leaf, code: number, kind: number, owner: Node, offset: numbe
     else if (code === BRACE_OPEN) leaf.openBraces++
     else if (code === BRACE_CLOSE && leaf.openBraces > 0) leaf.openBraces--
   }
-  if (code === 96 && kind === ATOM) leaf.lastAtomTick = leaf.codes.length
+  if (code === CODE_UNIT && kind === ATOM) leaf.lastAtomTick = leaf.codes.length
   if (code === BRACKET_CLOSE_CODE) leaf.lastBracket = leaf.codes.length
   leaf.codes.push(code)
   leaf.kinds.push(kind)
@@ -133,7 +133,6 @@ export function undecide(leaf: Leaf, why: string): void {
   leaf.where = leaf.cursor
 }
 
-const BACKSLASH = 92
 const SPACE = 32
 const TAB = 9
 const LF = 10
@@ -146,7 +145,7 @@ function textUnits(w: Pick<Writer, 'escapes' | 'wrapPoints'>, leaf: Leaf, node: 
   for (let at = 0; at < value.length; at++) {
     if (next < escapes.length && escapes[next] === at) {
       next++
-      push(leaf, BACKSLASH, ESCAPE, node, at)
+      push(leaf, ESCAPE_CODE, ESCAPE, node, at)
     }
     pushText(leaf, value.charCodeAt(at), node, at)
   }
@@ -257,7 +256,7 @@ const CONTAINERS: { [T in keyof NodeOfType]?: ContainerModel<T> } = {
   },
   link: linkUnits,
   inline_extension: (w, leaf, node, flags) => {
-    if (node.name.includes('.')) return false
+    if (node.name.includes(QUALIFIED_SEPARATOR)) return false
     around(w, leaf, node, node.children, `:${node.name}${BRACKET_OPEN}`, BRACKET_CLOSE, flags)
     return true
   },
@@ -279,7 +278,7 @@ function breakUnits(w: RepairWriter, leaf: Leaf, node: Node, flags: number, line
 function nodeUnits(w: Writer, leaf: Leaf, node: Node, flags: number, lineStart: boolean): void {
   if (node.type === 'text') return textUnits(w, leaf, node, flags)
   if (node.type === 'soft_break' || node.type === 'hard_break') return breakUnits(w, leaf, node, flags, lineStart)
-  if (node.type === 'inline_extension' && node.name.includes('.')) return undecide(leaf, 'extension')
+  if (node.type === 'inline_extension' && node.name.includes(QUALIFIED_SEPARATOR)) return undecide(leaf, 'extension')
   if (!containerUnits(w, leaf, node.type, node, flags)) return pushString(leaf, writeInline(w, node, flags), ATOM, node)
   // C2-W-076: the attribute block is glued to its host. C2-I-040: a span takes the block with no part.
   const block = braceBlock(node, (flags & IN_CELL) !== 0 ? { pipes: true } : undefined)
@@ -295,7 +294,7 @@ function lineComment(leaf: Leaf, node: CommentNode, lineStart: boolean): boolean
   if (!lineStart) push(leaf, SPACE, ATOM, node, -1)
   const opener = leaf.codes.length - (lineStart ? 1 : 2)
   const emptyImage = node.value === '' && leaf.codes[opener] === BRACKET_OPEN_CODE && leaf.codes[opener - 1] === IMAGE_CODE
-  const bracket = (node.value.includes(BRACKET_CLOSE) || node.value.endsWith('\\') || emptyImage)
+  const bracket = (node.value.includes(BRACKET_CLOSE) || node.value.endsWith(ESCAPE_MARK) || emptyImage)
     && leaf.openBrackets > 0 && !insideFootnoteLabel(leaf)
   if (!bracket && !(BRACED_CLOSER.test(node.value) && leaf.openBraces > 0)) return false
   undecide(leaf, 'comment bracket')
@@ -342,7 +341,7 @@ export function modelContent(w: Writer, leaf: Leaf, nodes: readonly Node[], flag
   else if (last?.type === 'hard_break' && leaf.codes[leaf.codes.length - 1] === LF) {
     trimLast(leaf)
     const spelled = leaf.owners[leaf.codes.length - 1] === last
-    if ((flags & BARE_BREAKS) !== 0 && !spelled) push(leaf, BACKSLASH, ATOM, last, -1)
+    if ((flags & BARE_BREAKS) !== 0 && !spelled) push(leaf, ESCAPE_CODE, ATOM, last, -1)
   }
 }
 

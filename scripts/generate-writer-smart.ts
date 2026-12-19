@@ -1,0 +1,90 @@
+// C2-I-104 to C2-I-117. Select smart sources by kind, independent of catalog order.
+import type { Positions } from './generate-writer-atoms.ts'
+import type { DataReader, WriterCatalog } from './generate-writer-tables.ts'
+import { constants, literal } from './writer-table-utils.ts'
+
+interface SmartData {
+  quotes: { kind: string, source: string, glyph: string }[]
+  runs: { kind?: string, source: string, replaced: boolean }[]
+}
+
+function quoteTables(data: SmartData, catalog: WriterCatalog, positions: Positions): string[] {
+  const opening = (kind: string) => {
+    const row = data.quotes.find(quote => quote.kind === kind)
+    if (!row || row.source !== catalog.row('smart_quote', kind).opener) throw new Error(`Missing smart quote ${kind}`)
+    return row
+  }
+  const single = opening('left_single_quote')
+  const double = opening('left_double_quote')
+  const neighbors = positions.probes.edge.quote_retry_neighbors
+  return [
+    ...constants({
+      SINGLE_QUOTE: single.source, DOUBLE_QUOTE: double.source,
+      LEFT_SINGLE: single.glyph.codePointAt(0)!, LEFT_DOUBLE: double.glyph.codePointAt(0)!,
+    }),
+    'export function isQuoteRetryNeighbor(char: string | undefined): boolean {',
+    `  return ${neighbors.map(mark => 'char === ' + JSON.stringify(mark)).join(' || ')}`,
+    '}', '',
+    'export function isStraightQuote(char: string | undefined): boolean {',
+    '  return char === SINGLE_QUOTE || char === DOUBLE_QUOTE',
+    '}', '',
+  ]
+}
+
+function signTables(data: SmartData, catalog: WriterCatalog): string[] {
+  for (const { kind, source, replaced } of data.runs) {
+    if (replaced && (!kind || catalog.row('smart_punctuation_run', kind).opener !== source)) {
+      throw new Error('Inconsistent smart punctuation source ' + source)
+    }
+  }
+  const run = (kind: string) => catalog.row('smart_punctuation_run', kind).opener
+  const signs = ['not_equal', 'less_than_or_equal', 'greater_than_or_equal'].map(run)
+  const equal = run('not_equal').charAt(1)
+  const less = run('less_than_or_equal').charAt(0)
+  const greater = run('greater_than_or_equal').charAt(0)
+  const plus = run('plus_minus').charAt(0)
+  const hyphen = catalog.row('hyphen_run', 'hyphen_run').escape_target
+  const trademark = run('trademark')
+  if (signs.some(sign => sign.length !== 2 || sign[1] !== equal) || run('plus_minus') !== plus + hyphen ||
+    run('rightwards_double_arrow') !== equal.repeat(2) + greater || run('leftwards_double_arrow') !== less + equal.repeat(2)) {
+    throw new Error('Inconsistent comparison and arrow runs')
+  }
+  const firsts = signs.map(sign => sign[0]).join('')
+  const tick = catalog.row('inline_run_with_count', 'code_span').opener
+  const punctuation = data.runs.map(row => row.source).join('').replace(/[A-Za-z]/gu, '')
+  return [
+    ...constants({
+      PLUS_MARK: plus, PLUS_CODE: plus.charCodeAt(0), EQUAL_MARK: equal, EQUAL_CODE: equal.charCodeAt(0),
+      LESS_CODE: less.charCodeAt(0), GREATER_CODE: greater.charCodeAt(0), GREATER_MARK: greater,
+      NOT_EQUAL: run('not_equal'), COMPARISON_STARTS: firsts, COMPARISON_NEIGHBORS: firsts + equal,
+      BEFORE_GREATER: hyphen + equal + less, AFTER_EQUAL: equal + greater, AFTER_IMAGE_SIGIL: tick + equal,
+      ELLIPSIS_MARK: run('ellipsis').charAt(0), ELLIPSIS_CODE: run('ellipsis').charCodeAt(0),
+      TRADEMARK_FIRST: trademark.charAt(1), TRADEMARK_SECOND: trademark.charCodeAt(2),
+      RUN_CHARACTERS: [...new Set(punctuation)].join(''),
+    }),
+    'export function startsComparison(text: string, at: number): boolean {',
+    '  return at >= 0 && text[at + 1] === EQUAL_MARK && COMPARISON_STARTS.includes(text[at]!)',
+    '}', '',
+  ]
+}
+
+export function smartTables(read: DataReader, catalog: WriterCatalog, positions: Positions): string[] {
+  const data = JSON.parse(read('smart-punctuation.json')) as SmartData
+  const dash = catalog.row('hyphen_run', 'hyphen_run')
+  const en = catalog.row('smart_dash', 'en_dash').opener
+  const em = catalog.row('smart_dash', 'em_dash').opener
+  const slash = catalog.row('inline_run', 'backslash_escape').opener
+  return [
+    '/** C2-W-095, C2-W-099 and C2-W-125. Run boundaries and repair offsets. */',
+    ...constants({
+      HYPHEN_CODE: dash.escape_target.charCodeAt(0), DASH_OFFSET: dash.escape_offset,
+      TREE_DASH_OFFSET: positions.ownership.hyphen_offset_when_second_starts_tree_dash,
+      BRACED_DASH_OFFSET: positions.probes.edge.braced_dash_offset,
+      EN_DASH: en, EM_DASH: em, DASH_START: dash.opener, ESCAPED_DASH: slash + dash.escape_target,
+      DOUBLE_DASH_RUN: en.repeat(2),
+    }),
+    `export const ONLY_HYPHENS = /^${literal(dash.escape_target)}+$/u`,
+    ...quoteTables(data, catalog, positions),
+    ...signTables(data, catalog),
+  ]
+}

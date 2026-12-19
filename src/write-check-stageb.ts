@@ -1,5 +1,8 @@
 // Ordered Stage B repairs for missing writer nodes.
-import { ATTRIBUTE_START, ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, CLOSE_BRACE, OPEN_BRACE } from './write-tables.ts'
+import {
+  ATTRIBUTE_START, ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, CLOSE_BRACE, DASH_MARK, DASH_START, EM_DASH, EN_DASH, NAME_TAIL,
+  NOT_EQUAL, ONLY_HYPHENS, OPEN_BRACE,
+} from './write-tables.ts'
 import { childNodes, forEachSlot, isBreak, type Node, type NodeOfType, type TextNode } from './ast.ts'
 import { writerEqual } from './write-plan-readback.ts'
 import { plainNameEnd } from './inline-atoms.ts'
@@ -174,8 +177,8 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
   dash_followed_by_text_hyphen: (c, es, i) => {
     const node = es[i]
     const next = textAt(es, i + 1)
-    return node?.type === 'smart_punctuation' && /^-+$/u.test(node.source) &&
-      next?.value.startsWith('-') === true && escapeAfter(c, es, i)
+    return node?.type === 'smart_punctuation' && ONLY_HYPHENS.test(node.source) &&
+      next?.value.startsWith(DASH_MARK) === true && escapeAfter(c, es, i)
   },
   closer_or_bracket_in_node: (c, es, i) => {
     const node = es[i]
@@ -192,7 +195,7 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
     const next = textAt(es, i + 1)
     if (node?.type !== 'smart_punctuation' || next === null ||
       ![...c.constructs].some(([text, at]) => text === next && at === 0)) return false
-    return (sigilBracket(c, next) > 0 || next.value.startsWith('!=')) && escapeSmartNeighbor(c, next, true)
+    return (sigilBracket(c, next) > 0 || next.value.startsWith(NOT_EQUAL)) && escapeSmartNeighbor(c, next, true)
   },
   early_footnote_closer: (c, es, i) => {
     const node = es[i]
@@ -210,13 +213,13 @@ function escapeNameCloser(c: Check, node: Node): boolean {
   const tail = children.at(-1)
   if (tail?.type !== 'text' || (name?.type !== 'tag' && name?.type !== 'mention') || name.attrs !== undefined) return false
   // C2-W-099 already breaks a text hyphen run at its second hyphen.
-  if (!/^[.-]+$/u.test(tail.value) || tail.value.includes('--')) return false
+  if (!NAME_TAIL.test(tail.value) || tail.value.includes(DASH_START)) return false
   const bare = (name.type === 'tag' ? name.name : name.target) + tail.value + mark
   return plainNameEnd(bare, 0) === bare.length && escapeAt(c, tail, tail.value.length - 1)
 }
 
-function isDash(node: Node | undefined): node is NodeOfType['smart_punctuation'] & { source: '--' | '---' } {
-  return node?.type === 'smart_punctuation' && (node.source === '--' || node.source === '---')
+function isDash(node: Node | undefined): node is NodeOfType['smart_punctuation'] & { source: typeof EN_DASH | typeof EM_DASH } {
+  return node?.type === 'smart_punctuation' && (node.source === EN_DASH || node.source === EM_DASH)
 }
 
 /** Regrouped dashes can hide later C2-W-125 case four boundaries from the comparison. */
@@ -226,7 +229,7 @@ export function dashRepairs(nodes: readonly Node[]): [TextNode, number][] {
     forEachSlot(node, (children) => {
       let afterDash = false
       for (const child of children) {
-        if (afterDash && child.type === 'text' && child.value.startsWith('-')) repairs.push([child, 0])
+        if (afterDash && child.type === 'text' && child.value.startsWith(DASH_MARK)) repairs.push([child, 0])
         afterDash = isDash(child) && child.attrs === undefined
       }
     })
@@ -256,7 +259,7 @@ export function repairDashBoundary(c: Check, es: readonly Node[], as: readonly N
   if (isDash(es[at.i - 1]) && isDash(as[at.j - 1])) return false
   const tree = dashRun(es, at.i)
   const tail = textAt(es, tree.end)
-  if (tail === null || !tail.value.startsWith('-')) return false
+  if (tail === null || !tail.value.startsWith(DASH_MARK)) return false
   const parsed = dashRun(as, at.j)
   if (parsed.width !== tree.width + 1 || !escapeAt(c, tail, 0)) return false
 

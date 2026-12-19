@@ -2,7 +2,7 @@
 // and compared with the tree they were written from. Where the parse reads a construct that the
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
-import { BRACKET_CLOSE, BRACKET_OPEN, MARK, NOTE_PREFIX, OPEN_BRACE, REPAIR_MARKS } from './write-tables.ts'
+import { BRACKET_CLOSE, BRACKET_OPEN, CODE_LIKE, MARK, NOTE_PREFIX, OPEN_BRACE, REPAIR_MARKS } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import {
   captionedFence, captionOf, childNodes, withoutCaption, writtenCaption, type CommentNode,
@@ -48,7 +48,7 @@ export {
 } from './write-check-forest.ts'
 
 import {
-  type Cursor, VERBATIM, isBlank, matchText, matchNode, isPaired,
+  type Cursor, isBlank, matchText, matchNode, isPaired,
 } from './write-inline-compare.ts'
 export {
   isPaired, escapeCloser, escapeMark, markAtContentEdge, escapeOpeningBrace, escapeCappedRun,
@@ -75,7 +75,7 @@ export function stepOverAbsorbed(c: Check, e: Node, es: readonly Node[], as: rea
  * inside its spelling reads on past it. That span takes the siblings that start before its end, as above.
  */
 export function stepOverLost(c: Check, e: Node, es: readonly Node[], as: readonly Node[], at: Cursor): boolean {
-  if (!VERBATIM.has(e.type) || at.anchor !== at.i) return false
+  if (!CODE_LIKE.has(e.type) || at.anchor !== at.i) return false
   const own = spelling(c, [e])
   if (own.includes('\n')) return false
   // The anchor is where a parse node starts, which a sibling read on before it may have moved off `e`.
@@ -86,7 +86,7 @@ export function stepOverLost(c: Check, e: Node, es: readonly Node[], as: readonl
   const reader = as[j]
   const from = reader?.pos?.startOffset ?? offset
   // A span that starts where `e` starts is `e` read with another closer (C2-W-112), not a span inside it.
-  if (from <= at.anchorByte || from >= offset || !VERBATIM.has(reader!.type)) return false
+  if (from <= at.anchorByte || from >= offset || !CODE_LIKE.has(reader!.type)) return false
   at.i++
   at.j = j + 1
   at.aj = 0

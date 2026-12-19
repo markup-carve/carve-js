@@ -1,6 +1,8 @@
 // Tables as Carve source (C2-W-061 to C2-W-068, C2-W-118): a pipe table, with the continuation
 // rows the sidecar records, or a delimited table.
-import { CODE_FENCE_CODE, CODE_FENCE_MARK, CODE_MIN } from './write-tables.ts'
+import {
+  CELL_PIPE, CODE_FENCE_CODE, CODE_FENCE_MARK, CODE_MARK, CODE_MIN, HARD_BREAK_END, HEADER_SUFFIX, SPAN_MARKS, isSpanMark,
+} from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
 import {
@@ -19,7 +21,6 @@ import { separatorPipes } from './lines.ts'
 
 const ALIGN_MARKS = new Map([['left', '<'], ['right', '>'], ['center', '~']])
 const VALIGN_MARKS = new Map([['top', '^'], ['middle', '~'], ['bottom', 'v']])
-const SPAN_MARKS = new Map([['rowspan', '^'], ['colspan', '<']])
 
 /** One row as written: per line, the segment of each cell (C2-W-118), and the row attribute. */
 interface WrittenRow {
@@ -231,7 +232,7 @@ function cellContent(w: Writer, cell: TableCellNode, flags: number): string {
   // C2-W-063: a cell whose content is only a span mark and that is no span takes an escape.
   // A cell holding only a hard break has no first line to break from. Write the joined form on the first pass.
   const stable = children.length === 1 && children[0]?.type === 'hard_break' ? '\\ ' : breakAtEnd(children, content)
-  return stable === '^' || stable === '<' ? `\\${stable}` : stable
+  return isSpanMark(stable) ? `\\${stable}` : stable
 }
 
 /**
@@ -239,7 +240,7 @@ function cellContent(w: Writer, cell: TableCellNode, flags: number): string {
  * cell, which would put a continuation row where the record has none (C2-W-067).
  */
 function breakAtEnd(children: readonly Node[], content: string): string {
-  return children[children.length - 1]?.type === 'hard_break' && content.endsWith('\\\n') ? `${content.slice(0, -1)} ` : content
+  return children[children.length - 1]?.type === 'hard_break' && content.endsWith(HARD_BREAK_END) ? `${content.slice(0, -1)} ` : content
 }
 
 /**
@@ -256,7 +257,7 @@ function cellMarks(w: RepairWriter, cell: TableCellNode): string {
 
 function cellPrefix(w: RepairWriter, cell: TableCellNode, bare: boolean): string {
   const mark = cellMarks(w, cell)
-  return (cell.header && !bare ? '=' : '') + braceBlock(cell, mark === '' ? { pipes: true } : { mark, pipes: true })
+  return (cell.header && !bare ? HEADER_SUFFIX : '') + braceBlock(cell, mark === '' ? { pipes: true } : { mark, pipes: true })
 }
 
 /** C2-W-062, C2-W-118: the prefix, one space, the content and one space; an empty cell is its prefix and one space. */
@@ -312,14 +313,14 @@ interface WrittenCell {
 /** C2-W-136: `bare` writes a header cell of a body header row without its mark, which the key makes a header cell. */
 function writtenCell(w: Writer, row: TableRowNode, cell: TableCellNode, flags: number, head: boolean, bare: boolean): WrittenCell {
   const spanned = cell.span
-  const span = spanned === undefined ? undefined : SPAN_MARKS.get(spanned)
+  const span = spanned === undefined ? undefined : SPAN_MARKS[spanned]
   // C2-W-063, C2-B-174: in the head the mark carries the header mark, so that a row of marks stays a head row.
-  if (span !== undefined) return { prefix: head ? '=' : '', parts: [span], places: [] }
+  if (span !== undefined) return { prefix: head ? HEADER_SUFFIX : '', parts: [span], places: [] }
   const parts = cellContent(w, cell, flags).split('\n')
   const recorded = fragmentPlaces(w, row, cell, parts.length - 1)
   if (recorded !== null) {
     // C2-W-063, C2-B-184: span marks are read from the row line, so a first line that is only a mark takes the escape.
-    if (parts.length > 1 && (parts[0] === '^' || parts[0] === '<')) parts[0] = `\\${parts[0]}`
+    if (parts.length > 1 && isSpanMark(parts[0])) parts[0] = `\\${parts[0]}`
     return { prefix: cellPrefix(w, cell, bare), parts, places: recorded }
   }
   // C2-L-035: without a record that fits, the row is one line. C2-L-021: a fragment that starts an empty cell came
@@ -332,8 +333,8 @@ function writtenCell(w: Writer, row: TableRowNode, cell: TableCellNode, flags: n
 /** C2-B-169: a backtick of a quoted title can pair with one in a later cell, so a written line splits otherwise. */
 function splitsOtherwise(lines: readonly (readonly string[])[]): boolean {
   return lines.some((cells) => {
-    const line = `|${cells.join('|')}|`
-    return line.includes('`') && separatorPipes(line, 0, line.length).length !== cells.length + 1
+    const line = CELL_PIPE + cells.join(CELL_PIPE) + CELL_PIPE
+    return line.includes(CODE_MARK) && separatorPipes(line, 0, line.length).length !== cells.length + 1
   })
 }
 

@@ -1,7 +1,7 @@
 // Plan groups, pairing, references, and ordered repair attempts.
 import {
-  ATTRIBUTE_QUOTE_TEXT, BRACKET_OPEN, CLOSE_BRACE, EDITORIAL_MARK, EDITORIAL_OPEN, EMPTY_LABEL_END, MARK, OPEN_BRACE, QUOTE_CODE,
-  isBareMark,
+  ATTRIBUTE_QUOTE_TEXT, BRACKET_OPEN, CLOSE_BRACE, DOUBLE_DASH_RUN, DOUBLE_QUOTE, EDITORIAL_MARK, EDITORIAL_OPEN, EMPTY_LABEL_END,
+  ESCAPED_DASH, ESCAPE_MARK, MARK, OPEN_BRACE, QUOTE_CODE, isBareMark,
 } from './write-tables.ts'
 import { captionOf, childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { normalizeAuthoredContent } from './write-authored-content.ts'
@@ -160,8 +160,8 @@ function keepsNameBrace(w: Pick<Writer, 'lines'>, plan: Plan): boolean {
   for (const line of w.lines) {
     for (let at = line.indexOf(EDITORIAL_OPEN); at >= 0; at = line.indexOf(EDITORIAL_OPEN, at + 2)) {
       const close = line.indexOf(CLOSE_BRACE, at + 2)
-      const dash = line.indexOf('\\-', at + 2)
-      if (line[at - 1] === '\\' || close < 0 || dash < 0 || dash > close) continue
+      const dash = line.indexOf(ESCAPED_DASH, at + 2)
+      if (line[at - 1] === ESCAPE_MARK || close < 0 || dash < 0 || dash > close) continue
       if (inHyphenRun(line, dash) || escapes !== bracedNameEscapes(line, at - 1, close)) return true
     }
   }
@@ -172,10 +172,10 @@ function keepsNameBrace(w: Pick<Writer, 'lines'>, plan: Plan): boolean {
 function mayPrune(lines: readonly string[], group: readonly Node[]): boolean {
   let breaks: boolean | null = null
   for (const line of lines) {
-    for (let at = line.indexOf('\\'); at >= 0; at = line.indexOf('\\', at + 1)) {
+    for (let at = line.indexOf(ESCAPE_MARK); at >= 0; at = line.indexOf(ESCAPE_MARK, at + 1)) {
       const next = line[at + 1]
       if (next === OPEN_BRACE && (isBareMark(line[at + 2]) || line[at + 2] === EDITORIAL_MARK)) return true
-      if (next === BRACKET_OPEN && (line.startsWith(EMPTY_LABEL_END, at + 2) || line.startsWith('----', at + 2))) return true
+      if (next === BRACKET_OPEN && (line.startsWith(EMPTY_LABEL_END, at + 2) || line.startsWith(DOUBLE_DASH_RUN, at + 2))) return true
       if (next === MARK.strong && (breaks ??= breakInPair(group))) return true
     }
   }
@@ -327,7 +327,7 @@ function restoreAttributeQuote(w: Writer, group: readonly Node[], first: boolean
 function attributeQuoteText(children: ParagraphNode['children'], at: number): TextNode | null {
   const [text, quote] = children.slice(at, at + 2)
   return text?.type === 'text' && ATTRIBUTE_QUOTE_TEXT.test(text.value) &&
-    quote?.type === 'smart_punctuation' && quote.kind === 'left_double_quote' && quote.source === '"' ? text : null
+    quote?.type === 'smart_punctuation' && quote.kind === 'left_double_quote' && quote.source === DOUBLE_QUOTE ? text : null
 }
 
 /**

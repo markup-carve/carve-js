@@ -3,8 +3,9 @@
 // to the resolver of its context. A resolver returns bare, an escape, or no decision; a leaf with no
 // decision is left to the repair of write.ts.
 import {
-  isSmartQuoteCode, ATTR_EQUALS_CODE, BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, COMMENT_BEFORE_BRACKET, COMMENT_CODE,
-  DELIMITER_CODES, INLINE_TRIGGERS, LABEL_CODE, NOTE_CODE, TEXT_OPENER_CODES, UNDERLINE_CODE,
+  ATTR_EQUALS_CODE, BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, CODE_LIKE, CODE_UNIT, COMMENT_BEFORE_BRACKET,
+  COMMENT_CODE, DELIMITER_CODES, INLINE_TRIGGERS, LABEL_CODE, NAME_DEFERRED, NAME_DOT, NOTE_CODE, TEXT_OPENER_CODES, UNDERLINE_CODE,
+  isNameEndPunctuation, isSmartQuoteCode,
 } from './write-tables.ts'
 import { charsText, pushAll } from './arrays.ts'
 import { forEachSlot, type Node, type TextNode } from './ast.ts'
@@ -98,9 +99,9 @@ function checkAtomEnd(leaf: Leaf, end: number, node: Node, escaped: Uint8Array):
   if (next < 0 || leaf.kinds[end] !== TEXT || escaped[end] !== 0) return
   const type = node.type
   if (type === 'mention' || type === 'tag' || type === 'caption_number') {
-    undecidedIf(isAsciiAlphanumeric(next) || next === 95 || next === 45 || next === 46, leaf, 'sigil end')
-  } else if (type === 'code' || type === 'literal_inline' || type === 'math' || type === 'raw_inline') {
-    undecidedIf(next === 96, leaf, 'code end')
+    undecidedIf(isAsciiAlphanumeric(next) || isNameEndPunctuation(next), leaf, 'sigil end')
+  } else if (CODE_LIKE.has(type)) {
+    undecidedIf(next === CODE_UNIT, leaf, 'code end')
   }
 }
 
@@ -136,7 +137,7 @@ function shiftDown(units: number[]): void {
 /** The last backtick of an atom and the last bracket, after units were taken out of the leaf. */
 function relocate(leaf: Leaf): void {
   leaf.lastAtomTick = -1
-  for (let at = 0; at < leaf.codes.length; at++) if (leaf.codes[at] === 96 && leaf.kinds[at] === ATOM) leaf.lastAtomTick = at
+  for (let at = 0; at < leaf.codes.length; at++) if (leaf.codes[at] === CODE_UNIT && leaf.kinds[at] === ATOM) leaf.lastAtomTick = at
   leaf.lastBracket = leaf.codes.lastIndexOf(BRACKET_CLOSE_CODE)
 }
 
@@ -230,8 +231,8 @@ function nameEndEscapes(w: Pick<Writer, 'plan'>, leaf: Leaf, escaped: Uint8Array
     if (!startsName(leaf, at)) continue
     const end = atomEnd(leaf, at)
     const next = code(leaf, end)
-    if (leaf.kinds[end] === TEXT && escaped[end] === 0 && (next === 95 || next === 45 || next === 46)) {
-      const lengthens = next === 95 || lengthensName(leaf, at, end)
+    if (leaf.kinds[end] === TEXT && escaped[end] === 0 && isNameEndPunctuation(next)) {
+      const lengthens = next === NAME_DEFERRED || lengthensName(leaf, at, end)
       if (lengthens === null) return undecide(leaf, 'sigil end')
       if (lengthens) {
         escaped[end] = 1
@@ -262,7 +263,7 @@ function lengthensName(leaf: Leaf, at: number, end: number): boolean | null {
 }
 
 function isNameUnit(value: number): boolean {
-  return value === 46 || (value < 128 && (CHARACTER_CLASSES[value]! & CLASS_MENTION) !== 0)
+  return value === NAME_DOT || (value < 128 && (CHARACTER_CLASSES[value]! & CLASS_MENTION) !== 0)
 }
 
 /** The first unit of the atom whose unit is `at`, or -1 where `at` is no atom. */

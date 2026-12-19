@@ -1,4 +1,5 @@
 // Caption line writing and losses for supplied caption content.
+import { NUMBER_MARK } from './write-tables.ts'
 import { childNodes, type CaptionNode, type Node } from './ast.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
 import { writeContent } from './write-inline.ts'
@@ -42,7 +43,7 @@ export function writeCaption(w: Writer, node: CaptionNode | undefined, prefix: s
 function holdsMarkBeforeNumber(nodes: readonly Node[]): boolean {
   for (const node of nodes) {
     if (node.type === 'caption_number') return false
-    if (node.type === 'text' && node.value.includes('#')) return true
+    if (node.type === 'text' && node.value.includes(NUMBER_MARK)) return true
   }
   return false
 }

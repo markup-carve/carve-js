@@ -1,5 +1,6 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
+import { CELL_PIPE, ESCAPE_MARK } from './write-tables.ts'
 import type {
   TextNode
 } from './ast.ts'
@@ -29,7 +30,7 @@ export function alwaysEscaped(value: string, at: number, flags: number, cursor: 
 
 /** Whether a character of `value` can take a backslash by `alwaysEscaped`. */
 export function mayAlwaysEscape(value: string, flags: number): boolean {
-  return value.includes('\\') || ((flags & IN_CELL) !== 0 && value.includes('|'))
+  return value.includes(ESCAPE_MARK) || ((flags & IN_CELL) !== 0 && value.includes(CELL_PIPE))
 }
 
 /** The asked offsets the scan below reaches: it stops at a repeated offset, as `escaped` does, and at the end of the value. */

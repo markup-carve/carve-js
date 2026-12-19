@@ -1,5 +1,5 @@
 // Map written paragraph content to readback block openers.
-import { BRACKET_OPEN, DIV_FENCE } from './write-tables.ts'
+import { BRACKET_OPEN, CELL_PIPE, DASH_OFFSET, DASH_START, DIV_FENCE } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import {
   childNodes, captionOf, isBreak, isInlineParent, type CellParagraphNode, type CitationDefinitionNode,
@@ -328,7 +328,7 @@ export function hasOpenerShape(nodes: readonly Node[], from: number): boolean {
   const value = joinedValue(leadingTexts(nodes, from))
   if (value === '') return node !== undefined && node.type !== 'text'
   // A pipe needs another pipe to close a row (C2-B-166); one pipe opens no block.
-  if (value[0] === '|' && value.indexOf('|', 1) < 0) return false
+  if (value[0] === CELL_PIPE && value.indexOf(CELL_PIPE, 1) < 0) return false
   return !isAsciiAlphanumeric(value.charCodeAt(0)) || openerOffsets(value).length > 1
 }
 
@@ -337,7 +337,7 @@ export function hasOpenerShape(nodes: readonly Node[], from: number): boolean {
  * ordered marker, the second hyphen of a hyphen run, else the first character.
  */
 function nestedOpener(value: string, at: number): number {
-  if (value.startsWith('--', at)) return at + 1
+  if (value.startsWith(DASH_START, at)) return at + DASH_OFFSET
   let end = at
   while (end < value.length && isAsciiAlphanumeric(value.charCodeAt(end))) end++
   return end

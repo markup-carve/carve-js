@@ -1,6 +1,6 @@
 // Stage B writer group repair and diagnostic accounting.
 import {
-  ATTR_EQUALS, ATTR_KEY_END, ATTR_QUOTE, BRACKET_OPEN, ESCAPED_HEADER, LINE_COMMENT, NOTE_PREFIX, OPEN_BRACE, PAIR_RUN,
+  ATTR_EQUALS, ATTR_KEY_END, ATTR_QUOTE, BRACKET_OPEN, CODE_MARK, ESCAPED_HEADER, LINE_COMMENT, NOTE_PREFIX, OPEN_BRACE, PAIR_RUN,
   TABLE_PAIR_RUN,
 } from './write-tables.ts'
 import { childNodes, forEachSlot, isBreak, type DocumentNode, type Node, type TextNode } from './ast.ts'
@@ -179,12 +179,12 @@ function isLineEscape(check: Check, [node, at]: [TextNode, number]): boolean {
  * (C2-W-088, C2-W-125).
  */
 function dropBehind(check: Check): void {
-  const ticks = [...check.constructs].some(([node, at]) => node.value[at] === '`')
+  const ticks = [...check.constructs].some(([node, at]) => node.value[at] === CODE_MARK)
   const reportedIn = new Set([...check.constructs].map(([node]) => node))
   check.escapes = check.escapes.filter((escape) => {
     const [node, at] = escape
     const owner = check.behind.get(escape)
-    if (owner === undefined || (ticks && node.value[at] === '`') || !holdsText(owner, reportedIn)) return true
+    if (owner === undefined || (ticks && node.value[at] === CODE_MARK) || !holdsText(owner, reportedIn)) return true
     check.marks.get(node)?.delete(at)
     return false
   })

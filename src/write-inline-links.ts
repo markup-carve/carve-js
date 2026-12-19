@@ -1,8 +1,8 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
 import {
-  BRACKET_CLOSE, DESTINATION_ESCAPES, DESTINATION_SPECIAL, ESCAPE_MARK, LABEL_MARK, BRACKET_OPEN, RESERVED_LABEL,
-  TAIL_CLOSE, TAIL_OPEN,
+  BRACKET_CLOSE, BRACKET_OPEN, CELL_PIPE, DESTINATION_ESCAPES, DESTINATION_SPECIAL, ESCAPED_PIPE, ESCAPE_MARK, LABEL_MARK,
+  RESERVED_LABEL, TAIL_CLOSE, TAIL_OPEN,
 } from './write-tables.ts'
 import { foldLabel } from './ast-attributes.ts'
 import { inlineContent } from './ast-blocks.ts'
@@ -25,7 +25,7 @@ import { lose, recordedRaw, type ReadbackWriter, type Writer } from './write-sta
 
 /** C2-I-013: a destination reads only the escaped parenthesis and the escaped backslash; C2-W-098: in a cell a pipe too. */
 export function destination(value: string, pipes: boolean): string {
-  return DESTINATION_SPECIAL.test(value) || (pipes && value.includes('|')) ? escapedDestination(value, pipes) : value
+  return DESTINATION_SPECIAL.test(value) || (pipes && value.includes(CELL_PIPE)) ? escapedDestination(value, pipes) : value
 }
 
 export function escapedDestination(value: string, pipes: boolean): string {
@@ -40,8 +40,8 @@ export function escapedDestination(value: string, pipes: boolean): string {
   for (let at = 0; at < value.length; at++) {
     const char = value[at]!
     const next = at + 1 < value.length ? value[at + 1]! : TAIL_CLOSE
-    const escapesNext = char === ESCAPE_MARK && (DESTINATION_ESCAPES.includes(next) || (pipes && next === '|'))
-    if (unmatched.has(at) || escapesNext || (pipes && char === '|')) out += '\\'
+    const escapesNext = char === ESCAPE_MARK && (DESTINATION_ESCAPES.includes(next) || (pipes && next === CELL_PIPE))
+    if (unmatched.has(at) || escapesNext || (pipes && char === CELL_PIPE)) out += '\\'
     out += char
   }
   return out
@@ -58,7 +58,7 @@ export function referenceLabel(node: LinkNode | ImageNode, key: string, pipes: b
 
 /** C2-W-098: in a table cell every pipe is written with a backslash (C2-B-169). */
 export function escapePipes(value: string): string {
-  return value.includes('|') ? value.replaceAll('|', '\\|') : value
+  return value.includes(CELL_PIPE) ? value.replaceAll(CELL_PIPE, ESCAPED_PIPE) : value
 }
 
 /** C2-I-076, C2-I-079: a backslash at the end of a label would take its closing bracket; a space behind it folds away. */
@@ -98,7 +98,7 @@ export function trimLineEnds(raw: string): string {
     let cut = end
     while (cut > from && (raw[cut - 1] === ' ' || raw[cut - 1] === '\t')) cut--
     let slashes = 0
-    while (cut - slashes > from && raw[cut - 1 - slashes] === '\\') slashes++
+    while (cut - slashes > from && raw[cut - 1 - slashes] === ESCAPE_MARK) slashes++
     if (slashes % 2 === 1 && raw[cut] === ' ') cut++
     out += `${raw.slice(from, cut)}\n`
     from = end + 1
@@ -315,8 +315,8 @@ export function collapsedContent(w: ReadbackWriter & Pick<Writer, 'collapsedLabe
 export function cellLabel(w: ReadbackWriter, content: string, key: string, children: ParagraphNode): string {
   const read = content.replaceAll('\\|', '|')
   if (foldLabel(read) === key) return content
-  const label = labelLike(read, key, (candidate) => readsAsCellCollapsed(w, candidate.replaceAll('|', '\\|'), key, children))
-  return label === read ? content : label.replaceAll('|', '\\|')
+  const label = labelLike(read, key, (candidate) => readsAsCellCollapsed(w, candidate.replaceAll(CELL_PIPE, ESCAPED_PIPE), key, children))
+  return label === read ? content : label.replaceAll(CELL_PIPE, ESCAPED_PIPE)
 }
 
 /** `readsAsCollapsed` for a label written in a table cell. */
@@ -412,12 +412,13 @@ export function keyAfterSpace(key: string, k: number, inner: boolean): number {
 /** C2-I-001: the content escapes an ASCII punctuation character at `at` that the key holds bare at `k`. */
 export function dropsEscape(content: string, at: number, key: string, k: number): boolean {
   const next = content[at + 1]
-  return content[at] === '\\' && next !== undefined && next !== '\\' && key[k] === next && isAsciiPunctuation(next.charCodeAt(0))
+  return content[at] === ESCAPE_MARK && next !== undefined && next !== ESCAPE_MARK &&
+    key[k] === next && isAsciiPunctuation(next.charCodeAt(0))
 }
 
 /** C2-I-001: the key holds an escape of the ASCII punctuation character `char` at `k`. */
 export function keyEscapes(key: string, k: number, char: string): boolean {
-  return key[k] === '\\' && key[k + 1] === char && char !== '\\' && isAsciiPunctuation(char.charCodeAt(0))
+  return key[k] === ESCAPE_MARK && key[k + 1] === char && char !== ESCAPE_MARK && isAsciiPunctuation(char.charCodeAt(0))
 }
 
 export function spaceRunEnd(content: string, at: number): number {

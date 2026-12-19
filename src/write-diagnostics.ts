@@ -1,5 +1,5 @@
 // Attribute source losses to the written tree.
-import { OPEN_BRACE } from './write-tables.ts'
+import { CODE_MARK, OPEN_BRACE } from './write-tables.ts'
 import {
   copyOccurrences, nodeAt, onlyLineFeedLeaf, writeWithDiagnostics, rootMetadataLosses, type WriterStats, type LossBudget,
 } from './write.ts'
@@ -434,7 +434,7 @@ function candidateCodeParents(places: Map<string, { node: Node; place: Place }>)
 }
 
 function hasCodeLossCandidate(diagnostics: Diagnostic[], source: string): boolean {
-  return source.includes('``') && diagnostics.some(entry =>
+  return source.includes(CODE_MARK.repeat(2)) && diagnostics.some(entry =>
     entry.code === 'field-unspellable' || entry.code === 'structure-unspellable')
 }
 

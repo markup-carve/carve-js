@@ -1,7 +1,8 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
 import {
-  BRACE_OPEN, BRACKET_CLOSE, CLOSE_BRACE, IMAGE_CODE, LINK_CLOSE, MARK, NESTED_NOTE, OPEN_BRACE, REPAIR_MARKS,
+  BRACE_OPEN, BRACKET_CLOSE, CLOSE_BRACE, CODE_UNIT, endsWithCodeRun, ESCAPE_MARK, HARD_BREAK_END, IMAGE_CODE, LINK_CLOSE, MARK,
+  NESTED_NOTE, OPEN_BRACE, PADDED_CLOSE, PADDED_OPEN, QUALIFIED_SEPARATOR, REPAIR_MARKS,
 } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
 import {
@@ -42,7 +43,6 @@ export const AT_PAIRED_END = 128
 export const TICKED_CELL = 256
 
 const TAB = 9
-const BACKTICK = 96
 
 /** A writer per inline node type, each of which reads a node of its own type. */
 type InlineWriters = { [T in keyof NodeOfType]?: (w: Writer, node: NodeOfType[T], flags: number) => string }
@@ -67,7 +67,7 @@ export { codeSpan } from './write-code-span.ts'
  */
 function spanValue(w: RepairWriter, node: Node, value: string, flags: number): string {
   const spelled = cellValue(w, node, value, flags)
-  if (spelled.startsWith(' `') || spelled.endsWith('` ')) lose(w, node, 'value')
+  if (spelled.startsWith(PADDED_OPEN) || spelled.endsWith(PADDED_CLOSE)) lose(w, node, 'value')
   return codeSpan(spelled)
 }
 
@@ -159,7 +159,7 @@ function citationGroup(w: RepairWriter, node: CitationGroupNode): string {
 }
 
 function inlineExtension(w: Writer, node: InlineExtensionNode, flags: number): string {
-  if (!node.name.includes('.')) return `:${node.name}[${writeInlines(w, node.children, flags)}]`
+  if (!node.name.includes(QUALIFIED_SEPARATOR)) return `:${node.name}[${writeInlines(w, node.children, flags)}]`
   const source = node.source
   if (source?.form === 'inline') {
     const form = `:${source.name}[${source.body}]`
@@ -327,7 +327,7 @@ function braceBeforeCommentCloser(w: Pick<Writer, 'escapes'>, node: TextNode, co
 function unclosedBraces(value: string, start: number): number[] {
   const open: { mark: string, at: number }[] = []
   for (let at = start; at + 1 < value.length; at++) {
-    if (value[at] === '\\' && isAsciiPunctuation(value.charCodeAt(at + 1))) { at++; continue }
+    if (value[at] === ESCAPE_MARK && isAsciiPunctuation(value.charCodeAt(at + 1))) { at++; continue }
     if (value[at] === OPEN_BRACE && REPAIR_MARKS.includes(value[at + 1]!)) open.push({ mark: value[at + 1]!, at })
     else if (value[at + 1] === CLOSE_BRACE && open.at(-1)?.mark === value[at]) open.pop()
   }
@@ -452,8 +452,7 @@ function doubleLastBackslash(w: Writer, node: TextNode, nodes: readonly Node[], 
  * longer, so the span would not form; the procedure takes that backslash in every case, and it is placed first.
  */
 function escapeGluedBacktick(w: Pick<Writer, 'escapes'>, node: TextNode, before: Node | undefined): void {
-  if (node.value.charCodeAt(0) !== BACKTICK || before === undefined || before.attrs !== undefined) return
-  if (before.type !== 'code' && before.type !== 'literal_inline' && before.type !== 'math') return
+  if (node.value.charCodeAt(0) !== CODE_UNIT || !endsWithCodeRun(before)) return
   const escapes = w.escapes.get(node) ?? []
   if (escapes[0] !== 0) w.escapes.set(node, [0, ...escapes])
 }
@@ -469,7 +468,7 @@ export function writeContent(w: Writer, nodes: readonly Node[], flags: number): 
   if (last?.type !== 'hard_break' || !out.endsWith('\n')) return out
   // A break that starts a line was written with its backslash (lineStartBreak).
   const before = out.charCodeAt(out.length - 3)
-  const spelled = out.endsWith('\\\n') && (out.length === 2 || before === 10 || before === SPACE || before === TAB)
+  const spelled = out.endsWith(HARD_BREAK_END) && (out.length === 2 || before === 10 || before === SPACE || before === TAB)
   return (flags & BARE_BREAKS) !== 0 && !spelled ? `${out.slice(0, -1)}\\` : out.slice(0, -1)
 }
 

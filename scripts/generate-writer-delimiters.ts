@@ -1,7 +1,8 @@
 // Project C2-I-043 and C2-I-047 to C2-I-055 onto the writer's text, byte and code-unit scans.
 import type { Node } from '../src/ast.ts'
 import { codesOf } from './generate-inline.ts'
-import { literal, named } from './writer-table-utils.ts'
+import type { Positions } from './generate-writer-atoms.ts'
+import { constants, literal, named } from './writer-table-utils.ts'
 import type { DataReader, WriterCatalog } from './generate-writer-tables.ts'
 import { wrapJson } from './wrap-literal.ts'
 
@@ -88,11 +89,7 @@ function plannerMasks(catalog: WriterCatalog, marks: string, brace: string): str
   ]
 }
 
-function constants(values: Record<string, string | number>): string[] {
-  return Object.entries(values).map(([name, value]) => `export const ${name} = ${JSON.stringify(value)}`)
-}
-
-function attributes(data: Attributes, marks: string, raw: string): string[] {
+function attributes(data: Attributes, marks: string, raw: string, positions: Positions): string[] {
   const { opener, closer } = data.block
   const quotes = named(data.shapes, 'quoted_value').quotes
   const excluded = named(data.shapes, 'unquoted_value').shape.excluded
@@ -100,10 +97,9 @@ function attributes(data: Attributes, marks: string, raw: string): string[] {
   const separator = named(data.parts, 'key_value').separator
   const id = named(data.parts, 'id').sigil
   const cls = named(data.parts, 'class').sigil
-  const lang = named(data.parts, 'language').sigil
-  if (!quotes?.[0] || !excluded || !key.first || !key.rest || !separator || !id || !cls || !lang) throw new Error('Incomplete attributes')
+  if (!quotes?.[0] || !excluded || !key.first || !key.rest || !separator || !id || !cls) throw new Error('Incomplete attributes')
   // C2-W-050 chooses double quotes independently of the order of the reader's alternatives.
-  const quote = '"'
+  const quote = positions.spelling.output_quote
   const bareFirst = named(data.shapes, 'bare_key').shape.first
   if (!bareFirst || !quotes.includes(quote)) throw new Error('Missing bare key starts or canonical quote')
   const starts = String.fromCharCode(...codesOf(key.first))
@@ -111,7 +107,7 @@ function attributes(data: Attributes, marks: string, raw: string): string[] {
   const blockMarks = [...marks].filter(mark => !starts.includes(mark)).join('')
   const braces = literal(opener + closer)
   const rest = key.rest.map(char => char.length === 1 ? literal(char) : char).join('')
-  const keys = `[${key.first.join('')}][${rest}${literal(lang + cls)}]*${literal(separator)}`
+  const keys = `[${key.first.join('')}][${rest}${literal(positions.probes.brace.key_rest_extra.join(''))}]*${literal(separator)}`
   return [
     ...constants({
       OPEN_BRACE: opener, CLOSE_BRACE: closer, BRACE_OPEN: opener.charCodeAt(0), BRACE_CLOSE: closer.charCodeAt(0),
@@ -151,7 +147,8 @@ function lintPatterns(catalog: WriterCatalog, rows: Delimiter[]): string[] {
   ]
 }
 
-export function delimiterTables(read: DataReader, catalog: WriterCatalog, data: Attributes, marks: string): string[] {
+export function delimiterTables(read: DataReader, catalog: WriterCatalog, data: Attributes, marks: string,
+  positions: Positions): string[] {
   const { delimiters } = JSON.parse(read('inline-delimiters.json')) as { delimiters: Delimiter[] }
   const { opener, closer } = data.block
   const braced = delimiters.filter(row => row.form === 'braced')
@@ -183,7 +180,7 @@ export function delimiterTables(read: DataReader, catalog: WriterCatalog, data: 
     '  return value >= 0 && BLOCK_BRACED_MARKS.includes(String.fromCharCode(value))',
     '}', '',
     ...plannerMasks(catalog, marks, opener),
-    ...attributes(data, marks, catalog.row('brace_dispatch', 'raw_inline').opener.slice(1)),
+    ...attributes(data, marks, catalog.row('brace_dispatch', 'raw_inline').opener.slice(1), positions),
     ...barePredicates(catalog, delimiters),
   ]
 }

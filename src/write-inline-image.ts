@@ -1,8 +1,8 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
 import {
-  ALT_BRACKET_RISK, BRACKET_CLOSE, BRACKET_OPEN, COLON_MARK, COMMENT_FENCE, COMMENT_MARK, EDITORIAL_MARK, LABEL_MARK, OPEN_BRACE,
-  TAIL_CLOSE, TAIL_OPEN, TITLE_QUOTES, isBracketMark,
+  ALT_BRACKET_RISK, ANGLE_CLOSE, ANGLE_OPEN, BRACKET_CLOSE, BRACKET_OPEN, CODE_MARK, COLON_MARK, COMMENT_FENCE, COMMENT_MARK,
+  EDITORIAL_MARK, ESCAPE_MARK, LABEL_MARK, OPEN_BRACE, TAIL_CLOSE, TAIL_OPEN, TITLE_QUOTES, XREF_OPEN, isBracketMark,
 } from './write-tables.ts'
 import { foldLabel } from './ast-attributes.ts'
 import { inlineContent } from './ast-blocks.ts'
@@ -108,17 +108,17 @@ export function closeBracket(alt: string, opener: number, at: number, notes: num
  * or comment has no closer, 0 if none opens (C2-I-005).
  */
 export function atomEnd(alt: string, at: number): number {
-  if (alt[at] === '<') return angleAtomEnd(alt, at)
+  if (alt[at] === ANGLE_OPEN) return angleAtomEnd(alt, at)
   if (alt[at] === OPEN_BRACE && (alt[at + 1] === EDITORIAL_MARK || alt[at + 1] === COMMENT_MARK)) {
     const close = alt.indexOf(`${alt[at + 1]!}}`, at + 2)
     return close < 0 ? -1 : close + 2
   }
-  if (alt[at] !== '`' || alt[at - 1] === '`') return 0
+  if (alt[at] !== CODE_MARK || alt[at - 1] === CODE_MARK) return 0
   let size = 1
-  while (alt[at + size] === '`') size++
-  for (let next = alt.indexOf('`', at + size); next >= 0; next = alt.indexOf('`', next + 1)) {
+  while (alt[at + size] === CODE_MARK) size++
+  for (let next = alt.indexOf(CODE_MARK, at + size); next >= 0; next = alt.indexOf(CODE_MARK, next + 1)) {
     let length = 1
-    while (alt[next + length] === '`') length++
+    while (alt[next + length] === CODE_MARK) length++
     if (length === size) return next + size
     next += length - 1
   }
@@ -127,10 +127,10 @@ export function atomEnd(alt: string, at: number): number {
 
 /** C2-I-073, C2-I-096: the end of the autolink or cross-reference at `at` of `alt`, or 0. */
 export function angleAtomEnd(alt: string, at: number): number {
-  if (alt[at + 1] === '/' && alt[at + 2] === '#') {
-    let close = at + 3
-    while (close < alt.length && alt[close] !== '>' && alt[close] !== ' ' && alt[close] !== '\n') close++
-    return alt[close] === '>' && close > at + 3 ? close + 1 : 0
+  if (alt.startsWith(XREF_OPEN, at)) {
+    let close = at + XREF_OPEN.length
+    while (close < alt.length && alt[close] !== ANGLE_CLOSE && alt[close] !== ' ' && alt[close] !== '\n') close++
+    return alt[close] === ANGLE_CLOSE && close > at + XREF_OPEN.length ? close + 1 : 0
   }
   let close = urlEnd(alt, at + 1, alt.length)
   if (close < 0) close = emailEnd(alt, at + 1, alt.length)
@@ -149,7 +149,7 @@ export function rawAtoms(alt: string, lone: Set<number>): Uint8Array {
     if (end > 0) raw.fill(1, at, end)
     if (end > 0) at = end - 1
     else if (end < 0) lone.add(at)
-    while (end < 0 && alt[at] === '`' && alt[at + 1] === '`') lone.add(++at)
+    while (end < 0 && alt[at] === CODE_MARK && alt[at + 1] === CODE_MARK) lone.add(++at)
   }
   return raw
 }
@@ -167,7 +167,7 @@ export function altSource(alt: string, bare = false, swap = true, every = false)
   let out = ''
   for (let at = 0; at < alt.length; at++) {
     const char = alt[at]!
-    if (char === '\\' && (at + 1 === alt.length || isAsciiPunctuation(alt.charCodeAt(at + 1)))) out += '\\'
+    if (char === ESCAPE_MARK && (at + 1 === alt.length || isAsciiPunctuation(alt.charCodeAt(at + 1)))) out += '\\'
     else if (lone.has(at)) out += '\\'
     out += char
   }

@@ -6,7 +6,7 @@ export const VERSION = "0.2.3"
 /** The specification this engine implements, and the commit of markup-carve/carve it pins. */
 export const SPEC_VERSION: { readonly version: string, readonly commit: string } = Object.freeze({
   version: '0.2',
-  commit: "47c6556f3e2c144f8408d028eb8c8224d757ac04",
+  commit: "beaaee7e7e473073d77521c1375616c50505f0d3",
 })
 
 /** The node types of the pinned tree schema: those a document holds as blocks, and those a paragraph holds. */

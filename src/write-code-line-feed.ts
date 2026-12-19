@@ -1,6 +1,6 @@
 // C2-W-016 and C2-W-117: a supplied code value can lose a later line to a block opener.
 // Retry only a reported value, and keep each line feed that the reader can still spell.
-import { CODE_INTERRUPT, ORDERED_INTERRUPT } from './write-tables.ts'
+import { CODE_INTERRUPT, CODE_MARK, INITIAL_CODE_RUN, ORDERED_INTERRUPT } from './write-tables.ts'
 import { nodeAtPointer } from './annotation-text.ts'
 import { childNodes, cloneTree, type DocumentNode, type Node } from './ast.ts'
 import { buildSource } from './ast-blocks.ts'
@@ -72,7 +72,7 @@ class CodeValueRepair {
     this.container = container
     this.valueLines = value.split('\n')
     this.sourceLines = codeSpan(value).split('\n')
-    this.run = /^`+/u.exec(this.sourceLines[0] ?? '')?.[0] ?? '`'
+    this.run = INITIAL_CODE_RUN.exec(this.sourceLines[0] ?? '')?.[0] ?? CODE_MARK
     this.separators = Array<string>(this.valueLines.length - 1).fill('\n')
   }
 
@@ -90,7 +90,7 @@ class CodeValueRepair {
       if (this.valueLines[at] !== '') continue
       if (/[ \t\r]$/u.test(this.valueLines[at] ?? '')) continue
       const joined = `${this.valueLines[at + 1]} ${this.valueLines[at + 2]}`
-      const sourceLine = `${joined}${at + 2 === this.valueLines.length - 1 && joined.endsWith('`') ? ' ' : ''}`
+      const sourceLine = `${joined}${at + 2 === this.valueLines.length - 1 && joined.endsWith(CODE_MARK) ? ' ' : ''}`
       if (spellsLine(joined, sourceLine, this.run, this.container, at + 2 < this.valueLines.length - 1)) {
         this.separators[at] = '\n'
         this.separators[at + 1] = ' '
@@ -124,7 +124,7 @@ class CodeValueRepair {
       for (; following < this.separators.length && this.separators[following] === ' '; following++) {
         nextLine += ' ' + (this.valueLines[following + 1] ?? '')
       }
-      const sourceLine = `${nextLine}${following === this.separators.length && nextLine.endsWith('`') ? ' ' : ''}`
+      const sourceLine = `${nextLine}${following === this.separators.length && nextLine.endsWith(CODE_MARK) ? ' ' : ''}`
       if (spellsLine(nextLine, sourceLine, this.run, this.container, following < this.separators.length)) {
         this.separators[at] = '\n'
       }

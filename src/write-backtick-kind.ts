@@ -1,17 +1,11 @@
 // C2-W-088, C2-W-125 case six: the backtick kind of a block whose glued backtick lengthens a code span.
+import { CODE_LIKE, CODE_MARK, CODE_UNIT, endsWithCodeRun, ESCAPE_CODE, FINAL_CODE_RUN, STARTS_CODE_RUN } from './write-tables.ts'
 import { childNodes, isBreak } from './ast.ts'
 import type { Node, TextNode } from './ast-nodes.ts'
 import { codeSpan } from './write-inline.ts'
 import type { Writer } from './write-state.ts'
 
 type BacktickRepair = Pick<Writer, 'kindRounds' | 'escapes'>
-
-const CODE_LIKE: ReadonlySet<Node['type']> = new Set(['code', 'literal_inline', 'math', 'raw_inline'])
-const TICK_PREFIX: ReadonlySet<Node['type']> = new Set(['code', 'raw_inline'])
-// The spans whose closing run the text behind them touches; a raw span ends in its `{=format}` suffix.
-const GLUED: ReadonlySet<Node['type']> = new Set(['code', 'literal_inline', 'math'])
-const BACKTICK = 96
-const BACKSLASH = 92
 
 interface Bare {
   text: string
@@ -29,7 +23,7 @@ function flatten(nodes: readonly Node[], bare: Bare): void {
   for (const [index, node] of nodes.entries()) {
     if (node.type === 'text') {
       addText(bare, node, before)
-      if (node.value.endsWith('`') && TICK_PREFIX.has(nodes[index + 1]?.type ?? 'text')) {
+      if (node.value.endsWith(CODE_MARK) && STARTS_CODE_RUN.has(nodes[index + 1]?.type ?? 'text')) {
         bare.glued = true
         bare.gluedBefore = true
         bare.gluedBeforeLeaves.add(node)
@@ -50,8 +44,7 @@ function flatten(nodes: readonly Node[], bare: Bare): void {
 }
 
 function addText(bare: Bare, node: TextNode, before: Node | undefined): void {
-  if (node.value.charCodeAt(0) === BACKTICK && before !== undefined && GLUED.has(before.type) &&
-    before.attrs === undefined) bare.glued = true
+  if (node.value.charCodeAt(0) === CODE_UNIT && endsWithCodeRun(before)) bare.glued = true
   bare.leaves.push([node, bare.text.length])
   bare.text += node.value
   for (let at = 0; at < node.value.length; at++) bare.fromText.push(true)
@@ -67,11 +60,11 @@ function bareSpans(bare: Bare): string[] {
   const runs: [number, number][] = []
   const text = bare.text
   for (let at = 0; at < text.length; at++) {
-    if (text.charCodeAt(at) !== BACKTICK) continue
+    if (text.charCodeAt(at) !== CODE_UNIT) continue
     const start = at
-    while (text.charCodeAt(at + 1) === BACKTICK) at++
+    while (text.charCodeAt(at + 1) === CODE_UNIT) at++
     const escaped = bare.fromText[start] === true && start > 0 && bare.fromText[start - 1] === true &&
-      text.charCodeAt(start - 1) === BACKSLASH
+      text.charCodeAt(start - 1) === ESCAPE_CODE
     runs.push([escaped ? start + 1 : start, at + 1])
   }
   // The next run of the same length behind each run, so the pairing reads the runs once.
@@ -122,9 +115,9 @@ function escapeBackticksInLeaf(w: BacktickRepair, bare: Bare, node: TextNode): v
   const value = node.value
   const escapes = new Set(w.escapes.get(node) ?? [])
   const before = escapes.size
-  const gluedRunStart = bare.gluedBeforeLeaves.has(node) ? value.search(/`+$/u) : value.length
-  for (let at = value.indexOf('`'); at >= 0; at = value.indexOf('`', at + 1)) {
-    if (at >= gluedRunStart || value.charCodeAt(at - 1) !== BACKTICK) escapes.add(at)
+  const gluedRunStart = bare.gluedBeforeLeaves.has(node) ? value.search(FINAL_CODE_RUN) : value.length
+  for (let at = value.indexOf(CODE_MARK); at >= 0; at = value.indexOf(CODE_MARK, at + 1)) {
+    if (at >= gluedRunStart || value.charCodeAt(at - 1) !== CODE_UNIT) escapes.add(at)
   }
   if (escapes.size !== before) w.escapes.set(node, [...escapes].sort((a, b) => a - b))
 }
