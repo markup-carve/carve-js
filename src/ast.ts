@@ -421,6 +421,31 @@ function cloneObject(value: Record<string, unknown>): unknown {
   return copy
 }
 
+/** Expanded views contain only plain data, but can exceed the stack of structuredClone itself. */
+export function cloneExpanded<T extends DocumentNode | Node[]>(root: T): T {
+  type Field = object | string | number | boolean | null | undefined
+  const pending: [object, object][] = []
+  const copies = new Map<object, object>()
+  const shell = (source: object): object => {
+    const known = copies.get(source)
+    if (known !== undefined) return known
+    const copy = Array.isArray(source) ? [] : {}
+    copies.set(source, copy)
+    pending.push([source, copy])
+    return copy
+  }
+  const result = shell(root)
+  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
+    const [source, copy] = pair
+    for (const [key, value] of Object.entries(source as Record<string, Field>)) {
+      const field = typeof value === 'object' && value !== null ? shell(value) : value
+      // An opaque payload can have an own __proto__ key.
+      Object.defineProperty(copy, key, { value: field, writable: true, enumerable: true, configurable: true })
+    }
+  }
+  return result as T
+}
+
 /**
  * A copy of a tree of plain objects, arrays and primitives, at a fraction of the cost of `structuredClone`. A tree
  * has no shared nodes, so a value that stands twice is copied twice. Anything else, or a nesting too deep to recurse,

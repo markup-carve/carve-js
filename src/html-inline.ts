@@ -20,8 +20,10 @@ import { verseLeadTextIndex, verseSpacing } from './verse.ts'
 import { SNIPPET_CARRIERS, SNIPPET_MARKS } from './snippet-marks.ts'
 import { frozenHeadingUse } from './extensions/navigation/common.ts'
 
-type InlineWriter = (node: InlineParent, r: Render) => string
-type InlineWriters = { [T in keyof NodeOfType]?: ((node: NodeOfType[T], r: Render) => string) |
+/** A parent yields its next slot and resumes with that slot's HTML. */
+type ParentWriter = Generator<readonly Inline[], string, string>
+type InlineWriter = (node: InlineParent, r: Render) => ParentWriter
+type InlineWriters = { [T in keyof NodeOfType]?: ((node: NodeOfType[T], r: Render) => string | ParentWriter) |
   (T extends NodeOfType['comment' | 'snippet_use']['type'] ? null : never) }
 type RequiredInlineWriters = { [T in Inline['type']]-?: Exclude<InlineWriters[T], undefined> }
 
@@ -60,22 +62,55 @@ export function isSkippedBreak(nodes: readonly Inline[], at: number, nested: boo
   return isCommentOnlyLine(nodes, at - 1, -1, false, nested) || isCommentOnlyLine(nodes, at + 1, 1, true, nested)
 }
 
-/** The HTML of `node` from the entry of WRITERS for its type, or undefined where it has none. */
-function writeOwn<T extends keyof NodeOfType>(r: Render, type: T, node: NodeOfType[T]): string | undefined {
+function writeOwn<T extends keyof NodeOfType>(r: Render, type: T, node: NodeOfType[T]): string | ParentWriter | undefined {
   return WRITERS[type]?.(node, r)
 }
 
-/** The HTML of `nodes`, the children of an inline node when `nested`, or else the inline content of a leaf. */
+interface InlineFrame {
+  nodes: readonly Inline[]
+  at: number
+  out: string
+  writer: ParentWriter
+}
+
+function writeInline(r: Render, nodes: readonly Inline[], at: number, nested: boolean, lead: number, depth: number): string | ParentWriter {
+  const node = nodes[at]!
+  if (node.type === 'text') return r.verse ? verseText(r, node.value, depth === 0 && at === lead) : escapeTextNode(r, node.value)
+  if (isBreak(node) && isSkippedBreak(nodes, at, nested || depth > 0)) return ''
+  return writeOwn(r, node.type, node) ?? ''
+}
+
+/** Resume each parent only after its children, including copies spanning many inline contents (C2-N-091). */
 function inlineList(r: Render, nodes: readonly Inline[], nested: boolean): string {
-  let out = ''
   const leadText = r.verse && !nested ? verseLeadTextIndex(nodes) : -1
-  for (let at = 0; at < nodes.length; at++) {
-    const node = nodes[at]!
-    // Most nodes are text, which needs no writer.
-    if (node.type === 'text') out += r.verse ? verseText(r, node.value, at === leadText) : escapeTextNode(r, node.value)
-    else if (!isBreak(node) || !isSkippedBreak(nodes, at, nested)) out += writeOwn(r, node.type, node) ?? ''
+  const stack: InlineFrame[] = []
+  let at = 0
+  let out = ''
+  for (;;) {
+    let writer: ParentWriter
+    let result: IteratorResult<readonly Inline[], string>
+    if (at === nodes.length) {
+      const parent = stack.pop()
+      if (parent === undefined) return out
+      writer = parent.writer
+      result = writer.next(out)
+      nodes = parent.nodes
+      at = parent.at
+      out = parent.out
+    } else {
+      const value = writeInline(r, nodes, at++, nested, leadText, stack.length)
+      if (typeof value === 'string') { out += value; continue }
+      writer = value
+      result = writer.next()
+    }
+    if (result.done) out += result.value
+    else {
+      stack.push({ nodes, at, out, writer })
+      nodes = result.value
+      at = 0
+      out = ''
+    }
   }
-  return out
 }
 
 /**
@@ -90,12 +125,8 @@ export function inlineHtml(r: Render, nodes: readonly Inline[]): string {
   return inlineList(r, nodes, false)
 }
 
-function children(r: Render, node: InlineParent): string {
-  return inlineList(r, node.children, true)
-}
-
 function element(name: string, parts: TagParts = {}): InlineWriter {
-  return (node, r) => `<${name}${attributes(r, node, parts)}>${children(r, node)}</${name}>`
+  return function* (node, r) { return `<${name}${attributes(r, node, parts)}>${yield node.children}</${name}>` }
 }
 
 const SPAN = element('span')
@@ -127,11 +158,14 @@ function withRevisionKeys<N extends Node>(node: N, names: readonly string[]): N 
 }
 
 function revisionElement(name: string): InlineWriter {
-  return (node, r) => `<${name}${attributes(r, withRevisionKeys(node, INSERT_REVISION_KEYS), {})}>${children(r, node)}</${name}>`
+  return function* (node, r) {
+    const attrs = attributes(r, withRevisionKeys(node, INSERT_REVISION_KEYS), {})
+    return `<${name}${attrs}>${yield node.children}</${name}>`
+  }
 }
 
 /** C2-H-075: a span with the key `abbr`, `time` or `kbd` is that element; several nest, and the rest goes on the outermost. */
-function span(node: SpanNode, r: Render): string {
+function* span(node: SpanNode, r: Render): ParentWriter {
   const found: (readonly [string, string | null, string])[] = []
   for (const [key, target] of r.settings.semanticKeys) {
     const value = node.attrs?.keyValues?.find(([name]) => name === key)?.[1]
@@ -141,10 +175,10 @@ function span(node: SpanNode, r: Render): string {
   const citation = quote ? found.find(([key, , value]) => key === 'cite' && value !== '')?.[2] : undefined
   if (citation !== undefined) found.splice(found.findIndex(([key]) => key === 'cite'), 1)
   const first = found[0]
-  if (first === undefined) return SPAN(node, r)
+  if (first === undefined) return yield* SPAN(node, r)
   const abbr = first[0] === 'abbr'
   if (abbr) r.abbrDepth++
-  let html = children(r, node)
+  let html = yield node.children
   if (abbr) r.abbrDepth--
   const consumed = found.map(([key]) => key)
   if (citation !== undefined) consumed.push('cite')
@@ -243,39 +277,39 @@ function displayTexts(r: Render): XrefTexts {
   return { get: (node) => (node.type === 'xref' ? xrefDisplayText(r.resolution, node, r.settings.xrefDisplay) : undefined) }
 }
 
-function link(node: LinkNode, r: Render): string {
-  const html = linkHtml(node, r)
+function* link(node: LinkNode, r: Render): ParentWriter {
+  const html = yield* linkHtml(node, r)
   // C2-H-215: a link that carries the carriers of its use but writes no `<a>` puts them on a span.
   if (!r.settings.roundtrip || html.startsWith('<a ') || !SNIPPET_CARRIERS.has(node)) return html
   return `<span${snippetCarriers(node)}>${html}</span>`
 }
 
 /** The original spelling of a heading use frozen by a document transform, if this render omitted its heading. */
-function frozenUnresolvedLink(node: LinkNode, r: Render): string | undefined {
+function* frozenUnresolvedLink(node: LinkNode, r: Render): Generator<readonly Inline[], string | undefined, string> {
   const href = node.href
   if (href !== undefined && r.resolution.goneTargets?.has(href) === true) {
     const frozen = Object.values(node.data ?? {}).map(frozenHeadingUse).find((use) => use !== undefined)
     if (frozen?.kind === 'xref') return escapeText(`</#${frozen.key}>`)
     if (frozen?.kind === 'reference') {
       const source = { ...node, ...(frozen.form === undefined ? {} : { refForm: frozen.form }) }
-      return `[${children(r, node)}]${unresolvedLabel(source, frozen.key)}`
+      return `[${yield node.children}]${unresolvedLabel(source, frozen.key)}`
     }
   }
   return undefined
 }
 
-function linkHtml(node: LinkNode, r: Render): string {
+function* linkHtml(node: LinkNode, r: Render): ParentWriter {
   if (r.resolution.goneTargets !== undefined && node.data !== undefined) {
-    const frozen = frozenUnresolvedLink(node, r)
+    const frozen = yield* frozenUnresolvedLink(node, r)
     if (frozen !== undefined) return frozen
   }
   const key = node.key
   const href = node.href
   const definition = definitionFor(r, node, key)
   // C2-H-081, C2-H-085: an unresolved reference writes its ordinary text, inside link text too.
-  if (key !== undefined && isUnresolvedLink(r, href, definition)) return `[${children(r, node)}]${unresolvedLabel(node, key)}`
+  if (key !== undefined && isUnresolvedLink(r, href, definition)) return `[${yield node.children}]${unresolvedLabel(node, key)}`
   // C2-H-081: a link inside link text writes its content and no element.
-  if (r.linkDepth > 0) return children(r, node)
+  if (r.linkDepth > 0) return yield node.children
   if (isDroppedLink(r, href ?? '', node)) {
     const charge = (xref: Node, text: string): boolean => drawDerivedText(r, xref, escapeText(text))
     return escapeText(inlinesText(node.children, displayTexts(r), undefined, charge))
@@ -288,7 +322,7 @@ function linkHtml(node: LinkNode, r: Render): string {
   r.linkDepth++
   const outer = r.linkSnippet
   r.linkSnippet = SNIPPET_MARKS.get(node)
-  const html = children(r, node)
+  const html = yield node.children
   r.linkSnippet = outer
   r.linkDepth--
   const notes = r.linkNotes.length === 0 ? '' : r.linkNotes.join('')
@@ -451,10 +485,10 @@ function captionNumber(node: CaptionNumberNode, r: Render): string {
 }
 
 /** C2-H-142. */
-function ruby(node: RubyNode, r: Render): string {
+function* ruby(node: RubyNode, r: Render): ParentWriter {
   let html = ''
   for (const pair of node.pairs) {
-    html += `${inlineList(r, pair.base, true)}<rp>(</rp><rt>${inlineList(r, pair.annotation, true)}</rt><rp>)</rp>`
+    html += `${yield pair.base}<rp>(</rp><rt>${yield pair.annotation}</rt><rp>)</rp>`
   }
   return `<ruby${attributes(r, node, {})}>${html}</ruby>`
 }
@@ -464,16 +498,16 @@ function ruby(node: RubyNode, r: Render): string {
  * C2-X-004: a name with a dot names a registered extension, which this engine does not know, so
  * it renders through its fallback and is reported.
  */
-function inlineExtension(node: InlineExtensionNode, r: Render): string {
+function* inlineExtension(node: InlineExtensionNode, r: Render): ParentWriter {
   const name = node.name
-  if (!name.includes('.')) return `<span${attributes(r, node, { base: [`ext-${name}`] })}>${children(r, node)}</span>`
+  if (!name.includes('.')) return `<span${attributes(r, node, { base: [`ext-${name}`] })}>${yield node.children}</span>`
   const rendered = r.renderExtension(node)
   if (rendered !== null) return rendered
   if (r.failedExtension !== node) {
     loss(r, node, 'extension-fallback-rendered', `Rendered the fallback of the extension "${name}", which has no matching renderer`)
   }
   const writeFallback = () => inlineList(r, node.fallback ?? node.children, true)
-  const fallback = r.failedExtension === node ? withUnresolvedFallback(node, writeFallback) : writeFallback()
+  const fallback = r.failedExtension === node ? withUnresolvedFallback(node, writeFallback) : yield node.fallback ?? node.children
   // C2-X-035: the attributes of the node go on a span around its fallback.
   const tag = attributes(r, node, {})
   return tag === '' ? fallback : `<span${tag}>${fallback}</span>`

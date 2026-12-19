@@ -1,6 +1,7 @@
 // The profiles of C2-H-129 and C2-H-163: a node outside the profile is written in its degraded form
 // (C2-H-165). The profile is a render option and changes no tree (C2-H-121): the render applies it to the
 // resolved tree, writes it, and puts every list back, so resolution has seen the whole tree.
+import { pushReversed } from './arrays.ts'
 import {
   type Block, type BlockQuoteNode, type CaptionNode, captionOf, DEFINITION_TYPES, type DocumentNode, type ExtensionDeclaration,
   forEachSlot, type HeadingNode, type Inline,
@@ -9,7 +10,7 @@ import {
 } from './ast.ts'
 import { isIndexEntry, plainText, sourcePlainText, taskText } from './ast-text.ts'
 import { NODE_TABLE } from './ast-validate.ts'
-import { addFinding, type Findings } from './diagnostics.ts'
+import { addFinding, type Findings, walkPlaces } from './diagnostics.ts'
 import { passesPolicy } from './html-attributes.ts'
 import { includeSource } from './include.ts'
 import { type Settings } from './options.ts'
@@ -18,6 +19,7 @@ import { type Note, type Resolution } from './resolve.ts'
 import { append } from './append.ts'
 
 interface Filter {
+  pending: (() => void)[]
   declarations: readonly ExtensionDeclaration[]
   name: string
   rule: ProfileRule
@@ -89,14 +91,20 @@ function leafText<T extends keyof NodeOfType>(type: T, node: NodeOfType[T]): str
   return LEAF_TEXT[type]?.(node, undefined)
 }
 
-/** The text a node leaves inside a block that is degraded as a whole: its plain text by C2-H-143, with the leaf forms. */
-function inlineText(node: Inline): string {
-  const leaf = leafText(node.type, node)
-  if (leaf !== undefined) return leaf
-  // C2-H-143: a footnote and an index entry give nothing, which their plain text already is.
-  return isInlineParent(node) && node.type !== 'inline_footnote' && !isIndexEntry(node)
-    ? inlinesText(viewOf(node))
-    : profilePlainText([node])
+/** C2-H-165: the inline form keeps note spellings, whereas a degraded block omits notes and index entries. */
+function degradedText(nodes: readonly Inline[], inline: boolean): string {
+  const pending = [...nodes].reverse()
+  let out = ''
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const leaf = leafText(node.type, node)
+    if (leaf !== undefined) out += leaf
+    else if (inline && node.type === 'footnote_ref') out += `[^${node.key}]`
+    else if (isInlineParent(node) && (inline || (node.type !== 'inline_footnote' && !isIndexEntry(node)))) {
+      const children = viewOf(node)
+      pushReversed(pending, children)
+    } else out += profilePlainText([node])
+  }
+  return out
 }
 
 /** C2-X-032, C2-H-165: a qualified inline extension degrades to the text of its fallback. */
@@ -115,9 +123,7 @@ export function inlinesText(
   if (typography !== undefined) smartTypography = typography
   if (charge !== undefined) chargeXref = charge
   try {
-    let out = ''
-    for (const node of nodes) out += inlineText(node)
-    return out
+    return degradedText(nodes, false)
   } finally {
     xrefTexts = outer
     smartTypography = outerTypography
@@ -248,36 +254,24 @@ function degradedBlocks(node: Node): ParagraphNode[] {
   return out
 }
 
-/** C2-H-165: the inline form of a degraded inline node, which every node inside it at any depth takes too. */
-function inlineForm(node: Inline): string {
-  const leaf = leafText(node.type, node)
-  if (leaf !== undefined) return leaf
-  if (node.type === 'footnote_ref') return `[^${node.key}]`
-  if (isInlineParent(node)) {
-    let out = ''
-    for (const child of viewOf(node)) out += inlineForm(child)
-    return out
-  }
-  return profilePlainText([node])
-}
-
 function degradedInline(node: Inline): Inline[] {
   // C2-H-165, C2-H-019: an editorial comment gives no text and still counts as a comment of its paragraph.
   if (node.type === 'critic_comment') return [{ type: 'comment', form: 'braced', value: node.value }]
-  const text = inlineForm(node)
+  const text = degradedText([node], true)
   return text === '' ? [] : [{ type: 'text', value: text }]
 }
 
 /** Notes the footnote references and inline footnotes inside the degraded node `node`. */
-function noteGone(filter: Filter, node: Node): void {
-  if (node.type === 'footnote_ref' || node.type === 'inline_footnote') filter.gone.add(node)
-  if (node.type === 'heading') {
-    const id = node.attrs?.id ?? node.generatedId
-    if (id !== undefined) filter.goneTargets.add(`#${id}`)
+function noteGone(filter: Filter, root: Node): void {
+  const pending = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'footnote_ref' || node.type === 'inline_footnote') filter.gone.add(node)
+    if (node.type === 'heading') {
+      const id = node.attrs?.id ?? node.generatedId
+      if (id !== undefined) filter.goneTargets.add(`#${id}`)
+    }
+    forEachSlot(node, (nodes) => { for (const child of nodes) pending.push(child) }, undefined, filter.declarations)
   }
-  forEachSlot(node, (nodes) => {
-    for (const child of nodes) noteGone(filter, child)
-  }, undefined, filter.declarations)
 }
 
 /** An item stays an item, as its list expects. C2-H-166: it keeps its `<li>`, so its source line stays (C2-H-016). */
@@ -350,7 +344,19 @@ function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, d
   if (!block && filter.blocksOnly === true) return
   const kept: N[] = []
   let changed = false
-  for (const [index, node] of list.entries()) {
+  let next = 0
+  const advance = (): void => {
+    if (next === list.length) {
+      if (changed) {
+        filter.undo.push([list, [...list]])
+        list.length = 0
+        for (const node of kept) list.push(node)
+      }
+      return
+    }
+    const index = next++
+    const node = list[index]!
+    filter.pending.push(advance)
     if (UNWRITTEN.includes(node.type)) filterUnwritten(filter, node, block, depth)
     else if (isOutside(filter, node, block, depth)) {
       // C2-H-165: one report for the degraded node, which stays in the tree; the nodes inside it are not reported again.
@@ -360,7 +366,7 @@ function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, d
       for (const part of out) kept.push(part)
       rememberRoot(filter, list, index, out.length)
       changed = true
-      continue
+      return
     } else if (filter.writesAsText(node)) {
       keepTextLink(filter, node)
     } else {
@@ -369,10 +375,7 @@ function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, d
     kept.push(node)
     rememberRoot(filter, list, index, 1)
   }
-  if (!changed) return
-  filter.undo.push([list, [...list]])
-  list.length = 0
-  for (const node of kept) list.push(node)
+  advance()
 }
 
 function keepTextLink(filter: Filter, node: Node): void {
@@ -420,27 +423,27 @@ function isBlockSlot(node: Node, step: string, nodes: readonly Node[]): boolean 
 }
 
 function filterNode(filter: Filter, node: Node, depth: number): void {
+  const slots: (() => void)[] = []
   forEachSlot(node, (nodes, step, single) => {
-    // C2-H-201: metadata is never written, so its cross-references draw nothing on the budget.
-    if (step.startsWith('metadata/')) withoutCharge(() => filterSlot(filter, node, depth, nodes as Node[], step, single))
-    else filterSlot(filter, node, depth, nodes as Node[], step, single)
+    slots.push(() => {
+      // C2-H-201: metadata is never written, so its cross-references draw nothing on the budget.
+      if (step.startsWith('metadata/')) {
+        const outer = chargeXref
+        filter.pending.push(() => { chargeXref = outer })
+        chargeXref = undefined
+      }
+      filterSlot(filter, node, depth, nodes as Node[], step, single)
+    })
   }, undefined, filter.declarations)
-}
-
-function withoutCharge(run: () => void): void {
-  const outer = chargeXref
-  chargeXref = undefined
-  try {
-    run()
-  } finally {
-    chargeXref = outer
-  }
+  pushReversed(filter.pending, slots)
 }
 
 function filterSlot(filter: Filter, node: Node, depth: number, list: Node[], step: string, single: boolean): void {
   if (step === 'children') filterChildren(filter, node, depth)
   else if (single) filterNode(filter, list[0]!, depth + containerLevel(list[0]!))
-  else if (step === 'pairs' || step === 'columns') for (const child of list) filterNode(filter, child, depth + containerLevel(child))
+  else if (step === 'pairs' || step === 'columns') {
+    for (const child of [...list].reverse()) filterNode(filter, child, depth + containerLevel(child))
+  }
   else if (isBlockSlot(node, step, list)) {
     filterList<Block>(filter, list as Block[], true, depth, degradedBlocks)
   }
@@ -458,13 +461,11 @@ export function applyProfile(
   charge?: XrefCharge,
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
-  const collectTasks = (node: Node): void => {
+  walkPlaces(document, ({ node }) => {
     if (node.type === 'list_item' && node.task !== undefined) taskLabels.set(node, taskText(node.children, document.extensions ?? []))
-    forEachSlot(node, (nodes) => { for (const child of nodes) collectTasks(child) }, undefined, document.extensions ?? [])
-  }
-  collectTasks(document)
+  })
   const filter: Filter = {
-    name, rule, findings, declarations: document.extensions ?? [], undo: [], gone: new Set(), goneTargets: new Set(),
+    pending: [], name, rule, findings, declarations: document.extensions ?? [], undo: [], gone: new Set(), goneTargets: new Set(),
     writesAsText: (node) => name === 'comment' && isDeniedLink(node, policy), blocksOnly,
     ...(captureRootOwners ? { rootOwners: [], rootList: document.children } : {}),
   }
@@ -474,6 +475,7 @@ export function applyProfile(
   chargeXref = charge
   try {
     filterNode(filter, document, 0)
+    for (let task = filter.pending.pop(); task !== undefined; task = filter.pending.pop()) task()
   } finally {
     xrefTexts = NO_TEXTS
     smartTypography = outerTypography
@@ -496,12 +498,15 @@ export function applyProfile(
 
 /** The references that stand in the note `note` itself, each inline footnote taken as a reference and not entered. */
 function referencesIn(node: Node, out: Node[]): void {
-  forEachSlot(node, (nodes) => {
-    for (const child of nodes) {
-      if (child.type === 'footnote_ref' || child.type === 'inline_footnote') out.push(child)
-      if (child.type !== 'inline_footnote') referencesIn(child, out)
-    }
-  })
+  const pending: Node[] = [node]
+  for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
+    forEachSlot(current, (nodes) => {
+      for (const child of nodes) {
+        if (child.type === 'footnote_ref' || child.type === 'inline_footnote') out.push(child)
+        else pending.push(child)
+      }
+    })
+  }
 }
 
 /** The note that each reference id stands in; a reference in the body has none. */

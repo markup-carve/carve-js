@@ -1,8 +1,9 @@
 // C2-N-090 to C2-N-096: the snippet registry and the one expansion pass over the render view, after includes
 // and before resolution and document transforms. The authored tree keeps its uses: the pass runs on the render's own tree.
+import { pushReversed } from './arrays.ts'
 import { AST_RESULTS } from './ast-tables.ts'
 import {
-  type Attrs, captionOf, cloneTree, type DocumentNode, forEachSlot, type IncludeNode, type Node, type SnippetDefinitionNode,
+  type Attrs, captionOf, cloneExpanded, type DocumentNode, forEachSlot, type IncludeNode, type Node, type SnippetDefinitionNode,
   type SnippetOrigin, type SnippetUseNode,
 } from './ast.ts'
 import { derivedTextBudget } from './derived-text.ts'
@@ -31,22 +32,29 @@ export { COPY_SCOPE, SNIPPET_BUDGETS, SNIPPET_CARRIERS, SNIPPET_MARKS } from './
 /** C2-N-090: the registry of the expanded tree, in document order; each later definition of a name is passed to `duplicate`. */
 export function snippetRegistry(document: DocumentNode, duplicate?: (node: SnippetDefinitionNode) => void): Map<string, SnippetEntry> {
   const registry = new Map<string, SnippetEntry>()
-  const collect = (children: readonly Node[], include: IncludeNode | null): void => {
-    for (const child of children) {
-      if (child.type === 'snippet_definition') {
-        if (TRANSFORM_DEFINITIONS.has(child)) continue
-        if (registry.has(child.name)) duplicate?.(child)
-        else registry.set(child.name, { definition: child, include })
-      } else if (child.type === 'include') {
-        if (child.children !== undefined) collect(child.children, child)
-      } else if (!HOLDS_NO_INCLUDE.has(child.type)) {
-        // An include may stand in a container, as `- {{ a.crv }}`; its definitions count where it stands.
-        forEachSlot(child, (nodes) => { collect(nodes, include) }, undefined, document.extensions)
-      }
+  const pending: { node: Node, include: IncludeNode | null }[] = [{ node: document, include: null }]
+  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
+    const { node, include } = entry
+    if (node.type === 'snippet_definition') {
+      if (TRANSFORM_DEFINITIONS.has(node)) continue
+      if (registry.has(node.name)) duplicate?.(node)
+      else registry.set(node.name, { definition: node, include })
+      continue
     }
+    const below = registryChildren(node, document.extensions)
+    const file = node.type === 'include' ? node : include
+    for (let i = below.length - 1; i >= 0; i--) pending.push({ node: below[i]!, include: file })
   }
-  collect(document.children, null)
   return registry
+}
+
+/** An include may stand in a container. Its definitions count where it stands. */
+function registryChildren(node: Node, extensions: DocumentNode['extensions']): readonly Node[] {
+  if (node.type === 'include' || node.type === 'document') return node.children ?? []
+  if (HOLDS_NO_INCLUDE.has(node.type)) return []
+  const below: Node[] = []
+  forEachSlot(node, (nodes) => { for (const child of nodes) below.push(child) }, undefined, extensions)
+  return below
 }
 
 /** The nodes no include stands inside, which the registry does not enter. */
@@ -243,6 +251,7 @@ interface Pass {
   /** The nodes whose content a copy went into, which resolution must walk. */
   touched: Set<Node>
   /** The nodes from the document down to the list the walk is in: a copy in a link still sits in the leaf above it. */
+  pending: Work[]
   ancestors: Node[]
   extensions: DocumentNode['extensions']
 }
@@ -367,65 +376,49 @@ function markCopyOrigins(pass: Pass, use: SnippetUseNode, placed: Node[]): Snipp
   return outer
 }
 
-/** Expands the use at `list[at]` and returns how many nodes now stand in its place, the copy expanded too. */
-function expandUse(pass: Pass, list: Node[], at: number, use: SnippetUseNode): number {
+/** A slot cursor counts unvisited siblings from the end, so an inline splice never invalidates it. */
+interface Cursor {
+  list: Node[]
+  remaining: number
+  trailing: number
+}
+
+type Work = Cursor | (() => void)
+
+function expandUse(pass: Pass, list: Node[], at: number, use: SnippetUseNode): void {
   const entry = pass.registry.get(use.name)
   const code = refusal(pass, entry)
   if (code !== null) {
     refuse(pass, list, at, use, code, MESSAGES[code]!(use.name))
-    return 1
+    return
   }
-  const definition = entry!.definition
+  const accepted = entry!
+  const definition = accepted.definition
   const copy = copyNodes(definition.children, pass.authored, pass.settings.origins !== true)
   const shape = shapeOf(pass, use, definition, copy)
-  if (!admits(pass, list, at, use, shape)) return 1
+  if (!admits(pass, list, at, use, shape)) return
   const n = ++pass.admitted
-  const placed = placedNodes(pass, use, entry!, copy, shape, n)
+  const placed = placedNodes(pass, use, accepted, copy, shape, n)
   const outerOrigin = pass.settings.origins === true ? markCopyOrigins(pass, use, placed) : undefined
-  for (const node of placed) COPY_SCOPE.set(node, entry!.include)
-  for (const node of pass.ancestors) pass.touched.add(node)
+  for (const node of placed) COPY_SCOPE.set(node, accepted.include)
+  // An already touched ancestor has had its own ancestors marked too.
+  for (let i = pass.ancestors.length - 1; i >= 0; i--) {
+    const ancestor = pass.ancestors[i]!
+    if (pass.touched.has(ancestor)) break
+    pass.touched.add(ancestor)
+  }
   for (const node of placed) pass.touched.add(node)
   replaceUse(pass, list, at, use, placed, !shape.wraps)
   pass.stack.push(definition)
   const outer = pass.current
   pass.current = n
-  for (const node of copy.nodes) markNotes(pass, node)
-  let length = 1
-  if (shape.wraps) {
-    pass.ancestors.push(placed[0]!)
-    walkRange(pass, copy.nodes, 0, copy.nodes.length)
-    pass.ancestors.pop()
-  } else {
-    length = walkRange(pass, list, at, copy.nodes.length)
-  }
-  pass.current = outer
-  pass.origin = outerOrigin
-  pass.stack.pop()
-  return length
-}
-
-function markNotes(pass: Pass, node: Node): void {
-  // A link is marked too: its mark moves out of a use only where the link stands outside that copy (C2-H-215).
-  if (node.type === 'footnote_ref' || node.type === 'inline_footnote' || node.type === 'link') SNIPPET_MARKS.set(node, pass.current)
-  forEachSlot(node, (nodes) => { for (const child of nodes) markNotes(pass, child) }, undefined, pass.extensions)
-}
-
-/** Walks `count` nodes of `list` from `from` and returns how many stand there after their uses expanded. */
-function walkRange(pass: Pass, list: Node[], from: number, count: number): number {
-  let end = from + count
-  for (let at = from; at < end;) {
-    const node = list[at]!
-    if (node.type === 'snippet_use') {
-      const length = expandUse(pass, list, at, node)
-      if (pass.captionSources !== undefined) mirrorCaptionUse(pass, list, at, node, length)
-      end += length - 1
-      at += length
-      continue
-    }
-    if (node.type !== 'snippet_definition') walkNode(pass, node)
-    at++
-  }
-  return end - from
+  pass.pending.push(() => {
+    pass.current = outer
+    pass.origin = outerOrigin
+    pass.stack.pop()
+  })
+  // Visit the actual replacement in its slot, including any wrapper. Nested uses can splice it again.
+  pass.pending.push({ list, remaining: placed.length, trailing: list.length - at - placed.length })
 }
 
 /** A transform may remove the child. Keep the matched fallback use expanded without charging it twice. */
@@ -434,7 +427,7 @@ function mirrorCaptionUse(pass: Pass, list: Node[], at: number, use: SnippetUseN
   const original = pass.authored.get(use)
   if (source === undefined || original === undefined || source[at] !== original) return
   const placed = list.slice(at, at + length)
-  const fallback = cloneTree(placed)
+  const fallback = cloneExpanded(placed)
   carryNodeMarks(placed, fallback)
   // Refused uses retain the authored range. An admitted copy carries its definition scope instead.
   if (length === 1 && fallback[0]?.type === 'text' && !COPY_SCOPE.has(fallback[0]) && original.pos !== undefined) {
@@ -467,21 +460,47 @@ function matchCaptionUses(pass: Pass, source: Node, copy: Node): void {
   }, undefined, pass.extensions)
 }
 
-/** C2-N-074: only the child caption consumes the expansion budget. */
-function walkCaptionedInclude(pass: Pass, node: IncludeNode): void {
-  const child = node.children?.[0]
-  const copy = child === undefined ? undefined : captionOf(child)
-  if (node.caption !== undefined && copy !== undefined) matchCaptionUses(pass, node.caption, copy)
+function enterNode(pass: Pass, node: Node): void {
+  // A link's note moves out of a use only where the link stands outside that copy (C2-H-215).
+  if (pass.current !== 0 && (node.type === 'footnote_ref' || node.type === 'inline_footnote' || node.type === 'link')) {
+    SNIPPET_MARKS.set(node, pass.current)
+  }
+  // C2-N-074: only the child caption consumes the expansion budget.
+  const mirrored = node.type === 'include' && node.caption !== undefined && node.children !== undefined
+  if (mirrored) {
+    const child = node.children?.[0]
+    const copy = child === undefined ? undefined : captionOf(child)
+    if (copy !== undefined && node.caption !== undefined) matchCaptionUses(pass, node.caption, copy)
+  }
+  const slots: Cursor[] = []
   forEachSlot(node, (nodes, step) => {
-    if (step !== 'caption') walkRange(pass, nodes as Node[], 0, nodes.length)
+    if (mirrored && step === 'caption') return
+    if (nodes.length > 0) slots.push({ list: nodes as Node[], remaining: nodes.length, trailing: 0 })
   }, undefined, pass.extensions)
+  if (slots.length === 0) return
+  pass.ancestors.push(node)
+  pass.pending.push(() => { pass.ancestors.pop() })
+  pushReversed(pass.pending, slots)
 }
 
-function walkNode(pass: Pass, node: Node): void {
-  pass.ancestors.push(node)
-  if (node.type === 'include' && node.caption !== undefined && node.children !== undefined) walkCaptionedInclude(pass, node)
-  else forEachSlot(node, (nodes) => { walkRange(pass, nodes as Node[], 0, nodes.length) }, undefined, pass.extensions)
-  pass.ancestors.pop()
+/** C2-N-091: finish each admitted copy before resuming the surrounding slot. */
+function walkView(pass: Pass, document: DocumentNode): void {
+  enterNode(pass, document)
+  for (let work = pass.pending.pop(); work !== undefined; work = pass.pending.pop()) {
+    if (typeof work === 'function') { work(); continue }
+    const { list, remaining, trailing } = work
+    if (remaining === 0) continue
+    const at = list.length - trailing - remaining
+    const node = list[at]!
+    if (--work.remaining > 0) pass.pending.push(work)
+    if (node.type === 'snippet_use') {
+      if (pass.captionSources?.has(list)) {
+        const after = list.length - at - 1
+        pass.pending.push(() => mirrorCaptionUse(pass, list, at, node, list.length - at - after))
+      }
+      expandUse(pass, list, at, node)
+    } else if (node.type !== 'snippet_definition') enterNode(pass, node)
+  }
 }
 
 /**
@@ -495,9 +514,9 @@ export function expandSnippets(document: DocumentNode, findings: Findings, setti
   const pass: Pass = {
     registry, stack: [], depth: harnessLimits()?.snippetDepth ?? SNIPPET_DEPTH, limit: harnessLimits()?.snippetNodes ?? SNIPPET_NODES,
     total: 0, budget: { budget, left: budget, reported: false }, admitted: 0, findings, authored: new Map(), settings, current: 0,
-    extensions: document.extensions, touched: new Set(), ancestors: [], origin: undefined,
+    extensions: document.extensions, touched: new Set(), ancestors: [], pending: [], origin: undefined,
   }
-  walkNode(pass, document)
+  walkView(pass, document)
   SNIPPET_BUDGETS.set(document, pass.budget)
   return pass.touched
 }

@@ -1,5 +1,6 @@
 // The plain text of inline nodes (C2-H-143): what a heading id, a task label, a caption label
 // and the text of a cross-reference are made of. A node gives the literal text it carries or nothing.
+import { pushReversed } from './arrays.ts'
 import {
   type Block, type ExtensionDeclaration, forEachSlot, type Inline, isInlineParent, type Node, type NodeHandlers,
   type NodeOfType, SOURCE_ORDER,
@@ -8,12 +9,6 @@ import {
 import { SMART_GLYPHS, SMART_KIND_NAMES } from './inline-tables.ts'
 
 const NO_BREAK_SPACE = ' '
-
-function rubyText(node: RubyNode): string {
-  let out = ''
-  for (const pair of node.pairs) out += `${plainText(pair.base)}(${plainText(pair.annotation)})`
-  return out
-}
 
 const GLYPH_OF_KIND: ReadonlyMap<string, string> = new Map(SMART_KIND_NAMES.map((kind, at) => [kind, SMART_GLYPHS[at] ?? '']))
 
@@ -80,9 +75,6 @@ const TEXT_OF: NodeHandlers<string> = {
   autolink: (node) => node.text ?? node.href,
   image: (node) => node.alt ?? '',
   caption_number: (node) => (node.n === undefined ? '' : String(node.n)),
-  ruby: rubyText,
-  // An index entry is no part of the text it stands in.
-  inline_extension: (node) => (isIndexEntry(node) ? '' : plainText(node.children)),
 }
 
 /** C2-H-143: an inline extension named `index` gives no text. */
@@ -107,54 +99,56 @@ export function isSilent(node: Inline): boolean {
   return isIndexEntry(node) || SILENT.includes(node.type)
 }
 
-/** The text of one node: its own, or nothing, or else that of its inline children. */
-function textOf(node: Inline): string {
-  const own = ownText(node)
-  if (own !== undefined) return own
-  return isInlineParent(node) && !SILENT.includes(node.type) ? plainText(node.children) : ''
-}
+type Symbols = Readonly<Record<string, string>>
 
-/**
- * C2-B-208: the plain text of the label of a caption. It is that of a heading, except that a
- * symbol gives the text the caption writes for it (C2-H-101): its entry in `symbols`, or its source.
- */
-export function captionLabelText(nodes: readonly Inline[], symbols: Readonly<Record<string, string>>): string {
-  let out = ''
-  for (const node of nodes) {
-    if (node.type === 'symbol') {
-      out += symbolText(node.name, symbols)
-      continue
-    }
-    const own = ownText(node)
-    if (own !== undefined) out += own
-    else if (isInlineParent(node) && !SILENT.includes(node.type)) out += captionLabelText(node.children, symbols)
+/** C2-H-143: plain text, including ruby punctuation, without recursing through expanded snippet copies. */
+class InlineText {
+  private readonly pending: (Inline | string)[] = []
+
+  private push(nodes: readonly Inline[]): void {
+    pushReversed(this.pending, nodes)
   }
-  return out
+
+  private ruby(node: RubyNode): void {
+    for (const pair of [...node.pairs].reverse()) {
+      this.pending.push(')')
+      this.push(pair.annotation)
+      this.pending.push('(')
+      this.push(pair.base)
+    }
+  }
+
+  read(nodes: readonly Inline[], source: boolean, symbols?: Symbols): string {
+    let out = ''
+    this.push(nodes)
+    for (let node = this.pending.pop(); node !== undefined; node = this.pending.pop()) {
+      if (typeof node === 'string') out += node
+      else if (node.type === 'ruby') this.ruby(node)
+      else if (source && node.type === 'smart_punctuation') out += node.source
+      else if (node.type === 'symbol' && symbols !== undefined) out += symbolText(node.name, symbols)
+      else if (isInlineParent(node) && !isSilent(node)) this.push(node.children)
+      else out += ownText(node) ?? ''
+    }
+    return out
+  }
 }
 
-function symbolText(name: string, symbols: Readonly<Record<string, string>>): string {
+/** C2-B-208: the label of a caption reads each symbol as its entry or its source. */
+export function captionLabelText(nodes: readonly Inline[], symbols: Symbols): string {
+  return new InlineText().read(nodes, false, symbols)
+}
+
+function symbolText(name: string, symbols: Symbols): string {
   return Object.hasOwn(symbols, name) ? symbols[name]! : `:${name}:`
 }
 
 export function plainText(nodes: readonly Inline[]): string {
-  let out = ''
-  for (const node of nodes) out += textOf(node)
-  return out
+  return new InlineText().read(nodes, false)
 }
 
 /** Plain text that keeps the source spelling of smart punctuation, including nested inline nodes. */
 export function sourcePlainText(nodes: readonly Inline[]): string {
-  let out = ''
-  for (const node of nodes) {
-    if (node.type === 'smart_punctuation') out += node.source
-    else if (node.type === 'ruby') {
-      for (const pair of node.pairs) out += `${sourcePlainText(pair.base)}(${sourcePlainText(pair.annotation)})`
-    } else if (node.type === 'inline_extension') {
-      if (!isIndexEntry(node)) out += sourcePlainText(node.children)
-    } else if (isInlineParent(node) && !SILENT.includes(node.type)) out += sourcePlainText(node.children)
-    else out += ownText(node) ?? ''
-  }
-  return out
+  return new InlineText().read(nodes, true)
 }
 
 /**

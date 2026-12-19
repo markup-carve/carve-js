@@ -1,6 +1,7 @@
+import { walkPlaces } from './diagnostics.ts'
 // Extension blocks (C2-X-004, C2-X-035, C2-X-082), the host a renderer is called with, and the ids it generates (C2-X-044).
 import {
-  type Block, type BlockExtensionNode, captionedFence, type CaptionedFence, type DocumentNode, forEachSlot, type Inline,
+  type Block, type BlockExtensionNode, captionedFence, type CaptionedFence, type DocumentNode, type Inline,
   type InlineExtensionNode, type Node,
 } from './ast.ts'
 import { plainText } from './ast-text.ts'
@@ -111,12 +112,10 @@ function nextExtensionId(r: Render, prefix: string, writtenSuffixes?: readonly s
 
 export function authoredIds(document: DocumentNode): Render['usedIds'] {
   const used: Render['usedIds'] = { ids: new Set(), prefixes: new Set(), log: [] }
-  const visit = (node: Node): void => {
+  walkPlaces(document, ({ node }) => {
     if (node.attrs?.id !== undefined && attributesAct(node)) useId(used, node.attrs.id)
     if (node.type === 'heading' && node.generatedId !== undefined) useId(used, node.generatedId)
-    forEachSlot(node, (nodes) => { for (const child of nodes) visit(child) }, undefined, document.extensions)
-  }
-  visit(document)
+  })
   return used
 }
 

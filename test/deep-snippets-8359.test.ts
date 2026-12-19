@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest'
+import { parse, render, renderView, renderWithDiagnostics } from '../src/index.ts'
+
+function definitions(count: number, width: number, alternating = false): string {
+  return Array.from({ length: count }, (_, i) => {
+    const inner = i === count - 1 ? 'X' : `{{ $s${i + 1} }}`
+    const [open, close] = alternating && i % 2 === 1 ? ['{*', '*}'] : ['[', ']{.x}']
+    return `{$s${i}}: ${open.repeat(width)}${inner}${close.repeat(width)}`
+  }).join('\n')
+}
+
+const spans = (text: string, depth: number): string => '<span class="x">'.repeat(depth) + text + '</span>'.repeat(depth)
+
+describe('deep snippet copies (carve#8359)', () => {
+  it('renders every admitted level, including the innermost text, from source and an authored tree', () => {
+    const input = definitions(16, 150) + '\n\nSee {{ $s0 }}'
+    const expected = `<p>See ${spans('X', 2400)}</p>`
+    expect(renderWithDiagnostics(input)).toMatchObject({ html: expected, diagnostics: [] })
+    expect(render(parse(input))).toBe(expected)
+    expect(render(input, { profile: 'article' })).toBe(expected)
+    expect(render(input, { profile: 'comment' })).toBe('<p>See X</p>')
+  })
+
+  it('resumes siblings after refusing the seventeenth definition, including a use of the same name', () => {
+    const input = definitions(17, 200) + '\n\nSee {{ $s0 }} and {{ $s16 }}'
+    const result = renderWithDiagnostics(input)
+    expect(result.html).toBe(`<p>See ${spans('{{ $s16 }}', 3200)} and ${spans('X', 200)}</p>`)
+    expect(result.diagnostics.map(({ code }) => code)).toEqual(['snippet-depth'])
+  })
+
+  it('mirrors a deep code include caption without charging its fallback twice', () => {
+    const input = definitions(16, 150) + '\n\n{{ file.js @code:js }}\n^ Listing #: {{ $s0 }} and {{ $s15 }}'
+    const result = renderWithDiagnostics(input, { includes: () => ({ id: 'file.js', text: 'x\n' }) })
+    expect(result.html).toContain(`<figcaption>Listing 1: ${spans('X', 2400)} and ${spans('X', 150)}</figcaption>`)
+    expect(result.diagnostics).toEqual([])
+  })
+
+  it('walks titles and description terms again during definition lookup', () => {
+    const input = definitions(16, 200) + '\n\n::: note "See {{ $s0 }}"\nbody\n:::\n\n:: {{ $s0 }}\n: value'
+    const result = renderWithDiagnostics(input)
+    expect(result.html.split(spans('X', 3200))).toHaveLength(3)
+    expect(result.diagnostics).toEqual([])
+  })
+
+  it('reads the text of alternating copies in a heading and renders them inside an included caption', () => {
+    const defs = definitions(16, 150, true)
+    const input = defs + '\n\n= See {{ $s0 }}\n\n{{ table.crv }}\n'
+    const options = { includes: { resolver: () => ({ id: 'table.crv', text: '| a |\n^ Example #: {{ $s0 }}\n' }) } }
+    let body = 'X'
+    for (let i = 0; i < 8; i++) body = spans('<strong>'.repeat(150) + body + '</strong>'.repeat(150), 150)
+    const result = renderWithDiagnostics(input, options)
+    expect(result.diagnostics).toEqual([])
+    expect(result.html).toContain(`<h1>See ${body}</h1>`)
+    expect(result.html).toContain(`<caption>Example 1: ${body}</caption>`)
+    expect(renderView(input, options).children[16]).toMatchObject({ type: 'heading', generatedId: 'See-X' })
+  })
+})
