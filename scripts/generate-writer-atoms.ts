@@ -51,7 +51,9 @@ interface TableMarks {
 }
 
 function code(char: string | undefined): number {
-  if (typeof char !== 'string' || char.length !== 1 || char.charCodeAt(0) >= 128) throw new Error(`Expected one ASCII mark, got ${char}`)
+  if (typeof char !== 'string' || char.length !== 1 || char.charCodeAt(0) < 32 || char.charCodeAt(0) > 126) {
+    throw new Error(`Expected one ASCII mark, got ${char}`)
+  }
   return char.charCodeAt(0)
 }
 
@@ -95,8 +97,6 @@ export function readPositions(read: DataReader): Positions {
     probes.edge.quote_retry_neighbors, probes.brace.key_rest_extra]
   if (!lists.every(hasEntries)) throw new Error('Incomplete writer position lists')
   for (const mark of lists.flat()) code(mark)
-  const offsets = [ownership.hyphen_offset_when_second_starts_tree_dash, probes.edge.braced_dash_offset]
-  if (!offsets.every(offset => Number.isSafeInteger(offset) && offset >= 0)) throw new Error('Invalid writer position offset')
   return positions
 }
 

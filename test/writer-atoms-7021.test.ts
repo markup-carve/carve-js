@@ -118,7 +118,7 @@ describe('C2-W-125 writer position data', () => {
 
   it('normalizes ranges before comparing name alphabets and selecting punctuation', () => {
     const generated = project('inline-sigils.json', data => {
-      const copy = JSON.parse(data) as { sigils: { name: string, name_shape: { chars: string[], not_last: string[] } }[] }
+      const copy = JSON.parse(data) as { sigils: { name: string, name_shape: { chars?: string[], not_last: string[] } }[] }
       for (const row of copy.sigils) {
         if (row.name !== 'mention') continue
         row.name_shape.chars = ['0', '1-9', 'A-Z', '_', '-', 'a-z']
@@ -151,6 +151,21 @@ describe('C2-W-125 writer position data', () => {
     })
     expect(() => change('range')).toThrow('Invalid ASCII character range')
     expect(() => change('neighbor')).toThrow('Expected one ASCII mark')
+  })
+
+  it('rejects offsets that would escape a tree node or a closing brace', () => {
+    const change = (field: 'tree' | 'brace') => project('writer-repairs.json', data => {
+      const copy = JSON.parse(data) as { positions: Positions }
+      if (field === 'tree') copy.positions.ownership.hyphen_offset_when_second_starts_tree_dash = 1
+      else copy.positions.probes.edge.braced_dash_offset = 3
+      return JSON.stringify(copy)
+    })
+    for (const field of ['tree', 'brace'] as const) expect(() => change(field)).toThrow('Invalid writer position offset')
+  })
+
+  it('rejects line terminators before generating a sigil expression', () => {
+    expect(() => project('inline-sigils.json', data => data.replaceAll('"chars": [', '"chars": ["\\n", ')))
+      .toThrow('Expected one ASCII mark')
   })
 
   it('rejects a conflicting hyphen stride or escape offset', () => {

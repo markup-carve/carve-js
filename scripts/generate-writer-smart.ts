@@ -128,6 +128,10 @@ export function smartTables(read: DataReader, catalog: WriterCatalog, positions:
   const dash = catalog.row('hyphen_run', 'hyphen_run')
   const en = catalog.row('smart_dash', 'en_dash').opener
   const em = catalog.row('smart_dash', 'em_dash').opener
+  const brace = catalog.row('brace_dispatch', 'attribute_block').opener
+  // C2-W-090: shift one unit toward the text before a tree dash, or past the brace in a braced dash.
+  if (positions.ownership.hyphen_offset_when_second_starts_tree_dash !== dash.escape_offset - 1 ||
+    positions.probes.edge.braced_dash_offset !== brace.length + dash.escape_offset) throw new Error('Invalid writer position offset')
   const slash = catalog.row('inline_run', 'backslash_escape').opener
   return [
     '/** C2-W-095, C2-W-099 and C2-W-125. Run boundaries and repair offsets. */',
