@@ -1,6 +1,7 @@
 // Project writer-only positions and the parser rows shared by the inline and table scans.
 import { isDeepStrictEqual } from 'node:util'
 import type { Node } from '../src/ast.ts'
+import { NODE_TYPES } from '../src/package-info.ts'
 import { codesOf } from './generate-inline.ts'
 import type { DataReader, WriterCatalog } from './generate-writer-tables.ts'
 import { constants, literal, named } from './writer-table-utils.ts'
@@ -50,7 +51,7 @@ interface TableMarks {
 }
 
 function code(char: string | undefined): number {
-  if (!char || char.length !== 1 || char.charCodeAt(0) >= 128) throw new Error(`Expected one ASCII mark, got ${char}`)
+  if (typeof char !== 'string' || char.length !== 1 || char.charCodeAt(0) >= 128) throw new Error(`Expected one ASCII mark, got ${char}`)
   return char.charCodeAt(0)
 }
 
@@ -58,24 +59,32 @@ function hasEntries(values: readonly string[]): boolean {
   return Array.isArray(values) && values.length > 0 && values.every(value => typeof value === 'string' && value.length > 0)
 }
 
-/** The pin validates the full schema. Reject missing inputs to this projection before emitting code. */
+function checkEdges(edges: Positions['ownership']['code_run_edges']): void {
+  if (typeof edges.end_requires_no_attributes !== 'boolean') throw new Error('Missing code run attribute guard')
+  for (const types of [edges.starts_with_run, edges.ends_with_run]) {
+    if (!hasEntries(types) || !types.every(type => NODE_TYPES.inline.includes(type))) {
+      throw new Error('Invalid inline node type for code run')
+    }
+  }
+}
+
+/** Spec validation checks the full schema. Reject incomplete projections before emitting code. */
 export function readPositions(read: DataReader): Positions {
   const { positions } = JSON.parse(read('writer-repairs.json')) as { positions?: Positions }
   if (!positions?.spelling || !positions.ownership?.code_run_edges || !positions.probes?.edge || !positions.probes.brace) {
     throw new Error('Missing writer positions')
   }
   const { spelling, ownership, probes } = positions
-  const edges = ownership.code_run_edges
+  checkEdges(ownership.code_run_edges)
   const marks = [spelling.snippet_sigil, spelling.heading_mark, spelling.output_quote, spelling.qualified_name_separator,
     spelling.email_label_separator, probes.edge.defer_in_group_after_name]
   for (const mark of marks) code(mark)
   const lists = [spelling.snippet_name_first, spelling.snippet_name_rest_extra, spelling.label_padding_before?.reference,
-    spelling.label_padding_before?.definition, edges.starts_with_run, edges.ends_with_run,
+    spelling.label_padding_before?.definition,
     probes.edge.quote_retry_neighbors, probes.brace.key_rest_extra]
   if (!lists.every(hasEntries)) throw new Error('Incomplete writer position lists')
   const offsets = [ownership.hyphen_offset_when_second_starts_tree_dash, probes.edge.braced_dash_offset]
   if (!offsets.every(offset => Number.isSafeInteger(offset) && offset >= 0)) throw new Error('Invalid writer position offset')
-  if (typeof edges.end_requires_no_attributes !== 'boolean') throw new Error('Missing code run attribute guard')
   return positions
 }
 
@@ -142,6 +151,8 @@ function cellTables(read: DataReader, catalog: WriterCatalog): string[] {
   const above = span('cell_above')
   const left = span('cell_to_left')
   if (!above || !left || above === left || table.span_marks.length !== 2) throw new Error('Invalid table span marks')
+  code(above)
+  code(left)
   if (catalog.triggers('cell_pipe')[0] !== pipe || catalog.triggers('table_row_pipe')[0] !== pipe ||
     !header.startsWith(pipe) || header.length !== 2) throw new Error('Inconsistent table boundaries')
   return [
@@ -156,6 +167,7 @@ function cellTables(read: DataReader, catalog: WriterCatalog): string[] {
 
 export function atomTables(read: DataReader, catalog: WriterCatalog, positions: Positions): string[] {
   const caption = JSON.parse(read('caption-number.json')) as { mark: { char: string } }
+  code(caption.mark?.char)
   return [
     '/** C2-I-014, C2-I-073, C2-I-096 and C2-W-125. Atom boundaries and run ownership. */',
     ...angleTables(read, catalog, positions.spelling),

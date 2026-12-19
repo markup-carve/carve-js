@@ -77,6 +77,16 @@ describe('C2-W-125 writer position data', () => {
     expect(() => project('writer-repairs.json', data => data.replace(`"${key}"`, '"omitted"'))).toThrow(error)
   })
 
+  it('rejects code run edges outside the inline node catalog', () => {
+    expect(() => project('writer-repairs.json', data => data.replace('"raw_inline"', '"code_block"')))
+      .toThrow('Invalid inline node type for code run')
+  })
+
+  it('requires an ASCII caption mark', () => {
+    expect(() => project('caption-number.json', data => data.replace('"char"', '"omitted"')))
+      .toThrow('Expected one ASCII mark')
+  })
+
   it('projects changes to the snippet spelling independently of a math prefix', () => {
     const generated = project('writer-repairs.json', data => {
       const copy = JSON.parse(data) as { positions: Positions }
