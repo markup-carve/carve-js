@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parse, render, renderView, renderWithDiagnostics } from '../src/index.ts'
+import { parse, render, renderView, renderWithDiagnostics, renderWithDocumentTransforms } from '../src/index.ts'
 
 function definitions(count: number, width: number, alternating = false): string {
   return Array.from({ length: count }, (_, i) => {
@@ -39,6 +39,19 @@ describe('deep snippet copies (carve#8359)', () => {
     const input = definitions(16, 200).replace('X', ':sample:') + '\n\n- [x] {{ $s0 }}'
     const result = renderWithDiagnostics(input)
     expect(result.html).toContain(`aria-label="Task"> ${spans(':sample:', 3200)}`)
+    expect(result.diagnostics).toEqual([])
+  })
+
+  it('lets a transform replace a deep copy and checks IDs against the expanded input', () => {
+    const input = definitions(16, 200) + '\n\nSee {{ $s0 }}'
+    const result = renderWithDocumentTransforms(input, [{ name: 'shorten', transform: (view) => {
+      const paragraph = view.children.at(-1)
+      if (paragraph?.type === 'paragraph' && paragraph.children[1]?.type === 'span') {
+        paragraph.children = [{ type: 'text', value: 'short' }]
+      }
+      return view
+    } }])
+    expect(result.html).toBe('<p>short</p>')
     expect(result.diagnostics).toEqual([])
   })
 
