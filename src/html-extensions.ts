@@ -174,6 +174,21 @@ function restore(r: Render, before: RenderCheckpoint): void {
   r.longDescriptions = before.longDescriptions
 }
 
+/** Renderers can branch on blockDepth. Fresh copies still have to fit the deepest possible expanded path. */
+function enterRenderer(r: Render, node: Node, level: number): () => void {
+  const active = r.activeExtensions ??= new Map<Node, Set<number>>()
+  const depths = active.get(node) ?? new Set<number>()
+  if (depths.has(level) || active.size >= MAX_TREE_DEPTH + SNIPPET_DEPTH * DEPTH_CAP) {
+    throw new Error('recursive extension content')
+  }
+  depths.add(level)
+  active.set(node, depths)
+  return () => {
+    depths.delete(level)
+    if (depths.size === 0) active.delete(node)
+  }
+}
+
 /**
  * The output of the renderer of `node` for the mode of the render, or null where none matches its name and version or
  * the renderer fails; a failure undoes what the call wrote and is reported as a loss on `claimed` or `node`.
@@ -185,12 +200,7 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
   const channel = r.settings.mode === 'static' ? renderer.buildTime : renderer.render
   if (channel === undefined) return null
   const before = checkpoint(r)
-  const active = r.activeExtensions ??= new Set()
-  // A renderer can return fresh copies of itself. Allow the authored tree plus every admitted inline copy.
-  if (active.has(node) || active.size >= MAX_TREE_DEPTH + SNIPPET_DEPTH * DEPTH_CAP) {
-    throw new Error('recursive extension content')
-  }
-  active.add(node)
+  const leave = enterRenderer(r, node, level)
   try {
     const output = channel(node, rendererHost(r, level, claimed !== undefined))
     checkOutput(output, renderer.trustedRaw === true)
@@ -204,6 +214,6 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
     r.failedExtension = claimed ?? node
     return null
   } finally {
-    active.delete(node)
+    leave()
   }
 }

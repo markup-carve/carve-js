@@ -107,6 +107,22 @@ describe('deep snippet copies (carve#8359)', () => {
     } } })
     expect(result.html).toBe(`<p>${'<span>'.repeat(1024)}X${'</span>'.repeat(1024)}</p>`)
     expect(result.diagnostics).toEqual([])
+    const blocks = renderWithDiagnostics(doc, { renderers: { [name]: { version: '1',
+      render: (node, host) => node.type === 'inline_extension'
+        ? host.blocks([{ type: 'paragraph', children: node.children }]) : host.blocks(node.children),
+    } } })
+    expect(blocks.html).toBe(`${'<p>'.repeat(513)}X${'</p>'.repeat(513)}`)
+    expect(blocks.diagnostics).toEqual([])
+  })
+
+  it('allows a block renderer to finish the same node at a different indentation depth', () => {
+    const name = 'test.indent'
+    const doc: DocumentNode = { type: 'document', astVersion: '3.0', extensions: [{ name, version: '1', required: false, slots: [] }],
+      children: [{ type: 'block_extension', name, version: '1', children: [], fallback: [] }] }
+    const result = renderWithDiagnostics(doc, { renderers: { [name]: { version: '1', render: (node, host) =>
+      host.blockDepth === 0 ? host.blocks([node], 1) : { type: 'text', value: 'nested' } } } })
+    expect(result.html).toBe('  nested')
+    expect(result.diagnostics).toEqual([])
   })
 
   it('locates a degraded copy in the transformed view', () => {

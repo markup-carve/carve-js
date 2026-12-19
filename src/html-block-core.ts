@@ -165,13 +165,13 @@ function sourceLevel(r: Render, node: HeadingNode): number | undefined {
 }
 
 /** C2-H-021: `h1` to `h6`, and above them a `div` that keeps the true level. `inSection`: the section carries the id. */
-export function headingHtml(r: Render, node: HeadingNode, inSection: boolean): string {
+export function headingHtml(r: Render, node: HeadingNode, inSection: boolean, inner?: string): string {
   const level = node.level
   const name = level <= MAX_HEADING_ELEMENT ? `h${level}` : 'div'
   const source = sourceLevel(r, node)
   // The heading of a section that carries no attribute of its own, which is the usual one.
   if (inSection && level <= MAX_HEADING_ELEMENT && source === undefined && isPlain(r, node)) {
-    return `<${name}>${inlineHtml(r, node.children)}</${name}>`
+    return `<${name}>${inner ?? inlineHtml(r, node.children)}</${name}>`
   }
   const element: Pair[] = level <= MAX_HEADING_ELEMENT ? [] : [['role', 'heading'], ['aria-level', String(level)]]
   const carriers = inSection ? [] : idCarriers(r, node)
@@ -179,7 +179,7 @@ export function headingHtml(r: Render, node: HeadingNode, inSection: boolean): s
   const structural = source === undefined ? [...element, ...carriers]
     : [...carriers, ['data-carve-source-level', String(source)] satisfies Pair, ...element]
   const parts: TagParts = { structural, id: inSection ? null : headingId(node) ?? null, alignStyle: true }
-  return `<${name}${tag(r, node, parts)}>${inlineHtml(r, node.children)}</${name}>`
+  return `<${name}${tag(r, node, parts)}>${inner ?? inlineHtml(r, node.children)}</${name}>`
 }
 
 const HTML_COMMENT = /<!--[\s\S]*?-->/g

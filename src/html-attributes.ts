@@ -26,7 +26,7 @@ export interface Render {
   /** The ids in use, each hyphen-led prefix of them, and the order of additions, so a failed renderer can undo its own. */
   usedIds: { ids: Set<string>, prefixes: Set<string>, log: [Set<string>, string][] }
   renderInlineExtension: (node: InlineExtensionNode) => ExtensionWriter
-  activeExtensions?: Set<Node>
+  activeExtensions?: Map<Node, Set<number>>
   failedExtension: BlockExtensionNode | InlineExtensionNode | null
   /** Writes blocks through the writer of their type: the dispatcher of html-blocks.ts, which the block families call back. */
   blockWriter: (r: Render, nodes: readonly Node[], level: number) => void

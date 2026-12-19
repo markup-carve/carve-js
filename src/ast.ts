@@ -421,7 +421,7 @@ function cloneObject(value: Record<string, unknown>): unknown {
   return copy
 }
 
-type ExpandedField = string | number | boolean | null | undefined | ExpandedRecord | ExpandedField[]
+type ExpandedField = string | number | boolean | null | undefined | object
 interface ExpandedRecord { [key: string]: ExpandedField }
 
 /** The view has only ordinary tree data. Every occurrence has its own copy, including repeated transform output. */

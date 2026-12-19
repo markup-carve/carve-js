@@ -8,7 +8,7 @@ import {
   prefixAttribute, type Render, urlListValue,
 } from './html-attributes.ts'
 import { pushReversed } from './arrays.ts'
-import { writeBlocks } from './html-block-core.ts'
+import { headingHtml, isSilenced, isTextParagraph, line, onlyComments, paragraphHtml, tag, writeBlocks } from './html-block-core.ts'
 import { inlineHtml } from './html-inline.ts'
 import { URL_LIST_ATTRIBUTES } from './render-tables.ts'
 
@@ -209,7 +209,7 @@ function writeAttributes(r: Render, element: string, pairs: readonly (readonly [
 }
 
 /** The core HTML of blocks at `depth`, every line as the core writes it there (a raw HTML line keeps its column). */
-export function blocksHtml(r: Render, nodes: readonly Node[], depth: number): string {
+function* blocksHtml(r: Render, nodes: readonly Node[], depth: number): Generator<ExtensionContent, string, string> {
   const previous = r.out
   const bidi = r.bidi
   const count = r.count
@@ -218,7 +218,7 @@ export function blocksHtml(r: Render, nodes: readonly Node[], depth: number): st
   try {
     for (const node of nodes) {
       r.out = ''
-      writeBlocks(r, [node], depth)
+      yield* writeContentBlock(r, node, depth)
       if (r.out === '') continue
       // carve-js#5637: no fixed indent cut; a raw HTML line is written at its own column (C2-H-134).
       html += (html === '' ? '' : '\n') + r.out.slice(1)
@@ -228,6 +228,23 @@ export function blocksHtml(r: Render, nodes: readonly Node[], depth: number): st
     r.out = previous
     r.bidi = bidi
     r.count = count
+  }
+}
+
+/** A renderer may put inline children in a block. Resume that leaf without opening a second inline writer. */
+function* writeContentBlock(r: Render, node: Node, depth: number): Generator<ExtensionContent, void, string> {
+  const start = r.longDescriptions.length
+  if (isTextParagraph(node)) {
+    if (onlyComments(node.children) || isSilenced(r, node)) return
+    line(r, depth, paragraphHtml(r, node, yield { content: node.children }))
+  } else if (node.type === 'heading') {
+    line(r, depth, headingHtml(r, node, false, yield { content: node.children }))
+  } else if (node.type === 'leaf_extension') {
+    const attrs = tag(r, node, { base: [`ext-${node.name}`] })
+    line(r, depth, `<div${attrs}>${yield { content: node.children }}</div>`)
+  } else return writeBlocks(r, [node], depth)
+  if (r.longDescriptions.length > start) {
+    for (const blocks of r.longDescriptions.splice(start)) writeBlocks(r, blocks, depth)
   }
 }
 
@@ -243,7 +260,7 @@ export function inlinesHtml(r: Render, nodes: readonly Inline[]): string {
 }
 
 function* writeContent(r: Render, item: ContentOutput): Generator<ExtensionContent, string, string> {
-  if (item.block) return blocksHtml(r, item.nodes, item.depth ?? 0)
+  if (item.block) return yield* blocksHtml(r, item.nodes, item.depth ?? 0)
   return yield { content: item.nodes.filter(isInline) }
 }
 
