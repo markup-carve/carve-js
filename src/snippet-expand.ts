@@ -428,7 +428,11 @@ function walkRange(pass: Pass, list: Node[], from: number, count: number): numbe
 
 function walkNode(pass: Pass, node: Node): void {
   pass.ancestors.push(node)
-  forEachSlot(node, (nodes) => { walkRange(pass, nodes as Node[], 0, nodes.length) }, undefined, pass.extensions)
+  forEachSlot(node, (nodes, step) => {
+    // C2-N-074: only the child's caption consumes the expansion budget.
+    if (step === 'caption' && node.type === 'include' && node.children !== undefined) return
+    walkRange(pass, nodes as Node[], 0, nodes.length)
+  }, undefined, pass.extensions)
   pass.ancestors.pop()
 }
 

@@ -490,15 +490,15 @@ function blockNode<N extends Node>(ctx: TreeContext, node: BlockNode, flow: numb
   return placeBlock(ctx, out, node)
 }
 
-/** C2-A-081: a caption holds one paragraph; the first bare `#` of its text is the number mark (C2-B-207). */
+/** C2-A-081: locate the number mark with positions, keeping snippet facts on the same context. */
 function captionNode(ctx: TreeContext, node: BlockNode, flow: number): CaptionNode {
-  // The mark is found in the source of the text, so the text is placed also where no position is asked for.
-  const placed = ctx.positions ? ctx : { ...ctx, positions: true }
-  const paragraph: ParagraphNode = noteLeaf(placed, { type: 'paragraph', children: leafChildren(placed, node, flow) })
+  const positions = ctx.positions
+  ctx.positions = true
+  const paragraph: ParagraphNode = noteLeaf(ctx, { type: 'paragraph', children: leafChildren(ctx, node, flow) })
+  ctx.positions = positions
   markCaptionNumber(ctx, paragraph.children)
   if (!ctx.positions) dropPositions(paragraph.children)
-  place(ctx, paragraph, node.spans![0]!, node.end)
-  const out: CaptionNode = { type: 'caption', children: [paragraph] }
+  const out: CaptionNode = { type: 'caption', children: [place(ctx, paragraph, node.spans![0]!, node.end)] }
   if (ctx.trace !== null) ctx.trace.blocks.set(out, node)
   return place(ctx, out, node.start, node.end)
 }

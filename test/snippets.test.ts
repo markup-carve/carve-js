@@ -380,3 +380,18 @@ describe('named snippets', () => {
       '<template data-carve-snippets>{$v}: 1</template>\n<p data-carve-snippet="1:block:$v" data-source-line="3">1</p>')
   })
 })
+
+describe('caption snippet expansion', () => {
+  const includes = ({ path }: { path: string }) => ({ id: path, text: path === 'c.crv' ? '{$s}: See </#A>.\n' : 'x\n' })
+  const source = '{{ c.crv }}\n\n# A\n\n{{ file.js @code:js }}\n^ Listing #: {{ $s }}\n'
+
+  it('expands a caption-only use in the included child exactly once (C2-N-074, CC-8320)', () => {
+    const html = withSnippetLimits({ snippetNodes: 3 }, () => render(source, { includes }))
+    expect(html).toContain('<figcaption>Listing 1: See <a href="#A">A</a>.</figcaption>')
+    expect(html).toBe(renderWithDiagnostics(source, { includes }).html)
+  })
+
+  it('keeps snippet facts for authored captions without positions', () => {
+    expect(render('{$s}: Text\n\n|= H |\n| x |\n^ {{ $s }}\n')).toContain('<caption>Text</caption>')
+  })
+})
