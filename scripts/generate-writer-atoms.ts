@@ -217,7 +217,8 @@ function characters(entries: string[]): string[] {
 }
 
 function nameShape({ name_shape: shape }: Sigil) {
-  return { ...shape, chars: characters(shape.chars ?? []), not_last: characters(shape.not_last) }
+  // Only these three inputs are shared by the writer's run and trimming predicates.
+  return { joiner: shape.joiner, chars: characters(shape.chars ?? []), not_last: characters(shape.not_last) }
 }
 
 function sigilTables(read: DataReader, catalog: WriterCatalog, positions: Positions): string[] {

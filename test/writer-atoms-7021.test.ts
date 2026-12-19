@@ -129,6 +129,18 @@ describe('C2-W-125 writer position data', () => {
     expect(generated).toBe(project('inline-sigils.json', data => data))
   })
 
+  it('compares only shared run boundaries when a sigil spells out optional defaults', () => {
+    const generated = project('inline-sigils.json', data => {
+      const copy = JSON.parse(data) as { sigils: { name: string, name_shape: { not_first?: string[], may_be_empty?: boolean } }[] }
+      for (const row of copy.sigils) {
+        if (row.name === 'tag') row.name_shape.not_first = []
+        if (row.name === 'mention') row.name_shape.may_be_empty = false
+      }
+      return JSON.stringify(copy)
+    })
+    expect(generated).toBe(project('inline-sigils.json', data => data))
+  })
+
   it('rejects missing and inactive parser replacements and disagreeing dash sources', () => {
     const change = (edit: 'missing' | 'inactive' | 'dash') => project('smart-punctuation.json', data => {
       const copy = JSON.parse(data) as { runs: { source: string, replaced: boolean }[], dashes: { source: string }[] }
