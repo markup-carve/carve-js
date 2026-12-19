@@ -1,5 +1,5 @@
 // Repair written groups, compare readback, and bound repeat attempts.
-import { OPEN_BRACE } from './write-tables.ts'
+import { CELL_PIPE, OPEN_BRACE } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { joinedValue, leadingTexts } from './write-check-openers.ts'
 import { beyondParserLevels, nodeLevels } from './ast-validate.ts'
@@ -574,12 +574,12 @@ function escapeTableCloser(w: Pick<Writer, 'escapes'>, check: Check,
   const paragraph = group.length === 1 && group[0]?.type === 'paragraph' ? group[0] : null
   if (paragraph === null || !parsed.children.some((node) => node.type === 'table') ||
     !paragraph.children.some((node) => 'value' in node && typeof node.value === 'string' &&
-      node.value.includes('\n') && node.value.includes('|'))) return false
+      node.value.includes('\n') && node.value.includes(CELL_PIPE))) return false
   const pending: Node[] = [...paragraph.children]
   while (pending.length > 0) {
     const node = pending.pop()!
     if (node.type === 'text') {
-      const at = node.value.lastIndexOf('|')
+      const at = node.value.lastIndexOf(CELL_PIPE)
       if (at >= 0 && !(w.escapes.get(node) ?? []).includes(at)) {
         check.escapes.push([node, at])
         return true

@@ -3,8 +3,9 @@
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import {
-  BRACKET_CLOSE_CODE, BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE, DASH_MARK, LABEL_CODE, MARK, OPEN_BRACE,
-  SHORTCUT_TAIL, isBareMark, isBracketMark,
+  BRACKET_CLOSE_CODE, BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE, CODE_LIKE, CODE_MARK, endsWithCodeRun, ESCAPE_MARK,
+  EXTENSION_MARK, LABEL_CODE, NAME_DOT, OPEN_BRACE, SHORTCUT_TAIL, isBareMark, isBracketMark, isExtensionNameChar,
+  isQuoteRetryNeighbor, isStraightQuote, startsComparison,
 } from './write-tables.ts'
 import { repairDashBoundary } from './write-check-stageb.ts'
 import { pushAll } from './arrays.ts'
@@ -26,7 +27,7 @@ import { changes, type Check } from './write-check-state.ts'
 import { changeForm, differingField, escapeAt, isEscaped, mark, sameValue } from './write-compare-values.ts'
 import {
   BRACKETED, CLOSING_MARKS, endsLineWithCr, escapeEnd, escapeInContent, escapeLineStart, hasOtherForm,
-  isExtensionNameChar, joinsNext, lastText, respell,
+  joinsNext, lastText, respell,
 } from './write-check-openers.ts'
 import { escapeOpener, openerShift, textsBelow } from './write-check-forest.ts'
 import {
@@ -395,7 +396,7 @@ export function stepOver(c: Check, es: readonly Node[], as: readonly Node[], at:
   const a = as[at.j]
   const spelled = writeInlines(c.w, [es[at.i]!], c.flags)
   // An escape in the node is one character of the text, so the two do not compare by length.
-  if (a?.type !== 'text' || spelled.includes('\\') || !a.value.startsWith(spelled, at.aj)) return false
+  if (a?.type !== 'text' || spelled.includes(ESCAPE_MARK) || !a.value.startsWith(spelled, at.aj)) return false
   at.aj += spelled.length
   if (at.aj === a.value.length) {
     at.j++
@@ -613,7 +614,7 @@ export function escapeInnerQuotes(c: Check, es: readonly Node[], i: number, from
  * decides nothing and keeps no backslash; the next round reads the quote again.
  */
 export function readsBackAsText(source: string, kind: string, prior: Node | undefined, next: TextNode): boolean {
-  if (prior?.type !== 'text' || (source !== '"' && source !== "'")) return false
+  if (prior?.type !== 'text' || !isStraightQuote(source)) return false
   const previous = prior.value.codePointAt(prior.value.length - 1)
   const following = next.value.codePointAt(0)
   if (previous === undefined || following === undefined || (previous >= 0xdc00 && previous < 0xe000)) return false
@@ -631,10 +632,10 @@ export function comparisonBehindQuote(prior: Node | undefined, before: Node | un
   const neighbor = prior?.type === 'text' ? prior.value.at(-1) : undefined
   return before?.type === 'smart_punctuation' &&
     (before.kind === 'right_single_quote' || before.kind === 'right_double_quote') &&
-    (neighbor === MARK.emphasis || neighbor === DASH_MARK) &&
+    isQuoteRetryNeighbor(neighbor) &&
     parsed.type === 'smart_punctuation' &&
     (parsed.kind === 'not_equal' || parsed.kind === 'less_than_or_equal' || parsed.kind === 'greater_than_or_equal') &&
-    '!<>'.includes(text.value[at] ?? '') && text.value[at + 1] === '='
+    startsComparison(text.value, at)
 }
 
 /**
@@ -662,7 +663,7 @@ export function escapeSmartSideAfterConstruct(c: Check, es: readonly Node[], i: 
   const before = c.escapes.length
   const changed = escapeSmartSide(c, textAt(es, i - 1), next)
   const prior = textAt(es, i - 1)
-  if (prior !== null && (prior.value.endsWith('"') || prior.value.endsWith("'")) &&
+  if (prior !== null && isStraightQuote(prior.value.at(-1)) &&
     [...c.constructs].some(([node, at]) => node === prior && at === prior.value.length - 1)) {
     for (const escape of c.escapes.slice(before)) c.behind.set(escape, prior)
   }
@@ -691,7 +692,7 @@ export function escapeSmartNeighbor(c: Check, next: TextNode, leftChanges: boole
 /** The bracket of the sigil opener `:name[` at the start of `next` while it is bare, or -1. */
 export function sigilBracket(c: Check, next: TextNode): number {
   const value = next.value
-  if (value[0] !== ':') return -1
+  if (value[0] !== EXTENSION_MARK) return -1
   let bracket = 1
   while (bracket < value.length && isExtensionNameChar(value.charCodeAt(bracket))) bracket++
   return bracket === 1 || value[bracket] !== BRACKET_OPEN || isEscaped(c, next, bracket) ? -1 : bracket
@@ -700,7 +701,7 @@ export function sigilBracket(c: Check, next: TextNode): number {
 /** C2-W-125, case seven: the second character of a comparison sign can take the escape without flipping a quote. */
 export function escapeComparison(c: Check, next: TextNode): boolean {
   const value = next.value
-  if (value.length < 2 || !'!<>'.includes(value[0]!) || value[1] !== '=') return false
+  if (value.length < 2 || !startsComparison(value, 0)) return false
   return escapeAt(c, next, 1)
 }
 
@@ -725,13 +726,13 @@ export function readsOn(node: Node, next: TextNode): boolean {
   if (node.attrs !== undefined) return false
   if (node.type === 'link' || node.type === 'image') return node.refForm === 'shortcut' && SHORTCUT_TAIL.test(next.value)
   if (node.type === 'mention' || node.type === 'tag') return continuesName(next.value)
-  return (node.type === 'code' || node.type === 'literal_inline' || node.type === 'math') && next.value.startsWith('`')
+  return endsWithCodeRun(node) && next.value.startsWith(CODE_MARK)
 }
 
 /** C2-I-092: a name character, a dot, a word character or a mark behind a name makes it longer or unformed. */
 function continuesName(value: string): boolean {
   const code = codePointAt(value, 0, value.length)
-  return code >= 0 && code < 128 && (CHARACTER_CLASSES[code]! & CLASS_MENTION) !== 0 || code === 0x2e ||
+  return code >= 0 && code < 128 && (CHARACTER_CLASSES[code]! & CLASS_MENTION) !== 0 || code === NAME_DOT ||
     isWordCharacter(code) || isMark(code)
 }
 
@@ -788,7 +789,7 @@ export function matchNode(c: Check, e: Node, es: readonly Node[], as: readonly N
   c.cut ||= outer
   at.i++
   at.j++
-  return VERBATIM.has(e.type) && differingField(c, e, a) !== null ? stepOverAbsorbed(c, e, es, as, a, at) : true
+  return CODE_LIKE.has(e.type) && differingField(c, e, a) !== null ? stepOverAbsorbed(c, e, es, as, a, at) : true
 }
 
 /** Whether the parse node `a` spans other bytes than the spelling of `e` it was read from, on one line. */
@@ -797,4 +798,3 @@ export function extentDiffers(c: Check, e: Node, a: Node): boolean {
   const own = spelling(c, [e])
   return pos !== undefined && !own.includes('\n') && pos.endOffset - pos.startOffset !== utf8Length(own)
 }
-export const VERBATIM: ReadonlySet<string> = new Set(['code', 'literal_inline', 'math', 'raw_inline'])

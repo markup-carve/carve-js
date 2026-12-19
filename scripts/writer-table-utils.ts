@@ -9,3 +9,7 @@ export function named<T extends { name: string }>(rows: readonly T[], name: stri
 export function literal(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replaceAll('-', '\\x2d')
 }
+
+export function constants(values: Record<string, string | number>): string[] {
+  return Object.entries(values).map(([name, value]) => `export const ${name} = ${JSON.stringify(value)}`)
+}

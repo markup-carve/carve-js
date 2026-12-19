@@ -1,8 +1,8 @@
 // The block nodes as Carve source: the layout of C2-W-017 to C2-W-034 and the canonical forms of
 // C2-W-035 to C2-W-060. A block writes its lines behind `prefix`, the prefix of its containers.
 import {
-  BRACKET_CLOSE, CODE_FENCE_CODE, CODE_FENCE_MARK, CODE_MIN, COLON_MARK, COMMENT_CODE, COMMENT_MARK, COMMENT_MIN, DIV_MIN, DIV_PREFIX,
-  FRONTMATTER_CLOSE, FRONTMATTER_OPEN,
+  BRACKET_CLOSE, CODE_FENCE_CODE, CODE_FENCE_MARK, CODE_MARK, CODE_MIN, COLON_MARK, COMMENT_CODE, COMMENT_MARK, COMMENT_MIN,
+  DIV_MIN, DIV_PREFIX, FRONTMATTER_CLOSE, FRONTMATTER_OPEN,
 } from './write-tables.ts'
 import { plainText } from './ast-text.ts'
 import {
@@ -116,7 +116,7 @@ export function codeTitle(w: RepairWriter, node: CodeBlockNode): string | null {
  * no fence (C2-B-118). A parse never gives one; for a supplied tree it is left out and reported.
  */
 export function spellableInfo(w: RepairWriter, node: CodeBlockNode, field: string, value: string | null): string | null {
-  if (value === null || !value.includes('`')) return value
+  if (value === null || !value.includes(CODE_MARK)) return value
   lose(w, node, field)
   return null
 }

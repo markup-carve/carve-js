@@ -1,6 +1,6 @@
 import {
-  BARE_DIV_LINE, BRACKET_CLOSE, BRACKET_OPEN, DESTINATION_ESCAPES, ESCAPE_MARK, FRONTMATTER_OPEN, HEADING_MAX, LABEL_MARK,
-  ORDERED_DOT, UPPER_DOT_GAP, isBracketMark,
+  BARE_DIV_LINE, BRACKET_CLOSE, BRACKET_OPEN, CODE_MARK, DESTINATION_ESCAPES, ESCAPE_MARK, FRONTMATTER_OPEN, HEADING_MARK,
+  DEFINITION_PADDING, HEADING_MAX, ORDERED_DOT, UPPER_DOT_GAP, isBracketMark,
 } from './write-tables.ts'
 import { frontmatter } from './write-block-fenced.ts'
 // The block nodes as Carve source: the layout of C2-W-017 to C2-W-034 and the canonical forms of
@@ -115,7 +115,7 @@ function heading(w: Writer, node: HeadingNode, prefix: string, flags: number): v
     lose(w, node, 'level')
     level = HEADING_MAX
   }
-  textLeaf(w, node, prefix, flags, `${'='.repeat(level)} `, ' '.repeat(level + 1))
+  textLeaf(w, node, prefix, flags, `${HEADING_MARK.repeat(level)} `, ' '.repeat(level + 1))
 }
 
 /** C2-W-058: an include directive in the spelling the renderer shows too (C2-H-171). */
@@ -215,9 +215,9 @@ function escapeLabelBackticks(w: Pick<Writer, 'escapes'>, nodes: readonly Node[]
     const next = nodes[at + 1]
     if (text.type !== 'text' || (next?.type !== 'code' && next?.type !== 'raw_inline')) continue
     const end = text.value.length
-    if (end === 0 || text.value[end - 1] !== '`') continue
+    if (end === 0 || text.value[end - 1] !== CODE_MARK) continue
     let start = end - 1
-    while (start > 0 && text.value[start - 1] === '`') start--
+    while (start > 0 && text.value[start - 1] === CODE_MARK) start--
     const escapes = new Set(w.escapes.get(text) ?? [])
     for (let offset = start; offset < end; offset++) escapes.add(offset)
     w.escapes.set(text, [...escapes].sort((a, b) => a - b))
@@ -336,7 +336,7 @@ function linkDefinition(w: Writer, node: LinkReferenceDefinitionNode, prefix: st
   const title = authored === undefined ? '' : ` ${quoted(authored)}`
   // C2-W-022: a definition with no destination ends at its colon.
   // C2-I-078: a label that starts with a caret opens a footnote definition; the space folds away.
-  const label = `${node.key.startsWith(LABEL_MARK) ? ' ' : ''}${labelText(node.key)}`
+  const label = `${DEFINITION_PADDING.test(node.key) ? ' ' : ''}${labelText(node.key)}`
   emit(w, prefix, `[${label}]:${href === '' && title === '' ? '' : ' '}${href}${title}`)
 }
 

@@ -1,5 +1,5 @@
 // Remove redundant writer backslashes with bounded readback rounds.
-import { OPEN_BRACE } from './write-tables.ts'
+import { ESCAPE_MARK, OPEN_BRACE, isStraightQuote } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import type { Node, TextNode } from './ast.ts'
 import { utf8Length } from './positions.ts'
@@ -25,9 +25,9 @@ function reportedBraceEscape(w: Pick<Writer, 'reportedBraceKinds'>, source: stri
 function pruneCandidates(w: Writer, source: string, protectedStars: ReadonlySet<number>): number[] {
   const found: number[] = []
   const scan: PruneScan = { scanned: 0, byte: 0, stars: null, others: null, found: new Map() }
-  for (let at = source.indexOf('\\'); at >= 0; at = source.indexOf('\\', at + 1)) {
+  for (let at = source.indexOf(ESCAPE_MARK); at >= 0; at = source.indexOf(ESCAPE_MARK, at + 1)) {
     // C2-W-125, case two: a backslash directly behind a quote mark is the escape of the neighbor that decides its direction.
-    if (!protectedStars.has(at) && !reportedBraceEscape(w, source, at) && source[at - 1] !== '"' && source[at - 1] !== "'" &&
+    if (!protectedStars.has(at) && !reportedBraceEscape(w, source, at) && !isStraightQuote(source[at - 1]) &&
       prunableOpener(w, source, at, scan)) found.push(at)
   }
   return found
@@ -156,7 +156,7 @@ export function pruneGroupEscapes(w: Writer, group: readonly Node[], first: bool
   const batch = pruneBatch(w, group, original, protectedStars)
   let { source, kept } = batch
   protectedStars = shiftedPositions(protectedStars, batch.removed)
-  let at = source.indexOf('\\')
+  let at = source.indexOf(ESCAPE_MARK)
   // A pruned backslash at `at` leaves the source before `at` as it was, so the scan goes on from there.
   const scan: PruneScan = { scanned: 0, byte: 0, stars: null, others: null, found: new Map() }
   while (at >= 0) {
@@ -168,7 +168,7 @@ export function pruneGroupEscapes(w: Writer, group: readonly Node[], first: bool
     }
     // C2-W-125, case two: a backslash directly behind a quote mark is the escape of the neighbor that decides its direction.
     if (!kept.has(at) && !protectedStars.has(at) && !reportedBraceEscape(w, source, at) &&
-      source[at - 1] !== '"' && source[at - 1] !== "'" &&
+      !isStraightQuote(source[at - 1]) &&
       prunableOpener(w, source, at, scan)) {
       const candidate = source.slice(0, at) + source.slice(at + 1)
       const parsed = parseChunk(w, candidate)
@@ -181,11 +181,11 @@ export function pruneGroupEscapes(w: Writer, group: readonly Node[], first: bool
         const pruned = at
         kept = new Set([...kept].map((offset) => (offset > pruned ? offset - 1 : offset)))
         protectedStars = shiftedPositions(protectedStars, [pruned])
-        at = source.indexOf('\\', at)
+        at = source.indexOf(ESCAPE_MARK, at)
         continue
       }
     }
-    at = source.indexOf('\\', at + 1)
+    at = source.indexOf(ESCAPE_MARK, at + 1)
   }
   w.lines = source.slice(first ? 0 : 1, -1).split('\n')
   if (!sameLines(w.lines, written)) w.prunedFrom.set(w.lines.join('\n'), { group: [...group], written })
@@ -288,7 +288,7 @@ function prunedMarks(marked: string, mark: string, pruned: string): number[] | n
   const cursor = { at: 0, to: 0, marks: 0 }
   while (cursor.at < marked.length) {
     const char = marked[cursor.at]
-    if (char === '\\' || char === mark) {
+    if (char === ESCAPE_MARK || char === mark) {
       if (!dropRun(marked, mark, pruned, cursor, dropped)) return null
     } else {
       if (char !== pruned[cursor.to]) return null
@@ -304,9 +304,9 @@ function dropRun(marked: string, mark: string, pruned: string, cursor: { at: num
   dropped: number[]): boolean {
   const first = cursor.marks
   let end = cursor.at
-  for (; end < marked.length && (marked[end] === '\\' || marked[end] === mark); end++) if (marked[end] === mark) cursor.marks++
+  for (; end < marked.length && (marked[end] === ESCAPE_MARK || marked[end] === mark); end++) if (marked[end] === mark) cursor.marks++
   let kept = 0
-  while (pruned[cursor.to + kept] === '\\') kept++
+  while (pruned[cursor.to + kept] === ESCAPE_MARK) kept++
   const gone = end - cursor.at - kept
   if (gone < 0 || gone > cursor.marks - first) return false
   for (let index = first; index < first + gone; index++) dropped.push(index)

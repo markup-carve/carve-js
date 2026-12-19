@@ -4,7 +4,8 @@
 // decision is left to the repair of write.ts.
 import {
   BLOCK_BRACED_MARKS, BRACE_CLOSE, BRACE_OPEN, BRACKET_OPEN_CODE, CAPTION_CODE, COLON_CODE, COMMENT_CODE, COMMENT_MIN, DIV_MIN,
-  DOT_CODE, LINE_TRIGGERS, ORDERED_DIGITS, STAR_CODE, isHeadingCode, isOrderedCode, isRepeatedLineCode, isSpacedLineCode,
+  DOT_CODE, IMAGE_CODE, LINE_TRIGGERS, MATH_CODE, ORDERED_DIGITS, STAR_CODE, isHeadingCode, isOrderedCode, isRepeatedLineCode,
+  isSpacedLineCode,
 } from './write-tables.ts'
 import { definitionShape, type LeafPlace, lineEscape, UNDECIDED } from './write-plan-lines.ts'
 import {
@@ -23,7 +24,7 @@ import { LINE_START } from './write-plan.ts'
  */
 export function opensFirst(leaf: Leaf, at: number): boolean {
   const before = code(leaf, at - 1)
-  return leaf.openDepth === 0 && before !== 33 && before !== 36
+  return leaf.openDepth === 0 && before !== IMAGE_CODE && before !== MATH_CODE
 }
 
 /** The run of `value` at `at` and its length. */

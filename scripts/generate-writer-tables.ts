@@ -2,6 +2,8 @@
 //   node scripts/generate-writer-tables.ts
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { atomTables, readPositions } from './generate-writer-atoms.ts'
+import { smartTables } from './generate-writer-smart.ts'
 import { blockTables } from './generate-writer-blocks.ts'
 import { bracketTables } from './generate-writer-brackets.ts'
 import { delimiterTables, readAttributes } from './generate-writer-delimiters.ts'
@@ -128,6 +130,7 @@ export class WriterCatalog {
 /** The bounded entry table and compatibility exports for the pinned table checks. */
 export function generateWriterTables(read: DataReader): string {
   const catalog = new WriterCatalog(read)
+  const positions = readPositions(read)
   const contexts = catalog.contexts
   // C2-B-133: a line comment also opens after whitespace inside a line.
   const inline = firstCodes(contexts, (context) => context.group !== 'block' || context.positions.includes('after_whitespace'))
@@ -143,7 +146,10 @@ export function generateWriterTables(read: DataReader): string {
   inline[attrs.block.closer.charCodeAt(0)] = 1
   const ordered = catalog.kind('ordered_delimiter').predicates.map((entry) => entry.opener).join('')
   return [
-    ...HEADER,
+    '// Generated from the writer escape catalog, writer-repairs.json and parser data',
+    '// by scripts/generate-writer-tables.ts. Do not edit.',
+    '',
+    "import { CHARACTER_CLASSES, CLASS_EXTENSION_FIRST, CLASS_EXTENSION_REST } from './inline-tables.ts'",
     "import { isBoundarySpace, isWordCharacter } from './unicode.ts'",
     "import type { Node } from './ast.ts'",
     "import { OPENER_KINDS_A } from './write-opener-tables-a.ts'",
@@ -162,9 +168,11 @@ export function generateWriterTables(read: DataReader): string {
     `export const BRACED_CLOSER_MARKS = ${JSON.stringify(marks.join(''))}`,
     `export const ORDERED_DELIMITERS = ${JSON.stringify(ordered)}`,
     '',
-    ...bracketTables(read, catalog, inline),
-    ...delimiterTables(read, catalog, attrs, marks.join('')),
+    ...bracketTables(read, catalog, inline, positions.spelling),
+    ...delimiterTables(read, catalog, attrs, marks.join(''), positions),
     ...blockTables(read, catalog),
+    ...atomTables(read, catalog, positions),
+    ...smartTables(read, catalog, positions),
     '/** Parser-linked opener predicates, with escape placement, from the pinned specification. */',
     'export const OPENER_KINDS = [...OPENER_KINDS_A, ...OPENER_KINDS_B]',
     '',

@@ -3,9 +3,13 @@
 // to the resolver of its context. A resolver returns bare, an escape, or no decision; a leaf with no
 // decision is left to the repair of write.ts.
 import {
-  AFTER_CODE_MARKS, ATTR_EQUALS, BLOCK_BRACED_MARKS, BRACED_CLOSER_MARKS, BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE, BRACKET_CLOSE_CODE,
-  BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE, COMMENT_CODE, COMMENT_MARK, EDITORIAL_CODE, IMAGE_CODE, IMAGE_PREFIX, LABEL_MARK, MARK,
-  NOTE_PREFIX, OPEN_BRACE, TAIL_OPEN,
+  AFTER_CODE_MARKS, AFTER_EQUAL, AFTER_IMAGE_SIGIL, ANGLE_OPEN, ATTR_EQUALS, BEFORE_GREATER, BLOCK_BRACED_MARKS,
+  BRACED_CLOSER_MARKS, BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE, BRACKET_CLOSE_CODE, BRACKET_OPEN, BRACKET_OPEN_CODE, CELL_PIPE,
+  CLOSE_BRACE, CODE_MARK, CODE_UNIT, COMMENT_CODE, COMMENT_MARK, COMPARISON_NEIGHBORS, COMPARISON_STARTS, DASH_MARK, DASH_OFFSET,
+  DASH_START, DOUBLE_QUOTE, EDITORIAL_CODE, ELLIPSIS_CODE, ELLIPSIS_MARK, EQUAL_CODE, EQUAL_MARK, ESCAPE_CODE, ESCAPE_MARK,
+  EXTENSION_MARK, GREATER_CODE, GREATER_MARK, HYPHEN_CODE, IMAGE_CODE, IMAGE_PREFIX, LABEL_MARK, LESS_CODE, MARK, MATH_PREFIX,
+  MENTION_MARK, NOTE_PREFIX, OPEN_BRACE, PLUS_CODE, PLUS_MARK, SINGLE_QUOTE, TAG_MARK, TAIL_OPEN, TRADEMARK_FIRST, TRADEMARK_SECOND,
+  blocksExtension, isUseUnit,
 } from './write-tables.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { ARROW_MAX_BARS, BRACED_MARKS } from './inline-tables.ts'
@@ -30,7 +34,7 @@ export const LF = 10
 export const SPACE = 32
 export const TAB = 9
 export const CR = 13
-export const BACKSLASH = 92
+export const BACKSLASH = ESCAPE_CODE
 
 export type Resolver = (leaf: Leaf, at: number, escaped: Uint8Array) => void
 
@@ -58,10 +62,12 @@ export function undecidedIf(condition: boolean, leaf: Leaf, why: string): void {
 /** C2-W-099: a run of hyphens of text takes a backslash before every second hyphen. */
 export function hyphen(leaf: Leaf, at: number, escaped: Uint8Array): void {
   // C2-W-125 six: the backslash behind a name makes a lone hyphen text; a run behind it is left to the repair.
-  if (escaped[at] !== 0 && startsName(leaf, atomStart(leaf, at - 1))) return undecidedIf(code(leaf, at + 1) === 45, leaf, 'hyphen run')
-  if (code(leaf, at - 1) === 45) return undecidedIf(leaf.kinds[at - 1] !== TEXT, leaf, 'hyphen neighbor')
+  if (escaped[at] !== 0 && startsName(leaf, atomStart(leaf, at - 1))) {
+    return undecidedIf(code(leaf, at + 1) === HYPHEN_CODE, leaf, 'hyphen run')
+  }
+  if (code(leaf, at - 1) === HYPHEN_CODE) return undecidedIf(leaf.kinds[at - 1] !== TEXT, leaf, 'hyphen neighbor')
   let end = at
-  while (code(leaf, end) === 45) {
+  while (code(leaf, end) === HYPHEN_CODE) {
     if (leaf.kinds[end] !== TEXT || isLiteral(leaf, end, escaped)) return undecide(leaf, 'hyphen run')
     end++
   }
@@ -69,10 +75,12 @@ export function hyphen(leaf: Leaf, at: number, escaped: Uint8Array): void {
   const after = code(leaf, end)
   // C2-I-115, C2-I-117: an arrow, a braced mark or `+-` that the run could make with its neighbors.
   // C2-I-057: `-}` closes only while a `{-` is open, so with none before the run it is text.
-  const closer = after === BRACE_CLOSE && firstOpen(leaf, 45) < at
-  if (before === 43) return plusHyphen(leaf, at, end, closer, escaped)
-  if (end - at > 1 && (before === BRACE_OPEN || before === 60 || closer || after === 62)) return undecide(leaf, 'hyphen neighbor')
-  for (let unit = at + 1; unit < end; unit += 2) escaped[unit] = 1
+  const closer = after === BRACE_CLOSE && firstOpen(leaf, HYPHEN_CODE) < at
+  if (before === PLUS_CODE) return plusHyphen(leaf, at, end, closer, escaped)
+  if (end - at > 1 && (before === BRACE_OPEN || before === LESS_CODE || closer || after === GREATER_CODE)) {
+    return undecide(leaf, 'hyphen neighbor')
+  }
+  for (let unit = at + DASH_OFFSET; unit < end; unit += DASH_START.length) escaped[unit] = 1
 }
 
 export function plusHyphen(leaf: Leaf, at: number, end: number, closer: boolean, escaped: Uint8Array): void {
@@ -98,9 +106,9 @@ export function firstOpen(leaf: Leaf, value: number): number {
  * backslash. A neighbor of another kind, or a brace that may make the `+` a mark, is left to the repair.
  */
 export function plusMinus(leaf: Leaf, at: number, end: number): boolean {
-  if (end - at !== 1 || leaf.kinds[at - 1] !== TEXT || code(leaf, end) === 43) return false
+  if (end - at !== 1 || leaf.kinds[at - 1] !== TEXT || code(leaf, end) === PLUS_CODE) return false
   const outer = code(leaf, at - 2)
-  return outer < 0 || (leaf.kinds[at - 2] === TEXT && outer !== 43 && outer !== 45 && outer !== BRACE_OPEN)
+  return outer < 0 || (leaf.kinds[at - 2] === TEXT && outer !== PLUS_CODE && outer !== HYPHEN_CODE && outer !== BRACE_OPEN)
 }
 
 /** C2-W-095: a straight quote of text would read as a smart quote. */
@@ -110,7 +118,7 @@ export function quote(leaf: Leaf, at: number, escaped: Uint8Array): void {
 }
 
 export function dots(leaf: Leaf, at: number): void {
-  undecidedIf(code(leaf, at + 1) === 46 && code(leaf, at + 2) === 46, leaf, 'dot run')
+  undecidedIf(code(leaf, at + 1) === ELLIPSIS_CODE && code(leaf, at + 2) === ELLIPSIS_CODE, leaf, 'dot run')
 }
 
 /** C2-I-026: a braced comment counts as nothing for the sigil boundary, so the character before it decides. */
@@ -159,7 +167,7 @@ export function colon(leaf: Leaf, at: number, escaped: Uint8Array): void {
     return
   }
   if (before >= 0 && isWordCharacter(before)) return
-  const name = colonName(leaf, at, before !== 58 || escaped[at - 1] === 1)
+  const name = colonName(leaf, at, !blocksExtension(before) || escaped[at - 1] === 1)
   if (name === UNKNOWN) undecide(leaf, 'symbol')
   else if (name === NAME) escaped[at] = 1
 }
@@ -319,10 +327,6 @@ export function opensSnippetUse(leaf: Leaf, at: number, escaped: Uint8Array): bo
   return snippetUseEnd(text, 0, text.length) === text.length
 }
 
-export function isUseUnit(value: number): boolean {
-  return value === 32 || value === 36 || value === 45 || value === 95 || (value < 128 && isWordCharacter(value))
-}
-
 /** The last `}` of the leaf behind the ASCII mark `value`, or -1; found once per leaf for every mark. */
 export function lastClose(leaf: Leaf, value: number): number {
   if (leaf.closes === null) {
@@ -353,8 +357,8 @@ export function runBefore(leaf: Leaf, at: number, escaped: Uint8Array, chars: st
 
 /** C2-I-115: a `=` behind a bare `=` is in that run; where `>` or `<` is near, the run may be an arrow, so the repair decides. */
 export function takenFromEquals(leaf: Leaf, at: number, escaped: Uint8Array): boolean {
-  if (code(leaf, at) !== 61 || !runBefore(leaf, at, escaped, '=')) return false
-  return code(leaf, at + 1) === 62 || code(leaf, at - 2) === 60
+  if (code(leaf, at) !== EQUAL_CODE || !runBefore(leaf, at, escaped, EQUAL_MARK)) return false
+  return code(leaf, at + 1) === GREATER_CODE || code(leaf, at - 2) === LESS_CODE
 }
 
 /**
@@ -365,8 +369,6 @@ export function comparisonNeighbor(leaf: Leaf, at: number): boolean {
   return COMPARISON_NEIGHBORS.includes(String.fromCharCode(code(leaf, at - 1))) ||
     COMPARISON_NEIGHBORS.includes(String.fromCharCode(code(leaf, at + 2)))
 }
-
-const COMPARISON_NEIGHBORS = '<>=!'
 
 /**
  * C2-I-115, C2-I-117: a replaced run that starts at the text sign `at` (the sign and one of `seconds`, and `==>`)
@@ -381,11 +383,11 @@ export function signRun(seconds: string, inside: string, comparison = false): Re
     if (comparison && comparisonNeighbor(leaf, at)) return undecide(leaf, why)
     const taken = runBefore(leaf, at, escaped, inside) || takenFromEquals(leaf, at, escaped)
     if (taken || leaf.kinds[at + 1] !== TEXT) return undecide(leaf, why)
-    if (code(leaf, at) !== 61) {
+    if (code(leaf, at) !== EQUAL_CODE) {
       escaped[at] = 1
       return
     }
-    if (code(leaf, at + 1) === 61 && code(leaf, at + 2) === 62) {
+    if (code(leaf, at + 1) === EQUAL_CODE && code(leaf, at + 2) === GREATER_CODE) {
       if (leaf.kinds[at + 2] === TEXT) escaped[at] = 1
       else undecide(leaf, why)
     }
@@ -434,7 +436,7 @@ export function gluedSigil(leaf: Leaf, at: number, escaped: Uint8Array, opens: (
  * opens there, so a sigil glued to it opens none either.
  */
 export function plannedTick(leaf: Leaf, at: number): boolean {
-  if (code(leaf, at) !== 96 || leaf.kinds[at] !== TEXT || leaf.kinds[at - 1] === ESCAPE) return false
+  if (code(leaf, at) !== CODE_UNIT || leaf.kinds[at] !== TEXT || leaf.kinds[at - 1] === ESCAPE) return false
   leaf.ticks ??= tickPlan(leaf)
   return leaf.ticks[at] === TICK_BARE || leaf.ticks[at] === TICK_ESCAPED
 }
@@ -461,8 +463,8 @@ export function caret(leaf: Leaf, at: number, escaped: Uint8Array): void {
 export function angle(leaf: Leaf, at: number, escaped: Uint8Array): void {
   if (isLiteral(leaf, at, escaped)) return
   const next = code(leaf, at + 1)
-  if (next === 61 && leaf.kinds[at + 1] !== TEXT) return undecide(leaf, 'angle')
-  const run = next === 61 ? equalsRunAfter(leaf, at) : 0
+  if (next === EQUAL_CODE && leaf.kinds[at + 1] !== TEXT) return undecide(leaf, 'angle')
+  const run = next === EQUAL_CODE ? equalsRunAfter(leaf, at) : 0
   // C2-I-115, C2-I-117: an arrow or the sign `<=` takes the backslash on `<`; a longer run of `=` is text, and so is
   // `<=` beside another sign, `<=>` included.
   if (run > 0 && run <= ARROW_MAX_BARS) {
@@ -477,7 +479,7 @@ export function angle(leaf: Leaf, at: number, escaped: Uint8Array): void {
 /** The length of the run of text `=` behind `at`. */
 function equalsRunAfter(leaf: Leaf, at: number): number {
   let end = at + 1
-  while (code(leaf, end) === 61 && leaf.kinds[end] === TEXT) end++
+  while (code(leaf, end) === EQUAL_CODE && leaf.kinds[end] === TEXT) end++
   return end - at - 1
 }
 
@@ -513,7 +515,7 @@ export function percentBehindText(leaf: Leaf, at: number, before: number, escape
 /** C2-I-069, C2-I-072: a `(` glued to a shortcut reference takes its brackets for a link tail, closed or not. */
 export function parenthesis(leaf: Leaf, at: number, escaped: Uint8Array): void {
   if (behindShortcut(leaf, at)) escaped[at] = 1
-  else undecidedIf(nextIs(leaf, at, 't') && code(leaf, at + 2) === 109, leaf, 'trademark')
+  else undecidedIf(nextIs(leaf, at, TRADEMARK_FIRST) && code(leaf, at + 2) === TRADEMARK_SECOND, leaf, 'trademark')
 }
 
 export function behindShortcut(leaf: Leaf, at: number): boolean {
@@ -524,41 +526,41 @@ export function behindShortcut(leaf: Leaf, at: number): boolean {
 
 export const RESOLVERS: Readonly<Record<string, Resolver>> = {
   [IMAGE_PREFIX]: (leaf, at, escaped) => {
-    if (nextIs(leaf, at, '=') && ((leaf.kinds[at - 1] !== TEXT && at > 0) || comparisonNeighbor(leaf, at))) undecide(leaf, 'sigil !')
-    else if (nextIs(leaf, at, '=') && leaf.kinds[at + 1] === TEXT && !isLiteral(leaf, at, escaped)) escaped[at] = 1
+    if (nextIs(leaf, at, EQUAL_MARK) && ((leaf.kinds[at - 1] !== TEXT && at > 0) || comparisonNeighbor(leaf, at))) undecide(leaf, 'sigil !')
+    else if (nextIs(leaf, at, EQUAL_MARK) && leaf.kinds[at + 1] === TEXT && !isLiteral(leaf, at, escaped)) escaped[at] = 1
     else if (treeBracket(leaf, at + 1) && !opensLink(leaf, at + 1)) undecide(leaf, 'sigil !')
-    else gluedSigil(leaf, at, escaped, (l, unit) => opensLink(l, unit) || opensCode(l, unit), '`=')
+    else gluedSigil(leaf, at, escaped, (l, unit) => opensLink(l, unit) || opensCode(l, unit), AFTER_IMAGE_SIGIL)
   },
-  '"': quote,
-  '#': (leaf, at, escaped) => { if (!isLiteral(leaf, at, escaped)) sigil(leaf, at, escaped) },
-  '$': (leaf, at, escaped) => gluedSigil(leaf, at, escaped, opensCode, '$'),
+  [DOUBLE_QUOTE]: quote,
+  [TAG_MARK]: (leaf, at, escaped) => { if (!isLiteral(leaf, at, escaped)) sigil(leaf, at, escaped) },
+  [MATH_PREFIX]: (leaf, at, escaped) => gluedSigil(leaf, at, escaped, opensCode, MATH_PREFIX),
   [COMMENT_MARK]: percent,
-  '\'': quote,
+  [SINGLE_QUOTE]: quote,
   [TAIL_OPEN]: parenthesis,
   [MARK.strong]: () => undefined,
-  '+': signRun('-', ''),
+  [PLUS_MARK]: signRun(DASH_MARK, ''),
   [MARK.subscript]: () => undefined,
-  '-': hyphen,
-  '.': (leaf, at, escaped) => { if (!isLiteral(leaf, at, escaped)) dots(leaf, at) },
+  [DASH_MARK]: hyphen,
+  [ELLIPSIS_MARK]: (leaf, at, escaped) => { if (!isLiteral(leaf, at, escaped)) dots(leaf, at) },
   [MARK.emphasis]: () => undefined,
-  ':': (leaf, at, escaped) => { if (!isLiteral(leaf, at, escaped)) colon(leaf, at, escaped) },
-  '<': angle,
-  '=': signRun('=>', '!<>'),
-  '>': signRun('=', '-=<', true),
-  '@': (leaf, at, escaped) => { if (!isLiteral(leaf, at, escaped)) sigil(leaf, at, escaped) },
+  [EXTENSION_MARK]: (leaf, at, escaped) => { if (!isLiteral(leaf, at, escaped)) colon(leaf, at, escaped) },
+  [ANGLE_OPEN]: angle,
+  [EQUAL_MARK]: signRun(AFTER_EQUAL, COMPARISON_STARTS),
+  [GREATER_MARK]: signRun(EQUAL_MARK, BEFORE_GREATER, true),
+  [MENTION_MARK]: (leaf, at, escaped) => { if (!isLiteral(leaf, at, escaped)) sigil(leaf, at, escaped) },
   [BRACKET_OPEN]: bracket,
   // C2-W-097: a backslash the writer leaves single before punctuation stands in what it takes for a quoted brace
   // value (C2-I-033); an escape of the plan may have undone that quote.
-  '\\': (leaf, at) => {
+  [ESCAPE_MARK]: (leaf, at) => {
     const next = code(leaf, at + 1)
     undecidedIf(leaf.kinds[at - 1] !== ESCAPE && (next === 32 || isAsciiPunctuation(next)), leaf, 'backslash')
   },
   [BRACKET_CLOSE]: () => undefined,
   [NOTE_PREFIX]: caret,
   [MARK.underline]: () => undefined,
-  '`': backtick,
+  [CODE_MARK]: backtick,
   [OPEN_BRACE]: brace,
-  '|': () => undefined,
+  [CELL_PIPE]: () => undefined,
   [CLOSE_BRACE]: closingBrace,
   [MARK.strike]: () => undefined,
 }
@@ -580,14 +582,14 @@ export function tickPlan(leaf: Leaf): Uint8Array {
   const later = new Set<number>()
   let end = codes.length
   while (end > 0) {
-    if (codes[end - 1] !== 96) {
+    if (codes[end - 1] !== CODE_UNIT) {
       // C2-B-138: no code span reaches across a comment-only line, so the runs behind it close none before it.
       if (startsCommentLine(leaf, end - 1)) later.clear()
       end--
       continue
     }
     let start = end - 1
-    while (start > 0 && codes[start - 1] === 96) start--
+    while (start > 0 && codes[start - 1] === CODE_UNIT) start--
     tickRun(leaf, ticks, start, end, later)
     end = start
   }

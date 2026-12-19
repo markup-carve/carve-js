@@ -4,8 +4,9 @@
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import {
-  ACROSS_OPENERS, BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OR_INVALID, CHAIN_OPENERS, CROSSING_ATOMS, LABEL_MARK, DASH_MARK, NOTE_OPEN,
-  NOTE_PREFIX, OPEN_BRACE, canCloseBare, canOpenBare, isBracketMark, isBracketPrefix,
+  ACROSS_OPENERS, BRACED_DASH_OFFSET, BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OR_INVALID, CHAIN_OPENERS, CODE_MARK, CROSSING_ATOMS,
+  DASH_MARK, DASH_OFFSET, CODE_END_TYPES, ESCAPE_MARK, LABEL_MARK, NOTE_OPEN, NOTE_PREFIX, OPEN_BRACE, canCloseBare, canOpenBare,
+  isBracketMark, isBracketPrefix,
 } from './write-tables.ts'
 import {
   childNodes,
@@ -321,7 +322,7 @@ export function openerShift(a: Node): number {
   if (a.type !== 'smart_punctuation') return 0
   const source = a.source
   // The second hyphen, also of the braced en dash `{--}` (C2-I-043).
-  return source.startsWith(OPEN_BRACE + DASH_MARK) ? 2 : source.startsWith(DASH_MARK) ? 1 : 0
+  return source.startsWith(OPEN_BRACE + DASH_MARK) ? BRACED_DASH_OFFSET : source.startsWith(DASH_MARK) ? DASH_OFFSET : 0
 }
 
 /** The text of `e` holds, at `at`, what the parse read as the construct `a`. */
@@ -343,7 +344,7 @@ export function escapeOpener(c: Check, es: readonly Node[], i: number, at: numbe
   }
   if (escapeAt(c, holder, shifted)) {
     const opener = holder.value[shifted]
-    if ((opener === BRACKET_OPEN && isChainOpener(a)) || (opener === '`' && SPAN_TYPES.includes(a.type))) {
+    if ((opener === BRACKET_OPEN && isChainOpener(a)) || (opener === CODE_MARK && CODE_END_TYPES.has(a.type))) {
       c.chains.push([holder, shifted, a])
     }
   } else if (!escapeAt(c, e, start)) c.losses.push([e, 'value'])
@@ -499,7 +500,6 @@ export function escapeLabels(c: Check, node: TextNode, at: number, end: number):
 }
 
 // The constructs a backtick run opens, alone or behind `!` or `$` (C2-I-014, C2-I-018).
-export const SPAN_TYPES: readonly string[] = ['code', 'literal_inline', 'math']
 
 export interface BacktickIndex {
   offsets: Map<number, number>
@@ -519,8 +519,8 @@ export function backtickIndex(source: string, wanted: number[]): BacktickIndex {
     const width = units === 2 ? 4 : unitBytes(source, at)
     while (next < bytes.length && bytes[next]! < byte + width) offsets.set(bytes[next++]!, at)
     const char = source[at]
-    if (char === '`' && slashes % 2 === 0) lastBare = at
-    slashes = char === '\\' ? slashes + 1 : 0
+    if (char === CODE_MARK && slashes % 2 === 0) lastBare = at
+    slashes = char === ESCAPE_MARK ? slashes + 1 : 0
     byte += width
     at += units
   }
@@ -532,12 +532,12 @@ export function backtickIndex(source: string, wanted: number[]): BacktickIndex {
 export function escapeFollowingRuns(c: Check, node: TextNode, from: number, width: number): void {
   const value = node.value
   const starts: number[] = []
-  for (let start = value.indexOf('`', from); start >= 0;) {
+  for (let start = value.indexOf(CODE_MARK, from); start >= 0;) {
     let end = start + 1
-    while (value[end] === '`') end++
+    while (value[end] === CODE_MARK) end++
     if (end - start !== width) return
     starts.push(start)
-    start = value.indexOf('`', end)
+    start = value.indexOf(CODE_MARK, end)
   }
   for (let at = 0; at + 1 < starts.length; at++) escapeAt(c, node, starts[at]!)
 }
@@ -552,17 +552,17 @@ export function escapeBackticks(c: Check, node: TextNode, at: number, a: Node, i
   const source = c.source
   const value = node.value
   let run = at
-  while (value[run] === '`') run++
+  while (value[run] === CODE_MARK) run++
   if (source === null) return
   if (a.pos === undefined || index === null) {
     escapeFollowingRuns(c, node, run, run - at)
     return
   }
-  let start = source.indexOf('`', index.offsets.get(a.pos.startOffset) ?? source.length)
+  let start = source.indexOf(CODE_MARK, index.offsets.get(a.pos.startOffset) ?? source.length)
   if (start < 0) return
   const end = start + run - at
-  while (start < end && source[start] === '`') start++
-  if (start !== end || source[end] === '`') return
+  while (start < end && source[start] === CODE_MARK) start++
+  if (start !== end || source[end] === CODE_MARK) return
   if (index.lastBare >= end) return
   for (let k = at + 1; k < run; k++) escapeAt(c, node, k)
 }
@@ -572,13 +572,13 @@ export function extendChains(c: Check): void {
   if (c.chains.length === 0) return
   const placed = new Map<TextNode, Set<number>>()
   for (const [node, at] of c.escapes) placed.set(node, (placed.get(node) ?? new Set()).add(at))
-  const backticks = c.chains.filter(([node, at, a]) => placed.get(node)?.has(at) === true && node.value[at] === '`' &&
+  const backticks = c.chains.filter(([node, at, a]) => placed.get(node)?.has(at) === true && node.value[at] === CODE_MARK &&
     a.pos !== undefined)
   const offsets = backticks.flatMap(([, , a]) => a.pos === undefined ? [] : [a.pos.startOffset])
   const index = c.source === null || offsets.length === 0 ? null : backtickIndex(c.source, offsets)
   for (const [node, at, a] of c.chains) {
     if (placed.get(node)?.has(at) !== true) continue
-    if (node.value[at] === '`') escapeBackticks(c, node, at, a, index)
+    if (node.value[at] === CODE_MARK) escapeBackticks(c, node, at, a, index)
     else escapeBrackets(c, node, at, a)
   }
 }

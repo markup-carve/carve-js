@@ -1,6 +1,7 @@
-// Generated from data/conformance/writer-escape-tables.json
+// Generated from the writer escape catalog, writer-repairs.json and parser data
 // by scripts/generate-writer-tables.ts. Do not edit.
 
+import { CHARACTER_CLASSES, CLASS_EXTENSION_FIRST, CLASS_EXTENSION_REST } from './inline-tables.ts'
 import { isBoundarySpace, isWordCharacter } from './unicode.ts'
 import type { Node } from './ast.ts'
 import { OPENER_KINDS_A } from './write-opener-tables-a.ts'
@@ -68,7 +69,8 @@ export const ATTRIBUTE_OPEN = 123
 export const BRACKETED: ReadonlySet<Node['type']> = new Set(["inline_extension","inline_footnote","link","span"])
 export const CHAIN_OPENERS: ReadonlySet<Node['type']> = new Set(["inline_footnote","link","span","image"])
 export const SHORTCUT_TAIL = /^[\(\[]/u
-export const RESERVED_LABEL = /^[\^@]/u
+export const RESERVED_LABEL = /^[@\^]/u
+export const DEFINITION_PADDING = /^[\^]/u
 export const BRACKET_OR_INVALID = /[\0\r\[\]\uD800-\uDFFF]/u
 export const NESTED_NOTE = /^\^\[[^\]]*\[/
 export const COMMENT_BEFORE_BRACKET = /%%[^\r\n]*\[/u
@@ -160,7 +162,7 @@ export const ATTR_KEY_END = " \t={\""
 export const NONBARE_KEY_STARTS = "_"
 export const BLOCK_BRACED_MARKS = "*+,-/=^~"
 export const AFTER_CODE_MARKS = "*+,-/^~"
-export const ATTRIBUTE_START = /^[\.#][^\s\{\}]|^[A-Z_a-z][\x2d0-9A-Z_a-z:\.]*=/u
+export const ATTRIBUTE_START = /^[\.#][^\s\{\}]|^[A-Z_a-z][\x2d0-9A-Z_a-z\.:]*=/u
 export const ATTRIBUTE_QUOTE_TEXT = /\{[^\{\}\n]*="\{$/u
 export function isAttributeQuote(code: number): boolean {
   return code === 34 || code === 39
@@ -263,6 +265,134 @@ export const LINE_COMMENT = "%%"
 export const DIV_PREFIX = /^:*/
 export const BARE_DIV_LINE = /^[ \t]*:{3,}[ \t]*$/u
 export const STANZA_FENCE = /\n[ \t]*(?:%{3,}|:{3,}[ \t]*\r?\n)/u
+
+/** C2-I-014, C2-I-073, C2-I-096 and C2-W-125. Atom boundaries and run ownership. */
+export const ANGLE_OPEN = "<"
+export const ANGLE_CLOSE = ">"
+export const ANGLE_END_CODE = 62
+export const XREF_OPEN = "</#"
+export const XREF_SLASH = 47
+export const XREF_HASH = 35
+export const URL_SEPARATOR = 58
+export const EMAIL_SEPARATOR = 64
+export const EMAIL_DOT = 46
+export const CODE_UNIT = 96
+export const MATH_CODE = 36
+export const PADDED_OPEN = " `"
+export const PADDED_CLOSE = "` "
+export const HARD_BREAK_END = "\\\n"
+export const INITIAL_CODE_RUN = /^`+/u
+export const FINAL_CODE_RUN = /`+$/u
+export const STARTS_CODE_RUN: ReadonlySet<Node['type']> = new Set(["code","raw_inline"])
+export const CODE_END_TYPES: ReadonlySet<Node['type']> = new Set(["code","literal_inline","math"])
+export function endsWithCodeRun(node: Node | undefined): boolean {
+  return node !== undefined && node.attrs === undefined && CODE_END_TYPES.has(node.type)
+}
+
+export const CODE_LIKE: ReadonlySet<Node['type']> = new Set(["code","raw_inline","literal_inline","math"])
+export const NUMBER_MARK = "#"
+export const SNIPPET_CODE = 36
+export const HEADING_MARK = "="
+const SNIPPET_UNITS: readonly number[] = [
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+  0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0,
+  0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0,
+]
+export function isUseUnit(value: number): boolean {
+  return value < 128 && SNIPPET_UNITS[value] === 1
+}
+
+export const CELL_PIPE = "|"
+export const PIPE_CODE = 124
+export const HEADER_SUFFIX = "="
+export const ESCAPED_PIPE = "\\|"
+export const SPAN_MARKS = {"rowspan":"^","colspan":"<"} as const
+export function isSpanMark(text: string | undefined): boolean {
+  return text === SPAN_MARKS.rowspan || text === SPAN_MARKS.colspan
+}
+
+/** C2-I-090 to C2-I-094. Sigil boundaries in text, planned units and repair probes. */
+export const EXTENSION_MARK = ":"
+export const QUALIFIED_SEPARATOR = "."
+export const SYMBOL_END = 58
+export const MENTION_MARK = "@"
+export const TAG_MARK = "#"
+export const NAME_DOT = 46
+export const NAME_DEFERRED = 95
+export const NAME_CHARACTER = /^[\p{L}\p{N}\x2d_]$/u
+export const NAME_TAIL = /^[\x2d\.]+$/u
+export function isNameEndPunctuation(code: number | undefined): boolean {
+  return code === 45 || code === 95 || code === 46
+}
+
+export function isTrimmedNameEnd(code: number | undefined): boolean {
+  return code === 45 || code === 46
+}
+
+export function blocksExtension(code: number | undefined): boolean {
+  return code === 58
+}
+
+export function invalidExtensionEnd(code: number | undefined): boolean {
+  return code === 45 || code === 95
+}
+
+export function invalidSymbolEnd(code: number | undefined): boolean {
+  return code === 45
+}
+
+export function isExtensionNameChar(code: number): boolean {
+  return ((CHARACTER_CLASSES[code] ?? 0) & CLASS_EXTENSION_REST) !== 0
+}
+
+export function isExtensionStart(code: number): boolean {
+  return ((CHARACTER_CLASSES[code] ?? 0) & CLASS_EXTENSION_FIRST) !== 0
+}
+
+/** C2-W-095, C2-W-099 and C2-W-125. Run boundaries and repair offsets. */
+export const HYPHEN_CODE = 45
+export const DASH_OFFSET = 1
+export const TREE_DASH_OFFSET = 0
+export const BRACED_DASH_OFFSET = 2
+export const EN_DASH = "--"
+export const EM_DASH = "---"
+export const DASH_START = "--"
+export const ESCAPED_DASH = "\\-"
+export const DOUBLE_DASH_RUN = "----"
+export const ONLY_HYPHENS = /^\x2d+$/u
+export const SINGLE_QUOTE = "'"
+export const DOUBLE_QUOTE = "\""
+export const LEFT_SINGLE = 8216
+export const LEFT_DOUBLE = 8220
+export function isQuoteRetryNeighbor(char: string | undefined): boolean {
+  return char === "-" || char === "/"
+}
+
+export function isStraightQuote(char: string | undefined): boolean {
+  return char === SINGLE_QUOTE || char === DOUBLE_QUOTE
+}
+
+export const PLUS_MARK = "+"
+export const PLUS_CODE = 43
+export const EQUAL_MARK = "="
+export const EQUAL_CODE = 61
+export const LESS_CODE = 60
+export const GREATER_CODE = 62
+export const GREATER_MARK = ">"
+export const NOT_EQUAL = "!="
+export const COMPARISON_STARTS = "!<>"
+export const COMPARISON_NEIGHBORS = "!<>="
+export const BEFORE_GREATER = "-=<"
+export const AFTER_EQUAL = "=>"
+export const AFTER_IMAGE_SIGIL = "`="
+export const ELLIPSIS_MARK = "."
+export const ELLIPSIS_CODE = 46
+export const TRADEMARK_FIRST = "t"
+export const TRADEMARK_SECOND = 109
+export const RUN_CHARACTERS = "!=()+->.<"
+export function startsComparison(text: string, at: number): boolean {
+  return at >= 0 && text[at + 1] === EQUAL_MARK && COMPARISON_STARTS.includes(text.charAt(at))
+}
 
 /** Parser-linked opener predicates, with escape placement, from the pinned specification. */
 export const OPENER_KINDS = [...OPENER_KINDS_A, ...OPENER_KINDS_B]

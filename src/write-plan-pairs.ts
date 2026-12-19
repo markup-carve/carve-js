@@ -3,8 +3,8 @@
 // marks are the marks of one node of the tree; every other pair, and a wanted mark left unpaired,
 // leaves the leaf undecided.
 import {
-  BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, JOINING_OR_BRACE, MARK, canCloseBare, canOpenBare, isBareCode,
-  isBareMark,
+  BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, ESCAPE_CODE, JOINING_OR_BRACE, MARK, canCloseBare, canOpenBare,
+  isBareCode, isBareMark,
 } from './write-tables.ts'
 import type { Node } from './ast.ts'
 import { BRACED_MARKS as MARKS, BRACED_NODES, DEPTH_CAP } from './inline-tables.ts'
@@ -114,7 +114,7 @@ function codeAfter(leaf: Leaf, at: number): number {
   if (pos >= leaf.codes.length) return NO_CHARACTER
   const code = leaf.codes[pos]!
   // C2-I-011: an escaped no-break space is whitespace for the test.
-  if (code === 92 && leaf.codes[pos + 1] === 32 && leaf.kinds[pos] === ATOM) return 0xa0
+  if (code === ESCAPE_CODE && leaf.codes[pos + 1] === 32 && leaf.kinds[pos] === ATOM) return 0xa0
   if (code >= 0xd800 && code < 0xdc00 && pos + 1 < leaf.codes.length) {
     return String.fromCharCode(code, leaf.codes[pos + 1]!).codePointAt(0)!
   }

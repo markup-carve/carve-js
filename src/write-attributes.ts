@@ -1,5 +1,7 @@
 // The brace block of a node (C2-W-047 to C2-W-050): the id, the classes, the language, the keys.
-import { ATTR_QUOTE, CLOSE_BRACE, NONBARE_KEY_STARTS, OPEN_BRACE, needsAttributeQuote } from './write-tables.ts'
+import {
+  ATTR_QUOTE, CELL_PIPE, CLOSE_BRACE, CODE_MARK, ESCAPE_MARK, NONBARE_KEY_STARTS, OPEN_BRACE, needsAttributeQuote,
+} from './write-tables.ts'
 import { forEachSlot, type Node } from './ast.ts'
 import { BACKSLASH, QUOTE_MARK, UNDERSCORE } from './chars.ts'
 import { isAsciiLetter, isAsciiNameCharacter, isAsciiPunctuation } from './unicode.ts'
@@ -36,8 +38,8 @@ export function quoted(value: string, pipes = false, ticks = false): string {
   for (let at = 0; at < value.length; at++) {
     const char = value[at]!
     const next = at + 1 < value.length ? value.charCodeAt(at + 1) : ATTR_QUOTE.charCodeAt(0)
-    if (char === ATTR_QUOTE || (char === '\\' && isAsciiPunctuation(next)) || (pipes && char === '|') ||
-      (ticks && char === '`')) out += '\\'
+    if (char === ATTR_QUOTE || (char === ESCAPE_MARK && isAsciiPunctuation(next)) || (pipes && char === CELL_PIPE) ||
+      (ticks && char === CODE_MARK)) out += '\\'
     out += char
   }
   return `${out}${ATTR_QUOTE}`

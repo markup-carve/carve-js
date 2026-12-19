@@ -3,11 +3,11 @@
 // decision. The first line of a paragraph and its later lines have rules of their own, and so do
 // lines inside an item, a description or a footnote body (C2-B-015) and inside a quote.
 import {
-  BLOCK_IMAGE_CODE, BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, BREAK_MIN, BULLET_CODE, BULLET_STAR, CAPTION_CODE,
-  CODE_FENCE_CODE, CODE_MIN, COLON_CODE, COMMENT_CODE, COMMENT_MIN, CONTAINER_MARKS, CONTINUATION_CODE, DEFINITION_END, DIV_MIN,
-  DOT_CODE, ESCAPE_CODE, FRONTMATTER_OPEN, HEADING_MAX, INCLUDE_OPEN, ORDERED_DIGITS, ORDERED_LETTERS, PAREN_CODE, QUOTE_CODE,
-  ROMAN_LOWER, ROMAN_UPPER, ROW_CODE, STAR_CODE, TASK_CLOSE_CODE, TASK_OPEN_CODE, TERM_MARK, isAttributeQuote, isBracedOpener,
-  isHeadingCode, isItemCode, isOrderedCode,
+  BLOCK_IMAGE_CODE, BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE_CODE, BRACKET_OPEN_CODE, BREAK_MIN, BULLET_CODE, BULLET_STAR,
+  CAPTION_CODE, CODE_FENCE_CODE, CODE_MIN, COLON_CODE, COMMENT_CODE, COMMENT_MIN, CONTAINER_MARKS, CONTINUATION_CODE,
+  DEFINITION_END, DIV_MIN, DOT_CODE, ESCAPE_CODE, FRONTMATTER_OPEN, HEADING_MAX, INCLUDE_OPEN, ORDERED_DIGITS, ORDERED_LETTERS,
+  PAREN_CODE, QUOTE_CODE, ROMAN_LOWER, ROMAN_UPPER, ROW_CODE, SNIPPET_CODE, STAR_CODE, TASK_CLOSE_CODE, TASK_OPEN_CODE, TERM_MARK,
+  isAttributeQuote, isBracedOpener, isHeadingCode, isItemCode, isOrderedCode,
 } from './write-tables.ts'
 import { charsText } from './arrays.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
@@ -434,7 +434,7 @@ function attributeLine(leaf: Leaf, at: number, place: LeafPlace, first: boolean)
 
 /** A first line that starts with `{`: a snippet definition, else an attribute line. */
 function braceLine(leaf: Leaf, at: number, place: LeafPlace, first: boolean): number {
-  if (first && !place.nested && code(leaf, at + 1) === 36) {
+  if (first && !place.nested && code(leaf, at + 1) === SNIPPET_CODE) {
     const definition = snippetDefinitionLine(leaf, at)
     // C2-B-236: an id in the attribute line above refuses the definition; the repair reads which one it is.
     if (definition !== NO_ESCAPE) return place.attributed ? UNDECIDED : definition

@@ -1,4 +1,5 @@
 // Project C2-W-094 onto text, UTF-16 units and the ASCII bytes used by the repair scans.
+import type { Positions } from './generate-writer-atoms.ts'
 import { literal, named } from './writer-table-utils.ts'
 import type { DataReader, WriterCatalog } from './generate-writer-tables.ts'
 
@@ -73,7 +74,7 @@ function bracketData(read: DataReader, catalog: WriterCatalog) {
 
 type Brackets = ReturnType<typeof bracketData>
 
-function patterns(b: Brackets, dash: string): string[] {
+function patterns(b: Brackets, dash: string, spelling: Positions['spelling']): string[] {
   const open = literal(b.open)
   const close = literal(b.close)
   const slash = literal(b.slash)
@@ -81,7 +82,8 @@ function patterns(b: Brackets, dash: string): string[] {
   const label = literal(b.label)
   return [
     `export const SHORTCUT_TAIL = /^[${literal(b.shortcut)}]/u`,
-    `export const RESERVED_LABEL = /^[${literal(b.label.slice(1) + b.reserved)}]/u`,
+    `export const RESERVED_LABEL = /^[${literal(spelling.label_padding_before.reference.join(''))}]/u`,
+    `export const DEFINITION_PADDING = /^[${literal(spelling.label_padding_before.definition.join(''))}]/u`,
     `export const BRACKET_OR_INVALID = /[\\0\\r${open}${close}\\uD800-\\uDFFF]/u`,
     `export const NESTED_NOTE = /^${literal(b.note)}[^${close}]*${open}/`,
     `export const COMMENT_BEFORE_BRACKET = /${literal(b.comment)}[^\\r\\n]*${open}/u`,
@@ -91,7 +93,8 @@ function patterns(b: Brackets, dash: string): string[] {
   ]
 }
 
-export function bracketTables(read: DataReader, catalog: WriterCatalog, inline: readonly number[]): string[] {
+export function bracketTables(read: DataReader, catalog: WriterCatalog, inline: readonly number[],
+  spelling: Positions['spelling']): string[] {
   const b = bracketData(read, catalog)
   // The link resolver also handles the trademark opener. No other resolver can share its key.
   const key = b.tail.opener
@@ -122,7 +125,7 @@ export function bracketTables(read: DataReader, catalog: WriterCatalog, inline: 
     `export const BRACKETED: ReadonlySet<Node['type']> = new Set(${JSON.stringify(b.owners)})`,
     `export const CHAIN_OPENERS: ReadonlySet<Node['type']> = new Set(${JSON.stringify([...b.owners.filter(
       name => name !== 'inline_extension'), 'image'])})`,
-    ...patterns(b, catalog.row('hyphen_run', 'hyphen_run').opener[0]!),
+    ...patterns(b, catalog.row('hyphen_run', 'hyphen_run').opener[0]!, spelling),
     '',
     ...bracketPredicates(b),
   ]
