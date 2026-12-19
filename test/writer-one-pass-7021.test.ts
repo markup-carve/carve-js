@@ -9,6 +9,7 @@ import * as core from '../src/core-read.ts'
 import * as rules from '../src/write-plan-block-rules.ts'
 import * as reader from '../src/write-readback.ts'
 import { conformance, conformanceRows, frozenRow } from '../scripts/one-pass/inputs.ts'
+import { checkRefusal, rounds } from '../scripts/one-pass/measure.ts'
 import { onePass } from '../scripts/one-pass/writer.ts'
 
 afterEach(() => { vi.restoreAllMocks() })
@@ -115,6 +116,30 @@ describe('carve#7021 direct escape experiment', () => {
   ])('protects continued captions and comment brackets in one pass ($#)', input => {
     const tree = api.parse(input)
     expect(api.treesEqual(tree, api.parse(onePass(tree)))).toBe(true)
+  })
+
+  it('passes leading byte order marks through to the parser', () => {
+    const row = { id: 'x', kind: 'position', options: {}, expected: {}, inputBytes: 'EF BB BF EF BB BF 61' }
+    const rows = conformanceRows(JSON.stringify({ cases: [row] }), 'cases')
+    expect([...conformance('Clauses', rows)]).toEqual([{ group: 'Clauses', id: 'x', input: '\uFEFF\uFEFFa' }])
+  })
+
+  it('forwards writer checking and validates the loaded result', () => {
+    const sample = { group: 'Supplied trees', id: 'x', tree: api.parse('a'), options: { check: false } }
+    const write = vi.fn(api.writeWithDiagnostics)
+    const engine = { formatWithDiagnostics: api.formatWithDiagnostics, writeWithDiagnostics: write }
+    rounds(engine, sample, {})
+    expect(write).toHaveBeenCalledWith(sample.tree, expect.objectContaining({ check: false }))
+    expect(() => rounds({ ...engine, writeWithDiagnostics: () => ({ source: 'a', diagnostics: [{}] }) }, sample, {}))
+      .toThrow('Invalid writer result')
+  })
+
+  it('checks the reason as well as the refused layout path', () => {
+    const sample = { group: 'Supplied trees', id: 'x', tree: api.parse('a'),
+      refusal: { error: 'CarveLayoutError', path: '/source', reason: 'invalid-encoding' } } as const
+    expect(() => checkRefusal(sample, {
+      refusal: 'CarveLayoutError', path: '/source', reason: 'invalid-record', message: 'invalid',
+    })).toThrow('Unexpected CarveLayoutError')
   })
 
   it('protects table title ticks before spelling a row', () => {

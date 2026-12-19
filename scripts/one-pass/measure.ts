@@ -3,13 +3,38 @@
 // Build the baseline in its own checkout with npm ci. An off-path difference fails the run.
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { Ajv2020 } from 'ajv/dist/2020.js'
+import { DIAGNOSTIC_CODES } from '../../src/diagnostic-codes.ts'
 import * as current from '../../public/index.ts'
 import { validateLayout, type Diagnostic, type DocumentNode, type FormatOptions, type WriteOptions } from '../../src/index.ts'
 import { writerHasLoss } from '../../src/write.ts'
 import { extensionsFor, isPresetModule, presets, type Sample, samples } from './inputs.ts'
 import { onePass } from './writer.ts'
 
-type Engine = Pick<typeof current, 'formatWithDiagnostics' | 'writeWithDiagnostics'>
+// A dynamically loaded build is only a pair of callable exports until its results pass validation.
+interface Engine {
+  formatWithDiagnostics(source: string, options: FormatOptions): object
+  writeWithDiagnostics(tree: DocumentNode, options: current.WriteOptions): object
+}
+
+const range = {
+  type: 'object', required: ['startOffset', 'endOffset'],
+  properties: { startOffset: { type: 'integer', minimum: 0 }, endOffset: { type: 'integer', minimum: 0 } },
+}
+const diagnostic = {
+  type: 'object', required: ['code', 'severity', 'channel', 'message'],
+  properties: {
+    code: { enum: DIAGNOSTIC_CODES }, severity: { enum: ['error', 'warning', 'hint', 'info'] },
+    channel: { enum: ['parse', 'render-loss', 'lint', 'import-assessment'] },
+    message: { type: 'string' }, path: { type: 'string' }, file: { type: 'string' }, range,
+    includedBy: { type: 'array', items: { type: 'object', required: ['range'], properties: { file: { type: 'string' }, range } } },
+  },
+}
+const output = new Ajv2020().compile<current.WriteOutput>({
+  type: 'object', required: ['source', 'diagnostics'],
+  properties: { source: { type: 'string' }, diagnostics: { type: 'array', items: diagnostic } },
+})
+
 type Result = { source: string, loss: boolean, diagnostics: readonly Diagnostic[] }
   | { refusal: string, path: string, reason: string, message: string }
 
@@ -20,6 +45,7 @@ function isEngine(api: object): api is Engine {
 
 function publicOptions(sample: Extract<Sample, { tree: DocumentNode }>, options: FormatOptions): current.WriteOptions {
   const write: current.WriteOptions = { extensions: options.extensions ?? [], alignTables: options.alignTables === true }
+  if (sample.options?.check !== undefined) write.check = sample.options.check
   if (!sample.layout) return write
   try {
     return { ...write, layout: validateLayout(sample.layout, sample.tree) }
@@ -30,11 +56,12 @@ function publicOptions(sample: Extract<Sample, { tree: DocumentNode }>, options:
   }
 }
 
-function rounds(api: Engine, sample: Sample, options: FormatOptions): Result {
+export function rounds(api: Engine, sample: Sample, options: FormatOptions): Result {
   try {
     const result = 'input' in sample
       ? api.formatWithDiagnostics(sample.input, options)
       : api.writeWithDiagnostics(sample.tree, publicOptions(sample, options))
+    if (!output(result)) throw new Error(`Invalid writer result: ${JSON.stringify(output.errors)}`)
     return { ...result, loss: writerHasLoss(result.diagnostics) }
   } catch (error) {
     if (!(error instanceof Error) || !['CarveOptionError', 'CarveLayoutError', 'CarveTreeError'].includes(error.name)) throw error
@@ -52,9 +79,10 @@ function original(sample: Sample, options: FormatOptions): { tree: DocumentNode,
   return { tree, write: { ...options, ...!options.normalize && { layout } } }
 }
 
-function checkRefusal(sample: Sample, result: Result): void {
+export function checkRefusal(sample: Sample, result: Result): void {
   if ('refusal' in result) {
-    if (sample.refusal?.error !== result.refusal || sample.refusal.path !== result.path) {
+    if (sample.refusal?.error !== result.refusal || sample.refusal.path !== result.path ||
+      (sample.refusal.error === 'CarveLayoutError' && sample.refusal.reason !== undefined && sample.refusal.reason !== result.reason)) {
       throw new Error(`Unexpected ${result.refusal} at ${result.path}: ${result.message}`)
     }
   } else if (sample.refusal) throw new Error(`Expected ${sample.refusal.error} at ${sample.refusal.path}`)

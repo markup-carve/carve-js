@@ -4,7 +4,8 @@ import { gunzipSync } from 'node:zlib'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import { isRecord } from '../../src/ast.ts'
 import type { DocumentNode, ExtensionDefinition } from '../../src/index.ts'
-import { validateTree } from '../../public/index.ts'
+import { sourceText } from '../../src/byte-source.ts'
+import { type LayoutErrorReason, validateTree } from '../../public/index.ts'
 import { extensionsValue } from '../../src/options.ts'
 import * as standard from '../../public/extensions.ts'
 import { DATA, hexBytes } from '../corpus.ts'
@@ -13,11 +14,12 @@ interface Settings {
   extensions?: string[]
   normalize?: boolean
   alignTables?: boolean
+  check?: boolean
 }
 
 // The public reader receives the original sidecar, including negative validation fixtures.
 type RawLayout = object
-type LayoutRefusal = { error: 'CarveLayoutError', path: string }
+type LayoutRefusal = { error: 'CarveLayoutError', path: string, reason?: LayoutErrorReason }
 type OptionRefusal = { error: 'CarveOptionError', path: string }
 type WriteFixture = Row & { kind: 'write', tree: object, layout?: RawLayout,
   expected: { refusal?: LayoutRefusal | { error: 'CarveWriteError' } } }
@@ -50,21 +52,33 @@ type Source = { input: string } | { tree: DocumentNode, layout?: RawLayout }
 export type Sample = Source & { group: string, id: string, options?: Settings, refusal?: LayoutRefusal | OptionRefusal }
 
 // Presets carry engine-local identities. Each build must supply its own registrations.
-type Presets = Pick<typeof standard, 'tabs' | 'detailsExtension' | 'spoilerBlockExtension' | 'mathBlock' | 'mermaid'>
+interface Presets {
+  tabs(): object
+  mathBlock(): object
+  mermaid(): object
+  detailsExtension: object
+  spoilerBlockExtension: object
+}
 
 export function isPresetModule(api: object): api is Presets {
-  return 'tabs' in api && typeof api.tabs === 'function' && 'detailsExtension' in api && 'spoilerBlockExtension' in api &&
+  return 'tabs' in api && typeof api.tabs === 'function' && 'detailsExtension' in api && isRecord(api.detailsExtension) &&
+    'spoilerBlockExtension' in api && isRecord(api.spoilerBlockExtension) &&
     'mathBlock' in api && typeof api.mathBlock === 'function' && 'mermaid' in api && typeof api.mermaid === 'function'
+}
+
+function registrations(bundle: object): readonly ExtensionDefinition[] {
+  if (!isRecord(bundle)) throw new Error('Invalid baseline extension bundle')
+  return extensionsValue(bundle['extensions'])
 }
 
 export function presets(api: Presets = standard): ReadonlyMap<string, readonly ExtensionDefinition[]> {
   const registry = new Map<string, readonly ExtensionDefinition[]>([
-    ['carve.tabs', api.tabs().extensions], ['carve.details', [api.detailsExtension]],
-    ['carve.spoilerBlock', [api.spoilerBlockExtension]], ['carve.mathBlock', api.mathBlock().extensions],
-    ['carve.fencedRender.mermaid', api.mermaid().extensions],
+    ['carve.tabs', registrations(api.tabs())], ['carve.details', extensionsValue([api.detailsExtension])],
+    ['carve.spoilerBlock', extensionsValue([api.spoilerBlockExtension])], ['carve.mathBlock', registrations(api.mathBlock())],
+    ['carve.fencedRender.mermaid', registrations(api.mermaid())],
   ])
   for (const [name, entries] of registry) {
-    if (extensionsValue(entries).length === 0) throw new Error(`Empty extension preset for ${name}`)
+    if (!entries.some(entry => entry.name === name)) throw new Error(`Missing registration for ${name}`)
   }
   return registry
 }
@@ -93,15 +107,21 @@ const inputKinds = ['write', 'render', 'lint', 'include', 'parse', 'layout', 'po
 const formatRefusal = {
   type: 'object', required: ['error', 'path'], properties: { error: { const: 'CarveOptionError' }, path: { type: 'string' } },
 }
+const reasons = ['entry-order', 'invalid-encoding', 'invalid-range', 'invalid-record', 'invalid-wraps',
+  'tree-mismatch', 'unpaired-raw', 'unsupported-version'] satisfies LayoutErrorReason[]
 const treeVariant = {
   required: ['kind', 'tree'], properties: {
     kind: { enum: ['write', 'render', 'tree', 'migrate'] }, input: false, inputBytes: false,
   },
   if: { properties: { kind: { const: 'write' } } },
-  then: { properties: { expected: { type: 'object', properties: { refusal: {
+  then: { properties: {
+    options: { type: 'object', additionalProperties: false, properties: {
+      extensions: settings.properties.extensions, alignTables: settings.properties.alignTables, check: { type: 'boolean' },
+    } },
+    expected: { type: 'object', properties: { refusal: {
     type: 'object', required: ['error'], oneOf: [
       { properties: { error: { const: 'CarveWriteError' } } },
-      { required: ['path'], properties: { error: { const: 'CarveLayoutError' }, path: { type: 'string' } } },
+      { required: ['path'], properties: { error: { const: 'CarveLayoutError' }, path: { type: 'string' }, reason: { enum: reasons } } },
     ],
   } } } } },
 }
@@ -187,7 +207,7 @@ export function* conformance(group: string, rows: Entry[]): Generator<Sample> {
     } else if (kind === 'write' && 'tree' in row && row.tree) {
       yield treeSample(row, registry)
     } else if ('inputBytes' in row) {
-      yield { group, id, input: new TextDecoder().decode(hexBytes(row.inputBytes)) }
+      yield { group, id, input: sourceText(hexBytes(row.inputBytes)).text }
     } else if (kind === 'import') {
       if (row.expected.carve !== undefined) yield { group: group + ' import results', id, input: row.expected.carve }
     } else if (!['tree', 'cli', 'migrate', 'render', 'fingerprint'].includes(kind ?? '')) {
