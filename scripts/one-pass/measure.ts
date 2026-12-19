@@ -4,23 +4,30 @@
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import * as current from '../../public/index.ts'
-import { type DocumentNode, type FormatOptions, type WriteOptions } from '../../src/index.ts'
+import { type Diagnostic, type DocumentNode, type FormatOptions, type WriteOptions } from '../../src/index.ts'
 import { writerHasLoss } from '../../src/write.ts'
-import { extensionsFor, presets, type Sample, samples } from './inputs.ts'
+import { extensionsFor, isPresetModule, presets, type Sample, samples } from './inputs.ts'
 import { onePass } from './writer.ts'
 
 type Engine = Pick<typeof current, 'formatWithDiagnostics' | 'writeWithDiagnostics'>
-type Result = { source: string, loss: boolean } | { refusal: string }
+type Result = { source: string, loss: boolean, diagnostics: readonly Diagnostic[] }
+  | { refusal: string, path: string, reason: string, message: string }
+
+function isEngine(api: object): api is Engine {
+  return 'formatWithDiagnostics' in api && typeof api.formatWithDiagnostics === 'function' &&
+    'writeWithDiagnostics' in api && typeof api.writeWithDiagnostics === 'function'
+}
 
 function rounds(api: Engine, sample: Sample, options: FormatOptions): Result {
   try {
     const result = 'input' in sample
       ? api.formatWithDiagnostics(sample.input, options)
       : api.writeWithDiagnostics(sample.tree, { ...options, ...sample.layout && { layout: sample.layout } })
-    return { source: result.source, loss: writerHasLoss(result.diagnostics) }
+    return { ...result, loss: writerHasLoss(result.diagnostics) }
   } catch (error) {
     if (!(error instanceof Error) || !['CarveOptionError', 'CarveLayoutError', 'CarveTreeError'].includes(error.name)) throw error
-    return { refusal: error.name }
+    if (!('path' in error) || typeof error.path !== 'string' || !('reason' in error) || typeof error.reason !== 'string') throw error
+    return { refusal: error.name, path: error.path, reason: error.reason, message: error.message }
   }
 }
 
@@ -118,8 +125,10 @@ async function main(): Promise<void> {
   const base = process.argv[2]
   if (!base) throw new Error('Supply the path to the separately built baseline dist/index.js')
   const url = pathToFileURL(resolve(base))
-  const registry = await import(new URL('extensions.js', url).href) as typeof import('../../public/extensions.ts')
-  const comparison = new Comparison(await import(url.href) as Engine, presets(registry))
+  const registry = await import(new URL('extensions.js', url).href) as object
+  const api = await import(url.href) as object
+  if (!isEngine(api) || !isPresetModule(registry)) throw new Error('Baseline lacks writer methods or standard extension presets')
+  const comparison = new Comparison(api, presets(registry))
   const only = process.argv.slice(3)
   for (const sample of samples()) {
     if (only.length > 0 && !only.includes(sample.group)) continue

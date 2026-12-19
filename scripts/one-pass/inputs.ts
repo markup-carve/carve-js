@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import type { DocumentNode, ExtensionDefinition, SourceLayout } from '../../src/index.ts'
 import * as standard from '../../public/extensions.ts'
-import { DATA, hexBytes } from '../corpus.ts'
+import { type CorpusFile, DATA, hexBytes } from '../corpus.ts'
 
 interface Settings {
   extensions?: string[]
@@ -11,23 +11,42 @@ interface Settings {
   alignTables?: boolean
 }
 
-interface Entry {
-  id: string
-  kind?: string
-  input?: string
-  inputBytes?: string
-  tree?: DocumentNode
-  layout?: SourceLayout
-  options?: Settings
-  files?: object
-  expected: { carve?: string, refusal?: object }
+interface RejectedOptions extends Settings {
+  profile?: string
+  headingShift?: number
 }
+
+interface Row {
+  id: string
+  files?: Record<string, CorpusFile>
+  options?: Settings
+}
+
+type SourceRow = Row & { input: string } & (
+  | { kind: 'format', options: RejectedOptions, expected: { refusal?: { error: 'CarveOptionError', path: string } } }
+  | { kind?: 'write' | 'render' | 'lint' | 'include' | 'parse' | 'layout' | 'position' | 'diff' | 'patch' | 'fingerprint' |
+      'export' | 'view' | 'source-patch' | 'reversible-patch' }
+)
+type Entry = SourceRow
+  | Row & { kind: 'write', tree: DocumentNode, layout?: SourceLayout }
+  | Row & { kind: 'import', expected: { carve?: string } }
+  | Row & { kind: 'position' | 'fingerprint', inputBytes: string }
+  | Row & { kind: 'cli' | 'tree' | 'migrate' | 'render' | 'fingerprint' }
+
+type FrozenRow = Row & ({ kind: 'import', expected: { carve: string } } | { kind: 'format' | 'export', input: string })
 
 type Source = { input: string } | { tree: DocumentNode, layout?: SourceLayout }
 export type Sample = Source & { group: string, id: string, options?: Settings }
 
 // Presets carry engine-local identities. Each build must supply its own registrations.
-export function presets(api: typeof standard = standard): ReadonlyMap<string, readonly ExtensionDefinition[]> {
+type Presets = Pick<typeof standard, 'tabs' | 'detailsExtension' | 'spoilerBlockExtension' | 'mathBlock' | 'mermaid'>
+
+export function isPresetModule(api: object): api is Presets {
+  return 'tabs' in api && typeof api.tabs === 'function' && 'detailsExtension' in api && 'spoilerBlockExtension' in api &&
+    'mathBlock' in api && typeof api.mathBlock === 'function' && 'mermaid' in api && typeof api.mermaid === 'function'
+}
+
+export function presets(api: Presets = standard): ReadonlyMap<string, readonly ExtensionDefinition[]> {
   return new Map<string, readonly ExtensionDefinition[]>([
     ['carve.tabs', api.tabs().extensions], ['carve.details', [api.detailsExtension]],
     ['carve.spoilerBlock', [api.spoilerBlockExtension]], ['carve.mathBlock', api.mathBlock().extensions],
@@ -43,8 +62,8 @@ export function extensionsFor(registry: ReturnType<typeof presets>, settings?: S
   })
 }
 
-function* sourceSamples(group: string, row: Entry, input: string): Generator<Sample> {
-  const { id, kind, options } = row
+function* sourceSamples(group: string, row: SourceRow): Generator<Sample> {
+  const { id, kind, options, input } = row
   if (kind === 'format' && row.expected.refusal && options) {
     // Count the negative API test separately so its source also reaches both writers.
     yield { group: 'Rejected options', id, input, options }
@@ -58,15 +77,18 @@ function* sourceSamples(group: string, row: Entry, input: string): Generator<Sam
 
 function* conformance(group: string, rows: Entry[]): Generator<Sample> {
   for (const row of rows) {
-    const { id, input, inputBytes, tree, layout, kind, options } = row
-    if (kind === 'write' && tree) {
+    const { id, kind, options } = row
+    if ('input' in row && typeof row.input === 'string') {
+      yield* sourceSamples(group, row)
+    } else if (kind === 'write' && 'tree' in row && row.tree) {
+      const { tree, layout } = row
       yield { group: 'Supplied trees', id, tree, ...layout && { layout }, ...options && { options } }
-    } else if (typeof input === 'string') {
-      yield* sourceSamples(group, row, input)
-    } else if (inputBytes) {
-      yield { group, id, input: new TextDecoder().decode(hexBytes(inputBytes)) }
-    } else if (kind === 'import' && row.expected.carve !== undefined) {
-      yield { group: group + ' import results', id, input: row.expected.carve }
+    } else if ('inputBytes' in row) {
+      yield { group, id, input: new TextDecoder().decode(hexBytes(row.inputBytes)) }
+    } else if (kind === 'import') {
+      if (row.expected.carve !== undefined) yield { group: group + ' import results', id, input: row.expected.carve }
+    } else if (!['tree', 'cli', 'migrate', 'render', 'fingerprint'].includes(kind ?? '')) {
+      throw new Error(`Missing source or tree for ${id}`)
     }
   }
 }
@@ -75,9 +97,10 @@ function* sweep(): Generator<Sample> {
   const path = join(DATA, '../spec/tests/sweep-corpus/corpus.jsonl.gz')
   const rows = gunzipSync(readFileSync(path)).toString().trimEnd().split('\n')
   for (const line of rows) {
-    const { kind, id, input, expected, options } = JSON.parse(line) as Entry
+    const row = JSON.parse(line) as FrozenRow
+    const { kind, id, options } = row
     // Foreign input belongs to the importer. Feed the frozen Carve result to both writers.
-    const source = kind === 'import' ? expected.carve : input
+    const source = row.kind === 'import' ? row.expected.carve : row.input
     if (typeof source !== 'string') throw new Error(`Missing frozen source for ${id}`)
     const group = kind === 'import' ? 'Frozen import results' : kind === 'export' ? 'Frozen export sources' : 'Frozen format'
     yield { group, id, input: source, ...kind === 'format' && options && { options } }
@@ -86,7 +109,9 @@ function* sweep(): Generator<Sample> {
 
 function* fuzz(rows: Entry[]): Generator<Sample> {
   // The unmutated spec/scripts/fuzz-nightly.mjs pool, including its trailing LF normalization.
-  for (const { id, input, files, options } of rows) {
+  for (const row of rows) {
+    if (!('input' in row)) continue
+    const { id, input, files, options } = row
     if (typeof input !== 'string' || files || options?.extensions || input.length > 1500 || !input.trim()) continue
     yield { group: 'Nightly seeds', id, input: input.endsWith('\n') ? input : input + '\n' }
   }
