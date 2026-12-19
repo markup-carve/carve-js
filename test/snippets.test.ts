@@ -388,7 +388,26 @@ describe('caption snippet expansion', () => {
   it('expands a caption-only use in the included child exactly once (C2-N-074, CC-8320)', () => {
     const html = withSnippetLimits({ snippetNodes: 3 }, () => render(source, { includes }))
     expect(html).toContain('<figcaption>Listing 1: See <a href="#A">A</a>.</figcaption>')
-    expect(html).toBe(renderWithDiagnostics(source, { includes }).html)
+    const result = withSnippetLimits({ snippetNodes: 3 }, () => renderWithDiagnostics(source, { includes }))
+    expect([result.html, result.diagnostics]).toEqual([html, []])
+  })
+
+  it('locates an unresolved child use at its authored caption', () => {
+    const input = '{{ file.js @code:js }}\n^ Listing #: *{{ $missing }}*\n'
+    const result = renderWithDiagnostics(input, { includes })
+    const startOffset = input.indexOf('{{ $missing }}')
+    expect(result.diagnostics).toMatchObject([{ code: 'snippet-unresolved',
+      range: { startOffset, endOffset: startOffset + '{{ $missing }}'.length } }])
+  })
+
+  it('does not refuse the inert caption after a document transform', () => {
+    const add = [{ name: 'add', transform: (view: DocumentNode) => {
+      view.children.push({ type: 'paragraph', children: [{ type: 'text', value: 'end' }] })
+      return view
+    } }]
+    const result = renderWithDocumentTransforms(source, add, { includes, strictLosses: true })
+    expect(result.diagnostics).toEqual([])
+    expect(result.html).toContain('<figcaption>Listing 1: See <a href="#A">A</a>.</figcaption>')
   })
 
   it('keeps snippet facts for authored captions without positions', () => {

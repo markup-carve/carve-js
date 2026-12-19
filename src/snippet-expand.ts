@@ -2,7 +2,7 @@
 // and before resolution and document transforms. The authored tree keeps its uses: the pass runs on the render's own tree.
 import { AST_RESULTS } from './ast-tables.ts'
 import {
-  type Attrs, type DocumentNode, forEachSlot, type IncludeNode, type Node, type SnippetDefinitionNode, type SnippetOrigin,
+  type Attrs, captionOf, type DocumentNode, forEachSlot, type IncludeNode, type Node, type SnippetDefinitionNode, type SnippetOrigin,
   type SnippetUseNode,
 } from './ast.ts'
 import { derivedTextBudget } from './derived-text.ts'
@@ -426,11 +426,35 @@ function walkRange(pass: Pass, list: Node[], from: number, count: number): numbe
   return end - from
 }
 
+/** C2-N-073: a caption copy has no positions. Locate its uses in the authored caption. */
+function matchCaptionUses(pass: Pass, source: Node, copy: Node): void {
+  if (source.type !== copy.type) return
+  if (source.type === 'snippet_use' && copy.type === 'snippet_use' && source.name === copy.name) {
+    pass.authored.set(copy, source)
+    return
+  }
+  const slots = new Map<string, readonly Node[]>()
+  forEachSlot(source, (nodes, step) => { slots.set(step, nodes) }, undefined, pass.extensions)
+  forEachSlot(copy, (nodes, step) => {
+    const originals = slots.get(step)
+    if (originals === undefined) return
+    for (let i = 0; i < Math.min(nodes.length, originals.length); i++) matchCaptionUses(pass, originals[i]!, nodes[i]!)
+  }, undefined, pass.extensions)
+}
+
+/** C2-N-074: the expanded include's caption is inert, including after transforms. */
+function inactiveCaption(node: Node, step: string): boolean {
+  return step === 'caption' && node.type === 'include' && node.children !== undefined
+}
+
 function walkNode(pass: Pass, node: Node): void {
+  if (node.type === 'include' && node.caption !== undefined && node.children?.[0] !== undefined) {
+    const copy = captionOf(node.children[0])
+    if (copy !== undefined) matchCaptionUses(pass, node.caption, copy)
+  }
   pass.ancestors.push(node)
   forEachSlot(node, (nodes, step) => {
-    // C2-N-074: only the child's caption consumes the expansion budget.
-    if (step === 'caption' && node.type === 'include' && node.children !== undefined) return
+    if (inactiveCaption(node, step)) return
     walkRange(pass, nodes as Node[], 0, nodes.length)
   }, undefined, pass.extensions)
   pass.ancestors.pop()
@@ -484,7 +508,9 @@ export function refuseTransformSnippets(view: DocumentNode, findings: Findings):
         }
         continue
       }
-      forEachSlot(node, (nodes) => { visitList(nodes as Node[], node.type === 'include') }, undefined, view.extensions)
+      forEachSlot(node, (nodes, step) => {
+        if (!inactiveCaption(node, step)) visitList(nodes as Node[], node.type === 'include')
+      }, undefined, view.extensions)
     }
   }
   visitList(view.children, true)
