@@ -1,7 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
-import type { DocumentNode, ExtensionDefinition, SourceLayout } from '../../src/index.ts'
+import type { DocumentNode, ExtensionDefinition, WriteOptions } from '../../src/index.ts'
+import { extensionsValue } from '../../src/options.ts'
 import * as standard from '../../public/extensions.ts'
 import { type CorpusFile, DATA, hexBytes } from '../corpus.ts'
 
@@ -10,6 +11,9 @@ interface Settings {
   normalize?: boolean
   alignTables?: boolean
 }
+
+// The public reader receives the original sidecar, including negative validation fixtures.
+type RawLayout = NonNullable<WriteOptions['layout']>
 
 interface RejectedOptions extends Settings {
   profile?: string
@@ -28,14 +32,14 @@ type SourceRow = Row & { input: string } & (
       'export' | 'view' | 'source-patch' | 'reversible-patch' }
 )
 type Entry = SourceRow
-  | Row & { kind: 'write', tree: DocumentNode, layout?: SourceLayout }
+  | Row & { kind: 'write', tree: DocumentNode, layout?: RawLayout }
   | Row & { kind: 'import', expected: { carve?: string } }
   | Row & { kind: 'position' | 'fingerprint', inputBytes: string }
   | Row & { kind: 'cli' | 'tree' | 'migrate' | 'render' | 'fingerprint' }
 
 type FrozenRow = Row & ({ kind: 'import', expected: { carve: string } } | { kind: 'format' | 'export', input: string })
 
-type Source = { input: string } | { tree: DocumentNode, layout?: SourceLayout }
+type Source = { input: string } | { tree: DocumentNode, layout?: RawLayout }
 export type Sample = Source & { group: string, id: string, options?: Settings }
 
 // Presets carry engine-local identities. Each build must supply its own registrations.
@@ -47,11 +51,15 @@ export function isPresetModule(api: object): api is Presets {
 }
 
 export function presets(api: Presets = standard): ReadonlyMap<string, readonly ExtensionDefinition[]> {
-  return new Map<string, readonly ExtensionDefinition[]>([
+  const registry = new Map<string, readonly ExtensionDefinition[]>([
     ['carve.tabs', api.tabs().extensions], ['carve.details', [api.detailsExtension]],
     ['carve.spoilerBlock', [api.spoilerBlockExtension]], ['carve.mathBlock', api.mathBlock().extensions],
     ['carve.fencedRender.mermaid', api.mermaid().extensions],
   ])
+  for (const [name, entries] of registry) {
+    if (extensionsValue(entries).length === 0) throw new Error(`Empty extension preset for ${name}`)
+  }
+  return registry
 }
 
 export function extensionsFor(registry: ReturnType<typeof presets>, settings?: Settings): ExtensionDefinition[] {

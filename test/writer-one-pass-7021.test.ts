@@ -20,11 +20,13 @@ describe('carve#7021 direct escape experiment', () => {
 
   it('does not probe a candidate or change the supplied tree and layout', () => {
     const parsed = api.parseWithLayout('[a][] and ![a][] and ![a \\] b](url)\n\n[a]: /u\n')
+    const candidates = api.parse('[a\\!][] and ![a \\] (b](url)\n')
     const original = structuredClone(parsed)
     const chunk = vi.spyOn(reader, 'parseChunk')
     const label = vi.spyOn(blocks, 'inlineContent')
     const document = vi.spyOn(core, 'readCore')
     onePass(parsed.tree, { layout: parsed.layout })
+    onePass(candidates)
     expect(chunk).not.toHaveBeenCalled()
     expect(label).not.toHaveBeenCalled()
     expect(document).not.toHaveBeenCalled()
@@ -51,6 +53,17 @@ describe('carve#7021 direct escape experiment', () => {
   it('closes empty link scopes before trailing text', () => {
     const input = '[]() ]\n'
     expect(onePass(api.parse(input))).toBe(input)
+  })
+
+  it('scans long snippet candidates without spreading a leaf into call arguments', () => {
+    const input = 'x {{' + 'a'.repeat(150000) + '}}\n'
+    expect(onePass(api.parse(input))).toBe(input)
+  })
+
+  it('bounds overlapping attribute candidates around an atom', () => {
+    const input = '\\{a='.repeat(8000) + '`x`}\n'
+    const tree = api.parse(input)
+    expect(onePass(tree)).toContain('`x`')
   })
 
   it.each([

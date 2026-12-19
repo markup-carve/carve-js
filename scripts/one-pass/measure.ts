@@ -4,7 +4,7 @@
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import * as current from '../../public/index.ts'
-import { type Diagnostic, type DocumentNode, type FormatOptions, type WriteOptions } from '../../src/index.ts'
+import { validateLayout, type Diagnostic, type DocumentNode, type FormatOptions, type WriteOptions } from '../../src/index.ts'
 import { writerHasLoss } from '../../src/write.ts'
 import { extensionsFor, isPresetModule, presets, type Sample, samples } from './inputs.ts'
 import { onePass } from './writer.ts'
@@ -32,7 +32,10 @@ function rounds(api: Engine, sample: Sample, options: FormatOptions): Result {
 }
 
 function original(sample: Sample, options: FormatOptions): { tree: DocumentNode, write: WriteOptions } {
-  if ('tree' in sample) return { tree: sample.tree, write: { ...options, ...sample.layout && { layout: sample.layout } } }
+  if ('tree' in sample) {
+    const layout = sample.layout && validateLayout(sample.layout, sample.tree)
+    return { tree: sample.tree, write: { ...options, ...layout && { layout } } }
+  }
   const { tree, layout } = current.parseWithLayout(sample.input, { extensions: options.extensions ?? [] })
   return { tree, write: { ...options, ...!options.normalize && { layout } } }
 }

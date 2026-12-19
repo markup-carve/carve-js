@@ -6,10 +6,12 @@ import { charsText } from '../../src/arrays.ts'
 import { emptyMemo, readAttributeBlock } from '../../src/attributes.ts'
 import { isDefinition, isListMarker, orderedDelimiter } from '../../src/lines.ts'
 import { ARROW_MAX_BARS, DEPTH_CAP } from '../../src/inline-tables.ts'
+import { snippetUseEnd } from '../../src/snippets.ts'
 import { isAsciiPunctuation } from '../../src/unicode.ts'
 import { IN_CELL } from '../../src/write-inline.ts'
 import { addAsked, setForm } from '../../src/write-layout-sidecar.ts'
 import type { Asked } from '../../src/write-pairs.ts'
+import { LONGEST_BLOCK } from '../../src/write-plan.ts'
 import { caretLine, lineBlockFence, lineBlockFenceEscape, opensBlock, orderedMarker, runLength } from '../../src/write-plan-block-rules.ts'
 import { type LeafPlace, lineEscape, UNDECIDED } from '../../src/write-plan-lines.ts'
 import { ATOM, CLOSE, createLeaf, ESCAPE, type Leaf, leafText, modelInlines, OPEN, TEXT } from '../../src/write-plan-model.ts'
@@ -184,7 +186,15 @@ class Decisions {
   private attribute(at: number): boolean {
     const leaf = this.leaf
     const source = this.source ??= leafText(leaf)
-    const end = readAttributeBlock(source, at, source.length, this.memo, null)
+    // A snippet name can be longer than a JS argument list. Scan the shared string in place.
+    if (leaf.codes[at + 1] === BRACE_OPEN) {
+      if (snippetUseEnd(source, at, source.length) >= 0) this.escaped[at] = 1
+      return true
+    }
+    // Overlapping unquoted attribute values can all end at the same distant brace.
+    // Use the planner's existing lookahead bound for each candidate.
+    const limit = Math.min(source.length, at + LONGEST_BLOCK)
+    const end = readAttributeBlock(source, at, limit, this.memo, null)
     if (end < 0) return false
     for (let i = at + 1; i < end; i++) {
       if (leaf.kinds[i] !== TEXT) {
