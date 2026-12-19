@@ -27,7 +27,7 @@ import {
 import { emit, lose, type RepairWriter, type Writer } from './write-state.ts'
 
 type FenceFacts = Pick<Writer, 'facts'>
-type ColonRuns = FenceFacts & Pick<Writer, 'colonRuns'>
+type ColonRuns = FenceFacts & Pick<Writer, 'colonRuns' | 'directSpelling'>
 
 
 export function isFenced(w: FenceFacts, node: Node): boolean {
@@ -42,8 +42,8 @@ export function hasColonRun(w: FenceFacts, node: Node): boolean {
 }
 
 /** The colon run of the source form of `node`, or 0 where that form has none. */
-export function extensionRun(node: BlockExtensionNode): number {
-  const spelling = node.source?.form === 'div' ? sourceSpelling(node.source) : null
+export function extensionRun(node: BlockExtensionNode, direct = false): number {
+  const spelling = node.source?.form === 'div' ? sourceSpelling(node.source, direct) : null
   return spelling === null ? 0 : DIV_PREFIX.exec(spelling)![0].length
 }
 
@@ -53,7 +53,7 @@ export function runsBelow(w: ColonRuns, node: Node): number {
   if (known !== undefined) return known
   let longest = 0
   for (const child of childNodes(node)) {
-    longest = Math.max(longest, child.type === 'block_extension' ? extensionRun(child)
+    longest = Math.max(longest, child.type === 'block_extension' ? extensionRun(child, w.directSpelling)
       : hasColonRun(w, child) ? runsBelow(w, child) + 1 : runsBelow(w, child))
   }
   // A run has at least three colons, so the first level counts three.

@@ -163,7 +163,7 @@ function inlineExtension(w: Writer, node: InlineExtensionNode, flags: number): s
   const source = node.source
   if (source?.form === 'inline') {
     const form = `:${source.name}[${source.body}]`
-    let same = w.extensions.length === 0
+    let same = w.directSpelling || w.extensions.length === 0
     if (!same) {
       try {
         const parsed = parseChunk(w, `${form}${braceBlock(node)}\n`).children[0]
@@ -301,6 +301,7 @@ function gluedPart(w: Writer, nodes: readonly Node[], at: number, end: number, f
   const node = nodes[at]!
   const mark = node.type === 'emphasis' || node.type === 'strong' ? MARK[node.type] : null
   if (mark !== null) markForm(w, node, mark, nodes[end], before)
+  if (w.directSpelling && mark !== null && before === mark.charCodeAt(0)) w.forms.set(node, 1)
   const part = writePart(w, nodes, at, end, flags)
   if ((node.type !== 'emphasis' && node.type !== 'strong') || part === '' || part.charCodeAt(0) !== before) return part
   // The glue depends on the form of the node before, so the next write of the group decides it again (carve#6420).
@@ -439,7 +440,9 @@ function doubleLastBackslash(w: Writer, node: TextNode, nodes: readonly Node[], 
   const escapes = w.escapes.get(node)
   if (escapes?.[escapes.length - 1] === last) return
   const after = nodes[next]
-  if (after !== undefined && after.type !== 'soft_break' && after.type !== 'hard_break') {
+  // Direct spelling protects the final slash conservatively. Writing the next subtree
+  // to discover its first character can double the work at each level.
+  if (!w.directSpelling && after !== undefined && after.type !== 'soft_break' && after.type !== 'hard_break') {
     const spelled = writePart(w, nodes, next, partEnd(w, nodes, next), flags)
     const code = spelled.charCodeAt(0)
     if (spelled !== '' && code !== SPACE && !isAsciiPunctuation(code)) return

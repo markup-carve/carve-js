@@ -369,8 +369,11 @@ const BLOCK_CAP_CONTAINERS: readonly string[] = [
   'figure_group', 'line_block',
 ]
 
+/** Placement alone needs no eligibility checks for the repair planner. */
+type Placement = Pick<Plan, 'places'> & Partial<Pick<Plan, 'undecided'>>
+
 /** Records where every list of nodes below `nodes` stands, and the blocks whose spelling the plan does not check. */
-export function notePlaces(plan: Plan, nodes: readonly Node[], first: boolean): void {
+export function notePlaces(plan: Placement, nodes: readonly Node[], first: boolean): void {
   const pending: Pending[] = [[nodes, 0, 0, TOP_PLACE]]
   for (;;) {
     const item = pending.pop()
@@ -388,11 +391,12 @@ function referenceNeedsCheck(node: Node): boolean {
   return node.type === 'link' && node.refForm === 'collapsed' && node.children.some((child) => child.type === 'comment')
 }
 
-function noteNode(plan: Plan, pending: Pending[], [list, depth, containers, place]: Pending, at: number, first: boolean): void {
+function noteNode(plan: Placement, pending: Pending[], [list, depth, containers, place]: Pending, at: number, first: boolean): void {
   const node = list[at]!
-  const shape = blockShape(node, containers)
-  if (shape !== null && plan.undecided === null) plan.undecided = shape
-  if (referenceNeedsCheck(node)) plan.undecided ??= 'reference label'
+  if (plan.undecided === null) {
+    plan.undecided = blockShape(node, containers)
+    if (plan.undecided === null && referenceNeedsCheck(node)) plan.undecided = 'reference label'
+  }
   const inner = innerPlace(node, place, at > 0 ? list[at - 1]!.type : null, at + 1 < list.length)
   inner.documentStart = first && depth === 0 && at === 0
   const below = containers + (BLOCK_CAP_CONTAINERS.includes(node.type) ? 1 : 0)

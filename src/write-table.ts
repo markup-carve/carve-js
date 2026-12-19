@@ -352,8 +352,10 @@ function rowLines(w: Pick<Writer, 'facts'>, row: TableRowNode, cells: readonly W
 }
 
 function writtenRow(w: Writer, row: TableRowNode, flags: number, head: boolean, bare = false): WrittenRow {
+  // The direct experiment always protects title backticks before writing the first cell.
+  if (w.directSpelling) flags |= TICKED_CELL
   let lines = rowLines(w, row, row.children.map((cell) => writtenCell(w, row, cell, flags, head, bare)))
-  if (splitsOtherwise(lines)) {
+  if (!w.directSpelling && splitsOtherwise(lines)) {
     lines = rowLines(w, row, row.children.map((cell) => writtenCell(w, row, cell, flags | TICKED_CELL, head, bare)))
   }
   return { lines, attribute: braceBlock(row) }

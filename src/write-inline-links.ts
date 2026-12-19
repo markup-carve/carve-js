@@ -297,6 +297,7 @@ export function collapsedContent(w: ReadbackWriter & Pick<Writer, 'collapsedLabe
   node: LinkNode, content: string, flags: number): string {
   const key = node.key
   if ((node.refForm !== 'collapsed' && node.refForm !== 'shortcut') || key === undefined) return content
+  if (w.directSpelling) return content
   // The rounds and their passes write a reference again with the contents of earlier writes; each label trial of one
   // past the depth cap parses all of it.
   let known = w.collapsedLabels.get(node)

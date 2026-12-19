@@ -30,13 +30,19 @@ function standsInQuotes(title: string): boolean {
   return readOpenerInfo(opener, DIV_MIN).titleEnd === opener.length - 1
 }
 
-/** C2-X-027: the block source form of `source` without attributes, or null where it has none. */
-export function sourceSpelling(source: ExtensionSource): string | null {
-  // C2-X-023: a name no matcher claims reads back as another core node, so only the fallback is written.
+/** Traversal and emission must agree on whether to use the source or visit the fallback. */
+export function canSpellSource(source: ExtensionSource, direct: boolean): boolean {
   if (source.form === 'inline' || !isClaimableName(source.form, source.name,
-    source.title !== undefined || source.groupLabel !== undefined)) return null
+    source.title !== undefined || source.groupLabel !== undefined)) return false
+  if (source.form !== 'div' || source.title === undefined) return true
+  // In direct mode use the fallback if the title needs a quote trial.
+  return direct ? !source.title.includes('"') && !source.title.endsWith('\\') : standsInQuotes(source.title)
+}
+
+/** C2-X-027: the block source form of `source` without attributes, or null where it has none. */
+export function sourceSpelling(source: ExtensionSource, direct = false): string | null {
+  if (!canSpellSource(source, direct)) return null
   if (source.form === 'leaf') return `::${source.name}[${source.body}]\n`
-  if (source.form === 'div' && source.title !== undefined && !standsInQuotes(source.title)) return null
   const lines = sourceLines(source.body)
   // The writer gives an empty div a blank line.
   if (source.form === 'div' && lines.length === 0) lines.push('')

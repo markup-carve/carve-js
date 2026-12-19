@@ -124,7 +124,7 @@ function include(w: Writer, node: IncludeNode, prefix: string, flags: number): v
   // C2-B-202, C2-W-117: an empty path and a path with a line break have no spelling.
   if (node.path === '' || node.path.includes('\n')) lose(w, node, 'path')
   const source = includeSource(node, w.facts?.get(node)?.optionSpelling)
-  const unread = unreadField(node, source)
+  const unread = w.directSpelling ? null : unreadField(node, source)
   if (unread !== null) lose(w, node, unread)
   emit(w, prefix, source)
   // C2-N-080: the caption of a code include stands below its directive.
@@ -196,10 +196,10 @@ function snippetUse(w: PlanWriter, node: SnippetUseNode, prefix: string): void {
 
 function leafExtension(w: Writer, node: LeafExtensionNode, prefix: string, flags: number): void {
   escapeLabelBackticks(w, node.children)
-  escapeUnpairedBrackets(w, node.children, flags)
+  if (!w.directSpelling) escapeUnpairedBrackets(w, node.children, flags)
   let label = writeInlines(w, node.children, flags)
   // Another escape rule can take one bracket of a pair, as in `[a](b)`; then every text bracket takes one.
-  if (!closesLeafLabel(node.name, label)) {
+  if (!w.directSpelling && !closesLeafLabel(node.name, label)) {
     escapeTextBrackets(w, node.children)
     label = writeInlines(w, node.children, flags)
   }
@@ -414,7 +414,7 @@ function definitionList(w: Writer, node: DefinitionListNode, prefix: string, fla
 }
 
 /** A block between an opener and a closer of one colon run. C2-W-032: an empty body is one blank line. */
-function fenced(w: PlanWriter & Pick<Writer, 'facts' | 'colonRuns' | 'openColons'>,
+function fenced(w: PlanWriter & Pick<Writer, 'facts' | 'colonRuns' | 'openColons' | 'directSpelling'>,
   node: Node, prefix: string, opener: string, blankWhenEmpty: boolean, write: () => void): void {
   const run = colonRun(w, node)
   emit(w, prefix, run + opener)
@@ -594,8 +594,8 @@ function childrenOnly(w: Writer, node: Node, prefix: string, flags: number): voi
   writeBlocks(w, fallback ?? childNodes(node), prefix, flags, false)
 }
 
-function extensionSpelling(node: BlockExtensionNode): string | null {
-  const spelling = node.source === undefined ? null : sourceSpelling(node.source)
+function extensionSpelling(node: BlockExtensionNode, direct: boolean): string | null {
+  const spelling = node.source === undefined ? null : sourceSpelling(node.source, direct)
   return spelling === null || node.source?.form !== 'leaf' ? spelling : `${spelling.trimEnd()}${braceBlock(node)}\n`
 }
 
@@ -607,14 +607,14 @@ function blockExtension(w: Writer, node: BlockExtensionNode, prefix: string, fla
 
 /** Writes the source form of `node` without its caption, or returns false where it has none that reads back. */
 function extensionSource(w: Writer, node: BlockExtensionNode, prefix: string): boolean {
-  const spelling = extensionSpelling(node)
+  const spelling = extensionSpelling(node, w.directSpelling)
   if (spelling !== null) {
     let source = w.extensionSources.get(node)
     if (source === undefined) {
-      source = { canonical: canonicalExtensionBody(node, w) }
+      source = { canonical: w.directSpelling || canonicalExtensionBody(node, w) }
       w.extensionSources.set(node, source)
     }
-    if (source.canonical && (source.readsBack ??= sourceFormReadsBack(w, node, spelling))) {
+    if (w.directSpelling || (source.canonical && (source.readsBack ??= sourceFormReadsBack(w, node, spelling)))) {
       w.plan?.opaqueBlocks.add(node)
       if (node.source?.form !== 'leaf') attributeLine(w, node, prefix)
       for (const line of spelling.trimEnd().split('\n')) emit(w, prefix, line)
