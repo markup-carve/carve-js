@@ -54,6 +54,31 @@ function code(char: string | undefined): number {
   return char.charCodeAt(0)
 }
 
+function hasEntries(values: readonly string[]): boolean {
+  return Array.isArray(values) && values.length > 0 && values.every(value => typeof value === 'string' && value.length > 0)
+}
+
+/** The pin validates the full schema. Reject missing inputs to this projection before emitting code. */
+export function readPositions(read: DataReader): Positions {
+  const { positions } = JSON.parse(read('writer-repairs.json')) as { positions?: Positions }
+  if (!positions?.spelling || !positions.ownership?.code_run_edges || !positions.probes?.edge || !positions.probes.brace) {
+    throw new Error('Missing writer positions')
+  }
+  const { spelling, ownership, probes } = positions
+  const edges = ownership.code_run_edges
+  const marks = [spelling.snippet_sigil, spelling.heading_mark, spelling.output_quote, spelling.qualified_name_separator,
+    spelling.email_label_separator, probes.edge.defer_in_group_after_name]
+  for (const mark of marks) code(mark)
+  const lists = [spelling.snippet_name_first, spelling.snippet_name_rest_extra, spelling.label_padding_before?.reference,
+    spelling.label_padding_before?.definition, edges.starts_with_run, edges.ends_with_run,
+    probes.edge.quote_retry_neighbors, probes.brace.key_rest_extra]
+  if (!lists.every(hasEntries)) throw new Error('Incomplete writer position lists')
+  const offsets = [ownership.hyphen_offset_when_second_starts_tree_dash, probes.edge.braced_dash_offset]
+  if (!offsets.every(offset => Number.isSafeInteger(offset) && offset >= 0)) throw new Error('Invalid writer position offset')
+  if (typeof edges.end_requires_no_attributes !== 'boolean') throw new Error('Missing code run attribute guard')
+  return positions
+}
+
 function angleTables(read: DataReader, catalog: WriterCatalog, spelling: Positions['spelling']): string[] {
   const { atoms } = JSON.parse(read('inline-atoms.json')) as { atoms: Atom[] }
   const link = named(atoms, 'autolink')

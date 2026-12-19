@@ -69,6 +69,14 @@ describe('C2-W-125 writer position data', () => {
     }
   })
 
+  it.each([
+    ['end_requires_no_attributes', 'Missing code run attribute guard'],
+    ['snippet_name_first', 'Incomplete writer position lists'],
+    ['braced_dash_offset', 'Invalid writer position offset'],
+  ] as const)('rejects a missing writer position field %s', (key, error) => {
+    expect(() => project('writer-repairs.json', data => data.replace(`"${key}"`, '"omitted"'))).toThrow(error)
+  })
+
   it('projects changes to the snippet spelling independently of a math prefix', () => {
     const generated = project('writer-repairs.json', data => {
       const copy = JSON.parse(data) as { positions: Positions }

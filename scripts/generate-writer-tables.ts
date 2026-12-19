@@ -2,7 +2,7 @@
 //   node scripts/generate-writer-tables.ts
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { atomTables, type Positions } from './generate-writer-atoms.ts'
+import { atomTables, readPositions } from './generate-writer-atoms.ts'
 import { smartTables } from './generate-writer-smart.ts'
 import { blockTables } from './generate-writer-blocks.ts'
 import { bracketTables } from './generate-writer-brackets.ts'
@@ -130,7 +130,7 @@ export class WriterCatalog {
 /** The bounded entry table and compatibility exports for the pinned table checks. */
 export function generateWriterTables(read: DataReader): string {
   const catalog = new WriterCatalog(read)
-  const { positions } = JSON.parse(read('writer-repairs.json')) as { positions: Positions }
+  const positions = readPositions(read)
   const contexts = catalog.contexts
   // C2-B-133: a line comment also opens after whitespace inside a line.
   const inline = firstCodes(contexts, (context) => context.group !== 'block' || context.positions.includes('after_whitespace'))
