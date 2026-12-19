@@ -95,11 +95,13 @@ const settings = {
   type: 'object',
   properties: {
     extensions: { type: 'array', items: { type: 'string' } },
-    normalize: { type: 'boolean' }, alignTables: { type: 'boolean' },
+    normalize: { type: 'boolean' }, alignTables: { type: 'boolean' }, check: { type: 'boolean' },
   },
 }
 const expected = { type: 'object', properties: { carve: { type: 'string' } } }
-const common = { id: { type: 'string', minLength: 1 }, options: settings, input: { type: 'string' }, expected }
+const common = {
+  id: { type: 'string', minLength: 1 }, options: settings, input: { type: 'string' }, files: { type: 'object' }, expected,
+}
 const validator = new Ajv2020()
 
 const inputKinds = ['write', 'render', 'lint', 'include', 'parse', 'layout', 'position', 'diff', 'patch',
@@ -116,7 +118,7 @@ const treeVariant = {
   if: { properties: { kind: { const: 'write' } } },
   then: { properties: {
     options: { type: 'object', additionalProperties: false, properties: {
-      extensions: settings.properties.extensions, alignTables: settings.properties.alignTables, check: { type: 'boolean' },
+      extensions: settings.properties.extensions, alignTables: settings.properties.alignTables, check: settings.properties.check,
     } },
     expected: { type: 'object', properties: { refusal: {
     type: 'object', required: ['error'], oneOf: [
@@ -140,7 +142,7 @@ const entries = validator.compile<Entry[]>({
   type: 'array', items: {
     type: 'object', required: ['id', 'expected', 'options'],
     properties: {
-      ...common, files: { type: 'object' }, tree: { type: 'object' }, layout: { type: 'object' },
+      ...common, tree: { type: 'object' }, layout: { type: 'object' },
       inputBytes: { type: 'string', pattern: '^[a-fA-F0-9]{2}( [a-fA-F0-9]{2})*$' },
     },
     oneOf: [

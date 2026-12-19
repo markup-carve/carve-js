@@ -7,6 +7,7 @@ import * as opener from '../src/opener.ts'
 import * as lines from '../src/lines.ts'
 import * as core from '../src/core-read.ts'
 import * as rules from '../src/write-plan-block-rules.ts'
+import { COMMENT_BEFORE_BRACKET } from '../src/write-tables.ts'
 import * as reader from '../src/write-readback.ts'
 import { conformance, conformanceRows, frozenRow } from '../scripts/one-pass/inputs.ts'
 import { checkRefusal, rounds } from '../scripts/one-pass/measure.ts'
@@ -116,6 +117,22 @@ describe('carve#7021 direct escape experiment', () => {
   ])('protects continued captions and comment brackets in one pass ($#)', input => {
     const tree = api.parse(input)
     expect(api.treesEqual(tree, api.parse(onePass(tree)))).toBe(true)
+  })
+
+  it('keeps planner eligibility checks out of image placement', () => {
+    const tree = api.parse('![a' + '%'.repeat(8000) + 'b](u)')
+    const trial = vi.spyOn(COMMENT_BEFORE_BRACKET, 'test')
+    const direct = onePass(tree)
+    expect(trial).not.toHaveBeenCalled()
+    expect(api.treesEqual(tree, api.parse(direct))).toBe(true)
+  })
+
+  it('checks shared settings and file metadata for source fixtures', () => {
+    for (const fields of [{ options: { check: 'false' } }, { files: 'invalid' }]) {
+      const row = { id: 'x', input: 'a', kind: 'format', options: {}, expected: {}, ...fields }
+      expect(() => frozenRow(JSON.stringify(row))).toThrow()
+      expect(() => conformanceRows(JSON.stringify({ cases: [row] }), 'cases')).toThrow()
+    }
   })
 
   it('passes leading byte order marks through to the parser', () => {

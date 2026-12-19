@@ -8,7 +8,7 @@ import { flattenSlots } from '../../src/write-flatten.ts'
 import { BARE_BREAKS, IN_CELL, TICKED_CELL } from '../../src/write-inline.ts'
 import { addAsked } from '../../src/write-layout-sidecar.ts'
 import { pairEscapes } from '../../src/write-pairs.ts'
-import { createPlan, notePlaces } from '../../src/write-plan.ts'
+import { notePlaces, type Plan } from '../../src/write-plan.ts'
 import { withSourceAlts } from '../../src/write-source-links.ts'
 import { addSpanMarks } from '../../src/write-spans.ts'
 import { createWriter, type Writer } from '../../src/write-state.ts'
@@ -20,7 +20,7 @@ import { decideLeaf } from './leaf.ts'
 
 class DirectWriter {
   readonly state: Writer
-  private readonly context = createPlan()
+  private readonly context: Pick<Plan, 'places'> = { places: new Map() }
 
   constructor(options: WriteOptions) {
     this.state = createWriter(options.layout === undefined ? null : new Map(), options.alignTables === true, undefined, options.extensions)
