@@ -4,8 +4,8 @@ import { NODE_TABLE } from './ast-validate.ts'
 import type { ContentOutput, ElementOutput, OutputAttribute, OutputNode } from './extensions/output.ts'
 import type { ExtensionRenderer } from './extensions/types.ts'
 import {
-  deniesUrl, escapeAttribute, escapeText, type ExtensionWriter, isDroppedAttribute, keyValue, loss, prefixAttribute, type Render,
-  urlListValue,
+  deniesUrl, escapeAttribute, escapeText, type ExtensionContent, type ExtensionWriter, isDroppedAttribute, keyValue, loss,
+  prefixAttribute, type Render, urlListValue,
 } from './html-attributes.ts'
 import { pushReversed } from './arrays.ts'
 import { writeBlocks } from './html-block-core.ts'
@@ -242,6 +242,11 @@ export function inlinesHtml(r: Render, nodes: readonly Inline[]): string {
   finally { r.bidi = bidi }
 }
 
+function* writeContent(r: Render, item: ContentOutput): Generator<ExtensionContent, string, string> {
+  if (item.block) return blocksHtml(r, item.nodes, item.depth ?? 0)
+  return yield { content: item.nodes.filter(isInline) }
+}
+
 /** C2-X-085: write output in order. Inline content resumes here after the core writer finishes its list. */
 export function* serializeOutput(r: Render, output: OutputNode, context: OutputContext): ExtensionWriter {
   const pending: (OutputNode | string)[] = [output]
@@ -252,10 +257,7 @@ export function* serializeOutput(r: Render, output: OutputNode, context: OutputC
       case 'text': out += escapeText(item.value); break
       case 'raw': out += item.html; break
       case 'fragment': pushReversed(pending, item.children); break
-      case 'content':
-        if (item.block) out += blocksHtml(r, item.nodes, item.depth ?? 0)
-        else out += yield { content: item.nodes.filter(isInline) }
-        break
+      case 'content': out += yield* writeContent(r, item); break
       case 'element': {
         const folded = item.name.toLowerCase()
         out += `<${item.name}${writeAttributes(r, folded, item.attributes, context)}>`

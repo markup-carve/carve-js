@@ -109,6 +109,31 @@ describe('deep snippet copies (carve#8359)', () => {
     expect(result.diagnostics).toEqual([])
   })
 
+  it('locates a degraded copy in the transformed view', () => {
+    const input = definitions(1, 200) + '\n\nSee {{ $s0 }}'
+    const result = renderWithDocumentTransforms(input, [{ name: 'identity', transform: (view) => view }], { profile: 'comment' })
+    expect(result.diagnostics.map(({ path }) => path)).toContain('/children/1/children/1')
+  })
+
+  it('handles recursive and malformed renderer content as a failed renderer', () => {
+    const name = 'test.loop'
+    const doc: DocumentNode = { type: 'document', astVersion: '3.0', extensions: [{ name, version: '1', required: false, slots: [] }],
+      children: [{ type: 'paragraph', children: [{ type: 'inline_extension', name, version: '1',
+        children: [], fallback: [{ type: 'text', value: 'fallback' }] }] }] }
+    const invalid: Inline = { type: 'span', children: [] }
+    Reflect.deleteProperty(invalid, 'children')
+    for (const recursive of [true, false]) {
+      let calls = 0
+      const result = renderWithDiagnostics(doc, { renderers: { [name]: { version: '1', render: (node, host) => {
+        if (++calls > 5000) throw new Error('test guard')
+        return host.inlines([recursive ? { ...node } : invalid])
+      } } } })
+      expect(result.html).toBe('<p>fallback</p>')
+      expect(result.diagnostics.map(({ code }) => code)).toEqual(['extension-renderer-failed'])
+      expect(calls).toBeLessThan(5000)
+    }
+  })
+
   it('walks titles and description terms again during definition lookup', () => {
     const input = definitions(16, 200) + '\n\n::: note "See {{ $s0 }}"\nbody\n:::\n\n:: {{ $s0 }}\n: value'
     const result = renderWithDiagnostics(input)

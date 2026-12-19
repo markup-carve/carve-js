@@ -7,7 +7,8 @@ import {
   type RawInlineNode, type RubyNode, type SpanNode, type SymbolNode, type TagNode, type XrefNode,
 } from './ast.ts'
 import {
-  attributeBlockText, attributes, deniesUrl, destination, escapeCarrierText, escapeText, escapeTextNode, isDenied, keyValue, loss,
+  attributeBlockText, attributes, carriesAttributes, deniesUrl, destination, escapeCarrierText, escapeText, escapeTextNode,
+  isDenied, keyValue, loss,
   type ExtensionContent, type Pair, type Render, snippetCarriers, type TagParts,
 } from './html-attributes.ts'
 import { inlinesText, type XrefTexts } from './profile.ts'
@@ -67,13 +68,17 @@ function writeOwn<T extends keyof NodeOfType>(r: Render, type: T, node: NodeOfTy
   return WRITERS[type]?.(node, r)
 }
 
-interface InlineFrame {
+interface InlineList {
   nodes: readonly Inline[]
   at: number
   out: string
-  writer: ParentWriter
   lead: number
   nested: boolean
+}
+
+interface InlineFrame {
+  list: InlineList
+  writer: ParentWriter
   bidi: boolean
 }
 
@@ -84,61 +89,64 @@ function writeInline(r: Render, nodes: readonly Inline[], at: number, nested: bo
   return writeOwn(r, node.type, node) ?? ''
 }
 
-/** Let a renderer catch errors in its content and restore its checkpoint (C2-X-050). */
-function unwind(r: Render, stack: InlineFrame[], error: Error): [InlineFrame, IteratorResult<Slot, string>] {
-  for (let frame = stack.pop(); frame !== undefined; frame = stack.pop()) {
-    r.bidi = frame.bidi
-    try { return [frame, frame.writer.throw(error)] }
-    catch (cause) { error = cause instanceof Error ? cause : new Error(String(cause)) }
-  }
-  throw error
-}
-
 /** Resume each parent only after its children, including copies spanning many inline contents (C2-N-091). */
-function inlineList(r: Render, nodes: readonly Inline[]): string {
-  let lead = r.verse ? verseLeadTextIndex(nodes) : -1
-  let nested = false
-  const stack: InlineFrame[] = []
-  let at = 0
-  let out = ''
-  for (;;) {
-    let writer: ParentWriter
-    let result: IteratorResult<Slot, string>
-    try {
-      if (at === nodes.length) {
-        const parent = stack.pop()
-        if (parent === undefined) return out
-        r.bidi = parent.bidi
-        writer = parent.writer
-        result = writer.next(out)
-        ;({ nodes, at, out, lead, nested } = parent)
-      } else {
-        const value = writeInline(r, nodes, at++, nested, lead)
-        if (typeof value === 'string') { out += value; continue }
-        writer = value
-        result = writer.next()
-      }
-    } catch (error) {
-      const [parent, resumed] = unwind(r, stack, error instanceof Error ? error : new Error(String(error)))
-      ;({ nodes, at, out, lead, nested, writer } = parent)
-      result = resumed
+class InlineSequence {
+  private readonly stack: InlineFrame[] = []
+  private list: InlineList
+
+  constructor(r: Render, nodes: readonly Inline[]) {
+    this.list = this.content(r, nodes)
+  }
+
+  private content(r: Render, nodes: readonly Inline[]): InlineList {
+    return { nodes, at: 0, out: '', nested: false, lead: r.verse ? verseLeadTextIndex(nodes) : -1 }
+  }
+
+  private accept(r: Render, writer: ParentWriter, result: IteratorResult<Slot, string>): void {
+    if (result.done) { this.list.out += result.value; return }
+    this.stack.push({ list: this.list, writer, bidi: r.bidi })
+    const slot = result.value
+    if ('content' in slot) {
+      r.bidi = true
+      this.list = this.content(r, slot.content)
+    } else this.list = { nodes: slot, at: 0, out: '', nested: true, lead: -1 }
+  }
+
+  /** Let a renderer catch errors in its content and restore its checkpoint (C2-X-050). */
+  private unwind(r: Render, error: Error): void {
+    for (let frame = this.stack.pop(); frame !== undefined; frame = this.stack.pop()) {
+      this.list = frame.list
+      r.bidi = frame.bidi
+      try { this.accept(r, frame.writer, frame.writer.throw(error)); return }
+      catch (cause) { error = cause instanceof Error ? cause : new Error(String(cause)) }
     }
-    if (result.done) out += result.value
-    else {
-      stack.push({ nodes, at, out, writer, lead, nested, bidi: r.bidi })
-      const slot = result.value
-      if ('content' in slot) {
-        nodes = slot.content
-        nested = false
-        r.bidi = true
-        lead = r.verse ? verseLeadTextIndex(nodes) : -1
-      } else {
-        nodes = slot
-        nested = true
-        lead = -1
+    throw error
+  }
+
+  private writeNext(r: Render, list: InlineList): void {
+    const value = writeInline(r, list.nodes, list.at++, list.nested, list.lead)
+    if (typeof value === 'string') list.out += value
+    else this.accept(r, value, value.next())
+  }
+
+  private resume(r: Render, parent: InlineFrame, html: string): void {
+    this.list = parent.list
+    r.bidi = parent.bidi
+    this.accept(r, parent.writer, parent.writer.next(html))
+  }
+
+  render(r: Render): string {
+    for (;;) {
+      const list = this.list
+      try {
+        if (list.at === list.nodes.length) {
+          const parent = this.stack.pop()
+          if (parent === undefined) return list.out
+          this.resume(r, parent, list.out)
+        } else this.writeNext(r, list)
+      } catch (error) {
+        this.unwind(r, error instanceof Error ? error : new Error(String(error)))
       }
-      at = 0
-      out = ''
     }
   }
 }
@@ -154,11 +162,17 @@ function verseText(r: Render, text: string, lead: boolean): string {
 export function inlineHtml(r: Render, nodes: readonly Inline[]): string {
   const first = nodes[0]
   if (nodes.length === 1 && first?.type === 'text' && !r.verse) return escapeTextNode(r, first.value)
-  return inlineList(r, nodes)
+  return new InlineSequence(r, nodes).render(r)
 }
 
 function element(name: string, parts: TagParts = {}): InlineWriter {
-  return function* (node, r) { return `<${name}${attributes(r, node, parts)}>${yield node.children}</${name}>` }
+  return function* (node, r) {
+    const attrs = parts.base === undefined && !carriesAttributes(r, node) ? '' : attributes(r, node, parts)
+    const first = node.children[0]
+    const html = node.children.length === 1 && first?.type === 'text' && !r.verse
+      ? escapeTextNode(r, first.value) : yield node.children
+    return `<${name}${attrs}>${html}</${name}>`
+  }
 }
 
 const SPAN = element('span')
@@ -192,7 +206,10 @@ function withRevisionKeys<N extends Node>(node: N, names: readonly string[]): N 
 function revisionElement(name: string): InlineWriter {
   return function* (node, r) {
     const attrs = attributes(r, withRevisionKeys(node, INSERT_REVISION_KEYS), {})
-    return `<${name}${attrs}>${yield node.children}</${name}>`
+    const first = node.children[0]
+    const html = node.children.length === 1 && first?.type === 'text' && !r.verse
+      ? escapeTextNode(r, first.value) : yield node.children
+    return `<${name}${attrs}>${html}</${name}>`
   }
 }
 
@@ -560,7 +577,7 @@ const WRITERS: InlineWriters = {
   xref,
   footnote_ref: noteReference,
   inline_footnote: noteReference,
-  code: (node, r) => `<code${attributes(r, node, {})}>${escapeTextNode(r, node.value)}</code>`,
+  code: (node, r) => `<code${carriesAttributes(r, node) ? attributes(r, node, {}) : ''}>${escapeTextNode(r, node.value)}</code>`,
   literal_inline: literal,
   math,
   raw_inline: rawInline,

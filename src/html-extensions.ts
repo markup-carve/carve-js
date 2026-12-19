@@ -1,11 +1,13 @@
-import { walkPlaces } from './diagnostics.ts'
 // Extension blocks (C2-X-004, C2-X-035, C2-X-082), the host a renderer is called with, and the ids it generates (C2-X-044).
 import {
   type Block, type BlockExtensionNode, captionedFence, type CaptionedFence, type DocumentNode, type Inline,
   type InlineExtensionNode, type Node,
 } from './ast.ts'
 import { plainText } from './ast-text.ts'
-import { NODE_TABLE } from './ast-validate.ts'
+import { MAX_TREE_DEPTH, NODE_TABLE } from './ast-validate.ts'
+import { walkPlaces } from './diagnostics.ts'
+import { DEPTH_CAP } from './inline-tables.ts'
+import { SNIPPET_DEPTH } from './snippet-expand.ts'
 import { type ExtensionRenderHost } from './extensions/types.ts'
 import { attributePairs, attributes, type ExtensionWriter, loss, type Render } from './html-attributes.ts'
 import { admitsSvgDataSource, checkOutput, inlinesHtml, serializeOutput } from './html-extension-output.ts'
@@ -184,7 +186,10 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
   if (channel === undefined) return null
   const before = checkpoint(r)
   const active = r.activeExtensions ??= new Set()
-  if (active.has(node)) throw new Error('an extension rendered itself as content')
+  // A renderer can return fresh copies of itself. Allow the authored tree plus every admitted inline copy.
+  if (active.has(node) || active.size >= MAX_TREE_DEPTH + SNIPPET_DEPTH * DEPTH_CAP) {
+    throw new Error('recursive extension content')
+  }
   active.add(node)
   try {
     const output = channel(node, rendererHost(r, level, claimed !== undefined))

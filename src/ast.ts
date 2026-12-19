@@ -448,7 +448,8 @@ export function cloneExpanded(root: DocumentNode | Node[]): DocumentNode | Node[
 }
 
 function copyContainer(field: ExpandedRecord | ExpandedField[]): ExpandedRecord | ExpandedField[] {
-  return Array.isArray(field) ? field.slice() : { ...field }
+  // Symbol-keyed diagnostic stand-ins belong to the previous view, as in cloneTree.
+  return Array.isArray(field) ? field.slice() : Object.fromEntries(Object.entries(field))
 }
 
 /** Only arrays and plain records occur below the validated roots. */
