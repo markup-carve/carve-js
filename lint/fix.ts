@@ -98,7 +98,7 @@ function fenceSpans(bytes: Uint8Array): FenceSpan[] {
       for (const [key] of node.attrs?.keyValues ?? []) keys.add(key.toLowerCase())
       result.push({ start: node.pos.startOffset, end: node.pos.endOffset, keys })
     }
-    forEachSlot(node, children => pending.push(...children))
+    forEachSlot(node, children => { for (const child of children) pending.push(child) })
   }
   return result
 }
@@ -121,6 +121,15 @@ function previousFenceLine(bytes: Uint8Array, lineStart: number): { start: numbe
   return { start, end, text: decoder.decode(bytes.subarray(start, end)) }
 }
 
+function attributeClose(bytes: Uint8Array, line: ReturnType<typeof previousFenceLine>, start: number): number | null {
+  let prior = line
+  while (prior.start > start && /^[^{]*%%/u.test(prior.text)) {
+    prior = previousFenceLine(bytes, prior.start)
+  }
+  // TextDecoder strips a leading BOM, so keep the offset in source bytes.
+  return prior.text.trimEnd().endsWith('}') ? bytes.lastIndexOf(0x7d, prior.end - 1) : null
+}
+
 function fenceSuffixStart(bytes: Uint8Array, lineStart: number, start: number): number {
   while (start > lineStart && isBlank(bytes[start - 1])) start--
   return start
@@ -137,18 +146,15 @@ const fenceTitleOptions: Fixer = (bytes, start, end, codeBlocks) => {
   if (match === null) return null
   const prefix = match[1] ?? ''
   const marker = lineStart + encoder.encode(prefix).length
-  let previous = previousFenceLine(bytes, lineStart)
+  const previous = previousFenceLine(bytes, lineStart)
   const listEdit = listFenceContinuation(prefix, lineStart)
-  const attached = codeBlocks?.find(span => span.start <= previous.end && span.end > marker)
+  const attached = codeBlocks?.find(span => span.start < lineStart && span.end > marker)
   const parts = fenceLineAttributeParts(options, attached?.keys)
   const suffixStart = fenceSuffixStart(bytes, lineStart, start)
   const edits: Edit[] = [{ start: suffixStart, end, text: '' }]
   if (parts.length > 0 && attached !== undefined) {
-    while (previous.start > attached.start && /^[^{]*%%/u.test(previous.text)) {
-      previous = previousFenceLine(bytes, previous.start)
-    }
-    if (!previous.text.trimEnd().endsWith('}')) return null
-    const close = previous.start + encoder.encode(previous.text.trimEnd()).length - 1
+    const close = attributeClose(bytes, previous, attached.start)
+    if (close === null) return null
     edits.push({ start: close, end: close, text: ` ${parts.join(' ')}` })
   } else if (parts.length > 0) {
     const separator = previous.text !== '' && !attached && prefix === '' ? '\n' : ''

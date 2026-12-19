@@ -17,3 +17,14 @@ it('preserves attached keys and continues the same item (carve#8344)', () => {
   expect(fixSource('{table}\n```csv showLineNumbers\na,b\n1,2\n```\n', {}).output)
     .toBe('{table}\n```csv showLineNumbers\na,b\n1,2\n```\n')
 })
+
+it('keeps the first opener independent of a later attribute stack', () => {
+  const later = '\n{.x}\n```js title=unknown\na\n```\n'
+  expect(fixSource('```js showLineNumbers\na\n```\n' + later, {}).output)
+    .toBe('{.line-numbers}\n```js\na\n```\n' + later)
+})
+
+it('locates the closing brace in the original bytes across a comment', () => {
+  const input = '\uFEFF{title="Hello"}\n%% note\n```js showLineNumbers\na\n```\n'
+  expect(fixSource(input, {}).output).toBe('{title="Hello" .line-numbers}\n%% note\n```js\na\n```\n')
+})
