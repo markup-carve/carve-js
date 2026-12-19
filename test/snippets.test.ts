@@ -1,8 +1,9 @@
 // Named snippets beyond the clause cases: the marker parts and the carriers a document transform keeps.
 import { describe, expect, it } from 'vitest'
-import { CarveTreeError, decodeTree, type DocumentNode, type ExtensionDefinition, format, parse, parseTree, render, renderTree, renderWithDiagnostics, renderWithDocumentTransforms, resolveTree, writeWithDiagnostics } from '../src/index.ts'
+import { CarveTreeError, decodeTree, type DocumentNode, type ExtensionDefinition, format, parse, parseTree, render, renderTree, renderView, renderWithDiagnostics, renderWithDocumentTransforms, resolveTree, writeWithDiagnostics } from '../src/index.ts'
 import { withSnippetLimits } from '../src/harness-limits.ts'
 import { lint } from '../lint/lint.ts'
+import { inlinesOf, ofType } from './support/nodes.ts'
 
 describe('named snippets', () => {
   it('C2-N-097, CC-3024 to CC-3029: reports only a use that contributes to an unauthored heading id', () => {
@@ -431,6 +432,52 @@ describe('caption snippet expansion', () => {
     const result = renderWithDiagnostics('{{ a.crv }}\n', { includes: resolver })
     expect(result.diagnostics).toMatchObject([{ code: 'snippet-unresolved', file: 'a.crv',
       includedBy: [{ range: { startOffset: 0, endOffset: 11 } }] }])
+  })
+
+  it('retains the definition scope when a transform promotes the fallback caption', () => {
+    const resolver = ({ path }: { path: string }) => ({ id: path,
+      text: path === 'a.crv' ? '{$s}: a[^n]\n\n[^n]: included\n' : 'x\n' })
+    const input = '{{ a.crv }}\n\n[^n]: local\n\n{{ file.js @code:js }}\n^ {{ $s }}\n'
+    const promote = [{ name: 'promote', transform: (view: DocumentNode) => {
+      const block = view.children.at(-1)
+      if (block?.type === 'include' && block.caption !== undefined) {
+        view.children.splice(-1, 1, { type: 'code_block', value: 'x', caption: block.caption })
+      }
+      return view
+    } }]
+    const result = renderWithDocumentTransforms(input, promote, { includes: resolver })
+    expect(result.html).toContain('<p>included<a')
+    expect(result.diagnostics).toEqual([])
+  })
+
+  it('reports a transform inserting a use into the wrapper caption', () => {
+    const add = [{ name: 'add', transform: (view: DocumentNode) => {
+      const block = view.children[0]
+      if (block?.type === 'include') {
+        inlinesOf(block.caption?.children[0]).push({ type: 'snippet_use', mode: 'inline', name: 'new' })
+      }
+      return view
+    } }]
+    const result = renderWithDocumentTransforms('{{ file.js @code }}\n^ Text\n', add, { includes, strictLosses: true })
+    expect(result.diagnostics.map((entry) => entry.code)).toEqual(['snippet-unexpanded-transform'])
+    expect(result.html).toBe('')
+  })
+
+  it('retains the refused spelling position only in the authored caption', () => {
+    const input = '{{ file.js @code }}\n^ {{ $missing }}\n'
+    const block = ofType(renderView(input, { includes }).children[0], 'include')
+    expect(inlinesOf(block.caption?.children[0])[0]?.pos?.startOffset).toBe(input.indexOf('{{ $missing }}'))
+    const child = ofType(block.children?.[0], 'code_block')
+    expect(inlinesOf(child.caption?.children[0])[0]?.pos).toBeUndefined()
+  })
+
+  it('leaves a shorter authored caption intact when a supplied child adds a use', () => {
+    const tree = parse('{$s}: X\n\n{{ file.js @code }}\n^ caption\n', { includes })
+    const block = ofType(tree.children.at(-1), 'include')
+    const child = ofType(block.children?.[0], 'code_block')
+    inlinesOf(child.caption?.children[0]).push({ type: 'snippet_use', name: 's', mode: 'inline' })
+    const wrapper = ofType(renderView(tree, { includes }).children.at(-1), 'include')
+    expect(inlinesOf(wrapper.caption?.children[0])).toMatchObject([{ type: 'text', value: 'caption' }])
   })
 
   it('keeps snippet facts for authored captions without positions', () => {

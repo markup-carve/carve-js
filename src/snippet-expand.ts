@@ -2,8 +2,8 @@
 // and before resolution and document transforms. The authored tree keeps its uses: the pass runs on the render's own tree.
 import { AST_RESULTS } from './ast-tables.ts'
 import {
-  type Attrs, captionOf, type DocumentNode, forEachSlot, type IncludeNode, type Node, type SnippetDefinitionNode, type SnippetOrigin,
-  type SnippetUseNode,
+  type Attrs, captionOf, cloneTree, type DocumentNode, forEachSlot, type IncludeNode, type Node, type SnippetDefinitionNode,
+  type SnippetOrigin, type SnippetUseNode,
 } from './ast.ts'
 import { derivedTextBudget } from './derived-text.ts'
 import { harnessLimits } from './harness-limits.ts'
@@ -11,7 +11,7 @@ import { addFinding, type Findings, keepAuthoredList, setStandIn } from './diagn
 import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { utf8Length } from './positions.ts'
 import {
-  AUTHORED_DEFINITIONS, COPY_SCOPE, MARKED_VIEWS, SNIPPET_BUDGETS, type SnippetBudget, SNIPPET_CARRIERS, SNIPPET_MARKS,
+  AUTHORED_DEFINITIONS, carryNodeMarks, COPY_SCOPE, MARKED_VIEWS, SNIPPET_BUDGETS, type SnippetBudget, SNIPPET_CARRIERS, SNIPPET_MARKS,
   type SnippetCarrier, TRANSFORM_DEFINITIONS,
 } from './snippet-marks.ts'
 import { snippetUseSpelling } from './snippets.ts'
@@ -417,13 +417,7 @@ function walkRange(pass: Pass, list: Node[], from: number, count: number): numbe
     const node = list[at]!
     if (node.type === 'snippet_use') {
       const length = expandUse(pass, list, at, node)
-      // A transform may remove the include's children. Keep its fallback spelling in sync
-      // without expanding twice, and retain the original list for diagnostic pointers.
-      const source = pass.captionSources?.get(list)
-      if (source !== undefined && source[at] === pass.authored.get(node)) {
-        keepAuthoredList(source)
-        source.splice(at, 1, ...structuredClone(list.slice(at, at + length)))
-      }
+      if (pass.captionSources !== undefined) mirrorCaptionUse(pass, list, at, node, length)
       end += length - 1
       at += length
       continue
@@ -432,6 +426,22 @@ function walkRange(pass: Pass, list: Node[], from: number, count: number): numbe
     at++
   }
   return end - from
+}
+
+/** A transform may remove the child. Keep the matched fallback use expanded without charging it twice. */
+function mirrorCaptionUse(pass: Pass, list: Node[], at: number, use: SnippetUseNode, length: number): void {
+  const source = pass.captionSources?.get(list)
+  const original = pass.authored.get(use)
+  if (source === undefined || original === undefined || source[at] !== original) return
+  const placed = list.slice(at, at + length)
+  const fallback = cloneTree(placed)
+  carryNodeMarks(placed, fallback)
+  // Refused uses retain the authored range. An admitted copy carries its definition scope instead.
+  if (length === 1 && fallback[0]?.type === 'text' && !COPY_SCOPE.has(placed[0]!) && original.pos !== undefined) {
+    fallback[0].pos = original.pos
+  }
+  keepAuthoredList(source)
+  source.splice(at, 1, ...fallback)
 }
 
 /** C2-N-073: a caption copy has no positions. Locate its uses in the authored caption. */
@@ -454,21 +464,20 @@ function matchCaptionUses(pass: Pass, source: Node, copy: Node): void {
   }, undefined, pass.extensions)
 }
 
-/** C2-N-074: the expanded include's caption is inert, including after transforms. */
-function inactiveCaption(node: Node, step: string): boolean {
-  return step === 'caption' && node.type === 'include' && node.children !== undefined
+/** C2-N-074: only the child caption consumes the expansion budget. */
+function walkCaptionedInclude(pass: Pass, node: IncludeNode): void {
+  const child = node.children?.[0]
+  const copy = child === undefined ? undefined : captionOf(child)
+  if (node.caption !== undefined && copy !== undefined) matchCaptionUses(pass, node.caption, copy)
+  forEachSlot(node, (nodes, step) => {
+    if (step !== 'caption') walkRange(pass, nodes as Node[], 0, nodes.length)
+  }, undefined, pass.extensions)
 }
 
 function walkNode(pass: Pass, node: Node): void {
-  if (node.type === 'include' && node.caption !== undefined && node.children?.[0] !== undefined) {
-    const copy = captionOf(node.children[0])
-    if (copy !== undefined) matchCaptionUses(pass, node.caption, copy)
-  }
   pass.ancestors.push(node)
-  forEachSlot(node, (nodes, step) => {
-    if (inactiveCaption(node, step)) return
-    walkRange(pass, nodes as Node[], 0, nodes.length)
-  }, undefined, pass.extensions)
+  if (node.type === 'include' && node.caption !== undefined && node.children !== undefined) walkCaptionedInclude(pass, node)
+  else forEachSlot(node, (nodes) => { walkRange(pass, nodes as Node[], 0, nodes.length) }, undefined, pass.extensions)
   pass.ancestors.pop()
 }
 
@@ -520,9 +529,7 @@ export function refuseTransformSnippets(view: DocumentNode, findings: Findings):
         }
         continue
       }
-      forEachSlot(node, (nodes, step) => {
-        if (!inactiveCaption(node, step)) visitList(nodes as Node[], node.type === 'include')
-      }, undefined, view.extensions)
+      forEachSlot(node, (nodes) => { visitList(nodes as Node[], node.type === 'include') }, undefined, view.extensions)
     }
   }
   visitList(view.children, true)

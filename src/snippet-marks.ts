@@ -53,6 +53,12 @@ export function carrySnippetMarks(view: DocumentNode, copy: DocumentNode): void 
   if (budget === undefined && !MARKED_VIEWS.has(view)) return
   if (budget !== undefined) SNIPPET_BUDGETS.set(copy, budget)
   if (MARKED_VIEWS.has(view)) MARKED_VIEWS.add(copy)
+  // The origin of a copy is an include of the view; in the clone it is that include's clone.
+  remapOrigins(copy, carryNodeMarks(view, copy))
+}
+
+/** A caption fallback stays in the same document, so its include scopes need no remapping. */
+export function carryNodeMarks(view: DocumentNode | Node[], copy: DocumentNode | Node[]): Map<Node, Node> {
   const pending: [unknown, unknown][] = [[view, copy]]
   const includes = new Map<Node, Node>()
   for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
@@ -65,8 +71,7 @@ export function carrySnippetMarks(view: DocumentNode, copy: DocumentNode): void 
     carryNode(from as Node, to as Node, includes)
     for (const key of Object.keys(from)) pending.push([(from as Record<string, unknown>)[key], (to as Record<string, unknown>)[key]])
   }
-  // The origin of a copy is an include of the view; in the clone it is that include's clone.
-  remapOrigins(copy, includes)
+  return includes
 }
 
 function remapOrigins(copy: DocumentNode, includes: ReadonlyMap<Node, Node>): void {
