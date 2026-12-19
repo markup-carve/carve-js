@@ -11,11 +11,22 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ### Fixes
 
-- Lint reports `comment-shaped-emphasis` only when both ends of the same span look like a comment.
+- GFM import keeps indented paragraph text, footnote calls, and renamed table notes in order (#6615, #6616, #6617).
+- Editing a table preserves untouched rows and comments inside continued rows (#6619, #6621).
+- Diagnostics use original byte counts and highlight denied URLs, escaped destinations, and fields lost during formatting. Lint handles initial byte order marks and unusual line separators (#6624, #6625, #6626, #6628, #6630).
+- The writer preserves escaped punctuation, literal hyphens, image descriptions, and multiline code. It identifies lost links, wrappers, and blank lines (#6629, #6631, #6644, #6646, #6648).
+- The writer keeps stanza code lines and stanza continuations inside quotes and list items, and reports lost stanza code, multiline stanza math, and a missing child of a split block group once, at the lost node (#6657, #6658, #6659, #6660).
+- Parsing respects list depth limits, hard breaks after carets, and trailing attributes on div and code fences (#6632, #6634, #6640).
+- Lint flags comment-like emphasis only when literal stars appear at both ends (#6635, #6637).
+- The Git merge driver keeps local line anchors, deletions, and shared replacements, and reports a replacement that overlaps a deletion as a conflict (#6650, #6655).
+- `carve upgrade` keeps 0.1 fence, quote, note, term, and table code boundaries, and leaves an unresolved wrapped reference literal instead of refusing or changing the output (#6651, #6652, #6653, #6654).
 
 ### Improvements
 
-- HTML round trips preserve frontmatter and later metadata blocks, including their attributes, in inert templates (markup-carve/carve#7369).
+- Enable Git diff and three-way merge drivers for Carve documents (#6636).
+- HTML round trips preserve frontmatter and later metadata blocks with their attributes (#6633).
+- Style checks are opt-in, and six lint checks use more context (#6641).
+- Repeated HTML rendering and parsing malformed attributes require less work (#6639, #6643).
 
 ## [0.2.2] - 2026-12-14
 

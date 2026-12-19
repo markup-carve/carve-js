@@ -203,3 +203,4 @@
 6549: test-only bracket compatibility assertions.
 6548: test-only 0.1 compatibility assertions.
 6614: release bookkeeping for 0.2.2; aligns the action default with the package version, no separate consumer change.
+6661: release bookkeeping for 0.2.3; cites the merges since 0.2.2 in the changelog, no consumer change.
