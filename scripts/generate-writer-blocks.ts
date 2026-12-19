@@ -3,15 +3,15 @@
 import type { DataReader, WriterCatalog } from './generate-writer-tables.ts'
 import { literal, named } from './writer-table-utils.ts'
 
-interface Part {
-  part: string
-  text?: string
-  min?: number
-  max?: number
-  ref?: string
-  options?: Part[][]
-}
-interface LineShapes {
+type Part =
+  | { part: 'literal', text: string }
+  | { part: 'run', chars: string[], min: number, max?: number }
+  | { part: 'ref', ref: string }
+  | { part: 'space', min: number, max?: number }
+  | { part: 'choice', options: Part[][] }
+  | { part: 'optional', sequence: Part[] }
+  | { part: 'content' | 'end' | 'trailing_whitespace' }
+export interface LineShapes {
   shapes: { name: string, first: string[], sequence?: Part[] }[]
   refs: { name: string, roman_chars?: string[], max?: number }[]
 }
@@ -58,8 +58,20 @@ class BlockCatalog {
       starts.push(opener)
       this.firsts.set(name, starts)
     }
+    this.checkCoverage()
     this.dot = this.delimiter('dot')
     this.paren = this.delimiter('paren')
+  }
+
+  private checkCoverage(): void {
+    // Ordered markers use ordered_delimiter and the alphanumeric scanner instead of line_first.
+    for (const { name, first } of this.lines.shapes) {
+      const expected = name === 'ordered' ? [] : first
+      const actual = this.firsts.get(name) ?? []
+      if (expected.length !== actual.length || expected.some(char => !actual.includes(char))) {
+        throw new Error(`Incomplete line openers for ${name}`)
+      }
+    }
   }
 
   private delimiter(name: string): string {
@@ -77,23 +89,29 @@ class BlockCatalog {
   }
 
   private text(name: string): string {
-    return required(this.sequence(name)[0]?.text, name)
+    const first = this.sequence(name)[0]
+    if (first?.part !== 'literal') throw new Error(`Expected a literal for ${name}`)
+    return first.text
   }
 
-  private min(name: string): number {
-    return required(this.sequence(name)[0]?.min, name)
+  private run(name: string): Extract<Part, { part: 'run' }> {
+    const first = this.sequence(name)[0]
+    if (first?.part !== 'run') throw new Error(`Expected a run for ${name}`)
+    return first
   }
 
   private fence(name: string): string {
-    const run = this.starts(name).repeat(this.min(name))
+    const run = this.starts(name).repeat(this.run(name).min)
     if (!this.catalog.triggers('fence_run').includes(run)) throw new Error(`Inconsistent fence ${name}`)
     return run
   }
 
   private ordered(): string[] {
-    const choices = required(this.sequence('ordered')[0]?.options, 'ordered')
-    const digits = required(choices.find(row => row[0]?.part === 'run')?.[0]?.max, 'ordered digits')
-    const upper = choices.find(row => row[0]?.ref === 'letter_or_roman_number_uppercase')
+    const first = this.sequence('ordered')[0]
+    if (first?.part !== 'choice') throw new Error('Expected ordered alternatives')
+    const numeric = first.options.map(row => row[0]).find(part => part?.part === 'run')
+    const digits = required(numeric?.max, 'ordered digits')
+    const upper = first.options.find(([part]) => part?.part === 'ref' && part.ref === 'letter_or_roman_number_uppercase')
     const gap = required(upper?.find(part => part.part === 'space')?.min, 'uppercase dot gap')
     const roman = (suffix: string) => named(this.lines.refs, 'letter_or_roman_number' + suffix)
     const letters = required(roman('').max, 'ordered letters')
@@ -129,8 +147,10 @@ class BlockCatalog {
     const div = this.starts('description')
     const all = [...new Set([...this.firsts.values()].flat().concat(this.dot))].sort().join('')
     const endings = [...new Set(bullet + plus + this.dot + this.paren + div + quote)].map(char => char.charCodeAt(0))
-    const definition = required(this.sequence('link_definition').find(part => part.text?.length === 2)?.text, 'definition end')
-    const maximum = required(this.sequence('heading')[0]?.max, 'heading')
+    const tail = this.sequence('link_definition').filter(part => part.part === 'literal').at(-1)
+    if (tail?.text.length !== 2) throw new Error('Missing definition end')
+    const definition = tail.text
+    const maximum = required(this.run('heading').max, 'heading')
     return [
       ...constants({
         LINE_FIRST: all, HEADING_MAX: maximum, BULLET_STAR: star, STAR_CODE: star.charCodeAt(0), BULLET_CODE: dash.charCodeAt(0),
@@ -183,13 +203,13 @@ class BlockCatalog {
     const comment = this.fence('comment_block_opener')
     const colon = literal(this.starts('div_bare_run'))
     const percent = literal(this.starts('comment_block_opener'))
-    const bare = `${colon}{${this.min('div_bare_run')},}[ \\t]*`
+    const bare = `${colon}{${this.run('div_bare_run').min},}[ \\t]*`
     const metadata = this.text('frontmatter_opener')
     if (!this.catalog.triggers('frontmatter_opener').includes(metadata)) throw new Error('Inconsistent frontmatter opener')
     return [
       ...constants({
         DIV_FENCE: div, CODE_FENCE_MARK: code.charAt(0), COMMENT_FENCE: comment, CODE_FENCE_CODE: code.charCodeAt(0),
-        DIV_MIN: div.length, CODE_MIN: code.length, COMMENT_MIN: comment.length, BREAK_MIN: this.min('thematic_break'),
+        DIV_MIN: div.length, CODE_MIN: code.length, COMMENT_MIN: comment.length, BREAK_MIN: this.run('thematic_break').min,
         FRONTMATTER_OPEN: metadata, FRONTMATTER_CLOSE: this.text('frontmatter_closer'), LINE_COMMENT: this.text('comment_only'),
       }),
       `export const DIV_PREFIX = /^${colon}*/`,
