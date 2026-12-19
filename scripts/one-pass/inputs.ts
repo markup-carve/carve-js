@@ -43,21 +43,26 @@ export function extensionsFor(registry: ReturnType<typeof presets>, settings?: S
   })
 }
 
+function* sourceSamples(group: string, row: Entry, input: string): Generator<Sample> {
+  const { id, kind, options } = row
+  if (kind === 'format' && row.expected.refusal && options) {
+    // Count the negative API test separately so its source also reaches both writers.
+    yield { group: 'Rejected options', id, input, options }
+    yield { group, id, input }
+    return
+  }
+  // Only writer options belong to the formatter. Other surfaces contribute their Carve source.
+  const settings = (kind === 'format' || kind === 'write') && options ? { options } : {}
+  yield { group, id, input, ...settings }
+}
+
 function* conformance(group: string, rows: Entry[]): Generator<Sample> {
   for (const row of rows) {
     const { id, input, inputBytes, tree, layout, kind, options } = row
     if (kind === 'write' && tree) {
       yield { group: 'Supplied trees', id, tree, ...layout && { layout }, ...options && { options } }
     } else if (typeof input === 'string') {
-      // Only writer options belong to the formatter. Other surfaces contribute their Carve source.
-      if (kind === 'format' && row.expected.refusal && options) {
-        // Count the negative API test separately so its source also reaches both writers.
-        yield { group: 'Rejected options', id, input, options }
-        yield { group, id, input }
-      } else {
-        const settings = (kind === 'format' || kind === 'write') && options ? { options } : {}
-        yield { group, id, input, ...settings }
-      }
+      yield* sourceSamples(group, row, input)
     } else if (inputBytes) {
       yield { group, id, input: new TextDecoder().decode(hexBytes(inputBytes)) }
     } else if (kind === 'import' && row.expected.carve !== undefined) {
