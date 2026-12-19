@@ -112,8 +112,9 @@ function pushList(stack: Frame[], list: readonly Node[] | undefined, above: Fram
  */
 function pushSlots(stack: Frame[], frame: Frame, declarations: readonly ExtensionDeclaration[], authored = false): void {
   const node = frame.node
-  const file = node.type === 'include' && node.children !== undefined ? node.file : frame.file
-  const include = node.type === 'include' && node.children !== undefined && node.pos !== undefined ? frame : frame.include
+  const expanded = node.type === 'include' && node.children !== undefined
+  const file = expanded ? node.file : frame.file
+  const include = expanded && node.pos !== undefined ? frame : frame.include
   let count = 0
   forEachSlot(node, (nodes, step, single) => {
     slotLists[count] = nodes
@@ -125,9 +126,13 @@ function pushSlots(stack: Frame[], frame: Frame, declarations: readonly Extensio
     const nodes = slotLists[at]!
     slotLists[at] = NO_NODES
     const step = slotNames[at]!
-    if (slotSingle[at]) stack.push({ node: nodes[0]!, above: frame, step, file: frame.file, include, pointer: undefined, mark: false })
-    else pushList(stack, authored ? authoredList(nodes) : nodes, frame, step, step === 'children' ? file : frame.file,
-      include)
+    if (slotSingle[at]) stack.push({ node: nodes[0]!, above: frame, step, file: frame.file,
+      include: frame.include, pointer: undefined, mark: false })
+    else {
+      const list = authored ? authoredList(nodes) : nodes
+      if (step === 'children') pushList(stack, list, frame, step, file, include)
+      else pushList(stack, list, frame, step, frame.file, frame.include)
+    }
   }
 }
 
