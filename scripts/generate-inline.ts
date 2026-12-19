@@ -43,7 +43,7 @@ function byName<T extends Named>(rows: T[], name: string): T {
 }
 
 /** The codes an entry stands for: one character or a range such as `a-z`. */
-function codesOf(entries: string[]): number[] {
+export function codesOf(entries: string[]): number[] {
   const codes: number[] = []
   for (const entry of entries) {
     const from = entry.charCodeAt(0)

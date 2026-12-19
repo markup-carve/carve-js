@@ -55,3 +55,32 @@ describe('C2-W-093 delimiter projections', () => {
     })).toThrow('Inconsistent bare delimiter')
   })
 })
+
+describe('writer delimiter data validation', () => {
+  const read = (file: string) => readFileSync(new URL('../data/' + file, import.meta.url), 'utf8')
+
+  it('preserves canonical quoting with reordered quotes and equivalent character ranges', () => {
+    const generated = generateWriterTables(file => {
+      if (file !== 'attribute-block.json') return read(file)
+      const data = JSON.parse(read(file)) as { shapes: { name: string, quotes?: string[], shape: { excluded?: string[] } }[] }
+      for (const row of data.shapes) {
+        row.quotes?.reverse()
+        if (row.shape.excluded) row.shape.excluded.splice(-2, 2, '|-}')
+      }
+      return JSON.stringify(data)
+    })
+    expect(generated).toBe(generateWriterTables(read))
+  })
+
+  it('rejects swapped delimiter nodes even when their set of marks stays unchanged', () => {
+    expect(() => generateWriterTables(file => {
+      if (file !== 'inline-delimiters.json') return read(file)
+      const data = JSON.parse(read(file)) as { delimiters: { name: string, node: keyof typeof MARK }[] }
+      for (const row of data.delimiters) {
+        if (row.name === 'strong_braced') row.node = 'emphasis'
+        if (row.name === 'emphasis_braced') row.node = 'strong'
+      }
+      return JSON.stringify(data)
+    })).toThrow('Inconsistent delimiter node mapping')
+  })
+})

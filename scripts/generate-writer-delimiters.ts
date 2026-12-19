@@ -1,14 +1,17 @@
 // Project C2-I-043 and C2-I-047 to C2-I-055 onto the writer's text, byte and code-unit scans.
 import type { Node } from '../src/ast.ts'
+import { codesOf } from './generate-inline.ts'
 import { literal, named } from './writer-table-utils.ts'
 import type { DataReader, WriterCatalog } from './generate-writer-tables.ts'
 import { wrapJson } from './wrap-literal.ts'
 
+type DelimiterNode = Extract<Node['type'],
+  'delete' | 'emphasis' | 'highlight' | 'insert' | 'strike' | 'strong' | 'subscript' | 'superscript' | 'underline'>
 type Condition = 'not_word_character' | 'not_whitespace'
 interface Boundary { before: Condition, after: Condition }
 interface Delimiter {
   name: string
-  node: Node['type']
+  node: DelimiterNode
   mark: string
   opener: string
   closer: string
@@ -99,10 +102,12 @@ function attributes(data: Attributes, marks: string, raw: string): string[] {
   const cls = named(data.parts, 'class').sigil
   const lang = named(data.parts, 'language').sigil
   if (!quotes?.[0] || !excluded || !key.first || !key.rest || !separator || !id || !cls || !lang) throw new Error('Incomplete attributes')
-  const quote = quotes[0]
-  const starts = key.first
-  const bare = named(data.shapes, 'bare_key').shape.first
-  if (!bare) throw new Error('Missing bare key starts')
+  // C2-W-050 chooses double quotes independently of the order of the reader's alternatives.
+  const quote = '"'
+  const bareFirst = named(data.shapes, 'bare_key').shape.first
+  if (!bareFirst || !quotes.includes(quote)) throw new Error('Missing bare key starts or canonical quote')
+  const starts = String.fromCharCode(...codesOf(key.first))
+  const bare = String.fromCharCode(...codesOf(bareFirst))
   const blockMarks = [...marks].filter(mark => !starts.includes(mark)).join('')
   const braces = literal(opener + closer)
   const rest = key.rest.map(char => char.length === 1 ? literal(char) : char).join('')
@@ -112,22 +117,26 @@ function attributes(data: Attributes, marks: string, raw: string): string[] {
       OPEN_BRACE: opener, CLOSE_BRACE: closer, BRACE_OPEN: opener.charCodeAt(0), BRACE_CLOSE: closer.charCodeAt(0),
       ATTR_EQUALS: separator, ATTR_EQUALS_CODE: separator.charCodeAt(0), ATTR_QUOTE: quote,
       ATTR_KEY_END: ' \t' + separator + opener + quote,
-      NONBARE_KEY_STARTS: starts.filter(char => !bare.includes(char)).join(''),
+      NONBARE_KEY_STARTS: [...starts].filter(char => !bare.includes(char)).join(''),
       BLOCK_BRACED_MARKS: blockMarks, AFTER_CODE_MARKS: blockMarks.replace(raw, ''),
     }),
     `export const ATTRIBUTE_START = /^[${literal(cls + id)}][^\\s${braces}]|^${keys}/u`,
     `export const ATTRIBUTE_QUOTE_TEXT = /${literal(opener)}[^${braces}\\n]*${literal(separator + quote + opener)}$/u`,
     'export function isAttributeQuote(code: number): boolean {',
-    `  return ${quotes.map(char => `code === ${char.charCodeAt(0)}`).join(' || ')}`,
+    `  return ${codesOf(quotes).sort((a, b) => a - b).map(code => `code === ${code}`).join(' || ')}`,
     '}', '',
     'export function needsAttributeQuote(code: number): boolean {',
-    `  return ${excluded.map(char => `code === ${char.charCodeAt(0)}`).join(' || ')}`,
+    `  return ${codesOf(excluded).map(code => `code === ${code}`).join(' || ')}`,
     '}', '',
   ]
 }
 
+function markOf(rows: Delimiter[], node: DelimiterNode): string {
+  return named(rows, node + '_braced').mark
+}
+
 function lintPatterns(catalog: WriterCatalog, rows: Delimiter[]): string[] {
-  const mark = (node: string) => named(rows, node + '_braced').mark
+  const mark = (node: DelimiterNode) => markOf(rows, node)
   const single = mark('strike') + mark('underline')
   const equal = mark('highlight')
   const strong = mark('strong')
@@ -148,7 +157,11 @@ export function delimiterTables(read: DataReader, catalog: WriterCatalog, data: 
   const braced = delimiters.filter(row => row.form === 'braced')
   if (braced.some(row => row.opener !== opener + row.mark || row.closer !== row.mark + closer) ||
     braced.map(row => row.mark).sort().join('') !== marks) throw new Error('Inconsistent braced delimiters')
-  const mark = (node: string) => named(braced, node + '_braced').mark
+  const mark = (node: DelimiterNode) => markOf(braced, node)
+  if (new Set(delimiters.map(row => row.name)).size !== delimiters.length ||
+    delimiters.some(row => row.name !== `${row.node}_${row.form}` || row.mark !== mark(row.node))) {
+    throw new Error('Inconsistent delimiter node mapping')
+  }
   const bare = catalog.kind('bare_delimiter').predicates.map(row => row.opener).join('')
   const comment = catalog.row('brace_dispatch', 'braced_comment').opener
   const editorial = catalog.row('brace_dispatch', 'editorial_comment').opener
