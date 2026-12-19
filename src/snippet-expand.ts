@@ -41,7 +41,7 @@ export function snippetRegistry(document: DocumentNode, duplicate?: (node: Snipp
         if (child.children !== undefined) collect(child.children, child)
       } else if (!HOLDS_NO_INCLUDE.has(child.type)) {
         // An include may stand in a container, as `- {{ a.crv }}`; its definitions count where it stands.
-        forEachSlot(child, (nodes) => { collect(nodes as Node[], include) }, undefined, document.extensions)
+        forEachSlot(child, (nodes) => { collect(nodes, include) }, undefined, document.extensions)
       }
     }
   }
@@ -234,7 +234,7 @@ interface Pass {
   admitted: number
   findings: Findings
   authored: Map<Node, Node>
-  captionSources?: Map<Node[], Node[]>
+  captionSources?: Map<readonly Node[], Node[]>
   settings: ExpandSettings
   /** The `N` of the innermost expanded use the walk is in, or 0. */
   current: number
@@ -437,7 +437,7 @@ function mirrorCaptionUse(pass: Pass, list: Node[], at: number, use: SnippetUseN
   const fallback = cloneTree(placed)
   carryNodeMarks(placed, fallback)
   // Refused uses retain the authored range. An admitted copy carries its definition scope instead.
-  if (length === 1 && fallback[0]?.type === 'text' && !COPY_SCOPE.has(placed[0]!) && original.pos !== undefined) {
+  if (length === 1 && fallback[0]?.type === 'text' && !COPY_SCOPE.has(fallback[0]) && original.pos !== undefined) {
     fallback[0].pos = original.pos
   }
   keepAuthoredList(source)
@@ -458,9 +458,12 @@ function matchCaptionUses(pass: Pass, source: Node, copy: Node): void {
     if (originals === undefined) return
     if (nodes.some((child) => child.type === 'snippet_use')) {
       pass.captionSources ??= new Map()
-      pass.captionSources.set(nodes as Node[], originals as Node[])
+      pass.captionSources.set(nodes, originals as Node[])
     }
-    for (let i = 0; i < Math.min(nodes.length, originals.length); i++) matchCaptionUses(pass, originals[i]!, nodes[i]!)
+    nodes.forEach((child, index) => {
+      const original = originals[index]
+      if (original !== undefined) matchCaptionUses(pass, original, child)
+    })
   }, undefined, pass.extensions)
 }
 
