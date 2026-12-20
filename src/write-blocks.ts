@@ -6,6 +6,7 @@ import { frontmatter } from './write-block-fenced.ts'
 // The block nodes as Carve source: the layout of C2-W-017 to C2-W-034 and the canonical forms of
 // C2-W-035 to C2-W-060. A block writes its lines behind `prefix`, the prefix of its containers.
 import { treesEqual } from './ast-json.ts'
+import { plainText } from './ast-text.ts'
 import {
   type AbbreviationDefNode, type AdmonitionNode,
   type BlockExtensionNode,
@@ -600,7 +601,8 @@ function extensionSpelling(w: Writer, node: BlockExtensionNode): string | null {
   const fence = node.fallback[0]
   // Claimed fences retain the decoded title. Its text requests belong to
   // the same rollback group as those on the ordinary code block.
-  const title = source.form === 'fence' && source.title !== undefined && fence?.type === 'code_block'
+  const title = source.form === 'fence' && source.title !== undefined && fence?.type === 'code_block' &&
+    fence.title !== undefined && plainText(fence.title) === source.title
     ? `"${spelledCodeTitle(w, fence, source.title)}"` : undefined
   const spelling = sourceSpelling(source, w.directSpelling, title)
   return spelling === null || node.source?.form !== 'leaf' ? spelling : `${spelling.trimEnd()}${braceBlock(node)}\n`

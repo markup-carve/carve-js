@@ -3,6 +3,7 @@
 import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
 import { TAG_OR_PREFIX, OPENER, BEFORE_ATTRS } from './write-lint-patterns.ts'
 import { bodyStartOf, type Line, markContent, maskLeaf, maskLine, quotedStart, trimEndAt } from './lint-source.ts'
+import { inQuotedBrace } from './write-quoted-brace.ts'
 import { pairBoundary } from './write-pairs.ts'
 import { HighlightRounds } from './write-highlight-rounds.ts'
 import { isAttributeLine } from './lines.ts'
@@ -83,13 +84,14 @@ export class WriterFindings {
     }
     if (batch && this.source.includes('=<')) this.highlightRounds()
     if (this.openers.size > 0) this.unclosed()
-    if (!batch || this.exposesBrace()) this.keepFirstRound()
+    const limit = batch ? this.braceExposure() : 1
+    if (limit !== Infinity) this.truncate(limit)
   }
 
   private highlightRounds(): void {
     for (const run of this.runs) {
       const text = this.source.slice(run.start, run.end)
-      if (!text.includes('=<')) continue
+      if (!text.includes('=')) continue
       const rounds = new HighlightRounds(text, run, this.starts)
       for (const [at, round] of rounds.requests()) {
         if (this.writable.has(at)) this.starts.set(at, round)
@@ -97,19 +99,26 @@ export class WriterFindings {
     }
   }
 
-  private keepFirstRound(): void {
-    for (const [at, round] of this.starts) if (round > 1) this.starts.delete(at)
+  private truncate(limit: number): void {
+    for (const [at, round] of this.starts) if (round > limit) this.starts.delete(at)
   }
 
-  // C2-W-107 masks only the escaped punctuation. Check the actual requests:
-  // a slash in a URL or an angle inside a quoted value need not expose a brace.
-  private exposesBrace(): boolean {
+  // C2-W-107 masks only the escaped punctuation. Quoted values can still
+  // be valid. Keep the prefix through the first change outside a quote.
+  private braceExposure(): number {
+    let limit = Infinity
     for (const [start, candidate] of this.attributeLines) {
-      const masked = candidate.replace(/[<*/]/g, (mark: string, offset: number) =>
-        this.starts.has(start + offset) ? '\\\0' : mark)
-      if (masked !== candidate && !isAttributeLine(masked, 0, masked.length)) return true
+      const cursor = { at: 0, brace: false, quote: 0 }
+      let first = Infinity
+      const masked = candidate.replace(/[<*/=]/g, (mark: string, offset: number) => {
+        const round = this.starts.get(start + offset)
+        if (round === undefined) return mark
+        if (!inQuotedBrace(candidate, offset, cursor)) first = Math.min(first, round)
+        return '\\\0'
+      })
+      if (first < limit && !isAttributeLine(masked, 0, masked.length)) limit = first
     }
-    return false
+    return limit
   }
 
   private visit(node: Node, paragraph: boolean, quotes: number): void {
@@ -172,7 +181,7 @@ export class WriterFindings {
       this.starts.set(start, 1)
       return
     }
-    if (/[<*/]/.test(candidate)) this.attributeLines.set(start, candidate)
+    if (/[<*/=]/.test(candidate)) this.attributeLines.set(start, candidate)
   }
 
   // The next tag may start inside an unfinished tag. A backslash masks

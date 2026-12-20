@@ -375,3 +375,25 @@ it('rolls back title requests together with the surrounding group for a claimed 
     expect(format(input)).toBe(input)
   }
 })
+
+it('uses only matching fallback text for a claimed fence title', () => {
+  const input = '```mermaid "hello"\n**x**\n```\n'
+  const tree = parse(input, { extensions: mermaid().extensions })
+  const block = tree.children[0]
+  if (block?.type !== 'block_extension' || block.fallback[0]?.type !== 'code_block') throw new Error('expected a claimed fence')
+  block.fallback[0].title = [{ type: 'text', value: '**bold**' }]
+  expect(write(tree)).toBe(input)
+})
+
+it('commits the safe prefix before a later opener invalidates an attribute line', () => {
+  const input = 'x\n{k=(*3}\na ' + '[x](u) *x '.repeat(80).trim()
+  const result = writeTreeWithStats(parse(input), undefined)
+  expect(result.output.source).toBe(input.replaceAll('*', '\\*').replace('{', '\\{') + '\n')
+  expect(result.stats.parses).toBeLessThan(12)
+})
+
+it('rolls back a tag with a brace exposed by a highlight', () => {
+  const input = '<a> x=<b>\n{#z}{k=.=x=}'
+  expect(format(input)).toBe('\\<a> x=<b>\n{#z}{k=.\\=x=}\n')
+  expect(checkWriter(input)).toBeNull()
+})
