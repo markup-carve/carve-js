@@ -1,17 +1,20 @@
 // Extension blocks (C2-X-004, C2-X-035, C2-X-082), the host a renderer is called with, and the ids it generates (C2-X-044).
 import {
-  type Block, type BlockExtensionNode, captionedFence, type CaptionedFence, type DocumentNode, forEachSlot, type Inline,
+  type Block, type BlockExtensionNode, captionedFence, type CaptionedFence, type DocumentNode, type Inline,
   type InlineExtensionNode, type Node,
 } from './ast.ts'
 import { plainText } from './ast-text.ts'
-import { NODE_TABLE } from './ast-validate.ts'
+import { MAX_TREE_DEPTH, NODE_TABLE } from './ast-validate.ts'
+import { walkPlaces } from './diagnostics.ts'
+import { DEPTH_CAP } from './inline-tables.ts'
+import { SNIPPET_DEPTH } from './snippet-expand.ts'
 import { type ExtensionRenderHost } from './extensions/types.ts'
-import { attributePairs, attributes, loss, type Render } from './html-attributes.ts'
+import { attributePairs, attributes, type BlockWriter, type ContentWriter, loss, type Render } from './html-attributes.ts'
 import { admitsSvgDataSource, checkOutput, serializeOutput } from './html-extension-output.ts'
 import { captionLine, line, NO_CLASSES, tag, writeBlocks, writeBody } from './html-block-core.ts'
 import { captioned, LINE_KEYS, splitAttrs, withAttrs } from './html-figures.ts'
 import { attributesAct } from './include.ts'
-import { withUnresolvedFallback } from './resolve.ts'
+import { unresolveFallback } from './resolve.ts'
 
 /** C2-X-082: the keys of a captioned fence that its renderer reads (C2-X-059), which stay with its output. */
 const RENDERER_KEYS: ReadonlySet<string> = new Set([...LINE_KEYS, 'alt', 'inline'])
@@ -22,8 +25,8 @@ function reportFallback(r: Render, node: BlockExtensionNode): void {
 }
 
 /** C2-X-082: the figure of the captioned fence that `node` claimed, around what its renderer returns or the code block. */
-function captionedExtension(r: Render, node: BlockExtensionNode, fence: CaptionedFence, level: number,
-  base: readonly string[]): void {
+function* captionedExtension(r: Render, node: BlockExtensionNode, fence: CaptionedFence, level: number,
+  base: readonly string[]): BlockWriter {
   const [outer, kept] = splitAttrs(node.attrs, RENDERER_KEYS)
   const { caption, ...code } = fence
   const inner = withAttrs({ ...node, fallback: [code] }, kept)
@@ -31,7 +34,7 @@ function captionedExtension(r: Render, node: BlockExtensionNode, fence: Captione
   delete inner.dir
   const markup = r.resolution.markupLines.get(node)
   if (node.pos !== undefined && markup !== undefined) inner.pos = { ...node.pos, startLine: markup }
-  const rendered = r.renderExtension(inner, level + 1, node)
+  const rendered = yield* callRenderer(r, inner, level + 1, node)
   if (rendered === null) {
     reportFallback(r, node)
     const block = withAttrs({ ...fence }, node.attrs)
@@ -39,31 +42,31 @@ function captionedExtension(r: Render, node: BlockExtensionNode, fence: Captione
     if (node.dir !== undefined) block.dir = node.dir
     if (node.pos !== undefined) block.pos = node.pos
     if (markup !== undefined) r.resolution.markupLines.set(block, markup)
-    return captioned(r, block, level, base, node)
+    return yield* captioned(r, block, level, base, node)
   }
   line(r, level, `<figure${tag(r, withAttrs(node, outer), { base, origin: node })}>`)
   line(r, level + 1, rendered)
-  captionLine(r, caption, 'figcaption', level + 1)
+  yield* captionLine(r, caption, 'figcaption', level + 1)
   line(r, level, '</figure>')
 }
 
 /** C2-X-004: an extension this engine does not know renders through its fallback. */
-export function blockExtension(r: Render, node: BlockExtensionNode, level: number, base: readonly string[] = NO_CLASSES): void {
+export function* blockExtension(r: Render, node: BlockExtensionNode, level: number, base: readonly string[] = NO_CLASSES): BlockWriter {
   const fence = captionedFence(node)
-  if (fence !== undefined) return captionedExtension(r, node, fence, level, base)
-  const rendered = r.renderExtension(node, level)
+  if (fence !== undefined) return yield* captionedExtension(r, node, fence, level, base)
+  const rendered = yield* callRenderer(r, node, level)
   if (rendered !== null) { line(r, level, rendered); return }
   reportFallback(r, node)
   // C2-X-035: the attributes of the node go on a div around its fallback.
   const tag = attributes(r, node, {})
-  const writeFallback = () => {
-    if (tag === '') return writeBlocks(r, node.fallback, level)
+  function* writeFallback(): BlockWriter {
+    if (tag === '') return yield* writeBlocks(r, node.fallback, level)
     line(r, level, `<div${tag}>`)
-    writeBody(r, node.fallback, level + 1)
+    yield* writeBody(r, node.fallback, level + 1)
     line(r, level, '</div>')
   }
-  if (r.failedExtension === node) withUnresolvedFallback(node, writeFallback)
-  else writeFallback()
+  const restoreRefs = r.failedExtension === node ? unresolveFallback(node) : undefined
+  try { yield* writeFallback() } finally { restoreRefs?.() }
 }
 
 function rendererHost(r: Render, blockDepth: number, captioned: boolean): ExtensionRenderHost {
@@ -111,12 +114,10 @@ function nextExtensionId(r: Render, prefix: string, writtenSuffixes?: readonly s
 
 export function authoredIds(document: DocumentNode): Render['usedIds'] {
   const used: Render['usedIds'] = { ids: new Set(), prefixes: new Set(), log: [] }
-  const visit = (node: Node): void => {
+  walkPlaces(document, ({ node }) => {
     if (node.attrs?.id !== undefined && attributesAct(node)) useId(used, node.attrs.id)
     if (node.type === 'heading' && node.generatedId !== undefined) useId(used, node.generatedId)
-    forEachSlot(node, (nodes) => { for (const child of nodes) visit(child) }, undefined, document.extensions)
-  }
-  visit(document)
+  })
   return used
 }
 
@@ -126,10 +127,12 @@ interface RenderCheckpoint {
   count: number
   bidi: boolean
   extensionIds: number
+  derived: Render['derived']
   idCount: number
   lossCount: number
   nodeCount: number
   linkDepth: number
+  linkSnippet: number | undefined
   linkNotes: string[]
   abbrDepth: number
   backlinkHost: Render['backlinkHost']
@@ -138,9 +141,9 @@ interface RenderCheckpoint {
 }
 
 function checkpoint(r: Render): RenderCheckpoint {
-  return { out: r.out, count: r.count, bidi: r.bidi, extensionIds: r.extensionIds,
+  return { out: r.out, count: r.count, bidi: r.bidi, extensionIds: r.extensionIds, derived: { ...r.derived },
     idCount: r.usedIds.log.length, lossCount: r.losses.entries.length, nodeCount: r.losses.nodes.length,
-    linkDepth: r.linkDepth, linkNotes: r.linkNotes.slice(), abbrDepth: r.abbrDepth,
+    linkDepth: r.linkDepth, linkSnippet: r.linkSnippet, linkNotes: r.linkNotes.slice(), abbrDepth: r.abbrDepth,
     backlinkHost: r.backlinkHost, backlinks: r.backlinks, longDescriptions: r.longDescriptions.slice() }
 }
 
@@ -149,10 +152,12 @@ function restore(r: Render, before: RenderCheckpoint): void {
   r.count = before.count
   r.bidi = before.bidi
   r.extensionIds = before.extensionIds
+  Object.assign(r.derived, before.derived)
   for (const [set, value] of r.usedIds.log.splice(before.idCount)) set.delete(value)
   r.losses.entries.length = before.lossCount
   r.losses.nodes.length = before.nodeCount
   r.linkDepth = before.linkDepth
+  r.linkSnippet = before.linkSnippet
   r.linkNotes = before.linkNotes
   r.abbrDepth = before.abbrDepth
   r.backlinkHost = before.backlinkHost
@@ -160,21 +165,42 @@ function restore(r: Render, before: RenderCheckpoint): void {
   r.longDescriptions = before.longDescriptions
 }
 
+/** Renderers can branch on blockDepth. Fresh copies still have to fit the deepest possible expanded path. */
+function enterRenderer(r: Render, node: Node, level: number, captioned: boolean): () => void {
+  // A claimed fence can return its uncaptioned code through the same renderer at the same depth.
+  const key = captioned ? -level - 1 : level
+  const active = r.activeExtensions ??= { nodes: new Map<Node, Set<number>>(), count: 0 }
+  const depths = active.nodes.get(node) ?? new Set<number>()
+  const limit = MAX_TREE_DEPTH + SNIPPET_DEPTH * DEPTH_CAP
+  if (depths.has(key) || active.count >= limit) {
+    throw new Error('recursive extension content')
+  }
+  depths.add(key)
+  active.nodes.set(node, depths)
+  active.count++
+  return () => {
+    active.count--
+    depths.delete(key)
+    if (depths.size === 0) active.nodes.delete(node)
+  }
+}
+
 /**
  * The output of the renderer of `node` for the mode of the render, or null where none matches its name and version or
  * the renderer fails; a failure undoes what the call wrote and is reported as a loss on `claimed` or `node`.
  */
-export function callRenderer(r: Render, node: BlockExtensionNode | InlineExtensionNode, level = 0,
-  claimed?: BlockExtensionNode): string | null {
+export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtensionNode, level = 0,
+  claimed?: BlockExtensionNode): ContentWriter<string | null> {
   const renderer = r.settings.renderers[node.name]
   if (renderer === undefined || renderer.version !== node.version) return null
   const channel = r.settings.mode === 'static' ? renderer.buildTime : renderer.render
   if (channel === undefined) return null
   const before = checkpoint(r)
+  const leave = enterRenderer(r, node, level, claimed !== undefined)
   try {
     const output = channel(node, rendererHost(r, level, claimed !== undefined))
     checkOutput(output, renderer.trustedRaw === true)
-    return serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: admitsSvgDataSource(renderer) })
+    return yield* serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: admitsSvgDataSource(renderer) })
   } catch (error) {
     restore(r, before)
     const detail = error instanceof Error ? error.message : String(error)
@@ -183,5 +209,7 @@ export function callRenderer(r: Render, node: BlockExtensionNode | InlineExtensi
     loss(r, claimed ?? node, 'extension-renderer-failed', message)
     r.failedExtension = claimed ?? node
     return null
+  } finally {
+    leave()
   }
 }

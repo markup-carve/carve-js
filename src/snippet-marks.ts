@@ -30,6 +30,8 @@ export const AUTHORED_DEFINITIONS = new WeakSet<Node>()
 export const TRANSFORM_DEFINITIONS = new WeakSet<Node>()
 /** The views whose definitions are marked, so a copy of one carries the marks. */
 export const MARKED_VIEWS = new WeakSet<DocumentNode>()
+/** Expanded views deeper than one authored inline content need an iterative copy before the first transform. */
+export const DEEP_VIEWS = new WeakSet<DocumentNode>()
 /** The budget each expanded document left. */
 export const SNIPPET_BUDGETS = new WeakMap<DocumentNode, SnippetBudget>()
 

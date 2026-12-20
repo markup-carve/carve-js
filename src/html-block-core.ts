@@ -5,8 +5,10 @@ import {
   type Inline, isBreak, type Node, type ParagraphNode,
 } from './ast.ts'
 import {
-  attributes, carriesAttributes, escapeAttribute, escapeText, isDenied, loss, prefixAttribute, type Pair, type Render, type TagParts,
+  attributes, type BlockWriter, carriesAttributes, escapeAttribute, escapeText, isDenied, loss, prefixAttribute,
+  type Pair, type Render, type TagParts,
 } from './html-attributes.ts'
+import { resumeContent } from './html-extension-output.ts'
 import { inlineHtml, isEmptyDroppedLink, isSkippedBreak } from './html-inline.ts'
 import { includeSource } from './include.ts'
 import { includeMessage } from './expand.ts'
@@ -136,9 +138,9 @@ export function isTextParagraph(node: Node | undefined): node is ParagraphNode {
 }
 
 /** C2-H-008: a body that writes nothing keeps one empty line between its tags. */
-export function writeBody(r: Render, nodes: readonly Node[], level: number): void {
+export function* writeBody(r: Render, nodes: readonly Node[], level: number): BlockWriter {
   const before = r.count
-  writeBlocks(r, nodes, level)
+  yield* writeBlocks(r, nodes, level)
   if (r.count === before) rawLine(r, '')
 }
 
@@ -166,12 +168,17 @@ function sourceLevel(r: Render, node: HeadingNode): number | undefined {
 
 /** C2-H-021: `h1` to `h6`, and above them a `div` that keeps the true level. `inSection`: the section carries the id. */
 export function headingHtml(r: Render, node: HeadingNode, inSection: boolean): string {
+  const { open, close } = headingTags(r, node, inSection)
+  return open + inlineHtml(r, node.children) + close
+}
+
+export function headingTags(r: Render, node: HeadingNode, inSection: boolean): { open: string, close: string } {
   const level = node.level
   const name = level <= MAX_HEADING_ELEMENT ? `h${level}` : 'div'
   const source = sourceLevel(r, node)
   // The heading of a section that carries no attribute of its own, which is the usual one.
   if (inSection && level <= MAX_HEADING_ELEMENT && source === undefined && isPlain(r, node)) {
-    return `<${name}>${inlineHtml(r, node.children)}</${name}>`
+    return { open: `<${name}>`, close: `</${name}>` }
   }
   const element: Pair[] = level <= MAX_HEADING_ELEMENT ? [] : [['role', 'heading'], ['aria-level', String(level)]]
   const carriers = inSection ? [] : idCarriers(r, node)
@@ -179,15 +186,14 @@ export function headingHtml(r: Render, node: HeadingNode, inSection: boolean): s
   const structural = source === undefined ? [...element, ...carriers]
     : [...carriers, ['data-carve-source-level', String(source)] satisfies Pair, ...element]
   const parts: TagParts = { structural, id: inSection ? null : headingId(node) ?? null, alignStyle: true }
-  return `<${name}${tag(r, node, parts)}>${inlineHtml(r, node.children)}</${name}>`
+  return { open: `<${name}${tag(r, node, parts)}>`, close: `</${name}>` }
 }
 
 const HTML_COMMENT = /<!--[\s\S]*?-->/g
 const IMG_TAG = /<img(?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*\s*\/?>/g
 
 /** C2-H-018: the content of a paragraph written bare, or its `<p>` where the bare run would import as image paragraphs. */
-export function bareParagraph(r: Render, node: ParagraphNode): string {
-  const html = inlineHtml(r, node.children)
+export function bareParagraph(r: Render, node: ParagraphNode, html: string): string {
   // A raw carrier alone reads as a block. Keep the paragraph in a tight list's round-trip HTML.
   if (r.settings.roundtrip && !r.settings.rawHtml && node.children.some(child => child.type === 'raw_inline') &&
       node.children.every(child => child.type === 'raw_inline' && child.format === 'html' ||
@@ -203,25 +209,25 @@ export function bareParagraph(r: Render, node: ParagraphNode): string {
 }
 
 /** C2-H-154: the title of the opener and then its label, each only when the author wrote it. */
-export function writeTitle(r: Render, node: AdmonitionNode | DivNode | DirectiveNode, level: number, id: string | null): void {
+export function* writeTitle(r: Render, node: AdmonitionNode | DivNode | DirectiveNode, level: number, id: string | null): BlockWriter {
   const title = node.title
   if (title !== undefined) {
-    line(r, level, `<p class="admonition-title"${id === null ? '' : ` id="${attr(r, 'id', id)}"`}>${inlineHtml(r, title)}</p>`)
+    line(r, level, `<p class="admonition-title"${id === null ? '' : ` id="${attr(r, 'id', id)}"`}>${yield { content: title }}</p>`)
   }
   const label = node.groupLabel
   if (label !== undefined) line(r, level, `<p class="div-label">${escapeText(label)}</p>`)
 }
 
 /** C2-H-065: a caption with one paragraph writes it bare; with several blocks every paragraph gets `<p>`. */
-export function captionLine(r: Render, caption: CaptionNode, name: string, level: number): void {
+export function* captionLine(r: Render, caption: CaptionNode, name: string, level: number): BlockWriter {
   const blocks = caption.children.filter((block) => isVisible(r, block))
   const first = blocks[0]
   if (blocks.length === 1 && isTextParagraph(first)) {
-    line(r, level, `<${name}>${inlineHtml(r, first.children)}</${name}>`)
+    line(r, level, `<${name}>${yield { content: first.children }}</${name}>`)
     return
   }
   line(r, level, `<${name}>`)
-  writeBlocks(r, blocks, level + 1)
+  yield* writeBlocks(r, blocks, level + 1)
   line(r, level, `</${name}>`)
 }
 
@@ -239,6 +245,18 @@ export function includeParagraph(r: Render, node: IncludeNode, bare: boolean): s
 }
 
 /** Writes `nodes` through the block dispatcher of the render (html-blocks.ts). */
-export function writeBlocks(r: Render, nodes: readonly Node[], level: number): void {
-  r.blockWriter(r, nodes, level)
+export function writeBlocks(r: Render, nodes: readonly Node[], level: number): BlockWriter {
+  return r.blockWriter(r, nodes, level)
+}
+
+/** At a document boundary, consume each inline slot and return its HTML to the suspended block. */
+export function finishBlock(r: Render, block: BlockWriter): void {
+  const writer = resumeContent(r, block)
+  let result = writer.next()
+  while (!result.done) {
+    let html: string
+    try { html = inlineHtml(r, result.value.content) }
+    catch (error) { result = writer.throw(error); continue }
+    result = writer.next(html)
+  }
 }

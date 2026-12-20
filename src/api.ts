@@ -1,6 +1,7 @@
 // The public interface of the 0.2 engine: `parse` gives the tree of contract 3.0, `render` gives HTML.
 // Both are compositions of three stages: parse (source to tree), resolve (tree to resolved tree) and render.
-import { cloneTree, type DocumentNode, forEachSlot, type ListItemNode, type ReadonlyDocumentNode, sameTree } from './ast.ts'
+import { cloneExpanded, cloneTree, type DocumentNode, forEachSlot, type ListItemNode, type ReadonlyDocumentNode, sameTree } from './ast.ts'
+import { pushReversed } from './arrays.ts'
 import { buildSource, type ParseFacts, type ParsedTree } from './ast-blocks.ts'
 import { withTextTypography } from './ast-text.ts'
 import { expandTree, reportNoResolver } from './expand.ts'
@@ -13,7 +14,7 @@ import { addFinding, type Diagnostic, type Findings, locateFindings } from './di
 import {
   expandSnippets, markDefinitions, holdsSnippetNode, holdsSnippetUse, refuseTransformSnippets,
 } from './snippet-expand.ts'
-import { carrySnippetBudget, carrySnippetMarks } from './snippet-marks.ts'
+import { carrySnippetBudget, carrySnippetMarks, DEEP_VIEWS } from './snippet-marks.ts'
 import { CarveError } from './error.ts'
 import { type DocumentTransform, type NamedDocumentTransform } from './extensions/types.ts'
 export type { DocumentTransform, NamedDocumentTransform } from './extensions/types.ts'
@@ -508,15 +509,16 @@ function appendFindings(to: Findings, from: Findings): void {
 /** C2-X-055: how often each authored id occurs in one render view. */
 function viewIdCounts(document: DocumentNode): Map<string, number> {
   const counts = new Map<string, number>()
-  const visit = (node: Node): void => {
+  const pending: Node[] = [document]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     const id = node.attrs?.id
     if (id !== undefined) counts.set(id, (counts.get(id) ?? 0) + 1)
+    const children: Node[] = []
     forEachSlot(node, (nodes, step) => {
-      if (step === 'fallback') return
-      for (const child of nodes) visit(child)
+      if (step !== 'fallback') for (const child of nodes) children.push(child)
     }, undefined, document.extensions)
+    pushReversed(pending, children)
   }
-  visit(document)
   return counts
 }
 
@@ -543,7 +545,7 @@ function applies(entry: DocumentTransform, view: DocumentNode): boolean {
 /** One transform of a copy of `view`; the copy carries the snippet side tables, and a new root the budget. */
 function runTransform(entry: DocumentTransform, view: DocumentNode, rootOwners?: readonly number[]):
   { next: DocumentNode, nextOwners?: number[] } {
-  const input = cloneTree(view)
+  const input = DEEP_VIEWS.has(view) ? cloneExpanded(view) : cloneTree(view)
   const rootRefs = rootOwners === undefined ? undefined : new WeakMap<Node, number>()
   if (rootRefs !== undefined) for (const [index, node] of input.children.entries()) {
     rememberRootNodes(node, rootOwners?.[index] ?? index, rootRefs, view.extensions)

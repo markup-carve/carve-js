@@ -4,10 +4,11 @@ import { NODE_TABLE } from './ast-validate.ts'
 import type { ContentOutput, ElementOutput, OutputAttribute, OutputNode } from './extensions/output.ts'
 import type { ExtensionRenderer } from './extensions/types.ts'
 import {
-  deniesUrl, escapeAttribute, escapeText, isDroppedAttribute, keyValue, loss, prefixAttribute, type Render, urlListValue,
+  deniesUrl, escapeAttribute, escapeText, type ContentRequest, type ContentWriter, type ExtensionContent,
+  type ExtensionWriter, isDroppedAttribute, keyValue, loss,
+  prefixAttribute, type Render, urlListValue,
 } from './html-attributes.ts'
-import { writeBlocks } from './html-block-core.ts'
-import { inlineHtml } from './html-inline.ts'
+import { pushReversed } from './arrays.ts'
 import { URL_LIST_ATTRIBUTES } from './render-tables.ts'
 
 /** C2-X-084: output nested deeper than this, the nodes of a `content` node not counted, fails the check. */
@@ -207,7 +208,7 @@ function writeAttributes(r: Render, element: string, pairs: readonly (readonly [
 }
 
 /** The core HTML of blocks at `depth`, every line as the core writes it there (a raw HTML line keeps its column). */
-export function blocksHtml(r: Render, nodes: readonly Node[], depth: number): string {
+function* blocksHtml(r: Render, nodes: readonly Node[], depth: number): ContentWriter<string> {
   const previous = r.out
   const bidi = r.bidi
   const count = r.count
@@ -216,7 +217,7 @@ export function blocksHtml(r: Render, nodes: readonly Node[], depth: number): st
   try {
     for (const node of nodes) {
       r.out = ''
-      writeBlocks(r, [node], depth)
+      yield* r.blockWriter(r, [node], depth)
       if (r.out === '') continue
       // carve-js#5637: no fixed indent cut; a raw HTML line is written at its own column (C2-H-134).
       html += (html === '' ? '' : '\n') + r.out.slice(1)
@@ -233,33 +234,82 @@ function isInline(node: Node): node is Inline {
   return INLINE_TYPES.has(node.type)
 }
 
-export function inlinesHtml(r: Render, nodes: readonly Inline[]): string {
-  const bidi = r.bidi
-  r.bidi = true
-  try { return inlineHtml(r, nodes) }
-  finally { r.bidi = bidi }
+type ContentResult = string | null | void
+type BlockRequest = Exclude<ContentRequest, ExtensionContent>
+
+/** Feed the inline slots back to the same writer until it requests a block or finishes. */
+function* nextBlock(
+  writer: ContentWriter<ContentResult>, input: string, failure: Error | undefined,
+): Generator<ExtensionContent, IteratorResult<BlockRequest, ContentResult>, string> {
+  let result = failure === undefined ? writer.next(input) : writer.throw(failure)
+  while (!result.done) {
+    if ('blocks' in result.value) return { done: false, value: result.value }
+    let html: string
+    try { html = yield result.value }
+    catch (error) { result = writer.throw(error); continue }
+    result = writer.next(html)
+  }
+  return result
 }
 
-/** C2-X-085: writes checked output with no whitespace of its own. */
-export function serializeOutput(r: Render, output: OutputNode, context: OutputContext): string {
-  switch (output.type) {
-    case 'text': return escapeText(output.value)
-    case 'raw': return output.html
-    case 'fragment': return serializeChildren(r, output.children, context)
-    case 'content': return output.block
-      ? blocksHtml(r, output.nodes, output.depth ?? 0)
-      : inlinesHtml(r, output.nodes.filter(isInline))
-    case 'element': {
-      const folded = output.name.toLowerCase()
-      const open = `<${output.name}${writeAttributes(r, folded, output.attributes, context)}>`
-      if (VOID_ELEMENTS.has(folded)) return open
-      return `${open}${output.children === undefined ? '' : serializeChildren(r, output.children, context)}</${output.name}>`
+/** A host can put more registered renderers in a block. Keep their suspended writers off the JS stack. */
+export function* resumeContent(r: Render, root: ContentWriter<ContentResult>): ExtensionWriter {
+  const stack: ContentWriter<ContentResult>[] = []
+  let writer = root
+  let input = ''
+  let failure: Error | undefined
+  for (;;) {
+    let result: IteratorResult<BlockRequest, ContentResult>
+    try { result = yield* nextBlock(writer, input, failure) }
+    catch (error) {
+      const parent = stack.pop()
+      if (parent === undefined) throw error
+      writer = parent
+      failure = error instanceof Error ? error : new Error(String(error))
+      continue
     }
+    failure = undefined
+    if (!result.done) {
+      stack.push(writer)
+      writer = blocksHtml(r, result.value.blocks, result.value.depth)
+      input = ''
+      continue
+    }
+    const parent = stack.pop()
+    if (parent === undefined) return result.value ?? null
+    writer = parent
+    input = result.value ?? ''
   }
 }
 
-function serializeChildren(r: Render, children: readonly OutputNode[], context: OutputContext): string {
+function* writeContent(r: Render, item: ContentOutput): ContentWriter<string> {
+  if (item.block) return yield { blocks: item.nodes, depth: item.depth ?? 0 }
+  const bidi = r.bidi
+  r.bidi = true
+  try { return yield { content: item.nodes.filter(isInline) } }
+  finally { r.bidi = bidi }
+}
+
+/** C2-X-085: write output in order. Inline content resumes here after the core writer finishes its list. */
+export function* serializeOutput(r: Render, output: OutputNode, context: OutputContext): ContentWriter<string> {
+  const pending: (OutputNode | string)[] = [output]
   let out = ''
-  for (const child of children) out += serializeOutput(r, child, context)
+  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+    if (typeof item === 'string') { out += item; continue }
+    switch (item.type) {
+      case 'text': out += escapeText(item.value); break
+      case 'raw': out += item.html; break
+      case 'fragment': pushReversed(pending, item.children); break
+      case 'content': out += yield* writeContent(r, item); break
+      case 'element': {
+        const folded = item.name.toLowerCase()
+        out += `<${item.name}${writeAttributes(r, folded, item.attributes, context)}>`
+        if (!VOID_ELEMENTS.has(folded)) {
+          pending.push(`</${item.name}>`)
+          if (item.children !== undefined) pushReversed(pending, item.children)
+        }
+      }
+    }
+  }
   return out
 }

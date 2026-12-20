@@ -421,6 +421,42 @@ function cloneObject(value: Record<string, unknown>): unknown {
   return copy
 }
 
+type ExpandedField = string | number | boolean | null | undefined | ExpandedRecord | ExpandedField[]
+interface ExpandedRecord { [key: string]: ExpandedField }
+
+/** The view has only ordinary tree data. Every occurrence has its own copy, including repeated transform output. */
+export function cloneExpanded(root: DocumentNode): DocumentNode
+export function cloneExpanded(root: Node[]): Node[]
+export function cloneExpanded(root: DocumentNode | Node[]): DocumentNode | Node[] {
+  const result = Array.isArray(root) ? root.slice() : { ...root }
+  const pending: (DocumentNode | Node[] | ExpandedRecord | ExpandedField[])[] = [result]
+  for (let copy = pending.pop(); copy !== undefined; copy = pending.pop()) {
+    for (const key of Object.keys(copy)) {
+      const field = Array.isArray(copy) ? copy[Number(key)] : ownField(copy, key)
+      if (typeof field !== 'object' || field === null) continue
+      if (!isExpandedContainer(field)) {
+        Object.defineProperty(copy, key, { value: structuredClone(field) })
+        continue
+      }
+      const child = copyContainer(field)
+      // An opaque payload can have an own __proto__ key.
+      Object.defineProperty(copy, key, { value: child, writable: true, enumerable: true, configurable: true })
+      pending.push(child)
+    }
+  }
+  return result
+}
+
+function copyContainer(field: ExpandedRecord | ExpandedField[]): ExpandedRecord | ExpandedField[] {
+  // Symbol-keyed diagnostic stand-ins belong to the previous view, as in cloneTree.
+  return Array.isArray(field) ? field.slice() : Object.fromEntries(Object.entries(field))
+}
+
+/** Only arrays and plain records occur below the validated roots. */
+function isExpandedContainer(field: object): field is ExpandedRecord | ExpandedField[] {
+  return Array.isArray(field) || Object.getPrototypeOf(field) === Object.prototype || Object.getPrototypeOf(field) === null
+}
+
 /**
  * A copy of a tree of plain objects, arrays and primitives, at a fraction of the cost of `structuredClone`. A tree
  * has no shared nodes, so a value that stands twice is copied twice. Anything else, or a nesting too deep to recurse,

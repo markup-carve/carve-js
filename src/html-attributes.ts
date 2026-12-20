@@ -3,7 +3,8 @@ import { destinationRange, destinationSearchStart } from './destination-range.ts
 import { deniedAttributeRange, definitionRange } from './html-denied-attribute.ts'
 import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
-  type Block, type BlockExtensionNode, type DocumentNode, type InlineExtensionNode, type ListItemNode, type Node, type ParagraphNode,
+  type Block, type BlockExtensionNode, type DocumentNode, type Inline, type InlineExtensionNode, type ListItemNode,
+  type Node, type ParagraphNode,
 } from './ast.ts'
 import { type DerivedBudget } from './derived-text.ts'
 import { addFinding, type Diagnostic, type Findings, markTopLevelRange, standIn } from './diagnostics.ts'
@@ -14,16 +15,24 @@ import { DROPPED_NAMES, DROPPED_PREFIXES, PROBE_REMOVED, STYLE_PATTERNS, URL_LIS
 import { type Resolution } from './resolve.ts'
 import { BIDI_FIRST, isAsciiLetter, isBidiControl } from './unicode.ts'
 
+/** An extension's content is a fresh inline list, including its own comment and verse boundaries. */
+export interface ExtensionContent { content: readonly Inline[] }
+export type ExtensionWriter = Generator<ExtensionContent, string | null, string>
+export type ContentRequest = ExtensionContent | { blocks: readonly Node[], depth: number }
+export type ContentWriter<T> = Generator<ContentRequest, T, string>
+export type BlockWriter = ContentWriter<void>
+
 /** The state of one render. */
 export interface Render {
   taskLabels: ReadonlyMap<ListItemNode, string> | undefined
   extensionIds: number
   /** The ids in use, each hyphen-led prefix of them, and the order of additions, so a failed renderer can undo its own. */
   usedIds: { ids: Set<string>, prefixes: Set<string>, log: [Set<string>, string][] }
-  renderExtension: (node: BlockExtensionNode | InlineExtensionNode, level?: number, claimed?: BlockExtensionNode) => string | null
+  renderInlineExtension: (node: InlineExtensionNode) => ExtensionWriter
+  activeExtensions?: { nodes: Map<Node, Set<number>>, count: number }
   failedExtension: BlockExtensionNode | InlineExtensionNode | null
   /** Writes blocks through the writer of their type: the dispatcher of html-blocks.ts, which the block families call back. */
-  blockWriter: (r: Render, nodes: readonly Node[], level: number) => void
+  blockWriter: (r: Render, nodes: readonly Node[], level: number) => BlockWriter
   settings: Settings
   resolution: Resolution
   /** The output: every line with a line break before it, so the first character is cut off at the end. */
@@ -124,19 +133,9 @@ const MAX_ESCAPE_DIGITS = 6
 const MAX_CODE_POINT = 0x10ffff
 const REPLACEMENT = '\ufffd'
 
-// From this length on a search for each of the four characters is cheaper than a look at every character.
-const SEARCH_LENGTH = 24
-
-/** True when `text` holds none of the characters that C2-H-002 escapes. */
-function isClean(text: string): boolean {
-  if (text.indexOf('&') >= 0 || text.indexOf('<') >= 0 || text.indexOf('>') >= 0 || text.indexOf('\u00a0') >= 0) return false
-  for (let at = 0; at < text.length; at++) {
-    const code = text.charCodeAt(at)
-    if (code >= 32 && code < 127) continue
-    if (invalidHtmlWidth(text, at) > 0) return false
-  }
-  return true
-}
+// Most inline leaves need no conversion. Only printable ASCII can skip the HTML validity check.
+const CHECK_TEXT = /[^\x20-\x7e]|[&<>]/
+const CHECK_ATTRIBUTE = /[^\x20-\x7e]|[&<>"']/
 
 /** C2-H-176: the width of a source character that HTML cannot carry literally. */
 function invalidSurrogateWidth(text: string, at: number, code: number): number {
@@ -163,7 +162,8 @@ function invalidHtmlWidth(text: string, at: number): number {
  * controls, so this is for text known to hold none and for the text of a roundtrip carrier (C2-H-172).
  */
 export function escapeCarrierText(text: string): string {
-  if (text.length >= SEARCH_LENGTH && isClean(text)) return text
+  if (typeof text !== 'string') throw new TypeError('expected a string to escape')
+  if (!CHECK_TEXT.test(text)) return text
   let out = ''
   let from = 0
   for (let at = 0; at < text.length; at++) {
@@ -184,13 +184,6 @@ export function escapeCarrierText(text: string): string {
   return from === 0 ? text : out + text.slice(from)
 }
 
-/** C2-H-172: true when `text` holds a bidirectional control. Nine searches are cheaper than a look at each character. */
-function hasBidiControl(text: string): boolean {
-  return text.indexOf('\u202a') >= 0 || text.indexOf('\u202b') >= 0 || text.indexOf('\u202c') >= 0 || text.indexOf('\u202d') >= 0
-    || text.indexOf('\u202e') >= 0 || text.indexOf('\u2066') >= 0 || text.indexOf('\u2067') >= 0 || text.indexOf('\u2068') >= 0
-    || text.indexOf('\u2069') >= 0
-}
-
 /**
  * C2-H-002 and C2-H-172: a text node or a code span, escaped and, unless the render knows that the
  * inline content holds none, without its bidirectional controls.
@@ -204,7 +197,8 @@ export function escapeTextNode(r: Render, text: string): string {
  * which are never written there. A short text is read once for both.
  */
 export function escapeText(text: string): string {
-  if (text.length >= SEARCH_LENGTH && !hasBidiControl(text)) return escapeCarrierText(text)
+  if (typeof text !== 'string') throw new TypeError('expected a string to escape')
+  if (!CHECK_TEXT.test(text)) return text
   let out = ''
   let from = 0
   for (let at = 0; at < text.length; at++) {
@@ -241,6 +235,8 @@ function attributeEntity(code: number): string {
 
 /** C2-H-003: the five characters of an attribute value. A no-break space stays the character. */
 export function escapeAttribute(text: string): string {
+  if (typeof text !== 'string') throw new TypeError('expected a string to escape')
+  if (!CHECK_ATTRIBUTE.test(text)) return text
   let out = ''
   let from = 0
   for (let at = 0; at < text.length; at++) {
