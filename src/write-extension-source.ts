@@ -2,6 +2,7 @@ import { CODE_FENCE_MARK, CODE_MIN, COLON_MARK, DIV_FENCE, DIV_MIN } from './wri
 import { type BlockExtensionNode, captionedFence, captionOf, childNodes,
   type DocumentNode, type Inline, type InlineExtensionNode, type Node } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
+import { plainText } from './ast-text.ts'
 import { isClaimableName } from './ast-validate.ts'
 import { readCore, readCoreWithLayout } from './core-read.ts'
 import { buildSource } from './ast-blocks.ts'
@@ -28,6 +29,14 @@ function sourceFence(lines: readonly string[], div: boolean): string {
 function standsInQuotes(title: string): boolean {
   const opener = `${DIV_FENCE} "${title}"`
   return readOpenerInfo(opener, DIV_MIN).titleEnd === opener.length - 1
+}
+
+/** The code title whose offsets can be used to spell this source record. */
+export function matchingFence(node: Node) {
+  if (node.type === 'code_block') return node
+  if (node.type !== 'block_extension' || node.source?.form !== 'fence') return undefined
+  const fence = node.fallback[0]
+  return fence?.type === 'code_block' && fence.title !== undefined && plainText(fence.title) === node.source.title ? fence : undefined
 }
 
 /** Traversal and emission must agree on whether to use the source or visit the fallback. */

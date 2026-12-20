@@ -397,3 +397,26 @@ it('rolls back a tag with a brace exposed by a highlight', () => {
   expect(format(input)).toBe('\\<a> x=<b>\n{#z}{k=.\\=x=}\n')
   expect(checkWriter(input)).toBeNull()
 })
+
+it('batches successive attribute braces exposed by later openers', () => {
+  const input = 'x\n' + '{k=(*3}\n[y](u)\n'.repeat(65)
+  const result = writeTreeWithStats(parse(input), undefined)
+  expect(result.output.source).toBe('x\n' + '\\{k=(\\*3}\n[y](u)\n'.repeat(65))
+  expect(result.stats.parses).toBeLessThan(12)
+})
+
+it('does not use a verbatim body to schedule another title round', () => {
+  const source = '``` "=a =b= <i>"\n=<\n```\n'
+  expect(format(source)).toBe(source.replace('=a', '\\=a'))
+  expect(checkWriter(source)).toBeNull()
+})
+
+it('keeps following text aligned when the claimed title has another spelling', () => {
+  const input = '- ```mermaid "hello"\n  x\n  ```\n- <i>\n'
+  const tree = parse(input, { extensions: mermaid().extensions })
+  const list = tree.children[0]
+  const block = list?.type === 'list' ? list.children[0]?.children[0] : undefined
+  if (block?.type !== 'block_extension' || block.fallback[0]?.type !== 'code_block') throw new Error('expected a claimed fence')
+  block.fallback[0].title = [{ type: 'text', value: '**bold**' }]
+  expect(write(tree)).toBe(input.replace('<i>', '\\<i>'))
+})

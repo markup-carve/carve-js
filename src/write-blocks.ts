@@ -6,7 +6,6 @@ import { frontmatter } from './write-block-fenced.ts'
 // The block nodes as Carve source: the layout of C2-W-017 to C2-W-034 and the canonical forms of
 // C2-W-035 to C2-W-060. A block writes its lines behind `prefix`, the prefix of its containers.
 import { treesEqual } from './ast-json.ts'
-import { plainText } from './ast-text.ts'
 import {
   type AbbreviationDefNode, type AdmonitionNode,
   type BlockExtensionNode,
@@ -39,7 +38,7 @@ import { codeBlock, colonRun, columns, comment, isFenced, leadIndent, openerTail
 import { ENTRIES, hasCaption, writeBlocks, writeSiblings } from './write-block-sequence.ts'
 import { writeCaption as caption } from './write-caption.ts'
 import { parseChunk } from './write-check.ts'
-import { canonicalExtensionBody, sourceCoreEquivalent, sourceSpelling } from './write-extension-source.ts'
+import { canonicalExtensionBody, matchingFence, sourceCoreEquivalent, sourceSpelling } from './write-extension-source.ts'
 import { labelText } from './write-inline-links.ts'
 import { loseAtomAttributes } from './write-inline-pairing.ts'
 import { escapeOffsets } from './write-inline-text.ts'
@@ -598,11 +597,10 @@ function childrenOnly(w: Writer, node: Node, prefix: string, flags: number): voi
 function extensionSpelling(w: Writer, node: BlockExtensionNode): string | null {
   const source = node.source
   if (source === undefined) return null
-  const fence = node.fallback[0]
+  const fence = matchingFence(node)
   // Claimed fences retain the decoded title. Its text requests belong to
   // the same rollback group as those on the ordinary code block.
-  const title = source.form === 'fence' && source.title !== undefined && fence?.type === 'code_block' &&
-    fence.title !== undefined && plainText(fence.title) === source.title
+  const title = source.title !== undefined && fence !== undefined
     ? `"${spelledCodeTitle(w, fence, source.title)}"` : undefined
   const spelling = sourceSpelling(source, w.directSpelling, title)
   return spelling === null || node.source?.form !== 'leaf' ? spelling : `${spelling.trimEnd()}${braceBlock(node)}\n`

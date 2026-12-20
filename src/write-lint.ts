@@ -3,6 +3,7 @@ import { sourceLines } from './lint-source.ts'
 import {
   childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, writtenCaption, type DocumentNode, type Node, type TextNode,
 } from './ast.ts'
+import { matchingFence } from './write-extension-source.ts'
 import { isAttributeLine } from './lines.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import { type Asked, hasMarksBelow } from './write-pairs.ts'
@@ -94,7 +95,7 @@ export function addMissingCaretEscapes(w: Pick<Writer, 'escapes'>, group: readon
 // contain different text from its fallback. Match structural slots without
 // relying on the number of adjacent text leaves on either side (C2-X-023).
 class ExtensionSources {
-  readonly opaque = new Set<Node>()
+  readonly opaque = new Map<Node, ReturnType<typeof matchingFence>>()
 
   visit(group: readonly Node[], read: readonly Node[]): void {
     let index = 0
@@ -109,8 +110,10 @@ class ExtensionSources {
 
   private match(node: Node, actual: Node): void {
     if ((node.type === 'inline_extension' || node.type === 'block_extension') && node.source !== undefined) {
-      this.opaque.add(node)
-      this.opaque.add(actual)
+      const expected = matchingFence(node)
+      const readback = matchingFence(actual)
+      this.opaque.set(node, readback && expected)
+      this.opaque.set(actual, expected && readback)
       const caption = writtenCaption(node)
       const other = writtenCaption(actual)
       if (caption && other) this.match(caption, other)
@@ -127,13 +130,12 @@ class ExtensionSources {
   }
 }
 
-function textLeaves(nodes: readonly Node[], opaque: ReadonlySet<Node>): TextNode[] {
+function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque']): TextNode[] {
   const leaves: TextNode[] = []
   function collect(node: Node): void {
     if (node.type === 'text') leaves.push(node)
     else if (opaque.has(node)) {
-      const fence = node.type === 'block_extension' && node.source?.form === 'fence' ? node.fallback[0] : node
-      if (fence?.type === 'code_block') fence.title?.forEach(collect)
+      opaque.get(node)?.title?.forEach(collect)
       const caption = writtenCaption(node)
       if (caption) collect(caption)
     } else forEachSlot(node, children => children.forEach(collect))
@@ -143,7 +145,7 @@ function textLeaves(nodes: readonly Node[], opaque: ReadonlySet<Node>): TextNode
 }
 
 /** Every possible first mark in text, in slot order, even when readback coalesces adjacent nodes. */
-function* textMarks(nodes: readonly Node[], opaque: ReadonlySet<Node>): Generator<[TextNode, number]> {
+function* textMarks(nodes: readonly Node[], opaque: ExtensionSources['opaque']): Generator<[TextNode, number]> {
   for (const node of textLeaves(nodes, opaque)) {
     for (const match of node.value.matchAll(REPORTABLE_MARKS)) yield [node, match.index]
   }
@@ -169,7 +171,7 @@ export function collapsedReferenceTexts(group: readonly Node[]): Set<TextNode> {
 }
 
 /** Backslashes alter the positions of these marks without changing their order. */
-function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, opaque: ReadonlySet<Node>): Generator<number> {
+function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, opaque: ExtensionSources['opaque']): Generator<number> {
   const labels = source.includes('[') ? collapsedReferenceTexts(tree.children) : undefined
   for (const text of textLeaves(tree.children, opaque)) {
     // A continuation row has no contiguous source span. Consume its marks on both

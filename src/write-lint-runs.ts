@@ -17,6 +17,7 @@ interface Run {
   start: number
   end: number
   paragraph: boolean
+  codeTitle: boolean
   before: string
   after: string
 }
@@ -84,12 +85,13 @@ export class WriterFindings {
     }
     if (batch && this.source.includes('=<')) this.highlightRounds()
     if (this.openers.size > 0) this.unclosed()
-    const limit = batch ? this.braceExposure() : 1
-    if (limit !== Infinity) this.truncate(limit)
+    if (batch) this.exposedBraces()
+    else this.keepFirstRound()
   }
 
   private highlightRounds(): void {
     for (const run of this.runs) {
+      if (run.codeTitle) continue
       const text = this.source.slice(run.start, run.end)
       if (!text.includes('=')) continue
       const rounds = new HighlightRounds(text, run, this.starts)
@@ -99,14 +101,13 @@ export class WriterFindings {
     }
   }
 
-  private truncate(limit: number): void {
-    for (const [at, round] of this.starts) if (round > limit) this.starts.delete(at)
+  private keepFirstRound(): void {
+    for (const [at, round] of this.starts) if (round > 1) this.starts.delete(at)
   }
 
   // C2-W-107 masks only the escaped punctuation. Quoted values can still
-  // be valid. Keep the prefix through the first change outside a quote.
-  private braceExposure(): number {
-    let limit = Infinity
+  // be valid. A newly invalid line requests its brace in the next round.
+  private exposedBraces(): void {
     for (const [start, candidate] of this.attributeLines) {
       const cursor = { at: 0, brace: false, quote: 0 }
       let first = Infinity
@@ -116,9 +117,8 @@ export class WriterFindings {
         if (!inQuotedBrace(candidate, offset, cursor)) first = Math.min(first, round)
         return '\\\0'
       })
-      if (first < limit && !isAttributeLine(masked, 0, masked.length)) limit = first
+      if (first !== Infinity && !isAttributeLine(masked, 0, masked.length)) this.starts.set(start, first + 1)
     }
-    return limit
   }
 
   private visit(node: Node, paragraph: boolean, quotes: number): void {
@@ -131,12 +131,12 @@ export class WriterFindings {
     markContent(node, this)
     maskLeaf(node, undefined, this, quotes)
     if (node.type === 'block_quote') quotes++
-    forEachSlot(node, children => this.children(children, paragraph, quotes))
+    forEachSlot(node, children => this.children(children, paragraph, quotes, node.type === 'code_block'))
   }
 
   // A raw run spans consecutive text and soft breaks in one slot. A formed closer
   // is never in the run, which excludes case two of emphasis-marker-before-attributes.
-  private children(children: readonly Node[], paragraph: boolean, quotes: number): void {
+  private children(children: readonly Node[], paragraph: boolean, quotes: number, codeTitle: boolean): void {
     let run: Run | undefined
     let before = ''
     for (const child of children) {
@@ -152,7 +152,9 @@ export class WriterFindings {
       if (pos === undefined) continue
       const end = this.chars[pos.endOffset] ?? this.source.length
       if (run === undefined) {
-        run = { start: this.chars[pos.startOffset] ?? 0, end, first: pos.startLine, last: pos.endLine, paragraph, before, after: '' }
+        run = {
+          start: this.chars[pos.startOffset] ?? 0, end, first: pos.startLine, last: pos.endLine, paragraph, codeTitle, before, after: '',
+        }
         this.runs.push(run)
       } else {
         run.end = end
