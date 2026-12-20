@@ -8,7 +8,7 @@ import { escaped as isEscapedAt } from './pair-marks.ts'
 import { isBoundarySpace } from './unicode.ts'
 import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
-import { askForText, lintCandidates, addMissingCaretEscapes } from './write-lint.ts'
+import { askForText, lintCandidates, addMissingCaretEscapes, collapsedReferenceTexts } from './write-lint.ts'
 import { dashRepairs, repairedBracketBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
@@ -570,23 +570,6 @@ function depthCapRunOffsets(value: string): number[] {
     for (let extra = start + DEPTH_CAP; extra < at; extra++) offsets.push(extra)
   }
   return offsets
-}
-
-/** Escapes inside a collapsed label would also change its reference key. */
-function collapsedReferenceTexts(group: readonly Node[]): Set<TextNode> {
-  const texts = new Set<TextNode>()
-  const pending = group.map((node) => ({ node, label: false }))
-  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
-    const { node, label } = item
-    if (node.type === 'text') {
-      if (label) texts.add(node)
-      continue
-    }
-    const inside = label || (node.type === 'link' || node.type === 'image') &&
-      (node.refForm === 'collapsed' || node.refForm === 'shortcut')
-    for (const child of childNodes(node)) pending.push({ node: child, label: inside })
-  }
-  return texts
 }
 
 /** Use the final parse to report every inline sibling that collapsed into text. */

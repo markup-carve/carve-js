@@ -1,14 +1,12 @@
 // The text cases of C2-W-146. C2-W-108 uses the spelling before lint controls or options.
 // Source positions are byte offsets. The writer and the rule patterns use string offsets.
 import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
-import { type Line, markContent, maskLeaf, maskLine } from './lint-source.ts'
+import { TAG, OPENER, BEFORE_ATTRS } from './write-lint-patterns.ts'
+import { bodyStartOf, type Line, markContent, maskLeaf, maskLine, quotedStart, trimEndAt } from './lint-source.ts'
 import { isAttributeLine } from './lines.ts'
 
 const TEXT_BLOCKS: ReadonlySet<Node['type']> = new Set(['paragraph', 'caption', 'heading', 'definition_term', 'line'])
 const TABLE: ReadonlySet<Node['type']> = new Set(['table_cell', 'table_row'])
-const OPENER = /(?:^|[\s(\[]|(?:^|[^\\])(?:\\\\)*\\\{)[*/]\w/g
-const ATTR_BLOCK = /\{(?:[^{}"'\\\n]|"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|\\[\s\S])*\}/
-const BEFORE_ATTRS = new RegExp(`(?:^|[^\\\\])(?:\\\\\\\\)*[*/_~=](${ATTR_BLOCK.source})(?:${ATTR_BLOCK.source})*`, 'gd')
 
 interface Run {
   first: number
@@ -90,29 +88,26 @@ export class WriterFindings {
 
   private blockMarks(line: Line, leaf: Node): void {
     const first = leaf.pos?.startLine === line.number
-    const prefix = /^[ \t]*(?:> [ \t]*)*/.exec(line.text)?.[0].length ?? 0
-    const start = first && leaf.pos !== undefined ? this.chars[leaf.pos.startOffset] ?? line.start : line.start + prefix
-    const candidate = line.text.slice(start - line.start).replace(/[ \t]+$/, '')
+    const start = first && leaf.pos !== undefined ? this.chars[leaf.pos.startOffset] ?? line.start : quotedStart(line)
+    const end = trimEndAt(line.text, 0)
+    const candidate = line.text.slice(start - line.start, end)
     if (first && /^(?:~~~|:{3,}\S)/.test(candidate)) this.starts.add(start)
     if (/^\{[.#_A-Za-z]/.test(candidate) && !isAttributeLine(candidate, 0, candidate.length)) this.starts.add(start)
-    const at = line.content ?? line.start + prefix
-    const body = line.text.slice(at - line.start).replace(/[ \t]+$/, '')
+    const at = bodyStartOf(line)
+    const body = line.text.slice(at - line.start, end)
     if (body.startsWith('|') && body !== '|' && !/\|(?:[ \t]*\{[^{}]*\})?[ \t\x00]*$/.test(body)) this.starts.add(at)
   }
 
   // Lint reports the first tag outside HTML comments. A later one can only become
   // visible when the previous tag begins in text, for example outside a link title.
   private tags(line: Line): void {
-    let covered = 0
-    for (const match of line.text.matchAll(/<!--|<\/?[A-Za-z][\w:-]*(?:\s[^<>]*)?\/?>/gu)) {
-      if (match.index < covered) continue
-      if (match[0] === '<!--') {
-        const close = line.text.indexOf('-->', match.index + 4)
-        if (close < 0) break
-        covered = close + 3
-        continue
-      }
-      const at = line.start + match.index
+    let from = 0
+    while (line.text.includes('<', from)) {
+      const match = TAG.exec(line.text.slice(from))
+      const tag = match?.groups?.tag
+      if (match === null || tag === undefined) break
+      from += match[0].length
+      const at = line.start + from - tag.length
       if (!this.writable.has(at)) break
       this.starts.add(at)
     }
@@ -128,15 +123,20 @@ export class WriterFindings {
       const index = match.index + match[0].length - 2
       if (index !== (text[index] === '*' ? star : slash)) continue
       const at = run.start + index
-      if (index === 0 && this.lines[run.first - 1]?.content !== at) continue
+      if (index === 0 && !this.atBodyStart(run, at)) continue
       if (text[index] === '/' && this.exemptSlash(at, run)) continue
       this.openers.set(at, run.end)
     }
   }
 
+  private atBodyStart(run: Run, at: number): boolean {
+    const line = this.lines[run.first - 1]
+    return line !== undefined && bodyStartOf(line) === at
+  }
+
   private attributeMarks(text: string, start: number): void {
     for (const match of text.matchAll(BEFORE_ATTRS)) {
-      const block = match.indices?.[1]
+      const block = match.indices?.groups?.blk
       if (block !== undefined && isAttributeLine(text, block[0], block[1])) this.starts.add(start + block[0] - 1)
     }
   }

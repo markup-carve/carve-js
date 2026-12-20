@@ -95,7 +95,7 @@ export const writerLintImports: ReadonlyMap<string, { carve: string }> = new Map
   ['test-commonmark-879172c835', { carve: '[[[[[[[[x [[t](/v)]|\n\\| x |[[[[[[[[a\n' }],
 ])
 
-function bracketRun(n: number): string {
+export function bracketRun(n: number): string {
   return '\\' + '['.repeat(199) + '\\['.repeat(n + 1) + 'x \\[[t](/v)]|\n\\| x |' +
     '\\' + '['.repeat(200) + '\\['.repeat(n) + 'a\n'
 }

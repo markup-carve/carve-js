@@ -12,7 +12,7 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
   ['CC-1662', { fields: ['carve'], fix: 'carve#8355: the pin writes the unclosed slash bare after the hyphen' }],
   ['CC-2745', { fields: ['carve'], fix: 'carve#8355: the pin writes the unclosed slash bare below a braced strong' }],
   ['CC-3313', { fields: ['carve'], fix: 'carve#8355: the pin writes the unclosed slash bare inside a list item' }],
-  ['CC-2632', { fields: ['carve'], fix: 'carve#8355: the pin leaves the leading attribute brace bare' }],
+  ['CC-2632', { fields: ['carve'], fix: 'carve#8355: the pin leaves the text slash before attributes bare' }],
   ['CC-3095', { fields: ['carve'], fix: 'carve#8355: the pin leaves the table-shaped line bare' }],
   ['CC-3105', { fields: ['carve'], fix: 'carve#8355: the pin leaves the leading quote attribute brace bare' }],
   ['CC-3441', { fields: ['carve'], fix: 'carve#8355: the pin leaves the text stars before attributes bare' }],

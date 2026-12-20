@@ -128,3 +128,30 @@ export function maskLine(line: Line, mask: Uint8Array): Line {
   }
   return changed ? { ...line, text: chars.join('') } : line
 }
+
+const isSpace = (code: number): boolean => code === 32 || code === 9
+
+/** Behind leading spaces and tabs and every quote mark followed by a space or the line end (C2-B-031), at most `marks` of them. */
+export function quotedStart(line: Line, marks = Infinity): number {
+  const text = line.text
+  let at = 0
+  let left = marks
+  while (isSpace(text.charCodeAt(at))) at++
+  while (left-- > 0 && text.charCodeAt(at) === 62 && (text.charCodeAt(at + 1) === 32 || at + 1 === text.length)) {
+    at = Math.min(at + 2, text.length)
+    while (isSpace(text.charCodeAt(at))) at++
+  }
+  return line.start + at
+}
+
+export function trimEndAt(text: string, from: number): number {
+  let end = text.length
+  while (end > from && isSpace(text.charCodeAt(end - 1))) end--
+  return end
+}
+
+/** A block can start on an attribute line before its first text run. */
+export function bodyStartOf(line: Line, marks = Infinity): number {
+  return line.content !== undefined && line.content >= line.start && line.content <= line.end
+    ? line.content : quotedStart(line, marks)
+}

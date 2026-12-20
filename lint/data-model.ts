@@ -1,3 +1,5 @@
+import { bodyStartOf, quotedStart, trimEndAt } from '../src/lint-source.ts'
+export { quotedStart } from '../src/lint-source.ts'
 import { forEachSlot, INLINE_PARENTS, type Inline, type Node } from '../src/ast.ts'
 import { plainText } from '../src/ast-text.ts'
 import { inlineContent } from '../src/ast-blocks.ts'
@@ -123,27 +125,6 @@ const VERBATIM_LEAVES: ReadonlySet<string> = new Set(['code_block', 'comment_blo
 
 const LEAF_TYPES: ReadonlySet<string> = new Set(['paragraph', 'caption', 'definition_term', 'heading', 'line', 'table_cell',
   'table_row', 'code_block', 'raw_block', 'frontmatter', 'comment_block'])
-
-const isSpace = (code: number): boolean => code === 32 || code === 9
-
-/** Behind leading spaces and tabs and every quote mark followed by a space or the line end (C2-B-031), at most `marks` of them. */
-export function quotedStart(line: Line, marks = Infinity): number {
-  const text = line.text
-  let at = 0
-  let left = marks
-  while (isSpace(text.charCodeAt(at))) at++
-  while (left-- > 0 && text.charCodeAt(at) === 62 && (text.charCodeAt(at + 1) === 32 || at + 1 === text.length)) {
-    at = Math.min(at + 2, text.length)
-    while (isSpace(text.charCodeAt(at))) at++
-  }
-  return line.start + at
-}
-
-function trimEndAt(text: string, from: number): number {
-  let end = text.length
-  while (end > from && isSpace(text.charCodeAt(end - 1))) end--
-  return end
-}
 
 // Per tree, the depth of each path asked for, or undefined for a tree that holds no quote.
 const depths = new WeakMap<Map<string, string>, Map<string, number> | undefined>()
@@ -377,8 +358,7 @@ function lineRecord(line: Line, index: number, model: LineList, found: Leaves, c
   const leaf = found.type[index]!
   // A verbatim body line keeps quote marks past the quotes that hold its leaf: they are content.
   const marks = VERBATIM_LEAVES.has(leaf) ? found.quotes[index]! : Infinity
-  const bodyStart = line.content !== undefined && line.content >= line.start && line.content <= line.end
-    ? line.content : quotedStart(line, marks)
+  const bodyStart = bodyStartOf(line, marks)
   const from = bodyStart - line.start
   const body = line.text.slice(from, trimEndAt(line.text, from))
   return new LineRecord({

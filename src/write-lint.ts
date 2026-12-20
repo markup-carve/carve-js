@@ -95,12 +95,30 @@ function* textMarks(nodes: readonly Node[]): Generator<[TextNode, number]> {
   }
 }
 
+/** Escapes inside a collapsed label would also change its reference key. */
+export function collapsedReferenceTexts(group: readonly Node[]): Set<TextNode> {
+  const texts = new Set<TextNode>()
+  const pending = group.map((node) => ({ node, label: false }))
+  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+    const { node, label } = item
+    if (node.type === 'text') {
+      if (label) texts.add(node)
+      continue
+    }
+    const inside = label || (node.type === 'link' || node.type === 'image') &&
+      (node.refForm === 'collapsed' || node.refForm === 'shortcut')
+    for (const child of childNodes(node)) pending.push({ node: child, label: inside })
+  }
+  return texts
+}
+
 /** Backslashes alter the positions of these marks without changing their order. */
 function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array): Generator<number> {
+  const labels = source.includes('[') ? collapsedReferenceTexts(tree.children) : undefined
   for (const text of textLeaves(tree.children)) {
     // A continuation row has no contiguous source span. Consume its marks on both
     // sides without assigning an offset belonging to the next positioned cell.
-    if (text.pos === undefined) {
+    if (text.pos === undefined || labels?.has(text)) {
       for (const _mark of text.value.matchAll(REPORTABLE_MARKS)) yield -1
       continue
     }

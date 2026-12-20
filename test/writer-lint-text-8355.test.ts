@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs'
+import { TAG, OPENER, BEFORE_ATTRS } from '../src/write-lint-patterns.ts'
 import { describe, expect, it } from 'vitest'
 import { parseWithLayout } from '../src/api.ts'
-import { format, lint, parse, render, write } from '../src/index.ts'
+import { CLAUSE_CASES } from '../scripts/corpus.ts'
+import { decodeTree, format, lint, parse, render, write } from '../src/index.ts'
 import { writeTreeWithStats } from '../src/write.ts'
+import { bracketRun } from './support/writer-lint-imports.ts'
 import { checkWriter } from './support/writer-checks.ts'
 import { documentOf } from './support/tree.ts'
 
@@ -19,6 +23,9 @@ describe('C2-W-146 escapes reported text starts (carve#8355)', () => {
     [':::"T"', '\\:::"T"'],
     [':::[x]', '\\:::[x]'],
     ['abc /u\n[here](/u)', 'abc \\/u\n[here](/u)'],
+    ['{.j}\n*one', '{.j}\n\\*one'],
+    ['> {.j}\n> *one', '> {.j}\n> \\*one'],
+    ['- {.j}\n  /word more', '- {.j}\n  \\/word more'],
     ['Use /unfinished phrase', 'Use \\/unfinished phrase'],
     ['*one *two', '*one \\*two'],
     ['_word_ <b> ~{v}', '\\_word_ \\<b> \\~{v}'],
@@ -34,6 +41,7 @@ describe('C2-W-146 escapes reported text starts (carve#8355)', () => {
 
   it.each([
     '*a * b*{.c}', '/a / b/{.c}', '*word* and /italic/', '2 * 3 and 4 / 2', 'Use /tmp',
+    'a <!<foo>', 'a <!-<foo>', '<!-- <i> -->', '[y <z>][] <x>', '*one [a *3][]',
     'a | b', '|', 'x < y > z', 'See <https://example.org>', '`<i>`', '[x](/url "<u>")',
     '| x |\n^ <u>', '| x |\n^ *unfinished', '%% <i>', '::: |\n<u>\n:::', 'x ~~~x',
   ])('keeps syntax, opaque content and ordinary prose in %j', input => {
@@ -107,6 +115,7 @@ it.each([
 describe('C2-W-146 group boundaries and source positions', () => {
   it.each([
     ['| <i> |\n+ b |\n| <b> |', '| <i> |\n+ b |\n| \\<b> |'],
+    ['<<!--x <i> -->', '<<!--x \\<i> -->'],
     ['<span x=`<`>', '\\<span x=`<`>'],
   ])('locates the reported text mark in %j', (input, expected) => {
     expect(format(input)).toBe(expected + '\n')
@@ -152,4 +161,29 @@ describe('C2-W-146 applies a round to writable occurrences only', () => {
     const tree = documentOf({ type: 'paragraph', children: [text, { type: 'text', value: ' ' }, text] })
     expect(write(tree)).toBe('*one \\*one\n')
   })
+})
+
+it('keeps the C2-W-146 text patterns in sync with the lint model', () => {
+  const model = readFileSync(new URL('../data/lint-model.json', import.meta.url), 'utf8')
+  for (const pattern of [TAG, OPENER, BEFORE_ATTRS]) {
+    expect(model.includes(JSON.stringify(pattern.source.replaceAll('\\/', '/')))).toBe(true)
+  }
+})
+
+it('preserves long internal whitespace before a reported mark', () => {
+  const prefix = 'a' + ' '.repeat(32768)
+  expect(format(prefix + '<b>')).toBe(prefix + '\\<b>\n')
+})
+
+// Keep exact checks on the supplied trees while the pin holds the old writer spellings.
+it.each([
+  ['CC-2632', '{_*a*{t=_} b/\\{t=c_}} b\\/{t=c_}\n'],
+  ['CC-3095', bracketRun(2)],
+  ['CC-3105', '\\{k=\\"\\{"} {q=\\"\\{"}\n'],
+  ['CC-3441', '/\\_a_\\{t=“/”{.c} b\\*{t=c/}\n/\\_a_\\{t=“/”{.c} b\\*{t=c/}\n'],
+] as const)('C2-W-146 on the supplied tree of %s', (id, expected) => {
+  const entry = CLAUSE_CASES.find(row => row.id === id)
+  if (entry === undefined || !('tree' in entry)) throw new Error(id)
+  expect(write(decodeTree(JSON.stringify(entry.tree)))).toBe(expected)
+  expect(format(expected)).toBe(expected)
 })
