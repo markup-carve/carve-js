@@ -3,7 +3,7 @@ import { sourceLines } from './lint-source.ts'
 import {
   childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, writtenCaption, type DocumentNode, type Node, type TextNode,
 } from './ast.ts'
-import { matchingFence } from './write-extension-source.ts'
+import { matchingFence } from './write-fences.ts'
 import { isAttributeLine } from './lines.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import { type Asked, hasMarksBelow } from './write-pairs.ts'
