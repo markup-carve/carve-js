@@ -1,7 +1,7 @@
 // The text cases of C2-W-146. C2-W-108 uses the spelling before lint controls or options.
 // Source positions are byte offsets. The writer and the rule patterns use string offsets.
 import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
-import { TAG, OPENER, BEFORE_ATTRS } from './write-lint-patterns.ts'
+import { TAG_OR_PREFIX, OPENER, BEFORE_ATTRS } from './write-lint-patterns.ts'
 import { bodyStartOf, type Line, markContent, maskLeaf, maskLine, quotedStart, trimEndAt } from './lint-source.ts'
 import { isAttributeLine } from './lines.ts'
 
@@ -35,7 +35,7 @@ export class WriterFindings {
     this.writable = writable
   }
 
-  collect(tree: DocumentNode): Set<number> {
+  collect(tree: DocumentNode, pairs: boolean): Set<number> {
     this.visit(tree, false, 0)
     for (const [index, raw] of this.lines.entries()) {
       const line = maskLine(raw, this.leafMask)
@@ -46,7 +46,8 @@ export class WriterFindings {
       if (leaf.type === 'paragraph' || leaf.type === 'heading' || TABLE.has(leaf.type)) this.tags(line)
     }
     for (const run of this.runs) this.inlineMarks(run)
-    if (this.openers.size > 0) this.unclosed()
+    // A concurrent pair escape can remove an opener's word neighbor.
+    if (this.openers.size > 0) this.unclosed(!pairs && this.starts.size === 0)
     return this.starts
   }
 
@@ -98,18 +99,25 @@ export class WriterFindings {
     if (body.startsWith('|') && body !== '|' && !/\|(?:[ \t]*\{[^{}]*\})?[ \t\x00]*$/.test(body)) this.starts.add(at)
   }
 
-  // Lint reports the first tag outside HTML comments. A later one can only become
-  // visible when the previous tag begins in text, for example outside a link title.
+  // The next tag may start inside an unfinished tag. A backslash masks
+  // its angle and exposes the outer tag, up to the first unwritable mark.
   private tags(line: Line): void {
+    const chain: number[] = []
     let from = 0
     while (line.text.includes('<', from)) {
-      const match = TAG.exec(line.text.slice(from))
+      const match = TAG_OR_PREFIX.exec(line.text.slice(from))
       const tag = match?.groups?.tag
       if (match === null || tag === undefined) break
-      from += match[0].length
-      const at = line.start + from - tag.length
-      if (!this.writable.has(at)) break
-      this.starts.add(at)
+      const end = from + match[0].length
+      const start = end - tag.length
+      if (start !== from) chain.length = 0
+      chain.push(line.start + start)
+      from = end
+      if (!tag.endsWith('>')) continue
+      for (let at = chain.pop(); at !== undefined; at = chain.pop()) {
+        if (!this.writable.has(at)) return
+        this.starts.add(at)
+      }
     }
   }
 
@@ -151,16 +159,16 @@ export class WriterFindings {
   // Each unclosed mark must be last in its own raw run and in the masked rest of
   // its paragraph. Escaping a later run exposes the preceding one. Batch the chain
   // into one readback, stopping at a mark that cannot itself be escaped.
-  private unclosed(): void {
+  private unclosed(batch: boolean): void {
     const blocked = new Map<string, number>()
     for (let i = this.lines.length - 1; i >= 0; i--) {
       if (this.leaves[i] !== this.leaves[i + 1]) blocked.clear()
       const line = this.lines[i]
-      if (line !== undefined) this.checkTail(line, blocked)
+      if (line !== undefined) this.checkTail(line, blocked, batch)
     }
   }
 
-  private checkTail(line: Line, blocked: Map<string, number>): void {
+  private checkTail(line: Line, blocked: Map<string, number>, batch: boolean): void {
     for (let j = line.text.length - 1; j >= 0; j--) {
       const mark = line.text[j]
       if (mark !== '*' && mark !== '/') continue
@@ -169,8 +177,9 @@ export class WriterFindings {
       const later = blocked.get(mark)
       // The line lookup is strictly after the run. A trailing soft break
       // can end the run exactly at the start of the next physical line.
-      if (end !== undefined && (later === undefined || later === end) && this.writable.has(at)) this.starts.add(at)
-      else if (later === undefined) blocked.set(mark, line.start)
+      const eligible = end !== undefined && (later === undefined || later === end) && this.writable.has(at)
+      if (eligible) this.starts.add(at)
+      if (later === undefined && !(batch && eligible)) blocked.set(mark, line.start)
     }
   }
 }

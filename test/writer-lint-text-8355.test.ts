@@ -187,3 +187,28 @@ it.each([
   expect(write(decodeTree(JSON.stringify(entry.tree)))).toBe(expected)
   expect(format(expected)).toBe(expected)
 })
+
+describe('C2-W-146 only batches escapes that expose the next warning', () => {
+  it.each([
+    ['*_x_ [x](a) *b', '*\\_x_ [x](a) \\*b'],
+    ['/_x_ [x](a) /b x', '/\\_x_ [x](a) \\/b x'],
+    ['[x](u "<a y") <b> <c>', '[x](u "<a y") \\<b> <c>'],
+    ['<a '.repeat(100) + '<b>', '\\<a '.repeat(100) + '\\<b>'],
+  ])('keeps the fixed point of %j', (input, expected) => {
+    expect(format(input)).toBe(expected + '\n')
+    expect(format(expected)).toBe(expected + '\n')
+    expect(render(input)).toBe(render(expected))
+  })
+
+  it.each(['[a *3][] <b>', '[a <u>][] <x>', '*one [a *3][]'])(
+    'the independent procedure also protects the key in %j', input => {
+      expect(checkWriter(input)).toBeNull()
+    })
+
+  it('settles text outside a full reference before restoring its sidecar spelling', () => {
+    const input = '[a <u>][id] <x>'
+    expect(format(input)).toBe('[a <u>][id] \\<x>\n')
+    expect(write(parse(input))).toBe('[a \\<u>][id] \\<x>\n')
+    expect(render(format(input))).toBe(render(input))
+  })
+})

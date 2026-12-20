@@ -79,14 +79,16 @@ export function maskLeaf(node: Node, layout: { startOffset: number, endOffset: n
   const start = context.chars[startOffset] ?? 0
   const end = context.chars[endOffset] ?? context.source.length
   context.leafMask.fill(1, start, end)
+  if (node.pos !== undefined && node.pos.startLine === node.pos.endLine) return
   if (!BLOCK_OPAQUE.has(node.type)) unmaskQuotePrefixes(quotes, start, end, context)
 }
 
 // C2-B-027: the quote marks that prefix a later line of an inline span in a quote are no characters of the span.
 function unmaskQuotePrefixes(quotes: number, start: number, end: number, context: MaskSource): void {
   if (quotes === 0) return
-  for (let line = context.source.indexOf('\n', start); line >= 0 && line + 1 < end; line = context.source.indexOf('\n', line + 1)) {
-    context.leafMask.fill(0, line + 1, Math.min(quotePrefixEnd(context.source, line + 1, quotes), end))
+  const span = context.source.slice(start, end)
+  for (let line = span.indexOf('\n'); line >= 0 && line + 1 < span.length; line = span.indexOf('\n', line + 1)) {
+    context.leafMask.fill(0, start + line + 1, start + quotePrefixEnd(span, line + 1, quotes))
   }
 }
 

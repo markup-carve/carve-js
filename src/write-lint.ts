@@ -133,7 +133,7 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array): 
 export function askForText(source: string, tree: DocumentNode, group: readonly Node[], asked: Asked): void {
   const { chars, lines } = sourceLines(source)
   const written = [...writtenMarks(tree, source, chars)]
-  const starts = new WriterFindings(source, lines, chars, new Set(written)).collect(tree)
+  const starts = new WriterFindings(source, lines, chars, new Set(written)).collect(tree, asked.size > 0)
   if (starts.size === 0) return
   const supplied = textMarks(group)
   for (const at of written) {

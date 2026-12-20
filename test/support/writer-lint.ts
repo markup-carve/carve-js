@@ -16,6 +16,8 @@ const PAIR_RULES_ON = { rules: Object.fromEntries([...PAIR_RULES.keys()].map((id
 function containsText(node: Node, byte: number): boolean {
   if (node.pos && (node.pos.startOffset > byte || node.pos.endOffset <= byte)) return false
   if (node.type === 'text') return node.pos !== undefined
+  // C2-W-075: this text spells the reference key itself.
+  if ((node.type === 'link' || node.type === 'image') && (node.refForm === 'collapsed' || node.refForm === 'shortcut')) return false
   let found = false
   forEachSlot(node, children => { found ||= children.some(child => containsText(child, byte)) })
   return found
