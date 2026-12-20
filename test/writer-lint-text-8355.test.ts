@@ -452,3 +452,18 @@ it('rolls back a tag with an attribute brace exposed by an underline', () => {
   expect(format(input)).toBe('\\<a> <b>\n{#z}{.\\_x_}\n')
   expect(checkWriter(input)).toBeNull()
 })
+
+it('preserves the loose pair scan inside a run of adjacent tildes', () => {
+  const input = 'x ~~~~ ~~b~~ ~~a~~'
+  expect(format(input)).toBe('x ~~~~ ~~b~~ \\~\\~a~~\n')
+  expect(checkWriter(input)).toBeNull()
+})
+
+it('settles independent tags alongside competing single and double tilde pairs', () => {
+  const input = '~a '.repeat(64) + 'end~ ' + '~~a '.repeat(64) + 'end~~ ' + '<i>'.repeat(65)
+  const expected = '\\~a '.repeat(64) + 'end~ ' + '\\~\\~a '.repeat(64) + 'end~~ ' + '\\<i>'.repeat(65) + '\n'
+  expect(format(input)).toBe(expected)
+  expect(write(parse(input))).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(checkWriter(input)).toBeNull()
+})

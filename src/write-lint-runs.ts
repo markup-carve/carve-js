@@ -78,14 +78,22 @@ export class WriterFindings {
   private scheduleRounds(pairs: ReadonlySet<string> | null): void {
     // A concurrent pair can remove an opener's word neighbor, and masking a
     // tag in an attribute line can expose a brace whose round must roll back.
-    const batch = pairs !== null && this.starts.size === 0
+    const batch = pairs !== null && this.starts.size === 0 && !this.overlappingTildes(pairs)
+    const tagsOnly = !batch && this.starts.size === 0 && this.openers.size === 0 &&
+      this.attributeLines.size === 0 && !this.source.includes('=<')
     for (const tags of this.tagLines) {
       for (const [index, at] of tags.entries()) this.starts.set(at, index + 1)
     }
     if (batch) for (const mark of pairs) this.pairRounds(mark)
     if (this.openers.size > 0) this.unclosed()
     if (batch) this.exposedBraces()
-    else this.keepFirstRound()
+    else if (!tagsOnly) this.keepFirstRound()
+  }
+
+  // The loose scan may find its closer inside the same tilde run. It starts
+  // one character after the end of the opener, unlike a fixed-width scan.
+  private overlappingTildes(pairs: ReadonlySet<string>): boolean {
+    return pairs.has('~~') && this.runs.some(run => this.source.slice(run.start, run.end).includes('~~~'))
   }
 
   private pairRounds(mark: string): void {
