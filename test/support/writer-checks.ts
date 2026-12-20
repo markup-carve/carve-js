@@ -1,9 +1,10 @@
 // The checks of the writer (spec/0.2/writer.md): its two gates, with and without the sidecar,
 // that a canonical input stays as it is, and that its escapes are those of the procedure of C2-W-088.
-import { format, formatWithDiagnostics, lint, parse, treesEqual, write, writeWithDiagnostics } from '../../src/index.ts'
+import { format, formatWithDiagnostics, parse, treesEqual, write, writeWithDiagnostics } from '../../src/index.ts'
 import { childNodes, isInlineParent, type DocumentNode, type Node, type Position, type TextNode } from '../../src/ast.ts'
 import { type Diagnostic } from '../../src/diagnostics.ts'
 import { unitBytes } from '../../src/positions.ts'
+import { pairSeeds } from './writer-lint.ts'
 import { isNode } from './nodes.ts'
 
 // C2-W-016: the inline leaves whose later lines are lines of the leaf.
@@ -719,36 +720,12 @@ function nextRepair(source: BareText, tree: DocumentNode, seeds: readonly number
   return repair >= 0 ? repair : candidates[0] ?? -1
 }
 
-// C2-W-146: the pair rules of lint and `unattached-caption`, with the length of the run each one reports.
-const PAIR_RULES = new Map([
-  ['deprecated-bare-underline', 1], ['deprecated-bare-strike', 1], ['deprecated-bare-highlight', 1],
-  ['markdown-strikethrough-double-tilde', 2], ['markdown-strong-double-star', 2], ['unattached-caption', 1],
-])
-const PAIR_RULES_ON = { rules: Object.fromEntries([...PAIR_RULES.keys()].map((id) => [id, 'on' as const])) }
-
 /** C2-W-091: the backslashes the procedure placed stay, and it runs again with those the pairs ask for. */
 function keepPlaced(seeds: number[], toBare: readonly number[], paired: readonly number[]): void {
   for (let at = 0; at + 1 < toBare.length; at++) {
     if (toBare[at] === toBare[at + 1] && !seeds.includes(toBare[at]!)) seeds.push(toBare[at]!)
   }
   seeds.push(...paired.filter((at) => !seeds.includes(at)))
-}
-
-/** C2-W-146: the bare offsets of the marks of each opening run that a pair rule of lint reports in `form`. */
-function pairSeeds(form: string, toBare: readonly number[], seeds: readonly number[]): number[] {
-  const offsets = stringOffsets(form)
-  const found: number[] = []
-  // C2-W-146 runs these rules whatever their default (C2-W-156).
-  for (const entry of lint(form, PAIR_RULES_ON)) {
-    const run = PAIR_RULES.get(entry.code)
-    const start = entry.range === undefined ? undefined : offsets.get(entry.range.startOffset)
-    if (run === undefined || start === undefined) continue
-    for (let at = start; at < start + run; at++) {
-      const bare = toBare[at]
-      if (bare !== undefined && !seeds.includes(bare) && !found.includes(bare)) found.push(bare)
-    }
-  }
-  return found
 }
 
 // C2-W-125, case five: the closing mark of each paired node (C2-I-047).
@@ -801,9 +778,12 @@ export function referenceForm(written: string, tree: DocumentNode): ReferenceFor
   for (let restart = 0; restart <= source.bare.length; restart++) {
     const result = runProcedure(source, tree, seeds)
     if ('form' in result) {
-      const paired = pairSeeds(result.form, result.toBare, seeds)
+      const paired = pairSeeds(result.form, result.toBare, seeds, stringOffsets(result.form))
       if (paired.length === 0) return { form: result.form }
       keepPlaced(seeds, result.toBare, paired)
+      // C2-W-146 takes back the whole lint round when the new spelling changes the tree.
+      const candidate = withEscapes(source.bare, [...seeds].sort((x, y) => x - y))
+      if (!treesEqual(parse(candidate.text), tree)) return { form: result.form }
       continue
     }
     const seeded = withEscapes(source.bare, [...seeds].sort((x, y) => x - y))

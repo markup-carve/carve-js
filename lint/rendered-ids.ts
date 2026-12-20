@@ -1,5 +1,5 @@
 import { type Node } from '../src/ast.ts'
-import { renderForLint, type ResolvedTree } from '../src/api.ts'
+import type { ResolvedTree } from '../src/api.ts'
 import { escapeAttribute } from '../src/html-attributes.ts'
 
 /** The ids of a rendered document and the names of its `a` elements, as written and with their references decoded. */
@@ -41,8 +41,8 @@ export function htmlIds(html: string): { written: string[], decoded: string[] } 
 }
 
 /** C2-H-088, C2-H-089, C2-W-150: the ids and anchor names in the HTML of the run. */
-export function renderedIds(resolved: ResolvedTree): RenderedIds {
-  const found = htmlIds(renderForLint(resolved))
+export function renderedIds(html: string): RenderedIds {
+  const found = htmlIds(html)
   return { written: new Set(found.written), decoded: found.decoded }
 }
 

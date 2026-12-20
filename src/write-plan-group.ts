@@ -23,7 +23,7 @@ import {
 import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
 import { bracedNameEscapes, inHyphenRun } from './write-prune-scan.ts'
-import { deferredKindRescue, dropKindRescue, repairGroupStageB } from './write-repair-stageb.ts'
+import { deferredKindRescue, dropKindRescue, finishWriterLint, repairGroupStageB } from './write-repair-stageb.ts'
 import { groupNodes, resetLines } from './write-repair-state.ts'
 import {
   lose, type LossMark, markLosses, recordedRaw, type ReadbackWriter, type RepairChoices, type RepairWriter,
@@ -544,8 +544,12 @@ function lineBreaks(nodes: readonly Node[]): Node[] {
 function writeGroupEscapes(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
   group: readonly Node[]): number {
   if (run.path === 'plan' && run.check) return repairGroupStageB(w, run, document, from, first, group)
-  if (writeSimpleSpanForest(w, run, group)) return from + group.length
-  return writeOrdinaryGroup(w, run, document, from, first, group)
+  const end = writeSimpleSpanForest(w, run, group) ? from + group.length : writeOrdinaryGroup(w, run, document, from, first, group)
+  const parses = w.parses
+  finishWriterLint(w, document.children.slice(from, end), first && !w.blankFirst, end)
+  // Like late pairs, a lint round that needs a parse was not decided by the plan alone.
+  if (run.path === 'plan' && w.parses > parses) run.stats.repaired++
+  return end
 }
 
 /** The references of the group whose sidecar holds their verbatim text (C2-W-075), in document order. */

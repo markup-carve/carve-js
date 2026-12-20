@@ -193,7 +193,6 @@ describe('the planned writer', () => {
     ['C2-B-043: a bare dot before a dot and a space is no marker', '. . . and then silence\n'],
     ['C2-B-092: an attribute-shaped later line is text', 'a\n{.x}\n'],
     ['C2-B-138: a line comment on a later line stays in the paragraph', 'a\n%% c\nb\n'],
-    ['C2-B-166: a pipe line without a closing pipe is text', 'a\n| b\n'],
     ['C2-I-072: a bracket pair with nothing glued to it is text', 'x [a] y\n'],
     ['C2-I-104: straight quotes that read as smart quotes', 'a \'b\' c and it\'s, a "b" c\n'],
     ['C2-B-123: a line of a line block opens no block', '::: |\n- a\n# b\n  > c\n:::\n'],
@@ -201,9 +200,6 @@ describe('the planned writer', () => {
     ['C2-B-125: in a line block only a bare colon run closes', '::: |\n:: t\n::: x\n:::\n'],
     ['C2-W-091: a text backtick before a code span takes its backslash behind other text openers', 'x< \\`{#`a` y\n'],
     ['C2-W-091: a text backtick before a code span behind an angle that opens nothing', 'x<a \\`b`a` c\n'],
-    ['C2-B-167: a quote behind the last brace of a pipe line decides no row attribute', 'a\n| a |{*=}\'\n'],
-    ['C2-B-167: a quote behind a row attribute after one space', 'a\n| a | {=\'\n'],
-    ['C2-B-167: a quote glued behind a row attribute', '| a |{.c}\'\n'],
   ]
   // C2-W-088 (markup-carve/carve-js#5283, option B): a round escapes every opener of a reported kind in its block, so
   // these take more backslashes than their opener, and where the plan cannot tell the kind the rounds write them.
@@ -279,10 +275,10 @@ describe('the planned writer', () => {
     for (const source of ['![b](b.png)\n^ Fig # Two # more\n', '![b](b.png)\n^ *a #* b\n']) expect(format(source), source).toBe(source)
   })
 
-  it('C2-B-166, C2-B-167: a pipe line where no pipe can close a row is text, and the plan writes it bare', () => {
+  it('C2-B-166, C2-B-167, C2-W-146: escape the text pipe where no pipe can close a row', () => {
     for (const source of ['\\| c | d\n', 'a\n\\| c | d\n', '\\| a |b\n', '\\| a |x %% c\n']) {
       const result = formatBy(source, 'both')
-      expect(result.output.source, source).toBe(source.replace('\\|', '|'))
+      expect(result.output.source, source).toBe(source)
       expect(result.stats.repaired, source).toBe(0)
       expect(result.stats.differences, source).toEqual([])
     }
@@ -419,7 +415,7 @@ describe('the planned writer', () => {
     const sources = ['\\[a]: /u\n', 'x\n[a]: /u\n', '- \\[x] a\n', '- [x]\ta\n', '::: d\n[a]: /u\n:::\n', '> [a]: /u\n', '[a]: /u extra\n']
     for (const source of sources) {
       const result = formatBy(source, 'both')
-      expect(result.output.source, source).toBe(source)
+      expect(result.output.source, source).toBe(source.replace('/u extra', '\\/u extra'))
       expect(result.stats.reasons.has('line start ['), source).toBe(false)
       expect(result.stats.differences, source).toEqual([])
     }
@@ -613,7 +609,7 @@ describe('the planned writer', () => {
   it('C2-I-118: the open delimiters and brackets of a content count together, so a link behind 199 of them is planned', () => {
     const source = `${'*a '.repeat(199)}[x](u)\n`
     const result = formatBy(source, 'both')
-    expect(result.output.source).toBe(source)
+    expect(result.output.source).toBe(`${'*a '.repeat(198)}\\*a [x](u)\n`)
     expect(result.stats.repaired).toBe(0)
     expect(formatBy(`${'*a '.repeat(200)}[x](u)\n`, 'both').stats.planned).toBe(0)
   })

@@ -7,7 +7,7 @@ import { type ExtensionDefinition } from '../src/extensions/types.ts'
 import { type HeadingIds } from '../src/options.ts'
 import { type IncludeConfig, type IncludeResolver } from '../src/include-settings.ts'
 import { type LintPlatform } from '../src/option-tables.ts'
-import { type ResolvedTree } from '../src/api.ts'
+import type { ResolvedTree } from '../src/api.ts'
 
 export interface LintOptions {
   rules?: Partial<Record<RuleId, 'on' | 'off'>>
@@ -54,6 +54,9 @@ export interface LintContext {
   dataWalk?: DataWalk
   /** The resolved tree of the parse, which the id records render (C2-W-150). */
   resolved?: ResolvedTree
+  renderHtml?: () => string
+  /** C2-W-146 checks every tag exposed by escaping the first one on a line. */
+  allBareTags?: boolean
   state: {
     footnoteKeys: Map<string, string>
     attachedLines: Set<number>

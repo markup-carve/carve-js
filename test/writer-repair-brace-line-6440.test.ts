@@ -8,24 +8,24 @@ function formatBy(source: string, path: WriterPath): string {
   return writeTreeWithStats(parsed.tree, { layout: parsed.layout }, path, false).output.source
 }
 
-// carve-js#6440 (C2-I-035, C2-W-088): a line-start brace the round's parse reads back as the same text takes no escape.
+// carve-js#6440 (C2-I-035, C2-W-088): C2-W-146 now escapes only the candidates that block-marker-as-text reports.
 describe('an unclosed brace line below an escaped fence', () => {
   const cases: [string, string][] = [
-    ['x\n\\:::\n\\{.c\n', 'x\n\\:::\n{.c\n'],
-    ['x\n\\:::\n{.c\n', 'x\n\\:::\n{.c\n'],
-    ['x\n\\:::\n\\{.c .d\nv\n', 'x\n\\:::\n{.c .d\nv\n'],
-    ['x\n\\:::\n\\{.c\n.d}\n', 'x\n\\:::\n{.c\n.d}\n'],
-    ['x\n\\:::\n\\{.c}{\n', 'x\n\\:::\n{.c}{\n'],
+    ['x\n\\:::\n\\{.c\n', 'x\n\\:::\n\\{.c\n'],
+    ['x\n\\:::\n{.c\n', 'x\n\\:::\n\\{.c\n'],
+    ['x\n\\:::\n\\{.c .d\nv\n', 'x\n\\:::\n\\{.c .d\nv\n'],
+    ['x\n\\:::\n\\{.c\n.d}\n', 'x\n\\:::\n\\{.c\n.d}\n'],
+    ['x\n\\:::\n\\{.c}{\n', 'x\n\\:::\n\\{.c}{\n'],
     ['x\n\\:::\n\\{%c\n', 'x\n\\:::\n{%c\n'],
-    ['> x\n> \\::: c\n> \\{k=v\n', '> x\n> \\::: c\n> {k=v\n'],
+    ['> x\n> \\::: c\n> \\{k=v\n', '> x\n> \\::: c\n> \\{k=v\n'],
     ['- x\n  \\::::\n  \\{ .c\n', '- x\n  \\::::\n  { .c\n'],
-    ['x\n\\:::\n\\{#id\n', 'x\n\\:::\n{#id\n'],
-    ['x\n\\:::\n\\{#id x\n', 'x\n\\:::\n{#id x\n'],
-    ['x\n\\::: c\n\\:::\n\\{.c\n', 'x\n\\::: c\n\\:::\n{.c\n'],
+    ['x\n\\:::\n\\{#id\n', 'x\n\\:::\n\\{#id\n'],
+    ['x\n\\:::\n\\{#id x\n', 'x\n\\:::\n\\{#id x\n'],
+    ['x\n\\::: c\n\\:::\n\\{.c\n', 'x\n\\::: c\n\\:::\n\\{.c\n'],
     ['x\n\\::: c\n\\:::\n\\{.c}\n', 'x\n\\::: c\n\\:::\n{.c}\n'],
     ['> x\n> \\::: c\n> \\:::\n> \\{%c\n', '> x\n> \\::: c\n> \\:::\n> {%c\n'],
   ]
-  it.each(cases)('writes %j bare on the plan and the repair path', (input, expected) => {
+  it.each(cases)('writes %j on the plan and the repair path', (input, expected) => {
     expect(format(input)).toBe(expected)
     expect(formatBy(input, 'repair')).toBe(expected)
     expect(formatBy(input, 'plan')).toBe(expected)
