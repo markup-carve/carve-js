@@ -187,15 +187,30 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, o
   }
 }
 
-// Highlight requests are already included in the tag schedule. Other pairs
-// may change a word neighbor and require a separate readback.
-function competingRequests(asked: Asked, source: string): boolean {
-  if (asked.size === 0) return false
-  if (!source.includes('=<')) return true
-  for (const [node, offsets] of asked) {
-    if (offsets.some(at => node.value[at] !== '=')) return true
+function independentMark(text: string, at: number): string | undefined {
+  const mark = text[at]
+  if (mark === '~') {
+    if (text.slice(Math.max(0, at - 2), at + 3).includes('~~~')) return undefined
+    return text[at - 1] === '~' || text[at + 1] === '~' ? '~~' : '~'
   }
-  return false
+  if (mark === '_' && text[at - 1] !== '*' && text[at - 1] !== '/') return mark
+  return mark === '=' ? mark : undefined
+}
+
+// Independent bare pairs can consume the same closer in successive rounds.
+// Keep overlapping marks and changes to an emphasis word boundary separate.
+function scheduledPairs(asked: Asked, source: string): Set<string> | null {
+  const pairs = new Set<string>()
+  if (source.includes('=<')) pairs.add('=')
+  for (const [node, offsets] of asked) {
+    for (const at of offsets) {
+      const mark = independentMark(node.value, at)
+      if (mark === undefined) return null
+      pairs.add(mark)
+    }
+  }
+  if (pairs.has('~~') && pairs.has('~')) return null
+  return pairs
 }
 
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
@@ -204,7 +219,7 @@ export function askForText(source: string, tree: DocumentNode, group: readonly N
   const extensions = new ExtensionSources()
   if (source.includes(':') || source.includes('```')) extensions.visit(group, tree.children)
   const written = [...writtenMarks(tree, source, chars, extensions.opaque)]
-  const starts = new WriterFindings(source, lines, chars, new Set(written)).collect(tree, competingRequests(asked, source))
+  const starts = new WriterFindings(source, lines, chars, new Set(written)).collect(tree, scheduledPairs(asked, source))
   if (starts.size === 0) return 1
   let depth = 1
   const supplied = textMarks(group, extensions.opaque)

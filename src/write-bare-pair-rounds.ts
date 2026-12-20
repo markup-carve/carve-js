@@ -1,7 +1,7 @@
 // C2-W-146: an escaped angle can turn the preceding equals sign into a highlight
 // delimiter. Each tag exposes its neighbor in the next round. Re-running the full
 // pair scan for each exposure would be quadratic, including for a shared closer.
-import { highlightStep } from './pair-marks.ts'
+import { barePairStep } from './pair-marks.ts'
 
 // Source positions are unsigned 32-bit offsets. Four-way radix levels
 // give every activation, removal and reported match the same bounded path.
@@ -10,15 +10,17 @@ const WIDTH = 4
 const EMPTY = -1
 const KEEP = -2
 const REPORT = -3
+// The loose double-tilde scan consumes a closer even for an invalid opener.
+const INVALID = -4
 
 // For each possible incoming state, store the outgoing opener index or a sentinel.
 // REPORT means the interval must be visited to collect the actual openers.
-type Transition = readonly [empty: number, pending: number]
-const INACTIVE: Transition = [EMPTY, KEEP]
+type Transition = readonly [empty: number, pending: number, invalid: number]
+const INACTIVE: Transition = [EMPTY, KEEP, INVALID]
 
 function advance(state: number, step: Transition): number {
   if (state === REPORT) return REPORT
-  const next = state === EMPTY ? step[0] : step[1]
+  const next = state === EMPTY ? step[0] : state === INVALID ? step[2] : step[1]
   return next === KEEP ? state : next
 }
 
@@ -27,28 +29,34 @@ interface Delimiter {
   step: Transition
 }
 
-export class HighlightRounds {
+export class BarePairRounds {
   private readonly signs: Delimiter[] = []
   private readonly arrivals = new Map<number, number[]>()
   private readonly levels: Transition[][] = Array.from({ length: LEVELS + 1 }, () => [])
   private readonly matches: number[] = []
 
-  constructor(text: string, run: { start: number, before: string, after: string }, tags: ReadonlyMap<number, number>) {
+  private readonly mark: string
+
+  constructor(mark: string, text: string, run: { start: number, before: string, after: string },
+    tags: ReadonlyMap<number, number>) {
+    this.mark = mark
     // Replacing the angle by a backslash gives the future neighbor without
     // shifting any offsets. A still-bare angle blocks the sign until it changes.
-    const masked = run.before + text.replaceAll('=<', '=\\') + run.after
-    for (let i = text.indexOf('='); i >= 0; i = text.indexOf('=', i + 1)) {
-      const after = text[i + 1] === '<' ? tags.get(run.start + i + 1) : 0
-      if (after !== undefined) this.schedule(masked, run.before.length + i, run.start + i, after + 1)
+    const masked = mark !== '=' ? text : run.before + text.replaceAll('=<', '=\\') + run.after
+    const shift = mark === '=' ? run.before.length : 0
+    for (let i = text.indexOf(mark); i >= 0; i = text.indexOf(mark, i + mark.length)) {
+      const after = mark === '=' && text[i + 1] === '<' ? tags.get(run.start + i + 1) : 0
+      if (after !== undefined) this.schedule(masked, shift + i, run.start + i, after + 1)
     }
   }
 
   private schedule(text: string, index: number, at: number, round: number): void {
-    const role = highlightStep(text, index)
+    const role = barePairStep(text, index, this.mark)
     if (!role) return
     const slot = this.signs.length
     const close = role.reports ? REPORT : EMPTY
-    this.signs.push({ at, step: [role.opens ? slot : EMPTY, role.closes ? close : KEEP] })
+    const missed = this.mark === '~~' ? INVALID : EMPTY
+    this.signs.push({ at, step: [role.opens ? slot : missed, role.closes ? close : KEEP, role.closes ? EMPTY : INVALID] })
     const arriving = this.arrivals.get(round)
     if (arriving) arriving.push(slot)
     else this.arrivals.set(round, [slot])
@@ -57,17 +65,19 @@ export class HighlightRounds {
   private update(slot: number, step: Transition): void {
     for (const level of this.levels) {
       const prior = level[slot] ?? INACTIVE
-      if (prior[0] === step[0] && prior[1] === step[1]) break
+      if (prior[0] === step[0] && prior[1] === step[1] && prior[2] === step[2]) break
       level[slot] = step
       slot >>>= 2
       let empty = EMPTY
       let pending = KEEP
+      let invalid = INVALID
       for (let i = 0; i < WIDTH; i++) {
         const child = level[slot * WIDTH + i] ?? INACTIVE
         empty = advance(empty, child)
         pending = advance(pending, child)
+        invalid = advance(invalid, child)
       }
-      step = [empty, pending]
+      step = [empty, pending, invalid]
     }
   }
 
@@ -106,11 +116,15 @@ export class HighlightRounds {
       for (const slot of this.arrivals.get(round) ?? []) this.update(slot, this.signs[slot]?.step ?? INACTIVE)
       this.matches.length = 0
       this.visit(LEVELS, 0, EMPTY)
-      for (const slot of this.matches) {
-        const sign = this.signs[slot]
-        if (sign) yield [sign.at, round]
-        this.update(slot, INACTIVE)
-      }
+      yield* this.takeMatches(round)
+    }
+  }
+
+  private *takeMatches(round: number): Generator<[number, number]> {
+    for (const slot of this.matches) {
+      const sign = this.signs[slot]
+      if (sign) for (let i = 0; i < this.mark.length; i++) yield [sign.at + i, round]
+      this.update(slot, INACTIVE)
     }
   }
 }

@@ -281,7 +281,7 @@ function testChildren(children: readonly Node[], escapes: ReadonlyMap<TextNode, 
 }
 
 /** Only spelling characters that affect a bare highlight pair need to cross an inline node boundary. */
-export function pairBoundary(node: Node): readonly [string, string] {
+function pairBoundary(node: Node): readonly [string, string] {
   if (node.type === 'autolink') return [ANGLE_OPEN, braceBlock(node) === '' ? ANGLE_CLOSE : CLOSE_BRACE]
   if (node.type === 'xref') return [ANGLE_OPEN, ANGLE_CLOSE]
   if (node.type === 'image' || node.type === 'literal_inline') return [IMAGE_PREFIX, '']
@@ -290,9 +290,9 @@ export function pairBoundary(node: Node): readonly [string, string] {
   return ['', '']
 }
 
-function testRuns(children: readonly Node[], escapes: ReadonlyMap<TextNode, readonly number[]>, found: Asked): void {
+function testRuns(children: readonly Node[], escapes: ReadonlyMap<TextNode, readonly number[]>, found: Asked, edge = ''): void {
   let run = newRun()
-  let before = ''
+  let before = edge
   for (const child of children) {
     if (child.type === 'text') spell(run, child, escapes)
     else if (child.type === 'soft_break') softBreak(run)
@@ -303,7 +303,7 @@ function testRuns(children: readonly Node[], escapes: ReadonlyMap<TextNode, read
       before = last
     }
   }
-  testRun(run, found, before)
+  testRun(run, found, before, edge)
 }
 
 /** Leaves out of `found` what `escapes` already holds. */
@@ -332,7 +332,8 @@ export function pairEscapes(group: readonly Node[], escapes: ReadonlyMap<TextNod
   const found: Asked = new Map()
   const stack: Node[] = [...group]
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
-    if (PARENTS.has(node.type) && 'children' in node) testChildren(node.children as readonly Node[], escapes, found)
+    if (node.type === 'highlight') testRuns(node.children, escapes, found, MARK.highlight)
+    else if (PARENTS.has(node.type) && 'children' in node) testChildren(node.children as readonly Node[], escapes, found)
     const title = titleOf(node)
     if (title !== undefined && (node.type !== 'code_block' || positionedTitle(title, escapes))) testChildren(title, escapes, found)
     forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })

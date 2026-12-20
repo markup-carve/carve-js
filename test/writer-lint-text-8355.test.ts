@@ -420,3 +420,35 @@ it('keeps following text aligned when the claimed title has another spelling', (
   block.fallback[0].title = [{ type: 'text', value: '**bold**' }]
   expect(write(tree)).toBe(input.replace('<i>', '\\<i>'))
 })
+
+it.each(['_', '~', '=', '~~'])('settles a shared %s closer alongside a longer tag run', mark => {
+  const prefix = '`~~~ /_` '
+  const input = prefix + (mark + 'a ').repeat(64) + 'end' + mark + ' ' + '<b>'.repeat(80)
+  const result = writeTreeWithStats(parse(input), undefined)
+  expect(result.output.source).toBe(prefix + ('\\' + mark.split('').join('\\') + 'a ').repeat(64) + 'end' + mark + ' ' + '\\<b>'.repeat(80) + '\n')
+  expect(result.stats.parses).toBeLessThan(12)
+  expect(checkWriter(input)).toBeNull()
+})
+
+it.each([
+  ['{==<i>foo= bar=}', '{==\\<i>foo= bar=}'],
+  ['<i> {k="_a __"} _ok_', '\\<i> {k="_a __"} \\_ok_'],
+  ['=<i>foo=𐐀', '=\\<i>foo=𐐀'],
+  ['𐐀=<i>foo=', '𐐀=\\<i>foo='],
+])('respects the source characters around a newly exposed pair in %s', (input, expected) => {
+  expect(format(input)).toBe(expected + '\n')
+  expect(format(expected)).toBe(expected + '\n')
+  expect(checkWriter(input)).toBeNull()
+})
+
+it('keeps normalized full reference labels out of the sidecar comparison', () => {
+  const input = '[a \n<i>][id]\n'
+  expect(format(input)).toBe('[a\n<i>][id]\n')
+  expect(checkWriter(input)).toBeNull()
+})
+
+it('rolls back a tag with an attribute brace exposed by an underline', () => {
+  const input = '<a> <b>\n{#z}{._x_}'
+  expect(format(input)).toBe('\\<a> <b>\n{#z}{.\\_x_}\n')
+  expect(checkWriter(input)).toBeNull()
+})

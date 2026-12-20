@@ -60,3 +60,9 @@ export function lintSeeds(form: string, toBare: readonly number[], seeds: readon
   }
   return [...found]
 }
+
+/** C2-W-075 keeps the recorded spelling after trailing line whitespace is removed. */
+export function hasRawReference(original: string, spelling: string): boolean {
+  if (original.includes(spelling)) return true
+  return spelling.includes('\n') && original.split(/\r?\n/).map(line => line.replace(/[ \t]+$/, '')).join('\n').includes(spelling)
+}

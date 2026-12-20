@@ -11,6 +11,13 @@ export function isWord(ch: string | undefined): boolean {
   return WORD.test(ch)
 }
 
+function wordAt(text: string, at: number): boolean {
+  const part = text.charCodeAt(at)
+  if (part >= 0xDC00 && part <= 0xDFFF) return WORD.test(text.slice(at - 1, at + 1))
+  if (part >= 0xD800 && part <= 0xDBFF) return WORD.test(text.slice(at, at + 2))
+  return isWord(text[at])
+}
+
 /** The classes of the regular expressions above, read by code unit so the ASCII range takes no regex test. */
 function isBlankAt(text: string, at: number): boolean {
   const code = text.charCodeAt(at)
@@ -58,7 +65,7 @@ function canOpen(text: string, mark: string, bare: boolean, at: number): boolean
   return !joined(text, mark, bare, at) && !escaped(text, at)
     && text[at - 1] !== mark[0]
     && after < text.length && !isEdgeSpaceAt(text, after) && text[after] !== mark[0]
-    && (mark.length === 2 || !isWord(text[at - 1]))
+    && (mark.length === 2 || !wordAt(text, at - 1))
 }
 
 function nextCloser(text: string, mark: string, bare: boolean, from: number): number {
@@ -87,7 +94,7 @@ function validPair(text: string, mark: string, id: string, start: number, end: n
   if (mark === '**' && hasStar(text, first, end)) return false
   if (id === 'djot-subscript-tilde' || id === 'djot-superscript-caret') return validDjotPair(text, mark, start, end)
   if (id === 'markdown-strong-double-star' || id === 'markdown-strikethrough-double-tilde') return true
-  return !isWord(text[start - 1]) && !isWord(text[end + mark.length])
+  return !wordAt(text, start - 1) && !wordAt(text, end + mark.length)
 }
 
 /** The pairs of `mark` in `text` that the lint rule `id` reports, as start and end offsets. */
@@ -120,12 +127,19 @@ export function nextPair(text: string, mark: string, id: string, from: number): 
   return -1
 }
 
-/** One step of nextPair for an equals sign. An invalid closer still consumes the opener. */
-export function highlightStep(text: string, at: number) {
-  if (!eligibleBareHighlight(text, at) || escaped(text, at) || joined(text, '=', true, at)) return undefined
+/** One step of nextPair for a bare mark. An invalid closer still consumes the opener. */
+export function barePairStep(text: string, at: number, mark: string) {
+  if (mark === '~~') {
+    return {
+      opens: !escaped(text, at) && !isEdgeSpaceAt(text, at + 2) && text[at + 2] !== '~',
+      closes: !escaped(text, at) && !isBlankAt(text, at - 1),
+      reports: text[at - 1] !== '~' && !isEdgeSpaceAt(text, at - 1),
+    }
+  }
+  if ((mark === '=' && !eligibleBareHighlight(text, at)) || escaped(text, at) || joined(text, mark, true, at)) return undefined
   return {
-    opens: canOpen(text, '=', true, at),
+    opens: canOpen(text, mark, true, at),
     closes: !isBlankAt(text, at - 1),
-    reports: !isEdgeSpaceAt(text, at - 1) && !isWord(text[at + 1]),
+    reports: text[at - 1] !== mark && !isEdgeSpaceAt(text, at - 1) && !wordAt(text, at + 1),
   }
 }

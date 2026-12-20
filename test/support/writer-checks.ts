@@ -4,7 +4,7 @@ import { format, formatWithDiagnostics, parse, treesEqual, write, writeWithDiagn
 import { childNodes, isInlineParent, type DocumentNode, type Node, type Position, type TextNode } from '../../src/ast.ts'
 import { type Diagnostic } from '../../src/diagnostics.ts'
 import { unitBytes } from '../../src/positions.ts'
-import { lintSeeds } from './writer-lint.ts'
+import { hasRawReference, lintSeeds } from './writer-lint.ts'
 import { isNode } from './nodes.ts'
 
 // C2-W-016: the inline leaves whose later lines are lines of the leaf.
@@ -926,7 +926,7 @@ function outsideRawReferences(source: string, reference: string, original: strin
       const start = pos === undefined ? undefined : offsets.get(pos.startOffset)
       const end = pos === undefined ? undefined : offsets.get(pos.endOffset)
       if (start === undefined || end === undefined) return null
-      if (requireRaw && !original.includes(text.slice(start, end))) return null
+      if (requireRaw && !hasRawReference(original, text.slice(start, end))) return null
       result = `${result.slice(0, start)}\u0000${result.slice(end)}`
     }
     return result

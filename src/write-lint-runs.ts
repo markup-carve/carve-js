@@ -4,8 +4,7 @@ import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
 import { TAG_OR_PREFIX, OPENER, BEFORE_ATTRS } from './write-lint-patterns.ts'
 import { bodyStartOf, type Line, markContent, maskLeaf, maskLine, quotedStart, trimEndAt } from './lint-source.ts'
 import { inQuotedBrace } from './write-quoted-brace.ts'
-import { pairBoundary } from './write-pairs.ts'
-import { HighlightRounds } from './write-highlight-rounds.ts'
+import { BarePairRounds } from './write-bare-pair-rounds.ts'
 import { isAttributeLine } from './lines.ts'
 
 const TEXT_BLOCKS: ReadonlySet<Node['type']> = new Set(['paragraph', 'caption', 'heading', 'definition_term', 'line'])
@@ -61,7 +60,7 @@ export class WriterFindings {
     this.writable = writable
   }
 
-  collect(tree: DocumentNode, pairs: boolean): ReadonlyMap<number, number> {
+  collect(tree: DocumentNode, pairs: ReadonlySet<string> | null): ReadonlyMap<number, number> {
     this.visit(tree, false, 0)
     for (const [index, raw] of this.lines.entries()) {
       const line = maskLine(raw, this.leafMask)
@@ -76,25 +75,25 @@ export class WriterFindings {
     return this.starts
   }
 
-  private scheduleRounds(pairs: boolean): void {
+  private scheduleRounds(pairs: ReadonlySet<string> | null): void {
     // A concurrent pair can remove an opener's word neighbor, and masking a
     // tag in an attribute line can expose a brace whose round must roll back.
-    const batch = !pairs && this.starts.size === 0
+    const batch = pairs !== null && this.starts.size === 0
     for (const tags of this.tagLines) {
       for (const [index, at] of tags.entries()) this.starts.set(at, index + 1)
     }
-    if (batch && this.source.includes('=<')) this.highlightRounds()
+    if (batch) for (const mark of pairs) this.pairRounds(mark)
     if (this.openers.size > 0) this.unclosed()
     if (batch) this.exposedBraces()
     else this.keepFirstRound()
   }
 
-  private highlightRounds(): void {
+  private pairRounds(mark: string): void {
     for (const run of this.runs) {
       if (run.codeTitle) continue
       const text = this.source.slice(run.start, run.end)
-      if (!text.includes('=')) continue
-      const rounds = new HighlightRounds(text, run, this.starts)
+      if (!text.includes(mark)) continue
+      const rounds = new BarePairRounds(mark, text, run, this.starts)
       for (const [at, round] of rounds.requests()) {
         if (this.writable.has(at)) this.starts.set(at, round)
       }
@@ -111,7 +110,7 @@ export class WriterFindings {
     for (const [start, candidate] of this.attributeLines) {
       const cursor = { at: 0, brace: false, quote: 0 }
       let first = Infinity
-      const masked = candidate.replace(/[<*/=]/g, (mark: string, offset: number) => {
+      const masked = candidate.replace(/[<*/=_~]/g, (mark: string, offset: number) => {
         const round = this.starts.get(start + offset)
         if (round === undefined) return mark
         if (!inQuotedBrace(candidate, offset, cursor)) first = Math.min(first, round)
@@ -138,13 +137,9 @@ export class WriterFindings {
   // is never in the run, which excludes case two of emphasis-marker-before-attributes.
   private children(children: readonly Node[], paragraph: boolean, quotes: number, codeTitle: boolean): void {
     let run: Run | undefined
-    let before = ''
     for (const child of children) {
       this.visit(child, paragraph, quotes)
       if (child.type !== 'text' && child.type !== 'soft_break') {
-        const [first, last] = pairBoundary(child)
-        if (run) run.after = first
-        before = last
         run = undefined
         continue
       }
@@ -152,12 +147,15 @@ export class WriterFindings {
       if (pos === undefined) continue
       const end = this.chars[pos.endOffset] ?? this.source.length
       if (run === undefined) {
+        const start = this.chars[pos.startOffset] ?? 0
         run = {
-          start: this.chars[pos.startOffset] ?? 0, end, first: pos.startLine, last: pos.endLine, paragraph, codeTitle, before, after: '',
+          start, end, first: pos.startLine, last: pos.endLine, paragraph, codeTitle,
+          before: this.source[start - 1] ?? '', after: this.source[end] ?? '',
         }
         this.runs.push(run)
       } else {
         run.end = end
+        run.after = this.source[end] ?? ''
         run.last = pos.endLine
       }
     }
@@ -183,7 +181,7 @@ export class WriterFindings {
       this.starts.set(start, 1)
       return
     }
-    if (/[<*/=]/.test(candidate)) this.attributeLines.set(start, candidate)
+    if (/[<*/=_~]/.test(candidate)) this.attributeLines.set(start, candidate)
   }
 
   // The next tag may start inside an unfinished tag. A backslash masks
