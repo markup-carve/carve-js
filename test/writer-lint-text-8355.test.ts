@@ -298,3 +298,28 @@ describe('C2-W-146 keeps later text aligned after a claimed extension', () => {
     expect(result.stats.parses).toBeLessThan(40)
   })
 })
+
+describe('C2-W-146 reads text and pair requests together', () => {
+  it('settles a chain of tags exposing highlight pairs in one readback', () => {
+    const source = '=<i>foo= '.repeat(80).trim()
+    const result = writeTreeWithStats(parse(source), undefined)
+    const expected = '\\=\\<i>foo= '.repeat(80).trim() + '\n'
+    expect(result.output.source).toBe(expected)
+    expect(format(expected)).toBe(expected)
+    expect(render(source)).toBe(render(expected))
+    expect(result.stats.parses).toBeLessThan(8)
+  })
+
+  it.each([
+    ['**{v}x**', '\\*\\*{v}x**'],
+    ['~{v} _x_', '\\~{v} \\_x_'],
+    ['a \\" **bold**', 'a \\" **bold**'],
+  ])('requests all positioned title marks of %j together', (title, escaped) => {
+    const source = '``` "' + title + '"\ncode\n```\n'
+    const expected = source.replace(title, escaped)
+    expect(format(source)).toBe(expected)
+    expect(format(expected)).toBe(expected)
+    expect(render(source)).toBe(render(expected))
+    expect(checkWriter(source)).toBeNull()
+  })
+})

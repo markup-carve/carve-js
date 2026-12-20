@@ -72,8 +72,7 @@ export function hasTextMark(node: Node): boolean {
 function unescapedMark(node: Node, escapes?: Writer['escapes']): boolean {
   if (node.type === 'text') {
     // At the depth cap the line plan can already have escaped every text fence.
-    if (escapes?.get(node)?.includes(0) && /^:+$/.test(node.value)) return false
-    return possibleValue(node.value)
+    return possibleValue(node.value) && !(escapes?.get(node)?.includes(0) && /^:+$/.test(node.value))
   }
   const shape = slotShape(node)
   if (shape === NO_SLOTS) return false

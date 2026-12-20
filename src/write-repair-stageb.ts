@@ -780,9 +780,9 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
 }
 
 function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean, depth: number): boolean {
-  // A backslash between = and < can expose a highlight pair. Split the
-  // batch only if the new spelling actually produces another pair request.
-  if (depth > 1 && saved.lines.some(line => line.includes('=<')) && pairEscapes(group, w.escapes).size > 0) return false
+  // An escaped angle after = can expose a highlight pair. Include those
+  // requests in the speculative readback. A failure still splits the batch.
+  if (depth > 1 && saved.lines.some(line => line.includes('=<'))) addAsked(w, pairEscapes(group, w.escapes))
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   if (saved.lines.length === w.lines.length && saved.lines.every((line, i) => line === w.lines[i])) return false

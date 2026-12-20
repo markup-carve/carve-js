@@ -1,7 +1,8 @@
 // C2-W-146: the text the escaping procedure wrote is tested with the pair rules of lint, and each
 // mark of a reported opening run takes a backslash, so canonical output does not fail them.
 import { ANGLE_CLOSE, ANGLE_OPEN, CLOSE_BRACE, ESCAPE_MARK, IMAGE_PREFIX, MARK, PAIR_MARK, PAIR_MARKS } from './write-tables.ts'
-import { forEachSlot, INLINE_PARENTS, inlineTitleOf, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { forEachSlot, INLINE_PARENTS, titleOf, type Inline, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { quoted } from './write-attributes.ts'
 import { isEdgeSpaceAt, nextPair, pairEnd } from './pair-marks.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
@@ -315,14 +316,25 @@ function dropEscaped(found: Asked, escapes: ReadonlyMap<TextNode, readonly numbe
   }
 }
 
+// C2-B-120 gives the title a text position only when its spelling is
+// unchanged by unquoting. All requests against that spelling are simultaneous.
+function positionedTitle(title: readonly Inline[], escapes: ReadonlyMap<TextNode, readonly number[]>): boolean {
+  let value = ''
+  for (const part of title) {
+    if (part.type !== 'text' || escapes.get(part)?.length) return false
+    value += part.value
+  }
+  return quoted(value).length === value.length + 2
+}
+
 /** The escapes that the pair rules ask for in `group` under the escapes `escapes` already holds. */
 export function pairEscapes(group: readonly Node[], escapes: ReadonlyMap<TextNode, readonly number[]>): Asked {
   const found: Asked = new Map()
   const stack: Node[] = [...group]
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
     if (PARENTS.has(node.type) && 'children' in node) testChildren(node.children as readonly Node[], escapes, found)
-    const title = inlineTitleOf(node)
-    if (title !== undefined) testChildren(title, escapes, found)
+    const title = titleOf(node)
+    if (title !== undefined && (node.type !== 'code_block' || positionedTitle(title, escapes))) testChildren(title, escapes, found)
     forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
   }
   dropEscaped(found, escapes)
