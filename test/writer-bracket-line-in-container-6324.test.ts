@@ -15,9 +15,9 @@ function bothPaths(input: string): [string, string] {
 it.each([
   ['> \\[a]: /u\n> \\:::\n> \\[a]: /u\n', '> [a]: /u\n> \\:::\n> [a]: /u\n'],
   ['> x\n> \\:::\n> [a]: /u\n', '> x\n> \\:::\n> [a]: /u\n'],
-  ['- x\n  \\::::\n  [a]: /u "t"\n', '- x\n  \\::::\n  [a]: /u "t"\n'],
+  ['- x\n  \\::::\n  [a]: /u "t"\n', '- x\n  \\::::\n  [a]: \\/u "t"\n'],
   ['> > y\n> > \\::: c\n> > [a]\n> > [c]: /w\n', '> > y\n> > \\::: c\n> > [a]\n> > [c]: /w\n'],
-  ['- \\[a]: /u\n  \\::::\n  [^1]: x\n  v\n', '- [a]: /u\n  \\::::\n  [^1]: x\n  v\n'],
+  ['- \\[a]: /u\n  \\::::\n  [^1]: x\n  v\n', '- [a]: \\/u\n  \\::::\n  [^1]: x\n  v\n'],
 ])('C2-W-088: no bracket escape on a line of a later container %j', (input, expected) => {
   expect(bothPaths(input)).toEqual([expected, expected])
   expect(treesEqual(parse(expected), parse(input))).toBe(true)

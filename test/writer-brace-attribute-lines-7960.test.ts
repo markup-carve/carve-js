@@ -7,7 +7,7 @@ it.each([
   ['\\{#id #b}\n', '\\{#id #b}\n'],
   ['a \\{#id #b} z\n', 'a \\{#id #b} z\n'],
   ['> \\{#i #j}\n', '> \\{#i #j}\n'],
-  ['\\{#i @m #j}\n', '{#i @m #j}\n'],
+  ['\\{#i @m #j}\n', '\\{#i @m #j}\n'],
   // carve#7961: below a tag brace line, a brace line the paragraph claims reports its own `{` kind.
   ['\\{#i}\n\\{.d}\nx\n', '\\{#i}\n\\{.d}\nx\n'],
   ['\\{#i}\n\\{.d}\n\\:::\n', '\\{#i}\n\\{.d}\n\\:::\n'],

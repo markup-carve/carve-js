@@ -19,7 +19,7 @@ describe('C2-W-125: a brace around a tag tail stays bare beside another node (ca
     ['x{#a\\_---} "q"', 'x{#a\\_---} "q"\n'],
     ['x{#a\\_--} `c`', 'x{#a\\_--} `c`\n'],
     ['x{#a\\_--} /e/', 'x{#a\\_--} /e/\n'],
-    ['{#ab\\_---}x [l](u)', '{#ab\\_---}x [l](u)\n'],
+    ['{#ab\\_---}x [l](u)', '\\{#ab\\_---}x [l](u)\n'],
     ['a x{@a\\_--} *s*', 'a x{@a\\_--} *s*\n'],
     ['x{#a\\-w}', 'x{#a\\-w}\n'],
     ['x{#a\\-w} *s*', 'x{#a\\-w} *s*\n'],

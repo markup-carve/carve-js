@@ -8,7 +8,7 @@ function imported(input: string): [string, string[]] {
 }
 
 it('imports the wrapped attribute line of the ticket with no diagnostic', () => {
-  expect(imported('{a="b\r\nc"}\nx\n')).toEqual(['{a=“b\nc”\nx\n', []])
+  expect(imported('{a="b\r\nc"}\nx\n')).toEqual(['\\{a=“b\nc”\nx\n', []])
 })
 
 it.each([

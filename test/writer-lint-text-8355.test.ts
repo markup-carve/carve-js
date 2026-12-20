@@ -18,6 +18,7 @@ describe('C2-W-146 escapes reported text starts (carve#8355)', () => {
     ['~~~js\nx\n~~~', '\\~~~js\nx\n~~~'],
     [':::"T"', '\\:::"T"'],
     [':::[x]', '\\:::[x]'],
+    ['abc /u\n[here](/u)', 'abc \\/u\n[here](/u)'],
     ['Use /unfinished phrase', 'Use \\/unfinished phrase'],
     ['*one *two', '*one \\*two'],
     ['_word_ <b> ~{v}', '\\_word_ \\<b> \\~{v}'],
@@ -34,7 +35,7 @@ describe('C2-W-146 escapes reported text starts (carve#8355)', () => {
   it.each([
     '*a * b*{.c}', '/a / b/{.c}', '*word* and /italic/', '2 * 3 and 4 / 2', 'Use /tmp',
     'a | b', '|', 'x < y > z', 'See <https://example.org>', '`<i>`', '[x](/url "<u>")',
-    '%% <i>', '::: |\n<u>\n:::', 'x ~~~x',
+    '| x |\n^ <u>', '| x |\n^ *unfinished', '%% <i>', '::: |\n<u>\n:::', 'x ~~~x',
   ])('keeps syntax, opaque content and ordinary prose in %j', input => {
     expect(format(input)).toBe(input + '\n')
   })
@@ -124,4 +125,31 @@ describe('C2-W-146 group boundaries and source positions', () => {
     'the independent procedure treats %j like the writer', input => {
       expect(checkWriter(input)).toBeNull()
     })
+})
+
+describe('C2-W-146 applies a round to writable occurrences only', () => {
+  it('stops when keeping a collapsed reference prevents the requested escape', () => {
+    const tree = parse('[a *3][] <b> ' + 'z'.repeat(8300))
+    const result = writeTreeWithStats(tree, undefined)
+    expect(result.stats.parses).toBeLessThan(8)
+    expect(result.output.source).toContain('[a *3][] \\<b>')
+  })
+
+  it('does not expose a later tag behind a finding in a title', () => {
+    const source = '[x](/url "<u>") <b>\n'
+    expect(format(source)).toBe(source)
+  })
+
+  it('also restores the caret when an unchecked text round changes the tree', () => {
+    const source = '{#z} text\n^ cap\n'
+    const tree = parse(source)
+    expect(write(tree)).toBe(source)
+    expect(write(tree, { check: false })).toBe(source)
+  })
+
+  it('keeps the first use of a shared text value bare', () => {
+    const text = { type: 'text', value: '*one' } as const
+    const tree = documentOf({ type: 'paragraph', children: [text, { type: 'text', value: ' ' }, text] })
+    expect(write(tree)).toBe('*one \\*one\n')
+  })
 })

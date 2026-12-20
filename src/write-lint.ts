@@ -1,7 +1,5 @@
-// C2-W-146 tests the spelling of a group with the same data rules and source masks as lint.
-import type { RuleId } from '../lint/catalog.ts'
-import { runDataRules, startDataWalk } from '../lint/data-rules.ts'
-import { maskLine, sourceContext, visit } from '../lint/visit.ts'
+// C2-W-146 tests the spelling of a group on the same masked source lines as lint.
+import { sourceLines } from './lint-source.ts'
 import { childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, type DocumentNode, type Node, type TextNode } from './ast.ts'
 import { isAttributeLine } from './lines.ts'
 import { caretLineEscapes } from './write-carets.ts'
@@ -10,15 +8,9 @@ import { WriterFindings } from './write-lint-runs.ts'
 import type { Writer } from './write-state.ts'
 import { ESCAPED_HEADER, NOTE_PREFIX, PAIR_RUN, TABLE_PAIR_RUN } from './write-tables.ts'
 
-const RULES: ReadonlySet<RuleId> = new Set<RuleId>([
-  'bare-html-tag', 'unclosed-inline-emphasis', 'emphasis-marker-before-attributes',
-  'block-marker-as-text', 'table-shaped-paragraph',
-])
-const selected = (id: RuleId): boolean => RULES.has(id)
-
 // A necessary condition only. Syntax such as a strong opener, autolink or table pipe is not text.
 const REPORTABLE_MARKS = /[<*/_~={:|]/g
-const TEXT_MARK = /(?:^|[\s([{])[*/]\w|[*/_~=]\{|\{(?:[.#_a-zA-Z]|$)|~~~|:::(?:\S|$)/
+const TEXT_MARK = /(?:^|[\s([{])[*/]\w|[*/_~=]\{|(?:^|\s)\{(?:[.#_a-zA-Z]|$)|~~~|:::(?:\S|$)/
 const BLOCK_BRACE = /(?:^|[ \t])\{[.#_a-zA-Z]/m
 
 function possibleText(source: string): boolean {
@@ -36,14 +28,14 @@ function possibleText(source: string): boolean {
   })
 }
 
-export function lintCandidates(source: string, group: readonly Node[]) {
+export function lintCandidates(source: string, group: readonly Node[], escapes: Writer['escapes']) {
   // A sole table's unescaped |= head mark is syntax, not a text pair opener.
   const table = group.length === 1 && group[0]?.type === 'table'
   const pairMark = table ? TABLE_PAIR_RUN.test(source) || source.includes(ESCAPED_HEADER) : PAIR_RUN.test(source)
   return {
     pairs: pairMark && group.some(hasMarksBelow),
     caret: source.includes(NOTE_PREFIX),
-    text: possibleText(source) && group.some(hasTextMark),
+    text: possibleText(source) && group.some(node => unescapedMark(node, escapes)),
   }
 }
 
@@ -54,19 +46,27 @@ function possibleValue(value: string): boolean {
   return TEXT_MARK.test(value)
 }
 
-function markedChildren(children: readonly Node[]): boolean {
+function markedChildren(children: readonly Node[], escapes?: Writer['escapes']): boolean {
   // A supplied tree may split a candidate between adjacent text nodes.
-  return children.some((child, at) => hasTextMark(child) ||
+  return children.some((child, at) => unescapedMark(child, escapes) ||
     (child.type === 'text' && children[at + 1]?.type === 'text'))
 }
 
 export function hasTextMark(node: Node): boolean {
-  if (node.type === 'text') return possibleValue(node.value)
+  return unescapedMark(node)
+}
+
+function unescapedMark(node: Node, escapes?: Writer['escapes']): boolean {
+  if (node.type === 'text') {
+    // At the depth cap the line plan can already have escaped every text fence.
+    if (escapes?.get(node)?.includes(0) && /^:+$/.test(node.value)) return false
+    return possibleValue(node.value)
+  }
   const shape = slotShape(node)
   if (shape === NO_SLOTS) return false
-  if (shape === CHILDREN_ONLY) return markedChildren(childNodes(node))
+  if (shape === CHILDREN_ONLY) return markedChildren(childNodes(node), escapes)
   let found = false
-  forEachSlot(node, children => { found ||= markedChildren(children) })
+  forEachSlot(node, children => { found ||= markedChildren(children, escapes) })
   return found
 }
 
@@ -76,21 +76,6 @@ export function addMissingCaretEscapes(w: Pick<Writer, 'escapes'>, group: readon
     const missing = offsets.filter((at) => !(w.escapes.get(node) ?? []).includes(at))
     if (missing.length > 0) asked.set(node, [...(asked.get(node) ?? []), ...missing])
   }
-}
-
-/** C2-W-108: no options, control collection or suppression. Case two reports a formed closer. */
-function reportedStarts(source: string, tree: DocumentNode) {
-  const findings = new WriterFindings()
-  const context = sourceContext(source, findings.report)
-  const walk = startDataWalk(tree, context, selected, false)
-  if (walk !== undefined) {
-    context.dataWalk = walk
-    visit(tree, '', context, null, 0)
-    context.lines = context.lines.map(line => maskLine(line, context.leafMask))
-    const lines = runDataRules(walk, context, selected, false)
-    if (lines !== undefined && findings.starts.size > 0) findings.expand(lines.all(), walk.inline, context)
-  }
-  return { starts: findings.starts, chars: context.chars }
 }
 
 function textLeaves(nodes: readonly Node[]): TextNode[] {
@@ -128,10 +113,12 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array): 
 
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
 export function askForText(source: string, tree: DocumentNode, group: readonly Node[], asked: Asked): void {
-  const { starts, chars } = reportedStarts(source, tree)
+  const { chars, lines } = sourceLines(source)
+  const written = [...writtenMarks(tree, source, chars)]
+  const starts = new WriterFindings(source, lines, chars, new Set(written)).collect(tree)
   if (starts.size === 0) return
   const supplied = textMarks(group)
-  for (const at of writtenMarks(tree, source, chars)) {
+  for (const at of written) {
     const next = supplied.next()
     if (next.done) return
     const [node, offset] = next.value

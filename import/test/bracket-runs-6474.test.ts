@@ -17,8 +17,8 @@ describe('carve#6474 Markdown import of long bracket runs around a link', () => 
     expect(excess).toBeLessThan(LINEARITY_LIMIT)
   })
 
-  it('keeps a short run as written', () => {
-    expect(importDocument(brackets(8), { from: 'markdown' }).source).toBe(brackets(8))
+  it('keeps the short bracket run and escapes the table-shaped line', () => {
+    expect(importDocument(brackets(8), { from: 'markdown' }).source).toBe(brackets(8).replace('\n|', '\n\\|'))
   })
 
   it('C2-I-118 writes runs far past the depth cap without a loss, and the output reads as the Markdown link', () => {

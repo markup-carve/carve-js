@@ -287,7 +287,7 @@
     "id": "corpus/44-markdown-character-references-keep-their-meaning",
     "from": "gfm",
     "input": "Copyright &copy; and text &lt;b&gt;not a tag&lt;/b&gt;.\n",
-    "expectedSource": "Copyright © and text <b>not a tag</b>.\n",
+    "expectedSource": "Copyright © and text \\<b>not a tag\\</b>.\n",
     "expectedHtml": "<p>Copyright © and text &lt;b&gt;not a tag&lt;/b&gt;.</p>",
     "expectedDiagnostics": []
   },

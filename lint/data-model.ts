@@ -811,8 +811,8 @@ export class DataWalk {
       this.treeIds.forEach((record, index) => { record.index = index })
     }
     const resolved = this.context.resolved
-    if (resolved === undefined || !this.context.renderHtml) return (this.idCache = this.treeIds)
-    const rendered = renderedIds(this.context.renderHtml())
+    if (resolved === undefined) return (this.idCache = this.treeIds)
+    const rendered = renderedIds(resolved)
     const decoded = new Set(rendered.decoded)
     for (const record of this.treeIds) {
       record.rendered = isRendered(rendered, decoded, record.id)

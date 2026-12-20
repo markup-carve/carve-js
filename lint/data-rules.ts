@@ -219,8 +219,7 @@ export function startDataWalk(document: Node, context: LintContext, active: (id:
 }
 
 /** Run the data rules that `active` keeps on the model of the parsed document, walked by the lint visit. */
-export function runDataRules(walk: DataWalk, context: LintContext, active: (id: RuleId) => boolean,
-  defaults: boolean): LineModel<BlockRun>['lines'] | undefined {
+export function runDataRules(walk: DataWalk, context: LintContext, active: (id: RuleId) => boolean, defaults: boolean): void {
   const rules = activeRules(active, defaults)
   if (rules.attributes.length > 0) runAttributes(walk, rules, context)
   if (rules.lines.length === 0 && rules.blocks.length === 0 && rules.inline.size === 0) return
@@ -232,5 +231,4 @@ export function runDataRules(walk: DataWalk, context: LintContext, active: (id: 
   runLines(model, walk.walked, rules, context, active('quote-fence-ends-the-quote-above'))
   // The lookup index holds every record of the document; kept past the call it would hold the whole document alive.
   useRecords([], [])
-  return model.lines
 }

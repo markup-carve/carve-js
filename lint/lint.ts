@@ -1,9 +1,12 @@
+import { CONTENT_TYPES, markContent, maskLeaf, maskLine, OPAQUE_LEAF_TYPES } from '../src/lint-source.ts'
 import { lintSnippets, reconcileSnippetFootnotes, SNIPPET_RULES } from './snippets.ts'
-import { type DocumentNode, type Node } from '../src/ast.ts'
-import { parseWithLayoutForLint, renderForLint } from '../src/api.ts'
+import { childNodes, forEachSlot, type DocumentNode, type Node, SOURCE_ORDER } from '../src/ast.ts'
+import { NODE_SLOTS } from '../src/ast-tables.ts'
+import { parseWithLayoutForLint } from '../src/api.ts'
 import type { SourceLayout } from '../src/layout.ts'
 import { hasIncludeResolver, parseOptions } from './parse-options.ts'
 import { copyDiagnostic } from './copy-diagnostic.ts'
+import { isCompactEmptyCell } from '../src/ast-table.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { CarveOptionError, unreadOption } from '../src/options.ts'
 import { optionsReadBy } from '../src/call-stages.ts'
@@ -11,13 +14,18 @@ import { CATALOG, type RuleId } from './catalog.ts'
 import { LINE_RULES } from './spelling.ts'
 import { finishStructure, NODE_RULES } from './structure.ts'
 import { findingKey, lintIncludes } from './includes.ts'
-import { type Control, maskLine, sourceContext, visit } from './visit.ts'
+import { markNodeLines, sourceLines } from './source.ts'
 import { type Line, type LintContext, type LintOptions, type Rule } from './types.ts'
 import { DATA_RULE_IDS, runDataRules, startDataWalk } from './data-rules.ts'
 import { DATA_RULES } from './data-tables.ts'
 import { RULE_SCOPES } from './rule-scopes.ts'
 import { active } from './active.ts'
 import { sourceOrder } from './entry-order.ts'
+
+interface Control {
+  kind: 'disable-line' | 'disable-next-line' | 'disable' | 'enable'
+  ids: string[]
+}
 
 function plainRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
@@ -87,6 +95,44 @@ function message(id: RuleId, values: Record<string, string>, index: number): str
   return output
 }
 
+function controlIds(tail: string): string[] {
+  const ids: string[] = []
+  let start = -1
+  for (let at = 0; at <= tail.length; at++) {
+    const separator = at === tail.length || tail[at] === ' ' || tail[at] === ','
+    if (!separator && start < 0) start = at
+    if (separator && start >= 0) {
+      ids.push(tail.slice(start, at))
+      start = -1
+    }
+  }
+  return ids
+}
+
+function controlOf(node: Node, context: LintContext): Control | null {
+  if (node.type !== 'comment' || node.form !== 'line' || node.pos === undefined) return null
+  const start = context.chars[node.pos.startOffset] ?? 0
+  const end = context.chars[node.pos.endOffset] ?? context.source.length
+  const raw = context.source.slice(start, end)
+  const marker = raw.indexOf('%%')
+  if (marker < 0 || raw[marker + 2] !== ' ' || raw[marker + 3] === ' ') return null
+  const value = node.value
+  if (!value.startsWith('carve-lint-')) return null
+  const suffix = value.slice('carve-lint-'.length)
+  const kinds: readonly Control['kind'][] = ['disable-next-line', 'disable-line', 'disable', 'enable']
+  for (const kind of kinds) {
+    if (!suffix.startsWith(kind)) continue
+    const tail = suffix.slice(kind.length)
+    if (tail !== '' && tail[0] !== ' ' && tail[0] !== ',') return null
+    return { kind, ids: controlIds(tail) }
+  }
+  return null
+}
+
+function runNodeRules(node: Node, path: string, context: LintContext): void {
+  for (const rule of context.nodeRules.get(node.type) ?? []) rule.checkNode?.(node, path, context)
+}
+
 function nodeRulesByType(options: LintOptions, scope?: 'document' | 'local'): Map<Node['type'], Rule[]> {
   const byType = new Map<Node['type'], Rule[]>()
   for (const rule of NODE_RULES) {
@@ -100,6 +146,223 @@ function nodeRulesByType(options: LintOptions, scope?: 'document' | 'local'): Ma
   }
   return byType
 }
+
+// `quotes` counts the block quotes whose children hold the node.
+const CORE_SHAPES: Array<[string, string[]]> = [...NODE_SLOTS]
+  .map(([type, slots]) => [type, slots.filter((slot) => !slot.startsWith('metadata.'))])
+const CHILDREN_ONLY_TYPES = new Set(CORE_SHAPES.filter(([, slots]) => slots.length === 1 && slots[0] === 'children')
+  .map(([type]) => type))
+const LEAF_TYPES = new Set(CORE_SHAPES.filter(([, slots]) => slots.length === 0).map(([type]) => type))
+
+const sourceSpan = (node: Node): string | undefined => node.pos === undefined ? undefined
+  : `${node.type}:${node.pos.file ?? ''}:${node.pos.startOffset}:${node.pos.endOffset}`
+const NO_SPANS: ReadonlyMap<string, readonly Node[]> = new Map()
+
+type ViewValue = unknown
+const RESOLVED_NUMBER_TYPES = new Set([
+  'footnote_ref', 'inline_footnote', 'figure_group', 'table', 'paragraph', 'code_block',
+  'block_quote', 'include', 'block_extension', 'math',
+])
+
+const resolvedNumber = (type: ViewValue, key: string): boolean =>
+  (key === 'number' && typeof type === 'string' && RESOLVED_NUMBER_TYPES.has(type))
+  || (type === 'caption_number' && key === 'n')
+
+/** Resolution may add these fields to one view after a claim copied the other view. */
+const lintKeys = (value: object): string[] => {
+  const type: ViewValue = Reflect.get(value, 'type')
+  return Object.keys(value).filter((key) => key !== 'generatedId' && !(type === 'xref' && key === 'href')
+    && !resolvedNumber(type, key))
+}
+
+function compareArray(a: ViewValue[], b: ViewValue[], pending: [ViewValue, ViewValue][]): boolean {
+  if (a.length !== b.length) return false
+  for (let index = 0; index < a.length; index++) pending.push([a[index], b[index]])
+  return true
+}
+
+function compareRecord(a: object, b: object, pending: [ViewValue, ViewValue][]): boolean {
+  const keys = lintKeys(a)
+  if (keys.length !== lintKeys(b).length) return false
+  for (const key of keys) {
+    if (!Object.hasOwn(b, key)) return false
+    pending.push([Reflect.get(a, key), Reflect.get(b, key)])
+  }
+  return true
+}
+
+/** Compare authored structure iteratively, so deeply nested fallbacks remain safe. */
+function sameLintView(left: Node, right: Node): boolean {
+  const pending: [ViewValue, ViewValue][] = [[left, right]]
+  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
+    const [a, b] = pair
+    if (a === b) continue
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
+    if (Array.isArray(a) !== Array.isArray(b)) return false
+    if (Array.isArray(a) && Array.isArray(b)) {
+      if (!compareArray(a, b, pending)) return false
+      continue
+    }
+    if (!compareRecord(a, b, pending)) return false
+  }
+  return true
+}
+
+/** A fallback child is redundant only when a claimed child or slot covers the same source span. */
+function representedSpans(node: Node): ReadonlyMap<string, readonly Node[]> {
+  if (node.type !== 'block_extension' && node.type !== 'inline_extension') return NO_SPANS
+  const spans = new Map<string, Node[]>()
+  for (const child of [...node.children, ...Object.values(node.slots ?? {}).flat()]) {
+    const span = sourceSpan(child)
+    if (span === undefined) continue
+    const nodes = spans.get(span) ?? []
+    nodes.push(child)
+    spans.set(span, nodes)
+  }
+  return spans
+}
+
+function inertLintNode(parent: Node, child: Node, index: number, count: number, step: string,
+  represented: ReadonlyMap<string, readonly Node[]>, context: LintContext): boolean {
+  const copies = step === 'fallback' ? represented.get(sourceSpan(child) ?? '') : undefined
+  if (copies?.some((copy) => sameLintView(copy, child))) {
+    context.dataWalk?.collectFallbackIds(child)
+    return true
+  }
+  return inertTableNode(parent, child, index, count, context)
+}
+
+function visitChildren(node: Node, path: string, context: LintContext, controls: Control[][], quotes: number,
+  local = false, emit = true): void {
+  if (node.metadata === undefined) {
+    if (LEAF_TYPES.has(node.type)) return
+    if (CHILDREN_ONLY_TYPES.has(node.type)) {
+      const children = childNodes(node)
+      for (let index = 0; index < children.length; index++) {
+        const child = children[index]!
+        if (inertTableNode(node, child, index, children.length, context)) continue
+        const childPath = `${path}/children/${index}`
+        context.dataWalk?.child(child, childPath, node, path, index)
+        visit(child, childPath, context, controls, quotes, local, emit)
+      }
+      return
+    }
+  }
+  const represented = node.type === 'block_extension' || node.type === 'inline_extension'
+    ? representedSpans(node) : NO_SPANS
+  forEachSlot(node, (nodes, step, single) => {
+    const inner = node.type === 'block_quote' && step === 'children' ? quotes + 1 : quotes
+    if (single) {
+      const child = nodes[0]
+      if (child === undefined) return
+      const childPath = `${path}/${step}`
+      context.dataWalk?.child(child, childPath, node, path, 0)
+      visit(child, childPath, context, controls, inner, local, emit)
+    } else {
+      for (let index = 0; index < nodes.length; index++) {
+        const child = nodes[index]
+        if (child === undefined) continue
+        if (inertLintNode(node, child, index, nodes.length, step, represented, context)) continue
+        const childPath = `${path}/${step}/${index}`
+        context.dataWalk?.child(child, childPath, node, path, index)
+        visit(child, childPath, context, controls, inner, local, emit)
+      }
+    }
+  }, SOURCE_ORDER)
+}
+
+/** Keep the last cell as the line model's leaf, but omit preceding cells with no lint facts. */
+function inertTableNode(parent: Node, child: Node, index: number, count: number, context: LintContext): boolean {
+  if (child.type === 'table_column') return Object.keys(child).length === 1
+  return parent.type === 'table_row' && index < count - 1 && child.type === 'table_cell'
+    && (isCompactEmptyCell(child) || plainEmptyCell(child, context))
+}
+
+function plainEmptyCell(node: Node, context: LintContext): boolean {
+  if (node.type !== 'table_cell' || node.pos === undefined || node.children.length !== 1) return false
+  if (Object.keys(node).some((key) => key !== 'type' && key !== 'header' && key !== 'children' && key !== 'pos')) return false
+  const paragraph = node.children[0]
+  if (paragraph?.type !== 'cell_paragraph' || paragraph.children.length !== 0) return false
+  const start = context.chars[node.pos.startOffset]
+  const end = context.chars[node.pos.endOffset]
+  return start !== undefined && end !== undefined && context.source.slice(start, end).trim() === ''
+}
+
+const CONTAINER_CLOSER_TYPES: ReadonlySet<Node['type']> = new Set(['div', 'admonition', 'figure_group', 'line_block', 'block_quote'])
+
+function markDescriptionAndCloser(node: Node, context: LintContext): void {
+  const pos = node.pos
+  if (pos === undefined) return
+  if (CONTAINER_CLOSER_TYPES.has(node.type) && pos.endLine > pos.startLine
+    && /^\s*:{3,}\s*$/.test(context.lines[pos.endLine - 1]?.text ?? '')) context.state.containerClosers.add(pos.endLine)
+}
+
+/** The footnote and reference keys that several rules read, collected whichever of them run by hand. */
+function collectKeys(node: Node, path: string, context: LintContext): void {
+  if (node.type === 'footnote') context.state.footnoteKeys.set(path, node.key)
+  // The platform rules read the used footnote keys.
+  else if (node.type === 'footnote_ref') context.state.usedFootnotes.add(node.key)
+  else if (node.type === 'heading') context.state.headings.push({ node, path })
+}
+
+function visit(node: Node, path: string, context: LintContext, controls: Control[][], quotes: number,
+  local = false, emit = true): void {
+  if (!local) {
+    context.nodeTypes.set(path, node.type)
+    collectKeys(node, path, context)
+    // C2-A-027: the parse lifts `{:fr}` into `lang` (and `dir`), so an attribute line may leave `attrs` unset.
+    if ((node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined) && node.pos !== undefined) {
+      context.state.attachedLines.add(node.pos.startLine)
+    }
+    markVisitFacts(node, path, context, controls, quotes)
+  }
+  if (emit) runNodeRules(node, path, context)
+  visitChildren(node, path, context, controls, quotes, local, emit)
+}
+
+const LINE_MARK_TYPES: ReadonlySet<Node['type']> = new Set([
+  'paragraph', 'caption', 'definition_term', 'heading', 'line', 'table_row',
+  'code_block', 'raw_block', 'frontmatter', 'comment',
+])
+
+/** Dispatch source facts only for node kinds that can contribute them. */
+function markVisitFacts(node: Node, path: string, context: LintContext, controls: Control[][], quotes: number): void {
+  const facts = VISIT_FACTS.get(node.type) ?? 0
+  if (facts === 0) return
+  const type = node.type
+  const pos = node.pos
+  if (pos !== undefined && (facts & FACT_CLOSER) !== 0) markDescriptionAndCloser(node, context)
+  if (pos !== undefined && (facts & FACT_LINE) !== 0) {
+    markNodeLines(context.lines, type === 'comment' && node.form === 'block' ? 'comment_block' : type,
+      path, pos.startLine, pos.endLine)
+  }
+  if (pos !== undefined && (facts & FACT_CONTENT) !== 0) markContent(node, context)
+  if ((facts & FACT_OPAQUE) !== 0) maskLeaf(node, context.layouts.get(path), context, quotes)
+  if ((facts & FACT_CONTROL) !== 0 && pos !== undefined) {
+    const control = controlOf(node, context)
+    if (control !== null) controls[pos.startLine]!.push(control)
+  }
+}
+
+const FACT_LINE = 1
+const FACT_CONTENT = 2
+const FACT_OPAQUE = 4
+const FACT_CLOSER = 8
+const FACT_CONTROL = 16
+
+const VISIT_FACTS: ReadonlyMap<Node['type'], number> = (() => {
+  const flags = new Map<Node['type'], number>()
+  const add = (types: ReadonlySet<Node['type']>, bit: number): void => {
+    for (const type of types) flags.set(type, (flags.get(type) ?? 0) | bit)
+  }
+  add(LINE_MARK_TYPES, FACT_LINE)
+  add(CONTENT_TYPES, FACT_CONTENT)
+  add(new Set<Node['type']>(['soft_break', 'hard_break']), FACT_CONTENT)
+  add(OPAQUE_LEAF_TYPES, FACT_OPAQUE)
+  add(CONTAINER_CLOSER_TYPES, FACT_CLOSER)
+  flags.set('comment', (flags.get('comment') ?? 0) | FACT_CONTROL)
+  return flags
+})()
 
 function named(control: Control, id: string): boolean {
   return control.ids.length === 0 || control.ids.includes(id)
@@ -240,18 +503,22 @@ function uniqueFindings(entries: Diagnostic[]): Diagnostic[] {
 }
 
 function createContext(source: string, options: LintOptions, layouts: LintContext['layouts']): LintContext {
-  const context = sourceContext(source, (id, start, end, path, values = {}, index = 0) => {
-    const boundedStart = Math.max(0, Math.min(start, source.length))
-    const boundedEnd = Math.max(boundedStart, Math.min(end, source.length))
-    const startOffset = context.bytes[boundedStart] ?? 0
-    const endOffset = context.bytes[boundedEnd] ?? startOffset
-    context.diagnostics.push({ code: id, severity: CATALOG[id].severity, channel: 'lint',
-      message: message(id, values, index), path, range: { startOffset, endOffset } })
-    context.findingLines.push(context.offsetLines[boundedStart] ?? 1)
-  })
-  context.options = options
-  context.layouts = layouts
-  context.nodeRules = nodeRulesByType(options)
+  const position = sourceLines(source)
+  const context: LintContext = {
+    source, ...position, leafMask: new Uint8Array(source.length), options, layouts, nodeTypes: new Map(),
+    nodeRules: nodeRulesByType(options),
+    diagnostics: [], findingLines: [],
+    state: { footnoteKeys: new Map(), attachedLines: new Set(), containerClosers: new Set(), usedFootnotes: new Set(), headings: [] },
+    report(id, start, end, path, values = {}, index = 0) {
+      const boundedStart = Math.max(0, Math.min(start, source.length))
+      const boundedEnd = Math.max(boundedStart, Math.min(end, source.length))
+      const startOffset = position.bytes[boundedStart] ?? 0
+      const endOffset = position.bytes[boundedEnd] ?? startOffset
+      context.diagnostics.push({ code: id, severity: CATALOG[id].severity, channel: 'lint',
+        message: message(id, values, index), path, range: { startOffset, endOffset } })
+      context.findingLines.push(position.offsetLines[boundedStart] ?? 1)
+    },
+  }
   return context
 }
 
@@ -276,7 +543,6 @@ function lintSource(source: string, options: LintOptions, facts?: SourceFacts, p
   if (options.upgrade !== true && declaresBelow02(parsed.tree)) options = { ...options, upgrade: true }
   const context = createContext(source, options, new Map(parsed.layout.nodes.map((entry) => [entry.path, entry])))
   context.resolved = parsed.resolved
-  context.renderHtml = () => renderForLint(parsed.resolved)
   const controls: Control[][] = Array.from({ length: context.lines.length + 1 }, () => [])
   runRules(parsed, context, controls, reuse)
   // C2-T-031: a parse also writes the render losses of a failed claim (C2-X-050); lint returns its parse channel only.

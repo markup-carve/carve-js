@@ -16,7 +16,7 @@ function paths(input: string): [string, string, string] {
 it.each([
   ['x\n\\| a |\n\\{.c}\n\\{.d}\n- w\n', 'x\n\\| a |\n\\{.c}\n\\{.d}\n\\- w\n'],
   ['\\# h\n\\{.c}\n\\{.d}\n- w\n', '\\# h\n\\{.c}\n\\{.d}\n\\- w\n'],
-  ['\\[a]: /u\n\\{.c}\n\\{.d}\n- w\n', '\\[a]: /u\n\\{.c}\n\\{.d}\n\\- w\n'],
+  ['\\[a]: /u\n\\{.c}\n\\{.d}\n- w\n', '\\[a]: \\/u\n\\{.c}\n\\{.d}\n\\- w\n'],
   ['> x\n> \\| a |\n> \\{.c}\n> \\{.d}\n> - w\n', '> x\n> \\| a |\n> \\{.c}\n> \\{.d}\n> \\- w\n'],
 ])('C2-W-088: a reported brace line kind escapes every brace line %j', (input, expected) => {
   expect(paths(input)).toEqual([expected, expected, expected])

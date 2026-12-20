@@ -1,3 +1,5 @@
+import type { Line } from '../src/lint-source.ts'
+export type { Line } from '../src/lint-source.ts'
 import { type HeadingNode, type Node } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { type NodeLayout } from '../src/layout.ts'
@@ -7,7 +9,7 @@ import { type ExtensionDefinition } from '../src/extensions/types.ts'
 import { type HeadingIds } from '../src/options.ts'
 import { type IncludeConfig, type IncludeResolver } from '../src/include-settings.ts'
 import { type LintPlatform } from '../src/option-tables.ts'
-import type { ResolvedTree } from '../src/api.ts'
+import { type ResolvedTree } from '../src/api.ts'
 
 export interface LintOptions {
   rules?: Partial<Record<RuleId, 'on' | 'off'>>
@@ -18,19 +20,6 @@ export interface LintOptions {
   includes?: IncludeResolver | IncludeConfig | null
   extensions?: readonly ExtensionDefinition[]
   headingIds?: HeadingIds
-}
-
-export interface Line {
-  text: string
-  start: number
-  end: number
-  number: number
-  path: string
-  opaque: boolean
-  paragraph: boolean
-  paragraphLeaf: boolean
-  /** Where the text of the line's leaf block starts, behind every container prefix. */
-  content?: number
 }
 
 export interface LintContext {
@@ -54,7 +43,6 @@ export interface LintContext {
   dataWalk?: DataWalk
   /** The resolved tree of the parse, which the id records render (C2-W-150). */
   resolved?: ResolvedTree
-  renderHtml?: () => string
   state: {
     footnoteKeys: Map<string, string>
     attachedLines: Set<number>

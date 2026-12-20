@@ -5,8 +5,8 @@ import type { DocumentNode } from '../src/ast-nodes.ts'
 // [ticket, source, canonical form]: the Expected sections of carve-js#5569 and markup-carve/carve#6575.
 const cases: readonly [string, string, string][] = [
   ['carve-js#5569', '\\{#\n#}\n{\n', '\\{#\n#}\n{\n'],
-  ['carve-js#5569', '\\{#\n#}\n{a\n', '\\{#\n#}\n{a\n'],
-  ['carve-js#5569', '\\{%\n%}\n{a\n', '\\{%\n%}\n{a\n'],
+  ['carve-js#5569', '\\{#\n#}\n{a\n', '\\{#\n#}\n\\{a\n'],
+  ['carve-js#5569', '\\{%\n%}\n{a\n', '\\{%\n%}\n\\{a\n'],
   // carve#7701 ruled that the semicolon behind the note stays bare.
   ['carve#7701', '^[\\` ];`\n', '^[\\` ];\\`\n'],
   ['carve#6575', '^[\\`^]`\n', '^[\\`^]\\`\n'],

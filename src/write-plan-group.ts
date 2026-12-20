@@ -7,6 +7,8 @@ import { captionOf, childNodes, type DocumentNode, forEachSlot, type Node, type 
 import { normalizeAuthoredContent } from './write-authored-content.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { exhausted } from './write-check.ts'
+import { caretLineEscapes } from './write-carets.ts'
+import { hasTextMark } from './write-lint.ts'
 import { groupEnd } from './write-group-shape.ts'
 import { leavesKindBare } from './write-kinds.ts'
 import { addAsked } from './write-layout-sidecar.ts'
@@ -543,7 +545,10 @@ function lineBreaks(nodes: readonly Node[]): Node[] {
 
 function writeGroupEscapes(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
   group: readonly Node[]): number {
-  if (run.path === 'plan' && run.check) return repairGroupStageB(w, run, document, from, first, group)
+  // A failed text round has to restore the caret as well, even on unchecked writes.
+  if ((run.path === 'plan' && run.check) || (group.some(hasTextMark) && caretLineEscapes(group).size > 0)) {
+    return repairGroupStageB(w, run, document, from, first, group)
+  }
   const end = writeSimpleSpanForest(w, run, group) ? from + group.length : writeOrdinaryGroup(w, run, document, from, first, group)
   const parses = w.parses
   finishWriterLint(w, document.children.slice(from, end), first && !w.blankFirst, end)
