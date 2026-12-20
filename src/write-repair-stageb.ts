@@ -749,9 +749,10 @@ function dropCaseEightCaret(w: Pick<Writer, 'caseEightLinks' | 'escapes'>): void
 
 /** C2-W-146 keeps a round of lint escapes only when the group still reads back. */
 export function finishWriterLint(w: Writer, group: readonly Node[], first: boolean, end: number): void {
-  const { pairs, caret, text } = lintCandidates(w.lines.join('\n'), group, w.escapes)
-  if (!pairs && !caret && !text) return
   for (let round = 0; round < MAX_PAIR_ROUNDS; round++) {
+    // A successful round can expose a text warning even when the bare form had no candidate.
+    const { pairs, caret, text } = lintCandidates(w.lines.join('\n'), group, w.escapes)
+    if (!(pairs || caret || text)) return
     const asked = pairs ? pairEscapes(group, w.escapes) : new Map<TextNode, number[]>()
     if (caret && round === 0) addMissingCaretEscapes(w, group, asked)
     if (text) askForWrittenText(w, group, first, asked)

@@ -212,3 +212,21 @@ describe('C2-W-146 only batches escapes that expose the next warning', () => {
     expect(render(format(input))).toBe(render(input))
   })
 })
+
+describe('C2-W-146 rechecks the written group between rounds', () => {
+  it.each([
+    ['x\n{a=**x**}', 'x\n\\{a=\\*\\*x**}'],
+    ['<a> <b>\n{#z}{k=<i>}', '\\<a> <b>\n{#z}{k=\\<i>}'],
+  ])('keeps only rounds that read back for %j', (input, expected) => {
+    expect(format(input)).toBe(expected + '\n')
+    expect(format(expected)).toBe(expected + '\n')
+    expect(checkWriter(input)).toBeNull()
+  })
+
+  it.each(['[x ~{v}][] ', 'x\n{k=/foo}\n'])('keeps the readback budget after %j', prefix => {
+    const text = '[link](x) *3 '.repeat(80).trimEnd()
+    const result = writeTreeWithStats(parse(prefix + text), undefined)
+    expect(result.output.source).toBe(prefix + text.replaceAll('*', '\\*') + '\n')
+    expect(result.stats.parses).toBeLessThan(8)
+  })
+})

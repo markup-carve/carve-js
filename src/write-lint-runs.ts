@@ -26,6 +26,8 @@ export class WriterFindings {
   private readonly runs: Run[] = []
   private readonly starts = new Set<number>()
   private readonly openers = new Map<number, number>()
+  private readonly tagLines: number[][] = []
+  private readonly attributeLines = new Map<number, string>()
 
   constructor(source: string, lines: Line[], chars: Uint32Array, writable: ReadonlySet<number>) {
     this.source = source
@@ -43,12 +45,39 @@ export class WriterFindings {
       const leaf = this.leaves[index]
       if (leaf === undefined) continue
       if (TEXT_BLOCKS.has(leaf.type)) this.blockMarks(line, leaf)
-      if (leaf.type === 'paragraph' || leaf.type === 'heading' || TABLE.has(leaf.type)) this.tags(line)
+      if (leaf.type === 'paragraph' || leaf.type === 'heading' || TABLE.has(leaf.type)) this.collectTags(line)
     }
     for (const run of this.runs) this.inlineMarks(run)
-    // A concurrent pair escape can remove an opener's word neighbor.
-    if (this.openers.size > 0) this.unclosed(!pairs && this.starts.size === 0)
+    // A concurrent pair can remove an opener's word neighbor, and masking a
+    // tag in an attribute line can expose a brace whose round must roll back.
+    const batch = !pairs && this.starts.size === 0
+    this.addChains(batch)
+    if (batch && this.exposesBrace()) {
+      this.starts.clear()
+      this.addChains(false)
+    }
     return this.starts
+  }
+
+  private addChains(batch: boolean): void {
+    for (const tags of this.tagLines) {
+      for (const at of tags) {
+        this.starts.add(at)
+        if (!batch) break
+      }
+    }
+    if (this.openers.size > 0) this.unclosed(batch)
+  }
+
+  // C2-W-107 masks only the escaped punctuation. Check the actual requests:
+  // a slash in a URL or an angle inside a quoted value need not expose a brace.
+  private exposesBrace(): boolean {
+    for (const [start, candidate] of this.attributeLines) {
+      const masked = candidate.replace(/[<*/]/g, (mark: string, offset: number) =>
+        this.starts.has(start + offset) ? '\\\0' : mark)
+      if (masked !== candidate && !isAttributeLine(masked, 0, masked.length)) return true
+    }
+    return false
   }
 
   private visit(node: Node, paragraph: boolean, quotes: number): void {
@@ -92,16 +121,30 @@ export class WriterFindings {
     const start = first && leaf.pos !== undefined ? this.chars[leaf.pos.startOffset] ?? line.start : quotedStart(line)
     const end = trimEndAt(line.text, 0)
     const candidate = line.text.slice(start - line.start, end)
-    if (first && /^(?:~~~|:{3,}\S)/.test(candidate)) this.starts.add(start)
-    if (/^\{[.#_A-Za-z]/.test(candidate) && !isAttributeLine(candidate, 0, candidate.length)) this.starts.add(start)
+    if (this.writable.has(start)) this.blockStart(candidate, start, first)
     const at = bodyStartOf(line)
     const body = line.text.slice(at - line.start, end)
-    if (body.startsWith('|') && body !== '|' && !/\|(?:[ \t]*\{[^{}]*\})?[ \t\x00]*$/.test(body)) this.starts.add(at)
+    if (this.writable.has(at) && body.startsWith('|') && body !== '|' && !/\|(?:[ \t]*\{[^{}]*\})?[ \t\x00]*$/.test(body)) {
+      this.starts.add(at)
+    }
+  }
+
+  private blockStart(candidate: string, start: number, first: boolean): void {
+    if (first && /^(?:~~~|:{3,}\S)/.test(candidate)) this.starts.add(start)
+    if (!/^\{[.#_A-Za-z]/.test(candidate)) return
+    if (!isAttributeLine(candidate, 0, candidate.length)) {
+      this.starts.add(start)
+      return
+    }
+    if (/[<*/]/.test(candidate)) this.attributeLines.set(start, candidate)
   }
 
   // The next tag may start inside an unfinished tag. A backslash masks
   // its angle and exposes the outer tag, up to the first unwritable mark.
-  private tags(line: Line): void {
+  private collectTags(line: Line): void {
+    if (!line.text.includes('<')) return
+    const tags: number[] = []
+    this.tagLines.push(tags)
     const chain: number[] = []
     let from = 0
     while (line.text.includes('<', from)) {
@@ -116,7 +159,7 @@ export class WriterFindings {
       if (!tag.endsWith('>')) continue
       for (let at = chain.pop(); at !== undefined; at = chain.pop()) {
         if (!this.writable.has(at)) return
-        this.starts.add(at)
+        tags.push(at)
       }
     }
   }
@@ -145,7 +188,9 @@ export class WriterFindings {
   private attributeMarks(text: string, start: number): void {
     for (const match of text.matchAll(BEFORE_ATTRS)) {
       const block = match.indices?.groups?.blk
-      if (block !== undefined && isAttributeLine(text, block[0], block[1])) this.starts.add(start + block[0] - 1)
+      if (block === undefined) continue
+      const at = start + block[0] - 1
+      if (this.writable.has(at) && isAttributeLine(text, block[0], block[1])) this.starts.add(at)
     }
   }
 
