@@ -24,7 +24,8 @@ export class WriterFindings {
   private readonly writable: ReadonlySet<number>
   private readonly leaves: Node[] = []
   private readonly runs: Run[] = []
-  private readonly starts = new Set<number>()
+  private readonly starts = new Map<number, number>()
+  private readonly depth = new Map<string, number>()
   private readonly openers = new Map<number, number>()
   private readonly tagLines: number[][] = []
   private readonly attributeLines = new Map<number, string>()
@@ -37,7 +38,7 @@ export class WriterFindings {
     this.writable = writable
   }
 
-  collect(tree: DocumentNode, pairs: boolean): Set<number> {
+  collect(tree: DocumentNode, pairs: boolean): ReadonlyMap<number, number> {
     this.visit(tree, false, 0)
     for (const [index, raw] of this.lines.entries()) {
       const line = maskLine(raw, this.leafMask)
@@ -61,8 +62,8 @@ export class WriterFindings {
 
   private addChains(batch: boolean): void {
     for (const tags of this.tagLines) {
-      for (const at of tags) {
-        this.starts.add(at)
+      for (const [index, at] of tags.entries()) {
+        this.starts.set(at, index + 1)
         if (!batch) break
       }
     }
@@ -125,15 +126,15 @@ export class WriterFindings {
     const at = bodyStartOf(line)
     const body = line.text.slice(at - line.start, end)
     if (this.writable.has(at) && body.startsWith('|') && body !== '|' && !/\|(?:[ \t]*\{[^{}]*\})?[ \t\x00]*$/.test(body)) {
-      this.starts.add(at)
+      this.starts.set(at, 1)
     }
   }
 
   private blockStart(candidate: string, start: number, first: boolean): void {
-    if (first && /^(?:~~~|:{3,}\S)/.test(candidate)) this.starts.add(start)
+    if (first && /^(?:~~~|:{3,}\S)/.test(candidate)) this.starts.set(start, 1)
     if (!/^\{[.#_A-Za-z]/.test(candidate)) return
     if (!isAttributeLine(candidate, 0, candidate.length)) {
-      this.starts.add(start)
+      this.starts.set(start, 1)
       return
     }
     if (/[<*/]/.test(candidate)) this.attributeLines.set(start, candidate)
@@ -190,7 +191,7 @@ export class WriterFindings {
       const block = match.indices?.groups?.blk
       if (block === undefined) continue
       const at = start + block[0] - 1
-      if (this.writable.has(at) && isAttributeLine(text, block[0], block[1])) this.starts.add(at)
+      if (this.writable.has(at) && isAttributeLine(text, block[0], block[1])) this.starts.set(at, 1)
     }
   }
 
@@ -207,7 +208,10 @@ export class WriterFindings {
   private unclosed(batch: boolean): void {
     const blocked = new Map<string, number>()
     for (let i = this.lines.length - 1; i >= 0; i--) {
-      if (this.leaves[i] !== this.leaves[i + 1]) blocked.clear()
+      if (this.leaves[i] !== this.leaves[i + 1]) {
+        blocked.clear()
+        this.depth.clear()
+      }
       const line = this.lines[i]
       if (line !== undefined) this.checkTail(line, blocked, batch)
     }
@@ -223,7 +227,11 @@ export class WriterFindings {
       // The line lookup is strictly after the run. A trailing soft break
       // can end the run exactly at the start of the next physical line.
       const eligible = end !== undefined && (later === undefined || later === end) && this.writable.has(at)
-      if (eligible) this.starts.add(at)
+      if (eligible) {
+        const round = (this.depth.get(mark) ?? 0) + 1
+        this.starts.set(at, round)
+        this.depth.set(mark, round)
+      }
       if (later === undefined && !(batch && eligible)) blocked.set(mark, line.start)
     }
   }

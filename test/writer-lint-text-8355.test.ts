@@ -230,3 +230,31 @@ describe('C2-W-146 rechecks the written group between rounds', () => {
     expect(result.stats.parses).toBeLessThan(8)
   })
 })
+
+describe('C2-W-146 applies successful prefixes and visits all title and caption slots', () => {
+  it.each([1, 80])('keeps %i tags before an opaque quoted value', count => {
+    const suffix = ' {k="<i>"}'
+    const source = '<a>'.repeat(count) + suffix
+    const expected = '\\<a>'.repeat(count) + suffix + '\n'
+    expect(format(source)).toBe(expected)
+    expect(format(expected)).toBe(expected)
+    expect(render(expected)).toBe(render(source))
+    if (count === 1) expect(checkWriter(source)).toBeNull()
+  })
+
+  it('keeps the collapsed reference key in a caption while batching cell tags', () => {
+    const source = '| ' + '<b>'.repeat(80) + ' |\n^ [a ~{v}][]\n'
+    const result = writeTreeWithStats(parse(source), undefined)
+    expect(result.output.source).toBe(source.replaceAll('<', '\\<'))
+    expect(result.stats.parses).toBeLessThan(8)
+  })
+
+  it.each(['~{v}', '\\~{v}', 'x ~{v} _{z}'])('spells text escapes in the fence title %j', title => {
+    const source = '``` "' + title + '"\ncode\n```\n'
+    const expected = source.replace(/\\?([~_])\{/g, '\\$1{')
+    expect(format(source)).toBe(expected)
+    expect(format(expected)).toBe(expected)
+    expect(render(expected)).toBe(render(source))
+    expect(checkWriter(source)).toBeNull()
+  })
+})

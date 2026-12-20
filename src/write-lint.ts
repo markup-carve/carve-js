@@ -107,7 +107,9 @@ export function collapsedReferenceTexts(group: readonly Node[]): Set<TextNode> {
     }
     const inside = label || (node.type === 'link' || node.type === 'image') &&
       (node.refForm === 'collapsed' || node.refForm === 'shortcut')
-    for (const child of childNodes(node)) pending.push({ node: child, label: inside })
+    forEachSlot(node, children => {
+      for (const child of children) pending.push({ node: child, label: inside })
+    })
   }
   return texts
 }
@@ -130,21 +132,25 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array): 
 }
 
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
-export function askForText(source: string, tree: DocumentNode, group: readonly Node[], asked: Asked): void {
+export function askForText(source: string, tree: DocumentNode, group: readonly Node[], asked: Asked, limit: number): number {
   const { chars, lines } = sourceLines(source)
   const written = [...writtenMarks(tree, source, chars)]
   const starts = new WriterFindings(source, lines, chars, new Set(written)).collect(tree, asked.size > 0)
-  if (starts.size === 0) return
+  if (starts.size === 0) return 1
+  let depth = 1
   const supplied = textMarks(group)
   for (const at of written) {
     const next = supplied.next()
-    if (next.done) return
+    if (next.done) break
     const [node, offset] = next.value
     if (at < 0) continue
-    if (node.value[offset] !== source[at]) return
-    if (!starts.has(at)) continue
+    if (node.value[offset] !== source[at]) break
+    const round = starts.get(at)
+    if (round === undefined || round > limit) continue
+    depth = Math.max(depth, round)
     const offsets = asked.get(node)
     if (offsets === undefined) asked.set(node, [offset])
     else offsets.push(offset)
   }
+  return depth
 }

@@ -749,22 +749,32 @@ function dropCaseEightCaret(w: Pick<Writer, 'caseEightLinks' | 'escapes'>): void
 
 /** C2-W-146 keeps a round of lint escapes only when the group still reads back. */
 export function finishWriterLint(w: Writer, group: readonly Node[], first: boolean, end: number): void {
+  let limit = Infinity
   for (let round = 0; round < MAX_PAIR_ROUNDS; round++) {
-    // A successful round can expose a text warning even when the bare form had no candidate.
-    const { pairs, caret, text } = lintCandidates(w.lines.join('\n'), group, w.escapes)
-    if (!(pairs || caret || text)) return
-    const asked = pairs ? pairEscapes(group, w.escapes) : new Map<TextNode, number[]>()
-    if (caret && round === 0) addMissingCaretEscapes(w, group, asked)
-    if (text) askForWrittenText(w, group, first, asked)
-    if (asked.size === 0) return
+    const request = lintRound(w, group, first, round, limit)
+    if (request === null) return
+    const { asked, depth } = request
     const saved = saveGroup(w, end)
     addAsked(w, asked)
     resetLines(w)
     writeBlocks(w, group, '', 0, false)
     if (changedAndReadsBack(saved, w, group, first)) continue
     restoreGroup(w, saved)
-    return
+    // A failed batch need not invalidate its first round. Retry shorter
+    // prefixes until the committed part is known or the first round fails.
+    if (depth === 1) return
+    limit = Math.floor(depth / 2)
   }
+}
+
+function lintRound(w: Writer, group: readonly Node[], first: boolean, round: number, limit: number) {
+  // A successful round can expose a text warning even when the bare form had no candidate.
+  const { pairs, caret, text } = lintCandidates(w.lines.join('\n'), group, w.escapes)
+  if (!(pairs || caret || text)) return null
+  const asked = pairs ? pairEscapes(group, w.escapes) : new Map<TextNode, number[]>()
+  if (caret && round === 0) addMissingCaretEscapes(w, group, asked)
+  const depth = text ? askForWrittenText(w, group, first, asked, limit) : 1
+  return asked.size === 0 ? null : { asked, depth }
 }
 
 function changedAndReadsBack(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean): boolean {
@@ -772,8 +782,8 @@ function changedAndReadsBack(saved: SavedGroup, w: Writer, group: readonly Node[
   return readsBack(w, group, first)
 }
 
-function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked): void {
+function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked, limit: number): number {
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
   const tree = w.parsed !== null && roundSources.get(w.parsed) === source ? w.parsed : parseChunk(w, source)
-  askForText(source, tree, group, asked)
+  return askForText(source, tree, group, asked, limit)
 }
