@@ -281,7 +281,7 @@ function testChildren(children: readonly Node[], escapes: ReadonlyMap<TextNode, 
 }
 
 /** Only spelling characters that affect a bare highlight pair need to cross an inline node boundary. */
-function pairBoundary(node: Node): readonly [string, string] {
+export function pairBoundary(node: Node): readonly [string, string] {
   if (node.type === 'autolink') return [ANGLE_OPEN, braceBlock(node) === '' ? ANGLE_CLOSE : CLOSE_BRACE]
   if (node.type === 'xref') return [ANGLE_OPEN, ANGLE_CLOSE]
   if (node.type === 'image' || node.type === 'literal_inline') return [IMAGE_PREFIX, '']

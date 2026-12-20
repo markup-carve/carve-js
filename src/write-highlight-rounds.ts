@@ -30,13 +30,13 @@ export class HighlightRounds {
   private readonly base: number
   private readonly matches: number[] = []
 
-  constructor(text: string, start: number, tags: ReadonlyMap<number, number>) {
+  constructor(text: string, run: { start: number, before: string, after: string }, tags: ReadonlyMap<number, number>) {
     // Replacing the angle by a backslash gives the future neighbor without
     // shifting any offsets. A still-bare angle blocks the sign until it changes.
-    const masked = text.replaceAll('=<', '=\\')
+    const masked = run.before + text.replaceAll('=<', '=\\') + run.after
     for (let i = text.indexOf('='); i >= 0; i = text.indexOf('=', i + 1)) {
-      const after = text[i + 1] === '<' ? tags.get(start + i + 1) : 0
-      if (after !== undefined) this.schedule(masked, i, start + i, after + 1)
+      const after = text[i + 1] === '<' ? tags.get(run.start + i + 1) : 0
+      if (after !== undefined) this.schedule(masked, run.before.length + i, run.start + i, after + 1)
     }
     this.base = 2 ** Math.ceil(Math.log2(Math.max(1, this.signs.length)))
     this.tree = Array<Transition>(2 * this.base).fill(INACTIVE)

@@ -132,6 +132,8 @@ function textLeaves(nodes: readonly Node[], opaque: ReadonlySet<Node>): TextNode
   function collect(node: Node): void {
     if (node.type === 'text') leaves.push(node)
     else if (opaque.has(node)) {
+      const fence = node.type === 'block_extension' && node.source?.form === 'fence' ? node.fallback[0] : node
+      if (fence?.type === 'code_block') fence.title?.forEach(collect)
       const caption = writtenCaption(node)
       if (caption) collect(caption)
     } else forEachSlot(node, children => children.forEach(collect))
@@ -183,13 +185,24 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, o
   }
 }
 
+// Highlight requests are already included in the tag schedule. Other pairs
+// may change a word neighbor and require a separate readback.
+function competingRequests(asked: Asked, source: string): boolean {
+  if (asked.size === 0) return false
+  if (!source.includes('=<')) return true
+  for (const [node, offsets] of asked) {
+    if (offsets.some(at => node.value[at] !== '=')) return true
+  }
+  return false
+}
+
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
 export function askForText(source: string, tree: DocumentNode, group: readonly Node[], asked: Asked, limit: number): number {
   const { chars, lines } = sourceLines(source)
   const extensions = new ExtensionSources()
   if (source.includes(':') || source.includes('```')) extensions.visit(group, tree.children)
   const written = [...writtenMarks(tree, source, chars, extensions.opaque)]
-  const starts = new WriterFindings(source, lines, chars, new Set(written)).collect(tree, asked.size > 0)
+  const starts = new WriterFindings(source, lines, chars, new Set(written)).collect(tree, competingRequests(asked, source))
   if (starts.size === 0) return 1
   let depth = 1
   const supplied = textMarks(group, extensions.opaque)

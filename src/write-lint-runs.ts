@@ -3,6 +3,7 @@
 import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
 import { TAG_OR_PREFIX, OPENER, BEFORE_ATTRS } from './write-lint-patterns.ts'
 import { bodyStartOf, type Line, markContent, maskLeaf, maskLine, quotedStart, trimEndAt } from './lint-source.ts'
+import { pairBoundary } from './write-pairs.ts'
 import { HighlightRounds } from './write-highlight-rounds.ts'
 import { isAttributeLine } from './lines.ts'
 
@@ -15,6 +16,8 @@ interface Run {
   start: number
   end: number
   paragraph: boolean
+  before: string
+  after: string
 }
 
 // The strict line lookup skips the following line when a soft break ends
@@ -87,7 +90,7 @@ export class WriterFindings {
     for (const run of this.runs) {
       const text = this.source.slice(run.start, run.end)
       if (!text.includes('=<')) continue
-      const rounds = new HighlightRounds(text, run.start, this.starts)
+      const rounds = new HighlightRounds(text, run, this.starts)
       for (const [at, round] of rounds.requests()) {
         if (this.writable.has(at)) this.starts.set(at, round)
       }
@@ -126,9 +129,13 @@ export class WriterFindings {
   // is never in the run, which excludes case two of emphasis-marker-before-attributes.
   private children(children: readonly Node[], paragraph: boolean, quotes: number): void {
     let run: Run | undefined
+    let before = ''
     for (const child of children) {
       this.visit(child, paragraph, quotes)
       if (child.type !== 'text' && child.type !== 'soft_break') {
+        const [first, last] = pairBoundary(child)
+        if (run) run.after = first
+        before = last
         run = undefined
         continue
       }
@@ -136,7 +143,7 @@ export class WriterFindings {
       if (pos === undefined) continue
       const end = this.chars[pos.endOffset] ?? this.source.length
       if (run === undefined) {
-        run = { start: this.chars[pos.startOffset] ?? 0, end, first: pos.startLine, last: pos.endLine, paragraph }
+        run = { start: this.chars[pos.startOffset] ?? 0, end, first: pos.startLine, last: pos.endLine, paragraph, before, after: '' }
         this.runs.push(run)
       } else {
         run.end = end

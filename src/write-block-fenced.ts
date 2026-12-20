@@ -168,7 +168,7 @@ export function bodyPrefix(w: Pick<Writer, 'lead' | 'leadSkip'>, prefix: string,
 
 // C2-B-120: the title reads escapes as a quoted attribute value does. Add
 // requested punctuation escapes after quoting so they are not doubled.
-function spelledCodeTitle(w: Writer, node: CodeBlockNode, title: string): string {
+export function spelledCodeTitle(w: Writer, node: CodeBlockNode, title: string): string {
   let out = ''
   let start = 0
   let base = 0

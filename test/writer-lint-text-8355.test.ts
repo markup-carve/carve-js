@@ -352,3 +352,26 @@ it('uses the same escaped title with and without a fence extension', () => {
   expect(write(parse(input, options))).toBe(expected)
   expect(format(expected)).toBe(expected)
 })
+
+it('batches exposed highlights after an existing pair', () => {
+  const source = '_x_ ' + '=<i>foo= '.repeat(80).trim()
+  const result = writeTreeWithStats(parse(source), undefined)
+  expect(result.output.source).toBe('\\_x_ ' + '\\=\\<i>foo= '.repeat(80).trim() + '\n')
+  expect(result.stats.parses).toBeLessThan(12)
+})
+
+it('preserves the autolink angle next to a highlight closer', () => {
+  const source = '=<a>x=<https://example.com>'
+  expect(format(source)).toBe('=\\<a>x=<https://example.com>\n')
+  expect(checkWriter(source)).toBeNull()
+})
+
+it('rolls back title requests together with the surrounding group for a claimed fence', () => {
+  const options = { extensions: mermaid().extensions }
+  for (const title of ['**bold**', '~{v}']) {
+    const input = '- ```mermaid "' + title + '"\n  x\n  ```\n- {#z} text\n'
+    expect(format(input, options)).toBe(input)
+    expect(write(parse(input, options))).toBe(input)
+    expect(format(input)).toBe(input)
+  }
+})
