@@ -1,0 +1,39 @@
+import { describe, expect, it, vi } from 'vitest'
+import { linkHtml } from '../src/html-inline.ts'
+import { renderWithDiagnostics } from '../src/index.ts'
+import { expectBuiltInputScansLinearly, perfIt } from './helpers/scaling.ts'
+
+const unit = '[x][y] '
+const references = (bytes: number): string => unit.repeat(Math.ceil((bytes - 1) / unit.length)) + '\n'
+
+describe('warm HTML rendering of repeated references (#6677)', () => {
+  it.each([2048, 8192, 32768])('renders %i bytes without suspending a writer for each text label', (bytes) => {
+    const source = references(bytes)
+    // Count actual suspensions synchronously, independent of CPU speed and GC timing.
+    const generators = linkHtml.prototype as ReturnType<typeof linkHtml>
+    const next = vi.spyOn(generators, 'next')
+    try {
+      const result = renderWithDiagnostics(source)
+      const suspended = next.mock.results.filter(call => call.type === 'return' && !call.value.done)
+      expect(result.html).toBe(`<p>${source.trimEnd()}</p>`)
+      expect(result.diagnostics).toEqual([])
+      expect(next).toHaveBeenCalled()
+      expect(suspended).toHaveLength(0)
+    } finally {
+      next.mockRestore()
+    }
+  })
+
+  it('resumes nested and attributed labels beside resolved and unresolved text', () => {
+    const source = '[x&][y] [x][y]{.a} [*x*][y] [a][] [b][k]\n\n[k]: /x'
+    expect(renderWithDiagnostics(source).html).toBe('<p>[x&amp;][y] [x][y]{.a} [<strong>x</strong>][y] [a][] <a href="/x">b</a></p>')
+  })
+
+  it('keeps allowed ASCII whitespace and replaces invalid controls', () => {
+    expect(renderWithDiagnostics('A\rB\tC\fD\u0001E').html).toBe('<p>A\rB\tC\fD\ufffdE</p>')
+  })
+
+  perfIt('scales linearly from 8 to 32 KiB', () => {
+    expectBuiltInputScansLinearly(renderWithDiagnostics, references, { label: 'linkRefs', smallRepeats: 8192, minSampleMs: 20 })
+  })
+})

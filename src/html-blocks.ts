@@ -10,8 +10,8 @@ import {
   type BlockWriter, carriesAttributes, type ContentWriter, escapeAttribute, escapeText, loss, type Pair, type Render, type TagParts,
 } from './html-attributes.ts'
 import {
-  bareParagraph, captionLine, expandedBlocks, finishBlock, headingTags, includeParagraph, isBareImage, isIncludeParagraph, isSilenced,
-  isTextParagraph, line, NO_CLASSES, onlyComments, paragraphHtml, rawLine, tag, visibleBlocks, writeBody, writeTitle,
+  bareParagraph, captionLine, expandedBlocks, finishBlock, headingTags, includeParagraph, isBareImage, isIncludeParagraph,
+  isPlain, isSilenced, isTextParagraph, line, NO_CLASSES, onlyComments, paragraphHtml, rawLine, tag, visibleBlocks, writeBody, writeTitle,
 } from './html-block-core.ts'
 import { blockExtension } from './html-extensions.ts'
 import { captioned, isCaptionedBlock } from './html-figures.ts'
@@ -33,12 +33,21 @@ const PANEL_CLASSES: readonly string[] = ['carve-figure-panel']
 
 /** Writes `node` through the writer of its type, where it has one. */
 export function writeBlock<T extends keyof NodeOfType>(r: Render, type: T, node: NodeOfType[T], level: number): void {
-  finishBlock(r, contentBlock(r, type, node, level))
+  const start = r.longDescriptions.length
+  const writer = startBlock(r, type, node, level)
+  if (writer !== undefined) finishBlock(r, writer)
+  if (r.longDescriptions.length === start) return
+  for (const blocks of r.longDescriptions.splice(start)) finishBlock(r, contentBlocks(r, blocks, level))
+}
+
+/** Leaves write directly. Only containers and writers with content slots need a continuation. */
+function startBlock<T extends keyof NodeOfType>(r: Render, type: T, node: NodeOfType[T], level: number): void | BlockWriter {
+  return isCaptionedBlock(node) ? captioned(r, node, level, NO_CLASSES) : BLOCKS[type]?.(r, node, level)
 }
 
 function* contentBlock<T extends keyof NodeOfType>(r: Render, type: T, node: NodeOfType[T], level: number): BlockWriter {
   const start = r.longDescriptions.length
-  const writer = isCaptionedBlock(node) ? captioned(r, node, level, NO_CLASSES) : BLOCKS[type]?.(r, node, level)
+  const writer = startBlock(r, type, node, level)
   if (writer !== undefined) yield* writer
   if (r.longDescriptions.length === start) return
   const descriptions = r.longDescriptions.splice(start)
@@ -199,11 +208,11 @@ function* description(r: Render, node: DefinitionDescriptionNode, level: number)
 /** C2-H-042, C2-H-157, C2-H-158: a div, and a directive that places nothing, are `<div>` with no name. */
 function* div(r: Render, node: DivNode | DirectiveNode, level: number): BlockWriter {
   const base = node.type === 'directive' ? [node.kind] : NO_CLASSES
-  const attrs = tag(r, node, { base, alignStyle: true })
+  const attrs = base.length === 0 && isPlain(r, node) ? '' : tag(r, node, { base, alignStyle: true })
   // C2-H-114: a div with no other attribute.
   line(r, level, `<div${attrs === '' && r.settings.roundtrip ? ' data-carve-div' : attrs}>`)
   const before = r.count
-  yield* writeTitle(r, node, level + 1, null)
+  if (node.title !== undefined || node.groupLabel !== undefined) yield* writeTitle(r, node, level + 1, null)
   yield* contentBlocks(r, node.children, level + 1)
   if (r.count === before) rawLine(r, '')
   line(r, level, '</div>')

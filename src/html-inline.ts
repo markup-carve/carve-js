@@ -7,9 +7,8 @@ import {
   type RawInlineNode, type RubyNode, type SpanNode, type SymbolNode, type TagNode, type XrefNode,
 } from './ast.ts'
 import {
-  attributeBlockText, attributes, carriesAttributes, deniesUrl, destination, escapeCarrierText, escapeText, escapeTextNode,
-  isDenied, keyValue, loss,
-  type ExtensionContent, type Pair, type Render, snippetCarriers, type TagParts,
+  attributeBlockText, attributes, carriesAttributes, deniesUrl, destination, escapeAttribute, escapeCarrierText, escapeText,
+  escapeTextNode, isDenied, keyValue, loss, type ExtensionContent, type Pair, type Render, snippetCarriers, type TagParts,
 } from './html-attributes.ts'
 import { inlinesText, type XrefTexts } from './profile.ts'
 import { quotedGlyph } from './ast-text.ts'
@@ -72,6 +71,7 @@ interface InlineList {
   nodes: readonly Inline[]
   at: number
   out: string
+  hasComments?: boolean
   lead: number
   nested: boolean
 }
@@ -80,13 +80,6 @@ interface InlineFrame {
   list: InlineList
   writer: ParentWriter
   bidi: boolean
-}
-
-function writeInline(r: Render, nodes: readonly Inline[], at: number, nested: boolean, lead: number): string | ParentWriter {
-  const node = nodes[at]!
-  if (node.type === 'text') return r.verse ? verseText(r, node.value, at === lead) : escapeTextNode(r, node.value)
-  if (isBreak(node) && isSkippedBreak(nodes, at, nested)) return ''
-  return writeOwn(r, node.type, node) ?? ''
 }
 
 /** Resume each parent only after its children, including copies spanning many inline contents (C2-N-091). */
@@ -123,10 +116,25 @@ class InlineSequence {
     throw error
   }
 
-  private writeNext(r: Render, list: InlineList): void {
-    const value = writeInline(r, list.nodes, list.at++, list.nested, list.lead)
-    if (typeof value === 'string') list.out += value
-    else this.accept(r, value, value.next())
+  /** Stay in the current list until a writer actually needs another slot. */
+  private writeList(r: Render, list: InlineList): void {
+    const { nodes, lead, nested } = list
+    // Match render's completion check even for malformed slots from an extension (C2-X-050).
+    while (list.at !== nodes.length) {
+      const at = list.at++
+      const node = nodes[at]!
+      if (node.type === 'text') {
+        list.out += r.verse ? verseText(r, node.value, at === lead) : escapeTextNode(r, node.value)
+        continue
+      }
+      if (isBreak(node)) {
+        list.hasComments ??= nodes.some(child => child.type === 'comment')
+        if (list.hasComments && isSkippedBreak(nodes, at, nested)) continue
+      }
+      const value = writeOwn(r, node.type, node) ?? ''
+      if (typeof value === 'string') list.out += value
+      else return this.accept(r, value, value.next())
+    }
   }
 
   private resume(r: Render, parent: InlineFrame, html: string): void {
@@ -143,7 +151,7 @@ class InlineSequence {
           const parent = this.stack.pop()
           if (parent === undefined) return list.out
           this.resume(r, parent, list.out)
-        } else this.writeNext(r, list)
+        } else this.writeList(r, list)
       } catch (error) {
         this.unwind(r, error instanceof Error ? error : new Error(String(error)))
       }
@@ -159,18 +167,20 @@ function verseText(r: Render, text: string, lead: boolean): string {
   return verseSpacing(text, lead, '&nbsp;', (part) => escapeTextNode(r, part))
 }
 
-export function inlineHtml(r: Render, nodes: readonly Inline[]): string {
+/** A text-only slot needs neither a saved parent nor its own list cursor. */
+function singleText(r: Render, nodes: readonly Inline[]): string | undefined {
   const first = nodes[0]
-  if (nodes.length === 1 && first?.type === 'text' && !r.verse) return escapeTextNode(r, first.value)
-  return new InlineSequence(r, nodes).render(r)
+  return nodes.length === 1 && first?.type === 'text' && !r.verse ? escapeTextNode(r, first.value) : undefined
+}
+
+export function inlineHtml(r: Render, nodes: readonly Inline[]): string {
+  return singleText(r, nodes) ?? new InlineSequence(r, nodes).render(r)
 }
 
 function element(name: string, parts: TagParts = {}): InlineWriter {
   return function* (node, r) {
     const attrs = parts.base === undefined && !carriesAttributes(r, node) ? '' : attributes(r, node, parts)
-    const first = node.children[0]
-    const html = node.children.length === 1 && first?.type === 'text' && !r.verse
-      ? escapeTextNode(r, first.value) : yield node.children
+    const html = singleText(r, node.children) ?? (yield node.children)
     return `<${name}${attrs}>${html}</${name}>`
   }
 }
@@ -206,9 +216,7 @@ function withRevisionKeys<N extends Node>(node: N, names: readonly string[]): N 
 function revisionElement(name: string): InlineWriter {
   return function* (node, r) {
     const attrs = attributes(r, withRevisionKeys(node, INSERT_REVISION_KEYS), {})
-    const first = node.children[0]
-    const html = node.children.length === 1 && first?.type === 'text' && !r.verse
-      ? escapeTextNode(r, first.value) : yield node.children
+    const html = singleText(r, node.children) ?? (yield node.children)
     return `<${name}${attrs}>${html}</${name}>`
   }
 }
@@ -327,15 +335,19 @@ function displayTexts(r: Render): XrefTexts {
   return { get: (node) => (node.type === 'xref' ? xrefDisplayText(r.resolution, node, r.settings.xrefDisplay) : undefined) }
 }
 
-function* link(node: LinkNode, r: Render): ParentWriter {
-  const html = yield* linkHtml(node, r)
-  // C2-H-215: a link that carries the carriers of its use but writes no `<a>` puts them on a span.
-  if (!r.settings.roundtrip || html.startsWith('<a ') || !SNIPPET_CARRIERS.has(node)) return html
-  return `<span${snippetCarriers(node)}>${html}</span>`
+function link(node: LinkNode, r: Render): ParentWriter {
+  const writer = r.resolution.goneTargets !== undefined && node.data !== undefined ? profileLink(node, r) : linkHtml(node, r)
+  return r.settings.roundtrip && SNIPPET_CARRIERS.has(node) ? carrierLink(node, writer) : writer
+}
+
+/** C2-H-215: a link with no `<a>` puts the carriers of its use on a span. */
+function* carrierLink(node: LinkNode, writer: ParentWriter): ParentWriter {
+  const html = yield* writer
+  return html.startsWith('<a ') ? html : `<span${snippetCarriers(node)}>${html}</span>`
 }
 
 /** The original spelling of a heading use frozen by a document transform, if this render omitted its heading. */
-function* frozenUnresolvedLink(node: LinkNode, r: Render): Generator<readonly Inline[], string | undefined, string> {
+function* profileLink(node: LinkNode, r: Render): ParentWriter {
   const href = node.href
   if (href !== undefined && r.resolution.goneTargets?.has(href) === true) {
     const frozen = Object.values(node.data ?? {}).map(frozenHeadingUse).find((use) => use !== undefined)
@@ -345,19 +357,18 @@ function* frozenUnresolvedLink(node: LinkNode, r: Render): Generator<readonly In
       return `[${yield node.children}]${unresolvedLabel(source, frozen.key)}`
     }
   }
-  return undefined
+  return yield* linkHtml(node, r)
 }
 
-function* linkHtml(node: LinkNode, r: Render): ParentWriter {
-  if (r.resolution.goneTargets !== undefined && node.data !== undefined) {
-    const frozen = yield* frozenUnresolvedLink(node, r)
-    if (frozen !== undefined) return frozen
-  }
+export function* linkHtml(node: LinkNode, r: Render): ParentWriter {
   const key = node.key
   const href = node.href
   const definition = definitionFor(r, node, key)
   // C2-H-081, C2-H-085: an unresolved reference writes its ordinary text, inside link text too.
-  if (key !== undefined && isUnresolvedLink(r, href, definition)) return `[${yield node.children}]${unresolvedLabel(node, key)}`
+  if (key !== undefined && isUnresolvedLink(r, href, definition)) {
+    const html = singleText(r, node.children) ?? (yield node.children)
+    return `[${html}]${unresolvedLabel(node, key)}`
+  }
   // C2-H-081: a link inside link text writes its content and no element.
   if (r.linkDepth > 0) return yield node.children
   if (isDroppedLink(r, href ?? '', node)) {
@@ -372,7 +383,7 @@ function* linkHtml(node: LinkNode, r: Render): ParentWriter {
   r.linkDepth++
   const outer = r.linkSnippet
   r.linkSnippet = SNIPPET_MARKS.get(node)
-  const html = yield node.children
+  const html = singleText(r, node.children) ?? (yield node.children)
   r.linkSnippet = outer
   r.linkDepth--
   const notes = r.linkNotes.length === 0 ? '' : r.linkNotes.join('')
@@ -524,6 +535,7 @@ function abbreviation(node: AbbreviationNode, r: Render): string {
   const term = escapeText(node.key)
   const expansion = node.expansion ?? r.resolution.expansionOf.get(node)
   if (r.abbrDepth > 0 || expansion === undefined || !drawDerivedText(r, node, expansion)) return term
+  if (!carriesAttributes(r, node)) return `<abbr title="${escapeAttribute(expansion)}">${term}</abbr>`
   return `<abbr${attributes(r, node, { structural: [['title', expansion]] })}>${term}</abbr>`
 }
 
