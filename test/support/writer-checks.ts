@@ -4,7 +4,7 @@ import { format, formatWithDiagnostics, parse, treesEqual, write, writeWithDiagn
 import { childNodes, isInlineParent, type DocumentNode, type Node, type Position, type TextNode } from '../../src/ast.ts'
 import { type Diagnostic } from '../../src/diagnostics.ts'
 import { unitBytes } from '../../src/positions.ts'
-import { pairSeeds } from './writer-lint.ts'
+import { lintSeeds } from './writer-lint.ts'
 import { isNode } from './nodes.ts'
 
 // C2-W-016: the inline leaves whose later lines are lines of the leaf.
@@ -778,12 +778,9 @@ export function referenceForm(written: string, tree: DocumentNode): ReferenceFor
   for (let restart = 0; restart <= source.bare.length; restart++) {
     const result = runProcedure(source, tree, seeds)
     if ('form' in result) {
-      const paired = pairSeeds(result.form, result.toBare, seeds, stringOffsets(result.form))
+      const paired = lintSeeds(result.form, result.toBare, seeds, stringOffsets(result.form))
       if (paired.length === 0) return { form: result.form }
       keepPlaced(seeds, result.toBare, paired)
-      // C2-W-146 takes back the whole lint round when the new spelling changes the tree.
-      const candidate = withEscapes(source.bare, [...seeds].sort((x, y) => x - y))
-      if (!treesEqual(parse(candidate.text), tree)) return { form: result.form }
       continue
     }
     const seeded = withEscapes(source.bare, [...seeds].sort((x, y) => x - y))

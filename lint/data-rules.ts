@@ -138,10 +138,8 @@ function runLines(model: LineModel<BlockRun>, walked: readonly Walked[], rules: 
   if (rules.lines.length === 0) return
   // The paths are built on the first finding: most documents have none.
   let paths: string[] | undefined
-  let tagEnd = 0
   let at = 0
   const lineContext: LintContext = { ...context, report: (id, start, end, _path, values, message) => {
-    if (context.allBareTags && id === 'bare-html-tag') tagEnd = end
     paths ??= linePaths(walked, context, context.lines.length)
     context.report(id, start, end, paths[at]!, values, message)
   } }
@@ -151,28 +149,8 @@ function runLines(model: LineModel<BlockRun>, walked: readonly Walked[], rules: 
     if (runs.length === 0) continue
     at = line.number - 1
     for (const run of runs) run(line, '', lineContext)
-    if (tagEnd > line.start) remainingTags(line, tagEnd, context)
     if (quoteFence) reportListQuoteFence(line, lineContext)
   }
-}
-
-// A tag contains no second opening angle. Escaping it exposes exactly the first tag
-// of the remaining masked text. Batch those independent starts into one writer readback.
-const TAG_RULE = DATA_RULES.find(rule => rule.id === 'bare-html-tag')
-
-function remainingTags(line: ModelLine, end: number, context: LintContext): void {
-  if (TAG_RULE?.over !== 'line' || !line.text.includes('<', end - line.start)) return
-  let next = end
-  const suffix = { ...line }
-  const collect: LintContext = { ...context, report(id, start, stop) {
-    context.report(id, start, stop, '')
-    next = stop
-  } }
-  do {
-    suffix.start = next
-    suffix.text = line.text.slice(next - line.start)
-    TAG_RULE.run(suffix, '', collect)
-  } while (next > suffix.start && next < line.end)
 }
 
 // The pinned data rule requires nonspace text after an old alignment run. C2-B-171 also covers an empty
@@ -241,7 +219,8 @@ export function startDataWalk(document: Node, context: LintContext, active: (id:
 }
 
 /** Run the data rules that `active` keeps on the model of the parsed document, walked by the lint visit. */
-export function runDataRules(walk: DataWalk, context: LintContext, active: (id: RuleId) => boolean, defaults: boolean): void {
+export function runDataRules(walk: DataWalk, context: LintContext, active: (id: RuleId) => boolean,
+  defaults: boolean): LineModel<BlockRun>['lines'] | undefined {
   const rules = activeRules(active, defaults)
   if (rules.attributes.length > 0) runAttributes(walk, rules, context)
   if (rules.lines.length === 0 && rules.blocks.length === 0 && rules.inline.size === 0) return
@@ -253,4 +232,5 @@ export function runDataRules(walk: DataWalk, context: LintContext, active: (id: 
   runLines(model, walk.walked, rules, context, active('quote-fence-ends-the-quote-above'))
   // The lookup index holds every record of the document; kept past the call it would hold the whole document alive.
   useRecords([], [])
+  return model.lines
 }

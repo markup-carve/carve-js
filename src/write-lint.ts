@@ -2,10 +2,11 @@
 import type { RuleId } from '../lint/catalog.ts'
 import { runDataRules, startDataWalk } from '../lint/data-rules.ts'
 import { maskLine, sourceContext, visit } from '../lint/visit.ts'
-import { forEachSlot, type DocumentNode, type Node, type TextNode } from './ast.ts'
+import { childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, type DocumentNode, type Node, type TextNode } from './ast.ts'
 import { isAttributeLine } from './lines.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import { type Asked, hasMarksBelow } from './write-pairs.ts'
+import { WriterFindings } from './write-lint-runs.ts'
 import type { Writer } from './write-state.ts'
 import { ESCAPED_HEADER, NOTE_PREFIX, PAIR_RUN, TABLE_PAIR_RUN } from './write-tables.ts'
 
@@ -16,13 +17,18 @@ const RULES: ReadonlySet<RuleId> = new Set<RuleId>([
 const selected = (id: RuleId): boolean => RULES.has(id)
 
 // A necessary condition only. Syntax such as a strong opener, autolink or table pipe is not text.
-const CANDIDATE = /<\/?[a-zA-Z][^<>\n]*>|[*/_~=]\{|~~~|:::\S|\||(?:^|[\s(\[]|\\\{)[*/]\w/
 const REPORTABLE_MARKS = /[<*/_~={:|]/g
-const TEXT_MARK = /[<|]|(?:^|[\s([{])[*/]\w|[*/_~=]\{|\{(?:[.#_a-zA-Z]|$)|~~~|:::(?:\S|$)/
+const TEXT_MARK = /(?:^|[\s([{])[*/]\w|[*/_~=]\{|\{(?:[.#_a-zA-Z]|$)|~~~|:::(?:\S|$)/
 const BLOCK_BRACE = /(?:^|[ \t])\{[.#_a-zA-Z]/m
 
 function possibleText(source: string): boolean {
-  if (CANDIDATE.test(source)) return true
+  // Lint masks opaque spans inside a tag, including angles in code.
+  if (source.includes('<') && source.includes('>') && /<\/?[a-zA-Z][\w:-]*(?:\s|\/?>)/.test(source)) return true
+  if (source.includes('|') || source.includes('~~~') || /:::\S/.test(source)) return true
+  if (source.includes('*') && !source.includes('{')) return true
+  if (/(?:^|[\s(\[]|\\\{)[*/]\w/.test(source)) return true
+  if (!source.includes('{')) return false
+  if (/[*/_~=]\{/.test(source)) return true
   if (!BLOCK_BRACE.test(source)) return false
   return source.split('\n').some(line => {
     const match = BLOCK_BRACE.exec(line)
@@ -41,14 +47,26 @@ export function lintCandidates(source: string, group: readonly Node[]) {
   }
 }
 
-function hasTextMark(node: Node): boolean {
-  if (node.type === 'text') return TEXT_MARK.test(node.value)
+function possibleValue(value: string): boolean {
+  if (value.includes('<') || value.includes('|')) return true
+  if (!value.includes('*') && !value.includes('/') && !value.includes('{') &&
+    !value.includes('~~~') && !value.includes(':::')) return false
+  return TEXT_MARK.test(value)
+}
+
+function markedChildren(children: readonly Node[]): boolean {
+  // A supplied tree may split a candidate between adjacent text nodes.
+  return children.some((child, at) => hasTextMark(child) ||
+    (child.type === 'text' && children[at + 1]?.type === 'text'))
+}
+
+export function hasTextMark(node: Node): boolean {
+  if (node.type === 'text') return possibleValue(node.value)
+  const shape = slotShape(node)
+  if (shape === NO_SLOTS) return false
+  if (shape === CHILDREN_ONLY) return markedChildren(childNodes(node))
   let found = false
-  forEachSlot(node, children => {
-    // The writer accepts supplied trees with a mark and its neighbor in separate text nodes.
-    found ||= children.some((child, at) => hasTextMark(child) ||
-      (child.type === 'text' && children[at + 1]?.type === 'text'))
-  })
+  forEachSlot(node, children => { found ||= markedChildren(children) })
   return found
 }
 
@@ -62,19 +80,17 @@ export function addMissingCaretEscapes(w: Pick<Writer, 'escapes'>, group: readon
 
 /** C2-W-108: no options, control collection or suppression. Case two reports a formed closer. */
 function reportedStarts(source: string, tree: DocumentNode) {
-  const starts = new Set<number>()
-  const context = sourceContext(source, (id, start, _end, _path, _values, message) => {
-    if (id !== 'emphasis-marker-before-attributes' || message === 0) starts.add(start)
-  })
+  const findings = new WriterFindings()
+  const context = sourceContext(source, findings.report)
   const walk = startDataWalk(tree, context, selected, false)
   if (walk !== undefined) {
     context.dataWalk = walk
-    context.allBareTags = true
     visit(tree, '', context, null, 0)
     context.lines = context.lines.map(line => maskLine(line, context.leafMask))
-    runDataRules(walk, context, selected, false)
+    const lines = runDataRules(walk, context, selected, false)
+    if (lines !== undefined && findings.starts.size > 0) findings.expand(lines.all(), walk.inline, context)
   }
-  return { starts, chars: context.chars }
+  return { starts: findings.starts, chars: context.chars }
 }
 
 function textLeaves(nodes: readonly Node[]): TextNode[] {
@@ -94,10 +110,15 @@ function* textMarks(nodes: readonly Node[]): Generator<[TextNode, number]> {
   }
 }
 
-/** Backslashes alter the positions of these marks but cannot add or remove any of them. */
+/** Backslashes alter the positions of these marks without changing their order. */
 function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array): Generator<number> {
   for (const text of textLeaves(tree.children)) {
-    if (text.pos === undefined) continue
+    // A continuation row has no contiguous source span. Consume its marks on both
+    // sides without assigning an offset belonging to the next positioned cell.
+    if (text.pos === undefined) {
+      for (const _mark of text.value.matchAll(REPORTABLE_MARKS)) yield -1
+      continue
+    }
     const from = chars[text.pos.startOffset]
     const end = chars[text.pos.endOffset]
     if (from === undefined || end === undefined) continue
@@ -114,6 +135,7 @@ export function askForText(source: string, tree: DocumentNode, group: readonly N
     const next = supplied.next()
     if (next.done) return
     const [node, offset] = next.value
+    if (at < 0) continue
     if (node.value[offset] !== source[at]) return
     if (!starts.has(at)) continue
     const offsets = asked.get(node)

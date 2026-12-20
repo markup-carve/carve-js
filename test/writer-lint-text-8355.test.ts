@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseWithLayout } from '../src/api.ts'
 import { format, lint, parse, render, write } from '../src/index.ts'
 import { writeTreeWithStats } from '../src/write.ts'
+import { checkWriter } from './support/writer-checks.ts'
 import { documentOf } from './support/tree.ts'
 
 describe('C2-W-146 escapes reported text starts (carve#8355)', () => {
@@ -54,6 +55,12 @@ describe('C2-W-146 escapes reported text starts (carve#8355)', () => {
     expect(lint(tags).filter(entry => entry.code === 'bare-html-tag')).toHaveLength(1)
   })
 
+  it('finds earlier text runs exposed by a later escape without crossing a blocking mark', () => {
+    const input = '[link](x) *3 '.repeat(80).trimEnd()
+    expect(format(input)).toBe(input.replaceAll('*', '\\*') + '\n')
+    expect(format('*x [a](u) *one *two')).toBe('*x [a](u) *one \\*two\n')
+  })
+
   it('rolls back the round if escaping the brace would form a tag', () => {
     const input = '{#z} text\n'
     expect(render('\\{#z} text')).not.toBe(render(input))
@@ -94,4 +101,27 @@ it.each([
   expect(format(input)).toBe(expected)
   expect(format(expected)).toBe(expected)
   expect(render(expected)).toBe(render(input))
+})
+
+describe('C2-W-146 group boundaries and source positions', () => {
+  it.each([
+    ['| <i> |\n+ b |\n| <b> |', '| <i> |\n+ b |\n| \\<b> |'],
+    ['<span x=`<`>', '\\<span x=`<`>'],
+  ])('locates the reported text mark in %j', (input, expected) => {
+    expect(format(input)).toBe(expected + '\n')
+    expect(format(expected)).toBe(expected + '\n')
+    expect(render(input)).toBe(render(expected))
+    expect(lint(expected).map(d => d.code)).not.toContain('bare-html-tag')
+  })
+
+  it('rolls pair and text requests back together on unchecked writes', () => {
+    const tree = parse('{#z} _word_')
+    expect(write(tree, { check: false })).toBe(write(tree))
+    expect(write(tree)).toBe('{#z} _word_\n')
+  })
+
+  it.each(['[x](/url "<u>")', '%% carve-lint-disable-next-line bare-html-tag\n<u>', '{#z} text\n\n<u>'])(
+    'the independent procedure treats %j like the writer', input => {
+      expect(checkWriter(input)).toBeNull()
+    })
 })

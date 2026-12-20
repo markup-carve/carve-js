@@ -55,8 +55,6 @@ export interface LintContext {
   /** The resolved tree of the parse, which the id records render (C2-W-150). */
   resolved?: ResolvedTree
   renderHtml?: () => string
-  /** C2-W-146 checks every tag exposed by escaping the first one on a line. */
-  allBareTags?: boolean
   state: {
     footnoteKeys: Map<string, string>
     attachedLines: Set<number>

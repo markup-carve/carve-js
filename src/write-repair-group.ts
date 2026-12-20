@@ -18,6 +18,7 @@ import {
 import { counterPairs, counterReadsBack, counterReportedKinds, treePairs } from './write-counter-model.ts'
 import { groupEnd, onlyUnspelledLost } from './write-group-shape.ts'
 import { addAsked, addEscapes } from './write-layout-sidecar.ts'
+import { hasTextMark } from './write-lint.ts'
 import { EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, pairReach } from './write-pairs.ts'
 import { memoPass, type PassMemo, type PassRun, type Snapshot } from './write-passes.ts'
 import {
@@ -46,10 +47,20 @@ type GroupSnapshotWriter = PlanWriter & RepairWriter & RepairChoices & Pick<Writ
   'reportedBraceKinds' | 'reportedStarEscapes' | 'blankFirst' | 'parsed'>
 type GroupEquality = Pick<Writer, 'abbreviations' | 'linkKeys' | 'lineFeedValues'>
 import type { WriterRun } from './write.ts'
+function deferPairs(reach: number, group: readonly Node[]): boolean {
+  return reach !== NO_PAIRS && group.some(hasTextMark)
+}
+
 export function writeOrdinaryGroup(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
   group: readonly Node[]): number {
   addEscapes(w, earlyTextNoteClosers(group, w).filter(([node, at]) => !(w.escapes.get(node) ?? []).includes(at)))
   const reach = pairReach(group, w.escapes, EARLY)
+  // A text request may invalidate the whole C2-W-146 round. Defer pair placement
+  // until the common readback so unchecked writes restore both kinds together.
+  if (deferPairs(reach, group)) {
+    EARLY.clear()
+    return writeGroupOnce(w, run, document, from, first, { late: false, settled: false, final: null })
+  }
   // Pair rules depend on text and escapes already chosen, so place their ordinary escapes before
   // the first write. The check below still handles a pair exposed by a later repair choice.
   let placedEarly = reach === EARLY_PAIRS || reach === EARLY_FINAL

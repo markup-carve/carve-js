@@ -1,4 +1,7 @@
-import { lint } from '../../src/index.ts'
+import { lint, parse, treesEqual } from '../../src/index.ts'
+import { forEachSlot, type Node } from '../../src/ast.ts'
+import { groupEnd } from '../../src/write-group-shape.ts'
+import { createWriter } from '../../src/write-state.ts'
 
 // C2-W-146: the reported text openers and the length of the run each one escapes (carve#8355).
 const PAIR_RULES = new Map([
@@ -9,21 +12,49 @@ const PAIR_RULES = new Map([
 ])
 const PAIR_RULES_ON = { rules: Object.fromEntries([...PAIR_RULES.keys()].map((id) => [id, 'on' as const])) }
 
-/** C2-W-146: the bare offsets of the marks of each opening run that a pair rule of lint reports in `form`. */
-export function pairSeeds(form: string, toBare: readonly number[], seeds: readonly number[], offsets: Map<number, number>): number[] {
-  const found: number[] = []
-  // C2-W-146 runs these rules whatever their default (C2-W-156).
-  for (const entry of lint(form, PAIR_RULES_ON)) {
-    // Case two covers only a formed closer, while case one includes the following block.
-    if (entry.code === 'emphasis-marker-before-attributes' && entry.range !== undefined &&
-      entry.range.endOffset - entry.range.startOffset === 1) continue
+/** A positioned text mark in the group. A title, URL or formed closer cannot request an escape. */
+function containsText(node: Node, byte: number): boolean {
+  if (node.pos && (node.pos.startOffset > byte || node.pos.endOffset <= byte)) return false
+  if (node.type === 'text') return node.pos !== undefined
+  let found = false
+  forEachSlot(node, children => { found ||= children.some(child => containsText(child, byte)) })
+  return found
+}
+
+function requests(form: string, offsets: ReadonlyMap<number, number>): Map<number, number> {
+  const found = new Map<number, number>()
+  // Neutralize lint controls without changing source offsets (C2-W-108).
+  for (const entry of lint(form.replaceAll('%% carve-lint-', '%% carve_hint-'), PAIR_RULES_ON)) {
     const run = PAIR_RULES.get(entry.code)
-    const start = entry.range === undefined ? undefined : offsets.get(entry.range.startOffset)
-    if (run === undefined || start === undefined) continue
-    for (let at = start; at < start + run; at++) {
-      const bare = toBare[at]
-      if (bare !== undefined && !seeds.includes(bare) && !found.includes(bare)) found.push(bare)
-    }
+    if (run === undefined || entry.range === undefined) continue
+    const start = offsets.get(entry.range.startOffset)
+    if (start === undefined) continue
+    for (let at = start; at < start + run; at++) found.set(at, entry.range.startOffset)
   }
   return found
+}
+
+/** Independently try the requested backslashes in each block group (C2-W-146). */
+export function lintSeeds(form: string, toBare: readonly number[], seeds: readonly number[], offsets: Map<number, number>): number[] {
+  const requested = requests(form, offsets)
+  if (requested.size === 0) return []
+  const tree = parse(form)
+  const writer = createWriter(null, false)
+  const found = new Set<number>()
+  for (let from = 0; from < tree.children.length;) {
+    const end = groupEnd(writer, tree.children, from)
+    const group = tree.children.slice(from, end)
+    from = end
+    const marks = [...requested].filter(([, byte]) => group.some(node => containsText(node, byte)))
+      .map(([at]) => at).sort((a, b) => b - a)
+    if (marks.length === 0) continue
+    let trial = form
+    for (const at of marks) trial = trial.slice(0, at) + '\\' + trial.slice(at)
+    if (!treesEqual(parse(trial), tree)) continue
+    for (const at of marks) {
+      const bare = toBare[at]
+      if (bare !== undefined && !seeds.includes(bare)) found.add(bare)
+    }
+  }
+  return [...found]
 }
