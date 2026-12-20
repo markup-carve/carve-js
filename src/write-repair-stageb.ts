@@ -749,32 +749,33 @@ function dropCaseEightCaret(w: Pick<Writer, 'caseEightLinks' | 'escapes'>): void
 
 /** C2-W-146 keeps a round of lint escapes only when the group still reads back. */
 export function finishWriterLint(w: Writer, group: readonly Node[], first: boolean, end: number): void {
-  let limit = Infinity
+  const checks = lintCandidates(w.lines.join('\n'), group, w.escapes)
+  if (!(checks.pairs || checks.caret || checks.text)) return
+  let upper = Infinity
   for (let round = 0; round < MAX_PAIR_ROUNDS; round++) {
-    const request = lintRound(w, group, first, round, limit)
+    const request = lintRound(w, group, first, checks, round, Math.max(1, Math.floor(upper / 2)))
     if (request === null) return
     const { asked, depth } = request
     const saved = saveGroup(w, end)
     addAsked(w, asked)
     if (tryLintRound(saved, w, group, first, depth)) {
-      limit = Infinity
+      upper = upper > depth ? upper - depth : Infinity
       continue
     }
     restoreGroup(w, saved)
     // A failed batch need not invalidate its first round. Retry shorter
     // prefixes until the committed part is known or the first round fails.
     if (depth === 1) return
-    limit = Math.floor(depth / 2)
+    upper = depth
   }
 }
 
-function lintRound(w: Writer, group: readonly Node[], first: boolean, round: number, limit: number) {
-  // A successful round can expose a text warning even when the bare form had no candidate.
-  const { pairs, caret, text } = lintCandidates(w.lines.join('\n'), group, w.escapes)
-  if (!(pairs || caret || text)) return null
+function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: ReturnType<typeof lintCandidates>,
+  round: number, limit: number) {
+  const { pairs, caret, text, exposed } = checks
   const asked = pairs ? pairEscapes(group, w.escapes) : new Map<TextNode, number[]>()
   if (caret && round === 0) addMissingCaretEscapes(w, group, asked)
-  const depth = text ? askForWrittenText(w, group, first, asked, limit) : 1
+  const depth = text || (round > 0 && exposed) ? askForWrittenText(w, group, first, asked, limit) : 1
   return asked.size === 0 ? null : { asked, depth }
 }
 

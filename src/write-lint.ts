@@ -1,6 +1,8 @@
 // C2-W-146 tests the spelling of a group on the same masked source lines as lint.
 import { sourceLines } from './lint-source.ts'
-import { childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, type DocumentNode, type Node, type TextNode } from './ast.ts'
+import {
+  childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, writtenCaption, type DocumentNode, type Node, type TextNode,
+} from './ast.ts'
 import { isAttributeLine } from './lines.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import { type Asked, hasMarksBelow } from './write-pairs.ts'
@@ -41,11 +43,12 @@ export function lintCandidates(source: string, group: readonly Node[], escapes: 
   // A sole table's unescaped |= head mark is syntax, not a text pair opener.
   const table = group.length === 1 && group[0]?.type === 'table'
   const pairMark = table ? TABLE_PAIR_RUN.test(source) || source.includes(ESCAPED_HEADER) : PAIR_RUN.test(source)
-  return {
-    pairs: pairMark && group.some(hasMarksBelow),
-    caret: source.includes(NOTE_PREFIX),
-    text: !onlyCellText(group, source) && possibleText(source) && group.some(node => unescapedMark(node, escapes)),
-  }
+  const pairs = pairMark && group.some(hasMarksBelow)
+  const caret = source.includes(NOTE_PREFIX)
+  const text = !onlyCellText(group, source) && possibleText(source) && group.some(node => unescapedMark(node, escapes))
+  // A pair or caret can invalidate an otherwise valid attribute line.
+  const exposed = !text && (pairs || caret) && source.includes('{') && group.some(hasTextMark)
+  return { pairs, caret, text, exposed }
 }
 
 function possibleValue(value: string): boolean {
@@ -88,19 +91,59 @@ export function addMissingCaretEscapes(w: Pick<Writer, 'escapes'>, group: readon
   }
 }
 
-function textLeaves(nodes: readonly Node[]): TextNode[] {
+// A claimed extension emits its source body verbatim. The core readback can
+// contain different text from its fallback. Match structural slots without
+// relying on the number of adjacent text leaves on either side (C2-X-023).
+class ExtensionSources {
+  readonly opaque = new Set<Node>()
+
+  visit(group: readonly Node[], read: readonly Node[]): void {
+    let index = 0
+    for (const node of group) {
+      if (node.type === 'text') continue
+      while (read[index]?.type === 'text') index++
+      const actual = read[index++]
+      if (actual === undefined) break
+      this.match(node, actual)
+    }
+  }
+
+  private match(node: Node, actual: Node): void {
+    if ((node.type === 'inline_extension' || node.type === 'block_extension') && node.source !== undefined) {
+      this.opaque.add(node)
+      this.opaque.add(actual)
+      const caption = writtenCaption(node)
+      const other = writtenCaption(actual)
+      if (caption && other) this.match(caption, other)
+      return
+    }
+    if (node.type !== actual.type || slotShape(node) === NO_SLOTS) return
+    if (slotShape(node) === CHILDREN_ONLY) {
+      this.visit(childNodes(node), childNodes(actual))
+      return
+    }
+    const slots = new Map<string, readonly Node[]>()
+    forEachSlot(actual, (children, step) => { slots.set(step, children) })
+    forEachSlot(node, (children, step) => { this.visit(children, slots.get(step) ?? []) })
+  }
+}
+
+function textLeaves(nodes: readonly Node[], opaque: ReadonlySet<Node>): TextNode[] {
   const leaves: TextNode[] = []
   function collect(node: Node): void {
     if (node.type === 'text') leaves.push(node)
-    else forEachSlot(node, children => children.forEach(collect))
+    else if (opaque.has(node)) {
+      const caption = writtenCaption(node)
+      if (caption) collect(caption)
+    } else forEachSlot(node, children => children.forEach(collect))
   }
   nodes.forEach(collect)
   return leaves
 }
 
 /** Every possible first mark in text, in slot order, even when readback coalesces adjacent nodes. */
-function* textMarks(nodes: readonly Node[]): Generator<[TextNode, number]> {
-  for (const node of textLeaves(nodes)) {
+function* textMarks(nodes: readonly Node[], opaque: ReadonlySet<Node>): Generator<[TextNode, number]> {
+  for (const node of textLeaves(nodes, opaque)) {
     for (const match of node.value.matchAll(REPORTABLE_MARKS)) yield [node, match.index]
   }
 }
@@ -125,9 +168,9 @@ export function collapsedReferenceTexts(group: readonly Node[]): Set<TextNode> {
 }
 
 /** Backslashes alter the positions of these marks without changing their order. */
-function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array): Generator<number> {
+function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, opaque: ReadonlySet<Node>): Generator<number> {
   const labels = source.includes('[') ? collapsedReferenceTexts(tree.children) : undefined
-  for (const text of textLeaves(tree.children)) {
+  for (const text of textLeaves(tree.children, opaque)) {
     // A continuation row has no contiguous source span. Consume its marks on both
     // sides without assigning an offset belonging to the next positioned cell.
     if (text.pos === undefined || labels?.has(text)) {
@@ -144,11 +187,13 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array): 
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
 export function askForText(source: string, tree: DocumentNode, group: readonly Node[], asked: Asked, limit: number): number {
   const { chars, lines } = sourceLines(source)
-  const written = [...writtenMarks(tree, source, chars)]
+  const extensions = new ExtensionSources()
+  if (source.includes(':') || source.includes('```')) extensions.visit(group, tree.children)
+  const written = [...writtenMarks(tree, source, chars, extensions.opaque)]
   const starts = new WriterFindings(source, lines, chars, new Set(written)).collect(tree, asked.size > 0)
   if (starts.size === 0) return 1
   let depth = 1
-  const supplied = textMarks(group)
+  const supplied = textMarks(group, extensions.opaque)
   for (const at of written) {
     const next = supplied.next()
     if (next.done) break

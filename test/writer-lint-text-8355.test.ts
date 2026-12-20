@@ -3,7 +3,7 @@ import { TAG, OPENER, BEFORE_ATTRS } from '../src/write-lint-patterns.ts'
 import { describe, expect, it } from 'vitest'
 import { parseWithLayout } from '../src/api.ts'
 import { CLAUSE_CASES } from '../scripts/corpus.ts'
-import { decodeTree, format, lint, parse, render, write } from '../src/index.ts'
+import { decodeTree, format, lint, parse, render, wikiExtension, write } from '../src/index.ts'
 import { writeTreeWithStats } from '../src/write.ts'
 import { bracketRun } from './support/writer-lint-imports.ts'
 import { checkWriter } from './support/writer-checks.ts'
@@ -277,5 +277,24 @@ describe('C2-W-146 determines rounds from the complete source', () => {
     expect(format(expected)).toBe(expected + '\n')
     expect(render(input)).toBe(render(expected))
     expect(checkWriter(input)).toBeNull()
+  })
+})
+
+describe('C2-W-146 keeps later text aligned after a claimed extension', () => {
+  it.each([':wiki[Page|label]', 'a :wiki[P|x] :wiki[Q|y]', '*:wiki[Page|label]*'])('writes the tag after %s', prefix => {
+    const source = prefix + ' <b>'
+    const options = { extensions: [wikiExtension] }
+    const expected = prefix + ' \\<b>\n'
+    expect(write(parse(source, options))).toBe(expected)
+    expect(format(source, options)).toBe(expected)
+    expect(format(expected, options)).toBe(expected)
+  })
+
+  it('retains the failed upper bound while committing successful prefixes', () => {
+    const tail = ' {k="<i>"} ' + '<b>'.repeat(1533)
+    const source = '<a>'.repeat(205) + tail
+    const result = writeTreeWithStats(parse(source), undefined)
+    expect(result.output.source).toBe('\\<a>'.repeat(205) + tail + '\n')
+    expect(result.stats.parses).toBeLessThan(40)
   })
 })
