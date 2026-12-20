@@ -133,9 +133,9 @@ const MAX_ESCAPE_DIGITS = 6
 const MAX_CODE_POINT = 0x10ffff
 const REPLACEMENT = '\ufffd'
 
-// Most inline leaves need no conversion. Only printable ASCII can skip the HTML validity check.
-const CHECK_TEXT = /[^\x20-\x7e]|[&<>]/
-const CHECK_ATTRIBUTE = /[^\x20-\x7e]|[&<>"']/
+// Most inline leaves need no conversion. C2-H-176 also permits tab, LF, FF and CR in HTML.
+const CHECK_TEXT = /[^\t\n\f\r\x20-\x7e]|[&<>]/
+const CHECK_ATTRIBUTE = /[^\t\n\f\r\x20-\x7e]|[&<>"']/
 
 /** C2-H-176: the width of a source character that HTML cannot carry literally. */
 function invalidSurrogateWidth(text: string, at: number, code: number): number {
@@ -763,8 +763,9 @@ export function snippetCarriers(node: Node | null): string {
 
 /** C2-H-139: the attribute block of an unresolved reference as text, in the fixed order. */
 export function attributeBlockText(node: Node): string {
-  const parts: string[] = []
   const attrs = node.attrs
+  if (attrs === undefined && node.lang === undefined) return ''
+  const parts: string[] = []
   if (attrs?.id !== undefined) parts.push(`#${attrs.id}`)
   for (const name of attrs?.classes ?? []) parts.push(`.${name}`)
   if (node.lang !== undefined) parts.push(`:${node.lang}`)
