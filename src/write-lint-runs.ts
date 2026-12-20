@@ -3,6 +3,7 @@
 import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
 import { TAG_OR_PREFIX, OPENER, BEFORE_ATTRS } from './write-lint-patterns.ts'
 import { bodyStartOf, type Line, markContent, maskLeaf, maskLine, quotedStart, trimEndAt } from './lint-source.ts'
+import { HighlightRounds } from './write-highlight-rounds.ts'
 import { isAttributeLine } from './lines.ts'
 
 const TEXT_BLOCKS: ReadonlySet<Node['type']> = new Set(['paragraph', 'caption', 'heading', 'definition_term', 'line'])
@@ -66,15 +67,31 @@ export class WriterFindings {
       if (leaf.type === 'paragraph' || leaf.type === 'heading' || TABLE.has(leaf.type)) this.collectTags(line)
     }
     for (const run of this.runs) this.inlineMarks(run)
+    this.scheduleRounds(pairs)
+    return this.starts
+  }
+
+  private scheduleRounds(pairs: boolean): void {
     // A concurrent pair can remove an opener's word neighbor, and masking a
     // tag in an attribute line can expose a brace whose round must roll back.
     const batch = !pairs && this.starts.size === 0
     for (const tags of this.tagLines) {
       for (const [index, at] of tags.entries()) this.starts.set(at, index + 1)
     }
+    if (batch && this.source.includes('=<')) this.highlightRounds()
     if (this.openers.size > 0) this.unclosed()
     if (!batch || this.exposesBrace()) this.keepFirstRound()
-    return this.starts
+  }
+
+  private highlightRounds(): void {
+    for (const run of this.runs) {
+      const text = this.source.slice(run.start, run.end)
+      if (!text.includes('=<')) continue
+      const rounds = new HighlightRounds(text, run.start, this.starts)
+      for (const [at, round] of rounds.requests()) {
+        if (this.writable.has(at)) this.starts.set(at, round)
+      }
+    }
   }
 
   private keepFirstRound(): void {

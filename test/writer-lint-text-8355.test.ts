@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { TAG, OPENER, BEFORE_ATTRS } from '../src/write-lint-patterns.ts'
 import { describe, expect, it } from 'vitest'
+import { mermaid } from '../src/extensions/standard/fenced-render.ts'
 import { parseWithLayout } from '../src/api.ts'
 import { CLAUSE_CASES } from '../scripts/corpus.ts'
 import { decodeTree, format, lint, parse, render, wikiExtension, write } from '../src/index.ts'
@@ -322,4 +323,32 @@ describe('C2-W-146 reads text and pair requests together', () => {
     expect(render(source)).toBe(render(expected))
     expect(checkWriter(source)).toBeNull()
   })
+})
+
+describe('C2-W-146 schedules highlight requests after the tag that exposes them', () => {
+  it.each([
+    ['=x=<a>.=<b>.=y=', '\\=x=\\<a>.\\=\\<b>.\\=y='],
+    ['<a> =<b>foo= {k="<i>"} <b>', '\\<a> =\\<b>foo= {k="<i>"} <b>'],
+  ])('preserves intermediate pair decisions for %j', (input, expected) => {
+    expect(format(input)).toBe(expected + '\n')
+    expect(format(expected)).toBe(expected + '\n')
+    expect(checkWriter(input)).toBeNull()
+  })
+
+  it('settles openers sharing a closer without one parse per opener', () => {
+    const input = '=<a> '.repeat(80) + 'x=<b>'
+    const result = writeTreeWithStats(parse(input), undefined)
+    expect(result.output.source).toBe('\\=\\<a> '.repeat(80) + 'x=\\<b>\n')
+    expect(result.stats.parses).toBeLessThan(8)
+    expect(render(input)).toBe(render(result.output.source))
+  })
+})
+
+it('uses the same escaped title with and without a fence extension', () => {
+  const options = { extensions: mermaid().extensions }
+  const input = '```mermaid "**{v}x**"\nx\n```\n'
+  const expected = '```mermaid "\\*\\*{v}x**"\nx\n```\n'
+  expect(format(input, options)).toBe(expected)
+  expect(write(parse(input, options))).toBe(expected)
+  expect(format(expected)).toBe(expected)
 })

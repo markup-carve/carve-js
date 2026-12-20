@@ -119,3 +119,13 @@ export function nextPair(text: string, mark: string, id: string, from: number): 
   }
   return -1
 }
+
+/** One step of nextPair for an equals sign. An invalid closer still consumes the opener. */
+export function highlightStep(text: string, at: number) {
+  if (!eligibleBareHighlight(text, at) || escaped(text, at) || joined(text, '=', true, at)) return undefined
+  return {
+    opens: canOpen(text, '=', true, at),
+    closes: !isBlankAt(text, at - 1),
+    reports: !isEdgeSpaceAt(text, at - 1) && !isWord(text[at + 1]),
+  }
+}

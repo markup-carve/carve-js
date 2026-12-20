@@ -758,7 +758,7 @@ export function finishWriterLint(w: Writer, group: readonly Node[], first: boole
     const { asked, depth } = request
     const saved = saveGroup(w, end)
     addAsked(w, asked)
-    if (tryLintRound(saved, w, group, first, depth)) {
+    if (tryLintRound(saved, w, group, first)) {
       upper = upper > depth ? upper - depth : Infinity
       continue
     }
@@ -779,10 +779,7 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
   return asked.size === 0 ? null : { asked, depth }
 }
 
-function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean, depth: number): boolean {
-  // An escaped angle after = can expose a highlight pair. Include those
-  // requests in the speculative readback. A failure still splits the batch.
-  if (depth > 1 && saved.lines.some(line => line.includes('=<'))) addAsked(w, pairEscapes(group, w.escapes))
+function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean): boolean {
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   if (saved.lines.length === w.lines.length && saved.lines.every((line, i) => line === w.lines[i])) return false

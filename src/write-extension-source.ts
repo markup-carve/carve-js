@@ -1,6 +1,6 @@
 import { CODE_FENCE_MARK, CODE_MIN, COLON_MARK, DIV_FENCE, DIV_MIN } from './write-tables.ts'
 import { type BlockExtensionNode, captionedFence, captionOf, childNodes,
-  type DocumentNode, type Inline, type InlineExtensionNode, type Node } from './ast.ts'
+  type DocumentNode, type Inline, type InlineExtensionNode, type Node, type TextNode } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
 import { isClaimableName } from './ast-validate.ts'
 import { readCore, readCoreWithLayout } from './core-read.ts'
@@ -8,6 +8,9 @@ import { buildSource } from './ast-blocks.ts'
 import { readOpenerInfo } from './opener.ts'
 import { NO_SCOPE, scopeOfText, type SourceScope } from './source-scope.ts'
 import { quoted } from './write-attributes.ts'
+import { pairEscapes } from './write-pairs.ts'
+import { BEFORE_ATTRS } from './write-lint-patterns.ts'
+import { isAttributeLine } from './lines.ts'
 import { longestBareRun } from './write-fences.ts'
 import { writeTree, writeWithLinkKeys, writerHasLoss } from './write.ts'
 import type { ExtensionSource } from './extensions/types.ts'
@@ -39,6 +42,24 @@ export function canSpellSource(source: ExtensionSource, direct: boolean): boolea
   return direct ? !source.title.includes('"') && !source.title.endsWith('\\') : standsInQuotes(source.title)
 }
 
+// A claimed fence stores the decoded title and emits it directly. Use the
+// same positioned text requests as an ordinary code title before quoting.
+function fenceTitle(value: string): string {
+  const ordinary = quoted(value)
+  if (ordinary.length !== value.length + 2) return ordinary
+  const text: TextNode = { type: 'text', value }
+  const pairs = pairEscapes([{ type: 'code_block', value: '', title: [text] }], new Map())
+  const starts = new Set(pairs.get(text))
+  for (const match of value.matchAll(BEFORE_ATTRS)) {
+    const block = match.indices?.groups?.blk
+    if (block && isAttributeLine(value, block[0], block[1])) starts.add(block[0] - 1)
+  }
+  if (starts.size === 0) return ordinary
+  let out = '"'
+  for (let i = 0; i < value.length; i++) out += (starts.has(i) ? '\\' : '') + value[i]
+  return out + '"'
+}
+
 /** C2-X-027: the block source form of `source` without attributes, or null where it has none. */
 export function sourceSpelling(source: ExtensionSource, direct = false): string | null {
   if (!canSpellSource(source, direct)) return null
@@ -48,7 +69,7 @@ export function sourceSpelling(source: ExtensionSource, direct = false): string 
   if (source.form === 'div' && lines.length === 0) lines.push('')
   const run = sourceFence(lines, source.form === 'div')
   // C2-B-120: the title of a div is inline content, recorded as it stands between the quotes; a fence title is text.
-  const title = source.title === undefined ? '' : ` ${source.form === 'div' ? `"${source.title}"` : quoted(source.title)}`
+  const title = source.title === undefined ? '' : ` ${source.form === 'div' ? `"${source.title}"` : fenceTitle(source.title)}`
   const label = source.groupLabel === undefined ? '' : ` [${source.groupLabel}]`
   const opener = source.form === 'div' ? `${run} ${source.name}${title}${label}` : `${run}${source.name}${title}${label}`
   return [opener, ...lines, run].join('\n') + '\n'
