@@ -756,9 +756,10 @@ export function finishWriterLint(w: Writer, group: readonly Node[], first: boole
     const { asked, depth } = request
     const saved = saveGroup(w, end)
     addAsked(w, asked)
-    resetLines(w)
-    writeBlocks(w, group, '', 0, false)
-    if (changedAndReadsBack(saved, w, group, first)) continue
+    if (tryLintRound(saved, w, group, first, depth)) {
+      limit = Infinity
+      continue
+    }
     restoreGroup(w, saved)
     // A failed batch need not invalidate its first round. Retry shorter
     // prefixes until the committed part is known or the first round fails.
@@ -777,7 +778,12 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, round: num
   return asked.size === 0 ? null : { asked, depth }
 }
 
-function changedAndReadsBack(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean): boolean {
+function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean, depth: number): boolean {
+  // A backslash between = and < can expose a highlight pair. Split the
+  // batch only if the new spelling actually produces another pair request.
+  if (depth > 1 && saved.lines.some(line => line.includes('=<')) && pairEscapes(group, w.escapes).size > 0) return false
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
   if (saved.lines.length === w.lines.length && saved.lines.every((line, i) => line === w.lines[i])) return false
   return readsBack(w, group, first)
 }

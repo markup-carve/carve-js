@@ -16,6 +16,24 @@ interface Run {
   paragraph: boolean
 }
 
+// The strict line lookup skips the following line when a soft break ends
+// exactly at its start. Keep its blockers separate from the lines beyond.
+class DelimiterTail {
+  private line = -1
+  private through = 0
+  private beyond = 0
+
+  add(start: number, end: number | undefined): number {
+    const round = end === undefined ? Infinity : 1 + (end === this.line ? this.beyond : this.through)
+    if (this.line !== start) {
+      this.beyond = this.through
+      this.line = start
+    }
+    this.through = Math.max(this.through, round)
+    return round
+  }
+}
+
 export class WriterFindings {
   readonly source: string
   readonly lines: Line[]
@@ -25,7 +43,6 @@ export class WriterFindings {
   private readonly leaves: Node[] = []
   private readonly runs: Run[] = []
   private readonly starts = new Map<number, number>()
-  private readonly depth = new Map<string, number>()
   private readonly openers = new Map<number, number>()
   private readonly tagLines: number[][] = []
   private readonly attributeLines = new Map<number, string>()
@@ -52,22 +69,16 @@ export class WriterFindings {
     // A concurrent pair can remove an opener's word neighbor, and masking a
     // tag in an attribute line can expose a brace whose round must roll back.
     const batch = !pairs && this.starts.size === 0
-    this.addChains(batch)
-    if (batch && this.exposesBrace()) {
-      this.starts.clear()
-      this.addChains(false)
+    for (const tags of this.tagLines) {
+      for (const [index, at] of tags.entries()) this.starts.set(at, index + 1)
     }
+    if (this.openers.size > 0) this.unclosed()
+    if (!batch || this.exposesBrace()) this.keepFirstRound()
     return this.starts
   }
 
-  private addChains(batch: boolean): void {
-    for (const tags of this.tagLines) {
-      for (const [index, at] of tags.entries()) {
-        this.starts.set(at, index + 1)
-        if (!batch) break
-      }
-    }
-    if (this.openers.size > 0) this.unclosed(batch)
+  private keepFirstRound(): void {
+    for (const [at, round] of this.starts) if (round > 1) this.starts.delete(at)
   }
 
   // C2-W-107 masks only the escaped punctuation. Check the actual requests:
@@ -205,34 +216,27 @@ export class WriterFindings {
   // Each unclosed mark must be last in its own raw run and in the masked rest of
   // its paragraph. Escaping a later run exposes the preceding one. Batch the chain
   // into one readback, stopping at a mark that cannot itself be escaped.
-  private unclosed(batch: boolean): void {
-    const blocked = new Map<string, number>()
+  private unclosed(): void {
+    let star = new DelimiterTail()
+    let slash = new DelimiterTail()
     for (let i = this.lines.length - 1; i >= 0; i--) {
       if (this.leaves[i] !== this.leaves[i + 1]) {
-        blocked.clear()
-        this.depth.clear()
+        star = new DelimiterTail()
+        slash = new DelimiterTail()
       }
       const line = this.lines[i]
-      if (line !== undefined) this.checkTail(line, blocked, batch)
+      if (line !== undefined) this.checkTail(line, star, slash)
     }
   }
 
-  private checkTail(line: Line, blocked: Map<string, number>, batch: boolean): void {
+  private checkTail(line: Line, star: DelimiterTail, slash: DelimiterTail): void {
     for (let j = line.text.length - 1; j >= 0; j--) {
       const mark = line.text[j]
       if (mark !== '*' && mark !== '/') continue
       const at = line.start + j
-      const end = this.openers.get(at)
-      const later = blocked.get(mark)
-      // The line lookup is strictly after the run. A trailing soft break
-      // can end the run exactly at the start of the next physical line.
-      const eligible = end !== undefined && (later === undefined || later === end) && this.writable.has(at)
-      if (eligible) {
-        const round = (this.depth.get(mark) ?? 0) + 1
-        this.starts.set(at, round)
-        this.depth.set(mark, round)
-      }
-      if (later === undefined && !(batch && eligible)) blocked.set(mark, line.start)
+      const tail = mark === '*' ? star : slash
+      const round = tail.add(line.start, this.writable.has(at) ? this.openers.get(at) : undefined)
+      if (round !== Infinity) this.starts.set(at, round)
     }
   }
 }

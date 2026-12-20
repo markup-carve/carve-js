@@ -28,6 +28,15 @@ function possibleText(source: string): boolean {
   })
 }
 
+// Frame pipes and strong delimiters in an ordinary cell cannot start a
+// paragraph warning. Tags, attributes, nested content and captions still can.
+function onlyCellText(group: readonly Node[], source: string): boolean {
+  const table = group[0]
+  if (group.length !== 1 || table?.type !== 'table' || table.caption !== undefined || /[<{\[]/.test(source)) return false
+  return table.children.every(section => section.type === 'comment' || section.children.every(row =>
+    row.type === 'comment' || row.children.every(cell => cell.children.every(block => block.type === 'cell_paragraph'))))
+}
+
 export function lintCandidates(source: string, group: readonly Node[], escapes: Writer['escapes']) {
   // A sole table's unescaped |= head mark is syntax, not a text pair opener.
   const table = group.length === 1 && group[0]?.type === 'table'
@@ -35,12 +44,13 @@ export function lintCandidates(source: string, group: readonly Node[], escapes: 
   return {
     pairs: pairMark && group.some(hasMarksBelow),
     caret: source.includes(NOTE_PREFIX),
-    text: possibleText(source) && group.some(node => unescapedMark(node, escapes)),
+    text: !onlyCellText(group, source) && possibleText(source) && group.some(node => unescapedMark(node, escapes)),
   }
 }
 
 function possibleValue(value: string): boolean {
-  if (value.includes('<') || value.includes('|')) return true
+  // A symbol or formatted child can supply the rest of a fence run.
+  if (value.includes('<') || value.includes('|') || value.endsWith(':') || value.endsWith('~')) return true
   if (!value.includes('*') && !value.includes('/') && !value.includes('{') &&
     !value.includes('~~~') && !value.includes(':::')) return false
   return TEXT_MARK.test(value)

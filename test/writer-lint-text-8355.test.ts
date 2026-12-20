@@ -258,3 +258,24 @@ describe('C2-W-146 applies successful prefixes and visits all title and caption 
     expect(checkWriter(source)).toBeNull()
   })
 })
+
+describe('C2-W-146 determines rounds from the complete source', () => {
+  it('batches adjacent equals signs when there is no highlight opener', () => {
+    const source = 'x=<i> '.repeat(80).trim()
+    const result = writeTreeWithStats(parse(source), undefined)
+    expect(result.output.source).toBe(source.replaceAll('<', '\\<') + '\n')
+    expect(result.stats.parses).toBeLessThan(8)
+  })
+
+  it.each([
+    [':::+1:', '\\:::+1:'],
+    ['x {k="=test"} x=<a> <b>', 'x {k="=test"} x=\\<a> <b>'],
+    ['*a\n[y](u) *x <b> {k="<i>"}', '\\*a\n[y](u) \\*x \\<b> {k="<i>"}'],
+  ])('preserves simultaneous warnings and dependencies in %j', (input, expected) => {
+    expect(format(input)).toBe(expected + '\n')
+    expect(write(parse(input))).toBe(expected + '\n')
+    expect(format(expected)).toBe(expected + '\n')
+    expect(render(input)).toBe(render(expected))
+    expect(checkWriter(input)).toBeNull()
+  })
+})
