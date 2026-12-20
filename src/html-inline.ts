@@ -119,7 +119,8 @@ class InlineSequence {
   /** Stay in the current list until a writer actually needs another slot. */
   private writeList(r: Render, list: InlineList): void {
     const { nodes, lead, nested } = list
-    while (list.at < nodes.length) {
+    // Match render's completion check even for malformed slots from an extension (C2-X-050).
+    while (list.at !== nodes.length) {
       const at = list.at++
       const node = nodes[at]!
       if (node.type === 'text') {
@@ -359,7 +360,7 @@ function* profileLink(node: LinkNode, r: Render): ParentWriter {
   return yield* linkHtml(node, r)
 }
 
-function* linkHtml(node: LinkNode, r: Render): ParentWriter {
+export function* linkHtml(node: LinkNode, r: Render): ParentWriter {
   const key = node.key
   const href = node.href
   const definition = definitionFor(r, node, key)

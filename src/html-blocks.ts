@@ -213,7 +213,7 @@ function* div(r: Render, node: DivNode | DirectiveNode, level: number): BlockWri
   line(r, level, `<div${attrs === '' && r.settings.roundtrip ? ' data-carve-div' : attrs}>`)
   const before = r.count
   if (node.title !== undefined || node.groupLabel !== undefined) yield* writeTitle(r, node, level + 1, null)
-  if (node.children.length > 0) yield* contentBlocks(r, node.children, level + 1)
+  yield* contentBlocks(r, node.children, level + 1)
   if (r.count === before) rawLine(r, '')
   line(r, level, '</div>')
 }
