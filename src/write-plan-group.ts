@@ -278,7 +278,8 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
     } finally {
       w.verbatimRefs = true
     }
-    takeVerbatimReferences(w, run, document.children.slice(from, end), first, references, run.stats.planned > planned)
+    takeVerbatimReferences(w, run, document.children.slice(from, end), first && !w.blankFirst, references,
+      run.stats.planned > planned)
   }
   if (w.losses.entries.length > mark.entries && (w.facts !== null || w.authored !== null)) {
     const settled = document.children.slice(from, end)
@@ -692,7 +693,8 @@ function writeParagraph(w: Writer, paragraph: Node): string[] {
 
 function paragraphReads(w: Writer, paragraphs: ReferenceParagraphs, paragraph: Node): boolean {
   const tree = paragraphTree(w, paragraphs, paragraph)
-  return sameLines(writeParagraph(w, paragraph), tree) || readsBack(w, [paragraph], true)
+  // The full group checks line-one restrictions. An isolated paragraph cannot assume that position.
+  return sameLines(writeParagraph(w, paragraph), tree) || readsBack(w, [paragraph], false)
 }
 
 function paragraphTree(w: Writer, paragraphs: ReferenceParagraphs, paragraph: Node): string[] {
