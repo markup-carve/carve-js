@@ -200,7 +200,8 @@ function scheduledPairs(asked: Asked, source: string): Set<string> | null {
       pairs.add(doubled ? '~~' : mark)
     }
   }
-  if (pairs.has('~~') && pairs.has('~')) return null
+  // A double tilde can consume a single opener as a closer until it is escaped.
+  if (pairs.has('~~')) pairs.add('~')
   return pairs
 }
 

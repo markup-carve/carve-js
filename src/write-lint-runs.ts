@@ -7,6 +7,7 @@ import { inQuotedBrace } from './write-quoted-brace.ts'
 import { BarePairRounds } from './write-bare-pair-rounds.ts'
 import { isAttributeLine } from './lines.ts'
 
+const ATTRIBUTE_PREFIX = /^\{[.#_A-Za-z]/
 const TEXT_BLOCKS: ReadonlySet<Node['type']> = new Set(['paragraph', 'caption', 'heading', 'definition_term', 'line'])
 const TABLE: ReadonlySet<Node['type']> = new Set(['table_cell', 'table_row'])
 
@@ -85,11 +86,18 @@ export class WriterFindings {
       for (const [index, at] of tags.entries()) this.starts.set(at, index + 1)
     }
     if (batch) {
-      for (const mark of pairs) this.pairRounds(mark)
+      this.schedulePairs(pairs)
     } else if (tagsOnly && this.source.includes('=<')) this.pairRounds('=')
     if (this.openers.size > 0) this.unclosed()
     if (batch) this.exposedBraces()
     else if (!tagsOnly) this.keepFirstRound()
+  }
+
+  private schedulePairs(pairs: ReadonlySet<string>): void {
+    // Escaping a double opener removes both of its marks from the single
+    // scan on the next round. Single openers cannot be part of a double.
+    if (pairs.has('~~')) this.pairRounds('~~')
+    for (const mark of pairs) if (mark !== '~~') this.pairRounds(mark)
   }
 
   // Check later rounds too, on the full run across adjacent text nodes.
@@ -101,10 +109,8 @@ export class WriterFindings {
     return this.runs.some(run => {
       const text = this.source.slice(run.start, run.end)
       if (pairs.has('_') && /[*\/]_/.test(text)) return true
-      if (!text.includes('~~')) return false
-      if (pairs.has('~')) return true
-      if (!pairs.has('~~')) return false
-      return /(?:^|[^~])~(?!~)/.test(text) || (protectedTildes && text.includes('~~~'))
+      if (!text.includes('~~~')) return false
+      return protectedTildes || /(?:^|[^~])~(?!~)/.test(text)
     })
   }
 
@@ -140,7 +146,10 @@ export class WriterFindings {
         if (!inQuotedBrace(candidate, offset, cursor)) first = Math.min(first, round)
         return '\\\0'
       })
-      if (first !== Infinity && !isAttributeLine(masked, 0, masked.length)) this.starts.set(start, first + 1)
+      // The first underscore can itself be the initial escape. In that
+      // spelling the brace no longer starts a reportable attribute fragment.
+      if (first === Infinity || this.starts.get(start + 1) === first) continue
+      if (!isAttributeLine(masked, 0, masked.length)) this.starts.set(start, first + 1)
     }
   }
 
@@ -200,7 +209,7 @@ export class WriterFindings {
 
   private blockStart(candidate: string, start: number, first: boolean): void {
     if (first && /^(?:~~~|:{3,}\S)/.test(candidate)) this.starts.set(start, 1)
-    if (!/^\{[.#_A-Za-z]/.test(candidate)) return
+    if (!ATTRIBUTE_PREFIX.test(candidate)) return
     if (!isAttributeLine(candidate, 0, candidate.length)) {
       this.starts.set(start, 1)
       return

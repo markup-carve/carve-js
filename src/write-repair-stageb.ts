@@ -774,7 +774,7 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
   round: number, limit: number) {
   const { pairs, caret, text, exposed } = checks
   const asked = pairs ? pairEscapes(group, w.escapes) : new Map<TextNode, number[]>()
-  if (caret && round === 0) addMissingCaretEscapes(w, group, asked)
+  if (caret) addMissingCaretEscapes(w, group, asked)
   const depth = text || (round > 0 && exposed) ? askForWrittenText(w, group, first, asked, limit) : 1
   return asked.size === 0 ? null : { asked, depth }
 }

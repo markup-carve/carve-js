@@ -500,3 +500,30 @@ it('settles completed pairs before an overlapping tilde run without starving oth
   expect(format(expected)).toBe(expected)
   expect(checkWriter(input)).toBeNull()
 })
+
+it.each([
+  ['^ test <b> {k="<i>"}', '\\^ test \\<b> {k="<i>"}'],
+  ['<b>\n{_=a_}', '\\<b>\n{\\_=a_}'],
+  ['> <b>\n> {_=a_}', '> \\<b>\n> {\\_=a_}'],
+])('recomputes the first reported marks on each surviving spelling of %j', (input, expected) => {
+  expect(format(input)).toBe(expected + '\n')
+  expect(write(parse(input))).toBe(expected + '\n')
+  expect(format(expected)).toBe(expected + '\n')
+  expect(render(input)).toBe(render(expected))
+  expect(checkWriter(input)).toBeNull()
+})
+
+it.each([
+  ['~a '.repeat(65) + 'end~ ~~a~~ ' + '<i>'.repeat(65) + '\n{k=x}',
+    '\\~a '.repeat(65) + 'end~ \\~\\~a~~ ' + '\\<i>'.repeat(65) + '\n{k=x}'],
+  ['~~a '.repeat(64) + 'end~~ x ~ ' + '[x](u) *b '.repeat(65).trim(),
+    '\\~\\~a '.repeat(64) + 'end~~ x ~ ' + '[x](u) \\*b '.repeat(65).trim()],
+])('settles mixed tilde pairs and independent requests in bounded parses, case %#', (input, expected) => {
+  const result = writeTreeWithStats(parse(input), undefined)
+  expect(result.output.source).toBe(expected + '\n')
+  expect(result.stats.parses).toBeLessThan(12)
+  expect(format(input)).toBe(expected + '\n')
+  expect(format(expected)).toBe(expected + '\n')
+  expect(render(input)).toBe(render(expected))
+  expect(checkWriter(input)).toBeNull()
+})

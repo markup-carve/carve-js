@@ -31,35 +31,44 @@ interface Delimiter {
 
 export class BarePairRounds {
   private readonly signs: Delimiter[] = []
-  private readonly arrivals = new Map<number, number[]>()
+  private readonly eventsByRound = new Map<number, number[]>()
   private readonly levels: Transition[][] = Array.from({ length: LEVELS + 1 }, () => [])
   private readonly matches: number[] = []
 
   private readonly mark: string
 
   constructor(mark: string, text: string, run: { start: number, before: string, after: string },
-    tags: ReadonlyMap<number, number>) {
+    starts: ReadonlyMap<number, number>) {
     this.mark = mark
     // Replacing the angle by a backslash gives the future neighbor without
     // shifting any offsets. A still-bare angle blocks the sign until it changes.
     const masked = mark !== '=' ? text : run.before + text.replaceAll('=<', '=\\') + run.after
     const shift = mark === '=' ? run.before.length : 0
     for (let i = text.indexOf(mark); i >= 0; i = text.indexOf(mark, i + mark.length)) {
-      const after = mark === '=' && text[i + 1] === '<' ? tags.get(run.start + i + 1) : 0
-      if (after !== undefined) this.schedule(masked, shift + i, run.start + i, after + 1)
+      const after = mark === '=' && text[i + 1] === '<' ? starts.get(run.start + i + 1) : 0
+      if (after === undefined) continue
+      const at = run.start + i
+      this.schedule(masked, shift + i, at, after + 1, mark === '~' ? starts.get(at) : undefined)
     }
   }
 
-  private schedule(text: string, index: number, at: number, round: number): void {
+  private schedule(text: string, index: number, at: number, round: number, removed?: number): void {
     const role = barePairStep(text, index, this.mark)
     if (!role) return
     const slot = this.signs.length
     const close = role.reports ? REPORT : EMPTY
     const missed = this.mark === '~~' ? INVALID : EMPTY
     this.signs.push({ at, step: [role.opens ? slot : missed, role.closes ? close : KEEP, role.closes ? EMPTY : INVALID] })
-    const arriving = this.arrivals.get(round)
+    this.event(round, slot)
+    // An escaped double tilde stops being a possible single closer only
+    // after the round that requested it. Encode removal as a negative slot.
+    if (removed !== undefined) this.event(removed + 1, -slot - 1)
+  }
+
+  private event(round: number, slot: number): void {
+    const arriving = this.eventsByRound.get(round)
     if (arriving) arriving.push(slot)
-    else this.arrivals.set(round, [slot])
+    else this.eventsByRound.set(round, [slot])
   }
 
   private update(slot: number, step: Transition): void {
@@ -95,7 +104,7 @@ export class BarePairRounds {
   // Sort distinct arrival rounds in four byte passes, including nested
   // tag chains whose innermost angle is exposed first.
   private events(): number[] {
-    let order = [...this.arrivals.keys()]
+    let order = [...this.eventsByRound.keys()]
     if (order.length < 2) return order
     for (let shift = 0; shift < 32; shift += 8) {
       const buckets: number[][] = []
@@ -113,7 +122,10 @@ export class BarePairRounds {
     while (next < events.length || this.matches.length > 0) {
       round = this.matches.length > 0 ? round + 1 : events[next] ?? round + 1
       if (round === events[next]) next++
-      for (const slot of this.arrivals.get(round) ?? []) this.update(slot, this.signs[slot]?.step ?? INACTIVE)
+      for (const slot of this.eventsByRound.get(round) ?? []) {
+        if (slot < 0) this.update(-slot - 1, INACTIVE)
+        else this.update(slot, this.signs[slot]?.step ?? INACTIVE)
+      }
       this.matches.length = 0
       this.visit(LEVELS, 0, EMPTY)
       yield* this.takeMatches(round)
