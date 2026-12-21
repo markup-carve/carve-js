@@ -509,6 +509,17 @@ describe('tooling.md', () => {
     expect(report.files[0]?.diagnostics[0]?.line).toBe(1)
   })
 
+  it('C2-T-021, C2-T-024: lint --json counts the include failures past the cap', () => {
+    const suppressed = (count: number) => {
+      const report = JSON.parse(cli(['lint', '--json', '--no-includes'], '{{ e.crv }}\n\n'.repeat(count)).stdout) as {
+        files: { diagnostics: unknown[], suppressed: number }[]
+      }
+      return [report.files[0]?.diagnostics.length, report.files[0]?.suppressed]
+    }
+    expect(suppressed(101)).toEqual([100, 1])
+    expect(suppressed(100)).toEqual([100, 0])
+  })
+
   it('C2-T-017: a failure of status 1 ends its file and the run goes on; the highest status wins', () => {
     const dir = temp()
     const good = join(dir, 'good.crv')

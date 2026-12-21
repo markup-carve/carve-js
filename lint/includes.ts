@@ -8,6 +8,7 @@ import { fileLines, type LineRange, lineRange, regionRange } from '../src/includ
 import { CarveOptionError } from '../src/options.ts'
 import { unitBytes, utf8Length } from '../src/positions.ts'
 import { usedNames } from './snippets.ts'
+import { type LintResult } from './types.ts'
 import { holdsSnippetUse, snippetRegistry } from '../src/snippet-expand.ts'
 
 /** The text the resolver returned for each id, as the expansion read it. */
@@ -17,7 +18,7 @@ function recording(config: IncludeSettings, texts: Map<string, string>): Include
     if ('text' in answer) texts.set(answer.id, typeof answer.text === 'string' ? answer.text : new TextDecoder().decode(answer.text))
     return answer
   }
-  const out: IncludeConfig = { resolver, depth: config.depth, bytes: config.bytes }
+  const out: IncludeConfig = { resolver, depth: config.depth, bytes: config.bytes, maxDiagnostics: config.maxDiagnostics }
   if (config.file !== undefined) out.file = config.file
   return out
 }
@@ -363,12 +364,13 @@ function walk(visit: Visit, node: Node, path: string, file: string | undefined,
 }
 
 /** C2-N-085: the findings in the included files of `source`, after an expansion with the caller's resolver. */
-export function lintIncludes(source: string, value: unknown, own: Diagnostic[], lintFile: (source: string) => Diagnostic[],
-  lintPayload: Visit['lintPayload'], expands = true): Diagnostic[] {
+export function lintIncludes(source: string, value: unknown, root: LintResult, lintFile: (source: string) => Diagnostic[],
+  lintPayload: Visit['lintPayload'], expands = true): LintResult {
+  const own = root.diagnostics
   const config = includeSettings(value, (reason) => new CarveOptionError('includes', reason))
-  if (config === null) return own
+  if (config === null) return root
   // A source without includes expands to its own tree: nothing is added, and only a reference finding can be dropped.
-  if (!expands && !own.some((entry) => RECONCILED.has(entry.code))) return own
+  if (!expands && !own.some((entry) => RECONCILED.has(entry.code))) return root
   const texts = new Map<string, string>()
   const expanded = parseWithDiagnostics(source, { includes: recording(config, texts) })
   const references = referenceFindings(expanded.tree)
@@ -387,5 +389,8 @@ export function lintIncludes(source: string, value: unknown, own: Diagnostic[], 
   const found = new Set([...own, ...visit.out].map(findingKey))
   const crossFile = expanded.diagnostics.filter((entry) => entry.channel === 'parse' &&
     !found.has(findingKey(entry)) && !expansion.includes(entry) && inLintedPart(visit, entry))
-  return [...own.filter((entry) => reconciled(entry, references)), ...expansion, ...crossFile, ...visit.out]
+  return {
+    diagnostics: [...own.filter((entry) => reconciled(entry, references)), ...expansion, ...crossFile, ...visit.out],
+    suppressedDiagnostics: expanded.suppressedDiagnostics,
+  }
 }

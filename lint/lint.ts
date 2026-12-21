@@ -15,7 +15,7 @@ import { LINE_RULES } from './spelling.ts'
 import { finishStructure, NODE_RULES } from './structure.ts'
 import { findingKey, lintIncludes } from './includes.ts'
 import { markNodeLines, sourceLines } from './source.ts'
-import { type Line, type LintContext, type LintOptions, type Rule } from './types.ts'
+import { type Line, type LintContext, type LintOptions, type LintResult, type Rule } from './types.ts'
 import { DATA_RULE_IDS, runDataRules, startDataWalk } from './data-rules.ts'
 import { DATA_RULES } from './data-tables.ts'
 import { RULE_SCOPES } from './rule-scopes.ts'
@@ -412,13 +412,18 @@ function filterControls(context: LintContext, controls: Control[][]): Diagnostic
  * includes are linted too, each finding of one with its `file` and a range in that file.
  */
 export function lint(source: string | PreparedLint, options?: LintOptions): Diagnostic[] {
+  return lintWithDiagnostics(source, options).diagnostics
+}
+
+/** C2-T-024: the findings of `lint`, with the number of include failures the cap held back. */
+export function lintWithDiagnostics(source: string | PreparedLint, options?: LintOptions): LintResult {
   if (typeof source !== 'string') {
     if (options !== undefined) throw new CarveOptionError('lint', 'options belong to prepareLint')
     return lintPrepared(source)
   }
   options ??= {}
   validateOptions(options)
-  const facts: SourceFacts = { includes: true }
+  const facts: SourceFacts = { includes: true, suppressedDiagnostics: 0 }
   const own = lintSource(source, options, facts)
   return lintWithIncludes(source, options, facts, own)
 }
@@ -432,13 +437,14 @@ export interface PreparedLint {
 
 type LintParse = ReturnType<typeof parseWithLayoutForLint>
 type PreparedState = { source: string, options: LintOptions, parsed: LintParse, cached?: never, layout?: never }
-  | { source: string, options: LintOptions, cached: Diagnostic[], layout: SourceLayout, parsed?: never }
+  | { source: string, options: LintOptions, cached: LintResult, layout: SourceLayout, parsed?: never }
 const preparedLint = new WeakMap<object, PreparedState>()
 
 export function reusedPreparedLint(source: string, options: LintOptions, document: DocumentNode,
   layout: SourceLayout, diagnostics: Diagnostic[], findings: Diagnostic[], suppressedDiagnostics: number): PreparedLint {
   const handle = { document, diagnostics, suppressedDiagnostics }
-  preparedLint.set(handle, { source, options: { ...options }, layout, cached: findings.map(copyDiagnostic) })
+  preparedLint.set(handle, { source, options: { ...options }, layout, 
+    cached: { diagnostics: findings.map(copyDiagnostic), suppressedDiagnostics } })
   return handle
 }
 
@@ -459,7 +465,7 @@ export function prepareLint(source: string, options: LintOptions = {}): Prepared
   return handle
 }
 
-function lintPrepared(input: object): Diagnostic[] {
+function lintPrepared(input: object): LintResult {
   return lintPreparedWithReuse(input)
 }
 
@@ -470,24 +476,27 @@ export interface LintReuse {
 }
 
 /** Internal session hook: the public lint and prepared-handle contracts stay unchanged. */
-export function lintPreparedWithReuse(input: object, reuse?: LintReuse): Diagnostic[] {
+export function lintPreparedWithReuse(input: object, reuse?: LintReuse): LintResult {
   const prepared = preparedLint.get(input)
   if (prepared === undefined) throw new CarveOptionError('lint', 'not a prepared lint handle')
-  if (prepared.cached !== undefined) return prepared.cached.map(copyDiagnostic)
+  if (prepared.cached !== undefined) {
+    return { ...prepared.cached, diagnostics: prepared.cached.diagnostics.map(copyDiagnostic) }
+  }
   const { source, options, parsed } = prepared
-  const facts: SourceFacts = { includes: true }
+  const facts: SourceFacts = { includes: true, suppressedDiagnostics: 0 }
   const own = lintSource(source, options, facts, parsed, reuse)
   return lintWithIncludes(source, options, facts, own)
 }
 
-function lintWithIncludes(source: string, options: LintOptions, facts: SourceFacts, own: Diagnostic[]): Diagnostic[] {
-  if (options.includes === undefined) return uniqueFindings(own)
+function lintWithIncludes(source: string, options: LintOptions, facts: SourceFacts, own: Diagnostic[]): LintResult {
+  const { suppressedDiagnostics } = facts
+  if (options.includes === undefined) return { diagnostics: uniqueFindings(own), suppressedDiagnostics }
   const rest: LintOptions = { ...options }
   // With extensions the expansion, which parses without them, may read another tree.
   const expands = facts.includes || options.extensions !== undefined
-  const all = lintIncludes(source, options.includes, own, (text) => lintSource(text, rest),
+  const all = lintIncludes(source, options.includes, { diagnostics: own, suppressedDiagnostics }, (text) => lintSource(text, rest),
     (text, node, path) => lintPayload(text, node, path, rest), expands)
-  return sourceOrder(uniqueFindings(all))
+  return { ...all, diagnostics: sourceOrder(uniqueFindings(all.diagnostics)) }
 }
 
 // The slots or children of a claimed extension node and its fallback are two views of one source (C2-X-032), so the
@@ -534,12 +543,15 @@ export function lintPayload(text: string, node: Node, path: string, options: Lin
   return context.diagnostics
 }
 
-interface SourceFacts { includes: boolean }
+interface SourceFacts { includes: boolean, suppressedDiagnostics: number }
 
 function lintSource(source: string, options: LintOptions, facts?: SourceFacts, prepared?: LintParse,
   reuse?: LintReuse): Diagnostic[] {
   const parsed = prepared ?? parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options))
-  if (facts !== undefined) facts.includes = parsed.includes
+  if (facts !== undefined) {
+    facts.includes = parsed.includes
+    facts.suppressedDiagnostics = parsed.suppressedDiagnostics
+  }
   if (options.upgrade !== true && declaresBelow02(parsed.tree)) options = { ...options, upgrade: true }
   const context = createContext(source, options, new Map(parsed.layout.nodes.map((entry) => [entry.path, entry])))
   context.resolved = parsed.resolved
@@ -632,4 +644,4 @@ export const IMPLEMENTED_RULES: readonly Rule[] = [
   ...(Object.keys(CATALOG) as RuleId[]).filter((id) => 'status' in CATALOG[id] && CATALOG[id].status === 'void')
     .map((id): Rule => ({ id })),
 ]
-export type { LintOptions } from './types.ts'
+export type { LintOptions, LintResult } from './types.ts'

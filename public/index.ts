@@ -159,7 +159,7 @@ export {
   type IncludeAnswer, type IncludeConfig, type IncludeError, type IncludeRequest, type IncludeResolver,
 } from '../src/include-settings.ts'
 export { type IncludeDependency, type IncludeDependencyOptions } from '../src/include-dependencies.ts'
-export { lint, prepareLint, type LintOptions, type PreparedLint } from '../lint/lint.ts'
+export { lint, lintWithDiagnostics, prepareLint, type LintOptions, type LintResult, type PreparedLint } from '../lint/lint.ts'
 export { createIncrementalLintSession, type IncrementalLintResult, type IncrementalLintSession } from '../lint/incremental.ts'
 export { type FixResult } from '../lint/fix.ts'
 export { type RuleId } from '../lint/catalog.ts'
