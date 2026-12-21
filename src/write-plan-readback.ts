@@ -1,5 +1,5 @@
 // Compare planned source with readback and retain authored choices.
-import { treesEqual } from './ast-json.ts'
+import { treeKey, treesEqual } from './ast-json.ts'
 import {
   captionedFence, childNodes, type DocumentNode, forEachSlot, type Inline, inlineTitleOf, isInlineParent, isRecord,
   type Node, type TextNode,
@@ -152,6 +152,12 @@ export function matchingSlotHosts(w: WriterEquality, group: readonly Node[], par
   return hosts
 }
 
+// A single slash or star can be an unclosed emphasis opener whose test depends on later lines.
+function localMark(node: TextNode, at: number): boolean {
+  const mark = node.value[at]
+  return mark !== '/' && (mark !== '*' || node.value[at - 1] === '*' || node.value[at + 1] === '*')
+}
+
 /** Read the actual escape choices of the verified spelling. Continued cells keep their fragment-aware scan. */
 class RecoveredSpelling {
   readonly source: string
@@ -183,36 +189,43 @@ class RecoveredSpelling {
     return pairEscapes(this.group, actual)
   }
 
-  /** The writer restores a wrapped block as a unit, including its line context (C2-W-088, CC-2323).
-   * Only a contiguous slot's direct text can take insertions. Nested inline syntax stays verbatim. */
+  /** A wrapped block keeps its cross-line emphasis decisions (C2-W-088, CC-2323). Direct text
+   * on each physical line can still take independent pair and tag escapes. */
   private directRequests(w: Writer, asked: Asked): Map<TextNode, Set<number>> {
     const requested = new Map<TextNode, Set<number>>()
     for (const [leaf, content] of w.authoredLeaves) {
-      if (content.includes('\n')) continue
+      const wrapped = content.includes('\n')
       for (const node of inlineTitleOf(leaf) ?? childNodes(leaf)) {
         if (node.type !== 'text') continue
         const offsets = asked.get(node)
-        if (offsets) requested.set(node, new Set(offsets))
+        if (!offsets) continue
+        requested.set(node, new Set(wrapped ? offsets.filter(at => localMark(node, at)) : offsets))
       }
     }
     return requested
   }
 
   apply(w: Writer, asked: Asked): void {
-    const requested = this.directRequests(w, asked)
+    const whole = w.authoredLeaves.size === 0
+    const requested = whole ? new Map([...asked].map(([node, at]) => [node, new Set(at)])) : this.directRequests(w, asked)
     if (requested.size === 0) return
     const insertions = new Set<number>()
     for (const [node, offset, at] of recoveredMarks(this.group, this.tree, this.source, this.chars)) {
       if (requested.get(node)?.has(offset) && !escaped(this.source, at)) insertions.add(at)
     }
     if (insertions.size === 0) return
-    const hosts = matchingSlotHosts(w, this.group, this.tree.children)
     const bytes = new TextEncoder().encode(this.source)
     const spell = (start: number, end: number): string => {
       const from = this.chars[start]!
       return this.source.slice(from, this.chars[end]).replace(RECOVERED_MARKS,
         (mark: string, offset: number) => insertions.has(from + offset) ? '\\' + mark : mark)
     }
+    if (whole) {
+      const start = this.source.length - w.lines.join('\n').length - 1
+      w.lines = spell(start, bytes.length - 1).split('\n')
+      return
+    }
+    const hosts = matchingSlotHosts(w, this.group, this.tree.children)
     for (const leaf of w.authoredLeaves.keys()) {
       const host = hosts.get(leaf)
       if (!host) continue
@@ -223,16 +236,44 @@ class RecoveredSpelling {
 }
 
 export function writtenPairRequests(w: Writer, group: readonly Node[], first: boolean): Asked {
-  return w.authoredLeaves.size === 0 ? pairEscapes(group, w.escapes) : new RecoveredSpelling(w, group, first).requests(w)
+  return w.trialSpellings === null ? pairEscapes(group, w.escapes) : new RecoveredSpelling(w, group, first).requests(w)
 }
 
-export function applyRecoveredEscapes(w: Writer, group: readonly Node[], first: boolean, asked: Asked): void {
-  if (w.authoredLeaves.size > 0) new RecoveredSpelling(w, group, first).apply(w, asked)
+/** Only a whole-group fallback has no leaf choices from which to regenerate its verified source. */
+export function applyRecoveredEscapes(w: Writer, group: readonly Node[], first: boolean, asked: Asked): boolean {
+  if (w.trialSpellings === null) return false
+  new RecoveredSpelling(w, group, first).apply(w, asked)
+  return w.authoredLeaves.size === 0
 }
 
 /** A fence parsed without the extension registration still writes the same caption slot (C2-X-082). */
 function sameSlotHost(node: Node, read: Node): boolean {
   return read.type === node.type || (read.type === 'code_block' && captionedFence(node) !== undefined)
+}
+
+/** A moved positionless slot can borrow its unique matching sibling, never an arbitrary duplicate. */
+class SourceSiblings {
+  private readonly positions = new Map<number, Node>()
+  private readonly unique = new Map<string, Node | null>()
+
+  constructor(nodes: readonly Node[]) {
+    for (const node of nodes) {
+      if (node.pos) this.positions.set(node.pos.startOffset, node)
+      const key = this.key(node)
+      this.unique.set(key, this.unique.has(key) ? null : node)
+    }
+  }
+
+  private key(node: Node): string {
+    const slot = inlineTitleOf(node) ?? (isInlineParent(node) ? node.children : undefined)
+    return slot === undefined ? node.type : node.type + treeKey({ type: 'paragraph', children: slot })
+  }
+
+  match(node: Node, origin: number): Node | undefined {
+    const positioned = node.pos && this.positions.get(node.pos.startOffset - origin)
+    if (positioned && sameSlotHost(node, positioned)) return positioned
+    return this.unique.get(this.key(node)) ?? undefined
+  }
 }
 
 /** A claimed block regenerates its own slots from source. Its caption is still written separately. */
@@ -242,9 +283,9 @@ function forEachWrittenSlot(group: readonly Node[], parsed: readonly Node[],
   const pending: [Node, Node | undefined][] = []
   function enqueue(nodes: readonly Node[], actual: readonly Node[]): void {
     // When siblings moved, a surviving host range identifies its source more reliably than its new index.
-    const positions = origin === undefined ? undefined : new Map(actual.map(node => [node.pos?.startOffset, node]))
+    const siblings = origin === undefined ? undefined : new SourceSiblings(actual)
     nodes.forEach((node, at) => {
-      const match = node.pos && origin !== undefined ? positions?.get(node.pos.startOffset - origin) : undefined
+      const match = origin === undefined ? undefined : siblings?.match(node, origin)
       pending.push([node, match ?? actual[at]])
     })
   }

@@ -1,6 +1,7 @@
 // Whitespace in source-backed leaf content used by the writer's repair fallback.
 import { COMMENT_OPEN, QUOTE_CODE, QUOTE_PREFIX } from './write-tables.ts'
 import { childNodes, inlineTitleOf, type Inline, type LineNode, type Node } from './ast.ts'
+import type { LayoutTrace } from './ast-inline.ts'
 import { trimEnd, type Writer } from './write-state.ts'
 
 /** C2-B-024: the trailing lazy comments are written separately from the stanza line. */
@@ -120,17 +121,34 @@ function withoutPrefixes(text: string, prefix: string, quotes: RegExp | null): s
 
 /** Preserve the original byte offsets while borrowing positions, even on CRLF input (C2-L-012). */
 export function authoredGroupSource(w: Pick<Writer, 'authored' | 'facts'>, group: readonly Node[]) {
-  const first = group[0]
-  const last = group.at(-1)
-  if (first === undefined || last === undefined || w.authored === null) return null
-  const start = (first.pos ?? w.facts?.get(first))?.startOffset
-  const end = (last.pos ?? w.facts?.get(last))?.endOffset
-  if (start === undefined || end === undefined || !validRange(w.authored, start, end)) return null
+  if (w.authored === null) return null
+  let start = w.authored.length
+  let end = 0
+  // A caption on an earlier host can extend beyond the final intervening comment.
+  for (const node of group) {
+    const range = node.pos ?? w.facts?.get(node)
+    if (range?.startOffset === undefined || range.endOffset === undefined) continue
+    start = Math.min(start, range.startOffset)
+    end = Math.max(end, range.endOffset)
+  }
+  if (start < 0 || end > w.authored.length || end <= start) return null
   return { start, source: new TextDecoder('utf-8', { ignoreBOM: true }).decode(w.authored.subarray(start, end)) }
 }
 
-function validRange(source: Uint8Array, start: number, end: number): boolean {
-  return start >= 0 && end <= source.length && end > start
+/** C2-B-184: read each fragment independently. The intervening pipes and neighboring cells are not content. */
+export function cellFragments(source: string, trace: LayoutTrace): Map<Node, string> {
+  const fragments = new Map<Node, string>()
+  for (const [node, block] of trace.blocks) {
+    const spans = block.spans
+    if (node.type !== 'table_cell' || !spans || spans.length <= 2 || !node.children[0]) continue
+    const pieces: string[] = []
+    for (let at = 0; at < spans.length; at += 2) {
+      const part = source.slice(spans[at], spans[at + 1])
+      if (part || at === 0) pieces.push(part)
+    }
+    fragments.set(node.children[0], pieces.join('\n'))
+  }
+  return fragments
 }
 
 export const MISSING_POSITION = Symbol('missing inline position')

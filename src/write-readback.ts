@@ -1,8 +1,23 @@
 // Readback parsing and its bounded caches for writer repair (C2-W-088, C2-W-133).
 import type { DocumentNode } from './ast.ts'
+import type { LayoutTrace } from './ast-inline.ts'
 import { buildSource } from './ast-blocks.ts'
 import { applyExtensions } from './extensions/claims.ts'
 import type { KeptTrees, ParseCache, ReadbackWriter } from './write-state.ts'
+
+/** C2-W-133: only a charged parse can exhaust the allowance for settling provisional losses. */
+export class RecoveryLimit extends Error {}
+
+function chargeWork(w: ReadbackWriter, size: number): void {
+  if (w.work.recoveryLimit !== undefined && w.work.chars + size > w.work.recoveryLimit) throw new RecoveryLimit()
+  w.work.chars += size
+}
+
+/** A cached AST alone cannot supply the source fragments of a continued cell. */
+export function parseRecovery(w: ReadbackWriter, source: string, trace: LayoutTrace): DocumentNode {
+  chargeReadback(w, source)
+  return parsedTree(w, source, w.linkKeys, true, false, trace)
+}
 
 /** The tree of `src`, one block of the document that `w` writes. Each call is counted in `w.parses`. */
 export function parseChunk(w: ReadbackWriter, src: string, linkKeys: ReadonlySet<string> | null = w.linkKeys,
@@ -14,8 +29,8 @@ export function parseChunk(w: ReadbackWriter, src: string, linkKeys: ReadonlySet
   if (cached !== undefined && cached !== null) return cached
   const charge = noteCharge(w, src, cacheable)
   if (cached === undefined) {
+    chargeWork(w, src.length)
     w.parses++
-    w.work.chars += src.length
   }
   // A longer source that one of the last rounds wrote again is counted as a parse, but its tree is reused.
   const recent = plain && !cacheable ? cache.recent.find((entry) => entry[0] === src)?.[1] : undefined
@@ -52,8 +67,8 @@ export function readbackParse(w: ReadbackWriter, src: string): DocumentNode {
 /** What `parseChunk` charges for a parse without positions, where a kept result of the same source stands in. */
 export function chargeReadback(w: ReadbackWriter, src: string): void {
   noteCharge(w, src, false)
+  chargeWork(w, src.length)
   w.parses++
-  w.work.chars += src.length
 }
 
 /** A short tree that `parseChunk` keeps is kept for the pass that stands in for this one too. */
@@ -74,8 +89,8 @@ export function chargeParse(w: ReadbackWriter, src: string, tree: DocumentNode |
   const cached = cacheable ? w.parseCache.trees.get(src) : undefined
   if (cached !== undefined && cached !== null) return
   if (cached === undefined) {
+    chargeWork(w, src.length)
     w.parses++
-    w.work.chars += src.length
   }
   if (cacheable && tree !== null) remember(w.parseCache, src, tree, cached === null)
 }
@@ -105,14 +120,14 @@ function rememberRecent(cache: ParseCache, src: string, parsed: DocumentNode): v
 
 // A source whose tree `trees` or `readTrees` gave up is counted as `parseChunk` counts it, but its tree is reused.
 function parsedTree(w: ReadbackWriter, src: string, linkKeys: ReadonlySet<string> | null, positions: boolean,
-  cacheable: boolean): DocumentNode {
+  cacheable: boolean, trace: LayoutTrace | null = null): DocumentNode {
   const store = w.parseCache.kept
   const short = src.length <= MAX_PARSED_SOURCE
   const trees = !short ? null : cacheable ? store.parsed : !positions && plainParse(w, linkKeys) ? store.bare : null
   const known = trees?.get(src)
   if (known !== undefined) return known
   const extensions = w.extensions
-  const source = { ...buildSource(src, positions || extensions.length > 0, w.abbreviations, null,
+  const source = { ...buildSource(src, positions || extensions.length > 0, w.abbreviations, trace,
     extensions.length > 0, linkKeys), source: src }
   const parsed = applyExtensions(source, extensions, w.spellClaimed).document
   if (trees !== null) keepTree(store, trees, src, parsed)

@@ -8,9 +8,7 @@ import { escaped as isEscapedAt } from './pair-marks.ts'
 import { isBoundarySpace } from './unicode.ts'
 import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
-import {
-  askForText, lintCandidates, addMissingCaretEscapes, collapsedReferenceTexts,
-} from './write-lint.ts'
+import { askForText, lintCandidates, addMissingCaretEscapes, collapsedReferenceTexts } from './write-lint.ts'
 import { dashRepairs, repairedBracketBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
@@ -785,9 +783,10 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
 
 function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean, asked: Asked): boolean {
   addAsked(w, asked)
-  applyRecoveredEscapes(w, group, first, asked)
-  resetLines(w)
-  writeBlocks(w, group, '', 0, false)
+  if (!applyRecoveredEscapes(w, group, first, asked)) {
+    resetLines(w)
+    writeBlocks(w, group, '', 0, false)
+  }
   if (saved.lines.length === w.lines.length && saved.lines.every((line, i) => line === w.lines[i])) return false
   return readsBack(w, group, first)
 }

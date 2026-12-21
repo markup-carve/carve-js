@@ -205,7 +205,7 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, o
   }
 }
 
-export const RECOVERED_MARKS = /[<*/_~={:|^]/g
+export const RECOVERED_MARKS = /[<>!*/_~={:|^}]/g
 
 /** Mark positions in the spelling of restored content, matched to supplied text leaves in slot order. */
 export function* recoveredMarks(group: readonly Node[], tree: DocumentNode, source: string,

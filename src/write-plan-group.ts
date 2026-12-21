@@ -7,10 +7,12 @@ import {
   captionOf, childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, type Node, type ParagraphNode,
   type TextNode, writtenCaption, writtenInlines,
 } from './ast.ts'
-import { authoredContent, authoredGroupSource, MISSING_POSITION } from './write-authored-content.ts'
+import { authoredContent, authoredGroupSource, cellFragments, MISSING_POSITION } from './write-authored-content.ts'
+import { createLayoutTrace } from './layout.ts'
+import { parseRecovery, RecoveryLimit } from './write-readback.ts'
 import { cellSpelling } from './write-table.ts'
 import { writeBlocks } from './write-block-sequence.ts'
-import { exhausted, parseChunk } from './write-check.ts'
+import { exhausted } from './write-check.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import { hasTextMark } from './write-lint.ts'
 import { groupEnd } from './write-group-shape.ts'
@@ -301,10 +303,9 @@ function settleGroup(w: Writer, group: readonly Node[], first: boolean, mark: Lo
   const budget = Math.max(WORK_FLOOR, Math.max(w.work.source, w.work.written + size) * WORK_FACTOR)
   const host = group[0]
   if (!host || w.losses.entries.slice(mark.entries).some(entry => entry.code === 'writer-refused')) return
-  if (w.work.spent >= budget) return refuseRepair(w, host)
   const start = w.work.chars
-  const previous = w.work.limit
-  w.work.limit = start + budget - w.work.spent
+  const lines = w.lines
+  w.work.recoveryLimit = start + budget - w.work.spent
   try {
     if (w.facts !== null || w.authored !== null) {
       const verified = settleLosses(w, group, first && !w.blankFirst, mark, references, end)
@@ -313,10 +314,13 @@ function settleGroup(w: Writer, group: readonly Node[], first: boolean, mark: Lo
     if (!exhausted(w) && w.losses.entries.length > mark.entries) {
       restoreAttributeQuote(w, group, first && !w.blankFirst, mark)
     }
+  } catch (error) {
+    if (!(error instanceof RecoveryLimit)) throw error
+    w.lines = lines
+    refuseRepair(w, host)
   } finally {
     w.work.spent += w.work.chars - start
-    w.work.limit = previous
-    if (w.work.spent > budget) refuseRepair(w, host)
+    delete w.work.recoveryLimit
   }
 }
 
@@ -442,7 +446,10 @@ function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolea
     const writtenTail = written.slice(mismatch).replace(/^[ \t]+/u, '')
     return trimmedTail === writtenTail ? written : trimmed
   })
-  return readsBack(w, group, first)
+  if (!readsBack(w, group, first)) return false
+  // Only the whole group verified. The failed slot choices cannot reproduce it.
+  w.authoredLeaves.clear()
+  return true
 }
 
 interface AuthoredTrials {
@@ -470,10 +477,14 @@ function positionedContent(w: Writer, group: readonly Node[], first: boolean): (
   const lead = first ? '' : '\n'
   const source = lead + range.source
   const bytes = new TextEncoder().encode(source)
-  const positioned = matchingSlotHosts(w, group, parseChunk(w, source).children, range.start - lead.length)
+  const trace = createLayoutTrace()
+  const parsed = parseRecovery(w, source, trace)
+  const positioned = matchingSlotHosts(w, group, parsed.children, range.start - lead.length)
+  const fragments = cellFragments(source, trace)
   return leaf => {
     const host = positioned.get(leaf)
-    const restored = host === undefined ? null : authoredContent(bytes, host)
+    if (!host) return null
+    const restored = fragments.get(host) ?? authoredContent(bytes, host)
     return typeof restored === 'string' ? restored : null
   }
 }

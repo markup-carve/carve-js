@@ -254,7 +254,7 @@ export interface ReadbackState {
   readTrees: Map<string, DocumentNode>
   readTreeVersion: number
   /** Shared parse budget and charge counters for every group in the document. */
-  work: { chars: number, limit: number, spent: number, source: number, written: number, rewritten: number }
+  work: { chars: number, limit: number, recoveryLimit?: number, spent: number, source: number, written: number, rewritten: number }
   /** Keyed links with a supplied href, whose target must match the first definition on reread. */
   keyedLinkHrefs: Set<LinkNode>
   /** One link per recent key, href and reference form for a cheap successful readback check. */

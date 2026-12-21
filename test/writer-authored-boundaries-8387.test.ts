@@ -165,3 +165,56 @@ it('escapes direct text while preserving the original syntax of a nested span', 
   expect(format(expected)).toBe(expected)
   expect(treesEqual(parse(expected), parse(source))).toBe(true)
 })
+
+it.each([
+  ['\\----> =a=\\>\n', '\\----> \\=a=\\>\n'],
+  ['\\----> =a=\\!\n', '\\----> \\=a=\\!\n'],
+  ['|a|\n^ \\----> ~~c~~\n  b\n', '| a |\n^ \\----> \\~\\~c~~\n  b\n'],
+  ['|a|\n^ \\---->\n  ~~c~~\n', '| a |\n^ \\---->\n  \\~\\~c~~\n'],
+  ['|\\---->|\n+ foo |\n^ ~~t~~\n', '| \\----> |\n+ foo |\n^ \\~\\~t~~\n'],
+  ['| \\----> |\n+ b |\n^ ~~c~~\n', '| \\----> |\n+ b |\n^ \\~\\~c~~\n'],
+])('uses the verified line boundaries for lint in %j', (source, expected) => {
+  const { tree, layout } = parseWithLayout(source, { positions: false })
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: expected, diagnostics: [] })
+  expect(format(source)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(treesEqual(parse(expected), tree)).toBe(true)
+})
+
+it('includes a caption beyond the final intervening comment without positions', () => {
+  const source = '```\nx\n```\n%% hi\n^ \\---->\n'
+  const { tree, layout } = parseWithLayout(source, { positions: false })
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source, diagnostics: [] })
+})
+
+it('identifies an unchanged label after a sibling deletion without positions', () => {
+  const source = '::: warning\nold\n\n::a[\\---->]\n:::\n'
+  const { tree, layout } = parseWithLayout(source, { positions: false })
+  ofType(tree.children[0], 'admonition').children.shift()
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: source.replace('old\n\n', ''), diagnostics: [] })
+})
+
+function limitedWriter(source: string, remaining: number, check: boolean) {
+  const { tree, layout } = parseWithLayout(source)
+  const w = createWriter(new Map(), false)
+  w.authored = new TextEncoder().encode(layout.source)
+  prepareDocumentWriter(w, tree, layout)
+  const stats: WriterStats = {
+    planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [],
+  }
+  w.work.spent = WORK_FLOOR - remaining
+  writeGroup(w, { path: 'plan', check, stats }, tree, 0, true)
+  return w
+}
+
+it('stops before the first recovered lint parse that would overrun the remaining allowance', () => {
+  const w = limitedWriter('::: warning "\\---->"\na ~~c~~ b\n:::\n', 100, true)
+  expect(w.work.chars).toBeLessThanOrEqual(100)
+  expect(w.losses.entries.map(entry => entry.code)).toContain('writer-refused')
+})
+
+it('keeps a zero-parse planned loss when another group spent the document budget', () => {
+  const w = limitedWriter('> x\r \r\n', 0, false)
+  expect(w.parses).toBe(0)
+  expect(w.losses.entries.map(entry => entry.code)).toEqual(['field-unspellable'])
+})
