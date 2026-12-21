@@ -1,7 +1,7 @@
 import { pushAll, pushReversed } from './arrays.ts'
 import {
   type BlockExtensionNode, cloneExpanded, type DocumentNode, forEachSlot, type HeadingNode, type IncludeNode,
-  type ImageNode, type InlineExtensionNode, type Node, type NodeOfType,
+  type ImageNode, type InlineExtensionNode, type Node, type NodeOfType, sourceNode,
 } from './ast.ts'
 import { carryAuthoredList, setStandIn, standIn } from './diagnostics.ts'
 import { carryNodeMarks, carrySnippetMarks, DEEP_VIEWS, includeOrigin } from './snippet-marks.ts'
@@ -183,51 +183,53 @@ function isolateMarkedSlots(document: DocumentNode, paths: ReadonlySet<Node>): v
 const COUNTERPART = new WeakMap<Node, Node>()
 const SHARED_BODY = new WeakSet<Extension>()
 
-class SlotCopies {
-  private readonly paths: ReadonlySet<Node>
-  private readonly active = new Map<Node, Node>()
-  paired = false
-
-  constructor(paths: ReadonlySet<Node>) {
-    this.paths = paths
-  }
-
-  copy<T extends Node>(list: T[], fallback = false): T[] {
-    if (!list.some(child => this.paths.has(child))) return list
-    const copy = cloneExpanded(list, this.paths)
-    carryNodeMarks(list, copy, (from, to) => {
-      carryAuthoredList(from, to)
-      from.forEach((node, at) => {
-        const child = to[at]
-        if (child === undefined || child === node || node.type === 'link' || node.type === 'image') return
-        if (!fallback) this.active.set(node, child)
-        else this.pair(node, child)
-      })
+// A selective copy can separate several nested claims at once. Match only
+// occurrences of the same source node on the two sides of the same claim.
+function pairCopies(root: Extension): void {
+  const claims = [root]
+  for (const claim of claims) {
+    const active = new Map<Node, Node>()
+    const fallback: Node[] = []
+    forEachSlot(claim, (children, step) => {
+      const order = [...children]
+      for (const node of order) {
+        const source = sourceNode(node)
+        if (source === node) continue
+        if (node.type === 'block_extension' || node.type === 'inline_extension') claims.push(node)
+        else forEachSlot(node, parts => pushAll(order, parts))
+        if (node.type === 'link' || node.type === 'image') continue
+        if (step === 'fallback') fallback.push(node)
+        else active.set(source, node)
+      }
     })
-    return copy
-  }
-
-  private pair(node: Node, child: Node): void {
-    const active = this.active.get(node)
-    if (active?.type !== child.type) return
-    this.paired = true
-    COUNTERPART.set(child, active)
+    for (const copy of fallback) {
+      const original = active.get(sourceNode(copy))
+      if (original?.type !== copy.type) continue
+      COUNTERPART.set(copy, original)
+      SHARED_BODY.add(claim)
+    }
   }
 }
 
 function isolateSlots(node: Extension, paths: ReadonlySet<Node>): void {
-  const copies = new SlotCopies(paths)
-  if (node.slots !== undefined) {
-    node.slots = Object.fromEntries(Object.entries(node.slots).map(([key, children]) => [key, copies.copy(children)]))
-  }
   if (node.type === 'block_extension') {
-    node.children = copies.copy(node.children)
-    node.fallback = copies.copy(node.fallback, true)
+    node.children = isolateList(node.children, paths)
+    node.fallback = isolateList(node.fallback, paths)
   } else {
-    node.children = copies.copy(node.children)
-    if (node.fallback !== undefined) node.fallback = copies.copy(node.fallback, true)
+    node.children = isolateList(node.children, paths)
+    if (node.fallback !== undefined) node.fallback = isolateList(node.fallback, paths)
   }
-  if (copies.paired) SHARED_BODY.add(node)
+  if (node.slots !== undefined) {
+    node.slots = Object.fromEntries(Object.entries(node.slots).map(([key, children]) => [key, isolateList(children, paths)]))
+  }
+  pairCopies(node)
+}
+
+function isolateList<T extends Node>(list: T[], paths: ReadonlySet<Node>): T[] {
+  if (!list.some(child => paths.has(child))) return list
+  const copy = cloneExpanded(list, paths)
+  carryNodeMarks(list, copy, carryAuthoredList)
+  return copy
 }
 
 export function rendersSlots(node: BlockExtensionNode | InlineExtensionNode, walk: Walk, outer: boolean): boolean {

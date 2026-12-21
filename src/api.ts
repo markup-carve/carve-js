@@ -727,7 +727,7 @@ function transformedRender(
     const direct = unchangedViewRender(resolved, sourceDiagnostics, failures, settings)
     if (direct !== undefined) return direct
   }
-  const rendered = plainRender(view, settings, validated, 0, false, true)
+  const rendered = plainRender(changed ? view : resolved.document, settings, validated, 0, false, true)
   const sourceKeys = new Set(sourceDiagnostics.map((entry) => JSON.stringify([
     entry.code, entry.channel, entry.message, entry.path,
   ])))

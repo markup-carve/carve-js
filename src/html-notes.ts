@@ -24,10 +24,19 @@ function noteCarriers(r: Render, note: Note): string {
 
 type Body = FootnoteNode | InlineFootnoteNode
 
-function returnedBodies(r: Render): Map<Node, Body> {
-  const bodies = new Map<Node, Body>()
-  for (const node of r.noteBodies ?? []) bodies.set(rendererOrigin(node), node)
-  return bodies
+// Rendering a definition may itself invoke a renderer which returns a later note.
+class ReturnedBodies {
+  private readonly bodies = new Map<Node, Body>()
+  private consumed = 0
+
+  blocks(r: Render, note: Note): Block[] {
+    const records = r.noteBodies ?? []
+    while (this.consumed < records.length) {
+      const body = records[this.consumed++]
+      if (body) this.bodies.set(rendererOrigin(body), body)
+    }
+    return noteBlocks(this.bodies, note)
+  }
 }
 
 /** The body of a note. C2-H-090: that of an inline footnote is one paragraph. */
@@ -82,8 +91,8 @@ export function writeNotes(r: Render, level: number, directive: DirectiveNode | 
   if (directive !== null) finishBlock(r, writeTitle(r, directive, level + 1, id ?? null))
   line(r, level + 1, '<hr>')
   line(r, level + 1, '<ol>')
-  const bodies = returnedBodies(r)
-  for (const note of r.resolution.notes) writeNote(r, note, level + 2, noteBlocks(bodies, note))
+  const bodies = new ReturnedBodies()
+  for (const note of r.resolution.notes) writeNote(r, note, level + 2, bodies.blocks(r, note))
   line(r, level + 1, '</ol>')
   line(r, level, '</section>')
 }
