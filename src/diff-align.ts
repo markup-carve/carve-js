@@ -125,6 +125,38 @@ function sameRun<T>(old: readonly T[], next: readonly T[], from: number, to: num
   return out
 }
 
+type Anchor = [number, number]
+
+/** C2-H-220: if every old item present on the other side fits in order,
+ * these anchors attain the LCS upper bound. Each gets its earliest match. */
+function orderedAnchors(old: Int32Array, next: Int32Array, head: number): Anchor[] | null {
+  const available = new Set(next.subarray(head))
+  const anchors: Anchor[] = []
+  let j = head
+  for (let i = head; i < old.length; i++) {
+    const id = old[i]
+    if (id === undefined || !available.has(id)) continue
+    while (j < next.length && next[j] !== id) j++
+    if (j === next.length) return null
+    anchors.push([i, j++])
+  }
+  return anchors
+}
+
+function* anchors(old: Int32Array, next: Int32Array, oldEnd: number, nextEnd: number,
+  head: number): Generator<Anchor, void, void> {
+  if ((oldEnd - head) * (nextEnd - head) > old.length + next.length) {
+    const ordered = orderedAnchors(old, next, head)
+    if (ordered) { yield* ordered; return }
+  }
+  const table = new Alignment(old, next, oldEnd, nextEnd, head)
+  let pair = table.nextAnchor(head, head)
+  while (pair !== null) {
+    yield pair
+    pair = table.nextAnchor(pair[0] + 1, pair[1] + 1)
+  }
+}
+
 /** C2-H-220, C2-H-221: align by LCS, or past the pair budget delete the middle and insert the new one. */
 export function align<T>(old: readonly T[], next: readonly T[], matcher: Matcher<T>): Step<T>[] {
   const [oldIds, nextIds] = classify(old, next, matcher)
@@ -141,16 +173,13 @@ export function align<T>(old: readonly T[], next: readonly T[], matcher: Matcher
       ...next.slice(head, nextEnd).map((item) => ({ kind: 'new' as const, next: item })),
       ...sameRun(old, next, oldEnd, old.length, nextEnd - oldEnd)]
   }
-  const table = new Alignment(oldIds, nextIds, oldEnd, nextEnd, head)
   const out = sameRun(old, next, 0, head, 0)
   let oi = head
   let ni = head
-  for (let pair = table.nextAnchor(oi, ni); pair !== null; pair = table.nextAnchor(oi, ni)) {
-    const [o, n] = pair
+  for (const [o, n] of anchors(oldIds, nextIds, oldEnd, nextEnd, head)) {
     out.push(...gap(old.slice(oi, o), next.slice(ni, n), matcher))
     out.push({ kind: 'same', old: old[o]!, next: next[n]! })
     oi = o + 1; ni = n + 1
-    if (table.lcs(oi, ni) === 0) break
   }
   out.push(...gap(old.slice(oi), next.slice(ni), matcher))
   return out
