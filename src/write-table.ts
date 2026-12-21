@@ -411,7 +411,7 @@ export class RecoveredTables {
 
   constructor(source: string) { this.source = source }
 
-  add(block: BlockNode): void {
+  add(block: BlockNode, align: boolean): void {
     const table = tableRows(block)
     const lines: string[][] = []
     for (const [at, row] of table.rows.entries()) {
@@ -419,7 +419,7 @@ export class RecoveredTables {
       const continuations = continuationRows(this.source, table, at)
       for (const [index, start] of continuations.entries()) if (index % 2 === 0) this.row(start, lines)
     }
-    alignColumns([{ lines, attribute: '' }])
+    if (align) alignColumns([{ lines, attribute: '' }])
   }
 
   private row(marker: number, lines: string[][]): void {

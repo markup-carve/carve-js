@@ -20,20 +20,8 @@ import { leavesKindBare } from './write-kinds.ts'
 import { addAsked } from './write-layout-sidecar.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
 import {
-  acceptReadback,
-  addPlanned,
-  finishRecoveredRows,
-  matchingSlotHosts,
-  noteReason,
-  planReason,
-  plannedCrLoss,
-  planWrite,
-  readsBack,
-  repairableNodes,
-  type RepairTarget,
-  restoreEscapes,
-  retryRecordedRows,
-  settledPlan,
+  acceptReadback, addPlanned, finishRecoveredRows, matchingSlotHosts, noteReason, planReason, plannedCrLoss,
+  planWrite, readsBack, repairableNodes, type RepairTarget, restoreEscapes, retryRecordedRows, settledPlan, useRecordedRows,
 } from './write-plan-readback.ts'
 import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
@@ -407,9 +395,11 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
     const tested = authoredTrials(w, group, first)
     if (authoredReadsBack(w, group, first, leaves, tested, true) || retryRecordedRows(w, group, first) ||
       authoredReadsBack(w, group, first, rest, tested, false) || authoredGroupReadsBack(w, group, first)) {
-      // C2-W-146 tests the spelling that survived the authored trials, including its siblings.
-      finishWriterLint(w, group, first, end)
-      finishRecoveredRows(w, group, first, facts === null)
+      if (!w.authoredLeaves.size) useRecordedRows(w, group, first)
+      restoreRecoveredReferences(w, group, first)
+      const lint = () => finishWriterLint(w, group, first, end)
+      lint()
+      finishRecoveredRows(w, group, first, facts === null, lint)
       acceptReadback(w, group, mark)
       return true
     }
@@ -423,6 +413,16 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
     w.authoredLeaves.clear()
     w.treeReferences.clear()
   }
+}
+
+/** After the leaf repair verifies, the usual C2-W-075 trials can check the references in context. */
+function restoreRecoveredReferences(w: Writer, group: readonly Node[], first: boolean): void {
+  if (!w.treeReferences.size) return
+  const references = [...w.treeReferences]
+  w.treeReferences.clear()
+  if (!w.authoredLeaves.size) return
+  const trial = groupTrial(w, group, first, w.lines)
+  if (!trial.rewrite() && !trial.reads()) takeOneByOne(w, references, trial)
 }
 
 function isAuthoredBlock(leaf: Node): boolean {

@@ -417,3 +417,27 @@ it.each([
   expect(format(expected)).toBe(expected)
   expect(treesEqual(parse(expected), parse(source))).toBe(true)
 })
+
+it.each([
+  ['| *{.c} \\----> | _a |\n+ x* | b_ |\n', '| \\*{.c} \\----> x* | \\_a b_ |\n'],
+  ['| *{.c} \\----> ~~a |\n+ b~~ x* |\n', '| \\*{.c} \\----> \\~\\~a b~~ x* |\n'],
+  ['| \\----> /a | /c |\n+ b/ | d/ |\n', '| \\----> /a | /c |\n+ b/ | d/ |\n'],
+  ['|[~~foo~~][id]|\n^ \\---->\n', '| [\\~\\~foo~~][id] |\n^ \\---->\n'],
+])('rechecks escapes in the selected row layout and preserves the resulting reference text in %j', (input, expected) => {
+  expect(format(input, { normalize: true })).toBe(expected)
+  expect(format(expected, { normalize: true })).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(treesEqual(parse(expected), parse(input))).toBe(true)
+})
+
+it.each([
+  ['| \\----> /a ~~ |\n| ^ |\n+ ~~b~~ b/ |\n', '| \\----> /a ~~ |\n| ^ |\n+ \\~\\~b~~ b/ |\n'],
+  ['| \\----> /a |\n| ^ |\n+ b/ |\n|  |\n+ x |\n', '| \\----> /a |\n| ^ |\n+ b/ |\n| |\n+ x |\n'],
+  ['| \\----> /a [~~y~~]{} |\n| ^ |\n+ b/ |\n', '| \\----> /a [~~y~~]{} |\n| ^ |\n+ b/ |\n'],
+  ['| \\----> /a _a |\n| ^ |\n+ b_ b/ |\n', '| \\----> /a _a |\n| ^ |\n+ b_ b/ |\n'],
+])('uses the fragment boundaries of a restored group with a spanning cell in %j', (input, expected) => {
+  expect(format(input, { normalize: true })).toBe(expected)
+  expect(format(expected, { normalize: true })).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(treesEqual(parse(expected), parse(input))).toBe(true)
+})

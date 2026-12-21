@@ -24,7 +24,7 @@ import { loseAtomAttributes, NO_HOSTS } from './write-inline-pairing.ts'
 import { plainParagraph } from './write-plain.ts'
 import { createPlan, notePlaces, type Plan } from './write-plan.ts'
 import { groupNodes, resetLines } from './write-repair-state.ts'
-import { type LossMark, rollBackLosses, type Writer } from './write-state.ts'
+import { type LossMark, recordedRaw, rollBackLosses, type Writer } from './write-state.ts'
 import type { WriterRun } from './write.ts'
 
 type WriterEquality = Pick<Writer, 'abbreviations' | 'linkKeys' | 'lineFeedValues'>
@@ -156,28 +156,30 @@ export function matchingSlotHosts(w: WriterEquality, group: readonly Node[], par
   return hosts
 }
 
-/** Only a whole-group fallback bypassed the normal table emitter during the final lint round. */
-export function finishRecoveredRows(w: Writer, group: readonly Node[], first: boolean, normalized: boolean): void {
-  if (normalized && w.facts !== null) {
+/** A join can expose pairs that did not share a physical line when the restored rows were checked. */
+export function finishRecoveredRows(w: Writer, group: readonly Node[], first: boolean, normalized: boolean,
+  lint: () => void): void {
+  if (normalized && w.facts !== null && w.authoredLeaves.size) {
     const wrapped = w.lines
     w.facts = null
     w.wrapPoints = null
     w.wrapStarts = null
     resetLines(w)
     writeBlocks(w, group, '', 0, false)
-    if (!readsBack(w, group, first)) w.lines = wrapped
+    if (readsBack(w, group, first)) lint()
+    else w.lines = wrapped
   }
   alignRecoveredTables(w, group, first)
 }
 
 function alignRecoveredTables(w: Writer, group: readonly Node[], first: boolean): void {
-  if (!w.alignTables || w.authoredLeaves.size || !w.lines.some(line => line.includes('|'))) return
+  if (w.authoredLeaves.size || !w.lines.some(line => line.includes('|'))) return
   const lead = first ? '' : '\n'
   const source = lead + w.lines.join('\n') + '\n'
   const trace = createLayoutTrace()
   parseRecovery(w, source, trace)
   const tables = new RecoveredTables(source)
-  for (const [node, block] of trace.blocks) if (node.type === 'table') tables.add(block)
+  for (const [node, block] of trace.blocks) if (node.type === 'table') tables.add(block, w.alignTables)
   const aligned = tables.aligned()
   if (aligned === source) return
   const previous = w.lines
@@ -188,10 +190,39 @@ function alignRecoveredTables(w: Writer, group: readonly Node[], first: boolean)
 /** C2-W-127: joining a cell can change the meaning of its fragments. Before taking a whole
  * group verbatim, retry its authored choices with only the source's row and wrap records. */
 export function retryRecordedRows(w: Writer, group: DocumentNode['children'], first: boolean): boolean {
-  if (w.facts !== null || !w.authoredLeaves.size) return false
+  if (!w.authoredLeaves.size || !useRecordedRows(w, group, first)) return false
+  const lead = first ? '' : '\n'
+  const previous = w.lines
+  const authored = w.authoredLeaves
+  w.authoredLeaves = new Map()
+  const joined = w.escapes
+  w.escapes = new Map(joined)
+  const wrapped = wrappedParagraphs(w)
+  for (const leaf of wrapped) for (const text of writableText(w, leaf)) w.escapes.delete(text)
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  const canonical = parseChunk(w, lead + w.lines.join('\n') + '\n')
+  const matching = matchingSlotHosts(w, group, canonical.children)
+  restoreRequiredEscapes(w, joined, wrapped, matching)
+  for (const [leaf, content] of authored) if (!matching.has(leaf)) w.authoredLeaves.set(leaf, content)
+  if (writeRecorded(w, group, first)) return true
+  const retry = w.authoredLeaves.size !== authored.size || joined.size !== w.escapes.size
+  w.escapes = joined
+  w.authoredLeaves = authored
+  if (retry && writeRecorded(w, group, first)) return true
+  w.lines = previous
+  w.facts = null
+  w.wrapPoints = null
+  w.wrapStarts = null
+  return false
+}
+
+/** Install only the row and wrap records needed to undo a failed normalized join. */
+export function useRecordedRows(w: Writer, group: DocumentNode['children'], first: boolean): boolean {
+  const lead = first ? '' : '\n'
+  if (w.facts !== null) return false
   const range = authoredGroupSource(w, group)
   if (!range || !/(?:^|\n)[ \t>]*\+/.test(range.source)) return false
-  const lead = first ? '' : '\n'
   const source = lead + range.source
   const trace = createLayoutTrace()
   const parsed = parseRecovery(w, source, trace)
@@ -204,23 +235,27 @@ export function retryRecordedRows(w: Writer, group: DocumentNode['children'], fi
   }
   w.facts = new Map()
   readLayout(w, w.facts, { ...parsed, children: group }, rows)
-  const previous = w.lines
-  const authored = w.authoredLeaves
-  w.authoredLeaves = new Map()
-  resetLines(w)
-  writeBlocks(w, group, '', 0, false)
-  const canonical = parseChunk(w, lead + w.lines.join('\n') + '\n')
-  const matching = matchingSlotHosts(w, group, canonical.children)
-  for (const [leaf, content] of authored) if (!matching.has(leaf)) w.authoredLeaves.set(leaf, content)
-  if (writeRecorded(w, group, first)) return true
-  const retry = w.authoredLeaves.size !== authored.size
-  w.authoredLeaves = authored
-  if (retry && writeRecorded(w, group, first)) return true
-  w.lines = previous
-  w.facts = null
-  w.wrapPoints = null
-  w.wrapStarts = null
-  return false
+  return true
+}
+
+/** Only cells that regained a physical break can lose provisional escapes from joining their lines. */
+function wrappedParagraphs(w: Writer): Node[] {
+  const leaves: Node[] = []
+  for (const [node, facts] of w.facts ?? []) {
+    if (node.type === 'table_cell' && facts.wraps?.length) leaves.push(...node.children)
+  }
+  return leaves
+}
+
+function restoreRequiredEscapes(w: Writer, joined: Writer['escapes'], wrapped: readonly Node[],
+  matching: ReadonlyMap<Node, Node>): void {
+  for (const leaf of wrapped) {
+    if (matching.has(leaf)) continue
+    for (const text of writableText(w, leaf)) {
+      const offsets = joined.get(text)
+      if (offsets) w.escapes.set(text, offsets)
+    }
+  }
 }
 
 function writeRecorded(w: Writer, group: readonly Node[], first: boolean): boolean {
@@ -233,7 +268,7 @@ function writeRecorded(w: Writer, group: readonly Node[], first: boolean): boole
 export function protectRecoveredReferences(w: Writer, group: readonly Node[], asked: Asked): void {
   if (w.trialSpellings === null || !w.rawReferences.size) return
   for (const node of groupNodes(group)) {
-    if (node.type !== 'link' || !w.rawReferences.has(node)) continue
+    if (node.type !== 'link' || recordedRaw(w, node) === undefined) continue
     for (const child of groupNodes(node.children)) if (child.type === 'text') asked.delete(child)
   }
 }
@@ -242,7 +277,7 @@ export function protectRecoveredReferences(w: Writer, group: readonly Node[], as
 function verbatimInline(w: Writer, node: Node): boolean {
   if (node.type === 'span') return true
   if (node.type === 'inline_extension') return node.name.includes(QUALIFIED_SEPARATOR)
-  if (node.type === 'link') return w.rawReferences.has(node)
+  if (node.type === 'link') return recordedRaw(w, node) !== undefined
   return (node.type === 'emphasis' || node.type === 'strong') && node.children.some(isBreak)
 }
 
@@ -310,9 +345,23 @@ class RecoveredSpelling {
     return requested
   }
 
+  /** A whole-group spelling still contains the same verbatim inline boundaries as a single leaf. */
+  private wholeRequests(w: Writer, asked: Asked): Map<TextNode, Set<number>> {
+    const requested = new Map<TextNode, Set<number>>()
+    const pending = [...this.group]
+    for (let node = pending.pop(); node; node = pending.pop()) {
+      if (verbatimInline(w, node)) continue
+      if (node.type === 'text') {
+        const offsets = asked.get(node)
+        if (offsets) requested.set(node, new Set(offsets))
+      } else forEachSlot(node, children => { for (const child of children) pending.push(child) })
+    }
+    return requested
+  }
+
   apply(w: Writer, asked: Asked): void {
     const whole = w.authoredLeaves.size === 0
-    const requested = whole ? new Map([...asked].map(([node, at]) => [node, new Set(at)])) : this.directRequests(w, asked)
+    const requested = whole ? this.wholeRequests(w, asked) : this.directRequests(w, asked)
     if (requested.size === 0) return
     const insertions = new Set<number>()
     for (const [node, offset, at] of recoveredMarks(this.group, this.tree, this.source, this.chars, this.trace)) {
