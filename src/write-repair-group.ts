@@ -605,7 +605,9 @@ function escapeTableCloser(w: Pick<Writer, 'escapes'>, check: Check,
 
 /** C2-W-099: test a first paragraph below a blank line before later escape choices are made. */
 export function tryFirstBlank(w: Writer, document: DocumentNode, group: readonly Node[], canParse: () => boolean): boolean {
-  if (group[0]?.type !== 'paragraph' || w.parsed?.children[0]?.type === 'paragraph' || !canParse()) return false
+  if (group[0]?.type !== 'paragraph' || !canParse()) return false
+  // C2-B-165: the reader consumes an initial BOM even when the remaining content is still a paragraph.
+  if (w.parsed?.children[0]?.type === 'paragraph' && w.lines[0]?.charCodeAt(0) !== 0xfeff) return false
   const parsed = w.parsed
   const below = compareGroup(w, document, group, false, true)
   if (below.readsBack) {
