@@ -201,16 +201,25 @@ function snippetUse(w: PlanWriter, node: SnippetUseNode, prefix: string): void {
   emit(w, prefix, snippetUseSpelling(node.name))
 }
 
+/** An odd backslash run in a final line comment would consume the closing quote or bracket. */
+function beforeDelimiter(nodes: readonly Node[], text: string): string {
+  const last = nodes.at(-1)
+  if (last?.type !== 'comment' || last.form !== 'line') return text
+  let at = text.length
+  while (at > 0 && text[at - 1] === ESCAPE_MARK) at--
+  return (text.length - at) % 2 === 0 ? text : text + ' '
+}
+
 function leafExtension(w: Writer, node: LeafExtensionNode, prefix: string, flags: number): void {
   const authored = w.authoredLeaves.get(node)
-  if (authored !== undefined) return emit(w, prefix, `::${node.name}[${authored}]${braceBlock(node)}`)
+  if (authored !== undefined) return emit(w, prefix, `::${node.name}[${beforeDelimiter(node.children, authored)}]${braceBlock(node)}`)
   escapeLabelBackticks(w, node.children)
   if (!w.directSpelling) escapeUnpairedBrackets(w, node.children, flags)
-  let label = writeInlines(w, node.children, flags)
+  let label = beforeDelimiter(node.children, writeInlines(w, node.children, flags))
   // Another escape rule can take one bracket of a pair, as in `[a](b)`; then every text bracket takes one.
   if (!w.directSpelling && !closesLeafLabel(node.name, label)) {
     escapeTextBrackets(w, node.children)
-    label = writeInlines(w, node.children, flags)
+    label = beforeDelimiter(node.children, writeInlines(w, node.children, flags))
   }
   w.trialSpellings?.set(node, label)
   if (label.includes('\n')) lose(w, node, 'field-unspellable')
@@ -456,11 +465,11 @@ function blockQuote(w: Writer, node: BlockQuoteNode, prefix: string, flags: numb
 function titleTail(w: Writer, node: DivNode | AdmonitionNode | DirectiveNode, flags: number): string {
   const inlines = node.title
   const authored = w.authoredLeaves.get(node)
-  if (authored !== undefined) return openerTail(w, node, authored, authored)
+  if (authored !== undefined) return openerTail(w, node, authored, beforeDelimiter(inlines ?? [], authored))
   // C2-B-119: the quoted title is one line of inline content behind the opener.
   if (inlines !== undefined) escapeBacktickKind(w, inlines)
   const title = inlines === undefined ? null : planLeaf(w, inlines, flags, writeInlines(w, inlines, flags), AS_INLINES, IN_TITLE)
-  const quoted = title === null ? '' : titleQuotes(title)
+  const quoted = title === null ? '' : beforeDelimiter(inlines ?? [], titleQuotes(title))
   w.trialSpellings?.set(node, quoted)
   return openerTail(w, node, title, quoted)
 }

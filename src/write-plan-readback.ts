@@ -102,26 +102,32 @@ export function repairableNodes(w: Writer, group: readonly Node[], first: boolea
   const nodes = w.losses.nodes.slice(mark.entries)
   const lost = new Set(nodes.map((node, offset) => repairTarget(w, node, mark.entries + offset)))
   const atoms = new Set(nodes.filter((_, offset) => atomAttributeLoss(w, mark.entries + offset)))
-  if (atoms.size === 0) return lost
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
   const last = w.parsed
   const read = last !== null && roundSources.get(last) === source ? last : readbackParse(w, source)
-  if (atoms.size === lost.size && groupEqual(w, group, read.children)) return null
+  if (atoms.size > 0 && atoms.size === lost.size && groupEqual(w, group, read.children)) return null
   // A later identical atom can shift to the index of a missing one. Compare the complete inline sequence.
   forEachWrittenSlot(group, read.children, (expected, actual) => {
-    if (!groupEqual(w, expected, actual)) return
-    for (const atom of writtenAtoms(expected)) if (atoms.has(atom)) lost.delete(atom)
-  })
+    if (!groupEqual(w, expected, actual)) {
+      // A reported loss in another slot may be the only diagnostic for this group.
+      lost.add(expected)
+    } else if (atoms.size > 0) {
+      for (const atom of writtenAtoms(expected)) if (atoms.has(atom)) lost.delete(atom)
+    }
+  }, node => { lost.add(node) })
   return lost
 }
 
 /** A claimed block regenerates its own slots from source. Its caption is still written separately. */
 function forEachWrittenSlot(group: readonly Node[], parsed: readonly Node[],
-  visit: (nodes: readonly Node[], actual: readonly Node[]) => void): void {
+  visit: (nodes: readonly Node[], actual: readonly Node[]) => void, missing?: (node: Node) => void): void {
   const pending: [Node, Node | undefined][] = group.map((node, at) => [node, parsed[at]])
   for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
     const [node, read] = pair
-    if (read?.type !== node.type) continue
+    if (read?.type !== node.type) {
+      missing?.(node)
+      continue
+    }
     const caption = writtenCaption(node)
     if (caption !== undefined) pending.push([caption, writtenCaption(read)])
     if (node.type === 'block_extension') continue

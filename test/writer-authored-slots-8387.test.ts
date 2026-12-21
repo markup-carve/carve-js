@@ -224,3 +224,29 @@ it('limits a terminal title break repair to the title before a later body loss',
     expect(format(source, { normalize })).toBe(source.replace('.a   .b', '.a .b'))
   }
 })
+
+it.each(['::: warning "X"\nx\n:::\n', '::a[X]\n'])('separates a final comment backslash in %j', host => {
+  for (const prefix of ['a', '\\---->']) {
+    for (const count of [1, 2, 3]) {
+      const text = prefix + ' %% x' + '\\'.repeat(count)
+      expect(format(host.replace('X', text + ' '))).toBe(host.replace('X', text + (count % 2 ? ' ' : '')))
+    }
+  }
+})
+
+it('recovers a sibling when an independent language warning is the only diagnostic', () => {
+  const source = '::: warning\n{\\----> \\"\n\n...\n:::\n'
+  const { tree, layout } = parseWithLayout(source)
+  const host = ofType(tree.children[0], 'admonition')
+  ofType(ofType(host.children[1], 'paragraph').children[0], 'smart_punctuation').lang = 'de'
+  const result = writeWithDiagnostics(tree, { layout })
+  expect(treesEqual(parse(result.source), parse(source))).toBe(true)
+  expect(result.diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/1/children/0/lang'])
+})
+
+it('recovers unreported stanza content without restoring the surrounding table spacing', () => {
+  const source = ':::: warning\n::: |\n\\---->\n``a[\\`a]()a`\n:::\n\n|a|\n::::\n'
+  for (const normalize of [false, true]) {
+    expect(format(source, { normalize })).toBe(source.replace('|a|', '| a |'))
+  }
+})
