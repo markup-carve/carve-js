@@ -1,8 +1,5 @@
 import { type Attrs, type Block, type BlockExtensionNode, cloneExpanded, type CodeBlockNode, type DivNode, type DocumentNode,
-  forEachSlot,
-  type LeafExtensionNode,
-  type InlineExtensionNode,
-  type Node, type SpanNode } from '../ast.ts'
+  forEachSlot, type LeafExtensionNode, type InlineExtensionNode, type Node, type SpanNode } from '../ast.ts'
 import { plainText } from '../ast-text.ts'
 import type { ParsedTree } from '../ast-blocks.ts'
 import { CarveTreeError, fragmentValidator } from '../ast-validate.ts'
@@ -326,7 +323,6 @@ function replace(node: Node, pass: Pass, parent?: ParentSlot): Node {
       break
     }
     if (node.type === 'code_block' && node.caption !== undefined) pass.captioned.set(transformed, node)
-    if (transformed.type === 'block_extension') protectFallback(transformed, pass)
     replaceChildren(transformed, pass)
     return transformed
   }
@@ -358,6 +354,7 @@ function slotParent(node: Node, step: string): ParentSlot | undefined {
 }
 
 function replaceChildren(node: Node, pass: Pass): void {
+  if (node.type === 'block_extension') protectFallback(node, pass)
   forEachSlot(node, (nodes, step) => {
     if ((node.type === 'block_extension' || node.type === 'inline_extension') && step === 'fallback') return
     const parent = slotParent(node, step)
