@@ -1,5 +1,5 @@
 // What the snippet pass leaves beside the render view for resolution and the renderer (C2-N-092, C2-N-094, C2-H-215).
-import { type DocumentNode, type IncludeNode, isNodeList, type Node } from './ast.ts'
+import { type DocumentNode, type IncludeNode, isNode, type Node, sourceNode } from './ast.ts'
 
 /** C2-H-215: what the carriers of one expanded use say. */
 export interface SnippetCarrier {
@@ -37,7 +37,10 @@ export const SNIPPET_BUDGETS = new WeakMap<DocumentNode, SnippetBudget>()
 
 
 function carryNode(from: Node, to: Node, includes: Map<Node, Node>): void {
-  if (from.type === 'include') includes.set(from, to)
+  if (from.type === 'include') {
+    includes.set(from, to)
+    includes.set(sourceNode(from), to)
+  }
   const carrier = SNIPPET_CARRIERS.get(from)
   if (carrier !== undefined) SNIPPET_CARRIERS.set(to, carrier)
   const mark = SNIPPET_MARKS.get(from)
@@ -68,7 +71,7 @@ export function carryNodeMarks(view: DocumentNode | Node[], copy: DocumentNode |
     const [from, to] = pair
     if (typeof from !== 'object' || from === null || typeof to !== 'object' || to === null) continue
     if (Array.isArray(from) && Array.isArray(to)) {
-      if (copyList !== undefined && isNodeList(from) && isNodeList(to)) copyList(from, to)
+      if (copyList !== undefined && from.every(isNode) && to.every(isNode)) copyList(from, to)
       for (let at = 0; at < from.length; at++) pending.push([from[at], to[at]])
       continue
     }

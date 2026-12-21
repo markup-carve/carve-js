@@ -190,3 +190,14 @@ it('leaves already resolved references outside the staged renderer untouched', (
   Object.freeze(paragraph.children[0])
   expect(renderTree(doc)).toBe('<p><a href="/url">x</a> <a href="/url">x</a></p>')
 })
+
+it('renders through an immutable fallback without exposing its destination', () => {
+  const options = colorSwatch()
+  const doc = resolveTree(parseTree(':color[[x][r]]\n\n[r]: /url', { extensions: options.extensions }), options)
+  const paragraph = doc.document.children[0]
+  const claim = paragraph?.type === 'paragraph' ? paragraph.children[0] : undefined
+  if (claim?.type !== 'inline_extension') throw new Error('Expected an inline extension')
+  const link = Object.freeze(claim.fallback?.[0])
+  expect(renderTree(doc)).toContain('<a href="/url">x</a>')
+  expect(link).not.toHaveProperty('href')
+})

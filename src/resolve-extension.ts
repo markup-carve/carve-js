@@ -14,6 +14,13 @@ interface Destination {
 const FALLBACKS = new WeakMap<Extension, Reference[]>()
 const PRIVATE = new WeakMap<Resolution, Destination[]>()
 
+// Renderers may receive a frozen staged view. Its private destinations live only for this call.
+const READ_ONLY = new WeakMap<Reference, Destination>()
+
+export function renderDestination(ref: Reference): Destination {
+  return READ_ONLY.get(ref) ?? destination(ref)
+}
+
 function destination(ref: Reference): Destination {
   return { ref, href: ref.type === 'link' ? ref.href : ref.src, tooltip: ref.tooltip }
 }
@@ -63,9 +70,15 @@ export function withFallbacks<T>(resolution: Resolution, run: () => T): T {
   const targets = PRIVATE.get(resolution)
   if (targets === undefined) return run()
   const previous: Destination[] = []
+  const overlays = new Map<Reference, Destination | undefined>()
   PRIVATE.delete(resolution)
   try {
     for (const target of targets) {
+      if (!Object.isExtensible(target.ref)) {
+        overlays.set(target.ref, READ_ONLY.get(target.ref))
+        READ_ONLY.set(target.ref, target)
+        continue
+      }
       const current = destination(target.ref)
       if (current.href === target.href && current.tooltip === target.tooltip) continue
       clear(target.ref)
@@ -75,6 +88,7 @@ export function withFallbacks<T>(resolution: Resolution, run: () => T): T {
     return run()
   } finally {
     PRIVATE.set(resolution, targets)
+    restoreOverlays(overlays)
     for (const saved of previous) {
       clear(saved.ref)
       restore(saved)
@@ -82,10 +96,28 @@ export function withFallbacks<T>(resolution: Resolution, run: () => T): T {
   }
 }
 
+function restoreOverlays(overlays: ReadonlyMap<Reference, Destination | undefined>): void {
+  for (const [ref, saved] of overlays) {
+    if (saved === undefined) READ_ONLY.delete(ref)
+    else READ_ONLY.set(ref, saved)
+  }
+}
+
 /** C2-X-050: a renderer failure writes an unresolved fallback, even in a private render view. */
 export function unresolveFallback(node: Extension): () => void {
-  const saved = FALLBACKS.get(node)?.map(detach)
-  return () => saved?.forEach(restore)
+  const saved: Destination[] = []
+  const overlays = new Map<Reference, Destination | undefined>()
+  for (const ref of FALLBACKS.get(node) ?? []) {
+    if (Object.isExtensible(ref)) saved.push(detach(ref))
+    else {
+      overlays.set(ref, READ_ONLY.get(ref))
+      READ_ONLY.set(ref, { ref, href: undefined, tooltip: undefined })
+    }
+  }
+  return () => {
+    restoreOverlays(overlays)
+    saved.forEach(restore)
+  }
 }
 
 /** Two different claims can reuse the same reference. Find every shared destination after expansion. */

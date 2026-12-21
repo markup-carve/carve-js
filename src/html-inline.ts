@@ -14,7 +14,7 @@ import { inlinesText, type XrefTexts } from './profile.ts'
 import { quotedGlyph } from './ast-text.ts'
 import { socialUrl } from './social.ts'
 import { drawDerivedText } from './derived-text.ts'
-import { unresolveFallback } from './resolve-extension.ts'
+import { renderDestination, unresolveFallback } from './resolve-extension.ts'
 import { xrefDisplayText } from './resolve.ts'
 import { utf8Length } from './positions.ts'
 import { verseLeadTextIndex, verseSpacing } from './verse.ts'
@@ -327,8 +327,9 @@ function isUnresolvedLink(r: Render, href: string | undefined, definition: objec
 export function isEmptyDroppedLink(r: Render, node: LinkNode): boolean {
   if (r.settings.profile !== 'comment') return false
   const key = node.key
-  if (key !== undefined && isUnresolvedLink(r, node.href, definitionFor(r, node, key))) return false
-  return deniesUrl(r, node.href ?? '') && inlinesText(node.children, displayTexts(r)) === ''
+  const href = key === undefined ? node.href : renderDestination(node).href
+  if (key !== undefined && isUnresolvedLink(r, href, definitionFor(r, node, key))) return false
+  return deniesUrl(r, href ?? '') && inlinesText(node.children, displayTexts(r)) === ''
 }
 
 /** C2-H-165: a link written as text writes each cross-reference as its link text, in the form `xrefDisplay` selects. */
@@ -355,7 +356,7 @@ function* carrierLink(node: LinkNode, writer: ParentWriter): ParentWriter {
 
 /** The original spelling of a heading use frozen by a document transform, if this render omitted its heading. */
 function* profileLink(node: LinkNode, r: Render): ParentWriter {
-  const href = node.href
+  const href = renderDestination(node).href
   if (href !== undefined && r.resolution.goneTargets?.has(href) === true) {
     const frozen = Object.values(node.data ?? {}).map(frozenHeadingUse).find((use) => use !== undefined)
     if (frozen?.kind === 'xref') return escapeText(`</#${frozen.key}>`)
@@ -369,7 +370,7 @@ function* profileLink(node: LinkNode, r: Render): ParentWriter {
 
 export function* linkHtml(node: LinkNode, r: Render): ParentWriter {
   const key = node.key
-  const href = node.href
+  const { href, tooltip } = node.key === undefined ? node : renderDestination(node)
   const definition = definitionFor(r, node, key)
   // C2-H-081, C2-H-085: an unresolved reference writes its ordinary text, inside link text too.
   if (key !== undefined && isUnresolvedLink(r, href, definition)) {
@@ -379,7 +380,7 @@ export function* linkHtml(node: LinkNode, r: Render): ParentWriter {
   // C2-H-081: a link inside link text writes its content and no element.
   if (r.linkDepth > 0) return yield node.children
   if (isDroppedLink(r, href ?? '', node)) return degradedInlines(r, node.children)
-  const title = node.tooltip ?? definition?.tooltip
+  const title = tooltip ?? definition?.tooltip
   const structural: Pair[] = [['href', destination(r, href ?? '', node)]]
   if (title !== undefined) structural.push(['title', title])
   const merged = withRel(r, withDefinition(node, definition), structural)
@@ -398,11 +399,12 @@ export function* linkHtml(node: LinkNode, r: Render): ParentWriter {
 function image(node: ImageNode, r: Render): string {
   if (node.longDescription !== undefined) r.longDescriptions.push(node.longDescription)
   const key = node.key
-  const src = node.src
+  const target = key === undefined ? undefined : renderDestination(node)
+  const src = target === undefined ? node.src : target.href
   const alt = node.alt ?? ''
   if (key !== undefined && src === undefined) return `![${escapeText(alt)}]${unresolvedLabel(node, key)}`
   const definition = definitionFor(r, node, key)
-  const title = node.tooltip ?? definition?.tooltip
+  const title = (target === undefined ? node.tooltip : target.tooltip) ?? definition?.tooltip
   const structural: Pair[] = [['src', destination(r, src ?? '', node)]]
   // C2-H-080: an unknown alt text, neither alt nor decorative, writes no alt attribute.
   if (node.alt !== undefined || node.decorative === true) structural.push(['alt', alt])

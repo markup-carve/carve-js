@@ -276,7 +276,7 @@ function slotValue(node: Node, path: string): unknown {
   return value
 }
 
-function isNode(value: unknown): value is Node {
+export function isNode(value: unknown): value is Node {
   return isRecord(value) && typeof value['type'] === 'string' && NODE_SLOTS.has(value['type'])
 }
 
@@ -361,7 +361,7 @@ function visitValue(value: unknown, step: string, visit: SlotVisitor): void {
   else if (isNodeList(value)) visit(value, step, false)
 }
 
-export function isNodeList(value: unknown): value is Node[] {
+function isNodeList(value: unknown): value is Node[] {
   return Array.isArray(value) && (value.length === 0 || isNode(value[0]))
 }
 
