@@ -5,7 +5,7 @@ import {
   attr, finishBlock, isTextParagraph, isVisible, line, onlyComments, rawLine, tag, titleLines, writeBlocks,
 } from './html-block-core.ts'
 import { type DirectiveBody, DeferredOutput } from './html-placement.ts'
-import { reachedNotes, writtenNotes } from './note-references.ts'
+import { type NoteReference, reachedNotes, writtenNotes } from './note-references.ts'
 import { rendererOrigin } from './resolve-extension.ts'
 import { type Note } from './resolve.ts'
 
@@ -104,7 +104,7 @@ function writeDependentNotes(r: Render, notes: readonly Note[], level: number, b
   const start = r.out.length
   const discarded = r.discardedNoteRefs?.length ?? 0
   let consumed = discarded
-  const gone = new Set<Node>()
+  const gone = new Set<NoteReference>()
   const parts = new Map<number, NotePart>()
   let reordered = false
   for (const note of reachedNotes(notes, gone)) {
@@ -143,13 +143,13 @@ function assembleNotes(r: Render, parts: ReadonlyMap<number, NotePart>, start: n
  * the directive that places it are its first children, and a title names it.
  */
 export function writeNotes(r: Render, level: number, directive: DirectiveNode | null, children?: DirectiveBody): void {
-  const start = r.out.length
   const notes = liveNotes(r)
   if (notes.length === 0) {
     if (directive) writeEmptyDirective(r, directive, level, children)
     return
   }
   r.out += children?.html ?? ''
+  const start = r.out.length
   const id = directive === null ? undefined : r.resolution.labelIds.get(directive)
   const label = r.settings.labels['endnotes'] ?? ''
   const name = id === undefined ? `aria-label="${escapeAttribute(label)}"` : `aria-labelledby="${attr(r, 'aria-labelledby', id)}"`
@@ -160,7 +160,7 @@ export function writeNotes(r: Render, level: number, directive: DirectiveNode | 
   writeNoteList(r, notes, level + 2)
   line(r, level + 1, '</ol>')
   line(r, level, '</section>')
-  r.noteSection = { html: r.out.slice(start + 1), level }
+  r.noteSection = { html: r.out.slice(start + 1), body: children?.html.slice(1) ?? '', level }
 }
 
 // C2-H-158: a placement with no surviving notes is an ordinary directive.
@@ -169,7 +169,7 @@ function writeEmptyDirective(r: Render, node: DirectiveNode, level: number, chil
   line(r, level, `<div${tag(r, node, { base: [node.kind], alignStyle: true })}>`)
   const before = r.count
   titleLines(r, node, level + 1, null, children?.title)
-  if (children?.html) r.out += children.indented()
+  if (children?.html) r.out += children.html
   else if (r.count === before) rawLine(r, '')
   line(r, level, '</div>')
 }

@@ -11,8 +11,8 @@ import { contentBlocks, dispatchBlocks, writeBlock } from './html-blocks.ts'
 import { resumeContent } from './html-extension-output.ts'
 import { authoredIds, callRenderer } from './html-extensions.ts'
 import { inlineHtml } from './html-inline.ts'
-import { DirectiveBody } from './html-placement.ts'
-import { writeNotes } from './html-notes.ts'
+import { DeferredOutput, DirectiveBody } from './html-placement.ts'
+import { liveNotes, writeNotes } from './html-notes.ts'
 import { type Settings } from './options.ts'
 import { includeMessage } from './expand.ts'
 import { PROFILES } from './render-tables.ts'
@@ -138,7 +138,7 @@ function pendingNotes(r: Render, children: readonly Node[], start: number): bool
   for (const node of pending) {
     if (node.type === 'footnote') continue
     if (node.type === 'block_extension' || node.type === 'inline_extension') {
-      if (containsLiveNote(node, r.resolution, r.document.extensions)) return true
+      if (containsLiveNote(node, r.resolution.noteOf, r.document.extensions)) return true
       continue
     }
     forEachSlot(node, parts => { for (const child of parts) pending.push(child) }, undefined, r.document.extensions)
@@ -147,28 +147,68 @@ function pendingNotes(r: Render, children: readonly Node[], start: number): bool
 }
 
 function placeNotes(r: Render, node: DirectiveNode, level: number, children: readonly Node[], index: number): void {
-  const previous = r.out
-  const offset = previous.length
+  if (pendingNotes(r, children, index + 1)) r.notePlacement = { node, level, offset: r.out.length }
+  else writePlacement(r, node, level)
+}
+
+function writePlacement(r: Render, node: DirectiveNode, level: number): void {
+  if (!liveNotes(r).length) return writeBlock(r, node.type, node, level)
   const body = new DirectiveBody()
-  r.out = ''
-  r.directiveBody = body
-  dispatchBlocks(r, node.children, level)
-  delete r.directiveBody
-  body.html = r.out
-  r.out = previous
-  // A failed renderer in either part may remove the final reference.
   if (node.title !== undefined) body.title = inlineHtml(r, node.title)
-  if (pendingNotes(r, children, index + 1)) r.notePlacement = { node, level, offset, body }
-  else writeNotes(r, level, node, body)
+  const previous = r.out
+  r.out = ''
+  if (pendingNotes(r, node.children, 0)) writeDependentBody(r, node, level, body)
+  else {
+    dispatchBlocks(r, node.children, liveNotes(r).length ? level : level + 1)
+    body.html = r.out
+  }
+  r.out = previous
+  writeNotes(r, level, node, body)
+}
+
+function writeDependentBody(r: Render, node: DirectiveNode, level: number, body: DirectiveBody): void {
+  let depth = level
+  const later = new DeferredOutput()
+  r.noteOutput = later
+  r.directiveBody = body
+  for (const child of node.children) {
+    if (pendingNotes(r, [child], 0)) writeBlock(r, child.type, child, level)
+    else r.out += later.add(() => capturedBlock(r, child, depth))
+  }
+  delete r.directiveBody
+  delete r.noteOutput
+  body.html = r.out
+  if (!liveNotes(r).length) {
+    depth++
+    body.html = body.indented()
+  }
+  body.html = later.fill(body.html)
+}
+
+function capturedBlock(r: Render, node: Node, level: number): string {
+  const saved = r.out
+  r.out = ''
+  writeBlock(r, node.type, node, level)
+  const result = r.out
+  r.out = saved
+  return result
+}
+
+// An independent block can wait for the placed notes. Defer the whole writer,
+// so host.nextId returns the actual ID, including any earlier note allocations.
+function writeTopBlock(r: Render, node: Node, level: number): void {
+  if (!r.notePlacement || pendingNotes(r, [node], 0)) return writeBlock(r, node.type, node, level)
+  const later = r.notePlacement.deferred ??= new DeferredOutput()
+  r.out += later.add(() => capturedBlock(r, node, level))
 }
 
 function finishPlacement(r: Render, fragments?: string[]): void {
   if (!r.notePlacement) return
-  const { node, level, offset, body, positions, deferred } = r.notePlacement
+  const { node, level, offset, positions, deferred } = r.notePlacement
   delete r.notePlacement
   const document = r.out
   r.out = ''
-  writeNotes(r, level, node, body)
+  writePlacement(r, node, level)
   const output = r.out
   const suffix = document.slice(offset)
   r.out = document.slice(0, offset) + output + (deferred?.fill(suffix) ?? suffix)
@@ -188,7 +228,7 @@ function writeDocumentChild(r: Render, document: DocumentNode, children: readonl
   else if (isNotesDirective(node) && hasNotes && !placed) {
     placeNotes(r, node, open.length, children, index)
     placed = true
-  } else writeBlock(r, node.type, node, open.length)
+  } else writeTopBlock(r, node, open.length)
   return { end: index + 1, placed }
 }
 
@@ -204,7 +244,7 @@ function writePlainDocument(r: Render, document: DocumentNode, children: readonl
     else if (isNotesDirective(node) && hasNotes && !placed) {
       placed = true
       placeNotes(r, node, open.length, children, index)
-    } else writeBlock(r, node.type, node, open.length)
+    } else writeTopBlock(r, node, open.length)
   }
   return placed
 }
@@ -215,10 +255,10 @@ function recordFragment(fragments: string[], owner: number, output: string): voi
   } else fragments[owner] = (fragments[owner] ?? '') + output
 }
 
-function containsLiveNote(root: Node, resolution: Resolution, extensions?: DocumentNode['extensions']): boolean {
+function containsLiveNote(root: Node, references: Pick<ReadonlySet<Node>, 'has'>, extensions?: DocumentNode['extensions']): boolean {
   const pending = [root]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (resolution.noteOf.has(node)) return true
+    if (references.has(node)) return true
     forEachSlot(node, (nodes) => { for (const child of nodes) pending.push(child) }, undefined, extensions)
   }
   return false
@@ -226,7 +266,9 @@ function containsLiveNote(root: Node, resolution: Resolution, extensions?: Docum
 
 /** Document-level endnotes stay with their first live reference when later blocks arrive. */
 function noteOwner(r: Render, document: DocumentNode, rootOwners?: readonly number[]): number {
-  const index = document.children.findIndex((node) => containsLiveNote(node, r.resolution, document.extensions))
+  const references = new Set<Node>()
+  for (const note of liveNotes(r)) for (const ref of note.refs) if (ref.owner === 0) references.add(ref.node)
+  const index = document.children.findIndex((node) => containsLiveNote(node, references, document.extensions))
   return index < 0 ? 0 : rootOwners?.[index] ?? index
 }
 

@@ -9,7 +9,7 @@ import { type ExtensionRenderer } from './extensions/types.ts'
 import { align, type Matcher, type Step } from './diff-align.ts'
 import { DIFF_PUNCTUATION_RANGES } from './diff-punctuation.ts'
 import { escapeText } from './html-attributes.ts'
-import { expandedBlocks } from './html-block-core.ts'
+import { notesDirective, placementBlocks, relativeNotes } from './render-diff-notes.ts'
 import { readOptions, type RenderOptions } from './options.ts'
 import { indentHtml, inside, replaceItemText, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
@@ -99,12 +99,7 @@ function fragment(document: ResolvedTree, node: Node, _options: RenderOptions | 
   return deleted ? inert(html) : html
 }
 
-interface DiffView extends ResolvedTree { noteSection: string }
-
-// documentSteps applies the target heading depth once to each block.
-function relativeNotes({ noteSection }: ReturnType<typeof renderTreeOutput>): string {
-  return noteSection ? indentHtml(noteSection.html, -noteSection.level) : ''
-}
+interface DiffView extends ResolvedTree { noteSection: string, noteBody: string }
 
 function diffNotes(old: DiffView, next: DiffView): string {
   const before = old.noteSection
@@ -683,30 +678,30 @@ function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: Diff
   const steps = align(old, next, NODES)
   const noteHost = oldDoc.noteSection || nextDoc.noteSection
     ? next.find(notesDirective) : undefined
+  const oldHost = oldDoc.noteSection ? old.find(notesDirective) : undefined
   const atNoteHost = (step: Step<Node>): string => {
     const notes = diffNotes(oldDoc, nextDoc)
-    return nextDoc.noteSection ? notes
-      : [notes, renderBlockStep(step, oldDoc, nextDoc, options)].filter(Boolean).join('\n')
+    if (!nextDoc.noteSection) return [notes, renderBlockStep(step, oldDoc, nextDoc, options)].filter(Boolean).join('\n')
+    const before = oldHost && step.old === oldHost ? oldDoc.noteBody : ''
+    const after = nextDoc.noteBody
+    const body = before === after ? after : replacedBlock(inert(before), after)
+    return [body, notes].filter(Boolean).join('\n')
   }
-  if (!nextDoc.settings.sections) return steps.map((step) => step.next === noteHost && noteHost !== undefined
-    ? atNoteHost(step) : renderBlockStep(step, oldDoc, nextDoc, options)).filter(Boolean).join('\n')
+  const writeStep = (step: Step<Node>): string => {
+    if (noteHost && step.next === noteHost) return atNoteHost(step)
+    if (oldHost && step.old === oldHost && !step.next) return blockMarker('old', inert(oldDoc.noteBody))
+    return renderBlockStep(step, oldDoc, nextDoc, options)
+  }
+  if (!nextDoc.settings.sections) return steps.map(writeStep).filter(Boolean).join('\n')
   const output: string[] = []
   const levels: number[] = []
   for (const step of steps) {
-    if (step.next === noteHost && noteHost !== undefined) {
-      output.push(indentHtml(atNoteHost(step), levels.length))
-      continue
-    }
     if (appendHeadingStep(step, oldDoc, nextDoc, options, levels, output)) continue
-    const html = renderBlockStep(step, oldDoc, nextDoc, options)
+    const html = writeStep(step)
     if (html !== '') output.push(indentHtml(html, levels.length))
   }
   closeSections(levels, output, 0)
   return output.join('\n')
-}
-
-function notesDirective(node: Node | undefined): boolean {
-  return node?.type === 'directive' && node.kind === 'footnotes'
 }
 
 function containsNestedType(node: Node, type: Node['type']): boolean {
@@ -752,9 +747,9 @@ export function renderDiff(before: DocumentNode, after: DocumentNode, options?: 
   // which references a renderer discarded, or what note body it returned.
   const canonical = renderTreeOutput(next)
   const old = { ...oldResolved, settings: readOptions(oldOptions(options), 'renderDiff') }
-  const oldSection = old.resolution.notes.length ? relativeNotes(renderTreeOutput(old)) : ''
+  const oldSection = old.resolution.notes.length ? renderTreeOutput(old).noteSection : undefined
   return withFallbacks(old.resolution, () => withFallbacks(next.resolution, () =>
-    resolvedDiff({ ...old, noteSection: oldSection }, { ...next, noteSection: relativeNotes(canonical) }, canonical.html, options)))
+    resolvedDiff({ ...old, ...relativeNotes(oldSection) }, { ...next, ...relativeNotes(canonical.noteSection) }, canonical.html, options)))
 }
 
 function resolvedDiff(oldResolved: DiffView, next: DiffView, canonical: string, options?: RenderOptions): string {
@@ -764,8 +759,8 @@ function resolvedDiff(oldResolved: DiffView, next: DiffView, canonical: string, 
   try {
     const nextResolved = { ...next, taskLabels: nextForm.taskLabels }
     const oldDoc = { ...oldResolved, taskLabels: oldForm.taskLabels }
-    const oldChildren = expandedBlocks(oldResolved.document.children)
-    const children = expandedBlocks(next.document.children)
+    const oldChildren = placementBlocks(oldResolved.document.children)
+    const children = placementBlocks(next.document.children)
     const notes = children.some(notesDirective) ? '' : diffNotes(oldResolved, next)
     const blocks = documentSteps(oldChildren, children, oldDoc, nextResolved, options)
     return reconcileLiveAttributes([blocks, notes].filter(Boolean).join('\n'), canonical)

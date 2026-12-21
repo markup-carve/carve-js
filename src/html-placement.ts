@@ -22,24 +22,20 @@ export interface NotePlacement {
   node: DirectiveNode
   level: number
   offset: number
-  body: DirectiveBody
   positions?: [number, number][]
   deferred?: DeferredOutput
 }
 
-// C2-H-206 and C2-X-048: code callbacks and generated ordinals follow
-// output order. A decimal placeholder also survives attribute escaping and
-// prefix mapping. Each slot is filled once across all copies and fragments.
-const INDEX_WIDTH = 10
-
+// Keep deferred blocks and code calls private to the writer. Shared fragments
+// reuse each result, so the host sees each callback exactly once (C2-H-206).
 export class DeferredOutput {
-  private readonly prefix = '9' + globalThis.crypto.getRandomValues(new Uint32Array(4)).join('')
+  private readonly prefix = '\0' + globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-') + ':'
   private readonly calls: (() => string)[] = []
   private readonly results = new Map<number, string>()
 
   add(call: () => string): string {
     const index = this.calls.push(call) - 1
-    return this.prefix + String(index).padStart(INDEX_WIDTH, '0')
+    return this.prefix + index + '\0'
   }
 
   fill(html: string): string {
@@ -47,12 +43,13 @@ export class DeferredOutput {
     if (parts.length === 1) return html
     let out = parts.shift() ?? ''
     for (const part of parts) {
-      const index = Number(part.slice(0, INDEX_WIDTH))
+      const end = part.indexOf('\0')
+      const index = Number(part.slice(0, end))
       const call = this.calls[index]
-      if (!call) { out += this.prefix + part; continue }
+      if (end < 1 || !call) { out += this.prefix + part; continue }
       const value = this.results.get(index) ?? call()
       this.results.set(index, value)
-      out += value + part.slice(INDEX_WIDTH)
+      out += value + part.slice(end + 1)
     }
     return out
   }

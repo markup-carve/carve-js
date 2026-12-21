@@ -7,6 +7,7 @@ import { carryAuthoredList, setStandIn, standIn } from './diagnostics.ts'
 import { carryNodeMarks, carrySnippetMarks, DEEP_VIEWS, includeOrigin } from './snippet-marks.ts'
 import { headingId, headingTextKey, type Target } from './resolve-targets.ts'
 import type { Reference, Resolution, Walk } from './resolve.ts'
+import type { NoteReference } from './note-references.ts'
 
 type Extension = BlockExtensionNode | InlineExtensionNode
 interface Destination {
@@ -142,7 +143,7 @@ export function unresolveFallback(node: Extension): () => void {
 // A transform may retain the same fallback between parses. Keep only a
 // document token so that an extension cache cannot keep the parse alive.
 const OWNERS = new WeakMap<DocumentNode, symbol>()
-const REFERENCE_OWNER = new WeakMap<Reference, symbol>()
+const REFERENCE_OWNER = new WeakMap<Reference | NoteReference, symbol>()
 
 /** Two different claims can reuse the same reference. Find every shared destination after expansion. */
 export function isolateFallbacks(document: DocumentNode): void {
@@ -153,7 +154,8 @@ export function isolateFallbacks(document: DocumentNode): void {
   const seen = new Set<Node>()
   const paths = new Set<Node>()
   for (const node of order) {
-    if ((node.type === 'link' || node.type === 'image') && node.key !== undefined) {
+    if (node.type === 'footnote_ref' || node.type === 'inline_footnote' ||
+      ((node.type === 'link' || node.type === 'image') && node.key !== undefined)) {
       const prior = REFERENCE_OWNER.get(node)
       if (seen.has(node) || (prior && prior !== owner)) paths.add(node)
       else REFERENCE_OWNER.set(node, owner)

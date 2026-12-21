@@ -3,7 +3,8 @@
 import type { Node } from './ast.ts'
 import type { Note } from './resolve.ts'
 
-interface Edge { node: Node, target: Note }
+export type NoteReference = Note['refs'][number]['node']
+interface Edge { node: NoteReference, target: Note }
 
 function outgoing(notes: readonly Note[], gone: ReadonlySet<Node>): Map<number, Edge[]> {
   const edges = new Map<number, Edge[]>()
