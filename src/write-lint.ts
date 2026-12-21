@@ -1,13 +1,18 @@
 // C2-W-146 tests the spelling of a group on the same masked source lines as lint.
-import type { ScheduledMark } from './pair-marks.ts'
+import { escaped, pairedMarks, type ScheduledMark } from './pair-marks.ts'
 import { sourceLines } from './lint-source.ts'
 import {
   childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, writtenCaption, type DocumentNode, type Node, type TextNode,
 } from './ast.ts'
+import { BarePairRounds } from './write-bare-pair-rounds.ts'
+import { IN_CELL } from './write-inline-flags.ts'
+import { textNode } from './write-inline-text.ts'
+import { inQuotedBrace } from './write-quoted-brace.ts'
 import { matchingFence } from './write-fences.ts'
+import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { isAttributeLine } from './lines.ts'
 import { caretLineEscapes } from './write-carets.ts'
-import { type Asked, hasMarksBelow } from './write-pairs.ts'
+import { type Asked, hasMarksBelow, pairBoundary } from './write-pairs.ts'
 import { WriterFindings } from './write-lint-runs.ts'
 import type { Writer } from './write-state.ts'
 import { ESCAPED_HEADER, NOTE_PREFIX, PAIR_RUN, TABLE_PAIR_RUN } from './write-tables.ts'
@@ -50,7 +55,9 @@ export function lintCandidates(source: string, group: readonly Node[], escapes: 
   const text = !onlyCellText(group, source) && possibleText(source) && group.some(node => unescapedMark(node, escapes))
   // A pair or caret can invalidate an otherwise valid attribute line.
   const exposed = !text && (pairs || caret) && source.includes('{') && group.some(hasTextMark)
-  return { pairs, caret, text, exposed }
+  // The text of a continued cell may have no contiguous source range.
+  const continued = pairs && source.includes('|') && /(?:^|\n)[ \t>]*\+/.test(source)
+  return { pairs, caret, text, exposed, continued }
 }
 
 function possibleValue(value: string): boolean {
@@ -171,6 +178,9 @@ export function collapsedReferenceTexts(group: readonly Node[]): Set<TextNode> {
   return texts
 }
 
+const PROTECTED = -1
+const FRAGMENT = -2
+
 /** Backslashes alter the positions of these marks without changing their order. */
 function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, opaque: ExtensionSources['opaque']): Generator<number> {
   const labels = source.includes('[') ? collapsedReferenceTexts(tree.children) : undefined
@@ -178,7 +188,12 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, o
     // A continuation row has no contiguous source span. Consume its marks on both
     // sides without assigning an offset belonging to the next positioned cell.
     if (text.pos === undefined || labels?.has(text)) {
-      for (const _mark of text.value.matchAll(REPORTABLE_MARKS)) yield -1
+      const cursor = { at: 0, brace: false, quote: 0 }
+      for (const mark of text.value.matchAll(REPORTABLE_MARKS)) {
+        // CC-8324 preserves ordinary pair requests in continued fragments.
+        const protectedText = labels?.has(text) || inQuotedBrace(text.value, mark.index, cursor)
+        yield protectedText ? PROTECTED : FRAGMENT
+      }
       continue
     }
     const from = chars[text.pos.startOffset]
@@ -213,6 +228,63 @@ class TextRequests {
     this.asked = asked
   }
 
+  // C2-B-223: a continuation has no contiguous text position. The
+  // writer's line breaks still delimit independently scanned fragments.
+  wrappedPairs(w: Writer, group: readonly Node[], limit: number): void {
+    if (!w.wrapPoints) return
+    const visit = (nodes: readonly Node[]): void => {
+      for (const [i, node] of nodes.entries()) {
+        if (node.type !== 'text') {
+          forEachSlot(node, visit)
+          continue
+        }
+        if (!w.wrapPoints?.has(node) || !PAIR_RUN.test(node.value)) continue
+        const left = nodes[i - 1]
+        const right = nodes[i + 1]
+        this.wrappedNode(w, node, limit, left ? pairBoundary(left)[1] : '', right ? pairBoundary(right)[0] : '')
+      }
+    }
+    visit(group)
+  }
+
+  private wrappedNode(w: Writer, node: TextNode, limit: number, left: string, right: string): void {
+    const offsets = this.asked.get(node) ?? []
+    const keep = offsets.filter(at => !'_=~*'.includes(node.value[at]!))
+    if (keep.length) this.asked.set(node, keep)
+    else this.asked.delete(node)
+    const spelling = textNode({ escapes: w.escapes, wrapPoints: w.wrapPoints, escapeTrace: null }, node, IN_CELL)
+    const marks = node.value.matchAll(/[_=~*]/g)
+    const lines = spelling.split('\n')
+    for (const [index, line] of lines.entries()) {
+      const before = index === 0 ? left : ''
+      const after = index + 1 === lines.length ? right : ''
+      this.fragment(node, line, marks, limit, { start: 0, before, after })
+    }
+  }
+
+  private fragment(node: TextNode, line: string, marks: Iterator<RegExpExecArray>, limit: number,
+    run: { start: number, before: string, after: string }): void {
+    const rounds = new Map<number, number>()
+    pairedMarks(line, '**', 'markdown-strong-double-star', at => {
+      rounds.set(at, 1)
+      rounds.set(at + 1, 1)
+    })
+    for (const mark of ['~~', '~', '_', '='] as const) {
+      if (!line.includes(mark)) continue
+      const pairs = new BarePairRounds(mark, line, run, rounds)
+      for (const [at, round] of pairs.requests()) rounds.set(at, round)
+    }
+    const cursor = { at: 0, brace: false, quote: 0 }
+    for (const match of line.matchAll(/[_=~*]/g)) {
+      const plain = marks.next()
+      if (plain.done) break
+      const round = rounds.get(match.index)
+      if (round !== undefined && round <= limit && !inQuotedBrace(line, match.index, cursor)) {
+        this.add(node, plain.value.index, round, false)
+      }
+    }
+  }
+
   add(node: TextNode, offset: number, round: number, atBoundary: boolean): void {
     this.depth = Math.max(this.depth, round)
     // Escaping either delimiter of a new span can hide a failed round.
@@ -225,30 +297,71 @@ class TextRequests {
   }
 }
 
-function spanBoundary(source: string, at: number): boolean {
-  return source[at] === '*' || source[at] === '/' || source[at] === '{' || source[at - 1] === '{' || source[at + 1] === '}'
+// A request inside an intact attribute can expose a span even after
+// several successful rounds. Verify its first changes with the other
+// triggers, before allowing a subsequent delimiter to hide that span.
+class SpanBoundaries {
+  private readonly triggers = new Set<number>()
+  private readonly source: string
+
+  constructor(source: string, starts: ReadonlyMap<number, number>) {
+    this.source = source
+    if (!source.includes('{')) return
+    const memo = emptyMemo()
+    for (let at = source.indexOf('{'); at >= 0; at = source.indexOf('{', at + 1)) {
+      if (escaped(source, at)) continue
+      const end = readAttributeBlock(source, at, source.length, memo, null)
+      if (end < 0) continue
+      this.firstChanges(starts, at + 1, end)
+      at = end - 1
+    }
+  }
+
+  private firstChanges(starts: ReadonlyMap<number, number>, start: number, end: number): void {
+    let first = Infinity
+    for (let i = start; i < end; i++) first = Math.min(first, starts.get(i) ?? Infinity)
+    if (first === Infinity) return
+    for (let i = start; i < end; i++) if (starts.get(i) === first) this.triggers.add(i)
+  }
+
+  dependent(at: number): boolean {
+    const source = this.source
+    if (this.triggers.has(at)) return false
+    return source[at] === '*' || source[at] === '/' || source[at] === '{' || source[at - 1] === '{' || source[at + 1] === '}'
+  }
 }
 
-// A joined cell or a reference key can have pair requests from the supplied
-// tree. Drop those before they affect the schedule for positioned text.
+// Keep the fragment's other requests even when it also contains a quoted value.
 function excludeUnwritable(asked: Asked, written: readonly number[], supplied: Generator<[TextNode, number]>): void {
+  const blocked = new Map<TextNode, Set<number>>()
   for (const at of written) {
     const next = supplied.next()
-    if (next.done) return
-    if (at < 0) asked.delete(next.value[0])
+    if (next.done) break
+    if (at !== PROTECTED) continue
+    const [node, offset] = next.value
+    const offsets = blocked.get(node)
+    if (offsets) offsets.add(offset)
+    else blocked.set(node, new Set([offset]))
+  }
+  for (const [node, offsets] of blocked) {
+    const kept = asked.get(node)?.filter(at => !offsets.has(at))
+    if (kept?.length) asked.set(node, kept)
+    else asked.delete(node)
   }
 }
 
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
-export function askForText(source: string, tree: DocumentNode, group: readonly Node[], asked: Asked, limit: number) {
+export function askForText(w: Writer, source: string, tree: DocumentNode, group: readonly Node[], asked: Asked, limit: number) {
   const { chars, lines } = sourceLines(source)
   const extensions = new ExtensionSources()
   if (source.includes(':') || source.includes('```')) extensions.visit(group, tree.children)
   const written = [...writtenMarks(tree, source, chars, extensions.opaque)]
-  if (asked.size > 0 && written.includes(-1)) excludeUnwritable(asked, written, textMarks(group, extensions.opaque))
+  if (asked.size > 0 && written.includes(PROTECTED)) excludeUnwritable(asked, written, textMarks(group, extensions.opaque))
   const starts = new WriterFindings(source, lines, chars, new Set(written)).collect(tree, scheduledPairs(asked, source))
   const requests = new TextRequests(asked)
+  requests.wrappedPairs(w, group, limit)
   if (starts.size === 0) return requests
+  const boundaries = new SpanBoundaries(source, starts)
   const supplied = textMarks(group, extensions.opaque)
   for (const at of written) {
     const next = supplied.next()
@@ -258,7 +371,7 @@ export function askForText(source: string, tree: DocumentNode, group: readonly N
     if (node.value[offset] !== source[at]) break
     const round = starts.get(at)
     if (round === undefined || round > limit) continue
-    requests.add(node, offset, round, spanBoundary(source, at))
+    requests.add(node, offset, round, boundaries.dependent(at))
   }
   return requests
 }

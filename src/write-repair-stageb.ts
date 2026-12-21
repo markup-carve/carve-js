@@ -777,7 +777,7 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
   if (caret) addMissingCaretEscapes(w, group, asked)
   // Most ordinary pairs settle in one round. Batch the remaining requests
   // when they share a closer, even if the spelling has no text warning.
-  const schedule = text || (round > 0 && (exposed || (pairs && asked.size > 0)))
+  const schedule = text || checks.continued || (round > 0 && (exposed || (pairs && asked.size > 0)))
   const batch = schedule ? askForWrittenText(w, group, first, asked, limit) : { asked, depth: 1, dependent: null }
   return asked.size === 0 ? null : batch
 }
@@ -793,5 +793,5 @@ function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], firs
 function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked, limit: number) {
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
   const tree = w.parsed !== null && roundSources.get(w.parsed) === source ? w.parsed : parseChunk(w, source)
-  return askForText(source, tree, group, asked, limit)
+  return askForText(w, source, tree, group, asked, limit)
 }

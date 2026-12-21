@@ -664,3 +664,58 @@ it.each(['_', '~', '='])('skips an unpositioned %s pair in a joined cell before 
   expect(format(expected)).toBe(expected)
   expect(checkWriter(input)).toBeNull()
 })
+
+it('verifies a second-round attribute change before an earlier star escapes in round three', () => {
+  const input = '~a x {k=*a.~} (*_ end~ [x](a) *x [x](a) *x'
+  const expected = '\\~a x {k=*a.~} (*_ end~ [x](a) *x [x](a) \\*x\n'
+  expect(format(input)).toBe(expected)
+  expect(write(parse(input))).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(checkWriter(input)).toBeNull()
+})
+
+it.each([
+  ['| _a _b_ |\n+ more |', '| \\_a \\_b_ |\n+ more |'],
+  ['> | _a _b_ |\n> + more |', '> | \\_a \\_b_ |\n> + more |'],
+  ['- | _a _b_ |\n  + more |', '- | \\_a \\_b_ |\n  + more |'],
+  ['| ~a ~b~ |\n+ more |', '| \\~a \\~b~ |\n+ more |'],
+  ['|#d=k=|\n+b|', '| #d\\=k= |\n+ b |'],
+  ['| _a _b_ |\n+ more |\n| <i> |', '| \\_a \\_b_ |\n+ more |\n| \\<i> |'],
+])('preserves ordinary pair escapes in continued fragments (CC-8324), case %#', (input, expected) => {
+  expect(format(input)).toBe(expected + '\n')
+  expect(format(expected)).toBe(expected + '\n')
+  expect(checkWriter(input)).toBeNull()
+})
+
+it.each(['_', '~', '=', '~~'])('batches a shared %s closer within a continued cell fragment', mark => {
+  const input = '| ' + (mark + 'a ').repeat(80) + 'z' + mark + ' |\n+ more |'
+  const escaped = mark.split('').map(ch => '\\' + ch).join('')
+  const expected = '| ' + (escaped + 'a ').repeat(80) + 'z' + mark + ' |\n+ more |\n'
+  expect(format(input)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+})
+
+it.each(['_', '~', '=', '~~', '**'])('keeps %s pairs within their cell fragment (C2-B-223)', mark => {
+  const input = `| ${mark}a |\n+ b${mark} |`
+  expect(format(input)).toBe(input + '\n')
+})
+
+it.each([
+  ['| <https://x.y>=a= |\n+ _more_ |', '| <https://x.y>=a= |\n+ \\_more_ |'],
+  ['| _x_ |\n+ =a=<https://x.y> |', '| \\_x_ |\n+ =a=<https://x.y> |'],
+])('respects inline boundaries on the outer ends of continued fragments, case %#', (input, expected) => {
+  expect(format(input)).toBe(expected + '\n')
+  expect(format(expected)).toBe(expected + '\n')
+})
+
+it('starts the pair scan again even when a previous fragment consumed the apparent closer', () => {
+  const input = '| _x |\n+ (_foo_) |'
+  expect(format(input)).toBe('| _x |\n+ (\\_foo_) |\n')
+})
+
+it('does not use an escaped brace to promote a later emphasis request', () => {
+  const input = 'x {k=*a<i>} [t](u)\\{b=(*_} [x](a) *x'
+  expect(format(input)).toBe(input + '\n')
+  expect(write(parse(input))).toBe(input + '\n')
+  expect(checkWriter(input)).toBeNull()
+})
