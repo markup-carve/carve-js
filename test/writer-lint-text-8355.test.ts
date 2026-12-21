@@ -527,3 +527,42 @@ it.each([
   expect(render(input)).toBe(render(expected))
   expect(checkWriter(input)).toBeNull()
 })
+
+it('reads a double tilde across adjacent text nodes before committing the next tag', () => {
+  const input = '<a><b> ~~a {k="~~b~~"}'
+  const tree = parse(input)
+  const para = tree.children[0]
+  if (para?.type !== 'paragraph') throw new Error('expected a paragraph')
+  const text = para.children[0]
+  if (text?.type !== 'text') throw new Error('expected text')
+  para.children.splice(0, 1, { type: 'text', value: text.value.slice(0, 8) }, { type: 'text', value: text.value.slice(8) })
+  expect(write(tree)).toBe('\\<a><b> \\~\\~a {k="~~b~~"}\n')
+  expect(write(tree)).toBe(format(input))
+})
+
+it.each([
+  ['^ <a><b> ~~a {k="~~b~~"}', '\\^ \\<a><b> \\~\\~a {k="~~b~~"}'],
+  ['*x [y](u) *z ~~~x~~ ~~a {k="~~b~~"}', '*x [y](u) \\*z ~~~x~~ \\~\\~a {k="~~b~~"}'],
+])('keeps rollback synchronized across competing rules for %j', (input, expected) => {
+  expect(format(input)).toBe(expected + '\n')
+  expect(format(expected)).toBe(expected + '\n')
+  expect(write(parse(input))).toBe(expected + '\n')
+  expect(render(input)).toBe(render(expected))
+})
+
+it('does not delay unclosed stars behind an unrelated slash and underscore', () => {
+  const input = '_a '.repeat(64) + 'z_ /_ ' + '[x](u) *x '.repeat(65).trim()
+  const expected = '\\_a '.repeat(64) + 'z_ \\/_ ' + '[x](u) \\*x '.repeat(65).trim() + '\n'
+  const result = writeTreeWithStats(parse(input), undefined)
+  expect(result.output.source).toBe(expected)
+  expect(result.stats.parses).toBeLessThan(12)
+  expect(checkWriter(input)).toBeNull()
+})
+
+it('rechecks the shorter tilde run after its last two marks escape', () => {
+  const input = '~~a~~~~b~~ <i><i>'
+  const expected = '\\~\\~a\\~\\~\\~\\~b~~ \\<i>\\<i>\n'
+  expect(format(input)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(checkWriter(input)).toBeNull()
+})

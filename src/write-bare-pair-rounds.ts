@@ -1,7 +1,7 @@
 // C2-W-146: an escaped angle can turn the preceding equals sign into a highlight
 // delimiter. Each tag exposes its neighbor in the next round. Re-running the full
 // pair scan for each exposure would be quadratic, including for a shared closer.
-import { barePairStep } from './pair-marks.ts'
+import { barePairStep, doubleTildeHead, isEdgeSpaceAt, type ScheduledMark } from './pair-marks.ts'
 
 // Source positions are unsigned 32-bit offsets. Four-way radix levels
 // give every activation, removal and reported match the same bounded path.
@@ -27,6 +27,52 @@ function advance(state: number, step: Transition): number {
 interface Delimiter {
   at: number
   step: Transition
+  tildes?: TildeRun
+}
+
+// A loose double opener consumes two marks and searches for its closer
+// after at least one content character. Within a run, every five tildes
+// therefore consume a whole invalid pair. Only its last two can ever open
+// a reported pair, and escaping them leaves the shorter prefix in place.
+class TildeRun {
+  private readonly head: ReturnType<typeof doubleTildeHead>
+  private readonly start: number
+  private readonly slot: number
+  private width: number
+  private trailingSpace: boolean
+
+  constructor(text: string, index: number, width: number, start: number, slot: number) {
+    this.head = doubleTildeHead(text, index)
+    this.start = start
+    this.slot = slot
+    this.width = width
+    this.trailingSpace = isEdgeSpaceAt(text, index + width)
+  }
+
+  private opener(width: number): number {
+    const left = width % 5
+    if (left < 2) return EMPTY
+    if (left !== 2 || this.trailingSpace || (this.width === 2 && this.head.protectedHead)) return INVALID
+    return this.slot
+  }
+
+  delimiter(): Delimiter {
+    const at = this.start + this.width - 2
+    const empty = this.opener(this.width)
+    // An escaped or space-preceded closer skips two marks. The next
+    // closer in the run consumes the opener without reporting a pair.
+    const consumed = this.head.closes ? 2 : 4
+    const rest = this.opener(this.width - consumed)
+    const reports = this.head.closes && this.head.reports
+    const step: Transition = this.width < consumed ? [empty, KEEP, INVALID] : [empty, reports ? REPORT : rest, rest]
+    return { at, step, tildes: this }
+  }
+
+  shorten(): Delimiter | undefined {
+    this.width -= 2
+    this.trailingSpace = false
+    return this.width < 2 ? undefined : this.delimiter()
+  }
 }
 
 export class BarePairRounds {
@@ -35,11 +81,20 @@ export class BarePairRounds {
   private readonly levels: Transition[][] = Array.from({ length: LEVELS + 1 }, () => [])
   private readonly matches: number[] = []
 
-  private readonly mark: string
+  private readonly mark: ScheduledMark
 
-  constructor(mark: string, text: string, run: { start: number, before: string, after: string },
+  constructor(mark: ScheduledMark, text: string, run: { start: number, before: string, after: string },
     starts: ReadonlyMap<number, number>) {
     this.mark = mark
+    if (mark === '~~') {
+      for (const match of text.matchAll(/~{2,}/g)) {
+        const slot = this.signs.length
+        const runAt = run.start + match.index
+        this.signs.push(new TildeRun(text, match.index, match[0].length, runAt, slot).delimiter())
+        this.event(1, slot)
+      }
+      return
+    }
     // Replacing the angle by a backslash gives the future neighbor without
     // shifting any offsets. A still-bare angle blocks the sign until it changes.
     const masked = mark !== '=' ? text : run.before + text.replaceAll('=<', '=\\') + run.after
@@ -53,12 +108,12 @@ export class BarePairRounds {
   }
 
   private schedule(text: string, index: number, at: number, round: number, removed?: number): void {
+    if (this.mark === '~~') return
     const role = barePairStep(text, index, this.mark)
     if (!role) return
     const slot = this.signs.length
     const close = role.reports ? REPORT : EMPTY
-    const missed = this.mark === '~~' ? INVALID : EMPTY
-    this.signs.push({ at, step: [role.opens ? slot : missed, role.closes ? close : KEEP, role.closes ? EMPTY : INVALID] })
+    this.signs.push({ at, step: [role.opens ? slot : EMPTY, role.closes ? close : KEEP, role.closes ? EMPTY : INVALID] })
     this.event(round, slot)
     // An escaped double tilde stops being a possible single closer only
     // after the round that requested it. Encode removal as a negative slot.
@@ -95,7 +150,8 @@ export class BarePairRounds {
     if (result !== REPORT) return result
     if (level === 0) {
       this.matches.push(pending)
-      return EMPTY
+      // A reported closer and a discarded closer leave the same suffix.
+      return this.signs[index]?.step[2] ?? EMPTY
     }
     for (let i = 0; i < WIDTH; i++) pending = this.visit(level - 1, index * WIDTH + i, pending)
     return pending
@@ -136,7 +192,9 @@ export class BarePairRounds {
     for (const slot of this.matches) {
       const sign = this.signs[slot]
       if (sign) for (let i = 0; i < this.mark.length; i++) yield [sign.at + i, round]
-      this.update(slot, INACTIVE)
+      const rest = sign?.tildes?.shorten()
+      if (rest) this.signs[slot] = rest
+      this.update(slot, rest?.step ?? INACTIVE)
     }
   }
 }

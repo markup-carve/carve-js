@@ -1,4 +1,5 @@
 // C2-W-146 tests the spelling of a group on the same masked source lines as lint.
+import type { ScheduledMark } from './pair-marks.ts'
 import { sourceLines } from './lint-source.ts'
 import {
   childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, writtenCaption, type DocumentNode, type Node, type TextNode,
@@ -188,20 +189,18 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, o
 }
 
 // Independent bare pairs can consume the same closer in successive rounds.
-// Keep overlapping marks and changes to an emphasis word boundary separate.
-function scheduledPairs(asked: Asked, source: string): Set<string> | null {
-  const pairs = new Set<string>()
+// Tilde pairs can cross adjacent leaves. Their width belongs to the written run.
+function scheduledPairs(asked: Asked, source: string): Set<ScheduledMark> | null {
+  const pairs = new Set<ScheduledMark>()
   if (source.includes('=<')) pairs.add('=')
   for (const [node, offsets] of asked) {
     for (const at of offsets) {
       const mark = node.value[at]
       if (mark !== '=' && mark !== '~' && mark !== '_') return null
-      const doubled = mark === '~' && (node.value[at - 1] === '~' || node.value[at + 1] === '~')
-      pairs.add(doubled ? '~~' : mark)
+      pairs.add(mark)
     }
   }
-  // A double tilde can consume a single opener as a closer until it is escaped.
-  if (pairs.has('~~')) pairs.add('~')
+  if (pairs.has('~') && source.includes('~~')) pairs.add('~~')
   return pairs
 }
 

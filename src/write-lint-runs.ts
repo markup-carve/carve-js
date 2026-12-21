@@ -4,6 +4,7 @@ import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
 import { TAG_OR_PREFIX, OPENER, BEFORE_ATTRS } from './write-lint-patterns.ts'
 import { bodyStartOf, type Line, markContent, maskLeaf, maskLine, quotedStart, trimEndAt } from './lint-source.ts'
 import { inQuotedBrace } from './write-quoted-brace.ts'
+import type { ScheduledMark } from './pair-marks.ts'
 import { BarePairRounds } from './write-bare-pair-rounds.ts'
 import { isAttributeLine } from './lines.ts'
 
@@ -29,8 +30,11 @@ class DelimiterTail {
   private through = 0
   private beyond = 0
 
-  add(start: number, end: number | undefined): number {
-    const round = end === undefined ? Infinity : 1 + (end === this.line ? this.beyond : this.through)
+  add(start: number, end: number | undefined, boundaryLost: number): number {
+    const exposed = end === undefined ? Infinity : 1 + (end === this.line ? this.beyond : this.through)
+    // A concurrent underline request still leaves the opener eligible this
+    // round. An earlier one puts a backslash between it and its word.
+    const round = exposed > boundaryLost ? Infinity : exposed
     if (this.line !== start) {
       this.beyond = this.through
       this.line = start
@@ -61,7 +65,7 @@ export class WriterFindings {
     this.writable = writable
   }
 
-  collect(tree: DocumentNode, pairs: ReadonlySet<string> | null): ReadonlyMap<number, number> {
+  collect(tree: DocumentNode, pairs: ReadonlySet<ScheduledMark> | null): ReadonlyMap<number, number> {
     this.visit(tree, false, 0)
     for (const [index, raw] of this.lines.entries()) {
       const line = maskLine(raw, this.leafMask)
@@ -76,52 +80,30 @@ export class WriterFindings {
     return this.starts
   }
 
-  private scheduleRounds(pairs: ReadonlySet<string> | null): void {
-    // A concurrent pair can remove an opener's word neighbor, and masking a
-    // tag in an attribute line can expose a brace whose round must roll back.
-    const batch = pairs !== null && this.starts.size === 0 && !this.dependentMarks(pairs)
-    const tagsOnly = !batch && this.starts.size === 0 && this.openers.size === 0 &&
-      this.attributeLines.size === 0
+  private scheduleRounds(pairs: ReadonlySet<ScheduledMark> | null): void {
+    // Batch only complete rounds. An unscheduled request could change
+    // readback in the same round as any later tag or emphasis opener.
+    const batch = pairs !== null && this.starts.size === 0
     for (const tags of this.tagLines) {
       for (const [index, at] of tags.entries()) this.starts.set(at, index + 1)
     }
-    if (batch) {
-      this.schedulePairs(pairs)
-    } else if (tagsOnly && this.source.includes('=<')) this.pairRounds('=')
+    if (batch) this.schedulePairs(pairs)
     if (this.openers.size > 0) this.unclosed()
     if (batch) this.exposedBraces()
-    else if (!tagsOnly) this.keepFirstRound()
+    else this.keepFirstRound()
   }
 
-  private schedulePairs(pairs: ReadonlySet<string>): void {
+  private schedulePairs(pairs: ReadonlySet<ScheduledMark>): void {
     // Escaping a double opener removes both of its marks from the single
     // scan on the next round. Single openers cannot be part of a double.
     if (pairs.has('~~')) this.pairRounds('~~')
     for (const mark of pairs) if (mark !== '~~') this.pairRounds(mark)
   }
 
-  // Check later rounds too, on the full run across adjacent text nodes.
-  // Removing a double tilde can expose a single pair. An underline escape
-  // after a star or slash can remove an emphasis opener's word boundary.
-  private dependentMarks(pairs: ReadonlySet<string>): boolean {
-    if (!pairs.has('_') && !pairs.has('~') && !pairs.has('~~')) return false
-    const protectedTildes = [...this.attributeLines.values()].some(line => line.includes('~'))
-    return this.runs.some(run => {
-      const text = this.source.slice(run.start, run.end)
-      if (pairs.has('_') && /[*\/]_/.test(text)) return true
-      if (!text.includes('~~~')) return false
-      return protectedTildes || /(?:^|[^~])~(?!~)/.test(text)
-    })
-  }
-
-  private pairRounds(mark: string): void {
+  private pairRounds(mark: ScheduledMark): void {
     for (const run of this.runs) {
       if (run.codeTitle) continue
-      let text = this.source.slice(run.start, run.end)
-      // A closer search for a double mark can start inside a longer run.
-      // Only pairs completed before that run have independent transitions.
-      const overlap = mark === '~~' ? text.indexOf('~~~') : -1
-      if (overlap >= 0) text = text.slice(0, overlap)
+      const text = this.source.slice(run.start, run.end)
       if (!text.includes(mark)) continue
       const rounds = new BarePairRounds(mark, text, run, this.starts)
       for (const [at, round] of rounds.requests()) {
@@ -301,7 +283,8 @@ export class WriterFindings {
       if (mark !== '*' && mark !== '/') continue
       const at = line.start + j
       const tail = mark === '*' ? star : slash
-      const round = tail.add(line.start, this.writable.has(at) ? this.openers.get(at) : undefined)
+      const lost = line.text[j + 1] === '_' ? this.starts.get(at + 1) : undefined
+      const round = tail.add(line.start, this.writable.has(at) ? this.openers.get(at) : undefined, lost ?? Infinity)
       if (round !== Infinity) this.starts.set(at, round)
     }
   }

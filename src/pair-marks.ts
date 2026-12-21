@@ -127,15 +127,19 @@ export function nextPair(text: string, mark: string, id: string, from: number): 
   return -1
 }
 
-/** One step of nextPair for a bare mark. An invalid closer still consumes the opener. */
-export function barePairStep(text: string, at: number, mark: string) {
-  if (mark === '~~') {
-    return {
-      opens: !escaped(text, at) && !isEdgeSpaceAt(text, at + 2) && text[at + 2] !== '~',
-      closes: !escaped(text, at) && !isBlankAt(text, at - 1),
-      reports: text[at - 1] !== '~' && !isEdgeSpaceAt(text, at - 1),
-    }
+export type ScheduledMark = '_' | '~' | '~~' | '='
+
+export function doubleTildeHead(text: string, at: number) {
+  const protectedHead = escaped(text, at)
+  return {
+    protectedHead,
+    closes: !protectedHead && !isBlankAt(text, at - 1),
+    reports: text[at - 1] !== '~' && !isEdgeSpaceAt(text, at - 1),
   }
+}
+
+/** One step of nextPair for a bare mark. An invalid closer still consumes the opener. */
+export function barePairStep(text: string, at: number, mark: Exclude<ScheduledMark, '~~'>) {
   if ((mark === '=' && !eligibleBareHighlight(text, at)) || escaped(text, at) || joined(text, mark, true, at)) return undefined
   return {
     opens: canOpen(text, mark, true, at),
