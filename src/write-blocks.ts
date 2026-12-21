@@ -97,7 +97,9 @@ function textLeaf(
 function indentTypedOpener(w: Writer, node: ParagraphNode, first: number, attributed: boolean): void {
   const line = w.lines[first]
   if (line === undefined || node.children[0]?.type === 'text' || !line.startsWith(FRONTMATTER_OPEN)) return
-  if (!isTypedFrontmatterOpener(line, 0, line.length)) return
+  // C2-B-010: the writer's following LF absorbs a terminal CR before block recognition.
+  const end = line.endsWith('\r') ? line.length - 1 : line.length
+  if (!isTypedFrontmatterOpener(line, 0, end)) return
   const before = w.topBlocks.get(node)
   const keep = attributed || !INDENT_TAKERS.has(before?.type ?? '') || keptByDeparture(w, node)
   // C2-B-026: directly below a container that ends in a block without lazy lines, the opener closes it and stays text.
