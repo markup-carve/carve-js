@@ -211,12 +211,15 @@ function recheckCoveredRows(w: Writer, group: readonly Node[], first: boolean): 
 
 /** Restore bulk opener choices for independent single-line cells beside a required wrap. */
 function restoreCellKinds(w: Writer, group: readonly Node[], first: boolean): void {
-  if (!w.escapes.size || !w.authoredLeaves.size || !wrappedParagraphs(w).length) return
+  if (!w.escapes.size || !w.authoredLeaves.size) return
+  const cells = groupNodes(group).filter(node => node.type === 'table_cell')
+  const wrapped = (cell: Node) => w.facts?.get(cell)?.wraps?.length
+  if (!cells.some(wrapped)) return
   const check = createCheck(w, true)
   check.flags = IN_CELL
   check.source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
-  for (const cell of groupNodes(group)) {
-    if (cell.type !== 'table_cell' || w.facts?.get(cell)?.wraps?.length) continue
+  for (const cell of cells) {
+    if (wrapped(cell)) continue
     for (const leaf of cell.children) collectCellEscapes(check, leaf, w.escapes)
   }
   const count = check.escapes.length
@@ -545,7 +548,7 @@ function recordTable(tables: Map<number, TableNode> | undefined, node: Node, rea
   if (tables && node.type === 'table' && read.pos) tables.set(read.pos.startOffset, node)
 }
 
-/** A claimed block regenerates its own slots from source. Its caption is still written separately. */
+/** Claimed blocks and include directives emit their captions separately from their opaque bodies. */
 function forEachWrittenSlot(group: readonly Node[], parsed: readonly Node[],
   visit: (nodes: Inline[], actual: Inline[], host: Node, read: Node) => void,
   missing?: (node: Node) => void, origin?: number, tables?: Map<number, TableNode>): void {
@@ -568,7 +571,7 @@ function forEachWrittenSlot(group: readonly Node[], parsed: readonly Node[],
     recordTable(tables, node, read)
     const caption = writtenCaption(node)
     if (caption !== undefined) pending.push([caption, writtenCaption(read)])
-    if (node.type === 'block_extension') continue
+    if (node.type === 'block_extension' || node.type === 'include') continue
     const title = inlineTitleOf(node)
     if (title !== undefined) visit(title, inlineTitleOf(read) ?? [], node, read)
     if (isInlineParent(node) && isInlineParent(read)) visit(node.children, read.children, node, read)
