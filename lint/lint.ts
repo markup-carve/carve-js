@@ -1,7 +1,8 @@
 import { CONTENT_TYPES, markContent, maskLeaf, maskLine, OPAQUE_LEAF_TYPES } from '../src/lint-source.ts'
 import { lintSnippets, reconcileSnippetFootnotes, SNIPPET_RULES } from './snippets.ts'
-import { childNodes, forEachSlot, type DocumentNode, type Node, SOURCE_ORDER } from '../src/ast.ts'
+import { childNodes, cloneTree, forEachSlot, type DocumentNode, type Node, SOURCE_ORDER } from '../src/ast.ts'
 import { NODE_SLOTS } from '../src/ast-tables.ts'
+import { resolve } from '../src/resolve.ts'
 import { parseWithLayoutForLint } from '../src/api.ts'
 import type { SourceLayout } from '../src/layout.ts'
 import { hasIncludeResolver, parseOptions } from './parse-options.ts'
@@ -456,8 +457,11 @@ export function preparedLayout(input: PreparedLint): SourceLayout | undefined {
 export function prepareLint(source: string, options: LintOptions = {}): PreparedLint {
   validateOptions(options)
   const parsed = parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options), false)
+  // The public parse record has only the selected extension view. Lint also reads the other view.
+  const document = options.extensions === undefined ? parsed.tree : cloneTree(parsed.tree)
+  if (document !== parsed.tree) resolve(document, parsed.resolved.settings.headingIds, null)
   const handle = {
-    document: parsed.tree,
+    document,
     diagnostics: parsed.diagnostics.map(copyDiagnostic),
     suppressedDiagnostics: parsed.suppressedDiagnostics,
   }
@@ -496,7 +500,10 @@ function lintWithIncludes(source: string, options: LintOptions, facts: SourceFac
   const expands = facts.includes || options.extensions !== undefined
   // C2-N-020, C2-N-086: parse the slice with the same frontmatter eligibility as expansion.
   const all = lintIncludes(source, options.includes, { diagnostics: own, suppressedDiagnostics },
-    (text, leading) => lintSource(text, rest, undefined, parseWithLayoutForLint(text, parseOptions(rest), true, true, leading), undefined, leading),
+    (text, leading) => {
+      const parsed = parseWithLayoutForLint(text, parseOptions(rest), true, true, leading)
+      return lintSource(text, rest, undefined, parsed, undefined, leading)
+    },
     (text, node, path) => lintPayload(text, node, path, rest), expands)
   return { ...all, diagnostics: sourceOrder(uniqueFindings(all.diagnostics)) }
 }

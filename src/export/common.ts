@@ -190,7 +190,10 @@ export function startExport(
   const snippetBudget = SNIPPET_BUDGETS.get(copy)
   const smartTypography = options?.smartTypography !== false
   const quotes = smartTypography ? extensionQuotes(extensionsValue(options?.extensions)) : null
-  const resolution = withTextTypography(smartTypography, quotes, () => resolve(copy, exportHeadingIds(document, summary), null))
+  // Markdown consumes the list-table slots directly. Other exporters consume the fallback.
+  const renderers = target === 'markdown' ? { 'carve.listTable': { version: '1' } } : undefined
+  const resolution = withTextTypography(smartTypography, quotes, () =>
+    resolve(copy, exportHeadingIds(document, summary), null, {}, renderers))
   const derivedBudget = snippetBudget?.budget ?? derivedTextBudget(document, undefined)
   return {
     target, profile: options?.profile ?? 'full', document: copy, resolution,

@@ -132,13 +132,13 @@ export function parseDiagnostics(resolved: ResolvedTree, parsed: ParsedTree): Di
     : { entries: [...noted.entries, ...found.entries], nodes: [...noted.nodes, ...found.nodes] }
   const diagnostics = locateFindings(resolved.document, findings)
   // A claim replaces its original div or code block. Locate an unclosed opener on the claimed node
-  // with the same source start, so the parse finding keeps its path and byte range.
+  // with the same source extent, so the parse finding keeps its path and byte range.
   const orphaned = new Map<string, number[]>()
   diagnostics.forEach((entry, index) => {
     const node = findings.nodes[index]
     if (entry.range !== undefined || node?.pos === undefined) return
     if (entry.code !== 'unclosed-container-fence' && entry.code !== 'unclosed-code-fence') return
-    const key = `${node.pos.file ?? ''}:${node.pos.startOffset}`
+    const key = `${node.pos.file ?? ''}:${node.pos.startOffset}:${node.pos.endOffset}`
     const indexes = orphaned.get(key) ?? []
     indexes.push(index)
     orphaned.set(key, indexes)
@@ -147,7 +147,7 @@ export function parseDiagnostics(resolved: ResolvedTree, parsed: ParsedTree): Di
     if (frame.node.type !== 'block_extension' || frame.node.source === undefined) return
     const pos = frame.node.pos
     if (pos === undefined) return
-    const key = `${frame.file ?? ''}:${pos.startOffset}`
+    const key = `${frame.file ?? ''}:${pos.startOffset}:${pos.endOffset}`
     const pending = orphaned.get(key)
     const index = pending?.shift()
     if (index === undefined) return

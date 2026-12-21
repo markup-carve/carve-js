@@ -14,7 +14,7 @@ import { admitsSvgDataSource, checkOutput, serializeOutput } from './html-extens
 import { captionLine, line, NO_CLASSES, tag, writeBlocks, writeBody } from './html-block-core.ts'
 import { captioned, LINE_KEYS, splitAttrs, withAttrs } from './html-figures.ts'
 import { attributesAct } from './include.ts'
-import { unresolveFallback } from './resolve-extension.ts'
+import { selectFallbackReferences } from './resolve-extension.ts'
 
 /** C2-X-082: the keys of a captioned fence that its renderer reads (C2-X-059), which stay with its output. */
 const RENDERER_KEYS: ReadonlySet<string> = new Set([...LINE_KEYS, 'alt', 'inline'])
@@ -65,7 +65,7 @@ export function* blockExtension(r: Render, node: BlockExtensionNode, level: numb
     yield* writeBody(r, node.fallback, level + 1)
     line(r, level, '</div>')
   }
-  const restoreRefs = r.failedExtension === node ? unresolveFallback(node) : undefined
+  const restoreRefs = selectFallbackReferences(node, r.failedExtension === node)
   try { yield* writeFallback() } finally { restoreRefs?.() }
 }
 

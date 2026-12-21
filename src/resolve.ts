@@ -1,4 +1,4 @@
-import { clearInactiveReferences } from './resolve-extension.ts'
+import { clearInactiveReferences, fallbackReference } from './resolve-extension.ts'
 // Resolution (C2-A-103 to C2-A-117, C2-A-133 to C2-A-135): references against definitions and
 // headings, footnote numbers, heading ids, caption numbers, cross-references and column alignment.
 // The results are written into the tree beside the authored constructs; what a renderer needs
@@ -383,12 +383,17 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
 function visitInactiveExtensionSlot(node: BlockExtensionNode | InlineExtensionNode, nodes: readonly Node[], step: string,
   rendered: boolean, walk: Walk): void {
   // Lint owns a private source tree. Its rules also inspect references omitted by a transform's fallback.
-  if (walk.admitted.lint) visitLintReferences(nodes, walk)
-  else clearInactiveReferences(node, nodes, step === 'fallback' && rendered)
+  if (walk.admitted.lint) return visitSourceReferences(nodes, walk)
+  const fallback = step === 'fallback' && rendered
+  clearInactiveReferences(node, nodes, fallback)
+  // An ancestor may render its slots through the host, which then writes a nested node's ordinary fallback.
+  if (fallback && walk.rendered && walk.renderers[node.name]?.version !== node.version) {
+    visitSourceReferences(nodes, walk, true)
+  }
 }
 
-/** Resolve authored references for lint without assigning numbers or reporting duplicate definitions twice. */
-function visitLintReferences(nodes: readonly Node[], walk: Walk): void {
+/** Resolve authored references without assigning numbers or reporting duplicate definitions twice. */
+function visitSourceReferences(nodes: readonly Node[], walk: Walk, nested = false): void {
   const pending: [Node, Scope][] = nodes.map((node) => [node, walk.scope])
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
     const [node, parentScope] = entry
@@ -398,7 +403,7 @@ function visitLintReferences(nodes: readonly Node[], walk: Walk): void {
     if (node.type === 'link' || node.type === 'image') {
       const saved = walk.scope
       walk.scope = scope
-      visitReference(node, walk)
+      visitReference(nested ? fallbackReference(node) : node, walk)
       walk.scope = saved
     }
     if (slotShape(node) === NO_SLOTS) continue
