@@ -9,6 +9,7 @@ import { type ExtensionRenderer } from './extensions/types.ts'
 import { align, type Matcher, type Step } from './diff-align.ts'
 import { DIFF_PUNCTUATION_RANGES } from './diff-punctuation.ts'
 import { escapeText } from './html-attributes.ts'
+import { expandedBlocks } from './html-block-core.ts'
 import { readOptions, type RenderOptions } from './options.ts'
 import { indentHtml, inside, replaceItemText, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
@@ -99,6 +100,11 @@ function fragment(document: ResolvedTree, node: Node, _options: RenderOptions | 
 }
 
 interface DiffView extends ResolvedTree { noteSection: string }
+
+// documentSteps applies the target heading depth once to each block.
+function relativeNotes({ noteSection }: ReturnType<typeof renderTreeOutput>): string {
+  return noteSection ? indentHtml(noteSection.html, -noteSection.level) : ''
+}
 
 function diffNotes(old: DiffView, next: DiffView): string {
   const before = old.noteSection
@@ -746,20 +752,22 @@ export function renderDiff(before: DocumentNode, after: DocumentNode, options?: 
   // which references a renderer discarded, or what note body it returned.
   const canonical = renderTreeOutput(next)
   const old = { ...oldResolved, settings: readOptions(oldOptions(options), 'renderDiff') }
-  const oldSection = old.resolution.notes.length ? renderTreeOutput(old).noteSection : ''
+  const oldSection = old.resolution.notes.length ? relativeNotes(renderTreeOutput(old)) : ''
   return withFallbacks(old.resolution, () => withFallbacks(next.resolution, () =>
-    resolvedDiff({ ...old, noteSection: oldSection }, { ...next, noteSection: canonical.noteSection }, canonical.html, options)))
+    resolvedDiff({ ...old, noteSection: oldSection }, { ...next, noteSection: relativeNotes(canonical) }, canonical.html, options)))
 }
 
 function resolvedDiff(oldResolved: DiffView, next: DiffView, canonical: string, options?: RenderOptions): string {
-  const notes = next.document.children.some(notesDirective) ? '' : diffNotes(oldResolved, next)
   // C2-H-219: the blocks are compared in the form the profile writes them (C2-H-165).
   const oldForm = profiledBlocks(oldResolved.document, oldResolved.resolution, oldResolved.settings)
   const nextForm = profiledBlocks(next.document, next.resolution, next.settings)
   try {
     const nextResolved = { ...next, taskLabels: nextForm.taskLabels }
     const oldDoc = { ...oldResolved, taskLabels: oldForm.taskLabels }
-    const blocks = documentSteps(oldResolved.document.children, next.document.children, oldDoc, nextResolved, options)
+    const oldChildren = expandedBlocks(oldResolved.document.children)
+    const children = expandedBlocks(next.document.children)
+    const notes = children.some(notesDirective) ? '' : diffNotes(oldResolved, next)
+    const blocks = documentSteps(oldChildren, children, oldDoc, nextResolved, options)
     return reconcileLiveAttributes([blocks, notes].filter(Boolean).join('\n'), canonical)
   } finally {
     nextForm.restore()

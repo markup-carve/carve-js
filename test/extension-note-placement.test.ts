@@ -89,3 +89,28 @@ it('retains the live directive body in a diff alongside the surviving note', () 
   expect(html).toContain('id="fn1"')
   expect(html).not.toContain('id="fn2"')
 })
+
+it('applies heading indentation only once to a captured note placement', () => {
+  const tree = (word: string) => parseTree('# A\n\n## B\n\nsee ^[live]\n\n::: footnotes\nbody\n:::\n\n' + word).document
+  const html = renderDiff(tree('old'), tree('new'))
+  expect(html).toContain('\n    <p>body</p>\n    <section role="doc-endnotes"')
+  expect(html).toContain('\n      <ol>\n        <li id="fn1">')
+})
+
+it('assigns generated IDs to the note before an unrelated later extension', () => {
+  const source = 'see[^n]\n\n::: footnotes\n:::\n\n:box[later]\n\n[^n]: :box[first]'
+  const { html } = renderWithDiagnostics(source, {
+    extensions: [box(true)], renderers: { 'test.box': { version: '1', render: (node, host) => ({
+      type: 'text', value: host.nextId('test') + ' ' + host.plainText(node.children),
+    }) } },
+  })
+  expect(html).toContain('test-1 first')
+  expect(html).toContain('test-2 later')
+})
+
+it('does not mark an unchanged note as replaced when its heading depth changes', () => {
+  const source = 'see ^[live]\n\n::: footnotes\n:::'
+  const html = renderDiff(parseTree(source).document, parseTree('# Added\n\n' + source).document)
+  expect(html.match(/role="doc-endnotes"/g)).toHaveLength(1)
+  expect(html).not.toContain('<del class="carve-diff">')
+})

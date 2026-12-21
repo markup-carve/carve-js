@@ -137,8 +137,11 @@ function pendingNotes(r: Render, children: readonly Node[], start: number): bool
   const pending = children.slice(start)
   for (const node of pending) {
     if (node.type === 'footnote') continue
-    if (node.type === 'block_extension' || node.type === 'inline_extension') return true
-    forEachSlot(node, parts => { for (const child of parts) pending.push(child) })
+    if (node.type === 'block_extension' || node.type === 'inline_extension') {
+      if (containsLiveNote(node, r.resolution, r.document.extensions)) return true
+      continue
+    }
+    forEachSlot(node, parts => { for (const child of parts) pending.push(child) }, undefined, r.document.extensions)
   }
   return false
 }
@@ -161,19 +164,19 @@ function placeNotes(r: Render, node: DirectiveNode, level: number, children: rea
 
 function finishPlacement(r: Render, fragments?: string[]): void {
   if (!r.notePlacement) return
-  const { node, level, offset, body, positions, code } = r.notePlacement
+  const { node, level, offset, body, positions, deferred } = r.notePlacement
   delete r.notePlacement
   const document = r.out
   r.out = ''
   writeNotes(r, level, node, body)
   const output = r.out
   const suffix = document.slice(offset)
-  r.out = document.slice(0, offset) + output + (code?.fill(suffix) ?? suffix)
+  r.out = document.slice(0, offset) + output + (deferred?.fill(suffix) ?? suffix)
   if (fragments && positions) for (const [owner, at] of positions) {
     const fragment = fragments[owner] ?? ''
     fragments[owner] = fragment.slice(0, at) + output + fragment.slice(at)
   }
-  if (code && fragments) fragments.forEach((value, at) => { fragments[at] = code.fill(value) })
+  if (deferred && fragments) fragments.forEach((value, at) => { fragments[at] = deferred.fill(value) })
 }
 
 function writeDocumentChild(r: Render, document: DocumentNode, children: readonly Node[], index: number,
@@ -291,7 +294,7 @@ function reportExpanded(r: Render, document: DocumentNode): void {
 }
 
 export interface RenderedDocument {
-  noteSection: string
+  noteSection: Render['noteSection']
   html: string
   losses: Findings
 }
@@ -320,5 +323,5 @@ export function renderDocument(
   if (settings.roundtrip) reportExpanded(r, document)
   writeDocument(r, document, fragments, rootOwners)
   finishPlacement(r, fragments)
-  return { html: r.out.slice(1), losses: r.losses, noteSection: r.noteSection ?? '' }
+  return { html: r.out.slice(1), losses: r.losses, noteSection: r.noteSection }
 }

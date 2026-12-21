@@ -3,23 +3,19 @@ import {
 } from './resolve-extension.ts'
 // Resolution (C2-A-103 to C2-A-117, C2-A-133 to C2-A-135): references against definitions and
 // headings, footnote numbers, heading ids, caption numbers, cross-references and column alignment.
-// The results are written into the tree beside the authored constructs; what a renderer needs
-// besides them is returned.
+// Resolution returns the extra information needed by the renderer.
 import { pushReversed } from './arrays.ts'
 import { snippetRegistry } from './snippet-expand.ts'
 import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { COPY_SCOPE, includeOrigin } from './snippet-marks.ts'
 import {
   type AbbreviationDefNode, type AbbreviationNode, type AdmonitionNode, type BlockExtensionNode,
-  type BlockQuoteNode, type CaptionNode, type CodeBlockNode,
-  type DirectiveNode, type DivNode, type InlineExtensionNode,
+  type BlockQuoteNode, type CaptionNode, type CodeBlockNode, type DirectiveNode, type DivNode, type InlineExtensionNode,
   type DocumentNode, type ExtensionDeclaration, type FigureGroupNode, type FootnoteNode, type FootnoteRefNode,
   type HeadingNode, type ImageNode, type IncludeNode, type InlineFootnoteNode, type LinkNode, type LinkReferenceDefinitionNode,
   captionedFence, sourceNode,
   CHILDREN_ONLY, childNodes, forEachSlot, NO_SLOTS, slotShape, SOURCE_ORDER, type MathNode, type Node, isNodeOfType,
-  type NodeOfType, type ParagraphNode,
-  type TableCellNode, type TableNode,
-  type TableRowNode, type XrefNode,
+  type NodeOfType, type ParagraphNode, type TableCellNode, type TableNode, type TableRowNode, type XrefNode,
 } from './ast.ts'
 import { inlineContent, type ParseFacts } from './ast-blocks.ts'
 import { foldLabel } from './ast-attributes.ts'
@@ -44,6 +40,7 @@ export interface Note {
   inline: InlineFootnoteNode | null
   /** The ids of its references in the order of the document, for the backlinks (C2-H-091). */
   refIds: string[]
+  refs: { node: FootnoteRefNode | InlineFootnoteNode, owner: number }[]
 }
 
 /** A value of `headingIds`, or `parse`: keep the heading ids a resolved tree holds, as an export of it does. */
@@ -160,6 +157,7 @@ export interface Walk {
   /** The extension nodes around the visited node: a transform builds their nodes after the inline scan noted its leaves. */
   extensionDepth: number
   /** Note bodies are visited later, but their contents still belong to the same extension view. */
+  noteOwner?: number
   noteViews?: Map<InlineFootnoteNode | FootnoteNode, Pick<Walk, 'extensionDepth' | 'rendered'>>
 }
 
@@ -169,13 +167,14 @@ function useNote(walk: Walk, node: FootnoteRefNode | InlineFootnoteNode, definit
   let note = definition === null ? undefined : resolution.noteOf.get(definition)
   if (note === undefined) {
     const number = resolution.notes.length + 1
-    note = { number, id: `fn${number}`, definition, inline: node.type === 'inline_footnote' ? node : null, refIds: [] }
+    note = { number, id: `fn${number}`, definition, inline: node.type === 'inline_footnote' ? node : null, refIds: [], refs: [] }
     resolution.notes.push(note)
     if (definition !== null) resolution.noteOf.set(definition, note)
   }
   const ordinal = note.refIds.length + 1
   const id = node.attrs?.id ?? (ordinal === 1 ? `fnref${note.number}` : `fnref${note.number}-${ordinal}`)
   note.refIds.push(id)
+  note.refs.push({ node, owner: walk.noteOwner ?? 0 })
   walk.noteRefs.push({ node, note, ordinal, authored: node.attrs?.id !== undefined })
   resolution.noteOf.set(node, note)
   resolution.refIds.set(node, id)
@@ -677,12 +676,14 @@ function visitNoteBodies(walk: Walk, top: Scope): void {
     const note = resolution.notes[at]!
     const body = note.definition ?? note.inline
     if (body === null) continue
+    walk.noteOwner = note.number
     const view = walk.noteViews?.get(body)
     walk.extensionDepth = view?.extensionDepth ?? 0
     walk.rendered = view?.rendered ?? false
     walk.scope = walk.scopes.get(body) ?? top
     for (const child of body.children) visit(walk, child, body)
   }
+  walk.noteOwner = 0
   walk.extensionDepth = 0
   walk.rendered = false
 }

@@ -24,20 +24,22 @@ export interface NotePlacement {
   offset: number
   body: DirectiveBody
   positions?: [number, number][]
-  code?: LaterCode
+  deferred?: DeferredOutput
 }
 
-// C2-H-206: calls after a pending note section must wait for its own code
-// blocks. The writer may embed a block in nested extension output. Opaque
-// slots survive that assembly and are filled once, even in shared fragments.
-export class LaterCode {
-  private readonly prefix = '\0' + globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-') + ':'
+// C2-H-206 and C2-X-048: code callbacks and generated ordinals follow
+// output order. A decimal placeholder also survives attribute escaping and
+// prefix mapping. Each slot is filled once across all copies and fragments.
+const INDEX_WIDTH = 10
+
+export class DeferredOutput {
+  private readonly prefix = '9' + globalThis.crypto.getRandomValues(new Uint32Array(4)).join('')
   private readonly calls: (() => string)[] = []
   private readonly results = new Map<number, string>()
 
   add(call: () => string): string {
     const index = this.calls.push(call) - 1
-    return this.prefix + index + '\0'
+    return this.prefix + String(index).padStart(INDEX_WIDTH, '0')
   }
 
   fill(html: string): string {
@@ -45,13 +47,12 @@ export class LaterCode {
     if (parts.length === 1) return html
     let out = parts.shift() ?? ''
     for (const part of parts) {
-      const end = part.indexOf('\0')
-      const index = Number(part.slice(0, end))
+      const index = Number(part.slice(0, INDEX_WIDTH))
       const call = this.calls[index]
-      if (end < 1 || !call) { out += this.prefix + part; continue }
+      if (!call) { out += this.prefix + part; continue }
       const value = this.results.get(index) ?? call()
       this.results.set(index, value)
-      out += value + part.slice(end + 1)
+      out += value + part.slice(INDEX_WIDTH)
     }
     return out
   }

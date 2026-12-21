@@ -18,7 +18,7 @@ import { blockExtension } from './html-extensions.ts'
 import { captioned, isCaptionedBlock } from './html-figures.ts'
 import { degradedInlines, inlineHtml, mergedAttrs } from './html-inline.ts'
 import { table } from './html-tables.ts'
-import { LaterCode } from './html-placement.ts'
+import { DeferredOutput } from './html-placement.ts'
 import { CarveOptionError } from './options.ts'
 import { copyDestination } from './resolve-extension.ts'
 import { hasAuthoredName } from './resolve.ts'
@@ -290,10 +290,9 @@ function codeBlock(r: Render, node: CodeBlockNode, level: number): void {
   // C2-H-048: a supplied tree may hold any inline title, which the attribute takes as plain text (C2-H-143).
   const title = node.title === undefined ? undefined : plainText(node.title)
   const defaultHtml = preHtml(r, node, node.syntax, title, node.groupLabel)
-  if (r.notePlacement && r.settings.codeBlockRenderer) {
-    const later = r.notePlacement.code ??= new LaterCode()
-    line(r, level, later.add(() => highlighted(r, node, defaultHtml)))
-  } else line(r, level, highlighted(r, node, defaultHtml))
+  const later = r.notePlacement && r.settings.codeBlockRenderer ? r.notePlacement.deferred ??= new DeferredOutput() : r.noteOutput
+  const render = (): string => highlighted(r, node, defaultHtml)
+  line(r, level, later ? later.add(render) : render())
 }
 
 function highlighted(r: Render, node: CodeBlockNode, defaultHtml: string): string {

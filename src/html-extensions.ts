@@ -4,6 +4,7 @@ import {
   type InlineExtensionNode, type Node,
 } from './ast.ts'
 import { plainText } from './ast-text.ts'
+import { DeferredOutput } from './html-placement.ts'
 import { MAX_TREE_DEPTH, NODE_TABLE } from './ast-validate.ts'
 import { walkPlaces } from './diagnostics.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
@@ -75,7 +76,7 @@ function rendererHost(r: Render, blockDepth: number, captioned: boolean): Extens
     inlines: (nodes) => ({ type: 'content', nodes, block: false }),
     plainText: (nodes) => plainText(nodes.filter(isInlineNode)),
     attributes: (node, options) => attributePairs(r, node, { ...options, origin: rendererOrigin(node) }),
-    nextId: (prefix, writtenSuffixes) => nextExtensionId(r, prefix, writtenSuffixes),
+    nextId: (prefix, writtenSuffixes) => outputId(r, prefix, writtenSuffixes),
     labels: r.settings.labels,
     profile: r.settings.profile,
     mode: r.settings.mode,
@@ -98,6 +99,13 @@ function useId(used: Render['usedIds'], id: string): void {
   }
   add(used.ids, id)
   for (let at = id.indexOf('-'); at >= 0; at = id.indexOf('-', at + 1)) add(used.prefixes, id.slice(0, at))
+}
+
+function outputId(r: Render, prefix: string, suffixes?: readonly string[]): string {
+  const later = r.notePlacement ? r.notePlacement.deferred ??= new DeferredOutput() : r.noteOutput
+  if (!later) return nextExtensionId(r, prefix, suffixes)
+  const written = suffixes?.slice()
+  return prefix + '-' + later.add(() => nextExtensionId(r, prefix, written).slice(prefix.length + 1))
 }
 
 /** C2-X-044: a generated id is neither an id in use nor the start of one followed by `-`. */
@@ -198,11 +206,15 @@ function discardNoteRefs(r: Render, root: BlockExtensionNode | InlineExtensionNo
   const pending: Node[] = [root]
   for (const node of pending) {
     if (node.type === 'footnote') continue
-    const id = r.resolution.refIds.get(rendererOrigin(node))
-    if (id !== undefined) (r.discardedNoteRefs ??= []).push(id)
+    const origin = rendererOrigin(node)
+    if (r.resolution.refIds.has(origin)) (r.discardedNoteRefs ??= []).push(origin)
+    // C2-X-082: the host writes a claimed caption outside its own renderer.
+    // An enclosing renderer failure discards that host output too.
+    const fence = captionedFence(node)
+    if (node !== root && fence) pending.push(fence.caption)
     forEachSlot(node, (children, step) => {
       if (step !== 'fallback') for (const child of children) pending.push(child)
-    })
+    }, undefined, r.document.extensions)
   }
 }
 

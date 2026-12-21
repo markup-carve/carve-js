@@ -8,7 +8,7 @@ import {
   type InlineExtensionNode, type InlineFootnoteNode,
   type ListItemNode, type Node, type ParagraphNode,
 } from './ast.ts'
-import type { DirectiveBody, NotePlacement } from './html-placement.ts'
+import type { DirectiveBody, DeferredOutput, NotePlacement } from './html-placement.ts'
 import { type DerivedBudget } from './derived-text.ts'
 import { addFinding, type Diagnostic, type Findings, markTopLevelRange, standIn } from './diagnostics.ts'
 import { DEFAULT_DENIED_SCHEMES } from './option-tables.ts'
@@ -55,8 +55,9 @@ export interface Render {
   linkNotes: string[]
   notePlacement?: NotePlacement
   directiveBody?: DirectiveBody
-  noteSection?: string
-  discardedNoteRefs?: string[]
+  noteSection?: { html: string, level: number }
+  discardedNoteRefs?: Node[]
+  noteOutput?: DeferredOutput
   /** Returned note bodies in output order, rolled back if a renderer fails. */
   noteBodies?: (InlineFootnoteNode | FootnoteNode)[]
   abbrDepth: number

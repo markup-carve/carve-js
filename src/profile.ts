@@ -16,7 +16,8 @@ import { passesPolicy } from './html-attributes.ts'
 import { includeSource } from './include.ts'
 import { type Settings } from './options.ts'
 import { type ProfileRule, PROFILES } from './render-tables.ts'
-import { type Note, type Resolution } from './resolve.ts'
+import { type Resolution } from './resolve.ts'
+import { writtenNotes } from './note-references.ts'
 import { append } from './append.ts'
 
 interface Filter {
@@ -527,71 +528,13 @@ export function applyProfile(
   }
 }
 
-/** The references that stand in the note `note` itself, each inline footnote taken as a reference and not entered. */
-function referencesIn(node: Node, out: Node[]): void {
-  const pending: Node[] = [node]
-  for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
-    forEachSlot(current, (nodes) => {
-      for (const child of nodes) {
-        if (child.type === 'footnote_ref' || child.type === 'inline_footnote') out.push(child)
-        else pending.push(child)
-      }
-    })
-  }
-}
-
-/** The note that each reference id stands in; a reference in the body has none. */
-export function referenceOwners(resolution: Resolution): Map<string, Note> {
-  const owners = new Map<string, Note>()
-  for (const note of resolution.notes) {
-    const references: Node[] = []
-    const body = note.definition ?? note.inline
-    if (body !== null) referencesIn(body, references)
-    for (const reference of references) {
-      const id = resolution.refIds.get(reference)
-      if (id !== undefined) owners.set(id, note)
-    }
-  }
-  return owners
-}
-
-/**
- * C2-H-094: the notes that are written, from the body outward: a note with a reference that is written, which is one
- * the degraded forms left that stands in the body or in a note that is written.
- */
-export function writtenNotes(resolution: Resolution, goneIds: ReadonlySet<string>): Note[] {
-  const owners = referenceOwners(resolution)
-  const written = new Set<Note>()
-  const isWritten = (id: string): boolean => {
-    if (goneIds.has(id)) return false
-    const owner = owners.get(id)
-    return owner === undefined || written.has(owner)
-  }
-  for (let grew = true; grew;) {
-    grew = false
-    for (const note of resolution.notes) {
-      if (written.has(note) || !note.refIds.some(isWritten)) continue
-      written.add(note)
-      grew = true
-    }
-  }
-  const notes: Note[] = []
-  for (const note of resolution.notes) if (written.has(note)) notes.push({ ...note, refIds: note.refIds.filter(isWritten) })
-  return notes
-}
-
 /**
  * The resolution as the render sees it under a profile: a note keeps its number, and only the
  * references that the degraded forms left write a backlink. A note with none writes nothing.
  */
 export function liveResolution(resolution: Resolution, gone: ReadonlySet<Node>, goneTargets: ReadonlySet<string>): Resolution {
   if (gone.size === 0 && goneTargets.size === 0) return resolution
-  const goneIds = new Set<string>()
-  for (const node of gone) {
-    const id = resolution.refIds.get(node)
-    if (id !== undefined) goneIds.add(id)
-  }
-  return { ...resolution, notes: writtenNotes(resolution, goneIds), goneTargets }
+  return { ...resolution, notes: writtenNotes(resolution.notes, gone), goneTargets }
 }
 
 /**
