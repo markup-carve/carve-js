@@ -47,9 +47,7 @@ export class BracketRun {
   finish(): Closer[] {
     if (this.parts.length === 0) return this.closers
     const raw = this.parts.map(node => this.fragment(node)).join('')
-    // A blank reference cannot open a pair, but its closer can end the surrounding label.
-    const labels = this.pairBlanks ? raw : raw.replace(/\[\^(?=[ \t\n]*\])/g, '!^')
-    const value = maskQuotedBrackets(labels, this.open.length)
+    const value = this.maskLabels(raw)
     let offset = 0
     for (const node of this.parts) {
       for (let at = 0; at < node.value.length; at++) {
@@ -62,6 +60,20 @@ export class BracketRun {
     }
     this.parts.length = 0
     return this.closers
+  }
+
+  // A blank reference normally contributes only its closer. When repairing an
+  // attribute has exposed an opening bracket, pair the blank as ordinary text
+  // so the exposed opener, not the blank's closer, gets the escape.
+  private maskLabels(raw: string): string {
+    const value = maskQuotedBrackets(raw, this.open.length)
+    if (this.pairBlanks || !value.includes('[^')) return value
+    const original = this.parts.map(node => node.value).join('')
+    if (original !== raw && original.includes('{')) {
+      const prior = maskQuotedBrackets(original, this.open.length)
+      for (let at = 0; at < value.length; at++) if (prior[at] === ' ' && value[at] === '[') return value
+    }
+    return maskQuotedBrackets(raw.replace(/\[\^(?=[ \t\n]*\])/g, '!^'), this.open.length)
   }
 
   // An escaped closer cannot host attributes. An escaped quote cannot delimit a value.
@@ -183,6 +195,8 @@ function noteFragment(node: TextNode, offsets?: readonly number[], closers = fal
 }
 
 export interface TextNoteScan {
+  crossed: boolean
+  nested: boolean
   label: 'open' | 'caret' | 'key' | null
   blanks: number
   depth: number
@@ -200,7 +214,7 @@ function hasNoteOpener(value: string, afterCaret: boolean): boolean {
 }
 
 export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string): void {
-  if (scan.depth === 0) scan.blanks = 0
+  if (scan.depth === 0) { scan.blanks = 0; scan.crossed = false }
   scan.reconsider ||= hasNoteOpener(text.value, scan.caret)
   let at = 0
   if (scan.caret && value[0] === BRACKET_OPEN && canStartNote(scan)) {
@@ -232,4 +246,15 @@ function closeNested(scan: TextNoteScan): void {
   if (scan.label === 'caret') scan.blanks++
   scan.label = null
   scan.depth--
+}
+
+export function enterNoteChild(scan: TextNoteScan, child: Node): void {
+  // A span opening in a reference key contributes its closer to that key.
+  if (child.type === 'span' && scan.label === 'key' && scan.depth > 1) scan.depth--
+  scan.label = null
+}
+
+export function crossNoteBoundary(scan: TextNoteScan): void {
+  scan.crossed = scan.depth > 0
+  if (scan.blanks >= scan.depth) scan.depth = 0
 }

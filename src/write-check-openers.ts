@@ -10,7 +10,9 @@ import {
   joinsMarkup,
 } from './write-tables.ts'
 import { pairChildren, writesFallback } from './write-pairs.ts'
-import { bracketChildren, BracketRun, type Closer, noteFragments, scanTextNote, type TextNoteScan } from './write-bracket-run.ts'
+import {
+  bracketChildren, BracketRun, type Closer, crossNoteBoundary, enterNoteChild, noteFragments, scanTextNote, type TextNoteScan,
+} from './write-bracket-run.ts'
 import { pushAll, pushReversed } from './arrays.ts'
 import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, type TextNode, writtenInlines } from './ast.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
@@ -242,21 +244,22 @@ export function escapeLoneClosers(c: Check, e: Node): boolean {
 export function contentClosers(owner: Node, bare: (node: TextNode, at: number) => boolean,
   inner: Node[] | null, open: [TextNode, number][] = []): Closer[] {
   const run = new BracketRun(bare, open, owner)
-  const pending = [...run.sequence(pairChildren(childNodes(owner)))].reverse()
+  const pending: (Node | null)[] = [...run.sequence(pairChildren(childNodes(owner)))].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (node.type === 'text') run.add(node)
+    if (node === null) run.finish()
+    else if (node.type === 'text') run.add(node)
     else {
       run.finish()
       if (BRACKETED.has(node.type)) inner?.push(node)
       else {
         const children = run.sequence(pairChildren(bracketChildren(node)))
+        if (children.length) pending.push(null)
         pushReversed(pending, children)
       }
     }
   }
   return run.finish()
 }
-
 /** Whether the text before `es[i]` ends in a character that reads on into the markup of `es[i]` (C2-W-125). */
 export function joinsNext(es: readonly Node[], i: number): boolean {
   const value = i > 0 ? lastText(es[i - 1])?.value ?? '' : ''
@@ -676,7 +679,8 @@ export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: rea
   const pair = (child: Node): boolean => child.type === 'link' && (allPairs ? holdsCaretPair(child) : caretText(child))
   if (!children.some(allPairs ? holdsCaretPair : containsCaretLabel)) return
   // With its closers escaped the note stays open, so each `]` at its own depth closes it early.
-  const scan: TextNoteScan = { label: null, blanks: 0, depth: 0, closers: [], caret: false, reconsider: false }
+  const scan: TextNoteScan = { crossed: false, nested: false, label: null, blanks: 0, depth: 0,
+    closers: [], caret: false, reconsider: false }
   scanNoteSequence(w, children, scan, found, pair)
 }
 
@@ -695,19 +699,21 @@ function scanNoteSequence(w: TextNoteWriter | undefined, nodes: readonly Node[],
 /** A transparent inline node does not end a text-note opener before a later caret pair. */
 function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][] | null,
   pair: (node: Node) => boolean): void {
-  // A span opening in a reference key contributes its closer to that key.
-  if (child.type === 'span' && scan.label === 'key' && scan.depth > 1) scan.depth--
-  scan.label = null
+  enterNoteChild(scan, child)
   if (found !== null || (scan.reconsider && scan.closers.length === 0)) w?.caseEightLinks.delete(child)
   const recorded = recordCaret(w, child, scan, found, pair)
   if (!recorded && (child.type === 'strong' || child.type === 'emphasis' || child.type === 'span')) {
     // A blank reference can close the outer note on the first scan. A nested
     // label cannot repair that opener in its own sequence (C2-I-087, C2-I-089).
-    if (scan.blanks >= scan.depth) scan.depth = 0
+    crossNoteBoundary(scan)
+    const nested = scan.nested
+    scan.nested = true
     scanNoteSequence(w, childNodes(child), scan, found, pair)
-    if (scan.blanks >= scan.depth) scan.depth = 0
+    scan.nested = nested
+    crossNoteBoundary(scan)
     return
   } else if (transparentNoteToken(child)) {
+    crossNoteBoundary(scan)
     scan.caret = false
     return
   }
@@ -728,14 +734,13 @@ function recordCaret(w: TextNoteWriter | undefined, child: Node, scan: TextNoteS
   } else return false
   return true
 }
-
 function keepCaret(w: TextNoteWriter | undefined, child: LinkNode): boolean {
   return child.refForm !== 'collapsed' && child.refForm !== 'shortcut' && bareAuthoredCaret(w, child)
 }
 
 /** C2-I-089: an unfinished note can let a literal caret label form without a repair. */
 function pendingCaret(child: LinkNode | SpanNode, scan: TextNoteScan): boolean {
-  return scan.depth === 1 && scan.blanks === 0 && scan.closers.length === 0 && caretText(child)
+  return scan.depth === 1 && (!(scan.nested || scan.crossed) || scan.blanks === 0) && scan.closers.length === 0 && caretText(child)
 }
 
 function transparentNoteToken(node: Node): boolean { return node.type === 'code' || isBreak(node) }

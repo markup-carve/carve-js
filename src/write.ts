@@ -687,14 +687,17 @@ function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {
 function writableTree(document: DocumentNode): DocumentNode {
   const seen = new Set<Node>()
   const pending: Node[] = [document]
+  let frozenSlot = false
   while (pending.length > 0) {
     const node = pending.pop()
     if (node === undefined) break
     if (needsOccurrenceCopy(node, seen)) return copyOccurrences(document)
     if (node.type === 'text' && node.metadata === undefined) continue
     forEachSlot(node, children => {
+      frozenSlot ||= Object.isFrozen(children)
       for (const child of children) pending.push(child)
     }, undefined, document.extensions)
+    if (frozenSlot) return copyOccurrences(document, true)
   }
   return Object.isFrozen(document) ? cloneTree(document) : document
 }

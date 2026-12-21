@@ -91,7 +91,19 @@ function escapedValue(value: string, escapes: readonly number[]): string {
 // Destinations and attributes are not the next leaf, even when they spell the same text.
 function metadataRange(node: Node): [number, number] | undefined {
   if (!node.pos) return
-  if (node.type === 'image') return [node.pos.startOffset, node.pos.endOffset]
+  if (node.type === 'text') return
+  // A split text run may itself supply the opening mark of a newly formed atom.
+  if (node.type === 'autolink' || node.type === 'footnote_ref') return [node.pos.startOffset + 1, node.pos.endOffset]
+  if (node.type === 'code_block') {
+    const start = node.title?.at(-1)?.pos?.endOffset ?? node.pos.startOffset
+    return [start, node.caption?.pos?.startOffset ?? node.pos.endOffset]
+  }
+  if (node.type === 'image' || writtenNodes(node).length === 0) return [node.pos.startOffset, node.pos.endOffset]
+  return metadataTail(node)
+}
+
+function metadataTail(node: Node): [number, number] | undefined {
+  if (!node.pos) return
   if (node.type !== 'link' && node.type !== 'span' && !Object.hasOwn(MARK, node.type)) return
   const end = childNodes(node).at(-1)?.pos?.endOffset ?? node.pos.startOffset + 1
   if (end < node.pos.endOffset) return [end, node.pos.endOffset]

@@ -301,6 +301,9 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
 function finishSettledLint(w: Writer, group: readonly Node[], first: boolean, end: number, mark: LossMark): void {
   const losses = w.losses.entries.slice(mark.entries)
   if (losses.some(entry => entry.code === 'writer-refused')) return
+  // C2-W-040: quoting an opaque code value leaves its siblings in the original title.
+  if (losses.every((entry, index) => entry.code === 'field-unspellable' && w.losses.steps?.get(entry) === '/value' &&
+    w.losses.nodes[mark.entries + index]?.type === 'code')) return
   const start = w.work.chars
   try {
     finishWriterLint(w, group, first, end, start)
