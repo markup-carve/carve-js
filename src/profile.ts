@@ -541,7 +541,7 @@ function referencesIn(node: Node, out: Node[]): void {
 }
 
 /** The note that each reference id stands in; a reference in the body has none. */
-function referenceOwners(resolution: Resolution): Map<string, Note> {
+export function referenceOwners(resolution: Resolution): Map<string, Note> {
   const owners = new Map<string, Note>()
   for (const note of resolution.notes) {
     const references: Node[] = []
@@ -592,18 +592,6 @@ export function liveResolution(resolution: Resolution, gone: ReadonlySet<Node>, 
     if (id !== undefined) goneIds.add(id)
   }
   return { ...resolution, notes: writtenNotes(resolution, goneIds), goneTargets }
-}
-
-/** The resolution with the notes the whole document writes under its profile; a lone fragment cannot see which references degrade. */
-export function profiledNotes(document: DocumentNode, resolution: Resolution, settings: Settings): Resolution {
-  const rule = PROFILES.get(settings.profile)
-  if (rule === undefined || settings.profile === 'full') return resolution
-  const run = applyProfile(document, settings.profile, rule, { entries: [], nodes: [] }, resolution.xrefText, settings)
-  try {
-    return { ...resolution, notes: liveResolution(resolution, run.gone, new Set()).notes }
-  } finally {
-    run.restore()
-  }
 }
 
 /**

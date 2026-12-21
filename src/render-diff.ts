@@ -3,7 +3,7 @@ import { type CaptionNode, type DefinitionListNode, type DocumentNode, type Inli
   type Node } from './ast.ts'
 import { withFallbacks } from './resolve-extension.ts'
 import { treeKey, treesEqual } from './ast-json.ts'
-import { render, renderTree, resolveDiffView, type ResolvedTree } from './api.ts'
+import { render, renderTree, renderTreeOutput, resolveDiffView, type ResolvedTree } from './api.ts'
 import { type OutputNode } from './extensions/output.ts'
 import { type ExtensionRenderer } from './extensions/types.ts'
 import { align, type Matcher, type Step } from './diff-align.ts'
@@ -12,7 +12,7 @@ import { escapeText } from './html-attributes.ts'
 import { readOptions, type RenderOptions } from './options.ts'
 import { indentHtml, inside, replaceItemText, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
-import { profiledBlocks, profiledNotes } from './profile.ts'
+import { profiledBlocks } from './profile.ts'
 import { inRanges, isLetter, isMark, isNumber } from './unicode.ts'
 
 const OPEN_INS = '<ins class="carve-diff">'
@@ -98,27 +98,11 @@ function fragment(document: ResolvedTree, node: Node, _options: RenderOptions | 
   return deleted ? inert(html) : html
 }
 
-function noteSection(resolved: ResolvedTree): string {
-  if (resolved.resolution.notes.length === 0) return ''
-  // Render the note host alone: authored raw HTML elsewhere can contain the same section tag.
-  const directive = resolved.document.children.find(notesDirective)
-  const children = directive?.type === 'directive' ? [{ ...directive, children: [] }] : []
-  const html = renderTree({ ...resolved, document: { ...resolved.document, children } })
-  const start = html.indexOf('<section role="doc-endnotes"')
-  if (start < 0) return ''
-  const tags = /<\/?section\b[^>]*>/g
-  tags.lastIndex = start
-  let depth = 0
-  for (let match = tags.exec(html); match !== null; match = tags.exec(html)) {
-    depth += match[0].startsWith('</') ? -1 : 1
-    if (depth === 0) return html.slice(start, tags.lastIndex)
-  }
-  return ''
-}
+interface DiffView extends ResolvedTree { noteSection: string }
 
-function diffNotes(old: ResolvedTree, next: ResolvedTree): string {
-  const before = noteSection(old)
-  const after = noteSection(next)
+function diffNotes(old: DiffView, next: DiffView): string {
+  const before = old.noteSection
+  const after = next.noteSection
   if (before === after) return after
   return replacedBlock(inert(before), after)
 }
@@ -688,14 +672,14 @@ function appendHeadingStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: Reso
   return true
 }
 
-function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: DiffView, nextDoc: DiffView,
   options: RenderOptions | undefined): string {
   const steps = align(old, next, NODES)
-  const noteHost = oldDoc.resolution.notes.length > 0 || nextDoc.resolution.notes.length > 0
+  const noteHost = oldDoc.noteSection || nextDoc.noteSection
     ? next.find(notesDirective) : undefined
   const atNoteHost = (step: Step<Node>): string => {
     const notes = diffNotes(oldDoc, nextDoc)
-    return nextDoc.resolution.notes.length > 0 ? notes
+    return nextDoc.noteSection ? notes
       : [notes, renderBlockStep(step, oldDoc, nextDoc, options)].filter(Boolean).join('\n')
   }
   if (!nextDoc.settings.sections) return steps.map((step) => step.next === noteHost && noteHost !== undefined
@@ -758,25 +742,23 @@ export function renderDiff(before: DocumentNode, after: DocumentNode, options?: 
   const oldResolved = resolveDiffView(before, options)
   const next = resolveDiffView(after, options)
   if (equal(oldResolved.document, next.document)) return render(after, options)
-  const canonical = render(after, options)
-  // Profiled notes and per-block fragments copy the resolution. Restore its private links once for the whole diff.
-  return withFallbacks(oldResolved.resolution, () => withFallbacks(next.resolution, () =>
-    resolvedDiff(oldResolved, next, canonical, options)))
+  // Capture the section from each complete render. A profile alone cannot tell
+  // which references a renderer discarded, or what note body it returned.
+  const canonical = renderTreeOutput(next)
+  const old = { ...oldResolved, settings: readOptions(oldOptions(options), 'renderDiff') }
+  const oldSection = old.resolution.notes.length ? renderTreeOutput(old).noteSection : ''
+  return withFallbacks(old.resolution, () => withFallbacks(next.resolution, () =>
+    resolvedDiff({ ...old, noteSection: oldSection }, { ...next, noteSection: canonical.noteSection }, canonical.html, options)))
 }
 
-function resolvedDiff(oldResolved: ResolvedTree, next: ResolvedTree, canonical: string, options?: RenderOptions): string {
-  const nextNotes = profiledNotes(next.document, next.resolution, next.settings)
-  const oldNotes = profiledNotes(oldResolved.document, oldResolved.resolution, oldResolved.settings)
-  const notes = next.document.children.some(notesDirective) ? ''
-    : diffNotes({ ...oldResolved, settings: readOptions(oldOptions(options), 'renderDiff'), resolution: oldNotes },
-      { ...next, resolution: nextNotes })
+function resolvedDiff(oldResolved: DiffView, next: DiffView, canonical: string, options?: RenderOptions): string {
+  const notes = next.document.children.some(notesDirective) ? '' : diffNotes(oldResolved, next)
   // C2-H-219: the blocks are compared in the form the profile writes them (C2-H-165).
   const oldForm = profiledBlocks(oldResolved.document, oldResolved.resolution, oldResolved.settings)
   const nextForm = profiledBlocks(next.document, next.resolution, next.settings)
   try {
-    const nextResolved: ResolvedTree = { ...next, resolution: nextNotes, taskLabels: nextForm.taskLabels }
-    const oldDoc: ResolvedTree = { ...oldResolved, settings: readOptions(oldOptions(options), 'renderDiff'), resolution: oldNotes,
-      taskLabels: oldForm.taskLabels }
+    const nextResolved = { ...next, taskLabels: nextForm.taskLabels }
+    const oldDoc = { ...oldResolved, taskLabels: oldForm.taskLabels }
     const blocks = documentSteps(oldResolved.document.children, next.document.children, oldDoc, nextResolved, options)
     return reconcileLiveAttributes([blocks, notes].filter(Boolean).join('\n'), canonical)
   } finally {

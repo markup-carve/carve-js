@@ -7,7 +7,7 @@ import { withTextTypography } from './ast-text.ts'
 import { expandTree, reportNoResolver } from './expand.ts'
 import type { LayoutTrace } from './ast-inline.ts'
 import { validateTree } from './ast-validate.ts'
-import { renderDocument } from './html.ts'
+import { renderDocument, type RenderedDocument } from './html.ts'
 import { spellClaimedNode } from './write.ts'
 import { buildLayout, createLayoutTrace, type SourceLayout } from './layout.ts'
 import { addFinding, type Diagnostic, type Findings, locateFindings } from './diagnostics.ts'
@@ -223,7 +223,7 @@ function resolveStage(parsed: ParsedTree, settings: Settings, lint = false): Res
  * back, so the resolved tree is the same afterwards and the stage can run more than once.
  */
 function renderStage(resolved: ResolvedTree, reportShift = true, fragments?: string[], sourceOwners?: readonly number[]):
-  { html: string, losses: Findings } {
+  RenderedDocument {
   const rendered = renderProfiled(resolved, reportShift, fragments, sourceOwners)
   const allowed = resolved.settings.allowLosses
   if (allowed.size === 0) return rendered
@@ -234,17 +234,17 @@ function renderStage(resolved: ResolvedTree, reportShift = true, fragments?: str
     losses.entries.push(entry)
     losses.nodes.push(rendered.losses.nodes[index]!)
   })
-  return { html: rendered.html, losses }
+  return { ...rendered, losses }
 }
 
 function renderProfiled(resolved: ResolvedTree, reportShift: boolean, fragments?: string[], sourceOwners?: readonly number[]):
-  { html: string, losses: Findings } {
+  RenderedDocument {
   return withFallbacks(resolved.resolution, () =>
     withRenderText(resolved.settings, () => renderProfiledText(resolved, reportShift, fragments, sourceOwners)))
 }
 
 function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragments?: string[], sourceOwners?: readonly number[]):
-  { html: string, losses: Findings } {
+  RenderedDocument {
   const { document, settings } = resolved
   const losses: Findings = { entries: [...resolved.losses.entries], nodes: [...resolved.losses.nodes] }
   if (reportShift && settings.headingShift !== 0) reportShiftAboveSix(document, settings.headingShift, losses)
@@ -333,8 +333,12 @@ function shiftedResolve(parsed: ParsedTree, settings: Settings, supplied: boolea
  * Under `strictLosses` a render loss throws.
  */
 export function renderTree(resolved: ResolvedTree): string {
+  return renderTreeOutput(resolved).html
+}
+
+export function renderTreeOutput(resolved: ResolvedTree): RenderedDocument {
   const rendered = renderStage(resolved)
-  if (!resolved.settings.strictLosses || rendered.losses.entries.length === 0) return rendered.html
+  if (!resolved.settings.strictLosses || rendered.losses.entries.length === 0) return rendered
   throw new CarveRenderError(locateFindings(resolved.document, rendered.losses))
 }
 
@@ -744,10 +748,6 @@ function transformedRender(
     diagnostics: capped.diagnostics, suppressedDiagnostics: capped.suppressedDiagnostics + rendered.suppressedDiagnostics }
 }
 
-/**
- * The HTML fragment of Carve source or of a tree: the three stages in a row. Under `strictLosses`
- * a render loss throws. The diagnostics are not asked for, so they are given a position only where a loss is thrown.
- */
 function writableRenderInput(input: string | Uint8Array | ReadonlyDocumentNode, settings: Settings):
   string | Uint8Array | DocumentNode {
   // The staged API resolves an unfrozen tree in place; the public calls pass a `renderCopy`.

@@ -4,10 +4,11 @@ import { destinationRange, destinationSearchStart } from './destination-range.ts
 import { deniedAttributeRange, definitionRange } from './html-denied-attribute.ts'
 import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
-  type Block, type BlockExtensionNode, type DirectiveNode, type DocumentNode, type FootnoteNode, type Inline,
+  type Block, type BlockExtensionNode, type DocumentNode, type FootnoteNode, type Inline,
   type InlineExtensionNode, type InlineFootnoteNode,
   type ListItemNode, type Node, type ParagraphNode,
 } from './ast.ts'
+import type { DirectiveBody, NotePlacement } from './html-placement.ts'
 import { type DerivedBudget } from './derived-text.ts'
 import { addFinding, type Diagnostic, type Findings, markTopLevelRange, standIn } from './diagnostics.ts'
 import { DEFAULT_DENIED_SCHEMES } from './option-tables.ts'
@@ -52,9 +53,11 @@ export interface Render {
   linkSnippet?: number | undefined
   /** C2-H-088: note marks awaiting the close of the enclosing link. */
   linkNotes: string[]
-  /** Returned note bodies in output order, rolled back if a renderer fails. */
-  notePlacement?: { node: DirectiveNode, level: number, offset: number, owner?: number, fragmentOffset?: number }
+  notePlacement?: NotePlacement
+  directiveBody?: DirectiveBody
+  noteSection?: string
   discardedNoteRefs?: string[]
+  /** Returned note bodies in output order, rolled back if a renderer fails. */
   noteBodies?: (InlineFootnoteNode | FootnoteNode)[]
   abbrDepth: number
   /** The paragraph that takes the backlinks of the note that is written, and their text (C2-H-091). */

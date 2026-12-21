@@ -10,7 +10,9 @@ import { attr, expandedBlocks, expandedNode, headingHtml, headingId, idCarriers,
 import { contentBlocks, dispatchBlocks, writeBlock } from './html-blocks.ts'
 import { resumeContent } from './html-extension-output.ts'
 import { authoredIds, callRenderer } from './html-extensions.ts'
-import { liveNotes, writeNotes } from './html-notes.ts'
+import { inlineHtml } from './html-inline.ts'
+import { DirectiveBody } from './html-placement.ts'
+import { writeNotes } from './html-notes.ts'
 import { type Settings } from './options.ts'
 import { includeMessage } from './expand.ts'
 import { PROFILES } from './render-tables.ts'
@@ -128,33 +130,50 @@ function writeTemplateRun(r: Render, document: DocumentNode, children: readonly 
   return end
 }
 
-// Renderers later in the document can discard the last reference. Remember
-// the insertion point instead of committing to a section before they run.
-function placeNotes(r: Render, node: DirectiveNode, level: number): void {
-  if (Object.keys(r.settings.renderers).length) {
-    r.notePlacement = { node, level, offset: r.out.length }
-    return
+// A later renderer may still drop a reference or return an edited note.
+// Only those dependencies require us to postpone the section.
+function pendingNotes(r: Render, children: readonly Node[], start: number): boolean {
+  if (!Object.keys(r.settings.renderers).length) return false
+  const pending = children.slice(start)
+  for (const node of pending) {
+    if (node.type === 'footnote') continue
+    if (node.type === 'block_extension' || node.type === 'inline_extension') return true
+    forEachSlot(node, parts => { for (const child of parts) pending.push(child) })
   }
+  return false
+}
+
+function placeNotes(r: Render, node: DirectiveNode, level: number, children: readonly Node[], index: number): void {
+  const previous = r.out
+  const offset = previous.length
+  const body = new DirectiveBody()
+  r.out = ''
+  r.directiveBody = body
   dispatchBlocks(r, node.children, level)
-  writeNotes(r, level, node)
+  delete r.directiveBody
+  body.html = r.out
+  r.out = previous
+  // A failed renderer in either part may remove the final reference.
+  if (node.title !== undefined) body.title = inlineHtml(r, node.title)
+  if (pendingNotes(r, children, index + 1)) r.notePlacement = { node, level, offset, body }
+  else writeNotes(r, level, node, body)
 }
 
 function finishPlacement(r: Render, fragments?: string[]): void {
   if (!r.notePlacement) return
-  const { node, level, offset, owner, fragmentOffset } = r.notePlacement
+  const { node, level, offset, body, positions, code } = r.notePlacement
+  delete r.notePlacement
   const document = r.out
   r.out = ''
-  if (liveNotes(r).length === 0) writeBlock(r, 'directive', node, level)
-  else {
-    dispatchBlocks(r, node.children, level)
-    writeNotes(r, level, node)
-  }
+  writeNotes(r, level, node, body)
   const output = r.out
-  r.out = document.slice(0, offset) + output + document.slice(offset)
-  if (fragments && owner !== undefined && fragmentOffset !== undefined) {
+  const suffix = document.slice(offset)
+  r.out = document.slice(0, offset) + output + (code?.fill(suffix) ?? suffix)
+  if (fragments && positions) for (const [owner, at] of positions) {
     const fragment = fragments[owner] ?? ''
-    fragments[owner] = fragment.slice(0, fragmentOffset) + output + fragment.slice(fragmentOffset)
+    fragments[owner] = fragment.slice(0, at) + output + fragment.slice(at)
   }
+  if (code && fragments) fragments.forEach((value, at) => { fragments[at] = code.fill(value) })
 }
 
 function writeDocumentChild(r: Render, document: DocumentNode, children: readonly Node[], index: number,
@@ -164,7 +183,7 @@ function writeDocumentChild(r: Render, document: DocumentNode, children: readonl
   if (end > index) return { end, placed }
   if (node.type === 'heading' && r.settings.sections) openSection(r, node, open)
   else if (isNotesDirective(node) && hasNotes && !placed) {
-    placeNotes(r, node, open.length)
+    placeNotes(r, node, open.length, children, index)
     placed = true
   } else writeBlock(r, node.type, node, open.length)
   return { end: index + 1, placed }
@@ -181,7 +200,7 @@ function writePlainDocument(r: Render, document: DocumentNode, children: readonl
     else if (node.type === 'heading' && r.settings.sections) openSection(r, node, open)
     else if (isNotesDirective(node) && hasNotes && !placed) {
       placed = true
-      placeNotes(r, node, open.length)
+      placeNotes(r, node, open.length, children, index)
     } else writeBlock(r, node.type, node, open.length)
   }
   return placed
@@ -214,6 +233,11 @@ function sectionOwner(document: DocumentNode, rootOwners?: readonly number[]): n
   return index < 0 ? 0 : rootOwners?.[index] ?? index
 }
 
+function placementPositions(fragments: readonly string[], owner: number): [number, number][] {
+  if (owner < 0) return fragments.map((fragment, at) => [at, fragment.length])
+  return [[owner, fragments[owner]?.length ?? 0]]
+}
+
 function writeFragmentDocument(r: Render, document: DocumentNode, children: readonly Node[], open: number[],
   own: Set<Node> | null, hasNotes: boolean, fragments: string[], rootOwners?: readonly number[]): void {
   let placed = false
@@ -224,8 +248,7 @@ function writeFragmentDocument(r: Render, document: DocumentNode, children: read
     const owner = owners?.[index] ?? index
     const result = writeDocumentChild(r, document, children, index, open, own, hasNotes, placed)
     if (!placed && result.placed && r.notePlacement) {
-      r.notePlacement.owner = owner
-      r.notePlacement.fragmentOffset = fragments[owner]?.length ?? 0
+      r.notePlacement.positions = placementPositions(fragments, owner)
     }
     placed = result.placed
     index = result.end - 1
@@ -267,7 +290,8 @@ function reportExpanded(r: Render, document: DocumentNode): void {
   }
 }
 
-interface RenderResult {
+export interface RenderedDocument {
+  noteSection: string
   html: string
   losses: Findings
 }
@@ -280,7 +304,7 @@ export function renderDocument(
   document: DocumentNode, settings: Settings, resolution: Resolution, losses: Findings, bidi: boolean, source?: string | number,
   taskLabels?: ReadonlyMap<ListItemNode, string>, fragments?: string[], rootOwners?: readonly number[],
   derived: DerivedBudget = startDerivedBudget(document),
-): RenderResult {
+): RenderedDocument {
   const rule = PROFILES.get(settings.profile)
   const linksAllowed = rule === undefined ||
     ((rule.allowedInline?.includes('link') ?? true) && !(rule.deniedInline?.includes('link') ?? false))
@@ -296,5 +320,5 @@ export function renderDocument(
   if (settings.roundtrip) reportExpanded(r, document)
   writeDocument(r, document, fragments, rootOwners)
   finishPlacement(r, fragments)
-  return { html: r.out.slice(1), losses: r.losses }
+  return { html: r.out.slice(1), losses: r.losses, noteSection: r.noteSection ?? '' }
 }
