@@ -172,17 +172,14 @@ function writePlacement(r: Render, node: DirectiveNode, level: number): void {
 }
 
 // The title and body can both cancel placement. Capture the deciding content
-// once, then fill the independent blocks, indentation and charges in order.
+// once, then fill the indentation and budgeted text in output order.
 function writeDependentBody(r: Render, node: DirectiveNode, level: number, body: DirectiveBody): void {
   let depth = level
   const later = new DeferredOutput()
   r.noteOutput = later
   body.indent = later.add(() => depth === level ? '' : '  ')
   r.directiveBody = body
-  for (const child of node.children) {
-    if (pendingNotes(r, [child], 0)) writeBlock(r, child.type, child, level)
-    else r.out += later.add(() => capturedBlock(r, child, depth))
-  }
+  dispatchBlocks(r, node.children, level)
   if (node.title !== undefined) body.title = inlineHtml(r, node.title)
   delete r.directiveBody
   delete r.noteOutput
@@ -194,15 +191,6 @@ function writeDependentBody(r: Render, node: DirectiveNode, level: number, body:
   }
   body.html = later.fill(content)
   if (depth === level && body.title) body.title = later.fill(body.title)
-}
-
-function capturedBlock(r: Render, node: Node, level: number): string {
-  const saved = r.out
-  r.out = ''
-  writeBlock(r, node.type, node, level)
-  const result = r.out
-  r.out = saved
-  return result
 }
 
 function finishPlacement(r: Render, fragments?: string[]): void {

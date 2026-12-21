@@ -8,8 +8,8 @@ import { type OutputNode } from './extensions/output.ts'
 import { type ExtensionRenderer } from './extensions/types.ts'
 import { align, type Matcher, type Step } from './diff-align.ts'
 import { DIFF_PUNCTUATION_RANGES } from './diff-punctuation.ts'
-import { deletedHighlight, diffOptions } from './html-highlights.ts'
-import { notesDirective, placementBlocks, relativeNotes } from './render-diff-notes.ts'
+import { DiffHighlights } from './html-highlights.ts'
+import { notesDirective, placementBlocks, relativeNotes, sameNoteHtml } from './render-diff-notes.ts'
 import { readOptions, type RenderOptions } from './options.ts'
 import { indentHtml, inside, replaceItemText, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
@@ -68,10 +68,10 @@ function safeRenderer(renderer: ExtensionRenderer): ExtensionRenderer {
     ...(buildTime === undefined ? {} : { buildTime: (node, host) => inertOutput(buildTime(node, host)) }) } satisfies ExtensionRenderer
 }
 
-function oldOptions(options: RenderOptions | undefined): RenderOptions {
+function oldOptions(options: RenderOptions | undefined, highlights?: DiffHighlights): RenderOptions {
   const renderers = Object.fromEntries(Object.entries(options?.renderers ?? {}).map(([name, renderer]) =>
     [name, safeRenderer(renderer)]))
-  const codeBlockRenderer = options?.codeBlockRenderer ? deletedHighlight(options.codeBlockRenderer) : null
+  const codeBlockRenderer = highlights?.deleted ?? null
   return { ...options, rawHtml: false, codeBlockRenderer, renderers, roundtrip: false, sourceLines: false }
 }
 
@@ -102,7 +102,7 @@ interface DiffView extends ResolvedTree {
 }
 
 function diffNotes(old: DiffView, next: DiffView): string {
-  if (sameRendered(old.noteSection, next.noteSection)) return next.noteSection
+  if (sameNoteHtml(old.noteSection, next.noteSection)) return next.noteSection
   return replacedBlock(inert(old.deletedNotes?.().noteSection ?? ''), next.noteSection)
 }
 
@@ -675,7 +675,7 @@ function placementBody(step: Step<Node>, oldHost: Node | undefined, oldDoc: Diff
   options: RenderOptions | undefined): string {
   const after = nextDoc.noteBody
   if (!oldHost || step.old !== oldHost) return blockMarker('new', after)
-  if (sameRendered(oldDoc.noteBody, after)) return after
+  if (sameNoteHtml(oldDoc.noteBody, after)) return after
   if (oldHost.type === 'directive' && step.next?.type === 'directive') {
     return blockSteps(oldHost.children, step.next.children, withoutSections(oldDoc), withoutSections(nextDoc), options)
   }
@@ -750,8 +750,10 @@ export function renderDiff(before: DocumentNode, after: DocumentNode, options?: 
   let oldResolved = resolveDiffView(before, options)
   let next = resolveDiffView(after, options)
   if (equal(oldResolved.document, next.document)) return render(after, options)
+  let highlights: DiffHighlights | undefined
   if (options?.codeBlockRenderer) {
-    options = diffOptions(options, align(oldResolved.document.children, next.document.children, NODES))
+    highlights = new DiffHighlights(options.codeBlockRenderer, align(oldResolved.document.children, next.document.children, NODES), inert)
+    options = { ...options, codeBlockRenderer: highlights.live }
     const settings = readOptions(options, 'renderDiff')
     oldResolved = { ...oldResolved, settings }
     next = { ...next, settings }
@@ -759,16 +761,18 @@ export function renderDiff(before: DocumentNode, after: DocumentNode, options?: 
   // Capture the section from each complete render. A profile alone cannot tell
   // which references a renderer discarded, or what note body it returned.
   const canonical = renderTreeOutput(next)
-  const old = { ...oldResolved, settings: readOptions(oldOptions(options), 'renderDiff') }
+  const old = { ...oldResolved, settings: readOptions(oldOptions(options, highlights), 'renderDiff') }
   const previous = oldNoteView(oldResolved, old)
-  return withFallbacks(old.resolution, () => withFallbacks(next.resolution, () =>
+  const html = withFallbacks(old.resolution, () => withFallbacks(next.resolution, () =>
     resolvedDiff(previous, { ...next, ...relativeNotes(canonical.noteSection) }, canonical.html, options)))
+  return highlights ? highlights.fill(html) : html
 }
 
 // Compare live views. Only deleted output needs the restricted renderer of C2-H-222.
 function oldNoteView(source: ResolvedTree, old: ResolvedTree): DiffView {
   if (!old.resolution.notes.length) return { ...old, ...relativeNotes() }
-  const live = relativeNotes(renderTreeOutput(source).noteSection)
+  const comparison = { ...source, settings: { ...source.settings, strictLosses: false } }
+  const live = relativeNotes(renderTreeOutput(comparison).noteSection)
   let deleted: ReturnType<typeof relativeNotes> | undefined
   return { ...old, ...live, deletedNotes: () => deleted ??= relativeNotes(renderTreeOutput(old).noteSection) }
 }

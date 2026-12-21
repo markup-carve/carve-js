@@ -41,3 +41,8 @@ export function relativeNotes(section?: RenderedDocument['noteSection']): { note
   if (!section) return { noteSection: '', noteBody: '' }
   return { noteSection: indentHtml(section.html, -section.level), noteBody: indentHtml(section.body, -section.level) }
 }
+
+export function sameNoteHtml(before: string, after: string): boolean {
+  const line = / data-source-line="[0-9]+"/g
+  return before === after || before.replace(line, '') === after.replace(line, '')
+}

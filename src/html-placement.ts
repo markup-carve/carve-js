@@ -26,24 +26,46 @@ export class DeferredOutput {
   private readonly calls: (() => string)[] = []
   private readonly results = new Map<number, string>()
 
-  private readonly groups: (() => string)[] = []
+  private readonly groups: { allocate: () => string, value?: string }[] = []
+  private reserved = 0
+
+  private readonly block: boolean
+
+  constructor(block = false) {
+    this.block = block
+    if (block) this.prefix = '<carve-slot-' + this.prefix
+  }
 
   group(allocate: () => string): string {
-    let value: string | undefined
-    const reserve = (): string => value ??= allocate()
-    this.groups.push(reserve)
-    return this.add(reserve)
+    const group: { allocate: () => string, value?: string } = { allocate }
+    this.groups.push(group)
+    return this.add(() => group.value ??= allocate())
   }
 
   // An immediate public ID must follow controls already encountered.
   reserveGroups(): void {
-    for (const reserve of this.groups) reserve()
-    this.groups.length = 0
+    while (this.reserved < this.groups.length) {
+      const group = this.groups[this.reserved++]
+      if (group) group.value ??= group.allocate()
+    }
+  }
+
+  checkpoint(): readonly [number, number] {
+    return [this.groups.length, this.reserved]
+  }
+
+  restore([count, reserved]: readonly [number, number] = [0, 0]): void {
+    this.groups.length = count
+    for (let at = reserved; at < this.reserved && at < count; at++) {
+      const group = this.groups[at]
+      if (group) delete group.value
+    }
+    this.reserved = reserved
   }
 
   add(call: () => string): string {
     const index = this.calls.push(call) - 1
-    return this.prefix + String(index).padStart(10, '0')
+    return this.prefix + String(index).padStart(10, '0') + (this.block ? '>' : '')
   }
 
   fill(html: string): string {
@@ -56,7 +78,7 @@ export class DeferredOutput {
       if (!call) { out += this.prefix + part; continue }
       const value = this.results.get(index) ?? call()
       this.results.set(index, value)
-      out += value + part.slice(10)
+      out += value + part.slice(this.block ? 11 : 10)
     }
     return out
   }

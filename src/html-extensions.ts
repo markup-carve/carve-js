@@ -137,6 +137,7 @@ export function authoredIds(document: DocumentNode): Render['usedIds'] {
 
 /** The state of a render that a failed renderer call puts back (C2-X-050). */
 interface RenderCheckpoint {
+  groups: readonly [number, number] | undefined
   out: string
   count: number
   bidi: boolean
@@ -158,6 +159,7 @@ interface RenderCheckpoint {
 
 function checkpoint(r: Render): RenderCheckpoint {
   return { out: r.out, count: r.count, bidi: r.bidi, extensionIds: r.extensionIds, derived: { ...r.derived },
+    groups: (r.notePlacement?.deferred ?? r.noteOutput)?.checkpoint(),
     discardedCount: r.discardedNoteRefs?.length ?? 0,
     noteCount: r.noteBodies?.length ?? 0, idCount: r.usedIds.log.length,
     lossCount: r.losses.entries.length, nodeCount: r.losses.nodes.length,
@@ -169,6 +171,8 @@ function restore(r: Render, before: RenderCheckpoint): void {
   r.out = before.out
   r.count = before.count
   r.bidi = before.bidi
+  const pending = r.notePlacement?.deferred ?? r.noteOutput
+  pending?.restore(before.groups)
   r.extensionIds = before.extensionIds
   Object.assign(r.derived, before.derived)
   for (const [set, value] of r.usedIds.log.splice(before.idCount)) set.delete(value)

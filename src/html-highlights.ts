@@ -2,11 +2,11 @@
 // emissions independently because a renderer can select the same block twice.
 import { type CodeBlockNode, forEachSlot, type Node } from './ast.ts'
 import type { Step } from './diff-align.ts'
-import type { CodeBlockRenderer, RenderOptions } from './options.ts'
+import { CarveOptionError, type CodeBlockRenderer } from './options.ts'
+import { DeferredOutput } from './html-placement.ts'
 import { escapeText } from './html-attributes.ts'
 
 type Code = Parameters<CodeBlockRenderer>[0]
-type Result = ReturnType<CodeBlockRenderer>
 const authored = new WeakMap<Code, Node>()
 const passes = new WeakMap<CodeBlockRenderer, () => CodeBlockRenderer>()
 
@@ -43,38 +43,47 @@ function alignedFences(steps: readonly Step<Node>[]): WeakMap<Code | Node, Node>
   return pairs
 }
 
-export function diffOptions(options: RenderOptions, steps: readonly Step<Node>[]): RenderOptions {
-  const render = options?.codeBlockRenderer
-  if (typeof render !== 'function') return options
-  const paired = alignedFences(steps)
-  const results = new WeakMap<Code | Node, Result[]>()
-  const pass = (): CodeBlockRenderer => {
-    const visits = new WeakMap<Code | Node, number>()
-    return (node, html) => {
-      const origin = authored.get(node) ?? node
-      const key = paired.get(origin) ?? origin
-      const index = visits.get(key) ?? 0
-      visits.set(key, index + 1)
-      const values = results.get(key) ?? []
-      if (!results.has(key)) results.set(key, values)
-      if (index === values.length) values.push(render(node, html))
-      return values[index]
-    }
+// A comparison pass must not call a stateful host. Assign a block slot to
+// each occurrence, then invoke callbacks only in the emitted diff's order.
+export class DiffHighlights {
+  private readonly output = new DeferredOutput(true)
+  private readonly paired: WeakMap<Code | Node, Node>
+  readonly live: CodeBlockRenderer
+  readonly deleted: CodeBlockRenderer
+
+  constructor(render: CodeBlockRenderer, steps: readonly Step<Node>[], inert: (html: string) => string) {
+    this.paired = alignedFences(steps)
+    this.live = this.channel(render)
+    this.deleted = this.channel(render, inert)
   }
-  const callback = pass()
-  passes.set(callback, pass)
-  return { ...options, codeBlockRenderer: callback }
+
+  private channel(render: CodeBlockRenderer, inert?: (html: string) => string): CodeBlockRenderer {
+    const slots = new WeakMap<Code | Node, string[]>()
+    const pass = (): CodeBlockRenderer => {
+      const visits = new WeakMap<Code | Node, number>()
+      return (node, html) => {
+        const origin = authored.get(node) ?? node
+        const key = this.paired.get(origin) ?? origin
+        const index = visits.get(key) ?? 0
+        visits.set(key, index + 1)
+        const values = slots.get(key) ?? []
+        if (!slots.has(key)) slots.set(key, values)
+        return values[index] ??= this.output.add(() => highlight(render, node, html, inert))
+      }
+    }
+    const callback = pass()
+    passes.set(callback, pass)
+    return callback
+  }
+
+  fill(html: string): string {
+    return this.output.fill(html)
+  }
 }
 
-export function deletedHighlight(render: CodeBlockRenderer): CodeBlockRenderer {
-  const pass = (): CodeBlockRenderer => {
-    const callback = highlightPass(render)
-    return (node, html) => {
-      const value = callback(node, html)
-      return typeof value === 'string' ? escapeText(value) : value
-    }
-  }
-  const callback = pass()
-  passes.set(callback, pass)
-  return callback
+function highlight(render: CodeBlockRenderer, node: Code, html: string, inert?: (html: string) => string): string {
+  const value = render(node, html)
+  if (value === undefined || value === null) return inert ? inert(html) : html
+  if (typeof value !== 'string') throw new CarveOptionError('codeBlockRenderer', 'returned a value that is neither text nor nothing')
+  return inert ? escapeText(value) : value
 }
