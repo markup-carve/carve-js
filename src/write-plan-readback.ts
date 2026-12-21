@@ -183,17 +183,24 @@ class RecoveredSpelling {
     return pairEscapes(this.group, actual)
   }
 
-  /** Apply requests to the slot's own text. Nested constructs are verbatim source, including their
-   * internal escapes and wraps (C2-W-088, CC-2323). The ordinary emitter still handles every sibling. */
-  apply(w: Writer, asked: Asked): void {
+  /** The writer restores a wrapped block as a unit, including its line context (C2-W-088, CC-2323).
+   * Only a contiguous slot's direct text can take insertions. Nested inline syntax stays verbatim. */
+  private directRequests(w: Writer, asked: Asked): Map<TextNode, Set<number>> {
     const requested = new Map<TextNode, Set<number>>()
-    for (const leaf of w.authoredLeaves.keys()) {
+    for (const [leaf, content] of w.authoredLeaves) {
+      if (content.includes('\n')) continue
       for (const node of inlineTitleOf(leaf) ?? childNodes(leaf)) {
         if (node.type !== 'text') continue
         const offsets = asked.get(node)
         if (offsets) requested.set(node, new Set(offsets))
       }
     }
+    return requested
+  }
+
+  apply(w: Writer, asked: Asked): void {
+    const requested = this.directRequests(w, asked)
+    if (requested.size === 0) return
     const insertions = new Set<number>()
     for (const [node, offset, at] of recoveredMarks(this.group, this.tree, this.source, this.chars)) {
       if (requested.get(node)?.has(offset) && !escaped(this.source, at)) insertions.add(at)
