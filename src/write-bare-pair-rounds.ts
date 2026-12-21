@@ -7,6 +7,7 @@ import { barePairStep, doubleTildeHead, isEdgeSpaceAt, type ScheduledMark } from
 // give every activation, removal and reported match the same bounded path.
 const LEVELS = 16
 const WIDTH = 4
+type Slot = number & { readonly slot: unique symbol }
 const EMPTY = -1
 const KEEP = -2
 const REPORT = -3
@@ -15,10 +16,12 @@ const INVALID = -4
 
 // For each possible incoming state, store the outgoing opener index or a sentinel.
 // REPORT means the interval must be visited to collect the actual openers.
-type Transition = readonly [empty: number, pending: number, invalid: number]
+type State = Slot | typeof EMPTY | typeof KEEP | typeof REPORT | typeof INVALID
+type Transition = readonly [empty: State, pending: State, invalid: State]
+interface Event { slot: Slot, remove: boolean }
 const INACTIVE: Transition = [EMPTY, KEEP, INVALID]
 
-function advance(state: number, step: Transition): number {
+function advance(state: State, step: Transition): State {
   if (state === REPORT) return REPORT
   const next = state === EMPTY ? step[0] : state === INVALID ? step[2] : step[1]
   return next === KEEP ? state : next
@@ -37,11 +40,11 @@ interface Delimiter {
 class TildeRun {
   private readonly head: ReturnType<typeof doubleTildeHead>
   private readonly start: number
-  private readonly slot: number
+  private readonly slot: Slot
   private width: number
   private trailingSpace: boolean
 
-  constructor(text: string, index: number, width: number, start: number, slot: number) {
+  constructor(text: string, index: number, width: number, start: number, slot: Slot) {
     this.head = doubleTildeHead(text, index)
     this.start = start
     this.slot = slot
@@ -49,7 +52,7 @@ class TildeRun {
     this.trailingSpace = isEdgeSpaceAt(text, index + width)
   }
 
-  private opener(width: number): number {
+  private opener(width: number): State {
     const left = width % 5
     if (left < 2) return EMPTY
     if (left !== 2 || this.trailingSpace || (this.width === 2 && this.head.protectedHead)) return INVALID
@@ -77,9 +80,9 @@ class TildeRun {
 
 export class BarePairRounds {
   private readonly signs: Delimiter[] = []
-  private readonly eventsByRound = new Map<number, number[]>()
+  private readonly eventsByRound = new Map<number, Event[]>()
   private readonly levels: Transition[][] = Array.from({ length: LEVELS + 1 }, () => [])
-  private readonly matches: number[] = []
+  private readonly matches: Slot[] = []
 
   private readonly mark: ScheduledMark
 
@@ -88,7 +91,7 @@ export class BarePairRounds {
     this.mark = mark
     if (mark === '~~') {
       for (const match of text.matchAll(/~{2,}/g)) {
-        const slot = this.signs.length
+        const slot = this.signs.length as Slot
         const runAt = run.start + match.index
         this.signs.push(new TildeRun(text, match.index, match[0].length, runAt, slot).delimiter())
         this.event(1, slot)
@@ -111,30 +114,32 @@ export class BarePairRounds {
     if (this.mark === '~~') return
     const role = barePairStep(text, index, this.mark)
     if (!role) return
-    const slot = this.signs.length
+    const slot = this.signs.length as Slot
     const close = role.reports ? REPORT : EMPTY
     this.signs.push({ at, step: [role.opens ? slot : EMPTY, role.closes ? close : KEEP, role.closes ? EMPTY : INVALID] })
     this.event(round, slot)
     // An escaped double tilde stops being a possible single closer only
-    // after the round that requested it. Encode removal as a negative slot.
-    if (removed !== undefined) this.event(removed + 1, -slot - 1)
+    // after the round that requested it.
+    if (removed !== undefined) this.event(removed + 1, slot, true)
   }
 
-  private event(round: number, slot: number): void {
+  private event(round: number, slot: Slot, remove = false): void {
+    const event = { slot, remove }
     const arriving = this.eventsByRound.get(round)
-    if (arriving) arriving.push(slot)
-    else this.eventsByRound.set(round, [slot])
+    if (arriving) arriving.push(event)
+    else this.eventsByRound.set(round, [event])
   }
 
-  private update(slot: number, step: Transition): void {
+  private update(index: Slot, step: Transition): void {
+    let slot: number = index
     for (const level of this.levels) {
       const prior = level[slot] ?? INACTIVE
       if (prior[0] === step[0] && prior[1] === step[1] && prior[2] === step[2]) break
       level[slot] = step
       slot >>>= 2
-      let empty = EMPTY
-      let pending = KEEP
-      let invalid = INVALID
+      let empty: State = EMPTY
+      let pending: State = KEEP
+      let invalid: State = INVALID
       for (let i = 0; i < WIDTH; i++) {
         const child = level[slot * WIDTH + i] ?? INACTIVE
         empty = advance(empty, child)
@@ -145,10 +150,13 @@ export class BarePairRounds {
     }
   }
 
-  private visit(level: number, index: number, pending: number): number {
+  private visit(level: number, index: number, pending: State): State {
     const result = advance(pending, this.levels[level]?.[index] ?? INACTIVE)
     if (result !== REPORT) return result
     if (level === 0) {
+      if (pending === EMPTY || pending === KEEP || pending === INVALID || pending === REPORT) {
+        throw new Error('Missing opening delimiter')
+      }
       this.matches.push(pending)
       // A reported closer and a discarded closer leave the same suffix.
       return this.signs[index]?.step[2] ?? EMPTY
@@ -178,9 +186,8 @@ export class BarePairRounds {
     while (next < events.length || this.matches.length > 0) {
       round = this.matches.length > 0 ? round + 1 : events[next] ?? round + 1
       if (round === events[next]) next++
-      for (const slot of this.eventsByRound.get(round) ?? []) {
-        if (slot < 0) this.update(-slot - 1, INACTIVE)
-        else this.update(slot, this.signs[slot]?.step ?? INACTIVE)
+      for (const { slot, remove } of this.eventsByRound.get(round) ?? []) {
+        this.update(slot, remove ? INACTIVE : this.signs[slot]?.step ?? INACTIVE)
       }
       this.matches.length = 0
       this.visit(LEVELS, 0, EMPTY)

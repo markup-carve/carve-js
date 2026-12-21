@@ -566,3 +566,17 @@ it('rechecks the shorter tilde run after its last two marks escape', () => {
   expect(format(expected)).toBe(expected)
   expect(checkWriter(input)).toBeNull()
 })
+
+it.each([':', '<', '~'])('settles deferred pairs when %j produces no text warning', tail => {
+  const input = '_a '.repeat(65) + 'z_ ' + tail
+  const expected = '\\_a '.repeat(65) + 'z_ ' + tail + '\n'
+  expect(write(parse(input), { check: false })).toBe(expected)
+  expect(format(input)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+})
+
+it.each(['a _x%% carve-lint- x_', 'a _x%% carve-lint-disable x_', '> %% carve-lint-disable-next-line\n> _x_'])(
+  'distinguishes control comments from prose in %j', input => {
+    expect(checkWriter(input)).toBeNull()
+  },
+)

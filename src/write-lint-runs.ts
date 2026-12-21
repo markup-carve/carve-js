@@ -82,7 +82,7 @@ export class WriterFindings {
 
   private scheduleRounds(pairs: ReadonlySet<ScheduledMark> | null): void {
     // Batch only complete rounds. An unscheduled request could change
-    // readback in the same round as any later tag or emphasis opener.
+    // readback in a later round with a tag or emphasis opener.
     const batch = pairs !== null && this.starts.size === 0
     for (const tags of this.tagLines) {
       for (const [index, at] of tags.entries()) this.starts.set(at, index + 1)

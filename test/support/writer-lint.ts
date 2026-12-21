@@ -23,10 +23,28 @@ function containsText(node: Node, byte: number): boolean {
   return found
 }
 
+// C2-W-108 ignores suppression. Keep the same byte positions and leave
+// ordinary prose containing the control prefix untouched.
+function withoutControls(form: string, tree: Node, offsets: ReadonlyMap<number, number>): string {
+  if (!form.includes('%% carve-lint-')) return form
+  const starts = new Set<number>()
+  function visit(node: Node): void {
+    if (node.type === 'comment' && node.form === 'line' && node.pos &&
+      /^carve-lint-(?:disable(?:-next-line|-line)?|enable)(?:[ ,]|$)/.test(node.value)) {
+      const start = offsets.get(node.pos.startOffset)
+      const end = offsets.get(node.pos.endOffset)
+      if (start === undefined || end === undefined) return
+      const marker = form.slice(start, end).indexOf('%% carve-lint-')
+      if (marker >= 0) starts.add(start + marker)
+    } else forEachSlot(node, children => children.forEach(visit))
+  }
+  visit(tree)
+  return form.replaceAll('%% carve-lint-', (match, at: number) => starts.has(at) ? '%% carve-hint-' : match)
+}
+
 function requests(form: string, offsets: ReadonlyMap<number, number>): Map<number, number> {
   const found = new Map<number, number>()
-  // Neutralize lint controls without changing source offsets (C2-W-108).
-  for (const entry of lint(form.replaceAll('%% carve-lint-', '%% carve_hint-'), PAIR_RULES_ON)) {
+  for (const entry of lint(form, PAIR_RULES_ON)) {
     const run = PAIR_RULES.get(entry.code)
     if (run === undefined || entry.range === undefined) continue
     const start = offsets.get(entry.range.startOffset)
@@ -38,9 +56,9 @@ function requests(form: string, offsets: ReadonlyMap<number, number>): Map<numbe
 
 /** Independently try the requested backslashes in each block group (C2-W-146). */
 export function lintSeeds(form: string, toBare: readonly number[], seeds: readonly number[], offsets: Map<number, number>): number[] {
-  const requested = requests(form, offsets)
-  if (requested.size === 0) return []
   const tree = parse(form)
+  const requested = requests(withoutControls(form, tree, offsets), offsets)
+  if (requested.size === 0) return []
   const writer = createWriter(null, false)
   const found = new Set<number>()
   for (let from = 0; from < tree.children.length;) {
