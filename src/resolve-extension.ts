@@ -212,7 +212,7 @@ class SlotOccurrences {
 
 // A renderer of an enclosing claim selects nested slots too (C2-X-032).
 // Their core copies may sit under an ordinary div in the enclosing fallback.
-function* copiedDescendants(children: readonly Node[]): Generator<Node> {
+function* copiedDescendants(children: readonly Node[]): Generator<Node, void, void> {
   const pending = [...children].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (sourceNode(node) === node) continue
@@ -411,7 +411,7 @@ function projectIdentity(active: Node, copy: Node): void {
     else copy.generatedId = active.generatedId
   }
   projectSpans(active, copy)
-  if (active.type === 'inline_footnote' && copy.type === 'inline_footnote') {
+  if ((active.type === 'inline_footnote' || active.type === 'footnote_ref') && copy.type === active.type) {
     if (active.number === undefined) delete copy.number
     else copy.number = active.number
   }

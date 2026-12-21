@@ -4,6 +4,9 @@ import {
   type InlineExtensionNode, type Node,
 } from './ast.ts'
 import { plainText } from './ast-text.ts'
+import { deferGroupIds } from './extensions/group-id.ts'
+import { type OutputNode } from './extensions/output.ts'
+import { DeferredOutput } from './html-placement.ts'
 import { MAX_TREE_DEPTH, NODE_TABLE } from './ast-validate.ts'
 import { walkPlaces } from './diagnostics.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
@@ -70,7 +73,7 @@ export function* blockExtension(r: Render, node: BlockExtensionNode, level: numb
 }
 
 function rendererHost(r: Render, blockDepth: number, captioned: boolean): ExtensionRenderHost {
-  return {
+  const host: ExtensionRenderHost = {
     blocks: (nodes, depth) => ({ type: 'content', nodes, block: true, ...(depth === undefined ? {} : { depth }) }),
     inlines: (nodes) => ({ type: 'content', nodes, block: false }),
     plainText: (nodes) => plainText(nodes.filter(isInlineNode)),
@@ -84,6 +87,12 @@ function rendererHost(r: Render, blockDepth: number, captioned: boolean): Extens
     blockDepth,
     captioned,
   }
+  if (r.notePlacement || r.noteOutput) deferGroupIds(host, (prefix, suffixes) => {
+    const later = r.notePlacement ? r.notePlacement.deferred ??= new DeferredOutput() : r.noteOutput
+    if (!later) return host.nextId(prefix, suffixes)
+    return prefix + '-' + later.add(() => host.nextId(prefix, suffixes).slice(prefix.length + 1))
+  })
+  return host
 }
 
 function isInlineNode(node: Node): node is Inline {
@@ -212,6 +221,38 @@ function discardNoteRefs(r: Render, root: BlockExtensionNode | InlineExtensionNo
   }
 }
 
+// A directive can lose its final note inside a nested inline claim. The
+// inline host always has depth zero. Prepare the structured output once,
+// leaving text, content and budget consumption to the ordinary serializer.
+export function prepareInline(r: Render, node: InlineExtensionNode): void {
+  const renderer = r.settings.renderers[node.name]
+  if (!renderer || renderer.version !== node.version) return
+  const channel = r.settings.mode === 'static' ? renderer.buildTime : renderer.render
+  if (!channel) return
+  const prepared = r.preparedInline ??= new WeakMap()
+  const origin = rendererOrigin(node)
+  if (prepared.has(origin)) return
+  const before = checkpoint(r)
+  try {
+    const output = channel(rendererView(node), rendererHost(r, 0, false))
+    checkOutput(output, renderer.trustedRaw === true)
+    prepared.set(origin, output)
+  } catch (error) {
+    restore(r, before)
+    prepared.set(origin, error instanceof Error ? error : new Error(String(error)))
+    discardNoteRefs(r, node)
+  }
+}
+
+function takePrepared(r: Render, node: BlockExtensionNode | InlineExtensionNode): OutputNode | undefined {
+  if (!r.preparedInline || node.type !== 'inline_extension') return undefined
+  const origin = rendererOrigin(node)
+  const output = r.preparedInline.get(origin)
+  r.preparedInline.delete(origin)
+  if (output instanceof Error) throw output
+  return output
+}
+
 /**
  * The output of the renderer of `node` for the mode of the render, or null where none matches its name and version or
  * the renderer fails; a failure undoes what the call wrote and is reported as a loss on `claimed` or `node`.
@@ -225,7 +266,7 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
   const before = checkpoint(r)
   const leave = enterRenderer(r, rendererOrigin(node), level, claimed !== undefined)
   try {
-    const output = channel(rendererView(node), rendererHost(r, level, claimed !== undefined))
+    const output = takePrepared(r, node) ?? channel(rendererView(node), rendererHost(r, level, claimed !== undefined))
     checkOutput(output, renderer.trustedRaw === true)
     return yield* serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: admitsSvgDataSource(renderer) })
   } catch (error) {

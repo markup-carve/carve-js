@@ -15,6 +15,7 @@ import { DEFAULT_DENIED_SCHEMES } from './option-tables.ts'
 import { ByteCursor, utf8Length } from './positions.ts'
 import { type Settings, type UrlPolicy } from './options.ts'
 import { DROPPED_NAMES, DROPPED_PREFIXES, PROBE_REMOVED, STYLE_PATTERNS, URL_LIST_ATTRIBUTES } from './render-tables.ts'
+import type { OutputNode } from './extensions/output.ts'
 import type { NoteReference } from './note-references.ts'
 import { type Resolution } from './resolve.ts'
 import { BIDI_FIRST, isAsciiLetter, isBidiControl } from './unicode.ts'
@@ -54,6 +55,7 @@ export interface Render {
   linkSnippet?: number | undefined
   /** C2-H-088: note marks awaiting the close of the enclosing link. */
   linkNotes: string[]
+  preparedInline?: WeakMap<InlineExtensionNode, OutputNode | Error>
   notePlacement?: NotePlacement
   directiveBody?: DirectiveBody
   noteSection?: { html: string, body: string, level: number }

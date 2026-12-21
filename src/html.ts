@@ -9,7 +9,7 @@ import { attributes, escapeCarrierText, loss, type Render } from './html-attribu
 import { attr, expandedBlocks, expandedNode, headingHtml, headingId, idCarriers, line } from './html-block-core.ts'
 import { contentBlocks, dispatchBlocks, writeBlock } from './html-blocks.ts'
 import { resumeContent } from './html-extension-output.ts'
-import { authoredIds, callRenderer } from './html-extensions.ts'
+import { authoredIds, callRenderer, prepareInline } from './html-extensions.ts'
 import { inlineHtml } from './html-inline.ts'
 import { DeferredOutput, DirectiveBody } from './html-placement.ts'
 import { liveNotes, writeNotes } from './html-notes.ts'
@@ -151,10 +151,28 @@ function placeNotes(r: Render, node: DirectiveNode, level: number, children: rea
   else writePlacement(r, node, level)
 }
 
+function preparePlacement(r: Render, directive: DirectiveNode): void {
+  if (!Object.keys(r.settings.renderers).length) return
+  const pending: Node[] = [directive]
+  for (const node of pending) {
+    if (node.type === 'footnote' || node.type === 'inline_footnote') continue
+    if (node.type === 'inline_extension' && containsLiveNote(node, r.resolution.refIds, r.document.extensions)) {
+      prepareInline(r, node)
+    }
+    forEachSlot(node, (children, step) => {
+      if (step !== 'fallback') for (const child of children) pending.push(child)
+    }, undefined, r.document.extensions)
+  }
+}
+
 function writePlacement(r: Render, node: DirectiveNode, level: number): void {
-  if (!liveNotes(r).length) return writeBlock(r, node.type, node, level)
+  preparePlacement(r, node)
+  if (!liveNotes(r).length) {
+    writeBlock(r, node.type, node, level)
+    delete r.preparedInline
+    return
+  }
   const body = new DirectiveBody()
-  if (node.title !== undefined) body.title = inlineHtml(r, node.title)
   const previous = r.out
   r.out = ''
   if (pendingNotes(r, node.children, 0)) writeDependentBody(r, node, level, body)
@@ -163,6 +181,8 @@ function writePlacement(r: Render, node: DirectiveNode, level: number): void {
     body.html = r.out
   }
   r.out = previous
+  if (node.title !== undefined) body.title = inlineHtml(r, node.title)
+  delete r.preparedInline
   writeNotes(r, level, node, body)
 }
 

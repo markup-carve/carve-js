@@ -85,7 +85,7 @@ function attributeRunEnd(text: string, at: number, allowEmpty: boolean, memo: Re
 }
 
 /** Keep every closing delimiter visible to an enclosing candidate, including in a glued run. */
-function* attributeMasks(record: ModelInline): Generator<Span> {
+function* attributeMasks(record: ModelInline): Generator<Span, void, void> {
   if (!record.has_attrs) return
   const text = record.text
   const tail = record.tail_start

@@ -29,13 +29,13 @@ export interface NotePlacement {
 // Keep deferred blocks and code calls private to the writer. Shared fragments
 // reuse each result, so the host sees each callback exactly once (C2-H-206).
 export class DeferredOutput {
-  private readonly prefix = '\0' + globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-') + ':'
+  private readonly prefix = '9' + globalThis.crypto.getRandomValues(new Uint32Array(4)).join('')
   private readonly calls: (() => string)[] = []
   private readonly results = new Map<number, string>()
 
   add(call: () => string): string {
     const index = this.calls.push(call) - 1
-    return this.prefix + index + '\0'
+    return this.prefix + String(index).padStart(10, '0')
   }
 
   fill(html: string): string {
@@ -43,13 +43,12 @@ export class DeferredOutput {
     if (parts.length === 1) return html
     let out = parts.shift() ?? ''
     for (const part of parts) {
-      const end = part.indexOf('\0')
-      const index = Number(part.slice(0, end))
+      const index = Number(part.slice(0, 10))
       const call = this.calls[index]
-      if (end < 1 || !call) { out += this.prefix + part; continue }
+      if (!call) { out += this.prefix + part; continue }
       const value = this.results.get(index) ?? call()
       this.results.set(index, value)
-      out += value + part.slice(end + 1)
+      out += value + part.slice(10)
     }
     return out
   }
