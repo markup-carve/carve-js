@@ -140,9 +140,12 @@ export function isolateFallbacks(document: DocumentNode): void {
       if (children.some(child => paths.has(child))) paths.add(node)
     })
   }
-  // An outer slot copy already separates every nested occurrence. Finish discovery
-  // before making copies so all the paths still name the original nodes.
-  order.push(document)
+  isolateMarkedSlots(document, paths)
+}
+
+/** An outer slot copy already separates every nested occurrence. Copy only after discovering all paths. */
+function isolateMarkedSlots(document: DocumentNode, paths: ReadonlySet<Node>): void {
+  const order: Node[] = [document]
   for (const node of order) {
     if (!paths.has(node)) continue
     if (node.type === 'block_extension' || node.type === 'inline_extension') isolateSlots(node, paths)
