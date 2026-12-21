@@ -73,6 +73,7 @@ export function unresolveFallback(node: Extension): () => void {
 
 /** Two different claims can reuse the same reference. Find every shared destination after expansion. */
 export function isolateFallbacks(document: DocumentNode): void {
+  if (document.extensions === undefined) return
   const order: Node[] = [document]
   const seen = new Set<Node>()
   const paths = new Set<Node>()

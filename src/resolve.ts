@@ -682,7 +682,7 @@ export function resolve(
   const walk = newWalk(document, facts, symbols, renderers, admitted)
   const resolution = walk.resolution
   const top = walk.scope
-  if (document.extensions !== undefined) isolateFallbacks(document)
+  isolateFallbacks(document)
   collectDefinitions(document, walk, facts)
   // C2-N-090: a later snippet definition of a name stays, renders nothing and reports at its `$` and name.
   if (walk.snippets) snippetRegistry(document, (node) => {
