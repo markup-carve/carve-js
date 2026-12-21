@@ -55,6 +55,7 @@ export function locateTexts(check: Check, group: readonly Node[], source: string
   const starts = new Map<TextNode, [number, readonly number[]]>()
   const bytes = byteOffsets(source)
   const inert = inertRanges(parsed?.children ?? [], contexts !== undefined)
+  const places = new TextPlaces(source, bytes, inert)
   const pending = [...group].reverse().map(node => ({ node, inCell: false }))
   let cursor = 0
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
@@ -66,9 +67,9 @@ export function locateTexts(check: Check, group: readonly Node[], source: string
     const escapes = contexts?.offsets(check, node, entry.inCell) ?? escapeOffsets(check.w, node, entry.inCell ? IN_CELL : 0)
     const written = escapedValue(node.value, escapes)
     const contiguous = contexts?.adjacent.has(node) && source.startsWith(written, cursor)
-    let start = contiguous ? cursor : nextTextPlace(source, written, cursor, bytes, inert)
+    let start = contiguous ? cursor : places.next(written, cursor)
     let length = written.length
-    if (start < 0) { start = nextTextPlace(source, node.value, cursor, bytes, inert); length = node.value.length }
+    if (start < 0) { start = places.next(node.value, cursor); length = node.value.length }
     if (start < 0) continue
     starts.set(node, [start, escapes])
     cursor = start + length
@@ -109,6 +110,12 @@ function metadataTail(node: Node): [number, number] | undefined {
   if (end < node.pos.endOffset) return [end, node.pos.endOffset]
 }
 
+function attributePrefix(node: Node): [number, number] | undefined {
+  if (!node.attrs || !node.pos) return
+  const first = writtenNodes(node)[0]?.pos
+  if (first && first.startLine > node.pos.startLine) return [node.pos.startOffset, first.startOffset]
+}
+
 /** Text in a code, literal, or math span cannot be the source of a text leaf. */
 function inertRanges(nodes: readonly Node[], settled: boolean): [number, number][] {
   const ranges: [number, number][] = []
@@ -117,11 +124,15 @@ function inertRanges(nodes: readonly Node[], settled: boolean): [number, number]
     const inert = node.type === 'code' || node.type === 'literal_inline' || node.type === 'math' || node.type === 'comment'
     if (inert && node.pos !== undefined) {
       ranges.push([node.pos.startOffset, node.pos.endOffset])
-    } else {
-      const tail = settled ? metadataRange(node) : undefined
-      if (tail) ranges.push(tail)
-      pushAll(pending, writtenNodes(node))
+      continue
     }
+    if (settled) {
+      const prefix = attributePrefix(node)
+      if (prefix) ranges.push(prefix)
+      const tail = metadataRange(node)
+      if (tail) ranges.push(tail)
+    }
+    pushAll(pending, writtenNodes(node))
   }
   ranges.sort((a, b) => a[0] - b[0])
   return ranges
@@ -138,14 +149,37 @@ function inertAt(inert: readonly [number, number][], byte: number): boolean {
   return low > 0 && byte < inert[low - 1]![1]
 }
 
-function nextTextPlace(source: string, value: string, cursor: number, bytes: Uint32Array, inert: readonly [number, number][]): number {
-  if (value === '') return cursor
-  const first = source.indexOf(value, cursor)
-  for (let start = first; start >= 0; start = source.indexOf(value, start + 1)) {
-    if (!inertAt(inert, bytes[start]!)) return start
+class TextPlaces {
+  private readonly visible = new Map<string, number>()
+  private readonly source: string
+  private readonly bytes: Uint32Array
+  private readonly inert: readonly [number, number][]
+
+  constructor(source: string, bytes: Uint32Array, inert: readonly [number, number][]) {
+    this.source = source
+    this.bytes = bytes
+    this.inert = inert
   }
-  // All matches belong to spans formed by the supplied text itself.
-  return first
+
+  next(value: string, cursor: number): number {
+    const { visible, source, inert, bytes } = this
+    if (value === '') return cursor
+    // The cursor only advances. A repeated flattened leaf need not search the
+    // same suffix of opaque spans again when there was no later visible match.
+    const next = visible.get(value)
+    if (next !== undefined && next >= cursor) return next
+    const first = source.indexOf(value, cursor)
+    if (next === -1) return first
+    for (let start = first; start >= 0; start = source.indexOf(value, start + 1)) {
+      if (!inertAt(inert, bytes[start]!)) {
+        if (start > first) visible.set(value, start)
+        return start
+      }
+    }
+    visible.set(value, -1)
+    // All matches belong to spans formed by the supplied text itself.
+    return first
+  }
 }
 
 function byteOffsets(source: string): Uint32Array {

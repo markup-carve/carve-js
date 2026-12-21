@@ -69,11 +69,17 @@ export class BracketRun {
     const value = maskQuotedBrackets(raw, this.open.length)
     if (this.pairBlanks || !value.includes('[^')) return value
     const original = this.parts.map(node => node.value).join('')
-    if (original !== raw && original.includes('{')) {
-      const prior = maskQuotedBrackets(original, this.open.length)
-      for (let at = 0; at < value.length; at++) if (prior[at] === ' ' && value[at] === '[') return value
-    }
-    return maskQuotedBrackets(raw.replace(/\[\^(?=[ \t\n]*\])/g, '!^'), this.open.length)
+    const prior = original === raw ? value : maskQuotedBrackets(original, this.open.length)
+    let cursor = 0
+    const labels = raw.replace(/\[\^(?=[ \t\n]*\])/g, (label: string, start: number) => {
+      let exposed = false
+      for (; cursor < start; cursor++) {
+        if (value[cursor] === '[') exposed = prior[cursor] === ' '
+        else if (value[cursor] === ']') exposed = false
+      }
+      return exposed ? label : '!^'
+    })
+    return maskQuotedBrackets(labels, this.open.length)
   }
 
   // An escaped closer cannot host attributes. An escaped quote cannot delimit a value.
@@ -194,7 +200,16 @@ function noteFragment(node: TextNode, offsets?: readonly number[], closers = fal
   return value.join('')
 }
 
+// An ordinary label may escape its caret. A collapsed label with the same
+// key cannot, so let it use the note context instead (C2-W-075).
+export function reserveCaret(scan: TextNoteScan, child: Node, bare?: Set<Node>): void {
+  if (child.type === 'link' && (child.refForm === 'collapsed' || child.refForm === 'shortcut') && child.key === '^') {
+    if (scan.bare) bare?.delete(scan.bare)
+  }
+}
+
 export interface TextNoteScan {
+  bare?: Node
   crossed: boolean
   nested: boolean
   label: 'open' | 'caret' | 'key' | null

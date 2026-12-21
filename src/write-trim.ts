@@ -65,7 +65,7 @@ function noteRun(nodes: readonly Node[], start: number, end: number): TextNode |
   }
   // A line break can incur a field loss. Keep its original leaf for the diagnostic.
   if (!value.includes('^[') || /[\r\n]/.test(value)) return undefined
-  const joined = { ...first, value }
+  const joined: TextNode = { ...first, type: 'text', value }
   setStandIn(joined, first)
   return joined
 }
