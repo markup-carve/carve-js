@@ -7,7 +7,6 @@ import { inQuotedBrace } from './write-quoted-brace.ts'
 import type { ScheduledMark } from './pair-marks.ts'
 import { BarePairRounds } from './write-bare-pair-rounds.ts'
 import { isAttributeLine } from './lines.ts'
-import { BRACED_MARKS } from './inline-tables.ts'
 
 const ATTRIBUTE_PREFIX = /^\{[.#_A-Za-z]/
 const TEXT_BLOCKS: ReadonlySet<Node['type']> = new Set(['paragraph', 'caption', 'heading', 'definition_term', 'line'])
@@ -90,10 +89,8 @@ export class WriterFindings {
     }
     if (batch) this.schedulePairs(pairs)
     if (this.openers.size > 0) this.unclosed()
-    const through = batch ? this.exposedBraces() : 1
-    if (through < Infinity) {
-      for (const [at, round] of this.starts) if (round > through) this.starts.delete(at)
-    }
+    if (batch) this.exposedBraces()
+    else this.keepFirstRound()
   }
 
   private schedulePairs(pairs: ReadonlySet<ScheduledMark>): void {
@@ -115,12 +112,13 @@ export class WriterFindings {
     }
   }
 
+  private keepFirstRound(): void {
+    for (const [at, round] of this.starts) if (round > 1) this.starts.delete(at)
+  }
+
   // C2-W-107 masks only the escaped punctuation. Quoted values can still
   // be valid. A newly invalid line requests its brace in the next round.
-  private exposedBraces(): number {
-    if (this.attributeLines.size === 0) return Infinity
-    const closers = new Map<string, number>()
-    let through = Infinity
+  private exposedBraces(): void {
     for (const [start, candidate] of this.attributeLines) {
       const cursor = { at: 0, brace: false, quote: 0 }
       let first = Infinity
@@ -133,17 +131,8 @@ export class WriterFindings {
       // The first underscore can itself be the initial escape. In that
       // spelling the brace no longer starts a reportable attribute fragment.
       if (first === Infinity || this.starts.get(start + 1) === first) continue
-      if (isAttributeLine(masked, 0, masked.length)) continue
-      this.starts.set(start, first + 1)
-      // C2-I-043 tries braced inline forms after attributes. Escaping the
-      // brace could hide a new span, so verify the invalidating round first.
-      const mark = candidate[1]!
-      if (mark !== '#' && !BRACED_MARKS.includes(mark)) continue
-      const last = closers.get(mark) ?? this.source.lastIndexOf(mark + '}')
-      closers.set(mark, last)
-      if (last > start + 1) through = Math.min(through, first)
+      if (!isAttributeLine(masked, 0, masked.length)) this.starts.set(start, first + 1)
     }
-    return through
   }
 
   private visit(node: Node, paragraph: boolean, quotes: number): void {

@@ -755,10 +755,10 @@ export function finishWriterLint(w: Writer, group: readonly Node[], first: boole
   for (let round = 0; round < MAX_PAIR_ROUNDS; round++) {
     const request = lintRound(w, group, first, checks, round, Math.max(1, Math.floor(upper / 2)))
     if (request === null) return
-    const { asked, depth } = request
+    const { asked, depth, braces } = request
     const saved = saveGroup(w, end)
-    addAsked(w, asked)
-    if (tryLintRound(saved, w, group, first)) {
+    if (tryLintRound(saved, w, group, first, asked) &&
+      (braces === null || tryLintRound(saved, w, group, first, braces))) {
       upper = upper > depth ? upper - depth : Infinity
       continue
     }
@@ -778,18 +778,19 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
   // Most ordinary pairs settle in one round. Batch the remaining requests
   // when they share a closer, even if the spelling has no text warning.
   const schedule = text || (round > 0 && (exposed || (pairs && asked.size > 0)))
-  const depth = schedule ? askForWrittenText(w, group, first, asked, limit) : 1
-  return asked.size === 0 ? null : { asked, depth }
+  const batch = schedule ? askForWrittenText(w, group, first, asked, limit) : { asked, depth: 1, braces: null }
+  return asked.size === 0 ? null : batch
 }
 
-function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean): boolean {
+function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean, asked: Asked): boolean {
+  addAsked(w, asked)
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   if (saved.lines.length === w.lines.length && saved.lines.every((line, i) => line === w.lines[i])) return false
   return readsBack(w, group, first)
 }
 
-function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked, limit: number): number {
+function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked, limit: number) {
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
   const tree = w.parsed !== null && roundSources.get(w.parsed) === source ? w.parsed : parseChunk(w, source)
   return askForText(source, tree, group, asked, limit)

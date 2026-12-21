@@ -610,3 +610,15 @@ it('still escapes the invalidated attribute when there is no braced closer', () 
   expect(format(input)).toBe('x\n\\{_=\\<i>foo}\n')
   expect(checkWriter(input)).toBeNull()
 })
+
+it.each(['`_}`', '[_}](u)', '[y](_})', '{_x_}'])(
+  'settles a chain of exposed braces before a closer in another slot, case %#', tail => {
+    const input = 'x\n' + '{_=(*3}\n[y](u)\n'.repeat(65) + tail
+    const expected = 'x\n' + '\\{_=(\\*3}\n[y](u)\n'.repeat(65) + tail + '\n'
+    const result = writeTreeWithStats(parse(input), undefined)
+    expect(result.output.source).toBe(expected)
+    expect(result.stats.parses).toBeLessThan(12)
+    expect(format(expected)).toBe(expected)
+    expect(checkWriter(input)).toBeNull()
+  },
+)

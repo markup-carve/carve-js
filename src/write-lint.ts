@@ -204,15 +204,36 @@ function scheduledPairs(asked: Asked, source: string): Set<ScheduledMark> | null
   return pairs
 }
 
+class TextRequests {
+  depth = 1
+  braces: Asked | null = null
+  readonly asked: Asked
+
+  constructor(asked: Asked) {
+    this.asked = asked
+  }
+
+  add(node: TextNode, offset: number, round: number): void {
+    this.depth = Math.max(this.depth, round)
+    // A later brace can hide an intervening change from text to a span.
+    // Keep these dependent requests separate until the other marks read back.
+    const delayed = round > 1 && node.value[offset] === '{'
+    const target = delayed ? (this.braces ??= new Map<TextNode, number[]>()) : this.asked
+    const offsets = target.get(node)
+    if (offsets === undefined) target.set(node, [offset])
+    else offsets.push(offset)
+  }
+}
+
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
-export function askForText(source: string, tree: DocumentNode, group: readonly Node[], asked: Asked, limit: number): number {
+export function askForText(source: string, tree: DocumentNode, group: readonly Node[], asked: Asked, limit: number) {
   const { chars, lines } = sourceLines(source)
   const extensions = new ExtensionSources()
   if (source.includes(':') || source.includes('```')) extensions.visit(group, tree.children)
   const written = [...writtenMarks(tree, source, chars, extensions.opaque)]
   const starts = new WriterFindings(source, lines, chars, new Set(written)).collect(tree, scheduledPairs(asked, source))
-  if (starts.size === 0) return 1
-  let depth = 1
+  const requests = new TextRequests(asked)
+  if (starts.size === 0) return requests
   const supplied = textMarks(group, extensions.opaque)
   for (const at of written) {
     const next = supplied.next()
@@ -222,10 +243,7 @@ export function askForText(source: string, tree: DocumentNode, group: readonly N
     if (node.value[offset] !== source[at]) break
     const round = starts.get(at)
     if (round === undefined || round > limit) continue
-    depth = Math.max(depth, round)
-    const offsets = asked.get(node)
-    if (offsets === undefined) asked.set(node, [offset])
-    else offsets.push(offset)
+    requests.add(node, offset, round)
   }
-  return depth
+  return requests
 }
