@@ -123,6 +123,22 @@ function repairTextClosers(c: Check, text: TextNode, marks: readonly string[]): 
   }
 }
 
+/** An extra reference can consume the text brackets inside a missing note before row five sees them. */
+function reportedLabel(c: Check, node: Node): boolean {
+  if (node.type !== 'inline_footnote') return false
+  const prefix = c.parsed[c.parsedAt]
+  const label = c.parsed[c.parsedAt + 1]
+  if (prefix?.type !== 'text' || label?.type !== 'link' || label.key === undefined) return false
+  const first = node.children[0]
+  if (first?.type !== 'text') return false
+  const at = first.value.indexOf(BRACKET_OPEN)
+  if (at < 0 || !prefix.value.endsWith('^[' + first.value.slice(0, at))) return false
+  if (!escapeAt(c, first, at)) return false
+  const opener = c.escapes.at(-1)
+  if (opener !== undefined) c.constructs.add(opener)
+  return true
+}
+
 /** Apply the first applicable C2-W-125 row to this missing node, without a trial parse. */
 export function tableRepair(c: Check, es: readonly Node[], i: number): boolean {
   const node = es[i]
@@ -182,7 +198,8 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
   },
   closer_or_bracket_in_node: (c, es, i) => {
     const node = es[i]
-    return node !== undefined && (escapeBeforeExtension(c, es, i) || escapeCloserBeforeBrace(c, es, i) || escapeUnclosedBrackets(c, node) ||
+    return node !== undefined && (escapeBeforeExtension(c, es, i) || escapeCloserBeforeBrace(c, es, i) ||
+      reportedLabel(c, node) || escapeUnclosedBrackets(c, node) ||
       escapeOwnerBrackets(c, es, i) || escapeInContent(c, node) || escapeLoneBracket(c, es, i) || escapeKeyCaret(c, node) ||
       escapeOwnerCloserInside(c, node))
   },
