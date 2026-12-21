@@ -1,4 +1,5 @@
-import { type Attrs, type Block, type BlockExtensionNode, type CodeBlockNode, type DivNode, type DocumentNode, forEachSlot,
+import { type Attrs, type Block, type BlockExtensionNode, cloneExpanded, type CodeBlockNode, type DivNode, type DocumentNode,
+  forEachSlot,
   type LeafExtensionNode,
   type InlineExtensionNode,
   type Node, type SpanNode } from '../ast.ts'
@@ -282,6 +283,27 @@ function coreFallbacks(node: BlockExtensionNode | InlineExtensionNode): void {
   }
 }
 
+// C2-X-022: claiming children modifies their containing lists. A transform
+// can share those lists with its core fallback, even through a nested div.
+// Copy only the paths that can receive a replacement, preserving the leaves.
+function protectFallback(node: BlockExtensionNode, pass: Pass): void {
+  const paths = new Set<Node>()
+  function mayReplace(children: readonly Node[]): boolean {
+    let found = false
+    for (const child of children) {
+      if (claimantsOf(child, pass.claimants, pass.sourceNames).length) found = true
+      forEachSlot(child, parts => {
+        if (mayReplace(parts)) {
+          paths.add(child)
+          found = true
+        }
+      })
+    }
+    return found
+  }
+  if (mayReplace(node.fallback)) node.fallback = cloneExpanded(node.fallback, paths)
+}
+
 function replace(node: Node, pass: Pass, parent?: ParentSlot): Node {
   const { sourceNames, findings } = pass
   for (const definition of claimantsOf(node, pass.claimants, sourceNames)) {
@@ -304,6 +326,7 @@ function replace(node: Node, pass: Pass, parent?: ParentSlot): Node {
       break
     }
     if (node.type === 'code_block' && node.caption !== undefined) pass.captioned.set(transformed, node)
+    if (transformed.type === 'block_extension') protectFallback(transformed, pass)
     replaceChildren(transformed, pass)
     return transformed
   }
