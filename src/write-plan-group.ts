@@ -25,7 +25,6 @@ import {
 import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
 import { bracedNameEscapes, inHyphenRun } from './write-prune-scan.ts'
-import { finishWriterLint } from './write-lint-rounds.ts'
 import { deferredKindRescue, dropKindRescue, repairGroupStageB } from './write-repair-stageb.ts'
 import { groupNodes, resetLines } from './write-repair-state.ts'
 import {
@@ -41,6 +40,7 @@ import {
   repairGroup,
   restoreGroup,
   saveGroup,
+  finishWriterLint,
   writeOrdinaryGroup,
   writeSimpleSpanForest,
 } from './write-repair-group.ts'

@@ -340,12 +340,19 @@ function pairChildren(nodes: readonly Node[]): readonly Node[] {
   if (!nodes.some(node => omittedPair(node) || node.type === 'small_caps' ||
     (node.type === 'inline_extension' && writesFallback(node)))) return nodes
   const result: Node[] = []
-  const pending = [...nodes].reverse()
+  const pending: (Node | { boundary: InlineExtensionNode })[] = [...nodes].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if ('boundary' in node) {
+      result.push(node.boundary)
+      continue
+    }
     if (omittedPair(node)) continue
     if (node.type === 'small_caps') pushReversed(pending, node.children)
     else if (node.type !== 'inline_extension' || !writesFallback(node)) result.push(node)
-    else pushReversed(pending, node.fallback ?? node.children)
+    else {
+      if (braceBlock(node) !== '') pending.push({ boundary: node })
+      pushReversed(pending, node.fallback ?? node.children)
+    }
   }
   return result
 }

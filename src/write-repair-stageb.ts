@@ -17,10 +17,9 @@ import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClo
 import { checkLeafLines, onlyUnspelledLost } from './write-group-shape.ts'
 import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds } from './write-kinds.ts'
 import { addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
-import { finishWriterLint } from './write-lint-rounds.ts'
 import { groupEqual } from './write-plan-readback.ts'
 import {
-  compareGroup, dropEscapes, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
+  compareGroup, dropEscapes, finishWriterLint, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
 } from './write-repair-group.ts'
 import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
 import { dropLinkFallback, groupNodes, refuseRepair, resetLines, withinRepairBudget } from './write-repair-state.ts'

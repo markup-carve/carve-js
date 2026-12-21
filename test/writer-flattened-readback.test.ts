@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import type { DocumentNode, Inline } from '../src/ast.ts'
 import { createWriter } from '../src/write-state.ts'
 import { WORK_FLOOR } from '../src/write-repair-state.ts'
-import { finishWriterLint } from '../src/write-lint-rounds.ts'
+import { finishWriterLint } from '../src/write-repair-group.ts'
 import { writeWithDiagnostics } from '../src/index.ts'
 
 function paragraph(children: Inline[]): DocumentNode {
@@ -65,4 +65,22 @@ it('refuses the next lint readback when only the initial parse fits', () => {
   expect(w.lines).toEqual(['_x_'])
   expect(w.parses).toBe(1)
   expect(w.losses.entries.map(d => d.code)).toEqual(['writer-refused'])
+})
+
+it('distinguishes a quoted bracket from an unfinished attribute in note content', () => {
+  const link = paragraph([{ type: 'text', value: '{k="^["}' }, { type: 'code', value: 'c' },
+    { type: 'link', href: 'u', children: [{ type: 'text', value: '^' }] }])
+  expect(writeWithDiagnostics(link)).toEqual({ source: '{k="^["}`c`[\\^](u)\n', diagnostics: [] })
+  const note = paragraph([{ type: 'inline_footnote', children: [
+    { type: 'small_caps', children: [{ type: 'text', value: '{"[[[' }] },
+  ] }])
+  expect(writeWithDiagnostics(note).source).toBe('^[{"\\[\\[\\[]\n')
+})
+
+it('keeps the emitted attribute boundary after a flattened inline extension', () => {
+  const name = 'test.box'
+  const doc = paragraph([{ type: 'inline_extension', name, version: '1', children: [],
+    fallback: [{ type: 'text', value: '*' }], attrs: { classes: ['c'] } }, { type: 'text', value: '*x**' }])
+  doc.extensions = [{ name, version: '1', required: false, slots: [] }]
+  expect(writeWithDiagnostics(doc).source).toBe('\\*{.c}*x**\n')
 })
