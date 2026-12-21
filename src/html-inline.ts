@@ -14,7 +14,7 @@ import { inlinesText, type XrefTexts } from './profile.ts'
 import { quotedGlyph } from './ast-text.ts'
 import { socialUrl } from './social.ts'
 import { drawDerivedText } from './derived-text.ts'
-import { renderDestination, unresolveFallback } from './resolve-extension.ts'
+import { renderDestination, rendererOrigin, unresolveFallback } from './resolve-extension.ts'
 import { xrefDisplayText } from './resolve.ts'
 import { utf8Length } from './positions.ts'
 import { verseLeadTextIndex, verseSpacing } from './verse.ts'
@@ -307,7 +307,7 @@ function withRel<N extends Node>(r: Render, node: N, structural: Pair[]): N {
 /** C2-N-054: a reference in an included file takes the definition resolution chose for it. */
 function definitionFor(r: Render, node: LinkNode | ImageNode, key: string | undefined): LinkReferenceDefinitionNode | undefined {
   if (key === undefined) return undefined
-  return r.resolution.definitionOf.get(node) ?? r.resolution.definitions.get(key)
+  return r.resolution.definitionOf.get(rendererOrigin(node)) ?? r.resolution.definitions.get(key)
 }
 
 /** C2-H-163, C2-H-165: under `comment` a link the policy denies is the plain text of its children, and no `<a>`. */

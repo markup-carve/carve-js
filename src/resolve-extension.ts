@@ -1,14 +1,17 @@
 import { pushAll, pushReversed } from './arrays.ts'
 import {
-  type BlockExtensionNode, cloneExpanded, type DocumentNode, forEachSlot, type IncludeNode, type InlineExtensionNode, type Node,
+  type BlockExtensionNode, cloneExpanded, type DocumentNode, forEachSlot, type HeadingNode, type IncludeNode,
+  type InlineExtensionNode, type Node,
 } from './ast.ts'
 import { carryAuthoredList } from './diagnostics.ts'
 import { carryNodeMarks, carrySnippetMarks, DEEP_VIEWS, includeOrigin } from './snippet-marks.ts'
+import { headingId } from './resolve-targets.ts'
 import type { Reference, Resolution, Walk } from './resolve.ts'
 
 type Extension = BlockExtensionNode | InlineExtensionNode
 interface Destination {
   ref: Reference
+  heading?: HeadingNode
   href: string | undefined
   tooltip: string | undefined
 }
@@ -56,8 +59,14 @@ export function saveFallback(node: Extension, refs: Reference[]): void {
 }
 
 /** A parsed tree resolves in place. Each renderer needs its own active destinations on every call. */
-export function detachFallbacks(resolution: Resolution, all: readonly Reference[], refs?: readonly Reference[]): void {
-  if (all.length > 0) PRIVATE.set(resolution, Array.from(new Set(all), destination))
+export function detachFallbacks(resolution: Resolution, all: readonly Reference[],
+  targets: ReadonlyMap<Reference, Node>, refs?: readonly Reference[]): void {
+  PRIVATE.set(resolution, Array.from(new Set(all), ref => {
+    const target = targets.get(ref)
+    const saved = destination(ref)
+    if (target?.type === 'heading') saved.heading = target
+    return saved
+  }))
   refs?.forEach(clear)
 }
 
@@ -67,7 +76,9 @@ export function withFallbacks<T>(resolution: Resolution, run: () => T): T {
   if (targets === undefined) return run()
   const overlays = new Map<Reference, Destination | undefined>()
   try {
-    for (const target of targets) {
+    for (const saved of targets) {
+      // The parse is shared. A later resolution may regenerate IDs on the same heading.
+      const target = saved.heading === undefined ? saved : { ...saved, href: '#' + (headingId(saved.heading) ?? '') }
       const current = renderDestination(target.ref)
       if (current.href === target.href && current.tooltip === target.tooltip) continue
       overlays.set(target.ref, READ_ONLY.get(target.ref))
@@ -193,6 +204,7 @@ export function transformView(document: DocumentNode): DocumentNode {
 
 /** A block image can acquire its paragraph attributes on a fresh object. */
 export function copyDestination(from: Reference, to: Reference): void {
+  ORIGINAL.set(to, rendererOrigin(from))
   const target = READ_ONLY.get(from)
   if (target === undefined) return
   clear(to)
@@ -227,6 +239,11 @@ function applyDestinations(from: readonly Node[], to: readonly Node[]): void {
   })
 }
 
+/** A renderer may nest a private reference inside a newly created wrapper. */
+export function rendererOrigin(node: Node): Node {
+  return ORIGINAL.get(node) ?? node
+}
+
 export function rendererContent(nodes: readonly Node[]): readonly Node[] {
-  return READ_ONLY.size === 0 ? nodes : nodes.map(node => ORIGINAL.get(node) ?? node)
+  return READ_ONLY.size === 0 ? nodes : nodes.map(rendererOrigin)
 }

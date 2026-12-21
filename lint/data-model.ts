@@ -479,6 +479,7 @@ function panelView(node: Node): Node {
   const fence = captionedFence(node)
   if (fence === undefined) return node
   const panel = { ...fence }
+  if (node.attrs !== undefined) panel.attrs = node.attrs
   if (node.pos === undefined) delete panel.pos
   else panel.pos = node.pos
   return panel
