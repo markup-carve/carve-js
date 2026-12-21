@@ -304,7 +304,7 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `prepareLint` | source, lint options | a handle with the resolved `document`, parse `diagnostics` and `suppressedDiagnostics` | `CarveOptionError` |
 | `fix` | source, `{ rules, platforms, extensions }` | `{ output, applied }`, as `carve lint --fix` writes it ([Lint fixes](#lint-fixes)) | `CarveOptionError` |
 | `fixEdits` | source, a diagnostic of `lint` | the edits that fix that finding, or null | `CarveOptionError` |
-| `importDocument` | HTML or BBCode as text or UTF-8 bytes, `{ from: 'html' \| 'bbcode', strictLosses, allowLosses, maxLosses }`; HTML also `rawHtml`, `labels`, `adapter`, `listTable`, `maxNodes`, `maxDepth` | `{ tree, source, diagnostics }` | `CarveOptionError`, `ImportInputError`, `ImportLimitError` |
+| `importDocument` | HTML or BBCode as text or UTF-8 bytes, `{ from: 'html' \| 'bbcode', strictLosses, allowLosses, maxLosses }`; HTML also `rawHtml`, `labels`, `adapter`, `listTable`, [`alignmentClasses`](import.md) (default `{}`), `maxNodes`, `maxDepth` | `{ tree, source, diagnostics }` | `CarveOptionError`, `ImportInputError`, `ImportLimitError` |
 | `includeDependencies` | a tree, `{ ranges }` | its include dependencies; with `ranges`, each directive's byte range | `CarveOptionError`, `CarveTreeError` |
 | `includeRegion` | file text, a region name, `{ code }` | `{ ok, text, start, end }` or `{ ok: false, reason }` | `CarveOptionError` |
 | `positionOf` | source, a UTF-8 byte offset | `{ line, column }` as the command line counts them (C2-T-041) | `CarveOptionError` |
@@ -499,6 +499,8 @@ derived-text budget (C2-H-096).
 break (`br`), for output such as chat that shows no source line break (C2-H-203). `allowLosses` lists render-loss
 codes the host accepts: they are left out of the diagnostics and never fail a `strictLosses` render (C2-H-204).
 `maxLosses` keeps the first losses, 100 by default, and counts the rest in `suppressedDiagnostics` (C2-H-205).
+The render option `symbols` maps symbol names to replacement text. It defaults to an empty map. On the CLI, pass the map as JSON with `carve render --symbols`.
+
 The HTML `importDocument` of the root entry and the `importDocument` of `@markup-carve/carve/import` read `allowLosses`, `maxLosses` and `labels` too. Supply the same `labels` map used to render HTML so generated accessible names are recognized during import. `lint` reads `headingIds` so fragment checks use the ids the renderer generates; the CLI flag is `carve lint --heading-ids lower`.
 
 ### Migration notices
