@@ -1,7 +1,8 @@
 // The footnote section of spec/0.2/html.md (C2-H-089 to C2-H-091).
-import { type Block, type DirectiveNode, isBreak, type Node } from './ast.ts'
+import { type Block, type DirectiveNode, type FootnoteNode, type InlineFootnoteNode, isBreak, type Node } from './ast.ts'
 import { escapeAttribute, type Render } from './html-attributes.ts'
 import { attr, finishBlock, isTextParagraph, isVisible, line, onlyComments, writeBlocks, writeTitle } from './html-block-core.ts'
+import { rendererOrigin } from './resolve-extension.ts'
 import { type Note } from './resolve.ts'
 
 /** C2-H-091: one backlink per reference of the note. */
@@ -21,13 +22,22 @@ function noteCarriers(r: Render, note: Note): string {
   return ` data-carve-footnote-label="${escapeAttribute(note.definition.key)}"`
 }
 
+type Body = FootnoteNode | InlineFootnoteNode
+
+function returnedBodies(r: Render): Map<Node, Body> {
+  const bodies = new Map<Node, Body>()
+  for (const node of r.noteBodies ?? []) bodies.set(rendererOrigin(node), node)
+  return bodies
+}
+
 /** The body of a note. C2-H-090: that of an inline footnote is one paragraph. */
-function noteBlocks(r: Render, note: Note): Block[] {
-  if (note.definition !== null) return note.definition.children
-  if (note.inline === null) return []
-  const inline = r.inlineNotes?.get(note.inline) ?? note.inline
-  if (commentsAndBreaks(inline.children)) return []
-  return [{ type: 'paragraph', children: [...inline.children] }]
+function noteBlocks(bodies: ReadonlyMap<Node, Body>, note: Note): Block[] {
+  const original = note.definition ?? note.inline
+  if (original === null) return []
+  const body = bodies.get(original) ?? original
+  if (body.type === 'footnote') return body.children
+  if (commentsAndBreaks(body.children)) return []
+  return [{ type: 'paragraph', children: [...body.children] }]
 }
 
 /**
@@ -48,8 +58,7 @@ function rendersInNote(r: Render, node: Node): boolean {
   return isVisible(r, node) && (node.type !== 'raw_block' || node.format === 'html')
 }
 
-function writeNote(r: Render, note: Note, level: number): void {
-  const blocks = noteBlocks(r, note)
+function writeNote(r: Render, note: Note, level: number, blocks: Block[]): void {
   const visible = blocks.filter((block) => rendersInNote(r, block))
   const last = visible[visible.length - 1]
   r.backlinks = backlinksHtml(r, note)
@@ -73,7 +82,8 @@ export function writeNotes(r: Render, level: number, directive: DirectiveNode | 
   if (directive !== null) finishBlock(r, writeTitle(r, directive, level + 1, id ?? null))
   line(r, level + 1, '<hr>')
   line(r, level + 1, '<ol>')
-  for (const note of r.resolution.notes) writeNote(r, note, level + 2)
+  const bodies = returnedBodies(r)
+  for (const note of r.resolution.notes) writeNote(r, note, level + 2, noteBlocks(bodies, note))
   line(r, level + 1, '</ol>')
   line(r, level, '</section>')
 }

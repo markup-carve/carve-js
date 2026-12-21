@@ -61,7 +61,10 @@ export function dispatchBlocks(r: Render, nodes: readonly Node[], level: number)
 }
 
 export function* contentBlocks(r: Render, nodes: readonly Node[], level: number): BlockWriter {
-  for (const node of nodes) yield* contentBlock(r, node.type, node, level)
+  for (const node of nodes) {
+    if (node.type === 'footnote' && rendererOrigin(node) !== node) (r.noteBodies ??= []).push(node)
+    yield* contentBlock(r, node.type, node, level)
+  }
 }
 
 function container(name: string): (r: Render, node: Parent, level: number) => BlockWriter {

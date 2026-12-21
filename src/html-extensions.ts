@@ -131,6 +131,7 @@ interface RenderCheckpoint {
   idCount: number
   lossCount: number
   nodeCount: number
+  noteCount: number
   linkDepth: number
   linkSnippet: number | undefined
   linkNotes: string[]
@@ -142,7 +143,8 @@ interface RenderCheckpoint {
 
 function checkpoint(r: Render): RenderCheckpoint {
   return { out: r.out, count: r.count, bidi: r.bidi, extensionIds: r.extensionIds, derived: { ...r.derived },
-    idCount: r.usedIds.log.length, lossCount: r.losses.entries.length, nodeCount: r.losses.nodes.length,
+    noteCount: r.noteBodies?.length ?? 0, idCount: r.usedIds.log.length,
+    lossCount: r.losses.entries.length, nodeCount: r.losses.nodes.length,
     linkDepth: r.linkDepth, linkSnippet: r.linkSnippet, linkNotes: r.linkNotes.slice(), abbrDepth: r.abbrDepth,
     backlinkHost: r.backlinkHost, backlinks: r.backlinks, longDescriptions: r.longDescriptions.slice() }
 }
@@ -159,6 +161,7 @@ function restore(r: Render, before: RenderCheckpoint): void {
   r.linkDepth = before.linkDepth
   r.linkSnippet = before.linkSnippet
   r.linkNotes = before.linkNotes
+  if (r.noteBodies) r.noteBodies.length = before.noteCount
   r.abbrDepth = before.abbrDepth
   r.backlinkHost = before.backlinkHost
   r.backlinks = before.backlinks

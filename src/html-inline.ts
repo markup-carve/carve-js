@@ -469,7 +469,7 @@ function noteReference(node: FootnoteRefNode | InlineFootnoteNode, r: Render): s
   // C2-I-088: unresolved, its attribute blocks follow as one block in the fixed order (C2-I-085).
   if (note === undefined) return escapeText(`[^${key ?? ''}]${attributeBlockText(node)}`)
   if (node.type === 'inline_footnote' && note.inline && note.inline !== node) {
-    (r.inlineNotes ??= new Map()).set(note.inline, node)
+    (r.noteBodies ??= []).push(node)
   }
   const structural: Pair[] = [['href', `#${note.id}`], ['role', 'doc-noteref']]
   if (r.settings.roundtrip && key !== undefined) structural.push(['data-carve-footnote-label', key])

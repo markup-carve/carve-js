@@ -178,24 +178,56 @@ function isolateMarkedSlots(document: DocumentNode, paths: ReadonlySet<Node>): v
   }
 }
 
-function isolateSlots(node: Extension, paths: ReadonlySet<Node>): void {
-  if (node.type === 'block_extension') {
-    node.children = isolateList(node.children, paths)
-    node.fallback = isolateList(node.fallback, paths)
-  } else {
-    node.children = isolateList(node.children, paths)
-    if (node.fallback !== undefined) node.fallback = isolateList(node.fallback, paths)
+// A successful renderer can return the fallback of a claim that reused its body.
+// Its separated ancestors still stand for the headings, notes and tables of that body.
+const COUNTERPART = new WeakMap<Node, Node>()
+const SHARED_BODY = new WeakSet<Extension>()
+
+class SlotCopies {
+  private readonly paths: ReadonlySet<Node>
+  private readonly active = new Map<Node, Node>()
+  paired = false
+
+  constructor(paths: ReadonlySet<Node>) {
+    this.paths = paths
   }
-  if (node.slots !== undefined) {
-    node.slots = Object.fromEntries(Object.entries(node.slots).map(([key, children]) => [key, isolateList(children, paths)]))
+
+  copy<T extends Node>(list: T[], fallback = false): T[] {
+    if (!list.some(child => this.paths.has(child))) return list
+    const copy = cloneExpanded(list, this.paths)
+    carryNodeMarks(list, copy, (from, to) => {
+      carryAuthoredList(from, to)
+      from.forEach((node, at) => {
+        const child = to[at]
+        if (child === undefined || child === node || node.type === 'link' || node.type === 'image') return
+        if (!fallback) this.active.set(node, child)
+        else this.pair(node, child)
+      })
+    })
+    return copy
+  }
+
+  private pair(node: Node, child: Node): void {
+    const active = this.active.get(node)
+    if (active?.type !== child.type) return
+    this.paired = true
+    COUNTERPART.set(child, active)
   }
 }
 
-function isolateList<T extends Node>(list: T[], paths: ReadonlySet<Node>): T[] {
-  if (!list.some(child => paths.has(child))) return list
-  const copy = cloneExpanded(list, paths)
-  carryNodeMarks(list, copy, carryAuthoredList)
-  return copy
+function isolateSlots(node: Extension, paths: ReadonlySet<Node>): void {
+  const copies = new SlotCopies(paths)
+  if (node.slots !== undefined) {
+    node.slots = Object.fromEntries(Object.entries(node.slots).map(([key, children]) => [key, copies.copy(children)]))
+  }
+  if (node.type === 'block_extension') {
+    node.children = copies.copy(node.children)
+    node.fallback = copies.copy(node.fallback, true)
+  } else {
+    node.children = copies.copy(node.children)
+    if (node.fallback !== undefined) node.fallback = copies.copy(node.fallback, true)
+  }
+  if (copies.paired) SHARED_BODY.add(node)
 }
 
 export function rendersSlots(node: BlockExtensionNode | InlineExtensionNode, walk: Walk, outer: boolean): boolean {
@@ -253,11 +285,11 @@ function projectDestination<T extends Reference>(from: T, to: NoInfer<T>): void 
 const ORIGINAL = new WeakMap<Node, Node>()
 
 export function rendererView(node: Extension): Extension {
-  if (READ_ONLY.size === 0) return node
+  if (READ_ONLY.size === 0 && !SHARED_BODY.has(node)) return node
   const order: Node[] = [node]
   const paths = new Set<Node>()
   for (const child of order) {
-    if ((child.type === 'link' || child.type === 'image') && READ_ONLY.has(child)) paths.add(child)
+    if (COUNTERPART.has(child) || ((child.type === 'link' || child.type === 'image') && READ_ONLY.has(child))) paths.add(child)
     forEachSlot(child, children => pushAll(order, children))
   }
   if (paths.size === 0) return node
@@ -272,12 +304,25 @@ function applyDestinations(from: readonly Node[], to: readonly Node[], renderer 
     const copy = to[at]
     if (copy === undefined || node === copy || copy.type !== node.type) return
     if (renderer) {
-      ORIGINAL.set(copy, rendererOrigin(node))
+      projectOrigin(node, copy)
       setStandIn(copy, standIn(node))
     }
     if (node.type === 'link' && copy.type === 'link') projectDestination(node, copy)
     if (node.type === 'image' && copy.type === 'image') projectDestination(node, copy)
   })
+}
+
+function projectOrigin(node: Node, copy: Node): void {
+  const active = COUNTERPART.get(node)
+  ORIGINAL.set(copy, rendererOrigin(active ?? node))
+  if (active?.type === 'heading' && copy.type === 'heading') {
+    if (active.generatedId === undefined) delete copy.generatedId
+    else copy.generatedId = active.generatedId
+  }
+  if (active?.type === 'inline_footnote' && copy.type === 'inline_footnote') {
+    if (active.number === undefined) delete copy.number
+    else copy.number = active.number
+  }
 }
 
 /** A renderer may nest a private reference inside a newly created wrapper. */
