@@ -157,15 +157,21 @@ export function matchingSlotHosts(w: WriterEquality, group: readonly Node[], par
   return hosts
 }
 
+/** Only unchanged siblings can still carry provisional escapes from joining a row span. */
+function coveredSiblings(w: Writer, group: readonly Node[]): Node[] {
+  const covered: Node[] = []
+  for (const node of groupNodes(group)) {
+    if (node.type !== 'table_cell' || !w.facts?.get(node)?.wraps?.some(wrap => wrap.row)) continue
+    for (const leaf of node.children) if (!w.authoredLeaves.has(leaf)) covered.push(leaf)
+  }
+  return covered
+}
+
 /** An ordinary write joins fragments across a row span. Once recovery restores their physical
  * lines, discard escapes needed only by that join, subject to a full group readback. */
 function recheckCoveredRows(w: Writer, group: readonly Node[], first: boolean): void {
   if (!w.facts || !w.escapes.size || !w.authoredLeaves.size) return
-  const covered: Node[] = []
-  for (const node of groupNodes(group)) {
-    if (node.type !== 'table_cell' || !w.facts.get(node)?.wraps?.some(wrap => wrap.row)) continue
-    for (const leaf of node.children) if (!w.authoredLeaves.has(leaf)) covered.push(leaf)
-  }
+  const covered = coveredSiblings(w, group)
   if (!covered.length) return
   const joined = w.escapes
   const previous = w.lines
