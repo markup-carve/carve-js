@@ -164,7 +164,7 @@ export function generateNoteIds(walk: Walk, taken: Set<string>): void {
 }
 
 /** C2-A-107: sets or clears the destination of `reference`: `href` of a link, `src` of an image. */
-function setDestination(reference: Reference, destination: string | undefined): void {
+export function setDestination(reference: Reference, destination: string | undefined): void {
   if (reference.type === 'link') {
     if (destination === undefined) delete reference.href
     else reference.href = destination

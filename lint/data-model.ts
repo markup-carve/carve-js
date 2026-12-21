@@ -1,3 +1,4 @@
+import { ReferenceViews } from './reference-views.ts'
 import { ancestorPaths, ancestorTypes, blockParentOffset } from './block-path.ts'
 import { bodyStartOf, quotedStart, trimEndAt } from '../src/lint-source.ts'
 export { quotedStart } from '../src/lint-source.ts'
@@ -701,7 +702,7 @@ export class DataWalk {
   private tableFormat: string | undefined = undefined
   private readonly types: ReadonlySet<string>
   private readonly context: LintContext
-  private readonly xrefIds: ReadonlySet<string>
+  private readonly references: ReferenceViews
   private readonly textRuns: boolean
   // Visit order is depth first, so a run can only go on at the next sibling of its last node: one run is open at a time.
   private open: TextRunRecord | undefined = undefined
@@ -714,7 +715,7 @@ export class DataWalk {
     this.types = types
     this.textRuns = types.has('text_run')
     this.context = context
-    this.xrefIds = new Set([...(context.resolved?.resolution.xrefIds ?? [])].map((id) => id.normalize('NFC')))
+    this.references = new ReferenceViews(document, context.resolved?.resolution.xrefIds)
     this.attributes = attributes
     this.model = model
     this.walked.push({ node: document, path: '', parent: '', index: 0 })
@@ -783,7 +784,7 @@ export class DataWalk {
     const decoded = new Set(rendered.decoded)
     for (const record of this.treeIds) {
       record.rendered = isRendered(rendered, decoded, record.id)
-      record.xref = this.xrefIds.has(record.id.normalize('NFC'))
+      record.xref = this.references.xrefIds.has(record.id.normalize('NFC'))
     }
     const generated = generatedIdNodes(resolved)
     let raw: Map<string, Node> | undefined
@@ -850,10 +851,7 @@ export class DataWalk {
   private inlineChild(node: Node, path: string, parent: Node, parentPath: string, index: number, leaf: string,
     titled = false): void {
     if ((this.types.has(node.type) || this.types.has('*')) && node.pos !== undefined) {
-      // Resolution may have set href on the fallback view before the extension made its slot copy.
-      // The resolver's anchor set is the same document-wide source of truth for that copy.
-      const resolved = node.type === 'xref' && node.href === undefined && this.xrefIds.has(node.key.normalize('NFC'))
-        ? { ...node, href: `#${node.key}` } : node
+      const resolved = this.references.forLint(node)
       this.inline.push(new InlineRecord(resolved, path, leaf, parent.type, this.context))
     }
     if (this.textRuns) this.run(node, parent, parentPath, index, leaf, titled)

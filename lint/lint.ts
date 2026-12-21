@@ -171,7 +171,9 @@ const resolvedNumber = (type: ViewValue, key: string): boolean =>
 /** Resolution may add these fields to one view after a claim copied the other view. */
 const lintKeys = (value: object): string[] => {
   const type: ViewValue = Reflect.get(value, 'type')
-  return Object.keys(value).filter((key) => key !== 'generatedId' && !(type === 'xref' && key === 'href')
+  const reference = (type === 'link' || type === 'image') && Object.hasOwn(value, 'key')
+  return Object.keys(value).filter((key) => !(reference && (key === 'href' || key === 'src' || key === 'tooltip'))
+    && key !== 'generatedId' && !(type === 'xref' && key === 'href')
     && !resolvedNumber(type, key))
 }
 
