@@ -140,7 +140,7 @@ class ExtensionSources {
   }
 }
 
-function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque']): TextNode[] {
+function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque'], titles?: Writer['plainTitles']): TextNode[] {
   const leaves: TextNode[] = []
   function collect(node: Node): void {
     if (node.type === 'text') leaves.push(node)
@@ -150,15 +150,20 @@ function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque']):
       if (caption) collect(caption)
     } else if (node.type === 'inline_extension' && node.source === undefined) (node.fallback ?? node.children).forEach(collect)
     else if (node.type === 'block_extension' && node.source === undefined) node.fallback.forEach(collect)
-    else forEachSlot(node, children => children.forEach(collect))
+    else forEachSlot(node, (children, step) => {
+      if (step === 'longDescription') return
+      const title = step === 'title' && node.type === 'code_block' ? titles?.get(node) : undefined
+      for (const child of title ?? children) collect(child)
+    })
   }
   nodes.forEach(collect)
   return leaves
 }
 
 /** Every possible first mark in text, in slot order, even when readback coalesces adjacent nodes. */
-function* textMarks(nodes: readonly Node[], opaque: ExtensionSources['opaque']): Generator<[TextNode, number]> {
-  for (const node of textLeaves(nodes, opaque)) {
+function* textMarks(nodes: readonly Node[], opaque: ExtensionSources['opaque'],
+  titles?: Writer['plainTitles']): Generator<[TextNode, number]> {
+  for (const node of textLeaves(nodes, opaque, titles)) {
     for (const match of node.value.matchAll(REPORTABLE_MARKS)) yield [node, match.index]
   }
 }
@@ -438,10 +443,10 @@ function* settledMarks(w: Writer, source: string, written: readonly number[], le
 function* lintMarks(w: Writer, source: string, written: readonly number[], group: readonly Node[],
   opaque: ExtensionSources['opaque'], settled: boolean): Generator<[TextNode, number, number]> {
   if (settled && written.every(at => at >= 0)) {
-    yield* settledMarks(w, source, written, textLeaves(group, opaque))
+    yield* settledMarks(w, source, written, textLeaves(group, opaque, w.plainTitles))
     return
   }
-  const supplied = textMarks(group, opaque)
+  const supplied = textMarks(group, opaque, w.plainTitles)
   for (const at of written) {
     const next = supplied.next()
     if (next.done) return
@@ -459,7 +464,7 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
   // Discard cross-fragment matches before they can block unrelated rounds.
   const requests = new TextRequests(asked)
   if (w.wrapPoints?.size || (asked.size > 0 && written.includes(PROTECTED))) {
-    const unpositioned = matchUnpositioned(asked, written, textMarks(group, extensions.opaque))
+    const unpositioned = matchUnpositioned(asked, written, textMarks(group, extensions.opaque, w.plainTitles))
     requests.wrappedPairs(w, group, limit, unpositioned)
   }
   const findings = new WriterFindings(source, lines, chars, new Set(written))

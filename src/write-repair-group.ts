@@ -688,6 +688,8 @@ function counterEligible(w: Pick<Writer, 'linkKeys' | 'extensions' | 'lines'>, g
 /** C2-W-146 keeps a round of lint escapes only when the group still reads back. */
 export function finishWriterLint(w: Writer, group: readonly Node[], first: boolean, end: number, start?: number): void {
   const checks = lintCandidates(w.lines.join('\n'), group, w.escapes)
+  // A non-text child can supply all the marks in a flattened title.
+  if (start !== undefined && w.plainTitles !== undefined) checks.pairs = checks.text = true
   if (!(checks.pairs || checks.caret || checks.text)) return
   const fits = () => start === undefined || withinRepairBudget(w, start)
   const refuse = () => { if (group[0] !== undefined) refuseRepair(w, group[0]) }
@@ -733,7 +735,7 @@ function runLintRounds(w: Writer, group: readonly Node[], first: boolean, end: n
 function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: ReturnType<typeof lintCandidates>,
   round: number, limit: number, fits: () => boolean, settled: boolean) {
   const { pairs, caret, text, exposed } = checks
-  const asked = pairs ? pairEscapes(group, w.escapes) : new Map<TextNode, number[]>()
+  const asked = pairs ? pairEscapes(group, w.escapes, w.plainTitles) : new Map<TextNode, number[]>()
   if (caret) addMissingCaretEscapes(w, group, asked)
   // Most ordinary pairs settle in one round. Batch the remaining requests
   // when they share a closer, even if the spelling has no text warning.

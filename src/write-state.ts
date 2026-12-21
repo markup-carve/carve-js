@@ -1,7 +1,7 @@
 // What one run of the writer holds (spec/0.2/writer.md): the lines written so far, the escapes
 // and spellings the reparse asked for (C2-W-089), the facts of the sidecar and the losses.
 import { LINE_COMMENT } from './write-tables.ts'
-import type { DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, TextNode } from './ast.ts'
+import type { CodeBlockNode, DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, TextNode } from './ast.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import type { ClaimSpeller } from './extensions/claims.ts'
@@ -220,6 +220,8 @@ export interface LayoutWriter {
   wrapStarts: Set<Node> | null
   /** The only block of a caption written as its text (write-flatten.ts), and the source last written for that text. */
   captionParts: Map<Node, { block: Node, part: string }>
+  /** The single text run of a flattened code title, or an empty list for an omitted title. */
+  plainTitles?: Map<CodeBlockNode, TextNode[]>
   /** C2-B-137: the line comments reported because the open container above reads them in. */
   readComments: Set<Node>
   /** The longest colon run among the fenced containers below a node (C2-W-039). */

@@ -300,7 +300,7 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
 // Compare lint rounds against the representable tree and charge those reparses to the document budget.
 function finishSettledLint(w: Writer, group: readonly Node[], first: boolean, end: number, mark: LossMark): void {
   const losses = w.losses.entries.slice(mark.entries)
-  if (!losses.some(entry => entry.code === 'structure-unspellable') || losses.some(entry => entry.code === 'writer-refused')) return
+  if (losses.some(entry => entry.code === 'writer-refused')) return
   const start = w.work.chars
   try {
     finishWriterLint(w, group, first, end, start)

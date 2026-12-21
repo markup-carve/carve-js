@@ -3,6 +3,7 @@
 import { ANGLE_CLOSE, ANGLE_OPEN, CLOSE_BRACE, ESCAPE_MARK, IMAGE_PREFIX, MARK, PAIR_MARK, PAIR_MARKS } from './write-tables.ts'
 import { forEachSlot, INLINE_PARENTS, titleOf, type Inline, type InlineExtensionNode, type Node,
   type ParagraphNode, type TextNode } from './ast.ts'
+import type { Writer } from './write-state.ts'
 import { pushReversed } from './arrays.ts'
 import { quoted } from './write-attributes.ts'
 import { isEdgeSpaceAt, nextPair, pairEnd } from './pair-marks.ts'
@@ -358,19 +359,23 @@ export function pairChildren(nodes: readonly Node[]): readonly Node[] {
 }
 
 /** The escapes that the pair rules ask for in `group` under the escapes `escapes` already holds. */
-export function pairEscapes(group: readonly Node[], escapes: ReadonlyMap<TextNode, readonly number[]>): Asked {
+export function pairEscapes(group: readonly Node[], escapes: ReadonlyMap<TextNode, readonly number[]>,
+  titles?: Writer['plainTitles']): Asked {
   const found: Asked = new Map()
   const stack: Node[] = [...group]
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
     if (node.type === 'highlight') testRuns(pairChildren(node.children), escapes, found, MARK.highlight)
     else if (testsOwnRun(node) && 'children' in node) testChildren(pairChildren(node.children), escapes, found)
-    const title = titleOf(node)
+    const title = node.type === 'code_block' ? titles?.get(node) ?? node.title : titleOf(node)
     if (title !== undefined && (node.type !== 'code_block' || positionedTitle(title, escapes))) {
       testChildren(pairChildren(title), escapes, found)
     }
     const fallback = emittedFallback(node)
     if (fallback !== undefined) pushReversed(stack, fallback)
-    else forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
+    else forEachSlot(node, (nodes, step) => {
+      if (step === 'longDescription' || (step === 'title' && node.type === 'code_block')) return
+      pushReversed(stack, nodes)
+    })
   }
   dropEscaped(found, escapes)
   return found
