@@ -54,7 +54,7 @@ export function lintPlus(context: LintContext): void {
   const refused = active('plus-refused', options)
   const continuation = active('deprecated-continuation-marker', options)
   if (!attach && !refused && !continuation) return
-  const records = plusForms(context.source)
+  const records = plusForms(context.source, context.frontmatterOpens)
   const effective = new Set<number>()
   for (const record of records) {
     if (record.regionEnd >= 0) effective.add(record.plus)

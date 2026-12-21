@@ -14,6 +14,7 @@ import { admitsSvgDataSource, checkOutput, serializeOutput } from './html-extens
 import { captionLine, line, NO_CLASSES, tag, writeBlocks, writeBody } from './html-block-core.ts'
 import { captioned, LINE_KEYS, splitAttrs, withAttrs } from './html-figures.ts'
 import { attributesAct } from './include.ts'
+import { unresolveFallback } from './resolve-extension.ts'
 
 /** C2-X-082: the keys of a captioned fence that its renderer reads (C2-X-059), which stay with its output. */
 const RENDERER_KEYS: ReadonlySet<string> = new Set([...LINE_KEYS, 'alt', 'inline'])
@@ -58,10 +59,14 @@ export function* blockExtension(r: Render, node: BlockExtensionNode, level: numb
   reportFallback(r, node)
   // C2-X-035: the attributes of the node go on a div around its fallback.
   const tag = attributes(r, node, {})
-  if (tag === '') return yield* writeBlocks(r, node.fallback, level)
-  line(r, level, `<div${tag}>`)
-  yield* writeBody(r, node.fallback, level + 1)
-  line(r, level, '</div>')
+  function* writeFallback(): BlockWriter {
+    if (tag === '') return yield* writeBlocks(r, node.fallback, level)
+    line(r, level, `<div${tag}>`)
+    yield* writeBody(r, node.fallback, level + 1)
+    line(r, level, '</div>')
+  }
+  const restoreRefs = r.failedExtension === node ? unresolveFallback(node) : undefined
+  try { yield* writeFallback() } finally { restoreRefs?.() }
 }
 
 function rendererHost(r: Render, blockDepth: number, captioned: boolean): ExtensionRenderHost {

@@ -14,3 +14,12 @@ it('preserves byte offsets and checks the content after a later selection opener
     { code: 'unclosed-inline-emphasis', file: 'a', range: { startOffset: 9, endOffset: 10 } },
   ])
 })
+
+it('passes the original start line through the plus scan and its cache', () => {
+  const text = '---\n\n- x\n+\ny'
+  const options = { upgrade: true, rules: { 'plus-attach': 'on' } }
+  const includes = () => ({ id: 'b', text: 'a\n' + text })
+  const before = lint(text, options)
+  expect(lint('{{ b @lines:2-6 }}', { ...options, includes }).map(entry => entry.code)).toEqual(['plus-attach'])
+  expect(lint(text, options)).toEqual(before)
+})

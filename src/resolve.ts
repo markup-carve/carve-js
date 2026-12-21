@@ -1,3 +1,4 @@
+import { clearInactiveReferences } from './resolve-extension.ts'
 // Resolution (C2-A-103 to C2-A-117, C2-A-133 to C2-A-135): references against definitions and
 // headings, footnote numbers, heading ids, caption numbers, cross-references and column alignment.
 // The results are written into the tree beside the authored constructs; what a renderer needs
@@ -28,7 +29,7 @@ import { type HeadingIds } from './options.ts'
 import { attributesAct } from './include.ts'
 import {
   captionMark, findTargets, generateIds, generateLabelIds, generateNoteIds, headingId, lookUp, report, reserveIds,
-  resolveXrefs, setDestination, setDestinations,
+  resolveXrefs, setDestinations,
 } from './resolve-targets.ts'
 
 export { type Diagnostic } from './diagnostics.ts'
@@ -250,21 +251,21 @@ function visitReference(node: Reference, walk: Walk): void {
 }
 
 /** C2-N-053: the scope of an included file, with its own definitions; the first of a key wins within the file (C2-N-060). */
-function fileScope(walk: Walk, node: IncludeNode, outer: Scope): Scope {
+function fileScope(walk: Walk, node: IncludeNode, outer: Scope, reportDuplicates = true): Scope {
   // A snippet copy that stands before the include asks for its scope first (C2-N-092).
   const known = walk.scopes.get(node)
   if (known !== undefined) return known
   const scope: Scope = { outer, definitions: new Map(), footnotes: new Map(), abbreviations: new Map() }
-  walk.scopes.set(node, scope)
+  if (reportDuplicates) walk.scopes.set(node, scope)
   for (const child of node.children ?? []) {
     if (child.type === 'abbreviation_def') {
-      define(walk, scope.abbreviations, child, 'duplicate-abbreviation-definition', ABBREVIATION_DUPLICATE)
+      define(walk, scope.abbreviations, child, 'duplicate-abbreviation-definition', ABBREVIATION_DUPLICATE, reportDuplicates)
     }
     if (child.type === 'link_reference_definition') {
-      define(walk, scope.definitions, child, 'duplicate-link-reference-definition', LINK_DUPLICATE)
+      define(walk, scope.definitions, child, 'duplicate-link-reference-definition', LINK_DUPLICATE, reportDuplicates)
     } else if (child.type === 'footnote') {
-      define(walk, scope.footnotes, child, 'duplicate-footnote-definition', footnoteDuplicate(null))
-      walk.scopes.set(child, scope)
+      define(walk, scope.footnotes, child, 'duplicate-footnote-definition', footnoteDuplicate(null), reportDuplicates)
+      if (reportDuplicates) walk.scopes.set(child, scope)
     }
   }
   return scope
@@ -349,7 +350,7 @@ function visitClaimedCaption(node: BlockExtensionNode, caption: CaptionNode, pan
 }
 
 type Renderers = Readonly<Record<string, { version: string }>>
-export interface Admitted { block: boolean, inline: boolean }
+export interface Admitted { block: boolean, inline: boolean, lint?: boolean }
 const ALL_ADMITTED: Admitted = { block: true, inline: true }
 
 /**
@@ -368,7 +369,7 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
     if (node.type === 'inline_extension' && !node.name.includes('.')) {
       if (step !== 'children') return
     } else if ((step === 'fallback') === rendered || (step === 'fallback' && fence !== undefined)) {
-      if (walk.supplied) clearInactiveReferences(nodes)
+      visitInactiveExtensionSlot(node, nodes, step, rendered, walk)
       return
     }
     walk.rendered = rendered
@@ -379,15 +380,31 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
   walk.extensionDepth--
 }
 
-/** C2-A-135, C2-X-050: supplied trees may still carry results for a previously active view. */
-function clearInactiveReferences(nodes: readonly Node[]): void {
-  const pending = [...nodes]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if ((node.type === 'link' || node.type === 'image') && node.key !== undefined) {
-      setDestination(node, undefined)
-      delete node.tooltip
+function visitInactiveExtensionSlot(node: BlockExtensionNode | InlineExtensionNode, nodes: readonly Node[], step: string,
+  rendered: boolean, walk: Walk): void {
+  // Lint owns a private source tree. Its rules also inspect references omitted by a transform's fallback.
+  if (walk.admitted.lint) visitLintReferences(nodes, walk)
+  else clearInactiveReferences(node, nodes, step === 'fallback' && rendered)
+}
+
+/** Resolve authored references for lint without assigning numbers or reporting duplicate definitions twice. */
+function visitLintReferences(nodes: readonly Node[], walk: Walk): void {
+  const pending: [Node, Scope][] = nodes.map((node) => [node, walk.scope])
+  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
+    const [node, parentScope] = entry
+    if (node.type === 'text') continue
+    const origin = COPY_SCOPE.get(node)
+    const scope = origin === undefined ? parentScope : scopeForCopy(walk, origin, parentScope, false)
+    if (node.type === 'link' || node.type === 'image') {
+      const saved = walk.scope
+      walk.scope = scope
+      visitReference(node, walk)
+      walk.scope = saved
     }
-    if (slotShape(node) !== NO_SLOTS) forEachSlot(node, (children) => pushReversed(pending, children))
+    if (slotShape(node) === NO_SLOTS) continue
+    const childScope = node.type === 'include' && node.children !== undefined
+      ? walk.scopes.get(node) ?? fileScope(walk, node, scope, false) : scope
+    forEachSlot(node, (children) => { for (const child of children) pending.push([child, childScope]) }, SOURCE_ORDER, walk.declarations)
   }
 }
 
@@ -472,18 +489,18 @@ function visit(walk: Walk, node: Node, parent: Node | null, before?: () => void)
 }
 
 /** C2-N-092: a copied node reads definitions from the file of its snippet definition. */
-function scopeForCopy(walk: Walk, origin: IncludeNode | null, current: Scope): Scope {
+function scopeForCopy(walk: Walk, origin: IncludeNode | null, current: Scope, reportDuplicates = true): Scope {
   let top = current
   while (top.outer !== null) top = top.outer
-  return origin === null ? top : copyScope(walk, origin, top)
+  return origin === null ? top : copyScope(walk, origin, top, reportDuplicates)
 }
 
 /** The scope of the file `include` reads, inside the scopes of the includes around it, before the walk reaches them. */
-function copyScope(walk: Walk, include: IncludeNode, top: Scope): Scope {
+function copyScope(walk: Walk, include: IncludeNode, top: Scope, reportDuplicates = true): Scope {
   const known = walk.scopes.get(include)
   if (known !== undefined) return known
   const parent = (walk.includeParents ??= includeParents(walk.document)).get(include) ?? null
-  return fileScope(walk, include, parent === null ? top : copyScope(walk, parent, top))
+  return fileScope(walk, include, parent === null ? top : copyScope(walk, parent, top, reportDuplicates), reportDuplicates)
 }
 
 function includeParents(document: DocumentNode): Map<IncludeNode, IncludeNode | null> {
@@ -590,10 +607,10 @@ function alignColumns(table: TableNode, walk: Walk): void {
 
 /** Enters `node` under its key in `table`, unless an earlier definition holds the key, which is reported with `message`. */
 function define<N extends FootnoteNode | LinkReferenceDefinitionNode | AbbreviationDefNode>(
-  walk: Walk, table: Map<string, N>, node: N, code: DiagnosticCode, message: (node: N) => string,
+  walk: Walk, table: Map<string, N>, node: N, code: DiagnosticCode, message: (node: N) => string, reportDuplicate = true,
 ): void {
   if (table.has(node.key)) {
-    report(walk.resolution, node, code, message(node))
+    if (reportDuplicate) report(walk.resolution, node, code, message(node))
   } else table.set(node.key, node)
 }
 

@@ -202,10 +202,10 @@ function withRenderText<T>(settings: Settings, run: () => T): T {
 }
 
 /** The resolve stage: the tree is resolved in place. C2-H-121: the profile waits for the render. */
-function resolveStage(parsed: ParsedTree, settings: Settings): ResolvedTree {
+function resolveStage(parsed: ParsedTree, settings: Settings, lint = false): ResolvedTree {
   const rule = profileRule(settings)
   const losses: Findings = { entries: [], nodes: [] }
-  const admitted = { block: admitsType(rule, 'block_extension', true), inline: admitsType(rule, 'inline_extension', false) }
+  const admitted = { block: admitsType(rule, 'block_extension', true), inline: admitsType(rule, 'inline_extension', false), lint }
   const selectedRenderers = Object.fromEntries(Object.entries(settings.renderers).filter(([, renderer]) =>
     settings.mode === 'static' ? renderer.buildTime !== undefined : renderer.render !== undefined))
   const resolution = withRenderText(settings, () =>
@@ -366,7 +366,7 @@ export function parse(src: string | Uint8Array, options?: ParseOptions): Documen
  * positions, so they are built and then dropped from the tree under `positions: false`.
  */
 export function parseWithLayout(src: string | Uint8Array, options?: ParseOptions): LayoutResult {
-  const { tree, diagnostics, suppressedDiagnostics, layout } = parseWithLayoutCore(src, options, false)
+  const { tree, diagnostics, suppressedDiagnostics, layout } = parseWithLayoutCore(src, options)
   if (options?.positions === false) dropPositions(tree)
   return { tree, diagnostics, suppressedDiagnostics, layout }
 }
@@ -384,7 +384,7 @@ function dropPositions(document: DocumentNode): void {
 export function parseWithLayoutForLint(src: string | Uint8Array, options?: ParseOptions, suppressNoResolver = false,
   compactTables = true, leading = true):
   LayoutResult & { resolved: ResolvedTree, includes: boolean } {
-  return parseWithLayoutCore(src, options, compactTables, suppressNoResolver, leading)
+  return parseWithLayoutCore(src, options, { compactTables, suppressNoResolver, leading })
 }
 
 /** The HTML of a tree that `parseWithLayoutForLint` resolved, for the lint facts that read the rendered ids (C2-W-150). */
@@ -392,17 +392,17 @@ export function renderForLint(resolved: ResolvedTree): string {
   return renderStage(resolved, false).html
 }
 
-function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | undefined, compactTables: boolean,
-  suppressNoResolver = false, leading = true):
+function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | undefined,
+  lint?: { compactTables: boolean, suppressNoResolver: boolean, leading: boolean }):
   LayoutResult & { resolved: ResolvedTree, includes: boolean } {
   const settings = readOptions(options, 'parse')
   const trace = createLayoutTrace()
-  if (compactTables) trace.compactTables = true
+  if (lint?.compactTables) trace.compactTables = true
   const source = sourceText(src)
-  const parsed = parseInput(source, settings, true, trace, leading)
-  const resolved = resolveStage(parsed, settings)
+  const parsed = parseInput(source, settings, true, trace, lint?.leading)
+  const resolved = resolveStage(parsed, settings, lint !== undefined)
   const found = parseDiagnostics(resolved, parsed)
-  const diagnostics = suppressNoResolver ? found.filter((entry) => entry.code !== 'include-no-resolver') : found
+  const diagnostics = lint?.suppressNoResolver ? found.filter((entry) => entry.code !== 'include-no-resolver') : found
   return { tree: resolved.document,
     ...capIncludeDiagnostics(diagnostics, settings.includes?.maxDiagnostics ?? 100),
     layout: sourceLayout(source, resolved.document, trace), resolved, includes: (parsed.facts?.includes.length ?? 0) > 0 }

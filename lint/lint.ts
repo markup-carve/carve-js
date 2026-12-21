@@ -171,9 +171,7 @@ const resolvedNumber = (type: ViewValue, key: string): boolean =>
 /** Resolution may add these fields to one view after a claim copied the other view. */
 const lintKeys = (value: object): string[] => {
   const type: ViewValue = Reflect.get(value, 'type')
-  const reference = (type === 'link' || type === 'image') && Object.hasOwn(value, 'key')
-  return Object.keys(value).filter((key) => !(reference && (key === 'href' || key === 'src' || key === 'tooltip'))
-    && key !== 'generatedId' && !(type === 'xref' && key === 'href')
+  return Object.keys(value).filter((key) => key !== 'generatedId' && !(type === 'xref' && key === 'href')
     && !resolvedNumber(type, key))
 }
 
@@ -498,7 +496,7 @@ function lintWithIncludes(source: string, options: LintOptions, facts: SourceFac
   const expands = facts.includes || options.extensions !== undefined
   // C2-N-020, C2-N-086: parse the slice with the same frontmatter eligibility as expansion.
   const all = lintIncludes(source, options.includes, { diagnostics: own, suppressedDiagnostics },
-    (text, leading) => lintSource(text, rest, undefined, parseWithLayoutForLint(text, parseOptions(rest), true, true, leading)),
+    (text, leading) => lintSource(text, rest, undefined, parseWithLayoutForLint(text, parseOptions(rest), true, true, leading), undefined, leading),
     (text, node, path) => lintPayload(text, node, path, rest), expands)
   return { ...all, diagnostics: sourceOrder(uniqueFindings(all.diagnostics)) }
 }
@@ -550,7 +548,7 @@ export function lintPayload(text: string, node: Node, path: string, options: Lin
 interface SourceFacts { includes: boolean, suppressedDiagnostics: number }
 
 function lintSource(source: string, options: LintOptions, facts?: SourceFacts, prepared?: LintParse,
-  reuse?: LintReuse): Diagnostic[] {
+  reuse?: LintReuse, leading = true): Diagnostic[] {
   const parsed = prepared ?? parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options))
   if (facts !== undefined) {
     facts.includes = parsed.includes
@@ -558,6 +556,7 @@ function lintSource(source: string, options: LintOptions, facts?: SourceFacts, p
   }
   if (options.upgrade !== true && declaresBelow02(parsed.tree)) options = { ...options, upgrade: true }
   const context = createContext(source, options, new Map(parsed.layout.nodes.map((entry) => [entry.path, entry])))
+  context.frontmatterOpens = leading
   context.resolved = parsed.resolved
   const controls: Control[][] = Array.from({ length: context.lines.length + 1 }, () => [])
   runRules(parsed, context, controls, reuse)

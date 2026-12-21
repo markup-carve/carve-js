@@ -1,11 +1,11 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { modelPattern } from './model-pattern.ts'
+import { modelPattern, type RuleId } from './model-pattern.ts'
 import { hasLinearMatcher, isAttributeBlockPattern } from './linear-patterns.ts'
 type Expr = unknown
 interface Report { when?: Expr, message?: number, start?: Expr, end?: Expr, values?: Record<string, Expr> }
 interface DataRule {
-  id: string
+  id: RuleId
   over: 'line' | 'block' | 'inline' | 'attribute'
   types?: readonly string[]
   verbatim?: readonly string[]
@@ -46,7 +46,7 @@ const local = (name: string): string => `v_${name.replace(/\W/g, '_')}`
 const kept = (name: string): [string, string] => [`g_${name.replace(/\W/g, '_')}`, `b_${name.replace(/\W/g, '_')}`]
 /** Compiles the expressions of one model into TypeScript, hoisting its patterns and sets. */
 class Compiler {
-  rule = ''
+  rule?: RuleId
   readonly hoisted: string[] = []
   /** The record kinds and types that the lookups of the rule being compiled read. */
   needs = { block: new Set<string>(), inline: new Set<string>() }

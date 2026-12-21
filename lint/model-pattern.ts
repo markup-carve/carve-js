@@ -1,5 +1,8 @@
+import type { RuleId } from './catalog.ts'
+export type { RuleId }
+
 /** C2-B-010 and C2-W-142. A wildcard stops at LF. JavaScript also stops at CR, U+2028 and U+2029. */
-export function modelPattern(source: string, rule = ''): string {
+export function modelPattern(source: string, rule?: RuleId): string {
   // C2-B-165, C2-W-139: ECMAScript whitespace includes an interior byte order mark.
   // Block syntax uses horizontal space. Inline neighbor tests also admit a line break and NBSP.
   const spaces = rule === 'block-marker-as-text' ? ' \\t' : rule === 'unclosed-inline-emphasis' ? ' \\t\\n\\u00a0' : undefined

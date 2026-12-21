@@ -29,6 +29,7 @@ export interface LintOptions {
 }
 
 export interface LintContext {
+  frontmatterOpens?: boolean
   source: string
   bytes: Uint32Array
   chars: Uint32Array
