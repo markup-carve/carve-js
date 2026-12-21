@@ -78,22 +78,31 @@ export class WriterFindings {
   private scheduleRounds(pairs: ReadonlySet<string> | null): void {
     // A concurrent pair can remove an opener's word neighbor, and masking a
     // tag in an attribute line can expose a brace whose round must roll back.
-    const batch = pairs !== null && this.starts.size === 0 && !this.overlappingTildes(pairs)
+    const batch = pairs !== null && this.starts.size === 0 && !this.dependentMarks(pairs)
     const tagsOnly = !batch && this.starts.size === 0 && this.openers.size === 0 &&
-      this.attributeLines.size === 0 && !this.source.includes('=<')
+      this.attributeLines.size === 0
     for (const tags of this.tagLines) {
       for (const [index, at] of tags.entries()) this.starts.set(at, index + 1)
     }
-    if (batch) for (const mark of pairs) this.pairRounds(mark)
+    if (batch) {
+      for (const mark of pairs) this.pairRounds(mark)
+    } else if (tagsOnly && this.source.includes('=<')) this.pairRounds('=')
     if (this.openers.size > 0) this.unclosed()
     if (batch) this.exposedBraces()
     else if (!tagsOnly) this.keepFirstRound()
   }
 
-  // The loose scan may find its closer inside the same tilde run. It starts
-  // one character after the end of the opener, unlike a fixed-width scan.
-  private overlappingTildes(pairs: ReadonlySet<string>): boolean {
-    return pairs.has('~~') && this.runs.some(run => this.source.slice(run.start, run.end).includes('~~~'))
+  // Check later rounds too, on the full run across adjacent text nodes.
+  // Removing a double tilde can expose a single pair. An underline escape
+  // after a star or slash can remove an emphasis opener's word boundary.
+  private dependentMarks(pairs: ReadonlySet<string>): boolean {
+    if (!pairs.has('_') && !pairs.has('~') && !pairs.has('~~')) return false
+    return this.runs.some(run => {
+      const text = this.source.slice(run.start, run.end)
+      if (pairs.has('_') && /[*\/]_/.test(text)) return true
+      if (!text.includes('~~')) return false
+      return pairs.has('~') || (pairs.has('~~') && /~~~|(?:^|[^~])~(?!~)/.test(text))
+    })
   }
 
   private pairRounds(mark: string): void {

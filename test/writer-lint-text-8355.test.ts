@@ -467,3 +467,28 @@ it('settles independent tags alongside competing single and double tilde pairs',
   expect(format(expected)).toBe(expected)
   expect(checkWriter(input)).toBeNull()
 })
+
+it.each([
+  ['<i><i><i>\n{#z}{k=~a}\n~~b~~', '\\<i>\\<i><i>\n{#z}{k=\\~a}\n\\~\\~b~~'],
+  ['_z *_!_ [x](a) *b [x](a) *c', '\\_z *\\_!_ [x](a) \\*b [x](a) \\*c'],
+])('rechecks dependencies exposed in later rounds of %j', (input, expected) => {
+  expect(format(input)).toBe(expected + '\n')
+  expect(write(parse(input))).toBe(expected + '\n')
+  expect(format(expected)).toBe(expected + '\n')
+})
+
+it('checks a word boundary across adjacent text nodes', () => {
+  const tree = parse('*_x_ [x](a) *b')
+  const para = tree.children[0]
+  if (para?.type !== 'paragraph') throw new Error('expected a paragraph')
+  para.children.splice(0, 1, { type: 'text', value: '*' }, { type: 'text', value: '_x_ ' })
+  expect(write(tree)).toBe('*\\_x_ [x](a) \\*b\n')
+})
+
+it('schedules tags beside equals signs even when overlapping tildes need separate scans', () => {
+  const input = '~~a '.repeat(64) + 'end~~ x ~~~ ' + 'x=<i> '.repeat(65).trim()
+  const expected = '\\~\\~a '.repeat(64) + 'end~~ x ~~~ ' + 'x=\\<i> '.repeat(65).trim() + '\n'
+  expect(format(input)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(checkWriter(input)).toBeNull()
+})

@@ -187,16 +187,6 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, o
   }
 }
 
-function independentMark(text: string, at: number): string | undefined {
-  const mark = text[at]
-  if (mark === '~') {
-    if (text.slice(Math.max(0, at - 2), at + 3).includes('~~~')) return undefined
-    return text[at - 1] === '~' || text[at + 1] === '~' ? '~~' : '~'
-  }
-  if (mark === '_' && text[at - 1] !== '*' && text[at - 1] !== '/') return mark
-  return mark === '=' ? mark : undefined
-}
-
 // Independent bare pairs can consume the same closer in successive rounds.
 // Keep overlapping marks and changes to an emphasis word boundary separate.
 function scheduledPairs(asked: Asked, source: string): Set<string> | null {
@@ -204,9 +194,10 @@ function scheduledPairs(asked: Asked, source: string): Set<string> | null {
   if (source.includes('=<')) pairs.add('=')
   for (const [node, offsets] of asked) {
     for (const at of offsets) {
-      const mark = independentMark(node.value, at)
-      if (mark === undefined) return null
-      pairs.add(mark)
+      const mark = node.value[at]
+      if (mark !== '=' && mark !== '~' && mark !== '_') return null
+      const doubled = mark === '~' && (node.value[at - 1] === '~' || node.value[at + 1] === '~')
+      pairs.add(doubled ? '~~' : mark)
     }
   }
   if (pairs.has('~~') && pairs.has('~')) return null
