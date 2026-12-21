@@ -96,7 +96,7 @@ function authoredRange(leaf: Node, nodes: readonly Node[]): [number, number] | n
   if (first === undefined || last === undefined) return MISSING_POSITION
   if (last.endOffset < first.startOffset) return null
   // C2-L-013: only a range across rows can include neighboring cells, even when the cell has no position.
-  if (leaf.type === 'cell_paragraph' && first.startLine !== last.endLine) return null
+  if (leaf.type === 'cell_paragraph' && first.startLine !== last.endLine) return MISSING_POSITION
   return [first.startOffset, last.endOffset]
 }
 
@@ -136,14 +136,15 @@ export function authoredGroupSource(w: Pick<Writer, 'authored' | 'facts'>, group
 }
 
 /** C2-B-184: read each fragment independently. The intervening pipes and neighboring cells are not content. */
-export function cellFragments(source: string, trace: LayoutTrace): Map<Node, string> {
+export function cellFragments(source: string, trace: LayoutTrace,
+  spell?: (start: number, end: number) => string): Map<Node, string> {
   const fragments = new Map<Node, string>()
   for (const [node, block] of trace.blocks) {
     const spans = block.spans
     if (node.type !== 'table_cell' || !spans || spans.length <= 2 || !node.children[0]) continue
     const pieces: string[] = []
     for (let at = 0; at < spans.length; at += 2) {
-      const part = source.slice(spans[at], spans[at + 1])
+      const part = spell ? spell(spans[at]!, spans[at + 1]!) : source.slice(spans[at], spans[at + 1])
       if (part || at === 0) pieces.push(part)
     }
     fragments.set(node.children[0], pieces.join('\n'))

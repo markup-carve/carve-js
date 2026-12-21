@@ -1,5 +1,6 @@
 // C2-W-146 tests the spelling of a group on the same masked source lines as lint.
 import { escaped, pairedMarks, type ScheduledMark } from './pair-marks.ts'
+import type { LayoutTrace } from './ast-inline.ts'
 import { sourceLines } from './lint-source.ts'
 import {
   childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, writtenCaption, type DocumentNode, type Node, type TextNode,
@@ -182,20 +183,25 @@ export function collapsedReferenceTexts(group: readonly Node[]): Set<TextNode> {
 const PROTECTED = -1
 const FRAGMENT = -2
 
+/** CC-8324 preserves ordinary pair requests in continued fragments. */
+function* fragmentMarks(text: TextNode, marks: RegExp, label: boolean, positions?: readonly number[]): Generator<number> {
+  const cursor = { at: 0, brace: false, quote: 0 }
+  let index = 0
+  for (const mark of text.value.matchAll(marks)) {
+    const at = positions?.[index++]
+    yield label || inQuotedBrace(text.value, mark.index, cursor) ? PROTECTED : at ?? FRAGMENT
+  }
+}
+
 /** Backslashes alter the positions of these marks without changing their order. */
 function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, opaque: ExtensionSources['opaque'],
-  marks = REPORTABLE_MARKS): Generator<number> {
+  marks = REPORTABLE_MARKS, joined?: ReadonlyMap<Node, number[]>): Generator<number> {
   const labels = source.includes('[') ? collapsedReferenceTexts(tree.children) : undefined
   for (const text of textLeaves(tree.children, opaque)) {
     // A continuation row has no contiguous source span. Consume its marks on both
     // sides without assigning an offset belonging to the next positioned cell.
     if (text.pos === undefined || labels?.has(text)) {
-      const cursor = { at: 0, brace: false, quote: 0 }
-      for (const mark of text.value.matchAll(marks)) {
-        // CC-8324 preserves ordinary pair requests in continued fragments.
-        const protectedText = labels?.has(text) || inQuotedBrace(text.value, mark.index, cursor)
-        yield protectedText ? PROTECTED : FRAGMENT
-      }
+      yield* fragmentMarks(text, marks, labels?.has(text) === true, joined?.get(text))
       continue
     }
     const from = chars[text.pos.startOffset]
@@ -207,14 +213,69 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, o
 
 export const RECOVERED_MARKS = /[<>!*/_~={:|^}]/g
 
+/** A join removes the text position. The trace retains each fragment start and the offset just
+ * past its joining space. A preceding text piece ends its fragment, a following one starts it. */
+class JoinedMarks {
+  readonly positions = new Map<Node, number[]>()
+  private readonly source: string
+
+  constructor(source: string, trace: LayoutTrace) {
+    this.source = source
+    for (const [node, block] of trace.blocks) {
+      const spans = block.spans
+      if (node.type !== 'table_cell' || !spans || spans.length <= 2) continue
+      const starts = this.fragmentStarts(spans)
+      const paragraph = node.children[0]
+      if (paragraph?.type !== 'cell_paragraph') continue
+      for (const child of paragraph.children) {
+        const breaks = trace.breaks.get(child)
+        if (child.type === 'text' && breaks) this.collect(child, breaks, spans, starts)
+      }
+    }
+  }
+
+  private fragmentStarts(spans: readonly number[]): Map<number, number> {
+    const starts = new Map<number, number>()
+    for (let at = 0; at < spans.length; at += 2) {
+      if (spans[at] !== spans[at + 1]) starts.set(spans[at]!, at)
+    }
+    return starts
+  }
+
+  private collect(text: TextNode, breaks: number[], spans: number[], starts: ReadonlyMap<number, number>): void {
+    const positions: number[] = []
+    let previous = (starts.get(breaks[1]!) ?? 0) - 2
+    while (previous >= 0 && spans[previous] === spans[previous + 1]) previous -= 2
+    if (previous >= 0) {
+      this.piece(positions, text.value.slice(0, breaks[0]! - 1), spans[previous]!, spans[previous + 1]!, true)
+    }
+    for (let i = 0; i < breaks.length; i += 2) {
+      const from = breaks[i + 1]!
+      const at = starts.get(from)
+      if (at === undefined) return
+      const next = breaks[i + 2]
+      this.piece(positions, text.value.slice(breaks[i], next === undefined ? undefined : next - 1), from, spans[at + 1]!, false)
+    }
+    this.positions.set(text, positions)
+  }
+
+  private piece(positions: number[], value: string, start: number, end: number, suffix: boolean): void {
+    const count = value.match(RECOVERED_MARKS)?.length ?? 0
+    if (count === 0) return
+    const matches = [...this.source.slice(start, end).matchAll(RECOVERED_MARKS)]
+    for (const mark of suffix ? matches.slice(-count) : matches.slice(0, count)) positions.push(start + mark.index)
+  }
+}
+
 /** Mark positions in the spelling of restored content, matched to supplied text leaves in slot order. */
 export function* recoveredMarks(group: readonly Node[], tree: DocumentNode, source: string,
-  chars: Uint32Array): Generator<[TextNode, number, number]> {
+  chars: Uint32Array, trace: LayoutTrace | null): Generator<[TextNode, number, number]> {
+  const joined = trace ? new JoinedMarks(source, trace).positions : undefined
   const extensions = new ExtensionSources()
   extensions.visit(group, tree.children)
   const marks = RECOVERED_MARKS
   const supplied = textMarks(group, extensions.opaque, marks)
-  for (const at of writtenMarks(tree, source, chars, extensions.opaque, marks)) {
+  for (const at of writtenMarks(tree, source, chars, extensions.opaque, marks, joined)) {
     const next = supplied.next()
     if (next.done) return
     if (at < 0) continue

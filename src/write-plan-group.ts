@@ -25,6 +25,7 @@ import {
   matchingSlotHosts,
   noteReason,
   planReason,
+  plannedCrLoss,
   planWrite,
   readsBack,
   repairableNodes,
@@ -278,11 +279,11 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
   const group = document.children.slice(from, groupEnd(w, document.children, from))
   const mark = markLosses(w)
   const references = verbatimReferences(w, group)
+  const planned = run.stats.planned
   let end: number
   if (references.length === 0) end = writeGroupEscapes(w, run, document, from, first, group)
   else {
     w.verbatimRefs = false
-    const planned = run.stats.planned
     try {
       end = writeGroupEscapes(w, run, document, from, first, group)
     } finally {
@@ -290,7 +291,7 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
     }
     takeVerbatimReferences(w, run, document.children.slice(from, end), first, references, run.stats.planned > planned)
   }
-  if (w.losses.entries.length > mark.entries) {
+  if (w.losses.entries.length > mark.entries && !plannedCrLoss(w, mark, run.stats.planned > planned)) {
     settleGroup(w, document.children.slice(from, end), first, mark, references.length > 0, end)
   }
   dropKindRescue(w)

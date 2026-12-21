@@ -7,7 +7,9 @@ import {
 } from './ast.ts'
 import { sourceLines } from './lint-source.ts'
 import { escaped } from './pair-marks.ts'
-import { authoredContent } from './write-authored-content.ts'
+import { createLayoutTrace } from './layout.ts'
+import { parseRecovery } from './write-readback.ts'
+import { authoredContent, cellFragments } from './write-authored-content.ts'
 import { RECOVERED_MARKS, recoveredMarks } from './write-lint.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
 import { QUALIFIED_SEPARATOR } from './write-tables.ts'
@@ -163,19 +165,21 @@ class RecoveredSpelling {
   readonly source: string
   readonly tree: DocumentNode
   readonly chars: Uint32Array
+  private readonly trace: ReturnType<typeof createLayoutTrace> | null
   private readonly group: readonly Node[]
 
   constructor(w: Writer, group: readonly Node[], first: boolean) {
     this.group = group
     this.source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
-    this.tree = parseChunk(w, this.source)
+    this.trace = w.wrapPoints?.size ? createLayoutTrace() : null
+    this.tree = this.trace ? parseRecovery(w, this.source, this.trace) : parseChunk(w, this.source)
     this.chars = sourceLines(this.source).chars
   }
 
   requests(w: Writer): Asked {
     const actual = new Map(w.escapes)
     const placed = new Map<TextNode, number[]>()
-    for (const [node, offset, at] of recoveredMarks(this.group, this.tree, this.source, this.chars)) {
+    for (const [node, offset, at] of recoveredMarks(this.group, this.tree, this.source, this.chars, this.trace)) {
       let offsets = placed.get(node)
       if (!offsets) {
         offsets = []
@@ -210,26 +214,29 @@ class RecoveredSpelling {
     const requested = whole ? new Map([...asked].map(([node, at]) => [node, new Set(at)])) : this.directRequests(w, asked)
     if (requested.size === 0) return
     const insertions = new Set<number>()
-    for (const [node, offset, at] of recoveredMarks(this.group, this.tree, this.source, this.chars)) {
+    for (const [node, offset, at] of recoveredMarks(this.group, this.tree, this.source, this.chars, this.trace)) {
       if (requested.get(node)?.has(offset) && !escaped(this.source, at)) insertions.add(at)
     }
     if (insertions.size === 0) return
-    const bytes = new TextEncoder().encode(this.source)
-    const spell = (start: number, end: number): string => {
-      const from = this.chars[start]!
-      return this.source.slice(from, this.chars[end]).replace(RECOVERED_MARKS,
-        (mark: string, offset: number) => insertions.has(from + offset) ? '\\' + mark : mark)
-    }
+    this.insert(w, insertions, whole)
+  }
+
+  private insert(w: Writer, insertions: ReadonlySet<number>, whole: boolean): void {
+    const piece = (from: number, end: number) => this.source.slice(from, end).replace(RECOVERED_MARKS,
+      (mark: string, offset: number) => insertions.has(from + offset) ? '\\' + mark : mark)
     if (whole) {
       const start = this.source.length - w.lines.join('\n').length - 1
-      w.lines = spell(start, bytes.length - 1).split('\n')
+      w.lines = piece(start, this.source.length - 1).split('\n')
       return
     }
+    const bytes = new TextEncoder().encode(this.source)
+    const spell = (start: number, end: number) => piece(this.chars[start]!, this.chars[end]!)
+    const fragments = this.trace ? cellFragments(this.source, this.trace, piece) : null
     const hosts = matchingSlotHosts(w, this.group, this.tree.children)
     for (const leaf of w.authoredLeaves.keys()) {
       const host = hosts.get(leaf)
       if (!host) continue
-      const content = authoredContent(bytes, host, spell)
+      const content = fragments?.get(host) ?? authoredContent(bytes, host, spell)
       if (typeof content === 'string') w.authoredLeaves.set(leaf, content)
     }
   }
@@ -266,13 +273,19 @@ class SourceSiblings {
 
   private key(node: Node): string {
     const slot = inlineTitleOf(node) ?? (isInlineParent(node) ? node.children : undefined)
-    return slot === undefined ? node.type : node.type + treeKey({ type: 'paragraph', children: slot })
+    const name = 'name' in node ? node.name : undefined
+    const host = JSON.stringify([node.type, name])
+    if (!slot) return host
+    return host + treeKey(withoutAtomAttributes({ type: 'paragraph', children: slot }))
   }
 
-  match(node: Node, origin: number): Node | undefined {
+  match(node: Node, origin: number, indexed: Node | undefined, sameCount: boolean): Node | undefined {
     const positioned = node.pos && this.positions.get(node.pos.startOffset - origin)
     if (positioned && sameSlotHost(node, positioned)) return positioned
-    return this.unique.get(this.key(node)) ?? undefined
+    const candidate = this.unique.get(this.key(node))
+    // Preserve order for unchanged lists. After a deletion two identical slots have no unique source.
+    if (candidate === null && !sameCount && isInlineParent(node)) return undefined
+    return candidate ?? indexed
   }
 }
 
@@ -285,8 +298,8 @@ function forEachWrittenSlot(group: readonly Node[], parsed: readonly Node[],
     // When siblings moved, a surviving host range identifies its source more reliably than its new index.
     const siblings = origin === undefined ? undefined : new SourceSiblings(actual)
     nodes.forEach((node, at) => {
-      const match = origin === undefined ? undefined : siblings?.match(node, origin)
-      pending.push([node, match ?? actual[at]])
+      const read = origin === undefined ? actual[at] : siblings?.match(node, origin, actual[at], nodes.length === actual.length)
+      pending.push([node, read])
     })
   }
   enqueue(group, parsed)
@@ -322,6 +335,12 @@ export function acceptReadback(w: Writer, group: readonly Node[], mark: LossMark
   forEachWrittenSlot(group, group, nodes => {
     for (const atom of writtenAtoms(nodes)) loseAtomAttributes(w, atom)
   })
+}
+
+/** The only value losses a successful plan records are proven line-end CRs (C2-W-016). */
+export function plannedCrLoss(w: Writer, mark: LossMark, planned: boolean): boolean {
+  return planned && w.losses.entries.slice(mark.entries).every(entry =>
+    entry.code === 'field-unspellable' && w.losses.steps?.get(entry) === '/value')
 }
 
 /** The reason the plan of a group has no decision, or null. */

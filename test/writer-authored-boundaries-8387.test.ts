@@ -218,3 +218,57 @@ it('keeps a zero-parse planned loss when another group spent the document budget
   expect(w.parses).toBe(0)
   expect(w.losses.entries.map(entry => entry.code)).toEqual(['field-unspellable'])
 })
+
+it.each([true, false])('keeps both fragments of a cell when editing its caption with positions %s', positions => {
+  const { tree, layout } = parseWithLayout('|\\---->|\n+ *foo* |\n^ old\n', { positions })
+  const caption = ofType(tree.children[0], 'table').caption
+  const paragraph = ofType(caption?.children[0], 'paragraph')
+  ofType(paragraph.children[0], 'text').value = 'new'
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({
+    source: '| \\----> |\n+ *foo* |\n^ new\n', diagnostics: [],
+  })
+})
+
+it.each([
+  ['| \\----> |\n+ /a/    |\n| ~~c~~  |\n', '| \\---->  |\n+ /a/     |\n| \\~\\~c~~ |\n'],
+  ['| \\----> |\n+ /a/ ~~c~~ |\n', '| \\---->      |\n+ /a/ \\~\\~c~~ |\n'],
+  ['|\\---->|\n+ ~~t~~ |\n', '| \\---->  |\n+ \\~\\~t~~ |\n'],
+  ['| \\----> ~~t~~ |\n+ foo |\n', '| \\----> \\~\\~t~~ |\n+ foo            |\n'],
+  ['|\\---->|\n+ ~~t~~ |\n+ ~~u~~ |\n', '| \\---->  |\n+ \\~\\~t~~ |\n+ \\~\\~u~~ |\n'],
+])('aligns the final escapes of continued cells in %j', (source, expected) => {
+  for (const positions of [true, false]) {
+    const { tree, layout } = parseWithLayout(source, { positions })
+    expect(writeWithDiagnostics(tree, { layout, alignTables: true })).toMatchObject({ source: expected, diagnostics: [] })
+    expect(treesEqual(parse(expected), tree)).toBe(true)
+  }
+  expect(format(expected, { alignTables: true })).toBe(expected)
+})
+
+it('matches a moved label independently of unspellable atom attributes', () => {
+  const source = '::: warning\nold\n\n::a[\\---->]\n:::\n'
+  const { tree, layout } = parseWithLayout(source, { positions: false })
+  const host = ofType(tree.children[0], 'admonition')
+  host.children.shift()
+  const label = ofType(host.children[0], 'leaf_extension')
+  ofType(label.children[1], 'smart_punctuation').lang = 'de'
+  const result = writeWithDiagnostics(tree, { layout })
+  expect(result.source).toBe('::: warning\n::a[\\---->]\n:::\n')
+  expect(result.diagnostics.map(entry => entry.code)).toEqual(['field-unspellable'])
+})
+
+it('distinguishes moved labels with identical text by their extension names', () => {
+  const source = '::: warning\n::a[\\----> \\!]\n\n::b[\\----> !]\n:::\n'
+  const { tree, layout } = parseWithLayout(source, { positions: false })
+  ofType(tree.children[0], 'admonition').children.shift()
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: '::: warning\n::b[\\----> !]\n:::\n', diagnostics: [] })
+})
+
+it.each(['x\r \n', '::: |\nx\r \ny\n:::\n'])('skips position recovery for a proven CR loss in %j', source => {
+  const { tree, layout } = parseWithLayout(source, { positions: false })
+  const { output, stats } = writeTreeWithStats(tree, { layout }, 'plan', false)
+  expect(stats).toMatchObject({ planned: 1, repaired: 0, parses: 0 })
+  expect(output.diagnostics.map(entry => entry.code)).toEqual(['field-unspellable'])
+  const w = limitedWriter(source, 0, false)
+  expect(w.parses).toBe(0)
+  expect(w.losses.entries.map(entry => entry.code)).toEqual(['field-unspellable'])
+})
