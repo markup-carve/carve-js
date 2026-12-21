@@ -308,7 +308,7 @@ function collectKeys(node: Node, path: string, context: LintContext): void {
 function visit(node: Node, path: string, context: LintContext, controls: Control[][], quotes: number,
   local = false, emit = true): void {
   if (!local) {
-    context.nodeTypes.set(path, node.type)
+    context.nodeTypes.set(path, node.type === 'block_extension' && node.source?.form === 'div' ? 'div' : node.type)
     collectKeys(node, path, context)
     // C2-A-027: the parse lifts `{:fr}` into `lang` (and `dir`), so an attribute line may leave `attrs` unset.
     if ((node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined) && node.pos !== undefined) {

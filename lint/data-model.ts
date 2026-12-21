@@ -1,3 +1,4 @@
+import { ancestorPaths, ancestorTypes, blockParentOffset } from './block-path.ts'
 import { bodyStartOf, quotedStart, trimEndAt } from '../src/lint-source.ts'
 export { quotedStart } from '../src/lint-source.ts'
 import { forEachSlot, INLINE_PARENTS, type Inline, type Node } from '../src/ast.ts'
@@ -144,7 +145,7 @@ export function quoteDepth(path: string, types: Map<string, string>): number {
   if (cache === undefined) return 0
   const known = cache.get(path)
   if (known !== undefined) return known
-  const split = path.lastIndexOf('/children/')
+  const split = blockParentOffset(path)
   const parent = split < 0 ? undefined : path.slice(0, split)
   const depth = parent === undefined ? 0 : quoteDepth(parent, types) + (types.get(parent) === 'block_quote' ? 1 : 0)
   cache.set(path, depth)
@@ -186,28 +187,6 @@ function leaves(walked: readonly Walked[], count: number, chars: Uint32Array): L
       out.quotes[number - 1] = quotes ?? 0
     }
   }
-  return out
-}
-
-function ancestorTypes(path: string, types: Map<string, string>): string[] {
-  const out: string[] = []
-  let current = path
-  for (let split = current.lastIndexOf('/children/'); split >= 0; split = current.lastIndexOf('/children/')) {
-    current = current.slice(0, split)
-    const type = types.get(current)
-    if (type !== undefined) out.push(type)
-  }
-  return out
-}
-
-/** The paths of the blocks that hold the node at `path`, innermost first, the document last. */
-function ancestorPaths(path: string): string[] {
-  const out: string[] = []
-  for (let split = path.lastIndexOf('/children/'); split >= 0; split = path.lastIndexOf('/children/')) {
-    path = path.slice(0, split)
-    out.push(path)
-  }
-  if (out.at(-1) !== '') out.push('')
   return out
 }
 
@@ -390,7 +369,7 @@ function isLazy(line: ModelLine, context: LintContext): boolean {
   if (!TEXT_LEAVES.has(line.leaf) || line.leaf_first) return false
   const marks = quoteMarks(line)
   if (marks < line.quote_depth) return true
-  for (let path = line.leaf_id, split = path.lastIndexOf('/children/'); split >= 0; split = path.lastIndexOf('/children/')) {
+  for (let path = line.leaf_id, split = blockParentOffset(path); split >= 0; split = blockParentOffset(path)) {
     path = path.slice(0, split)
     const content = context.layouts.get(path)?.contentColumn
     if (content !== undefined) return columnOf(context.source, line.body_start, marks) < content
@@ -403,7 +382,7 @@ function ownerOf(parent: string, types: Map<string, string>): { path: string, ty
   let path = parent
   let type = types.get(path) ?? 'document'
   while (type === 'definition_list' && path !== '') {
-    const split = path.lastIndexOf('/children/')
+    const split = blockParentOffset(path)
     path = split < 0 ? '' : path.slice(0, split)
     type = types.get(path) ?? 'document'
   }
@@ -422,7 +401,7 @@ export function itemOwnerOf(owner: { path: string, type: string }, types: Map<st
   const visited: string[] = []
   while (COLON_CONTAINERS.has(type) && path !== '') {
     visited.push(path)
-    const split = path.lastIndexOf('/children/')
+    const split = blockParentOffset(path)
     path = split < 0 ? '' : path.slice(0, split)
     type = types.get(path) ?? 'document'
     const found = cache.get(path)
