@@ -1,0 +1,16 @@
+import { expect, it } from 'vitest'
+import { lint } from './lint.ts'
+
+it('uses the original first line when deciding whether a selection opens frontmatter (#6688)', () => {
+  const options = { includes: () => ({ id: 'a', text: 'a\n---' }) }
+  expect(lint('{{ a @lines:2-2 }}', options)).toEqual([])
+  const leading = { includes: () => ({ id: 'a', text: '---\na' }) }
+  expect(lint('{{ a @lines:1-1 }}', leading)).toMatchObject([{ code: 'unclosed-frontmatter', file: 'a' }])
+})
+
+it('preserves byte offsets and checks the content after a later selection opener', () => {
+  const options = { includes: () => ({ id: 'a', text: 'é\n---\nx *y' }) }
+  expect(lint('{{ a @lines:2-3 }}', options)).toMatchObject([
+    { code: 'unclosed-inline-emphasis', file: 'a', range: { startOffset: 9, endOffset: 10 } },
+  ])
+})

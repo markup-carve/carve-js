@@ -494,7 +494,9 @@ function lintWithIncludes(source: string, options: LintOptions, facts: SourceFac
   const rest: LintOptions = { ...options }
   // With extensions the expansion, which parses without them, may read another tree.
   const expands = facts.includes || options.extensions !== undefined
-  const all = lintIncludes(source, options.includes, { diagnostics: own, suppressedDiagnostics }, (text) => lintSource(text, rest),
+  // C2-N-020, C2-N-086: parse the slice with the same frontmatter eligibility as expansion.
+  const all = lintIncludes(source, options.includes, { diagnostics: own, suppressedDiagnostics },
+    (text, leading) => lintSource(text, rest, undefined, parseWithLayoutForLint(text, parseOptions(rest), true, true, leading)),
     (text, node, path) => lintPayload(text, node, path, rest), expands)
   return { ...all, diagnostics: sourceOrder(uniqueFindings(all.diagnostics)) }
 }

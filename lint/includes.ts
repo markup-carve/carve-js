@@ -46,7 +46,7 @@ function sectionLines(node: IncludeNode): LineRange | null {
 
 interface Visit {
   texts: ReadonlyMap<string, string>
-  lintFile: (source: string) => Diagnostic[]
+  lintFile: (source: string, leading: boolean) => Diagnostic[]
   lintPayload: (text: string, node: Node, path: string) => Diagnostic[]
   references: ReferenceFindings
   seen: Set<string>
@@ -328,7 +328,7 @@ function lintInclude(visit: Visit, node: IncludeNode, path: string, includedBy: 
   }
   const part = lintedPart(node, text)
   visit.parts.push({ path: `${path}/children/`, text, part })
-  for (const entry of visit.lintFile(part.source)) {
+  for (const entry of visit.lintFile(part.source, part.shift === 0)) {
     keepLocated(visit, located(visit, node, text, part, entry, path, includedBy), path)
   }
 }
@@ -364,7 +364,7 @@ function walk(visit: Visit, node: Node, path: string, file: string | undefined,
 }
 
 /** C2-N-085: the findings in the included files of `source`, after an expansion with the caller's resolver. */
-export function lintIncludes(source: string, value: unknown, root: LintResult, lintFile: (source: string) => Diagnostic[],
+export function lintIncludes(source: string, value: unknown, root: LintResult, lintFile: (source: string, leading: boolean) => Diagnostic[],
   lintPayload: Visit['lintPayload'], expands = true): LintResult {
   const own = root.diagnostics
   const config = includeSettings(value, (reason) => new CarveOptionError('includes', reason))

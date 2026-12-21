@@ -129,7 +129,7 @@ function withExtensionSnippets(parsed: ParsedTree, transformed: boolean): Parsed
  * Without one every include is reported, and a source without includes is returned as it was parsed.
  */
 function parseSource(src: string, settings: Settings, positions: boolean, trace: LayoutTrace | null = null,
-  byteLength: number | null = null, built: { positions: boolean } = { positions: false }): ParsedTree {
+  byteLength: number | null = null, built: { positions: boolean } = { positions: false }, leading = true): ParsedTree {
   const names = settings.extensions.length > 0
   const parse = (text: string, outer: ParseFacts['scope'] | null, forced = false, frontmatterOpens = true,
     bytes: number | null = null): ParsedTree => {
@@ -143,7 +143,7 @@ function parseSource(src: string, settings: Settings, positions: boolean, trace:
       holdsClaimable(tree.document, settings.extensions, tree.facts?.sourceNames ?? null)) tree = build(true)
     return withExtensionSnippets(applyExtensions({ ...tree, source: text }, settings.extensions, spellClaimedNode), names)
   }
-  const parsed = parse(src, null, false, true, byteLength)
+  const parsed = parse(src, null, false, leading, byteLength)
   const facts = parsed.facts
   const includes = settings.includes
   // C2-N-006: expansion runs where a resolver is given, also over a document that holds no include.
@@ -161,10 +161,11 @@ function parseSource(src: string, settings: Settings, positions: boolean, trace:
 }
 
 /** C2-B-218: the parse of a string or of bytes; the positions of bytes count the source bytes. */
-function parseInput(source: SourceText, settings: Settings, positions: boolean, trace: LayoutTrace | null = null): ParsedTree {
+function parseInput(source: SourceText, settings: Settings, positions: boolean, trace: LayoutTrace | null = null,
+  leading = true): ParsedTree {
   const bytes = source.bytes
   const built = { positions: false }
-  const parsed = parseSource(source.text, settings, positions, trace, bytes?.length ?? null, built)
+  const parsed = parseSource(source.text, settings, positions, trace, bytes?.length ?? null, built, leading)
   if (bytes !== null) {
     mapPositions(source, parsed.document)
     parsed.document.srcByteLength = bytes.length
@@ -381,9 +382,9 @@ function dropPositions(document: DocumentNode): void {
 
 /** The lint caller owns this tree and never exposes or mutates its inert table children. */
 export function parseWithLayoutForLint(src: string | Uint8Array, options?: ParseOptions, suppressNoResolver = false,
-  compactTables = true):
+  compactTables = true, leading = true):
   LayoutResult & { resolved: ResolvedTree, includes: boolean } {
-  return parseWithLayoutCore(src, options, compactTables, suppressNoResolver)
+  return parseWithLayoutCore(src, options, compactTables, suppressNoResolver, leading)
 }
 
 /** The HTML of a tree that `parseWithLayoutForLint` resolved, for the lint facts that read the rendered ids (C2-W-150). */
@@ -392,13 +393,13 @@ export function renderForLint(resolved: ResolvedTree): string {
 }
 
 function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | undefined, compactTables: boolean,
-  suppressNoResolver = false):
+  suppressNoResolver = false, leading = true):
   LayoutResult & { resolved: ResolvedTree, includes: boolean } {
   const settings = readOptions(options, 'parse')
   const trace = createLayoutTrace()
   if (compactTables) trace.compactTables = true
   const source = sourceText(src)
-  const parsed = parseInput(source, settings, true, trace)
+  const parsed = parseInput(source, settings, true, trace, leading)
   const resolved = resolveStage(parsed, settings)
   const found = parseDiagnostics(resolved, parsed)
   const diagnostics = suppressNoResolver ? found.filter((entry) => entry.code !== 'include-no-resolver') : found
