@@ -9,7 +9,7 @@ import {
   blocksExtension, invalidExtensionEnd, isBracketMark, isExtensionNameChar, isExtensionStart, isOrderedDelimiter,
   joinsMarkup,
 } from './write-tables.ts'
-import { pairChildren } from './write-pairs.ts'
+import { pairChildren, writesFallback } from './write-pairs.ts'
 import { BracketRun, type Closer, noteFragments, scanTextNote, type TextNoteScan } from './write-bracket-run.ts'
 import { pushAll, pushReversed } from './arrays.ts'
 import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, type TextNode, writtenInlines } from './ast.ts'
@@ -664,7 +664,8 @@ export function earlyTextNoteClosers(roots: readonly Node[], w?: TextNoteWriter,
 /** Look through precisely the wrappers that the note scanner enters. */
 export function containsCaretLabel(node: Node): boolean {
   if ((node.type === 'link' || node.type === 'span') && caretText(node)) return true
-  return (node.type === 'emphasis' || node.type === 'strong' || node.type === 'span') &&
+  if (node.type === 'inline_extension' && writesFallback(node)) return (node.fallback ?? node.children).some(containsCaretLabel)
+  return (node.type === 'emphasis' || node.type === 'strong' || node.type === 'span' || node.type === 'small_caps') &&
     node.children.some(containsCaretLabel)
 }
 

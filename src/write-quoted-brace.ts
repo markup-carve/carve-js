@@ -34,14 +34,36 @@ export function quotedPipeAlreadyEscaped(value: string, at: number, cursor: Brac
   return backslashes % 2 === 1
 }
 
+// A matched label can host an attribute. An unmatched closer will be escaped
+// in this round and leaves the following attribute independent.
+class AttributeCursor {
+  private depth: number | undefined
+
+  constructor(depth: number | undefined) {
+    this.depth = depth
+  }
+
+  next(value: string, from: number): number {
+    if (this.depth === undefined) return value.indexOf('{', from)
+    for (let at = from; at < value.length; at++) {
+      if (value[at] === '{') return at
+      if (value[at] === '[') this.depth++
+      if (this.depth > 0 && value[at] === ']') {
+        this.depth--
+        if (value[at + 1] === '{') at++
+      }
+    }
+    return -1
+  }
+}
+
 /** C2-I-035: only an intact attribute can shield bracket syntax. Preserve offsets for repair requests. */
-export function maskQuotedBrackets(value: string, skipAttached = false): string {
+export function maskQuotedBrackets(value: string, depth?: number): string {
   if (!value.includes('{') || (!value.includes('[') && !value.includes(']'))) return value
   const memo = emptyMemo()
   let result: string[] | undefined
-  for (let at = value.indexOf('{'); at >= 0; at = value.indexOf('{', at + 1)) {
-    // A bare label closer can host an attribute. Skip only a brace outside a block already read.
-    if (skipAttached && value[at - 1] === ']') continue
+  const cursor = new AttributeCursor(depth)
+  for (let at = cursor.next(value, 0); at >= 0; at = cursor.next(value, at + 1)) {
     const end = readAttributeBlock(value, at, value.length, memo, null)
     if (end < 0) continue
     for (let i = at + 1; i < end; i++) {

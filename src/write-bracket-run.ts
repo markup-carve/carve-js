@@ -36,7 +36,7 @@ export class BracketRun {
   finish(): Closer[] {
     if (this.parts.length === 0) return this.closers
     const raw = this.parts.map(node => this.fragment(node)).join('')
-    const value = maskQuotedBrackets(raw, true)
+    const value = maskQuotedBrackets(raw, this.open.length)
     let offset = 0
     for (const node of this.parts) {
       for (let at = 0; at < node.value.length; at++) {
@@ -54,7 +54,7 @@ export class BracketRun {
   // An escaped closer cannot host attributes. An escaped quote cannot delimit a value.
   // Mask both before joining the leaves, keeping the original offsets for repair.
   private fragment(node: TextNode): string {
-    return node.value.replace(/["'\]{]/g, (mark: string, at: number) => {
+    return node.value.replace(/["'\[\]{]/g, (mark: string, at: number) => {
       if (mark === '{' && at === 0 && this.attached.has(node)) return ' '
       return this.bare(node, at) ? mark : ' '
     })
@@ -67,7 +67,8 @@ export function noteFragments(nodes: readonly Node[], escapes?: ReadonlyMap<Text
   let run: TextNode[] = []
   function flush(): void {
     if (run.length === 0) return
-    const masked = maskQuotedBrackets(run.map(node => noteFragment(node, escapes?.get(node))).join(''))
+    const raw = run.map(node => noteFragment(node, escapes?.get(node))).join('')
+    const masked = maskReferenceLabels(maskQuotedBrackets(raw))
     let at = 0
     for (const node of run) {
       values.set(node, masked.slice(at, at + node.value.length))
@@ -81,6 +82,23 @@ export function noteFragments(nodes: readonly Node[], escapes?: ReadonlyMap<Text
   }
   flush()
   return values
+}
+
+// C2-I-076, C2-I-087: the first pass consumes a nonblank reference label
+// up to its closer. Its internal brackets cannot deepen a pending note.
+function maskReferenceLabels(value: string): string {
+  let result: string[] | undefined
+  for (let at = value.indexOf('[^'); at >= 0; at = value.indexOf('[^', at + 1)) {
+    const end = value.indexOf(']', at + 2)
+    if (end < 0) break
+    for (let i = at + 2; i < end; i++) {
+      if (value[i] !== '[') continue
+      result ??= value.split('')
+      result[i] = 'x'
+    }
+    at = end
+  }
+  return result?.join('') ?? value
 }
 
 const NOTE_SYNTAX = new Set([NOTE_PREFIX, BRACKET_OPEN, '{', '"', "'"])

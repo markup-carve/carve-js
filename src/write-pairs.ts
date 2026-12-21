@@ -327,7 +327,7 @@ function positionedTitle(title: readonly Inline[], escapes: ReadonlyMap<TextNode
   return quoted(value).length === value.length + 2
 }
 
-function writesFallback(node: InlineExtensionNode): boolean {
+export function writesFallback(node: InlineExtensionNode): boolean {
   return node.source === undefined && node.name.includes('.')
 }
 
