@@ -493,7 +493,7 @@ function numberMarkOffset(src: string, start: number, value: string, found: { at
     if (escaped) at++
     if (escaped || value[index] !== '#') continue
     // A character that starts no tag name follows it, or nothing does.
-    if (index + 1 === value.length || !isAsciiNameCharacter(value.charCodeAt(index + 1))) {
+    if (!isAsciiNameCharacter(src.charCodeAt(at + 1))) {
       found.at = index
       return at
     }
