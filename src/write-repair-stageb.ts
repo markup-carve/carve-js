@@ -755,10 +755,10 @@ export function finishWriterLint(w: Writer, group: readonly Node[], first: boole
   for (let round = 0; round < MAX_PAIR_ROUNDS; round++) {
     const request = lintRound(w, group, first, checks, round, Math.max(1, Math.floor(upper / 2)))
     if (request === null) return
-    const { asked, depth, braces } = request
+    const { asked, depth, dependent } = request
     const saved = saveGroup(w, end)
     if (tryLintRound(saved, w, group, first, asked) &&
-      (braces === null || tryLintRound(saved, w, group, first, braces))) {
+      (dependent === null || tryLintRound(saved, w, group, first, dependent))) {
       upper = upper > depth ? upper - depth : Infinity
       continue
     }
@@ -778,7 +778,7 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
   // Most ordinary pairs settle in one round. Batch the remaining requests
   // when they share a closer, even if the spelling has no text warning.
   const schedule = text || (round > 0 && (exposed || (pairs && asked.size > 0)))
-  const batch = schedule ? askForWrittenText(w, group, first, asked, limit) : { asked, depth: 1, braces: null }
+  const batch = schedule ? askForWrittenText(w, group, first, asked, limit) : { asked, depth: 1, dependent: null }
   return asked.size === 0 ? null : batch
 }
 

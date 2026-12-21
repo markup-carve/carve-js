@@ -206,23 +206,27 @@ function scheduledPairs(asked: Asked, source: string): Set<ScheduledMark> | null
 
 class TextRequests {
   depth = 1
-  braces: Asked | null = null
+  dependent: Asked | null = null
   readonly asked: Asked
 
   constructor(asked: Asked) {
     this.asked = asked
   }
 
-  add(node: TextNode, offset: number, round: number): void {
+  add(node: TextNode, offset: number, round: number, atBoundary: boolean): void {
     this.depth = Math.max(this.depth, round)
-    // A later brace can hide an intervening change from text to a span.
-    // Keep these dependent requests separate until the other marks read back.
-    const delayed = round > 1 && node.value[offset] === '{'
-    const target = delayed ? (this.braces ??= new Map<TextNode, number[]>()) : this.asked
+    // Escaping either delimiter of a new span can hide a failed round.
+    // First check the spelling without these later requests.
+    const delayed = round > 1 && atBoundary
+    const target = delayed ? (this.dependent ??= new Map<TextNode, number[]>()) : this.asked
     const offsets = target.get(node)
     if (offsets === undefined) target.set(node, [offset])
     else offsets.push(offset)
   }
+}
+
+function bracedBoundary(source: string, at: number): boolean {
+  return source[at] === '{' || source[at - 1] === '{' || source[at + 1] === '}'
 }
 
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
@@ -243,7 +247,7 @@ export function askForText(source: string, tree: DocumentNode, group: readonly N
     if (node.value[offset] !== source[at]) break
     const round = starts.get(at)
     if (round === undefined || round > limit) continue
-    requests.add(node, offset, round)
+    requests.add(node, offset, round, bracedBoundary(source, at))
   }
   return requests
 }

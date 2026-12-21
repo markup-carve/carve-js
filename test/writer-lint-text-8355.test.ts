@@ -622,3 +622,21 @@ it.each(['`_}`', '[_}](u)', '[y](_})', '{_x_}'])(
     expect(checkWriter(input)).toBeNull()
   },
 )
+
+it.each([
+  '_a {_=<a>_}',
+  '_a {_=<a>x_}',
+  '_a {_=<a>_} <c>',
+  '_a _a {_=<a>_x_}',
+  '> _a {_=<a>_}',
+])('does not mask a failed tag round with a later underline escape in %j', input => {
+  expect(format(input)).toBe(input + '\n')
+  expect(write(parse(input))).toBe(input + '\n')
+  expect(checkWriter(input)).toBeNull()
+})
+
+it('allows simultaneous underline and tag escapes when their round reads back', () => {
+  const input = '_a {_=<a>_} _x_'
+  expect(format(input)).toBe('\\_a {\\_=\\<a>\\_} \\_x_\n')
+  expect(checkWriter(input)).toBeNull()
+})
