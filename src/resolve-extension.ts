@@ -183,12 +183,27 @@ function isolateMarkedSlots(document: DocumentNode, paths: ReadonlySet<Node>): v
 const COUNTERPART = new WeakMap<Node, Node>()
 const SHARED_BODY = new WeakSet<Extension>()
 
+class SlotOccurrences {
+  private readonly copies = new Map<Node, { active: Node[], next: number }>()
+
+  add(source: Node, node: Node): void {
+    const group = this.copies.get(source)
+    if (group === undefined) this.copies.set(source, { active: [node], next: 0 })
+    else group.active.push(node)
+  }
+
+  take(copy: Node): Node | undefined {
+    const group = this.copies.get(sourceNode(copy))
+    return group?.active[group.next++]
+  }
+}
+
 // A selective copy can separate several nested claims at once. Match only
 // occurrences of the same source node on the two sides of the same claim.
 function pairCopies(root: Extension): void {
   const claims = [root]
   for (const claim of claims) {
-    const active = new Map<Node, Node>()
+    const active = new SlotOccurrences()
     const fallback: Node[] = []
     forEachSlot(claim, (children, step) => {
       const order = [...children]
@@ -199,14 +214,15 @@ function pairCopies(root: Extension): void {
         else forEachSlot(node, parts => pushAll(order, parts))
         if (node.type === 'link' || node.type === 'image') continue
         if (step === 'fallback') fallback.push(node)
-        else active.set(source, node)
+        else active.add(source, node)
       }
     })
     for (const copy of fallback) {
-      const original = active.get(sourceNode(copy))
+      const original = active.take(copy)
       if (original?.type !== copy.type) continue
       COUNTERPART.set(copy, original)
       SHARED_BODY.add(claim)
+      SHARED_BODY.add(root)
     }
   }
 }
@@ -243,12 +259,15 @@ export interface IncludePlace { node: IncludeNode, parent: IncludeNode | null }
 /** C2-N-092: a forward lookup must use the note objects the selected view will visit. */
 export function includeParents(walk: Walk): Map<IncludeNode, IncludePlace> {
   const places = new Map<IncludeNode, IncludePlace>()
+  const selected = new Map<IncludeNode, IncludePlace>()
   const pending: [Node, IncludeNode | null, boolean, boolean][] = [[walk.document, null, false, true]]
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
     const [node, parent, outer, active] = entry
     if (node.type === 'include') {
       const key = includeOrigin(node)
-      if (active || !places.has(key)) places.set(key, { node, parent })
+      const place = { node, parent }
+      if (active) selected.set(node, place)
+      if (active || !places.has(key)) places.set(key, place)
     }
     const extension = node.type === 'block_extension' || node.type === 'inline_extension'
     const rendered = extension ? rendersSlots(node, walk, outer) : outer
@@ -257,6 +276,7 @@ export function includeParents(walk: Walk): Map<IncludeNode, IncludePlace> {
       for (const child of nodes) pending.push([child, node.type === 'include' ? node : parent, rendered, selected])
     }, undefined, walk.declarations)
   }
+  for (const [node, place] of selected) places.set(node, place)
   return places
 }
 

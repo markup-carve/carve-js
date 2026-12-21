@@ -514,7 +514,7 @@ function copyScope(walk: Walk, include: IncludeNode, top: Scope, reportDuplicate
   const known = walk.scopes.get(include)
   if (known !== undefined) return known
   const places = walk.includeParents ??= includeParents(walk)
-  const { node, parent } = places.get(includeOrigin(include)) ?? { node: include, parent: null }
+  const { node, parent } = places.get(include) ?? places.get(includeOrigin(include)) ?? { node: include, parent: null }
   return fileScope(walk, node, parent === null ? top : copyScope(walk, parent, top, reportDuplicates), reportDuplicates)
 }
 
