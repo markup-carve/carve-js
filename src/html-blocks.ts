@@ -15,7 +15,7 @@ import {
 } from './html-block-core.ts'
 import { blockExtension } from './html-extensions.ts'
 import { captioned, isCaptionedBlock } from './html-figures.ts'
-import { inlineHtml, mergedAttrs } from './html-inline.ts'
+import { degradedInlines, inlineHtml, mergedAttrs } from './html-inline.ts'
 import { table } from './html-tables.ts'
 import { CarveOptionError } from './options.ts'
 import { hasAuthoredName } from './resolve.ts'
@@ -352,8 +352,8 @@ function* include(r: Render, node: IncludeNode, level: number): BlockWriter {
   line(r, level, includeParagraph(r, node, false))
   // C2-N-074, C2-H-165: its caption follows as one more paragraph of its plain text.
   const caption = node.caption?.children[0]
-  const text = caption?.type === 'paragraph' ? plainText(caption.children) : ''
-  if (text !== '') line(r, level, `<p>${escapeText(text)}</p>`)
+  const text = caption?.type === 'paragraph' ? degradedInlines(r, caption.children) : ''
+  if (text !== '') line(r, level, `<p>${text}</p>`)
 }
 
 function* leafExtension(r: Render, node: LeafExtensionNode, level: number): BlockWriter {
