@@ -35,11 +35,13 @@ export function quotedPipeAlreadyEscaped(value: string, at: number, cursor: Brac
 }
 
 /** C2-I-035: only an intact attribute can shield bracket syntax. Preserve offsets for repair requests. */
-export function maskQuotedBrackets(value: string): string {
+export function maskQuotedBrackets(value: string, skipAttached = false): string {
   if (!value.includes('{') || (!value.includes('[') && !value.includes(']'))) return value
   const memo = emptyMemo()
   let result: string[] | undefined
   for (let at = value.indexOf('{'); at >= 0; at = value.indexOf('{', at + 1)) {
+    // A bare label closer can host an attribute. Skip only a brace outside a block already read.
+    if (skipAttached && value[at - 1] === ']') continue
     const end = readAttributeBlock(value, at, value.length, memo, null)
     if (end < 0) continue
     for (let i = at + 1; i < end; i++) {

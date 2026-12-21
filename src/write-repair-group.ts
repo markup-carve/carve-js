@@ -735,11 +735,11 @@ function runLintRounds(w: Writer, group: readonly Node[], first: boolean, end: n
 function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: ReturnType<typeof lintCandidates>,
   round: number, limit: number, fits: () => boolean, settled: boolean) {
   const { pairs, caret, text, exposed } = checks
-  const asked = pairs ? pairEscapes(group, w.escapes, w.plainTitles) : new Map<TextNode, number[]>()
+  const asked = pairs && !settled ? pairEscapes(group, w.escapes, w.plainTitles) : new Map<TextNode, number[]>()
   if (caret) addMissingCaretEscapes(w, group, asked)
   // Most ordinary pairs settle in one round. Batch the remaining requests
   // when they share a closer, even if the spelling has no text warning.
-  const schedule = text || checks.continued || (round > 0 && (exposed || (pairs && asked.size > 0)))
+  const schedule = settled || text || checks.continued || (round > 0 && (exposed || (pairs && asked.size > 0)))
   const batch = schedule ? askForWrittenText(w, group, first, asked, limit, fits, settled) : { asked, depth: 1, dependent: null }
   if (batch === undefined) return undefined
   return asked.size === 0 ? null : batch

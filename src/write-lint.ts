@@ -14,7 +14,7 @@ import { matchingFence } from './write-fences.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { isAttributeLine } from './lines.ts'
 import { caretLineEscapes } from './write-carets.ts'
-import { type Asked, hasMarksBelow, pairBoundary } from './write-pairs.ts'
+import { type Asked, hasMarksBelow, pairBoundary, pairEscapes } from './write-pairs.ts'
 import { WriterFindings } from './write-lint-runs.ts'
 import type { Writer } from './write-state.ts'
 import { ESCAPED_HEADER, NOTE_PREFIX, PAIR_RUN, TABLE_PAIR_RUN } from './write-tables.ts'
@@ -140,9 +140,14 @@ class ExtensionSources {
   }
 }
 
-function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque'], titles?: Writer['plainTitles']): TextNode[] {
+function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque'], titles?: Writer['plainTitles'],
+  cells?: Set<TextNode>): TextNode[] {
   const leaves: TextNode[] = []
+  let cell = false
   function collect(node: Node): void {
+    const parentCell = cell
+    if (node.type === 'table_cell') cell = true
+    if (cell && node.type === 'text') cells?.add(node)
     if (node.type === 'text') leaves.push(node)
     else if (opaque.has(node)) {
       opaque.get(node)?.title?.forEach(collect)
@@ -155,6 +160,7 @@ function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque'], 
       const title = step === 'title' && node.type === 'code_block' ? titles?.get(node) : undefined
       for (const child of title ?? children) collect(child)
     })
+    cell = parentCell
   }
   nodes.forEach(collect)
   return leaves
@@ -424,8 +430,11 @@ function matchUnpositioned(asked: Asked, written: readonly number[], supplied: G
 }
 
 /** A flattened leaf can supply delimiters that later become markup. Match only its surviving positions. */
-function* settledMarks(w: Writer, source: string, written: readonly number[], leaves: TextNode[]): Generator<[TextNode, number, number]> {
-  const { starts } = locateTexts(createCheck(w), leaves, source)
+function* settledMarks(w: Writer, source: string, written: readonly number[], group: readonly Node[],
+  opaque: ExtensionSources['opaque'], tree: DocumentNode): Generator<[TextNode, number, number]> {
+  const cells = new Set<TextNode>()
+  const leaves = textLeaves(group, opaque, w.plainTitles, cells)
+  const { starts } = locateTexts(createCheck(w), leaves, source, cells, tree)
   const positions = new Set(written)
   for (const node of leaves) {
     const location = starts.get(node)
@@ -441,9 +450,9 @@ function* settledMarks(w: Writer, source: string, written: readonly number[], le
 }
 
 function* lintMarks(w: Writer, source: string, written: readonly number[], group: readonly Node[],
-  opaque: ExtensionSources['opaque'], settled: boolean): Generator<[TextNode, number, number]> {
-  if (settled && written.every(at => at >= 0)) {
-    yield* settledMarks(w, source, written, textLeaves(group, opaque, w.plainTitles))
+  opaque: ExtensionSources['opaque'], settled?: DocumentNode): Generator<[TextNode, number, number]> {
+  if (settled !== undefined) {
+    yield* settledMarks(w, source, written, group, opaque, settled)
     return
   }
   const supplied = textMarks(group, opaque, w.plainTitles)
@@ -461,18 +470,13 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
   const extensions = new ExtensionSources()
   if (source.includes(':') || source.includes('```')) extensions.visit(group, tree.children)
   const written = [...writtenMarks(tree, source, chars, extensions.opaque)]
-  // Discard cross-fragment matches before they can block unrelated rounds.
-  const requests = new TextRequests(asked)
-  if (w.wrapPoints?.size || (asked.size > 0 && written.includes(PROTECTED))) {
-    const unpositioned = matchUnpositioned(asked, written, textMarks(group, extensions.opaque, w.plainTitles))
-    requests.wrappedPairs(w, group, limit, unpositioned)
-  }
+  const requests = fragmentRequests(w, group, written, extensions.opaque, asked, settled, limit)
   const findings = new WriterFindings(source, lines, chars, new Set(written))
-  const { starts, batch, runs } = findings.collect(tree, scheduledPairs(asked, source))
+  const { starts, batch, runs } = findings.collect(tree, scheduledPairs(asked, source), settled)
   if (batch) requests.includeLaterRounds()
   if (starts.size === 0) return requests
   const boundaries = new SpanBoundaries(source, starts, runs)
-  const supplied = lintMarks(w, source, written, group, extensions.opaque, settled)
+  const supplied = lintMarks(w, source, written, group, extensions.opaque, settled ? tree : undefined)
   for (const [node, offset, at] of supplied) {
     if (at < 0) continue
     if (node.value[offset] !== source[at]) break
@@ -480,5 +484,22 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
     if (round === undefined || round > limit) continue
     requests.add(node, offset, round, boundaries.dependent(at))
   }
+  return requests
+}
+
+function fragmentRequests(w: Writer, group: readonly Node[], written: readonly number[], opaque: ExtensionSources['opaque'],
+  asked: Asked, settled: boolean, limit: number): TextRequests {
+  const requests = new TextRequests(asked)
+  const fragments = settled && written.includes(FRAGMENT)
+  if (!fragments && !w.wrapPoints?.size && !(asked.size > 0 && written.includes(PROTECTED))) return requests
+  const unpositioned = matchUnpositioned(asked, written, textMarks(group, opaque, w.plainTitles))
+  if (fragments) {
+    const extra = pairEscapes(group, w.escapes, w.plainTitles)
+    matchUnpositioned(extra, written, textMarks(group, opaque, w.plainTitles))
+    for (const [node, offsets] of extra) {
+      if (unpositioned.has(node)) asked.set(node, [...(asked.get(node) ?? []), ...offsets])
+    }
+  }
+  requests.wrappedPairs(w, group, limit, unpositioned)
   return requests
 }

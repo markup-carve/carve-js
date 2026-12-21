@@ -17,7 +17,7 @@ import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { CLASS_KEY_REST } from './inline-tables.ts'
 import { isAttributeLine } from './lines.ts'
 import { isAsciiAlphanumeric } from './unicode.ts'
-import { holdsCaretPair } from './write-check-forest.ts'
+import { escapeCloserOf, holdsCaretPair } from './write-check-forest.ts'
 import { tableRepair } from './write-check-stageb.ts'
 import { keyIsContent, leadingCaret } from './write-inline-links.ts'
 import { AT_PAIRED_END, IN_BRACKET, IN_EMPHASIS, IN_NOTE, IN_STRONG, writeInlines } from './write-inline.ts'
@@ -214,7 +214,15 @@ export function escapeInContent(c: Check, e: Node): boolean {
   const mark = CLOSING_MARKS.get(e.type)
   if (mark === undefined || !('children' in e)) return false
   if (mark === BRACKET_CLOSE && (escapeLoneClosers(c, e) || (!readsBracketConstruct(c, e) && escapeUnclosedBrackets(c, e)))) return true
-  return escapeCloser(c, e.children, 0, 0, mark) || (mark === BRACKET_CLOSE && escapeMark(c, e.children, 0, 0, BRACKET_OPEN))
+  if (mark !== BRACKET_CLOSE) return escapeCloser(c, e.children, 0, 0, mark)
+  return escapeVisibleBracket(c, e.children)
+}
+
+function escapeVisibleBracket(c: Check, nodes: readonly Node[]): boolean {
+  const open: [TextNode, number][] = []
+  const visible = contentClosers(nodes, (node, at) => !isEscaped(c, node, at), null, open)
+  for (const [node, at] of visible) if (escapeCloserOf(c, [node, at])) return true
+  return open.some(([node, at]) => escapeAt(c, node, at))
 }
 
 export function escapeLoneClosers(c: Check, e: Node): boolean {
@@ -266,7 +274,8 @@ export function escapeOwnerMark(c: Check, e: Node): boolean {
     changeForm(c, c.owner!)
     return true
   }
-  return escapeCloser(c, e.children, 0, 0, mark) || (mark === BRACKET_CLOSE && escapeMark(c, e.children, 0, 0, BRACKET_OPEN))
+  if (mark !== BRACKET_CLOSE) return escapeCloser(c, e.children, 0, 0, mark)
+  return escapeVisibleBracket(c, e.children)
 }
 
 /**
@@ -664,7 +673,7 @@ export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: rea
   const pair = (child: Node): boolean => child.type === 'link' && (allPairs ? holdsCaretPair(child) : caretText(child))
   if (!children.some(allPairs ? holdsCaretPair : containsCaretLabel)) return
   // With its closers escaped the note stays open, so each `]` at its own depth closes it early.
-  const scan: TextNoteScan = { label: null, blanks: 0, depth: 0, closers: [], caret: false, reconsider: false }
+  const scan: TextNoteScan = { nested: false, label: null, blanks: 0, depth: 0, closers: [], caret: false, reconsider: false }
   scanNoteSequence(w, children, scan, found, pair)
 }
 
@@ -691,7 +700,10 @@ function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: Tex
     // A blank reference can close the outer note on the first scan. A nested
     // label cannot repair that opener in its own sequence (C2-I-087, C2-I-089).
     if (scan.blanks >= scan.depth) scan.depth = 0
+    const nested = scan.nested
+    scan.nested = true
     scanNoteSequence(w, childNodes(child), scan, found, pair)
+    scan.nested = nested
     return
   } else if (transparentNoteToken(child)) {
     scan.caret = false
@@ -721,7 +733,7 @@ function keepCaret(w: TextNoteWriter | undefined, child: LinkNode): boolean {
 
 /** C2-I-089: an unfinished note can let a literal caret label form without a repair. */
 function pendingCaret(child: LinkNode | SpanNode, scan: TextNoteScan): boolean {
-  return scan.depth > 0 && scan.closers.length === 0 && caretText(child)
+  return scan.depth > (scan.nested ? scan.blanks : 0) && scan.closers.length === 0 && caretText(child)
 }
 
 function transparentNoteToken(node: Node): boolean { return node.type === 'code' || isBreak(node) }

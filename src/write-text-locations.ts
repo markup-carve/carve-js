@@ -23,10 +23,11 @@ export function writtenTextStarts(check: Check, group: readonly Node[], source: 
   return locateTexts(check, group, source).starts
 }
 
-export function locateTexts(check: Check, group: readonly Node[], source: string): TextStarts {
+export function locateTexts(check: Check, group: readonly Node[], source: string,
+  cells?: ReadonlySet<TextNode>, parsed = check.w.parsed): TextStarts {
   const starts = new Map<TextNode, [number, readonly number[]]>()
   const bytes = byteOffsets(source)
-  const inert = inertRanges(check.w.parsed?.children ?? [])
+  const inert = inertRanges(parsed?.children ?? [])
   const pending = [...group].reverse().map(node => ({ node, inCell: false }))
   let cursor = 0
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
@@ -35,7 +36,7 @@ export function locateTexts(check: Check, group: readonly Node[], source: string
       pushReversed(pending, writtenNodes(node).map(child => ({ node: child, inCell: entry.inCell || node.type === 'table_cell' })))
       continue
     }
-    const escapes = escapeOffsets(check.w, node, entry.inCell ? IN_CELL : 0)
+    const escapes = escapeOffsets(check.w, node, entry.inCell || cells?.has(node) ? IN_CELL : 0)
     let written = ''
     let from = 0
     let last = -1
@@ -60,7 +61,8 @@ function inertRanges(nodes: readonly Node[]): [number, number][] {
   const ranges: [number, number][] = []
   const pending = [...nodes]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if ((node.type === 'code' || node.type === 'literal_inline' || node.type === 'math') && node.pos !== undefined) {
+    const inert = node.type === 'code' || node.type === 'literal_inline' || node.type === 'math' || node.type === 'comment'
+    if (inert && node.pos !== undefined) {
       ranges.push([node.pos.startOffset, node.pos.endOffset])
     } else pushAll(pending, writtenNodes(node))
   }

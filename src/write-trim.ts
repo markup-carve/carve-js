@@ -2,6 +2,7 @@
 // supplied tree while the writer runs, so neither the write nor its comparison sees them, and put back after it.
 // Nodes keep their identity, so a loss is still located in the tree as supplied. An empty text that coalesces into
 // a nonempty neighbor is taken out the same way (C2-A-040, C2-A-161).
+import { setStandIn } from './diagnostics.ts'
 import { pushAll } from './arrays.ts'
 import { forEachSlot, type Node, type TableNode, type TextNode } from './ast.ts'
 
@@ -42,14 +43,35 @@ function textRun(nodes: readonly Node[], start: number): [number, boolean] {
   return [end, filled && empty]
 }
 
-function holdsEmptyText(nodes: readonly Node[]): boolean {
-  for (const node of nodes) if (node.type === 'text' && node.value === '') return true
+function needsCoalescing(nodes: readonly Node[]): boolean {
+  let text = false
+  for (const node of nodes) {
+    if (node.type === 'text' && (text || node.value === '')) return true
+    text = node.type === 'text'
+  }
   return false
+}
+
+// A text note can report openers on both sides of a leaf boundary. All rounds
+// must see the same plain run (C2-A-161), including repairs after the initial scan.
+function noteRun(nodes: readonly Node[], start: number, end: number): TextNode | undefined {
+  const first = nodes[start]
+  if (end - start < 2 || first?.type !== 'text') return undefined
+  let value = ''
+  for (let at = start; at < end; at++) {
+    const node = nodes[at]
+    if (node?.type !== 'text') return undefined
+    value += node.value
+  }
+  if (!value.includes('^[')) return undefined
+  const joined = { ...first, value }
+  setStandIn(joined, first)
+  return joined
 }
 
 /** Drops each empty text of a run of plain texts that holds a nonempty one: coalescing leaves nothing of it. */
 function dropEmptyTexts(nodes: Node[], coalesced: [Node[], Node[]][]): void {
-  if (!holdsEmptyText(nodes)) return
+  if (!needsCoalescing(nodes)) return
   // By position, not by node: a supplied tree may hold one node object at two places.
   const original = [...nodes]
   let kept = 0
@@ -59,7 +81,9 @@ function dropEmptyTexts(nodes: Node[], coalesced: [Node[], Node[]][]): void {
       nodes[kept++] = original[start++]!
       continue
     }
-    for (let at = start; at < end; at++) if (!mixed || (original[at] as TextNode).value !== '') nodes[kept++] = original[at]!
+    const note = noteRun(original, start, end)
+    if (note !== undefined) nodes[kept++] = note
+    else for (let at = start; at < end; at++) if (!mixed || (original[at] as TextNode).value !== '') nodes[kept++] = original[at]!
     start = end
   }
   if (kept === nodes.length) return

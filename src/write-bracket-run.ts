@@ -36,7 +36,7 @@ export class BracketRun {
   finish(): Closer[] {
     if (this.parts.length === 0) return this.closers
     const raw = this.parts.map(node => this.fragment(node)).join('')
-    const value = maskQuotedBrackets(raw.replaceAll(']{', '] '))
+    const value = maskQuotedBrackets(raw, true)
     let offset = 0
     for (const node of this.parts) {
       for (let at = 0; at < node.value.length; at++) {
@@ -93,12 +93,17 @@ function noteFragment(node: TextNode, offsets?: readonly number[]): string {
 }
 
 export interface TextNoteScan {
+  nested: boolean
   label: 'open' | 'caret' | null
   blanks: number
   depth: number
   closers: [TextNode, number][]
   caret: boolean
   reconsider: boolean
+}
+
+function canStartNote(scan: TextNoteScan): boolean {
+  return scan.depth === 0 || scan.closers.length > 0
 }
 
 function hasNoteOpener(value: string, afterCaret: boolean): boolean {
@@ -109,15 +114,14 @@ export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string):
   if (scan.depth === 0) scan.blanks = 0
   scan.reconsider ||= hasNoteOpener(text.value, scan.caret)
   let at = 0
-  if (scan.caret && value[0] === BRACKET_OPEN) {
+  if (scan.caret && value[0] === BRACKET_OPEN && canStartNote(scan)) {
     scan.depth = 1
-    scan.closers = []
     at = 1
   }
   scan.caret = value.endsWith(NOTE_PREFIX)
   for (; at < value.length; at++) {
     trackLabel(scan, value.charAt(at))
-    if ((scan.depth === 0 || scan.closers.length > 0) && value.startsWith(NOTE_OPEN, at)) {
+    if (canStartNote(scan) && value.startsWith(NOTE_OPEN, at)) {
       scan.depth = 1
       at++
     } else if (scan.depth > 0 && value[at] === BRACKET_OPEN) scan.depth++

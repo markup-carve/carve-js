@@ -10,7 +10,7 @@ import { isEdgeSpaceAt, nextPair, pairEnd } from './pair-marks.ts'
 import { doubles } from './write-inline-text.ts'
 import { braceBlock } from './write-attributes.ts'
 
-const PAIR_RULES = [
+export const PAIR_RULES = [
   [MARK.underline, 'deprecated-bare-underline'], [MARK.strike, 'deprecated-bare-strike'], [MARK.highlight, 'deprecated-bare-highlight'],
   [MARK.strike.repeat(2), 'markdown-strikethrough-double-tilde'], [MARK.strong.repeat(2), 'markdown-strong-double-star'],
 ] as const
