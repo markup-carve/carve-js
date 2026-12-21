@@ -3,7 +3,9 @@ import {
   ATTRIBUTE_QUOTE_TEXT, BRACKET_OPEN, CLOSE_BRACE, DOUBLE_DASH_RUN, DOUBLE_QUOTE, EDITORIAL_MARK, EDITORIAL_OPEN, EMPTY_LABEL_END,
   ESCAPED_DASH, ESCAPE_MARK, MARK, OPEN_BRACE, QUOTE_CODE, isBareMark,
 } from './write-tables.ts'
-import { captionOf, childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import {
+  captionOf, childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode, writtenCaption,
+} from './ast.ts'
 import { normalizeAuthoredContent } from './write-authored-content.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { exhausted } from './write-check.ts'
@@ -436,6 +438,9 @@ function affectedLeaves(group: readonly Node[], lost: ReadonlySet<Node | null> |
   for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
     const [node, below] = item
     const inside = below || lost === null || lost.has(node)
+    // Visit the caption after the body, even when the host itself is a leaf (an image paragraph).
+    const caption = writtenCaption(node)
+    if (caption !== undefined) pending.push([caption, inside])
     if (AUTHORED_LEAVES.has(node.type)) {
       if (inside || holdsLoss(lost!, node)) found.push(node)
       continue
