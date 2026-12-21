@@ -1,6 +1,10 @@
 // Compare planned source with readback and retain authored choices.
 import { treesEqual } from './ast-json.ts'
-import { type DocumentNode, forEachSlot, isInlineParent, isRecord, type Node, type TextNode } from './ast.ts'
+import {
+  childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, isRecord, type Node, type TextNode,
+  writtenCaption, writtenInlines,
+} from './ast.ts'
+import { QUALIFIED_SEPARATOR } from './write-tables.ts'
 import { withSpelledValues } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { chargeReadback, readbackParse } from './write-check.ts'
@@ -89,40 +93,48 @@ export function repairableNodes(w: Writer, group: readonly Node[], first: boolea
   const last = w.parsed
   const read = last !== null && roundSources.get(last) === source ? last : readbackParse(w, source)
   if (atoms.size === lost.size && groupEqual(w, group, read.children)) return null
-  const pending: [Node, Node][] = []
-  const pairSlot = (nodes: readonly Node[], parsed: readonly Node[]): void => {
-    for (let at = 0; at < Math.min(nodes.length, parsed.length); at++) {
-      const node = nodes[at]
-      const actual = parsed[at]
-      if (node !== undefined && actual !== undefined) pending.push([node, actual])
-    }
-  }
-  pairSlot(group, read.children)
-  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
-    const [node, actual] = pair
-    if (node.type !== actual.type) continue
-    if (atoms.has(node) && writerEqual(w, node, actual)) lost.delete(node)
-    const slots = new Map<string, readonly Node[]>()
-    forEachSlot(actual, (children, path) => { slots.set(path, children) })
-    forEachSlot(node, (children, path) => { pairSlot(children, slots.get(path) ?? []) })
-  }
+  // A later identical atom can shift to the index of a missing one. Compare the complete inline sequence.
+  forEachWrittenSlot(group, read.children, (expected, actual) => {
+    if (!groupEqual(w, expected, actual)) return
+    for (const atom of writtenAtoms(expected)) if (atoms.has(atom)) lost.delete(atom)
+  })
   return lost
 }
 
-/** Readback ignores attributes that an inline atom cannot host. Block comments have their own attribute line. */
+/** A claimed block regenerates its own slots from source. Its caption is still written separately. */
+function forEachWrittenSlot(group: readonly Node[], parsed: readonly Node[],
+  visit: (nodes: readonly Node[], actual: readonly Node[]) => void): void {
+  const pending: [Node, Node | undefined][] = group.map((node, at) => [node, parsed[at]])
+  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
+    const [node, other] = pair
+    const read = other?.type === node.type ? other : undefined
+    const caption = writtenCaption(node)
+    if (caption !== undefined) pending.push([caption, read && writtenCaption(read)])
+    if (node.type === 'block_extension') continue
+    const title = inlineTitleOf(node)
+    if (title !== undefined) visit(title, (read && inlineTitleOf(read)) ?? [])
+    const actual = read === undefined ? [] : childNodes(read)
+    if (isInlineParent(node)) visit(node.children, actual)
+    else childNodes(node).forEach((child, at) => { pending.push([child, actual[at]]) })
+  }
+}
+
+/** Only inline content emitted by the writer can lose attributes. Transformed extension slots remain opaque. */
+function* writtenAtoms(nodes: readonly Node[]): Generator<Node> {
+  const pending = [...nodes]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (NO_HOSTS.has(node.type)) yield node
+    if (node.type === 'inline_extension' && node.name.includes(QUALIFIED_SEPARATOR)) continue
+    for (const child of writtenInlines(node)) pending.push(child)
+  }
+}
+
+/** A provisional spelling may have replaced an atom before the inline emitter saw it (e.g. a snippet break). */
 export function acceptReadback(w: Writer, group: readonly Node[], mark: LossMark): void {
   rollBackLosses(w, mark)
-  // A provisional spelling may have replaced an atom before the inline emitter saw it (e.g. a snippet break).
-  const pending = [...group]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    const inline = isInlineParent(node) || node.type === 'ruby'
-    forEachSlot(node, (children, path) => {
-      for (const child of children) {
-        if ((inline || path === 'title') && NO_HOSTS.has(child.type)) loseAtomAttributes(w, child)
-        pending.push(child)
-      }
-    })
-  }
+  forEachWrittenSlot(group, group, nodes => {
+    for (const atom of writtenAtoms(nodes)) loseAtomAttributes(w, atom)
+  })
 }
 
 /** The reason the plan of a group has no decision, or null. */

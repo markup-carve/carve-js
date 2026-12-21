@@ -156,3 +156,32 @@ it('does not report attributes that the block comment writer emitted', () => {
   const source = '::: warning\n{.foo}\n%%%\nhello\n%%%\n\n\\---->\n:::\n'
   expect(format(source)).toBe(source)
 })
+
+it('does not confuse a shifted arrow with an identical missing one', () => {
+  const { tree, layout } = parseWithLayout('\\----> --->\n')
+  const paragraph = ofType(tree.children[0], 'paragraph')
+  ofType(paragraph.children[1], 'smart_punctuation').lang = 'de'
+  const result = writeWithDiagnostics(tree, { layout })
+  expect(result.source).toBe('\\----> --->\n')
+  expect(result.diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/1/lang'])
+})
+
+it.each([
+  '```demo\nx\n```\n^ \\---->\n',
+  '::: warning\n```demo\nx\n```\n\n\\---->\n:::\n',
+])('ignores regenerated slots when checking repaired captions and siblings in %j', source => {
+  const result = formatWithDiagnostics(source, {
+    extensions: [{
+      name: 'demo.fence', version: '1', matcher: { form: 'fence', name: 'demo' }, props: {},
+      slots: { note: { kind: 'inline' } },
+      transform: claim => claim.form !== 'fence' ? null : {
+        type: 'block_extension', name: 'demo.fence', version: '1', children: [], fallback: [claim.node],
+        slots: { note: [{ type: 'strong', children: [
+          { type: 'smart_punctuation', kind: 'ellipsis', source: '...', glyph: '…', lang: 'de' },
+        ] }] },
+      },
+    }],
+  })
+  expect(result.diagnostics).toEqual([])
+  expect(result.source).toBe(source)
+})
