@@ -1,4 +1,4 @@
-import { box } from './extension-reference-fixture.ts'
+import { box } from '../test/extension-reference-fixture.ts'
 import { parseTree, renderTree, renderWithDiagnostics, resolveTree } from '../src/api.ts'
 import { expect, it } from 'vitest'
 import { details, spoiler } from '../public/extensions.ts'

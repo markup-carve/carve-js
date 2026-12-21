@@ -433,8 +433,7 @@ export function cloneExpanded(root: DocumentNode | Node[], paths?: ReadonlySet<N
   for (let copy = pending.pop(); copy !== undefined; copy = pending.pop()) {
     for (const key of Object.keys(copy)) {
       const field = Array.isArray(copy) ? copy[Number(key)] : ownField(copy, key)
-      if (typeof field !== 'object' || field === null) continue
-      if (paths !== undefined && isNode(field) && !paths.has(field)) continue
+      if (typeof field !== 'object' || field === null || outsidePaths(field, paths)) continue
       if (!isExpandedContainer(field)) {
         Object.defineProperty(copy, key, { value: structuredClone(field) })
         continue
@@ -446,6 +445,10 @@ export function cloneExpanded(root: DocumentNode | Node[], paths?: ReadonlySet<N
     }
   }
   return result
+}
+
+function outsidePaths(field: object, paths: ReadonlySet<Node> | undefined): boolean {
+  return paths !== undefined && isNode(field) && !paths.has(field)
 }
 
 function copyContainer(field: ExpandedRecord | ExpandedField[]): ExpandedRecord | ExpandedField[] {
