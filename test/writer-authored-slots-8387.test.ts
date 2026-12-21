@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { format, formatWithDiagnostics, parse, parseWithLayout, treesEqual, write } from '../public/index.ts'
+import { format, formatWithDiagnostics, parse, parseWithLayout, treesEqual, write, writeWithDiagnostics } from '../public/index.ts'
+import { ofType } from './support/nodes.ts'
 
 describe('C2-W-088: restore authored inline content in source order (carve#8387)', () => {
   it.each([
@@ -73,4 +74,29 @@ it('uses a contiguous continuation cell without losing verbatim spaces in a sibl
 it('leaves later attribute spacing canonical after skipping unchanged leaves', () => {
   const source = '::: warning\n|a|\n\n\\---->\n\n' + 'ok\n\n'.repeat(32) + '``}\\`*`\\{%{*%}\n\n*foo*{.a   .b}\n:::\n'
   expect(format(source)).toBe(source.replace('|a|', '| a |').replace('.a   .b', '.a .b'))
+})
+
+it.each(['x', '\\---->'])('keeps an independent atom loss while writing body %j', body => {
+  const source = `::: warning "a ... b *foo*{.a   .b}"\n${body}\n:::\n`
+  const { tree, layout } = parseWithLayout(source)
+  const title = ofType(tree.children[0], 'admonition').title
+  ofType(title?.[1], 'smart_punctuation').lang = 'de'
+  const result = writeWithDiagnostics(tree, { layout })
+  expect(result.source).toBe(source.replace('.a   .b', '.a .b'))
+  expect(result.diagnostics.map(({ code, path }) => [code, path])).toEqual([
+    ['field-unspellable', '/children/0/title/1/lang'],
+  ])
+})
+
+it('keeps verified titles and stanza lines canonical during a later paragraph repair', () => {
+  const source = ':::: warning "*foo*{.a   .b}"\n|a|\n\n\\---->\n\n::: |\n' + '\\!\n'.repeat(33) + ':::\n\n``}\\`*`\\{%{*%}\n::::\n'
+  expect(format(source)).toBe(source.replace('.a   .b', '.a .b').replace('|a|', '| a |').replaceAll('\\!', '!'))
+})
+
+it.each(['| a |\n^ X\n', '::: |\nX\n:::\n', '{$a}: X\n'])('writes the terminal hard break without padding in %j', host => {
+  const source = host.replace('X', '\\---->\\ ')
+  const expected = host.replace('X', '\\---->\\')
+  expect(format(source)).toBe(expected)
+  expect(treesEqual(parse(expected), parse(source))).toBe(true)
+  expect(format(expected)).toBe(expected)
 })

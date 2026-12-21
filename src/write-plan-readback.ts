@@ -6,11 +6,11 @@ import { writeBlocks } from './write-block-sequence.ts'
 import { chargeReadback, readbackParse } from './write-check.ts'
 import { counterReadsBack } from './write-counter-model.ts'
 import { sourceCoreEquivalent, withCoreSources } from './write-extension-source.ts'
-import { NO_HOSTS } from './write-inline-pairing.ts'
+import { loseAtomAttributes, NO_HOSTS } from './write-inline-pairing.ts'
 import { plainParagraph } from './write-plain.ts'
 import { createPlan, notePlaces, type Plan } from './write-plan.ts'
 import { resetLines } from './write-repair-state.ts'
-import type { Writer } from './write-state.ts'
+import { type LossMark, rollBackLosses, type Writer } from './write-state.ts'
 import type { WriterRun } from './write.ts'
 
 type WriterEquality = Pick<Writer, 'abbreviations' | 'linkKeys' | 'lineFeedValues'>
@@ -65,16 +65,33 @@ function countCrEnds(lines: readonly string[]): number {
   return count
 }
 
-/** C2-I-036, C2-W-117: losses after `from` are only attributes of atoms that host none, which spell no different source. */
-function onlyAtomAttributeLosses(w: Pick<Writer, 'losses'>, from: number): boolean {
-  for (let at = from; at < w.losses.entries.length; at++) {
-    const entry = w.losses.entries[at]!
-    const node = w.losses.nodes[at]
-    const step = w.losses.steps?.get(entry)
-    if (entry.code !== 'field-unspellable' || node == null || !NO_HOSTS.has(node.type)) return false
-    if (step !== '/attrs' && step !== '/lang' && step !== '/dir') return false
-  }
+/** C2-I-036, C2-W-117: attributes on an atom without a host cannot be recovered by spelling it differently. */
+function atomAttributeLoss(w: Pick<Writer, 'losses'>, at: number): boolean {
+  const entry = w.losses.entries[at]
+  const node = w.losses.nodes[at]
+  if (entry?.code !== 'field-unspellable' || node == null || !NO_HOSTS.has(node.type)) return false
+  const step = w.losses.steps?.get(entry)
+  return step === '/attrs' || step === '/lang' || step === '/dir'
+}
+
+export function onlyAtomAttributeLosses(w: Pick<Writer, 'losses'>, from: number): boolean {
+  for (let at = from; at < w.losses.entries.length; at++) if (!atomAttributeLoss(w, at)) return false
   return true
+}
+
+/** Field losses that readback disregards do not make an otherwise correct leaf a candidate for repair. */
+export function repairableNodes(w: Writer, mark: LossMark): Set<Node | null> {
+  const nodes = w.losses.nodes.slice(mark.entries)
+  return new Set(nodes.filter((_, offset) => !atomAttributeLoss(w, mark.entries + offset)))
+}
+
+/** Readback ignores attributes that an atom cannot host. Keep their losses when clearing provisional ones. */
+export function acceptReadback(w: Writer, mark: LossMark): void {
+  const reported = w.losses.nodes.slice(mark.entries)
+  rollBackLosses(w, mark)
+  for (const node of reported) {
+    if (node !== null && NO_HOSTS.has(node.type)) loseAtomAttributes(w, node)
+  }
 }
 
 /** The reason the plan of a group has no decision, or null. */

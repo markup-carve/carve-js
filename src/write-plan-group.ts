@@ -18,11 +18,14 @@ import { leavesKindBare } from './write-kinds.ts'
 import { addAsked } from './write-layout-sidecar.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
 import {
+  acceptReadback,
   addPlanned,
   noteReason,
+  onlyAtomAttributeLosses,
   planReason,
   planWrite,
   readsBack,
+  repairableNodes,
   restoreEscapes,
   settledPlan,
 } from './write-plan-readback.ts'
@@ -284,10 +287,10 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
     }
     takeVerbatimReferences(w, run, document.children.slice(from, end), first, references, run.stats.planned > planned)
   }
-  if (w.losses.entries.length > mark.entries && (w.facts !== null || w.authored !== null)) {
+  if ((w.facts !== null || w.authored !== null) && !onlyAtomAttributeLosses(w, mark.entries)) {
     const settled = document.children.slice(from, end)
     settleLosses(w, settled, first && !w.blankFirst, mark, references.length > 0)
-    if (w.losses.entries.length > mark.entries && deferredKindRescue(w, settled, first)) rollBackLosses(w, mark)
+    if (!onlyAtomAttributeLosses(w, mark.entries) && deferredKindRescue(w, settled, first)) acceptReadback(w, mark)
   }
   dropKindRescue(w)
   if (w.losses.entries.length > mark.entries) {
@@ -299,7 +302,7 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
 /** A quoted attribute shape can swallow a text quote until that quote itself is escaped. */
 function restoreAttributeQuote(w: Writer, group: readonly Node[], first: boolean, mark: LossMark): void {
   const replaced: [TextNode, number[] | undefined][] = []
-  const lost = new Set(w.losses.nodes.slice(mark.entries))
+  const lost = repairableNodes(w, mark)
   for (const leaf of affectedLeaves(group, lost)) {
     if (leaf.type !== 'paragraph') continue
     for (let at = 0; at + 1 < leaf.children.length; at++) {
@@ -322,7 +325,7 @@ function restoreAttributeQuote(w: Writer, group: readonly Node[], first: boolean
   const lines = w.lines
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
-  if (readsBack(w, group, first)) rollBackLosses(w, mark)
+  if (readsBack(w, group, first)) acceptReadback(w, mark)
   else {
     restoreEscapes(w, replaced)
     w.lines = lines
@@ -348,17 +351,17 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     resetLines(w)
     writeBlocks(w, group, '', 0, false)
     if (readsBack(w, group, first)) {
-      rollBackLosses(w, mark)
+      acceptReadback(w, mark)
       return
     }
     w.lines = lines
   }
-  const leaves = affectedLeaves(group, new Set(w.losses.nodes.slice(mark.entries)))
+  const leaves = affectedLeaves(group, repairableNodes(w, mark))
   // An inline slot with no usable source, such as a final lone CR, cannot be recovered by replacing siblings.
   if (!leaves.some((leaf) => isAuthoredBlock(leaf) || authoredContent(w, leaf) !== null)) return
   // C2-W-088, CC-3478 to CC-3482: only a leaf block takes precedence over a successful kind rescue.
   if (!leaves.some(isAuthoredBlock) && deferredKindRescue(w, group, first)) {
-    rollBackLosses(w, mark)
+    acceptReadback(w, mark)
     return
   }
   // The other blocks keep the spelling of the procedure, whose references are written from the tree.
@@ -367,11 +370,12 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     // First the blocks that did not read back; only where no state of those reads back, the other leaf blocks.
     w.trialSpellings = new Map()
     const failing = new Set(leaves)
-    const rest = affectedLeaves(group, null).filter((leaf) => !failing.has(leaf))
+    // Already verified inline slots outside the leaf blocks of C2-W-088 keep their canonical spelling.
+    const rest = affectedLeaves(group, null).filter((leaf) => isAuthoredBlock(leaf) && !failing.has(leaf))
     const tested = { last: null as readonly string[] | null }
     if (authoredReadsBack(w, group, first, leaves, tested, true) || authoredReadsBack(w, group, first, rest, tested, false) ||
       authoredGroupReadsBack(w, group, first)) {
-      rollBackLosses(w, mark)
+      acceptReadback(w, mark)
       return
     }
     w.lines = lines
@@ -512,7 +516,7 @@ function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null
     if (end < 0) {
       // A hard break at the end of the content spells only its backslash (C2-W-079).
       if (node.pos.endOffset !== to) return null
-      text += `${withoutPrefixes(decode(at, node.pos.startOffset), prefix, quotes)}${spelled}`
+      text += `${withoutPrefixes(decode(at, node.pos.startOffset), prefix, quotes)}${spelled.replace(/[ \t]+$/u, '')}`
       at = to
       continue
     }
