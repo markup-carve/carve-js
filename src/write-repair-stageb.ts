@@ -35,6 +35,8 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
   const lossStart = w.losses.entries.length
   try {
   dropLinkFallback(w)
+  // Identify labels that are already protected by an open note before writing the bare candidate.
+  earlyTextNoteClosers(group, w)
   w.linkFallback = false
   resetLines(w)
   writeBlocks(w, group, '', 0, false)

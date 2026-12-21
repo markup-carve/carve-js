@@ -675,7 +675,7 @@ export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: rea
 function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][],
   pair: (node: Node) => boolean): void {
   if (child.type === 'text') { scanTextNote(child, scan); return }
-  if (child.type === 'link' && pair(child) && scan.closers.length > 0) {
+  if (child.type === 'link' && pair(child) && (scan.closers.length > 0 || (scan.depth > 0 && caretText(child)))) {
     pushAll(found, scan.closers)
     if (child.refForm !== 'collapsed' && child.refForm !== 'shortcut' && bareAuthoredCaret(w, child)) w?.caseEightLinks.add(child)
   } else if (child.type === 'strong' || child.type === 'emphasis' || child.type === 'span') {
