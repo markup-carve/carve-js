@@ -143,6 +143,10 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
   repairBracketContent(bare, group)
   repairNestedClosers(bare, group)
   escapeCommentText(bare, group)
+  if (caseEight.length) {
+    const labels = collapsedReferenceTexts(group)
+    bare.escapes = bare.escapes.filter(([node, at]) => at !== 0 || node.value !== NOTE_PREFIX || !labels.has(node))
+  }
   const repairs = bare.escapes.filter((escape) => !bare.constructs.has(escape))
   repairs.push(...caseEight)
   const splitNotes = splitTextNoteOpeners(group)
@@ -254,6 +258,17 @@ function repairFallbackPartners(w: Writer, group: readonly Node[], reported: rea
   addEscapes(w, exposed.escapes)
 }
 
+// A verification parse reports fresh tuples for the same opener. Its
+// earlier case-eight choice still applies at the same text offset.
+function fallbackOpeners(choices: StageBChoices, verified: Check): [TextNode, number][] {
+  const moved = new Map<TextNode, Set<number>>()
+  for (const [node, at] of choices.moved) {
+    if (!moved.has(node)) moved.set(node, new Set())
+    moved.get(node)?.add(at)
+  }
+  return [...choices.reported, ...verified.constructs].filter(([node, at]) => !moved.get(node)?.has(at))
+}
+
 /** Keep only reported openers when the complete candidate did not read back. */
 function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
   first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number,
@@ -264,7 +279,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
   const bulk = saveGroup(w, end)
   restoreGroup(w, original)
   dropCaseEightCaret(w)
-  const reported = [...choices.reported, ...verified.constructs].filter((escape) => !choices.moved.has(escape))
+  const reported = fallbackOpeners(choices, verified)
   const labelTexts = collapsedReferenceTexts(group)
   const verifiedRepairs = verified.escapes.filter((escape) => !verified.constructs.has(escape) && !labelTexts.has(escape[0]))
   addEscapes(w, [...reported, ...choices.repairs, ...verifiedRepairs].filter(([text, at]) =>

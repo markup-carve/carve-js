@@ -145,11 +145,17 @@ function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque'], 
   contexts?: TextContexts): TextNode[] {
   const leaves: TextNode[] = []
   let cell = false
+  let adjacent = false
+  function collectText(node: TextNode): void {
+    if (cell) contexts?.cells.add(node)
+    if (adjacent) contexts?.adjacent.add(node)
+    leaves.push(node)
+    adjacent = true
+  }
   function collect(node: Node): void {
     const parentCell = cell
     if (node.type === 'table_cell') cell = true
-    if (cell && node.type === 'text') contexts?.cells.add(node)
-    if (node.type === 'text') leaves.push(node)
+    if (node.type === 'text') collectText(node)
     else if (opaque.has(node)) {
       opaque.get(node)?.title?.forEach(collect)
       const caption = writtenCaption(node)
@@ -159,12 +165,13 @@ function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque'], 
     else forEachSlot(node, (children, step) => {
       if (step === 'longDescription') return
       const title = step === 'title' && node.type === 'code_block' ? titles?.get(node) : undefined
-      let adjacent = false
+      if (node.type !== 'small_caps') adjacent = false
       for (const child of title ?? children) {
-        if (adjacent && child.type === 'text') contexts?.adjacent.add(child)
-        adjacent = child.type === 'text'
+        const boundary = child.type !== 'small_caps' && child.type !== 'text'
+        if (boundary) adjacent = false
         if (step === 'title' && node.type === 'code_block' && child.type === 'text') contexts?.titles.add(child)
         collect(child)
+        if (boundary) adjacent = false
       }
     }, SOURCE_ORDER)
     cell = parentCell

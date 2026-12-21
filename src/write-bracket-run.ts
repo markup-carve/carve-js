@@ -72,6 +72,7 @@ export class BracketRun {
     // A host repair detaches the attribute. Its quoted backslashes now
     // represent literal text and its bracket partners have to be recomputed.
     if (/[\]}]\{[^{}]*\\[\[\]]/.test(original)) return raw
+    if (/\]\([^()]*\)\{[^{}]*\\[\[\]]/.test(original)) return raw
     const prior = maskQuotedBrackets(original)
     let cursor = 0
     const labels = raw.replace(/\[\^(?=[ \t\n]*\])/g, (label: string, start: number) => {
