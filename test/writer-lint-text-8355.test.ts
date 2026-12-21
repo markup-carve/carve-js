@@ -592,3 +592,21 @@ it.each([
     expect(checkWriter(input)).toBeNull()
   }
 })
+
+it.each([
+  'x\n{_=<i>_x_}',
+  '> x\n> {_=<i>_x_}',
+  '- x\n  {_=<i>_x_}',
+  'x\n{_=<i>_x_}\n<b>',
+  'x\n{_=<i>_x}\nz_}',
+])('checks intermediate readback before a brace escape can undo a span in %j', input => {
+  expect(format(input)).toBe(input + '\n')
+  expect(write(parse(input), { check: false })).toBe(input + '\n')
+  expect(checkWriter(input)).toBeNull()
+})
+
+it('still escapes the invalidated attribute when there is no braced closer', () => {
+  const input = 'x\n{_=<i>foo}'
+  expect(format(input)).toBe('x\n\\{_=\\<i>foo}\n')
+  expect(checkWriter(input)).toBeNull()
+})
