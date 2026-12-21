@@ -73,7 +73,7 @@ export function authoredRange(leaf: Node, nodes: readonly Node[]): [number, numb
 /** A backslash before a closing quote or bracket needs a separator. At a line end it stands alone. */
 export function terminalBreak(leaf: Node, spelled: string): string {
   const closed = leaf.type === 'leaf_extension' || inlineTitleOf(leaf) !== undefined
-  return spelled.replace(/[ \t]+$/u, closed ? ' ' : '')
+  return spelled.replace(/[ \t]+$/u, '') + (closed ? ' ' : '')
 }
 
 /**

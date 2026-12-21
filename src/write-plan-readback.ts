@@ -1,6 +1,6 @@
 // Compare planned source with readback and retain authored choices.
 import { treesEqual } from './ast-json.ts'
-import { type DocumentNode, forEachSlot, isRecord, type Node, type TextNode } from './ast.ts'
+import { type DocumentNode, forEachSlot, isInlineParent, isRecord, type Node, type TextNode } from './ast.ts'
 import { withSpelledValues } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { chargeReadback, readbackParse } from './write-check.ts'
@@ -74,28 +74,52 @@ function atomAttributeLoss(w: Pick<Writer, 'losses'>, at: number): boolean {
   return step === '/attrs' || step === '/lang' || step === '/dir'
 }
 
-export function onlyAtomAttributeLosses(w: Pick<Writer, 'losses'>, from: number): boolean {
+function onlyAtomAttributeLosses(w: Pick<Writer, 'losses'>, from: number): boolean {
   for (let at = from; at < w.losses.entries.length; at++) if (!atomAttributeLoss(w, at)) return false
   return true
 }
 
-/** Field losses that readback disregards do not make an otherwise correct leaf a candidate for repair. */
-export function repairableNodes(w: Writer, mark: LossMark): Set<Node | null> {
+/** A warning can mask a structural mismatch on the same node. Ignore it only at a matching readback position. */
+export function repairableNodes(w: Writer, group: readonly Node[], first: boolean, mark: LossMark): Set<Node | null> | null {
   const nodes = w.losses.nodes.slice(mark.entries)
-  return new Set(nodes.filter((_, offset) => !atomAttributeLoss(w, mark.entries + offset)))
+  const lost = new Set(nodes)
+  const atoms = new Set(nodes.filter((_, offset) => atomAttributeLoss(w, mark.entries + offset)))
+  if (atoms.size === 0) return lost
+  const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
+  const last = w.parsed
+  const read = last !== null && roundSources.get(last) === source ? last : readbackParse(w, source)
+  if (atoms.size === lost.size && groupEqual(w, group, read.children)) return null
+  const pending: [Node, Node][] = []
+  const pairSlot = (nodes: readonly Node[], parsed: readonly Node[]): void => {
+    for (let at = 0; at < Math.min(nodes.length, parsed.length); at++) {
+      const node = nodes[at]
+      const actual = parsed[at]
+      if (node !== undefined && actual !== undefined) pending.push([node, actual])
+    }
+  }
+  pairSlot(group, read.children)
+  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
+    const [node, actual] = pair
+    if (node.type !== actual.type) continue
+    if (atoms.has(node) && writerEqual(w, node, actual)) lost.delete(node)
+    const slots = new Map<string, readonly Node[]>()
+    forEachSlot(actual, (children, path) => { slots.set(path, children) })
+    forEachSlot(node, (children, path) => { pairSlot(children, slots.get(path) ?? []) })
+  }
+  return lost
 }
 
-/** Readback ignores attributes that an atom cannot host. Keep their losses when clearing provisional ones. */
+/** Readback ignores attributes that an inline atom cannot host. Block comments have their own attribute line. */
 export function acceptReadback(w: Writer, group: readonly Node[], mark: LossMark): void {
   rollBackLosses(w, mark)
   // A provisional spelling may have replaced an atom before the inline emitter saw it (e.g. a snippet break).
-  const pending = [...group].reverse()
+  const pending = [...group]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (NO_HOSTS.has(node.type)) loseAtomAttributes(w, node)
-    forEachSlot(node, children => {
-      for (let at = children.length - 1; at >= 0; at--) {
-        const child = children[at]
-        if (child !== undefined) pending.push(child)
+    const inline = isInlineParent(node) || node.type === 'ruby'
+    forEachSlot(node, (children, path) => {
+      for (const child of children) {
+        if ((inline || path === 'title') && NO_HOSTS.has(child.type)) loseAtomAttributes(w, child)
+        pending.push(child)
       }
     })
   }

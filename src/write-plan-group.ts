@@ -21,7 +21,6 @@ import {
   acceptReadback,
   addPlanned,
   noteReason,
-  onlyAtomAttributeLosses,
   planReason,
   planWrite,
   readsBack,
@@ -289,8 +288,8 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
   }
   if (w.losses.entries.length > mark.entries && (w.facts !== null || w.authored !== null)) {
     const settled = document.children.slice(from, end)
-    settleLosses(w, settled, first && !w.blankFirst, mark, references.length > 0)
-    if (!onlyAtomAttributeLosses(w, mark.entries) && deferredKindRescue(w, settled, first)) acceptReadback(w, settled, mark)
+    const verified = settleLosses(w, settled, first && !w.blankFirst, mark, references.length > 0)
+    if (!verified && deferredKindRescue(w, settled, first)) acceptReadback(w, settled, mark)
   }
   dropKindRescue(w)
   if (w.losses.entries.length > mark.entries) {
@@ -302,7 +301,7 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
 /** A quoted attribute shape can swallow a text quote until that quote itself is escaped. */
 function restoreAttributeQuote(w: Writer, group: readonly Node[], first: boolean, mark: LossMark): void {
   const replaced: [TextNode, number[] | undefined][] = []
-  const lost = repairableNodes(w, mark)
+  const lost = new Set(w.losses.nodes.slice(mark.entries))
   for (const leaf of affectedLeaves(group, lost)) {
     if (leaf.type !== 'paragraph') continue
     for (let at = 0; at + 1 < leaf.children.length; at++) {
@@ -344,26 +343,27 @@ function attributeQuoteText(children: ParagraphNode['children'], at: number): Te
  * reference text where it then reads back, and otherwise with the authored source of its affected leaf blocks, the
  * first in document order with which it reads back. The rounds do not run again.
  */
-function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: LossMark, references: boolean): void {
+function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: LossMark, references: boolean): boolean {
   const lines = w.lines
-  if (onlyAtomAttributeLosses(w, mark.entries) && readsBack(w, group, first)) return
   if (references) {
     w.treeReferences.clear()
     resetLines(w)
     writeBlocks(w, group, '', 0, false)
     if (readsBack(w, group, first)) {
       acceptReadback(w, group, mark)
-      return
+      return true
     }
     w.lines = lines
   }
-  const leaves = recoveryLeaves(w, group, mark)
+  const lost = repairableNodes(w, group, first, mark)
+  if (lost === null) return true
+  const leaves = affectedLeaves(group, lost)
   // An inline slot with no usable source, such as a final lone CR, cannot be recovered by replacing siblings.
-  if (!leaves.some((leaf) => isAuthoredBlock(leaf) || authoredContent(w, leaf) !== null)) return
+  if (!leaves.some((leaf) => isAuthoredBlock(leaf) || authoredContent(w, leaf) !== null)) return false
   // C2-W-088, CC-3478 to CC-3482: only a leaf block takes precedence over a successful kind rescue.
   if (!leaves.some(isAuthoredBlock) && deferredKindRescue(w, group, first)) {
     acceptReadback(w, group, mark)
-    return
+    return true
   }
   // The other blocks keep the spelling of the procedure, whose references are written from the tree.
   for (const node of verbatimReferences(w, group)) w.treeReferences.add(node)
@@ -377,25 +377,15 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     if (authoredReadsBack(w, group, first, leaves, tested, true) || authoredReadsBack(w, group, first, rest, tested, false) ||
       authoredGroupReadsBack(w, group, first)) {
       acceptReadback(w, group, mark)
-      return
+      return true
     }
     w.lines = lines
+    return false
   } finally {
     w.trialSpellings = null
     w.authoredLeaves.clear()
     w.treeReferences.clear()
   }
-}
-
-/** One diagnostic per node means an attribute loss can mask a structural mismatch on the same atom. */
-function recoveryLeaves(w: Writer, group: readonly Node[], mark: LossMark): Node[] {
-  const reported = new Set(w.losses.nodes.slice(mark.entries))
-  const structural = repairableNodes(w, mark)
-  const leaves = affectedLeaves(group, structural)
-  if (structural.size === reported.size) return leaves
-  const tried = new Set(leaves)
-  for (const leaf of affectedLeaves(group, reported)) if (!tried.has(leaf)) leaves.push(leaf)
-  return leaves
 }
 
 function isAuthoredBlock(leaf: Node): boolean {

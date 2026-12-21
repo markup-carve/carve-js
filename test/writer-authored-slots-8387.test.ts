@@ -126,3 +126,33 @@ it('reports attributes on an original break after repairing its provisional spac
   expect(result.source).toBe('{$a}: abc\\\n')
   expect(result.diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/1/lang'])
 })
+
+it.each(['::: warning "X"\nx\n:::\n', '::a[X]\n'])('inserts a separator when the range excludes a tab in %j', host => {
+  expect(format(host.replace('X', 'x\\\t'))).toBe(host.replace('X', 'x\\ '))
+})
+
+it('tries kind rescue for edited text when an independent warning remains', () => {
+  const { tree, layout } = parseWithLayout('... old\n')
+  const paragraph = ofType(tree.children[0], 'paragraph')
+  ofType(paragraph.children[0], 'smart_punctuation').lang = 'de'
+  ofType(paragraph.children[1], 'text').value = ' ^[[^+-]'
+  const result = writeWithDiagnostics(tree, { layout })
+  expect(result.source).toBe('... ^\\[\\[^\\+-]\n')
+  expect(result.diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0/lang'])
+})
+
+it('leaves a matching edited title intact when a body atom also has an attribute loss', () => {
+  const { tree, layout } = parseWithLayout('::: warning "a ... b"\n\\---->\n:::\n')
+  const host = ofType(tree.children[0], 'admonition')
+  ofType(host.title?.[0], 'text').value = 'changed '
+  ofType(host.title?.[1], 'smart_punctuation').lang = 'de'
+  ofType(ofType(host.children[0], 'paragraph').children[1], 'smart_punctuation').lang = 'de'
+  const result = writeWithDiagnostics(tree, { layout })
+  expect(result.source).toBe('::: warning "changed ... b"\n\\---->\n:::\n')
+  expect(result.diagnostics.map(({ path }) => path)).toEqual(['/children/0/title/1/lang', '/children/0/children/0/children/1/lang'])
+})
+
+it('does not report attributes that the block comment writer emitted', () => {
+  const source = '::: warning\n{.foo}\n%%%\nhello\n%%%\n\n\\---->\n:::\n'
+  expect(format(source)).toBe(source)
+})
