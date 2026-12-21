@@ -14,7 +14,7 @@ import { addFinding, type Diagnostic, type Findings, locateFindings } from './di
 import {
   expandSnippets, markDefinitions, holdsSnippetNode, holdsSnippetUse, refuseTransformSnippets,
 } from './snippet-expand.ts'
-import { carrySnippetBudget, carrySnippetMarks, copyForExpansion, DEEP_VIEWS } from './snippet-marks.ts'
+import { carrySnippetBudget, copyForExpansion, DEEP_VIEWS } from './snippet-marks.ts'
 import { CarveError } from './error.ts'
 import { type DocumentTransform, type NamedDocumentTransform } from './extensions/types.ts'
 export type { DocumentTransform, NamedDocumentTransform } from './extensions/types.ts'
@@ -26,7 +26,7 @@ import { escapeText } from './html-attributes.ts'
 import { admitsType, applyProfile, liveResolution } from './profile.ts'
 import { checkLength, NO_PROFILE, plainParagraph, profileRule } from './render-input.ts'
 export { CarveInputError, checkLength } from './render-input.ts'
-import { transformView, withFallbacks } from './resolve-extension.ts'
+import { carryTransformMarks, transformView, withFallbacks } from './resolve-extension.ts'
 import { type Resolution, resolve, xrefDisplayText } from './resolve.ts'
 import { applyExtensions, declareExtensions, holdsClaimable } from './extensions/claims.ts'
 import { base64, mapPositions, type SourceText, sourceText } from './byte-source.ts'
@@ -550,7 +550,7 @@ function runTransform(entry: DocumentTransform, view: DocumentNode, rootOwners?:
   if (rootRefs !== undefined) for (const [index, node] of input.children.entries()) {
     rememberRootNodes(node, rootOwners?.[index] ?? index, rootRefs, view.extensions)
   }
-  carrySnippetMarks(view, input)
+  carryTransformMarks(view, input)
   const next = entry.transform(input)
   if (next !== input) carrySnippetBudget(input, next)
   return { next, ...(rootRefs === undefined ? {} : { nextOwners: transformedOwners(view, next, rootOwners!, rootRefs) }) }

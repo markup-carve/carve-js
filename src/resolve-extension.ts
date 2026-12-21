@@ -284,10 +284,40 @@ export function includeParents(walk: Walk): Map<IncludeNode, IncludePlace> {
 export function transformView(document: DocumentNode): DocumentNode {
   if (READ_ONLY.size === 0) return document
   const copy = cloneExpanded(document)
-  carryNodeMarks(document, copy, (from, to) => applyDestinations(from, to, false))
-  carrySnippetMarks(document, copy)
+  carryTransformMarks(document, copy, true)
   if (DEEP_VIEWS.has(document)) DEEP_VIEWS.add(copy)
   return copy
+}
+
+// Each transform owns a new tree. Reconnect a fallback only to an active copy
+// in that same tree, even when the fallback was visited first.
+const PROFILE_ORIGIN = new WeakMap<Node, Node>()
+
+export function profileOrigin(node: Node): Node {
+  return PROFILE_ORIGIN.get(node) ?? COUNTERPART.get(node) ?? node
+}
+
+export function carryTransformMarks(view: DocumentNode, copy: DocumentNode, project = false): void {
+  if (!project && view.extensions === undefined) return carrySnippetMarks(view, copy)
+  const copies = new Map<Node, Node>()
+  const pairs: [Node, Node][] = []
+  carrySnippetMarks(view, copy, (from, to) => {
+    if (project) applyDestinations(from, to, false)
+    from.forEach((node, at) => {
+      const target = to[at]
+      if (!target || target.type !== node.type) return
+      if ((node.type === 'block_extension' || node.type === 'inline_extension') && SHARED_BODY.has(node) &&
+        (target.type === 'block_extension' || target.type === 'inline_extension')) SHARED_BODY.add(target)
+      const active = COUNTERPART.get(node)
+      if (active) pairs.push([target, active])
+      if (!copies.has(node)) copies.set(node, target)
+      PROFILE_ORIGIN.set(target, profileOrigin(node))
+    })
+  })
+  for (const [fallback, active] of pairs) {
+    const target = copies.get(active)
+    if (target) COUNTERPART.set(fallback, target)
+  }
 }
 
 /** A block image can acquire its paragraph attributes on a fresh object. */

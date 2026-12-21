@@ -1,7 +1,7 @@
 // The profiles of C2-H-129 and C2-H-163: a node outside the profile is written in its degraded form
 // (C2-H-165). The profile is a render option and changes no tree (C2-H-121): the render applies it to the
 // resolved tree, writes it, and puts every list back, so resolution has seen the whole tree.
-import { renderDestination } from './resolve-extension.ts'
+import { profileOrigin, renderDestination } from './resolve-extension.ts'
 import { pushReversed } from './arrays.ts'
 import {
   type Block, type BlockQuoteNode, type CaptionNode, captionOf, DEFINITION_TYPES, type DocumentNode, type ExtensionDeclaration,
@@ -20,6 +20,7 @@ import { type Note, type Resolution } from './resolve.ts'
 import { append } from './append.ts'
 
 interface Filter {
+  reported?: Set<Node>
   pending: (() => void)[]
   declarations: readonly ExtensionDeclaration[]
   name: string
@@ -322,6 +323,13 @@ function degradationMessage(filter: Filter, node: Node, block: boolean): string 
 }
 
 function reportDegraded(filter: Filter, node: Node, block: boolean): void {
+  // C2-H-165: both lists need filtering, but a shared body owns a single loss.
+  if (filter.declarations.length) {
+    const origin = profileOrigin(node)
+    filter.reported ??= new Set()
+    if (filter.reported.has(origin)) return
+    filter.reported.add(origin)
+  }
   const message = degradationMessage(filter, node, block)
   addFinding(filter.findings, node, { code: 'profile-construct-degraded', severity: 'warning', channel: 'render-loss', message })
 }

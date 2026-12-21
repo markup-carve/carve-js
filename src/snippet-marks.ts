@@ -68,13 +68,14 @@ function carryNode(from: Node, to: Node, includes: Map<IncludeNode, IncludeNode>
  * Carries the side tables of an expanded view onto `copy`, a clone of it of the same shape, so the nodes a document
  * transform keeps still carry their snippet carriers and note marks (C2-H-215).
  */
-export function carrySnippetMarks(view: DocumentNode, copy: DocumentNode): void {
+export function carrySnippetMarks(view: DocumentNode, copy: DocumentNode,
+  copyList?: (from: readonly Node[], to: readonly Node[]) => void): void {
   const budget = SNIPPET_BUDGETS.get(view)
-  if (budget === undefined && !MARKED_VIEWS.has(view)) return
+  if (budget === undefined && !MARKED_VIEWS.has(view) && !copyList) return
   if (budget !== undefined) SNIPPET_BUDGETS.set(copy, budget)
   if (MARKED_VIEWS.has(view)) MARKED_VIEWS.add(copy)
   // The origin of a copy is an include of the view; in the clone it is that include's clone.
-  remapOrigins(copy, carryNodeMarks(view, copy))
+  remapOrigins(copy, carryNodeMarks(view, copy, copyList))
 }
 
 /** A caption fallback stays in the same document, so its include scopes need no remapping. */
