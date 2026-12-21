@@ -225,8 +225,18 @@ class TextRequests {
   }
 }
 
-function bracedBoundary(source: string, at: number): boolean {
-  return source[at] === '{' || source[at - 1] === '{' || source[at + 1] === '}'
+function spanBoundary(source: string, at: number): boolean {
+  return source[at] === '*' || source[at] === '/' || source[at] === '{' || source[at - 1] === '{' || source[at + 1] === '}'
+}
+
+// A joined cell or a reference key can have pair requests from the supplied
+// tree. Drop those before they affect the schedule for positioned text.
+function excludeUnwritable(asked: Asked, written: readonly number[], supplied: Generator<[TextNode, number]>): void {
+  for (const at of written) {
+    const next = supplied.next()
+    if (next.done) return
+    if (at < 0) asked.delete(next.value[0])
+  }
 }
 
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
@@ -235,6 +245,7 @@ export function askForText(source: string, tree: DocumentNode, group: readonly N
   const extensions = new ExtensionSources()
   if (source.includes(':') || source.includes('```')) extensions.visit(group, tree.children)
   const written = [...writtenMarks(tree, source, chars, extensions.opaque)]
+  if (asked.size > 0 && written.includes(-1)) excludeUnwritable(asked, written, textMarks(group, extensions.opaque))
   const starts = new WriterFindings(source, lines, chars, new Set(written)).collect(tree, scheduledPairs(asked, source))
   const requests = new TextRequests(asked)
   if (starts.size === 0) return requests
@@ -247,7 +258,7 @@ export function askForText(source: string, tree: DocumentNode, group: readonly N
     if (node.value[offset] !== source[at]) break
     const round = starts.get(at)
     if (round === undefined || round > limit) continue
-    requests.add(node, offset, round, bracedBoundary(source, at))
+    requests.add(node, offset, round, spanBoundary(source, at))
   }
   return requests
 }

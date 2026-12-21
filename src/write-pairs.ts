@@ -4,7 +4,7 @@ import { ANGLE_CLOSE, ANGLE_OPEN, CLOSE_BRACE, ESCAPE_MARK, IMAGE_PREFIX, MARK, 
 import { forEachSlot, INLINE_PARENTS, titleOf, type Inline, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { quoted } from './write-attributes.ts'
 import { isEdgeSpaceAt, nextPair, pairEnd } from './pair-marks.ts'
-import { isAsciiPunctuation } from './unicode.ts'
+import { doubles } from './write-inline-text.ts'
 import { braceBlock } from './write-attributes.ts'
 
 const PAIR_RULES = [
@@ -143,16 +143,13 @@ function escapedAt(escapes: ReadonlyMap<TextNode, readonly number[]>, node: Text
   return offsets !== undefined && offsets[firstAtOrAbove(offsets, at)] === at
 }
 
-/** C2-W-097: a backslash before punctuation, a space or the end of the line is written as two. */
-function doubled(value: string, at: number): boolean {
-  const next = value.charCodeAt(at + 1)
-  return Number.isNaN(next) || next === 32 || next === 10 || isAsciiPunctuation(next)
-}
-
-/** The doubled backslashes of `value` (C2-W-097), ascending. */
+/** The doubled backslashes of the written run, including its line boundary. */
 function doubledBackslashes(value: string): number[] {
   const out: number[] = []
-  for (let at = value.indexOf(ESCAPE_MARK); at >= 0; at = value.indexOf(ESCAPE_MARK, at + 1)) if (doubled(value, at)) out.push(at)
+  const cursor = { at: 0, brace: false, quote: 0 }
+  for (let at = value.indexOf(ESCAPE_MARK); at >= 0; at = value.indexOf(ESCAPE_MARK, at + 1)) {
+    if (at + 1 === value.length || value[at + 1] === '\n' || doubles(value, at, cursor)) out.push(at)
+  }
   return out
 }
 

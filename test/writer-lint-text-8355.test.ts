@@ -640,3 +640,27 @@ it('allows simultaneous underline and tag escapes when their round reads back', 
   expect(format(input)).toBe('\\_a {\\_=\\<a>\\_} \\_x_\n')
   expect(checkWriter(input)).toBeNull()
 })
+
+it.each(['*', '/'])('does not hide a new bare %s span with a later opener escape', mark => {
+  const input = `x {k=${mark}a<i>} (${mark}_ [x](a) ${mark}x`
+  expect(format(input)).toBe(input + '\n')
+  expect(write(parse(input))).toBe(input + '\n')
+  expect(checkWriter(input)).toBeNull()
+})
+
+it.each(['_', '~', '=', '**', '~~'])('uses quoted backslashes when scheduling a %s pair beside a tag', mark => {
+  const input = `<b> {k="\\${mark}a${mark}"}`
+  const expected = '\\' + input + '\n'
+  expect(format(input)).toBe(expected)
+  expect(write(parse(input))).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(checkWriter(input)).toBeNull()
+})
+
+it.each(['_', '~', '='])('skips an unpositioned %s pair in a joined cell before a tag', mark => {
+  const input = `| {k="${mark}x${mark}"} |\n+ b |\n| <i> |`
+  const expected = input.replace('<i>', '\\<i>') + '\n'
+  expect(format(input)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(checkWriter(input)).toBeNull()
+})
