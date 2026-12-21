@@ -1,4 +1,4 @@
-import type { TextNode } from './ast.ts'
+import type { Node, TextNode } from './ast.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
 import { BRACKET_OPEN_CODE, isBracketCode } from './write-tables.ts'
 
@@ -42,4 +42,33 @@ export class BracketRun {
     if (!node.value.includes('{')) return node.value
     return node.value.replaceAll('{', (brace: string, at: number) => this.bare(node, at) ? brace : ' ')
   }
+}
+
+/** Preserve text offsets when an intact attribute crosses a text boundary. */
+export function noteFragments(nodes: readonly Node[], escapes?: ReadonlyMap<TextNode, readonly number[]>): Map<TextNode, string> {
+  const values = new Map<TextNode, string>()
+  let run: TextNode[] = []
+  function flush(): void {
+    if (run.length === 0) return
+    const masked = maskQuotedBrackets(run.map(node => noteFragment(node, escapes?.get(node))).join(''))
+    let at = 0
+    for (const node of run) {
+      values.set(node, masked.slice(at, at + node.value.length))
+      at += node.value.length
+    }
+    run = []
+  }
+  for (const node of nodes) {
+    if (node.type === 'text') run.push(node)
+    else flush()
+  }
+  flush()
+  return values
+}
+
+function noteFragment(node: TextNode, offsets?: readonly number[]): string {
+  if (!offsets?.length) return node.value
+  const value = node.value.split('')
+  for (const at of offsets) if (value[at] === '^' || value[at] === '[' || value[at] === '{') value[at] = ' '
+  return value.join('')
 }

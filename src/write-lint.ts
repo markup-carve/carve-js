@@ -416,8 +416,28 @@ function matchUnpositioned(asked: Asked, written: readonly number[], supplied: G
   return unpositioned
 }
 
+/** A flattened leaf may supply delimiters that became markup. Skip their source positions. */
+function* settledMarks(source: string, written: readonly number[], supplied: Generator<[TextNode, number]>,
+  settled: boolean): Generator<[TextNode, number]> {
+  if (!settled || written.some(at => at < 0)) { yield* supplied; return }
+  let cursor = 0
+  for (const at of written) {
+    for (let next = supplied.next(); !next.done; next = supplied.next()) {
+      const [node, offset] = next.value
+      const position = source.indexOf(node.value[offset]!, cursor)
+      if (position === -1) return
+      cursor = position + 1
+      if (position < at) continue
+      if (position > at) return
+      yield next.value
+      break
+    }
+  }
+}
+
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
-export function askForText(w: Writer, source: string, tree: DocumentNode, group: readonly Node[], asked: Asked, limit: number) {
+export function askForText(w: Writer, source: string, tree: DocumentNode, group: readonly Node[], asked: Asked,
+  limit: number, settled: boolean) {
   const { chars, lines } = sourceLines(source)
   const extensions = new ExtensionSources()
   if (source.includes(':') || source.includes('```')) extensions.visit(group, tree.children)
@@ -433,7 +453,8 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
   if (batch) requests.includeLaterRounds()
   if (starts.size === 0) return requests
   const boundaries = new SpanBoundaries(source, starts, runs)
-  const supplied = textMarks(group, extensions.opaque)
+  const marks = textMarks(group, extensions.opaque)
+  const supplied = settledMarks(source, written, marks, settled)
   for (const at of written) {
     const next = supplied.next()
     if (next.done) break

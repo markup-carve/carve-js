@@ -102,3 +102,27 @@ it('uses the preceding emitted brace when an empty pair vanishes', () => {
 it('keeps the nested caret decision independent of a following link', () => {
   for (const tail of ['', ' [\\^]()']) expect(format('^[*[\\^]()*' + tail)).toBe('^[*[^]()*' + tail + '\n')
 })
+
+it('preserves flattened line starts and skips marks that became markup', () => {
+  for (const value of ['^ text **x**', '*a* **b** <i>']) {
+    const doc = paragraph([{ type: 'small_caps', children: [{ type: 'text', value }] }])
+    const result = writeWithDiagnostics(doc)
+    expect(format(result.source)).toBe(result.source)
+  }
+})
+
+it('scans note openers in emitted text runs', () => {
+  const doc = paragraph([{ type: 'text', value: '{k="' }, { type: 'text', value: '^["}' },
+    { type: 'code', value: 'c' }, { type: 'link', href: 'u', children: [{ type: 'text', value: '^' }] }])
+  expect(writeWithDiagnostics(doc).diagnostics).toEqual([])
+  for (const source of ['^[*a [^]() b*', '^*[a* [\\^]()', '*{k=^[}* [\\^]()']) {
+    expect(format(source)).toBe(source + '\n')
+  }
+})
+
+it('uses the following text leaf for the opening mark boundary', () => {
+  const doc = paragraph([{ type: 'strong', children: [
+    { type: 'code', value: 'c' }, { type: 'text', value: '*' }, { type: 'text', value: 'x' },
+  ] }])
+  expect(writeWithDiagnostics(doc).source).toBe('{*`c`*x*}\n')
+})

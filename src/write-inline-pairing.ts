@@ -6,6 +6,7 @@ import {
   type InlineParent,
   type Node
 } from './ast.ts'
+import { braceBlock } from './write-attributes.ts'
 import { omittedPair } from './write-pairs.ts'
 import { isBoundarySpace, isJoining, isWordCharacter } from './unicode.ts'
 import type { InlineWriter } from './write-inline.ts'
@@ -98,19 +99,29 @@ function bracedCloserInText(value: string, mark: number, char: string): boolean 
 
 /** The closer of a preceding atom or span supplies the left boundary of the next text delimiter. */
 function splitOpeningMark(nodes: readonly Node[], index: number, value: string, mark: number): boolean {
-  if (value.charCodeAt(0) !== mark || value.length < 2 || value.charCodeAt(1) === mark) return false
+  if (value.charCodeAt(0) !== mark) return false
+  const next = value.codePointAt(1) ?? followingPoint(nodes, index + 1)
+  if (next === undefined || next === mark) return false
   const before = boundaryNode(nodes, index)
   if (before === undefined || before.type === 'mention' || before.type === 'tag' || before.type === 'abbreviation') return false
   const previous = before.type === 'text' ? codeBefore(before.value, before.value.length) : CLOSE_BRACE.charCodeAt(0)
-  const next = value.codePointAt(1) ?? -1
   return previous !== mark && previous !== BRACE_OPEN && !isJoining(next) && canOpenBare(previous, next)
+}
+
+function followingPoint(nodes: readonly Node[], start: number): number | undefined {
+  for (let at = start; at < nodes.length; at++) {
+    const node = nodes[at]!
+    if (node.type !== 'text') break
+    if (node.value !== '') return node.value.codePointAt(0)
+  }
+  return undefined
 }
 
 function boundaryNode(nodes: readonly Node[], end = nodes.length): Node | undefined {
   for (let at = end - 1; at >= 0; at--) {
     const node = nodes[at]!
-    if (omittedPair(node)) continue
-    const transparent = node.type === 'inline_extension' && node.source === undefined && node.name.includes('.')
+    if (omittedPair(node) || (node.type === 'text' && !node.value)) continue
+    const transparent = node.type === 'inline_extension' && node.source === undefined && node.name.includes('.') && braceBlock(node) === ''
     if (node.type !== 'small_caps' && !transparent) return node
     const edge = boundaryNode(transparent ? node.fallback ?? node.children : node.children)
     if (edge !== undefined) return edge

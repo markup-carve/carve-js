@@ -1,6 +1,7 @@
 // C2-W-146, C2-W-092: a caret and a space that start a line of paragraph or line block text stay text that
 // `unattached-caption` reports, so the caret takes a backslash. The plan places it in its line rule
 // (write-plan-lines.ts); the repair reads no difference there and takes it from this walk.
+import { pairChildren } from './write-pairs.ts'
 import { CAPTION_MARK, CARET_ALONE, CARET_LINE } from './write-tables.ts'
 import { childNodes, forEachSlot, type Node, type TextNode } from './ast.ts'
 
@@ -14,13 +15,14 @@ export function caretLineEscapes(group: readonly Node[]): Map<TextNode, number[]
     // A term's first line starts behind its marker; its later lines read like paragraph text (C2-B-069).
     if (node.type === 'paragraph') scanLines(childNodes(node), !inCaption, found, inCaption)
     else if (node.type === 'definition_term' || node.type === 'heading') scanLines(childNodes(node), false, found)
-    else if (node.type === 'line') testLineStart(childNodes(node), 0, found)
+    else if (node.type === 'line') testLineStart(pairChildren(childNodes(node)), 0, found)
     forEachSlot(node, (nodes) => { for (const child of nodes) stack.push([child, inCaption || node.type === 'caption']) })
   }
   return found
 }
 
-function scanLines(nodes: readonly Node[], lineStart: boolean, found: Map<TextNode, number[]>, inCaption = false): void {
+function scanLines(children: readonly Node[], lineStart: boolean, found: Map<TextNode, number[]>, inCaption = false): void {
+  const nodes = pairChildren(children)
   let start = lineStart
   for (let at = 0; at < nodes.length; at++) {
     const node = nodes[at]!

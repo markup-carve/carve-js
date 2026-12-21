@@ -700,7 +700,7 @@ function runLintRounds(w: Writer, group: readonly Node[], first: boolean, end: n
   const { fits, refuse, expected, checks } = pass
   let upper = Infinity
   for (let round = 0; round < MAX_PAIR_ROUNDS; round++) {
-    const request = lintRound(w, group, first, checks, round, Math.max(1, Math.floor(upper / 2)), fits)
+    const request = lintRound(w, group, first, checks, round, Math.max(1, Math.floor(upper / 2)), fits, expected !== group)
     if (request === undefined) return refuse()
     if (request === null) return
     const { asked, depth, dependent } = request
@@ -724,14 +724,14 @@ function runLintRounds(w: Writer, group: readonly Node[], first: boolean, end: n
 }
 
 function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: ReturnType<typeof lintCandidates>,
-  round: number, limit: number, fits: () => boolean) {
+  round: number, limit: number, fits: () => boolean, settled: boolean) {
   const { pairs, caret, text, exposed } = checks
   const asked = pairs ? pairEscapes(group, w.escapes) : new Map<TextNode, number[]>()
   if (caret) addMissingCaretEscapes(w, group, asked)
   // Most ordinary pairs settle in one round. Batch the remaining requests
   // when they share a closer, even if the spelling has no text warning.
   const schedule = text || checks.continued || (round > 0 && (exposed || (pairs && asked.size > 0)))
-  const batch = schedule ? askForWrittenText(w, group, first, asked, limit, fits) : { asked, depth: 1, dependent: null }
+  const batch = schedule ? askForWrittenText(w, group, first, asked, limit, fits, settled) : { asked, depth: 1, dependent: null }
   if (batch === undefined) return undefined
   return asked.size === 0 ? null : batch
 }
@@ -746,11 +746,12 @@ function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], firs
   return readsBack(w, expected, first)
 }
 
-function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked, limit: number, fits: () => boolean) {
+function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked, limit: number,
+  fits: () => boolean, settled: boolean) {
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
   const parsed = w.parsed
   const reuse = parsed !== null && roundSources.get(parsed) === source
   if (!reuse && !fits()) return undefined
   const tree = reuse ? parsed : parseChunk(w, source)
-  return askForText(w, source, tree, group, asked, limit)
+  return askForText(w, source, tree, group, asked, limit, settled)
 }

@@ -34,7 +34,7 @@ export function quotedPipeAlreadyEscaped(value: string, at: number, cursor: Brac
   return backslashes % 2 === 1
 }
 
-/** C2-I-033: only an intact attribute can shield bracket syntax. Preserve offsets for repair requests. */
+/** C2-I-035: only an intact attribute can shield bracket syntax. Preserve offsets for repair requests. */
 export function maskQuotedBrackets(value: string): string {
   if (!value.includes('{') || (!value.includes('[') && !value.includes(']'))) return value
   const memo = emptyMemo()
@@ -42,9 +42,8 @@ export function maskQuotedBrackets(value: string): string {
   for (let at = value.indexOf('{'); at >= 0; at = value.indexOf('{', at + 1)) {
     const end = readAttributeBlock(value, at, value.length, memo, null)
     if (end < 0) continue
-    const cursor = { at, brace: false, quote: 0 }
     for (let i = at + 1; i < end; i++) {
-      if ((value[i] === '[' || value[i] === ']') && inQuotedBrace(value, i, cursor)) {
+      if (value[i] === '[' || value[i] === ']') {
         result ??= value.split('')
         result[i] = ' '
       }
