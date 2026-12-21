@@ -14,7 +14,7 @@ import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
-import { checkLeafLines } from './write-group-shape.ts'
+import { checkLeafLines, onlyUnspelledLost } from './write-group-shape.ts'
 import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds } from './write-kinds.ts'
 import { addAsked, addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
 import { pairEscapes, type Asked } from './write-pairs.ts'
@@ -264,6 +264,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     finishWriterLint(w, group, first && !w.blankFirst, end)
     return
   }
+  if (w.losses.entries.length > lossStart && onlyUnspelledLost(w, group, first, lossStart, w.parsed)) return
   dropTextBraceRepairs(fallback, group)
   const fallbackKinds = constructKinds(fallback, group)
   if (w.lines.some((line) => line.includes(ATTR_QUOTE))) {
