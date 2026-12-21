@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { parseTree, renderTree, resolveTree } from '../src/api.ts'
 import { colorSwatch, details, imgFence, mermaid, spoiler } from '../public/extensions.ts'
-import { lint, parse, parseWithLayout, render, renderDiff, renderView } from '../src/index.ts'
+import { lint, parse, parseWithLayout, render, renderDiff, renderView, renderWithDiagnostics } from '../src/index.ts'
 import type { ExtensionDefinition } from '../src/extensions/types.ts'
 
 it('resolves a fallback inside an HTML diff fragment', () => {
@@ -109,6 +109,9 @@ it('preserves the include scope and the roundtrip carrier of a shared snippet', 
   const html = render(source, { extensions: [box], includes, roundtrip: true })
   expect(html).toContain('href="/inner"')
   expect(html).toContain('data-carve-snippet="1:inline:$s"')
+  const denied = '{$s}: See [x][r]\n\n:::box\nHi {{ $s }}\n:::\n\n[r]: javascript:x'
+  const diagnostics = renderWithDiagnostics(denied, { extensions: [box] }).diagnostics
+  expect(diagnostics.find(entry => entry.code === 'destination-denied')?.path).toBe('/children/0/children/1/href')
 })
 
 it('walks deeply expanded snippets in block and inline claims without recursion', () => {

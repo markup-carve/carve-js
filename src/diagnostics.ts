@@ -1,6 +1,6 @@
 // The diagnostics record (C2-A-172, C2-A-173): its entries, and the position each one takes from the node it is about.
 import { NODE_SLOTS } from './ast-tables.ts'
-import { type DocumentNode, type ExtensionDeclaration, forEachSlot, type Node, SOURCE_ORDER } from './ast.ts'
+import { type DocumentNode, type ExtensionDeclaration, forEachSlot, type Node, sourceNode, SOURCE_ORDER } from './ast.ts'
 import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { type ByteRange } from './byte-range.ts'
 
@@ -56,7 +56,8 @@ export function setStandIn(node: Node & Placed, authored: Node): void {
 
 /** The authored node a finding on `node` is located at: `node` itself unless the snippet expansion placed it. */
 export function standIn(node: Node & Placed): Node {
-  return node[STAND_IN] ?? node
+  const origin: Node & Placed = sourceNode(node)
+  return node[STAND_IN] ?? origin[STAND_IN] ?? node
 }
 
 // Ranges a renderer found by searching the top-level source, which do not hold for a node of an included file.
