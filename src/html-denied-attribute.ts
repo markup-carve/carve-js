@@ -1,3 +1,4 @@
+import { rendererOrigin } from './resolve-extension.ts'
 import type { Node } from './ast.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import type { ByteRange } from './byte-range.ts'
@@ -83,7 +84,7 @@ function rawOffset(text: string, at: number, length: number): number {
 function attributeOwner(r: Render, node: Node, name: string): Node {
   if ((node.type !== 'link' && node.type !== 'image') || node.key === undefined) return node
   if (node.attrs?.keyValues?.some(([key]) => key.toLowerCase() === name)) return node
-  return r.resolution.definitionOf.get(node) ?? r.resolution.definitions.get(node.key) ?? node
+  return r.resolution.definitionOf.get(rendererOrigin(node)) ?? r.resolution.definitions.get(node.key) ?? node
 }
 
 /** C2-H-159: map the decoded token through the winning attribute's source spelling. */

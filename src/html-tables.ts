@@ -1,5 +1,6 @@
 // The tables of spec/0.2/html.md: groups, rows and cells (C2-H-055 to C2-H-058), columns (C2-H-152) and the keys a
 // table reads (C2-H-153).
+import { rendererOrigin } from './resolve-extension.ts'
 import {
   type Block, type CellParagraphNode, type Node, type TableBodyNode, type TableCellNode, type TableColumnNode, type TableFootNode,
   type TableHeadNode, type TableNode, type TableRowNode,
@@ -213,7 +214,8 @@ export function* table(r: Render, node: TableNode, level: number): BlockWriter {
   line(r, level, `<table${tag(r, withoutTableKeys(node))}>`)
   const caption = node.caption
   if (caption !== undefined) yield* captionLine(r, caption, 'caption', level + 1)
-  const grid = r.resolution.tableGrids.get(node)
+  const origin = rendererOrigin(node)
+  const grid = r.resolution.tableGrids.get(origin.type === 'table' ? origin : node)
   const layout: TableLayout = { columns: node.columns, headValign: headMarks(node, 'valign', grid), rowHeads: 0, grid, row: 0 }
   writeColumnGroup(r, layout.columns, level + 1)
   yield* writeGroups(r, layout, node.children.filter(isGroup), level + 1)

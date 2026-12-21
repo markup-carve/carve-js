@@ -158,8 +158,8 @@ export interface Walk {
   rendered: boolean
   /** The extension nodes around the visited node: a transform builds their nodes after the inline scan noted its leaves. */
   extensionDepth: number
-  /** Inline notes are visited later, but their contents still belong to the same extension view. */
-  noteViews?: Map<InlineFootnoteNode, Pick<Walk, 'extensionDepth' | 'rendered'>>
+  /** Note bodies are visited later, but their contents still belong to the same extension view. */
+  noteViews?: Map<InlineFootnoteNode | FootnoteNode, Pick<Walk, 'extensionDepth' | 'rendered'>>
 }
 
 /** C2-H-087, C2-H-088: the note of a reference takes the next number at its first reference. */
@@ -323,13 +323,10 @@ const STEPS = new Map<string, Step>([
   on('footnote_ref', NOTHING, visitFootnoteRef),
   on('inline_footnote', NOTHING, (node, walk) => {
     useNote(walk, node, null)
-    if (walk.extensionDepth > 0) {
-      const { extensionDepth, rendered } = walk
-      ;(walk.noteViews ??= new Map()).set(node, { extensionDepth, rendered })
-    }
+    rememberNoteView(node, walk)
     if (walk.scope.outer !== null) walk.scopes.set(node, walk.scope)
   }),
-  on('footnote', NOTHING, null),
+  on('footnote', NOTHING, rememberNoteView),
   on('heading', LEAF, (node, walk) => void walk.headings.push(node)),
   on('paragraph', LEAF, null),
   on('definition_term', LEAF, null),
@@ -666,6 +663,30 @@ export function resolvePublishedIds(document: DocumentNode, published: ReadonlyM
   }
 }
 
+function rememberNoteView(node: FootnoteNode | InlineFootnoteNode, walk: Walk): void {
+  if (walk.extensionDepth === 0) return
+  const { extensionDepth, rendered } = walk
+  walk.noteViews ??= new Map()
+  walk.noteViews.set(node, { extensionDepth, rendered })
+}
+
+function visitNoteBodies(walk: Walk, top: Scope): void {
+  const { resolution } = walk
+  // C2-H-025: the content of the notes follows the document body, in the order of the footnote numbers.
+  for (let at = 0; at < resolution.notes.length; at++) {
+    const note = resolution.notes[at]!
+    const body = note.definition ?? note.inline
+    if (body === null) continue
+    const view = walk.noteViews?.get(body)
+    walk.extensionDepth = view?.extensionDepth ?? 0
+    walk.rendered = view?.rendered ?? false
+    walk.scope = walk.scopes.get(body) ?? top
+    for (const child of body.children) visit(walk, child, body)
+  }
+  walk.extensionDepth = 0
+  walk.rendered = false
+}
+
 /**
  * Resolves `document` in place. `facts` is what the parse knows of a tree it built from source;
  * without it a heading matches by its plain text alone (C2-I-084), and every node is walked.
@@ -690,19 +711,7 @@ export function resolve(
     addFinding(resolution.findings, node, entry)
   })
   visit(walk, document, null)
-  // C2-H-025: the content of the notes follows the document body, in the order of the footnote numbers.
-  for (let at = 0; at < resolution.notes.length; at++) {
-    const note = resolution.notes[at]!
-    const body = note.definition ?? note.inline
-    if (body === null) continue
-    const view = note.inline === null ? undefined : walk.noteViews?.get(note.inline)
-    walk.extensionDepth = view?.extensionDepth ?? 0
-    walk.rendered = view?.rendered ?? false
-    walk.scope = walk.scopes.get(body) ?? top
-    for (const child of body.children) visit(walk, child, body)
-  }
-  walk.extensionDepth = 0
-  walk.rendered = false
+  visitNoteBodies(walk, top)
   visitUnwritten(walk, document.children, top)
   const targets = findTargets(walk, mode, headingFor)
   const taken = reserveIds(walk)

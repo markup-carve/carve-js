@@ -1,4 +1,5 @@
 // The block elements of spec/0.2/html.md and the dispatcher that writes each block through the writer of its type.
+import { rendererOrigin } from './resolve-extension.ts'
 import {
   type AdmonitionNode, type Block, type BlockQuoteNode, type CodeBlockNode, type DefinitionDescriptionNode, type DirectiveNode,
   type DivNode, type FigureGroupNode, type ImageNode, type IncludeNode, type Inline, type LeafExtensionNode, type LineBlockNode,
@@ -236,7 +237,7 @@ function admonitionName(r: Render, node: AdmonitionNode, id: string | null): Pai
 
 /** C2-H-154: an admonition is `<aside>` with the classes `admonition` and its kind. */
 function* admonition(r: Render, node: AdmonitionNode, level: number): BlockWriter {
-  const id = r.resolution.labelIds.get(node) ?? null
+  const id = r.resolution.labelIds.get(rendererOrigin(node)) ?? null
   line(r, level, `<aside${tag(r, node, { base: ['admonition', node.kind], generated: admonitionName(r, node, id) })}>`)
   const before = r.count
   yield* writeTitle(r, node, level + 1, id)

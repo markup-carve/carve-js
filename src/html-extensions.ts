@@ -32,7 +32,7 @@ function* captionedExtension(r: Render, node: BlockExtensionNode, fence: Caption
   const inner = withAttrs({ ...node, fallback: [code] }, kept)
   delete inner.lang
   delete inner.dir
-  const markup = r.resolution.markupLines.get(node)
+  const markup = r.resolution.markupLines.get(rendererOrigin(node))
   if (node.pos !== undefined && markup !== undefined) inner.pos = { ...node.pos, startLine: markup }
   const rendered = yield* callRenderer(r, inner, level + 1, node)
   if (rendered === null) {

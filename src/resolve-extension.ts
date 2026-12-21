@@ -3,7 +3,7 @@ import {
   type BlockExtensionNode, cloneExpanded, type DocumentNode, forEachSlot, type HeadingNode, type IncludeNode,
   type InlineExtensionNode, type Node,
 } from './ast.ts'
-import { carryAuthoredList } from './diagnostics.ts'
+import { carryAuthoredList, setStandIn, standIn } from './diagnostics.ts'
 import { carryNodeMarks, carrySnippetMarks, DEEP_VIEWS, includeOrigin } from './snippet-marks.ts'
 import { headingId, type Target } from './resolve-targets.ts'
 import type { Reference, Resolution, Walk } from './resolve.ts'
@@ -11,11 +11,12 @@ import type { Reference, Resolution, Walk } from './resolve.ts'
 type Extension = BlockExtensionNode | InlineExtensionNode
 interface Destination {
   ref: Reference
-  heading?: HeadingNode
   href: string | undefined
   tooltip: string | undefined
 }
 
+// All staged views share the current heading IDs, including headings first resolved with IDs off.
+const HEADING_TARGETS = new WeakMap<Reference, HeadingNode>()
 const FALLBACKS = new WeakMap<Extension, Reference[]>()
 const PRIVATE = new WeakMap<Resolution, Destination[]>()
 
@@ -63,9 +64,9 @@ export function detachFallbacks(resolution: Resolution, all: readonly Reference[
   targets: ReadonlyMap<Reference, Target>, refs?: readonly Reference[]): void {
   PRIVATE.set(resolution, Array.from(new Set(all), ref => {
     const target = targets.get(ref)
-    const saved = destination(ref)
-    if (target?.type === 'heading') saved.heading = target
-    return saved
+    if (target?.type === 'heading') HEADING_TARGETS.set(ref, target)
+    else if (target !== undefined) HEADING_TARGETS.delete(ref)
+    return destination(ref)
   }))
   refs?.forEach(clear)
 }
@@ -91,8 +92,9 @@ export function withFallbacks<T>(resolution: Resolution, run: () => T): T {
 }
 
 function currentTarget(saved: Destination): Destination {
-  if (saved.heading === undefined) return saved
-  const id = headingId(saved.heading)
+  const heading = HEADING_TARGETS.get(saved.ref)
+  if (heading === undefined) return saved
+  const id = headingId(heading)
   return { ...saved, href: id === undefined ? undefined : '#' + id }
 }
 
@@ -106,11 +108,24 @@ function restoreOverlays(overlays: ReadonlyMap<Reference, Destination | undefine
 /** C2-X-050: a renderer failure writes an unresolved fallback, even in a private render view. */
 export function unresolveFallback(node: Extension): () => void {
   const overlays = new Map<Reference, Destination | undefined>()
-  for (const ref of FALLBACKS.get(node) ?? []) {
+  for (const ref of fallbackReferences(node)) {
     if (!overlays.has(ref)) overlays.set(ref, READ_ONLY.get(ref))
     READ_ONLY.set(ref, { ref, href: undefined, tooltip: undefined })
   }
   return () => restoreOverlays(overlays)
+}
+
+// A renderer can return another claim inside a new wrapper. Its private fallback
+// contains the callback's own edits and must also lose resolved fields on failure.
+function fallbackReferences(node: Extension): Reference[] {
+  if (!ORIGINAL.has(node)) return FALLBACKS.get(node) ?? []
+  const refs: Reference[] = []
+  const pending: Node[] = [...(node.fallback ?? node.children)]
+  for (const child of pending) {
+    if ((child.type === 'link' || child.type === 'image') && child.key !== undefined) refs.push(child)
+    forEachSlot(child, children => pushAll(pending, children))
+  }
+  return refs
 }
 
 /** Two different claims can reuse the same reference. Find every shared destination after expansion. */
@@ -221,7 +236,7 @@ function projectDestination(from: Reference, to: Reference): void {
   restore({ ...target, ref: to })
 }
 
-// Map returned content back to its original nodes for resolution, source positions and note ids.
+// Only identity-based lookups follow the origin. Render the content the callback actually returned.
 const ORIGINAL = new WeakMap<Node, Node>()
 
 export function rendererView(node: Extension): Extension {
@@ -243,7 +258,10 @@ function applyDestinations(from: readonly Node[], to: readonly Node[], renderer 
   from.forEach((node, at) => {
     const copy = to[at]
     if (copy === undefined || node === copy) return
-    if (renderer) ORIGINAL.set(copy, node)
+    if (renderer) {
+      ORIGINAL.set(copy, rendererOrigin(node))
+      setStandIn(copy, standIn(node))
+    }
     if (node.type !== 'link' && node.type !== 'image') return
     if (copy.type === 'link' || copy.type === 'image') projectDestination(node, copy)
   })
@@ -252,20 +270,4 @@ function applyDestinations(from: readonly Node[], to: readonly Node[], renderer 
 /** A renderer may nest a private reference inside a newly created wrapper. */
 export function rendererOrigin(node: Node): Node {
   return ORIGINAL.get(node) ?? node
-}
-
-export function rendererContent(nodes: readonly Node[]): readonly Node[] {
-  if (READ_ONLY.size === 0) return nodes
-  // A host can receive a new wrapper around existing content. Preserve its own nodes
-  // and replace private descendants at the first boundary back into the resolved tree.
-  if (nodes.every(node => ORIGINAL.has(node))) return nodes.map(rendererOrigin)
-  const order = [...nodes]
-  const paths = new Set<Node>()
-  for (const node of order) {
-    if (ORIGINAL.has(node)) paths.add(node)
-    else forEachSlot(node, children => pushAll(order, children))
-  }
-  if (paths.size === 0) return nodes
-  markParents(order, paths)
-  return cloneExpanded([...nodes], paths, ORIGINAL)
 }

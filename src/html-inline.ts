@@ -458,14 +458,14 @@ function xref(node: XrefNode, r: Render): string {
 }
 
 function noteMark(r: Render, node: FootnoteRefNode | InlineFootnoteNode, number: number, structural: Pair[]): string {
-  const attrs = attributes(r, node, { structural, id: r.resolution.refIds.get(node)!, idFirst: true, element: 'a' })
+  const attrs = attributes(r, node, { structural, id: r.resolution.refIds.get(rendererOrigin(node))!, idFirst: true, element: 'a' })
   return `<a${attrs}><sup>${number}</sup></a>`
 }
 
 /** C2-H-088: the anchor of a footnote reference or of an inline footnote. */
 function noteReference(node: FootnoteRefNode | InlineFootnoteNode, r: Render): string {
   const key = node.type === 'footnote_ref' ? node.key : undefined
-  const note = r.resolution.noteOf.get(node)
+  const note = r.resolution.noteOf.get(rendererOrigin(node))
   // C2-I-088: unresolved, its attribute blocks follow as one block in the fixed order (C2-I-085).
   if (note === undefined) return escapeText(`[^${key ?? ''}]${attributeBlockText(node)}`)
   const structural: Pair[] = [['href', `#${note.id}`], ['role', 'doc-noteref']]

@@ -1,4 +1,5 @@
 // Escaping, the attribute order of C2-H-009 and the filter of C2-H-128.
+import { rendererOrigin } from './resolve-extension.ts'
 import { destinationRange, destinationSearchStart } from './destination-range.ts'
 import { deniedAttributeRange, definitionRange } from './html-denied-attribute.ts'
 import { SNIPPET_CARRIERS } from './snippet-marks.ts'
@@ -383,7 +384,7 @@ export function isDenied(r: Render, url: string, node: Node): boolean {
     r.losses.steps.set(entry, `/${field}`)
   }
   const definition = (node.type === 'link' || node.type === 'image') && node.key !== undefined
-    ? r.resolution.definitionOf.get(node) ?? r.resolution.definitions.get(node.key) : undefined
+    ? r.resolution.definitionOf.get(rendererOrigin(node)) ?? r.resolution.definitions.get(node.key) : undefined
   if (definition === undefined) nodeRange(r, entry, node, url, url.length)
   else definitionRange(r, definition)
   return true
