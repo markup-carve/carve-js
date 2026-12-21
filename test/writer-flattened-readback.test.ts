@@ -3,7 +3,7 @@ import type { DocumentNode, Inline } from '../src/ast.ts'
 import { createWriter } from '../src/write-state.ts'
 import { WORK_FLOOR } from '../src/write-repair-state.ts'
 import { finishWriterLint } from '../src/write-repair-group.ts'
-import { writeWithDiagnostics } from '../src/index.ts'
+import { format, writeWithDiagnostics } from '../src/index.ts'
 
 function paragraph(children: Inline[]): DocumentNode {
   return { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }] }
@@ -83,4 +83,22 @@ it('keeps the emitted attribute boundary after a flattened inline extension', ()
     fallback: [{ type: 'text', value: '*' }], attrs: { classes: ['c'] } }, { type: 'text', value: '*x**' }])
   doc.extensions = [{ name, version: '1', required: false, slots: [] }]
   expect(writeWithDiagnostics(doc).source).toBe('\\*{.c}*x**\n')
+})
+
+it('matches intact quoted attributes across lost wrappers and automatic backslash escapes', () => {
+  const caps = (value: string): Inline => ({ type: 'small_caps', children: [{ type: 'text', value }] })
+  const link = (children: Inline[]) => writeWithDiagnostics(paragraph([{ type: 'link', href: 'u', children }])).source
+  expect(link([{ type: 'text', value: '{k="' }, caps(']'), { type: 'text', value: '"}' }])).toBe('[{k="]"}](u)\n')
+  expect(link([caps('\\{k="]"}')])).toBe('[\\\\{k="]"}](u)\n')
+})
+
+it('uses the preceding emitted brace when an empty pair vanishes', () => {
+  const doc = paragraph([{ type: 'strong', children: [
+    { type: 'text', value: '{' }, { type: 'underline', children: [] }, { type: 'text', value: '*x' },
+  ] }])
+  expect(writeWithDiagnostics(doc).source).toBe('*{*x*\n')
+})
+
+it('keeps the nested caret decision independent of a following link', () => {
+  for (const tail of ['', ' [\\^]()']) expect(format('^[*[\\^]()*' + tail)).toBe('^[*[^]()*' + tail + '\n')
 })

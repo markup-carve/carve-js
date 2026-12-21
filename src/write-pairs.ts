@@ -331,12 +331,12 @@ function writesFallback(node: InlineExtensionNode): boolean {
 }
 
 /** C2-W-116: an empty paired node emits no boundary unless it carries an attribute block. */
-function omittedPair(node: Node): boolean {
+export function omittedPair(node: Node): boolean {
   return 'children' in node && node.children?.length === 0 && Object.hasOwn(MARK, node.type) && braceBlock(node) === ''
 }
 
 /** C2-X-023: a source-less inline fallback continues the surrounding text run. */
-function pairChildren(nodes: readonly Node[]): readonly Node[] {
+export function pairChildren(nodes: readonly Node[]): readonly Node[] {
   if (!nodes.some(node => omittedPair(node) || node.type === 'small_caps' ||
     (node.type === 'inline_extension' && writesFallback(node)))) return nodes
   const result: Node[] = []

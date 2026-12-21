@@ -6,6 +6,7 @@ import {
   type InlineParent,
   type Node
 } from './ast.ts'
+import { omittedPair } from './write-pairs.ts'
 import { isBoundarySpace, isJoining, isWordCharacter } from './unicode.ts'
 import type { InlineWriter } from './write-inline.ts'
 import { AT_PAIRED_END, IN_EMPHASIS, IN_STRONG, writeInlines } from './write-inline.ts'
@@ -79,7 +80,7 @@ export function pairingMark(node: InlineParent, mark: number): boolean {
     const next = node.children[index + 1]
     // A delimiter split from the following smart punctuation can pair in the bare form.
     if (next?.type === 'smart_punctuation' && value.endsWith(char)) return true
-    if (splitOpeningMark(node.children[index - 1], value, mark)) return true
+    if (splitOpeningMark(node.children, index, value, mark)) return true
     if (openingTextMark(value, mark, char) || splitCloseMark(value, mark, next)) return true
     if (bracedCloserInText(value, mark, char)) return true
   }
@@ -96,21 +97,25 @@ function bracedCloserInText(value: string, mark: number, char: string): boolean 
 }
 
 /** The closer of a preceding atom or span supplies the left boundary of the next text delimiter. */
-function splitOpeningMark(before: Node | undefined, value: string, mark: number): boolean {
+function splitOpeningMark(nodes: readonly Node[], index: number, value: string, mark: number): boolean {
   if (value.charCodeAt(0) !== mark || value.length < 2 || value.charCodeAt(1) === mark) return false
-  before = boundaryNode(before)
+  const before = boundaryNode(nodes, index)
   if (before === undefined || before.type === 'mention' || before.type === 'tag' || before.type === 'abbreviation') return false
   const previous = before.type === 'text' ? codeBefore(before.value, before.value.length) : CLOSE_BRACE.charCodeAt(0)
   const next = value.codePointAt(1) ?? -1
   return previous !== mark && previous !== BRACE_OPEN && !isJoining(next) && canOpenBare(previous, next)
 }
 
-function boundaryNode(node: Node | undefined): Node | undefined {
-  if (node?.type === 'small_caps') return boundaryNode(node.children.at(-1))
-  if (node?.type === 'inline_extension' && node.source === undefined && node.name.includes('.')) {
-    return boundaryNode((node.fallback ?? node.children).at(-1))
+function boundaryNode(nodes: readonly Node[], end = nodes.length): Node | undefined {
+  for (let at = end - 1; at >= 0; at--) {
+    const node = nodes[at]!
+    if (omittedPair(node)) continue
+    const transparent = node.type === 'inline_extension' && node.source === undefined && node.name.includes('.')
+    if (node.type !== 'small_caps' && !transparent) return node
+    const edge = boundaryNode(transparent ? node.fallback ?? node.children : node.children)
+    if (edge !== undefined) return edge
   }
-  return node
+  return undefined
 }
 
 export function openingTextMark(value: string, mark: number, char: string): boolean {

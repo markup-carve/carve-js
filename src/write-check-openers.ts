@@ -4,11 +4,13 @@
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import {
-  ATTR_EQUALS, BRACED_PAIR, BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE, CODE_MARK, DASH_OFFSET,
+  ATTR_EQUALS, BRACED_PAIR, BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, CLOSE_BRACE, CODE_MARK, DASH_OFFSET,
   DASH_START, EXTENSION_MARK, JOINING, LABEL_MARK, LABEL_OPEN, NON_BRACE_OR_CARET, NOTE_OPEN, NOTE_PREFIX, OPEN_BRACE,
-  blocksExtension, invalidExtensionEnd, isBracketCode, isBracketMark, isExtensionNameChar, isExtensionStart, isOrderedDelimiter,
+  blocksExtension, invalidExtensionEnd, isBracketMark, isExtensionNameChar, isExtensionStart, isOrderedDelimiter,
   joinsMarkup,
 } from './write-tables.ts'
+import { pairChildren } from './write-pairs.ts'
+import { BracketRun, type Closer } from './write-bracket-run.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
 import { pushAll } from './arrays.ts'
 import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, type TextNode, writtenInlines } from './ast.ts'
@@ -232,30 +234,20 @@ export function escapeLoneClosers(c: Check, e: Node): boolean {
  */
 export function contentClosers(nodes: readonly Node[], bare: (node: TextNode, at: number) => boolean,
   inner: Node[] | null, open: [TextNode, number][] = []): Closer[] {
-  const closers: Closer[] = []
-  const pending = [...nodes].reverse()
+  const run = new BracketRun(bare, open)
+  const pending = [...pairChildren(nodes)].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (BRACKETED.has(node.type)) inner?.push(node)
-    else if (node.type === 'text') pairBrackets(node, bare, open, closers)
+    if (node.type === 'text') run.add(node)
     else {
-      const children = writtenInlines(node)
-      for (let at = children.length - 1; at >= 0; at--) pending.push(children[at]!)
+      run.finish()
+      if (BRACKETED.has(node.type)) inner?.push(node)
+      else {
+        const children = pairChildren(writtenInlines(node))
+        for (let at = children.length - 1; at >= 0; at--) pending.push(children[at]!)
+      }
     }
   }
-  return closers
-}
-
-export type Closer = [TextNode, number, [TextNode, number] | null]
-
-export function pairBrackets(node: TextNode, bare: (node: TextNode, at: number) => boolean, open: [TextNode, number][],
-  closers: Closer[]): void {
-  const value = maskQuotedBrackets(node.value)
-  for (let at = 0; at < value.length; at++) {
-    const ch = value.charCodeAt(at)
-    if (!isBracketCode(ch) || !bare(node, at)) continue
-    if (ch === BRACKET_OPEN_CODE) open.push([node, at])
-    else closers.push([node, at, open.pop() ?? null])
-  }
+  return run.finish()
 }
 
 /** Whether the text before `es[i]` ends in a character that reads on into the markup of `es[i]` (C2-W-125). */
@@ -663,10 +655,17 @@ export function earlyTextNoteClosers(roots: readonly Node[], w?: TextNoteWriter,
   return found
 }
 
+/** Look through precisely the wrappers that the note scanner enters. */
+export function containsCaretLabel(node: Node): boolean {
+  if (leadingCaret(node)) return true
+  return (node.type === 'emphasis' || node.type === 'strong' || node.type === 'span') &&
+    node.children.some(containsCaretLabel)
+}
+
 export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: readonly Node[], found: [TextNode, number][] | null,
   allPairs: boolean): void {
   const pair = (child: Node): boolean => child.type === 'link' && (allPairs ? holdsCaretPair(child) : caretText(child))
-  if (!children.some(child => pair(child) || (child.type === 'span' && caretText(child)))) return
+  if (!children.some(allPairs ? holdsCaretPair : containsCaretLabel)) return
   // With its closers escaped the note stays open, so each `]` at its own depth closes it early.
   const scan: TextNoteScan = { depth: 0, closers: [], caret: false }
   for (const child of children) scanTextNoteChild(w, child, scan, found, pair)

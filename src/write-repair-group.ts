@@ -748,8 +748,9 @@ function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], firs
 
 function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked, limit: number, fits: () => boolean) {
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
-  const reuse = w.parsed !== null && roundSources.get(w.parsed) === source
+  const parsed = w.parsed
+  const reuse = parsed !== null && roundSources.get(parsed) === source
   if (!reuse && !fits()) return undefined
-  const tree = reuse ? w.parsed! : parseChunk(w, source)
+  const tree = reuse ? parsed : parseChunk(w, source)
   return askForText(w, source, tree, group, asked, limit)
 }
