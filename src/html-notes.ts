@@ -22,10 +22,12 @@ function noteCarriers(r: Render, note: Note): string {
 }
 
 /** The body of a note. C2-H-090: that of an inline footnote is one paragraph. */
-function noteBlocks(note: Note): Block[] {
+function noteBlocks(r: Render, note: Note): Block[] {
   if (note.definition !== null) return note.definition.children
-  if (note.inline === null || commentsAndBreaks(note.inline.children)) return []
-  return [{ type: 'paragraph', children: [...note.inline.children] }]
+  if (note.inline === null) return []
+  const inline = r.inlineNotes?.get(note.inline) ?? note.inline
+  if (commentsAndBreaks(inline.children)) return []
+  return [{ type: 'paragraph', children: [...inline.children] }]
 }
 
 /**
@@ -47,7 +49,7 @@ function rendersInNote(r: Render, node: Node): boolean {
 }
 
 function writeNote(r: Render, note: Note, level: number): void {
-  const blocks = noteBlocks(note)
+  const blocks = noteBlocks(r, note)
   const visible = blocks.filter((block) => rendersInNote(r, block))
   const last = visible[visible.length - 1]
   r.backlinks = backlinksHtml(r, note)

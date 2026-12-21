@@ -214,8 +214,7 @@ export function* table(r: Render, node: TableNode, level: number): BlockWriter {
   line(r, level, `<table${tag(r, withoutTableKeys(node))}>`)
   const caption = node.caption
   if (caption !== undefined) yield* captionLine(r, caption, 'caption', level + 1)
-  const origin = rendererOrigin(node)
-  const grid = r.resolution.tableGrids.get(origin.type === 'table' ? origin : node)
+  const grid = r.resolution.tableGrids.get(rendererOrigin(node))
   const layout: TableLayout = { columns: node.columns, headValign: headMarks(node, 'valign', grid), rowHeads: 0, grid, row: 0 }
   writeColumnGroup(r, layout.columns, level + 1)
   yield* writeGroups(r, layout, node.children.filter(isGroup), level + 1)

@@ -4,7 +4,7 @@ import { destinationRange, destinationSearchStart } from './destination-range.ts
 import { deniedAttributeRange, definitionRange } from './html-denied-attribute.ts'
 import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
-  type Block, type BlockExtensionNode, type DocumentNode, type Inline, type InlineExtensionNode, type ListItemNode,
+  type Block, type BlockExtensionNode, type DocumentNode, type Inline, type InlineExtensionNode, type InlineFootnoteNode, type ListItemNode,
   type Node, type ParagraphNode,
 } from './ast.ts'
 import { type DerivedBudget } from './derived-text.ts'
@@ -51,6 +51,8 @@ export interface Render {
   linkSnippet?: number | undefined
   /** C2-H-088: note marks awaiting the close of the enclosing link. */
   linkNotes: string[]
+  /** Renderer edits to inline notes belong only to this render. */
+  inlineNotes?: Map<InlineFootnoteNode, InlineFootnoteNode>
   abbrDepth: number
   /** The paragraph that takes the backlinks of the note that is written, and their text (C2-H-091). */
   backlinkHost: ParagraphNode | null

@@ -1,11 +1,11 @@
 import { pushAll, pushReversed } from './arrays.ts'
 import {
   type BlockExtensionNode, cloneExpanded, type DocumentNode, forEachSlot, type HeadingNode, type IncludeNode,
-  type InlineExtensionNode, type Node,
+  type ImageNode, type InlineExtensionNode, type Node, type NodeOfType,
 } from './ast.ts'
 import { carryAuthoredList, setStandIn, standIn } from './diagnostics.ts'
 import { carryNodeMarks, carrySnippetMarks, DEEP_VIEWS, includeOrigin } from './snippet-marks.ts'
-import { headingId, headingIndex, type Target } from './resolve-targets.ts'
+import { headingId, headingTextKey, type Target } from './resolve-targets.ts'
 import type { Reference, Resolution, Walk } from './resolve.ts'
 
 type Extension = BlockExtensionNode | InlineExtensionNode
@@ -18,7 +18,7 @@ interface Destination {
 
 interface PrivateView {
   destinations: Destination[]
-  headings: readonly HeadingNode[]
+  headings: Map<HeadingNode, string>
 }
 
 const FALLBACKS = new WeakMap<Extension, Reference[]>()
@@ -65,13 +65,14 @@ export function saveFallback(node: Extension, refs: Reference[]): void {
 
 /** A parsed tree resolves in place. Each renderer needs its own active destinations on every call. */
 export function detachFallbacks(walk: Walk, targets: ReadonlyMap<Reference, Target>, headingKey: (key: string) => string): void {
-  let headings: readonly HeadingNode[] = []
-  const destinations = Array.from(new Set(walk.extensionRefs), ref => {
+  const headings = new Map<HeadingNode, string>()
+  const destinations = Array.from(new Set(walk.references), ref => {
     const saved = destination(ref)
-    if (walk.headings.length && ref.type === 'link' && ref.key !== undefined && ref.refForm !== 'shortcut' &&
+    if (ref.type === 'link' && ref.key !== undefined && ref.refForm !== 'shortcut' &&
       targets.get(ref)?.type !== 'link_reference_definition') {
-      headings = walk.headings
-      saved.headingKey = headingKey(ref.key)
+      // Preserve the typography of this resolution even when rendering or diffing it later.
+      if (headings.size === 0) for (const heading of walk.headings) headings.set(heading, headingTextKey(heading))
+      if (headings.size) saved.headingKey = headingKey(ref.key)
     }
     return saved
   })
@@ -84,7 +85,10 @@ export function withFallbacks<T>(resolution: Resolution, run: () => T): T {
   const view = PRIVATE.get(resolution)
   if (view === undefined) return run()
   // The chosen headings belong to this resolution, but their IDs can change on a shared parse.
-  const headings = view.headings.length ? headingIndex(view.headings, 'parse') : undefined
+  const headings = new Map<string, HeadingNode>()
+  for (const [heading, key] of view.headings) {
+    if (key !== '' && !headings.has(key) && headingId(heading) !== undefined) headings.set(key, heading)
+  }
   const overlays = new Map<Reference, Destination | undefined>()
   try {
     for (const saved of view.destinations) {
@@ -100,9 +104,9 @@ export function withFallbacks<T>(resolution: Resolution, run: () => T): T {
   }
 }
 
-function currentTarget(saved: Destination, headings?: ReadonlyMap<string, HeadingNode>): Destination {
+function currentTarget(saved: Destination, headings: ReadonlyMap<string, HeadingNode>): Destination {
   if (saved.headingKey === undefined) return saved
-  const heading = headings?.get(saved.headingKey)
+  const heading = headings.get(saved.headingKey)
   const id = heading === undefined ? undefined : headingId(heading)
   return { ...saved, href: id === undefined ? undefined : '#' + id }
 }
@@ -233,12 +237,12 @@ export function transformView(document: DocumentNode): DocumentNode {
 }
 
 /** A block image can acquire its paragraph attributes on a fresh object. */
-export function copyDestination(from: Reference, to: Reference): void {
+export function copyDestination(from: ImageNode, to: ImageNode): void {
   ORIGINAL.set(to, rendererOrigin(from))
   projectDestination(from, to)
 }
 
-function projectDestination(from: Reference, to: Reference): void {
+function projectDestination<T extends Reference>(from: T, to: NoInfer<T>): void {
   const target = READ_ONLY.get(from)
   if (target === undefined) return
   clear(to)
@@ -266,17 +270,18 @@ export function rendererView(node: Extension): Extension {
 function applyDestinations(from: readonly Node[], to: readonly Node[], renderer = true): void {
   from.forEach((node, at) => {
     const copy = to[at]
-    if (copy === undefined || node === copy) return
+    if (copy === undefined || node === copy || copy.type !== node.type) return
     if (renderer) {
       ORIGINAL.set(copy, rendererOrigin(node))
       setStandIn(copy, standIn(node))
     }
-    if (node.type !== 'link' && node.type !== 'image') return
-    if (copy.type === 'link' || copy.type === 'image') projectDestination(node, copy)
+    if (node.type === 'link' && copy.type === 'link') projectDestination(node, copy)
+    if (node.type === 'image' && copy.type === 'image') projectDestination(node, copy)
   })
 }
 
 /** A renderer may nest a private reference inside a newly created wrapper. */
+export function rendererOrigin<T extends Node>(node: T): NodeOfType[T['type']]
 export function rendererOrigin(node: Node): Node {
   return ORIGINAL.get(node) ?? node
 }

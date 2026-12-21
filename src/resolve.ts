@@ -130,7 +130,6 @@ export interface Walk {
   includeParents: Map<IncludeNode, IncludePlace> | null
   headings: HeadingNode[]
   references: Reference[]
-  extensionRefs?: Reference[]
   privateRefs?: Reference[]
   xrefs: XrefNode[]
   captions: CaptionUse[]
@@ -252,7 +251,6 @@ function visitDirective(node: DirectiveNode, walk: Walk): void {
 function visitReference(node: Reference, walk: Walk): void {
   if (node.key === undefined) return
   walk.references.push(node)
-  if (walk.extensionDepth > 0) (walk.extensionRefs ??= []).push(node)
   if (walk.scope.outer !== null) walk.scopes.set(node, walk.scope)
 }
 
@@ -720,7 +718,7 @@ export function resolve(
   generateLabelIds(walk, taken)
   generateNoteIds(walk, taken)
   setDestinations(walk, targets)
-  if (walk.extensionRefs !== undefined) detachFallbacks(walk, targets, referenceHeadingKey)
+  if (document.extensions !== undefined && walk.references.length) detachFallbacks(walk, targets, referenceHeadingKey)
   resolveXrefs(walk)
   // C2-N-006: a tree in which expansion ran keeps it among its stages.
   document.stages = document.stages?.[0] === 'includeExpansion'

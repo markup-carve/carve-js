@@ -146,8 +146,7 @@ function itemOpen(r: Render, node: ListItemNode, bullet: boolean): string {
   if (task === undefined) return `<li${tag(r, node)}>`
   const state: Pair[] = TASK_NO_STATE.includes(task.mark) ? [] : [['data-task-state', task.mark]]
   const checked = TASK_CHECKED.includes(task.mark) ? ' checked' : ''
-  const origin = rendererOrigin(node)
-  const beforeProfile = r.taskLabels?.get(origin.type === 'list_item' ? origin : node)
+  const beforeProfile = r.taskLabels?.get(rendererOrigin(node))
   const content = beforeProfile ?? taskText(node.children, r.document.extensions ?? [])
   const open = `<li${tag(r, node, { structural: state, base: ['task'],
     ...(bullet ? { style: 'list-style: none', styleFirst: true } : {}) })}>`

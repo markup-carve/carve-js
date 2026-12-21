@@ -42,6 +42,10 @@ export function headingId(heading: HeadingNode): string | undefined {
   return heading.attrs?.id ?? heading.generatedId
 }
 
+export function headingTextKey(heading: HeadingNode): string {
+  return foldLabel(plainText(heading.children)).normalize('NFC')
+}
+
 /**
  * C2-I-084: the folded plain text of each heading that can be a target; the first heading wins. The tree alone gives
  * it, so a tree resolves the same with and without its source.
@@ -50,7 +54,7 @@ export function headingIndex(headings: readonly HeadingNode[], mode: IdMode): Ma
   const index = new Map<string, HeadingNode>()
   for (const heading of headings) {
     if (mode === 'off' ? heading.attrs?.id === undefined : mode === 'parse' && headingId(heading) === undefined) continue
-    const text = foldLabel(plainText(heading.children)).normalize('NFC')
+    const text = headingTextKey(heading)
     if (text !== '' && !index.has(text)) index.set(text, heading)
   }
   return index
