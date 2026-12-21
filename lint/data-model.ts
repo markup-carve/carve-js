@@ -476,7 +476,10 @@ function panelView(node: Node): Node {
   if (node.type === 'figure_group' && node.children.some(child => captionedFence(child) !== undefined)) {
     return { ...node, children: node.children.map(child => captionedFence(child) ?? child) }
   }
-  return captionedFence(node) ?? node
+  const fence = captionedFence(node)
+  if (fence === undefined) return node
+  const panel = { ...node, caption: fence.caption }
+  return panel
 }
 
 class BlockRecord {

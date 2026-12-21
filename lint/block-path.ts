@@ -1,7 +1,9 @@
 /** A block can be held by the children, a named slot or the fallback of its parent. */
 export function blockParentOffset(path: string): number {
   const child = path.lastIndexOf('/children/')
-  if (child >= 0 && path.indexOf('/', child + 10) < 0) return child
+  if (child >= 0 && path.indexOf('/', child + 10) < 0) {
+    return child >= 6 && path.startsWith('/slots/', child - 6) ? child - 6 : child
+  }
   const index = path.lastIndexOf('/')
   const step = path.lastIndexOf('/', index - 1)
   if (step >= 6 && path.startsWith('/slots/', step - 6)) return step - 6
