@@ -9,6 +9,7 @@ import {
   blocksExtension, invalidExtensionEnd, isBracketCode, isBracketMark, isExtensionNameChar, isExtensionStart, isOrderedDelimiter,
   joinsMarkup,
 } from './write-tables.ts'
+import { inQuotedBrace } from './write-quoted-brace.ts'
 import { pushAll } from './arrays.ts'
 import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, type TextNode, writtenInlines } from './ast.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
@@ -249,9 +250,10 @@ export type Closer = [TextNode, number, [TextNode, number] | null]
 export function pairBrackets(node: TextNode, bare: (node: TextNode, at: number) => boolean, open: [TextNode, number][],
   closers: Closer[]): void {
   const value = node.value
+  const quoted = { at: 0, brace: false, quote: 0 }
   for (let at = 0; at < value.length; at++) {
     const ch = value.charCodeAt(at)
-    if (!isBracketCode(ch) || !bare(node, at)) continue
+    if (!isBracketCode(ch) || !bare(node, at) || inQuotedBrace(value, at, quoted)) continue
     if (ch === BRACKET_OPEN_CODE) open.push([node, at])
     else closers.push([node, at, open.pop() ?? null])
   }

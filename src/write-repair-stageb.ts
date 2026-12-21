@@ -8,7 +8,7 @@ import { escaped as isEscapedAt } from './pair-marks.ts'
 import { isBoundarySpace } from './unicode.ts'
 import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
-import { askForText, lintCandidates, addMissingCaretEscapes, collapsedReferenceTexts } from './write-lint.ts'
+import { collapsedReferenceTexts } from './write-lint.ts'
 import { dashRepairs, repairedBracketBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
@@ -16,14 +16,14 @@ import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
 import { checkLeafLines, onlyUnspelledLost } from './write-group-shape.ts'
 import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds } from './write-kinds.ts'
-import { addAsked, addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
-import { pairEscapes, type Asked } from './write-pairs.ts'
-import { groupEqual, readsBack, roundSources } from './write-plan-readback.ts'
+import { addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
+import { finishWriterLint } from './write-lint-rounds.ts'
+import { groupEqual } from './write-plan-readback.ts'
 import {
-  compareGroup, dropEscapes, MAX_PAIR_ROUNDS, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
+  compareGroup, dropEscapes, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
 } from './write-repair-group.ts'
 import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
-import { dropLinkFallback, groupNodes, refuseRepair, resetLines, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
+import { dropLinkFallback, groupNodes, refuseRepair, resetLines, withinRepairBudget } from './write-repair-state.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
 import { attributedTextStructureLoss, nodeSubtree, sameStructure } from './write-structure.ts'
 import type { WriterRun } from './write.ts'
@@ -113,9 +113,7 @@ function bareWithForms(w: Writer, document: DocumentNode, group: readonly Node[]
 }
 /** C2-W-133 counts every group parse against the one document repair budget. */
 export function stageBWithinBudget(w: Pick<Writer, 'lines' | 'work' | 'losses'>, group: readonly Node[], start: number): boolean {
-  const size = w.lines.reduce((total, line) => total + line.length + 1, 0) + 1
-  const budget = Math.max(WORK_FLOOR, Math.max(w.work.source, w.work.written + size) * WORK_FACTOR)
-  if (w.work.spent + w.work.chars - start + size <= budget) return true
+  if (withinRepairBudget(w, start)) return true
   const host = group[0]
   if (host !== undefined) refuseRepair(w, host)
   return false
@@ -746,55 +744,4 @@ function dropCaseEightCaret(w: Pick<Writer, 'caseEightLinks' | 'escapes'>): void
     const placed = w.escapes.get(text)
     if (placed?.includes(0)) w.escapes.set(text, placed.filter((at) => at !== 0))
   }
-}
-
-/** C2-W-146 keeps a round of lint escapes only when the group still reads back. */
-export function finishWriterLint(w: Writer, group: readonly Node[], first: boolean, end: number, settledLoss = false): void {
-  const checks = lintCandidates(w.lines.join('\n'), group, w.escapes)
-  if (!(checks.pairs || checks.caret || checks.text)) return
-  const expected = settledLoss ? parseChunk(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`).children : group
-  let upper = Infinity
-  for (let round = 0; round < MAX_PAIR_ROUNDS; round++) {
-    const request = lintRound(w, group, first, checks, round, Math.max(1, Math.floor(upper / 2)))
-    if (request === null) return
-    const { asked, depth, dependent } = request
-    const saved = saveGroup(w, end)
-    if (tryLintRound(saved, w, group, first, asked, expected) &&
-      (dependent === null || tryLintRound(saved, w, group, first, dependent, expected))) {
-      upper = upper > depth ? upper - depth : Infinity
-      continue
-    }
-    restoreGroup(w, saved)
-    // A failed batch need not invalidate its first round. Retry shorter
-    // prefixes until the committed part is known or the first round fails.
-    if (depth === 1) return
-    upper = depth
-  }
-}
-
-function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: ReturnType<typeof lintCandidates>,
-  round: number, limit: number) {
-  const { pairs, caret, text, exposed } = checks
-  const asked = pairs ? pairEscapes(group, w.escapes) : new Map<TextNode, number[]>()
-  if (caret) addMissingCaretEscapes(w, group, asked)
-  // Most ordinary pairs settle in one round. Batch the remaining requests
-  // when they share a closer, even if the spelling has no text warning.
-  const schedule = text || checks.continued || (round > 0 && (exposed || (pairs && asked.size > 0)))
-  const batch = schedule ? askForWrittenText(w, group, first, asked, limit) : { asked, depth: 1, dependent: null }
-  return asked.size === 0 ? null : batch
-}
-
-function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean,
-  asked: Asked, expected: readonly Node[]): boolean {
-  addAsked(w, asked)
-  resetLines(w)
-  writeBlocks(w, group, '', 0, false)
-  if (saved.lines.length === w.lines.length && saved.lines.every((line, i) => line === w.lines[i])) return false
-  return readsBack(w, expected, first)
-}
-
-function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked, limit: number) {
-  const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
-  const tree = w.parsed !== null && roundSources.get(w.parsed) === source ? w.parsed : parseChunk(w, source)
-  return askForText(w, source, tree, group, asked, limit)
 }

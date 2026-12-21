@@ -25,7 +25,8 @@ import {
 import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
 import { bracedNameEscapes, inHyphenRun } from './write-prune-scan.ts'
-import { deferredKindRescue, dropKindRescue, finishWriterLint, repairGroupStageB, stageBWithinBudget } from './write-repair-stageb.ts'
+import { finishWriterLint } from './write-lint-rounds.ts'
+import { deferredKindRescue, dropKindRescue, repairGroupStageB } from './write-repair-stageb.ts'
 import { groupNodes, resetLines } from './write-repair-state.ts'
 import {
   lose, type LossMark, markLosses, recordedRaw, type ReadbackWriter, type RepairChoices, type RepairWriter,
@@ -298,11 +299,11 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
 
 // Compare lint rounds against the representable tree and charge those reparses to the document budget.
 function finishSettledLint(w: Writer, group: readonly Node[], first: boolean, end: number, mark: LossMark): void {
-  if (w.losses.entries.slice(mark.entries).some(entry => entry.code === 'writer-refused')) return
+  const losses = w.losses.entries.slice(mark.entries)
+  if (!losses.some(entry => entry.code === 'structure-unspellable') || losses.some(entry => entry.code === 'writer-refused')) return
   const start = w.work.chars
-  if (!stageBWithinBudget(w, group, start)) return
   try {
-    finishWriterLint(w, group, first, end, true)
+    finishWriterLint(w, group, first, end, start)
   } finally {
     w.work.spent += w.work.chars - start
   }

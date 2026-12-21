@@ -330,12 +330,18 @@ function writesFallback(node: InlineExtensionNode): boolean {
   return node.source === undefined && node.name.includes('.')
 }
 
+/** C2-W-116: an empty paired node emits no boundary unless it carries an attribute block. */
+function omittedPair(node: Node): boolean {
+  return 'children' in node && node.children?.length === 0 && Object.hasOwn(MARK, node.type) && braceBlock(node) === ''
+}
+
 /** C2-X-023: a source-less inline fallback continues the surrounding text run. */
 function pairChildren(nodes: readonly Node[]): readonly Node[] {
-  if (!nodes.some(node => node.type === 'small_caps' || (node.type === 'inline_extension' && writesFallback(node)))) return nodes
+  if (!nodes.some(node => omittedPair(node) || node.type === 'small_caps' || (node.type === 'inline_extension' && writesFallback(node)))) return nodes
   const result: Node[] = []
   const pending = [...nodes].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (omittedPair(node)) continue
     if (node.type === 'small_caps') pushReversed(pending, node.children)
     else if (node.type !== 'inline_extension' || !writesFallback(node)) result.push(node)
     else pushReversed(pending, node.fallback ?? node.children)

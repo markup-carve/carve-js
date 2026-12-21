@@ -457,6 +457,13 @@ export interface RepairHistory {
 export const WORK_FACTOR = 1000
 export const WORK_FLOOR = 24_000_000
 
+/** C2-W-133: count the pending spelling before each additional group parse. */
+export function withinRepairBudget(w: Pick<Writer, 'lines' | 'work'>, start: number): boolean {
+  const size = w.lines.reduce((total, line) => total + line.length + 1, 0) + 1
+  const budget = Math.max(WORK_FLOOR, Math.max(w.work.source, w.work.written + size) * WORK_FACTOR)
+  return w.work.spent + w.work.chars - start + size <= budget
+}
+
 /** C2-W-133: stop a repeated repair state or an exhausted repair budget. */
 export function repeatedRepair(w: Writer, group: readonly Node[], history: RepairHistory): boolean {
   const chars = w.lines.reduce((total, line) => total + line.length + 1, 0)

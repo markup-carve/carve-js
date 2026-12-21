@@ -1,5 +1,8 @@
 import { expect, it } from 'vitest'
 import type { DocumentNode, Inline } from '../src/ast.ts'
+import { createWriter } from '../src/write-state.ts'
+import { WORK_FLOOR } from '../src/write-repair-state.ts'
+import { finishWriterLint } from '../src/write-lint-rounds.ts'
 import { writeWithDiagnostics } from '../src/index.ts'
 
 function paragraph(children: Inline[]): DocumentNode {
@@ -31,4 +34,35 @@ it('reports only the flattened wrapper when nested pairs survive (carve#8417)', 
     expect(result.source).toBe('a{_a{' + mark + '\\/{_/`x`_}' + mark + '}_}\n')
     expect(result.diagnostics.map(d => [d.code, d.path])).toEqual([['structure-unspellable', '/children/0/children/0']])
   }
+})
+
+it('repairs only brackets outside quoted values when a label loses its wrapper', () => {
+  for (const value of ['{k="]"}', "{k='['}", '{k="["}'] as const) {
+    for (const tail of ['', ']']) {
+      const doc = paragraph([{ type: 'link', href: 'u', children: [
+        { type: 'small_caps', children: [{ type: 'text', value: value + tail }] },
+      ] }])
+      const result = writeWithDiagnostics(doc)
+      expect(result.source).toBe('[' + value + (tail ? '\\]' : '') + '](u)\n')
+      expect(result.diagnostics.map(d => d.code)).toEqual(['structure-unspellable'])
+    }
+  }
+})
+
+it('continues a word across an omitted pair', () => {
+  for (const type of ['strong', 'emphasis', 'underline', 'highlight', 'strike'] as const) {
+    const doc = paragraph([{ type: 'text', value: 'a' }, { type, children: [] }, { type: 'text', value: '_x_' }])
+    expect(writeWithDiagnostics(doc).source).toBe('a_x_\n')
+  }
+})
+
+it('refuses the next lint readback when only the initial parse fits', () => {
+  const w = createWriter(null, false)
+  const doc = paragraph([{ type: 'text', value: '_x_' }])
+  w.lines = ['_x_']
+  w.work.spent = WORK_FLOOR - 5
+  finishWriterLint(w, doc.children, true, 1, w.work.chars)
+  expect(w.lines).toEqual(['_x_'])
+  expect(w.parses).toBe(1)
+  expect(w.losses.entries.map(d => d.code)).toEqual(['writer-refused'])
 })
