@@ -97,18 +97,25 @@ export class WriterFindings {
   // after a star or slash can remove an emphasis opener's word boundary.
   private dependentMarks(pairs: ReadonlySet<string>): boolean {
     if (!pairs.has('_') && !pairs.has('~') && !pairs.has('~~')) return false
+    const protectedTildes = [...this.attributeLines.values()].some(line => line.includes('~'))
     return this.runs.some(run => {
       const text = this.source.slice(run.start, run.end)
       if (pairs.has('_') && /[*\/]_/.test(text)) return true
       if (!text.includes('~~')) return false
-      return pairs.has('~') || (pairs.has('~~') && /~~~|(?:^|[^~])~(?!~)/.test(text))
+      if (pairs.has('~')) return true
+      if (!pairs.has('~~')) return false
+      return /(?:^|[^~])~(?!~)/.test(text) || (protectedTildes && text.includes('~~~'))
     })
   }
 
   private pairRounds(mark: string): void {
     for (const run of this.runs) {
       if (run.codeTitle) continue
-      const text = this.source.slice(run.start, run.end)
+      let text = this.source.slice(run.start, run.end)
+      // A closer search for a double mark can start inside a longer run.
+      // Only pairs completed before that run have independent transitions.
+      const overlap = mark === '~~' ? text.indexOf('~~~') : -1
+      if (overlap >= 0) text = text.slice(0, overlap)
       if (!text.includes(mark)) continue
       const rounds = new BarePairRounds(mark, text, run, this.starts)
       for (const [at, round] of rounds.requests()) {

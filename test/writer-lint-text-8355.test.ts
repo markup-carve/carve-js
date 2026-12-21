@@ -492,3 +492,11 @@ it('schedules tags beside equals signs even when overlapping tildes need separat
   expect(format(expected)).toBe(expected)
   expect(checkWriter(input)).toBeNull()
 })
+
+it('settles completed pairs before an overlapping tilde run without starving other lines', () => {
+  const input = '~~a '.repeat(65) + 'end~~ x ~~~ ' + '<i>'.repeat(66) + '\n{k=x}'
+  const expected = '\\~\\~a '.repeat(65) + 'end~~ x ~~~ ' + '\\<i>'.repeat(66) + '\n{k=x}\n'
+  expect(format(input)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(checkWriter(input)).toBeNull()
+})
