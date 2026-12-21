@@ -23,3 +23,8 @@ it('passes the original start line through the plus scan and its cache', () => {
   expect(lint('{{ b @lines:2-6 }}', { ...options, includes }).map(entry => entry.code)).toEqual(['plus-attach'])
   expect(lint(text, options)).toEqual(before)
 })
+
+it('ignores a leading byte order mark when a partial selection starts on the first line', () => {
+  const includes = () => ({ id: 'b', text: '\uFEFF---\na: *foo\n---\nlast' })
+  expect(lint('{{ b @lines:1-3 }}', { includes })).toEqual([])
+})
