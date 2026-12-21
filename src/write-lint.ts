@@ -263,7 +263,10 @@ class TextRequests {
     const writer = { escapes: w.escapes, wrapPoints: w.wrapPoints, escapeTrace: null }
     const spelling = leaves.map(leaf => textNode(writer, leaf, IN_CELL)).join('')
     for (const leaf of leaves) {
-      const keep = this.asked.get(leaf)?.filter(at => !'_=~*'.includes(leaf.value[at]!))
+      const keep = this.asked.get(leaf)?.filter(at => {
+        const mark = leaf.value[at]
+        return mark !== undefined && !'_=~*'.includes(mark)
+      })
       if (keep?.length) this.asked.set(leaf, keep)
       else this.asked.delete(leaf)
     }
@@ -288,7 +291,7 @@ class TextRequests {
       const pairs = new BarePairRounds(mark, line, run, rounds)
       for (const [at, round] of pairs.requests()) rounds.set(at, round)
     }
-    const boundaries = new SpanBoundaries(line, rounds, true)
+    const boundaries = new SpanBoundaries(line, rounds)
     for (const match of line.matchAll(/[_=~*]/g)) {
       const plain = marks.next()
       if (plain.done) break
@@ -319,13 +322,23 @@ class SpanBoundaries {
   private readonly triggers = new Set<number>()
   private readonly source: string
 
-  constructor(source: string, starts: ReadonlyMap<number, number>, fragment = false) {
+  constructor(source: string, starts: ReadonlyMap<number, number>,
+    runs?: readonly { start: number, end: number }[]) {
     this.source = source
     if (!source.includes('{')) return
-    const memo = emptyMemo()
-    for (let at = source.indexOf('{'); at >= 0; at = source.indexOf('{', at + 1)) {
-      if (escaped(source, at)) continue
-      const end = readAttributeBlock(source, at, source.length, memo, null)
+    // A continuation fragment already consists only of a single text run.
+    if (!runs) this.scan(starts, 0, source.length, true)
+    else for (const run of runs) this.scan(starts, run.start, run.end, false)
+  }
+
+  private scan(starts: ReadonlyMap<number, number>, from: number, to: number, fragment: boolean): void {
+    // A brace inside a destination, reference key or code cannot begin a
+    // text attribute. Never read past the end of the current run.
+    const source = this.source
+    let memo: ReturnType<typeof emptyMemo> | undefined
+    for (let at = from; at < to; at++) {
+      if (source[at] !== '{' || escaped(source, at)) continue
+      const end = readAttributeBlock(source, at, to, memo ??= emptyMemo(), null)
       if (end < 0) continue
       if (fragment) this.quotedMarks(starts, at, end)
       this.firstChanges(starts, at + 1, end)
@@ -383,11 +396,11 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
   const written = [...writtenMarks(tree, source, chars, extensions.opaque)]
   if (asked.size > 0 && written.includes(PROTECTED)) excludeUnwritable(asked, written, textMarks(group, extensions.opaque))
   const findings = new WriterFindings(source, lines, chars, new Set(written))
-  const { starts, batch } = findings.collect(tree, scheduledPairs(asked, source))
+  const { starts, batch, runs } = findings.collect(tree, scheduledPairs(asked, source))
   const requests = new TextRequests(asked)
   requests.wrappedPairs(w, group, batch ? limit : 1)
   if (starts.size === 0) return requests
-  const boundaries = new SpanBoundaries(source, starts)
+  const boundaries = new SpanBoundaries(source, starts, runs)
   const supplied = textMarks(group, extensions.opaque)
   for (const at of written) {
     const next = supplied.next()

@@ -47,8 +47,10 @@ type GroupSnapshotWriter = PlanWriter & RepairWriter & RepairChoices & Pick<Writ
   'reportedBraceKinds' | 'reportedStarEscapes' | 'blankFirst' | 'parsed'>
 type GroupEquality = Pick<Writer, 'abbreviations' | 'linkKeys' | 'lineFeedValues'>
 import type { WriterRun } from './write.ts'
-function deferPairs(reach: number, group: readonly Node[]): boolean {
-  return reach !== NO_PAIRS && group.some(hasTextMark)
+function deferPairs(reach: number, group: readonly Node[], wraps: Writer['wrapPoints']): boolean {
+  if (reach === NO_PAIRS) return false
+  // Only the final cell layout separates pairs on opposite sides of a wrap.
+  return group.some(hasTextMark) || (wraps !== null && groupNodes(group).some(node => node.type === 'text' && wraps.has(node)))
 }
 
 export function writeOrdinaryGroup(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
@@ -57,7 +59,7 @@ export function writeOrdinaryGroup(w: Writer, run: WriterRun, document: Document
   const reach = pairReach(group, w.escapes, EARLY)
   // A text request may invalidate the whole C2-W-146 round. Defer pair placement
   // until the common readback so unchecked writes restore both kinds together.
-  if (deferPairs(reach, group)) {
+  if (deferPairs(reach, group, w.wrapPoints)) {
     EARLY.clear()
     return writeGroupOnce(w, run, document, from, first, { late: false, settled: false, final: null })
   }

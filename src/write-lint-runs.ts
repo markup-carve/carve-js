@@ -77,7 +77,7 @@ export class WriterFindings {
     }
     for (const run of this.runs) this.inlineMarks(run)
     const batch = this.scheduleRounds(pairs)
-    return { starts: this.starts, batch }
+    return { starts: this.starts, batch, runs: this.runs }
   }
 
   private scheduleRounds(pairs: ReadonlySet<ScheduledMark> | null): boolean {

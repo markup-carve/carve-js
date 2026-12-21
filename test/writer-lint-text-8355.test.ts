@@ -761,3 +761,19 @@ it.each(['_', '~', '='])('keeps %s after an escaped quote visible in a continued
   expect(format(input)).toBe(expected)
   expect(format(expected)).toBe(expected)
 })
+
+it.each(['[z]({b=)', '![z]({b=)', '`{b=`'])('excludes a brace in %s from attribute triggers', opaque => {
+  const input = `x {k=*a<i>} ${opaque}(*_} [x](a) *x`
+  expect(format(input)).toBe(input + '\n')
+  expect(write(parse(input))).toBe(input + '\n')
+  expect(checkWriter(input)).toBeNull()
+})
+
+it.each(['_', '~', '=', '~~', '**'])('defers %s pairs until cell layout even on unchecked writes', mark => {
+  for (const input of [`| ${mark}a |\n+ b${mark} |`, `| x |\n+ ${mark}a${mark} |`, '|#d=k=|\n+b|']) {
+    const { tree, layout } = parseWithLayout(input, { extensions: [] })
+    const expected = format(input)
+    expect(write(tree, { layout, check: false })).toBe(expected)
+    expect(write(tree, { layout })).toBe(expected)
+  }
+})
