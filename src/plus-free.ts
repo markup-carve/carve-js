@@ -14,7 +14,8 @@ export function plusForms(src: string): PlusRecord[] {
   const state = acquireState()
   try {
     scanBlocks(state, src)
-    lastForms = state.plus.records
+    // The pool reuses even an empty records array on the next scan. Keep the cached list independent.
+    lastForms = state.plus.records.slice()
     lastSource = src
     return lastForms
   } finally {
