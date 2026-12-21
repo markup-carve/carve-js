@@ -14,7 +14,7 @@ import { inlinesText, type XrefTexts } from './profile.ts'
 import { quotedGlyph } from './ast-text.ts'
 import { socialUrl } from './social.ts'
 import { drawDerivedText } from './derived-text.ts'
-import { selectFallbackReferences } from './resolve-extension.ts'
+import { unresolveFallback } from './resolve-extension.ts'
 import { xrefDisplayText } from './resolve.ts'
 import { utf8Length } from './positions.ts'
 import { verseLeadTextIndex, verseSpacing } from './verse.ts'
@@ -572,7 +572,7 @@ function* inlineExtension(node: InlineExtensionNode, r: Render): ParentWriter {
   if (r.failedExtension !== node) {
     loss(r, node, 'extension-fallback-rendered', `Rendered the fallback of the extension "${name}", which has no matching renderer`)
   }
-  const restoreRefs = selectFallbackReferences(node, r.failedExtension === node)
+  const restoreRefs = r.failedExtension === node ? unresolveFallback(node) : undefined
   let fallback: string
   try { fallback = yield node.fallback ?? node.children } finally { restoreRefs?.() }
   // C2-X-035: the attributes of the node go on a span around its fallback.

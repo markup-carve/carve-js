@@ -206,11 +206,13 @@ function validTransform(node: BlockExtensionNode | InlineExtensionNode, input: E
   }
 }
 
-function holdsCoreExtension(nodes: readonly Node[]): boolean {
+function needsFallbackCopy(nodes: readonly Node[]): boolean {
   return nodes.some((node) => {
+    // A transform may return the same reference objects in both views. Resolution writes only one.
+    if ((node.type === 'link' || node.type === 'image') && node.key !== undefined) return true
     if (node.type === 'inline_extension' && !node.name.includes('.')) return true
     let found = false
-    forEachSlot(node, (children) => { found ||= holdsCoreExtension(children) })
+    forEachSlot(node, (children) => { found ||= needsFallbackCopy(children) })
     return found
   })
 }
@@ -268,7 +270,7 @@ function replaceQualified(nodes: Node[]): void {
  * extensions as core content. The nodes a transform creates in its slots, as the tabs of a group, are checked too.
  */
 function coreFallbacks(node: BlockExtensionNode | InlineExtensionNode): void {
-  if (node.fallback !== undefined && holdsCoreExtension(node.fallback)) {
+  if (node.fallback !== undefined && needsFallbackCopy(node.fallback)) {
     const fallback = structuredClone(node.fallback)
     lowerCoreExtensions(fallback)
     Reflect.set(node, 'fallback', fallback)

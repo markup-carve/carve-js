@@ -26,6 +26,7 @@ import { escapeText } from './html-attributes.ts'
 import { admitsType, applyProfile, liveResolution } from './profile.ts'
 import { checkLength, NO_PROFILE, plainParagraph, profileRule } from './render-input.ts'
 export { CarveInputError, checkLength } from './render-input.ts'
+import { withFallbacks } from './resolve-extension.ts'
 import { type Resolution, resolve, xrefDisplayText } from './resolve.ts'
 import { applyExtensions, declareExtensions, holdsClaimable } from './extensions/claims.ts'
 import { base64, mapPositions, type SourceText, sourceText } from './byte-source.ts'
@@ -205,7 +206,8 @@ function withRenderText<T>(settings: Settings, run: () => T): T {
 function resolveStage(parsed: ParsedTree, settings: Settings, lint = false): ResolvedTree {
   const rule = profileRule(settings)
   const losses: Findings = { entries: [], nodes: [] }
-  const admitted = { block: admitsType(rule, 'block_extension', true), inline: admitsType(rule, 'inline_extension', false), lint }
+  const admitted = { block: admitsType(rule, 'block_extension', true), inline: admitsType(rule, 'inline_extension', false),
+    sourceReferences: lint }
   const selectedRenderers = Object.fromEntries(Object.entries(settings.renderers).filter(([, renderer]) =>
     settings.mode === 'static' ? renderer.buildTime !== undefined : renderer.render !== undefined))
   const resolution = withRenderText(settings, () =>
@@ -237,7 +239,8 @@ function renderStage(resolved: ResolvedTree, reportShift = true, fragments?: str
 
 function renderProfiled(resolved: ResolvedTree, reportShift: boolean, fragments?: string[], sourceOwners?: readonly number[]):
   { html: string, losses: Findings } {
-  return withRenderText(resolved.settings, () => renderProfiledText(resolved, reportShift, fragments, sourceOwners))
+  return withFallbacks(resolved.resolution, () =>
+    withRenderText(resolved.settings, () => renderProfiledText(resolved, reportShift, fragments, sourceOwners)))
 }
 
 function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragments?: string[], sourceOwners?: readonly number[]):
@@ -391,7 +394,6 @@ export function parseWithLayoutForLint(src: string | Uint8Array, options?: Parse
 export function renderForLint(resolved: ResolvedTree): string {
   return renderStage(resolved, false).html
 }
-
 function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | undefined,
   lint?: { compactTables: boolean, suppressNoResolver: boolean, leading: boolean }):
   LayoutResult & { resolved: ResolvedTree, includes: boolean } {
@@ -407,7 +409,6 @@ function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | u
     ...capIncludeDiagnostics(diagnostics, settings.includes?.maxDiagnostics ?? 100),
     layout: sourceLayout(source, resolved.document, trace), resolved, includes: (parsed.facts?.includes.length ?? 0) > 0 }
 }
-
 /** C2-L-056: the layout of bytes that are not well-formed UTF-8 keeps them in base64, and its ranges count them. */
 function sourceLayout(source: SourceText, document: DocumentNode, trace: LayoutTrace): SourceLayout {
   // The ranges are those of the positions, which count the source bytes already.
@@ -415,7 +416,6 @@ function sourceLayout(source: SourceText, document: DocumentNode, trace: LayoutT
   const bytes = source.bytes
   return bytes === null ? layout : { ...layout, encoding: 'base64', source: base64(bytes) }
 }
-
 /**
  * The HTML of Carve source or of a tree (spec/0.2/html.md), with the diagnostics of the run, each
  * with its position (C2-A-173). Under `strictLosses` a render that lost something returns no output.
@@ -423,7 +423,6 @@ function sourceLayout(source: SourceText, document: DocumentNode, trace: LayoutT
 export function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderResult {
   return renderWithSettings(input, readOptions(options, 'render'))
 }
-
 /** Internal entry for callers that already validated their render settings. */
 export function renderWithSettings(input: string | Uint8Array | ReadonlyDocumentNode, settings: Settings): RenderResult {
   const registered = registeredTransforms(settings)
@@ -650,7 +649,8 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
   const owners = sourceOwners === undefined ? undefined : resolved.document.children.length === document.children.length
     ? document.children.map((_, index) => index) : transformedRootOwners(document, resolved.document)
   markTransformBaseline(document, resolved.document)
-  const transformed = withRenderText(settings, () => applyDocumentTransforms(resolved.document, transforms, settings.extensions, owners))
+  const transformed = withFallbacks(resolved.resolution, () =>
+    withRenderText(settings, () => applyDocumentTransforms(resolved.document, transforms, settings.extensions, owners)))
   if (settings.strictLosses && transformed.failures.length > 0) throw new CarveRenderError(transformed.failures)
   if (sourceOwners !== undefined && owners !== undefined) sourceOwners.push(...owners)
   if (!transformed.changed) return resolved
@@ -721,8 +721,8 @@ function transformedRender(
   }
   const shiftDiagnostics = settings.allowLosses.has(HEADING_SHIFT_CODE) ? [] : locateFindings(resolved.document, shiftLosses)
   markTransformBaseline(authored, resolved.document)
-  const { view, failures, validated, changed } = withRenderText(settings, () =>
-    applyDocumentTransforms(resolved.document, transforms, settings.extensions))
+  const { view, failures, validated, changed } = withFallbacks(resolved.resolution, () =>
+    withRenderText(settings, () => applyDocumentTransforms(resolved.document, transforms, settings.extensions)))
   if (!changed) {
     const direct = unchangedViewRender(resolved, sourceDiagnostics, failures, settings)
     if (direct !== undefined) return direct

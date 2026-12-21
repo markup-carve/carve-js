@@ -178,11 +178,6 @@ function checkExportOption(name: string, value: unknown, own: readonly string[],
   throw unreadOption(name)
 }
 
-/** Markdown consumes the list-table slots directly. Other exporters consume the fallback. */
-function exportRenderers(target: ExportTarget) {
-  return target === 'markdown' ? { 'carve.listTable': { version: '1' } } : undefined
-}
-
 /** Validates `document`, then expands and resolves a copy, so the caller's tree is not changed. */
 export function startExport(
   target: ExportTarget, document: DocumentNode, options: (ExportOptions & MarkdownSocialOptions) | undefined,
@@ -195,8 +190,9 @@ export function startExport(
   const snippetBudget = SNIPPET_BUDGETS.get(copy)
   const smartTypography = options?.smartTypography !== false
   const quotes = smartTypography ? extensionQuotes(extensionsValue(options?.extensions)) : null
+  // The Markdown list-table writer also consumes the row slots of a fallback-resolved table.
   const resolution = withTextTypography(smartTypography, quotes, () =>
-    resolve(copy, exportHeadingIds(document, summary), null, {}, exportRenderers(target)))
+    resolve(copy, exportHeadingIds(document, summary), null, {}, {}, { block: true, inline: true, sourceReferences: true }))
   const derivedBudget = snippetBudget?.budget ?? derivedTextBudget(document, undefined)
   return {
     target, profile: options?.profile ?? 'full', document: copy, resolution,

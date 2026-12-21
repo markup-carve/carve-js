@@ -3,6 +3,7 @@ import { lintSnippets, reconcileSnippetFootnotes, SNIPPET_RULES } from './snippe
 import { childNodes, cloneTree, forEachSlot, type DocumentNode, type Node, SOURCE_ORDER } from '../src/ast.ts'
 import { NODE_SLOTS } from '../src/ast-tables.ts'
 import { resolve } from '../src/resolve.ts'
+import { withTextTypography } from '../src/ast-text.ts'
 import { parseWithLayoutForLint } from '../src/api.ts'
 import type { SourceLayout } from '../src/layout.ts'
 import { hasIncludeResolver, parseOptions } from './parse-options.ts'
@@ -459,7 +460,10 @@ export function prepareLint(source: string, options: LintOptions = {}): Prepared
   const parsed = parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options), false)
   // The public parse record has only the selected extension view. Lint also reads the other view.
   const document = options.extensions === undefined ? parsed.tree : cloneTree(parsed.tree)
-  if (document !== parsed.tree) resolve(document, parsed.resolved.settings.headingIds, null)
+  if (document !== parsed.tree) {
+    const { smartTypography, quotes, headingIds, symbols } = parsed.resolved.settings
+    withTextTypography(smartTypography, quotes, () => resolve(document, headingIds, null, symbols))
+  }
   const handle = {
     document,
     diagnostics: parsed.diagnostics.map(copyDiagnostic),

@@ -1,4 +1,4 @@
-import { clearInactiveReferences, fallbackReference } from './resolve-extension.ts'
+import { clearInactiveReferences, detachFallbacks, saveFallback } from './resolve-extension.ts'
 // Resolution (C2-A-103 to C2-A-117, C2-A-133 to C2-A-135): references against definitions and
 // headings, footnote numbers, heading ids, caption numbers, cross-references and column alignment.
 // The results are written into the tree beside the authored constructs; what a renderer needs
@@ -128,6 +128,7 @@ export interface Walk {
   includeParents: Map<IncludeNode, IncludeNode | null> | null
   headings: HeadingNode[]
   references: Reference[]
+  privateRefs?: Reference[]
   xrefs: XrefNode[]
   captions: CaptionUse[]
   identified: Node[]
@@ -350,7 +351,7 @@ function visitClaimedCaption(node: BlockExtensionNode, caption: CaptionNode, pan
 }
 
 type Renderers = Readonly<Record<string, { version: string }>>
-export interface Admitted { block: boolean, inline: boolean, lint?: boolean }
+export interface Admitted { block: boolean, inline: boolean, sourceReferences?: boolean }
 const ALL_ADMITTED: Admitted = { block: true, inline: true }
 
 /**
@@ -382,18 +383,17 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
 
 function visitInactiveExtensionSlot(node: BlockExtensionNode | InlineExtensionNode, nodes: readonly Node[], step: string,
   rendered: boolean, walk: Walk): void {
-  // Lint owns a private source tree. Its rules also inspect references omitted by a transform's fallback.
-  if (walk.admitted.lint) return visitSourceReferences(nodes, walk)
-  const fallback = step === 'fallback' && rendered
-  clearInactiveReferences(node, nodes, fallback)
-  // An ancestor may render its slots through the host, which then writes a nested node's ordinary fallback.
-  if (fallback && walk.rendered && walk.renderers[node.name]?.version !== node.version) {
-    visitSourceReferences(nodes, walk, true)
-  }
+  // Lint and export inspect authored source on a private copy, including list-table rows.
+  if (walk.admitted.sourceReferences) return visitInactiveReferences(nodes, walk)
+  if (step !== 'fallback' || !rendered) return clearInactiveReferences(nodes)
+  const refs: Reference[] = []
+  visitInactiveReferences(nodes, walk, refs)
+  saveFallback(node, refs)
+  if (refs.length > 0) for (const ref of refs) (walk.privateRefs ??= []).push(ref)
 }
 
-/** Resolve authored references without assigning numbers or reporting duplicate definitions twice. */
-function visitSourceReferences(nodes: readonly Node[], walk: Walk, nested = false): void {
+/** Resolve references in inactive slots when the fallback renders, without counting notes or numbered hosts twice. */
+function visitInactiveReferences(nodes: readonly Node[], walk: Walk, refs?: Reference[]): void {
   const pending: [Node, Scope][] = nodes.map((node) => [node, walk.scope])
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
     const [node, parentScope] = entry
@@ -401,9 +401,10 @@ function visitSourceReferences(nodes: readonly Node[], walk: Walk, nested = fals
     const origin = COPY_SCOPE.get(node)
     const scope = origin === undefined ? parentScope : scopeForCopy(walk, origin, parentScope, false)
     if (node.type === 'link' || node.type === 'image') {
+      if (node.key !== undefined) refs?.push(node)
       const saved = walk.scope
       walk.scope = scope
-      visitReference(nested ? fallbackReference(node) : node, walk)
+      visitReference(node, walk)
       walk.scope = saved
     }
     if (slotShape(node) === NO_SLOTS) continue
@@ -705,6 +706,7 @@ export function resolve(
   generateLabelIds(walk, taken)
   generateNoteIds(walk, taken)
   setDestinations(walk, targets)
+  if (walk.privateRefs !== undefined) detachFallbacks(resolution, walk.privateRefs)
   resolveXrefs(walk)
   // C2-N-006: a tree in which expansion ran keeps it among its stages.
   document.stages = document.stages?.[0] === 'includeExpansion'
