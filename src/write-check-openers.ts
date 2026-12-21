@@ -23,10 +23,7 @@ import { keyIsContent, leadingCaret } from './write-inline-links.ts'
 import { AT_PAIRED_END, IN_BRACKET, IN_EMPHASIS, IN_NOTE, IN_STRONG, writeInlines } from './write-inline.ts'
 import { type Attempt, isBracedAnyway, recordedRaw, type ReadbackWriter, type Writer } from './write-state.ts'
 
-type TextNoteWriter = ReadbackWriter & Pick<Writer, 'caseEightLinks' | 'escapes'>
-
 import { type Check, createCheck } from './write-check-state.ts'
-
 import { changeForm, escapeAt, isEscaped, mark } from './write-compare-values.ts'
 
 import {
@@ -50,6 +47,7 @@ import {
   textsBelow,
 } from './write-check.ts'
 import { CLOSING_MARKS } from './write-closing-marks.ts'
+type TextNoteWriter = ReadbackWriter & Pick<Writer, 'caseEightLinks' | 'escapes'>
 /**
  * The offsets at which a line that reads as a block opener can be made text, best first (C2-W-092).
  * C2-W-099: of a hyphen run the second hyphen. An ordered marker is escaped at its delimiter,
@@ -736,8 +734,12 @@ export function bareAuthoredCaret(w: ReadbackWriter | undefined, link: LinkNode)
 
 interface TextNoteScan { depth: number, closers: [TextNode, number][], caret: boolean, reconsider: boolean }
 
+function hasNoteOpener(value: string, afterCaret: boolean): boolean {
+  return value.includes(NOTE_OPEN) || (afterCaret && value.startsWith(BRACKET_OPEN))
+}
+
 function scanTextNote(text: TextNode, scan: TextNoteScan, value: string): void {
-  scan.reconsider ||= text.value.includes(NOTE_OPEN) || (scan.caret && text.value.startsWith(BRACKET_OPEN))
+  scan.reconsider ||= hasNoteOpener(text.value, scan.caret)
   let at = 0
   if (scan.caret && value[0] === BRACKET_OPEN) {
     scan.depth = 1
@@ -749,8 +751,7 @@ function scanTextNote(text: TextNode, scan: TextNoteScan, value: string): void {
     if ((scan.depth === 0 || scan.closers.length > 0) && value.startsWith(NOTE_OPEN, at)) {
       scan.depth = 1
       at++
-    }
-    else if (scan.depth > 0 && value[at] === BRACKET_OPEN) scan.depth++
+    } else if (scan.depth > 0 && value[at] === BRACKET_OPEN) scan.depth++
     else if (scan.depth === 1 && value[at] === BRACKET_CLOSE) scan.closers.push([text, at])
     else if (scan.depth > 1 && value[at] === BRACKET_CLOSE) scan.depth--
   }
