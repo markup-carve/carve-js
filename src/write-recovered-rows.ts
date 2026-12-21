@@ -8,7 +8,8 @@ export function hasSplitCells(w: Writer, row: TableRowNode, facts: ReadonlyMap<N
   if (!w.authoredLeaves.size || !w.authored) return false
   const start = facts?.get(row)?.startOffset
   if (start === undefined) return false
-  const end = w.authored.indexOf(10, start)
+  const newline = w.authored.indexOf(10, start)
+  const end = newline < 0 ? w.authored.length : newline
   return row.children.some(cell => {
     const entry = facts?.get(cell)
     if (!entry?.wraps?.length || entry.startOffset === undefined) return false
@@ -110,20 +111,26 @@ export class AuthoredWraps {
 
   apply(w: Writer, leaf: Node, host: Node, spelling: string): string {
     if (leaf.type !== 'cell_paragraph' || host.type !== 'cell_paragraph' || !w.wrapPoints) return spelling
-    if (leaf.children.length !== host.children.length) return spelling
+    // C2-A-040: source text may be coalesced. Only the syntax nodes pair one to one.
+    const syntax = host.children.filter(node => node.type !== 'text')
+    let cursor = 0
     for (const [at, node] of leaf.children.entries()) {
-      if (at && w.wrapStarts?.has(node)) this.selected.add(this.spaces)
-      const original = host.children[at]!
+      if (this.joinBefore(w, node, leaf.children[at - 1])) this.selected.add(this.spaces)
       if (node.type === 'text') this.text(node, w.wrapPoints.get(node))
-      else if (!this.syntax(original)) return spelling
+      else if (!this.syntax(syntax[cursor++])) return spelling
     }
-    if (!this.selected.size && !this.firstWrap(w, leaf.children[0])) return spelling
+    if (cursor !== syntax.length) return spelling
+    if (!this.selected.size && !this.startsFragment(w, leaf.children[0])) return spelling
     if (this.spaces !== spelling.match(/[ \n]/g)?.length) return spelling
     let index = 0
     return spelling.replace(/[ \n]/g, () => this.selected.has(++index) ? '\n' : ' ')
   }
 
-  private firstWrap(w: Writer, first: Node | undefined): boolean {
+  private joinBefore(w: Writer, node: Node, previous: Node | undefined): boolean {
+    return previous?.type === 'text' && previous.value.endsWith(' ') && this.startsFragment(w, node)
+  }
+
+  private startsFragment(w: Writer, first: Node | undefined): boolean {
     if (!first) return false
     return first.type === 'text' ? w.wrapPoints?.get(first)?.[0] === 0 : w.wrapStarts?.has(first) === true
   }
@@ -140,8 +147,8 @@ export class AuthoredWraps {
     }
   }
 
-  private syntax(node: Node): boolean {
-    if (!node.pos || node.pos.endOffset > this.bytes.length) return false
+  private syntax(node: Node | undefined): boolean {
+    if (!node?.pos || node.pos.endOffset > this.bytes.length) return false
     for (let at = node.pos.startOffset; at < node.pos.endOffset; at++) if (this.bytes[at] === 32) this.spaces++
     return true
   }

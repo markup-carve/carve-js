@@ -723,3 +723,58 @@ it.each(['*', '/'])('keeps a local %s escape before attributes in a multiline ca
   expect(format(expected)).toBe(expected)
   expect(treesEqual(parse(input), parse(expected))).toBe(true)
 })
+
+it('reports proxy-backed attribute loss even for a null-prototype attribute record', () => {
+  const { tree, layout } = parseWithLayout('... foo\n')
+  const paragraph = ofType(tree.children[0], 'paragraph')
+  const atom = ofType(paragraph.children[0], 'smart_punctuation')
+  atom.attrs = { classes: ['foo'] }
+  Object.setPrototypeOf(atom.attrs, null)
+  paragraph.children[0] = new Proxy(atom, {})
+  for (const options of [{ layout }, {}]) {
+    expect(writeWithDiagnostics(tree, options)).toMatchObject({
+      source: '... foo\n', diagnostics: [{ code: 'field-unspellable', path: '/children/0/children/0/attrs' }],
+    })
+    expect(atom.attrs.classes).toEqual(['foo'])
+  }
+})
+
+it('maps the original syntax after adjacent text nodes to the requested wrap', () => {
+  const { tree, layout } = parseWithLayout('| a b |\n+ c \\----> |\n')
+  const body = ofType(ofType(tree.children[0], 'table').children[0], 'table_body')
+  const cell = ofType(body.children[0], 'table_row').children[0]!
+  const paragraph = ofType(cell.children[0], 'cell_paragraph')
+  paragraph.children.splice(0, 1, { type: 'text', value: 'a b' }, { type: 'text', value: ' c -' })
+  const nodes = layout.nodes.map(entry => entry.wraps
+    ? { ...entry, wraps: entry.wraps.map(wrap => ({ ...wrap, offset: 2 })) } : entry)
+  expect(writeWithDiagnostics(tree, { layout: { ...layout, nodes } })).toMatchObject({
+    source: '| a |\n+ b c \\----> |\n', diagnostics: [],
+  })
+})
+
+it.each(['', '\n', '\r\n'])('uses a supplied continuation on the last row ending in %j', ending => {
+  const { tree, layout } = parseWithLayout('| \\----> |' + ending)
+  const row = '/children/0/children/0/children/0'
+  const cell = row + '/children/0'
+  const nodes = [...layout.nodes,
+    { path: row, startOffset: 0, endOffset: 10, continuationLines: 1 },
+    { path: cell, startOffset: 1, endOffset: 9, wraps: [{ line: 1, path: cell + '/children/0/children/0', offset: 0 }] },
+  ]
+  expect(writeWithDiagnostics(tree, { layout: { ...layout, nodes } })).toMatchObject({
+    source: '| |\n+ \\----> |\n', diagnostics: [],
+  })
+})
+
+it('takes a joining space from the preceding text node at a split-node wrap', () => {
+  const { tree, layout } = parseWithLayout('| a b |\n+ c \\----> |\n')
+  const body = ofType(ofType(tree.children[0], 'table').children[0], 'table_body')
+  const cell = ofType(body.children[0], 'table_row').children[0]!
+  const paragraph = ofType(cell.children[0], 'cell_paragraph')
+  paragraph.children.splice(0, 1, { type: 'text', value: 'a ' }, { type: 'text', value: 'b c -' })
+  const nodes = layout.nodes.map(entry => entry.wraps ? { ...entry,
+    wraps: entry.wraps.map(wrap => ({ ...wrap, offset: 0, path: wrap.path.replace(/0$/, '1') })),
+  } : entry)
+  expect(writeWithDiagnostics(tree, { layout: { ...layout, nodes } })).toMatchObject({
+    source: '| a |\n+ b c \\----> |\n', diagnostics: [],
+  })
+})

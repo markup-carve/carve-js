@@ -1,13 +1,14 @@
 // Compare planned source with readback and retain authored choices.
 import { treeKey, treesEqual } from './ast-json.ts'
 import {
-  childNodes, cloneTree, type DocumentNode, forEachSlot, type Inline, inlineTitleOf, isBreak, isInlineParent, isRecord,
+  childNodes, type DocumentNode, forEachSlot, type Inline, inlineTitleOf, isBreak, isInlineParent, isRecord,
   type Node, type TableNode, type TextNode,
   writtenCaption, writtenInlines,
 } from './ast.ts'
 import { TABLE } from './kinds.ts'
-import { sourceLines } from './lint-source.ts'
+import { type Line, sourceLines } from './lint-source.ts'
 import { escaped } from './pair-marks.ts'
+import { copySlotTree } from './write-slot-copy.ts'
 import { sameSlotHost, SourceSiblings } from './write-source-siblings.ts'
 import { RecoveredRows } from './write-recovered-rows.ts'
 import { RecoveredTables } from './write-table.ts'
@@ -375,15 +376,18 @@ class RecoveredSpelling {
   readonly chars: Uint32Array
   readonly trace: ReturnType<typeof createLayoutTrace> | null
   private readonly group: readonly Node[]
+  private readonly lines: Line[]
   private readonly afterBreak = new Set<TextNode>()
-  private readonly beforeBreak = new Set<TextNode>()
+  private readonly crossLine = new Set<number>()
 
   constructor(w: Writer, group: readonly Node[], first: boolean) {
     this.group = group
     this.source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
     this.trace = /(?:^|\n)[ \t>]*\+/.test(this.source) ? createLayoutTrace() : null
     this.tree = this.trace ? parseRecovery(w, this.source, this.trace) : parseChunk(w, this.source)
-    this.chars = sourceLines(this.source).chars
+    const positions = sourceLines(this.source)
+    this.chars = positions.chars
+    this.lines = positions.lines
   }
 
   placedEscapes(w: Writer): Writer['escapes'] {
@@ -403,18 +407,27 @@ class RecoveredSpelling {
     return actual
   }
 
-  /** Mark only the text runs adjacent to a line break within a formed pair. The unclosed
-   * opener scan can skip the following line there (CC-2323). A marker before an attribute
-   * has its own local rule, independent of the following line. */
-  private markBoundaries(): void {
+  /** The unclosed opener scan can skip a following line when the raw run ends at
+   * its start (CC-2323). Preserve that decision only for the final mark of its kind
+   * when the same delimiter also occurs on the next line, regardless of nesting. */
+  private markCrossLineOpeners(): void {
+    for (const node of groupNodes(this.tree.children)) {
+      if (node.type !== 'soft_break' || !node.pos) continue
+      const line = this.lines[node.pos.startLine - 1]
+      const next = this.lines[node.pos.endLine - 1]
+      if (!line || !next) continue
+      for (const mark of ['*', '/']) {
+        const last = line.text.lastIndexOf(mark)
+        if (last >= 0 && next.text.includes(mark)) this.crossLine.add(line.start + last)
+      }
+    }
+  }
+
+  private markPairBoundaries(): void {
     for (const node of groupNodes(this.group)) {
       if (node.type !== 'strong' && node.type !== 'emphasis') continue
       for (const [at, child] of node.children.entries()) {
-        if (!isBreak(child)) continue
-        const before = node.children[at - 1]
-        const after = node.children[at + 1]
-        if (before?.type === 'text') this.beforeBreak.add(before)
-        if (after?.type === 'text') this.afterBreak.add(after)
+        if (child.type === 'text' && isBreak(node.children[at - 1])) this.afterBreak.add(child)
       }
     }
   }
@@ -422,8 +435,8 @@ class RecoveredSpelling {
   private atBoundary(node: TextNode, offset: number, at: number): boolean {
     const mark = this.source[at]
     if (mark === '|') return offset === 0 && this.afterBreak.has(node)
-    if ((mark !== '*' && mark !== '/') || !this.beforeBreak.has(node)) return false
-    return this.source[at + 1] !== '{' && this.source[at + 1] !== mark && this.source[at - 1] !== mark
+    // An attribute or a doubled marker has a local rule independent of the next line.
+    return this.crossLine.has(at) && this.source[at + 1] !== '{' && this.source[at - 1] !== mark
   }
 
   private directRequests(w: Writer, asked: Asked): Map<TextNode, Set<number>> {
@@ -455,7 +468,8 @@ class RecoveredSpelling {
     const whole = w.authoredLeaves.size === 0
     const requested = whole ? this.wholeRequests(w, asked) : this.directRequests(w, asked)
     if (requested.size === 0) return
-    this.markBoundaries()
+    this.markCrossLineOpeners()
+    this.markPairBoundaries()
     const insertions = new Set<number>()
     for (const [node, offset, at] of recoveredMarks(this.group, this.tree, this.source, this.chars, this.trace)) {
       if (this.atBoundary(node, offset, at)) continue
@@ -581,7 +595,7 @@ export function planReason(w: Pick<Writer, 'losses' | 'lines'>, group: readonly 
 }
 
 function withoutStandardData(node: Node): Node {
-  const copy = cloneTree(node)
+  const copy = copySlotTree(node)
   const visit = (item: Node): void => {
     if (isRecord(item.data)) {
       const kept = Object.entries(item.data).filter(([key]) =>
@@ -636,7 +650,7 @@ export function writerEqual(w: WriterEquality, expected: Node, actual: Node): bo
 /** C2-W-117: disregard only the fields acceptReadback reports, never a standalone comment. */
 function withoutAtomAttributes(node: Node): Node {
   if (!hasAttributedInline(node)) return node
-  const bare = cloneTree(node)
+  const bare = copySlotTree(node)
   forEachWrittenSlot([bare], [bare], nodes => {
     for (const atom of writtenAtoms(nodes)) {
       delete atom.attrs
