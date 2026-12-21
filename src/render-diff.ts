@@ -8,8 +8,8 @@ import { type OutputNode } from './extensions/output.ts'
 import { type ExtensionRenderer } from './extensions/types.ts'
 import { align, type Matcher, type Step } from './diff-align.ts'
 import { DIFF_PUNCTUATION_RANGES } from './diff-punctuation.ts'
-import { escapeText } from './html-attributes.ts'
-import { diffOptions, notesDirective, placementBlocks, relativeNotes } from './render-diff-notes.ts'
+import { deletedHighlight, diffOptions } from './html-highlights.ts'
+import { notesDirective, placementBlocks, relativeNotes } from './render-diff-notes.ts'
 import { readOptions, type RenderOptions } from './options.ts'
 import { indentHtml, inside, replaceItemText, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
@@ -71,11 +71,7 @@ function safeRenderer(renderer: ExtensionRenderer): ExtensionRenderer {
 function oldOptions(options: RenderOptions | undefined): RenderOptions {
   const renderers = Object.fromEntries(Object.entries(options?.renderers ?? {}).map(([name, renderer]) =>
     [name, safeRenderer(renderer)]))
-  const codeBlockRenderer = options?.codeBlockRenderer === undefined || options.codeBlockRenderer === null ? null
-    : (node: Parameters<NonNullable<RenderOptions['codeBlockRenderer']>>[0], defaultHtml: string) => {
-      const html = options.codeBlockRenderer!(node, defaultHtml)
-      return typeof html === 'string' ? escapeText(html) : html
-    }
+  const codeBlockRenderer = options?.codeBlockRenderer ? deletedHighlight(options.codeBlockRenderer) : null
   return { ...options, rawHtml: false, codeBlockRenderer, renderers, roundtrip: false, sourceLines: false }
 }
 
@@ -751,10 +747,15 @@ function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resol
 
 /** Write the change from two trees as an HTML fragment under ordinary render options. */
 export function renderDiff(before: DocumentNode, after: DocumentNode, options?: RenderOptions): string {
-  options = diffOptions(options)
-  const oldResolved = resolveDiffView(before, options)
-  const next = resolveDiffView(after, options)
+  let oldResolved = resolveDiffView(before, options)
+  let next = resolveDiffView(after, options)
   if (equal(oldResolved.document, next.document)) return render(after, options)
+  if (options?.codeBlockRenderer) {
+    options = diffOptions(options, align(oldResolved.document.children, next.document.children, NODES))
+    const settings = readOptions(options, 'renderDiff')
+    oldResolved = { ...oldResolved, settings }
+    next = { ...next, settings }
+  }
   // Capture the section from each complete render. A profile alone cannot tell
   // which references a renderer discarded, or what note body it returned.
   const canonical = renderTreeOutput(next)
@@ -779,8 +780,8 @@ function resolvedDiff(oldResolved: DiffView, next: DiffView, canonical: string, 
   try {
     const nextResolved = { ...next, taskLabels: nextForm.taskLabels }
     const oldDoc = { ...oldResolved, taskLabels: oldForm.taskLabels }
-    const oldChildren = placementBlocks(oldResolved.document.children)
-    const children = placementBlocks(next.document.children)
+    const oldChildren = oldResolved.noteSection ? placementBlocks(oldResolved.document.children) : oldResolved.document.children
+    const children = next.noteSection ? placementBlocks(next.document.children) : next.document.children
     const notes = children.some(notesDirective) ? '' : diffNotes(oldResolved, next)
     const blocks = documentSteps(oldChildren, children, oldDoc, nextResolved, options)
     return reconcileLiveAttributes([blocks, notes].filter(Boolean).join('\n'), canonical)

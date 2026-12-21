@@ -1,7 +1,6 @@
 // The directive that places endnotes is a top-level block after include expansion.
 // Retain include ownership on both sides of that block for roundtrip templates.
-import type { DocumentNode, Node } from './ast.ts'
-import type { CodeBlockRenderer, RenderOptions } from './options.ts'
+import type { DocumentNode, IncludeNode, Node } from './ast.ts'
 import type { RenderedDocument } from './html.ts'
 import { indentHtml } from './render-diff-layout.ts'
 
@@ -17,31 +16,28 @@ export function placementBlocks(children: Children): Children {
     if (node.type !== 'include' || !node.children) continue
     const inside = placementBlocks(node.children)
     const index = inside.findIndex(notesDirective)
-    const host = inside[index]
-    if (host === undefined) continue
-    const blocks = children.slice(0, at)
-    if (index > 0) blocks.push({ ...node, children: inside.slice(0, index) })
-    blocks.push(host)
-    if (index + 1 < inside.length) blocks.push({ ...node, children: inside.slice(index + 1) })
-    return blocks.concat(children.slice(at + 1))
+    if (index >= 0) return children.slice(0, at).concat(splitInclude(node, inside, index), children.slice(at + 1))
   }
   return children
+}
+
+// Keep headings on the same section stack as the directive. Runs between
+// them still belong to the include for roundtrip template ownership.
+function splitInclude(node: IncludeNode, inside: Children, index: number): Children {
+  const blocks: Children = []
+  let start = 0
+  for (const [pos, child] of inside.entries()) {
+    if (pos !== index && child.type !== 'heading') continue
+    if (pos > start) blocks.push({ ...node, children: inside.slice(start, pos) })
+    blocks.push(child)
+    start = pos + 1
+  }
+  if (start < inside.length) blocks.push({ ...node, children: inside.slice(start) })
+  return blocks
 }
 
 // documentSteps applies the target heading depth once to each block.
 export function relativeNotes(section?: RenderedDocument['noteSection']): { noteSection: string, noteBody: string } {
   if (!section) return { noteSection: '', noteBody: '' }
   return { noteSection: indentHtml(section.html, -section.level), noteBody: indentHtml(section.body, -section.level) }
-}
-
-// A full view, its restricted deletion and the aligned fragments can all
-// visit the same code block. Escape the cached result only at the deletion.
-export function diffOptions(options?: RenderOptions): RenderOptions | undefined {
-  const render = options?.codeBlockRenderer
-  if (typeof render !== 'function') return options
-  const results = new WeakMap<Parameters<CodeBlockRenderer>[0], ReturnType<CodeBlockRenderer>>()
-  return { ...options, codeBlockRenderer(node, html) {
-    if (!results.has(node)) results.set(node, render(node, html))
-    return results.get(node)
-  } }
 }

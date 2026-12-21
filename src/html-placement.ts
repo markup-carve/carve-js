@@ -14,7 +14,6 @@ export interface NotePlacement {
   level: number
   offset: number
   lossStart: number
-  deferIds: boolean
   positions?: [number, number][]
   deferred?: DeferredOutput
 }
@@ -26,6 +25,21 @@ export class DeferredOutput {
     Uint32Array.from({ length: 4 }, () => Math.random() * 2 ** 32)).join('')
   private readonly calls: (() => string)[] = []
   private readonly results = new Map<number, string>()
+
+  private readonly groups: (() => string)[] = []
+
+  group(allocate: () => string): string {
+    let value: string | undefined
+    const reserve = (): string => value ??= allocate()
+    this.groups.push(reserve)
+    return this.add(reserve)
+  }
+
+  // An immediate public ID must follow controls already encountered.
+  reserveGroups(): void {
+    for (const reserve of this.groups) reserve()
+    this.groups.length = 0
+  }
 
   add(call: () => string): string {
     const index = this.calls.push(call) - 1

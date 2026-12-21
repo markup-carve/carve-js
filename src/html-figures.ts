@@ -1,4 +1,5 @@
 // C2-H-062, C2-H-063: a captioned block written as a figure, and the attributes that stay on the block inside it.
+import { rememberFence } from './html-highlights.ts'
 import { rendererOrigin } from './resolve-extension.ts'
 import { type Attrs, type BlockQuoteNode, type CaptionNode, type CodeBlockNode, type Node, type ParagraphNode } from './ast.ts'
 import { type BlockWriter, type Render } from './html-attributes.ts'
@@ -24,6 +25,7 @@ export function* captioned(r: Render, node: CaptionedBlock, level: number, base:
   const figure = outer === node.attrs ? node : withAttrs(node, outer)
   line(r, level, `<figure${tag(r, figure, { base, origin })}>`)
   const inner: ParagraphNode | CodeBlockNode | BlockQuoteNode = { ...node }
+  if (inner.type === 'code_block' && r.settings.codeBlockRenderer) rememberFence(inner, rendererOrigin(origin))
   delete inner.caption
   delete inner.attrs
   delete inner.lang

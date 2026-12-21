@@ -10,6 +10,7 @@ import { attr, expandedBlocks, expandedNode, headingHtml, headingId, idCarriers,
 import { contentBlocks, dispatchBlocks, writeBlock } from './html-blocks.ts'
 import { resumeContent } from './html-extension-output.ts'
 import { authoredIds, callRenderer } from './html-extensions.ts'
+import { highlightPass } from './html-highlights.ts'
 import { inlineHtml } from './html-inline.ts'
 import { DeferredOutput, DirectiveBody } from './html-placement.ts'
 import { liveNotes, releaseLabel, writeNotes } from './html-notes.ts'
@@ -146,27 +147,9 @@ function pendingNotes(r: Render, children: readonly Node[], start: number): bool
   return false
 }
 
-// If no earlier renderer can request IDs, run all suffix renderers in
-// document order. This includes mixed standard groups and public nextId calls.
-function placementHasClaims(r: Render, directive: DirectiveNode): boolean {
-  const pending: Node[] = [directive]
-  for (const note of r.resolution.notes) {
-    const source = note.definition ?? note.inline
-    if (source) pending.push(source)
-  }
-  const seen = new Set<Node>()
-  for (const node of pending) {
-    if (seen.has(node)) continue
-    seen.add(node)
-    if (node.type === 'inline_extension' || node.type === 'block_extension') return true
-    forEachSlot(node, parts => { for (const child of parts) pending.push(child) }, undefined, r.document.extensions)
-  }
-  return false
-}
-
 function placeNotes(r: Render, node: DirectiveNode, level: number, children: readonly Node[], index: number): void {
   if (!pendingNotes(r, children, index + 1)) return writePlacement(r, node, level)
-  r.notePlacement = { node, level, offset: r.out.length, lossStart: r.losses.entries.length, deferIds: placementHasClaims(r, node) }
+  r.notePlacement = { node, level, offset: r.out.length, lossStart: r.losses.entries.length }
 }
 
 function writePlacement(r: Render, node: DirectiveNode, level: number): void {
@@ -222,14 +205,6 @@ function capturedBlock(r: Render, node: Node, level: number): string {
   return result
 }
 
-// An independent block can wait for the placed notes. Defer the whole writer,
-// so host.nextId returns the actual ID, including any earlier note allocations.
-function writeTopBlock(r: Render, node: Node, level: number): void {
-  if (!r.notePlacement?.deferIds || pendingNotes(r, [node], 0)) return writeBlock(r, node.type, node, level)
-  const later = r.notePlacement.deferred ??= new DeferredOutput()
-  r.out += later.add(() => capturedBlock(r, node, level))
-}
-
 function finishPlacement(r: Render, fragments?: string[]): void {
   if (!r.notePlacement) return
   const { node, level, offset, positions, deferred, lossStart } = r.notePlacement
@@ -260,7 +235,7 @@ function writeDocumentChild(r: Render, document: DocumentNode, children: readonl
   else if (isNotesDirective(node) && hasNotes && !placed) {
     placeNotes(r, node, open.length, children, index)
     placed = true
-  } else writeTopBlock(r, node, open.length)
+  } else writeBlock(r, node.type, node, open.length)
   return { end: index + 1, placed }
 }
 
@@ -276,7 +251,7 @@ function writePlainDocument(r: Render, document: DocumentNode, children: readonl
     else if (isNotesDirective(node) && hasNotes && !placed) {
       placed = true
       placeNotes(r, node, open.length, children, index)
-    } else writeTopBlock(r, node, open.length)
+    } else writeBlock(r, node.type, node, open.length)
   }
   return placed
 }
@@ -382,6 +357,7 @@ export function renderDocument(
   taskLabels?: ReadonlyMap<ListItemNode, string>, fragments?: string[], rootOwners?: readonly number[],
   derived: DerivedBudget = startDerivedBudget(document),
 ): RenderedDocument {
+  if (settings.codeBlockRenderer) settings = { ...settings, codeBlockRenderer: highlightPass(settings.codeBlockRenderer) }
   const rule = PROFILES.get(settings.profile)
   const linksAllowed = rule === undefined ||
     ((rule.allowedInline?.includes('link') ?? true) && !(rule.deniedInline?.includes('link') ?? false))

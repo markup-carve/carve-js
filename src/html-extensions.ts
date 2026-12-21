@@ -78,7 +78,11 @@ function rendererHost(r: Render, blockDepth: number, captioned: boolean): Extens
     inlines: (nodes) => ({ type: 'content', nodes, block: false }),
     plainText: (nodes) => plainText(nodes.filter(isInlineNode)),
     attributes: (node, options) => attributePairs(r, node, { ...options, origin: rendererOrigin(node) }),
-    nextId: (prefix, writtenSuffixes) => nextExtensionId(r, prefix, writtenSuffixes),
+    nextId: (prefix, writtenSuffixes) => {
+      const later = r.notePlacement?.deferred ?? r.noteOutput
+      later?.reserveGroups()
+      return nextExtensionId(r, prefix, writtenSuffixes)
+    },
     labels: r.settings.labels,
     profile: r.settings.profile,
     mode: r.settings.mode,
@@ -88,10 +92,10 @@ function rendererHost(r: Render, blockDepth: number, captioned: boolean): Extens
     captioned,
   }
   if (r.directiveBody) deferIndent(host, r.directiveBody.indent)
-  if (r.notePlacement?.deferIds || r.noteOutput) deferGroupIds(host, (prefix, suffixes) => {
+  if (r.notePlacement || r.noteOutput) deferGroupIds(host, (prefix, suffixes) => {
     const later = r.notePlacement ? r.notePlacement.deferred ??= new DeferredOutput() : r.noteOutput
     if (!later) return host.nextId(prefix, suffixes)
-    return prefix + '-' + later.add(() => host.nextId(prefix, suffixes).slice(prefix.length + 1))
+    return prefix + '-' + later.group(() => nextExtensionId(r, prefix, suffixes).slice(prefix.length + 1))
   })
   return host
 }
