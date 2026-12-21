@@ -234,14 +234,14 @@ export function escapeLoneClosers(c: Check, e: Node): boolean {
 export function contentClosers(nodes: readonly Node[], bare: (node: TextNode, at: number) => boolean,
   inner: Node[] | null, open: [TextNode, number][] = []): Closer[] {
   const run = new BracketRun(bare, open)
-  const pending = [...run.sequence(pairChildren(nodes))].reverse()
+  const pending = [...pairChildren(run.sequence(nodes))].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (node.type === 'text') run.add(node)
     else {
       run.finish()
       if (BRACKETED.has(node.type)) inner?.push(node)
       else {
-        const children = run.sequence(pairChildren(writtenInlines(node)))
+        const children = pairChildren(run.sequence(writtenInlines(node)))
         pushReversed(pending, children)
       }
     }

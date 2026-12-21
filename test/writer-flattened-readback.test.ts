@@ -146,3 +146,13 @@ it('locates HTML after an autolink formed by a flattened text leaf', () => {
   const doc = paragraph([{ type: 'small_caps', children: [{ type: 'text', value: '<x:y> 1 < 2 <b>' }] }])
   expect(writeWithDiagnostics(doc).source).toBe('<x:y> 1 < 2 \\<b>\n')
 })
+
+it('rechecks a bracket after an attribute would attach to a nested link', () => {
+  const doc = paragraph([{ type: 'link', href: 'u', children: [
+    { type: 'text', value: '{a="]"}]' }, { type: 'link', href: 'u', children: [{ type: 'text', value: 'a' }] },
+    { type: 'text', value: '{k="\\"]"}' },
+  ] }])
+  const result = writeWithDiagnostics(doc)
+  expect(result.diagnostics).toEqual([])
+  expect(format(result.source)).toBe(result.source)
+})

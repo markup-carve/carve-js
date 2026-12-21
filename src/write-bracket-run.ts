@@ -1,4 +1,5 @@
 import type { Node, TextNode } from './ast.ts'
+import { HOSTS } from './write-attribute-hosts.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
 import { BRACKET_OPEN_CODE, isBracketCode, MARK } from './write-tables.ts'
 
@@ -17,13 +18,13 @@ export class BracketRun {
     this.open = open
   }
 
-  // A brace touching an emitted pair would become its attributes. The writer has
+  // A brace touching an attribute host would become its attributes. The writer has
   // to escape that brace, which leaves its brackets exposed to the surrounding label.
   sequence(nodes: readonly Node[]): readonly Node[] {
-    let paired = false
+    let host = false
     for (const node of nodes) {
-      if (paired && node.type === 'text' && node.value.startsWith('{')) this.attached.add(node)
-      if (node.type !== 'text' || node.value !== '') paired = Object.hasOwn(MARK, node.type)
+      if (host && node.type === 'text' && node.value.startsWith('{')) this.attached.add(node)
+      if (node.type !== 'text' || node.value !== '') host = HOSTS.has(node.type) || Object.hasOwn(MARK, node.type)
     }
     return nodes
   }
