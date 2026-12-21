@@ -385,7 +385,7 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
   }
   // The other blocks keep the spelling of the procedure, whose references are written from the tree.
   for (const node of verbatimReferences(w, group)) w.treeReferences.add(node)
-  const { facts, wrapPoints, wrapStarts } = w
+  const { facts, wrapPoints, wrapStarts, escapes } = w
   try {
     // First the blocks that did not read back; only where no state of those reads back, the other leaf blocks.
     w.trialSpellings = new Map()
@@ -399,7 +399,7 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
       restoreRecoveredReferences(w, group, first)
       const lint = () => finishWriterLint(w, group, first, end)
       lint()
-      finishRecoveredRows(w, group, first, facts === null, lint)
+      finishRecoveredRows(w, group, first, facts === null ? escapes : null, lint)
       acceptReadback(w, group, mark)
       return true
     }

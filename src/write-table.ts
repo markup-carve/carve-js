@@ -252,7 +252,10 @@ export function cellSpelling(children: readonly Node[], content: string): string
  * cell, which would put a continuation row where the record has none (C2-W-067).
  */
 function breakAtEnd(children: readonly Node[], content: string): string {
-  return children[children.length - 1]?.type === 'hard_break' && content.endsWith(HARD_BREAK_END) ? `${content.slice(0, -1)} ` : content
+  if (children.at(-1)?.type !== 'hard_break') return content
+  if (content.endsWith(HARD_BREAK_END)) return content.slice(0, -1) + ' '
+  // A traced fragment ends at the marker, before the separator and the closing cell pad.
+  return content.endsWith('\\') ? content + ' ' : content
 }
 
 /**
@@ -303,23 +306,54 @@ function contradicts(place: Place, below: number, columns: number, previous: Pla
     (place.col === previous.col && place.line <= previous.line))
 }
 
-function fragmentPlace(w: Writer, cell: TableCellNode, wrap: Wrap): Place | null {
+function fragmentPlace(cell: TableCellNode, wrap: Wrap): Place | null {
   const row = wrap.row ?? 0
-  if (row && (!w.trialSpellings || row >= (cell.rowspan ?? 1))) return null
+  if (row >= (cell.rowspan ?? 1)) return null
   return { row, line: wrap.line, col: wrap.col ?? 0 }
 }
 
+/** Index the physical rows only when a wrap points below its own row. */
+class RowGrid {
+  readonly writer: Writer
+  private readonly table: TableNode
+  private readonly indices = new Map<TableRowNode, number>()
+  private readonly rows: TableRowNode[] = []
+
+  constructor(writer: Writer, table: TableNode) {
+    this.writer = writer
+    this.table = table
+  }
+
+  continuationCount(row: TableRowNode, offset: number): number {
+    if (!offset) return this.writer.facts?.get(row)?.continuationLines ?? 0
+    if (!this.rows.length) this.index()
+    const index = this.indices.get(row)
+    const target = index === undefined ? undefined : this.rows[index + offset]
+    return target ? this.writer.facts?.get(target)?.continuationLines ?? 0 : 0
+  }
+
+  private index(): void {
+    for (const group of this.table.children) {
+      if (group.type === 'comment') continue
+      for (const row of group.children) {
+        if (row.type !== 'table_row') continue
+        this.indices.set(row, this.rows.length)
+        this.rows.push(row)
+      }
+    }
+  }
+}
+
 /** For each fragment of `cell` behind the first, in content order, the place the record gives it (C2-W-067). */
-function fragmentPlaces(w: Writer, row: TableRowNode, cell: TableCellNode, count: number): Place[] | null {
-  const wraps = w.facts?.get(cell)?.wraps
-  const below = w.facts?.get(row)?.continuationLines ?? 0
+function fragmentPlaces(grid: RowGrid, row: TableRowNode, cell: TableCellNode, count: number): Place[] | null {
+  const wraps = grid.writer.facts?.get(cell)?.wraps
   if (wraps === undefined || wraps.length !== count) return null
   const places: Place[] = []
   for (const wrap of contentOrder(wraps)) {
-    const place = fragmentPlace(w, cell, wrap)
+    const place = fragmentPlace(cell, wrap)
     if (!place) return null
     const previous = places.at(-1) ?? { row: 0, line: 0, col: 0 }
-    if (contradicts(place, place.row ? Infinity : below, cell.colspan ?? 1, previous)) return null
+    if (contradicts(place, grid.continuationCount(row, place.row), cell.colspan ?? 1, previous)) return null
     places.push(place)
   }
   return places
@@ -357,14 +391,15 @@ function authoredParts(w: Writer, cell: TableCellNode, flags: number, split: boo
 }
 
 /** C2-W-136: `bare` writes a header cell of a body header row without its mark, which the key makes a header cell. */
-function writtenCell(w: Writer, row: TableRowNode, cell: TableCellNode, flags: number, head: boolean, bare: boolean,
+function writtenCell(grid: RowGrid, row: TableRowNode, cell: TableCellNode, flags: number, head: boolean, bare: boolean,
   split: boolean): WrittenCell {
+  const w = grid.writer
   const spanned = cell.span
   const span = spanned === undefined ? undefined : SPAN_MARKS[spanned]
   // C2-W-063, C2-B-174: in the head the mark carries the header mark, so that a row of marks stays a head row.
   if (span !== undefined) return { prefix: head ? HEADER_SUFFIX : '', parts: [span], places: [] }
   const parts = authoredParts(w, cell, flags, split)
-  const recorded = fragmentPlaces(w, row, cell, parts.length - 1)
+  const recorded = fragmentPlaces(grid, row, cell, parts.length - 1)
   if (recorded !== null) {
     // C2-W-063, C2-B-184: span marks are read from the row line, so a first line that is only a mark takes the escape.
     if (parts.length > 1 && isSpanMark(parts[0])) parts[0] = `\\${parts[0]}`
@@ -404,13 +439,14 @@ function rowLines(w: Pick<Writer, 'facts'>, row: TableRowNode, cells: readonly W
   return result
 }
 
-function writtenRow(w: Writer, row: TableRowNode, flags: number, head: boolean, bare = false): WrittenRow {
+function writtenRow(grid: RowGrid, row: TableRowNode, flags: number, head: boolean, bare = false): WrittenRow {
+  const w = grid.writer
   // The direct experiment always protects title backticks before writing the first cell.
   if (w.directSpelling) flags |= TICKED_CELL
   const split = hasSplitCells(w, row)
-  let result = rowLines(w, row, row.children.map((cell) => writtenCell(w, row, cell, flags, head, bare, split)))
+  let result = rowLines(w, row, row.children.map((cell) => writtenCell(grid, row, cell, flags, head, bare, split)))
   if (!w.directSpelling && splitsOtherwise(result.lines)) {
-    result = rowLines(w, row, row.children.map((cell) => writtenCell(w, row, cell, flags | TICKED_CELL, head, bare, split)))
+    result = rowLines(w, row, row.children.map((cell) => writtenCell(grid, row, cell, flags | TICKED_CELL, head, bare, split)))
   }
   return result
 }
@@ -512,13 +548,14 @@ function lineComment(w: PlanWriter & RepairWriter, node: CommentNode, prefix: st
 
 /** The written rows of `table` and the comments between them, in source order (C2-A-086). */
 function tableEntries(w: Writer, table: TableNode, flags: number, split: boolean): (WrittenRow | CommentNode)[] {
+  const grid = new RowGrid(w, table)
   const entries: (WrittenRow | CommentNode)[] = []
   for (const group of table.children) {
     if (group.type === 'comment') entries.push(group)
     else {
       const head = group.type === 'table_head'
       let bare = split && group.type === 'table_body' ? leadingHeaderRows(group) : 0
-      for (const row of group.children) entries.push(row.type === 'table_row' ? writtenRow(w, row, flags, head, bare-- > 0) : row)
+      for (const row of group.children) entries.push(row.type === 'table_row' ? writtenRow(grid, row, flags, head, bare-- > 0) : row)
     }
   }
   return entries
@@ -542,7 +579,7 @@ function pipeTable(w: Writer, table: TableNode, prefix: string, flags: number): 
   else if (block !== '') emit(w, prefix, block)
   const entries = tableEntries(w, table, flags, plan.split)
   const rows = entries.filter((entry): entry is WrittenRow => 'lines' in entry)
-  if (w.trialSpellings) placeCoveredRows(rows)
+  if (w.facts) placeCoveredRows(rows)
   // C2-A-086: a comment that ends the last group stands before a continuation row; an empty one adds nothing (C2-B-184).
   const closing = endsWithGroupComment(table)
   const last = rows[rows.length - 1]

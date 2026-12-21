@@ -9,7 +9,7 @@ import { TABLE } from './kinds.ts'
 import { sourceLines } from './lint-source.ts'
 import { escaped } from './pair-marks.ts'
 import { RecoveredTables } from './write-table.ts'
-import { readLayout } from './write-layout-sidecar.ts'
+import { addAsked, readLayout } from './write-layout-sidecar.ts'
 import { buildLayout, createLayoutTrace } from './layout.ts'
 import { parseRecovery } from './write-readback.ts'
 import { authoredContent, authoredGroupSource, cellFragments } from './write-authored-content.ts'
@@ -158,17 +158,23 @@ export function matchingSlotHosts(w: WriterEquality, group: readonly Node[], par
 }
 
 /** A join can expose pairs that did not share a physical line when the restored rows were checked. */
-export function finishRecoveredRows(w: Writer, group: readonly Node[], first: boolean, normalized: boolean,
+export function finishRecoveredRows(w: Writer, group: readonly Node[], first: boolean, joined: Writer['escapes'] | null,
   lint: () => void): void {
-  if (normalized && w.facts !== null && w.authoredLeaves.size) {
+  if (joined && w.facts !== null && w.authoredLeaves.size) {
     const wrapped = w.lines
+    const escapes = w.escapes
+    w.escapes = new Map(escapes)
+    addAsked(w, joined)
     w.facts = null
     w.wrapPoints = null
     w.wrapStarts = null
     resetLines(w)
     writeBlocks(w, group, '', 0, false)
     if (readsBack(w, group, first)) lint()
-    else w.lines = wrapped
+    else {
+      w.escapes = escapes
+      w.lines = wrapped
+    }
   }
   alignRecoveredTables(w, group, first)
 }
@@ -299,9 +305,9 @@ function* writableText(w: Writer, leaf: Node): Generator<TextNode> {
 }
 
 // A single slash or star can be an unclosed emphasis opener whose test depends on later lines.
-function localMark(node: TextNode, at: number): boolean {
-  const mark = node.value[at]
-  return mark !== '/' && (mark !== '*' || node.value[at - 1] === '*' || node.value[at + 1] === '*')
+function localMark(source: string, at: number): boolean {
+  const mark = source[at]
+  return mark !== '/' && (mark !== '*' || source[at - 1] === '*' || source[at + 1] === '*')
 }
 
 /** Read the actual escape choices of the verified spelling. Continued cells keep their fragment-aware scan. */
@@ -311,6 +317,7 @@ class RecoveredSpelling {
   readonly chars: Uint32Array
   private readonly trace: ReturnType<typeof createLayoutTrace> | null
   private readonly group: readonly Node[]
+  private readonly wrapped = new Set<TextNode>()
 
   constructor(w: Writer, group: readonly Node[], first: boolean) {
     this.group = group
@@ -346,7 +353,8 @@ class RecoveredSpelling {
       for (const node of writableText(w, leaf)) {
         const offsets = asked.get(node)
         if (!offsets) continue
-        requested.set(node, new Set(wrapped ? offsets.filter(at => localMark(node, at)) : offsets))
+        if (wrapped) this.wrapped.add(node)
+        requested.set(node, new Set(offsets))
       }
     }
     return requested
@@ -372,6 +380,7 @@ class RecoveredSpelling {
     if (requested.size === 0) return
     const insertions = new Set<number>()
     for (const [node, offset, at] of recoveredMarks(this.group, this.tree, this.source, this.chars, this.trace)) {
+      if (this.wrapped.has(node) && !localMark(this.source, at)) continue
       if (requested.get(node)?.has(offset) && !escaped(this.source, at)) insertions.add(at)
     }
     if (insertions.size === 0) return
@@ -435,7 +444,7 @@ class SourceSiblings {
       if (node.pos) this.positions.set(node.pos.startOffset, node)
       const key = this.key(node)
       this.unique.set(key, this.unique.has(key) ? null : node)
-      if (positionless && nodes.length > 1 && !isInlineParent(node)) {
+      if (positionless && nodes.length > 1 && (!isInlineParent(node) || writtenCaption(node))) {
         const subtree = treeKey(withoutAtomAttributes(node))
         this.subtrees.set(subtree, this.subtrees.has(subtree) ? null : node)
       }
@@ -453,7 +462,7 @@ class SourceSiblings {
   match(node: Node, origin: number, indexed: Node | undefined, sameCount: boolean): Node | undefined {
     const positioned = node.pos && this.positions.get(node.pos.startOffset - origin)
     if (positioned && sameSlotHost(node, positioned)) return positioned
-    if (this.subtrees.size && !isInlineParent(node)) {
+    if (this.subtrees.size && (!isInlineParent(node) || writtenCaption(node))) {
       const subtree = this.subtrees.get(treeKey(withoutAtomAttributes(node)))
       if (subtree) return subtree
     }

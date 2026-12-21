@@ -465,3 +465,41 @@ it('preserves a new cell next to a split cell on the same recorded continuation'
   expect(format(expected)).toBe(expected)
   expect(treesEqual(parse(expected), parse(input))).toBe(true)
 })
+
+it.each([
+  ['| *{.c} \\----> | /a |\n+ x* | b/ |\n', '| \\*{.c} \\----> x* | \\/a b/ |\n', true, false],
+  ['| \\----> /a | /a |\n| ^ | ^ |\n+ b/ | b/ |\n', '| \\----> /a | /a |\n| ^ | ^ |\n+ b/ | b/ |\n', false, false],
+  ['| \\----> |\n+ abcdef\\  |\n| test |\n', '| \\---->   |\n+ abcdef\\  |\n| test     |\n', false, true],
+] as const)('uses the escapes and break spacing of the final fragment layout in %j', (input, expected, normalize, alignTables) => {
+  expect(format(input, { normalize, alignTables })).toBe(expected)
+  expect(format(expected, { normalize, alignTables })).toBe(expected)
+  expect(format(expected, { alignTables })).toBe(expected)
+  expect(treesEqual(parse(expected), parse(input))).toBe(true)
+})
+
+it('joins edited content when a recorded wrap goes past the covered row', () => {
+  const { tree, layout } = parseWithLayout('| a |\n| ^ |\n+ foo |\n')
+  const body = ofType(ofType(tree.children[0], 'table').children[0], 'table_body')
+  const row = ofType(body.children[0], 'table_row')
+  const cell = ofType(row.children[0], 'table_cell')
+  ofType(ofType(cell.children[0], 'cell_paragraph').children[0], 'text').value = 'a bar'
+  const nodes = layout.nodes.map(node => node.wraps ? { ...node, wraps: node.wraps.map(wrap => ({ ...wrap, line: 2 })) } : node)
+  expect(writeWithDiagnostics(tree, { layout: { ...layout, nodes } })).toMatchObject({
+    source: '| a bar |\n| ^ |\n+ |\n', diagnostics: [],
+  })
+})
+
+it('matches a positionless image paragraph by its surviving caption', () => {
+  const source = '::: warning\n![x](u)\n^ hello\n\n![x](u)\n^ \\---->\n:::\n'
+  const { tree, layout } = parseWithLayout(source, { positions: false })
+  ofType(tree.children[0], 'admonition').children.shift()
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({
+    source: '::: warning\n![x](u)\n^ \\---->\n:::\n', diagnostics: [],
+  })
+})
+
+it('keeps double-star requests across adjacent text nodes on a recovered line', () => {
+  const { tree, layout } = parseWithLayout('\\---->\n**bold**\n', { positions: false })
+  ofType(tree.children[0], 'paragraph').children.splice(-1, 1, { type: 'text', value: '*' }, { type: 'text', value: '*bold**' })
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: '\\---->\n\\*\\*bold**\n', diagnostics: [] })
+})
