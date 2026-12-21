@@ -196,7 +196,7 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
   const channel = r.settings.mode === 'static' ? renderer.buildTime : renderer.render
   if (channel === undefined) return null
   const before = checkpoint(r)
-  const leave = enterRenderer(r, node, level, claimed !== undefined)
+  const leave = enterRenderer(r, rendererOrigin(node), level, claimed !== undefined)
   try {
     const output = channel(rendererView(node), rendererHost(r, level, claimed !== undefined))
     checkOutput(output, renderer.trustedRaw === true)

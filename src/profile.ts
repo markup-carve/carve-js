@@ -1,6 +1,7 @@
 // The profiles of C2-H-129 and C2-H-163: a node outside the profile is written in its degraded form
 // (C2-H-165). The profile is a render option and changes no tree (C2-H-121): the render applies it to the
 // resolved tree, writes it, and puts every list back, so resolution has seen the whole tree.
+import { renderDestination } from './resolve-extension.ts'
 import { pushReversed } from './arrays.ts'
 import {
   type Block, type BlockQuoteNode, type CaptionNode, captionOf, DEFINITION_TYPES, type DocumentNode, type ExtensionDeclaration,
@@ -392,8 +393,9 @@ function rememberRoot(filter: Filter, list: Node[], index: number, count: number
 
 /** C2-H-163: a resolved link whose destination fails the URL policy; an unresolved reference keeps its brackets. */
 function isDeniedLink(node: Node, policy: Pick<Settings, 'allowed' | 'denied'>): boolean {
-  if (node.type !== 'link' || (node.key !== undefined && node.href === undefined)) return false
-  return !passesPolicy(policy, node.href ?? '')
+  if (node.type !== 'link') return false
+  const href = node.key === undefined ? node.href : renderDestination(node).href
+  return href !== undefined && !passesPolicy(policy, href)
 }
 
 /** A member keeps its place: every profile allows the members of the constructs it allows. */

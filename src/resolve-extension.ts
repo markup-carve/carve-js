@@ -5,20 +5,24 @@ import {
 } from './ast.ts'
 import { carryAuthoredList, setStandIn, standIn } from './diagnostics.ts'
 import { carryNodeMarks, carrySnippetMarks, DEEP_VIEWS, includeOrigin } from './snippet-marks.ts'
-import { headingId, type Target } from './resolve-targets.ts'
+import { headingId, headingIndex, type Target } from './resolve-targets.ts'
 import type { Reference, Resolution, Walk } from './resolve.ts'
 
 type Extension = BlockExtensionNode | InlineExtensionNode
 interface Destination {
   ref: Reference
+  headingKey?: string
   href: string | undefined
   tooltip: string | undefined
 }
 
-// All staged views share the current heading IDs, including headings first resolved with IDs off.
-const HEADING_TARGETS = new WeakMap<Reference, HeadingNode>()
+interface PrivateView {
+  destinations: Destination[]
+  headings: readonly HeadingNode[]
+}
+
 const FALLBACKS = new WeakMap<Extension, Reference[]>()
-const PRIVATE = new WeakMap<Resolution, Destination[]>()
+const PRIVATE = new WeakMap<Resolution, PrivateView>()
 
 // Temporary destinations never touch the public tree, even when a renderer freezes its input.
 const READ_ONLY = new Map<Reference, Destination>()
@@ -60,26 +64,31 @@ export function saveFallback(node: Extension, refs: Reference[]): void {
 }
 
 /** A parsed tree resolves in place. Each renderer needs its own active destinations on every call. */
-export function detachFallbacks(resolution: Resolution, all: readonly Reference[],
-  targets: ReadonlyMap<Reference, Target>, refs?: readonly Reference[]): void {
-  PRIVATE.set(resolution, Array.from(new Set(all), ref => {
-    const target = targets.get(ref)
-    if (target?.type === 'heading') HEADING_TARGETS.set(ref, target)
-    else if (target !== undefined) HEADING_TARGETS.delete(ref)
-    return destination(ref)
-  }))
-  refs?.forEach(clear)
+export function detachFallbacks(walk: Walk, targets: ReadonlyMap<Reference, Target>, headingKey: (key: string) => string): void {
+  let headings: readonly HeadingNode[] = []
+  const destinations = Array.from(new Set(walk.extensionRefs), ref => {
+    const saved = destination(ref)
+    if (walk.headings.length && ref.type === 'link' && ref.key !== undefined && ref.refForm !== 'shortcut' &&
+      targets.get(ref)?.type !== 'link_reference_definition') {
+      headings = walk.headings
+      saved.headingKey = headingKey(ref.key)
+    }
+    return saved
+  })
+  PRIVATE.set(walk.resolution, { destinations, headings })
+  walk.privateRefs?.forEach(clear)
 }
 
 /** Keep the original node as the key for its scoped definition, also during document transforms. */
 export function withFallbacks<T>(resolution: Resolution, run: () => T): T {
-  const targets = PRIVATE.get(resolution)
-  if (targets === undefined) return run()
+  const view = PRIVATE.get(resolution)
+  if (view === undefined) return run()
+  // The chosen headings belong to this resolution, but their IDs can change on a shared parse.
+  const headings = view.headings.length ? headingIndex(view.headings, 'parse') : undefined
   const overlays = new Map<Reference, Destination | undefined>()
   try {
-    for (const saved of targets) {
-      // The parse is shared. A later resolution may regenerate IDs on the same heading.
-      const target = currentTarget(saved)
+    for (const saved of view.destinations) {
+      const target = currentTarget(saved, headings)
       const current = renderDestination(target.ref)
       if (current.href === target.href && current.tooltip === target.tooltip) continue
       overlays.set(target.ref, READ_ONLY.get(target.ref))
@@ -91,10 +100,10 @@ export function withFallbacks<T>(resolution: Resolution, run: () => T): T {
   }
 }
 
-function currentTarget(saved: Destination): Destination {
-  const heading = HEADING_TARGETS.get(saved.ref)
-  if (heading === undefined) return saved
-  const id = headingId(heading)
+function currentTarget(saved: Destination, headings?: ReadonlyMap<string, HeadingNode>): Destination {
+  if (saved.headingKey === undefined) return saved
+  const heading = headings?.get(saved.headingKey)
+  const id = heading === undefined ? undefined : headingId(heading)
   return { ...saved, href: id === undefined ? undefined : '#' + id }
 }
 
