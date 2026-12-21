@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
-import { parseTree, resolveTree } from '../src/api.ts'
+import { parseTree, renderTree, resolveTree } from '../src/api.ts'
 import { colorSwatch, details, imgFence, mermaid, spoiler } from '../public/extensions.ts'
-import { lint, parse, render, renderDiff, renderView } from '../src/index.ts'
+import { lint, parse, parseWithLayout, render, renderDiff, renderView } from '../src/index.ts'
 import type { ExtensionDefinition } from '../src/extensions/types.ts'
 
 it('resolves a fallback inside an HTML diff fragment', () => {
@@ -118,4 +118,35 @@ it('walks deeply expanded snippets in block and inline claims without recursion'
   }).join('\n')
   expect(render(definitions + '\n\n:::details\nSee {{ $s0 }}\n:::', details())).toContain('>X</span>')
   expect(render(definitions + '\n\n:spoiler[{{ $s0 }}]', spoiler())).toContain('>X</span>')
+})
+
+it('restores destinations held by a later resolution of the same tree', () => {
+  const options = colorSwatch()
+  const parsed = parseTree(':color[[x][r]]\n\n[r]: /url', { extensions: options.extensions })
+  const rendered = resolveTree(parsed, options)
+  const fallback = resolveTree(parsed)
+  for (const view of [fallback, rendered, fallback]) expect(renderTree(view)).toContain('<a href="/url">x</a>')
+})
+
+it('preserves the source layout and markup line on the fallback path', () => {
+  const box: ExtensionDefinition = {
+    name: 'test.box', version: '1', props: {}, slots: {}, matcher: { form: 'div', name: 'box' },
+    transform: claim => claim.form !== 'div' ? null : {
+      type: 'block_extension', name: 'test.box', version: '1', children: claim.body, fallback: claim.body,
+    },
+  }
+  const source = ':::box\n{#i}\n```\nz\n```\n^ [x][r]\n:::\n\n[r]: /url'
+  const { layout } = parseWithLayout(source, { extensions: [box] })
+  expect(layout.nodes.map(entry => entry.path)).toContain('/children/0/fallback/0/caption/children/0/children/0')
+  expect(render(source, { extensions: [box], sourceLines: true })).toContain('<pre data-source-line="3">')
+})
+
+it('resolves the title separately from the caption in a claimed fence fallback', () => {
+  const doc = parse('```mermaid\nx\n```\n^ cap\n\n[r]: /url', { extensions: mermaid().extensions, positions: false })
+  const claim = doc.children[0]
+  const fence = claim?.type === 'block_extension' ? claim.fallback[0] : undefined
+  if (fence?.type !== 'code_block') throw new Error('Expected a claimed fence')
+  fence.title = [{ type: 'link', key: 'r', namespace: 'link', refForm: 'full', href: '/stale',
+    children: [{ type: 'text', value: 'x' }] }]
+  expect(renderView(doc).children[0]).toMatchObject({ fallback: [{ title: [{ href: '/url' }] }] })
 })

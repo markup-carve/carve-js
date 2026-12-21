@@ -439,12 +439,24 @@ export function cloneExpanded(root: DocumentNode | Node[], paths?: ReadonlySet<N
         continue
       }
       const child = copyContainer(field)
+      if (paths !== undefined) keepSourceNode(field, child)
       // An opaque payload can have an own __proto__ key.
       Object.defineProperty(copy, key, { value: child, writable: true, enumerable: true, configurable: true })
       pending.push(child)
     }
   }
   return result
+}
+
+// A selective copy of a shared fallback belongs to the same parse and retains its source facts.
+const SOURCE_NODES = new WeakMap<Node, Node>()
+
+export function sourceNode(node: Node): Node {
+  return SOURCE_NODES.get(node) ?? node
+}
+
+function keepSourceNode(field: object, child: object): void {
+  if (isNode(field) && isNode(child)) SOURCE_NODES.set(child, sourceNode(field))
 }
 
 function outsidePaths(field: object, paths: ReadonlySet<Node> | undefined): boolean {

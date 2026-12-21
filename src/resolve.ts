@@ -13,7 +13,7 @@ import {
   type DirectiveNode, type DivNode, type InlineExtensionNode,
   type DocumentNode, type ExtensionDeclaration, type FigureGroupNode, type FootnoteNode, type FootnoteRefNode,
   type HeadingNode, type ImageNode, type IncludeNode, type InlineFootnoteNode, type LinkNode, type LinkReferenceDefinitionNode,
-  captionedFence,
+  captionedFence, sourceNode,
   CHILDREN_ONLY, childNodes, forEachSlot, NO_SLOTS, slotShape, SOURCE_ORDER, type MathNode, type Node, isNodeOfType,
   type NodeOfType, type ParagraphNode,
   type TableCellNode, type TableNode,
@@ -206,7 +206,7 @@ function visitHost(node: CaptionHost, walk: Walk): void {
   const panel = walk.parent?.type === 'figure_group' && node.type !== 'figure_group'
   if (node.type === 'table') alignColumns(node, walk)
   if (node.caption !== undefined) walk.captions.push({ caption: node.caption, host: node, panel })
-  const line = node.caption === undefined || node.type === 'table' ? undefined : walk.markupLine?.(node)
+  const line = node.caption === undefined || node.type === 'table' ? undefined : walk.markupLine?.(sourceNode(node))
   if (line !== undefined) walk.resolution.markupLines.set(node, line)
   visitSlots(walk, node)
 }
@@ -345,7 +345,7 @@ const STEPS = new Map<string, Step>([
 function visitClaimedCaption(node: BlockExtensionNode, caption: CaptionNode, panel: boolean, walk: Walk): void {
   visit(walk, caption, node, () => {
     walk.captions.push({ caption, host: node, panel })
-    const line = walk.markupLine?.(node)
+    const line = walk.markupLine?.(sourceNode(node))
     if (line !== undefined) walk.resolution.markupLines.set(node, line)
   })
 }
@@ -384,7 +384,11 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
 function visitInactiveExtensionSlot(node: BlockExtensionNode | InlineExtensionNode, nodes: readonly Node[], step: string,
   rendered: boolean, walk: Walk): void {
   // The host visits a claimed fence caption in both views (C2-X-082).
-  if (step === 'fallback' && captionedFence(node) !== undefined) return
+  const fence = step === 'fallback' ? captionedFence(node) : undefined
+  if (fence !== undefined) {
+    nodes = fence.title ?? []
+    if (!rendered) return visitInactiveReferences(nodes, walk)
+  }
   // Lint and export inspect authored source on a private copy, including list-table rows.
   if (walk.admitted.sourceReferences) return visitInactiveReferences(nodes, walk)
   if (step !== 'fallback' || !rendered) return clearInactiveReferences(nodes)

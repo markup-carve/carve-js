@@ -56,11 +56,13 @@ export function withFallbacks<T>(resolution: Resolution, run: () => T): T {
   const targets = PRIVATE.get(resolution)
   if (targets === undefined) return run()
   PRIVATE.delete(resolution)
+  const previous = targets.map(({ ref }) => detach(ref))
   targets.forEach(restore)
   try {
     return run()
   } finally {
     for (const { ref } of targets) clear(ref)
+    previous.forEach(restore)
     PRIVATE.set(resolution, targets)
   }
 }
