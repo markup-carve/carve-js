@@ -7,6 +7,7 @@ import type { ExtensionDefinition } from './extensions/types.ts'
 import type { ClaimSpeller } from './extensions/claims.ts'
 import type { OpenerRuns } from './write-block-departure.ts'
 import type { Snapshot } from './write-passes.ts'
+import type { SourceTableRows } from './write-layout-sidecar.ts'
 import type { Plan } from './write-plan.ts'
 
 /**
@@ -133,6 +134,7 @@ export interface PlanWriter {
   /** C2-W-088: the leaf blocks written with their authored content instead of their spelling, while that fallback tries them. */
   authoredLeaves: Map<Node, string>
   /** A positionless top-level edit can move a leaf outside the range at its current index. */
+  sourceTableRows?: SourceTableRows
   originalSlotContent?: (leaf: Node) => string | null
   /** Spelling of each leaf in the current repair attempt, to skip redundant authored rewrites. */
   trialSpellings: Map<Node, string> | null

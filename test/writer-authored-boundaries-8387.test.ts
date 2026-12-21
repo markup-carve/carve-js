@@ -570,3 +570,45 @@ it.each([
   expect(format(expected)).toBe(expected)
   expect(treesEqual(parse(expected), parse(required + rows))).toBe(true)
 })
+
+const lazyNote = '[^a]: *a\n{*\n- (*\n\n  '
+
+it.each([true, false])('keeps edited block comment attributes beside lazy lines with positions %s', positions => {
+  const source = lazyNote + '%%%\n  hello\n  %%%\n'
+  const { tree, layout } = parseWithLayout(source, { positions })
+  const note = ofType(tree.children[0], 'footnote')
+  ofType(note.children[1], 'comment').lang = 'de'
+  const result = writeWithDiagnostics(tree, { layout })
+  expect(result).toMatchObject({ source: lazyNote + '{:de}\n  %%%\n  hello\n  %%%\n', diagnostics: [] })
+  expect(treesEqual(parse(result.source), tree)).toBe(true)
+})
+
+it.each([true, false])('writes the plus-free sibling of a restored paragraph with positions %s', positions => {
+  const { tree, layout } = parseWithLayout(lazyNote + '- +\nx\n', { positions })
+  const result = writeWithDiagnostics(tree, { layout })
+  expect(result).toMatchObject({ source: lazyNote + '- x\n', diagnostics: [] })
+  expect(format(result.source)).toBe(result.source)
+})
+
+it('does not infer omitted table layout from the source while matching another slot', () => {
+  const { tree, layout } = parseWithLayout('::a[\\---->]\n\n| a |\n+ b |\n', { positions: false })
+  const result = writeWithDiagnostics(tree, { layout: { ...layout, nodes: [] } })
+  expect(result).toMatchObject({ source: '::a[\\---->]\n\n| a b |\n', diagnostics: [] })
+})
+
+it('retains explicit wrap choices when the caller omits the table entry', () => {
+  const { tree, layout } = parseWithLayout('::a[\\---->]\n\n| a b |\n+ c |\n', { positions: false })
+  const nodes = layout.nodes.filter(entry => !entry.sourceFormat).map(entry => entry.wraps
+    ? { ...entry, wraps: entry.wraps.map(wrap => ({ ...wrap, offset: 2 })) } : entry)
+  expect(writeWithDiagnostics(tree, { layout: { ...layout, nodes } })).toMatchObject({
+    source: '::a[\\---->]\n\n| a |\n+ b c |\n', diagnostics: [],
+  })
+})
+
+it.each(['|a|x|\n  +b|', '|a|\n  +b|x|'])('aligns the full logical row after lazy recovery in %j', row => {
+  const { tree, layout } = parseWithLayout(lazyNote + row + '\n  |abc|def|\n', { positions: false })
+  const result = writeWithDiagnostics(tree, { layout, alignTables: true })
+  const expected = row.startsWith('|a|x|') ? '| a   | x   |\n  + b   |     |' : '| a   |     |\n  + b   | x   |'
+  expect(result).toMatchObject({ source: lazyNote + expected + '\n  | abc | def |\n', diagnostics: [] })
+  expect(format(result.source, { alignTables: true })).toBe(result.source)
+})

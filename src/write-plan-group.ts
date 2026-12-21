@@ -7,7 +7,7 @@ import {
   captionOf, childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, type Node, type ParagraphNode,
   type TextNode, writtenCaption, writtenInlines,
 } from './ast.ts'
-import { authoredContent, authoredGroupSource, MISSING_POSITION } from './write-authored-content.ts'
+import { authoredContent, authoredGroupSource, MISSING_POSITION, restoreLazyPrefixes } from './write-authored-content.ts'
 import { RecoveryLimit } from './write-readback.ts'
 import { cellSpelling } from './write-table.ts'
 import { writeBlocks } from './write-block-sequence.ts'
@@ -430,6 +430,10 @@ function isAuthoredBlock(leaf: Node): boolean {
 
 /** A source-backed group can keep its full authored layout when leaf content cannot preserve lazy prefixes. */
 function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
+  if (restoreLazyPrefixes(w) && readsBack(w, group, first)) {
+    w.authoredLeaves.clear()
+    return true
+  }
   const range = authoredGroupSource(w, group)
   if (range === null) return false
   const authored = range.source.replaceAll('\r\n', '\n')

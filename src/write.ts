@@ -33,7 +33,7 @@ import { combineStats, repairCodeLineFeeds } from './write-code-line-feed.ts'
 import { flattenSlots } from './write-flatten.ts'
 import { groupEnd } from './write-group-shape.ts'
 import { validateLayout } from './layout-validate.ts'
-import { readAbbreviations, readLayout } from './write-layout-sidecar.ts'
+import { readAbbreviations, readLayout, SourceTableRows } from './write-layout-sidecar.ts'
 import { clearGroupChoices, writeGroup } from './write-plan-group.ts'
 import { attributedAtom, resetRewriteCache } from './write-plan-readback.ts'
 import { groupNodes, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
@@ -466,7 +466,10 @@ export function prepareDocumentWriter(w: Writer, document: DocumentNode, layout:
   w.linkKeys = linkKeys ??
     new Set(document.children.filter((node) => node.type === 'link_reference_definition').map((node) => node.key))
   w.lineFeedValues = holdsLineFeedValue(document)
-  if (layout !== undefined && w.facts !== null) readLayout(w, w.facts, document, layout.nodes)
+  if (layout !== undefined && w.facts !== null) {
+    readLayout(w, w.facts, document, layout.nodes)
+    w.sourceTableRows = new SourceTableRows(layout.nodes)
+  }
   w.abbreviations = abbreviations ?? readAbbreviations(document)
   const lead = document.children[0]
   w.leadingFrontmatter = lead?.type === 'frontmatter' && lead.attrs === undefined && lead.lang === undefined ? lead : null

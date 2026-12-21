@@ -10,7 +10,7 @@ import { sourceLines } from './lint-source.ts'
 import { escaped } from './pair-marks.ts'
 import { RecoveredRows } from './write-recovered-rows.ts'
 import { RecoveredTables } from './write-table.ts'
-import { addAsked, readLayout, readMovedRows } from './write-layout-sidecar.ts'
+import { addAsked, readLayout } from './write-layout-sidecar.ts'
 import { buildLayout, createLayoutTrace } from './layout.ts'
 import { parseRecovery } from './write-readback.ts'
 import { authoredContent, authoredGroupSource, cellFragments } from './write-authored-content.ts'
@@ -165,7 +165,7 @@ export function sourceSlots(w: Writer, group: readonly Node[], source: string, o
   const parsed = parseRecovery(w, source, trace)
   const tables = new Map<number, TableNode>()
   const positioned = matchingSlotHosts(w, group, parsed.children, origin, tables)
-  if (w.facts && tables.size) readMovedRows(w, parsed, tables, origin, () => buildLayout(source, parsed, trace))
+  if (tables.size) w.sourceTableRows?.restore(w, parsed, tables, origin)
   const fragments = cellFragments(source, trace)
   return leaf => {
     const host = positioned.get(leaf)
@@ -674,7 +674,7 @@ function withoutAtomAttributes<T>(node: T): T {
 
 function recordWithoutAtomAttributes(record: Record<string, unknown>): Record<string, unknown> {
   let copy: Record<string, unknown> | undefined
-  if (typeof record['type'] === 'string' && NO_HOSTS.has(record['type'])) {
+  if (typeof record['type'] === 'string' && NO_HOSTS.has(record['type']) && record['form'] !== 'block') {
     for (const field of ATOM_ATTRIBUTE_FIELDS) {
       if (record[field] !== undefined) delete (copy ??= { ...record })[field]
     }
@@ -698,6 +698,16 @@ export function readsBack(w: Writer, group: readonly Node[], first: boolean): bo
     if (plain !== null && writerEqual(w, group[0]!, plain)) return true
   }
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
+  // C2-W-161: even an authored fallback must read back without an effective plus form.
+  if (w.trialSpellings && /\+[ \t]*$/m.test(source)) {
+    const trace = createLayoutTrace()
+    const parsed = parseRecovery(w, source, trace)
+    return !trace.virtualLines && groupEqual(w, group, parsed.children)
+  }
+  return cachedReadback(w, group, first, source)
+}
+
+function cachedReadback(w: Writer, group: readonly Node[], first: boolean, source: string): boolean {
   // Equality disregards positions (C2-A-161), so the readback builds none, and the last round's parse of the same source stands in.
   const last = w.parsed
   if (last !== null && roundSources.get(last) === source) {

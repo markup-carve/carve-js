@@ -487,11 +487,20 @@ export class RecoveredTables {
     const table = tableRows(block)
     const lines: string[][] = []
     for (const [at, row] of table.rows.entries()) {
+      const startAt = lines.length
       this.row(row.start, lines)
       const continuations = continuationRows(this.source, table, at)
       for (const [index, start] of continuations.entries()) if (index % 2 === 0) this.row(start, lines)
+      // Continuations can add cells to their logical row or omit trailing empty fragments.
+      if (lines.length > startAt + 1) this.completeRow(lines.slice(startAt))
     }
     if (align) alignColumns([{ lines, attribute: '' }])
+  }
+
+  private completeRow(lines: string[][]): void {
+    let width = 0
+    for (const line of lines) width = Math.max(width, line.length)
+    for (const line of lines) while (line.length < width) line.push(segment('', ''))
   }
 
   private row(marker: number, lines: string[][]): void {

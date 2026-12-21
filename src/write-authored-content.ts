@@ -2,7 +2,7 @@
 import { COMMENT_OPEN, QUOTE_CODE, QUOTE_PREFIX } from './write-tables.ts'
 import { childNodes, inlineTitleOf, type Inline, type LineNode, type Node } from './ast.ts'
 import type { LayoutTrace } from './ast-inline.ts'
-import { trimEnd, type Writer } from './write-state.ts'
+import { PLACE_COLUMNS, trimEnd, type Writer } from './write-state.ts'
 
 /** C2-B-024: the trailing lazy comments are written separately from the stanza line. */
 export function stanzaInlines(line: LineNode): readonly Inline[] {
@@ -218,4 +218,28 @@ function lineBreaks(nodes: readonly Node[]): Node[] {
     for (let at = below.length - 1; at >= 0; at--) pending.push(below[at]!)
   }
   return breaks
+}
+
+/** C2-W-088: a lazy continuation can become a new block at the writer's content column.
+ * Try the original prefixes on those lines alone, keeping every sibling's current spelling. */
+export function restoreLazyPrefixes(w: Writer): boolean {
+  let changed = false
+  for (const [leaf, content] of w.authoredLeaves) {
+    if (leaf.type !== 'paragraph' || !content.includes('\n')) continue
+    const place = w.starts.get(leaf)
+    if (place === undefined) continue
+    const original = authoredGroupSource(w, [leaf])?.source.split(/\r?\n/u)
+    if (!original) continue
+    const start = Math.floor(place / PLACE_COLUMNS)
+    const lines = content.split('\n')
+    for (let at = 1; at < lines.length; at++) {
+      const line = lines[at]!
+      const raw = trimEnd(original[at] ?? '')
+      if (!line || !raw.endsWith(line) || raw === w.lines[start + at]) continue
+      if (!w.lines[start + at]?.endsWith(line)) continue
+      w.lines[start + at] = raw
+      changed = true
+    }
+  }
+  return changed
 }
