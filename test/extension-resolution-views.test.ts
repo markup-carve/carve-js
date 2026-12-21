@@ -6,7 +6,9 @@ import type { ExtensionDefinition } from '../src/extensions/types.ts'
 it('resolves a fallback inside an HTML diff fragment', () => {
   const options = colorSwatch()
   const paragraph = (word: string) => parse(':color[[x][r]]\n\n[r]: /url\n\n' + word, { extensions: options.extensions })
-  expect(renderDiff(paragraph('old'), paragraph('new'), options)).toContain('<a href="/url">x</a>')
+  for (const profile of ['full', 'article'] as const) {
+    expect(renderDiff(paragraph('old'), paragraph('new'), { ...options, profile })).toContain('<a href="/url">x</a>')
+  }
 })
 
 it('keeps the active caption of a claimed fence', () => {

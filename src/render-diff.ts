@@ -94,7 +94,7 @@ function sameRendered(before: string, after: string): boolean {
 function fragment(document: ResolvedTree, node: Node, _options: RenderOptions | undefined, deleted = false): string {
   const input: ResolvedTree = { ...document, document: { ...document.document, children: [node] } as DocumentNode,
     resolution: { ...document.resolution, notes: [] } }
-  const html = withFallbacks(document.resolution, () => renderTree(input))
+  const html = renderTree(input)
   return deleted ? inert(html) : html
 }
 
@@ -759,6 +759,12 @@ export function renderDiff(before: DocumentNode, after: DocumentNode, options?: 
   const next = resolveDiffView(after, options)
   if (equal(oldResolved.document, next.document)) return render(after, options)
   const canonical = render(after, options)
+  // Profiled notes and per-block fragments copy the resolution. Restore its private links once for the whole diff.
+  return withFallbacks(oldResolved.resolution, () => withFallbacks(next.resolution, () =>
+    resolvedDiff(oldResolved, next, canonical, options)))
+}
+
+function resolvedDiff(oldResolved: ResolvedTree, next: ResolvedTree, canonical: string, options?: RenderOptions): string {
   const nextNotes = profiledNotes(next.document, next.resolution, next.settings)
   const oldNotes = profiledNotes(oldResolved.document, oldResolved.resolution, oldResolved.settings)
   const notes = next.document.children.some(notesDirective) ? ''
