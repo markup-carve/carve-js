@@ -165,11 +165,12 @@ export function sourceSlots(w: Writer, group: readonly Node[], source: string, o
   const parsed = parseRecovery(w, source, trace)
   const tables = new Map<number, TableNode>()
   const positioned = matchingSlotHosts(w, group, parsed.children, origin, tables)
-  if (tables.size) w.sourceTableRows?.restore(w, parsed, tables, origin)
+  const moved = w.facts && tables.size ? w.sourceTableRows?.match(w.facts, tables, origin) : undefined
   const fragments = cellFragments(source, trace)
   return leaf => {
     const host = positioned.get(leaf)
     if (!host) return null
+    moved?.(w, parsed, leaf)
     const restored = fragments.get(host) ?? authoredContent(bytes, host)
     return typeof restored === 'string' ? restored : null
   }
@@ -353,7 +354,7 @@ function verbatimInline(w: Writer, node: Node): boolean {
   if (node.type === 'span') return true
   if (node.type === 'inline_extension') return node.name.includes(QUALIFIED_SEPARATOR)
   if (node.type === 'link') return recordedRaw(w, node) !== undefined
-  return (node.type === 'emphasis' || node.type === 'strong') && node.children.some(isBreak)
+  return false
 }
 
 function* writableText(w: Writer, leaf: Node): Generator<TextNode> {
@@ -428,6 +429,9 @@ class RecoveredSpelling {
     const pending = [...this.group]
     for (let node = pending.pop(); node; node = pending.pop()) {
       if (verbatimInline(w, node)) continue
+      if ((node.type === 'strong' || node.type === 'emphasis') && node.children.some(isBreak)) {
+        for (const text of writableText(w, node)) this.wrapped.add(text)
+      }
       if (node.type === 'text') {
         const offsets = asked.get(node)
         if (offsets) requested.set(node, new Set(offsets))
@@ -506,7 +510,7 @@ class SourceSiblings {
       if (node.pos) this.positions.set(node.pos.startOffset, node)
       const key = this.key(node)
       this.unique.set(key, this.unique.has(key) ? null : node)
-      if (positionless && nodes.length > 1 && (!isInlineParent(node) || writtenCaption(node))) {
+      if (positionless && nodes.length > 1) {
         const subtree = treeKey(withoutAtomAttributes(node))
         this.subtrees.set(subtree, this.subtrees.has(subtree) ? null : node)
       }
@@ -524,7 +528,7 @@ class SourceSiblings {
   match(node: Node, origin: number, indexed: Node | undefined, sameCount: boolean): Node | undefined {
     const positioned = node.pos && this.positions.get(node.pos.startOffset - origin)
     if (positioned && sameSlotHost(node, positioned)) return positioned
-    if (this.subtrees.size && (!isInlineParent(node) || writtenCaption(node))) {
+    if (this.subtrees.size) {
       const subtree = this.subtrees.get(treeKey(withoutAtomAttributes(node)))
       if (subtree) return subtree
     }
@@ -657,35 +661,26 @@ export function writerEqual(w: WriterEquality, expected: Node, actual: Node): bo
   return cores !== undefined && treesEqual(cores, actual)
 }
 
-const ATOM_ATTRIBUTE_FIELDS = ['attrs', 'lang', 'dir'] as const
-
-/** C2-I-036, C2-W-117: `node` without the attributes of atoms that host none; the writer leaves them out and reports them. */
-function withoutAtomAttributes<T>(node: T): T {
-  if (Array.isArray(node)) {
-    let copy: unknown[] | undefined
-    node.forEach((item: unknown, at) => {
-      const bare = withoutAtomAttributes(item)
-      if (bare !== item) (copy ??= [...node])[at] = bare
-    })
-    return (copy ?? node) as T
-  }
-  return node === null || typeof node !== 'object' ? node : recordWithoutAtomAttributes(node as Record<string, unknown>) as T
+/** C2-W-117: disregard only the fields acceptReadback reports, never a standalone comment. */
+function withoutAtomAttributes(node: Node): Node {
+  if (!hasAttributedInline(node)) return node
+  const bare = structuredClone(node)
+  forEachWrittenSlot([bare], [bare], nodes => {
+    for (const atom of writtenAtoms(nodes)) {
+      delete atom.attrs
+      if ('lang' in atom) delete atom.lang
+      if ('dir' in atom) delete atom.dir
+    }
+  })
+  return bare
 }
 
-function recordWithoutAtomAttributes(record: Record<string, unknown>): Record<string, unknown> {
-  let copy: Record<string, unknown> | undefined
-  if (typeof record['type'] === 'string' && NO_HOSTS.has(record['type']) && record['form'] !== 'block') {
-    for (const field of ATOM_ATTRIBUTE_FIELDS) {
-      if (record[field] !== undefined) delete (copy ??= { ...record })[field]
-    }
-  }
-  for (const key in record) {
-    const value = record[key]
-    if (value === null || typeof value !== 'object') continue
-    const bare = withoutAtomAttributes(value)
-    if (bare !== value) (copy ??= { ...record })[key] = bare
-  }
-  return copy ?? record
+function hasAttributedInline(node: Node): boolean {
+  let found = false
+  forEachWrittenSlot([node], [node], nodes => {
+    for (const atom of writtenAtoms(nodes)) if (attributedAtom(atom)) found = true
+  })
+  return found
 }
 
 /** The source each round parsed (`compareGroup`), kept with its tree so a restored `w.parsed` keeps its own. */

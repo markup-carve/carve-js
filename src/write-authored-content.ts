@@ -232,14 +232,19 @@ export function restoreLazyPrefixes(w: Writer): boolean {
     if (!original) continue
     const start = Math.floor(place / PLACE_COLUMNS)
     const lines = content.split('\n')
+    // CC-3453: a newline inside an inline, such as a braced comment, is not a paragraph break.
+    if (lines.length !== lineBreaks(leaf.children).length + 1) continue
     for (let at = 1; at < lines.length; at++) {
-      const line = lines[at]!
       const raw = trimEnd(original[at] ?? '')
-      if (!line || !raw.endsWith(line) || raw === w.lines[start + at]) continue
-      if (!w.lines[start + at]?.endsWith(line)) continue
+      if (!lessIndented(raw, w.lines[start + at], lines[at]!)) continue
       w.lines[start + at] = raw
       changed = true
     }
   }
   return changed
+}
+
+function lessIndented(raw: string, written: string | undefined, content: string): boolean {
+  if (!content || !written || raw.length >= written.length) return false
+  return raw.endsWith(content) && written.endsWith(content) && raw.trimStart() === written.trimStart()
 }

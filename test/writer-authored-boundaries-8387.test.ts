@@ -612,3 +612,40 @@ it.each(['|a|x|\n  +b|', '|a|\n  +b|x|'])('aligns the full logical row after laz
   expect(result).toMatchObject({ source: lazyNote + expected + '\n  | abc | def |\n', diagnostics: [] })
   expect(format(result.source, { alignTables: true })).toBe(result.source)
 })
+
+it('leaves the glued quote marker inside a braced comment to the kind rescue (CC-3453)', () => {
+  const input = '> /{=\\`{//`{%\n>%}'
+  const expected = '> /\\{=\\`\\{\\//\\`{%\n> > %}\n'
+  expect(format(input)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+})
+
+it('retains the loss of an edited standalone line comment attribute', () => {
+  const { tree, layout } = parseWithLayout('::: warning\n%% hi\n\nplain\n:::\n')
+  const host = ofType(tree.children[0], 'admonition')
+  ofType(host.children[0], 'comment').lang = 'de'
+  expect(writeWithDiagnostics(tree, { layout }).diagnostics).toMatchObject([
+    { code: 'structure-unspellable', path: '/children/0/children/0' },
+  ])
+})
+
+it('matches a positionless label by its attributes when both labels have the same inline text', () => {
+  const source = '::a[\\----> \\!]{#one}\n\n::a[\\----> !]{#two}\n'
+  const { tree, layout } = parseWithLayout(source, { positions: false })
+  tree.children.shift()
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: '::a[\\----> !]{#two}\n', diagnostics: [] })
+})
+
+it.each(['foo', '\\---->'])('does not disturb a different table when recovering label %j', label => {
+  const { tree, layout } = parseWithLayout(`::a[${label}]\n\nold\n\n| a |\n+ b |\n`, { positions: false })
+  tree.children.splice(1, 1)
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: `::a[${label}]\n\n| a b |\n`, diagnostics: [] })
+})
+
+it.each(['*', '/'])('keeps local escapes in recovered multiline %s pairs', mark => {
+  const input = `|a|\n^ \\----> ${mark}~~x~~\n  y${mark}\n`
+  const expected = `| a |\n^ \\----> ${mark}\\~\\~x~~\n  y${mark}\n`
+  expect(format(input)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(treesEqual(parse(input), parse(expected))).toBe(true)
+})

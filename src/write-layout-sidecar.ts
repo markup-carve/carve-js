@@ -215,14 +215,26 @@ export class SourceTableRows {
     this.entries = entries
   }
 
-  restore(w: Writer, parsed: DocumentNode, tables: ReadonlyMap<number, TableNode>, origin: number): void {
-    const facts = w.facts
-    if (!facts) return
+  /** Looking up a label must not install row records in a different group. Only the cell
+   * borrowing its own source can request the corresponding layout, once per table. */
+  match(facts: ReadonlyMap<Node, WriterFacts>, tables: ReadonlyMap<number, TableNode>, origin: number) {
+    const byLeaf = new Map<Node, TableNode>()
+    const pending = new Map<TableNode, LayoutEntry[]>()
     for (const [start, table] of tables) {
       if (facts.get(table)?.startOffset === start + origin) continue
       this.index ??= this.byStart()
       const rows = this.index.get(start + origin)
-      if (rows) installRows(w, facts, parsed, table, rows)
+      if (!rows) continue
+      pending.set(table, rows)
+      for (const leaf of tableLeaves(table)) byLeaf.set(leaf, table)
+    }
+    return (w: Writer, parsed: DocumentNode, leaf: Node) => {
+      const table = byLeaf.get(leaf)
+      if (!table || !w.facts) return
+      const rows = pending.get(table)
+      if (!rows) return
+      pending.delete(table)
+      installRows(w, w.facts, parsed, table, rows)
     }
   }
 
@@ -242,6 +254,14 @@ export class SourceTableRows {
       }
     }
     return index
+  }
+}
+
+function* tableLeaves(table: TableNode): Generator<Node> {
+  for (const group of table.children) {
+    for (const row of childNodes(group)) {
+      if (row.type === 'table_row') for (const cell of row.children) yield* cell.children
+    }
   }
 }
 
