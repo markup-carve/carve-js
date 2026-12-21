@@ -13,6 +13,7 @@ import {
 import { inlinesText, type XrefTexts } from './profile.ts'
 import { quotedGlyph } from './ast-text.ts'
 import { socialUrl } from './social.ts'
+import { DeferredOutput } from './html-placement.ts'
 import { drawDerivedText } from './derived-text.ts'
 import { renderDestination, rendererOrigin, unresolveFallback, unresolvedFallback } from './resolve-extension.ts'
 import { xrefDisplayText } from './resolve.ts'
@@ -451,11 +452,16 @@ function xref(node: XrefNode, r: Render): string {
     bytes = cached.bytes
   }
   // C2-H-201: past the budget the key stands for the generated text.
-  const text = drawDerivedText(r, node, escaped, bytes) ? escaped : escapeText(node.key)
+  const later = r.notePlacement ? r.notePlacement.deferred ??= new DeferredOutput() : r.noteOutput
+  const text = later ? later.add(() => xrefLabel(r, node, escaped, bytes)) : xrefLabel(r, node, escaped, bytes)
   if (r.linkDepth > 0) return text
   const structural: Pair[] = [['href', href]]
   if (r.settings.roundtrip) structural.push(['data-carve-xref', null])
   return `<a${attributes(r, node, { structural, element: 'a' })}>${text}</a>`
+}
+
+function xrefLabel(r: Render, node: XrefNode, escaped: string, bytes: number | undefined): string {
+  return drawDerivedText(r, node, escaped, bytes) ? escaped : escapeText(node.key)
 }
 
 function noteMark(r: Render, node: FootnoteRefNode | InlineFootnoteNode, number: number, structural: Pair[]): string {
@@ -544,7 +550,13 @@ function literal(node: LiteralInlineNode, r: Render): string {
 function abbreviation(node: AbbreviationNode, r: Render): string {
   const term = escapeText(node.key)
   const expansion = node.expansion ?? r.resolution.expansionOf.get(node)
-  if (r.abbrDepth > 0 || expansion === undefined || !drawDerivedText(r, node, expansion)) return term
+  if (r.abbrDepth > 0 || expansion === undefined) return term
+  const later = r.notePlacement ? r.notePlacement.deferred ??= new DeferredOutput() : r.noteOutput
+  return later ? later.add(() => abbrLabel(r, node, expansion, term)) : abbrLabel(r, node, expansion, term)
+}
+
+function abbrLabel(r: Render, node: AbbreviationNode, expansion: string, term: string): string {
+  if (!drawDerivedText(r, node, expansion)) return term
   if (!carriesAttributes(r, node)) return `<abbr title="${escapeAttribute(expansion)}">${term}</abbr>`
   return `<abbr${attributes(r, node, { structural: [['title', expansion]] })}>${term}</abbr>`
 }

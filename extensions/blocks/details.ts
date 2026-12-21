@@ -1,3 +1,4 @@
+import { disclosure } from '../../src/extensions/forwarded-content.ts'
 import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
 import { detailsExtension } from '../../src/extensions/standard/details.ts'
 import { element, type ElementOutput, type OutputAttribute, type OutputNode, text } from '../../src/extensions/output.ts'
@@ -57,7 +58,7 @@ function renderDetails(node: Parameters<NonNullable<ExtensionRenderer['render']>
   return renderDisclosure(node, host, host.labels['carve.details'] ?? 'Details')
 }
 
-export const detailsRenderer: ExtensionRenderer = { version: '1', render: renderDetails, buildTime: renderDetails }
+export const detailsRenderer: ExtensionRenderer = disclosure({ version: '1', render: renderDetails, buildTime: renderDetails })
 
 /** `::: details "Title"` as a native disclosure; static mode writes it expanded. */
 export function details(): ExtensionBundle {

@@ -1,7 +1,8 @@
 // Document assembly of spec/0.2/html.md: the sections of C2-H-026, the roundtrip templates, the footnote section's
 // place and the per-block fragments; the block elements are written by html-blocks.ts.
 import { SNIPPET_BUDGETS } from './snippet-marks.ts'
-import { cloneTree, type DirectiveNode, type DocumentNode, forEachSlot, type FrontmatterNode,
+import { type BlockExtensionNode, captionedFence, cloneTree, type DirectiveNode, type DocumentNode,
+  forEachSlot, type FrontmatterNode, type InlineExtensionNode,
   type HeadingNode, type ListItemNode, type Node } from './ast.ts'
 import { type Findings } from './diagnostics.ts'
 import { type DerivedBudget, startDerivedBudget } from './derived-text.ts'
@@ -9,10 +10,11 @@ import { attributes, escapeCarrierText, loss, type Render } from './html-attribu
 import { attr, expandedBlocks, expandedNode, headingHtml, headingId, idCarriers, line } from './html-block-core.ts'
 import { contentBlocks, dispatchBlocks, writeBlock } from './html-blocks.ts'
 import { resumeContent } from './html-extension-output.ts'
-import { authoredIds, callRenderer, prepareInline } from './html-extensions.ts'
+import { authoredIds, callRenderer, prepareClaim } from './html-extensions.ts'
+import { forwardsDisclosure } from './extensions/forwarded-content.ts'
 import { inlineHtml } from './html-inline.ts'
 import { DeferredOutput, DirectiveBody } from './html-placement.ts'
-import { liveNotes, writeNotes } from './html-notes.ts'
+import { liveNotes, releaseLabel, writeNotes } from './html-notes.ts'
 import { type Settings } from './options.ts'
 import { includeMessage } from './expand.ts'
 import { PROFILES } from './render-tables.ts'
@@ -151,25 +153,49 @@ function placeNotes(r: Render, node: DirectiveNode, level: number, children: rea
   else writePlacement(r, node, level)
 }
 
-function preparePlacement(r: Render, directive: DirectiveNode): void {
-  if (!Object.keys(r.settings.renderers).length) return
-  const pending: Node[] = [directive]
-  for (const node of pending) {
-    if (node.type === 'footnote' || node.type === 'inline_footnote') continue
-    if (node.type === 'inline_extension' && containsLiveNote(node, r.resolution.refIds, r.document.extensions)) {
-      prepareInline(r, node)
+// A renderer selects its own descendants. Only traverse a claim before
+// serialization if the selected channel unconditionally forwards its content.
+class PlacementClaims {
+  private readonly pending: [Node, number | undefined][] = []
+
+  prepare(r: Render, directive: DirectiveNode, level: number): void {
+    this.pending.push([directive, level])
+    for (const [node, depth] of this.pending) {
+      if (node.type === 'footnote' || node.type === 'inline_footnote') continue
+      if (node.type === 'block_extension' || node.type === 'inline_extension') {
+        this.claim(r, node, depth)
+        continue
+      }
+      const childDepth = node === directive || node.type === 'include' ? depth : undefined
+      forEachSlot(node, children => {
+        for (const child of children) this.pending.push([child, childDepth])
+      }, undefined, r.document.extensions)
     }
-    forEachSlot(node, (children, step) => {
-      if (step !== 'fallback') for (const child of children) pending.push(child)
-    }, undefined, r.document.extensions)
+  }
+
+  private claim(r: Render, node: InlineExtensionNode | BlockExtensionNode, depth: number | undefined): void {
+    if (!r.resolution.renderedClaims?.has(node)) return
+    const renderer = r.settings.renderers[node.name]
+    const channel = r.settings.mode === 'static' ? renderer?.buildTime : renderer?.render
+    if (node.type === 'block_extension' && forwardsDisclosure(channel)) return this.disclosure(node, depth)
+    if (!containsLiveNote(node, r.resolution.refIds, r.document.extensions)) return
+    if (node.type === 'inline_extension') prepareClaim(r, node, 0)
+    else if (depth !== undefined && !captionedFence(node)) prepareClaim(r, node, depth)
+  }
+
+  private disclosure(node: BlockExtensionNode, depth: number | undefined): void {
+    const childDepth = depth === undefined ? undefined : depth + 1
+    for (const title of node.slots?.['title'] ?? []) this.pending.push([title, undefined])
+    for (const child of node.slots?.['body'] ?? []) this.pending.push([child, childDepth])
   }
 }
 
 function writePlacement(r: Render, node: DirectiveNode, level: number): void {
-  preparePlacement(r, node)
+  if (Object.keys(r.settings.renderers).length) new PlacementClaims().prepare(r, node, level)
   if (!liveNotes(r).length) {
+    releaseLabel(r, node)
     writeBlock(r, node.type, node, level)
-    delete r.preparedInline
+    delete r.preparedClaims
     return
   }
   const body = new DirectiveBody()
@@ -182,7 +208,7 @@ function writePlacement(r: Render, node: DirectiveNode, level: number): void {
   }
   r.out = previous
   if (node.title !== undefined) body.title = inlineHtml(r, node.title)
-  delete r.preparedInline
+  delete r.preparedClaims
   writeNotes(r, level, node, body)
 }
 
@@ -199,6 +225,7 @@ function writeDependentBody(r: Render, node: DirectiveNode, level: number, body:
   delete r.noteOutput
   body.html = r.out
   if (!liveNotes(r).length) {
+    releaseLabel(r, node)
     depth++
     body.html = body.indented()
   }

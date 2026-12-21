@@ -183,7 +183,7 @@ function isolateMarkedSlots(document: DocumentNode, paths: ReadonlySet<Node>): v
   const order: Node[] = [document]
   for (const node of order) {
     if (!paths.has(node)) continue
-    if (node.type === 'block_extension' || node.type === 'inline_extension') isolateSlots(node, paths)
+    if (node.type === 'block_extension' || node.type === 'inline_extension') isolateSlots(node, paths, document.extensions)
     else forEachSlot(node, children => pushAll(order, children))
   }
 }
@@ -212,7 +212,8 @@ class SlotOccurrences {
 
 // A renderer of an enclosing claim selects nested slots too (C2-X-032).
 // Their core copies may sit under an ordinary div in the enclosing fallback.
-function* copiedDescendants(children: readonly Node[]): Generator<Node, void, void> {
+function* copiedDescendants(children: readonly Node[], declarations: DocumentNode['extensions']):
+  Generator<Node, void, void> {
   const pending = [...children].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (sourceNode(node) === node) continue
@@ -220,18 +221,18 @@ function* copiedDescendants(children: readonly Node[]): Generator<Node, void, vo
     const parts: Node[] = []
     forEachSlot(node, (nodes, step) => {
       if (step !== 'fallback') pushAll(parts, nodes)
-    }, SOURCE_ORDER)
+    }, SOURCE_ORDER, declarations)
     pushReversed(pending, parts)
   }
 }
 
-function pairCopies(root: Extension): void {
+function pairCopies(root: Extension, declarations: DocumentNode['extensions']): void {
   const claims = new Set([root])
   for (const claim of claims) {
     const active = new SlotOccurrences()
     const fallback: Node[] = []
     forEachSlot(claim, (children, step) => {
-      for (const node of copiedDescendants(children)) {
+      for (const node of copiedDescendants(children, declarations)) {
         if (node.type === 'block_extension' || node.type === 'inline_extension') claims.add(node)
         const source = sourceNode(node)
         PROFILE_ORIGIN.set(node, profileOrigin(source))
@@ -239,7 +240,7 @@ function pairCopies(root: Extension): void {
         if (step === 'fallback') fallback.push(node)
         else active.add(source, node)
       }
-    }, SOURCE_ORDER)
+    }, SOURCE_ORDER, declarations)
     for (const copy of fallback) {
       const original = active.take(copy)
       if (original?.type !== copy.type) continue
@@ -250,7 +251,7 @@ function pairCopies(root: Extension): void {
   }
 }
 
-function isolateSlots(node: Extension, paths: ReadonlySet<Node>): void {
+function isolateSlots(node: Extension, paths: ReadonlySet<Node>, declarations: DocumentNode['extensions']): void {
   if (node.type === 'block_extension') {
     node.children = isolateList(node.children, paths)
     node.fallback = isolateList(node.fallback, paths)
@@ -261,7 +262,7 @@ function isolateSlots(node: Extension, paths: ReadonlySet<Node>): void {
   if (node.slots !== undefined) {
     node.slots = Object.fromEntries(Object.entries(node.slots).map(([key, children]) => [key, isolateList(children, paths)]))
   }
-  pairCopies(node)
+  pairCopies(node, declarations)
 }
 
 function isolateList<T extends Node>(list: T[], paths: ReadonlySet<Node>): T[] {

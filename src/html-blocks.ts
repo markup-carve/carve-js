@@ -242,7 +242,10 @@ function admonitionName(r: Render, node: AdmonitionNode, id: string | null): Pai
 
 /** C2-H-154: an admonition is `<aside>` with the classes `admonition` and its kind. */
 function* admonition(r: Render, node: AdmonitionNode, level: number): BlockWriter {
-  const id = r.resolution.labelIds.get(rendererOrigin(node)) ?? null
+  const origin = rendererOrigin(node)
+  const label = r.resolution.labelIds.get(origin) ?? null
+  const later = r.notePlacement && label ? r.notePlacement.deferred ??= new DeferredOutput() : r.noteOutput
+  const id = label && later ? later.add(() => r.resolution.labelIds.get(origin) ?? label) : label
   line(r, level, `<aside${tag(r, node, { base: ['admonition', node.kind], generated: admonitionName(r, node, id) })}>`)
   const before = r.count
   yield* writeTitle(r, node, level + 1, id)

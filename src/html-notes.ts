@@ -173,3 +173,21 @@ function writeEmptyDirective(r: Render, node: DirectiveNode, level: number, chil
   else if (r.count === before) rawLine(r, '')
   line(r, level, '</div>')
 }
+
+// C2-H-156 counts a directive only when it places the section. Reuse the
+// collision-free sequence without modifying a reusable resolved tree.
+export function releaseLabel(r: Render, directive: DirectiveNode): void {
+  let available = r.resolution.labelIds.get(directive)
+  if (!available) return
+  const labelIds = new Map(r.resolution.labelIds)
+  let after = false
+  for (const [node, id] of labelIds) {
+    if (node === directive) after = true
+    else if (after) {
+      labelIds.set(node, available)
+      available = id
+    }
+  }
+  labelIds.delete(directive)
+  r.resolution = { ...r.resolution, labelIds }
+}

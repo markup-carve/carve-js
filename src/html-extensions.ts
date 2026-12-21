@@ -221,20 +221,19 @@ function discardNoteRefs(r: Render, root: BlockExtensionNode | InlineExtensionNo
   }
 }
 
-// A directive can lose its final note inside a nested inline claim. The
-// inline host always has depth zero. Prepare the structured output once,
-// leaving text, content and budget consumption to the ordinary serializer.
-export function prepareInline(r: Render, node: InlineExtensionNode): void {
+// A forwarded claim can decide whether its enclosing disclosure is inside a
+// div. Store the result once, leaving serialization and budgets in place.
+export function prepareClaim(r: Render, node: InlineExtensionNode | BlockExtensionNode, level: number): void {
   const renderer = r.settings.renderers[node.name]
   if (!renderer || renderer.version !== node.version) return
   const channel = r.settings.mode === 'static' ? renderer.buildTime : renderer.render
   if (!channel) return
-  const prepared = r.preparedInline ??= new WeakMap()
+  const prepared = r.preparedClaims ??= new WeakMap()
   const origin = rendererOrigin(node)
   if (prepared.has(origin)) return
   const before = checkpoint(r)
   try {
-    const output = channel(rendererView(node), rendererHost(r, 0, false))
+    const output = channel(rendererView(node), rendererHost(r, level, false))
     checkOutput(output, renderer.trustedRaw === true)
     prepared.set(origin, output)
   } catch (error) {
@@ -245,10 +244,10 @@ export function prepareInline(r: Render, node: InlineExtensionNode): void {
 }
 
 function takePrepared(r: Render, node: BlockExtensionNode | InlineExtensionNode): OutputNode | undefined {
-  if (!r.preparedInline || node.type !== 'inline_extension') return undefined
+  if (!r.preparedClaims) return undefined
   const origin = rendererOrigin(node)
-  const output = r.preparedInline.get(origin)
-  r.preparedInline.delete(origin)
+  const output = r.preparedClaims.get(origin)
+  r.preparedClaims.delete(origin)
   if (output instanceof Error) throw output
   return output
 }

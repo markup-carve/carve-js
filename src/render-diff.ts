@@ -99,13 +99,15 @@ function fragment(document: ResolvedTree, node: Node, _options: RenderOptions | 
   return deleted ? inert(html) : html
 }
 
-interface DiffView extends ResolvedTree { noteSection: string, noteBody: string }
+interface DiffView extends ResolvedTree {
+  noteSection: string
+  noteBody: string
+  deletedNotes?: () => ReturnType<typeof relativeNotes>
+}
 
 function diffNotes(old: DiffView, next: DiffView): string {
-  const before = old.noteSection
-  const after = next.noteSection
-  if (before === after) return after
-  return replacedBlock(inert(before), after)
+  if (old.noteSection === next.noteSection) return next.noteSection
+  return replacedBlock(inert(old.deletedNotes?.().noteSection ?? ''), next.noteSection)
 }
 
 function inlineFragment(document: ResolvedTree, node: Inline, options: RenderOptions | undefined, deleted = false): string {
@@ -682,14 +684,15 @@ function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: Diff
   const atNoteHost = (step: Step<Node>): string => {
     const notes = diffNotes(oldDoc, nextDoc)
     if (!nextDoc.noteSection) return [notes, renderBlockStep(step, oldDoc, nextDoc, options)].filter(Boolean).join('\n')
-    const before = oldHost && step.old === oldHost ? oldDoc.noteBody : ''
+    const paired = oldHost && step.old === oldHost
+    const before = paired ? oldDoc.noteBody : ''
     const after = nextDoc.noteBody
-    const body = before === after ? after : replacedBlock(inert(before), after)
+    const body = before === after ? after : replacedBlock(paired ? inert(oldDoc.deletedNotes?.().noteBody ?? '') : '', after)
     return [body, notes].filter(Boolean).join('\n')
   }
   const writeStep = (step: Step<Node>): string => {
     if (noteHost && step.next === noteHost) return atNoteHost(step)
-    if (oldHost && step.old === oldHost && !step.next) return blockMarker('old', inert(oldDoc.noteBody))
+    if (oldHost && step.old === oldHost && !step.next) return blockMarker('old', inert(oldDoc.deletedNotes?.().noteBody ?? ''))
     return renderBlockStep(step, oldDoc, nextDoc, options)
   }
   if (!nextDoc.settings.sections) return steps.map(writeStep).filter(Boolean).join('\n')
@@ -747,9 +750,17 @@ export function renderDiff(before: DocumentNode, after: DocumentNode, options?: 
   // which references a renderer discarded, or what note body it returned.
   const canonical = renderTreeOutput(next)
   const old = { ...oldResolved, settings: readOptions(oldOptions(options), 'renderDiff') }
-  const oldSection = old.resolution.notes.length ? renderTreeOutput(old).noteSection : undefined
+  const previous = oldNoteView(oldResolved, old)
   return withFallbacks(old.resolution, () => withFallbacks(next.resolution, () =>
-    resolvedDiff({ ...old, ...relativeNotes(oldSection) }, { ...next, ...relativeNotes(canonical.noteSection) }, canonical.html, options)))
+    resolvedDiff(previous, { ...next, ...relativeNotes(canonical.noteSection) }, canonical.html, options)))
+}
+
+// Compare live views. Only deleted output needs the restricted renderer of C2-H-222.
+function oldNoteView(source: ResolvedTree, old: ResolvedTree): DiffView {
+  if (!old.resolution.notes.length) return { ...old, ...relativeNotes() }
+  const live = relativeNotes(renderTreeOutput(source).noteSection)
+  let deleted: ReturnType<typeof relativeNotes> | undefined
+  return { ...old, ...live, deletedNotes: () => deleted ??= relativeNotes(renderTreeOutput(old).noteSection) }
 }
 
 function resolvedDiff(oldResolved: DiffView, next: DiffView, canonical: string, options?: RenderOptions): string {

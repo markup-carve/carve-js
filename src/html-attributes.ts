@@ -55,7 +55,7 @@ export interface Render {
   linkSnippet?: number | undefined
   /** C2-H-088: note marks awaiting the close of the enclosing link. */
   linkNotes: string[]
-  preparedInline?: WeakMap<InlineExtensionNode, OutputNode | Error>
+  preparedClaims?: WeakMap<Node, OutputNode | Error>
   notePlacement?: NotePlacement
   directiveBody?: DirectiveBody
   noteSection?: { html: string, body: string, level: number }

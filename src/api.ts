@@ -11,9 +11,7 @@ import { renderDocument, type RenderedDocument } from './html.ts'
 import { spellClaimedNode } from './write.ts'
 import { buildLayout, createLayoutTrace, type SourceLayout } from './layout.ts'
 import { addFinding, type Diagnostic, type Findings, locateFindings } from './diagnostics.ts'
-import {
-  expandSnippets, markDefinitions, holdsSnippetNode, holdsSnippetUse, refuseTransformSnippets,
-} from './snippet-expand.ts'
+import { expandSnippets, markDefinitions, holdsSnippetNode, holdsSnippetUse, refuseTransformSnippets } from './snippet-expand.ts'
 import { carrySnippetBudget, copyForExpansion, DEEP_VIEWS } from './snippet-marks.ts'
 import { CarveError } from './error.ts'
 import { type DocumentTransform, type NamedDocumentTransform } from './extensions/types.ts'
@@ -661,6 +659,7 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
   const expanded = expandStage(transformed.view, inputStage(transformed.view, settings, true, transformed.validated),
     settings, true)
   const final = shiftedResolve(expanded.parsed, settings, expanded.parsed.document === transformed.view, 0)
+  appendFindings(final.losses, expanded.findings)
   if (sourceOwners !== undefined && final.document.children.length !== transformed.view.children.length) {
     const expandedOwners = transformedRootOwners(transformed.view, final.document)
     sourceOwners.splice(0, sourceOwners.length, ...expandedOwners.map((index) => owners?.[index] ?? -1))
