@@ -7,10 +7,10 @@ describe('shared BBCode import (C2-T-076 to C2-T-079)', () => {
     const result = importDocument('[/b] [b]x', { from: 'bbcode' })
     const paragraph = result.tree.children[0]
     expect(paragraph?.type).toBe('paragraph')
-    expect(result.source).toContain('[/b]')
+    expect(result.source).toContain('[\\/b]')
     expect(result.source).toContain('[b]x')
     expect(render(result.source)).toBe(render(result.tree))
-    expect(importDocument('a[/foo]b', { from: 'bbcode' }).source).toBe('a[/foo]b\n')
+    expect(importDocument('a[/foo]b', { from: 'bbcode' }).source).toBe('a[\\/foo]b\n')
     expect(importDocument('[foo]x[/foo]', { from: 'bbcode' }).source).toBe('x\n')
   })
 

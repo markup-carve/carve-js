@@ -601,7 +601,7 @@ export function copyOccurrences(document: DocumentNode, copyText = false): Docum
   const copied = new WeakMap<object, SlotContainer>()
   function visit<T extends Node>(node: T): T {
     // Other writer rules, such as hyphen runs, rely on shared text retaining its identity.
-    if (!copyText && node.type === 'text' && !node.value.startsWith(CAPTION_MARK) && node.metadata === undefined &&
+    if (!copyText && node.type === 'text' && !positionSensitive(node.value) && node.metadata === undefined &&
       !Object.isFrozen(node)) return node
     const copy = { ...node }
     const rule = RULES.get(node.type)
@@ -672,8 +672,12 @@ function slotContainer(parent: SlotContainer, key: string, copied: WeakMap<objec
   return copy
 }
 
+function positionSensitive(value: string): boolean {
+  return value.startsWith(CAPTION_MARK) || /[<*/_~={:|]/.test(value)
+}
+
 function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {
-  if (node.type === 'text' ? !node.value.startsWith(CAPTION_MARK) : node.type !== 'code' || !node.value.includes('\n')) return false
+  if (node.type === 'text' ? !positionSensitive(node.value) : node.type !== 'code' || !node.value.includes('\n')) return false
   if (seen.has(node)) return true
   seen.add(node)
   return false

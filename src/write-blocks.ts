@@ -34,10 +34,11 @@ import { DIV_KINDS, HARD_BREAKS_CLASS } from './tree-tables.ts'
 import { type BlockParts, braceBlock, isName, quoted, titleQuotes, withSpelledValues } from './write-attributes.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
 import { INDENT_TAKERS, keptByDeparture, leavesNoDirectLine } from './write-block-departure.ts'
-import { codeBlock, colonRun, columns, comment, isFenced, leadIndent, openerTail } from './write-block-fenced.ts'
+import { codeBlock, colonRun, columns, comment, isFenced, leadIndent, openerTail, spelledCodeTitle } from './write-block-fenced.ts'
 import { ENTRIES, hasCaption, writeBlocks, writeSiblings } from './write-block-sequence.ts'
 import { writeCaption as caption } from './write-caption.ts'
 import { parseChunk } from './write-check.ts'
+import { matchingFence } from './write-fences.ts'
 import { canonicalExtensionBody, sourceCoreEquivalent, sourceSpelling } from './write-extension-source.ts'
 import { labelText } from './write-inline-links.ts'
 import { loseAtomAttributes } from './write-inline-pairing.ts'
@@ -594,8 +595,15 @@ function childrenOnly(w: Writer, node: Node, prefix: string, flags: number): voi
   writeBlocks(w, fallback ?? childNodes(node), prefix, flags, false)
 }
 
-function extensionSpelling(node: BlockExtensionNode, direct: boolean): string | null {
-  const spelling = node.source === undefined ? null : sourceSpelling(node.source, direct)
+function extensionSpelling(w: Writer, node: BlockExtensionNode): string | null {
+  const source = node.source
+  if (source === undefined) return null
+  const fence = matchingFence(node)
+  // Claimed fences retain the decoded title. Its text requests belong to
+  // the same rollback group as those on the ordinary code block.
+  const title = source.title !== undefined && fence !== undefined
+    ? `"${spelledCodeTitle(w, fence, source.title)}"` : undefined
+  const spelling = sourceSpelling(source, w.directSpelling, title)
   return spelling === null || node.source?.form !== 'leaf' ? spelling : `${spelling.trimEnd()}${braceBlock(node)}\n`
 }
 
@@ -607,7 +615,7 @@ function blockExtension(w: Writer, node: BlockExtensionNode, prefix: string, fla
 
 /** Writes the source form of `node` without its caption, or returns false where it has none that reads back. */
 function extensionSource(w: Writer, node: BlockExtensionNode, prefix: string): boolean {
-  const spelling = extensionSpelling(node, w.directSpelling)
+  const spelling = extensionSpelling(w, node)
   if (spelling !== null) {
     let source = w.extensionSources.get(node)
     if (source === undefined) {

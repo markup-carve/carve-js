@@ -18,7 +18,7 @@ describe('C2-W-088: the bare round reaches every C2-W-125 placement (carve#7900)
     ['<p><em>a/.</em> b/.</p>', '{/a/./} b/.\n'],
     ['<p>{<strong>a*/</strong> b*<em>+\n{{*a*</em><strong>} b</strong>/+</p>', '\\{{*a*/*} b*/+\n{{*a*/*} b*/+\n'],
     ['<p><em><strong>mult&lt;/#h&gt;i\nline</strong></em>\nline*/</p>', '/*mult\\<\\/\\#h>i\nline*/\nline*/\n'],
-    ['<p><em>_a_{t=“</em>”{.c} b*{t=c/}\n<em>_a_{t=“</em>”{.c} b*{t=c/}</p>', '/\\_a_\\{t=“/”{.c} b*{t=c/}\n'.repeat(2)],
+    ['<p><em>_a_{t=“</em>”{.c} b*{t=c/}\n<em>_a_{t=“</em>”{.c} b*{t=c/}</p>', '/\\_a_\\{t=“/”{.c} b\\*{t=c/}\n'.repeat(2)],
   ])('writes %j as carve-rs does', (html, carve) => {
     expect(imported(html)).toBe(carve)
   })

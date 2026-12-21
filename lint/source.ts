@@ -1,32 +1,5 @@
-import { unitBytes } from '../src/positions.ts'
-import { type Line } from './types.ts'
-
-/** C2-W-103: one source pass builds line and byte positions. */
-export function sourceLines(source: string): { bytes: Uint32Array, chars: Uint32Array, offsetLines: Uint32Array, lines: Line[] } {
-  const bytes = new Uint32Array(source.length + 1)
-  const offsetLines = new Uint32Array(source.length + 1)
-  const lines: Line[] = []
-  let start = source.startsWith('\uFEFF') ? 1 : 0
-  for (let at = 0; at < source.length; at++) {
-    bytes[at + 1] = bytes[at]! + unitBytes(source, at)
-    offsetLines[at] = lines.length + 1
-    if (source.charCodeAt(at) !== 10) continue
-    let end = at
-    if (end > start && source.charCodeAt(end - 1) === 13) end--
-    lines.push({ text: source.slice(start, end), start, end, number: lines.length + 1, path: '', opaque: false,
-      paragraph: false, paragraphLeaf: false })
-    start = at + 1
-  }
-  lines.push({ text: source.slice(start), start, end: source.length, number: lines.length + 1, path: '', opaque: false,
-    paragraph: false, paragraphLeaf: false })
-  offsetLines[source.length] = lines.length
-  const chars = new Uint32Array(bytes[source.length]! + 1)
-  for (let at = 0; at < source.length; at++) {
-    for (let byte = bytes[at]!; byte < bytes[at + 1]!; byte++) chars[byte] = at
-  }
-  chars[chars.length - 1] = source.length
-  return { bytes, chars, offsetLines, lines }
-}
+import type { Line } from './types.ts'
+export { sourceLines } from '../src/lint-source.ts'
 
 /** The parser's leaf block positions decide whether a source line can be checked as text. */
 export function markNodeLines(lines: Line[], type: string, path: string, firstLine: number, lastLine: number): void {

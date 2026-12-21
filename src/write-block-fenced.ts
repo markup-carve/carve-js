@@ -24,6 +24,7 @@ import {
   bracedComment,
   lineCommentText
 } from './write-inline.ts'
+import { backslash } from './write-inline-text.ts'
 import { emit, lose, type RepairWriter, type Writer } from './write-state.ts'
 
 type FenceFacts = Pick<Writer, 'facts'>
@@ -165,6 +166,24 @@ export function bodyPrefix(w: Pick<Writer, 'lead' | 'leadSkip'>, prefix: string,
   return prefix + ' '.repeat(indent)
 }
 
+// C2-B-120: the title reads escapes as a quoted attribute value does. Add
+// requested punctuation escapes after quoting so they are not doubled.
+export function spelledCodeTitle(w: Writer, node: CodeBlockNode, title: string): string {
+  let out = ''
+  let start = 0
+  let base = 0
+  for (const part of node.title ?? []) {
+    if (part.type !== 'text') return quoted(title).slice(1, -1)
+    for (const offset of w.escapes.get(part) ?? []) {
+      const at = base + offset
+      out += quoted(title.slice(start, at)).slice(1, -1) + backslash(w.escapeTrace, part, offset)
+      start = at
+    }
+    base += part.value.length
+  }
+  return out + quoted(title.slice(start)).slice(1, -1)
+}
+
 /** C2-W-037, C2-W-038, C2-W-040: a code block, and a raw block as the fence with `=` and its format. */
 export function codeBlock(w: Writer, node: CodeBlockNode | RawBlockNode, prefix: string): void {
   attributeLine(w, node, prefix)
@@ -173,8 +192,7 @@ export function codeBlock(w: Writer, node: CodeBlockNode | RawBlockNode, prefix:
   let info = fenceInfo(w, node)
   if (node.type === 'code_block') {
     const title = spellableInfo(w, node, 'title', codeTitle(w, node))
-    // C2-B-120: the title reads escapes, as a quoted attribute value does.
-    info += openerTail(w, node, title, title === null ? '' : quoted(title).slice(1, -1))
+    info += openerTail(w, node, title, title === null ? '' : spelledCodeTitle(w, node, title))
   }
   const inner = bodyPrefix(w, prefix, lines)
   emit(w, prefix, run + info)

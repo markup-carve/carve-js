@@ -1,3 +1,5 @@
+import type { Line } from '../src/lint-source.ts'
+export type { Line } from '../src/lint-source.ts'
 import { type HeadingNode, type Node } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { type NodeLayout } from '../src/layout.ts'
@@ -18,19 +20,6 @@ export interface LintOptions {
   includes?: IncludeResolver | IncludeConfig | null
   extensions?: readonly ExtensionDefinition[]
   headingIds?: HeadingIds
-}
-
-export interface Line {
-  text: string
-  start: number
-  end: number
-  number: number
-  path: string
-  opaque: boolean
-  paragraph: boolean
-  paragraphLeaf: boolean
-  /** Where the text of the line's leaf block starts, behind every container prefix. */
-  content?: number
 }
 
 export interface LintContext {

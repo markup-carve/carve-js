@@ -9,7 +9,15 @@ import type { Holds } from './holds.ts'
  * fixed, and every other field of the example is still checked.
  */
 export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
-
+  ['CC-1662', { fields: ['carve'], fix: 'carve#8355: the pin writes the unclosed slash bare after the hyphen' }],
+  ['CC-2745', { fields: ['carve'], fix: 'carve#8355: the pin writes the unclosed slash bare below a braced strong' }],
+  ['CC-3313', { fields: ['carve'], fix: 'carve#8355: the pin writes the unclosed slash bare inside a list item' }],
+  ['CC-2632', { fields: ['carve'], fix: 'carve#8355: the pin leaves the text slash before attributes bare' }],
+  ['CC-3095', { fields: ['carve'], fix: 'carve#8355: the pin leaves the table-shaped line bare' }],
+  ['CC-3105', { fields: ['carve'], fix: 'carve#8355: the pin leaves the leading quote attribute brace bare' }],
+  ['CC-3441', { fields: ['carve'], fix: 'carve#8355: the pin leaves the text stars before attributes bare' }],
+  ['CC-2905', { fields: ['stdout'], fix: 'carve#8355: the pin leaves the unclosed slash in a Djot import bare' }],
+  ['CC-3502', { fields: ['carve'], fix: 'carve#8355: the pin writes the unclosed attribute brace bare below a fence' }],
 ])
 
 /** The field each refused tree is refused at: the field its clauses decide. */

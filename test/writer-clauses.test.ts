@@ -454,8 +454,8 @@ describe('canonical forms: blocks', () => {
     expect(format('`````js\na\n```\n`````')).toBe('````js\na\n```\n````\n')
   })
 
-  it('C2-W-037, C2-B-108: a tilde run is text, written as it stands', () => {
-    expect(format('~~~js\na\n~~~')).toBe('~~~js\na\n~~~\n')
+  it('C2-W-146, C2-B-108: escape a tilde fence only at the start of the paragraph', () => {
+    expect(format('~~~js\na\n~~~')).toBe('\\~~~js\na\n~~~\n')
     expect(checkWriter('~~~js\na\n~~~')).toBeNull()
   })
 
@@ -586,8 +586,8 @@ describe('canonical forms: blocks', () => {
     expect(format('[x]{a="b" c="d e"}')).toBe('[x]{a=b c="d e"}\n')
   })
 
-  it('C2-W-051: the attributes of a list item and of a cell are glued to the marker', () => {
-    expect(format('- {.x} a\n- b')).toBe('- {.x} a\n- b\n')
+  it('C2-W-051, C2-W-146: a separated item brace is text and a glued cell brace is syntax', () => {
+    expect(format('- {.x} a\n- b')).toBe('- \\{.x} a\n- b\n')
     expect(format('|{.c} a | b |')).toBe('|{.c} a | b |\n')
   })
 
@@ -987,8 +987,8 @@ describe('escaping', () => {
     ]) expect(format(src)).toBe(`${src}\n`)
   })
 
-  it('C2-W-092, C2-B-108: a tilde run at a line start opens nothing and takes no escape', () => {
-    expect(format('\\~\\~\\~')).toBe('~~~\n')
+  it('C2-W-146, C2-B-108: a paragraph-leading tilde run takes one escape', () => {
+    expect(format('\\~\\~\\~')).toBe('\\~~~\n')
     expect(format('a\n~~~~ b')).toBe('a\n~~~~ b\n')
   })
 

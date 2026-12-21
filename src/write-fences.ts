@@ -1,3 +1,14 @@
+import type { Node } from './ast.ts'
+import { plainText } from './ast-text.ts'
+
+/** The code title whose offsets can be used to spell this source record. */
+export function matchingFence(node: Node) {
+  if (node.type === 'code_block') return node
+  if (node.type !== 'block_extension' || node.source?.form !== 'fence') return undefined
+  const fence = node.fallback[0]
+  return fence?.type === 'code_block' && fence.title !== undefined && plainText(fence.title) === node.source.title ? fence : undefined
+}
+
 /** C2-W-038: the longest bare run of `char` on a line, allowing outer spaces and tabs. */
 export function longestBareRun(lines: readonly string[], char: number): number {
   let longest = 0

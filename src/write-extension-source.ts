@@ -40,7 +40,7 @@ export function canSpellSource(source: ExtensionSource, direct: boolean): boolea
 }
 
 /** C2-X-027: the block source form of `source` without attributes, or null where it has none. */
-export function sourceSpelling(source: ExtensionSource, direct = false): string | null {
+export function sourceSpelling(source: ExtensionSource, direct = false, fenceTitle?: string): string | null {
   if (!canSpellSource(source, direct)) return null
   if (source.form === 'leaf') return `::${source.name}[${source.body}]\n`
   const lines = sourceLines(source.body)
@@ -48,7 +48,7 @@ export function sourceSpelling(source: ExtensionSource, direct = false): string 
   if (source.form === 'div' && lines.length === 0) lines.push('')
   const run = sourceFence(lines, source.form === 'div')
   // C2-B-120: the title of a div is inline content, recorded as it stands between the quotes; a fence title is text.
-  const title = source.title === undefined ? '' : ` ${source.form === 'div' ? `"${source.title}"` : quoted(source.title)}`
+  const title = source.title === undefined ? '' : ` ${source.form === 'div' ? `"${source.title}"` : fenceTitle ?? quoted(source.title)}`
   const label = source.groupLabel === undefined ? '' : ` [${source.groupLabel}]`
   const opener = source.form === 'div' ? `${run} ${source.name}${title}${label}` : `${run}${source.name}${title}${label}`
   return [opener, ...lines, run].join('\n') + '\n'

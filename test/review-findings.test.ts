@@ -458,7 +458,7 @@ describe('what the random writer gates found', () => {
 
   it('C2-W-088: a content that opens a block on its own is probed behind a word', () => {
     expect(format(`/:: ${BACKSLASH}${BACKTICK}a/`)).toBe(`/:: ${BACKTICK}a/\n`)
-    expect(format(`{-${BACKSLASH}${BACKTICK}\n||-}`)).toBe(`{-${BACKTICK}\n||-}\n`)
+    expect(format(`{-${BACKSLASH}${BACKTICK}\n||-}`)).toBe(`{-${BACKTICK}\n${BACKSLASH}||-}\n`)
     expect(format(`${BACKSLASH}"*${BACKSLASH}${BACKTICK}u*`)).toBe(`${BACKSLASH}"*${BACKTICK}u*\n`)
   })
 })

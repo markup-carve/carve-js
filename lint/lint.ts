@@ -1,3 +1,4 @@
+import { CONTENT_TYPES, markContent, maskLeaf, maskLine, OPAQUE_LEAF_TYPES } from '../src/lint-source.ts'
 import { lintSnippets, reconcileSnippetFootnotes, SNIPPET_RULES } from './snippets.ts'
 import { childNodes, forEachSlot, type DocumentNode, type Node, SOURCE_ORDER } from '../src/ast.ts'
 import { NODE_SLOTS } from '../src/ast-tables.ts'
@@ -319,9 +320,6 @@ function visit(node: Node, path: string, context: LintContext, controls: Control
   visitChildren(node, path, context, controls, quotes, local, emit)
 }
 
-const CONTENT_TYPES: ReadonlySet<Node['type']> = new Set([
-  'paragraph', 'caption', 'line', 'heading', 'definition_term', 'thematic_break', 'table_row',
-])
 const LINE_MARK_TYPES: ReadonlySet<Node['type']> = new Set([
   'paragraph', 'caption', 'definition_term', 'heading', 'line', 'table_row',
   'code_block', 'raw_block', 'frontmatter', 'comment',
@@ -339,28 +337,12 @@ function markVisitFacts(node: Node, path: string, context: LintContext, controls
       path, pos.startLine, pos.endLine)
   }
   if (pos !== undefined && (facts & FACT_CONTENT) !== 0) markContent(node, context)
-  if ((facts & FACT_OPAQUE) !== 0) maskLeaf(node, path, context, quotes)
+  if ((facts & FACT_OPAQUE) !== 0) maskLeaf(node, context.layouts.get(path), context, quotes)
   if ((facts & FACT_CONTROL) !== 0 && pos !== undefined) {
     const control = controlOf(node, context)
     if (control !== null) controls[pos.startLine]!.push(control)
   }
 }
-
-/** A leaf block starts its first line's text, and each break ends where the next line's text starts. */
-function markContent(node: Node, context: LintContext): void {
-  const pos = node.pos
-  if (pos === undefined) return
-  const offset = CONTENT_TYPES.has(node.type) ? pos.startOffset
-    : node.type === 'soft_break' || node.type === 'hard_break' ? pos.endOffset : undefined
-  if (offset === undefined) return
-  const line = context.lines[(node.type === 'soft_break' || node.type === 'hard_break' ? pos.endLine : pos.startLine) - 1]
-  const at = context.chars[offset] ?? line?.start
-  // A caption's paragraph starts behind the caption's own marker, which stays part of the line's text.
-  if (line !== undefined && at !== undefined && (line.content === undefined || at < line.content)) line.content = at
-}
-
-const OPAQUE_LEAF_TYPES: ReadonlySet<Node['type']> = new Set(['autolink', 'code', 'raw_inline', 'literal_inline', 'math', 'comment',
-  'code_block', 'raw_block', 'frontmatter', 'include', 'link_reference_definition', 'abbreviation_def'])
 
 const FACT_LINE = 1
 const FACT_CONTENT = 2
@@ -381,65 +363,6 @@ const VISIT_FACTS: ReadonlyMap<Node['type'], number> = (() => {
   flags.set('comment', (flags.get('comment') ?? 0) | FACT_CONTROL)
   return flags
 })()
-
-function maskLeaf(node: Node, path: string, context: LintContext, quotes: number): void {
-  if (!OPAQUE_LEAF_TYPES.has(node.type)) return
-  const layout = context.layouts.get(path)
-  const startOffset = node.pos?.startOffset ?? layout?.startOffset
-  const endOffset = node.pos?.endOffset ?? layout?.endOffset
-  if (startOffset === undefined || endOffset === undefined) return
-  const start = context.chars[startOffset] ?? 0
-  const end = context.chars[endOffset] ?? context.source.length
-  context.leafMask.fill(1, start, end)
-  if (!BLOCK_OPAQUE.has(node.type)) unmaskQuotePrefixes(quotes, start, end, context)
-}
-
-// C2-B-027: the quote marks that prefix a later line of an inline span in a quote are no characters of the span.
-function unmaskQuotePrefixes(quotes: number, start: number, end: number, context: LintContext): void {
-  if (quotes === 0) return
-  for (let line = context.source.indexOf('\n', start); line >= 0 && line + 1 < end; line = context.source.indexOf('\n', line + 1)) {
-    context.leafMask.fill(0, line + 1, Math.min(quotePrefixEnd(context.source, line + 1, quotes), end))
-  }
-}
-
-/** The end of up to `quotes` quote marks, each with its leading and one following space or tab, from `at`. */
-function quotePrefixEnd(source: string, at: number, quotes: number): number {
-  const blank = (char: string | undefined): boolean => char === ' ' || char === '\t'
-  for (let mark = 0; mark < quotes; mark++) {
-    while (blank(source[at])) at++
-    if (source[at] !== '>') break
-    at++
-    if (blank(source[at])) at++
-  }
-  return at
-}
-
-const BLOCK_OPAQUE: ReadonlySet<Node['type']> = new Set([
-  'code_block', 'raw_block', 'frontmatter', 'link_reference_definition', 'abbreviation_def',
-])
-
-function needsMasking(line: Line, mask: Uint8Array): boolean {
-  return !line.opaque && (line.text.includes('\\') || mask.subarray(line.start, line.end).includes(1))
-}
-
-function maskLine(line: Line, mask: Uint8Array): Line {
-  if (!needsMasking(line, mask)) return line
-  const chars = line.text.split('')
-  let changed = false
-  // The backslashes right before `at`, counted as the loop goes: counting back from each one made a run quadratic.
-  let slashes = 0
-  for (let at = 0; at < chars.length; at++) {
-    const code = line.text.charCodeAt(at)
-    const punct = (code >= 33 && code <= 47) || (code >= 58 && code <= 64) || (code >= 91 && code <= 96)
-      || (code >= 123 && code <= 126)
-    const before = punct ? slashes : 0
-    slashes = code === 92 ? slashes + 1 : 0
-    if (mask[line.start + at] !== 1 && before % 2 === 0) continue
-    chars[at] = '\0'
-    changed = true
-  }
-  return changed ? { ...line, text: chars.join('') } : line
-}
 
 function named(control: Control, id: string): boolean {
   return control.ids.length === 0 || control.ids.includes(id)

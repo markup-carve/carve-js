@@ -29,7 +29,7 @@ describe('C2-W-088: the kind rescue repeats the requested repairs and forms (car
   it('escapes the last brace inside an emphasis that reads on past its closer', () => {
     const result = imported('<p><em>_a_{t=“</em>”{.c} b*{t=c/}</p>')
     // carve#7900 (ruling B): row one places this backslash in the bulk candidate, so the emphasis stays bare.
-    expect(result.source).toBe('/\\_a_\\{t=“/”{.c} b*{t=c/}\n')
+    expect(result.source).toBe('/\\_a_\\{t=“/”{.c} b\\*{t=c/}\n')
     expect(result.losses).toEqual([])
   })
 

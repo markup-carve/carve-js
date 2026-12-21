@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { importDocument, ImportInputError, ImportLimitError, type ImportOptions, type Format } from '../import/src/index.ts'
 import { importDocument as importHtmlDocument, type CoreImportOptions as HtmlImportOptions } from '../public/import.ts'
 import { CarveRenderError, encodeTree } from '../src/index.ts'
+import { writerLintImports } from './support/writer-lint-imports.ts'
 import { type Holds, judgeHolds } from '../scripts/holds.ts'
 
 interface Loss { code: string, path?: string, range?: { startOffset: number, endOffset: number } }
@@ -38,7 +39,7 @@ const supersededImportCases: ReadonlySet<string> = new Set<string>([
   'test-html-c0df670900',
 ])
 // Ruled expectations that correct a pinned fixture, until the spec pin moves past them.
-const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map<string, Partial<Fixture['expected']>>()
+const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = writerLintImports
 
 // Pinned djot cases whose outer list a later reading makes tight, with the Carve that reading writes.
 const tightOuterList: ReadonlyMap<string, string> = new Map<string, string>()
