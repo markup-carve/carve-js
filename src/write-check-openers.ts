@@ -10,7 +10,7 @@ import {
   joinsMarkup,
 } from './write-tables.ts'
 import { pairChildren } from './write-pairs.ts'
-import { BracketRun, type Closer, noteFragments } from './write-bracket-run.ts'
+import { BracketRun, type Closer, noteFragments, scanTextNote, type TextNoteScan } from './write-bracket-run.ts'
 import { pushAll, pushReversed } from './arrays.ts'
 import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, type TextNode, writtenInlines } from './ast.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
@@ -664,7 +664,7 @@ export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: rea
   const pair = (child: Node): boolean => child.type === 'link' && (allPairs ? holdsCaretPair(child) : caretText(child))
   if (!children.some(allPairs ? holdsCaretPair : containsCaretLabel)) return
   // With its closers escaped the note stays open, so each `]` at its own depth closes it early.
-  const scan: TextNoteScan = { depth: 0, closers: [], caret: false, reconsider: false }
+  const scan: TextNoteScan = { label: null, blanks: 0, depth: 0, closers: [], caret: false, reconsider: false }
   scanNoteSequence(w, children, scan, found, pair)
 }
 
@@ -673,6 +673,7 @@ function scanNoteSequence(w: TextNoteWriter | undefined, nodes: readonly Node[],
   const children = pairChildren(nodes)
   const values = noteFragments(children, w?.escapes)
   scan.caret = false
+  scan.label = null
   for (const child of children) {
     if (child.type === 'text') scanTextNote(child, scan, values.get(child) ?? child.value)
     else scanTextNoteChild(w, child, scan, found, pair)
@@ -683,9 +684,13 @@ function scanNoteSequence(w: TextNoteWriter | undefined, nodes: readonly Node[],
 /** A transparent inline node does not end a text-note opener before a later caret pair. */
 function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][] | null,
   pair: (node: Node) => boolean): void {
+  scan.label = null
   if (found !== null || (scan.reconsider && scan.closers.length === 0)) w?.caseEightLinks.delete(child)
   const recorded = recordCaret(w, child, scan, found, pair)
   if (!recorded && (child.type === 'strong' || child.type === 'emphasis' || child.type === 'span')) {
+    // A blank reference can close the outer note on the first scan. A nested
+    // label cannot repair that opener in its own sequence (C2-I-087, C2-I-089).
+    if (scan.blanks >= scan.depth) scan.depth = 0
     scanNoteSequence(w, childNodes(child), scan, found, pair)
     return
   } else if (transparentNoteToken(child)) {
@@ -694,6 +699,7 @@ function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: Tex
   }
   scan.closers = []
   scan.depth = 0
+  scan.blanks = 0
   scan.caret = false
 }
 
@@ -730,31 +736,6 @@ export function caretText(link: LinkNode | SpanNode): boolean {
 export function bareAuthoredCaret(w: ReadbackWriter | undefined, link: LinkNode): boolean {
   const raw = w === undefined ? undefined : recordedRaw(w, link)
   return raw === undefined || raw.startsWith(LABEL_OPEN)
-}
-
-interface TextNoteScan { depth: number, closers: [TextNode, number][], caret: boolean, reconsider: boolean }
-
-function hasNoteOpener(value: string, afterCaret: boolean): boolean {
-  return value.includes(NOTE_OPEN) || (afterCaret && value.startsWith(BRACKET_OPEN))
-}
-
-function scanTextNote(text: TextNode, scan: TextNoteScan, value: string): void {
-  scan.reconsider ||= hasNoteOpener(text.value, scan.caret)
-  let at = 0
-  if (scan.caret && value[0] === BRACKET_OPEN) {
-    scan.depth = 1
-    scan.closers = []
-    at = 1
-  }
-  scan.caret = value.endsWith(NOTE_PREFIX)
-  for (; at < value.length; at++) {
-    if ((scan.depth === 0 || scan.closers.length > 0) && value.startsWith(NOTE_OPEN, at)) {
-      scan.depth = 1
-      at++
-    } else if (scan.depth > 0 && value[at] === BRACKET_OPEN) scan.depth++
-    else if (scan.depth === 1 && value[at] === BRACKET_CLOSE) scan.closers.push([text, at])
-    else if (scan.depth > 1 && value[at] === BRACKET_CLOSE) scan.depth--
-  }
 }
 
 export function priorNoteOpeners(check: Check, children: readonly Node[], found: [TextNode, number][]): void {

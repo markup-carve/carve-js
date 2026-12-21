@@ -1,7 +1,7 @@
 import type { Node, TextNode } from './ast.ts'
 import { HOSTS } from './write-attribute-hosts.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
-import { BRACKET_OPEN_CODE, isBracketCode, MARK } from './write-tables.ts'
+import { BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, NOTE_OPEN, NOTE_PREFIX, isBracketCode, MARK } from './write-tables.ts'
 
 export type Closer = [TextNode, number, [TextNode, number] | null]
 
@@ -51,11 +51,13 @@ export class BracketRun {
     return this.closers
   }
 
-  // A literal backslash before a brace doubles on output. Only a planned escape shields the brace.
+  // An escaped closer cannot host attributes. An escaped quote cannot delimit a value.
+  // Mask both before joining the leaves, keeping the original offsets for repair.
   private fragment(node: TextNode): string {
-    if (!node.value.includes('{')) return node.value
-    return node.value.replaceAll('{', (brace: string, at: number) =>
-      this.bare(node, at) && (at !== 0 || !this.attached.has(node)) ? brace : ' ')
+    return node.value.replace(/["'\]{]/g, (mark: string, at: number) => {
+      if (mark === '{' && at === 0 && this.attached.has(node)) return ' '
+      return this.bare(node, at) ? mark : ' '
+    })
   }
 }
 
@@ -84,6 +86,54 @@ export function noteFragments(nodes: readonly Node[], escapes?: ReadonlyMap<Text
 function noteFragment(node: TextNode, offsets?: readonly number[]): string {
   if (!offsets?.length) return node.value
   const value = node.value.split('')
-  for (const at of offsets) if (value[at] === '^' || value[at] === '[' || value[at] === '{') value[at] = ' '
+  for (const at of offsets) if (/[[^{'"]/.test(value[at]!)) value[at] = ' '
   return value.join('')
+}
+
+export interface TextNoteScan {
+  label: 'open' | 'caret' | null
+  blanks: number
+  depth: number
+  closers: [TextNode, number][]
+  caret: boolean
+  reconsider: boolean
+}
+
+function hasNoteOpener(value: string, afterCaret: boolean): boolean {
+  return value.includes(NOTE_OPEN) || (afterCaret && value.startsWith(BRACKET_OPEN))
+}
+
+export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string): void {
+  if (scan.depth === 0) scan.blanks = 0
+  scan.reconsider ||= hasNoteOpener(text.value, scan.caret)
+  let at = 0
+  if (scan.caret && value[0] === BRACKET_OPEN) {
+    scan.depth = 1
+    scan.closers = []
+    at = 1
+  }
+  scan.caret = value.endsWith(NOTE_PREFIX)
+  for (; at < value.length; at++) {
+    trackLabel(scan, value[at]!)
+    if ((scan.depth === 0 || scan.closers.length > 0) && value.startsWith(NOTE_OPEN, at)) {
+      scan.depth = 1
+      at++
+    } else if (scan.depth > 0 && value[at] === BRACKET_OPEN) scan.depth++
+    else if (scan.depth === 1 && value[at] === BRACKET_CLOSE) scan.closers.push([text, at])
+    else if (scan.depth > 1 && value[at] === BRACKET_CLOSE) closeNested(scan)
+  }
+}
+
+// C2-I-087: the opening bracket of a blank reference is text. Its closer
+// can therefore end the pending note before a later label (C2-I-089).
+function trackLabel(scan: TextNoteScan, ch: string): void {
+  if (ch === BRACKET_OPEN) scan.label = 'open'
+  else if (scan.label === 'open' && ch === NOTE_PREFIX) scan.label = 'caret'
+  else if (scan.label !== 'caret' || !/[ \t\n\]]/.test(ch)) scan.label = null
+}
+
+function closeNested(scan: TextNoteScan): void {
+  if (scan.label === 'caret') scan.blanks++
+  scan.label = null
+  scan.depth--
 }
