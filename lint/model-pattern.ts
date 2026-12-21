@@ -8,10 +8,7 @@ export function modelPattern(source: string, rule = ''): string {
   for (let i = 0; i < source.length; i++) {
     const char = source[i]!
     if (char === '\\') {
-      const next = source[i + 1]
-      if (spaces !== undefined && next === 's') result += inClass ? spaces : `[${spaces}]`
-      else if (spaces !== undefined && next === 'S' && !inClass) result += `[^${spaces}]`
-      else result += source.slice(i, i + 2)
+      result += escapePattern(source.slice(i, i + 2), spaces, inClass)
       i++
       continue
     }
@@ -20,4 +17,12 @@ export function modelPattern(source: string, rule = ''): string {
     result += char === '.' && !inClass ? '[^\\n]' : char
   }
   return result
+}
+
+/** Keep an enclosing character class intact when replacing the catalog whitespace escape. */
+function escapePattern(pair: string, spaces: string | undefined, inClass: boolean): string {
+  if (spaces === undefined) return pair
+  if (pair === '\\s') return inClass ? spaces : `[${spaces}]`
+  if (pair === '\\S' && !inClass) return `[^${spaces}]`
+  return pair
 }
