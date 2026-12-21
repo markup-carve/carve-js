@@ -176,18 +176,40 @@ function protectedInRun(run: readonly TextNode[], escapes: ReadonlyMap<TextNode,
 // C2-I-076, C2-I-087: the first pass consumes a nonblank reference label
 // up to its closer. Its internal brackets cannot deepen a pending note.
 function maskReferenceLabels(value: string, pending: boolean): string {
-  let result: string[] | undefined
-  const opener = value.indexOf(NOTE_OPEN)
-  if (!pending && opener < 0) return value
-  for (let at = value.indexOf('[^', pending ? 0 : opener + NOTE_OPEN.length); at >= 0; at = value.indexOf('[^', at + 1)) {
+  const ranges: [number, number][] = []
+  let depth = pending ? 1 : 0
+  for (let at = 0; at < value.length; at++) {
+    if (depth === 0) {
+      at = value.indexOf(NOTE_OPEN, at) + 1
+      if (at === 0) break
+      depth++
+      continue
+    }
+    if (!value.startsWith('[^', at)) {
+      depth += bracketDelta(value.charAt(at))
+      continue
+    }
     const end = value.indexOf(']', at + 2)
     if (end < 0) break
-    for (let i = at + 2; i < end; i++) {
+    ranges.push([at + 2, end])
+    at = end
+  }
+  return maskLabelOpeners(value, ranges)
+}
+
+function bracketDelta(char: string): number {
+  if (char === BRACKET_OPEN) return 1
+  return char === BRACKET_CLOSE ? -1 : 0
+}
+
+function maskLabelOpeners(value: string, ranges: readonly [number, number][]): string {
+  let result: string[] | undefined
+  for (const [start, end] of ranges) {
+    for (let i = start; i < end; i++) {
       if (value[i] !== '[') continue
       result ??= value.split('')
       result[i] = 'x'
     }
-    at = end
   }
   return result?.join('') ?? value
 }
