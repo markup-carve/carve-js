@@ -12,6 +12,9 @@ it('retains independent lint escapes after a structure loss (carve#8381)', () =>
     type: 'document', astVersion: '3.0', children: [block],
     extensions: [{ name, version: '1', required: false, slots: [] }],
   }
+  expect(writeWithDiagnostics({ ...doc, children: [{
+    ...block, children: [{ type: 'paragraph', children: [{ ...text, value: '<i>' }] }],
+  }] }).source).toBe('\\_x_ \\<b>\n')
   const paragraph: Node = { type: 'paragraph', children: [inline] }
   for (const child of [block, paragraph]) {
     expect(writeWithDiagnostics({ ...doc, children: [child] })).toMatchObject({

@@ -25,7 +25,7 @@ import {
 import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
 import { bracedNameEscapes, inHyphenRun } from './write-prune-scan.ts'
-import { deferredKindRescue, dropKindRescue, finishWriterLint, repairGroupStageB } from './write-repair-stageb.ts'
+import { deferredKindRescue, dropKindRescue, finishWriterLint, repairGroupStageB, stageBWithinBudget } from './write-repair-stageb.ts'
 import { groupNodes, resetLines } from './write-repair-state.ts'
 import {
   lose, type LossMark, markLosses, recordedRaw, type ReadbackWriter, type RepairChoices, type RepairWriter,
@@ -214,6 +214,7 @@ export function compareWithRepair(
  */
 export function clearGroupChoices(w: GroupChoices): void {
   if (w.escapes.size > 0) w.escapes = new Map()
+  w.caseEightLinks.clear()
   w.prunedFrom.clear()
   w.reportedBraceKinds.clear()
   w.reportedStarEscapes.clear()
@@ -290,12 +291,21 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
   if (w.losses.entries.length > mark.entries) {
     const settled = document.children.slice(from, end)
     restoreAttributeQuote(w, settled, first && !w.blankFirst, mark)
-    if (w.losses.entries.length > mark.entries) {
-      // A settled loss changes the representable tree. Test independent lint escapes against that tree.
-      finishWriterLint(w, settled, first && !w.blankFirst, end, true)
-    }
+    if (w.losses.entries.length > mark.entries) finishSettledLint(w, settled, first && !w.blankFirst, end, mark)
   }
   return end
+}
+
+// Compare lint rounds against the representable tree and charge those reparses to the document budget.
+function finishSettledLint(w: Writer, group: readonly Node[], first: boolean, end: number, mark: LossMark): void {
+  if (w.losses.entries.slice(mark.entries).some(entry => entry.code === 'writer-refused')) return
+  const start = w.work.chars
+  if (!stageBWithinBudget(w, group, start)) return
+  try {
+    finishWriterLint(w, group, first, end, true)
+  } finally {
+    w.work.spent += w.work.chars - start
+  }
 }
 
 /** A quoted attribute shape can swallow a text quote until that quote itself is escaped. */

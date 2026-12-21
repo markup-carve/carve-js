@@ -112,7 +112,7 @@ function bareWithForms(w: Writer, document: DocumentNode, group: readonly Node[]
   return bare
 }
 /** C2-W-133 counts every group parse against the one document repair budget. */
-function stageBWithinBudget(w: Pick<Writer, 'lines' | 'work' | 'losses'>, group: readonly Node[], start: number): boolean {
+export function stageBWithinBudget(w: Pick<Writer, 'lines' | 'work' | 'losses'>, group: readonly Node[], start: number): boolean {
   const size = w.lines.reduce((total, line) => total + line.length + 1, 0) + 1
   const budget = Math.max(WORK_FLOOR, Math.max(w.work.source, w.work.written + size) * WORK_FACTOR)
   if (w.work.spent + w.work.chars - start + size <= budget) return true

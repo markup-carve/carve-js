@@ -100,7 +100,8 @@ function splitOpeningMark(before: Node | undefined, value: string, mark: number)
   if (before === undefined || value.charCodeAt(0) !== mark || value.length < 2 || value.charCodeAt(1) === mark) return false
   if (before.type === 'mention' || before.type === 'tag' || before.type === 'abbreviation') return false
   const previous = before.type === 'text' ? codeBefore(before.value, before.value.length) : CLOSE_BRACE.charCodeAt(0)
-  return previous !== mark && previous !== BRACE_OPEN && canOpenBare(previous, value.codePointAt(1) ?? -1)
+  const next = value.codePointAt(1) ?? -1
+  return previous !== mark && previous !== BRACE_OPEN && !isJoining(next) && canOpenBare(previous, next)
 }
 
 export function openingTextMark(value: string, mark: number, char: string): boolean {

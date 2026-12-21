@@ -147,6 +147,7 @@ function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque']):
       const caption = writtenCaption(node)
       if (caption) collect(caption)
     } else if (node.type === 'inline_extension' && node.source === undefined) (node.fallback ?? node.children).forEach(collect)
+    else if (node.type === 'block_extension' && node.source === undefined) node.fallback.forEach(collect)
     else forEachSlot(node, children => children.forEach(collect))
   }
   nodes.forEach(collect)

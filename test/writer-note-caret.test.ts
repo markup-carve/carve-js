@@ -6,3 +6,9 @@ it('leaves a caret link bare inside a pending text note (carve#8405)', () => {
     expect(formatWithDiagnostics(source)).toEqual({ source: source + '\n', diagnostics: [] })
   }
 })
+
+it('protects the label again when a repair escapes the note opener', () => {
+  for (const source of ['^\\[[^] [\\^]()', '^\\[[^] [\\^]{.c}']) {
+    expect(formatWithDiagnostics(source)).toEqual({ source: source + '\n', diagnostics: [] })
+  }
+})
