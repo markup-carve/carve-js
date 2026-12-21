@@ -19,12 +19,12 @@ import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds,
 import { addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
 import { groupEqual } from './write-plan-readback.ts'
 import {
-  compareGroup, dropEscapes, finishWriterLint, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
+  compareGroup, dropEscapes, finishWriterLint, onlyFieldDifferences, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
 } from './write-repair-group.ts'
 import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
 import { dropLinkFallback, groupNodes, refuseRepair, resetLines, withinRepairBudget } from './write-repair-state.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
-import { attributedTextStructureLoss, nodeSubtree, sameStructure } from './write-structure.ts'
+import { attributedTextStructureLoss, nodeSubtree } from './write-structure.ts'
 import type { WriterRun } from './write.ts'
 /** C2-W-088: one bare comparison, one complete candidate and one reported-opener fallback. */
 export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
@@ -39,22 +39,18 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
   writeBlocks(w, group, '', 0, false)
   if (w.lines.length === 0) return end
   if (!stageBWithinBudget(w, group, start)) return end
-  const unformed = compareGroup(w, document, group, first, true)
-  if (first && tryFirstBlank(w, document, group, () => stageBWithinBudget(w, group, start))) {
-    finishWriterLint(w, group, false, end)
-    countRepaired(w, run, start)
-    return end
-  }
-  const bare = bareWithForms(w, document, group, first, end, start, unformed)
+  const unformed = initialComparison(w, document, group, first, start)
+  const lead = first && !w.blankFirst
+  const bare = bareWithForms(w, document, group, lead, end, start, unformed)
   if (bare === null) return end
   if (bare.readsBack) {
-    finishWriterLint(w, group, first, end)
-    if (bare !== unformed) countRepaired(w, run, start)
+    finishWriterLint(w, group, lead, end)
+    if (bare !== unformed || first !== lead) countRepaired(w, run, start)
     return end
   }
   // C2-W-005: when line one alone changes the block and the bare comparison asks for no
   // escape or alternate form, the candidate starts below one blank line.
-  if (first && stageBInitialBlank(w, bare, group, lossStart)) w.blankFirst = true
+  if (lead && stageBInitialBlank(w, bare, group, lossStart)) w.blankFirst = true
   const original = saveGroup(w, end)
   const choices = stageBBareChoices(w, bare, group)
   resetLines(w)
@@ -68,9 +64,10 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
     w.capOpeners = null
   }
   if (!stageBWithinBudget(w, group, start)) return end
-  const verified = compareGroup(w, document, group, first && !w.blankFirst, true)
+  const candidateFirst = first && !w.blankFirst
+  const verified = compareGroup(w, document, group, candidateFirst, true)
   if (verified.readsBack) {
-    finishWriterLint(w, group, first && !w.blankFirst, end)
+    finishWriterLint(w, group, candidateFirst, end)
     countRepaired(w, run, start)
     return end
   }
@@ -83,6 +80,13 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
     w.work.spent += w.work.chars - start
   }
 }
+/** C2-W-099: carry the comparison for the selected line position into the remaining rounds. */
+function initialComparison(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, start: number): Check {
+  const bare = compareGroup(w, document, group, first, true)
+  if (!first) return bare
+  return tryFirstBlank(w, document, group, () => stageBWithinBudget(w, group, start)) ?? bare
+}
+
 function countRepaired(w: Writer, run: WriterRun, start: number): void {
   run.stats.repaired++
   run.stats.work.push([w.lines.join('\n').length, w.work.chars - start])
@@ -101,10 +105,7 @@ function bareWithForms(w: Writer, document: DocumentNode, group: readonly Node[]
   writeBlocks(w, group, '', 0, false)
   if (!stageBWithinBudget(w, group, start)) return null
   const formed = compareGroup(w, document, group, first, true)
-  // A form can restore the container while a field remains unspellable; keep that structural repair.
-  const fieldLossOnly = formed.losses.length > 0 && formed.losses.every(([, field]) => field !== null) &&
-    sameStructure(group, w.parsed?.children ?? [])
-  if (formed.readsBack || formed.constructs.size > 0 || formed.forms.length > 0 || fieldLossOnly) return formed
+  if (formed.readsBack || formed.constructs.size > 0 || formed.forms.length > 0 || onlyFieldDifferences(formed, group)) return formed
   restoreGroup(w, unformed)
   resetLines(w)
   writeBlocks(w, group, '', 0, false)

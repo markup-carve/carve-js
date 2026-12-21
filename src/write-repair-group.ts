@@ -1,4 +1,5 @@
 // Repair written groups, compare readback, and bound repeat attempts.
+import { sameStructure } from './write-structure.ts'
 import { CELL_PIPE, OPEN_BRACE } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { joinedValue, leadingTexts } from './write-check-openers.ts'
@@ -604,18 +605,24 @@ function escapeTableCloser(w: Pick<Writer, 'escapes'>, check: Check,
 }
 
 /** C2-W-099: test a first paragraph below a blank line before later escape choices are made. */
-export function tryFirstBlank(w: Writer, document: DocumentNode, group: readonly Node[], canParse: () => boolean): boolean {
-  if (group[0]?.type !== 'paragraph' || !canParse()) return false
+export function tryFirstBlank(w: Writer, document: DocumentNode, group: readonly Node[], canParse: () => boolean): Check | null {
+  if (group[0]?.type !== 'paragraph' || !canParse()) return null
   // C2-B-165: the reader consumes an initial BOM even when the remaining content is still a paragraph.
-  if (w.parsed?.children[0]?.type === 'paragraph' && w.lines[0]?.charCodeAt(0) !== 0xfeff) return false
+  if (w.parsed?.children[0]?.type === 'paragraph' && w.lines[0]?.charCodeAt(0) !== 0xfeff) return null
   const parsed = w.parsed
   const below = compareGroup(w, document, group, false, true)
-  if (below.readsBack) {
+  if (below.readsBack || onlyFieldDifferences(below, group)) {
     w.blankFirst = true
-    return true
+    return below
   }
   w.parsed = parsed
-  return false
+  return null
+}
+
+/** A form can restore the container even when a field remains unspellable. */
+export function onlyFieldDifferences(check: Check, group: readonly Node[]): boolean {
+  return check.losses.length > 0 && check.losses.every(([, field]) => field !== null) &&
+    sameStructure(group, check.readback ?? [])
 }
 
 export function compareGroup(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean,
