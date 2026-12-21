@@ -27,3 +27,9 @@ describe('C2-W-088: restore authored inline content in source order (carve#8387)
     expect(format('::: warning "\\---->"\r\n|a|\r\n:::\r\n')).toBe('::: warning "\\---->"\n| a |\n:::\n')
   })
 })
+
+it('keeps canonical siblings when the failing leaves exceed the individual trial limit', () => {
+  const stanza = '::: |\n' + '\\---->\n'.repeat(33) + ':::\n'
+  const source = ':::: warning\n|a|\n\n' + stanza + '::::\n'
+  expect(format(source)).toBe(source.replace('|a|', '| a |'))
+})

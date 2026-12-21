@@ -355,6 +355,11 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
   }
   const leaves = affectedLeaves(group, new Set(w.losses.nodes.slice(mark.entries)))
   if (leaves.length === 0) return
+  // C2-W-088, CC-3478 to CC-3482: only a leaf block takes precedence over a successful kind rescue.
+  if (!leaves.some(isAuthoredBlock) && deferredKindRescue(w, group, first)) {
+    rollBackLosses(w, mark)
+    return
+  }
   // The other blocks keep the spelling of the procedure, whose references are written from the tree.
   for (const node of verbatimReferences(w, group)) w.treeReferences.add(node)
   try {
@@ -362,7 +367,7 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     const failing = new Set(leaves)
     const rest = affectedLeaves(group, null).filter((leaf) => !failing.has(leaf))
     const tested = { last: null as readonly string[] | null }
-    if (authoredReadsBack(w, group, first, leaves, tested) || authoredReadsBack(w, group, first, rest, tested) ||
+    if (authoredReadsBack(w, group, first, leaves, tested, true) || authoredReadsBack(w, group, first, rest, tested) ||
       authoredGroupReadsBack(w, group, first)) {
       rollBackLosses(w, mark)
       return
@@ -372,6 +377,10 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     w.authoredLeaves.clear()
     w.treeReferences.clear()
   }
+}
+
+function isAuthoredBlock(leaf: Node): boolean {
+  return leaf.type === 'paragraph' || leaf.type === 'heading' || leaf.type === 'definition_term' || leaf.type === 'cell_paragraph'
 }
 
 /** A source-backed group can keep its full authored layout when leaf content cannot preserve lazy prefixes. */
@@ -412,19 +421,22 @@ function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolea
  * whether a state reads back; the lines of that state stay written.
  */
 function authoredReadsBack(w: Writer, group: readonly Node[], first: boolean, leaves: readonly Node[],
-  tested: { last: readonly string[] | null }): boolean {
+  tested: { last: readonly string[] | null }, failing = false): boolean {
   let trials = 0
-  for (const leaf of leaves) {
+  for (const [at, leaf] of leaves.entries()) {
     if (trials >= MAX_VERBATIM_TRIALS || exhausted(w)) return false
     const content = authoredContent(w, leaf)
-    if (content === null) continue
-    w.authoredLeaves.set(leaf, content)
+    const lastTrial = failing && trials === MAX_VERBATIM_TRIALS - 1
+    if (content !== null) w.authoredLeaves.set(leaf, content)
+    else if (!lastTrial) continue
+    // Spend the final trial on all remaining failures before falling back to the full group layout.
+    if (lastTrial && at + 1 < leaves.length) continue
+    trials++
     resetLines(w)
     writeBlocks(w, group, '', 0, false)
     // A block whose authored source is its spelling changes no byte, so the state is the one tested before.
     if (tested.last !== null && sameLines(w.lines, tested.last)) continue
     tested.last = w.lines.slice()
-    trials++
     if (readsBack(w, group, first)) return true
   }
   return false
@@ -436,15 +448,15 @@ function affectedLeaves(group: readonly Node[], lost: ReadonlySet<Node | null> |
   const pending: [Node, boolean][] = [...group].reverse().map((node) => [node, false])
   for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
     const [node, below] = item
-    const inside = below || lost === null || lost.has(node)
+    const inside = below || lost?.has(node) === true
     // Visit the caption after the body, even when the host itself is a leaf (an image paragraph).
     const caption = writtenCaption(node)
     if (caption !== undefined) pending.push([caption, inside])
     // A title precedes the body and can be restored independently of its blocks.
     const title = inlineTitleOf(node)
-    if (title !== undefined && (inside || holdsLoss(lost!, title))) found.push(node)
+    if (title !== undefined && (inside || holdsLoss(lost, title))) found.push(node)
     if (isInlineParent(node)) {
-      if (inside || holdsLoss(lost!, node.children)) found.push(node)
+      if (inside || holdsLoss(lost, node.children)) found.push(node)
       continue
     }
     const children = childNodes(node)
@@ -454,7 +466,8 @@ function affectedLeaves(group: readonly Node[], lost: ReadonlySet<Node | null> |
 }
 
 /** Whether a written inline or one of its descendants failed to read back. */
-function holdsLoss(lost: ReadonlySet<Node | null>, nodes: readonly Node[]): boolean {
+function holdsLoss(lost: ReadonlySet<Node | null> | null, nodes: readonly Node[]): boolean {
+  if (lost === null) return true
   const pending = [...nodes]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (lost.has(node)) return true
