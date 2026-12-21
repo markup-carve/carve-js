@@ -419,9 +419,9 @@ function matchUnpositioned(asked: Asked, written: readonly number[], supplied: G
 }
 
 /** A flattened leaf can supply delimiters that later become markup. Match only its surviving positions. */
-function* settledMarks(w: Writer, source: string, written: readonly number[], leaves: TextNode[]): Generator<[TextNode, number]> {
+function* settledMarks(w: Writer, source: string, written: readonly number[], leaves: TextNode[]): Generator<[TextNode, number, number]> {
   const { starts } = locateTexts(createCheck(w), leaves, source)
-  let index = 0
+  const positions = new Set(written)
   for (const node of leaves) {
     const location = starts.get(node)
     if (location === undefined) continue
@@ -430,17 +430,23 @@ function* settledMarks(w: Writer, source: string, written: readonly number[], le
     for (const mark of node.value.matchAll(REPORTABLE_MARKS)) {
       while ((escapes[before] ?? Infinity) <= mark.index) before++
       const position = start + mark.index + before
-      if (position !== written[index]) continue
-      yield [node, mark.index]
-      index++
+      if (positions.has(position)) yield [node, mark.index, position]
     }
   }
 }
 
-function lintMarks(w: Writer, source: string, written: readonly number[], group: readonly Node[],
-  opaque: ExtensionSources['opaque'], settled: boolean): Generator<[TextNode, number]> {
-  if (!settled || written.some(at => at < 0)) return textMarks(group, opaque)
-  return settledMarks(w, source, written, textLeaves(group, opaque))
+function* lintMarks(w: Writer, source: string, written: readonly number[], group: readonly Node[],
+  opaque: ExtensionSources['opaque'], settled: boolean): Generator<[TextNode, number, number]> {
+  if (settled && written.every(at => at >= 0)) {
+    yield* settledMarks(w, source, written, textLeaves(group, opaque))
+    return
+  }
+  const supplied = textMarks(group, opaque)
+  for (const at of written) {
+    const next = supplied.next()
+    if (next.done) return
+    yield [next.value[0], next.value[1], at]
+  }
 }
 
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
@@ -462,10 +468,7 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
   if (starts.size === 0) return requests
   const boundaries = new SpanBoundaries(source, starts, runs)
   const supplied = lintMarks(w, source, written, group, extensions.opaque, settled)
-  for (const at of written) {
-    const next = supplied.next()
-    if (next.done) break
-    const [node, offset] = next.value
+  for (const [node, offset, at] of supplied) {
     if (at < 0) continue
     if (node.value[offset] !== source[at]) break
     const round = starts.get(at)

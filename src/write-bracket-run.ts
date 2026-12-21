@@ -35,7 +35,8 @@ export class BracketRun {
 
   finish(): Closer[] {
     if (this.parts.length === 0) return this.closers
-    const value = maskQuotedBrackets(this.parts.map(node => this.fragment(node)).join(''))
+    const raw = this.parts.map(node => this.fragment(node)).join('')
+    const value = maskQuotedBrackets(raw.replaceAll(']{', '] '))
     let offset = 0
     for (const node of this.parts) {
       for (let at = 0; at < node.value.length; at++) {

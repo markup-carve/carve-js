@@ -7,7 +7,7 @@ import {
   type Node
 } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
-import { omittedPair } from './write-pairs.ts'
+import { omittedPair, pairChildren } from './write-pairs.ts'
 import { isBoundarySpace, isJoining, isWordCharacter } from './unicode.ts'
 import type { InlineWriter } from './write-inline.ts'
 import { AT_PAIRED_END, IN_EMPHASIS, IN_STRONG, writeInlines } from './write-inline.ts'
@@ -110,9 +110,12 @@ function splitOpeningMark(nodes: readonly Node[], index: number, value: string, 
 
 function followingPoint(nodes: readonly Node[], start: number): number | undefined {
   for (let at = start; at < nodes.length; at++) {
-    const node = nodes[at]
-    if (node?.type !== 'text') break
-    if (node.value !== '') return node.value.codePointAt(0)
+    const child = nodes[at]
+    if (child === undefined) continue
+    for (const node of pairChildren([child])) {
+      if (node.type !== 'text') return undefined
+      if (node.value !== '') return node.value.codePointAt(0)
+    }
   }
   return undefined
 }

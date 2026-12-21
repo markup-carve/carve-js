@@ -234,14 +234,14 @@ export function escapeLoneClosers(c: Check, e: Node): boolean {
 export function contentClosers(nodes: readonly Node[], bare: (node: TextNode, at: number) => boolean,
   inner: Node[] | null, open: [TextNode, number][] = []): Closer[] {
   const run = new BracketRun(bare, open)
-  const pending = [...pairChildren(run.sequence(nodes))].reverse()
+  const pending = [...run.sequence(pairChildren(nodes))].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (node.type === 'text') run.add(node)
     else {
       run.finish()
       if (BRACKETED.has(node.type)) inner?.push(node)
       else {
-        const children = pairChildren(run.sequence(writtenInlines(node)))
+        const children = run.sequence(pairChildren(writtenInlines(node)))
         pushReversed(pending, children)
       }
     }
@@ -737,7 +737,7 @@ export function bareAuthoredCaret(w: ReadbackWriter | undefined, link: LinkNode)
 interface TextNoteScan { depth: number, closers: [TextNode, number][], caret: boolean, reconsider: boolean }
 
 function scanTextNote(text: TextNode, scan: TextNoteScan, value: string): void {
-  scan.reconsider ||= text.value.includes(NOTE_PREFIX)
+  scan.reconsider ||= text.value.includes(NOTE_OPEN) || (scan.caret && text.value.startsWith(BRACKET_OPEN))
   let at = 0
   if (scan.caret && value[0] === BRACKET_OPEN) {
     scan.depth = 1
