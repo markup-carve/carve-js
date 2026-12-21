@@ -1,9 +1,11 @@
 /** A block can be held by the children, a named slot or the fallback of its parent. */
 export function blockParentOffset(path: string): number {
+  const child = path.lastIndexOf('/children/')
+  if (child >= 0 && path.indexOf('/', child + 10) < 0) return child
   const index = path.lastIndexOf('/')
   const step = path.lastIndexOf('/', index - 1)
   if (step >= 6 && path.startsWith('/slots/', step - 6)) return step - 6
-  return Math.max(path.lastIndexOf('/children/'), path.lastIndexOf('/fallback/'))
+  return Math.max(child, path.lastIndexOf('/fallback/'))
 }
 
 /** The paths of the blocks that hold the node at `path`, innermost first, the document last. */

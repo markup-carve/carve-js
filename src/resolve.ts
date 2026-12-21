@@ -383,6 +383,8 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
 
 function visitInactiveExtensionSlot(node: BlockExtensionNode | InlineExtensionNode, nodes: readonly Node[], step: string,
   rendered: boolean, walk: Walk): void {
+  // The host visits a claimed fence caption in both views (C2-X-082).
+  if (step === 'fallback' && captionedFence(node) !== undefined) return
   // Lint and export inspect authored source on a private copy, including list-table rows.
   if (walk.admitted.sourceReferences) return visitInactiveReferences(nodes, walk)
   if (step !== 'fallback' || !rendered) return clearInactiveReferences(nodes)

@@ -1,6 +1,7 @@
 // C2-H-219 to C2-H-222: a readable HTML change view over two resolved trees.
 import { type CaptionNode, type DefinitionListNode, type DocumentNode, type Inline, type ListItemNode, type ListNode,
   type Node } from './ast.ts'
+import { withFallbacks } from './resolve-extension.ts'
 import { treeKey, treesEqual } from './ast-json.ts'
 import { render, renderTree, resolveDiffView, type ResolvedTree } from './api.ts'
 import { type OutputNode } from './extensions/output.ts'
@@ -93,7 +94,7 @@ function sameRendered(before: string, after: string): boolean {
 function fragment(document: ResolvedTree, node: Node, _options: RenderOptions | undefined, deleted = false): string {
   const input: ResolvedTree = { ...document, document: { ...document.document, children: [node] } as DocumentNode,
     resolution: { ...document.resolution, notes: [] } }
-  const html = renderTree(input)
+  const html = withFallbacks(document.resolution, () => renderTree(input))
   return deleted ? inert(html) : html
 }
 

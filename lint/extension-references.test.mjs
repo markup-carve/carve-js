@@ -1,3 +1,4 @@
+import { box } from './extension-reference-fixture.ts'
 import { parseTree, renderTree, renderWithDiagnostics, resolveTree } from '../src/api.ts'
 import { expect, it } from 'vitest'
 import { details, spoiler } from '../public/extensions.ts'
@@ -25,14 +26,6 @@ it('retains the source view for handwritten and unmatched extension lint rules',
   const options = { extensions: details().extensions, rules: { 'non-descriptive-link-text': 'on' } }
   expect(lint(source, options).map(entry => entry.code)).toEqual(['non-descriptive-link-text'])
   expect(lint(':box[[text][r]]\n\n[r]: /url', { extensions: [box(false)] })).toEqual([])
-})
-
-const box = shared => ({
-  name: 'test.box', version: '1', matcher: { form: 'inline', name: 'box' }, props: {}, slots: {},
-  transform: claim => ({
-    type: 'inline_extension', name: 'test.box', version: '1', children: claim.children,
-    fallback: shared ? claim.children : [],
-  }),
 })
 
 it('writes unresolved failure fallbacks after repeated resolution and with shared children', () => {

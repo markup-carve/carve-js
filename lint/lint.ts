@@ -459,7 +459,7 @@ export function prepareLint(source: string, options: LintOptions = {}): Prepared
   validateOptions(options)
   const parsed = parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options), false)
   // The public parse record has only the selected extension view. Lint also reads the other view.
-  const document = options.extensions === undefined ? parsed.tree : cloneTree(parsed.tree)
+  const document = parsed.tree.extensions === undefined ? parsed.tree : cloneTree(parsed.tree)
   if (document !== parsed.tree) {
     const { smartTypography, quotes, headingIds, symbols } = parsed.resolved.settings
     withTextTypography(smartTypography, quotes, () => resolve(document, headingIds, null, symbols))
