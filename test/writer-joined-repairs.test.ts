@@ -41,3 +41,20 @@ it('tracks adjacent fragments of a single code span through flattened wrappers',
   const wrappers: Inline[] = parts.map(value => ({ type: 'small_caps', children: [text(value)] }))
   expect(writeWithDiagnostics(paragraph(...wrappers, text('<b>'))).source).toBe(parts.join('') + '\\<b>\n')
 })
+
+it('respects blank references and repeated note openers beside quoted values', () => {
+  for (const source of ['^\\[[^]{k="^["}[\\^]()', '^[^[{k="]"}\\][\\^][]']) roundTrip(parse(source, { positions: false }))
+})
+
+it('preserves independent attributes on either side of a repaired label', () => {
+  for (const value of ['{a="\\]"}[^][', '{a=[}[a][]{a="]"}']) roundTrip(paragraph({ type: 'span', children: [text(value)] }))
+})
+
+it('copies extensible slots with a read-only length before coalescing', () => {
+  const tree = paragraph(text('^'), text('[x'))
+  const block = tree.children[0]
+  if (block?.type !== 'paragraph') throw new Error('Expected paragraph')
+  const children = Object.defineProperty(block.children, 'length', { writable: false })
+  roundTrip(tree)
+  expect(children).toEqual([text('^'), text('[x')])
+})

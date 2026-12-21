@@ -73,6 +73,7 @@ export class BracketRun {
     // represent literal text and its bracket partners have to be recomputed.
     if (/[\]}]\{[^{}]*\\[\[\]]/.test(original)) return raw
     if (/\]\([^()]*\)\{[^{}]*\\[\[\]]/.test(original)) return raw
+    if (/\{[^{}]*\\\][^{}]*\}\[\^/.test(original)) return value
     const prior = maskQuotedBrackets(original)
     let cursor = 0
     const labels = raw.replace(/\[\^(?=[ \t\n]*\])/g, (label: string, start: number) => {
@@ -261,6 +262,10 @@ function hasNoteOpener(value: string, afterCaret: boolean): boolean {
   return value.includes(NOTE_OPEN) || (afterCaret && value.startsWith(BRACKET_OPEN))
 }
 
+function startsTrial(scan: TextNoteScan, value: string, text: TextNode, at: number): boolean {
+  return (canStartNote(scan) || value !== text.value) && value.startsWith(NOTE_OPEN, at)
+}
+
 export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string): void {
   if (scan.depth === 0) { scan.blanks = 0; scan.crossed = false }
   scan.reconsider ||= hasNoteOpener(text.value, scan.caret)
@@ -272,7 +277,7 @@ export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string):
   scan.caret = value.endsWith(NOTE_PREFIX)
   for (; at < value.length; at++) {
     trackLabel(scan, value.charAt(at))
-    if (canStartNote(scan) && value.startsWith(NOTE_OPEN, at)) {
+    if (startsTrial(scan, value, text, at)) {
       scan.depth = 1
       at++
     } else if (scan.depth > 0 && value[at] === BRACKET_OPEN) scan.depth++
@@ -284,6 +289,7 @@ export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string):
 // C2-I-087: the opening bracket of a blank reference is text. Its closer
 // can therefore end the pending note before a later label (C2-I-089).
 function trackLabel(scan: TextNoteScan, ch: string): void {
+  if (scan.blanks && ch === '{') scan.crossed = true
   if (ch === BRACKET_OPEN) scan.label = 'open'
   else if (scan.label === 'open' && ch === NOTE_PREFIX) scan.label = 'caret'
   else if (scan.label === 'caret' && !/[ \t\n\]]/.test(ch)) scan.label = 'key'

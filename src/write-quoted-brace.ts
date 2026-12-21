@@ -50,7 +50,7 @@ class AttributeCursor {
       if (value[at] === '[') this.depth++
       if (this.depth > 0 && value[at] === ']') {
         this.depth--
-        if (value[at + 1] === '{') at++
+        if (value[at + 1] === '{' && value[at - 1] !== '[') at++
       }
     }
     return -1

@@ -694,7 +694,8 @@ function writableTree(document: DocumentNode): DocumentNode {
     if (needsOccurrenceCopy(node, seen)) return copyOccurrences(document)
     if (node.type === 'text' && node.metadata === undefined) continue
     forEachSlot(node, children => {
-      fixedSlot ||= !Object.isExtensible(children)
+      fixedSlot ||= !Object.isExtensible(children) ||
+        (children.length > 1 && Object.getOwnPropertyDescriptor(children, 'length')?.writable === false)
       for (const child of children) pending.push(child)
     }, undefined, document.extensions)
     if (fixedSlot) return copyOccurrences(document, true)
