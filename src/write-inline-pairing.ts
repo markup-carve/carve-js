@@ -110,8 +110,8 @@ function splitOpeningMark(nodes: readonly Node[], index: number, value: string, 
 
 function followingPoint(nodes: readonly Node[], start: number): number | undefined {
   for (let at = start; at < nodes.length; at++) {
-    const node = nodes[at]!
-    if (node.type !== 'text') break
+    const node = nodes[at]
+    if (node?.type !== 'text') break
     if (node.value !== '') return node.value.codePointAt(0)
   }
   return undefined

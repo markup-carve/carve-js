@@ -126,3 +126,23 @@ it('uses the following text leaf for the opening mark boundary', () => {
   ] }])
   expect(writeWithDiagnostics(doc).source).toBe('{*`c`*x*}\n')
 })
+
+it('matches only text marks when code precedes a lost wrapper', () => {
+  const doc = paragraph([{ type: 'code', value: '<' },
+    { type: 'small_caps', children: [{ type: 'text', value: ' <b> < 1' }] }])
+  expect(writeWithDiagnostics(doc).source).toBe('`<` \\<b> < 1\n')
+})
+
+it('reconsiders caret and bracket decisions when their preceding opener is escaped', () => {
+  const link = paragraph([{ type: 'text', value: '^[[^] ' },
+    { type: 'link', href: 'u', children: [{ type: 'text', value: '^' }] }])
+  const note = paragraph([{ type: 'inline_footnote', children: [
+    { type: 'strong', children: [{ type: 'text', value: ']' }] }, { type: 'text', value: '{k="]\\\\"}' },
+  ] }])
+  for (const doc of [link, note]) expect(writeWithDiagnostics(doc).diagnostics).toEqual([])
+})
+
+it('locates HTML after an autolink formed by a flattened text leaf', () => {
+  const doc = paragraph([{ type: 'small_caps', children: [{ type: 'text', value: '<x:y> 1 < 2 <b>' }] }])
+  expect(writeWithDiagnostics(doc).source).toBe('<x:y> 1 < 2 \\<b>\n')
+})

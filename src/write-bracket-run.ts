@@ -1,6 +1,6 @@
 import type { Node, TextNode } from './ast.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
-import { BRACKET_OPEN_CODE, isBracketCode } from './write-tables.ts'
+import { BRACKET_OPEN_CODE, isBracketCode, MARK } from './write-tables.ts'
 
 export type Closer = [TextNode, number, [TextNode, number] | null]
 
@@ -10,10 +10,22 @@ export class BracketRun {
   private readonly open: [TextNode, number][]
   private readonly closers: Closer[] = []
   private readonly parts: TextNode[] = []
+  private readonly attached = new Set<TextNode>()
 
   constructor(bare: (node: TextNode, at: number) => boolean, open: [TextNode, number][]) {
     this.bare = bare
     this.open = open
+  }
+
+  // A brace touching an emitted pair would become its attributes. The writer has
+  // to escape that brace, which leaves its brackets exposed to the surrounding label.
+  sequence(nodes: readonly Node[]): readonly Node[] {
+    let paired = false
+    for (const node of nodes) {
+      if (paired && node.type === 'text' && node.value.startsWith('{')) this.attached.add(node)
+      if (node.type !== 'text' || node.value !== '') paired = Object.hasOwn(MARK, node.type)
+    }
+    return nodes
   }
 
   add(node: TextNode): void {
@@ -40,7 +52,8 @@ export class BracketRun {
   // A literal backslash before a brace doubles on output. Only a planned escape shields the brace.
   private fragment(node: TextNode): string {
     if (!node.value.includes('{')) return node.value
-    return node.value.replaceAll('{', (brace: string, at: number) => this.bare(node, at) ? brace : ' ')
+    return node.value.replaceAll('{', (brace: string, at: number) =>
+      this.bare(node, at) && (at !== 0 || !this.attached.has(node)) ? brace : ' ')
   }
 }
 

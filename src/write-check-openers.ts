@@ -11,7 +11,7 @@ import {
 } from './write-tables.ts'
 import { pairChildren } from './write-pairs.ts'
 import { BracketRun, type Closer, noteFragments } from './write-bracket-run.ts'
-import { pushAll } from './arrays.ts'
+import { pushAll, pushReversed } from './arrays.ts'
 import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, type TextNode, writtenInlines } from './ast.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { CLASS_KEY_REST } from './inline-tables.ts'
@@ -234,15 +234,15 @@ export function escapeLoneClosers(c: Check, e: Node): boolean {
 export function contentClosers(nodes: readonly Node[], bare: (node: TextNode, at: number) => boolean,
   inner: Node[] | null, open: [TextNode, number][] = []): Closer[] {
   const run = new BracketRun(bare, open)
-  const pending = [...pairChildren(nodes)].reverse()
+  const pending = [...run.sequence(pairChildren(nodes))].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (node.type === 'text') run.add(node)
     else {
       run.finish()
       if (BRACKETED.has(node.type)) inner?.push(node)
       else {
-        const children = pairChildren(writtenInlines(node))
-        for (let at = children.length - 1; at >= 0; at--) pending.push(children[at]!)
+        const children = run.sequence(pairChildren(writtenInlines(node)))
+        pushReversed(pending, children)
       }
     }
   }
@@ -666,7 +666,7 @@ export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: rea
   const pair = (child: Node): boolean => child.type === 'link' && (allPairs ? holdsCaretPair(child) : caretText(child))
   if (!children.some(allPairs ? holdsCaretPair : containsCaretLabel)) return
   // With its closers escaped the note stays open, so each `]` at its own depth closes it early.
-  const scan: TextNoteScan = { depth: 0, closers: [], caret: false }
+  const scan: TextNoteScan = { depth: 0, closers: [], caret: false, reconsider: false }
   scanNoteSequence(w, children, scan, found, pair)
 }
 
@@ -676,7 +676,7 @@ function scanNoteSequence(w: TextNoteWriter | undefined, nodes: readonly Node[],
   const values = noteFragments(children, w?.escapes)
   scan.caret = false
   for (const child of children) {
-    if (child.type === 'text') scanTextNote(child, scan, values.get(child)!)
+    if (child.type === 'text') scanTextNote(child, scan, values.get(child) ?? child.value)
     else scanTextNoteChild(w, child, scan, found, pair)
   }
   scan.caret = false
@@ -685,7 +685,7 @@ function scanNoteSequence(w: TextNoteWriter | undefined, nodes: readonly Node[],
 /** A transparent inline node does not end a text-note opener before a later caret pair. */
 function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][] | null,
   pair: (node: Node) => boolean): void {
-  if (found !== null || (scan.depth > 0 && scan.closers.length === 0)) w?.caseEightLinks.delete(child)
+  if (found !== null || (scan.reconsider && scan.closers.length === 0)) w?.caseEightLinks.delete(child)
   const recorded = recordCaret(w, child, scan, found, pair)
   if (!recorded && (child.type === 'strong' || child.type === 'emphasis' || child.type === 'span')) {
     scanNoteSequence(w, childNodes(child), scan, found, pair)
@@ -734,9 +734,10 @@ export function bareAuthoredCaret(w: ReadbackWriter | undefined, link: LinkNode)
   return raw === undefined || raw.startsWith(LABEL_OPEN)
 }
 
-interface TextNoteScan { depth: number, closers: [TextNode, number][], caret: boolean }
+interface TextNoteScan { depth: number, closers: [TextNode, number][], caret: boolean, reconsider: boolean }
 
 function scanTextNote(text: TextNode, scan: TextNoteScan, value: string): void {
+  scan.reconsider ||= text.value.includes(NOTE_PREFIX)
   let at = 0
   if (scan.caret && value[0] === BRACKET_OPEN) {
     scan.depth = 1
