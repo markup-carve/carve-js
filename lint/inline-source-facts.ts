@@ -84,14 +84,22 @@ function attributeRunEnd(text: string, at: number, allowEmpty: boolean, memo: Re
   return end
 }
 
-function attributeMask(record: ModelInline): Span | undefined {
-  if (!record.has_attrs) return undefined
+/** Keep every closing delimiter visible to an enclosing candidate, including in a glued run. */
+function* attributeMasks(record: ModelInline): Generator<Span> {
+  if (!record.has_attrs) return
   const text = record.text
   const tail = record.tail_start
   const from = record.type === 'link' && tail !== undefined
     ? destinationEnd(text, tail - record.start - 1) : 0
-  const start = attributeSuffixStart(text, from, record.type === 'span' || record.type === 'inline_extension')
-  return start >= 0 ? { start: record.start + start, end: record.end } : undefined
+  const allowEmpty = record.type === 'span' || record.type === 'inline_extension'
+  let start = attributeSuffixStart(text, from, allowEmpty)
+  const memo = emptyMemo()
+  while (start >= 0 && start < text.length) {
+    const end = attributeBlockEnd(text, start, allowEmpty, memo)
+    if (end <= start) return
+    yield { start: record.start + start, end: record.start + end - 1 }
+    start = end
+  }
 }
 
 function linkTailMask(record: ModelInline): Span | undefined {
@@ -110,8 +118,7 @@ function maskSpans(records: readonly ModelInline[]): MaskIndex {
   for (const record of records) {
     if (OPAQUE_INLINE.has(record.type)) { spans.push({ start: record.start, end: record.end }); continue }
     // Parsed attribute values cannot pair with text after the host (C2-W-107).
-    const attrs = attributeMask(record)
-    if (attrs !== undefined) spans.push(attrs)
+    if (record.has_attrs) for (const span of attributeMasks(record)) spans.push(span)
     const tail = linkTailMask(record)
     if (tail !== undefined) spans.push(tail)
   }
