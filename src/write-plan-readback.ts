@@ -86,11 +86,18 @@ export function repairableNodes(w: Writer, mark: LossMark): Set<Node | null> {
 }
 
 /** Readback ignores attributes that an atom cannot host. Keep their losses when clearing provisional ones. */
-export function acceptReadback(w: Writer, mark: LossMark): void {
-  const reported = w.losses.nodes.slice(mark.entries)
+export function acceptReadback(w: Writer, group: readonly Node[], mark: LossMark): void {
   rollBackLosses(w, mark)
-  for (const node of reported) {
-    if (node !== null && NO_HOSTS.has(node.type)) loseAtomAttributes(w, node)
+  // A provisional spelling may have replaced an atom before the inline emitter saw it (e.g. a snippet break).
+  const pending = [...group].reverse()
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (NO_HOSTS.has(node.type)) loseAtomAttributes(w, node)
+    forEachSlot(node, children => {
+      for (let at = children.length - 1; at >= 0; at--) {
+        const child = children[at]
+        if (child !== undefined) pending.push(child)
+      }
+    })
   }
 }
 

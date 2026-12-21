@@ -100,3 +100,29 @@ it.each(['| a |\n^ X\n', '::: |\nX\n:::\n', '{$a}: X\n'])('writes the terminal h
   expect(treesEqual(parse(expected), parse(source))).toBe(true)
   expect(format(expected)).toBe(expected)
 })
+
+it.each(['::: warning "X"\nx\n:::\n', '::a[X]\n'])('separates a terminal break from a closing delimiter in %j', host => {
+  for (const text of ['x', '\\---->']) {
+    const source = host.replace('X', text + '\\ ')
+    expect(format(source)).toBe(source)
+    expect(format(source, { normalize: true })).toBe(source)
+  }
+})
+
+it('recovers the punctuation when its field warning masks a structural loss on the same node', () => {
+  const { tree, layout } = parseWithLayout('\\---->\n')
+  const paragraph = ofType(tree.children[0], 'paragraph')
+  ofType(paragraph.children[1], 'smart_punctuation').lang = 'de'
+  const result = writeWithDiagnostics(tree, { layout })
+  expect(result.source).toBe('\\---->\n')
+  expect(result.diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/1/lang'])
+})
+
+it('reports attributes on an original break after repairing its provisional space', () => {
+  const { tree, layout } = parseWithLayout('{$a}: abc\\ \n')
+  const snippet = ofType(tree.children[0], 'snippet_definition')
+  ofType(snippet.children[1], 'hard_break').lang = 'de'
+  const result = writeWithDiagnostics(tree, { layout })
+  expect(result.source).toBe('{$a}: abc\\\n')
+  expect(result.diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/1/lang'])
+})

@@ -7,7 +7,7 @@ import {
   captionOf, childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, type Node, type ParagraphNode,
   type TextNode, writtenCaption, writtenInlines,
 } from './ast.ts'
-import { authoredRange, normalizeAuthoredContent, quoteMarkers } from './write-authored-content.ts'
+import { authoredRange, normalizeAuthoredContent, quoteMarkers, terminalBreak, withoutPrefixes } from './write-authored-content.ts'
 import { stanzaInlines } from './write-blocks.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { exhausted } from './write-check.ts'
@@ -287,10 +287,10 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
     }
     takeVerbatimReferences(w, run, document.children.slice(from, end), first, references, run.stats.planned > planned)
   }
-  if ((w.facts !== null || w.authored !== null) && !onlyAtomAttributeLosses(w, mark.entries)) {
+  if (w.losses.entries.length > mark.entries && (w.facts !== null || w.authored !== null)) {
     const settled = document.children.slice(from, end)
     settleLosses(w, settled, first && !w.blankFirst, mark, references.length > 0)
-    if (!onlyAtomAttributeLosses(w, mark.entries) && deferredKindRescue(w, settled, first)) acceptReadback(w, mark)
+    if (!onlyAtomAttributeLosses(w, mark.entries) && deferredKindRescue(w, settled, first)) acceptReadback(w, settled, mark)
   }
   dropKindRescue(w)
   if (w.losses.entries.length > mark.entries) {
@@ -325,7 +325,7 @@ function restoreAttributeQuote(w: Writer, group: readonly Node[], first: boolean
   const lines = w.lines
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
-  if (readsBack(w, group, first)) acceptReadback(w, mark)
+  if (readsBack(w, group, first)) acceptReadback(w, group, mark)
   else {
     restoreEscapes(w, replaced)
     w.lines = lines
@@ -346,22 +346,23 @@ function attributeQuoteText(children: ParagraphNode['children'], at: number): Te
  */
 function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: LossMark, references: boolean): void {
   const lines = w.lines
+  if (onlyAtomAttributeLosses(w, mark.entries) && readsBack(w, group, first)) return
   if (references) {
     w.treeReferences.clear()
     resetLines(w)
     writeBlocks(w, group, '', 0, false)
     if (readsBack(w, group, first)) {
-      acceptReadback(w, mark)
+      acceptReadback(w, group, mark)
       return
     }
     w.lines = lines
   }
-  const leaves = affectedLeaves(group, repairableNodes(w, mark))
+  const leaves = recoveryLeaves(w, group, mark)
   // An inline slot with no usable source, such as a final lone CR, cannot be recovered by replacing siblings.
   if (!leaves.some((leaf) => isAuthoredBlock(leaf) || authoredContent(w, leaf) !== null)) return
   // C2-W-088, CC-3478 to CC-3482: only a leaf block takes precedence over a successful kind rescue.
   if (!leaves.some(isAuthoredBlock) && deferredKindRescue(w, group, first)) {
-    acceptReadback(w, mark)
+    acceptReadback(w, group, mark)
     return
   }
   // The other blocks keep the spelling of the procedure, whose references are written from the tree.
@@ -375,7 +376,7 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     const tested = { last: null as readonly string[] | null }
     if (authoredReadsBack(w, group, first, leaves, tested, true) || authoredReadsBack(w, group, first, rest, tested, false) ||
       authoredGroupReadsBack(w, group, first)) {
-      acceptReadback(w, mark)
+      acceptReadback(w, group, mark)
       return
     }
     w.lines = lines
@@ -384,6 +385,17 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     w.authoredLeaves.clear()
     w.treeReferences.clear()
   }
+}
+
+/** One diagnostic per node means an attribute loss can mask a structural mismatch on the same atom. */
+function recoveryLeaves(w: Writer, group: readonly Node[], mark: LossMark): Node[] {
+  const reported = new Set(w.losses.nodes.slice(mark.entries))
+  const structural = repairableNodes(w, mark)
+  const leaves = affectedLeaves(group, structural)
+  if (structural.size === reported.size) return leaves
+  const tried = new Set(leaves)
+  for (const leaf of affectedLeaves(group, reported)) if (!tried.has(leaf)) leaves.push(leaf)
+  return leaves
 }
 
 function isAuthoredBlock(leaf: Node): boolean {
@@ -514,9 +526,9 @@ function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null
     const spelled = decode(node.pos.startOffset, node.pos.endOffset)
     const end = spelled.indexOf('\n')
     if (end < 0) {
-      // A hard break at the end of the content spells only its backslash (C2-W-079).
+      // A terminal hard break must not escape a closing delimiter (C2-W-079).
       if (node.pos.endOffset !== to) return null
-      text += `${withoutPrefixes(decode(at, node.pos.startOffset), prefix, quotes)}${spelled.replace(/[ \t]+$/u, '')}`
+      text += `${withoutPrefixes(decode(at, node.pos.startOffset), prefix, quotes)}${terminalBreak(leaf, spelled)}`
       at = to
       continue
     }
@@ -526,19 +538,6 @@ function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null
   }
   text += withoutPrefixes(decode(at, to), prefix, quotes)
   return normalizeAuthoredContent(text, children, leaf, { source, from, prefix, quotes })
-}
-
-/**
- * `text` with `prefix` taken off each line after the first that holds it. A line that does not, as one whose prefix
- * no break node showed, drops the leading quote markers `quotes` matches; a lazy line has none.
- */
-function withoutPrefixes(text: string, prefix: string, quotes: RegExp | null): string {
-  if (!text.includes('\n') || (prefix === '' && quotes === null)) return text
-  return text.split('\n').map((line, at) => {
-    if (at === 0) return line
-    if (prefix !== '' && line.startsWith(prefix)) return line.slice(prefix.length)
-    return quotes === null ? line : line.replace(quotes, '')
-  }).join('\n')
 }
 
 /** The container prefix the first line break of `breaks` spells behind its line end, or '' where it shows none. */

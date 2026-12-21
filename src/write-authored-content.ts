@@ -1,6 +1,6 @@
 // Whitespace in source-backed leaf content used by the writer's repair fallback.
 import { COMMENT_OPEN, QUOTE_CODE, QUOTE_PREFIX } from './write-tables.ts'
-import { childNodes, type Node } from './ast.ts'
+import { childNodes, inlineTitleOf, type Node } from './ast.ts'
 
 interface SourcePrefix {
   source: Uint8Array
@@ -68,4 +68,23 @@ export function authoredRange(leaf: Node, nodes: readonly Node[]): [number, numb
   // C2-L-013: only a range across rows can include neighboring cells, even when the cell has no position.
   if (leaf.type === 'cell_paragraph' && first.startLine !== last.endLine) return null
   return [first.startOffset, last.endOffset]
+}
+
+/** A backslash before a closing quote or bracket needs a separator. At a line end it stands alone. */
+export function terminalBreak(leaf: Node, spelled: string): string {
+  const closed = leaf.type === 'leaf_extension' || inlineTitleOf(leaf) !== undefined
+  return spelled.replace(/[ \t]+$/u, closed ? ' ' : '')
+}
+
+/**
+ * `text` with `prefix` taken off each line after the first that holds it. A line that does not, as one whose prefix
+ * no break node showed, drops the leading quote markers `quotes` matches; a lazy line has none.
+ */
+export function withoutPrefixes(text: string, prefix: string, quotes: RegExp | null): string {
+  if (!text.includes('\n') || (prefix === '' && quotes === null)) return text
+  return text.split('\n').map((line, at) => {
+    if (at === 0) return line
+    if (prefix !== '' && line.startsWith(prefix)) return line.slice(prefix.length)
+    return quotes === null ? line : line.replace(quotes, '')
+  }).join('\n')
 }
