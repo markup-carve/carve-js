@@ -288,7 +288,12 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
   }
   dropKindRescue(w)
   if (w.losses.entries.length > mark.entries) {
-    restoreAttributeQuote(w, document.children.slice(from, end), first && !w.blankFirst, mark)
+    const settled = document.children.slice(from, end)
+    restoreAttributeQuote(w, settled, first && !w.blankFirst, mark)
+    if (w.losses.entries.length > mark.entries) {
+      // A settled loss changes the representable tree. Test independent lint escapes against that tree.
+      finishWriterLint(w, settled, first && !w.blankFirst, end, true)
+    }
   }
   return end
 }

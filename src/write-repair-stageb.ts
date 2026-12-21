@@ -748,17 +748,18 @@ function dropCaseEightCaret(w: Pick<Writer, 'caseEightLinks' | 'escapes'>): void
 }
 
 /** C2-W-146 keeps a round of lint escapes only when the group still reads back. */
-export function finishWriterLint(w: Writer, group: readonly Node[], first: boolean, end: number): void {
+export function finishWriterLint(w: Writer, group: readonly Node[], first: boolean, end: number, settledLoss = false): void {
   const checks = lintCandidates(w.lines.join('\n'), group, w.escapes)
   if (!(checks.pairs || checks.caret || checks.text)) return
+  const expected = settledLoss ? parseChunk(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`).children : group
   let upper = Infinity
   for (let round = 0; round < MAX_PAIR_ROUNDS; round++) {
     const request = lintRound(w, group, first, checks, round, Math.max(1, Math.floor(upper / 2)))
     if (request === null) return
     const { asked, depth, dependent } = request
     const saved = saveGroup(w, end)
-    if (tryLintRound(saved, w, group, first, asked) &&
-      (dependent === null || tryLintRound(saved, w, group, first, dependent))) {
+    if (tryLintRound(saved, w, group, first, asked, expected) &&
+      (dependent === null || tryLintRound(saved, w, group, first, dependent, expected))) {
       upper = upper > depth ? upper - depth : Infinity
       continue
     }
@@ -782,12 +783,12 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
   return asked.size === 0 ? null : batch
 }
 
-function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean, asked: Asked): boolean {
+function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean, asked: Asked, expected: readonly Node[]): boolean {
   addAsked(w, asked)
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   if (saved.lines.length === w.lines.length && saved.lines.every((line, i) => line === w.lines[i])) return false
-  return readsBack(w, group, first)
+  return readsBack(w, expected, first)
 }
 
 function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked, limit: number) {

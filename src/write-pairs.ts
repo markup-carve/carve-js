@@ -2,6 +2,7 @@
 // mark of a reported opening run takes a backslash, so canonical output does not fail them.
 import { ANGLE_CLOSE, ANGLE_OPEN, CLOSE_BRACE, ESCAPE_MARK, IMAGE_PREFIX, MARK, PAIR_MARK, PAIR_MARKS } from './write-tables.ts'
 import { forEachSlot, INLINE_PARENTS, titleOf, type Inline, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { pushReversed } from './arrays.ts'
 import { quoted } from './write-attributes.ts'
 import { isEdgeSpaceAt, nextPair, pairEnd } from './pair-marks.ts'
 import { doubles } from './write-inline-text.ts'
@@ -324,16 +325,29 @@ function positionedTitle(title: readonly Inline[], escapes: ReadonlyMap<TextNode
   return quoted(value).length === value.length + 2
 }
 
+/** C2-X-023: a source-less inline fallback continues the surrounding text run. */
+function pairChildren(nodes: readonly Node[]): readonly Node[] {
+  if (!nodes.some(node => node.type === 'inline_extension' && node.source === undefined)) return nodes
+  const result: Node[] = []
+  const pending = [...nodes].reverse()
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type !== 'inline_extension' || node.source !== undefined) result.push(node)
+    else pushReversed(pending, node.fallback ?? node.children)
+  }
+  return result
+}
+
 /** The escapes that the pair rules ask for in `group` under the escapes `escapes` already holds. */
 export function pairEscapes(group: readonly Node[], escapes: ReadonlyMap<TextNode, readonly number[]>): Asked {
   const found: Asked = new Map()
   const stack: Node[] = [...group]
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
-    if (node.type === 'highlight') testRuns(node.children, escapes, found, MARK.highlight)
-    else if (PARENTS.has(node.type) && 'children' in node) testChildren(node.children as readonly Node[], escapes, found)
+    if (node.type === 'highlight') testRuns(pairChildren(node.children), escapes, found, MARK.highlight)
+    else if (PARENTS.has(node.type) && 'children' in node) testChildren(pairChildren(node.children), escapes, found)
     const title = titleOf(node)
-    if (title !== undefined && (node.type !== 'code_block' || positionedTitle(title, escapes))) testChildren(title, escapes, found)
-    forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
+    if (title !== undefined && (node.type !== 'code_block' || positionedTitle(title, escapes))) testChildren(pairChildren(title), escapes, found)
+    if (node.type === 'inline_extension' && node.source === undefined) pushReversed(stack, node.fallback ?? node.children)
+    else forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
   }
   dropEscaped(found, escapes)
   return found

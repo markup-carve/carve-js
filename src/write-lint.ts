@@ -142,6 +142,7 @@ function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque']):
   const leaves: TextNode[] = []
   function collect(node: Node): void {
     if (node.type === 'text') leaves.push(node)
+    else if (node.type === 'inline_extension' && node.source === undefined) (node.fallback ?? node.children).forEach(collect)
     else if (opaque.has(node)) {
       opaque.get(node)?.title?.forEach(collect)
       const caption = writtenCaption(node)
