@@ -330,6 +330,7 @@ class TextRequests {
 class SpanBoundaries {
   readonly quoted = new Set<number>()
   private readonly triggers = new Set<number>()
+  private readonly protectedAngles = new Set<number>()
   private readonly fragments: [number, number][] = []
   private readonly source: string
 
@@ -375,12 +376,17 @@ class SpanBoundaries {
     let first = Infinity
     for (let i = start; i < end; i++) if (!this.quoted.has(i)) first = Math.min(first, starts.get(i) ?? Infinity)
     if (first === Infinity) return
-    for (let i = start; i < end; i++) if (starts.get(i) === first) this.triggers.add(i)
+    for (let i = start; i < end; i++) {
+      if (starts.get(i) === first) this.triggers.add(i)
+      else if (this.source[i] === '<' && starts.has(i)) this.protectedAngles.add(i)
+    }
   }
 
   dependent(at: number): boolean {
     const source = this.source
     if (this.triggers.has(at)) return false
+    // Invalidating a literal attribute may expose an autolink before a later tag request hides it.
+    if (this.protectedAngles.has(at)) return true
     return source[at] === '*' || source[at] === '/' || source[at] === '{' || source[at - 1] === '{' || source[at + 1] === '}'
   }
 }
