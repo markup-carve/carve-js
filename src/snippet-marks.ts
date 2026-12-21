@@ -1,5 +1,5 @@
 // What the snippet pass leaves beside the render view for resolution and the renderer (C2-N-092, C2-N-094, C2-H-215).
-import { type DocumentNode, type IncludeNode, isNode, type Node, sourceNode } from './ast.ts'
+import { type DocumentNode, type IncludeNode, forEachSlot, type Node, sourceNode } from './ast.ts'
 
 /** C2-H-215: what the carriers of one expanded use say. */
 export interface SnippetCarrier {
@@ -65,18 +65,20 @@ export function carrySnippetMarks(view: DocumentNode, copy: DocumentNode): void 
 /** A caption fallback stays in the same document, so its include scopes need no remapping. */
 export function carryNodeMarks(view: DocumentNode | Node[], copy: DocumentNode | Node[],
   copyList?: (from: readonly Node[], to: readonly Node[]) => void): Map<Node, Node> {
-  const pending: [unknown, unknown][] = [[view, copy]]
+  const pending: [readonly Node[], readonly Node[]][] = [[Array.isArray(view) ? view : [view], Array.isArray(copy) ? copy : [copy]]]
   const includes = new Map<Node, Node>()
   for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
     const [from, to] = pair
-    if (typeof from !== 'object' || from === null || typeof to !== 'object' || to === null) continue
-    if (Array.isArray(from) && Array.isArray(to)) {
-      if (copyList !== undefined && from.every(isNode) && to.every(isNode)) copyList(from, to)
-      for (let at = 0; at < from.length; at++) pending.push([from[at], to[at]])
-      continue
-    }
-    carryNode(from as Node, to as Node, includes)
-    for (const key of Object.keys(from)) pending.push([(from as Record<string, unknown>)[key], (to as Record<string, unknown>)[key]])
+    copyList?.(from, to)
+    from.forEach((node, at) => {
+      const target = to[at]
+      if (target === undefined || node === target) return
+      carryNode(node, target, includes)
+      const slots: (readonly Node[])[] = []
+      forEachSlot(target, nodes => slots.push(nodes))
+      let index = 0
+      forEachSlot(node, nodes => pending.push([nodes, slots[index++] ?? []]))
+    })
   }
   return includes
 }

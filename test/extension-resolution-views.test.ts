@@ -201,3 +201,28 @@ it('renders through an immutable fallback without exposing its destination', () 
   expect(renderTree(doc)).toContain('<a href="/url">x</a>')
   expect(link).not.toHaveProperty('href')
 })
+
+it('separates a reused slot record by include without writing to the original', () => {
+  const slots = Object.freeze({ body: parse('[x][r]', { positions: false }).children })
+  const box: ExtensionDefinition = {
+    name: 'test.box', version: '1', props: {}, slots: { body: { kind: 'block' } }, matcher: { form: 'div', name: 'box' },
+    transform: () => ({ type: 'block_extension', name: 'test.box', version: '1', children: [], slots, fallback: [] }),
+  }
+  expect(render('{{ a }}\n\n{{ b }}', {
+    extensions: [box], includes: ({ path }) => ({ id: path, text: ':::box\n:::\n\n[r]: /' + path }),
+    renderers: { 'test.box': { version: '1', render: (node, host) => host.blocks(node.slots?.['body'] ?? []) } },
+  })).toBe('<p><a href="/a">x</a></p>\n<p><a href="/b">x</a></p>')
+})
+
+it('shares an included footnote definition between its snippet and its body', () => {
+  const box: ExtensionDefinition = {
+    name: 'test.box', version: '1', props: {}, slots: {}, matcher: { form: 'div', name: 'box' },
+    transform: claim => claim.form !== 'div' ? null : {
+      type: 'block_extension', name: 'test.box', version: '1', children: claim.body, fallback: claim.body,
+    },
+  }
+  const text = '[r]: /a\n\n{$s}: link[^n]\n\nhi[^n]\n\n[^n]: [note][r]'
+  const result = render(':::box\n{{ b }}\n:::\n\nHi {{ $s }}', { extensions: [box], includes: () => ({ id: 'b', text }) })
+  expect(result).toContain('<a href="/a">note</a>')
+  expect(result).toContain('id="fnref1-2"')
+})

@@ -139,7 +139,14 @@ export function isolateFallbacks(document: DocumentNode): void {
     forEachSlot(node, children => {
       if (children.some(child => paths.has(child))) paths.add(node)
     })
+  }
+  // An outer slot copy already separates every nested occurrence. Finish discovery
+  // before making copies so all the paths still name the original nodes.
+  order.push(document)
+  for (const node of order) {
+    if (!paths.has(node)) continue
     if (node.type === 'block_extension' || node.type === 'inline_extension') isolateSlots(node, paths)
+    else forEachSlot(node, children => pushAll(order, children))
   }
 }
 
@@ -152,7 +159,7 @@ function isolateSlots(node: Extension, paths: ReadonlySet<Node>): void {
     if (node.fallback !== undefined) node.fallback = isolateList(node.fallback, paths)
   }
   if (node.slots !== undefined) {
-    for (const [key, children] of Object.entries(node.slots)) node.slots[key] = isolateList(children, paths)
+    node.slots = Object.fromEntries(Object.entries(node.slots).map(([key, children]) => [key, isolateList(children, paths)]))
   }
 }
 

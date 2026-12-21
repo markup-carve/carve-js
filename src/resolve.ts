@@ -254,10 +254,10 @@ function visitReference(node: Reference, walk: Walk): void {
 /** C2-N-053: the scope of an included file, with its own definitions; the first of a key wins within the file (C2-N-060). */
 function fileScope(walk: Walk, node: IncludeNode, outer: Scope, reportDuplicates = true): Scope {
   // A snippet copy that stands before the include asks for its scope first (C2-N-092).
-  const known = walk.scopes.get(node)
+  const known = walk.scopes.get(sourceNode(node))
   if (known !== undefined) return known
   const scope: Scope = { outer, definitions: new Map(), footnotes: new Map(), abbreviations: new Map() }
-  if (reportDuplicates) walk.scopes.set(node, scope)
+  if (reportDuplicates) walk.scopes.set(sourceNode(node), scope)
   for (const child of node.children ?? []) {
     if (child.type === 'abbreviation_def') {
       define(walk, scope.abbreviations, child, 'duplicate-abbreviation-definition', ABBREVIATION_DUPLICATE, reportDuplicates)
@@ -460,7 +460,7 @@ function isCaptionedBlock(node: Node): node is ParagraphNode | CodeBlockNode | B
 
 /** Whether the leaf `node` may hold a node that resolution reads: any leaf of a supplied tree, and the noted leaves of a parse. */
 function mayResolve(walk: Walk, node: Node): boolean {
-  return walk.resolvableLeaves === null || walk.extensionDepth > 0 || walk.resolvableLeaves.has(node)
+  return walk.resolvableLeaves === null || walk.extensionDepth > 0 || walk.resolvableLeaves.has(sourceNode(node))
 }
 
 /** Copy roots switch file scope. Store the surrounding visitor state with each deferred child. */
@@ -509,7 +509,7 @@ function scopeForCopy(walk: Walk, origin: IncludeNode | null, current: Scope, re
 
 /** The scope of the file `include` reads, inside the scopes of the includes around it, before the walk reaches them. */
 function copyScope(walk: Walk, include: IncludeNode, top: Scope, reportDuplicates = true): Scope {
-  const known = walk.scopes.get(include)
+  const known = walk.scopes.get(sourceNode(include))
   if (known !== undefined) return known
   const parent = (walk.includeParents ??= includeParents(walk.document)).get(include) ?? null
   return fileScope(walk, include, parent === null ? top : copyScope(walk, parent, top, reportDuplicates), reportDuplicates)

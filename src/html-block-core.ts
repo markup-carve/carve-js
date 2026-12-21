@@ -8,6 +8,7 @@ import {
   attributes, type BlockWriter, carriesAttributes, escapeAttribute, escapeText, isDenied, loss, prefixAttribute,
   type Pair, type Render, type TagParts,
 } from './html-attributes.ts'
+import { renderDestination } from './resolve-extension.ts'
 import { resumeContent } from './html-extension-output.ts'
 import { inlineHtml, isEmptyDroppedLink, isSkippedBreak } from './html-inline.ts'
 import { includeSource } from './include.ts'
@@ -128,7 +129,9 @@ export function isSilenced(r: Render, node: ParagraphNode): boolean {
 export function isBareImage(node: ParagraphNode): boolean {
   if (node.role !== 'image' || node.dir !== undefined) return false
   // A block image that a profile degraded holds its text and keeps its `<p>` (C2-H-165).
-  for (const child of node.children) if (child.type === 'image') return child.key === undefined || child.src !== undefined
+  for (const child of node.children) {
+    if (child.type === 'image') return child.key === undefined || renderDestination(child).href !== undefined
+  }
   return false
 }
 

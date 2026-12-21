@@ -1,5 +1,5 @@
 // The parse diagnostic and transformed-root bookkeeping used by the public API.
-import { type DocumentNode, type Node } from './ast.ts'
+import { type DocumentNode, type Node, sourceNode } from './ast.ts'
 import { type ParsedTree } from './ast-blocks.ts'
 import { emptyMemo, NestedValues, readAttributeBlock } from './attributes.ts'
 import { type Diagnostic, type Findings, locateFindings, placeOf, walkPlaces } from './diagnostics.ts'
@@ -93,7 +93,7 @@ function locateAuthoredId(entry: Diagnostic, node: Node, parsed: ParsedTree, sou
   if (id === undefined || pos === undefined) return
   const raw = new TextDecoder().decode(source.subarray(pos.startOffset, pos.endOffset))
   const marker = `#${id}`
-  const markupLine = parsed.facts?.markupLine(node)
+  const markupLine = parsed.facts?.markupLine(sourceNode(node))
   const limit = attributeLimit(raw, pos.startLine, markupLine)
   const at = authoredIdAt(raw, id, limit, limit < raw.length)
   if (at < 0) return

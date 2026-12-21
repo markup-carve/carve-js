@@ -276,7 +276,7 @@ function slotValue(node: Node, path: string): unknown {
   return value
 }
 
-export function isNode(value: unknown): value is Node {
+function isNode(value: unknown): value is Node {
   return isRecord(value) && typeof value['type'] === 'string' && NODE_SLOTS.has(value['type'])
 }
 
