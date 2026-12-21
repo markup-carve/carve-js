@@ -18,7 +18,8 @@ import { checkLeafLines } from './write-group-shape.ts'
 import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds } from './write-kinds.ts'
 import { addAsked, addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
 import type { Asked } from './write-pairs.ts'
-import { applyRecoveredEscapes, groupEqual, readsBack, roundSources, writtenPairRequests } from './write-plan-readback.ts'
+import { applyRecoveredEscapes, groupEqual, protectRecoveredReferences, readsBack, roundSources,
+  writtenPairRequests } from './write-plan-readback.ts'
 import {
   compareGroup, dropEscapes, MAX_PAIR_ROUNDS, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
 } from './write-repair-group.ts'
@@ -772,16 +773,16 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
   round: number, limit: number) {
   if (exhausted(w)) return null
   const { pairs, caret, text, exposed } = checks
-  const { asked, escapes } = pairs ? writtenPairRequests(w, group, first) : { asked: new Map<TextNode, number[]>(), escapes: w.escapes }
-  if (caret) addMissingCaretEscapes(w, group, asked)
-  // Most ordinary pairs settle in one round. Batch the remaining requests
-  // when they share a closer, even if the spelling has no text warning.
+  const { asked, escapes } = writtenPairRequests(w, group, first, pairs)
+  if (caret) addMissingCaretEscapes({ escapes }, group, asked)
+  // Batch pairs that share a closer even if the spelling has no text warning.
   const schedule = text || checks.continued || (round > 0 && (exposed || (pairs && asked.size > 0)))
   const batch = schedule ? askForWrittenText(w, group, first, asked, limit, escapes) : { asked, depth: 1, dependent: null }
   return asked.size === 0 ? null : batch
 }
 
 function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean, asked: Asked): boolean {
+  protectRecoveredReferences(w, group, asked)
   addAsked(w, asked)
   if (!applyRecoveredEscapes(w, group, first, asked)) {
     resetLines(w)

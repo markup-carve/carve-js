@@ -20,7 +20,7 @@ import { trimSpaces } from './source.ts'
 import { lineEndOf } from './layout-lines.ts'
 import { continuationRows, tableRows } from './layout-table.ts'
 import type { BlockNode } from './tree.ts'
-import { separatorPipes } from './lines.ts'
+import { attributeBlocksEnd, continuationClosingPipe, rowClosingPipe, separatorPipes, skipSpaces } from './lines.ts'
 
 const ALIGN_MARKS = new Map([['left', '<'], ['right', '>'], ['center', '~']])
 const VALIGN_MARKS = new Map([['top', '^'], ['middle', '~'], ['bottom', 'v']])
@@ -428,14 +428,29 @@ export class RecoveredTables {
     const end = lineEndOf(source, marker)
     const cells: string[] = []
     let from = marker + 1
-    for (const pipe of separatorPipes(source, from, end)) {
-      cells.push(trimEnd(source.slice(from, pipe)) + ' ')
+    const continued = source[marker] === '+'
+    const closing = continued ? continuationClosingPipe(source, marker, end) : rowClosingPipe(source, marker, end)
+    if (closing < 0) return
+    for (const pipe of separatorPipes(source, from, closing + 1)) {
+      cells.push(this.segment(from, pipe, continued))
       from = pipe + 1
     }
     if (cells.length === 0) return
     const start = source.lastIndexOf('\n', marker) + 1
     this.rows.set(start, { prefix: source.slice(start, marker + 1), cells, tail: source.slice(from, end) })
     lines.push(cells)
+  }
+
+  /** C2-B-171: the glued header mark and brace blocks precede the cell's padding. */
+  private segment(from: number, end: number, continued: boolean): string {
+    const source = this.source
+    let at = from
+    if (!continued) {
+      if (source[at] === '=' && (at + 1 === end || /[ \t{<>?~]/.test(source.charAt(at + 1)))) at++
+      at = attributeBlocksEnd(source, at, end, true)
+    }
+    const start = skipSpaces(source, at, end)
+    return segment(source.slice(from, at), trimEnd(source.slice(start, end)))
   }
 
   aligned(): string {

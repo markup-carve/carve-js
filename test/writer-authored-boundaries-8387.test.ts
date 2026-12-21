@@ -382,3 +382,38 @@ it('recovers a wide cell whose final fragment precedes its first fragment in the
   ofType(paragraph.children[0], 'text').value = 'new'
   expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: source.replace('old', 'new'), diagnostics: [] })
 })
+
+it.each([
+  ['|\\----> /a|\n|^|\n+b/|\n|~~xxxxxx~~|\n', '| \\----> /a    |\n| ^            |\n+ b/           |\n| \\~\\~xxxxxx~~ |\n'],
+  ['| \\----> /a |{a="|"}\n| ^ |\n+ b/ |\n| ~~x~~ |\n', '| \\----> /a |{a="|"}\n| ^         |\n+ b/        |\n| \\~\\~x~~   |\n'],
+])('measures recovered rows with canonical padding outside row attributes in %j', (source, expected) => {
+  expect(format(source, { alignTables: true })).toBe(expected)
+  expect(format(expected, { alignTables: true })).toBe(expected)
+  expect(treesEqual(parse(expected), parse(source))).toBe(true)
+})
+
+it.each([
+  ['| \\----> /a |\n| ^ |\n+ b/ |\n^ [~~foo~~][id]\n\n[id]: /url\n', '| \\----> /a |\n| ^ |\n+ b/ |\n^ [~~foo~~][id]\n\n[id]: /url\n'],
+  ['| \\----> |\n^ [~~foo~~][id] ~~x~~\n', '| \\----> |\n^ [~~foo~~][id] \\~\\~x~~\n'],
+])('preserves verified references outside restored leaves in %j', (source, expected) => {
+  expect(format(source)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+})
+
+it.each([
+  ['::: |\n^ cap \\---->\n:::\n', '::: |\n\\^ cap \\---->\n:::\n'],
+  ['::: warning "x\r"\nabc\n:::\n', '::: warning "x\r"\nabc\n:::\n'],
+])('uses the physical spelling of %j in unchecked recovery', (source, expected) => {
+  const { tree, layout } = parseWithLayout(source)
+  expect(writeWithDiagnostics(tree, { layout, check: false })).toMatchObject({ source: expected, diagnostics: [] })
+})
+
+it.each([
+  ['| *{.c} \\----> |\n+ x* |\n', '| \\*{.c} \\----> x* |\n'],
+  ['| \\----> | \\! |\n+ a | %% b |\n', '| \\----> | ! |\n+ a | %% b |\n'],
+])('chooses canonical spelling and wraps after the final lint change in %j', (source, expected) => {
+  expect(format(source, { normalize: true })).toBe(expected)
+  expect(format(expected, { normalize: true })).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(treesEqual(parse(expected), parse(source))).toBe(true)
+})

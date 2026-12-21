@@ -23,7 +23,7 @@ import { sourceCoreEquivalent, withCoreSources } from './write-extension-source.
 import { loseAtomAttributes, NO_HOSTS } from './write-inline-pairing.ts'
 import { plainParagraph } from './write-plain.ts'
 import { createPlan, notePlaces, type Plan } from './write-plan.ts'
-import { resetLines } from './write-repair-state.ts'
+import { groupNodes, resetLines } from './write-repair-state.ts'
 import { type LossMark, rollBackLosses, type Writer } from './write-state.ts'
 import type { WriterRun } from './write.ts'
 
@@ -157,7 +157,20 @@ export function matchingSlotHosts(w: WriterEquality, group: readonly Node[], par
 }
 
 /** Only a whole-group fallback bypassed the normal table emitter during the final lint round. */
-export function alignRecoveredTables(w: Writer, group: readonly Node[], first: boolean): void {
+export function finishRecoveredRows(w: Writer, group: readonly Node[], first: boolean, normalized: boolean): void {
+  if (normalized && w.facts !== null) {
+    const wrapped = w.lines
+    w.facts = null
+    w.wrapPoints = null
+    w.wrapStarts = null
+    resetLines(w)
+    writeBlocks(w, group, '', 0, false)
+    if (!readsBack(w, group, first)) w.lines = wrapped
+  }
+  alignRecoveredTables(w, group, first)
+}
+
+function alignRecoveredTables(w: Writer, group: readonly Node[], first: boolean): void {
   if (!w.alignTables || w.authoredLeaves.size || !w.lines.some(line => line.includes('|'))) return
   const lead = first ? '' : '\n'
   const source = lead + w.lines.join('\n') + '\n'
@@ -192,14 +205,37 @@ export function retryRecordedRows(w: Writer, group: DocumentNode['children'], fi
   w.facts = new Map()
   readLayout(w, w.facts, { ...parsed, children: group }, rows)
   const previous = w.lines
+  const authored = w.authoredLeaves
+  w.authoredLeaves = new Map()
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
-  if (readsBack(w, group, first)) return true
+  const canonical = parseChunk(w, lead + w.lines.join('\n') + '\n')
+  const matching = matchingSlotHosts(w, group, canonical.children)
+  for (const [leaf, content] of authored) if (!matching.has(leaf)) w.authoredLeaves.set(leaf, content)
+  if (writeRecorded(w, group, first)) return true
+  const retry = w.authoredLeaves.size !== authored.size
+  w.authoredLeaves = authored
+  if (retry && writeRecorded(w, group, first)) return true
   w.lines = previous
   w.facts = null
   w.wrapPoints = null
   w.wrapStarts = null
   return false
+}
+
+function writeRecorded(w: Writer, group: readonly Node[], first: boolean): boolean {
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  return readsBack(w, group, first)
+}
+
+/** C2-W-075: the readback has already accepted the recorded text of these references. */
+export function protectRecoveredReferences(w: Writer, group: readonly Node[], asked: Asked): void {
+  if (w.trialSpellings === null || !w.rawReferences.size) return
+  for (const node of groupNodes(group)) {
+    if (node.type !== 'link' || !w.rawReferences.has(node)) continue
+    for (const child of groupNodes(node.children)) if (child.type === 'text') asked.delete(child)
+  }
 }
 
 /** C2-W-075, C2-W-088: preserve source syntax and pairs whose context spans a physical wrap. */
@@ -315,9 +351,9 @@ class RecoveredSpelling {
   }
 }
 
-export function writtenPairRequests(w: Writer, group: readonly Node[], first: boolean) {
+export function writtenPairRequests(w: Writer, group: readonly Node[], first: boolean, pairs: boolean) {
   const escapes = w.trialSpellings === null ? w.escapes : new RecoveredSpelling(w, group, first).placedEscapes(w)
-  return { asked: pairEscapes(group, escapes), escapes }
+  return { asked: pairs ? pairEscapes(group, escapes) : new Map<TextNode, number[]>(), escapes }
 }
 
 /** Only a whole-group fallback has no leaf choices from which to regenerate its verified source. */
@@ -420,9 +456,10 @@ export function acceptReadback(w: Writer, group: readonly Node[], mark: LossMark
   })
 }
 
-/** The only value losses a successful plan records are proven line-end CRs (C2-W-016). */
+/** Only CRs at physical line ends are unspellable. A closing quote can keep a CR inside the line. */
 export function plannedCrLoss(w: Writer, mark: LossMark, planned: boolean): boolean {
-  return planned && w.losses.entries.slice(mark.entries).every(entry =>
+  if (!planned || countCrEnds(w.lines) !== w.losses.entries.length - mark.entries) return false
+  return w.losses.entries.slice(mark.entries).every(entry =>
     entry.code === 'field-unspellable' && w.losses.steps?.get(entry) === '/value')
 }
 

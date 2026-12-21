@@ -22,7 +22,7 @@ import { type Asked, pairEscapes } from './write-pairs.ts'
 import {
   acceptReadback,
   addPlanned,
-  alignRecoveredTables,
+  finishRecoveredRows,
   matchingSlotHosts,
   noteReason,
   planReason,
@@ -409,7 +409,7 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
       authoredReadsBack(w, group, first, rest, tested, false) || authoredGroupReadsBack(w, group, first)) {
       // C2-W-146 tests the spelling that survived the authored trials, including its siblings.
       finishWriterLint(w, group, first, end)
-      alignRecoveredTables(w, group, first)
+      finishRecoveredRows(w, group, first, facts === null)
       acceptReadback(w, group, mark)
       return true
     }
