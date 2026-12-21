@@ -1,10 +1,11 @@
 // Whitespace in source-backed leaf content used by the writer's repair fallback.
 import { COMMENT_OPEN, QUOTE_CODE, QUOTE_PREFIX } from './write-tables.ts'
 import { childNodes, inlineTitleOf, type Node } from './ast.ts'
+import { stanzaInlines } from './write-blocks.ts'
 import { trimEnd } from './write-state.ts'
 
 /** A byte slice inside the document may start with U+FEFF as content. Only byte zero can start a BOM. */
-export function authoredSlice(source: Uint8Array, start: number, end: number): string {
+function authoredSlice(source: Uint8Array, start: number, end: number): string {
   return new TextDecoder('utf-8', { ignoreBOM: start !== 0 }).decode(source.subarray(start, end)).replaceAll('\r\n', '\n')
 }
 
@@ -47,7 +48,7 @@ function atLineEnd({ source, to }: SourcePrefix): boolean {
 }
 
 /** C2-W-022, C2-W-024, C2-W-059: trim line ends and remove only container indentation after a comment's break. */
-export function normalizeAuthoredContent(text: string, children: readonly Node[], leaf: Node,
+function normalizeAuthoredContent(text: string, children: readonly Node[], leaf: Node,
   context: SourcePrefix): string | null {
   if (/\r[ \t]*\n/u.test(text) || (/\r[ \t]*$/u.test(text) && atLineEnd(context))) return null
   const last = children.at(-1)
@@ -68,7 +69,7 @@ export function normalizeAuthoredContent(text: string, children: readonly Node[]
 }
 
 /** The leading quote markers of a line, as many as stand before byte `from` on its line; null where none do. */
-export function quoteMarkers(source: Uint8Array, from: number, to: number): RegExp | null {
+function quoteMarkers(source: Uint8Array, from: number, to: number): RegExp | null {
   // Only a continuation needs a prefix. Scanning the row before every single-line table cell is quadratic.
   if (!source.subarray(from, to).includes(0x0a)) return null
   let depth = 0
@@ -77,17 +78,19 @@ export function quoteMarkers(source: Uint8Array, from: number, to: number): RegE
 }
 
 /** Source bytes from the first inline to the end of the last, if the content is contiguous. */
-export function authoredRange(leaf: Node, nodes: readonly Node[]): [number, number] | null {
+function authoredRange(leaf: Node, nodes: readonly Node[]): [number, number] | null | typeof MISSING_POSITION {
+  if (nodes.length === 0) return null
   const first = nodes[0]?.pos
   const last = nodes.at(-1)?.pos
-  if (first === undefined || last === undefined || last.endOffset < first.startOffset) return null
+  if (first === undefined || last === undefined) return MISSING_POSITION
+  if (last.endOffset < first.startOffset) return null
   // C2-L-013: only a range across rows can include neighboring cells, even when the cell has no position.
   if (leaf.type === 'cell_paragraph' && first.startLine !== last.endLine) return null
   return [first.startOffset, last.endOffset]
 }
 
 /** A backslash before a closing quote or bracket needs a separator. At a line end it stands alone. */
-export function terminalBreak(leaf: Node, spelled: string): string {
+function terminalBreak(leaf: Node, spelled: string): string {
   const closed = leaf.type === 'leaf_extension' || inlineTitleOf(leaf) !== undefined
   return spelled.replace(/[ \t]+$/u, '') + (closed ? ' ' : '')
 }
@@ -96,11 +99,86 @@ export function terminalBreak(leaf: Node, spelled: string): string {
  * `text` with `prefix` taken off each line after the first that holds it. A line that does not, as one whose prefix
  * no break node showed, drops the leading quote markers `quotes` matches; a lazy line has none.
  */
-export function withoutPrefixes(text: string, prefix: string, quotes: RegExp | null): string {
+function withoutPrefixes(text: string, prefix: string, quotes: RegExp | null): string {
   if (!text.includes('\n') || (prefix === '' && quotes === null)) return text
   return text.split('\n').map((line, at) => {
     if (at === 0) return line
     if (prefix !== '' && line.startsWith(prefix)) return line.slice(prefix.length)
     return quotes === null ? line : line.replace(quotes, '')
   }).join('\n')
+}
+
+/** The original group with normalized line endings, including any content since edited out. */
+export function authoredGroupSource(source: Uint8Array | null, group: readonly Node[]): string | null {
+  const start = group[0]?.pos?.startOffset
+  const end = group[group.length - 1]?.pos?.endOffset
+  if (source === null || start === undefined || end === undefined || start < 0 || end > source.length || end <= start) {
+    return null
+  }
+  return authoredSlice(source, start, end)
+}
+
+export const MISSING_POSITION = Symbol('missing inline position')
+
+/**
+ * C2-W-088: the content of a leaf block as authored, from the sidecar's source: its inline nodes' byte range, each line
+ * break without the container prefix that follows it and the spaces before it. Null where it cannot be cut out.
+ */
+export function authoredContent(source: Uint8Array | null, leaf: Node): string | null | typeof MISSING_POSITION {
+  const children = leaf.type === 'line' ? stanzaInlines(leaf) : inlineTitleOf(leaf) ?? childNodes(leaf)
+  if (source === null) return null
+  const range = authoredRange(leaf, children)
+  if (range === null || range === MISSING_POSITION) return range
+  const [from, to] = range
+  // C2-B-010: a CR directly before an LF of the source is part of the line ending.
+  const decode = (start: number, end: number): string => authoredSlice(source, start, end)
+  const breaks = lineBreaks(children)
+  // A line break inside a node that holds no break node, as the alternative text of an image, loses the prefix the
+  // break before it shows, or the first one, where its line holds it.
+  let prefix = firstPrefix(breaks, decode)
+  const quotes = quoteMarkers(source, from, to)
+  let text = ''
+  let at = from
+  for (const node of breaks) {
+    if (node.pos === undefined) return MISSING_POSITION
+    if (node.pos.startOffset < at) return null
+    const spelled = decode(node.pos.startOffset, node.pos.endOffset)
+    const end = spelled.indexOf('\n')
+    if (end < 0) {
+      // A terminal hard break must not escape a closing delimiter (C2-W-079).
+      if (node.pos.endOffset !== to) return null
+      text += `${withoutPrefixes(decode(at, node.pos.startOffset), prefix, quotes)}${terminalBreak(leaf, spelled)}`
+      at = to
+      continue
+    }
+    const before = withoutPrefixes(decode(at, node.pos.startOffset), prefix, quotes)
+    // A bare newline can be a hard break too. A backslash in a preceding comment is part of the comment.
+    const marker = spelled.slice(0, end).replace(/[ \t\r]+$/u, '')
+    text += `${marker === '' ? trimEnd(before) : before}${marker}\n`
+    prefix = spelled.slice(end + 1)
+    at = node.pos.endOffset
+  }
+  text += withoutPrefixes(decode(at, to), prefix, quotes)
+  return normalizeAuthoredContent(text, children, leaf, { source, from, to, prefix, quotes })
+}
+
+/** The container prefix the first line break of `breaks` spells behind its line end, or '' where it shows none. */
+function firstPrefix(breaks: readonly Node[], decode: (start: number, end: number) => string): string {
+  const first = breaks[0]?.pos
+  if (first === undefined) return ''
+  const spelled = decode(first.startOffset, first.endOffset)
+  const end = spelled.indexOf('\n')
+  return end < 0 ? '' : spelled.slice(end + 1)
+}
+
+/** The soft and hard breaks below `nodes`, in document order. */
+function lineBreaks(nodes: readonly Node[]): Node[] {
+  const breaks: Node[] = []
+  const pending: Node[] = [...nodes].reverse()
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'soft_break' || node.type === 'hard_break') breaks.push(node)
+    const below = childNodes(node)
+    for (let at = below.length - 1; at >= 0; at--) pending.push(below[at]!)
+  }
+  return breaks
 }

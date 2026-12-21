@@ -123,7 +123,7 @@ export function repairableNodes(w: Writer, group: readonly Node[], first: boolea
   // A later identical atom can shift to the index of a missing one. Compare the complete inline sequence.
   forEachWrittenSlot(group, read.children, (expected, actual) => {
     // Compare the slot as one inline list so C2-A-040 coalesces adjacent text after an edit.
-    if (!writerEqual(w, { type: 'paragraph', children: expected }, { type: 'paragraph', children: actual })) {
+    if (!sameInlines(w, expected, actual)) {
       // A reported loss in another slot may be the only diagnostic for this group.
       lost.add(expected)
     } else if (atoms.size > 0) {
@@ -133,6 +133,19 @@ export function repairableNodes(w: Writer, group: readonly Node[], first: boolea
   return lost
 }
 
+function sameInlines(w: WriterEquality, expected: Inline[], actual: Inline[]): boolean {
+  return writerEqual(w, { type: 'paragraph', children: expected }, { type: 'paragraph', children: actual })
+}
+
+/** Only an unchanged slot can borrow positions from the parse of a possibly stale layout. */
+export function matchingSlotHosts(w: WriterEquality, group: readonly Node[], parsed: readonly Node[]): Map<Node, Node> {
+  const hosts = new Map<Node, Node>()
+  forEachWrittenSlot(group, parsed, (expected, actual, host, read) => {
+    if (sameInlines(w, expected, actual)) hosts.set(host, read)
+  })
+  return hosts
+}
+
 /** A fence parsed without the extension registration still writes the same caption slot (C2-X-082). */
 function sameSlotHost(node: Node, read: Node): boolean {
   return read.type === node.type || (read.type === 'code_block' && captionedFence(node) !== undefined)
@@ -140,7 +153,8 @@ function sameSlotHost(node: Node, read: Node): boolean {
 
 /** A claimed block regenerates its own slots from source. Its caption is still written separately. */
 function forEachWrittenSlot(group: readonly Node[], parsed: readonly Node[],
-  visit: (nodes: Inline[], actual: Inline[]) => void, missing?: (node: Node) => void): void {
+  visit: (nodes: Inline[], actual: Inline[], host: Node, read: Node) => void,
+  missing?: (node: Node) => void): void {
   const pending: [Node, Node | undefined][] = group.map((node, at) => [node, parsed[at]])
   for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
     const [node, read] = pair
@@ -152,8 +166,8 @@ function forEachWrittenSlot(group: readonly Node[], parsed: readonly Node[],
     if (caption !== undefined) pending.push([caption, writtenCaption(read)])
     if (node.type === 'block_extension') continue
     const title = inlineTitleOf(node)
-    if (title !== undefined) visit(title, inlineTitleOf(read) ?? [])
-    if (isInlineParent(node) && isInlineParent(read)) visit(node.children, read.children)
+    if (title !== undefined) visit(title, inlineTitleOf(read) ?? [], node, read)
+    if (isInlineParent(node) && isInlineParent(read)) visit(node.children, read.children, node, read)
     else {
       const actual = childNodes(read)
       childNodes(node).forEach((child, at) => { pending.push([child, actual[at]]) })

@@ -1,5 +1,6 @@
 // C2-W-146 tests the spelling of a group on the same masked source lines as lint.
 import { escaped, pairedMarks, type ScheduledMark } from './pair-marks.ts'
+import { parseChunk } from './write-readback.ts'
 import { sourceLines } from './lint-source.ts'
 import {
   childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, writtenCaption, type DocumentNode, type Node, type TextNode,
@@ -153,9 +154,10 @@ function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque']):
 }
 
 /** Every possible first mark in text, in slot order, even when readback coalesces adjacent nodes. */
-function* textMarks(nodes: readonly Node[], opaque: ExtensionSources['opaque']): Generator<[TextNode, number]> {
+function* textMarks(nodes: readonly Node[], opaque: ExtensionSources['opaque'],
+  marks = REPORTABLE_MARKS): Generator<[TextNode, number]> {
   for (const node of textLeaves(nodes, opaque)) {
-    for (const match of node.value.matchAll(REPORTABLE_MARKS)) yield [node, match.index]
+    for (const match of node.value.matchAll(marks)) yield [node, match.index]
   }
 }
 
@@ -182,14 +184,15 @@ const PROTECTED = -1
 const FRAGMENT = -2
 
 /** Backslashes alter the positions of these marks without changing their order. */
-function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, opaque: ExtensionSources['opaque']): Generator<number> {
+function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, opaque: ExtensionSources['opaque'],
+  marks = REPORTABLE_MARKS): Generator<number> {
   const labels = source.includes('[') ? collapsedReferenceTexts(tree.children) : undefined
   for (const text of textLeaves(tree.children, opaque)) {
     // A continuation row has no contiguous source span. Consume its marks on both
     // sides without assigning an offset belonging to the next positioned cell.
     if (text.pos === undefined || labels?.has(text)) {
       const cursor = { at: 0, brace: false, quote: 0 }
-      for (const mark of text.value.matchAll(REPORTABLE_MARKS)) {
+      for (const mark of text.value.matchAll(marks)) {
         // CC-8324 preserves ordinary pair requests in continued fragments.
         const protectedText = labels?.has(text) || inQuotedBrace(text.value, mark.index, cursor)
         yield protectedText ? PROTECTED : FRAGMENT
@@ -199,8 +202,35 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, o
     const from = chars[text.pos.startOffset]
     const end = chars[text.pos.endOffset]
     if (from === undefined || end === undefined) continue
-    for (const match of source.slice(from, end).matchAll(REPORTABLE_MARKS)) yield from + match.index
+    for (const match of source.slice(from, end).matchAll(marks)) yield from + match.index
   }
+}
+
+/** A restored slot bypasses the text emitter. Place lint escapes in its verified spelling, including any caret requests. */
+export function escapeAuthoredMarks(w: Writer, group: readonly Node[], first: boolean, asked: Asked): boolean {
+  const lead = first ? '' : '\n'
+  const source = lead + w.lines.join('\n') + '\n'
+  const tree = parseChunk(w, source)
+  const extensions = new ExtensionSources()
+  extensions.visit(group, tree.children)
+  const marks = /[<*/_~={:|^]/g
+  const supplied = textMarks(group, extensions.opaque, marks)
+  const requested = new Map([...asked].map(([node, offsets]) => [node, new Set(offsets)]))
+  const { chars } = sourceLines(source)
+  const insertions = new Set<number>()
+  for (const at of writtenMarks(tree, source, chars, extensions.opaque, marks)) {
+    const next = supplied.next()
+    if (next.done) return false
+    const [node, offset] = next.value
+    if (at < 0) continue
+    if (node.value[offset] !== source[at]) return false
+    if (requested.get(node)?.has(offset) && !escaped(source, at)) insertions.add(at)
+  }
+  if (insertions.size === 0) return false
+  // AST slot order need not be byte order, especially for titles and captions.
+  const result = source.replace(marks, (mark: string, at: number) => insertions.has(at) ? '\\' + mark : mark)
+  w.lines = result.slice(lead.length, -1).split('\n')
+  return true
 }
 
 // Independent bare pairs can consume the same closer in successive rounds.
