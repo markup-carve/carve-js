@@ -1,6 +1,7 @@
 // The directive that places endnotes is a top-level block after include expansion.
 // Retain include ownership on both sides of that block for roundtrip templates.
 import type { DocumentNode, Node } from './ast.ts'
+import type { CodeBlockRenderer, RenderOptions } from './options.ts'
 import type { RenderedDocument } from './html.ts'
 import { indentHtml } from './render-diff-layout.ts'
 
@@ -31,4 +32,16 @@ export function placementBlocks(children: Children): Children {
 export function relativeNotes(section?: RenderedDocument['noteSection']): { noteSection: string, noteBody: string } {
   if (!section) return { noteSection: '', noteBody: '' }
   return { noteSection: indentHtml(section.html, -section.level), noteBody: indentHtml(section.body, -section.level) }
+}
+
+// A full view, its restricted deletion and the aligned fragments can all
+// visit the same code block. Escape the cached result only at the deletion.
+export function diffOptions(options?: RenderOptions): RenderOptions | undefined {
+  const render = options?.codeBlockRenderer
+  if (typeof render !== 'function') return options
+  const results = new WeakMap<Parameters<CodeBlockRenderer>[0], ReturnType<CodeBlockRenderer>>()
+  return { ...options, codeBlockRenderer(node, html) {
+    if (!results.has(node)) results.set(node, render(node, html))
+    return results.get(node)
+  } }
 }

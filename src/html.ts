@@ -146,9 +146,27 @@ function pendingNotes(r: Render, children: readonly Node[], start: number): bool
   return false
 }
 
+// If no earlier renderer can request IDs, run all suffix renderers in
+// document order. This includes mixed standard groups and public nextId calls.
+function placementHasClaims(r: Render, directive: DirectiveNode): boolean {
+  const pending: Node[] = [directive]
+  for (const note of r.resolution.notes) {
+    const source = note.definition ?? note.inline
+    if (source) pending.push(source)
+  }
+  const seen = new Set<Node>()
+  for (const node of pending) {
+    if (seen.has(node)) continue
+    seen.add(node)
+    if (node.type === 'inline_extension' || node.type === 'block_extension') return true
+    forEachSlot(node, parts => { for (const child of parts) pending.push(child) }, undefined, r.document.extensions)
+  }
+  return false
+}
+
 function placeNotes(r: Render, node: DirectiveNode, level: number, children: readonly Node[], index: number): void {
-  if (pendingNotes(r, children, index + 1)) r.notePlacement = { node, level, offset: r.out.length }
-  else writePlacement(r, node, level)
+  if (!pendingNotes(r, children, index + 1)) return writePlacement(r, node, level)
+  r.notePlacement = { node, level, offset: r.out.length, lossStart: r.losses.entries.length, deferIds: placementHasClaims(r, node) }
 }
 
 function writePlacement(r: Render, node: DirectiveNode, level: number): void {
@@ -207,18 +225,22 @@ function capturedBlock(r: Render, node: Node, level: number): string {
 // An independent block can wait for the placed notes. Defer the whole writer,
 // so host.nextId returns the actual ID, including any earlier note allocations.
 function writeTopBlock(r: Render, node: Node, level: number): void {
-  if (!r.notePlacement || pendingNotes(r, [node], 0)) return writeBlock(r, node.type, node, level)
+  if (!r.notePlacement?.deferIds || pendingNotes(r, [node], 0)) return writeBlock(r, node.type, node, level)
   const later = r.notePlacement.deferred ??= new DeferredOutput()
   r.out += later.add(() => capturedBlock(r, node, level))
 }
 
 function finishPlacement(r: Render, fragments?: string[]): void {
   if (!r.notePlacement) return
-  const { node, level, offset, positions, deferred } = r.notePlacement
+  const { node, level, offset, positions, deferred, lossStart } = r.notePlacement
+  const entries = r.losses.entries.splice(lossStart)
+  const nodes = r.losses.nodes.splice(lossStart)
   delete r.notePlacement
   const document = r.out
   r.out = ''
   writePlacement(r, node, level)
+  append(r.losses.entries, entries)
+  append(r.losses.nodes, nodes)
   const output = r.out
   const suffix = document.slice(offset)
   r.out = document.slice(0, offset) + output + (deferred?.fill(suffix) ?? suffix)

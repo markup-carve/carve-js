@@ -9,7 +9,7 @@ import { type ExtensionRenderer } from './extensions/types.ts'
 import { align, type Matcher, type Step } from './diff-align.ts'
 import { DIFF_PUNCTUATION_RANGES } from './diff-punctuation.ts'
 import { escapeText } from './html-attributes.ts'
-import { notesDirective, placementBlocks, relativeNotes } from './render-diff-notes.ts'
+import { diffOptions, notesDirective, placementBlocks, relativeNotes } from './render-diff-notes.ts'
 import { readOptions, type RenderOptions } from './options.ts'
 import { indentHtml, inside, replaceItemText, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
@@ -106,7 +106,7 @@ interface DiffView extends ResolvedTree {
 }
 
 function diffNotes(old: DiffView, next: DiffView): string {
-  if (old.noteSection === next.noteSection) return next.noteSection
+  if (sameRendered(old.noteSection, next.noteSection)) return next.noteSection
   return replacedBlock(inert(old.deletedNotes?.().noteSection ?? ''), next.noteSection)
 }
 
@@ -675,6 +675,17 @@ function appendHeadingStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: Reso
   return true
 }
 
+function placementBody(step: Step<Node>, oldHost: Node | undefined, oldDoc: DiffView, nextDoc: DiffView,
+  options: RenderOptions | undefined): string {
+  const after = nextDoc.noteBody
+  if (!oldHost || step.old !== oldHost) return blockMarker('new', after)
+  if (sameRendered(oldDoc.noteBody, after)) return after
+  if (oldHost.type === 'directive' && step.next?.type === 'directive') {
+    return blockSteps(oldHost.children, step.next.children, withoutSections(oldDoc), withoutSections(nextDoc), options)
+  }
+  return replacedBlock(inert(oldDoc.deletedNotes?.().noteBody ?? ''), after)
+}
+
 function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: DiffView, nextDoc: DiffView,
   options: RenderOptions | undefined): string {
   const steps = align(old, next, NODES)
@@ -684,10 +695,7 @@ function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: Diff
   const atNoteHost = (step: Step<Node>): string => {
     const notes = diffNotes(oldDoc, nextDoc)
     if (!nextDoc.noteSection) return [notes, renderBlockStep(step, oldDoc, nextDoc, options)].filter(Boolean).join('\n')
-    const paired = oldHost && step.old === oldHost
-    const before = paired ? oldDoc.noteBody : ''
-    const after = nextDoc.noteBody
-    const body = before === after ? after : replacedBlock(paired ? inert(oldDoc.deletedNotes?.().noteBody ?? '') : '', after)
+    const body = placementBody(step, oldHost, oldDoc, nextDoc, options)
     return [body, notes].filter(Boolean).join('\n')
   }
   const writeStep = (step: Step<Node>): string => {
@@ -743,6 +751,7 @@ function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resol
 
 /** Write the change from two trees as an HTML fragment under ordinary render options. */
 export function renderDiff(before: DocumentNode, after: DocumentNode, options?: RenderOptions): string {
+  options = diffOptions(options)
   const oldResolved = resolveDiffView(before, options)
   const next = resolveDiffView(after, options)
   if (equal(oldResolved.document, next.document)) return render(after, options)

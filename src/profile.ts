@@ -68,7 +68,7 @@ let smartTypography = true
 let chargeXref: XrefCharge | undefined
 
 /** C2-H-201: draws the label of a degraded resolved cross-reference on the render's budget; false writes its key. */
-export type XrefCharge = (node: XrefNode, text: string) => boolean
+export type XrefCharge = (node: XrefNode, text: string) => boolean | string
 
 function profilePlainText(nodes: readonly Inline[]): string {
   return smartTypography ? plainText(nodes) : sourcePlainText(nodes)
@@ -87,7 +87,8 @@ const LEAF_TEXT: NodeHandlers<string> = {
 function resolvedXrefText(node: XrefNode): string {
   if (node.href === undefined || unresolvedFallback(node)) return `</#${node.key}>`
   const text = xrefTexts.get(node) ?? ''
-  return chargeXref === undefined || chargeXref(node, text) ? text : node.key
+  const display = chargeXref?.(node, text) ?? true
+  return typeof display === 'string' ? display : display ? text : node.key
 }
 
 function leafText<T extends keyof NodeOfType>(type: T, node: NodeOfType[T]): string | undefined {

@@ -13,6 +13,8 @@ export interface NotePlacement {
   node: DirectiveNode
   level: number
   offset: number
+  lossStart: number
+  deferIds: boolean
   positions?: [number, number][]
   deferred?: DeferredOutput
 }

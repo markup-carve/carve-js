@@ -88,7 +88,7 @@ function rendererHost(r: Render, blockDepth: number, captioned: boolean): Extens
     captioned,
   }
   if (r.directiveBody) deferIndent(host, r.directiveBody.indent)
-  if (r.notePlacement || r.noteOutput) deferGroupIds(host, (prefix, suffixes) => {
+  if (r.notePlacement?.deferIds || r.noteOutput) deferGroupIds(host, (prefix, suffixes) => {
     const later = r.notePlacement ? r.notePlacement.deferred ??= new DeferredOutput() : r.noteOutput
     if (!later) return host.nextId(prefix, suffixes)
     return prefix + '-' + later.add(() => host.nextId(prefix, suffixes).slice(prefix.length + 1))

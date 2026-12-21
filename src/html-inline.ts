@@ -341,11 +341,12 @@ function displayTexts(r: Render): XrefTexts {
 /** C2-H-165: render plain inline content with the same cross-reference display and budget as a link. */
 export function degradedInlines(r: Render, nodes: readonly Inline[]): string {
   const later = r.notePlacement ? r.notePlacement.deferred ??= new DeferredOutput() : r.noteOutput
-  return later ? later.add(() => degradedText(r, nodes)) : degradedText(r, nodes)
-}
-
-function degradedText(r: Render, nodes: readonly Inline[]): string {
-  const charge = (xref: Node, text: string): boolean => drawDerivedText(r, xref, escapeText(text))
+  // Resolve the spelling while the renderer's fallback is active. Only the
+  // budget decision for an actual cross-reference waits for output order.
+  const charge = (xref: XrefNode, text: string): boolean | string => {
+    const escaped = escapeText(text)
+    return later ? later.add(() => xrefLabel(r, xref, escaped, undefined)) : drawDerivedText(r, xref, escaped)
+  }
   return escapeText(inlinesText(nodes, displayTexts(r), r.settings.smartTypography, charge))
 }
 
