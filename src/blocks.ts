@@ -74,7 +74,6 @@ function resetPlus(state: BlockState): void {
   plus.host = NO_DEPTH
   plus.merge = false
   plus.virtual = false
-  plus.quoteBlankLine = NO_LINE
   if (plus.records.length > 0) plus.records = []
   if (plus.blankLines.length > 0) plus.blankLines = []
 }
@@ -160,10 +159,8 @@ function endsBodyAsComment(state: BlockState, matched: number, end: number): boo
 function blankLine(state: BlockState, matched: number): void {
   const above = state.above
   const containers = state.containers
-  if (matched < containers.depth) {
-    if (containers.kind[matched] === QUOTE) state.plus.quoteBlankLine = state.lineCount - 1
-    closeTo(state, matched)
-  } else closeLeaf(state)
+  if (matched < containers.depth) closeTo(state, matched)
+  else closeLeaf(state)
   above.blankCount++
   above.captionDepth = NO_DEPTH
   above.attributesDepth = NO_DEPTH

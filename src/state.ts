@@ -134,8 +134,6 @@ export interface PlusState {
   origin: number
   /** Physical lines of consumed standalone plus lines, which read as blank (C2-B-245). */
   blankLines: number[]
-  /** The blank line that closed the last quote (C2-W-163: a plus directly after a quote). */
-  quoteBlankLine: number
   records: PlusRecord[]
   reads: BlockReads
 }
@@ -204,7 +202,7 @@ function createState(): BlockState {
     cursor: { pos: 0, column: 0, origin: 0, prefixEnd: 0, prefixColumn: 0 },
     plus: {
       host: NO_DEPTH, opened: false, merge: false, virtual: false, column: 0, origin: 0,
-      blankLines: [], quoteBlankLine: NO_LINE, records: [], reads: NO_READS,
+      blankLines: [], records: [], reads: NO_READS,
     },
   }
 }
