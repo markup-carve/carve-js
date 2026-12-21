@@ -144,7 +144,10 @@ export function cellFragments(source: string, trace: LayoutTrace,
     if (node.type !== 'table_cell' || !spans || spans.length <= 2 || !node.children[0]) continue
     const pieces: string[] = []
     for (let at = 0; at < spans.length; at += 2) {
-      const part = spell ? spell(spans[at]!, spans[at + 1]!) : source.slice(spans[at], spans[at + 1])
+      const start = spans[at]
+      const end = spans[at + 1]
+      if (start === undefined || end === undefined) break
+      const part = spell ? spell(start, end) : source.slice(start, end)
       if (part || at === 0) pieces.push(part)
     }
     fragments.set(node.children[0], pieces.join('\n'))

@@ -213,6 +213,12 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, o
 
 export const RECOVERED_MARKS = /[<>!*/_~={:|^}]/g
 
+interface CellFragment {
+  start: number
+  end: number
+  previous: CellFragment | undefined
+}
+
 /** A join removes the text position. The trace retains each fragment start and the offset just
  * past its joining space. A preceding text piece ends its fragment, a following one starts it. */
 class JoinedMarks {
@@ -229,37 +235,42 @@ class JoinedMarks {
       if (paragraph?.type !== 'cell_paragraph') continue
       for (const child of paragraph.children) {
         const breaks = trace.breaks.get(child)
-        if (child.type === 'text' && breaks) this.collect(child, breaks, spans, starts)
+        if (child.type === 'text' && breaks) this.collect(child, breaks, starts)
       }
     }
   }
 
-  private fragmentStarts(spans: readonly number[]): Map<number, number> {
-    const starts = new Map<number, number>()
+  private fragmentStarts(spans: readonly number[]): Map<number, CellFragment> {
+    const starts = new Map<number, CellFragment>()
+    let previous: CellFragment | undefined
     for (let at = 0; at < spans.length; at += 2) {
-      if (spans[at] !== spans[at + 1]) starts.set(spans[at]!, at)
+      const start = spans[at]
+      const end = spans[at + 1]
+      if (start === undefined || end === undefined || start === end) continue
+      previous = { start, end, previous }
+      starts.set(start, previous)
     }
     return starts
   }
 
-  private collect(text: TextNode, breaks: number[], spans: number[], starts: ReadonlyMap<number, number>): void {
+  private collect(text: TextNode, breaks: readonly number[], starts: ReadonlyMap<number, CellFragment>): void {
     const positions: number[] = []
-    let previous = (starts.get(breaks[1]!) ?? 0) - 2
-    while (previous >= 0 && spans[previous] === spans[previous + 1]) previous -= 2
-    if (previous >= 0) {
-      this.piece(positions, text.value.slice(0, breaks[0]! - 1), spans[previous]!, spans[previous + 1]!, true)
-    }
     for (let i = 0; i < breaks.length; i += 2) {
-      const from = breaks[i + 1]!
-      const at = starts.get(from)
-      if (at === undefined) return
+      const offset = breaks[i]
+      const from = breaks[i + 1]
+      if (offset === undefined || from === undefined) return
+      const fragment = starts.get(from)
+      if (!fragment) return
+      if (i === 0 && fragment.previous) {
+        this.piece(positions, text.value.slice(0, offset - 1), fragment.previous, true)
+      }
       const next = breaks[i + 2]
-      this.piece(positions, text.value.slice(breaks[i], next === undefined ? undefined : next - 1), from, spans[at + 1]!, false)
+      this.piece(positions, text.value.slice(offset, next === undefined ? undefined : next - 1), fragment, false)
     }
     this.positions.set(text, positions)
   }
 
-  private piece(positions: number[], value: string, start: number, end: number, suffix: boolean): void {
+  private piece(positions: number[], value: string, { start, end }: CellFragment, suffix: boolean): void {
     const count = value.match(RECOVERED_MARKS)?.length ?? 0
     if (count === 0) return
     const matches = [...this.source.slice(start, end).matchAll(RECOVERED_MARKS)]
@@ -301,6 +312,8 @@ function scheduledPairs(asked: Asked, source: string): Set<ScheduledMark> | null
   return pairs
 }
 
+type PairWriter = Pick<Writer, 'escapes' | 'wrapPoints'>
+
 class TextRequests {
   depth = 1
   dependent: Asked | null = null
@@ -313,7 +326,7 @@ class TextRequests {
 
   // C2-B-223: a continuation has no contiguous text position. The
   // writer's line breaks still delimit independently scanned fragments.
-  wrappedPairs(w: Writer, group: readonly Node[], limit: number, unpositioned: ReadonlySet<TextNode>): void {
+  wrappedPairs(w: PairWriter, group: readonly Node[], limit: number, unpositioned: ReadonlySet<TextNode>): void {
     if (!w.wrapPoints || !unpositioned.size) return
     const visit = (nodes: readonly Node[]): void => {
       const leaves: TextNode[] = []
@@ -343,7 +356,7 @@ class TextRequests {
     }
   }
 
-  private wrappedRun(w: Writer, leaves: readonly TextNode[], limit: number, left: string, right: string): void {
+  private wrappedRun(w: PairWriter, leaves: readonly TextNode[], limit: number, left: string, right: string): void {
     // Leaf boundaries do not split a pair. Only a recorded line break does.
     const writer = { escapes: w.escapes, wrapPoints: w.wrapPoints, escapeTrace: null }
     const spelling = leaves.map(leaf => textNode(writer, leaf, IN_CELL)).join('')
@@ -491,7 +504,7 @@ function matchUnpositioned(asked: Asked, written: readonly number[], supplied: G
 }
 
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
-export function askForText(w: Writer, source: string, tree: DocumentNode, group: readonly Node[], asked: Asked, limit: number) {
+export function askForText(w: PairWriter, source: string, tree: DocumentNode, group: readonly Node[], asked: Asked, limit: number) {
   const { chars, lines } = sourceLines(source)
   const extensions = new ExtensionSources()
   if (source.includes(':') || source.includes('```')) extensions.visit(group, tree.children)

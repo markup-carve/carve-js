@@ -3,6 +3,7 @@
 import {
   CELL_PIPE, CODE_FENCE_CODE, CODE_FENCE_MARK, CODE_MARK, CODE_MIN, HARD_BREAK_END, HEADER_SUFFIX, SPAN_MARKS, isSpanMark,
 } from './write-tables.ts'
+import { escaped } from './pair-marks.ts'
 import { pushAll } from './arrays.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
 import {
@@ -317,18 +318,60 @@ interface WrittenCell {
   places: Place[]
 }
 
+/** C2-L-013: a cell formed by a continuation has no empty segment on its row's first line. */
+function firstRowEnd(w: Writer, row: TableRowNode): number {
+  if (!w.authoredLeaves.size || !w.authored) return -1
+  const start = w.facts?.get(row)?.startOffset
+  return start === undefined ? -1 : w.authored.indexOf(10, start)
+}
+
+/** C2-L-021: an offset-zero wrap has no joining space or empty span in the fragment trace. */
+function authoredParts(w: Writer, cell: TableCellNode, flags: number, rowEnd: number): string[] {
+  const parts = cellContent(w, cell, flags).split('\n')
+  const block = cell.children[0]
+  if (rowEnd < 0 || !block || !w.authoredLeaves.has(block)) return parts
+  const facts = w.facts?.get(cell)
+  const wraps = facts?.wraps
+  if (facts?.startOffset !== undefined && facts.startOffset < rowEnd &&
+    wraps?.length === parts.length && wraps[0]?.offset === 0) parts.unshift('')
+  return parts
+}
+
+/** C2-W-127: a backslash at the end of a fragment would escape the joining space, losing a hard break. */
+function requiredContinuations(parts: readonly string[]): string[] {
+  const lines: string[] = []
+  let line = ''
+  for (const [at, part] of parts.entries()) {
+    line += part
+    if (at + 1 === parts.length || escaped(part, part.length)) {
+      lines.push(line)
+      line = ''
+    } else line += ' '
+  }
+  return lines
+}
+
 /** C2-W-136: `bare` writes a header cell of a body header row without its mark, which the key makes a header cell. */
-function writtenCell(w: Writer, row: TableRowNode, cell: TableCellNode, flags: number, head: boolean, bare: boolean): WrittenCell {
+function writtenCell(w: Writer, row: TableRowNode, cell: TableCellNode, flags: number, head: boolean, bare: boolean,
+  rowEnd: number): WrittenCell {
   const spanned = cell.span
   const span = spanned === undefined ? undefined : SPAN_MARKS[spanned]
   // C2-W-063, C2-B-174: in the head the mark carries the header mark, so that a row of marks stays a head row.
   if (span !== undefined) return { prefix: head ? HEADER_SUFFIX : '', parts: [span], places: [] }
-  const parts = cellContent(w, cell, flags).split('\n')
+  const parts = authoredParts(w, cell, flags, rowEnd)
   const recorded = fragmentPlaces(w, row, cell, parts.length - 1)
   if (recorded !== null) {
     // C2-W-063, C2-B-184: span marks are read from the row line, so a first line that is only a mark takes the escape.
     if (parts.length > 1 && isSpanMark(parts[0])) parts[0] = `\\${parts[0]}`
     return { prefix: cellPrefix(w, cell, bare), parts, places: recorded }
+  }
+  return unrecordedCell(w, cell, parts, bare)
+}
+
+function unrecordedCell(w: Writer, cell: TableCellNode, parts: string[], bare: boolean): WrittenCell {
+  if (w.facts === null && parts.length > 1 && cell.children[0] && w.authoredLeaves.has(cell.children[0])) {
+    const lines = requiredContinuations(parts)
+    return { prefix: cellPrefix(w, cell, bare), parts: lines, places: lines.slice(1).map((_, i) => ({ line: i + 1, col: 0 })) }
   }
   // C2-L-035: without a record that fits, the row is one line. C2-L-021: a fragment that starts an empty cell came
   // without a joining space, so it is joined without one.
@@ -361,9 +404,10 @@ function rowLines(w: Pick<Writer, 'facts'>, row: TableRowNode, cells: readonly W
 function writtenRow(w: Writer, row: TableRowNode, flags: number, head: boolean, bare = false): WrittenRow {
   // The direct experiment always protects title backticks before writing the first cell.
   if (w.directSpelling) flags |= TICKED_CELL
-  let lines = rowLines(w, row, row.children.map((cell) => writtenCell(w, row, cell, flags, head, bare)))
+  const rowEnd = firstRowEnd(w, row)
+  let lines = rowLines(w, row, row.children.map((cell) => writtenCell(w, row, cell, flags, head, bare, rowEnd)))
   if (!w.directSpelling && splitsOtherwise(lines)) {
-    lines = rowLines(w, row, row.children.map((cell) => writtenCell(w, row, cell, flags | TICKED_CELL, head, bare)))
+    lines = rowLines(w, row, row.children.map((cell) => writtenCell(w, row, cell, flags | TICKED_CELL, head, bare, rowEnd)))
   }
   return { lines, attribute: braceBlock(row) }
 }

@@ -171,12 +171,12 @@ class RecoveredSpelling {
   constructor(w: Writer, group: readonly Node[], first: boolean) {
     this.group = group
     this.source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
-    this.trace = w.wrapPoints?.size ? createLayoutTrace() : null
+    this.trace = /(?:^|\n)[ \t>]*\+/.test(this.source) ? createLayoutTrace() : null
     this.tree = this.trace ? parseRecovery(w, this.source, this.trace) : parseChunk(w, this.source)
     this.chars = sourceLines(this.source).chars
   }
 
-  requests(w: Writer): Asked {
+  placedEscapes(w: Writer): Writer['escapes'] {
     const actual = new Map(w.escapes)
     const placed = new Map<TextNode, number[]>()
     for (const [node, offset, at] of recoveredMarks(this.group, this.tree, this.source, this.chars, this.trace)) {
@@ -190,7 +190,7 @@ class RecoveredSpelling {
     for (const [node, offsets] of placed) {
       actual.set(node, offsets)
     }
-    return pairEscapes(this.group, actual)
+    return actual
   }
 
   /** A wrapped block keeps its cross-line emphasis decisions (C2-W-088, CC-2323). Direct text
@@ -198,7 +198,7 @@ class RecoveredSpelling {
   private directRequests(w: Writer, asked: Asked): Map<TextNode, Set<number>> {
     const requested = new Map<TextNode, Set<number>>()
     for (const [leaf, content] of w.authoredLeaves) {
-      const wrapped = content.includes('\n')
+      const wrapped = leaf.type !== 'cell_paragraph' && content.includes('\n')
       for (const node of inlineTitleOf(leaf) ?? childNodes(leaf)) {
         if (node.type !== 'text') continue
         const offsets = asked.get(node)
@@ -242,8 +242,9 @@ class RecoveredSpelling {
   }
 }
 
-export function writtenPairRequests(w: Writer, group: readonly Node[], first: boolean): Asked {
-  return w.trialSpellings === null ? pairEscapes(group, w.escapes) : new RecoveredSpelling(w, group, first).requests(w)
+export function writtenPairRequests(w: Writer, group: readonly Node[], first: boolean) {
+  const escapes = w.trialSpellings === null ? w.escapes : new RecoveredSpelling(w, group, first).placedEscapes(w)
+  return { asked: pairEscapes(group, escapes), escapes }
 }
 
 /** Only a whole-group fallback has no leaf choices from which to regenerate its verified source. */

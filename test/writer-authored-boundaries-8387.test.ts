@@ -272,3 +272,23 @@ it.each(['x\r \n', '::: |\nx\r \ny\n:::\n'])('skips position recovery for a prov
   expect(w.parses).toBe(0)
   expect(w.losses.entries.map(entry => entry.code)).toEqual(['field-unspellable'])
 })
+
+it.each([
+  ['| |\n+ \\----> |\n+ text |\n', '| |\n+ \\----> |\n+ text |\n'],
+  ['| \\----> |\n+ _x\\_ |\n', '| \\----> |\n+ _x\\_ |\n'],
+])('retains the first wrap and the actual escape choices of %j', (source, expected) => {
+  expect(format(source)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+})
+
+it.each([
+  ['|\\---->|\n+ *{.c} |\n', '| \\----> \\*{.c} |\n'],
+  ['| \\---->\\ |\n+ ~~t~~ |\n', '| \\---->\\ |\n+ \\~\\~t~~ |\n'],
+  ['| \\---->\\ |\n+ abcdefg |\n| ~~xyz~~ |\n', '| \\---->\\   |\n+ abcdefg   |\n| \\~\\~xyz~~ |\n'],
+])('uses the normalized rows of %j for lint and alignment', (source, expected) => {
+  const options = { normalize: true, alignTables: true }
+  expect(format(source, options)).toBe(expected)
+  expect(format(expected, options)).toBe(expected)
+  expect(format(expected, { alignTables: true })).toBe(expected)
+  expect(treesEqual(parse(source), parse(expected))).toBe(true)
+})

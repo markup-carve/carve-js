@@ -772,12 +772,12 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
   round: number, limit: number) {
   if (exhausted(w)) return null
   const { pairs, caret, text, exposed } = checks
-  const asked = pairs ? writtenPairRequests(w, group, first) : new Map<TextNode, number[]>()
+  const { asked, escapes } = pairs ? writtenPairRequests(w, group, first) : { asked: new Map<TextNode, number[]>(), escapes: w.escapes }
   if (caret) addMissingCaretEscapes(w, group, asked)
   // Most ordinary pairs settle in one round. Batch the remaining requests
   // when they share a closer, even if the spelling has no text warning.
   const schedule = text || checks.continued || (round > 0 && (exposed || (pairs && asked.size > 0)))
-  const batch = schedule ? askForWrittenText(w, group, first, asked, limit) : { asked, depth: 1, dependent: null }
+  const batch = schedule ? askForWrittenText(w, group, first, asked, limit, escapes) : { asked, depth: 1, dependent: null }
   return asked.size === 0 ? null : batch
 }
 
@@ -791,8 +791,9 @@ function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], firs
   return readsBack(w, group, first)
 }
 
-function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked, limit: number) {
+function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked, limit: number,
+  escapes: Writer['escapes']) {
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
   const tree = w.parsed !== null && roundSources.get(w.parsed) === source ? w.parsed : parseChunk(w, source)
-  return askForText(w, source, tree, group, asked, limit)
+  return askForText({ escapes, wrapPoints: w.wrapPoints }, source, tree, group, asked, limit)
 }
