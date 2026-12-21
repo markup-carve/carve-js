@@ -4,9 +4,11 @@ import {
   ESCAPED_DASH, ESCAPE_MARK, MARK, OPEN_BRACE, QUOTE_CODE, isBareMark,
 } from './write-tables.ts'
 import {
-  captionOf, childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode, writtenCaption,
+  captionOf, childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, type Node, type ParagraphNode,
+  type TextNode, writtenCaption, writtenInlines,
 } from './ast.ts'
 import { normalizeAuthoredContent } from './write-authored-content.ts'
+import { stanzaInlines } from './write-blocks.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { exhausted } from './write-check.ts'
 import { caretLineEscapes } from './write-carets.ts'
@@ -428,9 +430,6 @@ function authoredReadsBack(w: Writer, group: readonly Node[], first: boolean, le
   return false
 }
 
-// C2-W-088: the leaf blocks whose authored source can stand in for their spelling, including table cell content.
-const AUTHORED_LEAVES: ReadonlySet<string> = new Set(['paragraph', 'heading', 'definition_term', 'cell_paragraph'])
-
 /** The leaf blocks of `group` in document order that hold a node of `lost` or stand below one; every one for null. */
 function affectedLeaves(group: readonly Node[], lost: ReadonlySet<Node | null> | null): Node[] {
   const found: Node[] = []
@@ -441,8 +440,11 @@ function affectedLeaves(group: readonly Node[], lost: ReadonlySet<Node | null> |
     // Visit the caption after the body, even when the host itself is a leaf (an image paragraph).
     const caption = writtenCaption(node)
     if (caption !== undefined) pending.push([caption, inside])
-    if (AUTHORED_LEAVES.has(node.type)) {
-      if (inside || holdsLoss(lost!, node)) found.push(node)
+    // A title precedes the body and can be restored independently of its blocks.
+    const title = inlineTitleOf(node)
+    if (title !== undefined && (inside || holdsLoss(lost!, title))) found.push(node)
+    if (isInlineParent(node)) {
+      if (inside || holdsLoss(lost!, node.children)) found.push(node)
       continue
     }
     const children = childNodes(node)
@@ -451,12 +453,12 @@ function affectedLeaves(group: readonly Node[], lost: ReadonlySet<Node | null> |
   return found
 }
 
-/** Whether one of the nodes `lost` is `block` or a node below it. */
-function holdsLoss(lost: ReadonlySet<Node | null>, block: Node): boolean {
-  const pending: Node[] = [block]
+/** Whether a written inline or one of its descendants failed to read back. */
+function holdsLoss(lost: ReadonlySet<Node | null>, nodes: readonly Node[]): boolean {
+  const pending = [...nodes]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (lost.has(node)) return true
-    for (const child of childNodes(node)) pending.push(child)
+    for (const child of writtenInlines(node)) pending.push(child)
   }
   return false
 }
@@ -466,7 +468,7 @@ function holdsLoss(lost: ReadonlySet<Node | null>, block: Node): boolean {
  * break without the container prefix that follows it and the spaces before it. Null where it cannot be cut out.
  */
 function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null {
-  const children = childNodes(leaf)
+  const children = leaf.type === 'line' ? stanzaInlines(leaf) : inlineTitleOf(leaf) ?? childNodes(leaf)
   const range = byteRange(children)
   const source = w.authored
   if (source === null || range === null) return null

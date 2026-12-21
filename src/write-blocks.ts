@@ -18,7 +18,7 @@ import {
   type Inline,
   isInlineParent,
   type LeafExtensionNode,
-  type LineBlockNode, type LinkReferenceDefinitionNode, type ListItemNode, type ListNode, type Node, type NodeOfType,
+  type LineBlockNode, type LineNode, type LinkReferenceDefinitionNode, type ListItemNode, type ListNode, type Node, type NodeOfType,
   type ParagraphNode,
   type SnippetDefinitionNode,
   type SnippetUseNode,
@@ -186,6 +186,8 @@ function snippetDefinition(w: Writer, node: SnippetDefinitionNode, prefix: strin
   if (spaced !== null) lose(w, node, null)
   const children = spaced ?? node.children
   w.lead = (w.lead ?? prefix) + marker
+  const authored = w.authoredLeaves.get(node)
+  if (authored !== undefined) return emitLines(w, prefix, '', authored)
   escapeBacktickKind(w, children)
   emitLines(w, prefix, '', planLeaf(w, children, flags, writeContent(w, children, flags), AS_CONTENT, AFTER_MARK))
 }
@@ -196,6 +198,8 @@ function snippetUse(w: PlanWriter, node: SnippetUseNode, prefix: string): void {
 }
 
 function leafExtension(w: Writer, node: LeafExtensionNode, prefix: string, flags: number): void {
+  const authored = w.authoredLeaves.get(node)
+  if (authored !== undefined) return emit(w, prefix, `::${node.name}[${authored}]${braceBlock(node)}`)
   escapeLabelBackticks(w, node.children)
   if (!w.directSpelling) escapeUnpairedBrackets(w, node.children, flags)
   let label = writeInlines(w, node.children, flags)
@@ -446,6 +450,8 @@ function blockQuote(w: Writer, node: BlockQuoteNode, prefix: string, flags: numb
 
 function titleTail(w: Writer, node: DivNode | AdmonitionNode | DirectiveNode, flags: number): string {
   const inlines = node.title
+  const authored = w.authoredLeaves.get(node)
+  if (authored !== undefined) return openerTail(w, node, authored, authored)
   // C2-B-119: the quoted title is one line of inline content behind the opener.
   if (inlines !== undefined) escapeBacktickKind(w, inlines)
   const title = inlines === undefined ? null : planLeaf(w, inlines, flags, writeInlines(w, inlines, flags), AS_INLINES, IN_TITLE)
@@ -540,12 +546,10 @@ function lineBlock(w: Writer, node: LineBlockNode, prefix: string, flags: number
         comment(w, closerFreeComment(w, line), prefix)
         continue
       }
-      // C2-B-024: every lazy `%%` line below a stanza line ends that line, so the whole trailing run is lazy.
-      let end = line.children.length
-      while (end > 1 && isLineComment(line.children[end - 1])) end--
-      const children = end === line.children.length ? line.children : line.children.slice(0, end)
-      emitLines(w, prefix, '', lineContent(w, children, flags | BARE_BREAKS))
-      for (const lazy of line.children.slice(end)) lazyComment(w, lazy as CommentNode, prefix)
+      const children = stanzaInlines(line)
+      const content = w.authoredLeaves.get(line) ?? lineContent(w, children, flags | BARE_BREAKS)
+      emitLines(w, prefix, '', content)
+      for (const lazy of line.children.slice(children.length)) lazyComment(w, lazy as CommentNode, prefix)
     }
   })
 }
@@ -561,6 +565,13 @@ function closerFreeComment(w: RepairWriter, node: CommentNode): CommentNode {
   if (kept.length === lines.length) return node
   lose(w, node, 'value')
   return { ...node, value: kept.join('\n') }
+}
+
+/** C2-B-024: the trailing lazy comments are written separately from the stanza line. */
+export function stanzaInlines(line: LineNode): readonly Inline[] {
+  let end = line.children.length
+  while (end > 1 && isLineComment(line.children[end - 1])) end--
+  return end === line.children.length ? line.children : line.children.slice(0, end)
 }
 
 function isLineComment(node: Node | undefined): boolean {
