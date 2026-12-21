@@ -31,7 +31,7 @@ export interface ModelLine {
   leaf_first: boolean
   attached_here: boolean
   closes_container: boolean
-  readonly ancestors: string[]
+  readonly ancestors: Node['type'][]
   readonly ancestor_ids: string[]
   readonly shape: string
   readonly quote_prefix: boolean
@@ -80,7 +80,7 @@ export interface ModelBlock {
   readonly source_format: string | undefined
   readonly group: string | undefined
   readonly row_index: number | undefined
-  readonly ancestors: string[]
+  readonly ancestors: Node['type'][]
   readonly ancestor_ids: string[]
   readonly identity: string
   readonly layout: NodeLayout | undefined
@@ -213,7 +213,7 @@ class LineRecord {
   readonly leaf_start: number
   /** The number of quotes that hold the line's leaf. */
   readonly quote_depth: number
-  private ancestorsCache: string[] | undefined = undefined
+  private ancestorsCache: Node['type'][] | undefined = undefined
   private idsCache: string[] | undefined = undefined
   private colonCache: ColonContainer[] | undefined = undefined
   private shapeCache: string | undefined = undefined
@@ -252,7 +252,7 @@ class LineRecord {
     this.tables = tables
   }
 
-  get ancestors(): string[] { return (this.ancestorsCache ??= ancestorTypes(this.path, this.context.nodeTypes as Map<string, string>)) }
+  get ancestors(): Node['type'][] { return (this.ancestorsCache ??= ancestorTypes(this.path, this.context.nodeTypes)) }
   /** The identities of the blocks of `ancestors`, item by item. */
   get ancestor_ids(): string[] { return (this.idsCache ??= this.path === '' ? [] : ancestorPaths(this.path)) }
   get open_colon(): ColonContainer[] { return (this.colonCache ??= openColon(this, this.context)) }
@@ -485,7 +485,7 @@ function panelView(node: Node): Node {
 }
 
 class BlockRecord {
-  private ancestorsCache: string[] | undefined = undefined
+  private ancestorsCache: Node['type'][] | undefined = undefined
   private ancestorIdsCache: string[] | undefined = undefined
   private quotes: number | undefined = undefined
   private columnCache: number | undefined = undefined
@@ -525,7 +525,7 @@ class BlockRecord {
   }
 
   get attributed(): boolean { return this.node.attrs !== undefined }
-  get ancestors(): string[] { return (this.ancestorsCache ??= ancestorTypes(this.path, this.context.nodeTypes as Map<string, string>)) }
+  get ancestors(): Node['type'][] { return (this.ancestorsCache ??= ancestorTypes(this.path, this.context.nodeTypes)) }
   get ancestor_ids(): string[] { return (this.ancestorIdsCache ??= ancestorPaths(this.path)) }
   /** The identity of the block, as ancestor_ids gives the identities of the blocks that hold it. */
   get identity(): string { return this.path }

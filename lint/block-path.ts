@@ -1,3 +1,5 @@
+import type { Node } from '../src/ast.ts'
+
 /** A block can be held by the children, a named slot or the fallback of its parent. */
 export function blockParentOffset(path: string): number {
   const child = path.lastIndexOf('/children/')
@@ -21,8 +23,8 @@ export function ancestorPaths(path: string): string[] {
   return out
 }
 
-export function ancestorTypes(path: string, types: ReadonlyMap<string, string>): string[] {
-  const out: string[] = []
+export function ancestorTypes(path: string, types: ReadonlyMap<string, Node['type']>): Node['type'][] {
+  const out: Node['type'][] = []
   for (let split = blockParentOffset(path); split >= 0; split = blockParentOffset(path)) {
     path = path.slice(0, split)
     const type = types.get(path)

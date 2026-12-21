@@ -8,6 +8,7 @@ import {
   type ExtensionWriter, isDroppedAttribute, keyValue, loss,
   prefixAttribute, type Render, urlListValue,
 } from './html-attributes.ts'
+import { rendererContent } from './resolve-extension.ts'
 import { pushReversed } from './arrays.ts'
 import { URL_LIST_ATTRIBUTES } from './render-tables.ts'
 
@@ -283,10 +284,11 @@ export function* resumeContent(r: Render, root: ContentWriter<ContentResult>): E
 }
 
 function* writeContent(r: Render, item: ContentOutput): ContentWriter<string> {
-  if (item.block) return yield { blocks: item.nodes, depth: item.depth ?? 0 }
+  const nodes = rendererContent(item.nodes)
+  if (item.block) return yield { blocks: nodes, depth: item.depth ?? 0 }
   const bidi = r.bidi
   r.bidi = true
-  try { return yield { content: item.nodes.filter(isInline) } }
+  try { return yield { content: nodes.filter(isInline) } }
   finally { r.bidi = bidi }
 }
 

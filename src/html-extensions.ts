@@ -14,7 +14,7 @@ import { admitsSvgDataSource, checkOutput, serializeOutput } from './html-extens
 import { captionLine, line, NO_CLASSES, tag, writeBlocks, writeBody } from './html-block-core.ts'
 import { captioned, LINE_KEYS, splitAttrs, withAttrs } from './html-figures.ts'
 import { attributesAct } from './include.ts'
-import { unresolveFallback } from './resolve-extension.ts'
+import { rendererView, unresolveFallback } from './resolve-extension.ts'
 
 /** C2-X-082: the keys of a captioned fence that its renderer reads (C2-X-059), which stay with its output. */
 const RENDERER_KEYS: ReadonlySet<string> = new Set([...LINE_KEYS, 'alt', 'inline'])
@@ -198,7 +198,7 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
   const before = checkpoint(r)
   const leave = enterRenderer(r, node, level, claimed !== undefined)
   try {
-    const output = channel(node, rendererHost(r, level, claimed !== undefined))
+    const output = channel(rendererView(node), rendererHost(r, level, claimed !== undefined))
     checkOutput(output, renderer.trustedRaw === true)
     return yield* serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: admitsSvgDataSource(renderer) })
   } catch (error) {

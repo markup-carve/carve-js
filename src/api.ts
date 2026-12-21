@@ -14,7 +14,7 @@ import { addFinding, type Diagnostic, type Findings, locateFindings } from './di
 import {
   expandSnippets, markDefinitions, holdsSnippetNode, holdsSnippetUse, refuseTransformSnippets,
 } from './snippet-expand.ts'
-import { carrySnippetBudget, carrySnippetMarks, DEEP_VIEWS } from './snippet-marks.ts'
+import { carrySnippetBudget, carrySnippetMarks, copyForExpansion, DEEP_VIEWS } from './snippet-marks.ts'
 import { CarveError } from './error.ts'
 import { type DocumentTransform, type NamedDocumentTransform } from './extensions/types.ts'
 export type { DocumentTransform, NamedDocumentTransform } from './extensions/types.ts'
@@ -467,7 +467,7 @@ function expandStage(input: string | Uint8Array | DocumentNode, parsed: ParsedTr
     return { parsed, findings }
   }
   if (!hasExpandableUse(parsed)) return { parsed, findings }
-  const own = isCallerTree(input) ? { ...parsed, document: cloneTree(parsed.document) } : parsed
+  const own = isCallerTree(input) ? { ...parsed, document: copyForExpansion(parsed.document) } : parsed
   const touched = expandSnippets(own.document, findings, expansionSettings(settings, parsed.source, origins),
     parsed.document)
   const leaves = own.facts?.resolvableLeaves as Set<Node> | undefined

@@ -1,4 +1,6 @@
-import { clearInactiveReferences, detachFallbacks, isolateFallbacks, saveFallback } from './resolve-extension.ts'
+import {
+  clearInactiveReferences, detachFallbacks, includeParents, type IncludePlace, isolateFallbacks, rendersSlots, saveFallback,
+} from './resolve-extension.ts'
 // Resolution (C2-A-103 to C2-A-117, C2-A-133 to C2-A-135): references against definitions and
 // headings, footnote numbers, heading ids, caption numbers, cross-references and column alignment.
 // The results are written into the tree beside the authored constructs; what a renderer needs
@@ -6,7 +8,7 @@ import { clearInactiveReferences, detachFallbacks, isolateFallbacks, saveFallbac
 import { pushReversed } from './arrays.ts'
 import { snippetRegistry } from './snippet-expand.ts'
 import type { DiagnosticCode } from './diagnostic-codes.ts'
-import { COPY_SCOPE } from './snippet-marks.ts'
+import { COPY_SCOPE, includeOrigin } from './snippet-marks.ts'
 import {
   type AbbreviationDefNode, type AbbreviationNode, type AdmonitionNode, type BlockExtensionNode,
   type BlockQuoteNode, type CaptionNode, type CodeBlockNode,
@@ -125,7 +127,7 @@ export interface Walk {
   scopes: Map<Node, Scope>
   document: DocumentNode
   /** The include around each include, found once a snippet copy needs the scope of a file not yet visited. */
-  includeParents: Map<IncludeNode, IncludeNode | null> | null
+  includeParents: Map<Node, IncludePlace> | null
   headings: HeadingNode[]
   references: Reference[]
   privateRefs?: Reference[]
@@ -157,7 +159,6 @@ export interface Walk {
   extensionDepth: number
 }
 
-/** C2-W-113: a duplicate is a finding of the parse channel, reported on the later node. */
 /** C2-H-087, C2-H-088: the note of a reference takes the next number at its first reference. */
 function useNote(walk: Walk, node: FootnoteRefNode | InlineFootnoteNode, definition: FootnoteNode | null): void {
   const resolution = walk.resolution
@@ -254,10 +255,10 @@ function visitReference(node: Reference, walk: Walk): void {
 /** C2-N-053: the scope of an included file, with its own definitions; the first of a key wins within the file (C2-N-060). */
 function fileScope(walk: Walk, node: IncludeNode, outer: Scope, reportDuplicates = true): Scope {
   // A snippet copy that stands before the include asks for its scope first (C2-N-092).
-  const known = walk.scopes.get(sourceNode(node))
+  const known = walk.scopes.get(includeOrigin(node))
   if (known !== undefined) return known
   const scope: Scope = { outer, definitions: new Map(), footnotes: new Map(), abbreviations: new Map() }
-  if (reportDuplicates) walk.scopes.set(sourceNode(node), scope)
+  if (reportDuplicates) walk.scopes.set(includeOrigin(node), scope)
   for (const child of node.children ?? []) {
     if (child.type === 'abbreviation_def') {
       define(walk, scope.abbreviations, child, 'duplicate-abbreviation-definition', ABBREVIATION_DUPLICATE, reportDuplicates)
@@ -361,9 +362,7 @@ const ALL_ADMITTED: Admitted = { block: true, inline: true }
 function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Walk): void {
   const fence = captionedFence(node)
   const panel = walk.parent?.type === 'figure_group'
-  const renderer = walk.renderers[node.name]
-  const admitted = node.type === 'block_extension' ? walk.admitted.block : walk.admitted.inline
-  const rendered = walk.rendered || (renderer !== undefined && renderer.version === node.version && admitted)
+  const rendered = rendersSlots(node, walk, walk.rendered)
   const outer = walk.rendered
   walk.extensionDepth++
   forEachSlot(node, (nodes, step) => {
@@ -509,27 +508,11 @@ function scopeForCopy(walk: Walk, origin: IncludeNode | null, current: Scope, re
 
 /** The scope of the file `include` reads, inside the scopes of the includes around it, before the walk reaches them. */
 function copyScope(walk: Walk, include: IncludeNode, top: Scope, reportDuplicates = true): Scope {
-  const known = walk.scopes.get(sourceNode(include))
+  const known = walk.scopes.get(includeOrigin(include))
   if (known !== undefined) return known
-  const parent = (walk.includeParents ??= includeParents(walk.document)).get(include) ?? null
-  return fileScope(walk, include, parent === null ? top : copyScope(walk, parent, top, reportDuplicates), reportDuplicates)
-}
-
-function includeParents(document: DocumentNode): Map<IncludeNode, IncludeNode | null> {
-  const parents = new Map<IncludeNode, IncludeNode | null>()
-  const pending: [Node, IncludeNode | null][] = [[document, null]]
-  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
-    const [node, around] = entry
-    let inner = around
-    if (node.type === 'include') {
-      parents.set(node, around)
-      const origin = sourceNode(node)
-      if (origin.type === 'include') parents.set(origin, around)
-      inner = node
-    }
-    forEachSlot(node, (nodes) => { for (const child of nodes) pending.push([child, inner]) }, undefined, document.extensions)
-  }
-  return parents
+  const places = walk.includeParents ??= includeParents(walk)
+  const { node, parent } = places.get(includeOrigin(include)) ?? { node: include, parent: null }
+  return fileScope(walk, node, parent === null ? top : copyScope(walk, parent, top, reportDuplicates), reportDuplicates)
 }
 
 function visitNode(walk: Walk, node: Node, parent: Node | null): void {

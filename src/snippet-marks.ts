@@ -1,5 +1,5 @@
 // What the snippet pass leaves beside the render view for resolution and the renderer (C2-N-092, C2-N-094, C2-H-215).
-import { type DocumentNode, type IncludeNode, forEachSlot, type Node, sourceNode } from './ast.ts'
+import { type DocumentNode, type IncludeNode, cloneTree, forEachSlot, type Node, sourceNode } from './ast.ts'
 
 /** C2-H-215: what the carriers of one expanded use say. */
 export interface SnippetCarrier {
@@ -36,8 +36,22 @@ export const DEEP_VIEWS = new WeakSet<DocumentNode>()
 export const SNIPPET_BUDGETS = new WeakMap<DocumentNode, SnippetBudget>()
 
 
+// A staged expansion or transform copies the same include separately in each extension slot.
+const INCLUDE_ORIGINS = new WeakMap<Node, Node>()
+
+export function includeOrigin(node: IncludeNode): Node {
+  return INCLUDE_ORIGINS.get(node) ?? sourceNode(node)
+}
+
+export function copyForExpansion(document: DocumentNode): DocumentNode {
+  const copy = cloneTree(document)
+  if (document.extensions !== undefined) carryNodeMarks(document, copy)
+  return copy
+}
+
 function carryNode(from: Node, to: Node, includes: Map<Node, Node>): void {
   if (from.type === 'include') {
+    INCLUDE_ORIGINS.set(to, includeOrigin(from))
     includes.set(from, to)
     includes.set(sourceNode(from), to)
   }
