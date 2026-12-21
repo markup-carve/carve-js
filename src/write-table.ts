@@ -375,7 +375,10 @@ function authoredParts(w: Writer, cell: TableCellNode, flags: number, split: boo
   const block = cell.children[0]
   if (!split || !block || !w.authoredLeaves.has(block)) return parts
   const wraps = w.facts?.get(cell)?.wraps
-  if (wraps?.length === parts.length && contentOrder(wraps)[0]?.offset === 0) parts.unshift('')
+  if (wraps?.length === parts.length && contentOrder(wraps)[0]?.offset === 0) {
+    parts.unshift('')
+    w.trialSpellings?.set(block, parts.join('\n'))
+  }
   return parts
 }
 

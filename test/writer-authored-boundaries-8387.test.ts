@@ -778,3 +778,17 @@ it('takes a joining space from the preceding text node at a split-node wrap', ()
     source: '| a |\n+ b c \\----> |\n', diagnostics: [],
   })
 })
+
+it.each([
+  ['| \\*a |\n+ \\*a* |\n', '| \\*a \\*a* |\n'],
+  ['| *a |\n+ \\*a* |\n', '| \\*a \\*a* |\n'],
+  ['| \\/a |\n+ \\/a/ |\n', '| \\/a \\/a/ |\n'],
+  ['| |\n+ \\  |\n', '| \\  |\n'],
+])('keeps normalized rows stable beside a required continuation for %j', (row, joined) => {
+  const required = '| %% a |\n+ b |\n'
+  const expected = required + joined
+  expect(formatWithDiagnostics(required + row, { normalize: true })).toMatchObject({ source: expected, diagnostics: [] })
+  expect(format(expected)).toBe(expected)
+  expect(format(expected, { normalize: true })).toBe(expected)
+  expect(treesEqual(parse(required + row), parse(expected))).toBe(true)
+})

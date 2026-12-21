@@ -24,6 +24,7 @@ export class RecoveredRows {
   private readonly points: Writer['wrapPoints']
   private readonly starts: Writer['wrapStarts']
   private readonly escapes: Writer['escapes']
+  private readonly startsBelow = new Set<Node>()
   private readonly selected = new Map<Node, WriterFacts>()
   private readonly wrapPoints = new Map<TextNode, number[]>()
   private readonly wrapStarts = new Set<Node>()
@@ -33,6 +34,9 @@ export class RecoveredRows {
     this.points = w.wrapPoints
     this.starts = w.wrapStarts
     this.escapes = w.escapes
+    for (const [leaf, spelling] of w.trialSpellings ?? []) {
+      if (leaf.type === 'cell_paragraph' && spelling.startsWith('\n')) this.startsBelow.add(leaf)
+    }
   }
 
   select(w: Writer, nodes: readonly Node[], matching: ReadonlyMap<Node, Node>): boolean {
@@ -51,7 +55,7 @@ export class RecoveredRows {
       this.facts.has(cell) && cell.children.some(leaf => !matching.has(leaf)))))
     if (!required.size) return
     for (const [at, row] of rows.entries()) {
-      if (!required.has(row) && !this.firstFragment(w, row)) continue
+      if (!required.has(row) && !this.firstFragment(row)) continue
       for (const cell of row.children) this.keepCell(w, cell, rows, at)
     }
   }
@@ -64,14 +68,10 @@ export class RecoveredRows {
     this.keepSpelling(w, cell)
   }
 
-  /** C2-L-020: a first fragment in an empty cell records a start, without a joining space. */
-  private firstFragment(w: Writer, row: TableRowNode): boolean {
-    const split = hasSplitCells(w, row, this.facts)
-    return row.children.some(cell => {
-      // A contiguous authored cell already emitted on the main line has no continuation left to keep.
-      if (!split && cell.children.some(leaf => w.authoredLeaves.has(leaf))) return false
-      return this.facts.get(cell)?.wraps?.some(wrap => wrap.offset === 0 && wrap.path.endsWith('/children/0'))
-    })
+  /** C2-L-020: only keep a start wrap if the selected spelling still starts below
+   * the main line. A lone hard break, for example, has already moved onto that line. */
+  private firstFragment(row: TableRowNode): boolean {
+    return row.children.some(cell => cell.children.some(leaf => this.startsBelow.has(leaf)))
   }
 
   private destination(row: TableRowNode | undefined): void {

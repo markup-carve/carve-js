@@ -12,7 +12,7 @@ import { copySlotTree } from './write-slot-copy.ts'
 import { sameSlotHost, SourceSiblings } from './write-source-siblings.ts'
 import { RecoveredRows } from './write-recovered-rows.ts'
 import { RecoveredTables } from './write-table.ts'
-import { addAsked, readLayout } from './write-layout-sidecar.ts'
+import { addAsked, addEscapes, readLayout } from './write-layout-sidecar.ts'
 import { buildLayout, createLayoutTrace } from './layout.ts'
 import { parseRecovery } from './write-readback.ts'
 import { authoredContent, authoredGroupSource, authoredSlot, cellFragments } from './write-authored-content.ts'
@@ -21,7 +21,8 @@ import { type Asked, pairEscapes } from './write-pairs.ts'
 import { QUALIFIED_SEPARATOR } from './write-tables.ts'
 import { withSpelledValues } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
-import { chargeReadback, parseChunk, readbackParse } from './write-check.ts'
+import { IN_CELL } from './write-inline.ts'
+import { chargeReadback, compareInlines, createCheck, parseChunk, readbackParse } from './write-check.ts'
 import { counterReadsBack } from './write-counter-model.ts'
 import { sourceCoreEquivalent, withCoreSources } from './write-extension-source.ts'
 import { loseAtomAttributes, NO_HOSTS } from './write-inline-pairing.ts'
@@ -238,9 +239,23 @@ export function finishRecoveredRows(w: Writer, group: DocumentNode['children'], 
 function partialJoin(w: Writer, group: readonly Node[], first: boolean, rows: RecoveredRows,
   joined: Writer['escapes']): boolean {
   const source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
-  const matching = matchingSlotHosts(w, group, parseChunk(w, source).children)
-  // Lint the joined siblings in their new context, without provisional escapes from their separate lines.
+  const parsed = parseChunk(w, source)
+  let matching = matchingSlotHosts(w, group, parsed.children)
+  // Joining a fragment can expose an opener even after another delimiter in that cell
+  // has been escaped. Check that join in its own context before retaining the whole row.
   w.escapes = new Map(joined)
+  const check = createCheck(w, true)
+  check.flags = IN_CELL
+  check.source = source
+  forEachWrittenSlot(group, parsed.children, (expected, actual, host) => {
+    if (host.type === 'cell_paragraph' && !matching.has(host) && !w.authoredLeaves.has(host)) {
+      compareInlines(check, expected, actual, host)
+    }
+  })
+  if (check.escapes.length) {
+    addEscapes(w, check.escapes)
+    matching = writtenSlots(w, group, first)
+  }
   return rows.select(w, groupNodes(group), matching) && writeRecorded(w, group, first)
 }
 
