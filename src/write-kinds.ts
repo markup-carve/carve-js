@@ -481,7 +481,7 @@ export function escapePartnerClosers(check: Check, group: readonly Node[]): void
       for (const child of writtenNodes(node)) pending.push(child)
       continue
     }
-    for (const [text, at, partner] of contentClosers(childNodes(node), () => true, pending)) {
+    for (const [text, at, partner] of contentClosers(node, () => true, pending)) {
       if (partner !== null && isEscaped(check, partner[0], partner[1])) escapeAt(check, text, at)
     }
   }

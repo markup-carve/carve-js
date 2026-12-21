@@ -58,8 +58,8 @@ class AttributeCursor {
 }
 
 /** C2-I-035: only an intact attribute can shield bracket syntax. Preserve offsets for repair requests. */
-export function maskQuotedBrackets(value: string, depth?: number): string {
-  if (!value.includes('{') || (!value.includes('[') && !value.includes(']'))) return value
+export function maskQuotedBrackets(value: string, depth?: number, original = value): string {
+  if (!value.includes('{') || (!original.includes('[') && !original.includes(']'))) return value
   const memo = emptyMemo()
   let result: string[] | undefined
   const cursor = new AttributeCursor(depth)
@@ -67,7 +67,7 @@ export function maskQuotedBrackets(value: string, depth?: number): string {
     const end = readAttributeBlock(value, at, value.length, memo, null)
     if (end < 0) continue
     for (let i = at + 1; i < end; i++) {
-      if (value[i] === '[' || value[i] === ']') {
+      if (original[i] === '[' || original[i] === ']') {
         result ??= value.split('')
         result[i] = ' '
       }

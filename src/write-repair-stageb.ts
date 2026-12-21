@@ -8,6 +8,7 @@ import { escaped as isEscapedAt } from './pair-marks.ts'
 import { isBoundarySpace } from './unicode.ts'
 import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
+import { protectedPartners } from './write-bracket-run.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
 import { dashRepairs, repairedBracketBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
@@ -247,6 +248,7 @@ function repairFallbackPartners(w: Writer, group: readonly Node[], reported: rea
   const partners = createCheck(w)
   escapePartnerClosers(partners, group)
   addEscapes(w, partners.escapes)
+  if (partners.escapes.length) dropEscapes(w, protectedPartners(group, w.escapes))
 }
 
 /** Keep only reported openers when the complete candidate did not read back. */

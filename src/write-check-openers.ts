@@ -215,34 +215,34 @@ export function escapeInContent(c: Check, e: Node): boolean {
   if (mark === undefined || !('children' in e)) return false
   if (mark === BRACKET_CLOSE && (escapeLoneClosers(c, e) || (!readsBracketConstruct(c, e) && escapeUnclosedBrackets(c, e)))) return true
   if (mark !== BRACKET_CLOSE) return escapeCloser(c, e.children, 0, 0, mark)
-  return escapeVisibleBracket(c, e.children)
+  return escapeVisibleBracket(c, e)
 }
 
-function escapeVisibleBracket(c: Check, nodes: readonly Node[]): boolean {
+function escapeVisibleBracket(c: Check, owner: Node): boolean {
   const open: [TextNode, number][] = []
   const inner: Node[] = []
   const bare = (node: TextNode, at: number): boolean => !isEscaped(c, node, at)
-  for (const [node, at] of contentClosers(nodes, bare, inner, open)) if (escapeCloserOf(c, [node, at])) return true
+  for (const [node, at] of contentClosers(owner, bare, inner, open)) if (escapeCloserOf(c, [node, at])) return true
   if (open.some(([node, at]) => escapeAt(c, node, at))) return true
-  return inner.some(child => escapeVisibleBracket(c, childNodes(child)))
+  return inner.some(child => escapeVisibleBracket(c, child))
 }
 
 export function escapeLoneClosers(c: Check, e: Node): boolean {
   let asked = false
-  for (const [text, at, partner] of contentClosers(childNodes(e), (node, offset) => !isEscaped(c, node, offset), null)) {
+  for (const [text, at, partner] of contentClosers(e, (node, offset) => !isEscaped(c, node, offset), null)) {
     if (partner === null) asked = escapeAt(c, text, at) || asked
   }
   return asked
 }
 
 /**
- * The bare `]` in `nodes`, the content of a bracketed node, each with the bare `[` of that content it closes, or
+ * The bare `]` in the content of `owner`, a bracketed node, each with the bare `[` of that content it closes, or
  * null. A bracketed node inside has its own content: it is skipped, or pushed to `inner` where that is given.
  */
-export function contentClosers(nodes: readonly Node[], bare: (node: TextNode, at: number) => boolean,
+export function contentClosers(owner: Node, bare: (node: TextNode, at: number) => boolean,
   inner: Node[] | null, open: [TextNode, number][] = []): Closer[] {
-  const run = new BracketRun(bare, open)
-  const pending = [...run.sequence(pairChildren(nodes))].reverse()
+  const run = new BracketRun(bare, open, owner.type === 'inline_footnote')
+  const pending = [...run.sequence(pairChildren(childNodes(owner)))].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (node.type === 'text') run.add(node)
     else {
@@ -277,7 +277,7 @@ export function escapeOwnerMark(c: Check, e: Node): boolean {
     return true
   }
   if (mark !== BRACKET_CLOSE) return escapeCloser(c, e.children, 0, 0, mark)
-  return escapeVisibleBracket(c, e.children)
+  return escapeVisibleBracket(c, e)
 }
 
 /**
@@ -292,7 +292,7 @@ export function escapeOwnerBrackets(c: Check, es: readonly Node[], i: number): b
   const below = new Set(textsBelow(e, writtenInlines))
   const open: [TextNode, number][] = []
   let asked = false
-  for (const [text, at, partner] of contentClosers(childNodes(owner), (node, offset) => !isEscaped(c, node, offset), null, open)) {
+  for (const [text, at, partner] of contentClosers(owner, (node, offset) => !isEscaped(c, node, offset), null, open)) {
     if (partner === null && below.has(text)) asked = escapeBracket(c, text, at) || asked
   }
   for (const [text, at] of asked ? [] : open) if (below.has(text)) asked = escapeBracket(c, text, at) || asked
@@ -683,11 +683,10 @@ export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: rea
 function scanNoteSequence(w: TextNoteWriter | undefined, nodes: readonly Node[], scan: TextNoteScan, found: [TextNode, number][] | null,
   pair: (node: Node) => boolean): void {
   const children = pairChildren(nodes)
-  const values = noteFragments(children, w?.escapes)
   scan.caret = false
   scan.label = null
-  for (const child of children) {
-    if (child.type === 'text') scanTextNote(child, scan, values.get(child) ?? child.value)
+  for (const [child, value] of noteFragments(children, scan, w?.escapes)) {
+    if (child.type === 'text') scanTextNote(child, scan, value)
     else scanTextNoteChild(w, child, scan, found, pair)
   }
   scan.caret = false
@@ -707,6 +706,7 @@ function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: Tex
     scan.nested = true
     scanNoteSequence(w, childNodes(child), scan, found, pair)
     scan.nested = nested
+    if (scan.blanks >= scan.depth) scan.depth = 0
     return
   } else if (transparentNoteToken(child)) {
     scan.caret = false

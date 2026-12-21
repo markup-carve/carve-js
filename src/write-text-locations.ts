@@ -4,6 +4,7 @@ import { childNodes, inlineTitleOf, writtenCaption, type Node, type TextNode } f
 import type { Check } from './write-check-state.ts'
 import { IN_CELL } from './write-inline-flags.ts'
 import { escapeOffsets } from './write-inline-text.ts'
+import { MARK } from './write-tables.ts'
 import { quotedEscape } from './write-attributes.ts'
 
 export class TextContexts {
@@ -85,8 +86,8 @@ function escapedValue(value: string, escapes: readonly number[]): string {
 function metadataRange(node: Node): [number, number] | undefined {
   if (!node.pos) return
   if (node.type === 'image') return [node.pos.startOffset, node.pos.endOffset]
-  if (node.type !== 'link' && node.type !== 'span') return
-  const end = node.children.at(-1)?.pos?.endOffset ?? node.pos.startOffset + 1
+  if (node.type !== 'link' && node.type !== 'span' && !Object.hasOwn(MARK, node.type)) return
+  const end = childNodes(node).at(-1)?.pos?.endOffset ?? node.pos.startOffset + 1
   if (end < node.pos.endOffset) return [end, node.pos.endOffset]
 }
 
