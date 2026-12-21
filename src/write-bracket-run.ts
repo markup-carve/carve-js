@@ -83,10 +83,12 @@ export function noteFragments(nodes: readonly Node[], escapes?: ReadonlyMap<Text
   return values
 }
 
+const NOTE_SYNTAX = new Set([NOTE_PREFIX, BRACKET_OPEN, '{', '"', "'"])
+
 function noteFragment(node: TextNode, offsets?: readonly number[]): string {
   if (!offsets?.length) return node.value
   const value = node.value.split('')
-  for (const at of offsets) if (/[[^{'"]/.test(value[at]!)) value[at] = ' '
+  for (const at of offsets) if (NOTE_SYNTAX.has(node.value.charAt(at))) value[at] = ' '
   return value.join('')
 }
 
@@ -114,7 +116,7 @@ export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string):
   }
   scan.caret = value.endsWith(NOTE_PREFIX)
   for (; at < value.length; at++) {
-    trackLabel(scan, value[at]!)
+    trackLabel(scan, value.charAt(at))
     if ((scan.depth === 0 || scan.closers.length > 0) && value.startsWith(NOTE_OPEN, at)) {
       scan.depth = 1
       at++
