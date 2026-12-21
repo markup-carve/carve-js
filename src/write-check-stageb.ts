@@ -27,6 +27,15 @@ import {
   escapeTextNote, hasOtherForm, joinedValue, lastText, leadingTexts,
 } from './write-check-openers.ts'
 
+/** A fallback can detach an attribute and expose another unpaired closer. */
+export function repairLoneClosers(c: Check, roots: readonly Node[]): void {
+  const pending = [...roots]
+  for (const node of pending) {
+    if (BRACKETED.has(node.type)) escapeLoneClosers(c, node)
+    for (const child of childNodes(node)) pending.push(child)
+  }
+}
+
 /** Apply table case five where a reported construct or a prior repair exposes bracket content. */
 export function repairBracketContent(c: Check, roots: readonly Node[]): void {
   if (!REPAIR_CASES.some((row) => row.name === 'closer_or_bracket_in_node')) return

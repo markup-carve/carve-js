@@ -138,7 +138,7 @@ function inertRanges(nodes: readonly Node[], settled: boolean): [number, number]
   return ranges
 }
 
-function inertAt(inert: readonly [number, number][], byte: number): boolean {
+function inertAt(inert: readonly [number, number][], byte: number, end: number): boolean {
   let low = 0
   let high = inert.length
   while (low < high) {
@@ -146,7 +146,9 @@ function inertAt(inert: readonly [number, number][], byte: number): boolean {
     if (inert[middle]![0] <= byte) low = middle + 1
     else high = middle
   }
-  return low > 0 && byte < inert[low - 1]![1]
+  const range = inert[low - 1]
+  // A leaf that supplied both delimiters of the token owns that occurrence.
+  return range !== undefined && byte < range[1] && (byte !== range[0] || end < range[1])
 }
 
 class TextPlaces {
@@ -171,7 +173,7 @@ class TextPlaces {
     const first = source.indexOf(value, cursor)
     if (next === -1) return first
     for (let start = first; start >= 0; start = source.indexOf(value, start + 1)) {
-      if (!inertAt(inert, bytes[start]!)) {
+      if (!inertAt(inert, bytes[start]!, bytes[start + value.length]!)) {
         if (start > first) visible.set(value, start)
         return start
       }

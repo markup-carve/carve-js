@@ -10,7 +10,7 @@ import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { protectedPartners } from './write-bracket-run.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
-import { dashRepairs, repairedBracketBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
+import { dashRepairs, repairedBracketBelow, repairExposedOwnerClosers, repairLoneClosers } from './write-check-stageb.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { createCheck } from './write-check-state.ts'
@@ -249,6 +249,9 @@ function repairFallbackPartners(w: Writer, group: readonly Node[], reported: rea
   escapePartnerClosers(partners, group)
   addEscapes(w, partners.escapes)
   if (partners.escapes.length) dropEscapes(w, protectedPartners(group, w.escapes))
+  const exposed = createCheck(w)
+  repairLoneClosers(exposed, group)
+  addEscapes(w, exposed.escapes)
 }
 
 /** Keep only reported openers when the complete candidate did not read back. */

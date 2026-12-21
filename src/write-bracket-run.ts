@@ -69,7 +69,10 @@ export class BracketRun {
     const value = maskQuotedBrackets(raw, this.open.length)
     if (this.pairBlanks || !value.includes('[^')) return value
     const original = this.parts.map(node => node.value).join('')
-    const prior = original === raw ? value : maskQuotedBrackets(original, this.open.length)
+    // A host repair detaches the attribute. Its quoted backslashes now
+    // represent literal text and its bracket partners have to be recomputed.
+    if (/[\]}]\{[^{}]*\\[\[\]]/.test(original)) return raw
+    const prior = maskQuotedBrackets(original)
     let cursor = 0
     const labels = raw.replace(/\[\^(?=[ \t\n]*\])/g, (label: string, start: number) => {
       let exposed = false
@@ -94,7 +97,7 @@ export class BracketRun {
 
 /** Preserve text offsets when an intact attribute crosses a text boundary. */
 export function* noteFragments(nodes: readonly Node[], scan: TextNoteScan, escapes?: ReadonlyMap<TextNode, readonly number[]>):
-Generator<[Node, string]> {
+Generator<[Node, string], void, void> {
   for (let at = 0; at < nodes.length;) {
     const node = nodes[at++]
     if (node === undefined) break
@@ -203,8 +206,15 @@ function noteFragment(node: TextNode, offsets?: readonly number[], closers = fal
 // An ordinary label may escape its caret. A collapsed label with the same
 // key cannot, so let it use the note context instead (C2-W-075).
 export function reserveCaret(scan: TextNoteScan, child: Node, bare?: Set<Node>): void {
-  if (child.type === 'link' && (child.refForm === 'collapsed' || child.refForm === 'shortcut') && child.key === '^') {
-    if (scan.bare) bare?.delete(scan.bare)
+  if (!scan.bare || !bare) return
+  const pending = [child]
+  for (const node of pending) {
+    if (node.type === 'link' && (node.refForm === 'collapsed' || node.refForm === 'shortcut') && node.key?.startsWith('^')) {
+      bare.delete(scan.bare)
+      delete scan.bare
+      return
+    }
+    pushAll(pending, childNodes(node))
   }
 }
 

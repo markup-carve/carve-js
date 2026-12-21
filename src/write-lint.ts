@@ -438,7 +438,7 @@ function matchUnpositioned(asked: Asked, written: readonly number[], supplied: G
 
 /** A flattened leaf can supply delimiters that later become markup. Match only its surviving positions. */
 function* settledMarks(w: Writer, source: string, written: readonly number[], group: readonly Node[],
-  opaque: ExtensionSources['opaque'], tree: DocumentNode): Generator<[TextNode, number, number]> {
+  opaque: ExtensionSources['opaque'], tree: DocumentNode): Generator<[TextNode, number, number], void, void> {
   const contexts = new TextContexts()
   const leaves = textLeaves(group, opaque, w.plainTitles, contexts)
   const positions = new Set(written)
@@ -457,7 +457,7 @@ function* settledMarks(w: Writer, source: string, written: readonly number[], gr
 }
 
 function* lintMarks(w: Writer, source: string, written: readonly number[], group: readonly Node[],
-  opaque: ExtensionSources['opaque'], settled?: DocumentNode): Generator<[TextNode, number, number]> {
+  opaque: ExtensionSources['opaque'], settled?: DocumentNode): Generator<[TextNode, number, number], void, void> {
   if (settled !== undefined) {
     yield* settledMarks(w, source, written, group, opaque, settled)
     return
