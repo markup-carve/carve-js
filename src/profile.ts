@@ -1,7 +1,7 @@
 // The profiles of C2-H-129 and C2-H-163: a node outside the profile is written in its degraded form
 // (C2-H-165). The profile is a render option and changes no tree (C2-H-121): the render applies it to the
 // resolved tree, writes it, and puts every list back, so resolution has seen the whole tree.
-import { profileOrigin, renderDestination } from './resolve-extension.ts'
+import { profileOrigin, renderDestination, unresolvedFallback } from './resolve-extension.ts'
 import { pushReversed } from './arrays.ts'
 import {
   type Block, type BlockQuoteNode, type CaptionNode, captionOf, DEFINITION_TYPES, type DocumentNode, type ExtensionDeclaration,
@@ -84,7 +84,7 @@ const LEAF_TEXT: NodeHandlers<string> = {
 }
 
 function resolvedXrefText(node: XrefNode): string {
-  if (node.href === undefined) return `</#${node.key}>`
+  if (node.href === undefined || unresolvedFallback(node)) return `</#${node.key}>`
   const text = xrefTexts.get(node) ?? ''
   return chargeXref === undefined || chargeXref(node, text) ? text : node.key
 }

@@ -139,15 +139,24 @@ export function unresolveFallback(node: Extension): () => void {
   }
 }
 
+// A transform may retain the same fallback between parses. Keep only a
+// document token so that an extension cache cannot keep the parse alive.
+const OWNERS = new WeakMap<DocumentNode, object>()
+const REFERENCE_OWNER = new WeakMap<Reference, object>()
+
 /** Two different claims can reuse the same reference. Find every shared destination after expansion. */
 export function isolateFallbacks(document: DocumentNode): void {
   if (document.extensions === undefined) return
   const order: Node[] = [document]
+  const owner = OWNERS.get(document) ?? {}
+  OWNERS.set(document, owner)
   const seen = new Set<Node>()
   const paths = new Set<Node>()
   for (const node of order) {
     if ((node.type === 'link' || node.type === 'image') && node.key !== undefined) {
-      if (seen.has(node)) paths.add(node)
+      const prior = REFERENCE_OWNER.get(node)
+      if (seen.has(node) || (prior && prior !== owner)) paths.add(node)
+      else REFERENCE_OWNER.set(node, owner)
       seen.add(node)
     }
     forEachSlot(node, children => pushAll(order, children))
@@ -210,7 +219,10 @@ function pairCopies(root: Extension): void {
         if (source === node) continue
         if (node.type === 'block_extension' || node.type === 'inline_extension') claims.push(node)
         else forEachSlot(node, parts => pushAll(order, parts))
-        if (node.type === 'link' || node.type === 'image') continue
+        if (node.type === 'link' || node.type === 'image') {
+          PROFILE_ORIGIN.set(node, profileOrigin(source))
+          continue
+        }
         if (step === 'fallback') fallback.push(node)
         else active.add(source, node)
       }

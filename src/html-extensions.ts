@@ -1,6 +1,6 @@
 // Extension blocks (C2-X-004, C2-X-035, C2-X-082), the host a renderer is called with, and the ids it generates (C2-X-044).
 import {
-  type Block, type BlockExtensionNode, captionedFence, type CaptionedFence, type DocumentNode, type Inline,
+  type Block, type BlockExtensionNode, captionedFence, type CaptionedFence, type DocumentNode, forEachSlot, type Inline,
   type InlineExtensionNode, type Node,
 } from './ast.ts'
 import { plainText } from './ast-text.ts'
@@ -131,6 +131,7 @@ interface RenderCheckpoint {
   idCount: number
   lossCount: number
   nodeCount: number
+  discardedCount: number
   noteCount: number
   linkDepth: number
   linkSnippet: number | undefined
@@ -143,6 +144,7 @@ interface RenderCheckpoint {
 
 function checkpoint(r: Render): RenderCheckpoint {
   return { out: r.out, count: r.count, bidi: r.bidi, extensionIds: r.extensionIds, derived: { ...r.derived },
+    discardedCount: r.discardedNoteRefs?.length ?? 0,
     noteCount: r.noteBodies?.length ?? 0, idCount: r.usedIds.log.length,
     lossCount: r.losses.entries.length, nodeCount: r.losses.nodes.length,
     linkDepth: r.linkDepth, linkSnippet: r.linkSnippet, linkNotes: r.linkNotes.slice(), abbrDepth: r.abbrDepth,
@@ -161,6 +163,7 @@ function restore(r: Render, before: RenderCheckpoint): void {
   r.linkDepth = before.linkDepth
   r.linkSnippet = before.linkSnippet
   r.linkNotes = before.linkNotes
+  if (r.discardedNoteRefs) r.discardedNoteRefs.length = before.discardedCount
   if (r.noteBodies) r.noteBodies.length = before.noteCount
   r.abbrDepth = before.abbrDepth
   r.backlinkHost = before.backlinkHost
@@ -188,6 +191,20 @@ function enterRenderer(r: Render, node: Node, level: number, captioned: boolean)
   }
 }
 
+// C2-X-050: the failed renderer discarded the references resolution
+// visited in its slots. Keep independent references to the same definition.
+function discardNoteRefs(r: Render, root: BlockExtensionNode | InlineExtensionNode): void {
+  if (!r.resolution.notes.length) return
+  const pending: Node[] = [root]
+  for (const node of pending) {
+    const id = r.resolution.refIds.get(rendererOrigin(node))
+    if (id !== undefined) (r.discardedNoteRefs ??= []).push(id)
+    forEachSlot(node, (children, step) => {
+      if (step !== 'fallback') for (const child of children) pending.push(child)
+    })
+  }
+}
+
 /**
  * The output of the renderer of `node` for the mode of the render, or null where none matches its name and version or
  * the renderer fails; a failure undoes what the call wrote and is reported as a loss on `claimed` or `node`.
@@ -210,6 +227,7 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
     // C2-X-050: resolution visited the slots, so the fallback is written unresolved.
     const message = `the extension ${node.name} renderer failed: ${detail}; its fallback is written unresolved`
     loss(r, claimed ?? node, 'extension-renderer-failed', message)
+    discardNoteRefs(r, node)
     r.failedExtension = claimed ?? node
     return null
   } finally {

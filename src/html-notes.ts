@@ -79,11 +79,24 @@ function writeNote(r: Render, note: Note, level: number, blocks: Block[]): void 
   line(r, level, '</li>')
 }
 
+function liveNotes(r: Render): readonly Note[] {
+  if (!r.discardedNoteRefs?.length) return r.resolution.notes
+  const discarded = new Set(r.discardedNoteRefs)
+  const notes: Note[] = []
+  for (const note of r.resolution.notes) {
+    const refIds = note.refIds.filter(id => !discarded.has(id))
+    if (refIds.length) notes.push({ ...note, refIds })
+  }
+  return notes
+}
+
 /**
  * C2-H-089: the footnotes in one section, in number order. C2-H-158: the title and the label of
  * the directive that places it are its first children, and a title names it.
  */
 export function writeNotes(r: Render, level: number, directive: DirectiveNode | null): void {
+  const notes = liveNotes(r)
+  if (notes.length === 0) return
   const id = directive === null ? undefined : r.resolution.labelIds.get(directive)
   const label = r.settings.labels['endnotes'] ?? ''
   const name = id === undefined ? `aria-label="${escapeAttribute(label)}"` : `aria-labelledby="${attr(r, 'aria-labelledby', id)}"`
@@ -92,7 +105,7 @@ export function writeNotes(r: Render, level: number, directive: DirectiveNode | 
   line(r, level + 1, '<hr>')
   line(r, level + 1, '<ol>')
   const bodies = new ReturnedBodies()
-  for (const note of r.resolution.notes) writeNote(r, note, level + 2, bodies.blocks(r, note))
+  for (const note of notes) writeNote(r, note, level + 2, bodies.blocks(r, note))
   line(r, level + 1, '</ol>')
   line(r, level, '</section>')
 }

@@ -52,6 +52,7 @@ export interface Render {
   /** C2-H-088: note marks awaiting the close of the enclosing link. */
   linkNotes: string[]
   /** Returned note bodies in output order, rolled back if a renderer fails. */
+  discardedNoteRefs?: string[]
   noteBodies?: (InlineFootnoteNode | FootnoteNode)[]
   abbrDepth: number
   /** The paragraph that takes the backlinks of the note that is written, and their text (C2-H-091). */
