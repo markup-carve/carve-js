@@ -10,6 +10,12 @@ import { quotedEscape } from './write-attributes.ts'
 export class TextContexts {
   readonly cells = new Set<TextNode>()
   readonly titles = new Set<TextNode>()
+  readonly adjacent = new Set<TextNode>()
+
+  offsets(check: Check, node: TextNode, inCell: boolean): readonly number[] {
+    if (this.titles.has(node)) return titleOffsets(check, node)
+    return escapeOffsets(check.w, node, inCell || this.cells.has(node) ? IN_CELL : 0)
+  }
 }
 
 function titleOffsets(check: Check, node: TextNode): number[] {
@@ -57,10 +63,10 @@ export function locateTexts(check: Check, group: readonly Node[], source: string
       pushReversed(pending, writtenNodes(node).map(child => ({ node: child, inCell: entry.inCell || node.type === 'table_cell' })))
       continue
     }
-    const escapes = contexts?.titles.has(node) ? titleOffsets(check, node) :
-      escapeOffsets(check.w, node, entry.inCell || contexts?.cells.has(node) ? IN_CELL : 0)
+    const escapes = contexts?.offsets(check, node, entry.inCell) ?? escapeOffsets(check.w, node, entry.inCell ? IN_CELL : 0)
     const written = escapedValue(node.value, escapes)
-    let start = nextTextPlace(source, written, cursor, bytes, inert)
+    const contiguous = contexts?.adjacent.has(node) && source.startsWith(written, cursor)
+    let start = contiguous ? cursor : nextTextPlace(source, written, cursor, bytes, inert)
     let length = written.length
     if (start < 0) { start = nextTextPlace(source, node.value, cursor, bytes, inert); length = node.value.length }
     if (start < 0) continue

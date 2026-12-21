@@ -2,7 +2,7 @@
 import { escaped, pairedMarks, type ScheduledMark } from './pair-marks.ts'
 import { sourceLines } from './lint-source.ts'
 import {
-  childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, writtenCaption, type DocumentNode, type Node, type TextNode,
+  childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, SOURCE_ORDER, writtenCaption, type DocumentNode, type Node, type TextNode,
 } from './ast.ts'
 import { BarePairRounds } from './write-bare-pair-rounds.ts'
 import { IN_CELL } from './write-inline-flags.ts'
@@ -159,11 +159,14 @@ function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque'], 
     else forEachSlot(node, (children, step) => {
       if (step === 'longDescription') return
       const title = step === 'title' && node.type === 'code_block' ? titles?.get(node) : undefined
+      let adjacent = false
       for (const child of title ?? children) {
+        if (adjacent && child.type === 'text') contexts?.adjacent.add(child)
+        adjacent = child.type === 'text'
         if (step === 'title' && node.type === 'code_block' && child.type === 'text') contexts?.titles.add(child)
         collect(child)
       }
-    })
+    }, SOURCE_ORDER)
     cell = parentCell
   }
   nodes.forEach(collect)

@@ -20,10 +20,11 @@ export class BracketRun {
   private readonly closers: Closer[] = []
   private readonly parts: TextNode[] = []
   private readonly attached = new Set<TextNode>()
-  private readonly inNote: boolean
+  private readonly pairBlanks: boolean
 
-  constructor(bare: (node: TextNode, at: number) => boolean, open: [TextNode, number][], inNote: boolean) {
-    this.inNote = inNote
+  constructor(bare: (node: TextNode, at: number) => boolean, open: [TextNode, number][], owner: Node) {
+    this.pairBlanks = owner.type === 'inline_footnote' ||
+      (owner.type === 'link' && (owner.refForm === 'collapsed' || owner.refForm === 'shortcut'))
     this.bare = bare
     this.open = open
   }
@@ -47,7 +48,7 @@ export class BracketRun {
     if (this.parts.length === 0) return this.closers
     const raw = this.parts.map(node => this.fragment(node)).join('')
     // A blank reference cannot open a pair, but its closer can end the surrounding label.
-    const labels = this.inNote ? raw : raw.replace(/\[\^(?=[ \t\n]*\])/g, '!^')
+    const labels = this.pairBlanks ? raw : raw.replace(/\[\^(?=[ \t\n]*\])/g, '!^')
     const value = maskQuotedBrackets(labels, this.open.length)
     let offset = 0
     for (const node of this.parts) {
@@ -182,8 +183,7 @@ function noteFragment(node: TextNode, offsets?: readonly number[], closers = fal
 }
 
 export interface TextNoteScan {
-  nested: boolean
-  label: 'open' | 'caret' | null
+  label: 'open' | 'caret' | 'key' | null
   blanks: number
   depth: number
   closers: [TextNode, number][]
@@ -224,7 +224,8 @@ export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string):
 function trackLabel(scan: TextNoteScan, ch: string): void {
   if (ch === BRACKET_OPEN) scan.label = 'open'
   else if (scan.label === 'open' && ch === NOTE_PREFIX) scan.label = 'caret'
-  else if (scan.label !== 'caret' || !/[ \t\n\]]/.test(ch)) scan.label = null
+  else if (scan.label === 'caret' && !/[ \t\n\]]/.test(ch)) scan.label = 'key'
+  else if (scan.label === 'open' || (scan.label === 'key' && ch === BRACKET_CLOSE)) scan.label = null
 }
 
 function closeNested(scan: TextNoteScan): void {
