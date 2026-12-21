@@ -65,7 +65,7 @@ export class WriterFindings {
     this.writable = writable
   }
 
-  collect(tree: DocumentNode, pairs: ReadonlySet<ScheduledMark> | null): ReadonlyMap<number, number> {
+  collect(tree: DocumentNode, pairs: ReadonlySet<ScheduledMark> | null) {
     this.visit(tree, false, 0)
     for (const [index, raw] of this.lines.entries()) {
       const line = maskLine(raw, this.leafMask)
@@ -76,11 +76,11 @@ export class WriterFindings {
       if (leaf.type === 'paragraph' || leaf.type === 'heading' || TABLE.has(leaf.type)) this.collectTags(line)
     }
     for (const run of this.runs) this.inlineMarks(run)
-    this.scheduleRounds(pairs)
-    return this.starts
+    const batch = this.scheduleRounds(pairs)
+    return { starts: this.starts, batch }
   }
 
-  private scheduleRounds(pairs: ReadonlySet<ScheduledMark> | null): void {
+  private scheduleRounds(pairs: ReadonlySet<ScheduledMark> | null): boolean {
     // Batch only complete rounds. An unscheduled request could change
     // readback in a later round with a tag or emphasis opener.
     const batch = pairs !== null && this.starts.size === 0
@@ -91,6 +91,7 @@ export class WriterFindings {
     if (this.openers.size > 0) this.unclosed()
     if (batch) this.exposedBraces()
     else this.keepFirstRound()
+    return batch
   }
 
   private schedulePairs(pairs: ReadonlySet<ScheduledMark>): void {

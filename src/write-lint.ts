@@ -233,36 +233,55 @@ class TextRequests {
   wrappedPairs(w: Writer, group: readonly Node[], limit: number): void {
     if (!w.wrapPoints) return
     const visit = (nodes: readonly Node[]): void => {
-      for (const [i, node] of nodes.entries()) {
+      for (let i = 0; i < nodes.length;) {
+        const node = nodes[i]!
         if (node.type !== 'text') {
           forEachSlot(node, visit)
+          i++
           continue
         }
-        if (!w.wrapPoints?.has(node) || !PAIR_RUN.test(node.value)) continue
-        const left = nodes[i - 1]
-        const right = nodes[i + 1]
-        this.wrappedNode(w, node, limit, left ? pairBoundary(left)[1] : '', right ? pairBoundary(right)[0] : '')
+        const start = i
+        const leaves: TextNode[] = []
+        while (i < nodes.length) {
+          const leaf = nodes[i]!
+          if (leaf.type !== 'text') break
+          leaves.push(leaf)
+          i++
+        }
+        if (!leaves.some(leaf => w.wrapPoints?.has(leaf))) continue
+        const left = nodes[start - 1]
+        const right = nodes[i]
+        this.wrappedRun(w, leaves, limit, left ? pairBoundary(left)[1] : '', right ? pairBoundary(right)[0] : '')
       }
     }
     visit(group)
   }
 
-  private wrappedNode(w: Writer, node: TextNode, limit: number, left: string, right: string): void {
-    const offsets = this.asked.get(node) ?? []
-    const keep = offsets.filter(at => !'_=~*'.includes(node.value[at]!))
-    if (keep.length) this.asked.set(node, keep)
-    else this.asked.delete(node)
-    const spelling = textNode({ escapes: w.escapes, wrapPoints: w.wrapPoints, escapeTrace: null }, node, IN_CELL)
-    const marks = node.value.matchAll(/[_=~*]/g)
+  private *pairMarks(leaves: readonly TextNode[]): Generator<[TextNode, number]> {
+    for (const leaf of leaves) {
+      for (const mark of leaf.value.matchAll(/[_=~*]/g)) yield [leaf, mark.index]
+    }
+  }
+
+  private wrappedRun(w: Writer, leaves: readonly TextNode[], limit: number, left: string, right: string): void {
+    // Leaf boundaries do not split a pair. Only a recorded line break does.
+    const writer = { escapes: w.escapes, wrapPoints: w.wrapPoints, escapeTrace: null }
+    const spelling = leaves.map(leaf => textNode(writer, leaf, IN_CELL)).join('')
+    for (const leaf of leaves) {
+      const keep = this.asked.get(leaf)?.filter(at => !'_=~*'.includes(leaf.value[at]!))
+      if (keep?.length) this.asked.set(leaf, keep)
+      else this.asked.delete(leaf)
+    }
+    const marks = this.pairMarks(leaves)
     const lines = spelling.split('\n')
     for (const [index, line] of lines.entries()) {
       const before = index === 0 ? left : ''
       const after = index + 1 === lines.length ? right : ''
-      this.fragment(node, line, marks, limit, { start: 0, before, after })
+      this.fragment(line, marks, limit, { start: 0, before, after })
     }
   }
 
-  private fragment(node: TextNode, line: string, marks: Iterator<RegExpExecArray>, limit: number,
+  private fragment(line: string, marks: Generator<[TextNode, number]>, limit: number,
     run: { start: number, before: string, after: string }): void {
     const rounds = new Map<number, number>()
     pairedMarks(line, '**', 'markdown-strong-double-star', at => {
@@ -274,13 +293,13 @@ class TextRequests {
       const pairs = new BarePairRounds(mark, line, run, rounds)
       for (const [at, round] of pairs.requests()) rounds.set(at, round)
     }
-    const cursor = { at: 0, brace: false, quote: 0 }
+    const boundaries = new SpanBoundaries(line, rounds, true)
     for (const match of line.matchAll(/[_=~*]/g)) {
       const plain = marks.next()
       if (plain.done) break
       const round = rounds.get(match.index)
-      if (round !== undefined && round <= limit && !inQuotedBrace(line, match.index, cursor)) {
-        this.add(node, plain.value.index, round, false)
+      if (round !== undefined && round <= limit && !boundaries.quoted.has(match.index)) {
+        this.add(plain.value[0], plain.value[1], round, boundaries.dependent(match.index))
       }
     }
   }
@@ -301,10 +320,11 @@ class TextRequests {
 // several successful rounds. Verify its first changes with the other
 // triggers, before allowing a subsequent delimiter to hide that span.
 class SpanBoundaries {
+  readonly quoted = new Set<number>()
   private readonly triggers = new Set<number>()
   private readonly source: string
 
-  constructor(source: string, starts: ReadonlyMap<number, number>) {
+  constructor(source: string, starts: ReadonlyMap<number, number>, fragment = false) {
     this.source = source
     if (!source.includes('{')) return
     const memo = emptyMemo()
@@ -312,14 +332,24 @@ class SpanBoundaries {
       if (escaped(source, at)) continue
       const end = readAttributeBlock(source, at, source.length, memo, null)
       if (end < 0) continue
+      if (fragment) this.quotedMarks(starts, at, end)
       this.firstChanges(starts, at + 1, end)
       at = end - 1
     }
   }
 
+  // Only an intact block can protect a quoted value. An escaped quotation
+  // mark in ordinary text must not hide a later pair in the fragment.
+  private quotedMarks(starts: ReadonlyMap<number, number>, start: number, end: number): void {
+    const cursor = { at: start, brace: false, quote: 0 }
+    for (let i = start + 1; i < end; i++) {
+      if (starts.has(i) && inQuotedBrace(this.source, i, cursor)) this.quoted.add(i)
+    }
+  }
+
   private firstChanges(starts: ReadonlyMap<number, number>, start: number, end: number): void {
     let first = Infinity
-    for (let i = start; i < end; i++) first = Math.min(first, starts.get(i) ?? Infinity)
+    for (let i = start; i < end; i++) if (!this.quoted.has(i)) first = Math.min(first, starts.get(i) ?? Infinity)
     if (first === Infinity) return
     for (let i = start; i < end; i++) if (starts.get(i) === first) this.triggers.add(i)
   }
@@ -357,9 +387,10 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
   if (source.includes(':') || source.includes('```')) extensions.visit(group, tree.children)
   const written = [...writtenMarks(tree, source, chars, extensions.opaque)]
   if (asked.size > 0 && written.includes(PROTECTED)) excludeUnwritable(asked, written, textMarks(group, extensions.opaque))
-  const starts = new WriterFindings(source, lines, chars, new Set(written)).collect(tree, scheduledPairs(asked, source))
+  const findings = new WriterFindings(source, lines, chars, new Set(written))
+  const { starts, batch } = findings.collect(tree, scheduledPairs(asked, source))
   const requests = new TextRequests(asked)
-  requests.wrappedPairs(w, group, limit)
+  requests.wrappedPairs(w, group, batch ? limit : 1)
   if (starts.size === 0) return requests
   const boundaries = new SpanBoundaries(source, starts)
   const supplied = textMarks(group, extensions.opaque)

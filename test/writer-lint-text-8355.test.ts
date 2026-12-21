@@ -5,7 +5,7 @@ import { mermaid } from '../src/extensions/standard/fenced-render.ts'
 import { parseWithLayout } from '../src/api.ts'
 import { CLAUSE_CASES } from '../scripts/corpus.ts'
 import { decodeTree, format, lint, parse, render, wikiExtension, write } from '../src/index.ts'
-import { writeTreeWithStats } from '../src/write.ts'
+import { nodeAt, writeTreeWithStats } from '../src/write.ts'
 import { bracketRun } from './support/writer-lint-imports.ts'
 import { checkWriter } from './support/writer-checks.ts'
 import { documentOf } from './support/tree.ts'
@@ -718,4 +718,46 @@ it('does not use an escaped brace to promote a later emphasis request', () => {
   expect(format(input)).toBe(input + '\n')
   expect(write(parse(input))).toBe(input + '\n')
   expect(checkWriter(input)).toBeNull()
+})
+
+it.each(['_', '~', '=', '~~', '**'])('scans a continued cell independently of text leaf splits for %s', mark => {
+  for (const [first, last] of [['x', mark + 'a' + mark], [mark + 'a', 'b' + mark]] as const) {
+    const source = `| ${first} |\n+ ${last} |`
+    const expected = format(source)
+    for (let split = 1; split <= first.length + last.length; split++) {
+      const { tree, layout } = parseWithLayout(source, { extensions: [] })
+      const wrap = layout.nodes.find(entry => entry.wraps)?.wraps?.[0]
+      if (!wrap) throw new Error('missing wrap')
+      const parent = nodeAt(tree, wrap.path.slice(0, wrap.path.lastIndexOf('/children/')))
+      if (parent?.type !== 'cell_paragraph') throw new Error('missing cell paragraph')
+      const value = first + ' ' + last
+      parent.children = [{ type: 'text', value: value.slice(0, split) }, { type: 'text', value: value.slice(split) }]
+      if (split < wrap.offset) {
+        wrap.path = wrap.path.slice(0, -1) + '1'
+        wrap.offset -= split
+      }
+      expect(write(tree, { layout })).toBe(expected)
+      expect(write(tree, { layout, check: false })).toBe(expected)
+    }
+  }
+})
+
+it.each([['~{v}', '\\~{v}'], ['**x**', '\\*\\*x**']])('rolls back a continued pair alongside a failed tag after %s', (trigger, escaped) => {
+  const input = `- | _a _b_ |\n  + more |\n- ${trigger} <a> {k="<i>"}`
+  const expected = `- | \\_a _b_ |\n  + more |\n- ${escaped} \\<a> {k="<i>"}\n`
+  expect(format(input)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(render(input)).toBe(render(expected))
+})
+
+it.each(['~a~', '.~a~', '.~~a~~'])('checks the first round before a fragment delimiter can hide a new span, case %#', value => {
+  const input = `| _a {_=${value}._} |\n+ more |\n`
+  expect(format(input)).toBe(input)
+})
+
+it.each(['_', '~', '='])('keeps %s after an escaped quote visible in a continued fragment', mark => {
+  const input = `| {\\"} ${mark}y${mark} |\n+ more |`
+  const expected = `| {\\"} \\${mark}y${mark} |\n+ more |\n`
+  expect(format(input)).toBe(expected)
+  expect(format(expected)).toBe(expected)
 })
