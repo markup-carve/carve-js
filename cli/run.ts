@@ -22,7 +22,7 @@ import { lintSummary, type SummaryFinding } from './lint-summary.ts'
 import { FLAGS, type ParsedArgs, UsageError } from './flags.ts'
 import { includeRootProblem } from './include-fs.ts'
 import { extensionNames, extensionOptions, type Registration, registration } from './standard-extensions.ts'
-import { lint } from '../lint/lint.ts'
+import { lintWithDiagnostics } from '../lint/lint.ts'
 import { fixSource } from './fix.ts'
 import { flatten } from '../src/flatten.ts'
 import { migrateCaseOnlyReferences } from '../build/engine-0.1/index.js'
@@ -508,13 +508,14 @@ function lintFile(path: string, display: string, bytes: Uint8Array, args: Parsed
   const settings = options(args) as LintSettings
   const fix = args.values['fix'] === true
   const source = fix ? fixed(path, display, lenientText(bytes), settings, args) : lenientText(bytes)
-  const all = lint(source, { ...settings, ...includesOf(path, args) } as Parameters<typeof lint>[1])
-  const entries = notIgnored(display, all, args)
+  const result = lintWithDiagnostics(source, { ...settings, ...includesOf(path, args) } as Parameters<typeof lintWithDiagnostics>[1])
+  const entries = notIgnored(display, result.diagnostics, args)
   const text = args.values['llms'] === true ? '' : lines(display, source, entries)
   // With `--fix` and no `--write` the product is the source, so the entries go to standard error.
   if (fix && args.values['write'] !== true) process.stderr.write(text)
   else if (args.values['json'] !== true && args.values['llms'] !== true) emit(text)
-  return { status: lintStatus(entries, args), diagnostics: { file: display, diagnostics: located(source, entries), suppressed: 0 } }
+  return { status: lintStatus(entries, args),
+    diagnostics: { file: display, diagnostics: located(source, entries), suppressed: result.suppressedDiagnostics } }
 }
 
 /** The codes of the causes that leave an include unexpanded (C2-N-061). */

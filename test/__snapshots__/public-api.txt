@@ -1294,6 +1294,13 @@ interface LintOptions {
 
 type LintPlatform = "github"
 
+interface LintResult {
+  diagnostics: Diagnostic[]
+  suppressedDiagnostics: number
+}
+
+function lintWithDiagnostics(source: string | PreparedLint, options?: LintOptions): LintResult
+
 function listItem(children: BlockChildren): ListItemNode
 
 interface ListItemNode extends NodeBase {

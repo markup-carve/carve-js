@@ -40,7 +40,7 @@ describe('the public 0.2 entry', () => {
       'RESERVED_WRITER_TARGETS', 'SMART_PUNCTUATION', 'SPEC_VERSION', 'VERSION', 'applyPatch', 'applyReversibleTreePatch', 'applySourcePatch', 'assessTablePreservation', 'createEditorSession', 'createIncrementalLintSession', 'createReversibleTreePatch', 'createSourcePatch', 'createStreamingSession', 'createWriterRegistry', 'decodeTree',
       'diffTree', 'encodeEnvelope', 'encodeTree', 'fix', 'fixEdits', 'fixableRules', 'format', 'formatSourcePatch', 'formatWithDiagnostics',
       'headingId', 'importDocument', 'includeDependencies',
-      'includeRegion', 'isUrlAllowed', 'lint', 'mergeTree', 'migrateTree', 'parse', 'parseWithDiagnostics', 'parseWithLayout', 'positionOf', 'prepareLint',
+      'includeRegion', 'isUrlAllowed', 'lint', 'lintWithDiagnostics', 'mergeTree', 'migrateTree', 'parse', 'parseWithDiagnostics', 'parseWithLayout', 'positionOf', 'prepareLint',
       'render', 'renderDiff', 'renderView', 'renderWithDiagnostics', 'renderWithDocumentTransforms', 'renderWithTablePreservation', 'smartTypographyTree', 'sourceFingerprint', 'stringOffsetOfByte', 'summarizeTreeChanges',
       'treeFingerprint', 'treesEqual', 'urlScheme', 'utf8Length', 'validateTree', 'write',
       'writeDocument', 'writeWithDiagnostics',

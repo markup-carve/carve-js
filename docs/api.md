@@ -300,6 +300,7 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `write` | a tree, `{ layout, alignTables, extensions, check }` | canonical source | `CarveOptionError`, `CarveTreeError`, `CarveLayoutError`, `CarveWriteError` |
 | `writeWithDiagnostics` | as `write` | `{ source, diagnostics }` | `CarveOptionError`, `CarveTreeError`, `CarveLayoutError` |
 | `lint` | source, `{ rules, platforms, upgrade, includes, extensions, headingIds }` | diagnostics | `CarveOptionError` |
+| `lintWithDiagnostics` | as `lint` | `{ diagnostics, suppressedDiagnostics }` | `CarveOptionError` |
 | `prepareLint` | source, lint options | a handle with the resolved `document`, parse `diagnostics` and `suppressedDiagnostics` | `CarveOptionError` |
 | `fix` | source, `{ rules, platforms, extensions }` | `{ output, applied }`, as `carve lint --fix` writes it ([Lint fixes](#lint-fixes)) | `CarveOptionError` |
 | `fixEdits` | source, a diagnostic of `lint` | the edits that fix that finding, or null | `CarveOptionError` |
@@ -379,6 +380,12 @@ const prepared = prepareLint('= Title\n\nSee [missing][].')
 const headings = prepared.document.children.filter((node) => node.type === 'heading')
 const diagnostics = lint(prepared)
 ```
+
+`lint` reports at most 100 failed includes, or fewer with a lowered `maxDiagnostics` (C2-T-024).
+`lintWithDiagnostics(source, options?)` returns the same findings with `suppressedDiagnostics`, the number of failed
+includes past that limit. It is 0 when none was left out, and `carve lint --json` writes it as `suppressed`. `rules`
+takes the ids of lint rules only. A code of the parse channel, such as `include-not-found`, is always reported, and
+naming one in `rules` throws `CarveOptionError`.
 
 For an editor that analyzes repeated edits to one document, keep one `createIncrementalLintSession(options?)` session
 for that document; it refuses options `lint` refuses with `CarveOptionError` and copies the options record, its lists

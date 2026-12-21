@@ -89,7 +89,7 @@ class IncrementalLintCache implements IncrementalLintSession {
     const matches = reusableBlocks(this.#blocks, blocks)
     const unchanged = new Set(matches.keys())
     const cached = shiftedFindings(this.#blocks, blocks, matches)
-    const diagnostics = lintPreparedWithReuse(prepared, {
+    const { diagnostics } = lintPreparedWithReuse(prepared, {
       unchanged, cached,
       capture: (entries) => cacheFindings(blocks, entries),
     })
