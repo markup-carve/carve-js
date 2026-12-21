@@ -4,8 +4,26 @@ import { childNodes, inlineTitleOf, writtenCaption, type Node, type TextNode } f
 import type { Check } from './write-check-state.ts'
 import { IN_CELL } from './write-inline-flags.ts'
 import { escapeOffsets } from './write-inline-text.ts'
+import { quotedEscape } from './write-attributes.ts'
 
-export const REPORTABLE_MARKS = /[<*/_~={:|]/g
+export class TextContexts {
+  readonly cells = new Set<TextNode>()
+  readonly titles = new Set<TextNode>()
+}
+
+function titleOffsets(check: Check, node: TextNode): number[] {
+  const requests = check.w.escapes.get(node) ?? []
+  const offsets: number[] = []
+  let index = 0
+  for (let at = 0; at < node.value.length; at++) {
+    if (requests[index] === at) {
+      offsets.push(at)
+      index++
+    }
+    if (quotedEscape(node.value, at)) offsets.push(at)
+  }
+  return offsets
+}
 
 /** The title, the children and the caption of `node`, in the order of the source. */
 export function writtenNodes(node: Node): readonly Node[] {
@@ -26,10 +44,10 @@ export function writtenTextStarts(check: Check, group: readonly Node[], source: 
 }
 
 export function locateTexts(check: Check, group: readonly Node[], source: string,
-  cells?: ReadonlySet<TextNode>, parsed = check.w.parsed, writable?: ReadonlySet<number>): TextStarts {
+  contexts?: TextContexts, parsed = check.w.parsed): TextStarts {
   const starts = new Map<TextNode, [number, readonly number[]]>()
   const bytes = byteOffsets(source)
-  const inert = inertRanges(parsed?.children ?? [])
+  const inert = inertRanges(parsed?.children ?? [], contexts !== undefined)
   const pending = [...group].reverse().map(node => ({ node, inCell: false }))
   let cursor = 0
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
@@ -38,19 +56,12 @@ export function locateTexts(check: Check, group: readonly Node[], source: string
       pushReversed(pending, writtenNodes(node).map(child => ({ node: child, inCell: entry.inCell || node.type === 'table_cell' })))
       continue
     }
-    const escapes = escapeOffsets(check.w, node, entry.inCell || cells?.has(node) ? IN_CELL : 0)
-    let written = ''
-    let from = 0
-    let last = -1
-    for (const at of escapes) {
-      if (at <= last || at >= node.value.length) break
-      written += node.value.slice(from, at) + '\\'
-      from = last = at
-    }
-    written += node.value.slice(from)
-    let start = nextTextPlace(source, written, cursor, bytes, inert, writable)
+    const escapes = contexts?.titles.has(node) ? titleOffsets(check, node) :
+      escapeOffsets(check.w, node, entry.inCell || contexts?.cells.has(node) ? IN_CELL : 0)
+    const written = escapedValue(node.value, escapes)
+    let start = nextTextPlace(source, written, cursor, bytes, inert)
     let length = written.length
-    if (start < 0) { start = nextTextPlace(source, node.value, cursor, bytes, inert, writable); length = node.value.length }
+    if (start < 0) { start = nextTextPlace(source, node.value, cursor, bytes, inert); length = node.value.length }
     if (start < 0) continue
     starts.set(node, [start, escapes])
     cursor = start + length
@@ -58,15 +69,40 @@ export function locateTexts(check: Check, group: readonly Node[], source: string
   return { bytes, starts }
 }
 
+function escapedValue(value: string, escapes: readonly number[]): string {
+  let written = ''
+  let from = 0
+  let last = -1
+  for (const at of escapes) {
+    if (at <= last || at >= value.length) break
+    written += value.slice(from, at) + '\\'
+    from = last = at
+  }
+  return written + value.slice(from)
+}
+
+// Destinations and attributes are not the next leaf, even when they spell the same text.
+function metadataRange(node: Node): [number, number] | undefined {
+  if (!node.pos) return
+  if (node.type === 'image') return [node.pos.startOffset, node.pos.endOffset]
+  if (node.type !== 'link' && node.type !== 'span') return
+  const end = node.children.at(-1)?.pos?.endOffset ?? node.pos.startOffset + 1
+  if (end < node.pos.endOffset) return [end, node.pos.endOffset]
+}
+
 /** Text in a code, literal, or math span cannot be the source of a text leaf. */
-function inertRanges(nodes: readonly Node[]): [number, number][] {
+function inertRanges(nodes: readonly Node[], settled: boolean): [number, number][] {
   const ranges: [number, number][] = []
   const pending = [...nodes]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     const inert = node.type === 'code' || node.type === 'literal_inline' || node.type === 'math' || node.type === 'comment'
     if (inert && node.pos !== undefined) {
       ranges.push([node.pos.startOffset, node.pos.endOffset])
-    } else pushAll(pending, writtenNodes(node))
+    } else {
+      const tail = settled ? metadataRange(node) : undefined
+      if (tail) ranges.push(tail)
+      pushAll(pending, writtenNodes(node))
+    }
   }
   ranges.sort((a, b) => a[0] - b[0])
   return ranges
@@ -83,21 +119,14 @@ function inertAt(inert: readonly [number, number][], byte: number): boolean {
   return low > 0 && byte < inert[low - 1]![1]
 }
 
-function nextTextPlace(source: string, value: string, cursor: number, bytes: Uint32Array, inert: readonly [number, number][],
-  writable?: ReadonlySet<number>): number {
+function nextTextPlace(source: string, value: string, cursor: number, bytes: Uint32Array, inert: readonly [number, number][]): number {
   if (value === '') return cursor
   const first = source.indexOf(value, cursor)
-  const mark = writable === undefined ? -1 : value.search(REPORTABLE_MARKS)
-  let fallback = -1
   for (let start = first; start >= 0; start = source.indexOf(value, start + 1)) {
-    const byte = bytes[start]!
-    if (inertAt(inert, byte)) continue
-    // A preceding destination or attribute may spell the same text as this leaf.
-    if (mark < 0 || writable?.has(start + mark)) return start
-    if (fallback < 0) fallback = start
+    if (!inertAt(inert, bytes[start]!)) return start
   }
-  // Every place is in a span the parse formed, which can be one it read out of this text itself.
-  return fallback < 0 ? first : fallback
+  // All matches belong to spans formed by the supplied text itself.
+  return first
 }
 
 function byteOffsets(source: string): Uint32Array {

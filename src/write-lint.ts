@@ -7,7 +7,7 @@ import {
 import { BarePairRounds } from './write-bare-pair-rounds.ts'
 import { IN_CELL } from './write-inline-flags.ts'
 import { createCheck } from './write-check-state.ts'
-import { locateTexts, REPORTABLE_MARKS } from './write-text-locations.ts'
+import { locateTexts, TextContexts } from './write-text-locations.ts'
 import { textNode } from './write-inline-text.ts'
 import { inQuotedBrace } from './write-quoted-brace.ts'
 import { matchingFence } from './write-fences.ts'
@@ -139,14 +139,16 @@ class ExtensionSources {
   }
 }
 
+const REPORTABLE_MARKS = /[<*/_~={:|]/g
+
 function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque'], titles?: Writer['plainTitles'],
-  cells?: Set<TextNode>): TextNode[] {
+  contexts?: TextContexts): TextNode[] {
   const leaves: TextNode[] = []
   let cell = false
   function collect(node: Node): void {
     const parentCell = cell
     if (node.type === 'table_cell') cell = true
-    if (cell && node.type === 'text') cells?.add(node)
+    if (cell && node.type === 'text') contexts?.cells.add(node)
     if (node.type === 'text') leaves.push(node)
     else if (opaque.has(node)) {
       opaque.get(node)?.title?.forEach(collect)
@@ -157,7 +159,10 @@ function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque'], 
     else forEachSlot(node, (children, step) => {
       if (step === 'longDescription') return
       const title = step === 'title' && node.type === 'code_block' ? titles?.get(node) : undefined
-      for (const child of title ?? children) collect(child)
+      for (const child of title ?? children) {
+        if (step === 'title' && node.type === 'code_block' && child.type === 'text') contexts?.titles.add(child)
+        collect(child)
+      }
     })
     cell = parentCell
   }
@@ -431,10 +436,10 @@ function matchUnpositioned(asked: Asked, written: readonly number[], supplied: G
 /** A flattened leaf can supply delimiters that later become markup. Match only its surviving positions. */
 function* settledMarks(w: Writer, source: string, written: readonly number[], group: readonly Node[],
   opaque: ExtensionSources['opaque'], tree: DocumentNode): Generator<[TextNode, number, number]> {
-  const cells = new Set<TextNode>()
-  const leaves = textLeaves(group, opaque, w.plainTitles, cells)
+  const contexts = new TextContexts()
+  const leaves = textLeaves(group, opaque, w.plainTitles, contexts)
   const positions = new Set(written)
-  const { starts } = locateTexts(createCheck(w), leaves, source, cells, tree, positions)
+  const { starts } = locateTexts(createCheck(w), leaves, source, contexts, tree)
   for (const node of leaves) {
     const location = starts.get(node)
     if (location === undefined) continue

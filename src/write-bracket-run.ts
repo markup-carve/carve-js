@@ -1,7 +1,14 @@
-import type { Node, TextNode } from './ast.ts'
+import { type Node, type TextNode, writtenInlines } from './ast.ts'
 import { HOSTS } from './write-attribute-hosts.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, NOTE_OPEN, NOTE_PREFIX, isBracketCode, MARK } from './write-tables.ts'
+
+// Ruby punctuation separates attribute fragments while leaving label pairing continuous.
+export function bracketChildren(node: Node): readonly Node[] {
+  if (node.type !== 'ruby') return writtenInlines(node)
+  return node.pairs.flatMap((pair): Node[] =>
+    [...pair.base, { type: 'text', value: '(' }, ...pair.annotation, { type: 'text', value: ')' }])
+}
 
 export type Closer = [TextNode, number, [TextNode, number] | null]
 
@@ -55,20 +62,25 @@ export class BracketRun {
   // Mask both before joining the leaves, keeping the original offsets for repair.
   private fragment(node: TextNode): string {
     return node.value.replace(/["'\[\]{]/g, (mark: string, at: number) => {
-      if (mark === '{' && at === 0 && this.attached.has(node)) return ' '
-      return this.bare(node, at) ? mark : ' '
+      if (mark === '{' && at === 0 && this.attached.has(node)) return '!'
+      return this.bare(node, at) ? mark : '!'
     })
   }
 }
 
 /** Preserve text offsets when an intact attribute crosses a text boundary. */
 export function noteFragments(nodes: readonly Node[], escapes?: ReadonlyMap<TextNode, readonly number[]>): Map<TextNode, string> {
+  return bracketFragments(nodes, value => maskReferenceLabels(maskQuotedBrackets(value)), escapes)
+}
+
+export function bracketFragments(nodes: readonly (Node | null)[], mask: (value: string) => string = maskQuotedBrackets,
+  escapes?: ReadonlyMap<TextNode, readonly number[]>): Map<TextNode, string> {
   const values = new Map<TextNode, string>()
   let run: TextNode[] = []
   function flush(): void {
     if (run.length === 0) return
     const raw = run.map(node => noteFragment(node, escapes?.get(node))).join('')
-    const masked = maskReferenceLabels(maskQuotedBrackets(raw))
+    const masked = mask(raw)
     let at = 0
     for (const node of run) {
       values.set(node, masked.slice(at, at + node.value.length))
@@ -77,7 +89,7 @@ export function noteFragments(nodes: readonly Node[], escapes?: ReadonlyMap<Text
     run = []
   }
   for (const node of nodes) {
-    if (node.type === 'text') run.push(node)
+    if (node?.type === 'text') run.push(node)
     else flush()
   }
   flush()
@@ -88,7 +100,9 @@ export function noteFragments(nodes: readonly Node[], escapes?: ReadonlyMap<Text
 // up to its closer. Its internal brackets cannot deepen a pending note.
 function maskReferenceLabels(value: string): string {
   let result: string[] | undefined
-  for (let at = value.indexOf('[^'); at >= 0; at = value.indexOf('[^', at + 1)) {
+  const opener = value.indexOf(NOTE_OPEN)
+  if (opener < 0) return value
+  for (let at = value.indexOf('[^', opener + NOTE_OPEN.length); at >= 0; at = value.indexOf('[^', at + 1)) {
     const end = value.indexOf(']', at + 2)
     if (end < 0) break
     for (let i = at + 2; i < end; i++) {
@@ -106,7 +120,7 @@ const NOTE_SYNTAX = new Set([NOTE_PREFIX, BRACKET_OPEN, '{', '"', "'"])
 function noteFragment(node: TextNode, offsets?: readonly number[]): string {
   if (!offsets?.length) return node.value
   const value = node.value.split('')
-  for (const at of offsets) if (NOTE_SYNTAX.has(node.value.charAt(at))) value[at] = ' '
+  for (const at of offsets) if (NOTE_SYNTAX.has(node.value.charAt(at))) value[at] = '!'
   return value.join('')
 }
 

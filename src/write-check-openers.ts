@@ -10,7 +10,7 @@ import {
   joinsMarkup,
 } from './write-tables.ts'
 import { pairChildren, writesFallback } from './write-pairs.ts'
-import { BracketRun, type Closer, noteFragments, scanTextNote, type TextNoteScan } from './write-bracket-run.ts'
+import { bracketChildren, BracketRun, type Closer, noteFragments, scanTextNote, type TextNoteScan } from './write-bracket-run.ts'
 import { pushAll, pushReversed } from './arrays.ts'
 import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, type TextNode, writtenInlines } from './ast.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
@@ -249,7 +249,7 @@ export function contentClosers(nodes: readonly Node[], bare: (node: TextNode, at
       run.finish()
       if (BRACKETED.has(node.type)) inner?.push(node)
       else {
-        const children = run.sequence(pairChildren(writtenInlines(node)))
+        const children = run.sequence(pairChildren(bracketChildren(node)))
         pushReversed(pending, children)
       }
     }

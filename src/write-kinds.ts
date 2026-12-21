@@ -1,8 +1,9 @@
 // C2-W-088: a round escapes every potential opener of each kind its parse reports in a leaf block.
 import {
-  BRACE_OPEN, COMMENT_MARK, DASH_MARK, DASH_OFFSET, DASH_START, EDITORIAL_MARK, ESCAPE_CODE, LINE_FIRST, MARK, ONLY_HYPHENS,
+  BRACE_OPEN, BRACKET_OPEN, COMMENT_MARK, DASH_MARK, DASH_OFFSET, DASH_START, EDITORIAL_MARK, ESCAPE_CODE, LINE_FIRST, MARK, ONLY_HYPHENS,
   OPEN_BRACE, TREE_DASH_OFFSET, canOpenBare, isBareCode,
 } from './write-tables.ts'
+import { bracketFragments } from './write-bracket-run.ts'
 import { pushAll } from './arrays.ts'
 import { locateTexts, writtenNodes, type TextStarts } from './write-text-locations.ts'
 export { locateTexts, writtenTextStarts } from './write-text-locations.ts'
@@ -24,6 +25,7 @@ interface KindBlock {
   reference: boolean
   /** The place of each text node in `leaves`. */
   places?: Map<TextNode, number>
+  brackets?: Map<TextNode, string>
   /** Each hyphen's zero-based run position, capped at two. */
   hyphenFollowers?: (Uint8Array | undefined)[]
 }
@@ -232,7 +234,9 @@ function kindOffsets(key: string, block: KindBlock, index: number): number[] {
   const leaf = block.leaves[index] as { text: TextNode, lineStart: boolean }
   if (key.startsWith('L')) return lineOffsets(key, leaf)
   if (key === DASH_START) return hyphenOffsets(block, index)
-  return charOffsets(key, block, index, leaf.text.value)
+  if (key !== BRACKET_OPEN) return charOffsets(key, block, index, leaf.text.value)
+  block.brackets ??= bracketFragments(block.leaves.map(part => part.text))
+  return charOffsets(key, block, index, block.brackets.get(leaf.text) ?? leaf.text.value)
 }
 
 /** C2-I-047, C2-I-049: a delimiter whose neighbors let it open, by the characters written around it. */
