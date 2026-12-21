@@ -345,7 +345,9 @@ export function pairEscapes(group: readonly Node[], escapes: ReadonlyMap<TextNod
     if (node.type === 'highlight') testRuns(pairChildren(node.children), escapes, found, MARK.highlight)
     else if (PARENTS.has(node.type) && 'children' in node) testChildren(pairChildren(node.children), escapes, found)
     const title = titleOf(node)
-    if (title !== undefined && (node.type !== 'code_block' || positionedTitle(title, escapes))) testChildren(pairChildren(title), escapes, found)
+    if (title !== undefined && (node.type !== 'code_block' || positionedTitle(title, escapes))) {
+      testChildren(pairChildren(title), escapes, found)
+    }
     if (node.type === 'inline_extension' && node.source === undefined) pushReversed(stack, node.fallback ?? node.children)
     else forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
   }

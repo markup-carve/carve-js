@@ -35,7 +35,6 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
   const lossStart = w.losses.entries.length
   try {
   dropLinkFallback(w)
-  // Identify labels that are already protected by an open note before writing the bare candidate.
   earlyTextNoteClosers(group, w)
   w.linkFallback = false
   resetLines(w)
@@ -785,7 +784,8 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
   return asked.size === 0 ? null : batch
 }
 
-function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean, asked: Asked, expected: readonly Node[]): boolean {
+function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean,
+  asked: Asked, expected: readonly Node[]): boolean {
   addAsked(w, asked)
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
