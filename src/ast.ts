@@ -455,7 +455,8 @@ export function sourceNode(node: Node): Node {
   return SOURCE_NODES.get(node) ?? node
 }
 
-function keepSourceNode(field: object, child: object, paths?: ReadonlySet<Node>): void {
+function keepSourceNode(field: ExpandedRecord | ExpandedField[], child: ExpandedRecord | ExpandedField[],
+  paths?: ReadonlySet<Node>): void {
   if (paths !== undefined && isNode(field) && isNode(child)) SOURCE_NODES.set(child, sourceNode(field))
 }
 

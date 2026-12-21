@@ -56,6 +56,8 @@ export const RESOLVED_HEADING_IDS = new WeakMap<DocumentNode, HeadingIds>()
 const PUBLISHED_IDS = new WeakMap<DocumentNode, ReadonlyMap<HeadingNode, string>>()
 
 export interface Resolution {
+  /** C2-X-032: only selected slots supply derived identities to a transform's core copies. */
+  renderedClaims?: WeakSet<BlockExtensionNode | InlineExtensionNode>
   definitions: Map<string, LinkReferenceDefinitionNode>
   /** The definition's expansion for rendering, including uses whose parse-budget copy was omitted. */
   expansionOf: Map<Node, string>
@@ -366,6 +368,7 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
   const fence = captionedFence(node)
   const panel = walk.parent?.type === 'figure_group'
   const rendered = rendersSlots(node, walk, walk.rendered)
+  if (rendered) (walk.resolution.renderedClaims ??= new WeakSet()).add(node)
   const outer = walk.rendered
   walk.extensionDepth++
   forEachSlot(node, (nodes, step) => {

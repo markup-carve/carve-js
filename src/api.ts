@@ -650,7 +650,7 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
     ? document.children.map((_, index) => index) : transformedRootOwners(document, resolved.document)
   markTransformBaseline(document, resolved.document)
   const transformed = withFallbacks(resolved.resolution, () =>
-    withRenderText(settings, () => applyDocumentTransforms(transformView(resolved.document), transforms, settings.extensions, owners)))
+    withRenderText(settings, () => applyDocumentTransforms(transformView(resolved), transforms, settings.extensions, owners)))
   if (settings.strictLosses && transformed.failures.length > 0) throw new CarveRenderError(transformed.failures)
   if (sourceOwners !== undefined && owners !== undefined) sourceOwners.push(...owners)
   if (!transformed.changed) return resolved
@@ -722,7 +722,7 @@ function transformedRender(
   const shiftDiagnostics = settings.allowLosses.has(HEADING_SHIFT_CODE) ? [] : locateFindings(resolved.document, shiftLosses)
   markTransformBaseline(authored, resolved.document)
   const { view, failures, validated, changed } = withFallbacks(resolved.resolution, () =>
-    withRenderText(settings, () => applyDocumentTransforms(transformView(resolved.document), transforms, settings.extensions)))
+    withRenderText(settings, () => applyDocumentTransforms(transformView(resolved), transforms, settings.extensions)))
   if (!changed) {
     const direct = unchangedViewRender(resolved, sourceDiagnostics, failures, settings)
     if (direct !== undefined) return direct

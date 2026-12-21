@@ -328,12 +328,17 @@ class ProfilePairing {
   private readonly counts = new Map<Node, number>()
   fallback = false
 
+  private readonly outer: ProfilePairing | undefined
+
+  constructor(outer?: ProfilePairing) { this.outer = outer }
+
   paired(node: Node): boolean {
     const origin = profileOrigin(node)
     const previous = this.counts.get(origin) ?? 0
     const delta = this.fallback ? -1 : 1
     this.counts.set(origin, previous + delta)
-    return previous * delta < 0
+    // Only the first half of a match contributes an occurrence to its parent.
+    return previous * delta < 0 || this.outer?.paired(node) === true
   }
 }
 
@@ -443,7 +448,7 @@ function isBlockSlot(node: Node, step: string, nodes: readonly Node[]): boolean 
 
 function filterNode(filter: Filter, node: Node, depth: number): void {
   const slots: (() => void)[] = []
-  const pairing = node.type === 'block_extension' || node.type === 'inline_extension' ? new ProfilePairing() : undefined
+  const pairing = node.type === 'block_extension' || node.type === 'inline_extension' ? new ProfilePairing(filter.pairing) : undefined
   forEachSlot(node, (nodes, step, single) => {
     slots.push(() => {
       // C2-H-201: metadata is never written, so its cross-references draw nothing on the budget.

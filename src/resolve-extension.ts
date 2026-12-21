@@ -1,7 +1,7 @@
 import { pushAll, pushReversed } from './arrays.ts'
 import {
   type BlockExtensionNode, cloneExpanded, type DocumentNode, forEachSlot, type HeadingNode, type IncludeNode,
-  type ImageNode, type InlineExtensionNode, type Node, type NodeOfType, sourceNode,
+  type ImageNode, type InlineExtensionNode, type Node, type NodeOfType, sourceNode, SOURCE_ORDER,
 } from './ast.ts'
 import { carryAuthoredList, setStandIn, standIn } from './diagnostics.ts'
 import { carryNodeMarks, carrySnippetMarks, DEEP_VIEWS, includeOrigin } from './snippet-marks.ts'
@@ -189,7 +189,8 @@ function isolateMarkedSlots(document: DocumentNode, paths: ReadonlySet<Node>): v
 // A successful renderer can return the fallback of a claim that reused its body.
 // Its separated ancestors still stand for the headings, notes and tables of that body.
 const ISOLATED = new WeakSet<DocumentNode>()
-const COUNTERPART = new WeakMap<Node, Node>()
+interface Counterpart { claim: Extension, original: Node }
+const COUNTERPART = new WeakMap<Node, Counterpart>()
 const SHARED_BODY = new WeakSet<Extension>()
 
 class SlotOccurrences {
@@ -207,32 +208,40 @@ class SlotOccurrences {
   }
 }
 
-// A selective copy can separate several nested claims at once. Match only
-// occurrences of the same source node on the two sides of the same claim.
+// A renderer of an enclosing claim selects nested slots too (C2-X-032).
+// Their core copies may sit under an ordinary div in the enclosing fallback.
+function* copiedDescendants(children: readonly Node[]): Generator<Node> {
+  const pending = [...children].reverse()
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (sourceNode(node) === node) continue
+    yield node
+    const parts: Node[] = []
+    forEachSlot(node, (nodes, step) => {
+      if (step !== 'fallback') pushAll(parts, nodes)
+    }, SOURCE_ORDER)
+    pushReversed(pending, parts)
+  }
+}
+
 function pairCopies(root: Extension): void {
-  const claims = [root]
+  const claims = new Set([root])
   for (const claim of claims) {
     const active = new SlotOccurrences()
     const fallback: Node[] = []
     forEachSlot(claim, (children, step) => {
-      const order = [...children]
-      for (const node of order) {
+      for (const node of copiedDescendants(children)) {
+        if (node.type === 'block_extension' || node.type === 'inline_extension') claims.add(node)
         const source = sourceNode(node)
-        if (source === node) continue
-        if (node.type === 'block_extension' || node.type === 'inline_extension') claims.push(node)
-        else forEachSlot(node, parts => pushAll(order, parts))
-        if (node.type === 'link' || node.type === 'image') {
-          PROFILE_ORIGIN.set(node, profileOrigin(source))
-          continue
-        }
+        PROFILE_ORIGIN.set(node, profileOrigin(source))
+        if (node.type === 'link' || node.type === 'image') continue
         if (step === 'fallback') fallback.push(node)
         else active.add(source, node)
       }
-    })
+    }, SOURCE_ORDER)
     for (const copy of fallback) {
       const original = active.take(copy)
       if (original?.type !== copy.type) continue
-      COUNTERPART.set(copy, original)
+      COUNTERPART.set(copy, { claim, original })
       SHARED_BODY.add(claim)
       SHARED_BODY.add(root)
     }
@@ -293,10 +302,10 @@ export function includeParents(walk: Walk): Map<IncludeNode, IncludePlace> {
 }
 
 /** Transforms compare their input to this view and may retain its descendants. */
-export function transformView(document: DocumentNode): DocumentNode {
+export function transformView({ document, resolution }: Pick<Walk, 'document' | 'resolution'>): DocumentNode {
   if (READ_ONLY.size === 0 && !ISOLATED.has(document)) return document
   const copy = cloneExpanded(document)
-  carryTransformMarks(document, copy, true)
+  carryTransformMarks(document, copy, resolution)
   if (DEEP_VIEWS.has(document)) DEEP_VIEWS.add(copy)
   return copy
 }
@@ -306,14 +315,14 @@ export function transformView(document: DocumentNode): DocumentNode {
 const PROFILE_ORIGIN = new WeakMap<Node, Node>()
 
 export function profileOrigin(node: Node): Node {
-  return PROFILE_ORIGIN.get(node) ?? COUNTERPART.get(node) ?? node
+  return PROFILE_ORIGIN.get(node) ?? node
 }
 
-export function carryTransformMarks(view: DocumentNode, copy: DocumentNode, project = false): void {
+export function carryTransformMarks(view: DocumentNode, copy: DocumentNode, project?: Resolution): void {
   if (ISOLATED.has(view)) ISOLATED.add(copy)
   if (!project && view.extensions === undefined) return carrySnippetMarks(view, copy)
   const copies = new Map<Node, Node>()
-  const pairs: [Node, Node][] = []
+  const pairs: [Node, Counterpart][] = []
   carrySnippetMarks(view, copy, (from, to) => {
     if (project) applyDestinations(from, to, false)
     from.forEach((node, at) => {
@@ -327,11 +336,12 @@ export function carryTransformMarks(view: DocumentNode, copy: DocumentNode, proj
       PROFILE_ORIGIN.set(target, profileOrigin(node))
     })
   })
-  for (const [fallback, active] of pairs) {
-    const target = copies.get(active)
-    if (!target) continue
-    COUNTERPART.set(fallback, target)
-    if (project) projectIdentity(target, fallback)
+  for (const [fallback, { claim, original }] of pairs) {
+    const target = copies.get(original)
+    const owner = copies.get(claim)
+    if (!target || (owner?.type !== 'block_extension' && owner?.type !== 'inline_extension')) continue
+    COUNTERPART.set(fallback, { claim: owner, original: target })
+    if (project?.renderedClaims?.has(claim)) projectIdentity(target, fallback)
   }
 }
 
@@ -380,7 +390,7 @@ function applyDestinations(from: readonly Node[], to: readonly Node[], renderer 
 }
 
 function projectOrigin(node: Node, copy: Node): void {
-  const active = COUNTERPART.get(node)
+  const active = COUNTERPART.get(node)?.original
   ORIGINAL.set(copy, rendererOrigin(active ?? node))
   if (active) projectIdentity(active, copy)
 }
