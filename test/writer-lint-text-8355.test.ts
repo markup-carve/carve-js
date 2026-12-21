@@ -777,3 +777,19 @@ it.each(['_', '~', '=', '~~', '**'])('defers %s pairs until cell layout even on 
     expect(write(tree, { layout })).toBe(expected)
   }
 })
+
+it('discards cross-fragment pairs before scheduling adjacent tags', () => {
+  const input = '| **a |\n+ b** |\n| ' + '<i>'.repeat(65) + ' |'
+  const expected = input.replaceAll('<i>', '\\<i>') + '\n'
+  expect(format(input)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+})
+
+it.each(['_', '~', '=', '~~'])('keeps a quoted %s opener in the fragment scan across rounds', mark => {
+  for (const tail of ['', '\n| <i> |', '\n| <i> {k="<u>"} |']) {
+    const first = `| {k="${mark}a"} ${mark}b${mark} |\n+ more |`
+    const expected = first + tail.replace('<i>', '\\<i>') + '\n'
+    expect(format(first + tail)).toBe(expected)
+    expect(format(expected)).toBe(expected)
+  }
+})

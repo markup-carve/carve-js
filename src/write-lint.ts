@@ -223,6 +223,7 @@ class TextRequests {
   depth = 1
   dependent: Asked | null = null
   readonly asked: Asked
+  private readonly later: [TextNode, number, number, boolean][] = []
 
   constructor(asked: Asked) {
     this.asked = asked
@@ -282,24 +283,31 @@ class TextRequests {
   private fragment(line: string, marks: Generator<[TextNode, number]>, limit: number,
     run: { start: number, before: string, after: string }): void {
     const rounds = new Map<number, number>()
+    const boundaries = new SpanBoundaries(line)
     pairedMarks(line, '**', 'markdown-strong-double-star', at => {
+      if (boundaries.quoted.has(at)) return
       rounds.set(at, 1)
       rounds.set(at + 1, 1)
     })
     for (const mark of ['~~', '~', '_', '='] as const) {
       if (!line.includes(mark)) continue
       const pairs = new BarePairRounds(mark, line, run, rounds)
-      for (const [at, round] of pairs.requests()) rounds.set(at, round)
+      for (const [at, round] of pairs.requests(boundaries.quoted)) rounds.set(at, round)
     }
-    const boundaries = new SpanBoundaries(line, rounds)
+    boundaries.fragmentTriggers(rounds)
     for (const match of line.matchAll(/[_=~*]/g)) {
       const plain = marks.next()
       if (plain.done) break
       const round = rounds.get(match.index)
-      if (round !== undefined && round <= limit && !boundaries.quoted.has(match.index)) {
-        this.add(plain.value[0], plain.value[1], round, boundaries.dependent(match.index))
-      }
+      if (round === undefined || round > limit) continue
+      const [leaf, offset] = plain.value
+      if (round === 1) this.add(leaf, offset, round, false)
+      else this.later.push([leaf, offset, round, boundaries.dependent(match.index)])
     }
+  }
+
+  includeLaterRounds(): void {
+    for (const [node, at, round, boundary] of this.later) this.add(node, at, round, boundary)
   }
 
   add(node: TextNode, offset: number, round: number, atBoundary: boolean): void {
@@ -320,18 +328,19 @@ class TextRequests {
 class SpanBoundaries {
   readonly quoted = new Set<number>()
   private readonly triggers = new Set<number>()
+  private readonly fragments: [number, number][] = []
   private readonly source: string
 
-  constructor(source: string, starts: ReadonlyMap<number, number>,
+  constructor(source: string, starts?: ReadonlyMap<number, number>,
     runs?: readonly { start: number, end: number }[]) {
     this.source = source
     if (!source.includes('{')) return
     // A continuation fragment already consists only of a single text run.
-    if (!runs) this.scan(starts, 0, source.length, true)
-    else for (const run of runs) this.scan(starts, run.start, run.end, false)
+    if (!runs) this.scan(0, source.length)
+    else for (const run of runs) this.scan(run.start, run.end, starts)
   }
 
-  private scan(starts: ReadonlyMap<number, number>, from: number, to: number, fragment: boolean): void {
+  private scan(from: number, to: number, starts?: ReadonlyMap<number, number>): void {
     // A brace inside a destination, reference key or code cannot begin a
     // text attribute. Never read past the end of the current run.
     const source = this.source
@@ -340,19 +349,24 @@ class SpanBoundaries {
       if (source[at] !== '{' || escaped(source, at)) continue
       const end = readAttributeBlock(source, at, to, memo ??= emptyMemo(), null)
       if (end < 0) continue
-      if (fragment) this.quotedMarks(starts, at, end)
-      this.firstChanges(starts, at + 1, end)
+      if (starts) this.firstChanges(starts, at + 1, end)
+      else this.quotedMarks(at, end)
       at = end - 1
     }
   }
 
   // Only an intact block can protect a quoted value. An escaped quotation
   // mark in ordinary text must not hide a later pair in the fragment.
-  private quotedMarks(starts: ReadonlyMap<number, number>, start: number, end: number): void {
+  private quotedMarks(start: number, end: number): void {
+    this.fragments.push([start + 1, end])
     const cursor = { at: start, brace: false, quote: 0 }
     for (let i = start + 1; i < end; i++) {
-      if (starts.has(i) && inQuotedBrace(this.source, i, cursor)) this.quoted.add(i)
+      if (/[_=~*]/.test(this.source.charAt(i)) && inQuotedBrace(this.source, i, cursor)) this.quoted.add(i)
     }
+  }
+
+  fragmentTriggers(starts: ReadonlyMap<number, number>): void {
+    for (const [start, end] of this.fragments) this.firstChanges(starts, start, end)
   }
 
   private firstChanges(starts: ReadonlyMap<number, number>, start: number, end: number): void {
@@ -395,10 +409,12 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
   if (source.includes(':') || source.includes('```')) extensions.visit(group, tree.children)
   const written = [...writtenMarks(tree, source, chars, extensions.opaque)]
   if (asked.size > 0 && written.includes(PROTECTED)) excludeUnwritable(asked, written, textMarks(group, extensions.opaque))
+  // Discard cross-fragment matches before they can block unrelated rounds.
+  const requests = new TextRequests(asked)
+  requests.wrappedPairs(w, group, limit)
   const findings = new WriterFindings(source, lines, chars, new Set(written))
   const { starts, batch, runs } = findings.collect(tree, scheduledPairs(asked, source))
-  const requests = new TextRequests(asked)
-  requests.wrappedPairs(w, group, batch ? limit : 1)
+  if (batch) requests.includeLaterRounds()
   if (starts.size === 0) return requests
   const boundaries = new SpanBoundaries(source, starts, runs)
   const supplied = textMarks(group, extensions.opaque)

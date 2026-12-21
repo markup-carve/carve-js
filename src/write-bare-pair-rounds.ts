@@ -185,7 +185,18 @@ export class BarePairRounds {
     return order
   }
 
-  *requests(): Generator<[number, number]> {
+  // An opener inside a quoted value still consumes its closer. It stays
+  // in the scan on subsequent rounds and cannot expose another opener.
+  private protect(quoted: ReadonlySet<number>): void {
+    for (const [index, sign] of this.signs.entries()) {
+      if (!quoted.has(sign.at)) continue
+      const [a, b, c] = sign.step
+      sign.step = [a === index ? INVALID : a, b === index ? INVALID : b, c === index ? INVALID : c]
+    }
+  }
+
+  *requests(quoted?: ReadonlySet<number>): Generator<[number, number]> {
+    if (quoted?.size) this.protect(quoted)
     // Distinct runs can start late on a line. Jump over idle rounds.
     const events = this.events()
     let next = 0
