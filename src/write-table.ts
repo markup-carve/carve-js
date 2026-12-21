@@ -13,6 +13,7 @@ import { IN_CELL, lineCommentText, TICKED_CELL, writeInlines } from './write-inl
 import { AFTER_MARK, AS_INLINES, planLeaf } from './write-plan.ts'
 import { emit, lose, loseKey, trimEnd, type PlanWriter, type RepairWriter, type Writer } from './write-state.ts'
 import type { Wrap } from './layout.ts'
+import type { LayoutTrace } from './ast-inline.ts'
 import { longestBareRun } from './write-fences.ts'
 import { displayWidth } from './width.ts'
 import { percentageText } from './decimal.ts'
@@ -29,6 +30,7 @@ const VALIGN_MARKS = new Map([['top', '^'], ['middle', '~'], ['bottom', 'v']])
 interface WrittenRow {
   lines: string[][]
   attribute: string
+  covered?: (Place & { part: string })[]
 }
 
 /** A group of a table, or a comment between its groups. */
@@ -286,6 +288,7 @@ export function contentOrder<T extends Wrap>(wraps: readonly T[]): readonly T[] 
 
 /** Where a fragment of a cell is written: its continuation row and its covered column, counted from the cell's own. */
 interface Place {
+  row: number
   line: number
   col: number
 }
@@ -294,21 +297,30 @@ interface Place {
  * C2-L-006: a wrap past the continuation rows of its row or the columns of its cell, or not behind the wrap before it
  * in the order the reader joins fragments (C2-B-184), contradicts the record.
  */
-function contradicts(wrap: Wrap, below: number, columns: number, previous: Place): boolean {
-  const col = wrap.col ?? 0
-  return (wrap.row ?? 0) !== 0 || wrap.line < 1 || wrap.line > below || col >= columns ||
-    col < previous.col || (col === previous.col && wrap.line <= previous.line)
+function contradicts(place: Place, below: number, columns: number, previous: Place): boolean {
+  if (place.line < 1 || place.line > below || place.col >= columns) return true
+  return place.row === previous.row && (place.col < previous.col ||
+    (place.col === previous.col && place.line <= previous.line))
+}
+
+function fragmentPlace(w: Writer, cell: TableCellNode, wrap: Wrap): Place | null {
+  const row = wrap.row ?? 0
+  if (row && (!w.trialSpellings || row >= (cell.rowspan ?? 1))) return null
+  return { row, line: wrap.line, col: wrap.col ?? 0 }
 }
 
 /** For each fragment of `cell` behind the first, in content order, the place the record gives it (C2-W-067). */
-function fragmentPlaces(w: Pick<Writer, 'facts'>, row: TableRowNode, cell: TableCellNode, count: number): Place[] | null {
+function fragmentPlaces(w: Writer, row: TableRowNode, cell: TableCellNode, count: number): Place[] | null {
   const wraps = w.facts?.get(cell)?.wraps
   const below = w.facts?.get(row)?.continuationLines ?? 0
   if (wraps === undefined || wraps.length !== count) return null
   const places: Place[] = []
   for (const wrap of contentOrder(wraps)) {
-    if (contradicts(wrap, below, cell.colspan ?? 1, places[places.length - 1] ?? { line: 0, col: 0 })) return null
-    places.push({ line: wrap.line, col: wrap.col ?? 0 })
+    const place = fragmentPlace(w, cell, wrap)
+    if (!place) return null
+    const previous = places.at(-1) ?? { row: 0, line: 0, col: 0 }
+    if (contradicts(place, place.row ? Infinity : below, cell.colspan ?? 1, previous)) return null
+    places.push(place)
   }
   return places
 }
@@ -320,33 +332,38 @@ interface WrittenCell {
   places: Place[]
 }
 
-/** C2-L-013: a cell formed by a continuation has no empty segment on its row's first line. */
-function firstRowEnd(w: Writer, row: TableRowNode): number {
-  if (!w.authoredLeaves.size || !w.authored) return -1
+/** C2-L-013: a row with disjoint cell content needs its fragment grid even for newly formed cells.
+ * A contiguous cell formed below an otherwise empty continuation keeps its existing single-piece spelling. */
+function hasSplitCells(w: Writer, row: TableRowNode): boolean {
+  if (!w.authoredLeaves.size || !w.authored) return false
   const start = w.facts?.get(row)?.startOffset
-  return start === undefined ? -1 : w.authored.indexOf(10, start)
+  if (start === undefined) return false
+  const end = w.authored.indexOf(10, start)
+  return row.children.some(cell => {
+    const facts = w.facts?.get(cell)
+    if (!facts?.wraps?.length || facts.startOffset === undefined) return false
+    return facts.startOffset < end || facts.wraps.length > 1
+  })
 }
 
 /** C2-L-021: an offset-zero wrap has no joining space or empty span in the fragment trace. */
-function authoredParts(w: Writer, cell: TableCellNode, flags: number, rowEnd: number): string[] {
+function authoredParts(w: Writer, cell: TableCellNode, flags: number, split: boolean): string[] {
   const parts = cellContent(w, cell, flags).split('\n')
   const block = cell.children[0]
-  if (rowEnd < 0 || !block || !w.authoredLeaves.has(block)) return parts
-  const facts = w.facts?.get(cell)
-  const wraps = facts?.wraps
-  if (facts?.startOffset !== undefined && (facts.startOffset < rowEnd || parts.length > 1) &&
-    wraps?.length === parts.length && contentOrder(wraps)[0]?.offset === 0) parts.unshift('')
+  if (!split || !block || !w.authoredLeaves.has(block)) return parts
+  const wraps = w.facts?.get(cell)?.wraps
+  if (wraps?.length === parts.length && contentOrder(wraps)[0]?.offset === 0) parts.unshift('')
   return parts
 }
 
 /** C2-W-136: `bare` writes a header cell of a body header row without its mark, which the key makes a header cell. */
 function writtenCell(w: Writer, row: TableRowNode, cell: TableCellNode, flags: number, head: boolean, bare: boolean,
-  rowEnd: number): WrittenCell {
+  split: boolean): WrittenCell {
   const spanned = cell.span
   const span = spanned === undefined ? undefined : SPAN_MARKS[spanned]
   // C2-W-063, C2-B-174: in the head the mark carries the header mark, so that a row of marks stays a head row.
   if (span !== undefined) return { prefix: head ? HEADER_SUFFIX : '', parts: [span], places: [] }
-  const parts = authoredParts(w, cell, flags, rowEnd)
+  const parts = authoredParts(w, cell, flags, split)
   const recorded = fragmentPlaces(w, row, cell, parts.length - 1)
   if (recorded !== null) {
     // C2-W-063, C2-B-184: span marks are read from the row line, so a first line that is only a mark takes the escape.
@@ -368,28 +385,34 @@ function splitsOtherwise(lines: readonly (readonly string[])[]): boolean {
   })
 }
 
-function rowLines(w: Pick<Writer, 'facts'>, row: TableRowNode, cells: readonly WrittenCell[]): string[][] {
+function rowLines(w: Pick<Writer, 'facts'>, row: TableRowNode, cells: readonly WrittenCell[]): WrittenRow {
   let below = w.facts?.get(row)?.continuationLines ?? 0
-  for (const cell of cells) for (const place of cell.places) below = Math.max(below, place.line)
+  for (const cell of cells) for (const place of cell.places) if (!place.row) below = Math.max(below, place.line)
   const lines: string[][] = []
   for (let line = 0; line <= below; line++) lines.push(new Array<string>(cells.length).fill(' '))
+  const result: WrittenRow = { lines, attribute: braceBlock(row) }
   cells.forEach((cell, column) => {
     lines[0]![column] = segment(cell.prefix, cell.parts[0]!)
     // C2-W-067: the covered columns of a wide cell are the span cells written behind it.
-    cell.places.forEach((place, at) => (lines[place.line]![column + place.col] = segment('', cell.parts[at + 1]!)))
+    cell.places.forEach((place, at) => {
+      const part = segment('', cell.parts[at + 1]!)
+      const col = column + place.col
+      if (place.row === 0) lines[place.line]![col] = part
+      else (result.covered ??= []).push({ ...place, col, part })
+    })
   })
-  return lines
+  return result
 }
 
 function writtenRow(w: Writer, row: TableRowNode, flags: number, head: boolean, bare = false): WrittenRow {
   // The direct experiment always protects title backticks before writing the first cell.
   if (w.directSpelling) flags |= TICKED_CELL
-  const rowEnd = firstRowEnd(w, row)
-  let lines = rowLines(w, row, row.children.map((cell) => writtenCell(w, row, cell, flags, head, bare, rowEnd)))
-  if (!w.directSpelling && splitsOtherwise(lines)) {
-    lines = rowLines(w, row, row.children.map((cell) => writtenCell(w, row, cell, flags | TICKED_CELL, head, bare, rowEnd)))
+  const split = hasSplitCells(w, row)
+  let result = rowLines(w, row, row.children.map((cell) => writtenCell(w, row, cell, flags, head, bare, split)))
+  if (!w.directSpelling && splitsOtherwise(result.lines)) {
+    result = rowLines(w, row, row.children.map((cell) => writtenCell(w, row, cell, flags | TICKED_CELL, head, bare, split)))
   }
-  return { lines, attribute: braceBlock(row) }
+  return result
 }
 
 /** C2-W-118: pads the segments of each column to its widest. */
@@ -409,7 +432,18 @@ export class RecoveredTables {
   private readonly source: string
   private readonly rows = new Map<number, { prefix: string, cells: string[], tail: string }>()
 
-  constructor(source: string) { this.source = source }
+  private readonly terminalBreaks = new Set<number>()
+
+  constructor(source: string, trace: LayoutTrace) {
+    this.source = source
+    for (const [node, block] of trace.blocks) {
+      if (node.type !== 'table_cell') continue
+      const paragraph = node.children[0]
+      if (paragraph?.type !== 'cell_paragraph' || paragraph.children.at(-1)?.type !== 'hard_break') continue
+      const end = block.spans?.at(-1)
+      if (end !== undefined) this.terminalBreaks.add(end)
+    }
+  }
 
   add(block: BlockNode, align: boolean): void {
     const table = tableRows(block)
@@ -450,7 +484,8 @@ export class RecoveredTables {
       at = attributeBlocksEnd(source, at, end, true)
     }
     const start = skipSpaces(source, at, end)
-    return segment(source.slice(from, at), trimEnd(source.slice(start, end)))
+    const text = trimEnd(source.slice(start, end))
+    return segment(source.slice(from, at), this.terminalBreaks.has(start + text.length) ? text + ' ' : text)
   }
 
   aligned(): string {
@@ -489,6 +524,17 @@ function tableEntries(w: Writer, table: TableNode, flags: number, split: boolean
   return entries
 }
 
+/** C2-L-020: a row span names the continuation of the covered row, independent of comments and groups. */
+function placeCoveredRows(rows: readonly WrittenRow[]): void {
+  for (const [at, row] of rows.entries()) {
+    if (!row.covered) continue
+    for (const { row: offset, line, col, part } of row.covered) {
+      const target = rows[at + offset]?.lines[line]
+      if (target?.[col] === ' ') target[col] = part
+    }
+  }
+}
+
 function pipeTable(w: Writer, table: TableNode, prefix: string, flags: number): void {
   const plan = bodyPlan(table, true)
   const block = braceBlock(table, tableKeys(w, table, [], pipeHeaderRows(table, plan), plan))
@@ -496,6 +542,7 @@ function pipeTable(w: Writer, table: TableNode, prefix: string, flags: number): 
   else if (block !== '') emit(w, prefix, block)
   const entries = tableEntries(w, table, flags, plan.split)
   const rows = entries.filter((entry): entry is WrittenRow => 'lines' in entry)
+  if (w.trialSpellings) placeCoveredRows(rows)
   // C2-A-086: a comment that ends the last group stands before a continuation row; an empty one adds nothing (C2-B-184).
   const closing = endsWithGroupComment(table)
   const last = rows[rows.length - 1]

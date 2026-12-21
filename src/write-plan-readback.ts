@@ -5,6 +5,7 @@ import {
   type Node, type TextNode,
   writtenCaption, writtenInlines,
 } from './ast.ts'
+import { TABLE } from './kinds.ts'
 import { sourceLines } from './lint-source.ts'
 import { escaped } from './pair-marks.ts'
 import { RecoveredTables } from './write-table.ts'
@@ -178,8 +179,8 @@ function alignRecoveredTables(w: Writer, group: readonly Node[], first: boolean)
   const source = lead + w.lines.join('\n') + '\n'
   const trace = createLayoutTrace()
   parseRecovery(w, source, trace)
-  const tables = new RecoveredTables(source)
-  for (const [node, block] of trace.blocks) if (node.type === 'table') tables.add(block, w.alignTables)
+  const tables = new RecoveredTables(source, trace)
+  for (const [node, block] of trace.blocks) if (node.type === 'table' && block.kind === TABLE) tables.add(block, w.alignTables)
   const aligned = tables.aligned()
   if (aligned === source) return
   const previous = w.lines
@@ -191,7 +192,6 @@ function alignRecoveredTables(w: Writer, group: readonly Node[], first: boolean)
  * group verbatim, retry its authored choices with only the source's row and wrap records. */
 export function retryRecordedRows(w: Writer, group: DocumentNode['children'], first: boolean): boolean {
   if (!w.authoredLeaves.size || !useRecordedRows(w, group, first)) return false
-  const lead = first ? '' : '\n'
   const previous = w.lines
   const authored = w.authoredLeaves
   w.authoredLeaves = new Map()
@@ -199,11 +199,10 @@ export function retryRecordedRows(w: Writer, group: DocumentNode['children'], fi
   w.escapes = new Map(joined)
   const wrapped = wrappedParagraphs(w)
   for (const leaf of wrapped) for (const text of writableText(w, leaf)) w.escapes.delete(text)
-  resetLines(w)
-  writeBlocks(w, group, '', 0, false)
-  const canonical = parseChunk(w, lead + w.lines.join('\n') + '\n')
-  const matching = matchingSlotHosts(w, group, canonical.children)
+  let matching = writtenSlots(w, group, first)
+  const before = w.escapes.size
   restoreRequiredEscapes(w, joined, wrapped, matching)
+  if (before !== w.escapes.size) matching = writtenSlots(w, group, first)
   for (const [leaf, content] of authored) if (!matching.has(leaf)) w.authoredLeaves.set(leaf, content)
   if (writeRecorded(w, group, first)) return true
   const retry = w.authoredLeaves.size !== authored.size || joined.size !== w.escapes.size
@@ -256,6 +255,14 @@ function restoreRequiredEscapes(w: Writer, joined: Writer['escapes'], wrapped: r
       if (offsets) w.escapes.set(text, offsets)
     }
   }
+}
+
+/** Match only the candidate with the current escapes, before borrowing additional authored spellings. */
+function writtenSlots(w: Writer, group: readonly Node[], first: boolean): Map<Node, Node> {
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  const source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
+  return matchingSlotHosts(w, group, parseChunk(w, source).children)
 }
 
 function writeRecorded(w: Writer, group: readonly Node[], first: boolean): boolean {

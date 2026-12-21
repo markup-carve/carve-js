@@ -441,3 +441,27 @@ it.each([
   expect(format(expected)).toBe(expected)
   expect(treesEqual(parse(expected), parse(input))).toBe(true)
 })
+
+it.each([
+  ['::: aside\n{table}\n```csv\na,b\n```\n\n| \\----> /a |\n| ^ |\n+ b/ |\n:::\n', false,
+    '::: aside\n{table}\n```csv\na,b\n```\n\n| \\----> /a |\n| ^ |\n+ b/ |\n:::\n'],
+  ['| %% a |\n+ x\\  |\n', true,
+    '| %% a |\n+ x\\  |\n'],
+  ['| \\----> |\n| ^ |\n+ foo |\n', false,
+    '| \\----> |\n| ^ |\n+ foo |\n'],
+  ['| \\----> /a | *a |\n+ b/ | *a\\* |\n', true,
+    '| \\----> /a | *a |\n+ b/ | \\*a* |\n'],
+] as const)('checks the recovered table layout and final spelling of %j', (input, normalize, expected) => {
+  expect(format(input, { normalize })).toBe(expected)
+  expect(format(expected, { normalize })).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(treesEqual(parse(expected), parse(input))).toBe(true)
+})
+
+it('preserves a new cell next to a split cell on the same recorded continuation', () => {
+  const input = '| \\----> |\n+ b | \\----> |\n'
+  const expected = '| \\----> | |\n+ b | \\----> |\n'
+  expect(format(input)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(treesEqual(parse(expected), parse(input))).toBe(true)
+})
