@@ -220,9 +220,11 @@ export function escapeInContent(c: Check, e: Node): boolean {
 
 function escapeVisibleBracket(c: Check, nodes: readonly Node[]): boolean {
   const open: [TextNode, number][] = []
-  const visible = contentClosers(nodes, (node, at) => !isEscaped(c, node, at), null, open)
-  for (const [node, at] of visible) if (escapeCloserOf(c, [node, at])) return true
-  return open.some(([node, at]) => escapeAt(c, node, at))
+  const inner: Node[] = []
+  const bare = (node: TextNode, at: number): boolean => !isEscaped(c, node, at)
+  for (const [node, at] of contentClosers(nodes, bare, inner, open)) if (escapeCloserOf(c, [node, at])) return true
+  if (open.some(([node, at]) => escapeAt(c, node, at))) return true
+  return inner.some(child => escapeVisibleBracket(c, childNodes(child)))
 }
 
 export function escapeLoneClosers(c: Check, e: Node): boolean {
@@ -734,7 +736,7 @@ function keepCaret(w: TextNoteWriter | undefined, child: LinkNode): boolean {
 
 /** C2-I-089: an unfinished note can let a literal caret label form without a repair. */
 function pendingCaret(child: LinkNode | SpanNode, scan: TextNoteScan): boolean {
-  return scan.depth > (scan.nested ? scan.blanks : 0) && scan.closers.length === 0 && caretText(child)
+  return scan.depth === 1 && (!scan.nested || scan.blanks === 0) && scan.closers.length === 0 && caretText(child)
 }
 
 function transparentNoteToken(node: Node): boolean { return node.type === 'code' || isBreak(node) }

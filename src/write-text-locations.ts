@@ -5,6 +5,8 @@ import type { Check } from './write-check-state.ts'
 import { IN_CELL } from './write-inline-flags.ts'
 import { escapeOffsets } from './write-inline-text.ts'
 
+export const REPORTABLE_MARKS = /[<*/_~={:|]/g
+
 /** The title, the children and the caption of `node`, in the order of the source. */
 export function writtenNodes(node: Node): readonly Node[] {
   const title = inlineTitleOf(node)
@@ -24,7 +26,7 @@ export function writtenTextStarts(check: Check, group: readonly Node[], source: 
 }
 
 export function locateTexts(check: Check, group: readonly Node[], source: string,
-  cells?: ReadonlySet<TextNode>, parsed = check.w.parsed): TextStarts {
+  cells?: ReadonlySet<TextNode>, parsed = check.w.parsed, writable?: ReadonlySet<number>): TextStarts {
   const starts = new Map<TextNode, [number, readonly number[]]>()
   const bytes = byteOffsets(source)
   const inert = inertRanges(parsed?.children ?? [])
@@ -46,9 +48,9 @@ export function locateTexts(check: Check, group: readonly Node[], source: string
       from = last = at
     }
     written += node.value.slice(from)
-    let start = nextTextPlace(source, written, cursor, bytes, inert)
+    let start = nextTextPlace(source, written, cursor, bytes, inert, writable)
     let length = written.length
-    if (start < 0) { start = nextTextPlace(source, node.value, cursor, bytes, inert); length = node.value.length }
+    if (start < 0) { start = nextTextPlace(source, node.value, cursor, bytes, inert, writable); length = node.value.length }
     if (start < 0) continue
     starts.set(node, [start, escapes])
     cursor = start + length
@@ -70,22 +72,32 @@ function inertRanges(nodes: readonly Node[]): [number, number][] {
   return ranges
 }
 
-function nextTextPlace(source: string, value: string, cursor: number, bytes: Uint32Array, inert: readonly [number, number][]): number {
+function inertAt(inert: readonly [number, number][], byte: number): boolean {
+  let low = 0
+  let high = inert.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (inert[middle]![0] <= byte) low = middle + 1
+    else high = middle
+  }
+  return low > 0 && byte < inert[low - 1]![1]
+}
+
+function nextTextPlace(source: string, value: string, cursor: number, bytes: Uint32Array, inert: readonly [number, number][],
+  writable?: ReadonlySet<number>): number {
   if (value === '') return cursor
   const first = source.indexOf(value, cursor)
+  const mark = writable === undefined ? -1 : value.search(REPORTABLE_MARKS)
+  let fallback = -1
   for (let start = first; start >= 0; start = source.indexOf(value, start + 1)) {
     const byte = bytes[start]!
-    let low = 0
-    let high = inert.length
-    while (low < high) {
-      const middle = (low + high) >>> 1
-      if (inert[middle]![0] <= byte) low = middle + 1
-      else high = middle
-    }
-    if (low === 0 || byte >= inert[low - 1]![1]) return start
+    if (inertAt(inert, byte)) continue
+    // A preceding destination or attribute may spell the same text as this leaf.
+    if (mark < 0 || writable?.has(start + mark)) return start
+    if (fallback < 0) fallback = start
   }
   // Every place is in a span the parse formed, which can be one it read out of this text itself.
-  return first
+  return fallback < 0 ? first : fallback
 }
 
 function byteOffsets(source: string): Uint32Array {

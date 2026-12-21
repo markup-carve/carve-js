@@ -15,7 +15,9 @@ import { stageBInitialBlank } from './write-first-blank.ts'
 import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
 import { checkLeafLines, onlyUnspelledLost } from './write-group-shape.ts'
-import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds } from './write-kinds.ts'
+import {
+  constructKinds, dropTextBraceRepairs, escapeKinds, escapePartnerClosers, escapeReportedKinds, type ReportedKinds,
+} from './write-kinds.ts'
 import { addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
 import { groupEqual } from './write-plan-readback.ts'
 import {
@@ -239,6 +241,14 @@ function splitTextNoteOpeners(roots: readonly Node[]): Set<TextNode> {
   return found
 }
 
+// A newly reported opener can leave its partner free to end an enclosing label.
+function repairFallbackPartners(w: Writer, group: readonly Node[], reported: readonly [TextNode, number][]): void {
+  if (!reported.some(([text, at]) => text.value[at] === BRACKET_OPEN)) return
+  const partners = createCheck(w)
+  escapePartnerClosers(partners, group)
+  addEscapes(w, partners.escapes)
+}
+
 /** Keep only reported openers when the complete candidate did not read back. */
 function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
   first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number,
@@ -254,6 +264,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
   const verifiedRepairs = verified.escapes.filter((escape) => !verified.constructs.has(escape) && !labelTexts.has(escape[0]))
   addEscapes(w, [...reported, ...choices.repairs, ...verifiedRepairs].filter(([text, at]) =>
     !labelTexts.has(text) || text.value[at] !== BRACKET_OPEN))
+  repairFallbackPartners(w, group, reported)
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)

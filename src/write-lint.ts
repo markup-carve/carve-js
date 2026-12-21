@@ -7,7 +7,7 @@ import {
 import { BarePairRounds } from './write-bare-pair-rounds.ts'
 import { IN_CELL } from './write-inline-flags.ts'
 import { createCheck } from './write-check-state.ts'
-import { locateTexts } from './write-text-locations.ts'
+import { locateTexts, REPORTABLE_MARKS } from './write-text-locations.ts'
 import { textNode } from './write-inline-text.ts'
 import { inQuotedBrace } from './write-quoted-brace.ts'
 import { matchingFence } from './write-fences.ts'
@@ -20,7 +20,6 @@ import type { Writer } from './write-state.ts'
 import { ESCAPED_HEADER, NOTE_PREFIX, PAIR_RUN, TABLE_PAIR_RUN } from './write-tables.ts'
 
 // A necessary condition only. Syntax such as a strong opener, autolink or table pipe is not text.
-const REPORTABLE_MARKS = /[<*/_~={:|]/g
 const TEXT_MARK = /(?:^|[\s([{])[*/]\w|[*/_~=]\{|(?:^|\s)\{(?:[.#_a-zA-Z]|$)|~~~|:::(?:\S|$)/
 const BLOCK_BRACE = /(?:^|[ \t])\{[.#_a-zA-Z]/m
 
@@ -434,8 +433,8 @@ function* settledMarks(w: Writer, source: string, written: readonly number[], gr
   opaque: ExtensionSources['opaque'], tree: DocumentNode): Generator<[TextNode, number, number]> {
   const cells = new Set<TextNode>()
   const leaves = textLeaves(group, opaque, w.plainTitles, cells)
-  const { starts } = locateTexts(createCheck(w), leaves, source, cells, tree)
   const positions = new Set(written)
+  const { starts } = locateTexts(createCheck(w), leaves, source, cells, tree, positions)
   for (const node of leaves) {
     const location = starts.get(node)
     if (location === undefined) continue
