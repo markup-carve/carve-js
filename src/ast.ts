@@ -427,13 +427,20 @@ interface ExpandedRecord { [key: string]: ExpandedField }
 /** The view has only ordinary tree data. Every occurrence has its own copy, including repeated transform output. */
 export function cloneExpanded(root: DocumentNode): DocumentNode
 export function cloneExpanded<T extends Node>(root: T[], paths?: ReadonlySet<Node>): T[]
-export function cloneExpanded(root: DocumentNode | Node[], paths?: ReadonlySet<Node>): DocumentNode | Node[] {
+export function cloneExpanded(root: Node[], paths: ReadonlySet<Node>, originals: WeakMap<Node, Node>): Node[]
+export function cloneExpanded(root: DocumentNode | Node[], paths?: ReadonlySet<Node>,
+  originals?: WeakMap<Node, Node>): DocumentNode | Node[] {
   const result = Array.isArray(root) ? root.slice() : { ...root }
   const pending: (DocumentNode | Node[] | ExpandedRecord | ExpandedField[])[] = [result]
   for (let copy = pending.pop(); copy !== undefined; copy = pending.pop()) {
     for (const key of Object.keys(copy)) {
       const field = Array.isArray(copy) ? copy[Number(key)] : ownField(copy, key)
       if (typeof field !== 'object' || field === null || outsidePaths(field, paths)) continue
+      const original = originals !== undefined && isNode(field) ? originals.get(field) : undefined
+      if (original !== undefined) {
+        Object.defineProperty(copy, key, { value: original })
+        continue
+      }
       if (!isExpandedContainer(field)) {
         Object.defineProperty(copy, key, { value: structuredClone(field) })
         continue

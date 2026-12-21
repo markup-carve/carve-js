@@ -5,7 +5,7 @@ import {
 } from './ast.ts'
 import { carryAuthoredList } from './diagnostics.ts'
 import { carryNodeMarks, carrySnippetMarks, DEEP_VIEWS, includeOrigin } from './snippet-marks.ts'
-import { headingId } from './resolve-targets.ts'
+import { headingId, type Target } from './resolve-targets.ts'
 import type { Reference, Resolution, Walk } from './resolve.ts'
 
 type Extension = BlockExtensionNode | InlineExtensionNode
@@ -60,7 +60,7 @@ export function saveFallback(node: Extension, refs: Reference[]): void {
 
 /** A parsed tree resolves in place. Each renderer needs its own active destinations on every call. */
 export function detachFallbacks(resolution: Resolution, all: readonly Reference[],
-  targets: ReadonlyMap<Reference, Node>, refs?: readonly Reference[]): void {
+  targets: ReadonlyMap<Reference, Target>, refs?: readonly Reference[]): void {
   PRIVATE.set(resolution, Array.from(new Set(all), ref => {
     const target = targets.get(ref)
     const saved = destination(ref)
@@ -78,7 +78,7 @@ export function withFallbacks<T>(resolution: Resolution, run: () => T): T {
   try {
     for (const saved of targets) {
       // The parse is shared. A later resolution may regenerate IDs on the same heading.
-      const target = saved.heading === undefined ? saved : { ...saved, href: '#' + (headingId(saved.heading) ?? '') }
+      const target = currentTarget(saved)
       const current = renderDestination(target.ref)
       if (current.href === target.href && current.tooltip === target.tooltip) continue
       overlays.set(target.ref, READ_ONLY.get(target.ref))
@@ -88,6 +88,12 @@ export function withFallbacks<T>(resolution: Resolution, run: () => T): T {
   } finally {
     restoreOverlays(overlays)
   }
+}
+
+function currentTarget(saved: Destination): Destination {
+  if (saved.heading === undefined) return saved
+  const id = headingId(saved.heading)
+  return { ...saved, href: id === undefined ? undefined : '#' + id }
 }
 
 function restoreOverlays(overlays: ReadonlyMap<Reference, Destination | undefined>): void {
@@ -196,7 +202,7 @@ export function includeParents(walk: Walk): Map<IncludeNode, IncludePlace> {
 export function transformView(document: DocumentNode): DocumentNode {
   if (READ_ONLY.size === 0) return document
   const copy = cloneExpanded(document)
-  carryNodeMarks(document, copy, applyDestinations)
+  carryNodeMarks(document, copy, (from, to) => applyDestinations(from, to, false))
   carrySnippetMarks(document, copy)
   if (DEEP_VIEWS.has(document)) DEEP_VIEWS.add(copy)
   return copy
@@ -205,6 +211,10 @@ export function transformView(document: DocumentNode): DocumentNode {
 /** A block image can acquire its paragraph attributes on a fresh object. */
 export function copyDestination(from: Reference, to: Reference): void {
   ORIGINAL.set(to, rendererOrigin(from))
+  projectDestination(from, to)
+}
+
+function projectDestination(from: Reference, to: Reference): void {
   const target = READ_ONLY.get(from)
   if (target === undefined) return
   clear(to)
@@ -229,13 +239,13 @@ export function rendererView(node: Extension): Extension {
   return copy[0]!
 }
 
-function applyDestinations(from: readonly Node[], to: readonly Node[]): void {
+function applyDestinations(from: readonly Node[], to: readonly Node[], renderer = true): void {
   from.forEach((node, at) => {
     const copy = to[at]
     if (copy === undefined || node === copy) return
-    ORIGINAL.set(copy, node)
+    if (renderer) ORIGINAL.set(copy, node)
     if (node.type !== 'link' && node.type !== 'image') return
-    if (copy.type === 'link' || copy.type === 'image') copyDestination(node, copy)
+    if (copy.type === 'link' || copy.type === 'image') projectDestination(node, copy)
   })
 }
 
@@ -245,5 +255,17 @@ export function rendererOrigin(node: Node): Node {
 }
 
 export function rendererContent(nodes: readonly Node[]): readonly Node[] {
-  return READ_ONLY.size === 0 ? nodes : nodes.map(rendererOrigin)
+  if (READ_ONLY.size === 0) return nodes
+  // A host can receive a new wrapper around existing content. Preserve its own nodes
+  // and replace private descendants at the first boundary back into the resolved tree.
+  if (nodes.every(node => ORIGINAL.has(node))) return nodes.map(rendererOrigin)
+  const order = [...nodes]
+  const paths = new Set<Node>()
+  for (const node of order) {
+    if (ORIGINAL.has(node)) paths.add(node)
+    else forEachSlot(node, children => pushAll(order, children))
+  }
+  if (paths.size === 0) return nodes
+  markParents(order, paths)
+  return cloneExpanded([...nodes], paths, ORIGINAL)
 }

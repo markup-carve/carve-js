@@ -158,6 +158,8 @@ export interface Walk {
   rendered: boolean
   /** The extension nodes around the visited node: a transform builds their nodes after the inline scan noted its leaves. */
   extensionDepth: number
+  /** Inline notes are visited later, but their contents still belong to the same extension view. */
+  noteViews?: Map<InlineFootnoteNode, Pick<Walk, 'extensionDepth' | 'rendered'>>
 }
 
 /** C2-H-087, C2-H-088: the note of a reference takes the next number at its first reference. */
@@ -321,6 +323,10 @@ const STEPS = new Map<string, Step>([
   on('footnote_ref', NOTHING, visitFootnoteRef),
   on('inline_footnote', NOTHING, (node, walk) => {
     useNote(walk, node, null)
+    if (walk.extensionDepth > 0) {
+      const { extensionDepth, rendered } = walk
+      ;(walk.noteViews ??= new Map()).set(node, { extensionDepth, rendered })
+    }
     if (walk.scope.outer !== null) walk.scopes.set(node, walk.scope)
   }),
   on('footnote', NOTHING, null),
@@ -689,9 +695,14 @@ export function resolve(
     const note = resolution.notes[at]!
     const body = note.definition ?? note.inline
     if (body === null) continue
+    const view = note.inline === null ? undefined : walk.noteViews?.get(note.inline)
+    walk.extensionDepth = view?.extensionDepth ?? 0
+    walk.rendered = view?.rendered ?? false
     walk.scope = walk.scopes.get(body) ?? top
     for (const child of body.children) visit(walk, child, body)
   }
+  walk.extensionDepth = 0
+  walk.rendered = false
   visitUnwritten(walk, document.children, top)
   const targets = findTargets(walk, mode, headingFor)
   const taken = reserveIds(walk)

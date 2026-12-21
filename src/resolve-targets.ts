@@ -57,7 +57,7 @@ function headingIndex(walk: Walk, mode: IdMode): Map<string, HeadingNode> {
 }
 
 /** What a reference resolves to: a definition, or a heading (C2-I-084). */
-type Target = LinkReferenceDefinitionNode | HeadingNode
+export type Target = LinkReferenceDefinitionNode | HeadingNode
 
 /** C2-A-109: the definition or the heading each reference resolves to. An image never resolves to a heading (C2-I-083). */
 export function findTargets(walk: Walk, mode: IdMode,
