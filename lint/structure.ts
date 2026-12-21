@@ -46,24 +46,30 @@ function substitutionArrow(node: Node, path: string, context: LintContext): void
   }
 }
 
-function isBidiControl(code: number): boolean {
-  return (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069)
-}
+const BIDI_CONTROL = /[\u202a-\u202e\u2066-\u2069]/
 
+/** C2-H-172: only value characters are removed between tags. Syntax, attributes and captions have their own ranges. */
 function bidiControl(node: Node, path: string, context: LintContext): void {
   if (node.type !== 'text' && node.type !== 'code' && node.type !== 'code_block' && node.type !== 'math') return
+  if (!BIDI_CONTROL.test(node.value)) return
   if (node.type === 'text' && path.includes('/title/')
     && context.nodeTypes.get(path.slice(0, path.indexOf('/title/'))) === 'code_block') return
   const range = bounds(node, context)
   if (range === null) return
   const text = context.source.slice(range[0], range[1])
-  const from = node.type === 'code_block' && context.layouts.size > 0 ? text.indexOf('\n') + 1 : 0
-  for (let at = from; at < text.length; at++) {
-    const code = text.charCodeAt(at)
-    if (isBidiControl(code)) {
-      context.report('bidi-control-in-source', range[0] + at, range[0] + at + 1, path,
-        { code: code.toString(16).toUpperCase().padStart(4, '0') })
-    }
+  let from = 0
+  if (node.type === 'code_block' && context.layouts.size > 0) {
+    // A block can start with one or more attached attribute lines. An included payload has no opener.
+    const opener = /(?:^|\n)[> \t]*`{3,}[^\n]*\n/.exec(text)
+    if (opener === null) return
+    from = opener.index + opener[0].length
+  }
+  for (const [control] of node.value.matchAll(new RegExp(BIDI_CONTROL, 'g'))) {
+    const at = text.indexOf(control, from)
+    if (at < 0) break
+    context.report('bidi-control-in-source', range[0] + at, range[0] + at + 1, path,
+      { code: control.charCodeAt(0).toString(16).toUpperCase() })
+    from = at + 1
   }
 }
 
