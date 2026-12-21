@@ -398,7 +398,6 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
       if (!w.authoredLeaves.size) useRecordedRows(w, group, first)
       restoreRecoveredReferences(w, group, first)
       const lint = () => finishWriterLint(w, group, first, end)
-      lint()
       finishRecoveredRows(w, group, first, facts === null ? escapes : null, lint)
       acceptReadback(w, group, mark)
       return true

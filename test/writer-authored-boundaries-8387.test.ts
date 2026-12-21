@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { format, parse, parseWithLayout, treesEqual, writeWithDiagnostics } from '../public/index.ts'
+import { format, formatWithDiagnostics, parse, parseWithLayout, treesEqual, writeWithDiagnostics } from '../public/index.ts'
 import { prepareDocumentWriter, writeTreeWithStats, type WriterStats } from '../src/write.ts'
 import { writeGroup } from '../src/write-plan-group.ts'
 import { WORK_FLOOR } from '../src/write-repair-state.ts'
@@ -502,4 +502,15 @@ it('keeps double-star requests across adjacent text nodes on a recovered line', 
   const { tree, layout } = parseWithLayout('\\---->\n**bold**\n', { positions: false })
   ofType(tree.children[0], 'paragraph').children.splice(-1, 1, { type: 'text', value: '*' }, { type: 'text', value: '*bold**' })
   expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: '\\---->\n\\*\\*bold**\n', diagnostics: [] })
+})
+
+it.each([
+  ['| a | b |\n| ^ | c |\n+ more | d |\n', '| a more | b |\n| ^ | c |\n+ | d |\n'],
+  ['| a |\n| ^ |\n| ^ |\n+ more |\n+ text |\n', '| a more text |\n| ^ |\n| ^ |\n+ |\n+ |\n'],
+  ['| /a |\n| ^ |\n+ b/ |\n', '| \\/a b/ |\n| ^ |\n+ |\n'],
+  ['| /a | \\/x y/ |\n| ^ | ^ |\n+ b/ | z |\n^ \\---->\n', '| /a | \\/x y/ |\n| ^ | ^ |\n+ b/ | z |\n^ \\---->\n'],
+])('checks escapes against the selected row layout in %j', (input, expected) => {
+  expect(formatWithDiagnostics(input)).toMatchObject({ source: expected, diagnostics: [] })
+  expect(format(expected)).toBe(expected)
+  expect(treesEqual(parse(expected), parse(input))).toBe(true)
 })

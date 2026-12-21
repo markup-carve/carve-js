@@ -326,6 +326,8 @@ class RowGrid {
 
   continuationCount(row: TableRowNode, offset: number): number {
     if (!offset) return this.writer.facts?.get(row)?.continuationLines ?? 0
+    // Ordinary emission joins cross-row fragments. Only a source trial can restore their physical rows.
+    if (!this.writer.trialSpellings) return 0
     if (!this.rows.length) this.index()
     const index = this.indices.get(row)
     const target = index === undefined ? undefined : this.rows[index + offset]
@@ -579,7 +581,7 @@ function pipeTable(w: Writer, table: TableNode, prefix: string, flags: number): 
   else if (block !== '') emit(w, prefix, block)
   const entries = tableEntries(w, table, flags, plan.split)
   const rows = entries.filter((entry): entry is WrittenRow => 'lines' in entry)
-  if (w.facts) placeCoveredRows(rows)
+  if (w.trialSpellings) placeCoveredRows(rows)
   // C2-A-086: a comment that ends the last group stands before a continuation row; an empty one adds nothing (C2-B-184).
   const closing = endsWithGroupComment(table)
   const last = rows[rows.length - 1]
