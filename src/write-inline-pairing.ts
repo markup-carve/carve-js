@@ -79,6 +79,7 @@ export function pairingMark(node: InlineParent, mark: number): boolean {
     const next = node.children[index + 1]
     // A delimiter split from the following smart punctuation can pair in the bare form.
     if (next?.type === 'smart_punctuation' && value.endsWith(char)) return true
+    if (splitOpeningMark(node.children[index - 1], value, mark)) return true
     if (openingTextMark(value, mark, char) || splitCloseMark(value, mark, next)) return true
     for (let at = value.indexOf(`${char}${CLOSE_BRACE}`, 1); at > 0; at = value.indexOf(`${char}${CLOSE_BRACE}`, at + 1)) {
       const previous = value.charCodeAt(at - 1)
@@ -87,6 +88,14 @@ export function pairingMark(node: InlineParent, mark: number): boolean {
     }
   }
   return false
+}
+
+/** The closer of a preceding atom or span supplies the left boundary of the next text delimiter. */
+function splitOpeningMark(before: Node | undefined, value: string, mark: number): boolean {
+  if (before === undefined || value.charCodeAt(0) !== mark || value.length < 2 || value.charCodeAt(1) === mark) return false
+  if (before.type === 'mention' || before.type === 'tag' || before.type === 'abbreviation') return false
+  const previous = before.type === 'text' ? codeBefore(before.value, before.value.length) : CLOSE_BRACE.charCodeAt(0)
+  return previous !== mark && previous !== BRACE_OPEN && canOpenBare(previous, value.codePointAt(1)!)
 }
 
 export function openingTextMark(value: string, mark: number, char: string): boolean {
