@@ -132,6 +132,8 @@ export interface PlanWriter {
   authoredLines: readonly string[] | null
   /** C2-W-088: the leaf blocks written with their authored content instead of their spelling, while that fallback tries them. */
   authoredLeaves: Map<Node, string>
+  /** A positionless top-level edit can move a leaf outside the range at its current index. */
+  originalSlotContent?: (leaf: Node) => string | null
   /** Spelling of each leaf in the current repair attempt, to skip redundant authored rewrites. */
   trialSpellings: Map<Node, string> | null
   /** Prototype: the frontmatter that stands first in the document and may use the bare opener (C2-B-161). */

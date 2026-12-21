@@ -514,3 +514,59 @@ it.each([
   expect(format(expected)).toBe(expected)
   expect(treesEqual(parse(expected), parse(input))).toBe(true)
 })
+
+it.each([
+  ['old\n\n::b[\\---->]\n', '::b[\\---->]\n'],
+  ['::a[\\----> \\!]\n\n::b[\\----> !]\n', '::b[\\----> !]\n'],
+  ['old\n\n::: warning "\\---->"\nbody\n:::\n', '::: warning "\\---->"\nbody\n:::\n'],
+  ['old\n\n|a|\n^ \\---->\n', '| a |\n^ \\---->\n'],
+])('recovers the surviving positionless top-level block in %j', (input, expected) => {
+  const { tree, layout } = parseWithLayout(input, { positions: false })
+  tree.children.shift()
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: expected, diagnostics: [] })
+  expect(treesEqual(parse(expected), tree)).toBe(true)
+})
+
+it('recovers multiple positionless groups after a top-level reorder', () => {
+  const { tree, layout } = parseWithLayout('::a[\\---->]\n\n::b[\\====>]\n', { positions: false })
+  tree.children.reverse()
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({
+    source: '::b[\\====>]\n\n::a[\\---->]\n', diagnostics: [],
+  })
+})
+
+it.each([
+  ['| \\----> /a |\n+ b/ |\n| x |\n+ y |\n', '| \\----> /a |\n+ b/ |\n| x y |\n'],
+  ['| \\----> /a |\n+ b/ |\n| x |\n+ |\n', '| \\----> /a |\n+ b/ |\n| x |\n'],
+  ['| \\----> /a |\n| ^ |\n+ b/ |\n| x |\n+ y |\n', '| \\----> /a |\n| ^ |\n+ b/ |\n| x y |\n'],
+  ['| \\----> /a |\n+ b/ |\n| \\----> |\n+ y |\n', '| \\----> /a |\n+ b/ |\n| \\----> y |\n'],
+  ['::: warning\n| \\----> /a |\n+ b/ |\n\n| x |\n+ y |\n:::\n',
+    '::: warning\n| \\----> /a |\n+ b/ |\n\n| x y |\n:::\n'],
+])('joins independent rows beside a required continuation in %j', (input, expected) => {
+  expect(formatWithDiagnostics(input, { normalize: true })).toMatchObject({ source: expected, diagnostics: [] })
+  expect(format(expected, { normalize: true })).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(treesEqual(parse(expected), parse(input))).toBe(true)
+})
+
+it.each([
+  '| \\----> /a |\n+ b/ |\n',
+  '| \\----> /a |\n| ^ |\n+ b/ |\n',
+  '| \\----> |\n+ *foo* |\n',
+])('matches a positionless table and its wrap records after deleting a sibling in %j', source => {
+  const { tree, layout } = parseWithLayout('old\n\n' + source, { positions: false })
+  tree.children.shift()
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source, diagnostics: [] })
+})
+
+it.each([
+  ['| \\----> /a |\n+ b/ |\n', '| def~~ |\n+ ~~x~~ |\n', '| def~~ ~~x~~ |\n'],
+  ['| %% a |\n+ b |\n', '| x |\n+ y |\n', '| x y |\n'],
+  ['| %% a |\n+ b |\n', '| x |\n+ ~~y~~ |\n', '| x \\~\\~y~~ |\n'],
+])('rechecks lint after joining independent rows following %j', (required, rows, joined) => {
+  const expected = required + joined
+  expect(formatWithDiagnostics(required + rows, { normalize: true })).toMatchObject({ source: expected, diagnostics: [] })
+  expect(format(expected, { normalize: true })).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(treesEqual(parse(expected), parse(required + rows))).toBe(true)
+})

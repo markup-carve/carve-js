@@ -7,9 +7,8 @@ import {
   captionOf, childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, type Node, type ParagraphNode,
   type TextNode, writtenCaption, writtenInlines,
 } from './ast.ts'
-import { authoredContent, authoredGroupSource, cellFragments, MISSING_POSITION } from './write-authored-content.ts'
-import { createLayoutTrace } from './layout.ts'
-import { parseRecovery, RecoveryLimit } from './write-readback.ts'
+import { authoredContent, authoredGroupSource, MISSING_POSITION } from './write-authored-content.ts'
+import { RecoveryLimit } from './write-readback.ts'
 import { cellSpelling } from './write-table.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { exhausted } from './write-check.ts'
@@ -20,8 +19,8 @@ import { leavesKindBare } from './write-kinds.ts'
 import { addAsked } from './write-layout-sidecar.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
 import {
-  acceptReadback, addPlanned, finishRecoveredRows, matchingSlotHosts, noteReason, planReason, plannedCrLoss,
-  planWrite, readsBack, repairableNodes, type RepairTarget, restoreEscapes, retryRecordedRows, settledPlan, useRecordedRows,
+  acceptReadback, addPlanned, finishRecoveredRows, noteReason, planReason, plannedCrLoss, sourceSlots,
+  planWrite, readsBack, repairableNodes, type RepairTarget, restoreEscapes, retryRecordedRows, settledPlan,
 } from './write-plan-readback.ts'
 import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
@@ -395,7 +394,6 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
     const tested = authoredTrials(w, group, first)
     if (authoredReadsBack(w, group, first, leaves, tested, true) || retryRecordedRows(w, group, first) ||
       authoredReadsBack(w, group, first, rest, tested, false) || authoredGroupReadsBack(w, group, first)) {
-      if (!w.authoredLeaves.size) useRecordedRows(w, group, first)
       restoreRecoveredReferences(w, group, first)
       const lint = () => finishWriterLint(w, group, first, end)
       finishRecoveredRows(w, group, first, facts === null ? escapes : null, lint)
@@ -405,9 +403,11 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
     w.lines = lines
     return false
   } finally {
-    w.facts = facts
-    w.wrapPoints = wrapPoints
-    w.wrapStarts = wrapStarts
+    if (facts === null) {
+      w.facts = facts
+      w.wrapPoints = wrapPoints
+      w.wrapStarts = wrapStarts
+    }
     w.trialSpellings = null
     w.authoredLeaves.clear()
     w.treeReferences.clear()
@@ -480,21 +480,15 @@ function authoredTrials(w: Writer, group: readonly Node[], first: boolean): Auth
 }
 
 function positionedContent(w: Writer, group: readonly Node[], first: boolean): (leaf: Node) => string | null {
+  if (w.authored && group.some(node => !node.pos)) {
+    // Match all top-level siblings once, before a stale layout index can restrict the search to a deleted block.
+    return w.originalSlotContent ??= sourceSlots(w, [...w.topBlocks.keys()],
+      new TextDecoder('utf-8', { ignoreBOM: true }).decode(w.authored), 0)
+  }
   const range = authoredGroupSource(w, group)
   if (range === null) return () => null
   const lead = first ? '' : '\n'
-  const source = lead + range.source
-  const bytes = new TextEncoder().encode(source)
-  const trace = createLayoutTrace()
-  const parsed = parseRecovery(w, source, trace)
-  const positioned = matchingSlotHosts(w, group, parsed.children, range.start - lead.length)
-  const fragments = cellFragments(source, trace)
-  return leaf => {
-    const host = positioned.get(leaf)
-    if (!host) return null
-    const restored = fragments.get(host) ?? authoredContent(bytes, host)
-    return typeof restored === 'string' ? restored : null
-  }
+  return sourceSlots(w, group, lead + range.source, range.start - lead.length)
 }
 
 /**

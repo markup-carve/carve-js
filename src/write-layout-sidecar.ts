@@ -1,10 +1,10 @@
 // Read supplied layout facts and apply writer escape requests.
 import { nodeAt, type LayoutEntry } from './write.ts'
 import { refuseLeafLines } from './write-group-shape.ts'
-import { childNodes, pointerToken, titleOf, type DocumentNode, type Node, type TextNode } from './ast.ts'
+import { childNodes, pointerToken, titleOf, type DocumentNode, type Node, type TableNode, type TableRowNode, type TextNode } from './ast.ts'
 import { contentOrder } from './write-table.ts'
 import type { Check } from './write-check.ts'
-import type { Wrap } from './layout.ts'
+import type { SourceLayout, Wrap } from './layout.ts'
 import { isSecondHalf, unitBytes } from './positions.ts'
 import { lose, type LayoutWriter, type RepairChoices, type Writer, type WriterFacts } from './write-state.ts'
 import type { Asked } from './write-pairs.ts'
@@ -206,3 +206,54 @@ export function applyChanges(w: Writer, check: Check): boolean {
 }
 
 // C2-W-016: the inline leaves whose later lines are lines of the leaf.
+
+/** After sibling edits, the source table's paths can point at a different block. Read just its
+ * row records relative to the matched table, keeping the caller's layout for unmoved tables. */
+export function readMovedRows(w: Writer, parsed: DocumentNode, tables: ReadonlyMap<number, TableNode>,
+  origin: number, layout: () => SourceLayout): void {
+  const facts = w.facts
+  if (!facts) return
+  const moved = new Map([...tables].filter(([start, table]) => facts.get(table)?.startOffset !== start + origin))
+  if (!moved.size) return
+  let table: TableNode | undefined
+  let prefix = ''
+  let rows: LayoutEntry[] = []
+  for (const entry of layout().nodes) {
+    if (entry.sourceFormat !== undefined) {
+      if (table) installRows(w, facts, parsed, table, rows)
+      table = moved.get(entry.startOffset)
+      prefix = entry.path
+      rows = []
+    } else if (table && (entry.continuationLines || entry.wraps) && entry.path.startsWith(prefix + '/')) {
+      const row = { ...entry, path: '/children/0' + entry.path.slice(prefix.length),
+        startOffset: entry.startOffset + origin, endOffset: entry.endOffset + origin }
+      if (row.wraps) row.wraps = row.wraps.map(wrap => ({ ...wrap, path: '/children/0' + wrap.path.slice(prefix.length) }))
+      rows.push(row)
+    }
+  }
+  if (table) installRows(w, facts, parsed, table, rows)
+}
+
+function installRows(w: Writer, facts: Map<Node, WriterFacts>, parsed: DocumentNode, table: TableNode,
+  rows: readonly LayoutEntry[]): void {
+  for (const group of table.children) {
+    if (group.type === 'comment') continue
+    for (const row of group.children) {
+      if (row.type === 'table_row') clearRow(w, facts, row)
+    }
+  }
+  readLayout(w, facts, { ...parsed, children: [table] }, rows)
+}
+
+function clearRow(w: Writer, facts: Map<Node, WriterFacts>, row: TableRowNode): void {
+  facts.delete(row)
+  for (const cell of row.children) {
+    facts.delete(cell)
+    const paragraph = cell.children[0]
+    if (!paragraph) continue
+    for (const node of childNodes(paragraph)) {
+      w.wrapStarts?.delete(node)
+      if (node.type === 'text') w.wrapPoints?.delete(node)
+    }
+  }
+}

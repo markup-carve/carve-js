@@ -36,7 +36,7 @@ const FIELDS: Record<keyof Writer, 'state' | 'loss' | 'added' | 'mode' | 'cache'
   trialLog: 'mode', trialsRetested: 'mode', topBlocks: 'fixed', openerRuns: 'cache', planKinds: 'mode',
   planWhy: 'state', plan: 'state', parses: 'work', parseCache: 'cache', extensionSources: 'cache',
   verifiedSourceBytes: 'fixed', authored: 'fixed', authoredLines: 'fixed', authoredLeaves: 'state',
-  trialSpellings: 'state', collapsedLabels: 'cache',
+  originalSlotContent: 'cache', trialSpellings: 'state', collapsedLabels: 'cache',
   labelReads: 'cache', readBacks: 'cache', readTrees: 'cache', readTreeVersion: 'cache',
   probes: 'cache', nodeIds: 'cache', standIns: 'cache', lostContent: 'cache', lineOpens: 'cache', work: 'work',
   leadingFrontmatter: 'fixed', pass: 'work',

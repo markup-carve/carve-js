@@ -2,14 +2,15 @@
 import { treeKey, treesEqual } from './ast-json.ts'
 import {
   captionedFence, childNodes, type DocumentNode, forEachSlot, type Inline, inlineTitleOf, isBreak, isInlineParent, isRecord,
-  type Node, type TextNode,
+  type Node, type TableNode, type TextNode,
   writtenCaption, writtenInlines,
 } from './ast.ts'
 import { TABLE } from './kinds.ts'
 import { sourceLines } from './lint-source.ts'
 import { escaped } from './pair-marks.ts'
+import { RecoveredRows } from './write-recovered-rows.ts'
 import { RecoveredTables } from './write-table.ts'
-import { addAsked, readLayout } from './write-layout-sidecar.ts'
+import { addAsked, readLayout, readMovedRows } from './write-layout-sidecar.ts'
 import { buildLayout, createLayoutTrace } from './layout.ts'
 import { parseRecovery } from './write-readback.ts'
 import { authoredContent, authoredGroupSource, cellFragments } from './write-authored-content.ts'
@@ -148,13 +149,30 @@ function sameInlines(w: WriterEquality, expected: Inline[], actual: Inline[]): b
 }
 
 /** Only an unchanged slot can borrow positions from the parse of a possibly stale layout. */
-export function matchingSlotHosts(w: WriterEquality, group: readonly Node[], parsed: readonly Node[],
-  origin?: number): Map<Node, Node> {
+function matchingSlotHosts(w: WriterEquality, group: readonly Node[], parsed: readonly Node[],
+  origin?: number, tables?: Map<number, TableNode>): Map<Node, Node> {
   const hosts = new Map<Node, Node>()
   forEachWrittenSlot(group, parsed, (expected, actual, host, read) => {
     if (sameInlines(w, expected, actual)) hosts.set(host, read)
-  }, undefined, origin)
+  }, undefined, origin, tables)
   return hosts
+}
+
+/** Borrow positions only for complete matching inline sequences, with separate spans for continued cells. */
+export function sourceSlots(w: Writer, group: readonly Node[], source: string, origin: number): (leaf: Node) => string | null {
+  const bytes = new TextEncoder().encode(source)
+  const trace = createLayoutTrace()
+  const parsed = parseRecovery(w, source, trace)
+  const tables = new Map<number, TableNode>()
+  const positioned = matchingSlotHosts(w, group, parsed.children, origin, tables)
+  if (w.facts && tables.size) readMovedRows(w, parsed, tables, origin, () => buildLayout(source, parsed, trace))
+  const fragments = cellFragments(source, trace)
+  return leaf => {
+    const host = positioned.get(leaf)
+    if (!host) return null
+    const restored = fragments.get(host) ?? authoredContent(bytes, host)
+    return typeof restored === 'string' ? restored : null
+  }
 }
 
 /** Only unchanged siblings can still carry provisional escapes from joining a row span. */
@@ -187,11 +205,15 @@ function recheckCoveredRows(w: Writer, group: readonly Node[], first: boolean): 
 }
 
 /** A join can expose pairs that did not share a physical line when the restored rows were checked. */
-export function finishRecoveredRows(w: Writer, group: readonly Node[], first: boolean, joined: Writer['escapes'] | null,
+export function finishRecoveredRows(w: Writer, group: DocumentNode['children'], first: boolean, joined: Writer['escapes'] | null,
   lint: () => void): void {
+  // A verified whole-source fallback has no leaf choices from which to regenerate its lines.
+  const wholeSource = !w.authoredLeaves.size && w.facts === null
+  if (wholeSource) useRecordedRows(w, group, first)
   if (!joined) recheckCoveredRows(w, group, first)
   lint()
-  if (joined && w.facts !== null && w.authoredLeaves.size) {
+  if (joined && !wholeSource && w.facts !== null) {
+    const rows = new RecoveredRows(w, w.facts)
     const wrapped = w.lines
     const escapes = w.escapes
     w.escapes = new Map(escapes)
@@ -201,13 +223,22 @@ export function finishRecoveredRows(w: Writer, group: readonly Node[], first: bo
     w.wrapStarts = null
     resetLines(w)
     writeBlocks(w, group, '', 0, false)
-    if (readsBack(w, group, first)) lint()
+    if (readsBack(w, group, first) || partialJoin(w, group, first, rows, joined)) lint()
     else {
       w.escapes = escapes
       w.lines = wrapped
     }
   }
   alignRecoveredTables(w, group, first)
+}
+
+function partialJoin(w: Writer, group: readonly Node[], first: boolean, rows: RecoveredRows,
+  joined: Writer['escapes']): boolean {
+  const source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
+  const matching = matchingSlotHosts(w, group, parseChunk(w, source).children)
+  // Lint the joined siblings in their new context, without provisional escapes from their separate lines.
+  w.escapes = new Map(joined)
+  return rows.select(w, groupNodes(group), matching) && writeRecorded(w, group, first)
 }
 
 function alignRecoveredTables(w: Writer, group: readonly Node[], first: boolean): void {
@@ -254,7 +285,7 @@ export function retryRecordedRows(w: Writer, group: DocumentNode['children'], fi
 }
 
 /** Install only the row and wrap records needed to undo a failed normalized join. */
-export function useRecordedRows(w: Writer, group: DocumentNode['children'], first: boolean): boolean {
+function useRecordedRows(w: Writer, group: DocumentNode['children'], first: boolean): boolean {
   const lead = first ? '' : '\n'
   if (w.facts !== null) return false
   const range = authoredGroupSource(w, group)
@@ -504,10 +535,14 @@ class SourceSiblings {
   }
 }
 
+function recordTable(tables: Map<number, TableNode> | undefined, node: Node, read: Node): void {
+  if (tables && node.type === 'table' && read.pos) tables.set(read.pos.startOffset, node)
+}
+
 /** A claimed block regenerates its own slots from source. Its caption is still written separately. */
 function forEachWrittenSlot(group: readonly Node[], parsed: readonly Node[],
   visit: (nodes: Inline[], actual: Inline[], host: Node, read: Node) => void,
-  missing?: (node: Node) => void, origin?: number): void {
+  missing?: (node: Node) => void, origin?: number, tables?: Map<number, TableNode>): void {
   const pending: [Node, Node | undefined][] = []
   function enqueue(nodes: readonly Node[], actual: readonly Node[]): void {
     // When siblings moved, a surviving host range identifies its source more reliably than its new index.
@@ -524,6 +559,7 @@ function forEachWrittenSlot(group: readonly Node[], parsed: readonly Node[],
       missing?.(node)
       continue
     }
+    recordTable(tables, node, read)
     const caption = writtenCaption(node)
     if (caption !== undefined) pending.push([caption, writtenCaption(read)])
     if (node.type === 'block_extension') continue
