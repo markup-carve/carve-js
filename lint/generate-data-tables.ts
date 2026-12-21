@@ -46,6 +46,7 @@ const local = (name: string): string => `v_${name.replace(/\W/g, '_')}`
 const kept = (name: string): [string, string] => [`g_${name.replace(/\W/g, '_')}`, `b_${name.replace(/\W/g, '_')}`]
 /** Compiles the expressions of one model into TypeScript, hoisting its patterns and sets. */
 class Compiler {
+  rule = ''
   readonly hoisted: string[] = []
   /** The record kinds and types that the lookups of the rule being compiled read. */
   needs = { block: new Set<string>(), inline: new Set<string>() }
@@ -53,11 +54,9 @@ class Compiler {
   /** The compiled value of each `let` of the rule being compiled, read lazily where a rule names it. */
   lets = new Map<string, string>()
   private readonly sets: Record<string, readonly string[]>
-
   constructor(model: Model) {
     this.sets = { text_leaves: model.text_leaves, verbatim_leaves: model.verbatim_leaves, row_leaves: model.row_leaves }
   }
-
   private hoist(code: string): string {
     const found = this.hoisted.indexOf(code)
     if (found >= 0) return `K${found}`
@@ -82,7 +81,7 @@ class Compiler {
   }
 
   hoistRegex(pattern: string, flags: string): string {
-    const source = modelPattern(pattern)
+    const source = modelPattern(pattern, this.rule)
     // carve#6297: a pattern a backtracking engine runs in quadratic time gets the linear matcher of the same answers.
     if (isAttributeBlockPattern(source)) return this.hoist(`attributeBlockPattern(${literal(source)})`)
     if (hasLinearMatcher(source)) return this.hoist(`linearPattern(${literal(source)})`)
@@ -329,6 +328,7 @@ function reportLines(rule: DataRule, compiler: Compiler, indent: string): string
 
 function ruleFunction(rule: DataRule, index: number, compiler: Compiler): string {
   const body: string[] = ['  groups = undefined']
+  compiler.rule = rule.id
   compiler.needs = { block: new Set(), inline: new Set() }
   compiler.lets = new Map()
   for (const [name, expr] of Object.entries(rule.let ?? {})) {

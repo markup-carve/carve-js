@@ -1,11 +1,17 @@
 /** C2-B-010 and C2-W-142. A wildcard stops at LF. JavaScript also stops at CR, U+2028 and U+2029. */
-export function modelPattern(source: string): string {
+export function modelPattern(source: string, rule = ''): string {
+  // C2-B-165, C2-W-139: ECMAScript whitespace includes an interior byte order mark.
+  // Block syntax uses horizontal space. Inline neighbor tests also admit a line break and NBSP.
+  const spaces = rule === 'block-marker-as-text' ? ' \\t' : rule === 'unclosed-inline-emphasis' ? ' \\t\\n\\u00a0' : undefined
   let inClass = false
   let result = ''
   for (let i = 0; i < source.length; i++) {
     const char = source[i]!
     if (char === '\\') {
-      result += source.slice(i, i + 2)
+      const next = source[i + 1]
+      if (spaces !== undefined && next === 's') result += inClass ? spaces : `[${spaces}]`
+      else if (spaces !== undefined && next === 'S' && !inClass) result += `[^${spaces}]`
+      else result += source.slice(i, i + 2)
       i++
       continue
     }
