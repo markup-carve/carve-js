@@ -2,6 +2,20 @@
 import { childNodes, type Node, type TableCellNode, type TableNode, type TableRowNode, type TextNode } from './ast.ts'
 import type { Writer, WriterFacts } from './write-state.ts'
 
+/** C2-L-013: a row with disjoint cell content needs its fragment grid even for newly formed cells.
+ * A contiguous cell formed below an otherwise empty continuation keeps its existing single-piece spelling. */
+export function hasSplitCells(w: Writer, row: TableRowNode, facts: ReadonlyMap<Node, WriterFacts> | null = w.facts): boolean {
+  if (!w.authoredLeaves.size || !w.authored) return false
+  const start = facts?.get(row)?.startOffset
+  if (start === undefined) return false
+  const end = w.authored.indexOf(10, start)
+  return row.children.some(cell => {
+    const entry = facts?.get(cell)
+    if (!entry?.wraps?.length || entry.startOffset === undefined) return false
+    return entry.startOffset < end || entry.wraps.length > 1
+  })
+}
+
 /** C2-W-127: a failed join retains the row's physical layout, including fragments in covered rows.
  * Other rows still use the normalized join and its escape choices. */
 export class RecoveredRows {
@@ -36,7 +50,7 @@ export class RecoveredRows {
       this.facts.has(cell) && cell.children.some(leaf => !matching.has(leaf)))))
     if (!required.size) return
     for (const [at, row] of rows.entries()) {
-      if (!required.has(row) && !this.firstFragment(row)) continue
+      if (!required.has(row) && !this.firstFragment(w, row)) continue
       for (const cell of row.children) this.keepCell(w, cell, rows, at)
     }
   }
@@ -50,9 +64,13 @@ export class RecoveredRows {
   }
 
   /** C2-L-020: a first fragment in an empty cell records a start, without a joining space. */
-  private firstFragment(row: TableRowNode): boolean {
-    return row.children.some(cell => this.facts.get(cell)?.wraps?.some(wrap =>
-      wrap.offset === 0 && wrap.path.endsWith('/children/0')))
+  private firstFragment(w: Writer, row: TableRowNode): boolean {
+    const split = hasSplitCells(w, row, this.facts)
+    return row.children.some(cell => {
+      // A contiguous authored cell already emitted on the main line has no continuation left to keep.
+      if (!split && cell.children.some(leaf => w.authoredLeaves.has(leaf))) return false
+      return this.facts.get(cell)?.wraps?.some(wrap => wrap.offset === 0 && wrap.path.endsWith('/children/0'))
+    })
   }
 
   private destination(row: TableRowNode | undefined): void {

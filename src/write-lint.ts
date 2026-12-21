@@ -106,6 +106,10 @@ export function addMissingCaretEscapes(w: Pick<Writer, 'escapes'>, group: readon
 class ExtensionSources {
   readonly opaque = new Map<Node, ReturnType<typeof matchingFence>>()
 
+  scan(source: string, group: readonly Node[], tree: DocumentNode): void {
+    if (source.includes(':') || source.includes('```')) this.visit(group, tree.children)
+  }
+
   visit(group: readonly Node[], read: readonly Node[]): void {
     let index = 0
     for (const node of group) {
@@ -225,7 +229,10 @@ class JoinedMarks {
   readonly positions = new Map<Node, number[]>()
   private readonly source: string
 
-  constructor(source: string, trace: LayoutTrace) {
+  private readonly marks: RegExp
+
+  constructor(source: string, trace: LayoutTrace, marks: RegExp) {
+    this.marks = marks
     this.source = source
     for (const [node, block] of trace.blocks) {
       const spans = block.spans
@@ -271,9 +278,9 @@ class JoinedMarks {
   }
 
   private piece(positions: number[], value: string, { start, end }: CellFragment, suffix: boolean): void {
-    const count = value.match(RECOVERED_MARKS)?.length ?? 0
+    const count = value.match(this.marks)?.length ?? 0
     if (count === 0) return
-    const matches = [...this.source.slice(start, end).matchAll(RECOVERED_MARKS)]
+    const matches = [...this.source.slice(start, end).matchAll(this.marks)]
     for (const mark of suffix ? matches.slice(-count) : matches.slice(0, count)) positions.push(start + mark.index)
   }
 }
@@ -281,7 +288,7 @@ class JoinedMarks {
 /** Mark positions in the spelling of restored content, matched to supplied text leaves in slot order. */
 export function* recoveredMarks(group: readonly Node[], tree: DocumentNode, source: string,
   chars: Uint32Array, trace: LayoutTrace | null): Generator<[TextNode, number, number]> {
-  const joined = trace ? new JoinedMarks(source, trace).positions : undefined
+  const joined = trace ? new JoinedMarks(source, trace, RECOVERED_MARKS).positions : undefined
   const extensions = new ExtensionSources()
   extensions.visit(group, tree.children)
   const marks = RECOVERED_MARKS
@@ -504,16 +511,22 @@ function matchUnpositioned(asked: Asked, written: readonly number[], supplied: G
 }
 
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
-export function askForText(w: PairWriter, source: string, tree: DocumentNode, group: readonly Node[], asked: Asked, limit: number) {
+export function askForText(w: PairWriter, source: string, tree: DocumentNode, group: readonly Node[], asked: Asked,
+  limit: number, trace?: LayoutTrace | null) {
   const { chars, lines } = sourceLines(source)
   const extensions = new ExtensionSources()
-  if (source.includes(':') || source.includes('```')) extensions.visit(group, tree.children)
-  const written = [...writtenMarks(tree, source, chars, extensions.opaque)]
+  extensions.scan(source, group, tree)
+  let written = [...writtenMarks(tree, source, chars, extensions.opaque)]
   // Discard cross-fragment matches before they can block unrelated rounds.
   const requests = new TextRequests(asked)
   if (w.wrapPoints?.size || (asked.size > 0 && written.includes(PROTECTED))) {
     const unpositioned = matchUnpositioned(asked, written, textMarks(group, extensions.opaque))
     requests.wrappedPairs(w, group, limit, unpositioned)
+  }
+  // Pair matching uses fragment boundaries above. Text rules need physical offsets on each restored line.
+  if (trace) {
+    const joined = new JoinedMarks(source, trace, REPORTABLE_MARKS)
+    written = [...writtenMarks(tree, source, chars, extensions.opaque, REPORTABLE_MARKS, joined.positions)]
   }
   const findings = new WriterFindings(source, lines, chars, new Set(written))
   const { starts, batch, runs } = findings.collect(tree, scheduledPairs(asked, source))

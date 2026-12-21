@@ -773,12 +773,11 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
   round: number, limit: number) {
   if (exhausted(w)) return null
   const { pairs, caret, text, exposed } = checks
-  const { asked, escapes } = writtenPairRequests(w, group, first, pairs)
-  if (caret) addMissingCaretEscapes({ escapes }, group, asked)
-  // Batch pairs that share a closer even if the spelling has no text warning.
-  const schedule = text || checks.continued || (round > 0 && (exposed || (pairs && asked.size > 0)))
-  const batch = schedule ? askForWrittenText(w, group, first, asked, limit, escapes) : { asked, depth: 1, dependent: null }
-  return asked.size === 0 ? null : batch
+  const request = writtenPairRequests(w, group, first, pairs)
+  if (caret) addMissingCaretEscapes(request, group, request.asked)
+  const schedule = text || checks.continued || (round > 0 && (exposed || (pairs && request.asked.size > 0)))
+  const batch = schedule ? askForWrittenText(w, group, first, request, limit) : { asked: request.asked, depth: 1, dependent: null }
+  return request.asked.size === 0 ? null : batch
 }
 
 function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean, asked: Asked): boolean {
@@ -792,9 +791,10 @@ function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], firs
   return readsBack(w, group, first)
 }
 
-function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked, limit: number,
-  escapes: Writer['escapes']) {
-  const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
-  const tree = w.parsed !== null && roundSources.get(w.parsed) === source ? w.parsed : parseChunk(w, source)
-  return askForText({ escapes, wrapPoints: w.wrapPoints }, source, tree, group, asked, limit)
+function askForWrittenText(w: Writer, group: readonly Node[], first: boolean,
+  request: ReturnType<typeof writtenPairRequests>, limit: number) {
+  const { recovered, escapes, asked } = request
+  const source = recovered?.source ?? (first ? '' : '\n') + w.lines.join('\n') + '\n'
+  const tree = recovered?.tree ?? (w.parsed && roundSources.get(w.parsed) === source ? w.parsed : parseChunk(w, source))
+  return askForText({ escapes, wrapPoints: w.wrapPoints }, source, tree, group, asked, limit, recovered?.trace)
 }

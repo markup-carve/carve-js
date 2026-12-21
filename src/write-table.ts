@@ -3,6 +3,7 @@
 import {
   CELL_PIPE, CODE_FENCE_CODE, CODE_FENCE_MARK, CODE_MARK, CODE_MIN, HARD_BREAK_END, HEADER_SUFFIX, SPAN_MARKS, isSpanMark,
 } from './write-tables.ts'
+import { hasSplitCells } from './write-recovered-rows.ts'
 import { pushAll } from './arrays.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
 import {
@@ -366,20 +367,6 @@ interface WrittenCell {
   prefix: string
   parts: string[]
   places: Place[]
-}
-
-/** C2-L-013: a row with disjoint cell content needs its fragment grid even for newly formed cells.
- * A contiguous cell formed below an otherwise empty continuation keeps its existing single-piece spelling. */
-function hasSplitCells(w: Writer, row: TableRowNode): boolean {
-  if (!w.authoredLeaves.size || !w.authored) return false
-  const start = w.facts?.get(row)?.startOffset
-  if (start === undefined) return false
-  const end = w.authored.indexOf(10, start)
-  return row.children.some(cell => {
-    const facts = w.facts?.get(cell)
-    if (!facts?.wraps?.length || facts.startOffset === undefined) return false
-    return facts.startOffset < end || facts.wraps.length > 1
-  })
 }
 
 /** C2-L-021: an offset-zero wrap has no joining space or empty span in the fragment trace. */

@@ -649,3 +649,34 @@ it.each(['*', '/'])('keeps local escapes in recovered multiline %s pairs', mark 
   expect(format(expected)).toBe(expected)
   expect(treesEqual(parse(input), parse(expected))).toBe(true)
 })
+
+it.each(['%% a', '\\----> /a'])('drops an emptied continuation after normalizing beside %j', prefix => {
+  const first = `| ${prefix} |\n+ ${prefix.startsWith('%') ? 'b' : 'b/'} |\n`
+  const input = first + '| x |\n+ | \\----> |\n'
+  const expected = first + '| x | \\----> |\n'
+  expect(format(input, { normalize: true })).toBe(expected)
+  expect(format(expected, { normalize: true })).toBe(expected)
+  expect(treesEqual(parse(input), parse(expected))).toBe(true)
+})
+
+it('preserves the diagnostic for a proxy-backed inline atom with or without a sidecar', () => {
+  const { tree, layout } = parseWithLayout('... foo\n')
+  const paragraph = ofType(tree.children[0], 'paragraph')
+  const atom = ofType(paragraph.children[0], 'smart_punctuation')
+  atom.lang = 'de'
+  paragraph.children[0] = new Proxy(atom, {})
+  for (const options of [{ layout }, {}]) {
+    expect(writeWithDiagnostics(tree, options)).toMatchObject({
+      source: '... foo\n', diagnostics: [{ code: 'field-unspellable', path: '/children/0/children/0/lang' }],
+    })
+    expect(atom.lang).toBe('de')
+  }
+})
+
+it.each([
+  ['| \\<i> |\n| ^ |\n+ b |\n', '| \\<i> |\n| ^ |\n+ b |\n'],
+  ['| a |\n| ^ |\n+ \\<i> |\n', '| a |\n| ^ |\n+ <i> |\n'],
+])('escapes only tags reported on their physical line in %j', (rows, expected) => {
+  const sibling = '| \\----> /a |\n+ b/ |\n'
+  expect(formatWithDiagnostics(rows + sibling)).toMatchObject({ source: expected + sibling, diagnostics: [] })
+})

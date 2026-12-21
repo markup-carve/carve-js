@@ -1,7 +1,7 @@
 // Compare planned source with readback and retain authored choices.
 import { treeKey, treesEqual } from './ast-json.ts'
 import {
-  captionedFence, childNodes, type DocumentNode, forEachSlot, type Inline, inlineTitleOf, isBreak, isInlineParent, isRecord,
+  captionedFence, childNodes, cloneTree, type DocumentNode, forEachSlot, type Inline, inlineTitleOf, isBreak, isInlineParent, isRecord,
   type Node, type TableNode, type TextNode,
   writtenCaption, writtenInlines,
 } from './ast.ts'
@@ -367,10 +367,10 @@ function* writableText(w: Writer, leaf: Node): Generator<TextNode> {
   }
 }
 
-// A single slash or star can be an unclosed emphasis opener whose test depends on later lines.
+// A pipe at a paragraph boundary and single emphasis marks depend on the surrounding lines.
 function localMark(source: string, at: number): boolean {
   const mark = source[at]
-  return mark !== '/' && (mark !== '*' || source[at - 1] === '*' || source[at + 1] === '*')
+  return mark !== '|' && mark !== '/' && (mark !== '*' || source[at - 1] === '*' || source[at + 1] === '*')
 }
 
 /** Read the actual escape choices of the verified spelling. Continued cells keep their fragment-aware scan. */
@@ -378,7 +378,7 @@ class RecoveredSpelling {
   readonly source: string
   readonly tree: DocumentNode
   readonly chars: Uint32Array
-  private readonly trace: ReturnType<typeof createLayoutTrace> | null
+  readonly trace: ReturnType<typeof createLayoutTrace> | null
   private readonly group: readonly Node[]
   private readonly wrapped = new Set<TextNode>()
 
@@ -483,8 +483,9 @@ class RecoveredSpelling {
 }
 
 export function writtenPairRequests(w: Writer, group: readonly Node[], first: boolean, pairs: boolean) {
-  const escapes = w.trialSpellings === null ? w.escapes : new RecoveredSpelling(w, group, first).placedEscapes(w)
-  return { asked: pairs ? pairEscapes(group, escapes) : new Map<TextNode, number[]>(), escapes }
+  const recovered = w.trialSpellings === null ? null : new RecoveredSpelling(w, group, first)
+  const escapes = recovered?.placedEscapes(w) ?? w.escapes
+  return { asked: pairs ? pairEscapes(group, escapes) : new Map<TextNode, number[]>(), escapes, recovered }
 }
 
 /** Only a whole-group fallback has no leaf choices from which to regenerate its verified source. */
@@ -609,7 +610,7 @@ export function planReason(w: Pick<Writer, 'losses' | 'lines'>, group: readonly 
 }
 
 function withoutStandardData(node: Node): Node {
-  const copy = structuredClone(node)
+  const copy = cloneTree(node)
   const visit = (item: Node): void => {
     if (isRecord(item.data)) {
       const kept = Object.entries(item.data).filter(([key]) =>
@@ -664,7 +665,7 @@ export function writerEqual(w: WriterEquality, expected: Node, actual: Node): bo
 /** C2-W-117: disregard only the fields acceptReadback reports, never a standalone comment. */
 function withoutAtomAttributes(node: Node): Node {
   if (!hasAttributedInline(node)) return node
-  const bare = structuredClone(node)
+  const bare = cloneTree(node)
   forEachWrittenSlot([bare], [bare], nodes => {
     for (const atom of writtenAtoms(nodes)) {
       delete atom.attrs
