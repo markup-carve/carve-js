@@ -131,19 +131,20 @@ export function parseDiagnostics(resolved: ResolvedTree, parsed: ParsedTree): Di
   const findings = noted.entries.length === 0 ? found
     : { entries: [...noted.entries, ...found.entries], nodes: [...noted.nodes, ...found.nodes] }
   const diagnostics = locateFindings(resolved.document, findings)
-  // A claim replaces its original div node. Locate an unclosed opener on the claimed node
+  // A claim replaces its original div or code block. Locate an unclosed opener on the claimed node
   // with the same source start, so the parse finding keeps its path and byte range.
   const orphaned = new Map<string, number[]>()
   diagnostics.forEach((entry, index) => {
     const node = findings.nodes[index]
-    if (entry.code !== 'unclosed-container-fence' || entry.range !== undefined || node?.pos === undefined) return
+    if (entry.range !== undefined || node?.pos === undefined) return
+    if (entry.code !== 'unclosed-container-fence' && entry.code !== 'unclosed-code-fence') return
     const key = `${node.pos.file ?? ''}:${node.pos.startOffset}`
     const indexes = orphaned.get(key) ?? []
     indexes.push(index)
     orphaned.set(key, indexes)
   })
   if (orphaned.size > 0) walkPlaces(resolved.document, (frame, ordinal) => {
-    if (frame.node.type !== 'block_extension' || frame.node.source?.form !== 'div') return
+    if (frame.node.type !== 'block_extension' || frame.node.source === undefined) return
     const pos = frame.node.pos
     if (pos === undefined) return
     const key = `${frame.file ?? ''}:${pos.startOffset}`
