@@ -37,10 +37,11 @@ export const SNIPPET_BUDGETS = new WeakMap<DocumentNode, SnippetBudget>()
 
 
 // A staged expansion or transform copies the same include separately in each extension slot.
-const INCLUDE_ORIGINS = new WeakMap<Node, Node>()
+const INCLUDE_ORIGINS = new WeakMap<IncludeNode, IncludeNode>()
 
-export function includeOrigin(node: IncludeNode): Node {
-  return INCLUDE_ORIGINS.get(node) ?? sourceNode(node)
+export function includeOrigin(node: IncludeNode): IncludeNode {
+  const source = INCLUDE_ORIGINS.get(node) ?? sourceNode(node)
+  return source.type === 'include' ? source : node
 }
 
 export function copyForExpansion(document: DocumentNode): DocumentNode {
@@ -49,11 +50,11 @@ export function copyForExpansion(document: DocumentNode): DocumentNode {
   return copy
 }
 
-function carryNode(from: Node, to: Node, includes: Map<Node, Node>): void {
-  if (from.type === 'include') {
+function carryNode(from: Node, to: Node, includes: Map<IncludeNode, IncludeNode>): void {
+  if (from.type === 'include' && to.type === 'include') {
     INCLUDE_ORIGINS.set(to, includeOrigin(from))
     includes.set(from, to)
-    includes.set(sourceNode(from), to)
+    includes.set(includeOrigin(from), to)
   }
   const carrier = SNIPPET_CARRIERS.get(from)
   if (carrier !== undefined) SNIPPET_CARRIERS.set(to, carrier)
@@ -78,9 +79,9 @@ export function carrySnippetMarks(view: DocumentNode, copy: DocumentNode): void 
 
 /** A caption fallback stays in the same document, so its include scopes need no remapping. */
 export function carryNodeMarks(view: DocumentNode | Node[], copy: DocumentNode | Node[],
-  copyList?: (from: readonly Node[], to: readonly Node[]) => void): Map<Node, Node> {
+  copyList?: (from: readonly Node[], to: readonly Node[]) => void): Map<IncludeNode, IncludeNode> {
   const pending: [readonly Node[], readonly Node[]][] = [[Array.isArray(view) ? view : [view], Array.isArray(copy) ? copy : [copy]]]
-  const includes = new Map<Node, Node>()
+  const includes = new Map<IncludeNode, IncludeNode>()
   for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
     const [from, to] = pair
     copyList?.(from, to)
@@ -97,7 +98,7 @@ export function carryNodeMarks(view: DocumentNode | Node[], copy: DocumentNode |
   return includes
 }
 
-function remapOrigins(copy: DocumentNode, includes: ReadonlyMap<Node, Node>): void {
+function remapOrigins(copy: DocumentNode, includes: ReadonlyMap<IncludeNode, IncludeNode>): void {
   if (includes.size === 0) return
   const pending: unknown[] = [copy]
   for (let value = pending.pop(); value !== undefined; value = pending.pop()) {
@@ -107,7 +108,7 @@ function remapOrigins(copy: DocumentNode, includes: ReadonlyMap<Node, Node>): vo
       continue
     }
     const origin = COPY_SCOPE.get(value as Node)
-    if (origin !== undefined && origin !== null) COPY_SCOPE.set(value as Node, (includes.get(origin) ?? origin) as IncludeNode)
+    if (origin !== undefined && origin !== null) COPY_SCOPE.set(value as Node, includes.get(origin) ?? origin)
     for (const item of Object.values(value)) pending.push(item)
   }
 }

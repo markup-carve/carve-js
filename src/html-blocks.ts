@@ -18,6 +18,7 @@ import { captioned, isCaptionedBlock } from './html-figures.ts'
 import { degradedInlines, inlineHtml, mergedAttrs } from './html-inline.ts'
 import { table } from './html-tables.ts'
 import { CarveOptionError } from './options.ts'
+import { copyDestination } from './resolve-extension.ts'
 import { hasAuthoredName } from './resolve.ts'
 import { LINE_BLOCK_CLASS, TASK_CHECKED, TASK_NO_STATE } from './tree-tables.ts'
 
@@ -84,6 +85,7 @@ function* paragraph(r: Render, node: ParagraphNode, level: number): BlockWriter 
 function withParagraphAttributes(paragraph: ParagraphNode, child: Inline): Inline {
   if (child.type !== 'image' || (paragraph.attrs === undefined && paragraph.lang === undefined)) return child
   const merged: ImageNode = { ...child, attrs: mergedAttrs(child.attrs ?? {}, paragraph.attrs ?? {}) }
+  copyDestination(child, merged)
   const lang = child.lang ?? paragraph.lang
   if (lang !== undefined) merged.lang = lang
   return merged

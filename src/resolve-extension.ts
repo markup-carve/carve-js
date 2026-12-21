@@ -3,7 +3,7 @@ import {
   type BlockExtensionNode, cloneExpanded, type DocumentNode, forEachSlot, type IncludeNode, type InlineExtensionNode, type Node,
 } from './ast.ts'
 import { carryAuthoredList } from './diagnostics.ts'
-import { carryNodeMarks, includeOrigin } from './snippet-marks.ts'
+import { carryNodeMarks, carrySnippetMarks, DEEP_VIEWS, includeOrigin } from './snippet-marks.ts'
 import type { Reference, Resolution, Walk } from './resolve.ts'
 
 type Extension = BlockExtensionNode | InlineExtensionNode
@@ -16,7 +16,7 @@ interface Destination {
 const FALLBACKS = new WeakMap<Extension, Reference[]>()
 const PRIVATE = new WeakMap<Resolution, Destination[]>()
 
-// Renderers may receive a frozen staged view. Its private destinations live only for this call.
+// Temporary destinations never touch the public tree, even when a renderer freezes its input.
 const READ_ONLY = new Map<Reference, Destination>()
 
 export function renderDestination(ref: Reference): Destination {
@@ -25,12 +25,6 @@ export function renderDestination(ref: Reference): Destination {
 
 function destination(ref: Reference): Destination {
   return { ref, href: ref.type === 'link' ? ref.href : ref.src, tooltip: ref.tooltip }
-}
-
-function detach(ref: Reference): Destination {
-  const saved = destination(ref)
-  clear(ref)
-  return saved
 }
 
 function clear(ref: Reference): void {
@@ -71,30 +65,17 @@ export function detachFallbacks(resolution: Resolution, all: readonly Reference[
 export function withFallbacks<T>(resolution: Resolution, run: () => T): T {
   const targets = PRIVATE.get(resolution)
   if (targets === undefined) return run()
-  const previous: Destination[] = []
   const overlays = new Map<Reference, Destination | undefined>()
-  PRIVATE.delete(resolution)
   try {
     for (const target of targets) {
-      if (!Object.isExtensible(target.ref)) {
-        overlays.set(target.ref, READ_ONLY.get(target.ref))
-        READ_ONLY.set(target.ref, target)
-        continue
-      }
-      const current = destination(target.ref)
+      const current = renderDestination(target.ref)
       if (current.href === target.href && current.tooltip === target.tooltip) continue
-      clear(target.ref)
-      previous.push(current)
-      restore(target)
+      overlays.set(target.ref, READ_ONLY.get(target.ref))
+      READ_ONLY.set(target.ref, target)
     }
     return run()
   } finally {
-    PRIVATE.set(resolution, targets)
     restoreOverlays(overlays)
-    for (const saved of previous) {
-      clear(saved.ref)
-      restore(saved)
-    }
   }
 }
 
@@ -107,19 +88,12 @@ function restoreOverlays(overlays: ReadonlyMap<Reference, Destination | undefine
 
 /** C2-X-050: a renderer failure writes an unresolved fallback, even in a private render view. */
 export function unresolveFallback(node: Extension): () => void {
-  const saved: Destination[] = []
   const overlays = new Map<Reference, Destination | undefined>()
   for (const ref of FALLBACKS.get(node) ?? []) {
-    if (Object.isExtensible(ref)) saved.push(detach(ref))
-    else {
-      overlays.set(ref, READ_ONLY.get(ref))
-      READ_ONLY.set(ref, { ref, href: undefined, tooltip: undefined })
-    }
+    if (!overlays.has(ref)) overlays.set(ref, READ_ONLY.get(ref))
+    READ_ONLY.set(ref, { ref, href: undefined, tooltip: undefined })
   }
-  return () => {
-    restoreOverlays(overlays)
-    saved.forEach(restore)
-  }
+  return () => restoreOverlays(overlays)
 }
 
 /** Two different claims can reuse the same reference. Find every shared destination after expansion. */
@@ -188,8 +162,8 @@ export function rendersSlots(node: BlockExtensionNode | InlineExtensionNode, wal
 export interface IncludePlace { node: IncludeNode, parent: IncludeNode | null }
 
 /** C2-N-092: a forward lookup must use the note objects the selected view will visit. */
-export function includeParents(walk: Walk): Map<Node, IncludePlace> {
-  const places = new Map<Node, IncludePlace>()
+export function includeParents(walk: Walk): Map<IncludeNode, IncludePlace> {
+  const places = new Map<IncludeNode, IncludePlace>()
   const pending: [Node, IncludeNode | null, boolean, boolean][] = [[walk.document, null, false, true]]
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
     const [node, parent, outer, active] = entry
@@ -207,7 +181,24 @@ export function includeParents(walk: Walk): Map<Node, IncludePlace> {
   return places
 }
 
-// Frozen references cannot receive the temporary fields that the renderer reads directly.
+/** Transforms compare their input to this view and may retain its descendants. */
+export function transformView(document: DocumentNode): DocumentNode {
+  if (READ_ONLY.size === 0) return document
+  const copy = cloneExpanded(document)
+  carryNodeMarks(document, copy, applyDestinations)
+  carrySnippetMarks(document, copy)
+  if (DEEP_VIEWS.has(document)) DEEP_VIEWS.add(copy)
+  return copy
+}
+
+/** A block image can acquire its paragraph attributes on a fresh object. */
+export function copyDestination(from: Reference, to: Reference): void {
+  const target = READ_ONLY.get(from)
+  if (target === undefined) return
+  clear(to)
+  restore({ ...target, ref: to })
+}
+
 // Map returned content back to its original nodes for resolution, source positions and note ids.
 const ORIGINAL = new WeakMap<Node, Node>()
 
@@ -232,10 +223,7 @@ function applyDestinations(from: readonly Node[], to: readonly Node[]): void {
     if (copy === undefined || node === copy) return
     ORIGINAL.set(copy, node)
     if (node.type !== 'link' && node.type !== 'image') return
-    const target = READ_ONLY.get(node)
-    if (target === undefined || (copy.type !== 'link' && copy.type !== 'image')) return
-    clear(copy)
-    restore({ ...target, ref: copy })
+    if (copy.type === 'link' || copy.type === 'image') copyDestination(node, copy)
   })
 }
 

@@ -127,9 +127,10 @@ export interface Walk {
   scopes: Map<Node, Scope>
   document: DocumentNode
   /** The include around each include, found once a snippet copy needs the scope of a file not yet visited. */
-  includeParents: Map<Node, IncludePlace> | null
+  includeParents: Map<IncludeNode, IncludePlace> | null
   headings: HeadingNode[]
   references: Reference[]
+  extensionRefs?: Reference[]
   privateRefs?: Reference[]
   xrefs: XrefNode[]
   captions: CaptionUse[]
@@ -249,16 +250,17 @@ function visitDirective(node: DirectiveNode, walk: Walk): void {
 function visitReference(node: Reference, walk: Walk): void {
   if (node.key === undefined) return
   walk.references.push(node)
+  if (walk.extensionDepth > 0) (walk.extensionRefs ??= []).push(node)
   if (walk.scope.outer !== null) walk.scopes.set(node, walk.scope)
 }
 
 /** C2-N-053: the scope of an included file, with its own definitions; the first of a key wins within the file (C2-N-060). */
 function fileScope(walk: Walk, node: IncludeNode, outer: Scope, reportDuplicates = true): Scope {
   // A snippet copy that stands before the include asks for its scope first (C2-N-092).
-  const known = walk.scopes.get(includeOrigin(node))
+  const known = walk.scopes.get(node)
   if (known !== undefined) return known
   const scope: Scope = { outer, definitions: new Map(), footnotes: new Map(), abbreviations: new Map() }
-  if (reportDuplicates) walk.scopes.set(includeOrigin(node), scope)
+  if (reportDuplicates) walk.scopes.set(node, scope)
   for (const child of node.children ?? []) {
     if (child.type === 'abbreviation_def') {
       define(walk, scope.abbreviations, child, 'duplicate-abbreviation-definition', ABBREVIATION_DUPLICATE, reportDuplicates)
@@ -508,7 +510,7 @@ function scopeForCopy(walk: Walk, origin: IncludeNode | null, current: Scope, re
 
 /** The scope of the file `include` reads, inside the scopes of the includes around it, before the walk reaches them. */
 function copyScope(walk: Walk, include: IncludeNode, top: Scope, reportDuplicates = true): Scope {
-  const known = walk.scopes.get(includeOrigin(include))
+  const known = walk.scopes.get(include)
   if (known !== undefined) return known
   const places = walk.includeParents ??= includeParents(walk)
   const { node, parent } = places.get(includeOrigin(include)) ?? { node: include, parent: null }
@@ -698,7 +700,7 @@ export function resolve(
   generateLabelIds(walk, taken)
   generateNoteIds(walk, taken)
   setDestinations(walk, targets)
-  if (document.extensions !== undefined) detachFallbacks(resolution, walk.references, walk.privateRefs)
+  if (walk.extensionRefs !== undefined) detachFallbacks(resolution, walk.extensionRefs, walk.privateRefs)
   resolveXrefs(walk)
   // C2-N-006: a tree in which expansion ran keeps it among its stages.
   document.stages = document.stages?.[0] === 'includeExpansion'
