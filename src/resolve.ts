@@ -1,4 +1,4 @@
-import { clearInactiveReferences, detachFallbacks, saveFallback } from './resolve-extension.ts'
+import { clearInactiveReferences, detachFallbacks, isolateFallback, saveFallback } from './resolve-extension.ts'
 // Resolution (C2-A-103 to C2-A-117, C2-A-133 to C2-A-135): references against definitions and
 // headings, footnote numbers, heading ids, caption numbers, cross-references and column alignment.
 // The results are written into the tree beside the authored constructs; what a renderer needs
@@ -359,6 +359,7 @@ const ALL_ADMITTED: Admitted = { block: true, inline: true }
  * extension node whose slots hold it, and its fallback otherwise.
  */
 function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Walk): void {
+  isolateFallback(node)
   const fence = captionedFence(node)
   const panel = walk.parent?.type === 'figure_group'
   const renderer = walk.renderers[node.name]

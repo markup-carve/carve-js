@@ -1,5 +1,5 @@
 import { pushReversed } from './arrays.ts'
-import { type BlockExtensionNode, forEachSlot, type InlineExtensionNode, type Node } from './ast.ts'
+import { type BlockExtensionNode, cloneExpanded, forEachSlot, type InlineExtensionNode, type Node } from './ast.ts'
 import type { Reference, Resolution } from './resolve.ts'
 
 type Extension = BlockExtensionNode | InlineExtensionNode
@@ -68,4 +68,30 @@ export function withFallbacks<T>(resolution: Resolution, run: () => T): T {
 export function unresolveFallback(node: Extension): () => void {
   const saved = FALLBACKS.get(node)?.map(detach)
   return () => saved?.forEach(restore)
+}
+
+/** Isolate references shared by the two views after expansion, when included references are present too. */
+export function isolateFallback(extension: Extension): void {
+  if (extension.fallback === undefined || extension.fallback.length === 0) return
+  const active = new Set<Node>()
+  function references(nodes: readonly Node[]): void {
+    for (const node of nodes) {
+      if ((node.type === 'link' || node.type === 'image') && node.key !== undefined) active.add(node)
+      forEachSlot(node, references)
+    }
+  }
+  forEachSlot(extension, (nodes, step) => { if (step !== 'fallback') references(nodes) })
+  if (active.size === 0) return
+  const paths = new Set<Node>()
+  function collect(node: Node): void {
+    if (active.has(node)) paths.add(node)
+    forEachSlot(node, children => {
+      for (const child of children) {
+        collect(child)
+        if (paths.has(child)) paths.add(node)
+      }
+    })
+  }
+  for (const node of extension.fallback) collect(node)
+  if (paths.size > 0) Reflect.set(extension, 'fallback', cloneExpanded(extension.fallback, paths))
 }

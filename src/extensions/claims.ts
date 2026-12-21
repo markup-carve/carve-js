@@ -1,4 +1,4 @@
-import { type Attrs, type Block, type BlockExtensionNode, cloneExpanded, type CodeBlockNode, type DivNode, type DocumentNode, forEachSlot,
+import { type Attrs, type Block, type BlockExtensionNode, type CodeBlockNode, type DivNode, type DocumentNode, forEachSlot,
   type LeafExtensionNode,
   type InlineExtensionNode,
   type Node, type SpanNode } from '../ast.ts'
@@ -206,21 +206,13 @@ function validTransform(node: BlockExtensionNode | InlineExtensionNode, input: E
   }
 }
 
-/** Copy paths to mutable references and core spans, keeping unrelated parse facts such as include identities. */
-function fallbackPaths(nodes: readonly Node[]): Set<Node> {
-  const paths = new Set<Node>()
-  function collect(node: Node): void {
-    if (((node.type === 'link' || node.type === 'image') && node.key !== undefined) ||
-      (node.type === 'inline_extension' && !node.name.includes('.'))) paths.add(node)
-    forEachSlot(node, children => {
-      for (const child of children) {
-        collect(child)
-        if (paths.has(child)) paths.add(node)
-      }
-    })
-  }
-  for (const node of nodes) collect(node)
-  return paths
+function holdsCoreExtension(nodes: readonly Node[]): boolean {
+  return nodes.some((node) => {
+    if (node.type === 'inline_extension' && !node.name.includes('.')) return true
+    let found = false
+    forEachSlot(node, (children) => { found ||= holdsCoreExtension(children) })
+    return found
+  })
 }
 
 /** C2-A-124: an unqualified inline extension stands as the span the renderer writes for it (C2-H-076). */
@@ -276,9 +268,8 @@ function replaceQualified(nodes: Node[]): void {
  * extensions as core content. The nodes a transform creates in its slots, as the tabs of a group, are checked too.
  */
 function coreFallbacks(node: BlockExtensionNode | InlineExtensionNode): void {
-  const paths = fallbackPaths(node.fallback ?? [])
-  if (node.fallback !== undefined && paths.size > 0) {
-    const fallback = cloneExpanded(node.fallback, paths)
+  if (node.fallback !== undefined && holdsCoreExtension(node.fallback)) {
+    const fallback = structuredClone(node.fallback)
     lowerCoreExtensions(fallback)
     Reflect.set(node, 'fallback', fallback)
   }
