@@ -185,3 +185,20 @@ it.each([
   expect(result.diagnostics).toEqual([])
   expect(result.source).toBe(source)
 })
+
+it.each(['\\^', '\\ '])('skips unchanged emitted cells before later repairs with %j', cell => {
+  const row = '|' + (cell + '|').repeat(35)
+  const source = '::: warning\n|a|\n\n\\---->\n\n' + row + '\n\n``}\\`*`\\{%{*%}\n:::\n'
+  const canonical = '| ' + (cell + ' | ').repeat(35).trimEnd()
+  expect(format(source)).toBe(source.replace('|a|', '| a |').replace(row, canonical))
+})
+
+it.each(['::a[\\---->\r]\n', '::: warning "\\---->\r"\nx\n:::\n'])(
+  'keeps a carriage return before a slot delimiter in %j', source => {
+    expect(format(source)).toBe(source)
+  },
+)
+
+it.each(['| a |\n^ ', '{$a}: '])('trims the restored final line comment after %j', prefix => {
+  expect(format(prefix + '\\----> %% hi \t \n')).toBe(prefix + '\\----> %% hi\n')
+})

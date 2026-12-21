@@ -1,10 +1,12 @@
 // Whitespace in source-backed leaf content used by the writer's repair fallback.
 import { COMMENT_OPEN, QUOTE_CODE, QUOTE_PREFIX } from './write-tables.ts'
 import { childNodes, inlineTitleOf, type Node } from './ast.ts'
+import { trimEnd } from './write-state.ts'
 
 interface SourcePrefix {
   source: Uint8Array
   from: number
+  to: number
   prefix: string
   quotes: RegExp | null
 }
@@ -32,11 +34,20 @@ function bracedCommentContinuationLines(nodes: readonly Node[]): Set<number> {
   return lines
 }
 
+/** A closing delimiter after the last inline keeps its carriage return inside the line. */
+function atLineEnd({ source, to }: SourcePrefix): boolean {
+  let at = to
+  while (source[at] === 0x20 || source[at] === 0x09) at++
+  return at === source.length || source[at] === 0x0a
+}
+
 /** C2-W-022, C2-W-024, C2-W-059: trim line ends and remove only container indentation after a comment's break. */
 export function normalizeAuthoredContent(text: string, children: readonly Node[], leaf: Node,
   context: SourcePrefix): string | null {
-  if (/\r[ \t]*(?:\n|$)/u.test(text)) return null
-  const trimmed = text.replace(/(\\*)[ \t]+\n/gu, (_, slashes: string) =>
+  if (/\r[ \t]*\n/u.test(text) || (/\r[ \t]*$/u.test(text) && atLineEnd(context))) return null
+  const last = children.at(-1)
+  const content = last?.type === 'comment' && last.form === 'line' ? trimEnd(text) : text
+  const trimmed = content.replace(/(\\*)[ \t]+\n/gu, (_, slashes: string) =>
     slashes.length % 2 === 0 ? `${slashes}\n` : `${slashes} \n`)
   // The common source-backed fallback has no multiline comment and keeps its former trim path.
   if (!trimmed.includes(COMMENT_OPEN) || !trimmed.includes('\n')) return trimmed.replace(/\n[ \t]+/gu, '\n')

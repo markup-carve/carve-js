@@ -9,6 +9,7 @@ import {
 } from './ast.ts'
 import { authoredRange, normalizeAuthoredContent, quoteMarkers, terminalBreak, withoutPrefixes } from './write-authored-content.ts'
 import { stanzaInlines } from './write-blocks.ts'
+import { cellSpelling } from './write-table.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { exhausted } from './write-check.ts'
 import { caretLineEscapes } from './write-carets.ts'
@@ -452,7 +453,9 @@ function authoredReadsBack(w: Writer, group: readonly Node[], first: boolean, le
 /** Skip a redundant spelling before it consumes a whole-group rewrite. */
 function selectAuthoredLeaf(w: Writer, leaf: Node): boolean {
   const content = authoredContent(w, leaf)
-  if (content === null || content === w.trialSpellings?.get(leaf)) return false
+  if (content === null) return false
+  const spelling = leaf.type === 'cell_paragraph' ? cellSpelling(childNodes(leaf), content) : content
+  if (spelling === w.trialSpellings?.get(leaf)) return false
   w.authoredLeaves.set(leaf, content)
   return true
 }
@@ -527,7 +530,7 @@ function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null
     at = node.pos.endOffset
   }
   text += withoutPrefixes(decode(at, to), prefix, quotes)
-  return normalizeAuthoredContent(text, children, leaf, { source, from, prefix, quotes })
+  return normalizeAuthoredContent(text, children, leaf, { source, from, to, prefix, quotes })
 }
 
 /** The container prefix the first line break of `breaks` spells behind its line end, or '' where it shows none. */
