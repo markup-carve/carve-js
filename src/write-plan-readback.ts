@@ -98,11 +98,16 @@ function repairTarget(w: Writer, node: Node | null, at: number): RepairTarget {
   return inlineTitleOf(node) ?? node
 }
 
-/** There is no sibling loss to uncover in a single leaf with no separate caption or title. */
+/** A chain of sole children has no sibling loss to uncover, unless a host writes a separate title or caption. */
 function singleInlineSlot(group: readonly Node[]): boolean {
-  const node = group[0]
-  return group.length === 1 && node !== undefined && isInlineParent(node) &&
-    writtenCaption(node) === undefined && inlineTitleOf(node) === undefined
+  let children = group
+  while (children.length === 1 && children[0] !== undefined) {
+    const node = children[0]
+    if (writtenCaption(node) !== undefined || inlineTitleOf(node) !== undefined || node.type === 'block_extension') return false
+    if (isInlineParent(node)) return true
+    children = childNodes(node)
+  }
+  return false
 }
 
 /** A warning can mask a structural mismatch on the same node. Ignore it only at a matching readback position. */

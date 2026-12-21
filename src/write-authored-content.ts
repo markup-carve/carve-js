@@ -3,6 +3,11 @@ import { COMMENT_OPEN, QUOTE_CODE, QUOTE_PREFIX } from './write-tables.ts'
 import { childNodes, inlineTitleOf, type Node } from './ast.ts'
 import { trimEnd } from './write-state.ts'
 
+/** A byte slice inside the document may start with U+FEFF as content. Only byte zero can start a BOM. */
+export function authoredSlice(source: Uint8Array, start: number, end: number): string {
+  return new TextDecoder('utf-8', { ignoreBOM: start !== 0 }).decode(source.subarray(start, end)).replaceAll('\r\n', '\n')
+}
+
 interface SourcePrefix {
   source: Uint8Array
   from: number
@@ -15,7 +20,7 @@ interface SourcePrefix {
 function contentIndent({ source, from, prefix, quotes }: SourcePrefix): number {
   if (prefix !== '') return 0
   const start = source.lastIndexOf(0x0a, from - 1) + 1
-  const leading = new TextDecoder().decode(source.subarray(start, from))
+  const leading = authoredSlice(source, start, from)
   // A list marker can stand before the quote; only the bytes after its last marker indent the content.
   const quotePrefix = quotes === null ? '' : QUOTE_PREFIX.exec(leading)?.[0] ?? ''
   return leading.length - quotePrefix.length
@@ -38,7 +43,7 @@ function bracedCommentContinuationLines(nodes: readonly Node[]): Set<number> {
 function atLineEnd({ source, to }: SourcePrefix): boolean {
   let at = to
   while (source[at] === 0x20 || source[at] === 0x09) at++
-  return at === source.length || source[at] === 0x0a
+  return at === source.length || source[at] === 0x0a || (source[at] === 0x0d && source[at + 1] === 0x0a)
 }
 
 /** C2-W-022, C2-W-024, C2-W-059: trim line ends and remove only container indentation after a comment's break. */

@@ -7,7 +7,9 @@ import {
   captionOf, childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, type Node, type ParagraphNode,
   type TextNode, writtenCaption, writtenInlines,
 } from './ast.ts'
-import { authoredRange, normalizeAuthoredContent, quoteMarkers, terminalBreak, withoutPrefixes } from './write-authored-content.ts'
+import {
+  authoredRange, authoredSlice, normalizeAuthoredContent, quoteMarkers, terminalBreak, withoutPrefixes,
+} from './write-authored-content.ts'
 import { stanzaInlines } from './write-blocks.ts'
 import { cellSpelling } from './write-table.ts'
 import { writeBlocks } from './write-block-sequence.ts'
@@ -360,8 +362,8 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
   const lost = repairableNodes(w, group, first, mark)
   if (lost === null) return true
   const leaves = affectedLeaves(group, lost)
-  // An inline slot with no usable source, such as a final lone CR, cannot be recovered by replacing siblings.
-  if (!leaves.some((leaf) => isAuthoredBlock(leaf) || authoredContent(w, leaf) !== null)) return false
+  // Missing inline positions still allow a verified group trial. A known terminal CR has no spelling (C2-W-016).
+  if (!leaves.some((leaf) => isAuthoredBlock(leaf) || authoredContent(w, leaf) !== UNSPELLABLE_CR)) return false
   // C2-W-088, CC-3478 to CC-3482: only a leaf block takes precedence over a successful kind rescue.
   if (!leaves.some(isAuthoredBlock) && deferredKindRescue(w, group, first)) {
     acceptReadback(w, group, mark)
@@ -402,7 +404,7 @@ function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolea
   if (source === null || start === undefined || end === undefined || start < 0 || end > source.length || end <= start) {
     return false
   }
-  const authored = new TextDecoder().decode(source.subarray(start, end)).replaceAll('\r\n', '\n')
+  const authored = authoredSlice(source, start, end)
   // C2-W-016: a CR at a line end has no writer spelling, even in an authored fallback.
   if (/\r[ \t]*(?:\n|$)/u.test(authored)) return false
   const lines = authored.replace(/\n$/u, '').split('\n')
@@ -454,7 +456,7 @@ function authoredReadsBack(w: Writer, group: readonly Node[], first: boolean, le
 /** Skip a redundant spelling before it consumes a whole-group rewrite. */
 function selectAuthoredLeaf(w: Writer, leaf: Node): boolean {
   const content = authoredContent(w, leaf)
-  if (content === null) return false
+  if (typeof content !== 'string') return false
   const spelling = leaf.type === 'cell_paragraph' ? cellSpelling(childNodes(leaf), content) : content
   if (spelling === w.trialSpellings?.get(leaf)) return false
   w.authoredLeaves.set(leaf, content)
@@ -495,19 +497,20 @@ function holdsLoss(lost: ReadonlySet<RepairTarget> | null, nodes: readonly Node[
   return false
 }
 
+const UNSPELLABLE_CR = Symbol('unspellable CR')
+
 /**
  * C2-W-088: the content of a leaf block as authored, from the sidecar's source: its inline nodes' byte range, each line
  * break without the container prefix that follows it and the spaces before it. Null where it cannot be cut out.
  */
-function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null {
+function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null | typeof UNSPELLABLE_CR {
   const children = leaf.type === 'line' ? stanzaInlines(leaf) : inlineTitleOf(leaf) ?? childNodes(leaf)
   const range = authoredRange(leaf, children)
   const source = w.authored
   if (source === null || range === null) return null
   const [from, to] = range
   // C2-B-010: a CR directly before an LF of the source is part of the line ending.
-  const decode = (start: number, end: number): string =>
-    new TextDecoder().decode(source.subarray(start, end)).replaceAll('\r\n', '\n')
+  const decode = (start: number, end: number): string => authoredSlice(source, start, end)
   const breaks = lineBreaks(children)
   // A line break inside a node that holds no break node, as the alternative text of an image, loses the prefix the
   // break before it shows, or the first one, where its line holds it.
@@ -527,12 +530,14 @@ function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null
       continue
     }
     const before = withoutPrefixes(decode(at, node.pos.startOffset), prefix, quotes)
-    text += `${node.type === 'soft_break' ? trimEnd(before) : before}${spelled.slice(0, end).replace(/[ \t\r]+$/u, '')}\n`
+    // A bare newline can be a hard break too. A backslash in a preceding comment is part of the comment.
+    const marker = spelled.slice(0, end).replace(/[ \t\r]+$/u, '')
+    text += `${marker === '' ? trimEnd(before) : before}${marker}\n`
     prefix = spelled.slice(end + 1)
     at = node.pos.endOffset
   }
   text += withoutPrefixes(decode(at, to), prefix, quotes)
-  return normalizeAuthoredContent(text, children, leaf, { source, from, to, prefix, quotes })
+  return normalizeAuthoredContent(text, children, leaf, { source, from, to, prefix, quotes }) ?? UNSPELLABLE_CR
 }
 
 /** The container prefix the first line break of `breaks` spells behind its line end, or '' where it shows none. */
