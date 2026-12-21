@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { parseTree, resolveTree } from '../src/api.ts'
-import { colorSwatch, imgFence, mermaid } from '../public/extensions.ts'
-import { lint, parse, render, renderDiff } from '../src/index.ts'
+import { colorSwatch, details, imgFence, mermaid, spoiler } from '../public/extensions.ts'
+import { lint, parse, render, renderDiff, renderView } from '../src/index.ts'
 import type { ExtensionDefinition } from '../src/extensions/types.ts'
 
 it('resolves a fallback inside an HTML diff fragment', () => {
@@ -74,4 +74,48 @@ it('counts both the reported empty image fence and a claimed SVG panel', () => {
       { code: 'figure-group-panel-number', range: { startOffset: 10, endOffset: source.length - 4 } },
     ])
   }
+})
+
+it('isolates a fallback from the active reference of a different claim', () => {
+  const paragraph = parse('[Shared][r]', { positions: false }).children[0]
+  if (paragraph?.type !== 'paragraph') throw new Error('Expected a paragraph')
+  const shared = paragraph.children
+  const foo: ExtensionDefinition = {
+    name: 'test.foo', version: '1', props: {}, slots: {}, matcher: { form: 'inline', name: 'foo' },
+    transform: claim => {
+      if (claim.form !== 'inline') return null
+      const first = claim.children[0]?.type === 'text' && claim.children[0].value === '1'
+      return { type: 'inline_extension', name: 'test.foo', version: '1',
+        children: first ? shared : claim.children, fallback: first ? claim.children : shared }
+    },
+  }
+  const view = renderView(':foo[1] :foo[2]\n\n[r]: /url', { extensions: [foo], renderers: {
+    'test.foo': { version: '1', render: (node, host) => host.inlines(node.children) },
+  } })
+  expect(view.children[0]).toMatchObject({ children: [
+    { children: [{ href: '/url' }] }, { type: 'text' }, { fallback: [{ key: 'r' }] },
+  ] })
+})
+
+it('preserves the include scope and the roundtrip carrier of a shared snippet', () => {
+  const box: ExtensionDefinition = {
+    name: 'test.box', version: '1', props: {}, slots: {}, matcher: { form: 'div', name: 'box' },
+    transform: claim => claim.form !== 'div' ? null : {
+      type: 'block_extension', name: 'test.box', version: '1', children: claim.body, fallback: claim.body,
+    },
+  }
+  const source = '[r]: /outer\n\n{{ a }}\n\n:::box\nHi {{ $s }}\n:::'
+  const includes = () => ({ text: '[r]: /inner\n\n{$s}: [x][r]\n', id: 'a' })
+  const html = render(source, { extensions: [box], includes, roundtrip: true })
+  expect(html).toContain('href="/inner"')
+  expect(html).toContain('data-carve-snippet="1:inline:$s"')
+})
+
+it('walks deeply expanded snippets in block and inline claims without recursion', () => {
+  const definitions = Array.from({ length: 16 }, (_, i) => {
+    const inner = i === 15 ? 'X' : '{{ $s' + (i + 1) + ' }}'
+    return '{$s' + i + '}: ' + '['.repeat(200) + inner + ']{.x}'.repeat(200)
+  }).join('\n')
+  expect(render(definitions + '\n\n:::details\nSee {{ $s0 }}\n:::', details())).toContain('>X</span>')
+  expect(render(definitions + '\n\n:spoiler[{{ $s0 }}]', spoiler())).toContain('>X</span>')
 })

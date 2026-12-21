@@ -426,7 +426,7 @@ interface ExpandedRecord { [key: string]: ExpandedField }
 
 /** The view has only ordinary tree data. Every occurrence has its own copy, including repeated transform output. */
 export function cloneExpanded(root: DocumentNode): DocumentNode
-export function cloneExpanded(root: Node[], paths?: ReadonlySet<Node>): Node[]
+export function cloneExpanded<T extends Node>(root: T[], paths?: ReadonlySet<Node>): T[]
 export function cloneExpanded(root: DocumentNode | Node[], paths?: ReadonlySet<Node>): DocumentNode | Node[] {
   const result = Array.isArray(root) ? root.slice() : { ...root }
   const pending: (DocumentNode | Node[] | ExpandedRecord | ExpandedField[])[] = [result]

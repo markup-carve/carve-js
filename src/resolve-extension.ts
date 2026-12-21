@@ -1,5 +1,6 @@
-import { pushReversed } from './arrays.ts'
-import { type BlockExtensionNode, cloneExpanded, forEachSlot, type InlineExtensionNode, type Node } from './ast.ts'
+import { pushAll, pushReversed } from './arrays.ts'
+import { type BlockExtensionNode, cloneExpanded, type DocumentNode, forEachSlot, type InlineExtensionNode, type Node } from './ast.ts'
+import { carryNodeMarks } from './snippet-marks.ts'
 import type { Reference, Resolution } from './resolve.ts'
 
 type Extension = BlockExtensionNode | InlineExtensionNode
@@ -70,28 +71,32 @@ export function unresolveFallback(node: Extension): () => void {
   return () => saved?.forEach(restore)
 }
 
-/** Isolate references shared by the two views after expansion, when included references are present too. */
-export function isolateFallback(extension: Extension): void {
-  if (extension.fallback === undefined || extension.fallback.length === 0) return
-  const active = new Set<Node>()
-  function references(nodes: readonly Node[]): void {
-    for (const node of nodes) {
-      if ((node.type === 'link' || node.type === 'image') && node.key !== undefined) active.add(node)
-      forEachSlot(node, references)
-    }
-  }
-  forEachSlot(extension, (nodes, step) => { if (step !== 'fallback') references(nodes) })
-  if (active.size === 0) return
+/** Two different claims can reuse the same reference. Find every shared destination after expansion. */
+export function isolateFallbacks(document: DocumentNode): void {
+  const order: Node[] = [document]
+  const seen = new Set<Node>()
   const paths = new Set<Node>()
-  function collect(node: Node): void {
-    if (active.has(node)) paths.add(node)
-    forEachSlot(node, children => {
-      for (const child of children) {
-        collect(child)
-        if (paths.has(child)) paths.add(node)
-      }
-    })
+  for (const node of order) {
+    if ((node.type === 'link' || node.type === 'image') && node.key !== undefined) {
+      if (seen.has(node)) paths.add(node)
+      seen.add(node)
+    }
+    forEachSlot(node, children => pushAll(order, children))
   }
-  for (const node of extension.fallback) collect(node)
-  if (paths.size > 0) Reflect.set(extension, 'fallback', cloneExpanded(extension.fallback, paths))
+  if (paths.size === 0) return
+  // Children come before parents in reverse order, even for deeply expanded snippets.
+  for (let node = order.pop(); node !== undefined; node = order.pop()) {
+    forEachSlot(node, children => {
+      if (children.some(child => paths.has(child))) paths.add(node)
+    })
+    if (node.type === 'block_extension' || node.type === 'inline_extension') isolateFallback(node, paths)
+  }
+}
+
+function isolateFallback(node: Extension, paths: ReadonlySet<Node>): void {
+  if (!node.fallback?.some(child => paths.has(child))) return
+  const original = node.fallback
+  if (node.type === 'block_extension') node.fallback = cloneExpanded(node.fallback, paths)
+  else node.fallback = cloneExpanded(node.fallback, paths)
+  carryNodeMarks(original, node.fallback)
 }
