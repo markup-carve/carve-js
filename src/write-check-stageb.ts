@@ -30,15 +30,28 @@ import {
 /** Apply table case five where a reported construct or a prior repair exposes bracket content. */
 export function repairBracketContent(c: Check, roots: readonly Node[]): void {
   if (!REPAIR_CASES.some((row) => row.name === 'closer_or_bracket_in_node')) return
-  if (c.constructs.size === 0 && c.escapes.length === 0 && c.w.lostContent.size === 0) return
+  const flattened = c.constructs.size === 0 && c.escapes.length === 0
+  if (flattened && c.w.lostContent.size === 0) return
   const pending = [...roots]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (BRACKETED.has(node.type)) {
+    if (BRACKETED.has(node.type) && (!flattened || flattenedBracket(c, node))) {
       escapeLoneClosers(c, node)
       escapeUnclosedBrackets(c, node)
     }
     for (const child of childNodes(node)) pending.push(child)
   }
+}
+
+function flattenedBracket(c: Check, label: Node): boolean {
+  const pending = [...childNodes(label)]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'text') {
+      if (c.w.lostContent.has(node) && (node.value.includes(BRACKET_OPEN) || node.value.includes(BRACKET_CLOSE))) return true
+    } else if (!BRACKETED.has(node.type)) {
+      for (const child of childNodes(node)) pending.push(child)
+    }
+  }
+  return false
 }
 
 /**

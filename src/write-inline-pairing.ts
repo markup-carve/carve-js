@@ -97,11 +97,20 @@ function bracedCloserInText(value: string, mark: number, char: string): boolean 
 
 /** The closer of a preceding atom or span supplies the left boundary of the next text delimiter. */
 function splitOpeningMark(before: Node | undefined, value: string, mark: number): boolean {
-  if (before === undefined || value.charCodeAt(0) !== mark || value.length < 2 || value.charCodeAt(1) === mark) return false
-  if (before.type === 'mention' || before.type === 'tag' || before.type === 'abbreviation') return false
+  if (value.charCodeAt(0) !== mark || value.length < 2 || value.charCodeAt(1) === mark) return false
+  before = boundaryNode(before)
+  if (before === undefined || before.type === 'mention' || before.type === 'tag' || before.type === 'abbreviation') return false
   const previous = before.type === 'text' ? codeBefore(before.value, before.value.length) : CLOSE_BRACE.charCodeAt(0)
   const next = value.codePointAt(1) ?? -1
   return previous !== mark && previous !== BRACE_OPEN && !isJoining(next) && canOpenBare(previous, next)
+}
+
+function boundaryNode(node: Node | undefined): Node | undefined {
+  if (node?.type === 'small_caps') return boundaryNode(node.children.at(-1))
+  if (node?.type === 'inline_extension' && node.source === undefined && node.name.includes('.')) {
+    return boundaryNode((node.fallback ?? node.children).at(-1))
+  }
+  return node
 }
 
 export function openingTextMark(value: string, mark: number, char: string): boolean {

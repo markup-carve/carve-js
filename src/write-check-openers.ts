@@ -662,7 +662,7 @@ export function earlyTextNoteClosers(roots: readonly Node[], w?: TextNoteWriter,
   return found
 }
 
-export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: readonly Node[], found: [TextNode, number][],
+export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: readonly Node[], found: [TextNode, number][] | null,
   allPairs: boolean): void {
   const pair = (child: Node): boolean => child.type === 'link' && (allPairs ? holdsCaretPair(child) : caretText(child))
   if (!children.some(child => pair(child) || (child.type === 'span' && caretText(child)))) return
@@ -672,13 +672,13 @@ export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: rea
 }
 
 /** A transparent inline node does not end a text-note opener before a later caret pair. */
-function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][],
+function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][] | null,
   pair: (node: Node) => boolean): void {
   if (child.type === 'text') { scanTextNote(child, scan, w); return }
-  w?.caseEightLinks.delete(child)
+  if (found !== null || scan.closers.length === 0) w?.caseEightLinks.delete(child)
   const recorded = recordCaret(w, child, scan, found, pair)
   if (!recorded && (child.type === 'strong' || child.type === 'emphasis' || child.type === 'span')) {
-    for (const nested of childNodes(child)) if (nested.type === 'text') scanTextNote(nested, scan, w)
+    for (const nested of childNodes(child)) scanTextNoteChild(w, nested, scan, found, pair)
     return
   } else if (transparentNoteToken(child)) {
     scan.caret = false
@@ -689,11 +689,12 @@ function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: Tex
   scan.caret = false
 }
 
-function recordCaret(w: TextNoteWriter | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][],
+function recordCaret(w: TextNoteWriter | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][] | null,
   pair: (node: Node) => boolean): boolean {
   if ((child.type === 'link' || child.type === 'span') && pendingCaret(child, scan)) {
     if (child.type === 'span' || keepCaret(w, child)) w?.caseEightLinks.add(child)
   } else if (child.type === 'link' && pair(child) && scan.closers.length > 0) {
+    if (found === null) return true
     pushAll(found, scan.closers)
     if (keepCaret(w, child)) w?.caseEightLinks.add(child)
   } else return false

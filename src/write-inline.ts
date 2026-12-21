@@ -417,7 +417,7 @@ function partLast(node: Node, part: string): number {
 
 /** A pending note affects only labels in this inline sequence. Most sequences have no caret label. */
 function prepareCaretLabels(w: Writer, nodes: readonly Node[]): void {
-  if (nodes.length > 1 && nodes.some(leadingCaret)) scanTextNoteClosers(w, nodes, [], false)
+  if (nodes.length > 1 && nodes.some(leadingCaret)) scanTextNoteClosers(w, nodes, null, false)
 }
 
 export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): string {

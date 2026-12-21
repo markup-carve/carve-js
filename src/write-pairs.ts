@@ -332,11 +332,12 @@ function writesFallback(node: InlineExtensionNode): boolean {
 
 /** C2-X-023: a source-less inline fallback continues the surrounding text run. */
 function pairChildren(nodes: readonly Node[]): readonly Node[] {
-  if (!nodes.some(node => node.type === 'inline_extension' && writesFallback(node))) return nodes
+  if (!nodes.some(node => node.type === 'small_caps' || (node.type === 'inline_extension' && writesFallback(node)))) return nodes
   const result: Node[] = []
   const pending = [...nodes].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (node.type !== 'inline_extension' || !writesFallback(node)) result.push(node)
+    if (node.type === 'small_caps') pushReversed(pending, node.children)
+    else if (node.type !== 'inline_extension' || !writesFallback(node)) result.push(node)
     else pushReversed(pending, node.fallback ?? node.children)
   }
   return result
@@ -348,7 +349,7 @@ export function pairEscapes(group: readonly Node[], escapes: ReadonlyMap<TextNod
   const stack: Node[] = [...group]
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
     if (node.type === 'highlight') testRuns(pairChildren(node.children), escapes, found, MARK.highlight)
-    else if (PARENTS.has(node.type) && 'children' in node) testChildren(pairChildren(node.children), escapes, found)
+    else if (testsOwnRun(node) && 'children' in node) testChildren(pairChildren(node.children), escapes, found)
     const title = titleOf(node)
     if (title !== undefined && (node.type !== 'code_block' || positionedTitle(title, escapes))) {
       testChildren(pairChildren(title), escapes, found)
@@ -359,6 +360,11 @@ export function pairEscapes(group: readonly Node[], escapes: ReadonlyMap<TextNod
   }
   dropEscaped(found, escapes)
   return found
+}
+
+function testsOwnRun(node: Node): boolean {
+  return PARENTS.has(node.type) && node.type !== 'small_caps' &&
+    (node.type !== 'inline_extension' || !writesFallback(node))
 }
 
 function emittedFallback(node: Node): readonly Node[] | undefined {

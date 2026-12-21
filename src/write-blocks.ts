@@ -28,12 +28,12 @@ import {
   writtenCaption
 } from './ast.ts'
 import { includeSource, unreadField } from './include.ts'
-import { isTypedFrontmatterOpener, leafExtensionParts } from './lines.ts'
+import { leafExtensionParts } from './lines.ts'
 import { snippetUseSpelling } from './snippets.ts'
 import { DIV_KINDS, HARD_BREAKS_CLASS } from './tree-tables.ts'
 import { type BlockParts, braceBlock, isName, quoted, titleQuotes, withSpelledValues } from './write-attributes.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
-import { INDENT_TAKERS, keptByDeparture, leavesNoDirectLine } from './write-block-departure.ts'
+import { INDENT_TAKERS, keptByDeparture, leavesNoDirectLine, typedLine } from './write-block-departure.ts'
 import { codeBlock, colonRun, columns, comment, isFenced, leadIndent, openerTail, spelledCodeTitle } from './write-block-fenced.ts'
 import { ENTRIES, hasCaption, writeBlocks, writeSiblings } from './write-block-sequence.ts'
 import { writeCaption as caption } from './write-caption.ts'
@@ -87,12 +87,6 @@ function textLeaf(
   escapeBacktickKind(w, node.children)
   emitLines(w, prefix, indent, planLeaf(w, node.children, flags, writeContent(w, node.children, flags), AS_CONTENT, start))
   if (node.type === 'paragraph' && w.topBlocks.has(node)) indentTypedOpener(w, node, first, attributed)
-}
-
-/** C2-B-010: the following LF absorbs a terminal CR before block recognition. */
-function typedLine(line: string): boolean {
-  const end = line.endsWith('\r') ? line.length - 1 : line.length
-  return isTypedFrontmatterOpener(line, 0, end)
 }
 
 /**

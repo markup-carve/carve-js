@@ -385,7 +385,7 @@ function compareList(c: Check, written: readonly Node[], as: readonly Node[], ow
  * C2-A-175: `tree` with each lost ruby or small caps replaced by what its spelling reads as, or undefined where it holds
  * none. Such a node never reads back as itself, so a trial is judged on the tree it can give.
  */
-export function withLostContentRead(w: Writer, tree: Node): Node | undefined {
+export function withLostContentRead(w: Writer, tree: Node, supplied = false): Node | undefined {
   let changed = false
   const walk = (value: unknown): unknown => {
     if (Array.isArray(value)) {
@@ -399,6 +399,10 @@ export function withLostContentRead(w: Writer, tree: Node): Node | undefined {
   }
   const readAlone = (node: Node): unknown[] => {
     changed = true
+    if (supplied) {
+      if (node.type !== 'small_caps') return [node]
+      return node.children.flatMap(child => hasNoSpelling(w, child) ? readAlone(child) : [walk(child)])
+    }
     // A leading word keeps a spelling that starts like a block opener inline; the space keeps it apart from it.
     const read = parseChunk(w, `${LEAD}${writeInlines(w, [node], 0)}\n`).children[0]
     const inlines = read?.type === 'paragraph' ? [...read.children] : []

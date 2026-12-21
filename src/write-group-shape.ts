@@ -163,7 +163,7 @@ export function onlyUnspelledLost(w: Writer, group: readonly Node[], first: bool
   if (!w.losses.nodes.slice(reported).every((node) => node !== null && hasNoSpelling(w, node))) return false
   const parsed = read?.children ?? parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`).children
   return parsed.length === group.length &&
-    parsed.every((block, index) => treesEqual(withLostContentRead(w, group[index]!) ?? group[index]!, block))
+    parsed.every((block, index) => treesEqual(withLostContentRead(w, group[index]!, read !== undefined) ?? group[index]!, block))
 }
 
 function treesEqualDefined(expected: Node | undefined, actual: Node): boolean {
