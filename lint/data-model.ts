@@ -1,7 +1,7 @@
 import { ancestorPaths, ancestorTypes, blockParentOffset } from './block-path.ts'
 import { bodyStartOf, quotedStart, trimEndAt } from '../src/lint-source.ts'
 export { quotedStart } from '../src/lint-source.ts'
-import { forEachSlot, INLINE_PARENTS, type Inline, type Node } from '../src/ast.ts'
+import { captionedFence, forEachSlot, INLINE_PARENTS, type Inline, type Node } from '../src/ast.ts'
 import { plainText } from '../src/ast-text.ts'
 import { inlineContent } from '../src/ast-blocks.ts'
 import { generatedIdNodes, htmlIds, isRendered, renderedIds } from './rendered-ids.ts'
@@ -471,6 +471,14 @@ function markerLineStart(source: string, start: number, end: number, marker: str
   return -1
 }
 
+/** C2-A-084: the group and panel rules both read the caption of the fence a claim represents. */
+function panelView(node: Node): Node {
+  if (node.type === 'figure_group' && node.children.some(child => captionedFence(child) !== undefined)) {
+    return { ...node, children: node.children.map(child => captionedFence(child) ?? child) }
+  }
+  return captionedFence(node) ?? node
+}
+
 class BlockRecord {
   private ancestorsCache: string[] | undefined = undefined
   private ancestorIdsCache: string[] | undefined = undefined
@@ -500,7 +508,7 @@ class BlockRecord {
     this.spanEnd = end
     this.containers = containers
     this.lines = lines
-    this.node = item.node
+    this.node = panelView(item.node)
     this.type = blockType(item.node)
     this.path = item.path
     this.format = item.format
