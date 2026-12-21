@@ -1,5 +1,6 @@
 import { pushAll, pushReversed } from './arrays.ts'
 import { type BlockExtensionNode, cloneExpanded, type DocumentNode, forEachSlot, type InlineExtensionNode, type Node } from './ast.ts'
+import { carryAuthoredList } from './diagnostics.ts'
 import { carryNodeMarks } from './snippet-marks.ts'
 import type { Reference, Resolution } from './resolve.ts'
 
@@ -13,8 +14,12 @@ interface Destination {
 const FALLBACKS = new WeakMap<Extension, Reference[]>()
 const PRIVATE = new WeakMap<Resolution, Destination[]>()
 
+function destination(ref: Reference): Destination {
+  return { ref, href: ref.type === 'link' ? ref.href : ref.src, tooltip: ref.tooltip }
+}
+
 function detach(ref: Reference): Destination {
-  const saved = { ref, href: ref.type === 'link' ? ref.href : ref.src, tooltip: ref.tooltip }
+  const saved = destination(ref)
   clear(ref)
   return saved
 }
@@ -47,8 +52,10 @@ export function saveFallback(node: Extension, refs: Reference[]): void {
   FALLBACKS.set(node, refs)
 }
 
-export function detachFallbacks(resolution: Resolution, refs: readonly Reference[]): void {
-  if (refs.length > 0) PRIVATE.set(resolution, refs.map(detach))
+/** A parsed tree resolves in place. Each renderer needs its own active destinations on every call. */
+export function detachFallbacks(resolution: Resolution, all: readonly Reference[], refs?: readonly Reference[]): void {
+  if (all.length > 0) PRIVATE.set(resolution, Array.from(new Set(all), destination))
+  refs?.forEach(clear)
 }
 
 /** Keep the original node as the key for its scoped definition, also during document transforms. */
@@ -92,14 +99,26 @@ export function isolateFallbacks(document: DocumentNode): void {
     forEachSlot(node, children => {
       if (children.some(child => paths.has(child))) paths.add(node)
     })
-    if (node.type === 'block_extension' || node.type === 'inline_extension') isolateFallback(node, paths)
+    if (node.type === 'block_extension' || node.type === 'inline_extension') isolateSlots(node, paths)
   }
 }
 
-function isolateFallback(node: Extension, paths: ReadonlySet<Node>): void {
-  if (!node.fallback?.some(child => paths.has(child))) return
-  const original = node.fallback
-  if (node.type === 'block_extension') node.fallback = cloneExpanded(node.fallback, paths)
-  else node.fallback = cloneExpanded(node.fallback, paths)
-  carryNodeMarks(original, node.fallback)
+function isolateSlots(node: Extension, paths: ReadonlySet<Node>): void {
+  if (node.type === 'block_extension') {
+    node.children = isolateList(node.children, paths)
+    node.fallback = isolateList(node.fallback, paths)
+  } else {
+    node.children = isolateList(node.children, paths)
+    if (node.fallback !== undefined) node.fallback = isolateList(node.fallback, paths)
+  }
+  if (node.slots !== undefined) {
+    for (const [key, children] of Object.entries(node.slots)) node.slots[key] = isolateList(children, paths)
+  }
+}
+
+function isolateList<T extends Node>(list: T[], paths: ReadonlySet<Node>): T[] {
+  if (!list.some(child => paths.has(child))) return list
+  const copy = cloneExpanded(list, paths)
+  carryNodeMarks(list, copy, carryAuthoredList)
+  return copy
 }

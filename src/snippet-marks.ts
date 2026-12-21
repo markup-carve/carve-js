@@ -60,14 +60,16 @@ export function carrySnippetMarks(view: DocumentNode, copy: DocumentNode): void 
 }
 
 /** A caption fallback stays in the same document, so its include scopes need no remapping. */
-export function carryNodeMarks(view: DocumentNode | Node[], copy: DocumentNode | Node[]): Map<Node, Node> {
+export function carryNodeMarks(view: DocumentNode | Node[], copy: DocumentNode | Node[],
+  copyList?: (from: readonly Node[], to: readonly Node[]) => void): Map<Node, Node> {
   const pending: [unknown, unknown][] = [[view, copy]]
   const includes = new Map<Node, Node>()
   for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
     const [from, to] = pair
     if (typeof from !== 'object' || from === null || typeof to !== 'object' || to === null) continue
-    if (Array.isArray(from)) {
-      for (let at = 0; at < from.length; at++) pending.push([from[at], (to as unknown[])[at]])
+    if (Array.isArray(from) && Array.isArray(to)) {
+      copyList?.(from, to)
+      for (let at = 0; at < from.length; at++) pending.push([from[at], to[at]])
       continue
     }
     carryNode(from as Node, to as Node, includes)

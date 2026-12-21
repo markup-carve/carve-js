@@ -112,6 +112,9 @@ it('preserves the include scope and the roundtrip carrier of a shared snippet', 
   const denied = '{$s}: See [x][r]\n\n:::box\nHi {{ $s }}\n:::\n\n[r]: javascript:x'
   const diagnostics = renderWithDiagnostics(denied, { extensions: [box] }).diagnostics
   expect(diagnostics.find(entry => entry.code === 'destination-denied')?.path).toBe('/children/0/children/1/href')
+  const after = '{$s}: See *this* text\n\n:::box\nHi {{ $s }} and [x][r]\n:::\n\n[r]: javascript:x'
+  const result = renderWithDiagnostics(after, { extensions: [box] })
+  expect(result.diagnostics.find(entry => entry.code === 'destination-denied')?.path).toBe('/children/1/fallback/0/children/3/href')
 })
 
 it('walks deeply expanded snippets in block and inline claims without recursion', () => {
@@ -152,4 +155,12 @@ it('resolves the title separately from the caption in a claimed fence fallback',
   fence.title = [{ type: 'link', key: 'r', namespace: 'link', refForm: 'full', href: '/stale',
     children: [{ type: 'text', value: 'x' }] }]
   expect(renderView(doc).children[0]).toMatchObject({ fallback: [{ title: [{ href: '/url' }] }] })
+})
+
+it('keeps active destinations on a staged view after resolving the same parse without a renderer', () => {
+  const options = details()
+  const parsed = parseTree(':::details\n[x][r]\n:::\n\n[r]: /url', { extensions: options.extensions })
+  const rendered = resolveTree(parsed, options)
+  const fallback = resolveTree(parsed)
+  for (const view of [rendered, fallback, rendered]) expect(renderTree(view)).toContain('<a href="/url">x</a>')
 })

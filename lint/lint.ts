@@ -450,6 +450,11 @@ export function reusedPreparedLint(source: string, options: LintOptions, documen
   return handle
 }
 
+/** Incremental fingerprints must see the same destinations as the lint rules. */
+export function preparedLintTree(input: PreparedLint): DocumentNode {
+  return preparedLint.get(input)?.parsed?.tree ?? input.document
+}
+
 export function preparedLayout(input: PreparedLint): SourceLayout | undefined {
   const state = preparedLint.get(input)
   return state?.parsed?.layout ?? state?.layout

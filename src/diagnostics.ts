@@ -45,6 +45,15 @@ export function authoredList(list: readonly Node[]): readonly Node[] {
   return AUTHORED_LISTS.get(list) ?? list
 }
 
+/** In the same document, a copied list still locates surviving nodes at their authored indices. */
+export function carryAuthoredList(from: readonly Node[], to: readonly Node[]): void {
+  const authored = AUTHORED_LISTS.get(from)
+  if (authored === undefined || from === to) return
+  const copies = new Map<Node, Node>()
+  from.forEach((node, at) => copies.set(node, to[at]!))
+  AUTHORED_LISTS.set(to, authored.map(node => copies.get(node) ?? node))
+}
+
 interface Placed {
   [STAND_IN]?: Node
 }

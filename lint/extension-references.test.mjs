@@ -1,3 +1,4 @@
+import { createIncrementalLintSession } from './incremental.ts'
 import { box } from '../test/extension-reference-fixture.ts'
 import { parseTree, renderTree, renderWithDiagnostics, resolveTree } from '../src/api.ts'
 import { expect, it } from 'vitest'
@@ -37,4 +38,14 @@ it('writes unresolved failure fallbacks after repeated resolution and with share
   expect(renderWithDiagnostics(':box[[text][r]]\n\n[r]: /url', {
     extensions: [box(true)], renderers: { 'test.box': failure },
   }).html).toBe('<p>[text][r]</p>')
+})
+
+it('invalidates an inactive reference in the lint cache when its definition changes', () => {
+  const options = { extensions: [box(false)], rules: { 'non-descriptive-link-text': 'on' } }
+  const session = createIncrementalLintSession(options)
+  const base = ':box[[here][r]]\n\none\n\ntwo\n\nthree\n\nfour\n\n'
+  for (const key of ['r', 's', 'r']) {
+    const source = base + '[' + key + ']: /url'
+    expect(session.analyze(source).diagnostics).toEqual(lint(source, options))
+  }
 })

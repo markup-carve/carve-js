@@ -713,7 +713,7 @@ export function resolve(
   generateLabelIds(walk, taken)
   generateNoteIds(walk, taken)
   setDestinations(walk, targets)
-  if (walk.privateRefs !== undefined) detachFallbacks(resolution, walk.privateRefs)
+  if (document.extensions !== undefined) detachFallbacks(resolution, walk.references, walk.privateRefs)
   resolveXrefs(walk)
   // C2-N-006: a tree in which expansion ran keeps it among its stages.
   document.stages = document.stages?.[0] === 'includeExpansion'
