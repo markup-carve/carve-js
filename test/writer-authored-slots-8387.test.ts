@@ -250,3 +250,36 @@ it('recovers unreported stanza content without restoring the surrounding table s
     expect(format(source, { normalize })).toBe(source.replace('|a|', '| a |'))
   }
 })
+
+it('compares edited adjacent text as one sequence while recovering the body', () => {
+  const source = '::: warning "abc ..."\n\\---->\n:::\n'
+  const { tree, layout } = parseWithLayout(source)
+  const title = ofType(tree.children[0], 'admonition').title
+  const text = ofType(title?.[0], 'text')
+  text.value = 'new'
+  title?.splice(1, 0, { ...text, value: ' title ' })
+  const result = writeWithDiagnostics(tree, { layout })
+  expect(result.source).toBe(source.replace('abc', 'new title'))
+  expect(result.diagnostics).toEqual([])
+})
+
+it('trims a line comment ending in a backslash before a soft break in a restored caption', () => {
+  expect(format('|a|\n^ \\----> %% x\\   \n  b\n')).toBe('| a |\n^ \\----> %% x\\\n  b\n')
+})
+
+it('compares edited captions when a claimed fence reads back in its core form', () => {
+  const source = '::: warning\n```demo\nx\n```\n^ old\n\n\\---->\n:::\n'
+  const { tree, layout } = parseWithLayout(source, {
+    extensions: [{
+      name: 'demo.fence', version: '1', matcher: { form: 'fence', name: 'demo' }, props: {}, slots: {},
+      transform: claim => claim.form !== 'fence' ? null : {
+        type: 'block_extension', name: 'demo.fence', version: '1', children: [], fallback: [claim.node],
+      },
+    }],
+  })
+  const host = ofType(tree.children[0], 'admonition')
+  const extension = ofType(host.children[0], 'block_extension')
+  const caption = ofType(extension.fallback[0], 'code_block').caption
+  ofType(ofType(caption?.children[0], 'paragraph').children[0], 'text').value = 'changed'
+  expect(write(tree, { layout })).toBe(source.replace('old', 'changed'))
+})

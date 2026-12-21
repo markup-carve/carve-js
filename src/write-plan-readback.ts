@@ -1,7 +1,8 @@
 // Compare planned source with readback and retain authored choices.
 import { treesEqual } from './ast-json.ts'
 import {
-  childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, isRecord, type Node, type TextNode,
+  captionedFence, childNodes, type DocumentNode, forEachSlot, type Inline, inlineTitleOf, isInlineParent, isRecord,
+  type Node, type TextNode,
   writtenCaption, writtenInlines,
 } from './ast.ts'
 import { QUALIFIED_SEPARATOR } from './write-tables.ts'
@@ -97,18 +98,27 @@ function repairTarget(w: Writer, node: Node | null, at: number): RepairTarget {
   return inlineTitleOf(node) ?? node
 }
 
+/** There is no sibling loss to uncover in a single leaf with no separate caption or title. */
+function singleInlineSlot(group: readonly Node[]): boolean {
+  const node = group[0]
+  return group.length === 1 && node !== undefined && isInlineParent(node) &&
+    writtenCaption(node) === undefined && inlineTitleOf(node) === undefined
+}
+
 /** A warning can mask a structural mismatch on the same node. Ignore it only at a matching readback position. */
 export function repairableNodes(w: Writer, group: readonly Node[], first: boolean, mark: LossMark): Set<RepairTarget> | null {
   const nodes = w.losses.nodes.slice(mark.entries)
   const lost = new Set(nodes.map((node, offset) => repairTarget(w, node, mark.entries + offset)))
   const atoms = new Set(nodes.filter((_, offset) => atomAttributeLoss(w, mark.entries + offset)))
+  if (atoms.size === 0 && singleInlineSlot(group)) return lost
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
   const last = w.parsed
   const read = last !== null && roundSources.get(last) === source ? last : readbackParse(w, source)
   if (atoms.size > 0 && atoms.size === lost.size && groupEqual(w, group, read.children)) return null
   // A later identical atom can shift to the index of a missing one. Compare the complete inline sequence.
   forEachWrittenSlot(group, read.children, (expected, actual) => {
-    if (!groupEqual(w, expected, actual)) {
+    // Compare the slot as one inline list so C2-A-040 coalesces adjacent text after an edit.
+    if (!writerEqual(w, { type: 'paragraph', children: expected }, { type: 'paragraph', children: actual })) {
       // A reported loss in another slot may be the only diagnostic for this group.
       lost.add(expected)
     } else if (atoms.size > 0) {
@@ -118,13 +128,18 @@ export function repairableNodes(w: Writer, group: readonly Node[], first: boolea
   return lost
 }
 
+/** A fence parsed without the extension registration still writes the same caption slot (C2-X-082). */
+function sameSlotHost(node: Node, read: Node): boolean {
+  return read.type === node.type || (read.type === 'code_block' && captionedFence(node) !== undefined)
+}
+
 /** A claimed block regenerates its own slots from source. Its caption is still written separately. */
 function forEachWrittenSlot(group: readonly Node[], parsed: readonly Node[],
-  visit: (nodes: readonly Node[], actual: readonly Node[]) => void, missing?: (node: Node) => void): void {
+  visit: (nodes: Inline[], actual: Inline[]) => void, missing?: (node: Node) => void): void {
   const pending: [Node, Node | undefined][] = group.map((node, at) => [node, parsed[at]])
   for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
     const [node, read] = pair
-    if (read?.type !== node.type) {
+    if (read === undefined || !sameSlotHost(node, read)) {
       missing?.(node)
       continue
     }
@@ -133,9 +148,11 @@ function forEachWrittenSlot(group: readonly Node[], parsed: readonly Node[],
     if (node.type === 'block_extension') continue
     const title = inlineTitleOf(node)
     if (title !== undefined) visit(title, inlineTitleOf(read) ?? [])
-    const actual = childNodes(read)
-    if (isInlineParent(node)) visit(node.children, actual)
-    else childNodes(node).forEach((child, at) => { pending.push([child, actual[at]]) })
+    if (isInlineParent(node) && isInlineParent(read)) visit(node.children, read.children)
+    else {
+      const actual = childNodes(read)
+      childNodes(node).forEach((child, at) => { pending.push([child, actual[at]]) })
+    }
   }
 }
 

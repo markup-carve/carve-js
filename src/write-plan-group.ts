@@ -37,7 +37,7 @@ import { deferredKindRescue, dropKindRescue, finishWriterLint, repairGroupStageB
 import { groupNodes, resetLines } from './write-repair-state.ts'
 import {
   lose, type LossMark, markLosses, recordedRaw, type ReadbackWriter, type RepairChoices, type RepairWriter,
-  rollBackLosses, type Writer,
+  rollBackLosses, trimEnd, type Writer,
 } from './write-state.ts'
 
 type GroupChoices = RepairChoices & Pick<Writer, 'prunedFrom' | 'reportedBraceKinds' | 'reportedStarEscapes'>
@@ -526,7 +526,8 @@ function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null
       at = to
       continue
     }
-    text += `${withoutPrefixes(decode(at, node.pos.startOffset), prefix, quotes)}${spelled.slice(0, end).replace(/[ \t\r]+$/u, '')}\n`
+    const before = withoutPrefixes(decode(at, node.pos.startOffset), prefix, quotes)
+    text += `${node.type === 'soft_break' ? trimEnd(before) : before}${spelled.slice(0, end).replace(/[ \t\r]+$/u, '')}\n`
     prefix = spelled.slice(end + 1)
     at = node.pos.endOffset
   }
