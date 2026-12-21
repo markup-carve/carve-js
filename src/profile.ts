@@ -554,7 +554,7 @@ function referenceOwners(resolution: Resolution): Map<string, Note> {
  * C2-H-094: the notes that are written, from the body outward: a note with a reference that is written, which is one
  * the degraded forms left that stands in the body or in a note that is written.
  */
-function writtenNotes(resolution: Resolution, goneIds: ReadonlySet<string>): Note[] {
+export function writtenNotes(resolution: Resolution, goneIds: ReadonlySet<string>): Note[] {
   const owners = referenceOwners(resolution)
   const written = new Set<Note>()
   const isWritten = (id: string): boolean => {

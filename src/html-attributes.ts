@@ -4,7 +4,8 @@ import { destinationRange, destinationSearchStart } from './destination-range.ts
 import { deniedAttributeRange, definitionRange } from './html-denied-attribute.ts'
 import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
-  type Block, type BlockExtensionNode, type DocumentNode, type FootnoteNode, type Inline, type InlineExtensionNode, type InlineFootnoteNode,
+  type Block, type BlockExtensionNode, type DirectiveNode, type DocumentNode, type FootnoteNode, type Inline,
+  type InlineExtensionNode, type InlineFootnoteNode,
   type ListItemNode, type Node, type ParagraphNode,
 } from './ast.ts'
 import { type DerivedBudget } from './derived-text.ts'
@@ -52,6 +53,7 @@ export interface Render {
   /** C2-H-088: note marks awaiting the close of the enclosing link. */
   linkNotes: string[]
   /** Returned note bodies in output order, rolled back if a renderer fails. */
+  notePlacement?: { node: DirectiveNode, level: number, offset: number, owner?: number, fragmentOffset?: number }
   discardedNoteRefs?: string[]
   noteBodies?: (InlineFootnoteNode | FootnoteNode)[]
   abbrDepth: number

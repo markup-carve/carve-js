@@ -141,14 +141,14 @@ export function unresolveFallback(node: Extension): () => void {
 
 // A transform may retain the same fallback between parses. Keep only a
 // document token so that an extension cache cannot keep the parse alive.
-const OWNERS = new WeakMap<DocumentNode, object>()
-const REFERENCE_OWNER = new WeakMap<Reference, object>()
+const OWNERS = new WeakMap<DocumentNode, symbol>()
+const REFERENCE_OWNER = new WeakMap<Reference, symbol>()
 
 /** Two different claims can reuse the same reference. Find every shared destination after expansion. */
 export function isolateFallbacks(document: DocumentNode): void {
   if (document.extensions === undefined) return
   const order: Node[] = [document]
-  const owner = OWNERS.get(document) ?? {}
+  const owner = OWNERS.get(document) ?? Symbol()
   OWNERS.set(document, owner)
   const seen = new Set<Node>()
   const paths = new Set<Node>()
@@ -164,6 +164,7 @@ export function isolateFallbacks(document: DocumentNode): void {
   if (paths.size === 0) return
   markParents(order, paths)
   isolateMarkedSlots(document, paths)
+  ISOLATED.add(document)
 }
 
 function markParents(order: Node[], paths: Set<Node>): void {
@@ -187,6 +188,7 @@ function isolateMarkedSlots(document: DocumentNode, paths: ReadonlySet<Node>): v
 
 // A successful renderer can return the fallback of a claim that reused its body.
 // Its separated ancestors still stand for the headings, notes and tables of that body.
+const ISOLATED = new WeakSet<DocumentNode>()
 const COUNTERPART = new WeakMap<Node, Node>()
 const SHARED_BODY = new WeakSet<Extension>()
 
@@ -292,7 +294,7 @@ export function includeParents(walk: Walk): Map<IncludeNode, IncludePlace> {
 
 /** Transforms compare their input to this view and may retain its descendants. */
 export function transformView(document: DocumentNode): DocumentNode {
-  if (READ_ONLY.size === 0) return document
+  if (READ_ONLY.size === 0 && !ISOLATED.has(document)) return document
   const copy = cloneExpanded(document)
   carryTransformMarks(document, copy, true)
   if (DEEP_VIEWS.has(document)) DEEP_VIEWS.add(copy)
@@ -308,6 +310,7 @@ export function profileOrigin(node: Node): Node {
 }
 
 export function carryTransformMarks(view: DocumentNode, copy: DocumentNode, project = false): void {
+  if (ISOLATED.has(view)) ISOLATED.add(copy)
   if (!project && view.extensions === undefined) return carrySnippetMarks(view, copy)
   const copies = new Map<Node, Node>()
   const pairs: [Node, Node][] = []
@@ -382,11 +385,20 @@ function projectOrigin(node: Node, copy: Node): void {
   if (active) projectIdentity(active, copy)
 }
 
+function projectSpans(active: Node, copy: Node): void {
+  if (active.type !== 'table_cell' || copy.type !== 'table_cell') return
+  for (const key of ['colspan', 'rowspan'] as const) {
+    if (active[key] === undefined) delete copy[key]
+    else copy[key] = active[key]
+  }
+}
+
 function projectIdentity(active: Node, copy: Node): void {
   if (active.type === 'heading' && copy.type === 'heading') {
     if (active.generatedId === undefined) delete copy.generatedId
     else copy.generatedId = active.generatedId
   }
+  projectSpans(active, copy)
   if (active.type === 'inline_footnote' && copy.type === 'inline_footnote') {
     if (active.number === undefined) delete copy.number
     else copy.number = active.number

@@ -197,6 +197,7 @@ function discardNoteRefs(r: Render, root: BlockExtensionNode | InlineExtensionNo
   if (!r.resolution.notes.length) return
   const pending: Node[] = [root]
   for (const node of pending) {
+    if (node.type === 'footnote') continue
     const id = r.resolution.refIds.get(rendererOrigin(node))
     if (id !== undefined) (r.discardedNoteRefs ??= []).push(id)
     forEachSlot(node, (children, step) => {
