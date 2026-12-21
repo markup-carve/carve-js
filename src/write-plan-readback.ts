@@ -106,14 +106,14 @@ function forEachWrittenSlot(group: readonly Node[], parsed: readonly Node[],
   visit: (nodes: readonly Node[], actual: readonly Node[]) => void): void {
   const pending: [Node, Node | undefined][] = group.map((node, at) => [node, parsed[at]])
   for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
-    const [node, other] = pair
-    const read = other?.type === node.type ? other : undefined
+    const [node, read] = pair
+    if (read?.type !== node.type) continue
     const caption = writtenCaption(node)
-    if (caption !== undefined) pending.push([caption, read && writtenCaption(read)])
+    if (caption !== undefined) pending.push([caption, writtenCaption(read)])
     if (node.type === 'block_extension') continue
     const title = inlineTitleOf(node)
-    if (title !== undefined) visit(title, (read && inlineTitleOf(read)) ?? [])
-    const actual = read === undefined ? [] : childNodes(read)
+    if (title !== undefined) visit(title, inlineTitleOf(read) ?? [])
+    const actual = childNodes(read)
     if (isInlineParent(node)) visit(node.children, actual)
     else childNodes(node).forEach((child, at) => { pending.push([child, actual[at]]) })
   }
