@@ -231,8 +231,8 @@ class TextRequests {
 
   // C2-B-223: a continuation has no contiguous text position. The
   // writer's line breaks still delimit independently scanned fragments.
-  wrappedPairs(w: Writer, group: readonly Node[], limit: number): void {
-    if (!w.wrapPoints) return
+  wrappedPairs(w: Writer, group: readonly Node[], limit: number, unpositioned: ReadonlySet<TextNode>): void {
+    if (!w.wrapPoints || !unpositioned.size) return
     const visit = (nodes: readonly Node[]): void => {
       const leaves: TextNode[] = []
       for (const [i, node] of nodes.entries()) {
@@ -242,7 +242,9 @@ class TextRequests {
         }
         leaves.push(node)
         if (nodes[i + 1]?.type === 'text') continue
-        if (leaves.some(leaf => w.wrapPoints?.has(leaf))) {
+        // The table writer can join an incompatible wrap record (C2-L-035).
+        // A positioned run on readback then uses the ordinary pair scan.
+        if (leaves.some(leaf => w.wrapPoints?.has(leaf)) && leaves.some(leaf => unpositioned.has(leaf))) {
           const left = nodes[i - leaves.length]
           const right = nodes[i + 1]
           this.wrappedRun(w, leaves, limit, left ? pairBoundary(left)[1] : '', right ? pairBoundary(right)[0] : '')
@@ -384,13 +386,16 @@ class SpanBoundaries {
 }
 
 // Keep the fragment's other requests even when it also contains a quoted value.
-function excludeUnwritable(asked: Asked, written: readonly number[], supplied: Generator<[TextNode, number]>): void {
+function matchUnpositioned(asked: Asked, written: readonly number[], supplied: Generator<[TextNode, number]>): Set<TextNode> {
+  const unpositioned = new Set<TextNode>()
   const blocked = new Map<TextNode, Set<number>>()
   for (const at of written) {
     const next = supplied.next()
     if (next.done) break
-    if (at !== PROTECTED) continue
+    if (at >= 0) continue
     const [node, offset] = next.value
+    unpositioned.add(node)
+    if (at !== PROTECTED) continue
     const offsets = blocked.get(node)
     if (offsets) offsets.add(offset)
     else blocked.set(node, new Set([offset]))
@@ -400,6 +405,7 @@ function excludeUnwritable(asked: Asked, written: readonly number[], supplied: G
     if (kept?.length) asked.set(node, kept)
     else asked.delete(node)
   }
+  return unpositioned
 }
 
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
@@ -408,10 +414,12 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
   const extensions = new ExtensionSources()
   if (source.includes(':') || source.includes('```')) extensions.visit(group, tree.children)
   const written = [...writtenMarks(tree, source, chars, extensions.opaque)]
-  if (asked.size > 0 && written.includes(PROTECTED)) excludeUnwritable(asked, written, textMarks(group, extensions.opaque))
   // Discard cross-fragment matches before they can block unrelated rounds.
   const requests = new TextRequests(asked)
-  requests.wrappedPairs(w, group, limit)
+  if (w.wrapPoints?.size || (asked.size > 0 && written.includes(PROTECTED))) {
+    const unpositioned = matchUnpositioned(asked, written, textMarks(group, extensions.opaque))
+    requests.wrappedPairs(w, group, limit, unpositioned)
+  }
   const findings = new WriterFindings(source, lines, chars, new Set(written))
   const { starts, batch, runs } = findings.collect(tree, scheduledPairs(asked, source))
   if (batch) requests.includeLaterRounds()
