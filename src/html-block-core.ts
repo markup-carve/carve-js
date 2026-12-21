@@ -27,8 +27,7 @@ const LINE_STARTS: readonly string[] = Array.from({ length: CACHED_LEVELS }, (_,
 
 /** Adds one line to the output, indented by `level`. */
 export function line(r: Render, level: number, text: string): void {
-  if (r.directiveBody && !r.activeExtensions?.count) r.directiveBody.lines.push(r.out.length + 1)
-  r.out += (level < CACHED_LEVELS ? LINE_STARTS[level]! : `\n${'  '.repeat(level)}`) + text
+  r.out += (level < CACHED_LEVELS ? LINE_STARTS[level]! : `\n${'  '.repeat(level)}`) + (r.directiveBody?.indent ?? '') + text
   r.count++
 }
 

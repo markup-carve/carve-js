@@ -1,21 +1,12 @@
 // A placement directive can precede the last renderer that decides which notes survive.
 import type { DirectiveNode } from './ast.ts'
 
-/** Remember only core line starts. Literal newlines in code and raw HTML never change indentation. */
+// Keep indentation on generated lines, even when a nested buffer contributes
+// to the same output. Literal lines of code and raw HTML carry no marker.
 export class DirectiveBody {
-  readonly lines: number[] = []
+  indent = ''
   html = ''
   title?: string
-
-  indented(): string {
-    let result = ''
-    let from = 0
-    for (const at of this.lines) {
-      result += this.html.slice(from, at) + '  '
-      from = at
-    }
-    return result + this.html.slice(from)
-  }
 }
 
 export interface NotePlacement {
@@ -29,7 +20,8 @@ export interface NotePlacement {
 // Keep deferred blocks and code calls private to the writer. Shared fragments
 // reuse each result, so the host sees each callback exactly once (C2-H-206).
 export class DeferredOutput {
-  private readonly prefix = '9' + globalThis.crypto.getRandomValues(new Uint32Array(4)).join('')
+  private readonly prefix = '9' + (globalThis.crypto?.getRandomValues?.(new Uint32Array(4)) ??
+    Uint32Array.from({ length: 4 }, () => Math.random() * 2 ** 32)).join('')
   private readonly calls: (() => string)[] = []
   private readonly results = new Map<number, string>()
 

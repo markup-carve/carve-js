@@ -1,4 +1,3 @@
-import { disclosure } from '../../src/extensions/forwarded-content.ts'
 import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
 import { spoilerExtensions } from '../../src/extensions/standard/details.ts'
 import { element, type OutputNode } from '../../src/extensions/output.ts'
@@ -22,7 +21,7 @@ const inlineRenderer: ExtensionRenderer = {
   buildTime: (node, host) => inlineSpoiler(node, host, true),
 }
 
-const blockRenderer: ExtensionRenderer = disclosure({
+const blockRenderer: ExtensionRenderer = {
   version: '1',
   render(node, host) {
     if (node.type !== 'block_extension') throw new TypeError('carve.spoilerBlock is a block extension')
@@ -34,7 +33,7 @@ const blockRenderer: ExtensionRenderer = disclosure({
     const base = { ...node, attrs: withClass(node.attrs, 'spoiler-revealed') }
     return container('section', nodeAttrs(base, host, 'spoiler'), heading, node.slots?.['body'] ?? [], host)
   },
-})
+}
 
 /** `:spoiler[text]` and `::: spoiler "Title"`: hidden by the host stylesheet or a disclosure, revealed in static mode. */
 export function spoiler(): ExtensionBundle {

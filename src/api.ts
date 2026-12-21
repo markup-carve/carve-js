@@ -245,7 +245,9 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
   RenderedDocument {
   const { document, settings } = resolved
   const losses: Findings = { entries: [...resolved.losses.entries], nodes: [...resolved.losses.nodes] }
-  if (reportShift && settings.headingShift !== 0) reportShiftAboveSix(document, settings.headingShift, losses)
+  if (reportShift && settings.headingShift !== 0 && !losses.entries.some(e => e.code === HEADING_SHIFT_CODE)) {
+    reportShiftAboveSix(document, settings.headingShift, losses)
+  }
   const rule = profileRule(settings)
   if (rule === NO_PROFILE) return renderDocument(document, settings, resolved.resolution, losses, resolved.bidi,
     resolved.source, undefined, fragments, sourceOwners)
@@ -326,10 +328,7 @@ function shiftedResolve(parsed: ParsedTree, settings: Settings, supplied: boolea
   return resolved
 }
 
-/**
- * The render stage: the HTML fragment of a resolved tree, with the options it was resolved for.
- * Under `strictLosses` a render loss throws.
- */
+/** Render the resolved view with its settings. Under `strictLosses` a render loss throws. */
 export function renderTree(resolved: ResolvedTree): string {
   return renderTreeOutput(resolved).html
 }
@@ -507,7 +506,6 @@ function appendFindings(to: Findings, from: Findings): void {
   for (let at = 0; at < from.entries.length; at++) addFinding(to, from.nodes[at] ?? null, from.entries[at]!)
 }
 
-
 /** C2-X-055: how often each authored id occurs in one render view. */
 function viewIdCounts(document: DocumentNode): Map<string, number> {
   const counts = new Map<string, number>()
@@ -659,6 +657,8 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
   const expanded = expandStage(transformed.view, inputStage(transformed.view, settings, true, transformed.validated),
     settings, true)
   const final = shiftedResolve(expanded.parsed, settings, expanded.parsed.document === transformed.view, 0)
+  appendFindings(final.losses, resolved.losses)
+  if (settings.headingShift !== 0) reportShiftAboveSix(resolved.document, settings.headingShift, final.losses)
   appendFindings(final.losses, expanded.findings)
   if (sourceOwners !== undefined && final.document.children.length !== transformed.view.children.length) {
     const expandedOwners = transformedRootOwners(transformed.view, final.document)

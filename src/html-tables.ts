@@ -54,9 +54,17 @@ function* cellContent(r: Render, cell: TableCellNode, level: number): ContentWri
   const open = isTextParagraph(first) ? paragraphHtml(r, first, yield { content: first.children }) : ''
   const rest = open === '' ? visible : visible.slice(1)
   if (rest.length === 0) return open
-  const inner: Render = { ...r, out: '', count: 0 }
-  yield* writeBlocks(inner, rest, level + 1)
-  return `${open}${inner.out}\n${'  '.repeat(level)}`
+  // Keep the host, note reachability and ID allocator shared with the row.
+  const { out, count } = r
+  r.out = ''
+  r.count = 0
+  try {
+    yield* writeBlocks(r, rest, level + 1)
+    return `${open}${r.out}\n${'  '.repeat(level)}${r.directiveBody?.indent ?? ''}`
+  } finally {
+    r.out = out
+    r.count = count
+  }
 }
 
 // C2-H-058: the spans of a cell come from its counts alone; an authored key of either name is never written.

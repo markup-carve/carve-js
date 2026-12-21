@@ -1,3 +1,4 @@
+import { blockIndent } from '../../src/extensions/block-indent.ts'
 import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
 import type { Attrs, Block, ExtensionClaim, ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost, ListItemNode, ListNode, Node } from '../../src/index.ts'
 import { type ColumnLists, readColumnLists } from '../../src/ast-table.ts'
@@ -239,7 +240,7 @@ export const listTableRenderer: ExtensionRenderer = { version: '1', render(node,
   const bodyEnd = table.rows.length - foot
   const boundaries = bodyBoundaries(table.rowHeads, head, bodyEnd)
   resolveSpans(table.rows, groupIds(table.rows.length, head, foot, boundaries))
-  const indent = '  '.repeat(host.blockDepth)
+  const indent = blockIndent(host)
   const label = table.label === undefined || table.label === '' ? null
     : [element('p', [['class', 'div-label']], [text(table.label)]), text(`\n${indent}`)]
   const columns = readColumnLists((name) => attrValue(table.attrs, name) ?? null)

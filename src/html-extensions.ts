@@ -5,7 +5,7 @@ import {
 } from './ast.ts'
 import { plainText } from './ast-text.ts'
 import { deferGroupIds } from './extensions/group-id.ts'
-import { type OutputNode } from './extensions/output.ts'
+import { deferIndent } from './extensions/block-indent.ts'
 import { DeferredOutput } from './html-placement.ts'
 import { MAX_TREE_DEPTH, NODE_TABLE } from './ast-validate.ts'
 import { walkPlaces } from './diagnostics.ts'
@@ -87,6 +87,7 @@ function rendererHost(r: Render, blockDepth: number, captioned: boolean): Extens
     blockDepth,
     captioned,
   }
+  if (r.directiveBody) deferIndent(host, r.directiveBody.indent)
   if (r.notePlacement || r.noteOutput) deferGroupIds(host, (prefix, suffixes) => {
     const later = r.notePlacement ? r.notePlacement.deferred ??= new DeferredOutput() : r.noteOutput
     if (!later) return host.nextId(prefix, suffixes)
@@ -221,37 +222,6 @@ function discardNoteRefs(r: Render, root: BlockExtensionNode | InlineExtensionNo
   }
 }
 
-// A forwarded claim can decide whether its enclosing disclosure is inside a
-// div. Store the result once, leaving serialization and budgets in place.
-export function prepareClaim(r: Render, node: InlineExtensionNode | BlockExtensionNode, level: number): void {
-  const renderer = r.settings.renderers[node.name]
-  if (!renderer || renderer.version !== node.version) return
-  const channel = r.settings.mode === 'static' ? renderer.buildTime : renderer.render
-  if (!channel) return
-  const prepared = r.preparedClaims ??= new WeakMap()
-  const origin = rendererOrigin(node)
-  if (prepared.has(origin)) return
-  const before = checkpoint(r)
-  try {
-    const output = channel(rendererView(node), rendererHost(r, level, false))
-    checkOutput(output, renderer.trustedRaw === true)
-    prepared.set(origin, output)
-  } catch (error) {
-    restore(r, before)
-    prepared.set(origin, error instanceof Error ? error : new Error(String(error)))
-    discardNoteRefs(r, node)
-  }
-}
-
-function takePrepared(r: Render, node: BlockExtensionNode | InlineExtensionNode): OutputNode | undefined {
-  if (!r.preparedClaims) return undefined
-  const origin = rendererOrigin(node)
-  const output = r.preparedClaims.get(origin)
-  r.preparedClaims.delete(origin)
-  if (output instanceof Error) throw output
-  return output
-}
-
 /**
  * The output of the renderer of `node` for the mode of the render, or null where none matches its name and version or
  * the renderer fails; a failure undoes what the call wrote and is reported as a loss on `claimed` or `node`.
@@ -265,7 +235,7 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
   const before = checkpoint(r)
   const leave = enterRenderer(r, rendererOrigin(node), level, claimed !== undefined)
   try {
-    const output = takePrepared(r, node) ?? channel(rendererView(node), rendererHost(r, level, claimed !== undefined))
+    const output = channel(rendererView(node), rendererHost(r, level, claimed !== undefined))
     checkOutput(output, renderer.trustedRaw === true)
     return yield* serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: admitsSvgDataSource(renderer) })
   } catch (error) {

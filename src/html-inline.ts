@@ -340,6 +340,11 @@ function displayTexts(r: Render): XrefTexts {
 
 /** C2-H-165: render plain inline content with the same cross-reference display and budget as a link. */
 export function degradedInlines(r: Render, nodes: readonly Inline[]): string {
+  const later = r.notePlacement ? r.notePlacement.deferred ??= new DeferredOutput() : r.noteOutput
+  return later ? later.add(() => degradedText(r, nodes)) : degradedText(r, nodes)
+}
+
+function degradedText(r: Render, nodes: readonly Inline[]): string {
   const charge = (xref: Node, text: string): boolean => drawDerivedText(r, xref, escapeText(text))
   return escapeText(inlinesText(nodes, displayTexts(r), r.settings.smartTypography, charge))
 }

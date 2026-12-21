@@ -1,4 +1,4 @@
-import { disclosure } from '../../src/extensions/forwarded-content.ts'
+import { blockIndent } from '../../src/extensions/block-indent.ts'
 import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
 import { detailsExtension } from '../../src/extensions/standard/details.ts'
 import { element, type ElementOutput, type OutputAttribute, type OutputNode, text } from '../../src/extensions/output.ts'
@@ -11,7 +11,7 @@ import { authorAttrs, withClass } from '../common/attrs.ts'
  */
 export function container(name: string, attributes: readonly OutputAttribute[], inner: OutputNode, body: readonly Node[],
   host: ExtensionRenderHost): ElementOutput {
-  const indent = '  '.repeat(host.blockDepth)
+  const indent = blockIndent(host)
   const children: OutputNode[] = [text(`\n${indent}  `), inner]
   if (body.length > 0) children.push(text('\n'), host.blocks(body, host.blockDepth + 1))
   children.push(text(`\n${indent}`))
@@ -58,7 +58,7 @@ function renderDetails(node: Parameters<NonNullable<ExtensionRenderer['render']>
   return renderDisclosure(node, host, host.labels['carve.details'] ?? 'Details')
 }
 
-export const detailsRenderer: ExtensionRenderer = disclosure({ version: '1', render: renderDetails, buildTime: renderDetails })
+export const detailsRenderer: ExtensionRenderer = { version: '1', render: renderDetails, buildTime: renderDetails }
 
 /** `::: details "Title"` as a native disclosure; static mode writes it expanded. */
 export function details(): ExtensionBundle {
