@@ -1,19 +1,20 @@
 // Compare planned source with readback and retain authored choices.
 import { treeKey, treesEqual } from './ast-json.ts'
 import {
-  captionedFence, childNodes, cloneTree, type DocumentNode, forEachSlot, type Inline, inlineTitleOf, isBreak, isInlineParent, isRecord,
+  childNodes, cloneTree, type DocumentNode, forEachSlot, type Inline, inlineTitleOf, isBreak, isInlineParent, isRecord,
   type Node, type TableNode, type TextNode,
   writtenCaption, writtenInlines,
 } from './ast.ts'
 import { TABLE } from './kinds.ts'
 import { sourceLines } from './lint-source.ts'
 import { escaped } from './pair-marks.ts'
+import { sameSlotHost, SourceSiblings } from './write-source-siblings.ts'
 import { RecoveredRows } from './write-recovered-rows.ts'
 import { RecoveredTables } from './write-table.ts'
 import { addAsked, readLayout } from './write-layout-sidecar.ts'
 import { buildLayout, createLayoutTrace } from './layout.ts'
 import { parseRecovery } from './write-readback.ts'
-import { authoredContent, authoredGroupSource, cellFragments } from './write-authored-content.ts'
+import { authoredContent, authoredGroupSource, authoredSlot, cellFragments } from './write-authored-content.ts'
 import { RECOVERED_MARKS, recoveredMarks } from './write-lint.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
 import { QUALIFIED_SEPARATOR } from './write-tables.ts'
@@ -171,7 +172,7 @@ export function sourceSlots(w: Writer, group: readonly Node[], source: string, o
     const host = positioned.get(leaf)
     if (!host) return null
     moved?.(w, parsed, leaf)
-    const restored = fragments.get(host) ?? authoredContent(bytes, host)
+    const restored = authoredSlot(w, bytes, leaf, host, fragments.get(host))
     return typeof restored === 'string' ? restored : null
   }
 }
@@ -367,12 +368,6 @@ function* writableText(w: Writer, leaf: Node): Generator<TextNode> {
   }
 }
 
-// A pipe at a paragraph boundary and single emphasis marks depend on the surrounding lines.
-function localMark(source: string, at: number): boolean {
-  const mark = source[at]
-  return mark !== '|' && mark !== '/' && (mark !== '*' || source[at - 1] === '*' || source[at + 1] === '*')
-}
-
 /** Read the actual escape choices of the verified spelling. Continued cells keep their fragment-aware scan. */
 class RecoveredSpelling {
   readonly source: string
@@ -380,7 +375,8 @@ class RecoveredSpelling {
   readonly chars: Uint32Array
   readonly trace: ReturnType<typeof createLayoutTrace> | null
   private readonly group: readonly Node[]
-  private readonly wrapped = new Set<TextNode>()
+  private readonly afterBreak = new Set<TextNode>()
+  private readonly beforeBreak = new Set<TextNode>()
 
   constructor(w: Writer, group: readonly Node[], first: boolean) {
     this.group = group
@@ -407,17 +403,35 @@ class RecoveredSpelling {
     return actual
   }
 
-  /** A wrapped block keeps its cross-line emphasis decisions (C2-W-088, CC-2323). Direct text
-   * on each physical line can still take independent pair and tag escapes. */
+  /** Mark only the text runs adjacent to a line break within a formed pair. The unclosed
+   * opener scan can skip the following line there (CC-2323). A marker before an attribute
+   * has its own local rule, independent of the following line. */
+  private markBoundaries(): void {
+    for (const node of groupNodes(this.group)) {
+      if (node.type !== 'strong' && node.type !== 'emphasis') continue
+      for (const [at, child] of node.children.entries()) {
+        if (!isBreak(child)) continue
+        const before = node.children[at - 1]
+        const after = node.children[at + 1]
+        if (before?.type === 'text') this.beforeBreak.add(before)
+        if (after?.type === 'text') this.afterBreak.add(after)
+      }
+    }
+  }
+
+  private atBoundary(node: TextNode, offset: number, at: number): boolean {
+    const mark = this.source[at]
+    if (mark === '|') return offset === 0 && this.afterBreak.has(node)
+    if ((mark !== '*' && mark !== '/') || !this.beforeBreak.has(node)) return false
+    return this.source[at + 1] !== '{' && this.source[at + 1] !== mark && this.source[at - 1] !== mark
+  }
+
   private directRequests(w: Writer, asked: Asked): Map<TextNode, Set<number>> {
     const requested = new Map<TextNode, Set<number>>()
-    for (const [leaf, content] of w.authoredLeaves) {
-      const wrapped = leaf.type !== 'cell_paragraph' && content.includes('\n')
+    for (const leaf of w.authoredLeaves.keys()) {
       for (const node of writableText(w, leaf)) {
         const offsets = asked.get(node)
-        if (!offsets) continue
-        if (wrapped) this.wrapped.add(node)
-        requested.set(node, new Set(offsets))
+        if (offsets) requested.set(node, new Set(offsets))
       }
     }
     return requested
@@ -429,9 +443,6 @@ class RecoveredSpelling {
     const pending = [...this.group]
     for (let node = pending.pop(); node; node = pending.pop()) {
       if (verbatimInline(w, node)) continue
-      if ((node.type === 'strong' || node.type === 'emphasis') && node.children.some(isBreak)) {
-        for (const text of writableText(w, node)) this.wrapped.add(text)
-      }
       if (node.type === 'text') {
         const offsets = asked.get(node)
         if (offsets) requested.set(node, new Set(offsets))
@@ -444,9 +455,10 @@ class RecoveredSpelling {
     const whole = w.authoredLeaves.size === 0
     const requested = whole ? this.wholeRequests(w, asked) : this.directRequests(w, asked)
     if (requested.size === 0) return
+    this.markBoundaries()
     const insertions = new Set<number>()
     for (const [node, offset, at] of recoveredMarks(this.group, this.tree, this.source, this.chars, this.trace)) {
-      if (this.wrapped.has(node) && !localMark(this.source, at)) continue
+      if (this.atBoundary(node, offset, at)) continue
       if (requested.get(node)?.has(offset) && !escaped(this.source, at)) insertions.add(at)
     }
     if (insertions.size === 0) return
@@ -495,49 +507,8 @@ export function applyRecoveredEscapes(w: Writer, group: readonly Node[], first: 
   return w.authoredLeaves.size === 0
 }
 
-/** A fence parsed without the extension registration still writes the same caption slot (C2-X-082). */
-function sameSlotHost(node: Node, read: Node): boolean {
-  return read.type === node.type || (read.type === 'code_block' && captionedFence(node) !== undefined)
-}
-
-/** A moved positionless slot can borrow its unique matching sibling, never an arbitrary duplicate. */
-class SourceSiblings {
-  private readonly positions = new Map<number, Node>()
-  private readonly unique = new Map<string, Node | null>()
-  private readonly subtrees = new Map<string, Node | null>()
-
-  constructor(nodes: readonly Node[], positionless: boolean) {
-    for (const node of nodes) {
-      if (node.pos) this.positions.set(node.pos.startOffset, node)
-      const key = this.key(node)
-      this.unique.set(key, this.unique.has(key) ? null : node)
-      if (positionless && nodes.length > 1) {
-        const subtree = treeKey(withoutAtomAttributes(node))
-        this.subtrees.set(subtree, this.subtrees.has(subtree) ? null : node)
-      }
-    }
-  }
-
-  private key(node: Node): string {
-    const slot = inlineTitleOf(node) ?? (isInlineParent(node) ? node.children : undefined)
-    const name = 'name' in node ? node.name : undefined
-    const host = JSON.stringify([node.type, name, 'kind' in node ? node.kind : undefined])
-    if (!slot) return host
-    return host + treeKey(withoutAtomAttributes({ type: 'paragraph', children: slot }))
-  }
-
-  match(node: Node, origin: number, indexed: Node | undefined, sameCount: boolean): Node | undefined {
-    const positioned = node.pos && this.positions.get(node.pos.startOffset - origin)
-    if (positioned && sameSlotHost(node, positioned)) return positioned
-    if (this.subtrees.size) {
-      const subtree = this.subtrees.get(treeKey(withoutAtomAttributes(node)))
-      if (subtree) return subtree
-    }
-    const candidate = this.unique.get(this.key(node))
-    // Preserve order for unchanged lists. After a deletion two identical slots have no unique source.
-    if (candidate === null && !sameCount && isInlineParent(node)) return undefined
-    return candidate ?? indexed
-  }
+function sourceKey(node: Node): string {
+  return treeKey(withoutAtomAttributes(node))
 }
 
 function recordTable(tables: Map<number, TableNode> | undefined, node: Node, read: Node): void {
@@ -551,7 +522,7 @@ function forEachWrittenSlot(group: readonly Node[], parsed: readonly Node[],
   const pending: [Node, Node | undefined][] = []
   function enqueue(nodes: readonly Node[], actual: readonly Node[]): void {
     // When siblings moved, a surviving host range identifies its source more reliably than its new index.
-    const siblings = origin === undefined ? undefined : new SourceSiblings(actual, nodes.some(node => !node.pos))
+    const siblings = origin === undefined ? undefined : new SourceSiblings(actual, nodes.some(node => !node.pos), sourceKey)
     nodes.forEach((node, at) => {
       const read = origin === undefined ? actual[at] : siblings?.match(node, origin, actual[at], nodes.length === actual.length)
       pending.push([node, read])

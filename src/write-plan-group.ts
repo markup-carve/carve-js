@@ -7,7 +7,7 @@ import {
   captionOf, childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, type Node, type ParagraphNode,
   type TextNode, writtenCaption, writtenInlines,
 } from './ast.ts'
-import { authoredContent, authoredGroupSource, MISSING_POSITION, restoreLazyPrefixes } from './write-authored-content.ts'
+import { authoredContent, authoredGroupSource, authoredSlot, MISSING_POSITION, restoreLazyPrefixes } from './write-authored-content.ts'
 import { RecoveryLimit } from './write-readback.ts'
 import { cellSpelling } from './write-table.ts'
 import { writeBlocks } from './write-block-sequence.ts'
@@ -475,7 +475,7 @@ function authoredTrials(w: Writer, group: readonly Node[], first: boolean): Auth
   return {
     last: null,
     content(leaf) {
-      const content = authoredContent(w.authored, leaf)
+      const content = authoredSlot(w, w.authored, leaf, leaf)
       if (content !== MISSING_POSITION) return content
       positioned ??= positionedContent(w, group, first)
       return positioned(leaf)

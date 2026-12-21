@@ -680,3 +680,46 @@ it.each([
   const sibling = '| \\----> /a |\n+ b/ |\n'
   expect(formatWithDiagnostics(rows + sibling)).toMatchObject({ source: expected + sibling, diagnostics: [] })
 })
+
+it('matches a positionless table by its surviving caption after a cell edit', () => {
+  const { tree, layout } = parseWithLayout('| c |\n\n| old |\n^ \\---->\n', { positions: false })
+  tree.children.shift()
+  const table = ofType(tree.children[0], 'table')
+  const body = ofType(table.children[0], 'table_body')
+  const cell = ofType(body.children[0], 'table_row').children[0]!
+  ofType(ofType(cell.children[0], 'cell_paragraph').children[0], 'text').value = 'new'
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: '| new |\n^ \\---->\n', diagnostics: [] })
+})
+
+it('matches an edited positionless container by a surviving body slot', () => {
+  const input = '::: warning "other"\nx\n:::\n\n::: warning "old"\n\\---->\n:::\n'
+  const { tree, layout } = parseWithLayout(input, { positions: false })
+  tree.children.shift()
+  ofType(ofType(tree.children[0], 'admonition').title?.[0], 'text').value = 'new'
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: '::: warning "new"\n\\---->\n:::\n', diagnostics: [] })
+})
+
+it.each([
+  ['| a b |\n+ c \\----> |\n', 2, '| a |\n+ b c \\----> |\n'],
+  ['| a b |\n+ c \\----> |\n', 0, '| |\n+ a b c \\----> |\n'],
+  ['| é \\! |\n+ c \\----> |\n', 3, '| é |\n+ \\! c \\----> |\n'],
+  ['| a |\n+ b c \\----> |\n', 4, '| a b |\n+ c \\----> |\n'],
+  ['| *x y* a b |\n+ c \\----> |\n', 3, '| *x y* a |\n+ b c \\----> |\n'],
+] as const)('uses the supplied UTF-8 wrap offset for recovered spelling %j at %i', (rows, offset, expected) => {
+  const { tree, layout } = parseWithLayout(rows + '^ old\n')
+  const caption = ofType(tree.children[0], 'table').caption!
+  ofType(ofType(caption.children[0], 'paragraph').children[0], 'text').value = 'new'
+  const nodes = layout.nodes.map(entry => entry.wraps
+    ? { ...entry, wraps: entry.wraps.map(wrap => ({ ...wrap, offset })) } : entry)
+  const result = writeWithDiagnostics(tree, { layout: { ...layout, nodes } })
+  expect(result).toMatchObject({ source: expected + '^ new\n', diagnostics: [] })
+  expect(treesEqual(parse(result.source), tree)).toBe(true)
+})
+
+it.each(['*', '/'])('keeps a local %s escape before attributes in a multiline caption', marker => {
+  const input = `| a |\n^ \\----> ${marker}{.c}\n  b\n`
+  const expected = input.replace(marker, '\\' + marker)
+  expect(formatWithDiagnostics(input)).toMatchObject({ source: expected, diagnostics: [] })
+  expect(format(expected)).toBe(expected)
+  expect(treesEqual(parse(input), parse(expected))).toBe(true)
+})

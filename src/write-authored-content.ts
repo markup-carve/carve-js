@@ -2,6 +2,7 @@
 import { COMMENT_OPEN, QUOTE_CODE, QUOTE_PREFIX } from './write-tables.ts'
 import { childNodes, inlineTitleOf, type Inline, type LineNode, type Node } from './ast.ts'
 import type { LayoutTrace } from './ast-inline.ts'
+import { AuthoredWraps } from './write-recovered-rows.ts'
 import { PLACE_COLUMNS, trimEnd, type Writer } from './write-state.ts'
 
 /** C2-B-024: the trailing lazy comments are written separately from the stanza line. */
@@ -152,6 +153,13 @@ export function cellFragments(source: string, trace: LayoutTrace,
     fragments.set(node.children[0], pieces.join('\n'))
   }
   return fragments
+}
+
+/** Source recovery borrows inline syntax. A supplied layout still owns the cell's wrap points. */
+export function authoredSlot(w: Writer, bytes: Uint8Array | null, leaf: Node, host: Node, fragments?: string) {
+  const content = fragments ?? authoredContent(bytes, host)
+  if (typeof content !== 'string' || leaf.type !== 'cell_paragraph' || !bytes) return content
+  return new AuthoredWraps(bytes).apply(w, leaf, host, content)
 }
 
 export const MISSING_POSITION = Symbol('missing inline position')

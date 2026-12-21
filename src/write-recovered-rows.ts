@@ -96,3 +96,53 @@ export class RecoveredRows {
     else w.escapes.delete(node)
   }
 }
+
+/** C2-L-021: each join stands for a space of a text node. Backslashes change widths
+ * but preserve space order. Count spaces in verbatim inline syntax from its byte range. */
+export class AuthoredWraps {
+  private readonly bytes: Uint8Array
+  private readonly selected = new Set<number>()
+  private spaces = 0
+
+  constructor(bytes: Uint8Array) {
+    this.bytes = bytes
+  }
+
+  apply(w: Writer, leaf: Node, host: Node, spelling: string): string {
+    if (leaf.type !== 'cell_paragraph' || host.type !== 'cell_paragraph' || !w.wrapPoints) return spelling
+    if (leaf.children.length !== host.children.length) return spelling
+    for (const [at, node] of leaf.children.entries()) {
+      if (at && w.wrapStarts?.has(node)) this.selected.add(this.spaces)
+      const original = host.children[at]!
+      if (node.type === 'text') this.text(node, w.wrapPoints.get(node))
+      else if (!this.syntax(original)) return spelling
+    }
+    if (!this.selected.size && !this.firstWrap(w, leaf.children[0])) return spelling
+    if (this.spaces !== spelling.match(/[ \n]/g)?.length) return spelling
+    let index = 0
+    return spelling.replace(/[ \n]/g, () => this.selected.has(++index) ? '\n' : ' ')
+  }
+
+  private firstWrap(w: Writer, first: Node | undefined): boolean {
+    if (!first) return false
+    return first.type === 'text' ? w.wrapPoints?.get(first)?.[0] === 0 : w.wrapStarts?.has(first) === true
+  }
+
+  private text(node: TextNode, points: readonly number[] | undefined): void {
+    // The initial empty fragment has no space. It is placed by authoredParts.
+    let index = points?.[0] === 0 ? 1 : 0
+    for (let at = 0; at < node.value.length; at++) {
+      if (node.value[at] === ' ') this.spaces++
+      if (points?.[index] === at + 1) {
+        this.selected.add(this.spaces)
+        index++
+      }
+    }
+  }
+
+  private syntax(node: Node): boolean {
+    if (!node.pos || node.pos.endOffset > this.bytes.length) return false
+    for (let at = node.pos.startOffset; at < node.pos.endOffset; at++) if (this.bytes[at] === 32) this.spaces++
+    return true
+  }
+}
