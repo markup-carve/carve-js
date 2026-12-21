@@ -208,6 +208,8 @@ function pointers(document: DocumentNode, wanted: Set<Node>): Map<Node, Place> {
   while (stack.length > 0 && found.size < wanted.size) {
     const frame = stack.pop()!
     if (wanted.has(frame.node)) found.set(frame.node, placeOf(frame, ordinal))
+    const origin = sourceNode(frame.node)
+    if (wanted.has(origin) && !found.has(origin)) found.set(origin, placeOf(frame, ordinal))
     ordinal++
     pushSlots(stack, frame, document.extensions ?? [], true)
   }

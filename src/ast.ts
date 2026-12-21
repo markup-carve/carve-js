@@ -361,7 +361,7 @@ function visitValue(value: unknown, step: string, visit: SlotVisitor): void {
   else if (isNodeList(value)) visit(value, step, false)
 }
 
-function isNodeList(value: unknown): value is Node[] {
+export function isNodeList(value: unknown): value is Node[] {
   return Array.isArray(value) && (value.length === 0 || isNode(value[0]))
 }
 
@@ -439,7 +439,7 @@ export function cloneExpanded(root: DocumentNode | Node[], paths?: ReadonlySet<N
         continue
       }
       const child = copyContainer(field)
-      if (paths !== undefined) keepSourceNode(field, child)
+      keepSourceNode(field, child, paths)
       // An opaque payload can have an own __proto__ key.
       Object.defineProperty(copy, key, { value: child, writable: true, enumerable: true, configurable: true })
       pending.push(child)
@@ -455,8 +455,8 @@ export function sourceNode(node: Node): Node {
   return SOURCE_NODES.get(node) ?? node
 }
 
-function keepSourceNode(field: object, child: object): void {
-  if (isNode(field) && isNode(child)) SOURCE_NODES.set(child, sourceNode(field))
+function keepSourceNode(field: object, child: object, paths?: ReadonlySet<Node>): void {
+  if (paths !== undefined && isNode(field) && isNode(child)) SOURCE_NODES.set(child, sourceNode(field))
 }
 
 function outsidePaths(field: object, paths: ReadonlySet<Node> | undefined): boolean {

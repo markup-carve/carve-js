@@ -1,5 +1,5 @@
 // What the snippet pass leaves beside the render view for resolution and the renderer (C2-N-092, C2-N-094, C2-H-215).
-import { type DocumentNode, type IncludeNode, type Node } from './ast.ts'
+import { type DocumentNode, type IncludeNode, isNodeList, type Node } from './ast.ts'
 
 /** C2-H-215: what the carriers of one expanded use say. */
 export interface SnippetCarrier {
@@ -68,7 +68,7 @@ export function carryNodeMarks(view: DocumentNode | Node[], copy: DocumentNode |
     const [from, to] = pair
     if (typeof from !== 'object' || from === null || typeof to !== 'object' || to === null) continue
     if (Array.isArray(from) && Array.isArray(to)) {
-      copyList?.(from, to)
+      if (copyList !== undefined && isNodeList(from) && isNodeList(to)) copyList(from, to)
       for (let at = 0; at < from.length; at++) pending.push([from[at], to[at]])
       continue
     }

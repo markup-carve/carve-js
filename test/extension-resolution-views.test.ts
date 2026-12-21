@@ -164,3 +164,29 @@ it('keeps active destinations on a staged view after resolving the same parse wi
   const fallback = resolveTree(parsed)
   for (const view of [rendered, fallback, rendered]) expect(renderTree(view)).toContain('<a href="/url">x</a>')
 })
+
+it('retains the parent scope and parse locations of a shared included file', () => {
+  const box: ExtensionDefinition = {
+    name: 'test.box', version: '1', props: {}, slots: {}, matcher: { form: 'div', name: 'box' },
+    transform: claim => claim.form !== 'div' ? null : {
+      type: 'block_extension', name: 'test.box', version: '1', children: claim.body, fallback: claim.body,
+    },
+  }
+  const source = '[r]: /main\n\n{{ a }}\n\nHi {{ $s }}'
+  expect(render(source, { extensions: [box], includes: ({ path }) => ({
+    id: path, text: path === 'a' ? '[r]: /middle\n\n:::box\n{{ b }}\n:::' : '{$s}: [x][r]',
+  }) })).toContain('<a href="/middle">x</a>')
+  const missing = ':::box\n{{ a @code }}\n^ [bad][r]\n:::'
+  expect(renderWithDiagnostics(missing, { extensions: [box] }).diagnostics).toContainEqual(expect.objectContaining({
+    code: 'include-no-resolver', path: '/children/0/children/0', range: { startOffset: 7, endOffset: 31 },
+  }))
+})
+
+it('leaves already resolved references outside the staged renderer untouched', () => {
+  const options = colorSwatch()
+  const doc = resolveTree(parseTree('[x][r] :color[[x][r]]\n\n[r]: /url', { extensions: options.extensions }), options)
+  const paragraph = doc.document.children[0]
+  if (paragraph?.type !== 'paragraph') throw new Error('Expected a paragraph')
+  Object.freeze(paragraph.children[0])
+  expect(renderTree(doc)).toBe('<p><a href="/url">x</a> <a href="/url">x</a></p>')
+})

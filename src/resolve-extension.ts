@@ -62,15 +62,23 @@ export function detachFallbacks(resolution: Resolution, all: readonly Reference[
 export function withFallbacks<T>(resolution: Resolution, run: () => T): T {
   const targets = PRIVATE.get(resolution)
   if (targets === undefined) return run()
+  const previous: Destination[] = []
   PRIVATE.delete(resolution)
-  const previous = targets.map(({ ref }) => detach(ref))
-  targets.forEach(restore)
   try {
+    for (const target of targets) {
+      const current = destination(target.ref)
+      if (current.href === target.href && current.tooltip === target.tooltip) continue
+      clear(target.ref)
+      previous.push(current)
+      restore(target)
+    }
     return run()
   } finally {
-    for (const { ref } of targets) clear(ref)
-    previous.forEach(restore)
     PRIVATE.set(resolution, targets)
+    for (const saved of previous) {
+      clear(saved.ref)
+      restore(saved)
+    }
   }
 }
 

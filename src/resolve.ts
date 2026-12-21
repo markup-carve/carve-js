@@ -523,6 +523,8 @@ function includeParents(document: DocumentNode): Map<IncludeNode, IncludeNode | 
     let inner = around
     if (node.type === 'include') {
       parents.set(node, around)
+      const origin = sourceNode(node)
+      if (origin.type === 'include') parents.set(origin, around)
       inner = node
     }
     forEachSlot(node, (nodes) => { for (const child of nodes) pending.push([child, inner]) }, undefined, document.extensions)
