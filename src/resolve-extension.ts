@@ -21,7 +21,6 @@ interface PrivateView {
   headings: Map<HeadingNode, string>
 }
 
-const FALLBACKS = new WeakMap<Extension, Reference[]>()
 const PRIVATE = new WeakMap<Resolution, PrivateView>()
 
 // Temporary destinations never touch the public tree, even when a renderer freezes its input.
@@ -56,11 +55,6 @@ export function clearInactiveReferences(nodes: readonly Node[]): void {
     if ((node.type === 'link' || node.type === 'image') && node.key !== undefined) clear(node)
     forEachSlot(node, (children) => pushReversed(pending, children))
   }
-}
-
-/** C2-X-032: a renderer may pass its fallback to the host, but its targets stay off the public tree. */
-export function saveFallback(node: Extension, refs: Reference[]): void {
-  FALLBACKS.set(node, refs)
 }
 
 /** A parsed tree resolves in place. Each renderer needs its own active destinations on every call. */
@@ -118,27 +112,31 @@ function restoreOverlays(overlays: ReadonlyMap<Reference, Destination | undefine
   }
 }
 
-/** C2-X-050: a renderer failure writes an unresolved fallback, even in a private render view. */
-export function unresolveFallback(node: Extension): () => void {
-  const overlays = new Map<Reference, Destination | undefined>()
-  for (const ref of fallbackReferences(node)) {
-    if (!overlays.has(ref)) overlays.set(ref, READ_ONLY.get(ref))
-    READ_ONLY.set(ref, { ref, href: undefined, tooltip: undefined })
-  }
-  return () => restoreOverlays(overlays)
+const FAILED_FALLBACK = new WeakSet<Node>()
+
+export function unresolvedFallback(node: Node): boolean {
+  return FAILED_FALLBACK.has(node)
 }
 
-// A renderer can return another claim inside a new wrapper. Its private fallback
-// contains the callback's own edits and must also lose resolved fields on failure.
-function fallbackReferences(node: Extension): Reference[] {
-  if (!ORIGINAL.has(node)) return FALLBACKS.get(node) ?? []
-  const refs: Reference[] = []
+/** C2-X-050: hide projected identities for the duration of a failed renderer's fallback. */
+export function unresolveFallback(node: Extension): () => void {
+  const overlays = new Map<Reference, Destination | undefined>()
+  const hidden: Node[] = []
   const pending: Node[] = [...(node.fallback ?? node.children)]
   for (const child of pending) {
-    if ((child.type === 'link' || child.type === 'image') && child.key !== undefined) refs.push(child)
+    if (FAILED_FALLBACK.has(child)) continue
+    FAILED_FALLBACK.add(child)
+    hidden.push(child)
+    if ((child.type === 'link' || child.type === 'image') && child.key !== undefined) {
+      overlays.set(child, READ_ONLY.get(child))
+      READ_ONLY.set(child, { ref: child, href: undefined, tooltip: undefined })
+    }
     forEachSlot(child, children => pushAll(pending, children))
   }
-  return refs
+  return () => {
+    restoreOverlays(overlays)
+    for (const child of hidden) FAILED_FALLBACK.delete(child)
+  }
 }
 
 /** Two different claims can reuse the same reference. Find every shared destination after expansion. */
@@ -316,7 +314,9 @@ export function carryTransformMarks(view: DocumentNode, copy: DocumentNode, proj
   })
   for (const [fallback, active] of pairs) {
     const target = copies.get(active)
-    if (target) COUNTERPART.set(fallback, target)
+    if (!target) continue
+    COUNTERPART.set(fallback, target)
+    if (project) projectIdentity(target, fallback)
   }
 }
 
@@ -367,11 +367,15 @@ function applyDestinations(from: readonly Node[], to: readonly Node[], renderer 
 function projectOrigin(node: Node, copy: Node): void {
   const active = COUNTERPART.get(node)
   ORIGINAL.set(copy, rendererOrigin(active ?? node))
-  if (active?.type === 'heading' && copy.type === 'heading') {
+  if (active) projectIdentity(active, copy)
+}
+
+function projectIdentity(active: Node, copy: Node): void {
+  if (active.type === 'heading' && copy.type === 'heading') {
     if (active.generatedId === undefined) delete copy.generatedId
     else copy.generatedId = active.generatedId
   }
-  if (active?.type === 'inline_footnote' && copy.type === 'inline_footnote') {
+  if (active.type === 'inline_footnote' && copy.type === 'inline_footnote') {
     if (active.number === undefined) delete copy.number
     else copy.number = active.number
   }

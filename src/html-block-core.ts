@@ -8,7 +8,7 @@ import {
   attributes, type BlockWriter, carriesAttributes, escapeAttribute, escapeText, isDenied, loss, prefixAttribute,
   type Pair, type Render, type TagParts,
 } from './html-attributes.ts'
-import { renderDestination } from './resolve-extension.ts'
+import { renderDestination, unresolvedFallback } from './resolve-extension.ts'
 import { resumeContent } from './html-extension-output.ts'
 import { inlineHtml, isEmptyDroppedLink, isSkippedBreak } from './html-inline.ts'
 import { includeSource } from './include.ts'
@@ -154,7 +154,7 @@ export function paragraphHtml(r: Render, node: ParagraphNode, inner = inlineHtml
 }
 
 export function headingId(node: HeadingNode): string | undefined {
-  return node.attrs?.id ?? node.generatedId
+  return node.attrs?.id ?? (unresolvedFallback(node) ? undefined : node.generatedId)
 }
 
 /** C2-A-134: under `roundtrip` a carrier says whether the id of a heading was authored or generated. */

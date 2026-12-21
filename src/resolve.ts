@@ -1,5 +1,5 @@
 import {
-  clearInactiveReferences, detachFallbacks, includeParents, type IncludePlace, isolateFallbacks, rendersSlots, saveFallback,
+  clearInactiveReferences, detachFallbacks, includeParents, type IncludePlace, isolateFallbacks, rendersSlots,
 } from './resolve-extension.ts'
 // Resolution (C2-A-103 to C2-A-117, C2-A-133 to C2-A-135): references against definitions and
 // headings, footnote numbers, heading ids, caption numbers, cross-references and column alignment.
@@ -396,7 +396,6 @@ function visitInactiveExtensionSlot(node: BlockExtensionNode | InlineExtensionNo
   if (step !== 'fallback' || !rendered) return clearInactiveReferences(nodes)
   const refs: Reference[] = []
   visitInactiveReferences(nodes, walk, refs)
-  saveFallback(node, refs)
   if (refs.length > 0) for (const ref of refs) (walk.privateRefs ??= []).push(ref)
 }
 

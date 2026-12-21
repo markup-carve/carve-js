@@ -20,7 +20,7 @@ import { type Note, type Resolution } from './resolve.ts'
 import { append } from './append.ts'
 
 interface Filter {
-  reported?: Set<Node>
+  pairing?: ProfilePairing | undefined
   pending: (() => void)[]
   declarations: readonly ExtensionDeclaration[]
   name: string
@@ -322,14 +322,23 @@ function degradationMessage(filter: Filter, node: Node, block: boolean): string 
     'move it to a shallower level or use a profile that permits the depth.'
 }
 
-function reportDegraded(filter: Filter, node: Node, block: boolean): void {
-  // C2-H-165: both lists need filtering, but a shared body owns a single loss.
-  if (filter.declarations.length) {
+// C2-H-165: pair occurrences only between opposite sides of one claim.
+// Each visit to a repeated object on the same side still owns a separate loss.
+class ProfilePairing {
+  private readonly counts = new Map<Node, number>()
+  fallback = false
+
+  paired(node: Node): boolean {
     const origin = profileOrigin(node)
-    filter.reported ??= new Set()
-    if (filter.reported.has(origin)) return
-    filter.reported.add(origin)
+    const previous = this.counts.get(origin) ?? 0
+    const delta = this.fallback ? -1 : 1
+    this.counts.set(origin, previous + delta)
+    return previous * delta < 0
   }
+}
+
+function reportDegraded(filter: Filter, node: Node, block: boolean): void {
+  if (filter.pairing?.paired(node)) return
   const message = degradationMessage(filter, node, block)
   addFinding(filter.findings, node, { code: 'profile-construct-degraded', severity: 'warning', channel: 'render-loss', message })
 }
@@ -434,6 +443,7 @@ function isBlockSlot(node: Node, step: string, nodes: readonly Node[]): boolean 
 
 function filterNode(filter: Filter, node: Node, depth: number): void {
   const slots: (() => void)[] = []
+  const pairing = node.type === 'block_extension' || node.type === 'inline_extension' ? new ProfilePairing() : undefined
   forEachSlot(node, (nodes, step, single) => {
     slots.push(() => {
       // C2-H-201: metadata is never written, so its cross-references draw nothing on the budget.
@@ -441,6 +451,12 @@ function filterNode(filter: Filter, node: Node, depth: number): void {
         const outer = chargeXref
         filter.pending.push(() => { chargeXref = outer })
         chargeXref = undefined
+      }
+      if (pairing) {
+        const previous = filter.pairing
+        filter.pending.push(() => { filter.pairing = previous })
+        pairing.fallback = step === 'fallback'
+        filter.pairing = pairing
       }
       filterSlot(filter, node, depth, nodes as Node[], step, single)
     })

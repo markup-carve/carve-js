@@ -14,7 +14,7 @@ import { inlinesText, type XrefTexts } from './profile.ts'
 import { quotedGlyph } from './ast-text.ts'
 import { socialUrl } from './social.ts'
 import { drawDerivedText } from './derived-text.ts'
-import { renderDestination, rendererOrigin, unresolveFallback } from './resolve-extension.ts'
+import { renderDestination, rendererOrigin, unresolveFallback, unresolvedFallback } from './resolve-extension.ts'
 import { xrefDisplayText } from './resolve.ts'
 import { utf8Length } from './positions.ts'
 import { verseLeadTextIndex, verseSpacing } from './verse.ts'
@@ -426,6 +426,7 @@ function autolink(node: AutolinkNode, r: Render): string {
 }
 
 function xref(node: XrefNode, r: Render): string {
+  if (unresolvedFallback(node)) return escapeText(`</#${node.key}>`)
   const href = node.href
   // C2-H-177: outside the profile, inside a link written as text, it writes its link text, which the profile pass charged.
   const fits = r.derived.decided?.get(node)
@@ -465,7 +466,7 @@ function noteMark(r: Render, node: FootnoteRefNode | InlineFootnoteNode, number:
 /** C2-H-088: the anchor of a footnote reference or of an inline footnote. */
 function noteReference(node: FootnoteRefNode | InlineFootnoteNode, r: Render): string {
   const key = node.type === 'footnote_ref' ? node.key : undefined
-  const note = r.resolution.noteOf.get(rendererOrigin(node))
+  const note = unresolvedFallback(node) ? undefined : r.resolution.noteOf.get(rendererOrigin(node))
   // C2-I-088: unresolved, its attribute blocks follow as one block in the fixed order (C2-I-085).
   if (note === undefined) return escapeText(`[^${key ?? ''}]${attributeBlockText(node)}`)
   if (node.type === 'inline_footnote' && note.inline && note.inline !== node) {
