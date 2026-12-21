@@ -1,13 +1,13 @@
 // Plan groups, pairing, references, and ordered repair attempts.
 import {
   ATTRIBUTE_QUOTE_TEXT, BRACKET_OPEN, CLOSE_BRACE, DOUBLE_DASH_RUN, DOUBLE_QUOTE, EDITORIAL_MARK, EDITORIAL_OPEN, EMPTY_LABEL_END,
-  ESCAPED_DASH, ESCAPE_MARK, MARK, OPEN_BRACE, QUOTE_CODE, isBareMark,
+  ESCAPED_DASH, ESCAPE_MARK, MARK, OPEN_BRACE, isBareMark,
 } from './write-tables.ts'
 import {
   captionOf, childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, type Node, type ParagraphNode,
   type TextNode, writtenCaption, writtenInlines,
 } from './ast.ts'
-import { normalizeAuthoredContent } from './write-authored-content.ts'
+import { normalizeAuthoredContent, quoteMarkers } from './write-authored-content.ts'
 import { stanzaInlines } from './write-blocks.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { exhausted } from './write-check.ts'
@@ -354,7 +354,8 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     w.lines = lines
   }
   const leaves = affectedLeaves(group, new Set(w.losses.nodes.slice(mark.entries)))
-  if (leaves.length === 0) return
+  // An inline slot with no usable source, such as a final lone CR, cannot be recovered by replacing siblings.
+  if (!leaves.some((leaf) => isAuthoredBlock(leaf) || authoredContent(w, leaf) !== null)) return
   // C2-W-088, CC-3478 to CC-3482: only a leaf block takes precedence over a successful kind rescue.
   if (!leaves.some(isAuthoredBlock) && deferredKindRescue(w, group, first)) {
     rollBackLosses(w, mark)
@@ -367,7 +368,7 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     const failing = new Set(leaves)
     const rest = affectedLeaves(group, null).filter((leaf) => !failing.has(leaf))
     const tested = { last: null as readonly string[] | null }
-    if (authoredReadsBack(w, group, first, leaves, tested, true) || authoredReadsBack(w, group, first, rest, tested) ||
+    if (authoredReadsBack(w, group, first, leaves, tested) || authoredReadsBack(w, group, first, rest, tested) ||
       authoredGroupReadsBack(w, group, first)) {
       rollBackLosses(w, mark)
       return
@@ -421,15 +422,15 @@ function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolea
  * whether a state reads back; the lines of that state stay written.
  */
 function authoredReadsBack(w: Writer, group: readonly Node[], first: boolean, leaves: readonly Node[],
-  tested: { last: readonly string[] | null }, failing = false): boolean {
+  tested: { last: readonly string[] | null }): boolean {
   let trials = 0
   for (const [at, leaf] of leaves.entries()) {
     if (trials >= MAX_VERBATIM_TRIALS || exhausted(w)) return false
     const content = authoredContent(w, leaf)
-    const lastTrial = failing && trials === MAX_VERBATIM_TRIALS - 1
+    const lastTrial = trials === MAX_VERBATIM_TRIALS - 1
     if (content !== null) w.authoredLeaves.set(leaf, content)
     else if (!lastTrial) continue
-    // Spend the final trial on all remaining failures before falling back to the full group layout.
+    // Spend the final trial on all remaining candidates before falling back to the full group layout.
     if (lastTrial && at + 1 < leaves.length) continue
     trials++
     resetLines(w)
@@ -481,6 +482,8 @@ function holdsLoss(lost: ReadonlySet<Node | null> | null, nodes: readonly Node[]
  * break without the container prefix that follows it and the spaces before it. Null where it cannot be cut out.
  */
 function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null {
+  // C2-L-013: a joined cell spans other cells. Its first and last inline do not delimit contiguous content.
+  if (leaf.type === 'cell_paragraph' && leaf.pos === undefined) return null
   const children = leaf.type === 'line' ? stanzaInlines(leaf) : inlineTitleOf(leaf) ?? childNodes(leaf)
   const range = byteRange(children)
   const source = w.authored
@@ -493,7 +496,7 @@ function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null
   // A line break inside a node that holds no break node, as the alternative text of an image, loses the prefix the
   // break before it shows, or the first one, where its line holds it.
   let prefix = firstPrefix(breaks, decode)
-  const quotes = quoteMarkers(source, from)
+  const quotes = quoteMarkers(source, from, to)
   let text = ''
   let at = from
   for (const node of breaks) {
@@ -533,13 +536,6 @@ function withoutPrefixes(text: string, prefix: string, quotes: RegExp | null): s
     if (prefix !== '' && line.startsWith(prefix)) return line.slice(prefix.length)
     return quotes === null ? line : line.replace(quotes, '')
   }).join('\n')
-}
-
-/** The leading quote markers of a line, as many as stand before byte `from` on its line; null where none do. */
-function quoteMarkers(source: Uint8Array, from: number): RegExp | null {
-  let depth = 0
-  for (let at = source.lastIndexOf(0x0a, from - 1) + 1; at < from; at++) if (source[at] === QUOTE_CODE) depth++
-  return depth === 0 ? null : new RegExp(`^(?:[ \\t]*>[ \\t]?){1,${depth}}`, 'u')
 }
 
 /** The container prefix the first line break of `breaks` spells behind its line end, or '' where it shows none. */

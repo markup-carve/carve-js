@@ -1,5 +1,5 @@
 // Whitespace in source-backed leaf content used by the writer's repair fallback.
-import { COMMENT_OPEN, QUOTE_PREFIX } from './write-tables.ts'
+import { COMMENT_OPEN, QUOTE_CODE, QUOTE_PREFIX } from './write-tables.ts'
 import { childNodes, type Node } from './ast.ts'
 
 interface SourcePrefix {
@@ -49,4 +49,13 @@ export function normalizeAuthoredContent(text: string, children: readonly Node[]
     if (!continuation.has(firstLine + index)) return line.replace(/^[ \t]+/u, '')
     return line.replace(indent, '')
   }).join('\n')
+}
+
+/** The leading quote markers of a line, as many as stand before byte `from` on its line; null where none do. */
+export function quoteMarkers(source: Uint8Array, from: number, to: number): RegExp | null {
+  // Only a continuation needs a prefix. Scanning the row before every single-line table cell is quadratic.
+  if (!source.subarray(from, to).includes(0x0a)) return null
+  let depth = 0
+  for (let at = source.lastIndexOf(0x0a, from - 1) + 1; at < from; at++) if (source[at] === QUOTE_CODE) depth++
+  return depth === 0 ? null : new RegExp(`^(?:[ \\t]*>[ \\t]?){1,${depth}}`, 'u')
 }

@@ -33,3 +33,29 @@ it('keeps canonical siblings when the failing leaves exceed the individual trial
   const source = ':::: warning\n|a|\n\n' + stanza + '::::\n'
   expect(format(source)).toBe(source.replace('|a|', '| a |'))
 })
+
+it('restores a wide row while keeping canonical cell spacing', () => {
+  const source = '|\\---->'.repeat(40) + '|\n'
+  expect(format(source)).toBe('| \\----> '.repeat(40) + '|\n')
+})
+
+it('keeps the original field loss when a stanza line has no usable source', () => {
+  const source = '::: |\n' + 'abc\n'.repeat(80) + 'x\r \n:::\n'
+  const result = formatWithDiagnostics(source)
+  expect(result.diagnostics.map(({ code, path }) => [code, path])).toEqual([
+    ['field-unspellable', '/children/0/children/80/children/0/value'],
+  ])
+})
+
+it('reaches later repairs after a long run of unchanged leaves', () => {
+  const source = '::: warning\n|a|\n\n\\---->\n\n' + 'ok\n\n'.repeat(32) + '``}\\`*`\\{%{*%}\n:::\n'
+  expect(format(source)).toBe(source.replace('|a|', '| a |'))
+})
+
+it('does not use a disjoint cell range as one piece of authored text', () => {
+  const source = '|\\---->'.repeat(40) + '|\n+' + ' *x* |'.repeat(40) + '\n'
+  const result = formatWithDiagnostics(source)
+  expect(result.diagnostics).toEqual([])
+  expect(treesEqual(parse(result.source), parse(source))).toBe(true)
+  expect(format(result.source)).toBe(result.source)
+})
