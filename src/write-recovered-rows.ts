@@ -41,7 +41,7 @@ export class RecoveredRows {
 
   select(w: Writer, nodes: readonly Node[], matching: ReadonlyMap<Node, Node>): boolean {
     for (const node of nodes) if (node.type === 'table') this.table(w, node, matching)
-    if (!this.selected.size || this.selected.size === this.facts.size) return false
+    if (!this.selected.size) return false
     w.facts = this.selected
     w.wrapPoints = this.wrapPoints
     w.wrapStarts = this.wrapStarts
@@ -71,7 +71,10 @@ export class RecoveredRows {
   /** C2-L-020: only keep a start wrap if the selected spelling still starts below
    * the main line. A lone hard break, for example, has already moved onto that line. */
   private firstFragment(row: TableRowNode): boolean {
-    return row.children.some(cell => cell.children.some(leaf => this.startsBelow.has(leaf)))
+    // The ordinary writer joins a start below a row span. Preserve only a
+    // same-row start, so an ordinary pass cannot move its content again.
+    return row.children.some(cell => !this.facts.get(cell)?.wraps?.some(wrap => wrap.row) &&
+      cell.children.some(leaf => this.startsBelow.has(leaf)))
   }
 
   private destination(row: TableRowNode | undefined): void {

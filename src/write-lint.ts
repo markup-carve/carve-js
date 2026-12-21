@@ -3,7 +3,7 @@ import { escaped, pairedMarks, type ScheduledMark } from './pair-marks.ts'
 import type { LayoutTrace } from './ast-inline.ts'
 import { sourceLines } from './lint-source.ts'
 import {
-  childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, writtenCaption, type DocumentNode, type Node, type TextNode,
+  childNodes, CHILDREN_ONLY, forEachSlot, isBreak, NO_SLOTS, slotShape, writtenCaption, type DocumentNode, type Node, type TextNode,
 } from './ast.ts'
 import { BarePairRounds } from './write-bare-pair-rounds.ts'
 import { IN_CELL } from './write-inline-flags.ts'
@@ -300,6 +300,57 @@ export function* recoveredMarks(group: readonly Node[], tree: DocumentNode, sour
     const [node, offset] = next.value
     if (node.value[offset] !== source[at]) return
     yield [node, offset, at]
+  }
+}
+
+/** A recovered multiline slot still owns delimiter decisions across physical lines
+ * (CC-2323). Only unescaped marks in written text can compete across a soft break. */
+export class RecoveredBoundaries {
+  private readonly crossLine = new Set<number>()
+  private readonly isolated = new Set<TextNode>()
+  private readonly source: string
+
+  constructor(group: readonly Node[], tree: DocumentNode, source: string,
+    positions: ReturnType<typeof sourceLines>, trace: LayoutTrace | null) {
+    this.source = source
+    const stars = new Map<number, number>()
+    const slashes = new Map<number, number>()
+    for (const [, , at] of recoveredMarks(group, tree, source, positions.chars, trace)) {
+      const mark = source[at]
+      if ((mark === '*' || mark === '/') && !escaped(source, at)) {
+        const last = mark === '*' ? stars : slashes
+        last.set(positions.offsetLines[at]!, at)
+      }
+    }
+    const visit = (node: Node): void => {
+      if (node.type === 'soft_break' && node.pos) {
+        this.note(stars, node.pos.startLine, node.pos.endLine)
+        this.note(slashes, node.pos.startLine, node.pos.endLine)
+      } else forEachSlot(node, children => children.forEach(visit))
+    }
+    visit(tree)
+    if (source.includes('|')) for (const node of group) this.visitQuoted(node, false)
+  }
+
+  private note(last: ReadonlyMap<number, number>, start: number, end: number): void {
+    const at = last.get(start)
+    if (at !== undefined && last.has(end)) this.crossLine.add(at)
+  }
+
+  /** The pinned quote fallback keeps an isolated pipe immediately before the closer (#6698). */
+  private visitQuoted(node: Node, quoted: boolean): void {
+    if (quoted && (node.type === 'strong' || node.type === 'emphasis')) {
+      const end = node.children.at(-1)
+      if (end?.type === 'text' && end.value === '|' && isBreak(node.children.at(-2))) this.isolated.add(end)
+    }
+    const inside = node.type === 'block_quote' || (quoted && node.type !== 'caption')
+    forEachSlot(node, children => { for (const child of children) this.visitQuoted(child, inside) })
+  }
+
+  protects(node: TextNode, at: number): boolean {
+    const mark = this.source[at]
+    if (mark === '|') return this.isolated.has(node)
+    return this.crossLine.has(at) && this.source[at + 1] !== '{' && this.source[at - 1] !== mark
   }
 }
 

@@ -1,12 +1,12 @@
 // Compare planned source with readback and retain authored choices.
 import { treeKey, treesEqual } from './ast-json.ts'
 import {
-  childNodes, type DocumentNode, forEachSlot, type Inline, inlineTitleOf, isBreak, isInlineParent, isRecord,
+  childNodes, type DocumentNode, forEachSlot, type Inline, inlineTitleOf, isInlineParent, isRecord,
   type Node, type TableNode, type TextNode,
   writtenCaption, writtenInlines,
 } from './ast.ts'
 import { TABLE } from './kinds.ts'
-import { type Line, sourceLines } from './lint-source.ts'
+import { sourceLines } from './lint-source.ts'
 import { escaped } from './pair-marks.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { sameSlotHost, SourceSiblings } from './write-source-siblings.ts'
@@ -16,12 +16,13 @@ import { addAsked, addEscapes, readLayout } from './write-layout-sidecar.ts'
 import { buildLayout, createLayoutTrace } from './layout.ts'
 import { parseRecovery } from './write-readback.ts'
 import { authoredContent, authoredGroupSource, authoredSlot, cellFragments } from './write-authored-content.ts'
-import { RECOVERED_MARKS, recoveredMarks } from './write-lint.ts'
+import { RECOVERED_MARKS, RecoveredBoundaries, recoveredMarks } from './write-lint.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
 import { QUALIFIED_SEPARATOR } from './write-tables.ts'
 import { withSpelledValues } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { IN_CELL } from './write-inline.ts'
+import { escapeKinds } from './write-kinds.ts'
 import { chargeReadback, compareInlines, createCheck, parseChunk, readbackParse } from './write-check.ts'
 import { counterReadsBack } from './write-counter-model.ts'
 import { sourceCoreEquivalent, withCoreSources } from './write-extension-source.ts'
@@ -208,13 +209,46 @@ function recheckCoveredRows(w: Writer, group: readonly Node[], first: boolean): 
   }
 }
 
+/** Restore bulk opener choices for independent single-line cells beside a required wrap. */
+function restoreCellKinds(w: Writer, group: readonly Node[], first: boolean): void {
+  if (!w.escapes.size || !w.authoredLeaves.size || !wrappedParagraphs(w).length) return
+  const check = createCheck(w, true)
+  check.flags = IN_CELL
+  check.source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
+  for (const cell of groupNodes(group)) {
+    if (cell.type !== 'table_cell' || w.facts?.get(cell)?.wraps?.length) continue
+    for (const leaf of cell.children) collectCellEscapes(check, leaf, w.escapes)
+  }
+  const count = check.escapes.length
+  if (!count) return
+  escapeKinds(check, group)
+  if (check.escapes.length === count) return
+  const { lines, escapes } = w
+  w.escapes = new Map(escapes)
+  addEscapes(w, check.escapes.slice(count))
+  if (!writeRecorded(w, group, first)) {
+    w.escapes = escapes
+    w.lines = lines
+  }
+}
+
+function collectCellEscapes(check: ReturnType<typeof createCheck>, leaf: Node, joined: Writer['escapes']): void {
+  if (check.w.authoredLeaves.has(leaf)) return
+  for (const text of writableText(check.w, leaf)) {
+    for (const at of joined.get(text) ?? []) check.escapes.push([text, at])
+  }
+}
+
 /** A join can expose pairs that did not share a physical line when the restored rows were checked. */
 export function finishRecoveredRows(w: Writer, group: DocumentNode['children'], first: boolean, joined: Writer['escapes'] | null,
   lint: () => void): void {
   // A verified whole-source fallback has no leaf choices from which to regenerate its lines.
   const wholeSource = !w.authoredLeaves.size && w.facts === null
   if (wholeSource) useRecordedRows(w, group, first)
-  if (!joined) recheckCoveredRows(w, group, first)
+  if (!joined) {
+    recheckCoveredRows(w, group, first)
+    restoreCellKinds(w, group, first)
+  }
   lint()
   if (joined && !wholeSource && w.facts !== null) {
     const rows = new RecoveredRows(w, w.facts)
@@ -248,11 +282,14 @@ function partialJoin(w: Writer, group: readonly Node[], first: boolean, rows: Re
   check.flags = IN_CELL
   check.source = source
   forEachWrittenSlot(group, parsed.children, (expected, actual, host) => {
-    if (host.type === 'cell_paragraph' && !matching.has(host) && !w.authoredLeaves.has(host)) {
-      compareInlines(check, expected, actual, host)
-    }
+    if (host.type !== 'cell_paragraph' || w.authoredLeaves.has(host)) return
+    if (!matching.has(host)) compareInlines(check, expected, actual, host)
+    // The failed group can have fallen back to reported openers only. When the
+    // independent cell joins, restore the normal C2-W-088 bulk opener choices.
+    collectCellEscapes(check, host, joined)
   })
   if (check.escapes.length) {
+    escapeKinds(check, group)
     addEscapes(w, check.escapes)
     matching = writtenSlots(w, group, first)
   }
@@ -391,18 +428,15 @@ class RecoveredSpelling {
   readonly chars: Uint32Array
   readonly trace: ReturnType<typeof createLayoutTrace> | null
   private readonly group: readonly Node[]
-  private readonly lines: Line[]
-  private readonly afterBreak = new Set<TextNode>()
-  private readonly crossLine = new Set<number>()
+  private readonly positions: ReturnType<typeof sourceLines>
 
   constructor(w: Writer, group: readonly Node[], first: boolean) {
     this.group = group
     this.source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
     this.trace = /(?:^|\n)[ \t>]*\+/.test(this.source) ? createLayoutTrace() : null
     this.tree = this.trace ? parseRecovery(w, this.source, this.trace) : parseChunk(w, this.source)
-    const positions = sourceLines(this.source)
-    this.chars = positions.chars
-    this.lines = positions.lines
+    this.positions = sourceLines(this.source)
+    this.chars = this.positions.chars
   }
 
   placedEscapes(w: Writer): Writer['escapes'] {
@@ -420,38 +454,6 @@ class RecoveredSpelling {
       actual.set(node, offsets)
     }
     return actual
-  }
-
-  /** The unclosed opener scan can skip a following line when the raw run ends at
-   * its start (CC-2323). Preserve that decision only for the final mark of its kind
-   * when the same delimiter also occurs on the next line, regardless of nesting. */
-  private markCrossLineOpeners(): void {
-    for (const node of groupNodes(this.tree.children)) {
-      if (node.type !== 'soft_break' || !node.pos) continue
-      const line = this.lines[node.pos.startLine - 1]
-      const next = this.lines[node.pos.endLine - 1]
-      if (!line || !next) continue
-      for (const mark of ['*', '/']) {
-        const last = line.text.lastIndexOf(mark)
-        if (last >= 0 && next.text.includes(mark)) this.crossLine.add(line.start + last)
-      }
-    }
-  }
-
-  private markPairBoundaries(): void {
-    for (const node of groupNodes(this.group)) {
-      if (node.type !== 'strong' && node.type !== 'emphasis') continue
-      for (const [at, child] of node.children.entries()) {
-        if (child.type === 'text' && isBreak(node.children[at - 1])) this.afterBreak.add(child)
-      }
-    }
-  }
-
-  private atBoundary(node: TextNode, offset: number, at: number): boolean {
-    const mark = this.source[at]
-    if (mark === '|') return offset === 0 && this.afterBreak.has(node)
-    // An attribute or a doubled marker has a local rule independent of the next line.
-    return this.crossLine.has(at) && this.source[at + 1] !== '{' && this.source[at - 1] !== mark
   }
 
   private directRequests(w: Writer, asked: Asked): Map<TextNode, Set<number>> {
@@ -483,11 +485,10 @@ class RecoveredSpelling {
     const whole = w.authoredLeaves.size === 0
     const requested = whole ? this.wholeRequests(w, asked) : this.directRequests(w, asked)
     if (requested.size === 0) return
-    this.markCrossLineOpeners()
-    this.markPairBoundaries()
+    const boundaries = new RecoveredBoundaries(this.group, this.tree, this.source, this.positions, this.trace)
     const insertions = new Set<number>()
     for (const [node, offset, at] of recoveredMarks(this.group, this.tree, this.source, this.chars, this.trace)) {
-      if (this.atBoundary(node, offset, at)) continue
+      if (boundaries.protects(node, at)) continue
       if (requested.get(node)?.has(offset) && !escaped(this.source, at)) insertions.add(at)
     }
     if (insertions.size === 0) return
