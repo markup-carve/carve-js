@@ -85,7 +85,9 @@ function textLeaf(
   const authored = w.authoredLeaves.get(node)
   if (authored !== undefined) return emitLines(w, prefix, indent, authored)
   escapeBacktickKind(w, node.children)
-  emitLines(w, prefix, indent, planLeaf(w, node.children, flags, writeContent(w, node.children, flags), AS_CONTENT, start))
+  const content = planLeaf(w, node.children, flags, writeContent(w, node.children, flags), AS_CONTENT, start)
+  w.trialSpellings?.set(node, content)
+  emitLines(w, prefix, indent, content)
   if (node.type === 'paragraph' && w.topBlocks.has(node)) indentTypedOpener(w, node, first, attributed)
 }
 
@@ -189,7 +191,9 @@ function snippetDefinition(w: Writer, node: SnippetDefinitionNode, prefix: strin
   const authored = w.authoredLeaves.get(node)
   if (authored !== undefined) return emitLines(w, prefix, '', authored)
   escapeBacktickKind(w, children)
-  emitLines(w, prefix, '', planLeaf(w, children, flags, writeContent(w, children, flags), AS_CONTENT, AFTER_MARK))
+  const content = planLeaf(w, children, flags, writeContent(w, children, flags), AS_CONTENT, AFTER_MARK)
+  w.trialSpellings?.set(node, content)
+  emitLines(w, prefix, '', content)
 }
 
 /** C2-W-159: a block use alone on its line. */
@@ -208,6 +212,7 @@ function leafExtension(w: Writer, node: LeafExtensionNode, prefix: string, flags
     escapeTextBrackets(w, node.children)
     label = writeInlines(w, node.children, flags)
   }
+  w.trialSpellings?.set(node, label)
   if (label.includes('\n')) lose(w, node, 'field-unspellable')
   emit(w, prefix, `::${node.name}[${label}]${braceBlock(node)}`)
 }
@@ -455,7 +460,9 @@ function titleTail(w: Writer, node: DivNode | AdmonitionNode | DirectiveNode, fl
   // C2-B-119: the quoted title is one line of inline content behind the opener.
   if (inlines !== undefined) escapeBacktickKind(w, inlines)
   const title = inlines === undefined ? null : planLeaf(w, inlines, flags, writeInlines(w, inlines, flags), AS_INLINES, IN_TITLE)
-  return openerTail(w, node, title, title === null ? '' : titleQuotes(title))
+  const quoted = title === null ? '' : titleQuotes(title)
+  w.trialSpellings?.set(node, quoted)
+  return openerTail(w, node, title, quoted)
 }
 
 /** C2-W-039: the name of a plain div is its first class, where that class can be a name with no other meaning. */
@@ -548,6 +555,7 @@ function lineBlock(w: Writer, node: LineBlockNode, prefix: string, flags: number
       }
       const children = stanzaInlines(line)
       const content = w.authoredLeaves.get(line) ?? lineContent(w, children, flags | BARE_BREAKS)
+      w.trialSpellings?.set(line, content)
       emitLines(w, prefix, '', content)
       for (const lazy of line.children.slice(children.length)) lazyComment(w, lazy as CommentNode, prefix)
     }

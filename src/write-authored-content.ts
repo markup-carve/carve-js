@@ -59,3 +59,13 @@ export function quoteMarkers(source: Uint8Array, from: number, to: number): RegE
   for (let at = source.lastIndexOf(0x0a, from - 1) + 1; at < from; at++) if (source[at] === QUOTE_CODE) depth++
   return depth === 0 ? null : new RegExp(`^(?:[ \\t]*>[ \\t]?){1,${depth}}`, 'u')
 }
+
+/** Source bytes from the first inline to the end of the last, if the content is contiguous. */
+export function authoredRange(leaf: Node, nodes: readonly Node[]): [number, number] | null {
+  const first = nodes[0]?.pos
+  const last = nodes.at(-1)?.pos
+  if (first === undefined || last === undefined || last.endOffset < first.startOffset) return null
+  // C2-L-013: only a range across rows can include neighboring cells, even when the cell has no position.
+  if (leaf.type === 'cell_paragraph' && first.startLine !== last.endLine) return null
+  return [first.startOffset, last.endOffset]
+}

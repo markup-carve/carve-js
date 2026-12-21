@@ -7,7 +7,7 @@ import {
   captionOf, childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, type Node, type ParagraphNode,
   type TextNode, writtenCaption, writtenInlines,
 } from './ast.ts'
-import { normalizeAuthoredContent, quoteMarkers } from './write-authored-content.ts'
+import { authoredRange, normalizeAuthoredContent, quoteMarkers } from './write-authored-content.ts'
 import { stanzaInlines } from './write-blocks.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { exhausted } from './write-check.ts'
@@ -365,16 +365,18 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
   for (const node of verbatimReferences(w, group)) w.treeReferences.add(node)
   try {
     // First the blocks that did not read back; only where no state of those reads back, the other leaf blocks.
+    w.trialSpellings = new Map()
     const failing = new Set(leaves)
     const rest = affectedLeaves(group, null).filter((leaf) => !failing.has(leaf))
     const tested = { last: null as readonly string[] | null }
-    if (authoredReadsBack(w, group, first, leaves, tested) || authoredReadsBack(w, group, first, rest, tested) ||
+    if (authoredReadsBack(w, group, first, leaves, tested, true) || authoredReadsBack(w, group, first, rest, tested, false) ||
       authoredGroupReadsBack(w, group, first)) {
       rollBackLosses(w, mark)
       return
     }
     w.lines = lines
   } finally {
+    w.trialSpellings = null
     w.authoredLeaves.clear()
     w.treeReferences.clear()
   }
@@ -422,15 +424,13 @@ function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolea
  * whether a state reads back; the lines of that state stay written.
  */
 function authoredReadsBack(w: Writer, group: readonly Node[], first: boolean, leaves: readonly Node[],
-  tested: { last: readonly string[] | null }): boolean {
+  tested: { last: readonly string[] | null }, failing: boolean): boolean {
   let trials = 0
   for (const [at, leaf] of leaves.entries()) {
     if (trials >= MAX_VERBATIM_TRIALS || exhausted(w)) return false
-    const content = authoredContent(w, leaf)
-    const lastTrial = trials === MAX_VERBATIM_TRIALS - 1
-    if (content !== null) w.authoredLeaves.set(leaf, content)
-    else if (!lastTrial) continue
-    // Spend the final trial on all remaining candidates before falling back to the full group layout.
+    const lastTrial = failing && trials === MAX_VERBATIM_TRIALS - 1
+    if (!selectAuthoredLeaf(w, leaf) && !lastTrial) continue
+    // Only failing leaves share the final trial. Keep unrelated siblings canonical.
     if (lastTrial && at + 1 < leaves.length) continue
     trials++
     resetLines(w)
@@ -441,6 +441,14 @@ function authoredReadsBack(w: Writer, group: readonly Node[], first: boolean, le
     if (readsBack(w, group, first)) return true
   }
   return false
+}
+
+/** Skip a redundant spelling before it consumes a whole-group rewrite. */
+function selectAuthoredLeaf(w: Writer, leaf: Node): boolean {
+  const content = authoredContent(w, leaf)
+  if (content === null || content === w.trialSpellings?.get(leaf)) return false
+  w.authoredLeaves.set(leaf, content)
+  return true
 }
 
 /** The leaf blocks of `group` in document order that hold a node of `lost` or stand below one; every one for null. */
@@ -482,10 +490,8 @@ function holdsLoss(lost: ReadonlySet<Node | null> | null, nodes: readonly Node[]
  * break without the container prefix that follows it and the spaces before it. Null where it cannot be cut out.
  */
 function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null {
-  // C2-L-013: a joined cell spans other cells. Its first and last inline do not delimit contiguous content.
-  if (leaf.type === 'cell_paragraph' && leaf.pos === undefined) return null
   const children = leaf.type === 'line' ? stanzaInlines(leaf) : inlineTitleOf(leaf) ?? childNodes(leaf)
-  const range = byteRange(children)
+  const range = authoredRange(leaf, children)
   const source = w.authored
   if (source === null || range === null) return null
   const [from, to] = range
@@ -516,13 +522,6 @@ function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null
   }
   text += withoutPrefixes(decode(at, to), prefix, quotes)
   return normalizeAuthoredContent(text, children, leaf, { source, from, prefix, quotes })
-}
-
-/** The source bytes from the first of `nodes` to the end of the last, or null where their positions do not give them. */
-function byteRange(nodes: readonly Node[]): [number, number] | null {
-  const from = nodes[0]?.pos?.startOffset
-  const to = nodes.at(-1)?.pos?.endOffset
-  return from === undefined || to === undefined || to < from ? null : [from, to]
 }
 
 /**

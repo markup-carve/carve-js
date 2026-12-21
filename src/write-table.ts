@@ -229,6 +229,7 @@ function cellContent(w: Writer, cell: TableCellNode, flags: number): string {
   const inCell = flags | IN_CELL
   const content = (w.authoredLeaves.size === 0 ? undefined : w.authoredLeaves.get(block)) ??
     planLeaf(w, children, inCell, writeInlines(w, children, inCell), AS_INLINES, AFTER_MARK)
+  w.trialSpellings?.set(block, content)
   // C2-W-063: a cell whose content is only a span mark and that is no span takes an escape.
   // A cell holding only a hard break has no first line to break from. Write the joined form on the first pass.
   const stable = children.length === 1 && children[0]?.type === 'hard_break' ? '\\ ' : breakAtEnd(children, content)

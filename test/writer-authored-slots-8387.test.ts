@@ -59,3 +59,18 @@ it('does not use a disjoint cell range as one piece of authored text', () => {
   expect(treesEqual(parse(result.source), parse(source))).toBe(true)
   expect(format(result.source)).toBe(result.source)
 })
+
+it('uses a contiguous continuation cell without losing verbatim spaces in a sibling', () => {
+  const block = '\n```\nx \n```\n:::\n'
+  const source = '::: warning\n|x|\n+ |\\---->|\n\n' + block
+  for (const normalize of [false, true]) {
+    const expected = '::: warning\n| x | \\----> |\n' + (normalize ? '' : '+ | |\n') + block
+    expect(format(source, { normalize })).toBe(expected)
+    expect(format(expected, { normalize })).toBe(expected)
+  }
+})
+
+it('leaves later attribute spacing canonical after skipping unchanged leaves', () => {
+  const source = '::: warning\n|a|\n\n\\---->\n\n' + 'ok\n\n'.repeat(32) + '``}\\`*`\\{%{*%}\n\n*foo*{.a   .b}\n:::\n'
+  expect(format(source)).toBe(source.replace('|a|', '| a |').replace('.a   .b', '.a .b'))
+})

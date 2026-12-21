@@ -130,6 +130,8 @@ export interface PlanWriter {
   authoredLines: readonly string[] | null
   /** C2-W-088: the leaf blocks written with their authored content instead of their spelling, while that fallback tries them. */
   authoredLeaves: Map<Node, string>
+  /** Spelling of each leaf in the current repair attempt, to skip redundant authored rewrites. */
+  trialSpellings: Map<Node, string> | null
   /** Prototype: the frontmatter that stands first in the document and may use the bare opener (C2-B-161). */
   leadingFrontmatter: Node | null
 }
@@ -318,7 +320,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     parseCache: { trees: new Map(), version: 0, treeChars: 0, recent: [],
       kept: { parsed: new Map(), bare: new Map(), chars: 0 } },
     extensionSources: new Map(), verifiedSourceBytes: undefined, authored: null, authoredLines: null,
-    authoredLeaves: new Map(), collapsedLabels: new Map(),
+    authoredLeaves: new Map(), trialSpellings: null, collapsedLabels: new Map(),
     labelReads: new Map(), readBacks: new Map(), readTrees: new Map(), readTreeVersion: 0,
     probes: new Map(), nodeIds: new Map(), standIns: new Map(), lostContent: new Set(), lineOpens: new Map(),
     work: { chars: 0, limit: Infinity, spent: 0, source: 0, written: 0, rewritten: 0 },
