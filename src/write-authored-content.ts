@@ -95,8 +95,8 @@ function authoredRange(leaf: Node, nodes: readonly Node[]): [number, number] | n
   const last = nodes.at(-1)?.pos
   if (first === undefined || last === undefined) return MISSING_POSITION
   if (last.endOffset < first.startOffset) return null
-  // C2-L-013: only a range across rows can include neighboring cells, even when the cell has no position.
-  if (leaf.type === 'cell_paragraph' && first.startLine !== last.endLine) return MISSING_POSITION
+  // C2-L-013: a wide cell can even have separate fragments on a single continuation row.
+  if (leaf.type === 'cell_paragraph' && (first.startLine !== last.endLine || nodes.some(node => !node.pos))) return MISSING_POSITION
   return [first.startOffset, last.endOffset]
 }
 

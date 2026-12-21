@@ -116,7 +116,8 @@ it('finds an unchanged label by its host range after deleting a sibling', () => 
   const { tree, layout } = parseWithLayout('::: warning\nold\n\n::a[\\---->]\n:::\n')
   const host = ofType(tree.children[0], 'admonition')
   host.children.shift()
-  delete ofType(host.children[0], 'leaf_extension').children[0]!.pos
+  const label = ofType(host.children[0], 'leaf_extension')
+  delete ofType(label.children[0], 'text').pos
   expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: '::: warning\n::a[\\---->]\n:::\n', diagnostics: [] })
 })
 
@@ -291,4 +292,55 @@ it.each([
   expect(format(expected, options)).toBe(expected)
   expect(format(expected, { alignTables: true })).toBe(expected)
   expect(treesEqual(parse(source), parse(expected))).toBe(true)
+})
+
+it('restores a wide cell starting below the main row in content order', () => {
+  const source = '| | < |\n+ | text |\n+ \\----> | |\n'
+  expect(format(source)).toBe(source)
+})
+
+it.each([true, false])('keeps fragments in separate columns on the same row with positions %s', positions => {
+  const source = '| | < |\n+ \\----> | *foo* |\n^ old\n'
+  const { tree, layout } = parseWithLayout(source, { positions })
+  const caption = ofType(tree.children[0], 'table').caption
+  const paragraph = ofType(caption?.children[0], 'paragraph')
+  ofType(paragraph.children[0], 'text').value = 'new'
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: source.replace('old', 'new'), diagnostics: [] })
+})
+
+it.each([
+  ['| \\----> _a *a |\n+ b* b_ |\n', '| \\----> _a *a |\n+ b* b_ |\n', false],
+  ['| ~~x~~ |\n+ %% c\\ |\n^ \\---->\n', '| \\~\\~x~~ |\n+ %% c\\   |\n^ \\---->\n', true],
+  ['|\\----> %% a|\n+ foo |\n', '| \\----> %% a |\n+ foo |\n', false],
+  ['|\\----> /a|\n+ b/ |\n', '| \\----> /a |\n+ b/ |\n', false],
+] as const)('retries recorded rows when normalizing %j would change its tree', (source, expected, alignTables) => {
+  expect(format(source, { normalize: true, alignTables })).toBe(expected)
+  expect(format(expected, { normalize: true, alignTables })).toBe(expected)
+  expect(format(expected, { alignTables })).toBe(expected)
+  expect(treesEqual(parse(expected), parse(source))).toBe(true)
+})
+
+it.each(['warning', 'note'])('finds the surviving container after removing a %s without positions', kind => {
+  const removed = '::: ' + kind + '\nfoo\n:::\n\n'
+  const source = ':::: aside\n' + removed + '::: note\n\\---->\n:::\n::::\n'
+  const { tree, layout } = parseWithLayout(source, { positions: false })
+  ofType(tree.children[0], 'div').children.shift()
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: source.replace(removed, ''), diagnostics: [] })
+})
+
+it('escapes writable link text alongside direct text in a recovered caption', () => {
+  const source = '|a|\n^ \\----> [~~foo~~](url) ~~x~~\n'
+  const expected = '| a |\n^ \\----> [\\~\\~foo~~](url) \\~\\~x~~\n'
+  expect(format(source)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(treesEqual(parse(expected), parse(source))).toBe(true)
+})
+
+it('matches reordered positionless containers of the same kind by their contents', () => {
+  const source = ':::: aside\n::: note\nfoo\n:::\n\n::: note\n\\---->\n:::\n::::\n'
+  const { tree, layout } = parseWithLayout(source, { positions: false })
+  ofType(tree.children[0], 'div').children.reverse()
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({
+    source: ':::: aside\n::: note\n\\---->\n:::\n\n::: note\nfoo\n:::\n::::\n', diagnostics: [],
+  })
 })

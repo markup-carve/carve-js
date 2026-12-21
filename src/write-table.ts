@@ -3,7 +3,6 @@
 import {
   CELL_PIPE, CODE_FENCE_CODE, CODE_FENCE_MARK, CODE_MARK, CODE_MIN, HARD_BREAK_END, HEADER_SUFFIX, SPAN_MARKS, isSpanMark,
 } from './write-tables.ts'
-import { escaped } from './pair-marks.ts'
 import { pushAll } from './arrays.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
 import {
@@ -333,22 +332,8 @@ function authoredParts(w: Writer, cell: TableCellNode, flags: number, rowEnd: nu
   const facts = w.facts?.get(cell)
   const wraps = facts?.wraps
   if (facts?.startOffset !== undefined && facts.startOffset < rowEnd &&
-    wraps?.length === parts.length && wraps[0]?.offset === 0) parts.unshift('')
+    wraps?.length === parts.length && contentOrder(wraps)[0]?.offset === 0) parts.unshift('')
   return parts
-}
-
-/** C2-W-127: a backslash at the end of a fragment would escape the joining space, losing a hard break. */
-function requiredContinuations(parts: readonly string[]): string[] {
-  const lines: string[] = []
-  let line = ''
-  for (const [at, part] of parts.entries()) {
-    line += part
-    if (at + 1 === parts.length || escaped(part, part.length)) {
-      lines.push(line)
-      line = ''
-    } else line += ' '
-  }
-  return lines
 }
 
 /** C2-W-136: `bare` writes a header cell of a body header row without its mark, which the key makes a header cell. */
@@ -364,14 +349,6 @@ function writtenCell(w: Writer, row: TableRowNode, cell: TableCellNode, flags: n
     // C2-W-063, C2-B-184: span marks are read from the row line, so a first line that is only a mark takes the escape.
     if (parts.length > 1 && isSpanMark(parts[0])) parts[0] = `\\${parts[0]}`
     return { prefix: cellPrefix(w, cell, bare), parts, places: recorded }
-  }
-  return unrecordedCell(w, cell, parts, bare)
-}
-
-function unrecordedCell(w: Writer, cell: TableCellNode, parts: string[], bare: boolean): WrittenCell {
-  if (w.facts === null && parts.length > 1 && cell.children[0] && w.authoredLeaves.has(cell.children[0])) {
-    const lines = requiredContinuations(parts)
-    return { prefix: cellPrefix(w, cell, bare), parts: lines, places: lines.slice(1).map((_, i) => ({ line: i + 1, col: 0 })) }
   }
   // C2-L-035: without a record that fits, the row is one line. C2-L-021: a fragment that starts an empty cell came
   // without a joining space, so it is joined without one.

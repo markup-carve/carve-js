@@ -31,6 +31,7 @@ import {
   repairableNodes,
   type RepairTarget,
   restoreEscapes,
+  retryRecordedRows,
   settledPlan,
 } from './write-plan-readback.ts'
 import type { Plan } from './write-plan.ts'
@@ -299,7 +300,7 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
 }
 
 /** C2-W-133: charge every post-repair parse once, including a deferred kind rescue. */
-function settleGroup(w: Writer, group: readonly Node[], first: boolean, mark: LossMark, references: boolean, end: number): void {
+function settleGroup(w: Writer, group: DocumentNode['children'], first: boolean, mark: LossMark, references: boolean, end: number): void {
   const size = w.lines.reduce((total, line) => total + line.length + 1, 0)
   const budget = Math.max(WORK_FLOOR, Math.max(w.work.source, w.work.written + size) * WORK_FACTOR)
   const host = group[0]
@@ -370,7 +371,8 @@ function attributeQuoteText(children: ParagraphNode['children'], at: number): Te
  * reference text where it then reads back, and otherwise with the authored source of its affected leaf blocks, the
  * first in document order with which it reads back. The rounds do not run again.
  */
-function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: LossMark, references: boolean, end: number): boolean {
+function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean, mark: LossMark,
+  references: boolean, end: number): boolean {
   const lines = w.lines
   if (references) {
     w.treeReferences.clear()
@@ -394,6 +396,7 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
   }
   // The other blocks keep the spelling of the procedure, whose references are written from the tree.
   for (const node of verbatimReferences(w, group)) w.treeReferences.add(node)
+  const { facts, wrapPoints, wrapStarts } = w
   try {
     // First the blocks that did not read back; only where no state of those reads back, the other leaf blocks.
     w.trialSpellings = new Map()
@@ -402,7 +405,7 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     const rest = affectedLeaves(group, null).filter((leaf) => isAuthoredBlock(leaf) && !failing.has(leaf))
     const tested = authoredTrials(w, group, first)
     if (authoredReadsBack(w, group, first, leaves, tested, true) || authoredReadsBack(w, group, first, rest, tested, false) ||
-      authoredGroupReadsBack(w, group, first)) {
+      retryRecordedRows(w, group, first) || authoredGroupReadsBack(w, group, first)) {
       // C2-W-146 tests the spelling that survived the authored trials, including its siblings.
       finishWriterLint(w, group, first, end)
       acceptReadback(w, group, mark)
@@ -411,6 +414,9 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     w.lines = lines
     return false
   } finally {
+    w.facts = facts
+    w.wrapPoints = wrapPoints
+    w.wrapStarts = wrapStarts
     w.trialSpellings = null
     w.authoredLeaves.clear()
     w.treeReferences.clear()
