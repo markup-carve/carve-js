@@ -884,7 +884,9 @@ export class DataWalk {
     const holder = this.holder
     // Inline content holds no block and no line of its own; the caption of an image paragraph is a block (C2-W-140).
     if (holder !== undefined && node.type !== 'caption' && path.charCodeAt(holder.path.length) === 47 && path.startsWith(holder.path)) {
-      if (holder.inline) this.inlineChild(node, path, parent, parentPath, index, holder.type)
+      // C2-A-081: keep the caption line record, but its inline content belongs to the paragraph.
+      if (holder.type === 'caption' && node.type === 'paragraph') this.holder = { path, type: node.type, inline: true }
+      else if (holder.inline) this.inlineChild(node, path, parent, parentPath, index, holder.type)
       return
     }
     if (this.textRuns) this.run(node, parent, parentPath, index, blockType(parent))
