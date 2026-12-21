@@ -1,7 +1,8 @@
 // C2-W-146: the text the escaping procedure wrote is tested with the pair rules of lint, and each
 // mark of a reported opening run takes a backslash, so canonical output does not fail them.
 import { ANGLE_CLOSE, ANGLE_OPEN, CLOSE_BRACE, ESCAPE_MARK, IMAGE_PREFIX, MARK, PAIR_MARK, PAIR_MARKS } from './write-tables.ts'
-import { forEachSlot, INLINE_PARENTS, titleOf, type Inline, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { forEachSlot, INLINE_PARENTS, titleOf, type Inline, type InlineExtensionNode, type Node,
+  type ParagraphNode, type TextNode } from './ast.ts'
 import { pushReversed } from './arrays.ts'
 import { quoted } from './write-attributes.ts'
 import { isEdgeSpaceAt, nextPair, pairEnd } from './pair-marks.ts'
@@ -325,13 +326,17 @@ function positionedTitle(title: readonly Inline[], escapes: ReadonlyMap<TextNode
   return quoted(value).length === value.length + 2
 }
 
+function writesFallback(node: Node): node is InlineExtensionNode {
+  return node.type === 'inline_extension' && node.source === undefined && node.name.includes('.')
+}
+
 /** C2-X-023: a source-less inline fallback continues the surrounding text run. */
 function pairChildren(nodes: readonly Node[]): readonly Node[] {
-  if (!nodes.some(node => node.type === 'inline_extension' && node.source === undefined)) return nodes
+  if (!nodes.some(writesFallback)) return nodes
   const result: Node[] = []
   const pending = [...nodes].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (node.type !== 'inline_extension' || node.source !== undefined) result.push(node)
+    if (!writesFallback(node)) result.push(node)
     else pushReversed(pending, node.fallback ?? node.children)
   }
   return result
@@ -348,7 +353,7 @@ export function pairEscapes(group: readonly Node[], escapes: ReadonlyMap<TextNod
     if (title !== undefined && (node.type !== 'code_block' || positionedTitle(title, escapes))) {
       testChildren(pairChildren(title), escapes, found)
     }
-    if (node.type === 'inline_extension' && node.source === undefined) pushReversed(stack, node.fallback ?? node.children)
+    if (writesFallback(node)) pushReversed(stack, node.fallback ?? node.children)
     else forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
   }
   dropEscaped(found, escapes)

@@ -81,11 +81,16 @@ export function pairingMark(node: InlineParent, mark: number): boolean {
     if (next?.type === 'smart_punctuation' && value.endsWith(char)) return true
     if (splitOpeningMark(node.children[index - 1], value, mark)) return true
     if (openingTextMark(value, mark, char) || splitCloseMark(value, mark, next)) return true
-    for (let at = value.indexOf(`${char}${CLOSE_BRACE}`, 1); at > 0; at = value.indexOf(`${char}${CLOSE_BRACE}`, at + 1)) {
-      const previous = value.charCodeAt(at - 1)
-      // C2-I-049, C2-I-055: a run is text, and behind a `{` the mark is a braced opener.
-      if (previous !== mark && previous !== BRACE_OPEN && !isBoundarySpace(codeBefore(value, at))) return true
-    }
+    if (bracedCloserInText(value, mark, char)) return true
+  }
+  return false
+}
+
+function bracedCloserInText(value: string, mark: number, char: string): boolean {
+  for (let at = value.indexOf(`${char}${CLOSE_BRACE}`, 1); at > 0; at = value.indexOf(`${char}${CLOSE_BRACE}`, at + 1)) {
+    const previous = value.charCodeAt(at - 1)
+    // C2-I-049, C2-I-055: a run is text, and behind a `{` the mark is a braced opener.
+    if (previous !== mark && previous !== BRACE_OPEN && !isBoundarySpace(codeBefore(value, at))) return true
   }
   return false
 }

@@ -10,7 +10,7 @@ import {
   joinsMarkup,
 } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
-import { childNodes, isBreak, type LinkNode, type Node, type TextNode, writtenInlines } from './ast.ts'
+import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, type TextNode, writtenInlines } from './ast.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { CLASS_KEY_REST } from './inline-tables.ts'
 import { isAttributeLine } from './lines.ts'
@@ -665,7 +665,7 @@ export function earlyTextNoteClosers(roots: readonly Node[], w?: TextNoteWriter,
 export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: readonly Node[], found: [TextNode, number][],
   allPairs: boolean): void {
   const pair = (child: Node): boolean => child.type === 'link' && (allPairs ? holdsCaretPair(child) : caretText(child))
-  if (!children.some(pair)) return
+  if (!children.some(child => pair(child) || (child.type === 'span' && caretText(child)))) return
   // With its closers escaped the note stays open, so each `]` at its own depth closes it early.
   const scan: TextNoteScan = { depth: 0, closers: [], caret: false }
   for (const child of children) scanTextNoteChild(w, child, scan, found, pair)
@@ -675,10 +675,8 @@ export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: rea
 function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][],
   pair: (node: Node) => boolean): void {
   if (child.type === 'text') { scanTextNote(child, scan); return }
-  if (child.type === 'link' && pair(child) && (scan.closers.length > 0 || (scan.depth > 0 && caretText(child)))) {
-    pushAll(found, scan.closers)
-    if (child.refForm !== 'collapsed' && child.refForm !== 'shortcut' && bareAuthoredCaret(w, child)) w?.caseEightLinks.add(child)
-  } else if (child.type === 'strong' || child.type === 'emphasis' || child.type === 'span') {
+  const recorded = recordCaret(w, child, scan, found, pair)
+  if (!recorded && (child.type === 'strong' || child.type === 'emphasis' || child.type === 'span')) {
     for (const nested of childNodes(child)) if (nested.type === 'text') scanTextNote(nested, scan)
     return
   } else if (transparentNoteToken(child)) {
@@ -690,10 +688,30 @@ function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: Tex
   scan.caret = false
 }
 
+function recordCaret(w: TextNoteWriter | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][],
+  pair: (node: Node) => boolean): boolean {
+  if ((child.type === 'link' || child.type === 'span') && pendingCaret(child, scan)) {
+    if (child.type === 'span' || keepCaret(w, child)) w?.caseEightLinks.add(child)
+  } else if (child.type === 'link' && pair(child) && scan.closers.length > 0) {
+    pushAll(found, scan.closers)
+    if (keepCaret(w, child)) w?.caseEightLinks.add(child)
+  } else return false
+  return true
+}
+
+function keepCaret(w: TextNoteWriter | undefined, child: LinkNode): boolean {
+  return child.refForm !== 'collapsed' && child.refForm !== 'shortcut' && bareAuthoredCaret(w, child)
+}
+
+/** C2-I-089: an unfinished note can let a literal caret label form without a repair. */
+function pendingCaret(child: LinkNode | SpanNode, scan: TextNoteScan): boolean {
+  return scan.depth > 0 && scan.closers.length === 0 && caretText(child)
+}
+
 function transparentNoteToken(node: Node): boolean { return node.type === 'code' || isBreak(node) }
 
 /** Link text that is a lone caret: `^a` or `^ a` would read as a footnote key, and the rounds decide those. */
-export function caretText(link: LinkNode): boolean {
+export function caretText(link: LinkNode | SpanNode): boolean {
   const first = link.children[0]
   return link.children.length === 1 && first?.type === 'text' && first.value === NOTE_PREFIX
 }

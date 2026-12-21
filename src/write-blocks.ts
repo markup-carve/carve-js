@@ -89,6 +89,12 @@ function textLeaf(
   if (node.type === 'paragraph' && w.topBlocks.has(node)) indentTypedOpener(w, node, first, attributed)
 }
 
+/** C2-B-010: the following LF absorbs a terminal CR before block recognition. */
+function typedLine(line: string): boolean {
+  const end = line.endsWith('\r') ? line.length - 1 : line.length
+  return isTypedFrontmatterOpener(line, 0, end)
+}
+
 /**
  * C2-W-154: a top-level paragraph whose first line would read as a typed opener, as the smart punctuation of
  * `---yaml` does, takes no escape (C2-W-152); one space of indent leaves that line text (C2-B-232). Below a list,
@@ -97,9 +103,7 @@ function textLeaf(
 function indentTypedOpener(w: Writer, node: ParagraphNode, first: number, attributed: boolean): void {
   const line = w.lines[first]
   if (line === undefined || node.children[0]?.type === 'text' || !line.startsWith(FRONTMATTER_OPEN)) return
-  // C2-B-010: the writer's following LF absorbs a terminal CR before block recognition.
-  const end = line.endsWith('\r') ? line.length - 1 : line.length
-  if (!isTypedFrontmatterOpener(line, 0, end)) return
+  if (!typedLine(line)) return
   const before = w.topBlocks.get(node)
   const keep = attributed || !INDENT_TAKERS.has(before?.type ?? '') || keptByDeparture(w, node)
   // C2-B-026: directly below a container that ends in a block without lazy lines, the opener closes it and stays text.

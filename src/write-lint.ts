@@ -142,12 +142,12 @@ function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque']):
   const leaves: TextNode[] = []
   function collect(node: Node): void {
     if (node.type === 'text') leaves.push(node)
-    else if (node.type === 'inline_extension' && node.source === undefined) (node.fallback ?? node.children).forEach(collect)
     else if (opaque.has(node)) {
       opaque.get(node)?.title?.forEach(collect)
       const caption = writtenCaption(node)
       if (caption) collect(caption)
-    } else forEachSlot(node, children => children.forEach(collect))
+    } else if (node.type === 'inline_extension' && node.source === undefined) (node.fallback ?? node.children).forEach(collect)
+    else forEachSlot(node, children => children.forEach(collect))
   }
   nodes.forEach(collect)
   return leaves
