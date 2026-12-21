@@ -233,25 +233,20 @@ class TextRequests {
   wrappedPairs(w: Writer, group: readonly Node[], limit: number): void {
     if (!w.wrapPoints) return
     const visit = (nodes: readonly Node[]): void => {
-      for (let i = 0; i < nodes.length;) {
-        const node = nodes[i]!
+      const leaves: TextNode[] = []
+      for (const [i, node] of nodes.entries()) {
         if (node.type !== 'text') {
           forEachSlot(node, visit)
-          i++
           continue
         }
-        const start = i
-        const leaves: TextNode[] = []
-        while (i < nodes.length) {
-          const leaf = nodes[i]!
-          if (leaf.type !== 'text') break
-          leaves.push(leaf)
-          i++
+        leaves.push(node)
+        if (nodes[i + 1]?.type === 'text') continue
+        if (leaves.some(leaf => w.wrapPoints?.has(leaf))) {
+          const left = nodes[i - leaves.length]
+          const right = nodes[i + 1]
+          this.wrappedRun(w, leaves, limit, left ? pairBoundary(left)[1] : '', right ? pairBoundary(right)[0] : '')
         }
-        if (!leaves.some(leaf => w.wrapPoints?.has(leaf))) continue
-        const left = nodes[start - 1]
-        const right = nodes[i]
-        this.wrappedRun(w, leaves, limit, left ? pairBoundary(left)[1] : '', right ? pairBoundary(right)[0] : '')
+        leaves.length = 0
       }
     }
     visit(group)
