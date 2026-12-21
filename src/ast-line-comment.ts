@@ -12,12 +12,13 @@ import type { BlockNode } from './tree.ts'
  */
 export function lineBlockComment(ctx: TreeContext, spans: readonly number[], at: number): [CommentNode, number] | null {
   const src = ctx.src
-  const start = skipSpaces(src, spans[at]!, spans[at + 1]!)
-  const length = fenceRunLength(src, start, spans[at + 1]!, PERCENT)
+  const openerEnd = spans[at + 1]!
+  const start = skipSpaces(src, spans[at]!, openerEnd)
+  const length = fenceRunLength(src, start, openerEnd, PERCENT)
   if (length === 0) return null
   const lines: string[] = []
-  const tail = skipSpaces(src, start + length, spans[at + 1]!)
-  if (tail < spans[at + 1]!) lines.push(src.slice(tail, spans[at + 1]))
+  const tail = skipSpaces(src, start + length, openerEnd)
+  if (tail < openerEnd) lines.push(src.slice(tail, spans[at + 1]))
   let last = at + 2
   while (last < spans.length && !isBareRun(src, skipSpaces(src, spans[last]!, spans[last + 1]!), spans[last + 1]!, PERCENT, length)) {
     lines.push(src.slice(spans[last], spans[last + 1]))
