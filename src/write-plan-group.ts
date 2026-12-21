@@ -22,6 +22,7 @@ import { type Asked, pairEscapes } from './write-pairs.ts'
 import {
   acceptReadback,
   addPlanned,
+  alignRecoveredTables,
   matchingSlotHosts,
   noteReason,
   planReason,
@@ -404,10 +405,11 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
     // Already verified inline slots outside the leaf blocks of C2-W-088 keep their canonical spelling.
     const rest = affectedLeaves(group, null).filter((leaf) => isAuthoredBlock(leaf) && !failing.has(leaf))
     const tested = authoredTrials(w, group, first)
-    if (authoredReadsBack(w, group, first, leaves, tested, true) || authoredReadsBack(w, group, first, rest, tested, false) ||
-      retryRecordedRows(w, group, first) || authoredGroupReadsBack(w, group, first)) {
+    if (authoredReadsBack(w, group, first, leaves, tested, true) || retryRecordedRows(w, group, first) ||
+      authoredReadsBack(w, group, first, rest, tested, false) || authoredGroupReadsBack(w, group, first)) {
       // C2-W-146 tests the spelling that survived the authored trials, including its siblings.
       finishWriterLint(w, group, first, end)
+      alignRecoveredTables(w, group, first)
       acceptReadback(w, group, mark)
       return true
     }

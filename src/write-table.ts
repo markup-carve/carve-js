@@ -11,12 +11,15 @@ import {
 import { type BlockParts, braceBlock } from './write-attributes.ts'
 import { IN_CELL, lineCommentText, TICKED_CELL, writeInlines } from './write-inline.ts'
 import { AFTER_MARK, AS_INLINES, planLeaf } from './write-plan.ts'
-import { emit, lose, loseKey, type PlanWriter, type RepairWriter, type Writer } from './write-state.ts'
+import { emit, lose, loseKey, trimEnd, type PlanWriter, type RepairWriter, type Writer } from './write-state.ts'
 import type { Wrap } from './layout.ts'
 import { longestBareRun } from './write-fences.ts'
 import { displayWidth } from './width.ts'
 import { percentageText } from './decimal.ts'
 import { trimSpaces } from './source.ts'
+import { lineEndOf } from './layout-lines.ts'
+import { continuationRows, tableRows } from './layout-table.ts'
+import type { BlockNode } from './tree.ts'
 import { separatorPipes } from './lines.ts'
 
 const ALIGN_MARKS = new Map([['left', '<'], ['right', '>'], ['center', '~']])
@@ -331,7 +334,7 @@ function authoredParts(w: Writer, cell: TableCellNode, flags: number, rowEnd: nu
   if (rowEnd < 0 || !block || !w.authoredLeaves.has(block)) return parts
   const facts = w.facts?.get(cell)
   const wraps = facts?.wraps
-  if (facts?.startOffset !== undefined && facts.startOffset < rowEnd &&
+  if (facts?.startOffset !== undefined && (facts.startOffset < rowEnd || parts.length > 1) &&
     wraps?.length === parts.length && contentOrder(wraps)[0]?.offset === 0) parts.unshift('')
   return parts
 }
@@ -397,6 +400,51 @@ function alignColumns(rows: readonly WrittenRow[]): void {
   }
   for (const row of rows) {
     for (const line of row.lines) line.forEach((part, column) => (line[column] = part + ' '.repeat(widths[column]! - displayWidth(part))))
+  }
+}
+
+/** C2-W-068, C2-W-118: replace only the segments between separators. Keep the row's
+ * original container prefix, trailing attributes and placement among comments. */
+export class RecoveredTables {
+  private readonly source: string
+  private readonly rows = new Map<number, { prefix: string, cells: string[], tail: string }>()
+
+  constructor(source: string) { this.source = source }
+
+  add(block: BlockNode): void {
+    const table = tableRows(block)
+    const lines: string[][] = []
+    for (const [at, row] of table.rows.entries()) {
+      this.row(row.start, lines)
+      const continuations = continuationRows(this.source, table, at)
+      for (const [index, start] of continuations.entries()) if (index % 2 === 0) this.row(start, lines)
+    }
+    alignColumns([{ lines, attribute: '' }])
+  }
+
+  private row(marker: number, lines: string[][]): void {
+    const source = this.source
+    if (source[marker] !== '|' && source[marker] !== '+') return
+    const end = lineEndOf(source, marker)
+    const cells: string[] = []
+    let from = marker + 1
+    for (const pipe of separatorPipes(source, from, end)) {
+      cells.push(trimEnd(source.slice(from, pipe)) + ' ')
+      from = pipe + 1
+    }
+    if (cells.length === 0) return
+    const start = source.lastIndexOf('\n', marker) + 1
+    this.rows.set(start, { prefix: source.slice(start, marker + 1), cells, tail: source.slice(from, end) })
+    lines.push(cells)
+  }
+
+  aligned(): string {
+    let at = 0
+    return this.source.split('\n').map(line => {
+      const row = this.rows.get(at)
+      at += line.length + 1
+      return row ? row.prefix + row.cells.join('|') + '|' + row.tail : line
+    }).join('\n')
   }
 }
 

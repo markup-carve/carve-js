@@ -7,6 +7,7 @@ import {
 } from './ast.ts'
 import { sourceLines } from './lint-source.ts'
 import { escaped } from './pair-marks.ts'
+import { RecoveredTables } from './write-table.ts'
 import { readLayout } from './write-layout-sidecar.ts'
 import { buildLayout, createLayoutTrace } from './layout.ts'
 import { parseRecovery } from './write-readback.ts'
@@ -155,6 +156,22 @@ export function matchingSlotHosts(w: WriterEquality, group: readonly Node[], par
   return hosts
 }
 
+/** Only a whole-group fallback bypassed the normal table emitter during the final lint round. */
+export function alignRecoveredTables(w: Writer, group: readonly Node[], first: boolean): void {
+  if (!w.alignTables || w.authoredLeaves.size || !w.lines.some(line => line.includes('|'))) return
+  const lead = first ? '' : '\n'
+  const source = lead + w.lines.join('\n') + '\n'
+  const trace = createLayoutTrace()
+  parseRecovery(w, source, trace)
+  const tables = new RecoveredTables(source)
+  for (const [node, block] of trace.blocks) if (node.type === 'table') tables.add(block)
+  const aligned = tables.aligned()
+  if (aligned === source) return
+  const previous = w.lines
+  w.lines = aligned.slice(lead.length, -1).split('\n')
+  if (!readsBack(w, group, first)) w.lines = previous
+}
+
 /** C2-W-127: joining a cell can change the meaning of its fragments. Before taking a whole
  * group verbatim, retry its authored choices with only the source's row and wrap records. */
 export function retryRecordedRows(w: Writer, group: DocumentNode['children'], first: boolean): boolean {
@@ -185,15 +202,20 @@ export function retryRecordedRows(w: Writer, group: DocumentNode['children'], fi
   return false
 }
 
-/** Preserve the syntax of authored spans and claimed sources. Other inline children still write their own text. */
-function* writableText(leaf: Node): Generator<TextNode> {
+/** C2-W-075, C2-W-088: preserve source syntax and pairs whose context spans a physical wrap. */
+function verbatimInline(w: Writer, node: Node): boolean {
+  if (node.type === 'span') return true
+  if (node.type === 'inline_extension') return node.name.includes(QUALIFIED_SEPARATOR)
+  if (node.type === 'link') return w.rawReferences.has(node)
+  return (node.type === 'emphasis' || node.type === 'strong') && node.children.some(isBreak)
+}
+
+function* writableText(w: Writer, leaf: Node): Generator<TextNode> {
   const pending = [...(inlineTitleOf(leaf) ?? childNodes(leaf))]
   for (let node = pending.pop(); node; node = pending.pop()) {
     if (node.type === 'text') yield node
-    else if (node.type !== 'span' && !(node.type === 'inline_extension' && node.name.includes(QUALIFIED_SEPARATOR))) {
-      // A delimiter pair spanning a physical wrap keeps its original context (C2-W-088).
-      const children = writtenInlines(node)
-      if (!children.some(isBreak)) for (const child of children) pending.push(child)
+    else if (!verbatimInline(w, node)) {
+      for (const child of writtenInlines(node)) pending.push(child)
     }
   }
 }
@@ -243,7 +265,7 @@ class RecoveredSpelling {
     const requested = new Map<TextNode, Set<number>>()
     for (const [leaf, content] of w.authoredLeaves) {
       const wrapped = leaf.type !== 'cell_paragraph' && content.includes('\n')
-      for (const node of writableText(leaf)) {
+      for (const node of writableText(w, leaf)) {
         const offsets = asked.get(node)
         if (!offsets) continue
         requested.set(node, new Set(wrapped ? offsets.filter(at => localMark(node, at)) : offsets))

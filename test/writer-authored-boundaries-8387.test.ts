@@ -344,3 +344,41 @@ it('matches reordered positionless containers of the same kind by their contents
     source: ':::: aside\n::: note\n\\---->\n:::\n\n::: note\nfoo\n:::\n::::\n', diagnostics: [],
   })
 })
+
+it.each([
+  ['| \\----> /a |\n| ^ |\n+ b/ |\n| ~~x~~ |\n', '| \\----> /a |\n| ^         |\n+ b/        |\n| \\~\\~x~~   |\n'],
+  ['| \\----> /a | xyz |\n| ^ | abc |\n+ b/ | z |\n| ~~x~~ | c |\n',
+    '| \\----> /a | xyz |\n| ^         | abc |\n+ b/        | z   |\n| \\~\\~x~~   | c   |\n'],
+])('recomputes all widths after whole-group recovery in %j', (source, expected) => {
+  expect(format(source, { alignTables: true })).toBe(expected)
+  expect(format(expected, { alignTables: true })).toBe(expected)
+  expect(treesEqual(parse(expected), parse(source))).toBe(true)
+})
+
+it.each([
+  ['| \\----> /a | \\! |\n+ b/ | |\n', '| \\----> /a | ! |\n+ b/ | |\n'],
+  ['|\\----> %% a|\n+ foo |\n^ hello \\!\n', '| \\----> %% a |\n+ foo |\n^ hello !\n'],
+])('tries necessary wraps before borrowing an unrelated spelling in %j', (source, expected) => {
+  expect(format(source, { normalize: true })).toBe(expected)
+  expect(format(expected, { normalize: true })).toBe(expected)
+  expect(format(expected)).toBe(expected)
+})
+
+it.each([
+  ['| a |\n+ b | \\----> |\n+ c | foo |\n', '| a | |\n+ b | \\----> |\n+ c | foo |\n'],
+  ['\\----> [a <u>][id] <x>\n', '\\----> [a <u>][id] \\<x>\n'],
+  ['|a|\n^ \\----> [~~foo~~\n  bar](url)\n', '| a |\n^ \\----> [\\~\\~foo~~\n  bar](url)\n'],
+])('preserves authored fragments and reference boundaries in %j', (source, expected) => {
+  expect(format(source)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(treesEqual(parse(expected), parse(source))).toBe(true)
+})
+
+it('recovers a wide cell whose final fragment precedes its first fragment in the source', () => {
+  const source = '| | < |\n+ | *foo* |\n+ \\----> | |\n^ old\n'
+  const { tree, layout } = parseWithLayout(source)
+  const caption = ofType(tree.children[0], 'table').caption
+  const paragraph = ofType(caption?.children[0], 'paragraph')
+  ofType(paragraph.children[0], 'text').value = 'new'
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: source.replace('old', 'new'), diagnostics: [] })
+})
