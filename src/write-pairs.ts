@@ -337,7 +337,8 @@ function omittedPair(node: Node): boolean {
 
 /** C2-X-023: a source-less inline fallback continues the surrounding text run. */
 function pairChildren(nodes: readonly Node[]): readonly Node[] {
-  if (!nodes.some(node => omittedPair(node) || node.type === 'small_caps' || (node.type === 'inline_extension' && writesFallback(node)))) return nodes
+  if (!nodes.some(node => omittedPair(node) || node.type === 'small_caps' ||
+    (node.type === 'inline_extension' && writesFallback(node)))) return nodes
   const result: Node[] = []
   const pending = [...nodes].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
