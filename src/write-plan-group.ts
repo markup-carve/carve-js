@@ -26,6 +26,7 @@ import {
   planWrite,
   readsBack,
   repairableNodes,
+  type RepairTarget,
   restoreEscapes,
   settledPlan,
 } from './write-plan-readback.ts'
@@ -461,7 +462,7 @@ function selectAuthoredLeaf(w: Writer, leaf: Node): boolean {
 }
 
 /** The leaf blocks of `group` in document order that hold a node of `lost` or stand below one; every one for null. */
-function affectedLeaves(group: readonly Node[], lost: ReadonlySet<Node | null> | null): Node[] {
+function affectedLeaves(group: readonly Node[], lost: ReadonlySet<RepairTarget> | null): Node[] {
   const found: Node[] = []
   const pending: [Node, boolean][] = [...group].reverse().map((node) => [node, false])
   for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
@@ -484,8 +485,8 @@ function affectedLeaves(group: readonly Node[], lost: ReadonlySet<Node | null> |
 }
 
 /** Whether a written inline or one of its descendants failed to read back. */
-function holdsLoss(lost: ReadonlySet<Node | null> | null, nodes: readonly Node[]): boolean {
-  if (lost === null) return true
+function holdsLoss(lost: ReadonlySet<RepairTarget> | null, nodes: readonly Node[]): boolean {
+  if (lost === null || lost.has(nodes)) return true
   const pending = [...nodes]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (lost.has(node)) return true

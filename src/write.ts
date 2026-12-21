@@ -35,7 +35,7 @@ import { groupEnd } from './write-group-shape.ts'
 import { validateLayout } from './layout-validate.ts'
 import { readAbbreviations, readLayout } from './write-layout-sidecar.ts'
 import { clearGroupChoices, writeGroup } from './write-plan-group.ts'
-import { resetRewriteCache } from './write-plan-readback.ts'
+import { attributedAtom, resetRewriteCache } from './write-plan-readback.ts'
 import { groupNodes, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
 import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
 import { addSpanMarks } from './write-spans.ts'
@@ -676,8 +676,15 @@ function positionSensitive(value: string): boolean {
   return value.startsWith(CAPTION_MARK) || /[<*/_~={:|]/.test(value)
 }
 
+/** Attribute warnings must be resolved independently at every written position. */
+function occurrenceSensitive(node: Node): boolean {
+  if (node.type === 'text') return positionSensitive(node.value)
+  if (node.type === 'code') return node.value.includes('\n')
+  return attributedAtom(node)
+}
+
 function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {
-  if (node.type === 'text' ? !positionSensitive(node.value) : node.type !== 'code' || !node.value.includes('\n')) return false
+  if (!occurrenceSensitive(node)) return false
   if (seen.has(node)) return true
   seen.add(node)
   return false

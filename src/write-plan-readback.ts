@@ -69,6 +69,11 @@ function countCrEnds(lines: readonly string[]): number {
   return count
 }
 
+/** Reusing an atom with a field loss must not merge two readback positions. */
+export function attributedAtom(node: Node): boolean {
+  return ('attrs' in node || 'lang' in node || 'dir' in node) && NO_HOSTS.has(node.type)
+}
+
 /** C2-I-036, C2-W-117: attributes on an atom without a host cannot be recovered by spelling it differently. */
 function atomAttributeLoss(w: Pick<Writer, 'losses'>, at: number): boolean {
   const entry = w.losses.entries[at]
@@ -83,10 +88,19 @@ function onlyAtomAttributeLosses(w: Pick<Writer, 'losses'>, from: number): boole
   return true
 }
 
+/** A title field names its own sequence. A whole-block loss also covers the body. */
+export type RepairTarget = Node | readonly Node[] | null
+
+function repairTarget(w: Writer, node: Node | null, at: number): RepairTarget {
+  const entry = w.losses.entries[at]
+  if (node === null || entry === undefined || w.losses.steps?.get(entry) !== '/title') return node
+  return inlineTitleOf(node) ?? node
+}
+
 /** A warning can mask a structural mismatch on the same node. Ignore it only at a matching readback position. */
-export function repairableNodes(w: Writer, group: readonly Node[], first: boolean, mark: LossMark): Set<Node | null> | null {
+export function repairableNodes(w: Writer, group: readonly Node[], first: boolean, mark: LossMark): Set<RepairTarget> | null {
   const nodes = w.losses.nodes.slice(mark.entries)
-  const lost = new Set(nodes)
+  const lost = new Set(nodes.map((node, offset) => repairTarget(w, node, mark.entries + offset)))
   const atoms = new Set(nodes.filter((_, offset) => atomAttributeLoss(w, mark.entries + offset)))
   if (atoms.size === 0) return lost
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`

@@ -202,3 +202,25 @@ it.each(['::a[\\---->\r]\n', '::: warning "\\---->\r"\nx\n:::\n'])(
 it.each(['| a |\n^ ', '{$a}: '])('trims the restored final line comment after %j', prefix => {
   expect(format(prefix + '\\----> %% hi \t \n')).toBe(prefix + '\\----> %% hi\n')
 })
+
+it('separates the losses of a shared attributed atom at different positions', () => {
+  const source = '::: warning\n\\---->\n\nx --->\n:::\n'
+  const { tree, layout } = parseWithLayout(source)
+  const host = ofType(tree.children[0], 'admonition')
+  const arrow = ofType(ofType(host.children[0], 'paragraph').children[1], 'smart_punctuation')
+  arrow.lang = 'de'
+  ofType(host.children[1], 'paragraph').children[1] = arrow
+  const result = writeWithDiagnostics(tree, { layout })
+  expect(result.source).toBe(source)
+  expect(result.diagnostics.map(({ path }) => path)).toEqual([
+    '/children/0/children/0/children/1/lang',
+    '/children/0/children/1/children/1/lang',
+  ])
+})
+
+it('limits a terminal title break repair to the title before a later body loss', () => {
+  const source = '::: warning "x\\ "\n::a[*foo*{.a   .b}]\n\n\\====>\n:::\n'
+  for (const normalize of [false, true]) {
+    expect(format(source, { normalize })).toBe(source.replace('.a   .b', '.a .b'))
+  }
+})
