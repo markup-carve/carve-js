@@ -34,6 +34,8 @@ export interface KeptTrees {
 
 /** The facts of the sidecar that the writer reads (C2-L-046), by node. */
 export interface WriterFacts {
+  startOffset?: number
+  endOffset?: number
   bare?: boolean
   fenced?: boolean
   hardBreakOpener?: boolean

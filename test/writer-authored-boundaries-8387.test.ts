@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest'
 import { format, parse, parseWithLayout, treesEqual, writeWithDiagnostics } from '../public/index.ts'
-import { writeTreeWithStats } from '../src/write.ts'
+import { prepareDocumentWriter, writeTreeWithStats, type WriterStats } from '../src/write.ts'
+import { writeGroup } from '../src/write-plan-group.ts'
+import { WORK_FLOOR } from '../src/write-repair-state.ts'
+import { createWriter } from '../src/write-state.ts'
 import { ofType } from './support/nodes.ts'
 
 function expectPlannedLoss(source: string): void {
@@ -98,6 +101,66 @@ it.each([
   '| a |\n^ \\----> a ~~c~~ b\n',
 ])('places lint escapes in and beside a recovered slot in %j', source => {
   const expected = source.replaceAll('~~c~~', '\\~\\~c~~')
+  expect(format(source)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+  expect(treesEqual(parse(expected), parse(source))).toBe(true)
+})
+
+it('uses the group range in the layout when all positions are disabled', () => {
+  const source = '::a[\\---->]\n'
+  const { tree, layout } = parseWithLayout(source, { positions: false })
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source, diagnostics: [] })
+})
+
+it('finds an unchanged label by its host range after deleting a sibling', () => {
+  const { tree, layout } = parseWithLayout('::: warning\nold\n\n::a[\\---->]\n:::\n')
+  const host = ofType(tree.children[0], 'admonition')
+  host.children.shift()
+  delete ofType(host.children[0], 'leaf_extension').children[0]!.pos
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: '::: warning\n::a[\\---->]\n:::\n', diagnostics: [] })
+})
+
+it.each([
+  ['\\----> _c\\_\n', '\\----> _c\\_\n'],
+  ['\\----> \\_a _b_\n', '\\----> \\_a \\_b_\n'],
+  ['| _a _b_ |\n+ more |\n^ \\---->\n', '| \\_a \\_b_ |\n+ more |\n^ \\---->\n'],
+  ['|a|\n+ ~~t~~ |\n^ \\---->\n', '| a |\n+ \\~\\~t~~ |\n^ \\---->\n'],
+])('respects written escapes and wrap boundaries in %j', (source, expected) => {
+  expect(format(source)).toBe(expected)
+  expect(format(expected)).toBe(expected)
+})
+
+it.each([
+  ['| <i> |\n| abc |\n^ \\---->\n', '| \\<i> |\n| abc  |\n^ \\---->\n'],
+  ['|\\----> ~~t~~|\n|a|\n', '| \\----> \\~\\~t~~ |\n| a              |\n'],
+])('aligns table columns with the final lint spelling in %j', (source, expected) => {
+  expect(format(source, { alignTables: true })).toBe(expected)
+  expect(format(expected, { alignTables: true })).toBe(expected)
+})
+
+it('charges the recovered positions, verification and lint to the shared document budget', () => {
+  function recover(spent: number) {
+    const { tree, layout } = parseWithLayout('::: warning "\\---->"\na ~~c~~ b\n:::\n', { positions: false })
+    const w = createWriter(new Map(), false)
+    w.authored = new TextEncoder().encode(layout.source)
+    prepareDocumentWriter(w, tree, layout)
+    const stats: WriterStats = {
+      planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [],
+    }
+    w.work.spent = spent
+    writeGroup(w, { path: 'plan', check: true, stats }, tree, 0, true)
+    return w
+  }
+  const recovered = recover(0)
+  expect(recovered.losses.entries).toEqual([])
+  expect(recovered.work.spent).toBe(recovered.work.chars)
+  const limited = recover(WORK_FLOOR - recovered.work.chars + 1)
+  expect(limited.losses.entries.map(entry => entry.code)).toContain('writer-refused')
+})
+
+it('escapes direct text while preserving the original syntax of a nested span', () => {
+  const source = '\\----> <i> [~~c~~]{}\n'
+  const expected = '\\----> \\<i> [~~c~~]{}\n'
   expect(format(source)).toBe(expected)
   expect(format(expected)).toBe(expected)
   expect(treesEqual(parse(expected), parse(source))).toBe(true)

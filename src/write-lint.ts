@@ -1,6 +1,5 @@
 // C2-W-146 tests the spelling of a group on the same masked source lines as lint.
 import { escaped, pairedMarks, type ScheduledMark } from './pair-marks.ts'
-import { parseChunk } from './write-readback.ts'
 import { sourceLines } from './lint-source.ts'
 import {
   childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, writtenCaption, type DocumentNode, type Node, type TextNode,
@@ -206,31 +205,23 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, o
   }
 }
 
-/** A restored slot bypasses the text emitter. Place lint escapes in its verified spelling, including any caret requests. */
-export function escapeAuthoredMarks(w: Writer, group: readonly Node[], first: boolean, asked: Asked): boolean {
-  const lead = first ? '' : '\n'
-  const source = lead + w.lines.join('\n') + '\n'
-  const tree = parseChunk(w, source)
+export const RECOVERED_MARKS = /[<*/_~={:|^]/g
+
+/** Mark positions in the spelling of restored content, matched to supplied text leaves in slot order. */
+export function* recoveredMarks(group: readonly Node[], tree: DocumentNode, source: string,
+  chars: Uint32Array): Generator<[TextNode, number, number]> {
   const extensions = new ExtensionSources()
   extensions.visit(group, tree.children)
-  const marks = /[<*/_~={:|^]/g
+  const marks = RECOVERED_MARKS
   const supplied = textMarks(group, extensions.opaque, marks)
-  const requested = new Map([...asked].map(([node, offsets]) => [node, new Set(offsets)]))
-  const { chars } = sourceLines(source)
-  const insertions = new Set<number>()
   for (const at of writtenMarks(tree, source, chars, extensions.opaque, marks)) {
     const next = supplied.next()
-    if (next.done) return false
-    const [node, offset] = next.value
+    if (next.done) return
     if (at < 0) continue
-    if (node.value[offset] !== source[at]) return false
-    if (requested.get(node)?.has(offset) && !escaped(source, at)) insertions.add(at)
+    const [node, offset] = next.value
+    if (node.value[offset] !== source[at]) return
+    yield [node, offset, at]
   }
-  if (insertions.size === 0) return false
-  // AST slot order need not be byte order, especially for titles and captions.
-  const result = source.replace(marks, (mark: string, at: number) => insertions.has(at) ? '\\' + mark : mark)
-  w.lines = result.slice(lead.length, -1).split('\n')
-  return true
 }
 
 // Independent bare pairs can consume the same closer in successive rounds.

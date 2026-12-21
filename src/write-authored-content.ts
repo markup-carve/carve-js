@@ -1,8 +1,18 @@
 // Whitespace in source-backed leaf content used by the writer's repair fallback.
 import { COMMENT_OPEN, QUOTE_CODE, QUOTE_PREFIX } from './write-tables.ts'
-import { childNodes, inlineTitleOf, type Node } from './ast.ts'
-import { stanzaInlines } from './write-blocks.ts'
-import { trimEnd } from './write-state.ts'
+import { childNodes, inlineTitleOf, type Inline, type LineNode, type Node } from './ast.ts'
+import { trimEnd, type Writer } from './write-state.ts'
+
+/** C2-B-024: the trailing lazy comments are written separately from the stanza line. */
+export function stanzaInlines(line: LineNode): readonly Inline[] {
+  let end = line.children.length
+  while (end > 1 && isLineComment(line.children[end - 1])) end--
+  return end === line.children.length ? line.children : line.children.slice(0, end)
+}
+
+function isLineComment(node: Node | undefined): boolean {
+  return node?.type === 'comment' && node.form === 'line'
+}
 
 /** A byte slice inside the document may start with U+FEFF as content. Only byte zero can start a BOM. */
 function authoredSlice(source: Uint8Array, start: number, end: number): string {
@@ -108,14 +118,19 @@ function withoutPrefixes(text: string, prefix: string, quotes: RegExp | null): s
   }).join('\n')
 }
 
-/** The original group with normalized line endings, including any content since edited out. */
-export function authoredGroupSource(source: Uint8Array | null, group: readonly Node[]): string | null {
-  const start = group[0]?.pos?.startOffset
-  const end = group[group.length - 1]?.pos?.endOffset
-  if (source === null || start === undefined || end === undefined || start < 0 || end > source.length || end <= start) {
-    return null
-  }
-  return authoredSlice(source, start, end)
+/** Preserve the original byte offsets while borrowing positions, even on CRLF input (C2-L-012). */
+export function authoredGroupSource(w: Pick<Writer, 'authored' | 'facts'>, group: readonly Node[]) {
+  const first = group[0]
+  const last = group.at(-1)
+  if (first === undefined || last === undefined || w.authored === null) return null
+  const start = (first.pos ?? w.facts?.get(first))?.startOffset
+  const end = (last.pos ?? w.facts?.get(last))?.endOffset
+  if (start === undefined || end === undefined || !validRange(w.authored, start, end)) return null
+  return { start, source: new TextDecoder('utf-8', { ignoreBOM: true }).decode(w.authored.subarray(start, end)) }
+}
+
+function validRange(source: Uint8Array, start: number, end: number): boolean {
+  return start >= 0 && end <= source.length && end > start
 }
 
 export const MISSING_POSITION = Symbol('missing inline position')
@@ -124,14 +139,15 @@ export const MISSING_POSITION = Symbol('missing inline position')
  * C2-W-088: the content of a leaf block as authored, from the sidecar's source: its inline nodes' byte range, each line
  * break without the container prefix that follows it and the spaces before it. Null where it cannot be cut out.
  */
-export function authoredContent(source: Uint8Array | null, leaf: Node): string | null | typeof MISSING_POSITION {
+export function authoredContent(source: Uint8Array | null, leaf: Node,
+  spell?: (start: number, end: number) => string): string | null | typeof MISSING_POSITION {
   const children = leaf.type === 'line' ? stanzaInlines(leaf) : inlineTitleOf(leaf) ?? childNodes(leaf)
   if (source === null) return null
   const range = authoredRange(leaf, children)
   if (range === null || range === MISSING_POSITION) return range
   const [from, to] = range
   // C2-B-010: a CR directly before an LF of the source is part of the line ending.
-  const decode = (start: number, end: number): string => authoredSlice(source, start, end)
+  const decode = spell ?? ((start: number, end: number): string => authoredSlice(source, start, end))
   const breaks = lineBreaks(children)
   // A line break inside a node that holds no break node, as the alternative text of an image, loses the prefix the
   // break before it shows, or the first one, where its line holds it.

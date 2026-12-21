@@ -34,7 +34,7 @@ import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
 import { bracedNameEscapes, inHyphenRun } from './write-prune-scan.ts'
 import { deferredKindRescue, dropKindRescue, finishWriterLint, repairGroupStageB } from './write-repair-stageb.ts'
-import { groupNodes, resetLines } from './write-repair-state.ts'
+import { groupNodes, refuseRepair, resetLines, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
 import {
   lose, type LossMark, markLosses, recordedRaw, type ReadbackWriter, type RepairChoices, type RepairWriter,
   rollBackLosses, type Writer,
@@ -288,16 +288,36 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
     }
     takeVerbatimReferences(w, run, document.children.slice(from, end), first, references, run.stats.planned > planned)
   }
-  if (w.losses.entries.length > mark.entries && (w.facts !== null || w.authored !== null)) {
-    const settled = document.children.slice(from, end)
-    const verified = settleLosses(w, settled, first && !w.blankFirst, mark, references.length > 0, end)
-    if (!verified && deferredKindRescue(w, settled, first)) acceptReadback(w, settled, mark)
+  if (w.losses.entries.length > mark.entries) {
+    settleGroup(w, document.children.slice(from, end), first, mark, references.length > 0, end)
   }
   dropKindRescue(w)
-  if (w.losses.entries.length > mark.entries) {
-    restoreAttributeQuote(w, document.children.slice(from, end), first && !w.blankFirst, mark)
-  }
   return end
+}
+
+/** C2-W-133: charge every post-repair parse once, including a deferred kind rescue. */
+function settleGroup(w: Writer, group: readonly Node[], first: boolean, mark: LossMark, references: boolean, end: number): void {
+  const size = w.lines.reduce((total, line) => total + line.length + 1, 0)
+  const budget = Math.max(WORK_FLOOR, Math.max(w.work.source, w.work.written + size) * WORK_FACTOR)
+  const host = group[0]
+  if (!host || w.losses.entries.slice(mark.entries).some(entry => entry.code === 'writer-refused')) return
+  if (w.work.spent >= budget) return refuseRepair(w, host)
+  const start = w.work.chars
+  const previous = w.work.limit
+  w.work.limit = start + budget - w.work.spent
+  try {
+    if (w.facts !== null || w.authored !== null) {
+      const verified = settleLosses(w, group, first && !w.blankFirst, mark, references, end)
+      if (!verified && !exhausted(w) && deferredKindRescue(w, group, first)) acceptReadback(w, group, mark)
+    }
+    if (!exhausted(w) && w.losses.entries.length > mark.entries) {
+      restoreAttributeQuote(w, group, first && !w.blankFirst, mark)
+    }
+  } finally {
+    w.work.spent += w.work.chars - start
+    w.work.limit = previous
+    if (w.work.spent > budget) refuseRepair(w, host)
+  }
 }
 
 /** A quoted attribute shape can swallow a text quote until that quote itself is escaped. */
@@ -398,9 +418,11 @@ function isAuthoredBlock(leaf: Node): boolean {
 
 /** A source-backed group can keep its full authored layout when leaf content cannot preserve lazy prefixes. */
 function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
-  const authored = authoredGroupSource(w.authored, group)
+  const range = authoredGroupSource(w, group)
+  if (range === null) return false
+  const authored = range.source.replaceAll('\r\n', '\n')
   // C2-W-016: a CR at a line end has no writer spelling, even in an authored fallback.
-  if (authored === null || /\r[ \t]*(?:\n|$)/u.test(authored)) return false
+  if (/\r[ \t]*(?:\n|$)/u.test(authored)) return false
   const lines = authored.replace(/\n$/u, '').split('\n')
   const previous = w.lines
   w.lines = lines.map((line, at) => {
@@ -443,11 +465,12 @@ function authoredTrials(w: Writer, group: readonly Node[], first: boolean): Auth
 }
 
 function positionedContent(w: Writer, group: readonly Node[], first: boolean): (leaf: Node) => string | null {
-  const authored = authoredGroupSource(w.authored, group)
-  if (authored === null) return () => null
-  const source = (first ? '' : '\n') + authored
+  const range = authoredGroupSource(w, group)
+  if (range === null) return () => null
+  const lead = first ? '' : '\n'
+  const source = lead + range.source
   const bytes = new TextEncoder().encode(source)
-  const positioned = matchingSlotHosts(w, group, parseChunk(w, source).children)
+  const positioned = matchingSlotHosts(w, group, parseChunk(w, source).children, range.start - lead.length)
   return leaf => {
     const host = positioned.get(leaf)
     const restored = host === undefined ? null : authoredContent(bytes, host)

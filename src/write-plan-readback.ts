@@ -5,10 +5,15 @@ import {
   type Node, type TextNode,
   writtenCaption, writtenInlines,
 } from './ast.ts'
+import { sourceLines } from './lint-source.ts'
+import { escaped } from './pair-marks.ts'
+import { authoredContent } from './write-authored-content.ts'
+import { RECOVERED_MARKS, recoveredMarks } from './write-lint.ts'
+import { type Asked, pairEscapes } from './write-pairs.ts'
 import { QUALIFIED_SEPARATOR } from './write-tables.ts'
 import { withSpelledValues } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
-import { chargeReadback, readbackParse } from './write-check.ts'
+import { chargeReadback, parseChunk, readbackParse } from './write-check.ts'
 import { counterReadsBack } from './write-counter-model.ts'
 import { sourceCoreEquivalent, withCoreSources } from './write-extension-source.ts'
 import { loseAtomAttributes, NO_HOSTS } from './write-inline-pairing.ts'
@@ -138,12 +143,84 @@ function sameInlines(w: WriterEquality, expected: Inline[], actual: Inline[]): b
 }
 
 /** Only an unchanged slot can borrow positions from the parse of a possibly stale layout. */
-export function matchingSlotHosts(w: WriterEquality, group: readonly Node[], parsed: readonly Node[]): Map<Node, Node> {
+export function matchingSlotHosts(w: WriterEquality, group: readonly Node[], parsed: readonly Node[],
+  origin?: number): Map<Node, Node> {
   const hosts = new Map<Node, Node>()
   forEachWrittenSlot(group, parsed, (expected, actual, host, read) => {
     if (sameInlines(w, expected, actual)) hosts.set(host, read)
-  })
+  }, undefined, origin)
   return hosts
+}
+
+/** Read the actual escape choices of the verified spelling. Continued cells keep their fragment-aware scan. */
+class RecoveredSpelling {
+  readonly source: string
+  readonly tree: DocumentNode
+  readonly chars: Uint32Array
+  private readonly group: readonly Node[]
+
+  constructor(w: Writer, group: readonly Node[], first: boolean) {
+    this.group = group
+    this.source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
+    this.tree = parseChunk(w, this.source)
+    this.chars = sourceLines(this.source).chars
+  }
+
+  requests(w: Writer): Asked {
+    const actual = new Map(w.escapes)
+    const placed = new Map<TextNode, number[]>()
+    for (const [node, offset, at] of recoveredMarks(this.group, this.tree, this.source, this.chars)) {
+      let offsets = placed.get(node)
+      if (!offsets) {
+        offsets = []
+        placed.set(node, offsets)
+      }
+      if (escaped(this.source, at)) offsets.push(offset)
+    }
+    for (const [node, offsets] of placed) {
+      actual.set(node, offsets)
+    }
+    return pairEscapes(this.group, actual)
+  }
+
+  /** Apply requests to the slot's own text. Nested constructs are verbatim source, including their
+   * internal escapes and wraps (C2-W-088, CC-2323). The ordinary emitter still handles every sibling. */
+  apply(w: Writer, asked: Asked): void {
+    const requested = new Map<TextNode, Set<number>>()
+    for (const leaf of w.authoredLeaves.keys()) {
+      for (const node of inlineTitleOf(leaf) ?? childNodes(leaf)) {
+        if (node.type !== 'text') continue
+        const offsets = asked.get(node)
+        if (offsets) requested.set(node, new Set(offsets))
+      }
+    }
+    const insertions = new Set<number>()
+    for (const [node, offset, at] of recoveredMarks(this.group, this.tree, this.source, this.chars)) {
+      if (requested.get(node)?.has(offset) && !escaped(this.source, at)) insertions.add(at)
+    }
+    if (insertions.size === 0) return
+    const hosts = matchingSlotHosts(w, this.group, this.tree.children)
+    const bytes = new TextEncoder().encode(this.source)
+    const spell = (start: number, end: number): string => {
+      const from = this.chars[start]!
+      return this.source.slice(from, this.chars[end]).replace(RECOVERED_MARKS,
+        (mark: string, offset: number) => insertions.has(from + offset) ? '\\' + mark : mark)
+    }
+    for (const leaf of w.authoredLeaves.keys()) {
+      const host = hosts.get(leaf)
+      if (!host) continue
+      const content = authoredContent(bytes, host, spell)
+      if (typeof content === 'string') w.authoredLeaves.set(leaf, content)
+    }
+  }
+}
+
+export function writtenPairRequests(w: Writer, group: readonly Node[], first: boolean): Asked {
+  return w.authoredLeaves.size === 0 ? pairEscapes(group, w.escapes) : new RecoveredSpelling(w, group, first).requests(w)
+}
+
+export function applyRecoveredEscapes(w: Writer, group: readonly Node[], first: boolean, asked: Asked): void {
+  if (w.authoredLeaves.size > 0) new RecoveredSpelling(w, group, first).apply(w, asked)
 }
 
 /** A fence parsed without the extension registration still writes the same caption slot (C2-X-082). */
@@ -154,8 +231,17 @@ function sameSlotHost(node: Node, read: Node): boolean {
 /** A claimed block regenerates its own slots from source. Its caption is still written separately. */
 function forEachWrittenSlot(group: readonly Node[], parsed: readonly Node[],
   visit: (nodes: Inline[], actual: Inline[], host: Node, read: Node) => void,
-  missing?: (node: Node) => void): void {
-  const pending: [Node, Node | undefined][] = group.map((node, at) => [node, parsed[at]])
+  missing?: (node: Node) => void, origin?: number): void {
+  const pending: [Node, Node | undefined][] = []
+  function enqueue(nodes: readonly Node[], actual: readonly Node[]): void {
+    // When siblings moved, a surviving host range identifies its source more reliably than its new index.
+    const positions = origin === undefined ? undefined : new Map(actual.map(node => [node.pos?.startOffset, node]))
+    nodes.forEach((node, at) => {
+      const match = node.pos && origin !== undefined ? positions?.get(node.pos.startOffset - origin) : undefined
+      pending.push([node, match ?? actual[at]])
+    })
+  }
+  enqueue(group, parsed)
   for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
     const [node, read] = pair
     if (read === undefined || !sameSlotHost(node, read)) {
@@ -168,10 +254,7 @@ function forEachWrittenSlot(group: readonly Node[], parsed: readonly Node[],
     const title = inlineTitleOf(node)
     if (title !== undefined) visit(title, inlineTitleOf(read) ?? [], node, read)
     if (isInlineParent(node) && isInlineParent(read)) visit(node.children, read.children, node, read)
-    else {
-      const actual = childNodes(read)
-      childNodes(node).forEach((child, at) => { pending.push([child, actual[at]]) })
-    }
+    else enqueue(childNodes(node), childNodes(read))
   }
 }
 

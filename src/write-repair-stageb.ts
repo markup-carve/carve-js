@@ -8,17 +8,19 @@ import { escaped as isEscapedAt } from './pair-marks.ts'
 import { isBoundarySpace } from './unicode.ts'
 import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
-import { askForText, escapeAuthoredMarks, lintCandidates, addMissingCaretEscapes, collapsedReferenceTexts } from './write-lint.ts'
+import {
+  askForText, lintCandidates, addMissingCaretEscapes, collapsedReferenceTexts,
+} from './write-lint.ts'
 import { dashRepairs, repairedBracketBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { createCheck } from './write-check-state.ts'
-import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
+import { earlyTextNoteClosers, exhausted, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
 import { checkLeafLines } from './write-group-shape.ts'
 import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds } from './write-kinds.ts'
 import { addAsked, addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
-import { pairEscapes, type Asked } from './write-pairs.ts'
-import { groupEqual, readsBack, roundSources } from './write-plan-readback.ts'
+import type { Asked } from './write-pairs.ts'
+import { applyRecoveredEscapes, groupEqual, readsBack, roundSources, writtenPairRequests } from './write-plan-readback.ts'
 import {
   compareGroup, dropEscapes, MAX_PAIR_ROUNDS, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
 } from './write-repair-group.ts'
@@ -325,12 +327,7 @@ export function deferredKindRescue(w: Writer, group: readonly Node[], first: boo
   const rescue = deferredKindRescues.get(w)
   deferredKindRescues.delete(w)
   if (rescue === undefined || rescue.host === undefined || rescue.host !== group[0]) return false
-  const start = w.work.chars
-  try {
-    return stageBKindRescue(w, group, first, rescue.bulk.end, start, rescue) === 'kept'
-  } finally {
-    w.work.spent += w.work.chars - start
-  }
+  return stageBKindRescue(w, group, first, rescue.bulk.end, w.work.chars, rescue) === 'kept'
 }
 
 /** Restore a snapshot through a copy, so a rescue that adds escapes leaves the snapshot intact. */
@@ -750,19 +747,22 @@ function dropCaseEightCaret(w: Pick<Writer, 'caseEightLinks' | 'escapes'>): void
 /** C2-W-146 keeps a round of lint escapes only when the group still reads back. */
 export function finishWriterLint(w: Writer, group: readonly Node[], first: boolean, end: number): void {
   const checks = lintCandidates(w.lines.join('\n'), group, w.escapes)
-  if (!(checks.pairs || checks.caret || checks.text)) return
+  if (!checks.pairs && !checks.caret && !checks.text) return
   let upper = Infinity
   for (let round = 0; round < MAX_PAIR_ROUNDS; round++) {
     const request = lintRound(w, group, first, checks, round, Math.max(1, Math.floor(upper / 2)))
     if (request === null) return
     const { asked, depth, dependent } = request
     const saved = saveGroup(w, end)
+    const authored = w.authoredLeaves
+    if (authored.size > 0) w.authoredLeaves = new Map(authored)
     if (tryLintRound(saved, w, group, first, asked) &&
       (dependent === null || tryLintRound(saved, w, group, first, dependent))) {
       upper = upper > depth ? upper - depth : Infinity
       continue
     }
     restoreGroup(w, saved)
+    w.authoredLeaves = authored
     // A failed batch need not invalidate its first round. Retry shorter
     // prefixes until the committed part is known or the first round fails.
     if (depth === 1) return
@@ -772,8 +772,9 @@ export function finishWriterLint(w: Writer, group: readonly Node[], first: boole
 
 function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: ReturnType<typeof lintCandidates>,
   round: number, limit: number) {
+  if (exhausted(w)) return null
   const { pairs, caret, text, exposed } = checks
-  const asked = pairs ? pairEscapes(group, w.escapes) : new Map<TextNode, number[]>()
+  const asked = pairs ? writtenPairRequests(w, group, first) : new Map<TextNode, number[]>()
   if (caret) addMissingCaretEscapes(w, group, asked)
   // Most ordinary pairs settle in one round. Batch the remaining requests
   // when they share a closer, even if the spelling has no text warning.
@@ -784,7 +785,7 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
 
 function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean, asked: Asked): boolean {
   addAsked(w, asked)
-  if (w.trialSpellings !== null) return escapeAuthoredMarks(w, group, first, asked) && readsBack(w, group, first)
+  applyRecoveredEscapes(w, group, first, asked)
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   if (saved.lines.length === w.lines.length && saved.lines.every((line, i) => line === w.lines[i])) return false

@@ -18,7 +18,7 @@ import {
   type Inline,
   isInlineParent,
   type LeafExtensionNode,
-  type LineBlockNode, type LineNode, type LinkReferenceDefinitionNode, type ListItemNode, type ListNode, type Node, type NodeOfType,
+  type LineBlockNode, type LinkReferenceDefinitionNode, type ListItemNode, type ListNode, type Node, type NodeOfType,
   type ParagraphNode,
   type SnippetDefinitionNode,
   type SnippetUseNode,
@@ -32,6 +32,7 @@ import { isTypedFrontmatterOpener, leafExtensionParts } from './lines.ts'
 import { snippetUseSpelling } from './snippets.ts'
 import { DIV_KINDS, HARD_BREAKS_CLASS } from './tree-tables.ts'
 import { type BlockParts, braceBlock, isName, quoted, titleQuotes, withSpelledValues } from './write-attributes.ts'
+import { stanzaInlines } from './write-authored-content.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
 import { INDENT_TAKERS, keptByDeparture, leavesNoDirectLine } from './write-block-departure.ts'
 import { codeBlock, colonRun, columns, comment, isFenced, leadIndent, openerTail, spelledCodeTitle } from './write-block-fenced.ts'
@@ -582,17 +583,6 @@ function closerFreeComment(w: RepairWriter, node: CommentNode): CommentNode {
   if (kept.length === lines.length) return node
   lose(w, node, 'value')
   return { ...node, value: kept.join('\n') }
-}
-
-/** C2-B-024: the trailing lazy comments are written separately from the stanza line. */
-export function stanzaInlines(line: LineNode): readonly Inline[] {
-  let end = line.children.length
-  while (end > 1 && isLineComment(line.children[end - 1])) end--
-  return end === line.children.length ? line.children : line.children.slice(0, end)
-}
-
-function isLineComment(node: Node | undefined): boolean {
-  return node?.type === 'comment' && node.form === 'line'
 }
 
 /**
