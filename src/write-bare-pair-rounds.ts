@@ -1,7 +1,7 @@
 // C2-W-146: an escaped angle can turn the preceding equals sign into a highlight
 // delimiter. Each tag exposes its neighbor in the next round. Re-running the full
 // pair scan for each exposure would be quadratic, including for a shared closer.
-import { barePairStep, doubleTildeHead, isEdgeSpaceAt, type ScheduledMark } from './pair-marks.ts'
+import { barePairStep, doubleTildeHead, eligibleBareHighlight, isEdgeSpaceAt, type ScheduledMark } from './pair-marks.ts'
 
 // Source positions are unsigned 32-bit offsets. Four-way radix levels
 // give every activation, removal and reported match the same bounded path.
@@ -90,23 +90,30 @@ export class BarePairRounds {
     starts: ReadonlyMap<number, number>) {
     this.mark = mark
     if (mark === '~~') {
-      for (const match of text.matchAll(/~{2,}/g)) {
-        const slot = this.signs.length as Slot
-        const runAt = run.start + match.index
-        this.signs.push(new TildeRun(text, match.index, match[0].length, runAt, slot).delimiter())
-        this.event(1, slot)
-      }
+      this.scheduleTildes(text, run.start)
       return
     }
     // Replacing the angle by a backslash gives the future neighbor without
     // shifting any offsets. A still-bare angle blocks the sign until it changes.
-    const masked = mark !== '=' ? text : run.before + text.replaceAll('=<', '=\\') + run.after
-    const shift = mark === '=' ? run.before.length : 0
+    const masked = mark !== '=' ? text : text.replaceAll('=<', '=\\')
+    // Only the operator test crosses a text run boundary. A word in an
+    // adjacent mention does not make the first mark part of that word.
+    const context = mark === '=' ? run.before + masked + run.after : ''
     for (let i = text.indexOf(mark); i >= 0; i = text.indexOf(mark, i + mark.length)) {
+      if (mark === '=' && !eligibleBareHighlight(context, run.before.length + i)) continue
       const after = mark === '=' && text[i + 1] === '<' ? starts.get(run.start + i + 1) : 0
       if (after === undefined) continue
       const at = run.start + i
-      this.schedule(masked, shift + i, at, after + 1, mark === '~' ? starts.get(at) : undefined)
+      this.schedule(masked, i, at, after + 1, mark === '~' ? starts.get(at) : undefined)
+    }
+  }
+
+  private scheduleTildes(text: string, start: number): void {
+    for (const match of text.matchAll(/~{2,}/g)) {
+      const slot = this.signs.length as Slot
+      const runAt = start + match.index
+      this.signs.push(new TildeRun(text, match.index, match[0].length, runAt, slot).delimiter())
+      this.event(1, slot)
     }
   }
 

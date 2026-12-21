@@ -775,8 +775,9 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
   const { pairs, caret, text, exposed } = checks
   const asked = pairs ? pairEscapes(group, w.escapes) : new Map<TextNode, number[]>()
   if (caret) addMissingCaretEscapes(w, group, asked)
-  // Deferred pairs can share a closer even if the spelling has no text warning.
-  const schedule = text || (round > 0 && exposed) || (pairs && asked.size > 0)
+  // Most ordinary pairs settle in one round. Batch the remaining requests
+  // when they share a closer, even if the spelling has no text warning.
+  const schedule = text || (round > 0 && (exposed || (pairs && asked.size > 0)))
   const depth = schedule ? askForWrittenText(w, group, first, asked, limit) : 1
   return asked.size === 0 ? null : { asked, depth }
 }

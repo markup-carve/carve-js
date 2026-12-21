@@ -580,3 +580,15 @@ it.each(['a _x%% carve-lint- x_', 'a _x%% carve-lint-disable x_', '> %% carve-li
     expect(checkWriter(input)).toBeNull()
   },
 )
+
+it.each([
+  ['@a', '\\='], ['*a*', '\\='], ['a', '='], ['<https://a.com>', '='],
+])('respects the text boundary after %j when retrying a shorter tag batch', (prefix, mark) => {
+  for (const tail of ['', '<x>', '<x><x>', '<x>'.repeat(6)]) {
+    const input = prefix + '=<i>x= <b> {k="<u>"}' + tail
+    const expected = prefix + mark + '\\<i>x= \\<b> {k="<u>"}' + tail + '\n'
+    expect(format(input)).toBe(expected)
+    expect(format(expected)).toBe(expected)
+    expect(checkWriter(input)).toBeNull()
+  }
+})
