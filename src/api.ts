@@ -275,10 +275,12 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
     return fits
   }
   const placement = resolved.resolution.notes.length === 0 ? undefined : firstNotesDirective(document.children)
+  let placed = true
   const run = applyProfile(document, settings.profile, rule, xrefTexts, settings, {
     captureRootOwners: fragments !== undefined, charge,
     // C2-H-158: the title of the note section stands behind the content of the directive that places it.
-    titleLast: (node) => node === placement,
+    // Without a note that is written, the directive is an ordinary one.
+    titleLast: (node) => node === placement ? () => placed : undefined,
   })
   try {
     derived.reported = reported
@@ -288,6 +290,7 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
     const from = losses.entries.length
     const rendered = renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, taskLabels, fragments,
       run.rootOwners?.map((index) => sourceOwners?.[index] ?? index), derived)
+    placed = rendered.written.notes.length > 0
     return { ...rendered, losses: run.losses.merge(rendered.losses, from, rendered.written) }
   } finally {
     run.restore()

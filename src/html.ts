@@ -211,7 +211,9 @@ function startPlacement(r: Render, node: DirectiveNode, level: number): void {
     notes: new NoteWriter(r, level + 2, later), canceled: false }
   r.notePlacement = placement
   const directive = r.directiveBody = new DirectiveBody(later.add(() => placement.canceled ? '  ' : ''))
+  const from = r.extensions.position()
   placement.body = capture(r, () => { dispatchBlocks(r, node.children, level) })
+  placement.returned = [from, r.extensions.position()]
   delete r.directiveBody
   if (directive.depthRead) placement.replay = directive
   const { title } = node
@@ -233,6 +235,7 @@ function capture(r: Render, write: () => void): PendingPart {
 function rewriteBody(r: Render, placement: NotePlacement, first: DirectiveBody): void {
   const { extensionIds } = r
   r.bodyReplay = new BodyReplay(first)
+  if (placement.returned !== undefined) r.extensions.discard(...placement.returned)
   placement.body = capture(r, () => { dispatchBlocks(r, placement.node.children, placement.level + 1) })
   delete r.bodyReplay
   r.extensionIds = extensionIds

@@ -83,8 +83,9 @@ function keptBy(frame: Frame): string {
   return placeOf(at, 0).pointer
 }
 
-/** Whether the source spells what stands below `parent` through `step`, given the paths of the extensions written as their fallback and of the fields lost. */
-function writesSlot(parent: Frame, step: string, fallbacks: ReadonlySet<string>, fields: ReadonlySet<string>): boolean {
+/** Whether the source spells what stands below `parent` through `step`. `fallbacks` and `fields` are paths of losses. */
+function writesSlot(parent: Frame, step: string, fallbacks: ReadonlySet<string>,
+  fields: ReadonlySet<string>): boolean {
   const slot = step.replace(/\/\d+$/u, '')
   if (slot.startsWith('metadata')) return false
   if (parent.node.type === 'include') return slot !== 'children'
