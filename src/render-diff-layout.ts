@@ -57,7 +57,7 @@ export function withInside(html: string, value: string): string {
 
 export function replaceTextElement(html: string, value: string): string {
   // C2-H-208: a heading shifted below level six is a div.
-  const match = /<(p|h[1-6]|li|dt|dd|div(?= role="heading"))\b[^>]*>/.exec(html)
+  const match = /<(p|h[1-6]|li|dt|dd|div(?=[^>]*\srole="heading"))\b[^>]*>/.exec(html)
   if (match === null) return withInside(html, value)
   const start = match.index + match[0].length
   const close = `</${match[1]}>`

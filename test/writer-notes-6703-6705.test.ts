@@ -51,6 +51,12 @@ describe('C2-W-088: lazy lines behind a protected arrow (#6705)', () => {
       expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: note, diagnostics: [] })
     })
 
+  it('leaves the lines of a braced comment alone in a tree without positions', () => {
+    const { tree, layout } = parseWithLayout('[^a]: *a {% hi\n there %}\n{*\n- (*\n', { positions: false })
+    const { source } = writeWithDiagnostics(tree, { layout })
+    expect(formatWithDiagnostics(source).source).toBe(source)
+  })
+
   it.each(['[^é]: *a \\---->', '[^a]: *a \\----> ![b\nc](u)', '[^é]: *a \\----> `b\nc`'])(
     'drops the plus form beside them behind %j', head => {
       const source = `${head}\n{*\n- (*\n\n  - +\nx\n`

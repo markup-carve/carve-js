@@ -43,14 +43,20 @@ function contentIndent({ source, from, prefix, quotes }: SourcePrefix): number {
 /** Source lines inside a braced comment whose canonical closer needs its leading space. */
 function bracedCommentContinuationLines(nodes: readonly Node[]): Set<number> {
   const lines = new Set<number>()
-  const pending = [...nodes]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (node.type === 'comment' && node.form === 'braced' && node.value.includes('\n') && node.pos !== undefined) {
-      for (let line = node.pos.startLine + 1; line <= node.pos.endLine; line++) lines.add(line)
-    }
-    pushAll(pending, childNodes(node))
+  for (const { pos } of multilineComments(nodes)) {
+    if (pos !== undefined) for (let line = pos.startLine + 1; line <= pos.endLine; line++) lines.add(line)
   }
   return lines
+}
+
+function multilineComments(nodes: readonly Node[]): Node[] {
+  const found: Node[] = []
+  const pending = [...nodes]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'comment' && node.form === 'braced' && node.value.includes('\n')) found.push(node)
+    pushAll(pending, childNodes(node))
+  }
+  return found
 }
 
 /** A closing delimiter after the last inline keeps its carriage return inside the line. */
@@ -263,7 +269,7 @@ function lazyLines(w: Writer, leaf: ParagraphNode, content: string): Map<number,
   const original = start === undefined ? undefined : leafSource(w, leaf)?.split(/\r?\n/u)
   if (start === undefined || !original) return null
   // CC-3453: the indentation inside a braced comment is its content, not a prefix of the paragraph.
-  if (bracedCommentContinuationLines(leaf.children).size > 0) return null
+  if (multilineComments(leaf.children).length > 0) return null
   const lines = content.split('\n')
   const prefixes = new Map<number, string>()
   for (const [at, line] of lines.entries()) {

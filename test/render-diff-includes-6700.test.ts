@@ -66,10 +66,26 @@ describe('C2-H-026, C2-H-219: headings of an expanded include in an HTML diff (#
     expect(live(html)).toBe(render(tree('new'), { renderers }))
   })
 
-  it('marks the text of a heading shifted below level six', () => {
-    expect(diff('====== Old\n\nbody\n', '====== New\n\nbody\n', { headingShift: 1 })).toBe([
+  it('gives the renderer of an added or removed block the depth of its own section', () => {
+    const renderers = { 'org.example.x': { version: '1',
+      render: (_node: unknown, host: { blockDepth: number }) => ({ type: 'text' as const, value: `depth ${host.blockDepth}` }) } }
+    const block = { type: 'block_extension' as const, name: 'org.example.x', version: '1', children: [], fallback: [] }
+    const extensions = [{ name: 'org.example.x', version: '1', required: false, slots: [] }]
+    const long = { ...read('== A\n\n=== B\n'), extensions }
+    long.children.push(block)
+    const short = { ...read('x\n'), extensions }
+    expect(renderDiff(short, long, { renderers })).toContain('depth 2')
+    expect(renderDiff(long, short, { renderers })).toContain('depth 2')
+  })
+
+  it.each([
+    [{ headingShift: 1 }, ''],
+    [{ headingShift: 1, roundtrip: true }, ' data-carve-source-level="6"'],
+  ])('marks the text of a heading shifted below level six with %j', (options, carrier) => {
+    const html = diff('====== Old\n\nbody\n', '====== New\n\nbody\n', options)
+    expect(html.replace(/ data-carve-(?!source-level)[\w-]+(?:="[^"]*")?/g, '')).toBe([
       '<section id="New">',
-      '  <div role="heading" aria-level="7"><del class="carve-diff">Old</del><ins class="carve-diff">New</ins></div>',
+      `  <div${carrier} role="heading" aria-level="7"><del class="carve-diff">Old</del><ins class="carve-diff">New</ins></div>`,
       '  <p>body</p>',
       '</section>',
     ].join('\n'))
@@ -82,7 +98,7 @@ describe('C2-H-026, C2-H-219: headings of an expanded include in an HTML diff (#
       ' <div>x</div> tail</div>')
   })
 
-  it('compares extension blocks as before where a renderer reads the depth or edits its node', () => {
+  it('writes the new block of a renderer that edits its node', () => {
     const extension = (before: string, url: string): DocumentNode => {
       const document = read(`${before}[a][k]\n\n[k]: ${url}\n`)
       document.extensions = [{ name: 'org.example.x', version: '1', required: false, slots: [] }]
@@ -90,13 +106,9 @@ describe('C2-H-026, C2-H-219: headings of an expanded include in an HTML diff (#
         ? { type: 'block_extension', name: 'org.example.x', version: '1', children: [node], fallback: [] } : node)
       return document
     }
-    const depths: number[] = []
-    const renderers: RenderOptions['renderers'] = { 'org.example.x': { version: '1', render: (node, host) => {
-      depths.push(host.blockDepth)
-      return host.blocks([(node.children as DocumentNode['children']).shift()!])
-    } } }
+    const renderers: RenderOptions['renderers'] = { 'org.example.x': { version: '1', render: (node, host) =>
+      host.blocks([(node.children as DocumentNode['children']).shift()!]) } }
     const html = renderDiff(extension('', '/old'), extension('= A\n\n', '/new'), { renderers })
     expect(html).toContain('href="/new"')
-    expect(depths.filter(depth => depth > 0)).toHaveLength(1)
   })
 })
