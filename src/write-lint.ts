@@ -16,7 +16,7 @@ import { matchingFence } from './write-fences.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { isAttributeLine } from './lines.ts'
 import { caretLineEscapes } from './write-carets.ts'
-import { type Asked, hasMarksBelow, pairBoundary, pairEscapes } from './write-pairs.ts'
+import { type Asked, hasMarksBelow, pairBoundary, pairEscapes, writesFallback } from './write-pairs.ts'
 import { WriterFindings } from './write-lint-runs.ts'
 import type { Writer } from './write-state.ts'
 import { ESCAPED_HEADER, NOTE_PREFIX, PAIR_RUN, TABLE_PAIR_RUN } from './write-tables.ts'
@@ -158,6 +158,13 @@ function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque'], 
     leaves.push(node)
     adjacent = true
   }
+  // C2-X-023: a fallback written without its extension continues the text around it.
+  function collectSibling(node: Node): void {
+    const boundary = node.type !== 'small_caps' && node.type !== 'text' && !(node.type === 'inline_extension' && writesFallback(node))
+    if (boundary) adjacent = false
+    collect(node)
+    if (boundary) adjacent = false
+  }
   function collect(node: Node): void {
     const parentCell = cell
     if (node.type === 'table_cell') cell = true
@@ -166,18 +173,15 @@ function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque'], 
       opaque.get(node)?.title?.forEach(collect)
       const caption = writtenCaption(node)
       if (caption) collect(caption)
-    } else if (node.type === 'inline_extension' && node.source === undefined) (node.fallback ?? node.children).forEach(collect)
+    } else if (node.type === 'inline_extension' && node.source === undefined) (node.fallback ?? node.children).forEach(collectSibling)
     else if (node.type === 'block_extension' && node.source === undefined) node.fallback.forEach(collect)
     else forEachSlot(node, (children, step) => {
       if (step === 'longDescription') return
       const title = step === 'title' && node.type === 'code_block' ? titles?.get(node) : undefined
       if (node.type !== 'small_caps') adjacent = false
       for (const child of title ?? children) {
-        const boundary = child.type !== 'small_caps' && child.type !== 'text'
-        if (boundary) adjacent = false
         if (step === 'title' && node.type === 'code_block' && child.type === 'text') contexts?.titles.add(child)
-        collect(child)
-        if (boundary) adjacent = false
+        collectSibling(child)
       }
     }, SOURCE_ORDER)
     cell = parentCell

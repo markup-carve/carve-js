@@ -9,16 +9,16 @@ import { escaped as isEscapedAt } from './pair-marks.ts'
 import { isBoundarySpace } from './unicode.ts'
 import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
-import { protectedPartners } from './write-bracket-run.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
-import { dashRepairs, repairedBracketBelow, repairExposedOwnerClosers, repairLoneClosers } from './write-check-stageb.ts'
+import { dashRepairs, repairedBracketBelow, repairedLineBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
+import { changesLabelKey, repairFallbackPartners, settlePendingNote } from './write-pending-note.ts'
 import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
 import { checkLeafLines, onlyUnspelledLost } from './write-group-shape.ts'
 import {
-  constructKinds, dropTextBraceRepairs, escapeKinds, escapePartnerClosers, escapeReportedKinds, type ReportedKinds,
+  constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds,
 } from './write-kinds.ts'
 import { addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
 import { groupEqual } from './write-plan-readback.ts'
@@ -168,7 +168,7 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
   pushAll(bare.escapes, caseEight)
   dropCaseEightCaret(w)
   addEscapes(w, bare.escapes)
-  for (const node of bare.forms) if (!repairedBracketBelow(bare, node)) setForm(w, node)
+  for (const node of bare.forms) if (!repairedBracketBelow(bare, node) && !repairedLineBelow(bare, node)) setForm(w, node)
   return { moved, repairs, reported, kinds }
 }
 
@@ -247,24 +247,6 @@ function splitTextNoteOpeners(roots: readonly Node[]): Set<TextNode> {
   return found
 }
 
-// A newly reported opener can leave its partner free to end an enclosing label.
-function repairFallbackPartners(w: Writer, group: readonly Node[], reported: readonly [TextNode, number][]): void {
-  if (!reported.some(([text, at]) => text.value[at] === BRACKET_OPEN)) return
-  if (w.attributeShields) repairShieldedPartners(w, group)
-  // An escaped opener leaves its closer to a pending text note. The first write keeps the escapes of an authored form.
-  if (!w.bareCarets) addEscapes(w, earlyTextNoteClosers(group, w, true))
-}
-
-function repairShieldedPartners(w: Writer, group: readonly Node[]): void {
-  const partners = createCheck(w)
-  escapePartnerClosers(partners, group)
-  addEscapes(w, partners.escapes)
-  if (partners.escapes.length) dropEscapes(w, protectedPartners(group, w.escapes))
-  const exposed = createCheck(w)
-  repairLoneClosers(exposed, group)
-  addEscapes(w, exposed.escapes)
-}
-
 // A verification parse reports fresh tuples for the same opener. Its
 // earlier case-eight choice still applies at the same text offset.
 function fallbackOpeners(w: Pick<Writer, 'bareCarets'>, choices: StageBChoices, verified: Check): [TextNode, number][] {
@@ -291,7 +273,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
   const labelTexts = collapsedReferenceTexts(group)
   const verifiedRepairs = verified.escapes.filter((escape) => !verified.constructs.has(escape) && !labelTexts.has(escape[0]))
   addEscapes(w, [...reported, ...choices.repairs, ...verifiedRepairs].filter(([text, at]) =>
-    !labelTexts.has(text) || text.value[at] !== BRACKET_OPEN))
+    !labelTexts.has(text) || !changesLabelKey(w, text, at)))
   repairFallbackPartners(w, group, reported)
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
@@ -302,12 +284,10 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     return
   }
   if (w.losses.entries.length > lossStart && onlyUnspelledLost(w, group, first, lossStart, w.parsed)) return
+  if (w.noteRounds && settlePendingNote(w, group, fallback, () => stageBTrial(w, document, group, first, end, start))) return
   dropTextBraceRepairs(fallback, group)
   const fallbackKinds = constructKinds(fallback, group)
-  if (w.lines.some((line) => line.includes(ATTR_QUOTE))) {
-    const quoted = quotedAttributeOpeners(group)
-    if (quoted.found && stageBQuoteRescue(w, group, first, end, start, fallback, quoted.escapes)) return
-  }
+  if (stageBQuoteRescue(w, group, first, end, start, fallback)) return
   if ((capRuns.size > 0 || capOpeners.length > 0) &&
     stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns, capOpeners)) return
   const rescue: KindRescue = {
@@ -405,6 +385,18 @@ function stageBKindRescue(w: Writer, group: readonly Node[], first: boolean, end
   return 'failed'
 }
 
+/** Write the group with its current choices and compare it; null where the parse budget is spent. */
+function stageBTrial(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, end: number,
+  start: number): Check | null {
+  const lead = first && !w.blankFirst
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  if (!stageBWithinBudget(w, group, start)) return null
+  const check = compareGroup(w, document, group, lead, true)
+  if (check.readsBack) finishWriterLint(w, group, lead, end)
+  return check
+}
+
 /** Probe one candidate with Stage B's parse budget and comparison. */
 function cappedKindTrial(w: Writer, document: DocumentNode, group: readonly Node[], lead: boolean,
   start: number): CappedTrial | null {
@@ -465,8 +457,11 @@ function holdsEscape(w: Writer, [text, at]: [TextNode, number]): boolean {
 
 /** One bounded candidate for a quoted attribute opener or an opener exposed by the fallback. */
 function stageBQuoteRescue(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
-  fallback: Check, quotes: readonly [TextNode, number][]): boolean {
-  const added = [...fallback.constructs, ...quotes]
+  fallback: Check): boolean {
+  if (!w.lines.some((line) => line.includes(ATTR_QUOTE))) return false
+  const quoted = quotedAttributeOpeners(group)
+  if (!quoted.found) return false
+  const added = [...fallback.constructs, ...quoted.escapes]
   if (added.length === 0) return false
   const saved = saveGroup(w, end)
   addEscapes(w, added)

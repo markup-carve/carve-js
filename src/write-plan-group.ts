@@ -421,6 +421,8 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
     w.trialSpellings = null
     w.lazyPrefixes = undefined
     w.authoredLeaves.clear()
+    w.authoredStarts.clear()
+    w.authoredRanges.clear()
     w.treeReferences.clear()
   }
 }

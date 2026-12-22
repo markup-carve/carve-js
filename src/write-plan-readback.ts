@@ -165,6 +165,7 @@ export function sourceSlots(w: Writer, group: readonly Node[], source: string, o
     const host = positioned.get(leaf)
     if (!host) return null
     moved?.(w, parsed, leaf)
+    if (host.pos) w.authoredRanges.set(leaf, [origin + host.pos.startOffset, origin + host.pos.endOffset])
     const restored = authoredSlot(w, bytes, leaf, host, fragments.get(host))
     return typeof restored === 'string' ? restored : null
   }
@@ -591,7 +592,9 @@ export function readsBack(w: Writer, group: readonly Node[], first: boolean): bo
   if (w.trialSpellings && /\+[ \t]*$/m.test(source)) {
     const trace = createLayoutTrace()
     const parsed = parseRecovery(w, source, trace)
-    return !trace.virtualLines && groupEqual(w, group, parsed.children)
+    const equal = groupEqual(w, group, parsed.children)
+    if (equal && trace.virtualLines) w.plusRejected = true
+    return equal && !trace.virtualLines
   }
   return cachedReadback(w, group, first, source)
 }
@@ -688,7 +691,9 @@ export function settledPlan(w: Writer, run: WriterRun, group: readonly Node[], f
 
 /** C2-W-161 rejects an effective plus form while another spelling remains. Keeping one still loses less than the tree. */
 export function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
+  w.plusRejected = false
   if (sourceReadsBack(w, group, first)) return true
+  if (!w.plusRejected) return false
   w.trialSpellings = null
   return sourceReadsBack(w, group, first)
 }

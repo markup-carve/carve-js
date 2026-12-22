@@ -4,7 +4,7 @@ import { COMMENT_OPEN, QUOTE_CODE, QUOTE_PREFIX } from './write-tables.ts'
 import { childNodes, inlineTitleOf, type Inline, type LineNode, type Node, type ParagraphNode } from './ast.ts'
 import type { LayoutTrace } from './ast-inline.ts'
 import { AuthoredWraps } from './write-recovered-rows.ts'
-import { emitLines, PLACE_COLUMNS, trimEnd, type Writer } from './write-state.ts'
+import { emitLines, trimEnd, type Writer } from './write-state.ts'
 
 /** C2-B-024: the trailing lazy comments are written separately from the stanza line. */
 export function stanzaInlines(line: LineNode): readonly Inline[] {
@@ -241,7 +241,7 @@ export function restoreLazyPrefixes(w: Writer, reads: () => boolean): boolean {
     return prefixes ? [{ leaf, content: content.split('\n'), prefixes }] : []
   })
   for (const [index, { leaf, content, prefixes }] of lazy.entries()) {
-    const start = Math.floor((w.starts.get(leaf) ?? 0) / PLACE_COLUMNS)
+    const start = w.authoredStarts.get(leaf) ?? 0
     for (const [at, prefix] of prefixes) lines[start + at] = prefix + (content[at] ?? '')
     kept.set(leaf, prefixes)
     // C2-W-133: the last trial takes all remaining paragraphs.
@@ -259,14 +259,12 @@ const MAX_LAZY_TRIALS = 8
 /** The original prefixes of the lazy lines in an authored paragraph, by line. */
 function lazyLines(w: Writer, leaf: ParagraphNode, content: string): Map<number, string> | null {
   if (!content.includes('\n')) return null
-  const place = w.starts.get(leaf)
-  const breaks = lineBreaks(leaf.children).length
-  const original = place === undefined ? undefined : authoredGroupSource(w, [leaf])?.source.split(/\r?\n/u)
-  if (place === undefined || !original) return null
-  const start = Math.floor(place / PLACE_COLUMNS)
+  const start = w.authoredStarts.get(leaf)
+  const original = start === undefined ? undefined : leafSource(w, leaf)?.split(/\r?\n/u)
+  if (start === undefined || !original) return null
+  // CC-3453: the indentation inside a braced comment is its content, not a prefix of the paragraph.
+  if (bracedCommentContinuationLines(leaf.children).size > 0) return null
   const lines = content.split('\n')
-  // CC-3453: a newline inside an inline, such as a braced comment, is not a paragraph break.
-  if (lines.length !== breaks + 1) return null
   const prefixes = new Map<number, string>()
   for (const [at, line] of lines.entries()) {
     const raw = trimEnd(original[at] ?? '')
@@ -275,9 +273,16 @@ function lazyLines(w: Writer, leaf: ParagraphNode, content: string): Map<number,
   return prefixes.size > 0 ? prefixes : null
 }
 
+function leafSource(w: Writer, leaf: Node): string | undefined {
+  const range = w.authoredRanges.get(leaf)
+  if (range === undefined || w.authored === null) return authoredGroupSource(w, [leaf])?.source
+  return authoredSlice(w.authored, range[0], range[1])
+}
+
 /** Emit an authored leaf, with the prefixes recovery kept on its lazy lines. */
 export function emitAuthored(w: Writer, leaf: Node, prefix: string, indent: string, content: string): void {
   const first = w.lines.length
+  w.authoredStarts.set(leaf, first)
   emitLines(w, prefix, indent, content)
   const prefixes = w.lazyPrefixes?.get(leaf)
   if (prefixes === undefined) return

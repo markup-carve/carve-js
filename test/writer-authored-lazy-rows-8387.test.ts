@@ -47,11 +47,11 @@ it.each([undefined, 'de'])('reads an atom back when the object prototype holds l
   }
 })
 
-// These shapes have no lazy prefix recovery yet, so the authored plus form stays.
 it.each([
   '[^é]: *a \\---->\n{*\n- (*\n\n  - +\nx\n',
   '[^a]: *a \\----> ![b\nc](u)\n{*\n- (*\n\n  - +\nx\n',
-])('keeps the tree where only the authored plus form reads back in %j', source => {
-  expect(formatWithDiagnostics(source)).toMatchObject({ source, diagnostics: [] })
-  expect(formatWithDiagnostics(source, { normalize: true })).toMatchObject({ source, diagnostics: [] })
+])('keeps the lazy lines without the authored plus form in %j', source => {
+  const expected = source.replace('  - +\nx\n', '  - x\n')
+  expect(formatWithDiagnostics(source)).toMatchObject({ source: expected, diagnostics: [] })
+  expect(formatWithDiagnostics(source, { normalize: true })).toMatchObject({ source: expected, diagnostics: [] })
 })
