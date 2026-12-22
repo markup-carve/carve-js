@@ -13,8 +13,8 @@ export class DirectiveBody {
   /** The step to add at the current depth, empty inside content with a depth of its own. */
   indent: string
   depthRead = false
-  readonly ids: [prefix: string, id: string][] = []
-  /** Renderer calls in order of completion, with the message of a failure. */
+  readonly ids: [request: string, id: string][] = []
+  /** Renderer calls in order of completion, with the message of a failure that the final depth cannot change. */
   readonly outcomes: [node: Node, failure: string | undefined][] = []
 
   constructor(indent: string) { this.indent = indent }
@@ -26,11 +26,11 @@ export class BodyReplay {
   private readonly failures = new Map<Node, (string | undefined)[]>()
 
   constructor(first: DirectiveBody) {
-    for (const [prefix, id] of first.ids) queue(this.ids, prefix, id)
+    for (const [request, id] of first.ids) queue(this.ids, request, id)
     for (const [node, failure] of first.outcomes) queue(this.failures, node, failure)
   }
 
-  takeId(prefix: string): string | undefined { return this.ids.get(prefix)?.shift() }
+  takeId(request: string): string | undefined { return this.ids.get(request)?.shift() }
   takeFailure(node: Node): string | undefined { return this.failures.get(node)?.shift() }
 }
 

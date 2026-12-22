@@ -16,25 +16,28 @@ export function placementBlocks(children: Children): Children {
   for (const [at, node] of children.entries()) {
     if (notesDirective(node)) break
     if (node.type !== 'include' || !node.children) continue
-    const inside = placementBlocks(node.children)
-    const index = inside.findIndex(notesDirective)
-    if (index >= 0) return children.slice(0, at).concat(splitInclude(node, inside, index), children.slice(at + 1))
+    const host = placementBlocks(node.children).find(notesDirective)
+    if (host) return children.slice(0, at).concat(splitInclude(node, node.children, host), children.slice(at + 1))
   }
   return children
 }
 
 // Keep headings on the same section stack as the directive. Runs between
 // them still belong to the include for roundtrip template ownership.
-function splitInclude(node: IncludeNode, inside: Children, index: number): Children {
+function splitInclude(node: IncludeNode, inside: Children, host: Node): Children {
   const blocks: Children = []
-  let start = 0
-  for (const [pos, child] of inside.entries()) {
-    if (pos !== index && child.type !== 'heading') continue
-    if (pos > start) blocks.push({ ...node, children: inside.slice(start, pos) })
-    blocks.push(child)
-    start = pos + 1
+  let run: Children = []
+  const finishRun = (): void => {
+    if (run.length > 0) blocks.push({ ...node, children: run })
+    run = []
   }
-  if (start < inside.length) blocks.push({ ...node, children: inside.slice(start) })
+  for (const child of inside.flatMap(part => part.type === 'include' && part.children
+    ? splitInclude(part, part.children, host) : [part])) {
+    if (child !== host && child.type !== 'heading') { run.push(child); continue }
+    finishRun()
+    blocks.push(child)
+  }
+  finishRun()
   return blocks
 }
 

@@ -10,6 +10,7 @@ import { align, type Matcher, type Step } from './diff-align.ts'
 import { DIFF_PUNCTUATION_RANGES } from './diff-punctuation.ts'
 import { captureValues, displayValues } from './html-diff-values.ts'
 import { comparableCode, DiffHighlights } from './html-highlights.ts'
+import { snapshot } from './snapshot.ts'
 import { notesDirective, placementBlocks, relativeNotes, sameNoteHtml } from './render-diff-notes.ts'
 import { readOptions, type RenderOptions } from './options.ts'
 import { indentHtml, inside, replaceItemText, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
@@ -761,8 +762,9 @@ export function renderDiff(before: DocumentNode, after: DocumentNode, options?: 
   }
   // Capture the section from each complete render. A profile alone cannot tell
   // which references a renderer discarded, or what note body it returned.
-  const canonical = next.resolution.notes.length
-    ? captureValues(next.settings, () => renderTreeOutput(next)) : renderTreeOutput(next)
+  const target = next
+  const canonical = keepTree(target, () => target.resolution.notes.length
+    ? captureValues(target.settings, () => renderTreeOutput(target)) : renderTreeOutput(target))
   const old = { ...oldResolved, settings: readOptions(oldOptions(options, highlights), 'renderDiff') }
   const previous = oldNoteView(oldResolved, old)
   const html = withFallbacks(old.resolution, () => withFallbacks(next.resolution, () =>
@@ -770,13 +772,20 @@ export function renderDiff(before: DocumentNode, after: DocumentNode, options?: 
   return displayValues(highlights ? highlights.fill(html) : html)
 }
 
+// The blocks are rendered from the same tree later, and a renderer may edit the nodes it receives.
+function keepTree<T>(source: ResolvedTree, write: () => T): T {
+  if (Object.keys(source.settings.renderers).length === 0) return write()
+  const restore = snapshot(source.document)
+  try { return write() } finally { restore() }
+}
+
 // Compare live views. Only deleted output needs the restricted renderer of C2-H-222.
 function oldNoteView(source: ResolvedTree, old: ResolvedTree): DiffView {
   if (!old.resolution.notes.length) return { ...old, ...relativeNotes() }
   const comparison = { ...source, settings: { ...source.settings, strictLosses: false } }
-  const live = relativeNotes(captureValues(comparison.settings, () => renderTreeOutput(comparison)).noteSection)
+  const live = relativeNotes(keepTree(old, () => captureValues(comparison.settings, () => renderTreeOutput(comparison))).noteSection)
   let deleted: ReturnType<typeof relativeNotes> | undefined
-  return { ...old, ...live, deletedNotes: () => deleted ??= relativeNotes(renderTreeOutput(old).noteSection) }
+  return { ...old, ...live, deletedNotes: () => deleted ??= relativeNotes(keepTree(old, () => renderTreeOutput(old)).noteSection) }
 }
 
 function resolvedDiff(oldResolved: DiffView, next: DiffView, canonical: string, options?: RenderOptions): string {

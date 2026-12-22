@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { codeGroup, tabs } from '../public/extensions.ts'
-import { renderWithDiagnostics } from '../src/api.ts'
+import { parseTree, renderTree, renderWithDiagnostics, resolveTree } from '../src/api.ts'
+import { renderDiff } from '../src/render-diff.ts'
 import type { ExtensionDefinition, ExtensionRenderer } from '../src/extensions/types.ts'
 import { box } from './extension-reference-fixture.ts'
 
@@ -86,3 +87,50 @@ it.each([tabs(), tabs({ mode: 'aria' }), codeGroup(), codeGroup({ mode: 'aria' }
     const source = '::: footnotes ":box[^[lost]]"\n' + panel + '\n\n' + code + '\n:::'
     expect(renderWithDiagnostics(source, options).html).toBe(renderWithDiagnostics(source.replace('^[lost]', '[^]'), options).html)
   })
+
+it('checks a changed id request again when a body is written at another depth', () => {
+  const source = '::: footnotes\n:::: block\nx\n::::\n:::\n\n:box[^[lost]]\n\n{#test-1-b}\nlast'
+  const { html } = renderWithDiagnostics(source, { extensions: [box(true), block], renderers: { 'test.box': failure,
+    'test.block': { version: '1', render: (_node, host) => {
+      const suffix = host.blockDepth === 0 ? '-a' : '-b'
+      return { type: 'element', name: 'div', attributes: [['id', host.nextId('test', [suffix]) + suffix]] }
+    } } } })
+  expect(html).toContain('id="test-2-b"')
+  expect(html.match(/id="test-1-b"/g)).toHaveLength(1)
+})
+
+it.each(['x', '^[inner]'])('retries a depth-dependent failure only if it discarded no reference in %s', text => {
+  const source = '::: footnotes\n:::: block\n' + text + '\n::::\n:::\n\n:box[^[lost]]'
+  const { html, diagnostics } = renderWithDiagnostics(source, { extensions: [box(true), block], renderers: { 'test.box': failure,
+    'test.block': { version: '1', render: (node, host) => {
+      if (host.blockDepth === 0) throw new Error('test')
+      return { type: 'element', name: 'aside', children: [host.blocks(node.children)] }
+    } } } })
+  expect(html.includes('<aside>')).toBe(text === 'x')
+  expect(html).not.toContain('href="#fn')
+  expect(diagnostics).toHaveLength(text === 'x' ? 1 : 2)
+})
+
+it('compares endnotes without repeating the edits of a renderer in deleted content', () => {
+  const editing: ExtensionRenderer = { version: '1', render: (node, host) => {
+    const text = node.children[0]
+    if (text?.type === 'text') text.value += '!'
+    return host.inlines(node.children.filter(child => child.type === 'text'))
+  } }
+  const options = { extensions: [box(true)], renderers: { 'test.box': editing } }
+  const tree = (source: string) => parseTree(source, { extensions: options.extensions }).document
+  expect(renderDiff(tree(':box[a]\n\nHi ^[x]'), tree(':box[b]\n\nHi ^[x]'), options)).toContain('>a!</del>')
+  const html = renderDiff(tree(':box[hello]\n\nHi ^[:box[note]]'), tree('new'), options)
+  expect(html).toContain('>hello!<')
+  expect(html).toContain('>note!<')
+})
+
+it('keeps the sections of nested includes around a placed footnote section', () => {
+  const files: Record<string, string> = { a: '{{ b }}\n\n== Two\n\nx ^[n]\n\n::: footnotes\n:::\n\n{{ c }}',
+    b: '= One\n\nin b', c: '=== Three\n\nin c' }
+  const tree = (word: string) => parseTree('{{ a }}\n\n' + word, {
+    includes: request => ({ id: request.path, text: files[request.path] ?? '' }) }).document
+  const html = renderDiff(tree('old'), tree('new'))
+  const plain = renderTree(resolveTree(tree('new')))
+  expect(html.replace(/<del class="carve-diff">old<\/del><ins class="carve-diff">new<\/ins>/, 'new')).toBe(plain)
+})

@@ -73,6 +73,9 @@ export function* blockExtension(r: Render, node: BlockExtensionNode, level: numb
   try { yield* writeFallback() } finally { restoreRefs?.() }
 }
 
+/** Hosts whose renderer read a depth that can still change. */
+const READ_DEPTH = new WeakSet<ExtensionRenderHost>()
+
 function rendererHost(r: Render, blockDepth: number, captioned: boolean, block: boolean): ExtensionRenderHost {
   const directive = r.directiveBody
   const provisional = block && directive !== undefined && directive.indent !== '' ? directive : undefined
@@ -88,7 +91,10 @@ function rendererHost(r: Render, blockDepth: number, captioned: boolean, block: 
     urlPolicy: r.settings.urlPolicy,
     sourceLines: r.settings.sourceLines,
     get blockDepth() {
-      if (provisional) provisional.depthRead = true
+      if (provisional) {
+        provisional.depthRead = true
+        READ_DEPTH.add(host)
+      }
       return blockDepth
     },
     captioned,
@@ -123,8 +129,9 @@ function useId(used: Render['usedIds'], id: string): void {
 
 // A canceled directive body keeps the ids its renderers already received.
 function publicId(r: Render, prefix: string, suffixes?: readonly string[]): string {
-  const id = r.bodyReplay?.takeId(prefix) ?? nextExtensionId(r, prefix, suffixes)
-  r.directiveBody?.ids.push([prefix, id])
+  const request = JSON.stringify([prefix, suffixes])
+  const id = r.bodyReplay?.takeId(request) ?? nextExtensionId(r, prefix, suffixes)
+  r.directiveBody?.ids.push([request, id])
   return id
 }
 
@@ -237,14 +244,16 @@ function enterRenderer(r: Render, node: Node, level: number, captioned: boolean)
 
 // C2-X-050: the failed renderer discarded the references resolution
 // visited in its slots. Keep independent references to the same definition.
-function discardNoteRefs(r: Render, root: BlockExtensionNode | InlineExtensionNode): void {
-  if (!r.resolution.notes.length) return
+function discardNoteRefs(r: Render, root: BlockExtensionNode | InlineExtensionNode): boolean {
+  if (!r.resolution.notes.length) return false
+  let discarded = false
   const pending: Node[] = [root]
   for (const node of pending) {
     if (node.type === 'footnote') continue
     const origin = rendererOrigin(node)
     if ((origin.type === 'footnote_ref' || origin.type === 'inline_footnote') && r.resolution.refIds.has(origin)) {
       r.noteRefs.discard(origin)
+      discarded = true
     }
     // C2-X-082: the host writes a claimed caption outside its own renderer.
     // An enclosing renderer failure discards that host output too.
@@ -254,6 +263,14 @@ function discardNoteRefs(r: Render, root: BlockExtensionNode | InlineExtensionNo
       if (step !== 'fallback') for (const child of children) pending.push(child)
     }, undefined, r.document.extensions)
   }
+  return discarded
+}
+
+// Another depth may let the renderer succeed, unless its failure is what removed a reference.
+function recordFailure(r: Render, node: InlineExtensionNode | BlockExtensionNode, discarded: boolean, detail: string,
+  host: ExtensionRenderHost | undefined): void {
+  const final = discarded || !(host && READ_DEPTH.has(host))
+  r.directiveBody?.outcomes.push([rendererOrigin(node), final ? detail : undefined])
 }
 
 export function rendererChannel(r: Render, node: InlineExtensionNode | BlockExtensionNode): ExtensionRenderer['render'] {
@@ -274,10 +291,12 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
   if (!renderer || !channel) return null
   const before = checkpoint(r)
   const leave = enterRenderer(r, rendererOrigin(node), level, claimed !== undefined)
+  let host: ExtensionRenderHost | undefined
   try {
     const known = r.bodyReplay?.takeFailure(rendererOrigin(node))
     if (known !== undefined) throw new Error(known)
-    const output = channel(rendererView(node), rendererHost(r, level, claimed !== undefined, node.type === 'block_extension'))
+    host = rendererHost(r, level, claimed !== undefined, node.type === 'block_extension')
+    const output = channel(rendererView(node), host)
     checkOutput(output, renderer.trustedRaw === true)
     const html = yield* serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: admitsSvgDataSource(renderer) })
     r.directiveBody?.outcomes.push([rendererOrigin(node), undefined])
@@ -285,11 +304,10 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
   } catch (error) {
     restore(r, before)
     const detail = error instanceof Error ? error.message : String(error)
-    r.directiveBody?.outcomes.push([rendererOrigin(node), detail])
     // C2-X-050: resolution visited the slots, so the fallback is written unresolved.
     const message = `the extension ${node.name} renderer failed: ${detail}; its fallback is written unresolved`
     loss(r, claimed ?? node, 'extension-renderer-failed', message)
-    discardNoteRefs(r, node)
+    recordFailure(r, node, discardNoteRefs(r, node), detail, host)
     r.failedExtension = claimed ?? node
     return null
   } finally {
