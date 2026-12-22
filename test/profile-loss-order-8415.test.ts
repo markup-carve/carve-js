@@ -1,7 +1,7 @@
 // C2-H-205 and C2-X-036: the losses of a profile follow the output, in its order and in the copy of an extension it holds.
 import { describe, expect, it } from 'vitest'
 import { details, listTable, spoiler, tableOfContents, tabs } from '../public/extensions.ts'
-import { type Block, type DocumentNode } from '../src/ast.ts'
+import { type Block, type DocumentNode, type Inline } from '../src/ast.ts'
 import { toAnsi, toMarkdown, toPlainText } from '../src/export/index.ts'
 import { parse, render, type RenderOptions, renderWithDiagnostics } from '../src/index.ts'
 import { fragment, text } from '../src/extensions/output.ts'
@@ -310,4 +310,38 @@ it.each(['', 'x '])('puts the caption of a Markdown list table before the losses
   const document = parse(`::: list-table "${text}\`<b>\`{=html}"\n- - a\n  - b\n- - c\n  - d\n:::\n`, { extensions: listTable().extensions })
   expect(toMarkdown(document, { profile: 'article' }).diagnostics.map(({ code }) => code).filter((code) => code !== FALLBACK))
     .toEqual(['markdown-caption-flattened', DEGRADED])
+})
+
+it('reports a degraded block of a cell that the renderer unwraps', () => {
+  expect(losses('::: list-table\n- - a\n  - ``` =html\n    <b>\n    ```\n- - c\n  - d\n:::\n', listTable())).toHaveLength(1)
+})
+
+it('reports nothing for an empty slot that a renderer ignored', () => {
+  const source = '::: details "T"\n``` =html\n```\n:::\n'
+  expect(losses(source, withRenderer(() => text('other')))).toEqual([])
+  expect(losses(source, withRenderer((node, host) => host.inlines((node.slots?.['title'] ?? []) as Inline[])))).toEqual([])
+})
+
+it('finds the renderer of an extension inside a copy', () => {
+  const inner = ':::: details "O"\n::: details "I"\n`<b>`{=html}\n:::\n::::\n'
+  const shallow = withRenderer((node, host) => host.blocks(((node.slots?.['body'] ?? []) as Block[]).map((block) => ({ ...block }))))
+  expect(losses(inner, shallow)).toEqual([`${DEGRADED} /children/0/slots/body/0/slots/body/0/children/0`])
+})
+
+it('matches a copy with its fields in another order', () => {
+  const render = withRenderer((node, host) => host.blocks((structuredClone(node.slots?.['body'] ?? []) as Block[]).map((block) => {
+    if (block.type !== 'paragraph') return block
+    const { children, ...rest } = block
+    return { children, ...rest }
+  })))
+  expect(losses('::: details\n`<b>`{=html} ![a](javascript:x)\n:::\n', render)).toEqual([
+    `${DEGRADED} /children/0/slots/body/0/children/0`, 'destination-denied /children/0/slots/body/0/children/2/src',
+  ])
+})
+
+it('finds the neighbors of many dropped blocks once', () => {
+  const source = `::: details "T"\n${'a\n\n``` =html\n```\n\n'.repeat(6000)}:::\n`
+  const start = performance.now()
+  expect(renderWithDiagnostics(source, { profile: 'article', extensions: details().extensions, maxLosses: 1 }).suppressedDiagnostics).toBe(6000)
+  expect(performance.now() - start).toBeLessThan(4000)
 })

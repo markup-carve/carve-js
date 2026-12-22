@@ -14,8 +14,9 @@ export function container(name: string, attributes: readonly OutputAttribute[], 
   host: ExtensionRenderHost): ElementOutput {
   const indent = blockIndent(host)
   const children: OutputNode[] = [text(`\n${indent}  `), inner]
-  if (body.length > 0) children.push(text('\n'), relativeBlocks(host, body, 1))
-  children.push(text(`\n${indent}`))
+  if (body.length > 0) children.push(text('\n'))
+  // An empty body is handed over too: the profile may have emptied it (C2-X-036).
+  children.push(relativeBlocks(host, body, 1), text(`\n${indent}`))
   return element(name, attributes, children)
 }
 
