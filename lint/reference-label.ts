@@ -14,9 +14,15 @@ const CONTENT_NODES: readonly Node['type'][] = ['paragraph', 'heading', 'caption
 export const LABEL_COMMENT_NODES: readonly Node['type'][] = [...CLOSED_NODES, ...CONTENT_NODES]
 const CLOSED: ReadonlySet<string> = new Set(CLOSED_NODES)
 
+interface ClosedNode {
+  start: number
+  end: number
+  type: Node['type']
+}
+
 interface LabelScan {
-  /** The ranges of the closed nodes that end on a line, for each line that could hold a finding. */
-  closed: Map<number, [number, number][]>
+  /** The closed nodes that end on a line, for each line that could hold a finding. */
+  closed: Map<number, ClosedNode[]>
   contentStart: number
 }
 
@@ -56,7 +62,7 @@ export function commentInLabel(node: Node, path: string, context: LintContext): 
   const closed = scan.closed.get(node.pos.endLine)
   if (closed === undefined) return
   if (node.type !== 'comment' || node.form !== 'line') {
-    if (!isShortcut(node)) closed.push([start, end])
+    if (!isShortcut(node)) closed.push({ start, end, type: node.type })
     return
   }
   // Only a comment that takes the label's closer leaves the label unclosed; `[ %%` had none to take.
@@ -72,15 +78,28 @@ function isShortcut(node: Node): boolean {
 
 /** Stands for a character of a closed node: no bracket, space or part of a name. */
 const MASK = '\ufffc'
+/** The end of a closed node that no sigil may follow. */
+const WORD_MASK = 'x'
+
+/** C2-I-090, C2-I-129: whether the source before `at` ends in a character that no extension starts behind. */
+function barsExtension(source: string, at: number): boolean {
+  return /[\p{L}\p{N}]$/u.test(source.slice(Math.max(0, at - 2), at)) || markBefore(source, at) === ':'
+}
 
 /** The source from `from` to `to` with the closed nodes in it masked. */
-function masked(source: string, from: number, to: number, closed: readonly [number, number][]): string {
+function masked(source: string, from: number, to: number, closed: readonly ClosedNode[]): string {
   let text = ''
   let at = from
-  for (const [start, end] of closed) {
+  let bars = false
+  for (const { start, end, type } of closed) {
     if (end <= at || end > to) continue
-    if (start > at) text += source.slice(at, start)
-    text += MASK.repeat(end - Math.max(at, start))
+    if (start > at) {
+      text += source.slice(at, start)
+      bars = barsExtension(source, start)
+    }
+    // A braced comment leaves what stands before it to decide.
+    bars = type === 'symbol' || (type === 'comment' && bars)
+    text += MASK.repeat(end - Math.max(at, start) - 1) + (bars ? WORD_MASK : MASK)
     at = end
   }
   return text + source.slice(at, to)
@@ -137,7 +156,8 @@ class OpenBrackets {
     const next = text[at + 1]
     if (this.notes === 0) {
       // C2-I-089: an inline footnote holds no footnote reference and no inline footnote.
-      if (before === '^') return 'note'
+      // `{^` opens a superscript.
+      if (before === '^' && markBefore(text, at - 1) !== '{') return 'note'
       if (next === '^' && before !== '!') return ends.isEmptyFootnote(at) ? 'text' : 'label'
     }
     // C2-I-078: a label that starts with an at-sign or a caret is no reference label.
