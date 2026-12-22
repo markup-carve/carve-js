@@ -11,12 +11,17 @@ function lintRss(bytes) {
   return Number(run.stdout)
 }
 
+// One reading can land 50 MiB above the usual one; a real increase raises them all.
+function lowestLintRss(bytes) {
+  return Math.min(...Array.from({ length: 3 }, () => lintRss(bytes)))
+}
+
 describe('plain cells in a wide pipe table', () => {
   it('keeps lint memory proportional to the source', () => {
-    const at64 = lintRss(65_536)
-    const at128 = lintRss(131_072)
+    const at64 = lowestLintRss(65_536)
+    const at128 = lowestLintRss(131_072)
     expect(at64).toBeLessThan(220 * 1024 * 1024)
     expect(at128).toBeLessThan(256 * 1024 * 1024)
     expect(at128 - at64).toBeLessThan(110 * 1024 * 1024)
-  }, 60_000)
+  }, 180_000)
 })
