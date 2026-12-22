@@ -125,7 +125,7 @@ export function cellMarksLength(src: string, pos: number): number {
 function isValidBlock(src: string, pos: number, blockEnd: number, memo: AttributeMemo, cell: boolean): boolean {
   // C2-B-182: the marks are read before the parts, and a block of the marks alone is valid.
   const marks = cell ? cellMarksLength(src, pos) : 0
-  if (marks > 0 && skipSpaces(src, pos + 1 + marks, blockEnd) === blockEnd - 1) return true
+  if (marks > 0 && skipSpaceRun(src, pos + 1 + marks, blockEnd) === blockEnd - 1) return true
   return readAttributeBlock(src, pos + marks, blockEnd, memo, null) === blockEnd
 }
 
