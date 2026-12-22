@@ -31,6 +31,8 @@ export interface BlockNode {
   attributes: number[] | null
   /** C2-B-024: the indexes in `spans` of the lazy comment-only lines of a line block. */
   lazyComments?: number[]
+  /** C2-B-251: pairs of an index in `spans` and the spaces of a virtual prefix that belong to that body line. */
+  padding?: number[]
   /** C2-L-020: for a cell over several columns, the covered column of each pair in `spans`, its own being 0. */
   spanColumns?: number[]
 }
@@ -43,8 +45,7 @@ export function buildTree(events: Int32Array, length: number, src = '', compact 
   for (const event = new EventCursor(events, length); event.more(); event.next()) {
     const type = event.type()
     if (type === SPAN) {
-      if (event.kind() === COMMENT) (top!.lazyComments ??= []).push(top!.spans!.length)
-      appendSpan(top!, event.start(), event.end(), compact)
+      appendSpanEvent(top!, event, compact)
     } else if (type === ENTER) {
       const node = enterNode(event.kind(), event.flags(), event.start(), event.aux(), top, compact)
       if (top === null) root = node
@@ -70,6 +71,13 @@ export function spansOf(node: BlockNode): number[] {
   const at = node.emptySpan!
   delete node.emptySpan
   return (node.spans = [at, at])
+}
+
+function appendSpanEvent(node: BlockNode, event: EventCursor, compact: boolean): void {
+  const flags = event.flags()
+  if (event.kind() === COMMENT) (node.lazyComments ??= []).push(spansOf(node).length)
+  if (flags > 0) (node.padding ??= []).push(spansOf(node).length, flags)
+  appendSpan(node, event.start(), event.end(), compact)
 }
 
 function appendSpan(node: BlockNode, start: number, end: number, compact: boolean): void {

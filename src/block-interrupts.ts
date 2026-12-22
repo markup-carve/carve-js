@@ -13,7 +13,7 @@ import {
   isThematicBreak, opensListInParagraph, rowClosingPipe, skipSpaces,
 } from './lines.ts'
 import { isImageOnly } from './image-line.ts'
-import { type BlockState, MAX_DEPTH } from './state.ts'
+import { blanksAbove, type BlockState, MAX_DEPTH } from './state.ts'
 import { divLength, shapesAt } from './block-stack.ts'
 
 // Unions of the shapes of spec/0.2/data/line-shapes.json that one rule treats alike.
@@ -112,7 +112,7 @@ export function markFits(state: BlockState, end: number, depth = state.container
 export function keepsDescriptionList(state: BlockState, list: number, end: number): boolean {
   const cursor = state.cursor
   return cursor.column - cursor.origin === state.containers.column[list] && isDescriptionListMark(state.src, cursor.pos, end) &&
-    markFits(state, end, list + 1) && state.above.blankCount < LIST_BOUNDARY_BLANKS
+    markFits(state, end, list + 1) && blanksAbove(state) < LIST_BOUNDARY_BLANKS
 }
 
 /** C2-B-016: a definition line at column 0 while a definition is open. */
