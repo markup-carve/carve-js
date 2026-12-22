@@ -480,16 +480,39 @@ function matchUnpositioned(asked: Asked, written: readonly number[], supplied: G
   return unpositioned
 }
 
+interface SettledTree {
+  tree: DocumentNode
+  joined: ReadonlyMap<object, JoinedMarks> | undefined
+}
+
+function* pieceMarks(node: TextNode, joined: JoinedMarks | undefined,
+  writable: ReadonlySet<number>): Generator<[TextNode, number, number]> {
+  let index = 0
+  for (const mark of node.value.matchAll(REPORTABLE_MARKS)) {
+    const position = joined?.positions[index++]
+    if (position !== undefined && writable.has(position)) yield [node, mark.index, position]
+  }
+}
+
 /** A flattened leaf can supply delimiters that later become markup. Match only its surviving positions. */
 function* settledMarks(w: Writer, source: string, written: readonly number[], group: readonly Node[],
-  opaque: ExtensionSources['opaque'], tree: DocumentNode): Generator<[TextNode, number, number], void, void> {
+  opaque: ExtensionSources['opaque'], { tree, joined }: SettledTree): Generator<[TextNode, number, number], void, void> {
   const contexts = new TextContexts()
   const leaves = textLeaves(group, opaque, w.plainTitles, contexts)
   const positions = new Set(written)
   const { starts } = locateTexts(createCheck(w), leaves, source, contexts, tree)
+  const pieces = joined === undefined ? [] : [...textLeaves(tree.children, opaque)].filter(text => joined.has(text))
+  let piece = 0
   for (const node of leaves) {
     const location = starts.get(node)
-    if (location === undefined) continue
+    if (location === undefined) {
+      // A joined text has no one place in the source. It reads back in document order with its value.
+      const read = pieces[piece]
+      if (read?.value !== node.value) continue
+      piece++
+      yield* pieceMarks(node, joined?.get(read), positions)
+      continue
+    }
     const [start, escapes] = location
     let before = 0
     for (const mark of node.value.matchAll(REPORTABLE_MARKS)) {
@@ -501,7 +524,7 @@ function* settledMarks(w: Writer, source: string, written: readonly number[], gr
 }
 
 function* lintMarks(w: Writer, source: string, written: readonly number[], group: readonly Node[],
-  opaque: ExtensionSources['opaque'], settled?: DocumentNode): Generator<[TextNode, number, number], void, void> {
+  opaque: ExtensionSources['opaque'], settled?: SettledTree): Generator<[TextNode, number, number], void, void> {
   if (settled !== undefined) {
     yield* settledMarks(w, source, written, group, opaque, settled)
     return
@@ -530,8 +553,8 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
   let written = [...writtenMarks(tree, source, chars, extensions.opaque)]
   const requests = fragmentRequests(w, group, written, extensions.opaque, asked, { limit, settled })
   // Pair matching uses fragment boundaries above. Text rules need physical offsets on each restored line.
-  if (trace) {
-    const joined = joinedMarks(source, trace, REPORTABLE_MARKS)
+  const joined = trace ? joinedMarks(source, trace, REPORTABLE_MARKS) : undefined
+  if (joined) {
     written = [...writtenMarks(tree, source, chars, extensions.opaque, REPORTABLE_MARKS, joined)]
   }
   const findings = new WriterFindings(source, lines, chars, new Set(written), trace ?? null)
@@ -539,7 +562,7 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
   if (batch) requests.includeLaterRounds()
   if (starts.size === 0) return requests
   const boundaries = new SpanBoundaries(source, starts, runs)
-  const supplied = lintMarks(w, source, written, group, extensions.opaque, settled ? tree : undefined)
+  const supplied = lintMarks(w, source, written, group, extensions.opaque, settled ? { tree, joined } : undefined)
   for (const [node, offset, at] of supplied) {
     if (at < 0) continue
     if (node.value[offset] !== source[at]) break

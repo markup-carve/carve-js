@@ -40,6 +40,12 @@ describe('text of a cell that a continuation row joined (C2-W-140, C2-W-157)', (
     formats(source, expected, code)
   })
 
+  it('escapes a reported tag beside a loss in the same table', () => {
+    const { source } = formatWithDiagnostics('| <i> |\n+ z |\n^ cap\\ \r')
+    expect(source).toBe('| \\<i> |\n+ z |\n^ cap\u00a0\n')
+    expect(formatWithDiagnostics(source).source).toBe(source)
+  })
+
   it('starts each fragment outside the quotes of the one before', () => {
     formats("| {\\' |\n+ \\<x> |", "| {\\' |\n+ \\<x> |\n", 'bare-html-tag')
   })
