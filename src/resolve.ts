@@ -137,6 +137,8 @@ export interface Walk {
   identified: Node[]
   /** C2-H-024: the authored ids of unwritten footnotes that are no anchors, which generated ids still avoid. */
   reservedIds: string[]
+  /** The document order of the nodes with an authored id, when two of them share one. */
+  idOrder: ReadonlyMap<Node, number> | null
   noteRefs: { node: FootnoteRefNode | InlineFootnoteNode, note: Note, ordinal: number, authored: boolean }[]
   /** C2-H-156: the titled admonitions and the titled top-level `footnotes` directives, in the order of the walk. */
   titled: (AdmonitionNode | DirectiveNode)[]
@@ -668,7 +670,7 @@ function newWalk(
     declarations: document.extensions ?? [], resolution, footnotes, supplied: facts === null,
     scope: { outer: null, definitions: resolution.definitions, footnotes, abbreviations: new Map() }, scopes: new Map(),
     document, includeParents: null,
-    headings: [], references: [], xrefs: [], captions: [], identified: [], reservedIds: [], noteRefs: [], titled: [],
+    headings: [], references: [], xrefs: [], captions: [], identified: [], reservedIds: [], idOrder: null, noteRefs: [], titled: [],
     notesDirective: null, numberedFigures: 0, symbols, resolvableLeaves: facts?.resolvableLeaves ?? null, parent: null,
     markupLine: facts?.markupLine ?? null, renderers, admitted, rendered: false, extensionDepth: 0, noteOwner: 0,
     snippets: facts?.snippets ?? true,

@@ -44,9 +44,21 @@ export function visitSnippetDefinition(walk: Walk, definition: Node): void {
   }
 }
 
-export function visitUnwritten(walk: Walk, children: readonly Node[], scope: Scope): void {
+function visitFile(walk: Walk, children: readonly Node[], scope: Scope, files: Set<Node>): void {
   children.forEach((child) => {
-    if (child.type === 'include') visitUnwritten(walk, child.children ?? [], walk.scopes.get(child) ?? scope)
+    if (child.type === 'include') {
+      files.add(child)
+      visitFile(walk, child.children ?? [], walk.scopes.get(child) ?? scope, files)
+    }
     if (child.type === 'footnote' && !walk.resolution.noteOf.has(child)) resolveUnwrittenFootnote(walk, child, scope)
   })
+}
+
+export function visitUnwritten(walk: Walk, children: readonly Node[], scope: Scope): void {
+  const files = new Set<Node>()
+  visitFile(walk, children, scope, files)
+  // The scopes name every include that the walk reached, also one inside a container.
+  for (const [node, file] of walk.scopes) {
+    if (node.type === 'include' && !files.has(node)) visitFile(walk, node.children ?? [], file, files)
+  }
 }

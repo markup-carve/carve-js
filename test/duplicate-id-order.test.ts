@@ -58,4 +58,17 @@ describe('duplicate-id in document order (#6696)', () => {
     text.attrs = { id: 'a' }
     expect(renderWithDiagnostics(tree).diagnostics.map((entry) => entry.path)).toEqual(['/children/0/children/1/children/0'])
   })
+
+  it('compares the ids of an unused definition in an include inside a quote', () => {
+    const { diagnostics } = renderWithDiagnostics('> {{ x }}\n\n[]{#a}', { includes: includes({ x: '[^n]: []{#a}\n' }) })
+    expect(diagnostics.filter((entry) => entry.code === 'duplicate-id').map((entry) => entry.path)).toEqual(['/children/1/children/0'])
+  })
+
+  it.each([
+    ['headings', '[^n]: {#a}\n  # First\n\n{#a}\n# Second\n\n[^n] </#a>', '<a href="#a">First</a>'],
+    ['captions', '[^n]: x\n\n  {#a}\n  | b |\n  ^ T #: One\n\n{#a}\n| c |\n^ U #: Two\n\n[^n] </#a>', '<a href="#a">T 1</a>'],
+    ['a caption host and a heading', '{#a}\n| b |\n^ T #: One\n\n{#a}\n# H\n\n</#a>', '<a href="#a">T 1</a>'],
+  ])('C2-H-024: a cross-reference takes the first node of an id among %s', (_name, source, link) => {
+    expect(renderWithDiagnostics(source).html).toContain(link)
+  })
 })

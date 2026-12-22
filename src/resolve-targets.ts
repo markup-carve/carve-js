@@ -101,7 +101,11 @@ function authoredId(node: Node): string[] {
 export function reserveIds(walk: Walk): Set<string> {
   const { identified } = walk
   const taken = new Set(identified.flatMap(authoredId))
-  if (taken.size < identified.length) reportDuplicateIds(walk, inDocumentOrder(walk, identified))
+  if (taken.size < identified.length) {
+    const ordered = inDocumentOrder(walk, identified)
+    reportDuplicateIds(walk, ordered)
+    walk.idOrder = new Map(ordered.map((node, at) => [node, at]))
+  }
   for (const id of walk.reservedIds) taken.add(id)
   return taken
 }
@@ -227,7 +231,7 @@ function nextNumber(sequences: Map<string, number>, key: string): number {
  * C2-H-149, C2-H-151: each caption with a mark and each numbered equation takes the next number of
  * the sequence of its key, in the order of the walk. A panel caption takes none (C2-H-066).
  */
-function numberCaptions(walk: Walk, anchors: Map<string, string>, titles: Map<string, string>): void {
+function numberCaptions(walk: Walk, anchors: Anchors): void {
   const sequences = new Map<string, number>()
   for (const use of walk.captions) {
     if (use.caption === null) {
@@ -246,7 +250,7 @@ function numberCaptions(walk: Walk, anchors: Map<string, string>, titles: Map<st
     const label = captionKey(walk, children, mark)
     const n = nextNumber(sequences, label)
     number.n = n
-    captionAnchors(use.host, label === '' ? String(n) : `${label} ${n}`, anchors, titles, captionTitle(use.caption))
+    captionAnchors(use.host, label === '' ? String(n) : `${label} ${n}`, anchors, captionTitle(use.caption))
   }
 }
 
@@ -289,16 +293,41 @@ function joinCaptionText(parts: readonly string[]): string {
   }).join(' ')
 }
 
+/** Anchors by id. C2-H-024: the first node in document order takes an id, also where the walk reached it later. */
+class Anchors {
+  readonly texts = new Map<string, string>()
+  readonly titles = new Map<string, string>()
+  private readonly places = new Map<string, number>()
+  private readonly order: ReadonlyMap<Node, number> | null
+
+  constructor(order: ReadonlyMap<Node, number> | null) {
+    this.order = order
+  }
+
+  take(id: string, node: Node, text: string, title?: string): void {
+    this.put(id, this.order?.get(node) ?? 0, text, title)
+  }
+
+  add(other: Anchors): void {
+    for (const [id, text] of other.texts) this.put(id, other.places.get(id) ?? 0, text, other.titles.get(id))
+  }
+
+  private put(id: string, at: number, text: string, title: string | undefined): void {
+    if (at >= (this.places.get(id) ?? Infinity)) return
+    this.places.set(id, at)
+    this.texts.set(id, text)
+    if (title === undefined) this.titles.delete(id)
+    else this.titles.set(id, title)
+  }
+}
+
 /** C2-H-095: the id of a numbered caption's host is a target, and so is each panel of a group. */
 function captionAnchors(
-  host: CaptionHost | BlockExtensionNode, text: string, anchors: Map<string, string>, titles: Map<string, string>, title: string,
+  host: CaptionHost | BlockExtensionNode, text: string, anchors: Anchors, title: string,
 ): void {
   const id = attributesAct(host) ? host.attrs?.id : undefined
-  if (id !== undefined && !anchors.has(id)) {
-    anchors.set(id, text)
-    titles.set(id, title)
-  }
-  if (host.type === 'figure_group') panelAnchors(host, text, anchors, titles)
+  if (id !== undefined) anchors.take(id, host, text, title)
+  if (host.type === 'figure_group') panelAnchors(host, text, anchors)
 }
 
 /** C2-H-096: `a` to `z`, then `aa`, `ab` and so on. */
@@ -309,49 +338,36 @@ function panelLetter(index: number): string {
 }
 
 /** C2-H-095, C2-A-084: each panel of a numbered group is a target, its text the group's and its letter in panel order. */
-function panelAnchors(group: FigureGroupNode, text: string, anchors: Map<string, string>, titles: Map<string, string>): void {
+function panelAnchors(group: FigureGroupNode, text: string, anchors: Anchors): void {
   let index = 0
   for (const child of group.children) {
     const caption = captionOf(child) ?? captionedFence(child)?.caption
     if (child.type === 'figure_group' || (child.type !== 'table' && caption === undefined)) continue
     const id = attributesAct(child) ? child.attrs?.id : undefined
-    if (id !== undefined && !anchors.has(id)) {
-      anchors.set(id, `${text}${panelLetter(index)}`)
-      titles.set(id, caption === undefined ? '' : captionTitle(caption))
-    }
+    if (id !== undefined) anchors.take(id, child, `${text}${panelLetter(index)}`, caption === undefined ? '' : captionTitle(caption))
     index++
   }
 }
 
-/** The id of each heading with its text; the text is read only where a cross-reference may point at it. */
-function headingAnchors(walk: Walk): Map<string, string> {
-  const anchors = new Map<string, string>()
+/**
+ * Number captions before reading heading text, while heading ids keep precedence over caption hosts, unless an authored id
+ * of both makes the document order decide. The text of a heading is read only where a cross-reference may point at it.
+ */
+function numberedXrefAnchors(walk: Walk): Anchors {
+  const numbered = new Anchors(walk.idOrder)
+  numberCaptions(walk, numbered)
+  const anchors = new Anchors(walk.idOrder)
   for (const heading of walk.headings) {
     const id = headingId(heading)
-    if (id !== undefined && !anchors.has(id)) anchors.set(id, walk.xrefs.length === 0 ? '' : writtenText(heading.children))
+    if (id !== undefined) anchors.take(id, heading, walk.xrefs.length === 0 ? '' : writtenText(heading.children))
   }
+  anchors.add(numbered)
   return anchors
-}
-
-/** Number captions before reading heading text, while heading ids keep precedence over caption hosts. */
-function numberedXrefAnchors(walk: Walk): { anchors: Map<string, string>, titles: Map<string, string> } {
-  const numbered = new Map<string, string>()
-  const numberedTitles = new Map<string, string>()
-  numberCaptions(walk, numbered, numberedTitles)
-  const anchors = headingAnchors(walk)
-  const titles = new Map<string, string>()
-  for (const [id, text] of numbered) {
-    if (anchors.has(id)) continue
-    anchors.set(id, text)
-    const title = numberedTitles.get(id)
-    if (title !== undefined) titles.set(id, title)
-  }
-  return { anchors, titles }
 }
 
 /** C2-H-095, C2-H-096: a cross-reference resolves against the ids of headings and of numbered captions. */
 export function resolveXrefs(walk: Walk): void {
-  const { anchors, titles } = numberedXrefAnchors(walk)
+  const { texts: anchors, titles } = numberedXrefAnchors(walk)
   for (const id of anchors.keys()) walk.resolution.xrefIds.add(id)
   // C2-I-097: the ids match under NFC; the href names the target's own id, and the key stays as typed.
   const normalized = new Map<string, string>()
