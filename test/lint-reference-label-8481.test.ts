@@ -18,6 +18,10 @@ describe('comment-in-reference-label reads atoms and complete references first',
     ['> q\n> [`]`][k %% b]', 13],
     ['- [`]`][k %% b]', 9],
     ['| [`]`][k %% b] |', 9],
+    // Each table cell is read on its own.
+    ['| a %% hello | [x][a %% b] |', 20],
+    // An atom that starts on an earlier line ends before the brackets.
+    ['a `span\nend` [x][a %% `b`]', 18],
   ])('reports %j', (source, offset) => {
     expect(columns(source)).toEqual([offset])
   })
@@ -30,6 +34,10 @@ describe('comment-in-reference-label reads atoms and complete references first',
     '![^a %% b]',
     '[x][@bob %% b]',
     '[x][a `]` %% b]',
+    '[x] %% see [other][100%]',
+    '| [ | ][k %% b] |',
+    'a `b\n[x][k %% b]\nc`',
+    '[^][k %% b]',
   ])('does not report %j', (source) => {
     expect(columns(source)).toEqual([])
   })

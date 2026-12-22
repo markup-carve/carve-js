@@ -1,7 +1,7 @@
-import { childNodes, isInlineParent, type Inline, type Node } from '../src/ast.ts'
-import { readCore } from '../src/core-read.ts'
+import { isInlineParent, type Inline, type Node } from '../src/ast.ts'
 import { type LintContext, type Rule } from './types.ts'
 import { lintPlus } from './plus.ts'
+import { commentInLabel, LABEL_COMMENT_NODES } from './reference-label.ts'
 import { escaped } from '../src/pair-marks.ts'
 import { type AttributeMemo, emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 import { plainText } from '../src/ast-text.ts'
@@ -174,50 +174,6 @@ function platformTokens(node: Node, path: string, context: LintContext, sigil: '
       { host: 'GitHub', text: source.slice(at, end) })
     found = end - range[0] - 1
   }
-}
-
-function commentInLabel(node: Node, path: string, context: LintContext): void {
-  if (node.type !== 'comment' || node.form !== 'line' || node.pos === undefined) return
-  const line = context.lines[node.pos.startLine - 1]
-  const range = bounds(node, context)
-  if (line === undefined || range === null) return
-  const before = context.source.slice(line.content ?? line.start, range[0])
-  // C2-I-077: only a comment that takes the label's closer leaves the label unclosed; `[ %%` had none to take.
-  if (!before.includes('[') || !hasUnescapedClose(context.source.slice(range[0], line.end))) return
-  if (!formsLabelAcross(before, context.source.slice(range[0], line.end))) return
-  context.report('comment-in-reference-label', range[0], range[1], path)
-}
-
-function hasUnescapedClose(source: string): boolean {
-  for (let at = 0; at < source.length; at++) {
-    if (source[at] === ']' && !escaped(source, at)) return true
-  }
-  return false
-}
-
-/**
- * C2-I-077: whether a reference label holds the start of `comment` once its percent signs are no comment. The line is read
- * as text of a paragraph, so atoms, footnote references and complete references keep their own brackets.
- */
-function formsLabelAcross(before: string, comment: string): boolean {
-  // A private-use character the line does not hold stands for each percent sign.
-  let code = 0xe000
-  while ((before + comment).includes(String.fromCharCode(code))) code++
-  const mark = String.fromCharCode(code)
-  // A later line can close the pairs that are still open, and an inline footnote holds no footnote reference (C2-I-089).
-  const text = `x ${before}${comment.replaceAll('%', mark)}${']'.repeat(before.split('[').length)}`
-  const pending: Node[] = [readCore(text, false)]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (isLabeled(node) && node.key.includes(mark)) return true
-    for (const child of childNodes(node)) pending.push(child)
-  }
-  return false
-}
-
-/** C2-I-072, C2-I-087: a full reference or a footnote reference; a collapsed or shortcut form has no label of its own. */
-function isLabeled(node: Node): node is Extract<Node, { type: 'link' | 'image' | 'footnote_ref' }> & { key: string } {
-  if (node.type === 'footnote_ref') return true
-  return (node.type === 'link' || node.type === 'image') && node.refForm === 'full' && node.key !== undefined
 }
 
 /** C2-W-106 table: a block of an item, after its first, that starts past the marker and short of the content column. */
@@ -534,7 +490,7 @@ export const NODE_RULES: readonly Rule[] = [
   nodeRule('bidi-control-in-source', ['text', 'code', 'code_block', 'math'], bidiControl),
   nodeRule('platform-issue-reference', [...PLATFORM_NODES], (node, path, context) => platformTokens(node, path, context, '#')),
   nodeRule('platform-mention-token', [...PLATFORM_NODES], (node, path, context) => platformTokens(node, path, context, '@')),
-      nodeRule('comment-in-reference-label', ['comment'], commentInLabel),
+      nodeRule('comment-in-reference-label', LABEL_COMMENT_NODES, commentInLabel),
     nodeRule('braced-span-opener-as-text', ['text', 'smart_punctuation', ...DELIMITED_SPANS, ...BRACKETS, ...INLINE_LEAVES] as
       Node['type'][],
       bracedSpanAsText),
