@@ -209,10 +209,6 @@ export function escapeNoteReference(c: Check, node: TextNode, to: number): boole
   return open >= 0 && escapeAt(c, node, open)
 }
 
-/**
- * Compares the expected text at the cursor with the parse. Returns false where the lists cannot
- * be compared further.
- */
 /** The parse ended inside the text node `es[at.i]` of `owner`. */
 export function parseEndsInText(c: Check, es: readonly Node[], at: Cursor, owner: Node): boolean {
   // C2-W-125: the node before read on into this text; once its repair closes it in place, the text reads as written.
@@ -319,9 +315,10 @@ function splitAtomLoss(c: Check, node: Node, fragment: string): boolean {
 /** The content of `owner` read on past its end: its closing mark did not close there. */
 export function readOnPastEnd(c: Check, owner: Node): void {
   // C2-W-069: a content mark glued to the closer could close the node, so the braced form holds it, whatever stands
-  // behind the node (carve#6469).
+  // behind the node (carve#6469). The parse took that text into the node, so nothing there asks this round.
   if (markAtContentEdge(c, owner)) {
     changeForm(c, owner)
+    c.cut = true
     return
   }
   // C2-W-125: repair a bracketed owner's content pairing first. Otherwise a brace before the closing mark can
@@ -370,6 +367,7 @@ export function holdsSpelling(c: Check, e: Node, a: Node, offset: number): boole
   return a.value.startsWith(spelled, offset)
 }
 
+/** Compares the expected text at the cursor with the parse; false where the lists cannot be compared further. */
 export function matchText(c: Check, e: TextNode, es: readonly Node[], as: readonly Node[], at: Cursor, owner: Node): boolean {
   const value = e.value
   const a = as[at.j]
