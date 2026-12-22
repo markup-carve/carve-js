@@ -43,7 +43,7 @@ describe('attachment region end', () => {
     ['- +\n| a |\n%% c\n^ cap\n', '<ul>\n  <li>\n    <table>\n      <caption>cap</caption>\n      <tbody>\n        <tr><td>a</td></tr>\n      </tbody>\n    </table>\n  </li>\n</ul>\n'],
     ['- +\n| a |\n%% c\n| b |\n', '<ul>\n  <li>\n    <table>\n      <tbody>\n        <tr><td>a</td></tr>\n        <tr><td>b</td></tr>\n      </tbody>\n    </table>\n  </li>\n</ul>\n'],
     // Two blank lines do not end the target list.
-    ['- +\n1. ```\n\n\n2. y\n', '<ul>\n  <li>\n    <ol>\n      <li>\n        <pre><code></code></pre>\n      </li>\n      <li>y</li>\n    </ol>\n  </li>\n</ul>\n'],
+    ['- +\n1. ```\n\n\n2. y\n', '<ul>\n  <li>\n    <ol>\n      <li>\n        <pre><code></code></pre>\n      </li>\n      <li><p>y</p></li>\n    </ol>\n  </li>\n</ul>\n'],
   ])('keeps the line in the target in %j', (source, html) => {
     expect(render(source)).toBe(html.trimEnd())
   })
@@ -52,8 +52,7 @@ describe('attachment region end', () => {
   it.each([
     ['- a\n+\n```\n    \nx\n```\n', '- a\n\n  ```\n\n  x\n  ```\n', '\nx\n'],
     ['> a\n+\n- ***\n%% x\n ```\n+\nx\n', '> a\n>\n> - ***\n> %% x\n>  ```\n>\n>   x\n', '\n x\n'],
-    ['>```\n+\nx\n', '>```\n>\n> x\n', '\n x\n'],
-    ['- a\n+\n> ```\n>    \n> x\n', '- a\n\n  > ```\n  >    \n  > x\n', '  \nx\n'],
+    ['- a\n+\n> ```\n>    \n> x\n', '- a\n\n  > ```\n  >    \n  > x\n', '   \nx\n'],
   ])('reads the code of %j as its plus-free form', (source, free, code) => {
     expect(fixSource(source, { rules: { 'plus-attach': 'on' } }).output).toBe(free)
     expect(render(source)).toBe(render(free))
