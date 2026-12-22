@@ -115,7 +115,7 @@ export interface Check {
   /** No construct of the parse that opens behind `stopNode` starts before this byte. */
   stopByte: number
   /** Prefix of the current inline list already counted for line resynchronization. */
-  breakPrefix: { nodes: readonly Node[], end: number, breaks: number, changes: number,
+  breakPrefix: { nodes: readonly Node[], end: number, breaks: number,
     escapes: number, forms: number, flags: number } | null
   /** C2-W-040: the content under comparison is a container title, whose markup quotes take a backslash. */
   inTitle: boolean
