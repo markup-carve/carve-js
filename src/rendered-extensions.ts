@@ -275,6 +275,13 @@ class RenderedExtension {
     }
   }
 
+  /** The nodes of `own` that the renderer returned themselves, with those inside them. */
+  private directlyReturned(own: readonly Node[], known: ReadonlySet<Node>, nameOf: (node: Node) => Node): Set<Node> {
+    const returned = this.handed.flatMap(({ nodes }) => nodes.filter((node) => known.has(nameOf(node))))
+    const names = new Set([...subtrees(returned, true)].map(nameOf))
+    return new Set(own.filter((node) => names.has(nameOf(node))))
+  }
+
   /** Adds to `copies` each returned node that is a copy of one the renderer read, with that node. */
   nameCopies(copies: Map<Node, Node>, made: Set<Node>, nameOf: (node: Node) => Node): void {
     if (this.named) return
@@ -286,7 +293,7 @@ class RenderedExtension {
     for (const nodes of lists) {
       const unknown = nodes.filter((node) => !known.has(nameOf(node)))
       if (unknown.length === 0) continue
-      originals ??= new Originals(this.read, own)
+      originals ??= new Originals(this.read, own, this.directlyReturned(own, known, nameOf))
       const found = originals.of(unknown)
       for (const [at, copied] of unknown.entries()) {
         const original = found[at]
@@ -309,9 +316,12 @@ class Originals {
   private readonly lists: Map<number, Node[]>[] = []
   private readonly parents = new Map<Node, Node>()
   private readonly used = new Set<Node>()
+  /** The nodes the renderer also returned themselves: a copy stands for one of them only where no other is left. */
+  private readonly returned: ReadonlySet<Node>
   private readonly contentOf = new Contents().of
 
-  constructor(read: Extension, own: readonly Node[]) {
+  constructor(read: Extension, own: readonly Node[], returned: ReadonlySet<Node>) {
+    this.returned = returned
     forEachSlot(read, (nodes) => { this.lists.push(byContent(nodes, this.contentOf)) })
     this.lists.push(byContent(own, this.contentOf))
     for (const node of own) forEachSlot(node, (nodes) => { for (const child of nodes) this.parents.set(standIn(child), node) })
@@ -339,11 +349,16 @@ class Originals {
   }
 
   private take(lists: readonly Map<number, Node[]>[], key: number): Node | undefined {
+    let returned: Node | undefined
     for (const list of lists) {
       const nodes = list.get(key) ?? []
-      for (let node = nodes.pop(); node !== undefined; node = nodes.pop()) if (!this.used.has(node)) return node
+      for (let node = nodes.pop(); node !== undefined; node = nodes.pop()) {
+        if (this.used.has(node)) continue
+        if (!this.returned.has(node)) return node
+        returned ??= node
+      }
     }
-    return undefined
+    return returned
   }
 }
 

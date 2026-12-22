@@ -442,6 +442,27 @@ it('counts a list that two slots of an extension share once', () => {
   ])
 })
 
+it('reports a node twice that stands twice in a list two slots share', () => {
+  const raw: Inline = { type: 'raw_inline', format: 'html', value: '<b>' }
+  const shared: Inline[] = [raw, { type: 'text', value: ' ' }, raw]
+  const document: DocumentNode = {
+    type: 'document', astVersion: '3.0', extensions: [{ name: 'x.y', version: '1', required: false, slots: [] }],
+    children: [{ type: 'paragraph', children: [{ type: 'inline_extension', name: 'x.y', version: '1', children: shared, fallback: shared }] }],
+  }
+  expect(renderWithDiagnostics(document, { profile: 'article' }).diagnostics.map(({ code }) => code)).toEqual([FALLBACK, DEGRADED, DEGRADED])
+})
+
+it('tells a copy from an equal node that the renderer returned itself', () => {
+  const inside = (block: Block | undefined): Inline[] => block?.type === 'paragraph' ? block.children : []
+  const source = '::: details\n`<b>`{=html}\n\n`<b>`{=html}\n:::\n'
+  const at = (block: number): string => `${DEGRADED} /children/0/slots/body/${block}/children/0`
+  const mixed = withRenderer((node, host) => {
+    const body = (node.slots?.['body'] ?? []) as Block[]
+    return fragment([host.inlines(inside(body[0])), host.inlines(structuredClone(inside(body[1])))])
+  })
+  expect(losses(source, mixed)).toEqual([at(0), at(1)])
+})
+
 it('keeps the losses of a nested fallback that a renderer returns beside a slot', () => {
   const mixed = withRenderer((node, host) => {
     const inner = node.slots?.['body']?.[0]
