@@ -4,7 +4,7 @@ import { escapeAttribute, type Render } from './html-attributes.ts'
 import {
   attr, finishBlock, isTextParagraph, isVisible, line, onlyComments, rawLine, tag, titleLines, writeBlocks,
 } from './html-block-core.ts'
-import { type DirectiveBody, DeferredOutput } from './html-placement.ts'
+import { type DirectiveBody, DeferredOutput, SegmentLosses } from './html-placement.ts'
 import { type NoteReference, reachedNotes, writtenNotes } from './note-references.ts'
 import { rendererOrigin } from './resolve-extension.ts'
 import { type Note } from './resolve.ts'
@@ -98,7 +98,7 @@ function writeNoteList(r: Render, notes: readonly Note[], level: number): void {
   writeDependentNotes(r, notes, level, bodies)
 }
 
-interface NotePart { start: number, end: number, backlinks: string }
+interface NotePart { start: number, end: number, backlinks: string, losses?: SegmentLosses }
 
 function writeDependentNotes(r: Render, notes: readonly Note[], level: number, bodies: ReturnedBodies): void {
   const start = r.out.length
@@ -110,11 +110,14 @@ function writeDependentNotes(r: Render, notes: readonly Note[], level: number, b
   for (const note of reachedNotes(notes, gone)) {
     if (notes[parts.size] !== note) {
       reordered = true
-      r.noteOutput ??= new DeferredOutput()
+      r.noteOutput ??= new DeferredOutput(r.losses)
     }
+    const lossStart = r.losses.entries.length
     const before = r.out.length
     writeNote(r, note, level, bodies.blocks(r, note))
-    parts.set(note.number, { start: before, end: r.out.length, backlinks: r.backlinks })
+    const part: NotePart = { start: before, end: r.out.length, backlinks: r.backlinks }
+    if (reordered) part.losses = new SegmentLosses(r.losses, lossStart)
+    parts.set(note.number, part)
     while (r.discardedNoteRefs && consumed < r.discardedNoteRefs.length) {
       const node = r.discardedNoteRefs[consumed++]
       if (node) gone.add(node)
@@ -133,7 +136,7 @@ function assembleNotes(r: Render, parts: ReadonlyMap<number, NotePart>, start: n
     const html = output.slice(part.start, part.end)
     const at = html.lastIndexOf(part.backlinks)
     const body = at < 0 ? html : html.slice(0, at) + backlinksHtml(r, note) + html.slice(at + part.backlinks.length)
-    r.out += r.noteOutput?.fill(body) ?? body
+    r.out += r.noteOutput?.fill(body, part.losses) ?? body
   }
   delete r.noteOutput
 }

@@ -2,6 +2,7 @@
 // Retain include ownership on both sides of that block for roundtrip templates.
 import type { DocumentNode, IncludeNode, Node } from './ast.ts'
 import type { RenderedDocument } from './html.ts'
+import { comparableCode } from './html-highlights.ts'
 import { indentHtml } from './render-diff-layout.ts'
 
 type Children = DocumentNode['children']
@@ -42,7 +43,11 @@ export function relativeNotes(section?: RenderedDocument['noteSection']): { note
   return { noteSection: indentHtml(section.html, -section.level), noteBody: indentHtml(section.body, -section.level) }
 }
 
-export function sameNoteHtml(before: string, after: string): boolean {
-  const line = / data-source-line="[0-9]+"/g
-  return before === after || before.replace(line, '') === after.replace(line, '')
+export function sameNoteHtml(before: string, after: string, sourceLines: boolean): boolean {
+  const view = (html: string): string => {
+    const code = comparableCode(html)
+    if (!sourceLines) return code
+    return code.replace(/<[A-Za-z][^>]*>/g, tag => tag.replace(/ data-source-line="[0-9]+"(?=\s*\/?>)/, ''))
+  }
+  return before === after || view(before) === view(after)
 }

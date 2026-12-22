@@ -1,83 +1,46 @@
-// Diff views can visit an authored fence in several passes. Each pass counts
-// emissions independently because a renderer can select the same block twice.
-import { type CodeBlockNode, forEachSlot, type Node } from './ast.ts'
-import type { Step } from './diff-align.ts'
+// Match code by the structure the writer receives, including renderer-produced
+// copies. Each emitted occurrence still has its own callback and default HTML.
+import { treeKey } from './ast-json.ts'
 import { CarveOptionError, type CodeBlockRenderer } from './options.ts'
-import { DeferredOutput } from './html-placement.ts'
 import { escapeText } from './html-attributes.ts'
+import { outputKey } from './html-placement.ts'
 
 type Code = Parameters<CodeBlockRenderer>[0]
-const authored = new WeakMap<Code, Node>()
-const passes = new WeakMap<CodeBlockRenderer, () => CodeBlockRenderer>()
 
-export function rememberFence(inner: Code, source: Node): void {
-  authored.set(inner, source)
+let marker: string | undefined
+
+export function comparableCode(html: string): string {
+  if (!marker || !html.includes(marker)) return html
+  return html.replace(new RegExp('(' + marker + '[0-9]+-[0-9]+)-[0-9]+/>', 'g'), '$1/>')
 }
 
-export function highlightPass(render: CodeBlockRenderer): CodeBlockRenderer {
-  return passes.get(render)?.() ?? render
-}
-
-function codeBlocks(root: Node): CodeBlockNode[] {
-  const pending = [root]
-  const blocks: CodeBlockNode[] = []
-  for (const node of pending) {
-    if (node.type === 'code_block') blocks.push(node)
-    forEachSlot(node, parts => { for (const part of parts) pending.push(part) })
-  }
-  return blocks
-}
-
-function alignedFences(steps: readonly Step<Node>[]): WeakMap<Code | Node, Node> {
-  const pairs = new WeakMap<Code | Node, Node>()
-  for (const { kind, old, next } of steps) {
-    if (kind !== 'same' || !old || !next) continue
-    const before = codeBlocks(old)
-    if (!before.length) continue
-    const after = codeBlocks(next)
-    for (const [at, block] of before.entries()) {
-      const other = after[at]
-      if (other) pairs.set(block, other)
-    }
-  }
-  return pairs
-}
-
-// A comparison pass must not call a stateful host. Assign a block slot to
-// each occurrence, then invoke callbacks only in the emitted diff's order.
+// Only the final diff invokes the host, in output order. Self-closing tags
+// keep the layout stack unchanged when a fragment moves to a new depth.
 export class DiffHighlights {
-  private readonly output = new DeferredOutput(true)
-  private readonly paired: WeakMap<Code | Node, Node>
+  private readonly prefix = (marker ??= '<carve-slot-' + outputKey() + '-') + outputKey() + '-'
+  private readonly keys = new Map<string, number>()
+  private readonly calls: (() => string)[] = []
   readonly live: CodeBlockRenderer
   readonly deleted: CodeBlockRenderer
 
-  constructor(render: CodeBlockRenderer, steps: readonly Step<Node>[], inert: (html: string) => string) {
-    this.paired = alignedFences(steps)
+  constructor(render: CodeBlockRenderer, inert: (html: string) => string) {
     this.live = this.channel(render)
     this.deleted = this.channel(render, inert)
   }
 
   private channel(render: CodeBlockRenderer, inert?: (html: string) => string): CodeBlockRenderer {
-    const slots = new WeakMap<Code | Node, string[]>()
-    const pass = (): CodeBlockRenderer => {
-      const visits = new WeakMap<Code | Node, number>()
-      return (node, html) => {
-        const origin = authored.get(node) ?? node
-        const key = this.paired.get(origin) ?? origin
-        const index = visits.get(key) ?? 0
-        visits.set(key, index + 1)
-        const values = slots.get(key) ?? []
-        if (!slots.has(key)) slots.set(key, values)
-        return values[index] ??= this.output.add(() => highlight(render, node, html, inert))
-      }
+    return (node, html) => {
+      const key = treeKey(node)
+      const id = this.keys.get(key) ?? this.keys.size
+      this.keys.set(key, id)
+      const index = this.calls.push(() => highlight(render, node, html, inert)) - 1
+      return this.prefix + id + '-' + index + '/>'
     }
-    const callback = pass()
-    passes.set(callback, pass)
-    return callback
   }
 
   fill(html: string): string {
-    return this.output.fill(html)
+    return html.replace(new RegExp(this.prefix + '[0-9]+-([0-9]+)/>', 'g'), (token: string, index: string) =>
+      this.calls[Number(index)]?.() ?? token)
   }
 }
 

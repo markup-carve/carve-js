@@ -8,7 +8,7 @@ import { type OutputNode } from './extensions/output.ts'
 import { type ExtensionRenderer } from './extensions/types.ts'
 import { align, type Matcher, type Step } from './diff-align.ts'
 import { DIFF_PUNCTUATION_RANGES } from './diff-punctuation.ts'
-import { DiffHighlights } from './html-highlights.ts'
+import { comparableCode, DiffHighlights } from './html-highlights.ts'
 import { notesDirective, placementBlocks, relativeNotes, sameNoteHtml } from './render-diff-notes.ts'
 import { readOptions, type RenderOptions } from './options.ts'
 import { indentHtml, inside, replaceItemText, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
@@ -85,7 +85,7 @@ function inert(html: string): string {
 }
 
 function sameRendered(before: string, after: string): boolean {
-  return inert(before) === inert(after)
+  return comparableCode(inert(before)) === comparableCode(inert(after))
 }
 
 function fragment(document: ResolvedTree, node: Node, _options: RenderOptions | undefined, deleted = false): string {
@@ -102,7 +102,7 @@ interface DiffView extends ResolvedTree {
 }
 
 function diffNotes(old: DiffView, next: DiffView): string {
-  if (sameNoteHtml(old.noteSection, next.noteSection)) return next.noteSection
+  if (sameNoteHtml(old.noteSection, next.noteSection, next.settings.sourceLines)) return next.noteSection
   return replacedBlock(inert(old.deletedNotes?.().noteSection ?? ''), next.noteSection)
 }
 
@@ -675,7 +675,7 @@ function placementBody(step: Step<Node>, oldHost: Node | undefined, oldDoc: Diff
   options: RenderOptions | undefined): string {
   const after = nextDoc.noteBody
   if (!oldHost || step.old !== oldHost) return blockMarker('new', after)
-  if (sameNoteHtml(oldDoc.noteBody, after)) return after
+  if (sameNoteHtml(oldDoc.noteBody, after, nextDoc.settings.sourceLines)) return after
   if (oldHost.type === 'directive' && step.next?.type === 'directive') {
     return blockSteps(oldHost.children, step.next.children, withoutSections(oldDoc), withoutSections(nextDoc), options)
   }
@@ -752,7 +752,7 @@ export function renderDiff(before: DocumentNode, after: DocumentNode, options?: 
   if (equal(oldResolved.document, next.document)) return render(after, options)
   let highlights: DiffHighlights | undefined
   if (options?.codeBlockRenderer) {
-    highlights = new DiffHighlights(options.codeBlockRenderer, align(oldResolved.document.children, next.document.children, NODES), inert)
+    highlights = new DiffHighlights(options.codeBlockRenderer, inert)
     options = { ...options, codeBlockRenderer: highlights.live }
     const settings = readOptions(options, 'renderDiff')
     oldResolved = { ...oldResolved, settings }

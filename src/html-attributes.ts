@@ -30,6 +30,7 @@ export type BlockWriter = ContentWriter<void>
 export interface Render {
   taskLabels: ReadonlyMap<ListItemNode, string> | undefined
   extensionIds: number
+  groupIds?: ReadonlyMap<string, number>
   /** The ids in use, each hyphen-led prefix of them, and the order of additions, so a failed renderer can undo its own. */
   usedIds: { ids: Set<string>, prefixes: Set<string>, log: [Set<string>, string][] }
   renderInlineExtension: (node: InlineExtensionNode) => ExtensionWriter

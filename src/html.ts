@@ -10,9 +10,8 @@ import { attr, expandedBlocks, expandedNode, headingHtml, headingId, idCarriers,
 import { contentBlocks, dispatchBlocks, writeBlock } from './html-blocks.ts'
 import { resumeContent } from './html-extension-output.ts'
 import { authoredIds, callRenderer } from './html-extensions.ts'
-import { highlightPass } from './html-highlights.ts'
 import { inlineHtml } from './html-inline.ts'
-import { DeferredOutput, DirectiveBody } from './html-placement.ts'
+import { DeferredOutput, DirectiveBody, SegmentLosses } from './html-placement.ts'
 import { liveNotes, releaseLabel, writeNotes } from './html-notes.ts'
 import { type Settings } from './options.ts'
 import { includeMessage } from './expand.ts'
@@ -175,38 +174,40 @@ function writePlacement(r: Render, node: DirectiveNode, level: number): void {
 // once, then fill the indentation and budgeted text in output order.
 function writeDependentBody(r: Render, node: DirectiveNode, level: number, body: DirectiveBody): void {
   let depth = level
-  const later = new DeferredOutput()
+  const start = r.losses.entries.length
+  const later = new DeferredOutput(r.losses)
   r.noteOutput = later
   body.indent = later.add(() => depth === level ? '' : '  ')
   r.directiveBody = body
   dispatchBlocks(r, node.children, level)
+  const titleStart = r.losses.entries.length
   if (node.title !== undefined) body.title = inlineHtml(r, node.title)
   delete r.directiveBody
   delete r.noteOutput
+  const titleLosses = new SegmentLosses(r.losses, titleStart)
+  const bodyLosses = new SegmentLosses(r.losses, start)
   const content = r.out
   if (!liveNotes(r).length) {
     releaseLabel(r, node)
     depth++
-    if (body.title) body.title = later.fill(body.title)
+    if (body.title !== undefined) body.title = later.fill(body.title, titleLosses)
   }
-  body.html = later.fill(content)
-  if (depth === level && body.title) body.title = later.fill(body.title)
+  body.html = later.fill(content, bodyLosses)
+  if (depth === level && body.title !== undefined) body.title = later.fill(body.title, titleLosses)
 }
 
 function finishPlacement(r: Render, fragments?: string[]): void {
   if (!r.notePlacement) return
   const { node, level, offset, positions, deferred, lossStart } = r.notePlacement
-  const entries = r.losses.entries.splice(lossStart)
-  const nodes = r.losses.nodes.splice(lossStart)
+  const losses = new SegmentLosses(r.losses, lossStart)
   delete r.notePlacement
   const document = r.out
   r.out = ''
   writePlacement(r, node, level)
-  append(r.losses.entries, entries)
-  append(r.losses.nodes, nodes)
+  if (!deferred) losses.emit()
   const output = r.out
   const suffix = document.slice(offset)
-  r.out = document.slice(0, offset) + output + (deferred?.fill(suffix) ?? suffix)
+  r.out = document.slice(0, offset) + output + (deferred?.fill(suffix, losses) ?? suffix)
   if (fragments && positions) for (const [owner, at] of positions) {
     const fragment = fragments[owner] ?? ''
     fragments[owner] = fragment.slice(0, at) + output + fragment.slice(at)
@@ -345,7 +346,6 @@ export function renderDocument(
   taskLabels?: ReadonlyMap<ListItemNode, string>, fragments?: string[], rootOwners?: readonly number[],
   derived: DerivedBudget = startDerivedBudget(document),
 ): RenderedDocument {
-  if (settings.codeBlockRenderer) settings = { ...settings, codeBlockRenderer: highlightPass(settings.codeBlockRenderer) }
   const rule = PROFILES.get(settings.profile)
   const linksAllowed = rule === undefined ||
     ((rule.allowedInline?.includes('link') ?? true) && !(rule.deniedInline?.includes('link') ?? false))

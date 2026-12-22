@@ -78,11 +78,7 @@ function rendererHost(r: Render, blockDepth: number, captioned: boolean): Extens
     inlines: (nodes) => ({ type: 'content', nodes, block: false }),
     plainText: (nodes) => plainText(nodes.filter(isInlineNode)),
     attributes: (node, options) => attributePairs(r, node, { ...options, origin: rendererOrigin(node) }),
-    nextId: (prefix, writtenSuffixes) => {
-      const later = r.notePlacement?.deferred ?? r.noteOutput
-      later?.reserveGroups()
-      return nextExtensionId(r, prefix, writtenSuffixes)
-    },
+    nextId: (prefix, writtenSuffixes) => nextExtensionId(r, prefix, writtenSuffixes),
     labels: r.settings.labels,
     profile: r.settings.profile,
     mode: r.settings.mode,
@@ -92,10 +88,14 @@ function rendererHost(r: Render, blockDepth: number, captioned: boolean): Extens
     captioned,
   }
   if (r.directiveBody) deferIndent(host, r.directiveBody.indent)
-  if (r.notePlacement || r.noteOutput) deferGroupIds(host, (prefix, suffixes) => {
-    const later = r.notePlacement ? r.notePlacement.deferred ??= new DeferredOutput() : r.noteOutput
-    if (!later) return host.nextId(prefix, suffixes)
-    return prefix + '-' + later.group(() => nextExtensionId(r, prefix, suffixes).slice(prefix.length + 1))
+  deferGroupIds(host, (prefix, suffixes) => {
+    // Count the request for public nextId immediately. The standard scheme's
+    // own ordinal is assigned only where the controls are written (C2-X-048).
+    r.extensionIds++
+    const later = r.notePlacement ? r.notePlacement.deferred ??= new DeferredOutput(r.losses) : r.noteOutput
+    const allocate = (): string => nextExtensionId(r, prefix, suffixes, true)
+    if (!later) return allocate()
+    return prefix + '-' + later.add(() => allocate().slice(prefix.length + 1))
   })
   return host
 }
@@ -115,12 +115,15 @@ function useId(used: Render['usedIds'], id: string): void {
 }
 
 /** C2-X-044: a generated id is neither an id in use nor the start of one followed by `-`. */
-function nextExtensionId(r: Render, prefix: string, writtenSuffixes?: readonly string[]): string {
+function nextExtensionId(r: Render, prefix: string, writtenSuffixes?: readonly string[], group = false): string {
+  let number = group ? r.groupIds?.get(prefix) ?? 0 : r.extensionIds
   let candidate = ''
-  do { candidate = `${prefix}-${++r.extensionIds}` }
+  do { candidate = `${prefix}-${++number}` }
   while (writtenSuffixes === undefined
     ? r.usedIds.ids.has(candidate) || r.usedIds.prefixes.has(candidate)
     : writtenSuffixes.some((suffix) => r.usedIds.ids.has(`${candidate}${suffix}`)))
+  if (group) r.groupIds = new Map(r.groupIds).set(prefix, number)
+  else r.extensionIds = number
   useId(r.usedIds, candidate)
   for (const suffix of writtenSuffixes ?? []) useId(r.usedIds, `${candidate}${suffix}`)
   return candidate
@@ -137,7 +140,7 @@ export function authoredIds(document: DocumentNode): Render['usedIds'] {
 
 /** The state of a render that a failed renderer call puts back (C2-X-050). */
 interface RenderCheckpoint {
-  groups: readonly [number, number] | undefined
+  groups: Render['groupIds']
   out: string
   count: number
   bidi: boolean
@@ -159,7 +162,7 @@ interface RenderCheckpoint {
 
 function checkpoint(r: Render): RenderCheckpoint {
   return { out: r.out, count: r.count, bidi: r.bidi, extensionIds: r.extensionIds, derived: { ...r.derived },
-    groups: (r.notePlacement?.deferred ?? r.noteOutput)?.checkpoint(),
+    groups: r.groupIds,
     discardedCount: r.discardedNoteRefs?.length ?? 0,
     noteCount: r.noteBodies?.length ?? 0, idCount: r.usedIds.log.length,
     lossCount: r.losses.entries.length, nodeCount: r.losses.nodes.length,
@@ -171,8 +174,8 @@ function restore(r: Render, before: RenderCheckpoint): void {
   r.out = before.out
   r.count = before.count
   r.bidi = before.bidi
-  const pending = r.notePlacement?.deferred ?? r.noteOutput
-  pending?.restore(before.groups)
+  if (before.groups) r.groupIds = before.groups
+  else delete r.groupIds
   r.extensionIds = before.extensionIds
   Object.assign(r.derived, before.derived)
   for (const [set, value] of r.usedIds.log.splice(before.idCount)) set.delete(value)

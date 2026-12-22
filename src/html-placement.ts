@@ -1,4 +1,5 @@
 // A placement directive can precede the last renderer that decides which notes survive.
+import type { Findings } from './diagnostics.ts'
 import type { DirectiveNode } from './ast.ts'
 
 // Keep indentation on generated lines, even when a nested buffer contributes
@@ -18,68 +19,67 @@ export interface NotePlacement {
   deferred?: DeferredOutput
 }
 
+// A segment may move before a sibling after the writer has already
+// collected its diagnostics. Keep node and entry positions together.
+export class SegmentLosses {
+  private readonly saved: Findings
+  private readonly target: Findings
+  private readonly start: number
+  private at = 0
+
+  constructor(target: Findings, start: number) {
+    this.target = target
+    this.start = start
+    this.saved = { entries: target.entries.splice(start), nodes: target.nodes.splice(start) }
+  }
+
+  emit(until = Infinity): void {
+    while (this.at < this.saved.entries.length && this.start + this.at < until) {
+      const entry = this.saved.entries[this.at]
+      if (entry) {
+        this.target.entries.push(entry)
+        this.target.nodes.push(this.saved.nodes[this.at] ?? null)
+      }
+      this.at++
+    }
+  }
+}
+
+export function outputKey(): string {
+  return '9' + (globalThis.crypto?.getRandomValues?.(new Uint32Array(4)) ??
+    Uint32Array.from({ length: 4 }, () => Math.random() * 2 ** 32)).join('')
+}
+
 // Keep deferred blocks and code calls private to the writer. Shared fragments
 // reuse each result, so the host sees each callback exactly once (C2-H-206).
 export class DeferredOutput {
-  private readonly prefix = '9' + (globalThis.crypto?.getRandomValues?.(new Uint32Array(4)) ??
-    Uint32Array.from({ length: 4 }, () => Math.random() * 2 ** 32)).join('')
-  private readonly calls: (() => string)[] = []
+  private readonly prefix = outputKey()
+  private readonly calls: { run: () => string, lossOffset: number }[] = []
   private readonly results = new Map<number, string>()
+  private readonly losses: Findings
 
-  private readonly groups: { allocate: () => string, value?: string }[] = []
-  private reserved = 0
-
-  private readonly block: boolean
-
-  constructor(block = false) {
-    this.block = block
-    if (block) this.prefix = '<carve-slot-' + this.prefix
+  constructor(losses: Findings) {
+    this.losses = losses
   }
 
-  group(allocate: () => string): string {
-    const group: { allocate: () => string, value?: string } = { allocate }
-    this.groups.push(group)
-    return this.add(() => group.value ??= allocate())
+  add(run: () => string): string {
+    const index = this.calls.push({ run, lossOffset: this.losses.entries.length }) - 1
+    return this.prefix + String(index).padStart(10, '0')
   }
 
-  // An immediate public ID must follow controls already encountered.
-  reserveGroups(): void {
-    while (this.reserved < this.groups.length) {
-      const group = this.groups[this.reserved++]
-      if (group) group.value ??= group.allocate()
-    }
-  }
-
-  checkpoint(): readonly [number, number] {
-    return [this.groups.length, this.reserved]
-  }
-
-  restore([count, reserved]: readonly [number, number] = [0, 0]): void {
-    this.groups.length = count
-    for (let at = reserved; at < this.reserved && at < count; at++) {
-      const group = this.groups[at]
-      if (group) delete group.value
-    }
-    this.reserved = reserved
-  }
-
-  add(call: () => string): string {
-    const index = this.calls.push(call) - 1
-    return this.prefix + String(index).padStart(10, '0') + (this.block ? '>' : '')
-  }
-
-  fill(html: string): string {
+  fill(html: string, losses?: SegmentLosses): string {
     const parts = html.split(this.prefix)
-    if (parts.length === 1) return html
     let out = parts.shift() ?? ''
     for (const part of parts) {
       const index = Number(part.slice(0, 10))
       const call = this.calls[index]
       if (!call) { out += this.prefix + part; continue }
-      const value = this.results.get(index) ?? call()
+      losses?.emit(call.lossOffset)
+      const value = this.results.get(index) ?? call.run()
       this.results.set(index, value)
-      out += value + part.slice(this.block ? 11 : 10)
+      out += value + part.slice(10)
     }
+    losses?.emit()
     return out
   }
 }
