@@ -1,6 +1,7 @@
 // C2-I-077: a line comment that starts inside a reference label. The rule asks whether the brackets before the comment
 // leave a label open, reading the atoms and complete references of the parsed line first.
 import { type Node } from '../src/ast.ts'
+import { emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 import { escaped } from '../src/pair-marks.ts'
 import { type LintContext } from './types.ts'
 
@@ -51,7 +52,7 @@ export function commentInLabel(node: Node, path: string, context: LintContext): 
   // Only a comment that takes the label's closer leaves the label unclosed; `[ %%` had none to take.
   if (nextClose(context.source.slice(start, end), 0) < 0) return
   const from = Math.max(context.lines[node.pos.startLine - 1]?.start ?? 0, scan.contentStart)
-  if (leavesLabelOpen(masked(context.source, from, start, closed))) context.report('comment-in-reference-label', start, end, path)
+  if (leavesLabelOpen(context.source.slice(from, start), masked(context.source, from, start, closed))) context.report('comment-in-reference-label', start, end, path)
 }
 
 /** C2-I-072: a shortcut reference is a bracket pair that a label behind it would take. */
@@ -83,29 +84,34 @@ function markBefore(text: string, at: number): string {
   return at > 0 && !escaped(text, at - 1) ? text[at - 1] ?? '' : ''
 }
 
-type BracketKind = 'label' | 'note' | 'pair' | 'text'
+type BracketKind = 'label' | 'note' | 'extension' | 'pair' | 'text'
 
-/** The bracket stack of a line: each open bracket with whether it opens an inline footnote. */
+// C2-I-094: the name of an inline extension, whose bracket holds content and no label.
+const EXTENSION_NAME = /(?:^|[^\p{L}\p{N}_:])(?:\\:)?:(?:[A-Za-z]|[A-Za-z_][\w-]*[A-Za-z0-9])$/u
+const LONGEST_NAME = 256
+
+/** The bracket stack of a line. */
 class OpenBrackets {
-  private readonly open: boolean[] = []
+  private readonly open: BracketKind[] = []
   private notes = 0
   /** The last `]` that closed an ordinary pair. */
   private pairEnd = -1
 
   close(at: number): void {
-    const note = this.open.pop()
-    if (note === true) this.notes--
-    if (note === false) this.pairEnd = at
+    const kind = this.open.pop()
+    if (kind === 'note') this.notes--
+    if (kind === 'pair') this.pairEnd = at
   }
 
   push(kind: BracketKind): void {
     if (kind === 'text') return
-    this.open.push(kind === 'note')
+    this.open.push(kind)
     if (kind === 'note') this.notes++
   }
 
   /** What the `[` at `at` opens where no `]` cuts a label short. */
   kind(text: string, at: number): BracketKind {
+    if (/[A-Za-z0-9]/.test(text[at - 1] ?? '') && EXTENSION_NAME.test(text.slice(Math.max(0, at - LONGEST_NAME), at))) return 'extension'
     const before = markBefore(text, at)
     const next = text[at + 1]
     if (this.notes === 0) {
@@ -118,22 +124,31 @@ class OpenBrackets {
   }
 }
 
-/** Whether `text` ends inside the label of a full reference or of a footnote reference. */
-function leavesLabelOpen(text: string): boolean {
-  const lastClose = text.lastIndexOf(']')
+/** Whether the line `source` ends inside the label of a full reference or of a footnote reference. */
+function leavesLabelOpen(source: string, text: string): boolean {
+  const lastClose = lastCloseIn(source)
   const brackets = new OpenBrackets()
+  const memo = emptyMemo()
   for (let at = 0; at < text.length; at++) {
     const mark = text[at]
     if (mark === '\\') at++
+    else if (mark === '{') at = Math.max(at, readAttributeBlock(text, at, text.length, memo, null) - 1)
     else if (mark === ']') brackets.close(at)
     else if (mark === '[') {
       const kind = brackets.kind(text, at)
-      // C2-I-076: a label runs to the next `]` and holds every bracket before it.
-      if (kind === 'label' && (lastClose < at || nextClose(text, at) < 0)) return true
-      brackets.push(kind)
+      // C2-I-076: a label is taken whole up to the next `]` of the source, before any atom in it is read.
+      if (kind === 'label' && lastClose < at) return true
+      brackets.push(kind === 'label' ? 'pair' : kind)
     }
   }
   return false
+}
+
+/** The last `]` that no backslash escapes, or -1. */
+function lastCloseIn(source: string): number {
+  let at = source.lastIndexOf(']')
+  while (at >= 0 && escaped(source, at)) at = at === 0 ? -1 : source.lastIndexOf(']', at - 1)
+  return at
 }
 
 /** C2-I-087: `[^]` has no label, so its `[` is text. */
