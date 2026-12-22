@@ -2,7 +2,7 @@
 import { dropEscapes } from './write-repair-group.ts'
 import { nodeAt, type LayoutEntry } from './write.ts'
 import { refuseLeafLines } from './write-group-shape.ts'
-import { childNodes, pointerToken, titleOf, type DocumentNode, type Node, type TextNode } from './ast.ts'
+import { childNodes, pointerToken, titleOf, type DocumentNode, type Node, type TableNode, type TableRowNode, type TextNode } from './ast.ts'
 import { contentOrder } from './write-table.ts'
 import type { Check } from './write-check.ts'
 import type { Wrap } from './layout.ts'
@@ -199,4 +199,107 @@ export function applyChanges(w: Writer, check: Check): boolean {
   return false
 }
 
-// C2-W-016: the inline leaves whose later lines are lines of the leaf.
+/** C2-L-035: only the supplied sidecar can identify a moved table and its row layout.
+ * Index its records on demand, leaving omitted tables and explicit wrap choices alone. */
+export class SourceTableRows {
+  private readonly entries: readonly LayoutEntry[]
+  private index?: Map<number, LayoutEntry[]>
+
+  constructor(entries: readonly LayoutEntry[]) {
+    this.entries = entries
+  }
+
+  /** Looking up a label must not install row records in a different group. Only the cell
+   * borrowing its own source can request the corresponding layout, once per table. */
+  match(facts: ReadonlyMap<Node, WriterFacts>, tables: ReadonlyMap<number, TableNode>, origin: number,
+    original: () => DocumentNode) {
+    const byLeaf = new Map<Node, TableNode>()
+    const pending = new Map<TableNode, LayoutEntry[]>()
+    for (const [start, table] of tables) {
+      if (hasCurrentLayout(facts, table, start + origin)) continue
+      this.index ??= this.byStart(original())
+      const rows = this.index.get(start + origin)
+      if (!rows) continue
+      pending.set(table, rows)
+      for (const leaf of tableLeaves(table)) byLeaf.set(leaf, table)
+    }
+    return (w: Writer, parsed: DocumentNode, leaf: Node) => {
+      const table = byLeaf.get(leaf)
+      if (!table || !w.facts) return
+      const rows = pending.get(table)
+      if (!rows) return
+      pending.delete(table)
+      installRows(w, w.facts, parsed, table, rows)
+    }
+  }
+
+  private byStart(original: DocumentNode): Map<number, LayoutEntry[]> {
+    const index = new Map<number, LayoutEntry[]>()
+    let prefix = ''
+    let rows: LayoutEntry[] | undefined
+    for (const entry of this.entries) {
+      if (entry.sourceFormat !== undefined && entry.startOffset !== undefined) {
+        prefix = entry.path
+        // The source tree still has a moved table at its old path. An orphan never identified it.
+        const table = nodeAt(original, prefix)
+        if (table?.type !== 'table' || table.pos?.startOffset !== entry.startOffset) {
+          rows = undefined
+          continue
+        }
+        rows = []
+        index.set(entry.startOffset, rows)
+      } else if (rows && (entry.continuationLines || entry.wraps) && entry.path.startsWith(prefix + '/')) {
+        const row = { ...entry, path: '/children/0' + entry.path.slice(prefix.length) }
+        if (row.wraps) row.wraps = row.wraps.map(wrap => ({ ...wrap, path: '/children/0' + wrap.path.slice(prefix.length) }))
+        rows.push(row)
+      }
+    }
+    return index
+  }
+}
+
+/** C2-L-058: an omitted table entry does not invalidate its applicable row and cell facts. */
+function hasCurrentLayout(facts: ReadonlyMap<Node, WriterFacts>, table: TableNode, start: number): boolean {
+  const entry = facts.get(table)
+  if (entry) return entry.startOffset === start
+  for (const group of table.children) {
+    for (const row of childNodes(group)) {
+      if (row.type !== 'table_row') continue
+      if ((facts.get(row)?.startOffset ?? -1) >= start ||
+        row.children.some(cell => (facts.get(cell)?.startOffset ?? -1) >= start)) return true
+    }
+  }
+  return false
+}
+
+function* tableLeaves(table: TableNode): Generator<Node> {
+  for (const group of table.children) {
+    for (const row of childNodes(group)) {
+      if (row.type === 'table_row') for (const cell of row.children) yield* cell.children
+    }
+  }
+}
+
+function installRows(w: Writer, facts: Map<Node, WriterFacts>, parsed: DocumentNode, table: TableNode,
+  rows: readonly LayoutEntry[]): void {
+  for (const group of table.children) {
+    if (group.type === 'comment') continue
+    for (const row of group.children) {
+      if (row.type === 'table_row') clearRow(w, facts, row)
+    }
+  }
+  readLayout(w, facts, { ...parsed, children: [table] }, rows)
+}
+
+function clearRow(w: Writer, facts: Map<Node, WriterFacts>, row: TableRowNode): void {
+  facts.delete(row)
+  for (const cell of row.children) {
+    facts.delete(cell)
+    const paragraph = cell.children[0]
+    if (!paragraph) continue
+    for (const node of childNodes(paragraph)) {
+      w.wrapStarts?.delete(node)
+      if (node.type === 'text') w.wrapPoints?.delete(node)
+    }
+  }
+}

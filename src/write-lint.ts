@@ -1,8 +1,10 @@
 // C2-W-146 tests the spelling of a group on the same masked source lines as lint.
 import { escaped, pairedMarks, type ScheduledMark } from './pair-marks.ts'
+import type { LayoutTrace } from './ast-inline.ts'
 import { sourceLines } from './lint-source.ts'
 import {
-  childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, SOURCE_ORDER, writtenCaption, type DocumentNode, type Node, type TextNode,
+  childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, SOURCE_ORDER, writtenCaption, type DocumentNode, type Node,
+  type TextNode,
 } from './ast.ts'
 import { BarePairRounds } from './write-bare-pair-rounds.ts'
 import { IN_CELL } from './write-inline-flags.ts'
@@ -106,6 +108,10 @@ export function addMissingCaretEscapes(w: Pick<Writer, 'escapes'>, group: readon
 class ExtensionSources {
   readonly opaque = new Map<Node, ReturnType<typeof matchingFence>>()
 
+  scan(source: string, group: readonly Node[], tree: DocumentNode): void {
+    if (source.includes(':') || source.includes('```')) this.visit(group, tree.children)
+  }
+
   visit(group: readonly Node[], read: readonly Node[]): void {
     let index = 0
     for (const node of group) {
@@ -156,7 +162,7 @@ function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque'], 
     const parentCell = cell
     if (node.type === 'table_cell') cell = true
     if (node.type === 'text') collectText(node)
-    else if (opaque.has(node)) {
+    else if (node.type === 'include' || opaque.has(node)) {
       opaque.get(node)?.title?.forEach(collect)
       const caption = writtenCaption(node)
       if (caption) collect(caption)
@@ -182,9 +188,9 @@ function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque'], 
 
 /** Every possible first mark in text, in slot order, even when readback coalesces adjacent nodes. */
 function* textMarks(nodes: readonly Node[], opaque: ExtensionSources['opaque'],
-  titles?: Writer['plainTitles']): Generator<[TextNode, number]> {
+  titles?: Writer['plainTitles'], marks = REPORTABLE_MARKS): Generator<[TextNode, number]> {
   for (const node of textLeaves(nodes, opaque, titles)) {
-    for (const match of node.value.matchAll(REPORTABLE_MARKS)) yield [node, match.index]
+    for (const match of node.value.matchAll(marks)) yield [node, match.index]
   }
 }
 
@@ -210,30 +216,102 @@ export function collapsedReferenceTexts(group: readonly Node[]): Set<TextNode> {
 const PROTECTED = -1
 const FRAGMENT = -2
 
+/** CC-8324 preserves ordinary pair requests in continued fragments. */
+function* fragmentMarks(text: TextNode, marks: RegExp, label: boolean, positions?: readonly number[]): Generator<number> {
+  const cursor = { at: 0, brace: false, quote: 0 }
+  let index = 0
+  for (const mark of text.value.matchAll(marks)) {
+    const at = positions?.[index++]
+    yield label || inQuotedBrace(text.value, mark.index, cursor) ? PROTECTED : at ?? FRAGMENT
+  }
+}
+
 /** Backslashes alter the positions of these marks without changing their order. */
-function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, opaque: ExtensionSources['opaque']): Generator<number> {
+function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, opaque: ExtensionSources['opaque'],
+  marks = REPORTABLE_MARKS, joined?: ReadonlyMap<Node, number[]>): Generator<number> {
   const labels = source.includes('[') ? collapsedReferenceTexts(tree.children) : undefined
   for (const text of textLeaves(tree.children, opaque)) {
     // A continuation row has no contiguous source span. Consume its marks on both
     // sides without assigning an offset belonging to the next positioned cell.
     if (text.pos === undefined || labels?.has(text)) {
-      const cursor = { at: 0, brace: false, quote: 0 }
-      for (const mark of text.value.matchAll(REPORTABLE_MARKS)) {
-        // CC-8324 preserves ordinary pair requests in continued fragments.
-        const protectedText = labels?.has(text) || inQuotedBrace(text.value, mark.index, cursor)
-        yield protectedText ? PROTECTED : FRAGMENT
-      }
+      yield* fragmentMarks(text, marks, labels?.has(text) === true, joined?.get(text))
       continue
     }
     const from = chars[text.pos.startOffset]
     const end = chars[text.pos.endOffset]
     if (from === undefined || end === undefined) continue
-    for (const match of source.slice(from, end).matchAll(REPORTABLE_MARKS)) yield from + match.index
+    for (const match of source.slice(from, end).matchAll(marks)) yield from + match.index
   }
 }
 
-// Independent bare pairs can consume the same closer in successive rounds.
-// Tilde pairs can cross adjacent leaves. Their width belongs to the written run.
+interface CellFragment {
+  start: number
+  end: number
+  previous: CellFragment | undefined
+}
+
+/** A join removes the text position. The trace retains each fragment start and the offset just
+ * past its joining space. A preceding text piece ends its fragment, a following one starts it. */
+class JoinedMarks {
+  readonly positions = new Map<Node, number[]>()
+  private readonly source: string
+
+  private readonly marks: RegExp
+
+  constructor(source: string, trace: LayoutTrace, marks: RegExp) {
+    this.marks = marks
+    this.source = source
+    for (const [node, block] of trace.blocks) {
+      const spans = block.spans
+      if (node.type !== 'table_cell' || !spans || spans.length <= 2) continue
+      const starts = this.fragmentStarts(spans)
+      const paragraph = node.children[0]
+      if (paragraph?.type !== 'cell_paragraph') continue
+      for (const child of paragraph.children) {
+        const breaks = trace.breaks.get(child)
+        if (child.type === 'text' && breaks) this.collect(child, breaks, starts)
+      }
+    }
+  }
+
+  private fragmentStarts(spans: readonly number[]): Map<number, CellFragment> {
+    const starts = new Map<number, CellFragment>()
+    let previous: CellFragment | undefined
+    for (let at = 0; at < spans.length; at += 2) {
+      const start = spans[at]
+      const end = spans[at + 1]
+      if (start === undefined || end === undefined || start === end) continue
+      previous = { start, end, previous }
+      starts.set(start, previous)
+    }
+    return starts
+  }
+
+  private collect(text: TextNode, breaks: readonly number[], starts: ReadonlyMap<number, CellFragment>): void {
+    const positions: number[] = []
+    for (let i = 0; i < breaks.length; i += 2) {
+      const offset = breaks[i]
+      const from = breaks[i + 1]
+      if (offset === undefined || from === undefined) return
+      const fragment = starts.get(from)
+      if (!fragment) return
+      if (i === 0 && fragment.previous) {
+        this.piece(positions, text.value.slice(0, offset - 1), fragment.previous, true)
+      }
+      const next = breaks[i + 2]
+      this.piece(positions, text.value.slice(offset, next === undefined ? undefined : next - 1), fragment, false)
+    }
+    this.positions.set(text, positions)
+  }
+
+  private piece(positions: number[], value: string, { start, end }: CellFragment, suffix: boolean): void {
+    const count = value.match(this.marks)?.length ?? 0
+    if (count === 0) return
+    const matches = [...this.source.slice(start, end).matchAll(this.marks)]
+    for (const mark of suffix ? matches.slice(-count) : matches.slice(0, count)) positions.push(start + mark.index)
+  }
+}
+
 function scheduledPairs(asked: Asked, source: string): Set<ScheduledMark> | null {
   const pairs = new Set<ScheduledMark>()
   if (source.includes('=<')) pairs.add('=')
@@ -248,6 +326,8 @@ function scheduledPairs(asked: Asked, source: string): Set<ScheduledMark> | null
   return pairs
 }
 
+type PairWriter = Pick<Writer, 'escapes' | 'wrapPoints'>
+
 class TextRequests {
   depth = 1
   dependent: Asked | null = null
@@ -260,7 +340,7 @@ class TextRequests {
 
   // C2-B-223: a continuation has no contiguous text position. The
   // writer's line breaks still delimit independently scanned fragments.
-  wrappedPairs(w: Writer, group: readonly Node[], limit: number, unpositioned: ReadonlySet<TextNode>): void {
+  wrappedPairs(w: PairWriter, group: readonly Node[], limit: number, unpositioned: ReadonlySet<TextNode>): void {
     if (!w.wrapPoints || !unpositioned.size) return
     const visit = (nodes: readonly Node[]): void => {
       const leaves: TextNode[] = []
@@ -290,7 +370,7 @@ class TextRequests {
     }
   }
 
-  private wrappedRun(w: Writer, leaves: readonly TextNode[], limit: number, left: string, right: string): void {
+  private wrappedRun(w: PairWriter, leaves: readonly TextNode[], limit: number, left: string, right: string): void {
     // Leaf boundaries do not split a pair. Only a recorded line break does.
     const writer = { escapes: w.escapes, wrapPoints: w.wrapPoints, escapeTrace: null }
     const spelling = leaves.map(leaf => textNode(writer, leaf, IN_CELL)).join('')
@@ -477,14 +557,26 @@ function* lintMarks(w: Writer, source: string, written: readonly number[], group
   }
 }
 
+interface TextLint {
+  limit: number
+  /** Whether the group lost something, so the marks match the tree its source reads back to. */
+  settled: boolean
+  trace?: LayoutTrace | null | undefined
+}
+
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
 export function askForText(w: Writer, source: string, tree: DocumentNode, group: readonly Node[], asked: Asked,
-  limit: number, settled: boolean) {
+  { limit, settled, trace }: TextLint) {
   const { chars, lines } = sourceLines(source)
   const extensions = new ExtensionSources()
-  if (source.includes(':') || source.includes('```')) extensions.visit(group, tree.children)
-  const written = [...writtenMarks(tree, source, chars, extensions.opaque)]
-  const requests = fragmentRequests(w, group, written, extensions.opaque, asked, settled, limit)
+  extensions.scan(source, group, tree)
+  let written = [...writtenMarks(tree, source, chars, extensions.opaque)]
+  const requests = fragmentRequests(w, group, written, extensions.opaque, asked, { limit, settled })
+  // Pair matching uses fragment boundaries above. Text rules need physical offsets on each restored line.
+  if (trace) {
+    const joined = new JoinedMarks(source, trace, REPORTABLE_MARKS)
+    written = [...writtenMarks(tree, source, chars, extensions.opaque, REPORTABLE_MARKS, joined.positions)]
+  }
   const findings = new WriterFindings(source, lines, chars, new Set(written))
   const { starts, batch, runs } = findings.collect(tree, scheduledPairs(asked, source), settled)
   if (batch) requests.includeLaterRounds()
@@ -502,7 +594,7 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
 }
 
 function fragmentRequests(w: Writer, group: readonly Node[], written: readonly number[], opaque: ExtensionSources['opaque'],
-  asked: Asked, settled: boolean, limit: number): TextRequests {
+  asked: Asked, { limit, settled }: TextLint): TextRequests {
   const requests = new TextRequests(asked)
   const fragments = settled && written.includes(FRAGMENT)
   if (!fragments && !w.wrapPoints?.size && !(asked.size > 0 && written.includes(PROTECTED))) return requests

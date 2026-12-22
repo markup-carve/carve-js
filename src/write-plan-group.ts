@@ -1,10 +1,15 @@
 // Plan groups, pairing, references, and ordered repair attempts.
 import {
   ATTRIBUTE_QUOTE_TEXT, BRACKET_OPEN, CLOSE_BRACE, DOUBLE_DASH_RUN, DOUBLE_QUOTE, EDITORIAL_MARK, EDITORIAL_OPEN, EMPTY_LABEL_END,
-  ESCAPED_DASH, ESCAPE_MARK, MARK, OPEN_BRACE, QUOTE_CODE, isBareMark,
+  ESCAPED_DASH, ESCAPE_MARK, MARK, OPEN_BRACE, isBareMark,
 } from './write-tables.ts'
-import { captionOf, childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
-import { normalizeAuthoredContent } from './write-authored-content.ts'
+import {
+  captionOf, childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, type Node, type ParagraphNode,
+  type TextNode, writtenCaption, writtenInlines,
+} from './ast.ts'
+import { authoredContent, authoredGroupSource, authoredSlot, isAuthoredBlock, MISSING_POSITION } from './write-authored-content.ts'
+import { RecoveryLimit } from './write-readback.ts'
+import { cellSpelling } from './write-table.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { exhausted } from './write-check.ts'
 import { caretLineEscapes } from './write-carets.ts'
@@ -14,19 +19,15 @@ import { leavesKindBare } from './write-kinds.ts'
 import { addAsked } from './write-layout-sidecar.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
 import {
-  addPlanned,
-  noteReason,
-  planReason,
-  planWrite,
-  readsBack,
-  restoreEscapes,
-  settledPlan,
+  acceptReadback, addPlanned, alignRecoveredTables, authoredGroupReadsBack, finishRecoveredRows, noteReason, planReason,
+  plannedCrLoss, sourceSlots, planWrite, readsBack, readsBackLazily, repairableNodes,
+  type RepairTarget, restoreEscapes, retryRecordedRows, settledPlan,
 } from './write-plan-readback.ts'
 import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
 import { bracedNameEscapes, inHyphenRun } from './write-prune-scan.ts'
-import { deferredKindRescue, dropKindRescue, repairGroupStageB } from './write-repair-stageb.ts'
-import { groupNodes, resetLines } from './write-repair-state.ts'
+import { deferredKindRescue, dropKindRescue, finishSettledLint, repairGroupStageB } from './write-repair-stageb.ts'
+import { groupNodes, refuseRepair, repairBudget, resetLines } from './write-repair-state.ts'
 import {
   lose, type LossMark, markLosses, recordedRaw, type ReadbackWriter, type RepairChoices, type RepairWriter,
   rollBackLosses, type Writer,
@@ -35,13 +36,7 @@ import {
 type GroupChoices = RepairChoices & Pick<Writer, 'prunedFrom' | 'bracedAnyway' | 'reportedBraceKinds' | 'reportedStarEscapes'>
 type EarlyWriter = GroupChoices & RepairWriter & Pick<Writer, 'blankFirst' | 'parsed' | 'lines' | 'probes'>
 import {
-  beyondSourceDepth,
-  MAX_PAIR_ROUNDS,
-  repairGroup,
-  restoreGroup,
-  saveGroup,
-  finishWriterLint,
-  writeOrdinaryGroup,
+  beyondSourceDepth, finishWriterLint, MAX_PAIR_ROUNDS, repairGroup, restoreGroup, saveGroup, writeOrdinaryGroup,
   writeSimpleSpanForest,
 } from './write-repair-group.ts'
 import type { WriterRun } from './write.ts'
@@ -271,11 +266,11 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
   const group = document.children.slice(from, groupEnd(w, document.children, from))
   const mark = markLosses(w)
   const references = verbatimReferences(w, group)
+  const planned = run.stats.planned
   let end: number
   if (references.length === 0) end = writeGroupEscapes(w, run, document, from, first, group)
   else {
     w.verbatimRefs = false
-    const planned = run.stats.planned
     try {
       end = writeGroupEscapes(w, run, document, from, first, group)
     } finally {
@@ -284,32 +279,40 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
     takeVerbatimReferences(w, run, document.children.slice(from, end), first && !w.blankFirst, references,
       run.stats.planned > planned)
   }
-  if (w.losses.entries.length > mark.entries && (w.facts !== null || w.authored !== null)) {
-    const settled = document.children.slice(from, end)
-    settleLosses(w, settled, first && !w.blankFirst, mark, references.length > 0)
-    if (w.losses.entries.length > mark.entries && deferredKindRescue(w, settled, first)) rollBackLosses(w, mark)
+  if (w.losses.entries.length > mark.entries && !plannedCrLoss(w, mark, run.stats.planned > planned)) {
+    settleGroup(w, document.children.slice(from, end), first, mark, references.length > 0, end)
   }
   dropKindRescue(w)
   if (w.losses.entries.length > mark.entries) {
-    const settled = document.children.slice(from, end)
-    restoreAttributeQuote(w, settled, first && !w.blankFirst, mark)
-    if (w.losses.entries.length > mark.entries) finishSettledLint(w, settled, first && !w.blankFirst, end, mark)
+    finishSettledLint(w, document.children.slice(from, end), first && !w.blankFirst, end, mark)
   }
   return end
 }
 
-// Compare lint rounds against the representable tree and charge those reparses to the document budget.
-function finishSettledLint(w: Writer, group: readonly Node[], first: boolean, end: number, mark: LossMark): void {
-  const losses = w.losses.entries.slice(mark.entries)
-  if (losses.some(entry => entry.code === 'writer-refused')) return
-  // C2-W-040: quoting an opaque code value leaves its siblings in the original title.
-  if (losses.every((entry, index) => entry.code === 'field-unspellable' && w.losses.steps?.get(entry) === '/value' &&
-    w.losses.nodes[mark.entries + index]?.type === 'code')) return
+/** C2-W-133: charge every post-repair parse once, including a deferred kind rescue. */
+function settleGroup(w: Writer, group: DocumentNode['children'], first: boolean, mark: LossMark, references: boolean, end: number): void {
+  const size = w.lines.reduce((total, line) => total + line.length + 1, 0)
+  const budget = repairBudget(w, size)
+  const host = group[0]
+  if (!host || w.losses.entries.slice(mark.entries).some(entry => entry.code === 'writer-refused')) return
   const start = w.work.chars
+  const lines = w.lines
+  w.work.recoveryLimit = start + budget - w.work.spent
   try {
-    finishWriterLint(w, group, first, end, start)
+    if (w.facts !== null || w.authored !== null) {
+      const verified = settleLosses(w, group, first && !w.blankFirst, mark, references, end)
+      if (!verified && !exhausted(w) && deferredKindRescue(w, group, first)) acceptReadback(w, group, mark)
+    }
+    if (!exhausted(w) && w.losses.entries.length > mark.entries) {
+      restoreAttributeQuote(w, group, first && !w.blankFirst, mark)
+    }
+  } catch (error) {
+    if (!(error instanceof RecoveryLimit)) throw error
+    w.lines = lines
+    refuseRepair(w, host)
   } finally {
     w.work.spent += w.work.chars - start
+    delete w.work.recoveryLimit
   }
 }
 
@@ -339,7 +342,7 @@ function restoreAttributeQuote(w: Writer, group: readonly Node[], first: boolean
   const lines = w.lines
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
-  if (readsBack(w, group, first)) rollBackLosses(w, mark)
+  if (readsBack(w, group, first)) acceptReadback(w, group, mark)
   else {
     restoreEscapes(w, replaced)
     w.lines = lines
@@ -358,70 +361,107 @@ function attributeQuoteText(children: ParagraphNode['children'], at: number): Te
  * reference text where it then reads back, and otherwise with the authored source of its affected leaf blocks, the
  * first in document order with which it reads back. The rounds do not run again.
  */
-function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: LossMark, references: boolean): void {
+function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean, mark: LossMark,
+  references: boolean, end: number): boolean {
   const lines = w.lines
   if (references) {
     w.treeReferences.clear()
     resetLines(w)
     writeBlocks(w, group, '', 0, false)
     if (readsBack(w, group, first)) {
-      rollBackLosses(w, mark)
-      return
+      acceptReadback(w, group, mark)
+      return true
     }
     w.lines = lines
   }
-  const leaves = affectedLeaves(group, new Set(w.losses.nodes.slice(mark.entries)))
-  if (leaves.length === 0) return
+  const lost = repairableNodes(w, group, first, mark)
+  if (lost === null) return true
+  const leaves = affectedLeaves(group, lost)
+  // Missing inline positions still allow a verified group trial. A known terminal CR has no spelling (C2-W-016).
+  if (!leaves.some((leaf) => isAuthoredBlock(leaf) || authoredContent(w.authored, leaf) !== null)) return false
+  // C2-W-088, CC-3478 to CC-3482: only a leaf block takes precedence over a successful kind rescue.
+  if (!leaves.some(isAuthoredBlock) && deferredKindRescue(w, group, first)) {
+    acceptReadback(w, group, mark)
+    return true
+  }
   // The other blocks keep the spelling of the procedure, whose references are written from the tree.
   for (const node of verbatimReferences(w, group)) w.treeReferences.add(node)
+  const { facts, wrapPoints, wrapStarts, escapes } = w
   try {
     // First the blocks that did not read back; only where no state of those reads back, the other leaf blocks.
+    w.trialSpellings = new Map()
     const failing = new Set(leaves)
-    const rest = affectedLeaves(group, null).filter((leaf) => !failing.has(leaf))
-    const tested = { last: null as readonly string[] | null }
-    if (authoredReadsBack(w, group, first, leaves, tested) || authoredReadsBack(w, group, first, rest, tested) ||
-      authoredGroupReadsBack(w, group, first)) {
-      rollBackLosses(w, mark)
-      return
+    // Already verified inline slots outside the leaf blocks of C2-W-088 keep their canonical spelling.
+    const rest = affectedLeaves(group, null).filter((leaf) => isAuthoredBlock(leaf) && !failing.has(leaf))
+    const tested = authoredTrials(w, group, first)
+    if (authoredReadsBack(w, group, first, leaves, tested, true) || retryRecordedRows(w, group, first) ||
+      readsBackLazily(w, group, first) ||
+      authoredReadsBack(w, group, first, rest, tested, false)) {
+      restoreRecoveredReferences(w, group, first)
+      const lint = () => finishWriterLint(w, group, first, end)
+      finishRecoveredRows(w, group, first, facts === null ? escapes : null, lint)
+      acceptReadback(w, group, mark)
+      return true
+    }
+    if (authoredGroupReadsBack(w, group, first)) {
+      alignRecoveredTables(w, group, first)
+      acceptReadback(w, group, mark)
+      return true
     }
     w.lines = lines
+    return false
   } finally {
+    if (facts === null) {
+      w.facts = facts
+      w.wrapPoints = wrapPoints
+      w.wrapStarts = wrapStarts
+    }
+    w.trialSpellings = null
+    w.lazyPrefixes = undefined
     w.authoredLeaves.clear()
     w.treeReferences.clear()
   }
 }
 
-/** A source-backed group can keep its full authored layout when leaf content cannot preserve lazy prefixes. */
-function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
-  const source = w.authored
-  const start = group[0]?.pos?.startOffset
-  const end = group[group.length - 1]?.pos?.endOffset
-  if (source === null || start === undefined || end === undefined || start < 0 || end > source.length || end <= start) {
-    return false
+/** After the leaf repair verifies, the usual C2-W-075 trials can check the references in context. */
+function restoreRecoveredReferences(w: Writer, group: readonly Node[], first: boolean): void {
+  if (!w.treeReferences.size) return
+  const references = [...w.treeReferences]
+  w.treeReferences.clear()
+  if (!w.authoredLeaves.size) return
+  const trial = groupTrial(w, group, first, w.lines)
+  if (!trial.rewrite() && !trial.reads()) takeOneByOne(w, references, trial)
+}
+
+interface AuthoredTrials {
+  last: readonly string[] | null
+  content: (leaf: Node) => string | null
+}
+
+/** Recover missing positions once per group. Only the affected slot takes its source, so sibling edits and spacing survive. */
+function authoredTrials(w: Writer, group: readonly Node[], first: boolean): AuthoredTrials {
+  let positioned: ((leaf: Node) => string | null) | undefined
+  return {
+    last: null,
+    content(leaf) {
+      const content = authoredSlot(w, w.authored, leaf, leaf)
+      if (content !== MISSING_POSITION) return content
+      positioned ??= positionedContent(w, group, first)
+      return positioned(leaf)
+    },
   }
-  const authored = new TextDecoder().decode(source.subarray(start, end)).replaceAll('\r\n', '\n')
-  // C2-W-016: a CR at a line end has no writer spelling, even in an authored fallback.
-  if (/\r[ \t]*(?:\n|$)/u.test(authored)) return false
-  const lines = authored.replace(/\n$/u, '').split('\n')
-  const previous = w.lines
-  w.lines = lines.map((line, at) => {
-    const written = lines.length === previous.length ? previous[at] : undefined
-    const core = written?.replace(/[ \t]+$/u, '')
-    // The writer's earlier line keeps meaningful verbatim spaces; match its content before preserving them here.
-    if (written !== undefined && /[ \t]$/u.test(written) && core !== undefined &&
-      line.replace(/[ \t]+$/u, '').endsWith(core)) return line
-    // Outside verbatim content only one space behind an odd backslash is the hard-break spelling.
-    const trimmed = line.replace(/(\\*)[ \t]+$/u, (_, slashes: string) => slashes.length % 2 === 0 ? slashes : `${slashes} `)
-    if (written === undefined) return trimmed
-    let mismatch = 0
-    while (mismatch < trimmed.length && trimmed[mismatch] === written[mismatch]) mismatch++
-    if (mismatch === 0) return trimmed
-    // Keep the writer's canonical host spacing when only one whitespace run differs on this authored line.
-    const trimmedTail = trimmed.slice(mismatch).replace(/^[ \t]+/u, '')
-    const writtenTail = written.slice(mismatch).replace(/^[ \t]+/u, '')
-    return trimmedTail === writtenTail ? written : trimmed
-  })
-  return readsBack(w, group, first)
+}
+
+function positionedContent(w: Writer, group: readonly Node[], first: boolean): (leaf: Node) => string | null {
+  if (w.authored && group.some(node => !node.pos)) {
+    // Match all top-level siblings once, before a stale layout index can restrict the search to a deleted block.
+    return w.originalSlotContent ??= sourceSlots(w, [...w.topBlocks.keys()],
+      new TextDecoder('utf-8', { ignoreBOM: true }).decode(w.authored), 0)
+  }
+  const range = authoredGroupSource(w, group)
+  if (range === null) return () => null
+  const lead = first ? '' : '\n'
+  return sourceSlots(w, group, lead + range.source, range.start - lead.length)
 }
 
 /**
@@ -429,36 +469,49 @@ function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolea
  * whether a state reads back; the lines of that state stay written.
  */
 function authoredReadsBack(w: Writer, group: readonly Node[], first: boolean, leaves: readonly Node[],
-  tested: { last: readonly string[] | null }): boolean {
+  tested: AuthoredTrials, failing: boolean): boolean {
   let trials = 0
-  for (const leaf of leaves) {
+  for (const [at, leaf] of leaves.entries()) {
     if (trials >= MAX_VERBATIM_TRIALS || exhausted(w)) return false
-    const content = authoredContent(w, leaf)
-    if (content === null) continue
-    w.authoredLeaves.set(leaf, content)
+    const lastTrial = failing && trials === MAX_VERBATIM_TRIALS - 1
+    if (!selectAuthoredLeaf(w, leaf, tested.content(leaf)) && !lastTrial) continue
+    // Only failing leaves share the final trial. Keep unrelated siblings canonical.
+    if (lastTrial && at + 1 < leaves.length) continue
+    trials++
     resetLines(w)
     writeBlocks(w, group, '', 0, false)
     // A block whose authored source is its spelling changes no byte, so the state is the one tested before.
     if (tested.last !== null && sameLines(w.lines, tested.last)) continue
     tested.last = w.lines.slice()
-    trials++
     if (readsBack(w, group, first)) return true
   }
   return false
 }
 
-// C2-W-088: the leaf blocks whose authored source can stand in for their spelling, including table cell content.
-const AUTHORED_LEAVES: ReadonlySet<string> = new Set(['paragraph', 'heading', 'definition_term', 'cell_paragraph'])
+/** Skip a redundant spelling before it consumes a whole-group rewrite. */
+function selectAuthoredLeaf(w: Writer, leaf: Node, content: string | null): boolean {
+  if (content === null) return false
+  const spelling = leaf.type === 'cell_paragraph' ? cellSpelling(childNodes(leaf), content) : content
+  if (spelling === w.trialSpellings?.get(leaf)) return false
+  w.authoredLeaves.set(leaf, content)
+  return true
+}
 
 /** The leaf blocks of `group` in document order that hold a node of `lost` or stand below one; every one for null. */
-function affectedLeaves(group: readonly Node[], lost: ReadonlySet<Node | null> | null): Node[] {
+function affectedLeaves(group: readonly Node[], lost: ReadonlySet<RepairTarget> | null): Node[] {
   const found: Node[] = []
   const pending: [Node, boolean][] = [...group].reverse().map((node) => [node, false])
   for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
     const [node, below] = item
-    const inside = below || lost === null || lost.has(node)
-    if (AUTHORED_LEAVES.has(node.type)) {
-      if (inside || holdsLoss(lost!, node)) found.push(node)
+    const inside = below || lost?.has(node) === true
+    // Visit the caption after the body, even when the host itself is a leaf (an image paragraph).
+    const caption = writtenCaption(node)
+    if (caption !== undefined) pending.push([caption, inside])
+    // A title precedes the body and can be restored independently of its blocks.
+    const title = inlineTitleOf(node)
+    if (title !== undefined && (inside || holdsLoss(lost, title))) found.push(node)
+    if (isInlineParent(node)) {
+      if (inside || holdsLoss(lost, node.children)) found.push(node)
       continue
     }
     const children = childNodes(node)
@@ -467,101 +520,15 @@ function affectedLeaves(group: readonly Node[], lost: ReadonlySet<Node | null> |
   return found
 }
 
-/** Whether one of the nodes `lost` is `block` or a node below it. */
-function holdsLoss(lost: ReadonlySet<Node | null>, block: Node): boolean {
-  const pending: Node[] = [block]
+/** Whether a written inline or one of its descendants failed to read back. */
+function holdsLoss(lost: ReadonlySet<RepairTarget> | null, nodes: readonly Node[]): boolean {
+  if (lost === null || lost.has(nodes)) return true
+  const pending = [...nodes]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (lost.has(node)) return true
-    for (const child of childNodes(node)) pending.push(child)
+    for (const child of writtenInlines(node)) pending.push(child)
   }
   return false
-}
-
-/**
- * C2-W-088: the content of a leaf block as authored, from the sidecar's source: its inline nodes' byte range, each line
- * break without the container prefix that follows it and the spaces before it. Null where it cannot be cut out.
- */
-function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null {
-  const children = childNodes(leaf)
-  const range = byteRange(children)
-  const source = w.authored
-  if (source === null || range === null) return null
-  const [from, to] = range
-  // C2-B-010: a CR directly before an LF of the source is part of the line ending.
-  const decode = (start: number, end: number): string =>
-    new TextDecoder().decode(source.subarray(start, end)).replaceAll('\r\n', '\n')
-  const breaks = lineBreaks(children)
-  // A line break inside a node that holds no break node, as the alternative text of an image, loses the prefix the
-  // break before it shows, or the first one, where its line holds it.
-  let prefix = firstPrefix(breaks, decode)
-  const quotes = quoteMarkers(source, from)
-  let text = ''
-  let at = from
-  for (const node of breaks) {
-    if (node.pos === undefined || node.pos.startOffset < at) return null
-    const spelled = decode(node.pos.startOffset, node.pos.endOffset)
-    const end = spelled.indexOf('\n')
-    if (end < 0) {
-      // A hard break at the end of the content spells only its backslash (C2-W-079).
-      if (node.pos.endOffset !== to) return null
-      text += `${withoutPrefixes(decode(at, node.pos.startOffset), prefix, quotes)}${spelled}`
-      at = to
-      continue
-    }
-    text += `${withoutPrefixes(decode(at, node.pos.startOffset), prefix, quotes)}${spelled.slice(0, end).replace(/[ \t\r]+$/u, '')}\n`
-    prefix = spelled.slice(end + 1)
-    at = node.pos.endOffset
-  }
-  text += withoutPrefixes(decode(at, to), prefix, quotes)
-  return normalizeAuthoredContent(text, children, leaf, { source, from, prefix, quotes })
-}
-
-/** The source bytes from the first of `nodes` to the end of the last, or null where their positions do not give them. */
-function byteRange(nodes: readonly Node[]): [number, number] | null {
-  const from = nodes[0]?.pos?.startOffset
-  const to = nodes.at(-1)?.pos?.endOffset
-  return from === undefined || to === undefined || to < from ? null : [from, to]
-}
-
-/**
- * `text` with `prefix` taken off each line after the first that holds it. A line that does not, as one whose prefix
- * no break node showed, drops the leading quote markers `quotes` matches; a lazy line has none.
- */
-function withoutPrefixes(text: string, prefix: string, quotes: RegExp | null): string {
-  if (!text.includes('\n') || (prefix === '' && quotes === null)) return text
-  return text.split('\n').map((line, at) => {
-    if (at === 0) return line
-    if (prefix !== '' && line.startsWith(prefix)) return line.slice(prefix.length)
-    return quotes === null ? line : line.replace(quotes, '')
-  }).join('\n')
-}
-
-/** The leading quote markers of a line, as many as stand before byte `from` on its line; null where none do. */
-function quoteMarkers(source: Uint8Array, from: number): RegExp | null {
-  let depth = 0
-  for (let at = source.lastIndexOf(0x0a, from - 1) + 1; at < from; at++) if (source[at] === QUOTE_CODE) depth++
-  return depth === 0 ? null : new RegExp(`^(?:[ \\t]*>[ \\t]?){1,${depth}}`, 'u')
-}
-
-/** The container prefix the first line break of `breaks` spells behind its line end, or '' where it shows none. */
-function firstPrefix(breaks: readonly Node[], decode: (start: number, end: number) => string): string {
-  const first = breaks[0]?.pos
-  if (first === undefined) return ''
-  const spelled = decode(first.startOffset, first.endOffset)
-  const end = spelled.indexOf('\n')
-  return end < 0 ? '' : spelled.slice(end + 1)
-}
-
-/** The soft and hard breaks below `nodes`, in document order. */
-function lineBreaks(nodes: readonly Node[]): Node[] {
-  const breaks: Node[] = []
-  const pending: Node[] = [...nodes].reverse()
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (node.type === 'soft_break' || node.type === 'hard_break') breaks.push(node)
-    const below = childNodes(node)
-    for (let at = below.length - 1; at >= 0; at--) pending.push(below[at]!)
-  }
-  return breaks
 }
 
 function writeGroupEscapes(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,

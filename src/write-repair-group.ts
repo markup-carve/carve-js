@@ -31,7 +31,9 @@ import {
   saveEarlyState,
   verbatimReferences,
 } from './write-plan-group.ts'
-import { groupEqual, readsBack, roundSources, writerEqual } from './write-plan-readback.ts'
+import {
+  dropRestoredRequests, groupEqual, readsBack, recoveredRead, roundSources, writerEqual,
+} from './write-plan-readback.ts'
 import { placeOpenedLineEscapes } from './write-check-stageb.ts'
 import { pruneGroupEscapes } from './write-prune-rounds.ts'
 import { matchesGroup } from './write-prune-scan.ts'
@@ -717,18 +719,12 @@ function runLintRounds(w: Writer, group: readonly Node[], first: boolean, end: n
     if (request === undefined) return refuse()
     if (request === null) return
     const { asked, depth, dependent } = request
-    const saved = saveGroup(w, end)
-    const tryBatch = (batch: Asked) => tryLintRound(saved, w, group, first, batch, expected, fits)
-    const result = tryBatch(asked) && (dependent === null || tryBatch(dependent))
-    if (result === undefined) {
-      restoreGroup(w, saved)
-      return refuse()
-    }
-    if (result) {
+    const kept = tryLintBatches(w, group, first, end, [asked, dependent], pass)
+    if (kept === undefined) return refuse()
+    if (kept) {
       upper = upper > depth ? upper - depth : Infinity
       continue
     }
-    restoreGroup(w, saved)
     // A failed batch need not invalidate its first round. Retry shorter
     // prefixes until the committed part is known or the first round fails.
     if (depth === 1) return
@@ -736,8 +732,25 @@ function runLintRounds(w: Writer, group: readonly Node[], first: boolean, end: n
   }
 }
 
+/** Write the batches of one round, or restore the group where one of them does not read back or fit the budget. */
+function tryLintBatches(w: Writer, group: readonly Node[], first: boolean, end: number, batches: readonly (Asked | null)[],
+  { expected, fits }: LintPass): boolean | undefined {
+  const saved = saveGroup(w, end)
+  const authored = w.authoredLeaves
+  if (authored.size > 0) w.authoredLeaves = new Map(authored)
+  for (const batch of batches) {
+    const kept = batch === null || tryLintRound(saved, w, group, first, batch, expected, fits)
+    if (kept) continue
+    restoreGroup(w, saved)
+    w.authoredLeaves = authored
+    return kept
+  }
+  return true
+}
+
 function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: ReturnType<typeof lintCandidates>,
   round: number, limit: number, fits: () => boolean, settled: boolean) {
+  if (exhausted(w)) return null
   const { pairs, caret, text, exposed } = checks
   const asked = pairs && !settled ? pairEscapes(group, w.escapes, w.plainTitles) : new Map<TextNode, number[]>()
   if (caret) addMissingCaretEscapes(w, group, asked)
@@ -746,6 +759,7 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
   const schedule = settled || text || checks.continued || (round > 0 && (exposed || (pairs && asked.size > 0)))
   const batch = schedule ? askForWrittenText(w, group, first, asked, limit, fits, settled) : { asked, depth: 1, dependent: null }
   if (batch === undefined) return undefined
+  dropRestoredRequests(w, group, asked, batch.asked, batch.dependent)
   return asked.size === 0 ? null : batch
 }
 
@@ -761,10 +775,11 @@ function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], firs
 
 function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked, limit: number,
   fits: () => boolean, settled: boolean) {
-  const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
-  const parsed = w.parsed
-  const reuse = parsed !== null && roundSources.get(parsed) === source
+  const recovered = recoveredRead(w, first)
+  const source = recovered?.source ?? `${first ? '' : '\n'}${w.lines.join('\n')}\n`
+  const parsed = recovered?.tree ?? w.parsed
+  const reuse = parsed !== null && (recovered !== null || roundSources.get(parsed) === source)
   if (!reuse && !fits()) return undefined
   const tree = reuse ? parsed : parseChunk(w, source)
-  return askForText(w, source, tree, group, asked, limit, settled)
+  return askForText(w, source, tree, group, asked, { limit, settled, trace: recovered?.trace })
 }

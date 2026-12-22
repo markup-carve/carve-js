@@ -32,7 +32,9 @@ export function writeCaption(w: Writer, node: CaptionNode | undefined, prefix: s
   }
   if (holdsMarkBeforeNumber(contentNodes)) unplanned(w, 'caption number')
   escapeBacktickKind(w, contentNodes)
-  const content = planLeaf(w, contentNodes, flags, writeContent(w, contentNodes, flags), AS_CONTENT, AFTER_MARK)
+  const content = w.authoredLeaves.get(block) ??
+    planLeaf(w, contentNodes, flags, writeContent(w, contentNodes, flags), AS_CONTENT, AFTER_MARK)
+  w.trialSpellings?.set(block, content)
   const part = w.captionParts.get(block)
   if (part !== undefined) part.part = content
   w.lead = `${w.lead ?? prefix}^ `

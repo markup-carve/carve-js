@@ -26,7 +26,7 @@ import {
 } from './write-repair-group.ts'
 import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
 import { dropLinkFallback, groupNodes, refuseRepair, resetLines, withinRepairBudget } from './write-repair-state.ts'
-import { lose, type RepairWriter, type Writer } from './write-state.ts'
+import { lose, type LossMark, type RepairWriter, type Writer } from './write-state.ts'
 import { attributedTextStructureLoss, nodeSubtree } from './write-structure.ts'
 import type { WriterRun } from './write.ts'
 /** C2-W-088: one bare comparison, one complete candidate and one reported-opener fallback. */
@@ -362,12 +362,7 @@ export function deferredKindRescue(w: Writer, group: readonly Node[], first: boo
   const rescue = deferredKindRescues.get(w)
   deferredKindRescues.delete(w)
   if (rescue === undefined || rescue.host === undefined || rescue.host !== group[0]) return false
-  const start = w.work.chars
-  try {
-    return stageBKindRescue(w, group, first, rescue.bulk.end, start, rescue) === 'kept'
-  } finally {
-    w.work.spent += w.work.chars - start
-  }
+  return stageBKindRescue(w, group, first, rescue.bulk.end, w.work.chars, rescue) === 'kept'
 }
 
 /** Restore a snapshot through a copy, so a rescue that adds escapes leaves the snapshot intact. */
@@ -781,5 +776,20 @@ function dropCaseEightCaret(w: Pick<Writer, 'caseEightLinks' | 'escapes'>): void
     if (text?.type !== 'text') continue
     const placed = w.escapes.get(text)
     if (placed?.includes(0)) w.escapes.set(text, placed.filter((at) => at !== 0))
+  }
+}
+
+// Compare lint rounds against the representable tree and charge those reparses to the document budget.
+export function finishSettledLint(w: Writer, group: readonly Node[], first: boolean, end: number, mark: LossMark): void {
+  const losses = w.losses.entries.slice(mark.entries)
+  if (losses.some(entry => entry.code === 'writer-refused')) return
+  // C2-W-040: quoting an opaque code value leaves its siblings in the original title.
+  if (losses.every((entry, index) => entry.code === 'field-unspellable' && w.losses.steps?.get(entry) === '/value' &&
+    w.losses.nodes[mark.entries + index]?.type === 'code')) return
+  const start = w.work.chars
+  try {
+    finishWriterLint(w, group, first, end, start)
+  } finally {
+    w.work.spent += w.work.chars - start
   }
 }

@@ -9,16 +9,15 @@ export {
 } from './write-repair-group.ts'
 export { refuseRepair, resetLines } from './write-repair-state.ts'
 import {
-  BLANK_IN_CONTAINERS, BRACKET_OPEN, CAPTION_MARK, ESCAPED_LABEL, LITERAL_LABEL_DASH, NEXT_LINE_CONTROL, QUOTE_CHAIN,
+  BLANK_IN_CONTAINERS, BRACKET_OPEN, ESCAPED_LABEL, LITERAL_LABEL_DASH, NEXT_LINE_CONTROL, QUOTE_CHAIN,
 } from './write-tables.ts'
 import { CarveError } from './error.ts'
 import { treesEqual } from './ast-json.ts'
 import { buildSource } from './ast-blocks.ts'
-import type { Fields } from './ast-validate-values.ts'
-import { RULES, ruleFields } from './ast-validate-schema.ts'
+import { copySlotTree, positionSensitive } from './write-slot-copy.ts'
 import { validateTree } from './ast-validate.ts'
 import {
-  childNodes, cloneTree, type CaptionNode, type CommentNode, forEachSlot, holdsNodeId, type DocumentNode,
+  childNodes, type CommentNode, forEachSlot, holdsNodeId, type DocumentNode,
   isRecord, type Node, pointerToken, type TextNode,
 } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
@@ -33,9 +32,9 @@ import { combineStats, repairCodeLineFeeds } from './write-code-line-feed.ts'
 import { flattenSlots } from './write-flatten.ts'
 import { groupEnd } from './write-group-shape.ts'
 import { validateLayout } from './layout-validate.ts'
-import { readAbbreviations, readLayout } from './write-layout-sidecar.ts'
+import { readAbbreviations, readLayout, SourceTableRows } from './write-layout-sidecar.ts'
 import { clearGroupChoices } from './write-plan-group.ts'
-import { resetRewriteCache } from './write-plan-readback.ts'
+import { attributedAtom, resetRewriteCache } from './write-plan-readback.ts'
 import { groupNodes, WORK_FACTOR, WORK_FLOOR, writeShieldedGroup } from './write-repair-state.ts'
 import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
 import { addSpanMarks } from './write-spans.ts'
@@ -466,7 +465,10 @@ export function prepareDocumentWriter(w: Writer, document: DocumentNode, layout:
   w.linkKeys = linkKeys ??
     new Set(document.children.filter((node) => node.type === 'link_reference_definition').map((node) => node.key))
   w.lineFeedValues = holdsLineFeedValue(document)
-  if (layout !== undefined && w.facts !== null) readLayout(w, w.facts, document, layout.nodes)
+  if (layout !== undefined && w.facts !== null) {
+    readLayout(w, w.facts, document, layout.nodes)
+    w.sourceTableRows = new SourceTableRows(layout.nodes)
+  }
   w.abbreviations = abbreviations ?? readAbbreviations(document)
   const lead = document.children[0]
   w.leadingFrontmatter = lead?.type === 'frontmatter' && lead.attrs === undefined && lead.lang === undefined ? lead : null
@@ -546,7 +548,7 @@ function recoverStructuralLoss(result: { output: WriteOutput, stats: WriterStats
 
 /** Writes a tree that is known to be valid. */
 function withoutNodeIds(document: DocumentNode): DocumentNode {
-  const copy = cloneTree(document)
+  const copy = copySlotTree(document)
   const strip = (node: Node): void => {
     delete node.id
     forEachSlot(node, (children) => { for (const child of children) strip(child) }, undefined, copy.extensions)
@@ -596,88 +598,19 @@ function bareDashAfterLiteralLabel(document: DocumentNode, output: WriteOutput):
   return repairReadsBack(document, candidate) ? candidate : output
 }
 
-/** Copy only AST slots. Opaque data and attributes keep their original values and getters. */
 export function copyOccurrences(document: DocumentNode, copyText = false): DocumentNode {
-  const copied = new WeakMap<object, SlotContainer>()
-  function visit<T extends Node>(node: T): T {
-    // Other writer rules, such as hyphen runs, rely on shared text retaining its identity.
-    if (!copyText && node.type === 'text' && !positionSensitive(node.value) && node.metadata === undefined &&
-      !Object.isFrozen(node)) return node
-    const copy = { ...node }
-    const rule = RULES.get(node.type)
-    if (rule !== undefined && isRecord(node)) {
-      for (const key of ['type', ...ruleFields(rule, node.type)]) {
-        if (!Object.hasOwn(copy, key) && node[key] !== undefined) {
-          Object.defineProperty(copy, key, { value: node[key], configurable: true, enumerable: true, writable: true })
-        }
-      }
-    }
-    forEachSlot(node, (children, step, single) => {
-      const path = step.split('/').map(pointerToken)
-      const key = path.pop()
-      if (key === undefined) return
-      if (!isRecord(copy)) return
-      let parent: SlotContainer = copy
-      for (const part of path) parent = slotContainer(parent, part, copied)
-      if (single) {
-        const caption = children[0]
-        if (key !== 'caption' || caption?.type !== 'caption') throw new TypeError('Expected a caption slot')
-        replaceSlot(parent, { single, key, value: visit(caption) })
-      } else {
-        replaceSlot(parent, { single, key, value: children.map(visit) })
-      }
-    }, undefined, document.extensions)
-    return copy
-  }
-  return visit(document)
+  return copySlotTree(document, copyText)
 }
 
-type SlotContainer = Fields | Fields[]
-
-type SlotReplacement =
-  | { single: true, key: 'caption', value: CaptionNode }
-  | { single: false, key: string, value: Node[] }
-
-function replaceSlot(parent: SlotContainer, slot: SlotReplacement): void {
-  Object.defineProperty(parent, slot.key, { value: slot.value, writable: true, enumerable: true, configurable: true })
-}
-
-/** Materialize metadata getters with their original receiver, including private class state. */
-function copySlotRecord(record: Fields): Fields {
-  const copy = { ...record }
-  for (const key of ['value', 'kind', 'bibliography', 'fields', 'headers', 'footers', 'placement', 'label']) {
-    if (!Object.hasOwn(copy, key) && record[key] !== undefined) copy[key] = record[key]
-  }
-  return copy
-}
-
-/** A nested slot can share a container with another slot, for example a ruby pair. */
-function slotContainer(parent: SlotContainer, key: string, copied: WeakMap<object, SlotContainer>): SlotContainer {
-  const child = Array.isArray(parent) ? parent[Number(key)] : parent[key]
-  let copy: SlotContainer
-  if (isRecord(child)) {
-    const saved = copied.get(child)
-    if (saved !== undefined) return saved
-    copy = copySlotRecord(child)
-  } else if (Array.isArray(child)) {
-    const saved = copied.get(child)
-    if (saved !== undefined) return saved
-    if (!child.every(isRecord)) throw new TypeError('Expected AST slot records')
-    copy = child.slice()
-  } else {
-    throw new TypeError('Expected an AST slot container')
-  }
-  copied.set(copy, copy)
-  Object.defineProperty(parent, key, { value: copy, writable: true, enumerable: true, configurable: true })
-  return copy
-}
-
-function positionSensitive(value: string): boolean {
-  return value.startsWith(CAPTION_MARK) || /[<*/_~={:|]/.test(value)
+/** Attribute warnings must be resolved independently at every written position. */
+function occurrenceSensitive(node: Node): boolean {
+  if (node.type === 'text') return positionSensitive(node.value)
+  if (node.type === 'code') return node.value.includes('\n')
+  return attributedAtom(node)
 }
 
 function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {
-  if (node.type === 'text' ? !positionSensitive(node.value) : node.type !== 'code' || !node.value.includes('\n')) return false
+  if (!occurrenceSensitive(node)) return false
   if (seen.has(node)) return true
   seen.add(node)
   return false
@@ -709,7 +642,7 @@ function writableTree(document: DocumentNode): DocumentNode {
     }, undefined, document.extensions)
     if (fixedSlot) return copyOccurrences(document)
   }
-  return Object.isFrozen(document) ? cloneTree(document) : document
+  return Object.isFrozen(document) ? copySlotTree(document) : document
 }
 
 /** The canonical Carve source of a tree, with what could not be written (C2-W-011). The tree is validated first. */

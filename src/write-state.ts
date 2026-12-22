@@ -7,6 +7,7 @@ import type { ExtensionDefinition } from './extensions/types.ts'
 import type { ClaimSpeller } from './extensions/claims.ts'
 import type { OpenerRuns } from './write-block-departure.ts'
 import type { Snapshot } from './write-passes.ts'
+import type { SourceTableRows } from './write-layout-sidecar.ts'
 import type { Plan } from './write-plan.ts'
 
 /**
@@ -34,6 +35,8 @@ export interface KeptTrees {
 
 /** The facts of the sidecar that the writer reads (C2-L-046), by node. */
 export interface WriterFacts {
+  startOffset?: number
+  endOffset?: number
   bare?: boolean
   fenced?: boolean
   hardBreakOpener?: boolean
@@ -130,6 +133,13 @@ export interface PlanWriter {
   authoredLines: readonly string[] | null
   /** C2-W-088: the leaf blocks written with their authored content instead of their spelling, while that fallback tries them. */
   authoredLeaves: Map<Node, string>
+  /** What stands before the lazy continuation lines of an authored paragraph, by line, while recovery keeps them. */
+  lazyPrefixes?: Map<Node, Map<number, string>> | undefined
+  /** A positionless top-level edit can move a leaf outside the range at its current index. */
+  sourceTableRows?: SourceTableRows
+  originalSlotContent?: (leaf: Node) => string | null
+  /** Spelling of each leaf in the current repair attempt, to skip redundant authored rewrites. */
+  trialSpellings: Map<Node, string> | null
   /** Prototype: the frontmatter that stands first in the document and may use the bare opener (C2-B-161). */
   leadingFrontmatter: Node | null
 }
@@ -258,7 +268,9 @@ export interface ReadbackState {
   readTrees: Map<string, DocumentNode>
   readTreeVersion: number
   /** Shared parse budget and charge counters for every group in the document. */
-  work: { chars: number, limit: number, spent: number, cap: number, source: number, written: number, rewritten: number }
+  work: {
+    chars: number, limit: number, recoveryLimit?: number, spent: number, cap: number, source: number, written: number, rewritten: number
+  }
   /** Keyed links with a supplied href, whose target must match the first definition on reread. */
   keyedLinkHrefs: Set<LinkNode>
   /** One link per recent key, href and reference form for a cheap successful readback check. */
@@ -326,7 +338,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     parseCache: { trees: new Map(), version: 0, treeChars: 0, recent: [],
       kept: { parsed: new Map(), bare: new Map(), chars: 0 } },
     extensionSources: new Map(), verifiedSourceBytes: undefined, authored: null, authoredLines: null,
-    authoredLeaves: new Map(), collapsedLabels: new Map(),
+    authoredLeaves: new Map(), trialSpellings: null, collapsedLabels: new Map(),
     labelReads: new Map(), readBacks: new Map(), readTrees: new Map(), readTreeVersion: 0,
     probes: new Map(), nodeIds: new Map(), standIns: new Map(), lostContent: new Set(), lineOpens: new Map(),
     work: { chars: 0, limit: Infinity, spent: 0, cap: Infinity, source: 0, written: 0, rewritten: 0 },

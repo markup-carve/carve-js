@@ -32,6 +32,7 @@ import { leafExtensionParts } from './lines.ts'
 import { snippetUseSpelling } from './snippets.ts'
 import { DIV_KINDS, HARD_BREAKS_CLASS } from './tree-tables.ts'
 import { type BlockParts, braceBlock, isName, quoted, titleQuotes, withSpelledValues } from './write-attributes.ts'
+import { emitAuthored, stanzaInlines } from './write-authored-content.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
 import { INDENT_TAKERS, keptByDeparture, leavesNoDirectLine, typedLine } from './write-block-departure.ts'
 import { codeBlock, colonRun, columns, comment, isFenced, leadIndent, openerTail, spelledCodeTitle } from './write-block-fenced.ts'
@@ -83,9 +84,11 @@ function textLeaf(
   const start = node.type === 'paragraph' ? LINE_START : AFTER_MARK
   const first = w.lines.length
   const authored = w.authoredLeaves.get(node)
-  if (authored !== undefined) return emitLines(w, prefix, indent, authored)
+  if (authored !== undefined) return emitAuthored(w, node, prefix, indent, authored)
   escapeBacktickKind(w, node.children)
-  emitLines(w, prefix, indent, planLeaf(w, node.children, flags, writeContent(w, node.children, flags), AS_CONTENT, start))
+  const content = planLeaf(w, node.children, flags, writeContent(w, node.children, flags), AS_CONTENT, start)
+  w.trialSpellings?.set(node, content)
+  emitLines(w, prefix, indent, content)
   if (node.type === 'paragraph' && w.topBlocks.has(node)) indentTypedOpener(w, node, first, attributed)
 }
 
@@ -186,8 +189,12 @@ function snippetDefinition(w: Writer, node: SnippetDefinitionNode, prefix: strin
   if (spaced !== null) lose(w, node, null)
   const children = spaced ?? node.children
   w.lead = (w.lead ?? prefix) + marker
+  const authored = w.authoredLeaves.get(node)
+  if (authored !== undefined) return emitLines(w, prefix, '', authored)
   escapeBacktickKind(w, children)
-  emitLines(w, prefix, '', planLeaf(w, children, flags, writeContent(w, children, flags), AS_CONTENT, AFTER_MARK))
+  const content = planLeaf(w, children, flags, writeContent(w, children, flags), AS_CONTENT, AFTER_MARK)
+  w.trialSpellings?.set(node, content)
+  emitLines(w, prefix, '', content)
 }
 
 /** C2-W-159: a block use alone on its line. */
@@ -195,15 +202,27 @@ function snippetUse(w: PlanWriter, node: SnippetUseNode, prefix: string): void {
   emit(w, prefix, snippetUseSpelling(node.name))
 }
 
+/** An odd backslash run in a final line comment would consume the closing quote or bracket. */
+function beforeDelimiter(nodes: readonly Node[], text: string): string {
+  const last = nodes.at(-1)
+  if (last?.type !== 'comment' || last.form !== 'line') return text
+  let at = text.length
+  while (at > 0 && text[at - 1] === ESCAPE_MARK) at--
+  return (text.length - at) % 2 === 0 ? text : text + ' '
+}
+
 function leafExtension(w: Writer, node: LeafExtensionNode, prefix: string, flags: number): void {
+  const authored = w.authoredLeaves.get(node)
+  if (authored !== undefined) return emit(w, prefix, `::${node.name}[${beforeDelimiter(node.children, authored)}]${braceBlock(node)}`)
   escapeLabelBackticks(w, node.children)
   if (!w.directSpelling) escapeUnpairedBrackets(w, node.children, flags)
-  let label = writeInlines(w, node.children, flags)
+  let label = beforeDelimiter(node.children, writeInlines(w, node.children, flags))
   // Another escape rule can take one bracket of a pair, as in `[a](b)`; then every text bracket takes one.
   if (!w.directSpelling && !closesLeafLabel(node.name, label)) {
     escapeTextBrackets(w, node.children)
-    label = writeInlines(w, node.children, flags)
+    label = beforeDelimiter(node.children, writeInlines(w, node.children, flags))
   }
+  w.trialSpellings?.set(node, label)
   if (label.includes('\n')) lose(w, node, 'field-unspellable')
   emit(w, prefix, `::${node.name}[${label}]${braceBlock(node)}`)
 }
@@ -446,10 +465,14 @@ function blockQuote(w: Writer, node: BlockQuoteNode, prefix: string, flags: numb
 
 function titleTail(w: Writer, node: DivNode | AdmonitionNode | DirectiveNode, flags: number): string {
   const inlines = node.title
+  const authored = w.authoredLeaves.get(node)
+  if (authored !== undefined) return openerTail(w, node, authored, beforeDelimiter(inlines ?? [], authored))
   // C2-B-119: the quoted title is one line of inline content behind the opener.
   if (inlines !== undefined) escapeBacktickKind(w, inlines)
   const title = inlines === undefined ? null : planLeaf(w, inlines, flags, writeInlines(w, inlines, flags), AS_INLINES, IN_TITLE)
-  return openerTail(w, node, title, title === null ? '' : titleQuotes(title))
+  const quoted = title === null ? '' : beforeDelimiter(inlines ?? [], titleQuotes(title))
+  w.trialSpellings?.set(node, quoted)
+  return openerTail(w, node, title, quoted)
 }
 
 /** C2-W-039: the name of a plain div is its first class, where that class can be a name with no other meaning. */
@@ -540,12 +563,11 @@ function lineBlock(w: Writer, node: LineBlockNode, prefix: string, flags: number
         comment(w, closerFreeComment(w, line), prefix)
         continue
       }
-      // C2-B-024: every lazy `%%` line below a stanza line ends that line, so the whole trailing run is lazy.
-      let end = line.children.length
-      while (end > 1 && isLineComment(line.children[end - 1])) end--
-      const children = end === line.children.length ? line.children : line.children.slice(0, end)
-      emitLines(w, prefix, '', lineContent(w, children, flags | BARE_BREAKS))
-      for (const lazy of line.children.slice(end)) lazyComment(w, lazy as CommentNode, prefix)
+      const children = stanzaInlines(line)
+      const content = w.authoredLeaves.get(line) ?? lineContent(w, children, flags | BARE_BREAKS)
+      w.trialSpellings?.set(line, content)
+      emitLines(w, prefix, '', content)
+      for (const lazy of line.children.slice(children.length)) lazyComment(w, lazy as CommentNode, prefix)
     }
   })
 }
@@ -561,10 +583,6 @@ function closerFreeComment(w: RepairWriter, node: CommentNode): CommentNode {
   if (kept.length === lines.length) return node
   lose(w, node, 'value')
   return { ...node, value: kept.join('\n') }
-}
-
-function isLineComment(node: Node | undefined): boolean {
-  return node?.type === 'comment' && node.form === 'line'
 }
 
 /**

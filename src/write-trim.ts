@@ -224,3 +224,16 @@ export function trimLineEnds(document: Node, delimited: (table: TableNode) => bo
     restoreLists(run.coalesced)
   }
 }
+
+/** Whether only spaces and tabs follow the last CR of `line`; a lone CR before other content is no line end (C2-B-010). */
+function endsWithCr(line: string): boolean {
+  let at = line.length - 1
+  while (at >= 0 && (line.charCodeAt(at) === 32 || line.charCodeAt(at) === 9)) at--
+  return at >= 0 && line.charCodeAt(at) === 13
+}
+
+export function countCrEnds(lines: readonly string[]): number {
+  let count = 0
+  for (const line of lines) if (endsWithCr(line)) count++
+  return count
+}

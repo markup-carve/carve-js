@@ -462,7 +462,7 @@ export const WORK_FACTOR = 1000
 export const WORK_FLOOR = 24_000_000
 
 /** C2-W-133: what the repair of the document may charge, less where a retry has a limit of its own. */
-function repairBudget(w: Pick<Writer, 'work'>, size: number): number {
+export function repairBudget(w: Pick<Writer, 'work'>, size: number): number {
   return Math.min(w.work.cap, Math.max(WORK_FLOOR, Math.max(w.work.source, w.work.written + size) * WORK_FACTOR))
 }
 
