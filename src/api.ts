@@ -346,8 +346,7 @@ export function renderTreeOutput(resolved: ResolvedTree): RenderedDocument {
   if (!source) throw new CarveRenderError(losses)
   const combined = transformedDiagnostics(settings, source, [], [], losses)
   const retained = capDiagnostics(combined, settings).diagnostics
-  if (retained.length) throw new CarveRenderError(retained)
-  return rendered
+  throw new CarveRenderError(retained)
 }
 
 /** Render top-level blocks with the complete document's resolution and neighboring blocks in scope. */

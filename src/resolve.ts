@@ -158,7 +158,7 @@ export interface Walk {
   extensionDepth: number
   /** Note bodies are visited later, but their contents still belong to the same extension view. */
   noteOwner?: number
-  noteViews?: Map<InlineFootnoteNode | FootnoteNode, Pick<Walk, 'extensionDepth' | 'rendered'>>
+  noteDepths?: Map<InlineFootnoteNode | FootnoteNode, number>
 }
 
 /** C2-H-087, C2-H-088: the note of a reference takes the next number at its first reference. */
@@ -664,9 +664,8 @@ export function resolvePublishedIds(document: DocumentNode, published: ReadonlyM
 
 function rememberNoteView(node: FootnoteNode | InlineFootnoteNode, walk: Walk): void {
   if (walk.extensionDepth === 0) return
-  const { extensionDepth, rendered } = walk
-  walk.noteViews ??= new Map()
-  walk.noteViews.set(node, { extensionDepth, rendered })
+  walk.noteDepths ??= new Map()
+  walk.noteDepths.set(node, walk.extensionDepth)
 }
 
 function visitNoteBodies(walk: Walk, top: Scope): void {
@@ -677,9 +676,9 @@ function visitNoteBodies(walk: Walk, top: Scope): void {
     const body = note.definition ?? note.inline
     if (body === null) continue
     walk.noteOwner = note.number
-    const view = walk.noteViews?.get(body)
-    walk.extensionDepth = view?.extensionDepth ?? 0
-    walk.rendered = view?.rendered ?? false
+    // The host writes the definition, even when its reference came from a renderer.
+    walk.extensionDepth = walk.noteDepths?.get(body) ?? 0
+    walk.rendered = false
     walk.scope = walk.scopes.get(body) ?? top
     for (const child of body.children) visit(walk, child, body)
   }

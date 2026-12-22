@@ -1,4 +1,5 @@
 // Escaping, the attribute order of C2-H-009 and the filter of C2-H-128.
+import { generatedValue } from './html-diff-values.ts'
 import { rendererOrigin } from './resolve-extension.ts'
 import { destinationRange, destinationSearchStart } from './destination-range.ts'
 import { deniedAttributeRange, definitionRange } from './html-denied-attribute.ts'
@@ -726,7 +727,7 @@ export function attributes(r: Render, node: Node | null, parts: TagParts): strin
   // C2-H-016: the source line stands after the snippet carriers too.
   const text = list.text + renderCarriers(r, node, parts.origin)
   const line = sourceLine(r, node, parts)
-  return line === null ? text : `${text} data-source-line="${line}"`
+  return line === null ? text : `${text} data-source-line="${generatedValue(r.settings, line)}"`
 }
 
 /** C2-X-033: the same attributes as `attributes`, as name and value pairs the host escapes and maps later. */

@@ -1,7 +1,7 @@
 // Document assembly of spec/0.2/html.md: the sections of C2-H-026, the roundtrip templates, the footnote section's
 // place and the per-block fragments; the block elements are written by html-blocks.ts.
 import { SNIPPET_BUDGETS } from './snippet-marks.ts'
-import { cloneTree, type BlockExtensionNode, type DirectiveNode, type DocumentNode, forEachSlot, type FrontmatterNode,
+import { captionedFence, cloneTree, type BlockExtensionNode, type DirectiveNode, type DocumentNode, forEachSlot, type FrontmatterNode,
   type HeadingNode, type InlineExtensionNode, type ListItemNode, type Node } from './ast.ts'
 import { type Findings } from './diagnostics.ts'
 import { type DerivedBudget, startDerivedBudget } from './derived-text.ts'
@@ -135,6 +135,20 @@ function inactiveContent(node: InlineExtensionNode | BlockExtensionNode): readon
   return node.fallback ?? node.children
 }
 
+function pendingExtension(r: Render, node: InlineExtensionNode | BlockExtensionNode, pending: Node[]): boolean {
+  const fence = captionedFence(node)
+  if (!rendererChannel(r, node)) {
+    if (fence) pending.push(fence.caption)
+    else append(pending, inactiveContent(node))
+    return false
+  }
+  if (!fence) return containsLiveNote(node, r.resolution.noteOf, r.document.extensions)
+  // C2-X-082: the host owns the caption, including any renderer within it.
+  const { caption, ...code } = fence
+  pending.push(caption)
+  return containsLiveNote(code, r.resolution.noteOf, r.document.extensions)
+}
+
 // A later renderer may still drop a reference or return an edited note.
 // Only those dependencies require us to postpone the section.
 function pendingNotes(r: Render, children: readonly Node[], start: number): boolean {
@@ -143,8 +157,7 @@ function pendingNotes(r: Render, children: readonly Node[], start: number): bool
   for (const node of pending) {
     if (node.type === 'footnote') continue
     if (node.type === 'block_extension' || node.type === 'inline_extension') {
-      if (!rendererChannel(r, node)) append(pending, inactiveContent(node))
-      else if (containsLiveNote(node, r.resolution.noteOf, r.document.extensions)) return true
+      if (pendingExtension(r, node, pending)) return true
       continue
     }
     forEachSlot(node, parts => { for (const child of parts) pending.push(child) }, undefined, r.document.extensions)

@@ -3,6 +3,7 @@ import {
   type Block, type BlockExtensionNode, captionedFence, type CaptionedFence, type DocumentNode, forEachSlot, type Inline,
   type InlineExtensionNode, type Node,
 } from './ast.ts'
+import { generatedValue } from './html-diff-values.ts'
 import { plainText } from './ast-text.ts'
 import { deferGroupIds } from './extensions/group-id.ts'
 import { deferIndent } from './extensions/block-indent.ts'
@@ -126,7 +127,7 @@ function nextExtensionId(r: Render, prefix: string, writtenSuffixes?: readonly s
   else r.extensionIds = number
   useId(r.usedIds, candidate)
   for (const suffix of writtenSuffixes ?? []) useId(r.usedIds, `${candidate}${suffix}`)
-  return candidate
+  return group ? prefix + '-' + generatedValue(r.settings, String(number)) : candidate
 }
 
 export function authoredIds(document: DocumentNode): Render['usedIds'] {

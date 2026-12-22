@@ -3,6 +3,7 @@
 import { treeKey } from './ast-json.ts'
 import { CarveOptionError, type CodeBlockRenderer } from './options.ts'
 import { escapeText } from './html-attributes.ts'
+import { displayValues } from './html-diff-values.ts'
 import { outputKey } from './html-placement.ts'
 
 type Code = Parameters<CodeBlockRenderer>[0]
@@ -39,13 +40,35 @@ export class DiffHighlights {
   }
 
   fill(html: string): string {
-    return html.replace(new RegExp(this.prefix + '[0-9]+-([0-9]+)/>', 'g'), (token: string, index: string) =>
-      this.calls[Number(index)]?.() ?? token)
+    const empty = this.prefix + 'empty/>'
+    const filled = html.replace(new RegExp(this.prefix + '[0-9]+-([0-9]+)/>', 'g'), (token: string, index: string) =>
+      (this.calls[Number(index)]?.() ?? token) || empty)
+    return filled.includes(empty) ? omitEmptyBlocks(filled, empty) : filled
   }
 }
 
+// A suppressed fence does not create an empty insertion or deletion. Only
+// remove a marker around our own slot, never empty author-provided markup.
+function omitEmptyBlocks(html: string, empty: string): string {
+  const lines = html.split('\n')
+  const kept: string[] = []
+  for (let at = 0; at < lines.length; at++) {
+    const line = lines[at] ?? ''
+    if (line.trim() === empty) {
+      const open = kept.at(-1)?.trim()
+      const close = lines[at + 1]?.trim()
+      if ((open === '<ins class="carve-diff">' && close === '</ins>') ||
+        (open === '<del class="carve-diff">' && close === '</del>')) {
+        kept.pop()
+        at++
+      }
+    } else kept.push(line.replaceAll(empty, ''))
+  }
+  return kept.join('\n')
+}
+
 function highlight(render: CodeBlockRenderer, node: Code, html: string, inert?: (html: string) => string): string {
-  const value = render(node, html)
+  const value = render(node, displayValues(html))
   if (value === undefined || value === null) return inert ? inert(html) : html
   if (typeof value !== 'string') throw new CarveOptionError('codeBlockRenderer', 'returned a value that is neither text nor nothing')
   return inert ? escapeText(value) : value
