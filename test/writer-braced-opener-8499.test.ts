@@ -34,6 +34,9 @@ describe('a pair whose content ends with its own braced opener (carve#8499)', ()
     ['<p># a <em>{/{/</em>/}<code>k</code>y/}</p>', '\\# a {/\\{/\\{//}\\/}`k`y/}'],
     ['<p># a <em>{/{/</em>/}<code>k</code>/}</p>', '\\# a {/\\{/\\{//}\\/}`k`/}'],
     ['<p># a <em>{/{/</em>/}<em>x</em>/}</p>', '\\# a {/\\{/\\{//}\\/}{/x/}/}'],
+    ['<p># a <em>{/{/</em>/}<em>x/}</em></p>', '\\# a {/\\{/\\{//}\\/}{/x\\/}/}'],
+    ['<p># a /<em>x</em><em>{/x{/</em>/}</p>', '\\# a /{/x/}{/\\{/x\\{//}\\/}'],
+    ['<p><em>{/x{/</em>}/x/}x/ x</p>', '/\\{\\/x{//\\}\\/x/}x/ x'],
   ])('imports %j as %j', (html, expected) => {
     const { source } = importDocument(html, { from: 'html' })
     expect(source).toBe(`${expected}\n`)

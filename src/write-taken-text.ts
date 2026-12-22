@@ -26,7 +26,7 @@ function ownOpenerTookCloser(c: Check, es: readonly Node[], i: number): boolean 
   const mark = node === undefined ? undefined : CLOSING_MARKS.get(node.type)
   if (c.rescueRound || node === undefined || mark === undefined || !endsWithOwnMark(c, node)) return false
   if (!closesNothing(c, es, i, mark) || holdsQuotedValue(c)) return false
-  return escapesBrace(c, node, (next) => (next ?? mark) === mark)
+  return escapesBrace(c, node, (next) => (next ?? mark) === mark) && !textsBelow(node).some((text) => holdsOpenBrace(c, text, mark))
 }
 
 /** Whether the text `es[i]` starts with a `}` or the closer `mark}` that nothing around it can take (C2-W-125). */
@@ -36,8 +36,9 @@ function closesNothing(c: Check, es: readonly Node[], i: number, mark: string): 
   const closer = behind.value.startsWith(mark + CLOSE_BRACE)
   // A brace behind the `}` can open. C2-I-057: a later mark would pair with the mark of the closer.
   if (closer ? markBehind(c, es, i, mark) : !/^\}(?!\{)/u.test(behind.value)) return false
-  if (openBraceBefore(c, es, i - 1)) return false
-  return !c.around.some(([nodes, at]) => (closer && startsWithCloser(nodes[at], behind)) || openBraceBefore(c, nodes, at))
+  const taker = closer ? mark : ''
+  if (openerBefore(c, es, i - 1, taker)) return false
+  return !c.around.some(([nodes, at]) => (closer && startsWithCloser(nodes[at], behind)) || openerBefore(c, nodes, at, taker))
 }
 
 function holdsQuotedValue(c: Check): boolean {
@@ -45,7 +46,7 @@ function holdsQuotedValue(c: Check): boolean {
   return c.quotedValue
 }
 
-/** Whether `mark` stands behind the first character of the text `es[i]` or in a later text of the list. */
+/** Whether `mark` stands behind the first character of the text `es[i]` or in the text of a later node, at any depth. */
 function markBehind(c: Check, es: readonly Node[], i: number, mark: string): boolean {
   const byMark = c.lastMarks.get(es) ?? new Map<string, number>()
   c.lastMarks.set(es, byMark)
@@ -58,24 +59,36 @@ function markBehind(c: Check, es: readonly Node[], i: number, mark: string): boo
 function lastTextWith(es: readonly Node[], mark: string): number {
   for (let at = es.length - 1; at >= 0; at--) {
     const node = es[at]
-    if (node?.type === 'text' && node.value.includes(mark)) return at
+    if (node === undefined) continue
+    const texts = node.type === 'text' ? [node] : textsBelow(node)
+    if (texts.some((text) => text.value.includes(mark))) return at
   }
   return -1
 }
 
-/** Whether the text of the list `nodes` itself holds an unescaped `{` before `nodes[end]`. */
-function openBraceBefore(c: Check, nodes: readonly Node[], end: number): boolean {
-  const seen = c.openBraces.get(nodes) ?? { end: 0, found: false }
+/** Whether the text of the list `nodes` itself holds an unescaped `{`, or a `mark` that can open, before `nodes[end]`. */
+function openerBefore(c: Check, nodes: readonly Node[], end: number, mark: string): boolean {
+  const byMark = c.openersBefore.get(nodes) ?? new Map<string, { end: number, found: boolean }>()
+  c.openersBefore.set(nodes, byMark)
+  const seen = byMark.get(mark) ?? { end: 0, found: false }
   for (; seen.end < end && !seen.found; seen.end++) {
     const node = nodes[seen.end]
-    seen.found = node?.type === 'text' && holdsOpenBrace(c, node)
+    seen.found = node?.type === 'text' && (holdsOpenBrace(c, node) || (mark !== '' && holdsOpenMark(c, node, mark)))
   }
-  c.openBraces.set(nodes, seen)
+  byMark.set(mark, seen)
   return seen.found
 }
 
-function holdsOpenBrace(c: Check, text: TextNode): boolean {
-  for (let at = text.value.indexOf(OPEN_BRACE); at >= 0; at = text.value.indexOf(OPEN_BRACE, at + 1)) {
+function holdsOpenMark(c: Check, text: TextNode, mark: string): boolean {
+  for (let at = text.value.indexOf(mark); at >= 0; at = text.value.indexOf(mark, at + 1)) {
+    if (!/^[ \t\n}]/u.test(text.value.slice(at + 1, at + 2)) && !isEscaped(c, text, at)) return true
+  }
+  return false
+}
+
+function holdsOpenBrace(c: Check, text: TextNode, mark = ''): boolean {
+  const opener = OPEN_BRACE + mark
+  for (let at = text.value.indexOf(opener); at >= 0; at = text.value.indexOf(opener, at + 1)) {
     if (!isEscaped(c, text, at)) return true
   }
   return false
