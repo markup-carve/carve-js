@@ -27,6 +27,8 @@ describe('a pair whose content ends with its own braced opener (carve#8499)', ()
     ['<p><strong><em>{//</em>?/}*} {*z</strong></p>', '{*{/\\{///}?/}\\*} \\{*z*}'],
     ['<p><em>{^z^}<strong>/}</strong></em>/ hi</p>', '{/\\{^z^}*\\/}*/}/ hi'],
     ['<p><sup><sup>{^{^</sup>^}</sup>?</p>', '{^{^\\{^\\{^^}\\^}^}?'],
+    // A bare brace before the pair takes that closer, so its backslash stays.
+    ['<p>{/<em>{/{/</em>/}</p>', '{/{/\\{/\\{//}\\/}'],
   ])('imports %j as %j', (html, expected) => {
     const { source } = importDocument(html, { from: 'html' })
     expect(source).toBe(`${expected}\n`)
@@ -40,6 +42,7 @@ describe('a pair whose content ends with its own braced opener (carve#8499)', ()
     '<p>{a="{/"} {/<em>{/{/</em>/}{a}</p>',
     '<p><em><em>{/{/</em>}{a="{/"}</em>/x/}</p>',
     '<blockquote><p>{a="{/"} <em>{/{/</em>/x/}</p><p><strong>{a="/"} /x</strong> <em>{/{/</em>/}x/}</p></blockquote>',
+    '<p>{a=\'{/\'} {/<em>{/{/</em>/}{a}</p>',
     '<p>{a="{^"} <sup><em><sup>{^{^</sup>^}</em></sup></p>',
   ])('keeps the backslash behind the pair that %j needs', (html) => {
     expect(importDocument(html, { from: 'html' }).diagnostics).toEqual([])

@@ -1,5 +1,5 @@
 // Repairs for the text behind a node that took that text into its content (C2-W-093, C2-W-125).
-import type { Node } from './ast.ts'
+import type { Node, TextNode } from './ast.ts'
 import type { Check } from './write-check-state.ts'
 import { CLOSING_MARKS } from './write-closing-marks.ts'
 import { escapeAt, isEscaped } from './write-compare-values.ts'
@@ -26,12 +26,31 @@ function ownOpenerTookCloser(c: Check, es: readonly Node[], i: number): boolean 
   const behind = es[i]
   const mark = node === undefined ? undefined : CLOSING_MARKS.get(node.type)
   if (c.rescueRound || node === undefined || behind?.type !== 'text' || mark === undefined || !endsWithOwnMark(c, node)) return false
-  // C2-W-125: a brace behind the `}`, or a closer of a node around both, is a repair of its own.
+  // C2-W-125: a brace behind the `}`, or a closer that a node around both or a bare brace before them takes, is a repair of its own.
   const closer = behind.value.startsWith(mark + CLOSE_BRACE)
   if (!closer && !/^\}(?!\{)/u.test(behind.value)) return false
-  if (closer && c.around.some(([nodes, at]) => startsWithCloser(nodes[at], behind))) return false
-  c.quotedValue ??= c.source !== null && /=[ \t]*"/u.test(c.source)
+  if (openBraceBefore(c, es, i - 1)) return false
+  if (c.around.some(([nodes, at]) => (closer && startsWithCloser(nodes[at], behind)) || openBraceBefore(c, nodes, at))) return false
+  c.quotedValue ??= c.source !== null && /=[ \t]*["']/u.test(c.source)
   return !c.quotedValue && escapesBrace(c, node, (next) => (next ?? mark) === mark)
+}
+
+/** Whether the text of the list `nodes` itself holds an unescaped `{` before `nodes[end]`. */
+function openBraceBefore(c: Check, nodes: readonly Node[], end: number): boolean {
+  const seen = c.openBraces.get(nodes) ?? { end: 0, found: false }
+  for (; seen.end < end && !seen.found; seen.end++) {
+    const node = nodes[seen.end]
+    seen.found = node?.type === 'text' && holdsOpenBrace(c, node)
+  }
+  c.openBraces.set(nodes, seen)
+  return seen.found
+}
+
+function holdsOpenBrace(c: Check, text: TextNode): boolean {
+  for (let at = text.value.indexOf(OPEN_BRACE); at >= 0; at = text.value.indexOf(OPEN_BRACE, at + 1)) {
+    if (!isEscaped(c, text, at)) return true
+  }
+  return false
 }
 
 /** Whether this round escapes a `{` in the text of `node` whose next character `takes` accepts. */
