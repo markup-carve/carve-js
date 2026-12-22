@@ -252,10 +252,10 @@ function addRun(ctx: TreeContext, list: Inline[], value: string, start: number, 
   else if (last.pos !== undefined) last.pos.endOffset = end
 }
 
-/** The source pieces of the text that joins `before`, one space and `next`. */
+/** The source pieces of the text that joins `before`, one space and `next`. Those of `before` are extended in place. */
 function joinedPieces(trace: LayoutTrace, before: Inline | undefined, next: Inline | undefined): TextPiece[] {
   const text = before?.type === 'text' ? before : null
-  const pieces = text === null ? [] : [...piecesOf(trace.joined, text)]
+  const pieces = text === null ? [] : piecesOf(trace.joined, text)
   if (next?.type !== 'text') return pieces
   const from = (text?.value.length ?? 0) + 1
   for (const piece of piecesOf(trace.joined, next)) pieces.push({ ...piece, at: piece.at + from })

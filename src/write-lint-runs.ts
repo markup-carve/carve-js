@@ -200,7 +200,7 @@ export class WriterFindings {
       }
       const pos = child.pos
       if (pos === undefined) {
-        this.joinedRuns.push(...this.trace?.joined.get(child) ?? [])
+        for (const piece of this.trace?.joined.get(child) ?? []) this.joinedRuns.push(piece)
         continue
       }
       const end = this.chars[pos.endOffset] ?? this.source.length

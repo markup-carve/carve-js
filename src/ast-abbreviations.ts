@@ -1,6 +1,6 @@
 // C2-I-098 to C2-I-100: each occurrence of a defined term in the ordinary text of an inline flow
 // is an abbreviation node. A term is ASCII letters and digits (C2-B-084) and matches a whole word.
-import { slicePieces } from './joined-text.ts'
+import { PieceSlicer } from './joined-text.ts'
 import { type AbbreviationNode, type Inline, type InlineParent, isInlineParent, type TextNode } from './ast.ts'
 import { addText, type TreeContext } from './ast-inline.ts'
 import { utf8Length } from './positions.ts'
@@ -116,10 +116,11 @@ function addTerm(split: Split, at: number, end: number, expansion: string): void
 function noteJoinedParts({ ctx, node, value, parts }: Split): void {
   const pieces = ctx.trace?.joined.get(node)
   if (pieces === undefined) return
+  const slicer = new PieceSlicer(ctx.src, value, pieces)
   let at = 0
   for (const part of parts) {
     const size = part.type === 'text' ? part.value.length : part.type === 'abbreviation' ? part.key.length : 0
-    if (part.type === 'text') ctx.trace?.joined.set(part, slicePieces(ctx.src, value, pieces, at, at + size))
+    if (part.type === 'text') ctx.trace?.joined.set(part, slicer.slice(at, at + size))
     at += size
   }
 }

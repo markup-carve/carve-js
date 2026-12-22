@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { details } from '../extensions/blocks/details.ts'
 import { lint } from '../lint/lint.ts'
-import { formatWithDiagnostics, parse, render, writeWithDiagnostics } from '../public/index.ts'
+import { formatWithDiagnostics, parse, parseWithLayout, render, writeWithDiagnostics } from '../public/index.ts'
 import { mermaid } from '../src/extensions/standard/fenced-render.ts'
 import { documentOf } from './support/tree.ts'
 
@@ -38,6 +38,26 @@ describe('text of a cell that a continuation row joined (C2-W-140, C2-W-157)', (
   ])('reports %j at its source and escapes it', (source, code, path, start, end, expected) => {
     expect(found(source)).toEqual([[code, path, start, end]])
     formats(source, expected, code)
+  })
+
+  it('keeps the source of the text around abbreviations, behind an escape too', () => {
+    const source = '*[A]: foo\n\n|\\/ A **b** A|\n+A **c**|'
+    expect(lint(source).filter(d => d.code === 'markdown-strong-double-star')
+      .map(d => source.slice(d.range?.startOffset, d.range?.endOffset)))
+      .toEqual(['**b**', '**c**'])
+  })
+
+  it.each([
+    ['continuation rows', (size: number) => `|<i>|\n${'+a|\n'.repeat(size)}`],
+    ['abbreviations', (size: number) => `*[A]: foo\n\n|${'A '.repeat(size)}|\n+a|\n`],
+  ])('reads many %s without copying the pieces before them', (_, make) => {
+    const best = (source: string) => Math.min(...Array.from({ length: 3 }, () => {
+      const started = performance.now()
+      parseWithLayout(source)
+      return performance.now() - started
+    }))
+    // Eight times the input: linear work takes about 8 times as long, quadratic work 64 times.
+    expect(best(make(16000))).toBeLessThan(30 * Math.max(best(make(2000)), 4))
   })
 
   it('reports no pair that only the joined text holds', () => {
