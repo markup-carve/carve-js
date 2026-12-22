@@ -31,6 +31,17 @@ describe('C2-B-018: a caption line below a quote whose last block is an open bod
     )
   })
 
+  // C2-B-137 (carve#8474): the comment line closes the quote with its body and separates no caption from it.
+  it('captions the quote below a comment line that closes its open body', () => {
+    const figure = '<figure>\n  <blockquote>\n    <pre><code></code></pre>\n  </blockquote>\n  <figcaption>c</figcaption>\n</figure>'
+    expect(render('> ```\n%% k\n^ c\n')).toBe(figure)
+    expect(render('> ```\n%% k\n%% l\n^ c\n')).toBe(figure)
+    expect(render('> %%%\n%% k\n^ c\n')).toContain('<figcaption>c</figcaption>')
+    expect(render('- > ```\n%% k\n  ^ c\n')).toContain('<figcaption>c</figcaption>')
+    expect(render('> ```\n%% k\n\n^ c\n')).not.toContain('figcaption')
+    expect(render('- ```\n%% k\n^ c\n')).not.toContain('figcaption')
+  })
+
   it('captions a quote in an item and leaves an item without a quote to close as before', () => {
     expect(render('- > ````\n  ^ x\n')).toContain('<figcaption>x</figcaption>')
     expect(render('- ````\n^ x\n')).toBe('<ul>\n  <li>\n    <pre><code></code></pre>\n  </li>\n</ul>\n<p>^ x</p>')

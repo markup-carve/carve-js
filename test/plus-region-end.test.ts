@@ -20,6 +20,9 @@ describe('attachment region end', () => {
     ['- +\n:: x\nb\n', '<ul>\n  <li>\n    <dl>\n      <dt>x</dt>\n    </dl>\n  </li>\n</ul>\n<p>b</p>\n'],
     ['- +\n:: x\n# b\n', '<ul>\n  <li>\n    <dl>\n      <dt>x</dt>\n    </dl>\n  </li>\n</ul>\n<section id="b">\n  <h1>b</h1>\n</section>\n'],
     ['- a\n+\n:: x\n: # h\nz\n', '<ul>\n  <li>a\n    <dl>\n      <dt>x</dt>\n      <dd>\n        <h1 id="h">h</h1>\n      </dd>\n    </dl>\n  </li>\n</ul>\n<p>z</p>\n'],
+    // Three blank lines held back by an unclosed body end the list, so the marker is a sibling (C2-B-052, carve#8478).
+    ['- +\n:: x\n: ```\n\n\n\n:: y\n', '<ul>\n  <li>\n    <dl>\n      <dt>x</dt>\n      <dd>\n        <pre><code></code></pre>\n      </dd>\n    </dl>\n  </li>\n</ul>\n<dl>\n  <dt>y</dt>\n</dl>\n'],
+    ['- +\n1. ```\n\n\n\n2. y\n', '<ul>\n  <li>\n    <ol>\n      <li>\n        <pre><code></code></pre>\n      </li>\n    </ol>\n  </li>\n</ul>\n<ol start="2">\n  <li>y</li>\n</ol>\n'],
   ])('ends the region before the sibling in %j', (source, html) => {
     expect(render(source)).toBe(html.trimEnd())
   })
@@ -36,8 +39,23 @@ describe('attachment region end', () => {
     // An open stanza takes a lazy line, in a description and in a quote (C2-B-024).
     ['- +\n:: x\n: ::: |\n  first\nlazy\n  second\n  :::\n', '<ul>\n  <li>\n    <dl>\n      <dt>x</dt>\n      <dd>\n        <div class="line-block">\n          <p>first<br>\nlazy<br>\nsecond</p>\n        </div>\n      </dd>\n    </dl>\n  </li>\n</ul>\n'],
     ['- a\n+\n> ::: |\n> first\nlazy\n> second\n> :::\n', '<ul>\n  <li>a\n    <blockquote>\n      <div class="line-block">\n        <p>first<br>\nlazy<br>\nsecond</p>\n      </div>\n    </blockquote>\n  </li>\n</ul>\n'],
+    // A comment-only line closes no table and separates no caption (C2-B-137, carve#8471).
+    ['- +\n| a |\n%% c\n^ cap\n', '<ul>\n  <li>\n    <table>\n      <caption>cap</caption>\n      <tbody>\n        <tr><td>a</td></tr>\n      </tbody>\n    </table>\n  </li>\n</ul>\n'],
+    ['- +\n| a |\n%% c\n| b |\n', '<ul>\n  <li>\n    <table>\n      <tbody>\n        <tr><td>a</td></tr>\n        <tr><td>b</td></tr>\n      </tbody>\n    </table>\n  </li>\n</ul>\n'],
+    // Two blank lines do not end the target list.
+    ['- +\n1. ```\n\n\n2. y\n', '<ul>\n  <li>\n    <ol>\n      <li>\n        <pre><code></code></pre>\n      </li>\n      <li><p>y</p></li>\n    </ol>\n  </li>\n</ul>\n'],
   ])('keeps the line in the target in %j', (source, html) => {
     expect(render(source)).toBe(html.trimEnd())
+  })
+
+  // C2-B-252, C2-B-253 (carve#8476): the code is that of the plus-free form.
+  it.each([
+    ['- a\n+\n```\n    \nx\n```\n', '- a\n\n  ```\n\n  x\n  ```\n', '\nx\n'],
+    ['- a\n+\n> ```\n>    \n> x\n', '- a\n\n  > ```\n  >    \n  > x\n', '   \nx\n'],
+  ])('reads the code of %j as its plus-free form', (source, free, code) => {
+    expect(fixSource(source, { rules: { 'plus-attach': 'on' } }).output).toBe(free)
+    expect(render(source)).toBe(render(free))
+    expect(render(source)).toContain(`<pre><code>${code}</code></pre>`)
   })
 
   it('writes the plus-free form with the sibling outside the host', () => {

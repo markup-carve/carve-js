@@ -235,6 +235,12 @@ export function writeEvent(state: BlockState, tag: number, a: number, b: number)
   state.eventLength = at + EVENT_WIDTH
 }
 
+/** C2-B-052: the blank lines directly above the current line, those an open opaque body holds back (C2-B-113) included. */
+export function blanksAbove(state: BlockState): number {
+  const { blankCount, heldBlankLine } = state.above
+  return heldBlankLine === NO_LINE ? blankCount : state.lineCount - 1 - heldBlankLine
+}
+
 export function addLine(state: BlockState, start: number): void {
   const at = state.lineCount
   if (at === state.lineStarts.length) {

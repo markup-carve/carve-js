@@ -6,13 +6,14 @@ import {
   isLabel, isList, isOpaqueLeaf, isTextLeaf, ITEM, LINE_BLOCK, ORDERED_LIST, PARAGRAPH, QUOTE, TABLE,
 } from './kinds.ts'
 import { continuesLabel, keepsDescriptionList } from './block-interrupts.ts'
+import { LIST_BOUNDARY_BLANKS } from './block-list-style.ts'
 import {
   bulletMarkerEnd, captionContentStart, continuationClosingPipe, isAttributeLine, isLineComment, isListMarker, orderedDelimiter,
   orderedMarkerEnd, romanLetterValue, rowClosingPipe,
 } from './lines.ts'
 import { isRegionMarkerLine } from './include-source.ts'
 import { isSpaceOrTab, lineEndAt } from './source.ts'
-import { type BlockState, type LineCursor, NO_DEPTH } from './state.ts'
+import { blanksAbove, type BlockState, type LineCursor, NO_DEPTH, NO_LEAF } from './state.ts'
 
 let plusFormsRead = true
 
@@ -341,7 +342,8 @@ function memberOfTarget(state: BlockState, matched: number, end: number): boolea
   const leaf = state.leaf
   const target = state.plus.host + 1
   const depth = state.containers.depth
-  if (isComment(src, pos, end)) return isTextLeaf(leaf.kind) || depth > target
+  // C2-B-137: the comment closes no open leaf and no table.
+  if (isComment(src, pos, end)) return leaf.kind !== NO_LEAF || depth > target
   if (continuesTextLeaf(state, matched, end)) return true
   // C2-B-024: an open stanza takes lazy lines as a paragraph does.
   if (leaf.kind === LINE_BLOCK && state.plus.reads.continuesStanza(state, matched, -1, end)) return true
@@ -366,14 +368,15 @@ function stillInside(state: BlockState, matched: number, end: number): number {
   return state.containers.kind[top] === DESCRIPTION_LIST && !keepsDescriptionList(state, top, end) ? top : depth
 }
 
-/** Below a marker the list of an item stays open only for a sibling; another kind or style closes it (C2-B-050). */
+/** Below a marker the list of an item stays open only for a sibling: another style or three blank lines close it (C2-B-050, C2-B-052). */
 function ownedDepth(state: BlockState, matched: number, end: number): number {
   const containers = state.containers
   if (matched >= containers.depth) return containers.depth
   if (containers.kind[matched] !== ITEM) return matched
   if (!isListMarker(state.src, state.cursor.pos, end)) return matched - 1
   const list = matched - 1
-  return isList(containers.kind[list] ?? 0) && !continuesList(state, list, end) ? list : matched
+  if (!isList(containers.kind[list] ?? 0)) return matched
+  return blanksAbove(state) < LIST_BOUNDARY_BLANKS && continuesList(state, list, end) ? matched : list
 }
 
 /** C2-B-246, C2-B-247, C2-B-250: before the target opens, a blank line or a region marker that closes the host ends the region. */
@@ -388,7 +391,9 @@ function beforeTarget(state: BlockState, lineStart: number, end: number): boolea
   return true
 }
 
-/** C2-B-245: a consumed plus line reads as blank wherever the pass reads a held line again. */
+/** C2-B-245, C2-B-252: a consumed plus line and a blank region line hold nothing where the pass reads a held line again. */
 export function heldLineEnd(state: BlockState, line: number, end: number): number {
-  return state.plus.blankLines.includes(line) ? state.lineStarts[line] ?? end : end
+  const start = state.lineStarts[line] ?? end
+  if (state.plus.virtual && isBlank(state.src, start, end)) return start
+  return state.plus.blankLines.includes(line) ? start : end
 }

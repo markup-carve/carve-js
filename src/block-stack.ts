@@ -9,7 +9,7 @@ import {
 import { divRunLength, isDisplayMathOnly } from './lines.ts'
 import { isImageOnly } from './image-line.ts'
 import { advanceColumn, isSpaceOrTab } from './source.ts'
-import { type BlockState, NO_LEAF, NO_LINE, writeEvent } from './state.ts'
+import { blanksAbove, type BlockState, NO_LEAF, NO_LINE, writeEvent } from './state.ts'
 
 export const SPAN_TAG = eventTag(SPAN, 0, 0)
 const ASCII = 128
@@ -171,7 +171,7 @@ function leafFacts(state: BlockState, kind: number): number {
   if (isOpaqueLeaf(kind)) {
     if (above.heldBlankLine !== NO_LINE) {
       // C2-B-113: the blank lines an unclosed leaf did not take stand between blocks.
-      above.blankCount = state.lineCount - 1 - above.heldBlankLine
+      above.blankCount = blanksAbove(state)
       above.heldBlankLine = NO_LINE
     }
     // C2-B-111, C2-B-163.

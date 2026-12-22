@@ -150,7 +150,10 @@ function endsBodyAsComment(state: BlockState, matched: number, end: number): boo
   let index = containers.depth - 1
   while (index > matched && !isIndentContainer(containers.kind[index]!) && containers.kind[index] !== QUOTE) index--
   const wrapper = containers.kind[index - 1]!
+  const quote = containers.kind[index] === QUOTE
   closeTo(state, isList(wrapper) || wrapper === DESCRIPTION_LIST ? index - 1 : index)
+  // C2-B-137, C2-B-147: the comment separates no caption from the quote it closed.
+  if (quote) state.above.captionDepth = containers.depth
   commentLine(state, end)
   return true
 }
