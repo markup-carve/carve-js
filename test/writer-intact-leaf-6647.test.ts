@@ -29,7 +29,7 @@ it.each(['| d', '= d', 'd'])('reports the unread term beside intact code ending 
   expect(writeWithDiagnostics(tree).diagnostics.map(d => d.path)).toEqual(['/children/0/children/0/children/1'])
   term.children.splice(2)
   term.children[0] = { type: 'text', value: 'a ', attrs: { classes: ['x'] } }
-  expect(writeWithDiagnostics(tree).diagnostics.map(d => d.path)).toContain('/children/0/children/0/children/0')
+  expect(writeWithDiagnostics(tree).diagnostics.map(d => d.path)).toContain('/children/0/children/0/children/0/attrs')
   term.children.splice(0, 1, { type: 'text', value: 'a' }, { type: 'text', value: ' ' })
   expect(writeWithDiagnostics(tree).diagnostics.map(d => d.path)).toEqual(['/children/0/children/0/children/2'])
   term.children.splice(0, 2, { type: 'text', value: 'a ' })

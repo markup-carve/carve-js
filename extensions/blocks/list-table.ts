@@ -4,6 +4,7 @@ import type { Attrs, Block, ExtensionClaim, ExtensionDefinition, ExtensionRender
 import { type ColumnLists, readColumnLists } from '../../src/ast-table.ts'
 import { percentageText } from '../../src/decimal.ts'
 import { attrValue, authorAttrs, withStyle } from '../common/attrs.ts'
+import { locatedClone } from '../../src/snippet-marks.ts'
 import { element, fragment, type OutputAttribute, type OutputNode, text } from '../../src/extensions/output.ts'
 
 interface Cell {
@@ -25,7 +26,7 @@ interface TableData {
 function rowCells(row: ListItemNode): ListItemNode[] | null {
   // C2-X-078: a row item holds one list and nothing else.
   if (row.children.length !== 1 || row.children[0]?.type !== 'list') return null
-  const items = row.children[0].children.map((item) => structuredClone(item))
+  const items = row.children[0].children.map(locatedClone)
   return items.length === 0 ? null : items
 }
 
@@ -159,6 +160,8 @@ class Lines {
 
 function cellContent(item: ListItemNode, host: ExtensionRenderHost): OutputNode[] {
   if (item.children.length === 1 && item.children[0]?.type === 'paragraph') return [host.inlines(item.children[0].children)]
+  // An empty cell is handed over too: the profile may have emptied it (C2-X-036).
+  if (item.children.length === 0) return [relativeBlocks(host, item.children)]
   // A cell of several blocks writes them at the depth of the table, one line after another.
   return item.children.flatMap((block, at) => at === 0 ? [relativeBlocks(host, [block])]
     : [text('\n'), relativeBlocks(host, [block])])

@@ -56,10 +56,10 @@ describe('C2-W-151: line-end spaces and tabs of text', () => {
     expect(output.diagnostics.map((entry) => entry.code)).toEqual(['structure-unspellable', 'field-unspellable'])
   })
 
-  it('still reports an attributed text whose attribute block follows its spaces', () => {
+  it('reports the attributes of a text that ends in spaces at the text', () => {
     const attributed = (value: string): Inline => ({ type: 'text', value, attrs: { classes: ['c'] } }) as Inline
-    expect(reports(documentOf(paragraph(text('a'), attributed('x '))))).toEqual(['structure-unspellable /children/0'])
-    expect(reports(documentOf(paragraph(text('a'), attributed('  '))))).toEqual(['structure-unspellable /children/0'])
+    expect(reports(documentOf(paragraph(text('a'), attributed('x '))))).toEqual(['field-unspellable /children/0/children/1/attrs'])
+    expect(reports(documentOf(paragraph(text('a'), attributed('  '))))).toEqual(['field-unspellable /children/0/children/1/attrs'])
   })
 
   it('still reports a code span whose value loses a space before its line break', () => {

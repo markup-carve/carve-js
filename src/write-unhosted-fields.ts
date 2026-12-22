@@ -1,0 +1,118 @@
+// C2-W-117: `text` and `non_breaking_space` host no attribute block (C2-I-036), so their `attrs`, `lang` and `dir`
+// are left out before the writer runs and each one is reported at its own path.
+import {
+  captionedFence, type DocumentNode, type ExtensionDeclaration, forEachSlot, isQualifiedExtension, type Node, type NonBreakingSpaceNode,
+  SPEC_ORDER, type TextNode,
+} from './ast.ts'
+import { type Diagnostic, type Frame, inDocumentOrder, type Place, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
+import { copySlotTree } from './write-slot-copy.ts'
+
+const FIELDS = ['attrs', 'lang', 'dir'] as const
+
+type Unhosted = TextNode | NonBreakingSpaceNode
+
+/** What of a supplied tree has no place in source and is taken out of the tree the writer sees. */
+export interface Unwritten {
+  /** C2-A-224: a node carries a host id. */
+  ids: boolean
+  /** A node without an attribute block carries a field that only such a block spells. */
+  fields: boolean
+}
+
+function isUnhosted(node: Node): node is Unhosted {
+  return node.type === 'text' || node.type === 'non_breaking_space'
+}
+
+function holdsUnhostedField(node: Node): boolean {
+  return isUnhosted(node) && (node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined)
+}
+
+/** Reads the tree once for both kinds of fields. */
+export function unwrittenFields(root: Node, declarations: readonly ExtensionDeclaration[] = []): Unwritten {
+  const found: Unwritten = { ids: false, fields: false }
+  const visit = (node: Node): void => {
+    if (node.id !== undefined) found.ids = true
+    if (holdsUnhostedField(node)) found.fields = true
+    forEachSlot(node, (children) => { for (const child of children) visit(child) }, SPEC_ORDER, declarations)
+  }
+  visit(root)
+  return found
+}
+
+/** A tree without what source cannot spell, and the paths of the extensions that still hold such a field. */
+export interface Spellable {
+  document: DocumentNode
+  kept: readonly string[]
+}
+
+/**
+ * A copy of `document` without the fields of `unwritten`. A `registered` extension with a source record keeps them, as its
+ * transform may produce them (C2-X-049), unless the writer already wrote its fallback: `failed` holds the paths of those.
+ */
+export function withoutUnwritten(document: DocumentNode, unwritten: Unwritten, registered: ReadonlySet<string>,
+  failed: ReadonlySet<string>): Spellable {
+  const copy = copySlotTree(document)
+  const kept = new Set<string>()
+  walkPlaces(copy, (frame) => {
+    const { node, above } = frame
+    if (unwritten.ids) delete node.id
+    // The mark is set where the fields go.
+    frame.mark = above === null || above.mark || isClaimedCaption(frame)
+    if (holdsUnhostedField(node)) {
+      if (frame.mark) for (const field of FIELDS) delete node[field]
+      else kept.add(keptBy(frame))
+    }
+    if (!frame.mark || !isQualifiedExtension(node) || node.source === undefined || !registered.has(node.name)) return
+    if (failed.has(placeOf(frame, 0).pointer)) delete node.source
+    else frame.mark = false
+  })
+  return { document: copy, kept: [...kept] }
+}
+
+/** C2-X-082: whether `frame` holds the caption of a claimed code block, which the host writes beside the source of its claim. */
+function isClaimedCaption({ step, above }: Frame): boolean {
+  const claim = above?.above?.node
+  return step === 'caption' && claim !== undefined && captionedFence(claim) === above?.node
+}
+
+/** The path of the outermost extension above `frame` that keeps its fields. */
+function keptBy(frame: Frame): string {
+  let at = frame
+  while (at.above !== null && !at.above.mark) at = at.above
+  return placeOf(at, 0).pointer
+}
+
+/** Whether the source spells what stands below `parent` through `step`, given the paths of the nodes and fields lost. */
+function writesSlot(parent: Frame, step: string, structures: ReadonlySet<string>, fields: ReadonlySet<string>): boolean {
+  const slot = step.replace(/\/\d+$/u, '')
+  if (slot.startsWith('metadata')) return false
+  if (parent.node.type === 'include') return slot !== 'children'
+  const path = placeOf(parent, 0).pointer
+  if (isQualifiedExtension(parent.node)) return structures.has(path) && slot === 'fallback'
+  return !fields.has(`${path}/${slot}`)
+}
+
+function fieldLoss(node: Unhosted, field: string, place: Place): Diagnostic {
+  const entry: Diagnostic = { code: 'field-unspellable', severity: 'warning', channel: 'render-loss',
+    message: `Carve source cannot spell the field ${field} of a ${node.type} node here` }
+  placeAt(entry, node, place, `/${field}`)
+  return entry
+}
+
+/** The losses of the writer on the stripped tree together with one per field that was taken out of `document`. */
+export function withUnhostedLosses(document: DocumentNode, diagnostics: readonly Diagnostic[]): Diagnostic[] {
+  const pathsOf = (code: Diagnostic['code']): Set<string> =>
+    new Set(diagnostics.flatMap((entry) => entry.code === code && entry.path !== undefined ? [entry.path] : []))
+  const structures = pathsOf('structure-unspellable')
+  const fields = pathsOf('field-unspellable')
+  const losses: Diagnostic[] = []
+  walkPlaces(document, (frame, ordinal) => {
+    const { node, above, step } = frame
+    frame.mark = above === null || (above.mark && writesSlot(above, step, structures, fields)) ||
+      (above.above?.mark === true && isClaimedCaption(frame))
+    if (!frame.mark || !isUnhosted(node) || !holdsUnhostedField(node)) return
+    const place = placeOf(frame, ordinal)
+    for (const field of FIELDS) if (node[field] !== undefined) losses.push(fieldLoss(node, field, place))
+  })
+  return inDocumentOrder(document, [...losses, ...diagnostics])
+}

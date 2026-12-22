@@ -107,6 +107,8 @@ export interface PlusRecord {
   /** Refused: the reason (`PLUS_REFUSED_*`). Effective: the host prefix of C2-B-251. */
   reason: number
   prefix: string
+  /** The closer of the open body the plus ends (C2-B-256), or ''. */
+  closer: string
 }
 
 /** The line reads of the block pass that the plus rules need; the block pass hands them over, so neither module imports the other. */

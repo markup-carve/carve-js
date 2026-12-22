@@ -2,7 +2,9 @@
 // virtual reading places it in the target stays.
 import { describe, expect, it } from 'vitest'
 import { fixSource } from '../lint/fix.ts'
-import { render } from '../src/index.ts'
+import { lint } from '../lint/lint.ts'
+import { parseWithDiagnostics, render } from '../src/index.ts'
+import { includes } from './support/includes.ts'
 
 describe('attachment region end', () => {
   it.each([
@@ -56,6 +58,55 @@ describe('attachment region end', () => {
     expect(fixSource(source, { rules: { 'plus-attach': 'on' } }).output).toBe(free)
     expect(render(source)).toBe(render(free))
     expect(render(source)).toContain(`<pre><code>${code}</code></pre>`)
+  })
+
+  // C2-B-256 (carve#8476): the plus ends a body that opened left of the content column of its item.
+  it.each([
+    ['> a\n+\n- ***\n%% x\n ```\n+\nx\n', '> a\n>\n> - ***\n> %% x\n>  ```\n>   ```\n>\n>   x\n',
+      '<blockquote>\n  <p>a</p>\n  <ul>\n    <li>\n      <hr>\n      <pre><code></code></pre>\n      <p>x</p>\n    </li>\n  </ul>\n</blockquote>'],
+    ['- a\n\n ```\n y\n+\nx\n', '- a\n\n ```\n y\n  ```\n\n  x\n',
+      '<ul>\n  <li>a\n    <pre><code>y\n</code></pre>\n    <p>x</p>\n  </li>\n</ul>'],
+    ['1. a\n\n  %%%%\n+\nx\n', '1. a\n\n  %%%%\n   %%%%\n\n   x\n', '<ol>\n  <li>a\n    <p>x</p>\n  </li>\n</ol>'],
+    // The plus stands between the closed block and the caption line.
+    ['- a\n\n ```\n+\n^ c\n', '- a\n\n ```\n  ```\n\n  ^ c\n',
+      '<ul>\n  <li>a\n    <pre><code></code></pre>\n    <p>^ c</p>\n  </li>\n</ul>'],
+    // At the content column, right of it and in a quote the body goes on.
+    ['- a\n\n  ```\n+\nx\n', '- a\n\n  ```\n\n  x\n', '<ul>\n  <li>a\n    <pre><code>\nx\n</code></pre>\n  </li>\n</ul>'],
+    ['- a\n\n   ```\n+\nx\n', '- a\n\n   ```\n\n  x\n', '<ul>\n  <li>a\n    <pre><code>\nx\n</code></pre>\n  </li>\n</ul>'],
+    ['> ```\n+\nx\n', '> ```\n>\n> x\n', '<blockquote>\n  <pre><code>\nx\n</code></pre>\n</blockquote>'],
+    // A line block is stripped by the content column (C2-B-130).
+    ['- a\n\n ::: |\n+\nx\n', '- a\n\n ::: |\n\n  x\n',
+      '<ul>\n  <li>a\n    <div class="line-block">\n      <p>x</p>\n    </div>\n  </li>\n</ul>'],
+  ])('ends or keeps the body above the plus in %j', (source, free, html) => {
+    expect(fixSource(source, { rules: { 'plus-attach': 'on' } }).output).toBe(free)
+    expect(render(source)).toBe(html)
+    expect(render(free)).toBe(html)
+  })
+
+  it.each([
+    ['- a\n\n ```\n y\n+\nx\n', 'The ``` fence opened here has no closing fence; a continuation marker on line 5 ends it. '
+      + 'Add a closing ``` where the code should stop.'],
+    ['- a\n\n %%%\n+\nx\n', 'The %%% comment fence opened here has no closing fence; a continuation marker on line 4 ends it. '
+      + 'Add a closing %%% where the comment should stop.'],
+    // A plus followed by a blank line is text, so the body ends with its item.
+    ['- a\n\n ```\n y\n+\n\nx\n', 'The ``` fence opened here has no closing fence; it ends at the end of its container on line 4. '
+      + 'Add a closing ``` where the code should stop.'],
+  ])('reports the unclosed body in %j', (source, message) => {
+    expect(lint(source).filter((entry) => entry.code.startsWith('unclosed-')).map((entry) => entry.message)).toEqual([message])
+  })
+
+  it('names the line of each ended body in a document with several', () => {
+    const source = '- a\n\n ```\n+\nx\n\n> ```\n\n- b\n\n %%%\n+\ny\n'
+    const lines = lint(source).filter((entry) => entry.code.startsWith('unclosed-')).map((entry) => /line (\d+)/.exec(entry.message)?.[1])
+    expect(lines).toEqual(['4', '7', '12'])
+  })
+
+  it.each([
+    ['intro\n- a\n\n %%%\n+\nx\n', '{{ b @lines:2-6 }}\n', '; a continuation marker on line 5 ends it.'],
+    ['intro\n> ```\n> y\n\nx\n', '{{ b @lines:2-5 }}\n', '; it ends at the end of its container on line 3.'],
+  ])('counts the line of the report in the included file %j', (b, source, ending) => {
+    const { diagnostics } = parseWithDiagnostics(source, { includes: includes({ b }) })
+    expect(diagnostics.map((entry) => entry.message)).toEqual([expect.stringContaining(ending)])
   })
 
   it('writes the plus-free form with the sibling outside the host', () => {

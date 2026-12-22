@@ -12,11 +12,13 @@ it('uses the following spelling once through nested interchange wrappers (carve#
   }
 })
 
-it('protects the backslash before text attributes and line comment spacing', () => {
+it('protects the backslash of a text that loses its attributes before a line comment', () => {
   const comment: Inline = { type: 'comment', form: 'line', value: 'c' }
   const tree = documentOf(paragraph({ ...text('a\\'), attrs: { classes: ['c'] } }, comment))
   for (const check of [false, true]) {
-    expect(writeWithDiagnostics(tree, { check }).source).toBe('a\\\\{.c} %% c\n')
+    const result = writeWithDiagnostics(tree, { check })
+    expect(result.source).toBe('a\\\\ %% c\n')
+    expect(result.diagnostics.map(({ code, path }) => [code, path])).toEqual([['field-unspellable', '/children/0/children/0/attrs']])
   }
 })
 
