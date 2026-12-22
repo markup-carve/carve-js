@@ -10,10 +10,12 @@ import { align, type Matcher, type Step } from './diff-align.ts'
 import { DIFF_PUNCTUATION_RANGES } from './diff-punctuation.ts'
 import { captureValues, displayValues } from './html-diff-values.ts'
 import { comparableCode, DiffHighlights } from './html-highlights.ts'
+import { FRAGMENT_DEPTHS } from './html.ts'
 import { snapshot } from './snapshot.ts'
 import { notesDirective, relativeNotes, sameNoteHtml, topBlocks } from './render-diff-notes.ts'
 import { readOptions, type RenderOptions } from './options.ts'
-import { indentHtml, inside, replaceItemText, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
+import { closeSections, headingSection, indentHtml, inside, replaceItemText, replaceTextElement, taskCheckbox,
+  withInside } from './render-diff-layout.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
 import { profiledBlocks } from './profile.ts'
 import { inRanges, isLetter, isMark, isNumber } from './unicode.ts'
@@ -90,9 +92,11 @@ function sameRendered(before: string, after: string): boolean {
   return comparableCode(inert(before)) === comparableCode(inert(after))
 }
 
-function fragment(document: ResolvedTree, node: Node, _options: RenderOptions | undefined, deleted = false): string {
+function fragment(document: ResolvedTree, node: Node, _options: RenderOptions | undefined, deleted = false,
+  depth = 0): string {
   const input: ResolvedTree = { ...document, document: { ...document.document, children: [node] } as DocumentNode,
     resolution: { ...document.resolution, notes: [] } }
+  if (depth > 0) FRAGMENT_DEPTHS.set(input.document, depth)
   const html = renderTree(input)
   return deleted ? inert(html) : html
 }
@@ -643,21 +647,6 @@ function blockSteps(old: readonly Node[], next: readonly Node[], oldDoc: Resolve
     .map((step) => renderBlockStep(step, oldDoc, nextDoc, options)).filter(Boolean).join('\n')
 }
 
-function headingSection(html: string): { open: string, heading: string } | null {
-  const first = html.indexOf('\n')
-  const last = html.lastIndexOf('\n')
-  if (first < 0 || last <= first || !html.endsWith('</section>')) return null
-  const heading = indentHtml(html.slice(first + 1, last), -1)
-  return { open: html.slice(0, first), heading }
-}
-
-function closeSections(levels: number[], output: string[], through: number): void {
-  while (levels.length > 0 && levels[levels.length - 1]! >= through) {
-    levels.pop()
-    output.push(`${'  '.repeat(levels.length)}</section>`)
-  }
-}
-
 function appendHeadingStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined, levels: number[], output: string[]): boolean {
   const next = step.next
@@ -684,6 +673,15 @@ function placementBody(step: Step<Node>, oldHost: Node | undefined, oldDoc: Diff
   return replacedBlock(inert(oldDoc.deletedNotes?.().noteBody ?? ''), after)
 }
 
+/** Renderers read the depth and raw HTML keeps its columns, so an unchanged block is written inside its sections. */
+function unchangedBlock(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: ResolvedTree, options: RenderOptions | undefined,
+  depth: number): string | null {
+  if (depth === 0 || step.kind !== 'same' || !step.old || !step.next) return null
+  const before = fragment(liveOld(oldDoc, options), step.old, options, false, depth)
+  const after = fragment(nextDoc, step.next, options, false, depth)
+  return sameRendered(before, after) ? after : null
+}
+
 function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: DiffView, nextDoc: DiffView,
   options: RenderOptions | undefined): string {
   const steps = align(old, next, NODES)
@@ -706,8 +704,9 @@ function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: Diff
   const levels: number[] = []
   for (const step of steps) {
     if (appendHeadingStep(step, oldDoc, nextDoc, options, levels, output)) continue
-    const html = writeStep(step)
-    if (html !== '') output.push(indentHtml(html, levels.length))
+    const kept = noteHost && step.next === noteHost ? null : unchangedBlock(step, oldDoc, nextDoc, options, levels.length)
+    const html = kept ?? indentHtml(writeStep(step), levels.length)
+    if (html !== '') output.push(html)
   }
   closeSections(levels, output, 0)
   return output.join('\n')

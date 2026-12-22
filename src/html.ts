@@ -349,8 +349,12 @@ function writeFragmentDocument(r: Render, document: DocumentNode, children: read
   if (r.out.length > notes) recordFragment(fragments, noteOwner(r, document, rootOwners), r.out.slice(notes))
 }
 
+/** The open sections a diff writes the blocks of a fragment in. */
+export const FRAGMENT_DEPTHS = new WeakMap<DocumentNode, number>()
+
 function writeDocument(r: Render, document: DocumentNode, fragments?: string[], rootOwners?: readonly number[]): void {
-  const open: number[] = []
+  // No heading closes a section of level -1.
+  const open = Array<number>(FRAGMENT_DEPTHS.get(document) ?? 0).fill(-1)
   const hasNotes = r.resolution.notes.length > 0
   const children = expandedBlocks(document.children)
   // C2-N-079: the template covers the definitions of the document, and those of an included file get none.

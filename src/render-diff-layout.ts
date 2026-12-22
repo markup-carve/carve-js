@@ -54,7 +54,8 @@ export function withInside(html: string, value: string): string {
 }
 
 export function replaceTextElement(html: string, value: string): string {
-  const match = /<(p|h[1-6]|li|dt|dd)\b[^>]*>/.exec(html)
+  // C2-H-208: a heading shifted below level six is a div.
+  const match = /<(p|h[1-6]|li|dt|dd|div(?= role="heading"))\b[^>]*>/.exec(html)
   if (match === null) return withInside(html, value)
   const start = match.index + match[0].length
   const end = html.indexOf(`</${match[1]}>`, start)
@@ -72,4 +73,19 @@ export function replaceItemText(html: string, value: string, task: boolean): str
   const paragraphEnd = head[1] === undefined ? -1 : html.indexOf('</p>', head[0].length)
   const end = paragraphEnd < 0 ? html.lastIndexOf('</li>') : paragraphEnd
   return end < head[0].length ? html : html.slice(0, head[0].length) + value + html.slice(end)
+}
+
+export function headingSection(html: string): { open: string, heading: string } | null {
+  const first = html.indexOf('\n')
+  const last = html.lastIndexOf('\n')
+  if (first < 0 || last <= first || !html.endsWith('</section>')) return null
+  const heading = indentHtml(html.slice(first + 1, last), -1)
+  return { open: html.slice(0, first), heading }
+}
+
+export function closeSections(levels: number[], output: string[], through: number): void {
+  while (levels.length > 0 && levels[levels.length - 1]! >= through) {
+    levels.pop()
+    output.push(`${'  '.repeat(levels.length)}</section>`)
+  }
 }

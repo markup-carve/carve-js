@@ -13,7 +13,6 @@ import { collapsedReferenceTexts } from './write-lint.ts'
 import { dashRepairs, repairedBracketBelow, repairedLineBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
-import { changesLabelKey, repairFallbackPartners, settlePendingNote } from './write-pending-note.ts'
 import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
 import { checkLeafLines, onlyUnspelledLost } from './write-group-shape.ts'
@@ -26,7 +25,10 @@ import {
   compareGroup, dropEscapes, finishWriterLint, onlyFieldDifferences, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
 } from './write-repair-group.ts'
 import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
-import { dropLinkFallback, groupNodes, refuseRepair, resetLines, withinRepairBudget } from './write-repair-state.ts'
+import {
+  changesLabelKey, dropLinkFallback, groupNodes, refuseRepair, repairFallbackPartners, resetLines, settlePendingNote,
+  withinRepairBudget,
+} from './write-repair-state.ts'
 import { lose, type LossMark, type RepairWriter, type Writer } from './write-state.ts'
 import { attributedTextStructureLoss, nodeSubtree } from './write-structure.ts'
 import type { WriterRun } from './write.ts'

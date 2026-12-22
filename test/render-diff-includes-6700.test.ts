@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { parse, render, renderDiff, type RenderOptions } from '../src/index.ts'
+import { type DocumentNode, parse, render, renderDiff, type RenderOptions } from '../src/index.ts'
 
 const FILES: Record<string, string> = {
   one: '= One\n',
   sections: '= One\n\nintro\n\n== Sub\n\nmore\n',
   nested: '{{ sections }}\n\ntail\n',
   notes: '::: footnotes\n:::\n',
+  raw: '= One\n\n```=html\n<div>\n<span>x</span>\n</div>\n```\n',
 }
 
 const read = (source: string) => parse(source, { includes: { resolver: ({ path }) =>
@@ -44,5 +45,33 @@ describe('C2-H-026, C2-H-219: headings of an expanded include in an HTML diff (#
   it('marks an added include inside its live sections', () => {
     expect(diff('x\n', '{{ one }}\n\nx\n')).toBe(
       '<section id="One">\n  <ins class="carve-diff">\n    <h1>One</h1>\n  </ins>\n  <p>x</p>\n</section>')
+  })
+
+  it.each(['{{ raw }}\n\n@\n', `${FILES['raw']}\n@\n`])('keeps the columns of unchanged raw HTML in a section: %j', source => {
+    const after = source.replace('@', 'new')
+    expect(live(diff(source.replace('@', 'old'), after, { rawHtml: true }))).toBe(render(read(after), { rawHtml: true }))
+  })
+
+  it('gives the renderer of an unchanged block the depth of its section', () => {
+    const renderers = { 'org.example.x': { version: '1',
+      render: (_node: unknown, host: { blockDepth: number }) => ({ type: 'text' as const, value: `depth ${host.blockDepth}` }) } }
+    const tree = (last: string): DocumentNode => {
+      const document = read(`= One\n\n${last}\n`)
+      document.extensions = [{ name: 'org.example.x', version: '1', required: false, slots: [] }]
+      document.children.splice(1, 0, { type: 'block_extension', name: 'org.example.x', version: '1', children: [], fallback: [] })
+      return document
+    }
+    const html = renderDiff(tree('old'), tree('new'), { renderers })
+    expect(html).toContain('\n  depth 1\n')
+    expect(live(html)).toBe(render(tree('new'), { renderers }))
+  })
+
+  it('marks the text of a heading shifted below level six', () => {
+    expect(diff('====== Old\n\nbody\n', '====== New\n\nbody\n', { headingShift: 1 })).toBe([
+      '<section id="New">',
+      '  <div role="heading" aria-level="7"><del class="carve-diff">Old</del><ins class="carve-diff">New</ins></div>',
+      '  <p>body</p>',
+      '</section>',
+    ].join('\n'))
   })
 })
