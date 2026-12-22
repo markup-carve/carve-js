@@ -12,8 +12,8 @@ import { FRAGMENT_DEPTHS } from './html.ts'
 import { snapshot } from './snapshot.ts'
 import { notesDirective, relativeNotes, sameNoteHtml, topBlocks } from './render-diff-notes.ts'
 import { readOptions, type RenderOptions } from './options.ts'
-import { closeSections, headingSection, indentHtml, inside, recursiveBlock, replaceItemText, replaceTextElement,
-  taskCheckbox, withInside } from './render-diff-layout.ts'
+import { closeSections, containsNestedType, headingSection, indentHtml, inside, recursiveBlock, replaceItemText,
+  replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
 import { inert, safeRenderer } from './render-diff-inert.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
 import { profiledBlocks } from './profile.ts'
@@ -84,7 +84,8 @@ function placedFragment(document: ResolvedTree, node: Node, depth: number): stri
   const input: ResolvedTree = { ...document, document: { ...document.document, children: [node] } as DocumentNode,
     resolution: { ...document.resolution, notes: [] } }
   if (depth > 0) FRAGMENT_DEPTHS.set(input.document, depth)
-  return renderTree(input)
+  const html = renderTree(input)
+  return html === '  '.repeat(depth) ? '' : html
 }
 
 interface DiffView extends ResolvedTree {
@@ -711,10 +712,6 @@ function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: Diff
   }
   closeSections(levels, output, 0)
   return output.join('\n')
-}
-
-function containsNestedType(node: Node, type: Node['type']): boolean {
-  return 'children' in node && node.children.some((child) => child.type === type || containsNestedType(child, type))
 }
 
 function nestedBlockChange(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,

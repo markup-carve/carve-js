@@ -99,3 +99,7 @@ export function recursiveBlock(type: Node['type']): boolean {
   return type === 'paragraph' || type === 'heading' || type === 'block_quote' || type === 'list' ||
     type === 'table' || type === 'definition_list'
 }
+
+export function containsNestedType(node: Node, type: Node['type']): boolean {
+  return 'children' in node && node.children.some((child) => child.type === type || containsNestedType(child, type))
+}

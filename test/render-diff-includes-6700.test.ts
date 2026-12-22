@@ -83,6 +83,10 @@ describe('C2-H-026, C2-H-219: headings of an expanded include in an HTML diff (#
     const short = { ...read('x\n'), extensions }
     expect(renderDiff(short, long, { renderers })).toContain('depth 2')
     expect(renderDiff(long, short, { renderers })).toContain('depth 2')
+    const silent = { 'org.example.x': { version: '1', render: () => ({ type: 'text' as const, value: '' }) } }
+    const without = { ...read('== A\n\n=== B\n'), extensions }
+    expect(renderDiff(without, long, { renderers: silent })).not.toContain('<ins')
+    expect(renderDiff(long, without, { renderers: silent })).not.toContain('<del')
   })
 
   it.each([
