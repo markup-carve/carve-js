@@ -1,5 +1,5 @@
 import {
-  clearInactiveReferences, detachFallbacks, includeParents, type IncludePlace, isolateFallbacks, rendersSlots,
+  clearInactiveReferences, detachFallbacks, includeParents, type IncludePlace, isolateFallbacks,
 } from './resolve-extension.ts'
 // Resolution (C2-A-103 to C2-A-117, C2-A-133 to C2-A-135): references against definitions and
 // headings, footnote numbers, heading ids, caption numbers, cross-references and column alignment.
@@ -15,16 +15,18 @@ import {
   type HeadingNode, type ImageNode, type IncludeNode, type InlineFootnoteNode, type LinkNode, type LinkReferenceDefinitionNode,
   captionedFence, sourceNode,
   CHILDREN_ONLY, childNodes, forEachSlot, NO_SLOTS, slotShape, SOURCE_ORDER, type MathNode, type Node, isNodeOfType,
-  type NodeOfType, type ParagraphNode, type TableCellNode, type TableNode, type TableRowNode, type XrefNode,
+  type NodeOfType, type ParagraphNode, type TableNode, type XrefNode,
 } from './ast.ts'
 import { inlineContent, type ParseFacts } from './ast-blocks.ts'
 import { foldLabel } from './ast-attributes.ts'
 import { plainText } from './ast-text.ts'
-import { isCompactEmptyColumn } from './ast-table.ts'
-import { ageCovered, coverBelow, hasMark, MarkedTableGrid, skipCovered } from './table-grid.ts'
+import type { MarkedTableGrid } from './table-grid.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
 import { type HeadingIds } from './options.ts'
 import { attributesAct } from './include.ts'
+import { alignColumns } from './resolve-columns.ts'
+import { rendersSlots } from './resolve-views.ts'
+import { visitReference, visitSnippetDefinition, visitUnwritten } from './resolve-unwritten.ts'
 import {
   captionMark, findTargets, generateIds, generateLabelIds, generateNoteIds, headingId, lookUp, report, reserveIds,
   resolveXrefs, setDestinations,
@@ -133,8 +135,8 @@ export interface Walk {
   xrefs: XrefNode[]
   captions: CaptionUse[]
   identified: Node[]
-  /** C2-H-024: the authored ids in footnote definitions that are not written, which generated ids still avoid. */
-  unwrittenIds: string[]
+  /** The document order of the nodes with an authored id, when two of them share one. */
+  idOrder: ReadonlyMap<Node, number> | null
   noteRefs: { node: FootnoteRefNode | InlineFootnoteNode, note: Note, ordinal: number, authored: boolean }[]
   /** C2-H-156: the titled admonitions and the titled top-level `footnotes` directives, in the order of the walk. */
   titled: (AdmonitionNode | DirectiveNode)[]
@@ -247,12 +249,6 @@ function visitDirective(node: DirectiveNode, walk: Walk): void {
     if (node.title !== undefined) walk.titled.push(node)
   }
   visitSlots(walk, node)
-}
-
-function visitReference(node: Reference, walk: Walk): void {
-  if (node.key === undefined) return
-  walk.references.push(node)
-  if (walk.scope.outer !== null) walk.scopes.set(node, walk.scope)
 }
 
 /** C2-N-053: the scope of an included file, with its own definitions; the first of a key wins within the file (C2-N-060). */
@@ -536,76 +532,6 @@ function visitNode(walk: Walk, node: Node, parent: Node | null): void {
   if (step.below === CHILDREN || (step.below === LEAF && mayResolve(walk, node))) visitChildren(walk, node)
 }
 
-/** The marks of one head row of a table without span marks, each at the column its cell starts in (C2-A-092). */
-function rowMarks<F extends 'align' | 'valign'>(row: TableRowNode, field: F, covered: number[], marks: TableCellNode[F][]): void {
-  let column = 0
-  for (const cell of row.children) {
-    column = skipCovered(covered, column)
-    const mark = cell[field]
-    if (mark !== undefined) marks[column] = mark
-    column = coverBelow(covered, cell, column)
-  }
-  ageCovered(covered, column)
-}
-
-/** The marks of one head row of a parsed table with span marks, where every cell starts at its index (C2-B-174). */
-function indexMarks<F extends 'align' | 'valign'>(row: TableRowNode, field: F, _covered: number[], marks: TableCellNode[F][]): void {
-  row.children.forEach((cell, at) => {
-    const mark = cell[field]
-    if (mark !== undefined) marks[at] = mark
-  })
-}
-
-/**
- * C2-B-213: the mark each column takes from the head, on one axis: that of the last head cell
- * that starts in the column and has one. A cell that spans several columns marks only the first.
- * `grid` places the cells of a supplied table with span marks; in a parsed one every cell starts at its index
- * (C2-B-174), and only a table without marks places them by their counts.
- */
-export function headMarks<F extends 'align' | 'valign'>(table: TableNode, field: F, grid: MarkedTableGrid | undefined): TableCellNode[F][] {
-  const marks: TableCellNode[F][] = []
-  if (grid !== undefined) {
-    for (const [cell, column] of grid.headCells()) if (cell[field] !== undefined) marks[column] = cell[field]
-    return marks
-  }
-  const place = hasMark(table) ? indexMarks : rowMarks
-  for (const group of table.children) {
-    if (group.type !== 'table_head') continue
-    const covered: number[] = []
-    for (const row of group.children) if (row.type === 'table_row') place(row, field, covered, marks)
-  }
-  return marks
-}
-
-/**
- * C2-B-213, C2-A-089: on each axis the resolved alignment of a column is the mark of its head cell, or else what
- * `aligns` or `valigns` spelled.
- */
-function alignColumns(table: TableNode, walk: Walk): void {
-  const grid = walk.supplied ? MarkedTableGrid.of(table) : undefined
-  if (grid !== undefined) {
-    grid.deriveSpans()
-    walk.resolution.tableGrids.set(table, grid)
-  }
-  const columns = table.columns
-  if (columns.length === 0) return
-  const fromHead = headMarks(table, 'align', grid)
-  const verticalFromHead = headMarks(table, 'valign', grid)
-  columns.forEach((column, at) => {
-    const align = fromHead[at] ?? column.align
-    const valign = verticalFromHead[at] ?? column.valign
-    if (isCompactEmptyColumn(column) && (align !== undefined || valign !== undefined)) {
-      column = { type: 'table_column' }
-      columns[at] = column
-    }
-    if (align === undefined) delete column.resolvedAlign
-    else column.resolvedAlign = align
-    if (valign === undefined) delete column.resolvedValign
-    else column.resolvedValign = valign
-  })
-}
-
-
 /** Enters `node` under its key in `table`, unless an earlier definition holds the key, which is reported with `message`. */
 function define<N extends FootnoteNode | LinkReferenceDefinitionNode | AbbreviationDefNode>(
   walk: Walk, table: Map<string, N>, node: N, code: DiagnosticCode, message: (node: N) => string, reportDuplicate = true,
@@ -715,7 +641,6 @@ export function resolve(
   visitUnwritten(walk, document.children, top)
   const targets = findTargets(walk, mode, headingFor)
   const taken = reserveIds(walk)
-  for (const id of walk.unwrittenIds) taken.add(id)
   generateIds(walk, mode, taken, PUBLISHED_IDS.get(document))
   generateLabelIds(walk, taken)
   generateNoteIds(walk, taken)
@@ -726,38 +651,6 @@ export function resolve(
   document.stages = document.stages?.[0] === 'includeExpansion'
     ? ['includeExpansion', 'referenceResolution', 'tableAlignment'] : ['referenceResolution', 'tableAlignment']
   return resolution
-}
-
-/**
- * C2-A-109: a reference in a footnote definition that no reference uses, or that a duplicate lost to (C2-B-085), still
- * resolves, although the note is not written. Only its references and authored ids are read: it takes no number and no id.
- */
-function resolveUnwrittenFootnote(walk: Walk, footnote: FootnoteNode, scope: Scope): void {
-  walk.scope = walk.scopes.get(footnote) ?? scope
-  const pending: Node[] = [...footnote.children]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (node.type === 'link' || node.type === 'image') visitReference(node, walk)
-    if (node.type === 'xref') walk.xrefs.push(node)
-    if (node.type === 'table') alignColumns(node, walk)
-    if (node.attrs?.id !== undefined && attributesAct(node)) walk.unwrittenIds.push(node.attrs.id)
-    forEachSlot(node, (nodes) => { for (const below of nodes) pending.push(below) })
-  }
-}
-
-/** C2-N-090: a snippet definition renders nothing; its references resolve, and its notes take no number. */
-function visitSnippetDefinition(walk: Walk, definition: Node): void {
-  const pending: Node[] = [...childNodes(definition)]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (node.type === 'link' || node.type === 'image') visitReference(node, walk)
-    forEachSlot(node, (nodes) => { for (const below of nodes) pending.push(below) })
-  }
-}
-
-function visitUnwritten(walk: Walk, children: readonly Node[], scope: Scope): void {
-  children.forEach((child) => {
-    if (child.type === 'include') visitUnwritten(walk, child.children ?? [], walk.scopes.get(child) ?? scope)
-    if (child.type === 'footnote' && !walk.resolution.noteOf.has(child)) resolveUnwrittenFootnote(walk, child, scope)
-  })
 }
 
 function newWalk(
@@ -775,7 +668,7 @@ function newWalk(
     declarations: document.extensions ?? [], resolution, footnotes, supplied: facts === null,
     scope: { outer: null, definitions: resolution.definitions, footnotes, abbreviations: new Map() }, scopes: new Map(),
     document, includeParents: null,
-    headings: [], references: [], xrefs: [], captions: [], identified: [], unwrittenIds: [], noteRefs: [], titled: [],
+    headings: [], references: [], xrefs: [], captions: [], identified: [], idOrder: null, noteRefs: [], titled: [],
     notesDirective: null, numberedFigures: 0, symbols, resolvableLeaves: facts?.resolvableLeaves ?? null, parent: null,
     markupLine: facts?.markupLine ?? null, renderers, admitted, rendered: false, extensionDepth: 0, noteOwner: 0,
     snippets: facts?.snippets ?? true,
@@ -789,7 +682,6 @@ export function headingIdsAlone(document: DocumentNode, mode: HeadingIds): Map<N
   // No note is resolved here, so every footnote definition is read as unwritten and its ids are reserved (C2-H-024).
   visitUnwritten(walk, document.children, walk.scope)
   const taken = reserveIds(walk)
-  for (const id of walk.unwrittenIds) taken.add(id)
   generateIds(walk, mode, taken)
   const ids = new Map<Node, string>()
   for (const heading of walk.headings) {

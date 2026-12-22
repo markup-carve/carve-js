@@ -1,4 +1,4 @@
-import { headMarks } from '../src/resolve.ts'
+import { headMarks } from '../src/resolve-columns.ts'
 import { type Node } from '../src/ast.ts'
 import { type AttributeSink, emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 import { braceBlockEnd, cellMarksLength, skipSpaces } from '../src/lines.ts'

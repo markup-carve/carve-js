@@ -7,7 +7,7 @@ import { CarveOptionError } from './options.ts'
 import { readOptions, type Profile, type RenderOptions, type UrlPolicy } from './options.ts'
 import { isAuthoredAttributeOmitted, isAuthoredAttributeValueFiltered, keyValue } from './html-attributes.ts'
 import { checkExportOptions } from './export/common.ts'
-import { headMarks } from './resolve.ts'
+import { headMarks } from './resolve-columns.ts'
 import { MarkedTableGrid } from './table-grid.ts'
 import type { AnsiExportOptions, ExportOptions, MarkdownExportOptions, PlainTextExportOptions } from './export/index.ts'
 
