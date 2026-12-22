@@ -6,7 +6,7 @@ import { fenceLineOptions } from './fence-line-options.ts'
 import { CR, LF, SPACE, TAB } from './chars.ts'
 import { addFinding, type Findings } from './diagnostics.ts'
 import type { DiagnosticCode } from './diagnostic-codes.ts'
-import { CODE, COMMENT_BLOCK, DIV, FRONTMATTER, LINE_BLOCK } from './kinds.ts'
+import { CODE, COMMENT_BLOCK, DIV, FLAG_PLUS_ENDED, FRONTMATTER, LINE_BLOCK } from './kinds.ts'
 import { braceBlocksEnd } from './lines.ts'
 import { readOpenerInfo } from './opener.ts'
 import { unitBytes } from './positions.ts'
@@ -70,18 +70,23 @@ function containerMessage(width: number, word: string | null): string {
   return `This ${width}-colon ${word} has no closer; it runs to the end of its container. ${close}`
 }
 
+function fenceEnding(src: string, block: BlockNode): string {
+  if (onlySpaces(src, block.end, src.length)) return 'it runs to the end of the document'
+  return `it ends at the end of its container on line ${lineOf(src, block.end)}`
+}
+
 function unclosedMessage(src: string, note: ParseNote): [DiagnosticCode, string] {
   const block = note.block
-  const toEnd = onlySpaces(src, block.end, src.length)
   const run = openerRun(src, block)
+  // C2-B-256: the plus stands on the line below the body.
+  const plusEnding = (block.exitFlags & FLAG_PLUS_ENDED) === 0 ? '' : `a continuation marker on line ${lineOf(src, block.end) + 1} ends it`
   if (block.kind === CODE) {
-    const ending = toEnd ? 'it runs to the end of the document' : `it ends at the end of its container on line ${lineOf(src, block.end)}`
-    const message = `The ${run} fence opened here has no closing fence; ${ending}. `
+    const message = `The ${run} fence opened here has no closing fence; ${plusEnding || fenceEnding(src, block)}. `
     return ['unclosed-code-fence', `${message}Add a closing ${run} where the code should stop.`]
   }
   if (block.kind === COMMENT_BLOCK) {
-    const message = `The ${run} comment fence opened here has no closing fence and hides everything `
-      + 'to the end of its container (or: the document). '
+    const reach = plusEnding === '' ? ' and hides everything to the end of its container (or: the document)' : `; ${plusEnding}`
+    const message = `The ${run} comment fence opened here has no closing fence${reach}. `
     return ['unclosed-comment-fence', `${message}Add a closing ${run} where the comment should stop.`]
   }
   if (block.kind === FRONTMATTER) {

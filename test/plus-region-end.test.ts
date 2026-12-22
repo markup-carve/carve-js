@@ -82,8 +82,16 @@ describe('attachment region end', () => {
     expect(render(free)).toBe(html)
   })
 
-  it('reports the body the plus ends as unclosed', () => {
-    expect(lint('- a\n\n ```\n+\nx\n').map((entry) => entry.code)).toContain('unclosed-code-fence')
+  it.each([
+    ['- a\n\n ```\n y\n+\nx\n', 'The ``` fence opened here has no closing fence; a continuation marker on line 5 ends it. '
+      + 'Add a closing ``` where the code should stop.'],
+    ['- a\n\n %%%\n+\nx\n', 'The %%% comment fence opened here has no closing fence; a continuation marker on line 4 ends it. '
+      + 'Add a closing %%% where the comment should stop.'],
+    // A plus followed by a blank line is text, so the body ends with its item.
+    ['- a\n\n ```\n y\n+\n\nx\n', 'The ``` fence opened here has no closing fence; it ends at the end of its container on line 4. '
+      + 'Add a closing ``` where the code should stop.'],
+  ])('reports the unclosed body in %j', (source, message) => {
+    expect(lint(source).filter((entry) => entry.code.startsWith('unclosed-')).map((entry) => entry.message)).toEqual([message])
   })
 
   it('writes the plus-free form with the sibling outside the host', () => {
