@@ -20,6 +20,7 @@ import { interruptsParagraph } from './write-check-forest.ts'
 import { lastText, textsBelow } from './write-text-nodes.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { BRACED_MARKS, CLASS_KEY_REST } from './inline-tables.ts'
+import { attributeTextAround, keepsLabelBare, nameReadsOnPastDash } from './write-check-literal-brace.ts'
 import { REPAIR_CASES } from './write-repair-tables.ts'
 import { compareInlines, escapeUnclosedBrackets, nodeBreaks } from './write-check.ts'
 import { type Cursor, isPaired, escapeOpeningBrace, escapeSmartNeighbor, sigilBracket, readsOn, textAt } from './write-inline-compare.ts'
@@ -214,9 +215,9 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
     const node = es[i]
     return escapeBareBraceBeforeNode(c, es, i, true) || escapeBraceBeforeOwnAttribute(c, es, i) ||
       escapeBraceAtContentTail(c, es, i) || node !== undefined && escapeNestedOpeningBrace(c, node) ||
-      node !== undefined && escapeLastContentBrace(c, node) ||
-      braceAtContentEnd(c, es, i, { step: 0, escapes: [] }) ||
-      contentBraceBeforeStart(c, es, i, { step: 0, escapes: [] })
+      node !== undefined && !keepsLabelBare(node) && (escapeLastContentBrace(c, node) ||
+        braceAtContentEnd(c, es, i, { step: 0, escapes: [] }) ||
+        contentBraceBeforeStart(c, es, i, { step: 0, escapes: [] }))
   },
   smart_quote_right_neighbor: (c, es, i) => {
     const node = es[i]
@@ -326,6 +327,7 @@ export function repairDashBoundary(c: Check, es: readonly Node[], as: readonly N
 function escapeNestedOpeningBrace(c: Check, root: Node): boolean {
   const pending = [root]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (keepsLabelBare(node)) continue
     if (CLOSING_MARKS.has(node.type) && escapeOpeningBrace(c, node)) return true
     const children = childNodes(node)
     for (let at = children.length - 1; at >= 0; at--) {
@@ -423,6 +425,8 @@ function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number, acr
   if (!c.rescueRound && after !== null && after.value[0] !== CLOSE_BRACE && readsOn(node, after)) return false
   // The text that joins the sign keeps it from forming, not the brace.
   if (!c.rescueRound && joinedRunEnd(c, es, i) !== null) return false
+  const block = c.rescueRound ? null : attributeTextAround(c)
+  if (block !== null && !nameReadsOnPastDash(es, i)) return block.repaired ||= escapeNearestBrace(c, es, i)
   const plain = c.rescueRound
     ? c.parsed.slice(c.parsedAt, c.parsedAt + 1).every((node) => node.type === 'text' || acrossBreaks && isBreak(node))
     : plainOnLines(c, es, i, acrossBreaks, (node) => nodeBreaks(c, node))

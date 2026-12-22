@@ -273,6 +273,7 @@ function extendedTextFieldLoss(c: Check, node: Node | undefined, read: Node | un
 function compareAfterTextNode(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor): boolean {
   c.parsed = as
   c.parsedAt = at.j
+  c.parsedOffset = at.aj
   const node = es[at.i]!
   const parsed = as[at.j]
   const fragment = parsed?.type === 'text' ? parsed.value.slice(at.aj) : ''
@@ -728,6 +729,7 @@ export function compareMismatchedNode(c: Check, e: Node, es: readonly Node[], as
   if (c.cut) return false
   c.parsed = as
   c.parsedAt = at.j
+  c.parsedOffset = at.aj
   if (c.w.lost.has(e)) return stepOver(c, es, as, at) || stepOverLost(c, e, es, as, at)
   const losses = c.losses.length
   if (respell(c, es, at.i)) return stepOver(c, es, as, at)
