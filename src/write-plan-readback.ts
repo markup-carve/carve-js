@@ -12,12 +12,11 @@ import { sameSlotHost, SourceSiblings } from './write-source-siblings.ts'
 import { coveredSiblings, RecoveredRows, wrappedParagraphs } from './write-recovered-rows.ts'
 import { RecoveredTables } from './write-table.ts'
 import { addAsked, addEscapes, readLayout } from './write-layout-sidecar.ts'
-import { pushReversed } from './arrays.ts'
 import { buildLayout, createLayoutTrace } from './layout.ts'
 import { parseRecovery } from './write-readback.ts'
-import { authoredGroupSource, authoredSlot, cellFragments, isAuthoredBlock, restoreLazyPrefixes } from './write-authored-content.ts'
+import { authoredGroupSource, authoredSlot, cellFragments, restoreLazyPrefixes } from './write-authored-content.ts'
 import type { Asked } from './write-pairs.ts'
-import { ESCAPE_MARK, QUALIFIED_SEPARATOR } from './write-tables.ts'
+import { QUALIFIED_SEPARATOR } from './write-tables.ts'
 import { withSpelledValues } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { IN_CELL } from './write-inline.ts'
@@ -25,7 +24,6 @@ import { escapeKinds } from './write-kinds.ts'
 import { chargeReadback, compareInlines, createCheck, parseChunk, readbackParse } from './write-check.ts'
 import { counterReadsBack } from './write-counter-model.ts'
 import { sourceCoreEquivalent, withCoreSources } from './write-extension-source.ts'
-import { authoredPipes } from './write-lint.ts'
 import { loseAtomAttributes, NO_HOSTS } from './write-inline-pairing.ts'
 import { plainParagraph } from './write-plain.ts'
 import { createPlan, notePlaces, type Plan } from './write-plan.ts'
@@ -729,47 +727,4 @@ function sourceReadsBack(w: Writer, group: readonly Node[], first: boolean): boo
   // Only the whole group verified. The failed slot choices cannot reproduce it.
   w.authoredLeaves.clear()
   return true
-}
-
-/** `source` with a backslash before each of the offsets `marks`, which rise. */
-function escapeSource(source: string, marks: readonly number[]): string {
-  let text = ''
-  let from = 0
-  for (const at of marks) {
-    text += `${source.slice(from, at)}${ESCAPE_MARK}`
-    from = at
-  }
-  return text + source.slice(from)
-}
-
-/** The leaf blocks of C2-W-088 below `nodes`, in document order. A caption and a line of a line block are none and stay as authored. */
-function leafBlocks(nodes: readonly Node[]): Node[] {
-  const leaves: Node[] = []
-  const pending = [...nodes].reverse()
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (isAuthoredBlock(node)) leaves.push(node)
-    else pushReversed(pending, childNodes(node))
-  }
-  return leaves
-}
-
-/**
- * C2-W-146: the leading pipes of the blocks that authored text settled, or of the `whole` group.
- * The escapes go into the written lines, since the offsets of a text node give no place in authored text.
- */
-export function escapeAuthoredPipes(w: Writer, group: readonly Node[], first: boolean, whole: boolean): void {
-  if (!whole && w.authoredLeaves.size === 0 || !w.lines.some((line) => line.includes('|'))) return
-  const lead = first ? '' : '\n'
-  const lines = w.lines
-  const source = `${lead}${lines.join('\n')}\n`
-  const parsed = parseChunk(w, source)
-  const blocks = leafBlocks(group)
-  const authored = leafBlocks(parsed.children).filter((_, at) => {
-    const block = blocks[at]
-    return whole || block !== undefined && w.authoredLeaves.has(block)
-  })
-  const pipes = authoredPipes(source, parsed, new Set(authored))
-  if (pipes.length === 0) return
-  w.lines = escapeSource(source, pipes).slice(lead.length, -1).split('\n')
-  if (!readsBack(w, group, first)) w.lines = lines
 }
