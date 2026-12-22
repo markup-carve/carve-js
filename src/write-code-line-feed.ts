@@ -1,5 +1,6 @@
 // C2-W-016 and C2-W-117: a supplied code value can lose a later line to a block opener.
 // Retry only a reported value, and keep each line feed that the reader can still spell.
+import { pushAll } from './arrays.ts'
 import { CODE_INTERRUPT, CODE_MARK, INITIAL_CODE_RUN, ORDERED_INTERRUPT } from './write-tables.ts'
 import { nodeAtPointer } from './annotation-text.ts'
 import { childNodes, cloneTree, type DocumentNode, type Node } from './ast.ts'
@@ -338,8 +339,8 @@ export function combineStats(passes: readonly WriterStats[]): WriterStats {
     stats.planned += pass.planned
     stats.repaired += pass.repaired
     stats.parses += pass.parses
-    stats.differences.push(...pass.differences)
-    stats.work.push(...pass.work)
+    pushAll(stats.differences, pass.differences)
+    pushAll(stats.work, pass.work)
     for (const [reason, count] of pass.reasons) stats.reasons.set(reason, (stats.reasons.get(reason) ?? 0) + count)
     for (const [reason, sample] of pass.samples) if (!stats.samples.has(reason)) stats.samples.set(reason, sample)
   }

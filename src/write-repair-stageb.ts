@@ -1,4 +1,5 @@
 // Stage B writer group repair and diagnostic accounting.
+import { pushAll } from './arrays.ts'
 import {
   ATTR_EQUALS, ATTR_KEY_END, ATTR_QUOTE, BRACKET_OPEN, CODE_MARK, LINE_COMMENT, NOTE_PREFIX, OPEN_BRACE,
 } from './write-tables.ts'
@@ -148,7 +149,7 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
     bare.escapes = bare.escapes.filter(([node, at]) => at !== 0 || node.value !== NOTE_PREFIX || !labels.has(node))
   }
   const repairs = bare.escapes.filter((escape) => !bare.constructs.has(escape))
-  repairs.push(...caseEight)
+  pushAll(repairs, caseEight)
   const splitNotes = splitTextNoteOpeners(group)
   const moved = new Set([...bare.constructs].filter(([node, at]) =>
     (caseEight.length > 0 || bare.earlyCloser) && node.value[at] === BRACKET_OPEN &&
@@ -164,7 +165,7 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
   const strayCloser = new Set([...bare.closers].filter((escape) => caseEight.length > 0 && !noteTexts.has(escape[0]) &&
     !caseEight.some(([node, at]) => escape[0] === node && escape[1] === at)))
   bare.escapes = bare.escapes.filter((escape) => !moved.has(escape) && !strayCloser.has(escape))
-  bare.escapes.push(...caseEight)
+  pushAll(bare.escapes, caseEight)
   dropCaseEightCaret(w)
   addEscapes(w, bare.escapes)
   for (const node of bare.forms) if (!repairedBracketBelow(bare, node)) setForm(w, node)
@@ -199,7 +200,7 @@ function holdsText(root: Node, texts: ReadonlySet<TextNode>): boolean {
   const pending = [root]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (node.type === 'text' && texts.has(node)) return true
-    pending.push(...childNodes(node))
+    pushAll(pending, childNodes(node))
   }
   return false
 }
@@ -241,7 +242,7 @@ function splitTextNoteOpeners(roots: readonly Node[]): Set<TextNode> {
       if (before?.type === 'text' && before.value.endsWith(NOTE_PREFIX) &&
         after?.type === 'text' && after.value.startsWith(BRACKET_OPEN)) found.add(after)
     }
-    pending.push(...children)
+    pushAll(pending, children)
   }
   return found
 }
@@ -489,7 +490,7 @@ function quotedAttributeOpeners(group: readonly Node[]): { found: boolean; escap
     if (node.type !== 'text') continue
     const result = quotedOpenersInText(node)
     if (result.found) found = true
-    escapes.push(...result.escapes)
+    pushAll(escapes, result.escapes)
   }
   return { found, escapes }
 }
@@ -708,7 +709,7 @@ function firstOfRepeatedBreaks(group: readonly Node[]): Set<Node> {
           if (child !== undefined) found.add(child)
         }
       }
-      pending.push(...children)
+      pushAll(pending, children)
     })
   }
   return found

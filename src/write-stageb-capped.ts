@@ -1,4 +1,5 @@
 // C2-I-118, C2-W-088: take several identical capped-opener kind rescue rounds per parse.
+import { pushAll } from './arrays.ts'
 import { BRACKET_OPEN } from './write-tables.ts'
 import { forEachSlot, type Node, type TextNode } from './ast.ts'
 import type { Check } from './write-check.ts'
@@ -62,7 +63,7 @@ class CappedRuns {
 
   place(ops: CappedOps, from: number, to: number): void {
     const moved: Escape[] = []
-    for (let at = Math.min(from, to); at < Math.max(from, to); at++) moved.push(...this.round(at))
+    for (let at = Math.min(from, to); at < Math.max(from, to); at++) pushAll(moved, this.round(at))
     if (to > from) ops.add(moved)
     else ops.drop(moved)
   }
@@ -87,7 +88,7 @@ function escapeCount(w: Writer, group: readonly Node[]): number {
   const pending = [...group]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (node.type === 'text') count += w.escapes.get(node)?.length ?? 0
-    forEachSlot(node, (children) => pending.push(...children))
+    forEachSlot(node, (children) => pushAll(pending, children))
   }
   return count
 }

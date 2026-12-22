@@ -8,6 +8,7 @@ export {
   repairGroup, restoreGroup, saveGroup, writeOrdinaryGroup, writeSimpleSpanForest
 } from './write-repair-group.ts'
 export { refuseRepair, resetLines } from './write-repair-state.ts'
+import { pushAll } from './arrays.ts'
 import {
   BLANK_IN_CONTAINERS, BRACKET_OPEN, ESCAPED_LABEL, LITERAL_LABEL_DASH, NEXT_LINE_CONTROL, QUOTE_CHAIN,
 } from './write-tables.ts'
@@ -570,7 +571,7 @@ function hasNestedBracketText(document: DocumentNode): boolean {
     const node = pending.pop()
     if (node === undefined) continue
     if (node.type === 'text' && node.value.includes(BRACKET_OPEN.repeat(2))) return true
-    forEachSlot(node, children => pending.push(...children))
+    forEachSlot(node, children => pushAll(pending, children))
   }
   return false
 }

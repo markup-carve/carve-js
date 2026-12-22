@@ -1,4 +1,5 @@
 // Pick a verified subset of the source layout when normalization cannot join every row.
+import { pushAll } from './arrays.ts'
 import { childNodes, type Node, type TableCellNode, type TableNode, type TableRowNode, type TextNode } from './ast.ts'
 import type { Writer, WriterFacts } from './write-state.ts'
 
@@ -171,7 +172,7 @@ export function coveredSiblings(w: Writer, group: readonly Node[]): Node[] {
 export function wrappedParagraphs(w: Writer): Node[] {
   const leaves: Node[] = []
   for (const [node, facts] of w.facts ?? []) {
-    if (node.type === 'table_cell' && facts.wraps?.length) leaves.push(...node.children)
+    if (node.type === 'table_cell' && facts.wraps?.length) pushAll(leaves, node.children)
   }
   return leaves
 }
