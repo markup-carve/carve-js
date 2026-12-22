@@ -11,6 +11,7 @@ import { quoted } from './write-attributes.ts'
 import { longestBareRun } from './write-fences.ts'
 import { writeTree, writeWithLinkKeys, writerHasLoss } from './write.ts'
 import type { ExtensionSource } from './extensions/types.ts'
+import type { Writer } from './write-state.ts'
 
 function sourceLines(body: string): string[] {
   const lines = body.split('\n')
@@ -91,6 +92,11 @@ function isCanonical(source: ExtensionSource, scope: SourceScope): boolean {
     isCanonicalText(`::: ${source.name} "${source.title}"\n\n:::\n`, scope)
 }
 
+/** C2-X-049: only a writer with the matcher of the extension `node` can test its source by the transform. */
+export function ownsExtension(w: Pick<Writer, 'extensions'>, node: BlockExtensionNode | InlineExtensionNode): boolean {
+  return w.extensions.some((extension) => extension.name === node.name && extension.matcher !== undefined)
+}
+
 /** C2-X-023: a core readback of the source form is allowed only for its canonical content. */
 export function sourceCoreEquivalent(expected: Node, actual: Node | undefined, scope: SourceScope = NO_SCOPE): boolean {
   if (actual === undefined) return false
@@ -130,7 +136,11 @@ function coreBlock(node: BlockExtensionNode, scope: SourceScope): Node | undefin
   if (core === undefined) return undefined
   const attrs = core.type === 'div' ? { ...node.attrs, classes: [source.name, ...node.attrs?.classes ?? []] } : node.attrs
   const caption = captionedFence(node)?.caption
-  return { ...core, ...(attrs === undefined ? {} : { attrs }), ...(caption === undefined ? {} : { caption }) } as Node
+  return { ...core, ...(attrs === undefined ? {} : { attrs }), ...langOf(node), ...(caption === undefined ? {} : { caption }) } as Node
+}
+
+function langOf(node: BlockExtensionNode | InlineExtensionNode): { lang?: string } {
+  return node.lang === undefined ? {} : { lang: node.lang }
 }
 
 function inlineSourceEquivalent(expected: InlineExtensionNode, actual: Node, scope: SourceScope): boolean {
@@ -144,7 +154,8 @@ function coreInline(node: InlineExtensionNode, scope: SourceScope): InlineExtens
   if (source?.form !== 'inline') return undefined
   const children = bodyInlines(source.body, scope)
   if (children === undefined) return undefined
-  return { type: 'inline_extension', name: source.name, children, ...(node.attrs === undefined ? {} : { attrs: node.attrs }) }
+  return { type: 'inline_extension', name: source.name, children, ...(node.attrs === undefined ? {} : { attrs: node.attrs }),
+    ...langOf(node) }
 }
 
 /** `tree` with each extension that has a source form replaced by its core readback, if there is one. */

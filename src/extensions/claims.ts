@@ -337,6 +337,8 @@ function attachClaim(transformed: BlockExtensionNode | InlineExtensionNode,
     const attrs = input.form === 'div' ? remainingAttrs(input.attrs) : input.attrs
     if (attrs !== undefined) transformed.attrs = attrs
   }
+  // C2-I-029, C2-X-024: the language is a part of the attribute block too.
+  if (node.lang !== undefined) transformed.lang = node.lang
   if (node.pos !== undefined) transformed.pos = node.pos
 }
 

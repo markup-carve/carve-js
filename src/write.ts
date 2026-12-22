@@ -79,6 +79,8 @@ export interface WriterStats {
   work: [number, number][]
   /** The line-feed losses a `LossBudget` left out. */
   droppedLosses?: number
+  /** The losses that only `reportMovedText` found. */
+  movedLosses?: number
 }
 
 /** What an import keeps of the writer's losses (C2-H-204, C2-H-205): the codes it leaves out, and how many it keeps. */
@@ -552,12 +554,15 @@ interface RecoveryRequest {
   repairCode: boolean
 }
 
-/** C2-W-088: try the existing repair path when Stage B leaves only a structural loss. */
+/**
+ * C2-W-088: try the existing repair path when Stage B leaves only a structural loss. A field that `reportMovedText`
+ * added follows from that loss.
+ */
 function recoverStructuralLoss(result: { output: WriteOutput, stats: WriterStats }, request: RecoveryRequest):
   { output: WriteOutput, stats: WriterStats } {
   if (request.path !== 'plan' || !request.check || !result.output.diagnostics.some((entry) =>
-    entry.code === 'structure-unspellable') || result.output.diagnostics.some((entry) =>
-    entry.code !== 'structure-unspellable' && writerHasLoss([entry]))) return result
+    entry.code === 'structure-unspellable') || result.output.diagnostics.filter((entry) =>
+    entry.code !== 'structure-unspellable' && writerHasLoss([entry])).length > (result.stats.movedLosses ?? 0)) return result
   const { document, options, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode } = request
   const repaired = writeSpellableTree(document, options, 'repair', check, linkKeys, original,
     verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode)

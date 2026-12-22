@@ -28,6 +28,7 @@ import {
 import { readsBack, writerEqual } from './write-plan-readback.ts'
 import { compareGroup, dropEscapes, restoreGroup, saveGroup } from './write-repair-group.ts'
 import { restoreEarlyState, saveEarlyState, writeGroup } from './write-plan-group.ts'
+import { reportMovedText } from './write-moved-text.ts'
 import type { WriterRun } from './write.ts'
 
 export function settle(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, initial: boolean,
@@ -539,6 +540,16 @@ const RETRY_FLOOR = 20_000
  * brackets left out (C2-W-010).
  */
 export function writeShieldedGroup(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean): number {
+  const before = w.losses.entries.length
+  const end = writeGroupModes(w, run, document, from, first)
+  if (run.check && w.losses.entries.length > before && !refused(w)) {
+    run.stats.movedLosses = (run.stats.movedLosses ?? 0) +
+      reportMovedText(w, document.children.slice(from, end), first && !w.blankFirst, before)
+  }
+  return end
+}
+
+function writeGroupModes(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean): number {
   const saved = saveEarlyState(w)
   const before = saved.losses.entries
   const spent = w.work.spent

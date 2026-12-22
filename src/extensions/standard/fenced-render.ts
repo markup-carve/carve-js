@@ -45,6 +45,7 @@ export function bareFallback(node: CodeBlockNode): CodeBlockNode {
   // The extension node replaces `node`, so the copy may hold its children; positions are mapped in place.
   const copy = { ...node }
   delete copy.attrs
+  delete copy.lang
   if (node.pos !== undefined) copy.pos = { ...node.pos }
   return copy
 }

@@ -18,6 +18,7 @@ import { isAsciiPunctuation, isWordCharacter } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
 import { parseChunk } from './write-check.ts'
 import { codeSpan } from './write-code-span.ts'
+import { ownsExtension, sourceCoreEquivalent } from './write-extension-source.ts'
 import { imageNode } from './write-inline-image.ts'
 import { containsCaretLabel, scanTextNoteClosers } from './write-check-openers.ts'
 import { escapeLeadingCaret, labelText, linkNode } from './write-inline-links.ts'
@@ -170,7 +171,8 @@ function inlineExtension(w: Writer, node: InlineExtensionNode, flags: number): s
     if (!same) {
       try {
         const parsed = parseChunk(w, `${form}${braceBlock(node)}\n`).children[0]
-        same = parsed?.type === 'paragraph' && parsed.children.length === 1 && treesEqual(node, parsed.children[0]!)
+        const read = parsed?.type === 'paragraph' && parsed.children.length === 1 ? parsed.children[0] : undefined
+        same = read !== undefined && (ownsExtension(w, node) ? treesEqual(node, read) : sourceCoreEquivalent(node, read, w))
       } catch { same = false }
     }
     if (same) return form
