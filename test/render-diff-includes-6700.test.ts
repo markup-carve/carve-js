@@ -74,4 +74,29 @@ describe('C2-H-026, C2-H-219: headings of an expanded include in an HTML diff (#
       '</section>',
     ].join('\n'))
   })
+
+  it('finds the end of a shifted heading behind a div of its raw HTML', () => {
+    const heading = (word: string): string => `====== ${word} \`<div>x</div>\`{=html} tail\n`
+    expect(diff(heading('Old'), heading('New'), { headingShift: 1, sections: false, rawHtml: true })).toBe(
+      '<div role="heading" aria-level="7" id="New-tail"><del class="carve-diff">Old</del><ins class="carve-diff">New</ins>' +
+      ' <div>x</div> tail</div>')
+  })
+
+  it('compares extension blocks as before where a renderer reads the depth or edits its node', () => {
+    const extension = (before: string, url: string): DocumentNode => {
+      const document = read(`${before}[a][k]\n\n[k]: ${url}\n`)
+      document.extensions = [{ name: 'org.example.x', version: '1', required: false, slots: [] }]
+      document.children = document.children.map(node => node.type === 'paragraph'
+        ? { type: 'block_extension', name: 'org.example.x', version: '1', children: [node], fallback: [] } : node)
+      return document
+    }
+    const depths: number[] = []
+    const renderers: RenderOptions['renderers'] = { 'org.example.x': { version: '1', render: (node, host) => {
+      depths.push(host.blockDepth)
+      return host.blocks([(node.children as DocumentNode['children']).shift()!])
+    } } }
+    const html = renderDiff(extension('', '/old'), extension('= A\n\n', '/new'), { renderers })
+    expect(html).toContain('href="/new"')
+    expect(depths.filter(depth => depth > 0)).toHaveLength(1)
+  })
 })

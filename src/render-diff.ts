@@ -14,8 +14,8 @@ import { FRAGMENT_DEPTHS } from './html.ts'
 import { snapshot } from './snapshot.ts'
 import { notesDirective, relativeNotes, sameNoteHtml, topBlocks } from './render-diff-notes.ts'
 import { readOptions, type RenderOptions } from './options.ts'
-import { closeSections, headingSection, indentHtml, inside, replaceItemText, replaceTextElement, taskCheckbox,
-  withInside } from './render-diff-layout.ts'
+import { closeSections, headingSection, indentHtml, inside, recursiveBlock, replaceItemText, replaceTextElement,
+  taskCheckbox, withInside } from './render-diff-layout.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
 import { profiledBlocks } from './profile.ts'
 import { inRanges, isLetter, isMark, isNumber } from './unicode.ts'
@@ -622,23 +622,29 @@ function quoteDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resolve
     withoutSections(nextDoc), options))
 }
 
-function recursiveBlock(type: Node['type']): boolean {
-  return type === 'paragraph' || type === 'heading' || type === 'block_quote' || type === 'list' ||
-    type === 'table' || type === 'definition_list'
+/** Renderers read the depth and raw HTML keeps its columns, so an unchanged block is written again inside its sections. */
+function sameBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree, options: RenderOptions | undefined,
+  depth: number): string {
+  const { rawHtml, renderers } = nextDoc.settings
+  const restore = depth > 0 && (rawHtml || Object.keys(renderers).length > 0) ? snapshot(next) : null
+  const before = fragment(liveOld(oldDoc, options), old, options)
+  const after = fragment(nextDoc, next, options)
+  if (sameRendered(before, after)) {
+    if (restore === null) return indentHtml(after, depth)
+    restore()
+    return fragment(nextDoc, next, options, false, depth)
+  }
+  return indentHtml(recursiveBlock(next.type) ? pairedBlock(old, next, oldDoc, nextDoc, options)
+    : replacedBlock(fragment(oldDoc, old, options, true), after), depth)
 }
 
 function renderBlockStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
-  options: RenderOptions | undefined): string {
-  if (step.kind === 'old' && step.old) return blockMarker('old', fragment(oldDoc, step.old, options, true))
-  if (step.kind === 'new' && step.next) return blockMarker('new', fragment(nextDoc, step.next, options))
-  if (step.kind === 'same' && step.old && step.next) {
-    const before = fragment(liveOld(oldDoc, options), step.old, options)
-    const after = fragment(nextDoc, step.next, options)
-    if (sameRendered(before, after)) return after
-    return recursiveBlock(step.next.type) ? pairedBlock(step.old, step.next, oldDoc, nextDoc, options)
-      : replacedBlock(fragment(oldDoc, step.old, options, true), after)
-  }
-  return step.old && step.next ? pairedBlock(step.old, step.next, oldDoc, nextDoc, options) : ''
+  options: RenderOptions | undefined, depth = 0): string {
+  const { kind, old, next } = step
+  if (kind === 'same' && old && next) return sameBlock(old, next, oldDoc, nextDoc, options, depth)
+  if (kind === 'old' && old) return indentHtml(blockMarker('old', fragment(oldDoc, old, options, true)), depth)
+  if (kind === 'new' && next) return indentHtml(blockMarker('new', fragment(nextDoc, next, options)), depth)
+  return old && next ? indentHtml(pairedBlock(old, next, oldDoc, nextDoc, options), depth) : ''
 }
 
 function blockSteps(old: readonly Node[], next: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -673,15 +679,6 @@ function placementBody(step: Step<Node>, oldHost: Node | undefined, oldDoc: Diff
   return replacedBlock(inert(oldDoc.deletedNotes?.().noteBody ?? ''), after)
 }
 
-/** Renderers read the depth and raw HTML keeps its columns, so an unchanged block is written inside its sections. */
-function unchangedBlock(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: ResolvedTree, options: RenderOptions | undefined,
-  depth: number): string | null {
-  if (depth === 0 || step.kind !== 'same' || !step.old || !step.next) return null
-  const before = fragment(liveOld(oldDoc, options), step.old, options, false, depth)
-  const after = fragment(nextDoc, step.next, options, false, depth)
-  return sameRendered(before, after) ? after : null
-}
-
 function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: DiffView, nextDoc: DiffView,
   options: RenderOptions | undefined): string {
   const steps = align(old, next, NODES)
@@ -694,18 +691,19 @@ function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: Diff
     const body = placementBody(step, oldHost, oldDoc, nextDoc, options)
     return [body, notes].filter(Boolean).join('\n')
   }
-  const writeStep = (step: Step<Node>): string => {
-    if (noteHost && step.next === noteHost) return atNoteHost(step)
-    if (oldHost && step.old === oldHost && !step.next) return blockMarker('old', inert(oldDoc.deletedNotes?.().noteBody ?? ''))
-    return renderBlockStep(step, oldDoc, nextDoc, options)
+  const writeStep = (step: Step<Node>, depth: number): string => {
+    if (noteHost && step.next === noteHost) return indentHtml(atNoteHost(step), depth)
+    if (oldHost && step.old === oldHost && !step.next) {
+      return indentHtml(blockMarker('old', inert(oldDoc.deletedNotes?.().noteBody ?? '')), depth)
+    }
+    return renderBlockStep(step, oldDoc, nextDoc, options, depth)
   }
-  if (!nextDoc.settings.sections) return steps.map(writeStep).filter(Boolean).join('\n')
+  if (!nextDoc.settings.sections) return steps.map(step => writeStep(step, 0)).filter(Boolean).join('\n')
   const output: string[] = []
   const levels: number[] = []
   for (const step of steps) {
     if (appendHeadingStep(step, oldDoc, nextDoc, options, levels, output)) continue
-    const kept = noteHost && step.next === noteHost ? null : unchangedBlock(step, oldDoc, nextDoc, options, levels.length)
-    const html = kept ?? indentHtml(writeStep(step), levels.length)
+    const html = writeStep(step, levels.length)
     if (html !== '') output.push(html)
   }
   closeSections(levels, output, 0)
