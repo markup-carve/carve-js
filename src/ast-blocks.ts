@@ -415,14 +415,19 @@ function readsOwnAttributes(node: BlockNode): boolean {
 
 /**
  * C2-A-154: a div with no closer ends after its last child that has a position, or after its opener line,
- * also where the closer of an outer div ended it.
+ * also where the closer of an outer div ended it. C2-A-144, C2-A-145: a comment that stands last can lie inside the
+ * span of the captioned block before it, which then ends the div.
  */
 function unclosedEnd(src: string, out: Node, node: BlockNode): number {
   const children = 'children' in out && Array.isArray(out.children) ? out.children : []
+  let end = -1
   for (let at = children.length - 1; at >= 0; at--) {
-    const pos = children[at]?.pos
-    if (pos !== undefined) return pos.endOffset
+    const child = children[at]
+    if (child?.pos === undefined) continue
+    end = Math.max(end, child.pos.endOffset)
+    if (child.type !== 'comment') break
   }
+  if (end >= 0) return end
   const lineEnd = src.indexOf('\n', node.start)
   return lineEnd < 0 || lineEnd > node.end ? node.end : lineEnd
 }
@@ -541,9 +546,10 @@ function isBlock(node: DocumentChild): node is Block {
 }
 
 /**
- * C2-A-082, C2-A-183: the block above takes the caption in its own slot and keeps its attributes. A pipe table or a
- * figure group takes the comments between it and the caption as its last children; behind a code block or a delimited
- * table, whose fence has closed (C2-B-138, C2-W-066), they stay its siblings after it, inside its span (C2-A-145).
+ * C2-A-082, C2-A-183: the block above takes the caption in its own slot and keeps its attributes. A pipe table, a
+ * figure group or a quote takes the comments between it and the caption as its last children; behind a code block or a
+ * delimited table, whose fence has closed (C2-B-138, C2-W-066), they stay its siblings after it, inside its span
+ * (C2-A-145).
  * `list` holds blocks, and at the top level also definitions, to which no caption attaches (C2-B-147).
  */
 function attachCaption(list: DocumentChild[], caption: CaptionNode, fenced: boolean): void {
@@ -551,7 +557,7 @@ function attachCaption(list: DocumentChild[], caption: CaptionNode, fenced: bool
   while (at >= 0 && list[at]!.type === 'comment') at--
   const target = list[at]
   if (target === undefined || !isBlock(target) || !takesCaption(target)) return
-  if ((target.type === 'table' && !fenced) || target.type === 'figure_group') {
+  if ((target.type === 'table' && !fenced) || target.type === 'figure_group' || target.type === 'block_quote') {
     for (const node of list.splice(at + 1)) if (node.type === 'comment') target.children.push(node)
   }
   takeCaption(target, caption)

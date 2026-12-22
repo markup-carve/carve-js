@@ -50,6 +50,19 @@ describe('attachment region end', () => {
     expect(render(source)).toBe(html.trimEnd())
   })
 
+  // C2-B-246, C2-B-251: behind the host prefix a line of only quote marks opens a quote, the target of the region.
+  it.each([
+    ['> a\n+\n%% z\n> \n', '> a\n>\n> %% z\n> >\n'],
+    ['> a\n+\n>\n', '> a\n>\n> >\n'],
+    ['> a\n+\n> \n> b\n', '> a\n>\n> >\n> > b\n'],
+    ['> a\n+\n{.x}\n> \nb\n', '> a\n>\n> {.x}\n> >\nb\n'],
+    ['> - a\n+\n%% z\n> \n', '> - a\n>\n>   %% z\n>   >\n'],
+  ])('opens a quote at the quote marks of %j', (source, free) => {
+    expect(render(source)).toBe(render(free))
+    expect(render(source).match(/<blockquote/g)).toHaveLength(2)
+    expect(fixSource(source, { rules: { 'plus-attach': 'on' } }).output.replace(/ +$/gm, '')).toBe(free)
+  })
+
   // C2-B-252, C2-B-253 (carve#8476): the code is that of the plus-free form.
   it.each([
     ['- a\n+\n```\n    \nx\n```\n', '- a\n\n  ```\n\n  x\n  ```\n', '\nx\n'],
