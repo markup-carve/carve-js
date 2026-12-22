@@ -1,5 +1,6 @@
 // State of one writer repair comparison and its requested changes.
 import type { Node, TextNode } from './ast.ts'
+import type { SignRun } from './write-sign-runs.ts'
 import type { Writer } from './write-state.ts'
 
 /** One comparison of written blocks with their parse: what it asks the next write to change. */
@@ -34,6 +35,8 @@ export interface Check {
   flags: number
   /** C2-A-093: the counts of a cell are a resolution result in a table that has span marks. */
   spanMarks: boolean
+  /** The run of smart punctuation that was read last. */
+  signRun?: SignRun
   /** The node whose inline content is under comparison. */
   owner: Node | null
   /** The escapes among `escapes` that open a run of escapes in one round (`extendChains`), with the construct each one stops. */

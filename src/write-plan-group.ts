@@ -19,9 +19,9 @@ import { leavesKindBare } from './write-kinds.ts'
 import { addAsked } from './write-layout-sidecar.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
 import {
-  acceptReadback, addPlanned, alignRecoveredTables, authoredGroupReadsBack, finishRecoveredRows, noteReason, planReason,
-  plannedCrLoss, sourceSlots, planWrite, readsBack, readsBackLazily, repairableNodes,
-  type RepairTarget, restoreEscapes, retryRecordedRows, settledPlan,
+  acceptReadback, addPlanned, alignRecoveredTables, authoredGroupReadsBack, escapeAuthoredPipes,
+  finishRecoveredRows, noteReason, planReason, plannedCrLoss, sourceSlots, planWrite, readsBack,
+  readsBackLazily, repairableNodes, type RepairTarget, restoreEscapes, retryRecordedRows, settledPlan,
 } from './write-plan-readback.ts'
 import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
@@ -401,11 +401,13 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
       const lint = () => finishWriterLint(w, group, first, end)
       finishRecoveredRows(w, group, first, facts === null ? escapes : null, lint)
       acceptReadback(w, group, mark)
+      escapeAuthoredPipes(w, group, first, false)
       return true
     }
     if (authoredGroupReadsBack(w, group, first)) {
       alignRecoveredTables(w, group, first)
       acceptReadback(w, group, mark)
+      escapeAuthoredPipes(w, group, first, true)
       return true
     }
     w.lines = lines
@@ -646,6 +648,13 @@ interface ReferenceParagraphs {
   of: Map<Node, Node>
   held: Map<Node, Node[]>
   tree: Map<Node, string[]>
+  /** The blocks of the group itself, which stand outside every container. */
+  top: ReadonlySet<Node>
+}
+
+/** C2-B-081: alone at column 0 the text of a nested paragraph could read as a definition, so it is tested in a container. */
+function isolated(paragraphs: ReferenceParagraphs, paragraph: Node): Node {
+  return paragraphs.top.has(paragraph) || paragraph.type !== 'paragraph' ? paragraph : { type: 'block_quote', children: [paragraph] }
 }
 
 /**
@@ -681,7 +690,8 @@ function writeParagraph(w: Writer, paragraph: Node): string[] {
 function paragraphReads(w: Writer, paragraphs: ReferenceParagraphs, paragraph: Node): boolean {
   const tree = paragraphTree(w, paragraphs, paragraph)
   // The full group checks line-one restrictions. An isolated paragraph cannot assume that position.
-  return sameLines(writeParagraph(w, paragraph), tree) || readsBack(w, [paragraph], false)
+  const block = isolated(paragraphs, paragraph)
+  return sameLines(writeParagraph(w, block), tree) || readsBack(w, [block], false)
 }
 
 function paragraphTree(w: Writer, paragraphs: ReferenceParagraphs, paragraph: Node): string[] {
@@ -690,7 +700,7 @@ function paragraphTree(w: Writer, paragraphs: ReferenceParagraphs, paragraph: No
   const held = paragraphs.held.get(paragraph)!
   const verbatim = held.filter((node) => !w.treeReferences.has(node))
   for (const node of verbatim) w.treeReferences.add(node)
-  tree = writeParagraph(w, paragraph)
+  tree = writeParagraph(w, isolated(paragraphs, paragraph))
   for (const node of verbatim) w.treeReferences.delete(node)
   paragraphs.tree.set(paragraph, tree)
   return tree
@@ -716,7 +726,7 @@ function referenceParagraphs(group: readonly Node[], references: readonly Node[]
     if (list === undefined) held.set(paragraph, [node])
     else list.push(node)
   }
-  return { of, held, tree: new Map() }
+  return { of, held, tree: new Map(), top: new Set(group) }
 }
 
 function paragraphsOf(group: readonly Node[], wanted: ReadonlySet<Node>): Map<Node, Node> | null {

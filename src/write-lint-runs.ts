@@ -67,10 +67,8 @@ export class WriterFindings {
   }
 
   collect(tree: DocumentNode, pairs: ReadonlySet<ScheduledMark> | null, settled = false) {
-    this.visit(tree, false, 0)
-    for (const [index, raw] of this.lines.entries()) {
-      const line = maskLine(raw, this.leafMask)
-      this.lines[index] = line
+    this.maskLines(tree)
+    for (const [index, line] of this.lines.entries()) {
       const leaf = this.leaves[index]
       if (leaf === undefined) continue
       if (TEXT_BLOCKS.has(leaf.type)) this.blockMarks(line, leaf)
@@ -80,6 +78,20 @@ export class WriterFindings {
     const batch = this.scheduleRounds(settled && pairs !== null ? new Set(['~~', '~', '_', '=']) : pairs)
     if (settled) for (const run of this.runs) this.survivingPairs(run, batch)
     return { starts: this.starts, batch, runs: this.runs }
+  }
+
+  /** The pipes that `table-shaped-paragraph` reports at the start of a line of one of `leaves`. */
+  leadingPipes(tree: DocumentNode, leaves: ReadonlySet<Node>): number[] {
+    this.maskLines(tree)
+    return this.lines.flatMap((line, index) => {
+      const leaf = this.leaves[index]
+      return leaf !== undefined && leaves.has(leaf) ? this.leadingPipe(line) ?? [] : []
+    })
+  }
+
+  private maskLines(tree: DocumentNode): void {
+    this.visit(tree, false, 0)
+    for (const [index, raw] of this.lines.entries()) this.lines[index] = maskLine(raw, this.leafMask)
   }
 
   // C2-W-146: a formed node splits a supplied text leaf into independent runs.
@@ -203,11 +215,16 @@ export class WriterFindings {
     const end = trimEndAt(line.text, 0)
     const candidate = line.text.slice(start - line.start, end)
     if (this.writable.has(start)) this.blockStart(candidate, start, first)
+    const pipe = this.leadingPipe(line)
+    if (pipe !== undefined) this.starts.set(pipe, 1)
+  }
+
+  private leadingPipe(line: Line): number | undefined {
     const at = bodyStartOf(line)
-    const body = line.text.slice(at - line.start, end)
-    if (this.writable.has(at) && body.startsWith('|') && body !== '|' && !/\|(?:[ \t]*\{[^{}]*\})?[ \t\x00]*$/.test(body)) {
-      this.starts.set(at, 1)
-    }
+    const body = line.text.slice(at - line.start, trimEndAt(line.text, 0))
+    const reported = this.writable.has(at) && body.startsWith('|') && body !== '|' &&
+      !/\|(?:[ \t]*\{[^{}]*\})?[ \t\x00]*$/.test(body)
+    return reported ? at : undefined
   }
 
   private blockStart(candidate: string, start: number, first: boolean): void {

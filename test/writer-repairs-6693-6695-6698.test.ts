@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest'
+import { format, formatWithDiagnostics, lint } from '../src/index.ts'
+import { checkWriter } from './support/writer-checks.ts'
+
+function expectFormat(input: string, expected: string): void {
+  const result = formatWithDiagnostics(input)
+  expect(result.source).toBe(expected)
+  expect(result.diagnostics).toEqual([])
+  expect(formatWithDiagnostics(expected).source).toBe(expected)
+}
+
+describe('C2-W-075, C2-B-081: verbatim references behind a definition shape in a container (#6693)', () => {
+  it.each([
+    '> [^x]: [][ a]\n',
+    '- [^x]: [][ a]\n',
+    '> [^x]: [b][a ]\n',
+    '> [^x]: ![b][ a]\n',
+    '> [k]: b\n> [][ a]\n',
+    '> *[x]: [][ a]\n',
+    '> - [^x]: [b][ a]\n>\n>   [^y]: [c][ d]\n',
+  ])('keeps the label of %j', (source) => expectFormat(source, source))
+})
+
+describe('C2-W-125, case six: text that joins the run of a sign (#6695)', () => {
+  it.each([
+    ['<=\\===\\]', '<=\\===]\n'],
+    ['>=\\===\\.', '>=\\===.\n'],
+    ['!=\\=\\?', '!=\\=?\n'],
+    ['<=\\>\\]', '<=\\>]\n'],
+    ['+-\\+\\]', '+-\\+]\n'],
+    ['<=\\=== {*a*}', '<=\\=== *a*\n'],
+    ['<=\\=== ``a``', '<=\\=== `a`\n'],
+    ['x { >=\\=', 'x { >=\\=\n'],
+    ['x \\{a=+-\\-}', 'x \\{a=+-\\-}\n'],
+    ['x \\{a=+-\\-...}', 'x \\{a=+-\\-...}\n'],
+    ['x { ----\\>', 'x { ----\\>\n'],
+    ['x \\{a=+-\\-@b}', 'x \\{a=+-\\-@b}\n'],
+    ["x \\{a=+-\\- b='}'}", "x \\{a=+-\\- b='}'}\n"],
+    ['x \\{a=+-\\-{}', 'x \\{a=+-\\-{}\n'],
+    ['x \\{a=+-\\-} *b*', 'x \\{a=+-\\-} *b*\n'],
+    ['x \\{a={+-\\-}', 'x {a=\\{+-\\-}\n'],
+    ['x \\{a=``b``---\\->}', 'x \\{a=`b`---\\->}\n'],
+    // The reader reports the dash behind the plus, so every dash of the text takes its escapes (C2-W-088).
+    ['+-\\- a \\-- b', '+-\\- a \\-\\- b\n'],
+    ['x { +-\\---\\>', 'x { +-\\---\\>\n'],
+    ['x {a=+-\\+}', 'x {a=+-\\+}\n'],
+    ['x {a=----\\>}', 'x {a=----\\>}\n'],
+    ['x {a=----\\>@b}', 'x {a=----\\>@b}\n'],
+    ['x < !=\\<==', 'x \\< !=\\<==\n'],
+    ['x < !=\\<-->', 'x \\< !=\\<-->\n'],
+    ['^[!=\\===>', '^[!=\\===>\n'],
+    ['x <=\\===<=\\===', 'x <=\\===<====\n'],
+    // The same characters behind other signs.
+    ['x \\{a=--\\>!}\n\nx \\{a=...-->!}', 'x \\{a=--\\>!}\n\nx \\{a=...-->!}\n'],
+    // The second dash of the run finds the backslash in place.
+    ['^[a ----\\> {*b*}', '^[a ----\\> *b*\n'],
+    // Two equals signs read as an arrow, a node of the same type, and took the escape before.
+    ['<=\\==\\]', '<=\\==]\n'],
+  ])('writes %j without the other escapes', (source, expected) => expectFormat(source, expected))
+})
+
+describe('C2-W-146: leading pipes in text written as authored (#6698)', () => {
+  it.each([
+    ['> `\n> >`*[\n|*[^\n{]|', '> `\n> >`*[\n> \\|*[^\n> {]|\n'],
+    ['`\n>`*[\n|*[^\n{]|', '`\n>`*[\n\\|*[^\n{]|\n'],
+  ])('escapes the leading text pipe of %j', (source, expected) => {
+    expectFormat(source, expected)
+    expect(lint(expected).map((entry) => entry.code)).toEqual(['unresolved-footnote'])
+  })
+
+  it('keeps the text of a full reference in the block', () => {
+    expectFormat('[x\n| abc][ k]\n`\n>`*[\n|*[^\n{]|\n\n[k]: /u\n', '[x\n| abc][ k]\n`\n>`*[\n\\|*[^\n{]|\n\n[k]: /u\n')
+  })
+
+  it('leaves the pipe of a paragraph beside a table that only takes its rows back', () => {
+    const source = '- | %% a |\n  + b |\n- {#z} text\n  | abc\n'
+    const normalized = format(source, { normalize: true })
+    expect(normalized).toContain('\n  | abc\n')
+    expect(format(normalized)).toBe(normalized)
+  })
+
+  it('keeps the loss of a block beside a pipe that the lint round escaped', () => {
+    expect(checkWriter('| a\n\n\\---->')).toContain('structure-unspellable')
+    expect(checkWriter('| a\n@a\\_\n\n\\---->')).toContain('structure-unspellable')
+    expect(checkWriter('- | a\n- \\---->')).toContain('structure-unspellable')
+    expect(checkWriter('-{.c} | a\n  ^ \\---->')).toBeNull()
+  })
+
+  it('leaves the pipe of a sibling that the escape procedure wrote', () => {
+    expectFormat('- ^ \\---->\n- {#z} text\\]\n  | abc', '- ^ \\---->\n- {#z} text]\n  | abc\n')
+  })
+
+  it('keeps the escape of an arrow on a caret line, and the caret', () => expectFormat('^ \\---->\n', '^ \\---->\n'))
+
+  it.each([
+    ['^ \\---->\n| a', '^ \\---->\n\\| a\n'],
+    ['- ^ \\---->\n| a', '- ^ \\---->\n  \\| a\n'],
+    ['^ \\---->\n\\| b\n| a', '^ \\---->\n\\| b\n\\| a\n'],
+    ['^ \\---->\n| a \\|', '^ \\---->\n\\| a \\|\n'],
+    ['- [x] | a\n  ^ \\---->', '- [x] \\| a\n  ^ \\---->\n'],
+    ['- [?] | a\n  ^ \\---->', '- [?] \\| a\n  ^ \\---->\n'],
+    ['. | a\n  ^ \\---->', '. \\| a\n  ^ \\---->\n'],
+    ['- [ ] | a\n  ^ \\---->', '- [ ] \\| a\n  ^ \\---->\n'],
+  ])('passes the independent check for %j', (source, expected) => {
+    expectFormat(source, expected)
+    expect(checkWriter(source)).toBeNull()
+  })
+})
