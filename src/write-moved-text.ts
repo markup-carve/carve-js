@@ -2,6 +2,7 @@
 // reads back as one node (C2-A-040), and a line comment takes what follows it on its line (C2-I-024), so comparing node
 // by node finds only the first field that changed. Both trees are written as one run of characters and aligned instead.
 import { alignRuns } from './align-runs.ts'
+import { pushAll } from './arrays.ts'
 import { type CommentNode, forEachSlot, isBreak, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
 import { addFinding, type Diagnostic } from './diagnostics.ts'
 import { parseWritten } from './write-readback.ts'
@@ -19,6 +20,11 @@ const LINE_FEED = 10
 const LINE_CODES: ReadonlySet<number | undefined> = new Set([9, LINE_FEED, 13, 32, 37])
 /** Stands before the value of a comment, so that an empty comment has a character too. */
 const COMMENT_START = -1
+/** Stand around the content of a wrapper that is not lost, so that no character aligns across its edge. */
+const WRAPPER_START = -2
+const WRAPPER_END = -3
+/** Stands for the value of a verbatim block, which gives no text. */
+const VERBATIM = -4
 
 function isBlank(code: number | undefined): boolean {
   return code === 32 || code === 9
@@ -90,7 +96,8 @@ class CharacterRun {
   /** The nodes whose characters are no field of this report. Returns false for every other node. */
   private addAtom(node: Node): boolean {
     const spelled = atomText(node)
-    if (spelled !== null) this.add(spelled, OTHER, null)
+    if (node.type === 'code_block' || node.type === 'raw_block') this.addCode(VERBATIM, OTHER, null)
+    else if (spelled !== null) this.add(spelled, OTHER, null)
     return spelled !== null
   }
 
@@ -105,19 +112,28 @@ class CharacterRun {
 
   private addExtension(node: Extract<Node, { type: 'inline_extension' | 'block_extension' }>): void {
     if (node.source !== undefined && !this.lost.has(node)) this.add(node.source.body, OTHER, null)
-    else this.addAll(node.fallback ?? node.children)
+    else this.addWrapped(node, () => this.addAll(node.fallback ?? node.children))
+  }
+
+  private addWrapped(node: Node, addContent: () => void): void {
+    const intact = !this.lost.has(node)
+    if (intact) this.addCode(WRAPPER_START, OTHER, null)
+    addContent()
+    if (intact) this.addCode(WRAPPER_END, OTHER, null)
   }
 
   private addSlots(node: Node): void {
     const holder = LINE_HOLDERS.has(node.type)
-    const outer = this.inLostHolder
-    if (holder) this.inLostHolder = this.lost.has(node)
-    forEachSlot(node, (children, step) => {
+    const addContent = () => forEachSlot(node, (children, step) => {
       if (!step.startsWith('metadata/') && step !== 'short') this.addAll(children as readonly Node[], holder)
     }, SOURCE_ORDER)
+    if (!holder) return this.addWrapped(node, addContent)
+    const outer = this.inLostHolder
+    this.inLostHolder = this.lost.has(node)
+    addContent()
     this.inLostHolder = outer
     // The end of a block ends its line.
-    if (holder) this.addCode(LINE_FEED, OTHER, null)
+    this.addCode(LINE_FEED, OTHER, null)
   }
 }
 
@@ -189,9 +205,15 @@ function dropIntactTexts(w: RepairWriter, from: number, changed: ReadonlySet<Nod
   for (const [entry, node] of kept) addFinding(w.losses, node, entry)
 }
 
-/** Whether `run` holds a text or a comment. */
-function holdsFields(run: CharacterRun): boolean {
-  return run.owners.some((owner) => owner !== null)
+/** Whether a text or a comment stands in `nodes`. */
+function holdsFields(nodes: readonly Node[]): boolean {
+  const pending = [...nodes]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'text' || node.type === 'comment') return true
+    if (node.type === 'inline_extension' || node.type === 'block_extension') pushAll(pending, node.fallback ?? [])
+    forEachSlot(node, (children) => pushAll(pending, children as readonly Node[]))
+  }
+  return false
 }
 
 /**
@@ -199,8 +221,8 @@ function holdsFields(run: CharacterRun): boolean {
  * value. Returns the number of field losses it added.
  */
 export function reportMovedText(w: MovedWriter, group: readonly Node[], first: boolean, from: number): number {
+  if (!holdsFields(group)) return 0
   const written = new CharacterRun(group, w.lost)
-  if (!holdsFields(written)) return 0
   const parsed = parseWritten(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
   const read = new CharacterRun(parsed.children, new Set())
   const targets = alignRuns(written.codes, read.codes)

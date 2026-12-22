@@ -176,7 +176,7 @@ function inlineExtension(w: Writer, node: InlineExtensionNode, flags: number): s
   const source = node.source
   if (source?.form === 'inline') {
     const form = `:${source.name}[${source.body}]`
-    if (w.directSpelling || w.extensions.length === 0 || inlineFormReadsBack(w, node, form)) return form
+    if (w.directSpelling || (w.extensions.length === 0 ? isCanonicalInline(node, w) : inlineFormReadsBack(w, node, form))) return form
   }
   lose(w, node, null)
   return writeInlines(w, node.fallback ?? node.children, flags)

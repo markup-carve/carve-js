@@ -98,3 +98,8 @@ describe('one node object at two places', () => {
 it('reports only the heading that reads back as a paragraph (C2-W-124)', () => {
   check({ type: 'heading', level: 1, children: [text('\r')] }, '= \r\n', ['s /children/0'])
 })
+
+it('keeps the loss at a blank that also stands in the next wrapper', () => {
+  check(paragraph(text(' '), caps(), { type: 'strong', children: [text(' x ')] }), ' {* x *}\n',
+    ['f children/0/value', 's children/1'])
+})
