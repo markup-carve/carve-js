@@ -33,6 +33,15 @@ describe('a pair whose content ends with its own braced opener (carve#8499)', ()
     expect(format(source)).toBe(source)
   })
 
+  // A quoted attribute value in the text leaves the repair one round fewer.
+  it.each([
+    '<p>{a="{/"} <em>{/{/</em>/x/}</p>',
+    '<p>{a="{/"} <sup><sup>{^{^</sup>/^}z/}</sup></p>',
+    '<p>{a="{^"} <sup><em><sup>{^{^</sup>^}</em></sup></p>',
+  ])('keeps the backslash behind the pair that %j needs', (html) => {
+    expect(importDocument(html, { from: 'html' }).diagnostics).toEqual([])
+  })
+
   it('C2-W-010: takes no more repair parses for more nested pairs', () => {
     const counts = [8, 64].map((times) => {
       const { source } = importDocument(`<p>${'<sup><sup>{^{^</sup>^}</sup>?'.repeat(times)}</p>`, { from: 'html' })
