@@ -6,6 +6,7 @@ const FILES: Record<string, string> = {
   sections: '= One\n\nintro\n\n== Sub\n\nmore\n',
   nested: '{{ sections }}\n\ntail\n',
   notes: '::: footnotes\n:::\n',
+  blank: '```=html\n  \n```\n',
   raw: '= One\n\n```=html\n<div>\n<span>x</span>\n</div>\n```\n',
 }
 
@@ -66,8 +67,7 @@ describe('C2-H-026, C2-H-219: headings of an expanded include in an HTML diff (#
     expect(live(html)).toBe(render(tree('new'), { renderers }))
   })
 
-  it('keeps a raw HTML line of two spaces in a section', () => {
-    const source = '= A\n\n```=html\n  \n```\n\n@\n'
+  it.each(['= A\n\n```=html\n  \n```\n\n@\n', '= A\n\n{{ blank }}\n\n@\n'])('keeps a raw HTML line of two spaces in a section: %j', source => {
     const after = source.replace('@', 'new')
     expect(live(diff(source.replace('@', 'old'), after, { rawHtml: true }))).toBe(render(read(after), { rawHtml: true }))
   })
@@ -76,6 +76,19 @@ describe('C2-H-026, C2-H-219: headings of an expanded include in an HTML diff (#
     const renderers = { 'org.example.x': { version: '1', render: () => ({ type: 'text' as const, value: '' }) } }
     const html = diff('= A\n', '= A\n\n```=html\n<div>\n\u00a0<i>x</i>\n</div>\n```\n', { rawHtml: true, renderers })
     expect(html).toContain('\u00a0<i>x</i>')
+  })
+
+  it('compares the block of a renderer at the depth both documents write it at', () => {
+    const renderers: RenderOptions['renderers'] = { 'org.example.x': { version: '1', render: (node, host) =>
+      host.blockDepth === 0 ? { type: 'text', value: 'x' } : host.blocks(node.children as DocumentNode['children']) } }
+    const tree = (url: string): DocumentNode => {
+      const document = read(`= A\n\n[a][k]\n\n[k]: ${url}\n`)
+      document.extensions = [{ name: 'org.example.x', version: '1', required: false, slots: [] }]
+      document.children = document.children.map(node => node.type === 'paragraph'
+        ? { type: 'block_extension', name: 'org.example.x', version: '1', children: [node], fallback: [] } : node)
+      return document
+    }
+    expect(renderDiff(tree('/old'), tree('/new'), { renderers })).toMatch(/<del[^]*<ins[^]*href="\/new"/)
   })
 
   it('gives the renderer of an added or removed block the depth of its own section', () => {

@@ -85,7 +85,8 @@ function placedFragment(document: ResolvedTree, node: Node, depth: number): stri
     resolution: { ...document.resolution, notes: [] } }
   if (depth > 0) FRAGMENT_DEPTHS.set(input.document, depth)
   const html = renderTree(input)
-  return node.type !== 'raw_block' && html === '  '.repeat(depth) ? '' : html
+  const raw = node.type === 'raw_block' || (node.type === 'include' && containsNestedType(node, 'raw_block'))
+  return !raw && html === '  '.repeat(depth) ? '' : html
 }
 
 interface DiffView extends ResolvedTree {
@@ -617,16 +618,17 @@ function quoteDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resolve
     withoutSections(nextDoc), options))
 }
 
-/** Renderers read the depth and raw HTML keeps its columns, so an unchanged block is written again inside its sections. */
+/** Renderers read the depth and raw HTML keeps its columns, so an unchanged block is written inside its sections. */
 function sameBlock(old: Node, next: Node, oldDoc: PlacedTree, nextDoc: PlacedTree, options: RenderOptions | undefined): string {
   const depth = nextDoc.depth ?? 0
   const { rawHtml, renderers } = nextDoc.settings
   const restore = rawHtml || Object.keys(renderers).length > 0 ? snapshot(next) : null
   // Another depth alone is no change of the block.
-  const before = fragment(atMargin(liveOld(oldDoc, options)), old, options)
-  const after = fragment(atMargin(nextDoc), next, options)
+  const shared = restore !== null && oldDoc.depth === depth ? depth : 0
+  const before = placedFragment(liveOld(oldDoc, options), old, shared)
+  const after = placedFragment(nextDoc, next, shared)
   const same = sameRendered(before, after)
-  if (same && (restore === null || depth === 0)) return indentHtml(after, depth)
+  if (same && (restore === null || shared === depth)) return indentHtml(after, depth - shared)
   restore?.()
   return same ? placedFragment(nextDoc, next, depth) : changedBlock(old, next, oldDoc, nextDoc, options)
 }
