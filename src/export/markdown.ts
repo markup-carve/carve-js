@@ -24,7 +24,7 @@ import { isCandidate } from './markdown-autolinks.ts'
 
 import {
   allowedDestination, dispatch, eachNode, type Exporter, footnoteDefinitions, isUnresolved, loss, nested, plainInlineText,
-  profileAdmitsBlock, rawDropped, stripBidi, unexpandedInclude
+  profileAdmitsBlock, rawDropped, standingFor, stripBidi, unexpandedInclude
 } from './common.ts'
 
 export interface MarkdownState {
@@ -646,7 +646,7 @@ function unwrapStrong(nodes: readonly Inline[]): Inline[] {
     // Its text goes to the footnote section, outside the strong line; footnoteSection looks the node up by identity.
     if (node.type === 'inline_footnote') return [node]
     if ('children' in node && Array.isArray(node.children)) {
-      return [{ ...node, children: unwrapStrong(node.children as Inline[]) } as Inline]
+      return [standingFor(node, { ...node, children: unwrapStrong(node.children as Inline[]) } as Inline)]
     }
     return [node]
   })

@@ -24,6 +24,8 @@ interface FoundLoss {
 export interface Left {
   owner: Node
   nodes: readonly Node[]
+  /** Where nothing stands for the node: its list, and how many nodes the profile kept before it. */
+  dropped?: { list: readonly Node[], at: number }
 }
 
 /** What an output wrote, as far as it decides which losses of a profile count and where. */
@@ -32,8 +34,15 @@ export interface Written {
   notes: readonly Node[]
   /** Where the output holds what is left in the list of a view, met at `at`, or null where it does not. */
   locate: (view: ExtensionView | null, left: Left, at: number) => OutputPlace | null
-  /** The nodes one of which has the place of an entry of the output, where that is not the node it is about. */
-  about?: (entry: Diagnostic, node: Node) => readonly Node[]
+  /** The node of the document that a node the output holds stands for. */
+  nameOf?: (node: Node) => Node
+  /** The content of the caption that an entry of the output is about; the entry stands before all of it. */
+  captionOf?: (entry: Diagnostic, node: Node) => readonly Node[] | undefined
+}
+
+interface Names {
+  nameOf: (node: Node) => Node
+  captionOf: Written['captionOf'] | undefined
 }
 
 export class ProfileLosses {
@@ -93,6 +102,11 @@ export class ProfileLosses {
     return this.enter(this.note, claimed ? view.above : view)
   }
 
+  /** Enters a title, which an export can write as a caption. */
+  enterTitle(): () => void {
+    return this.enter(this.note, this.view)
+  }
+
   private enter(note: Node | null, view: ExtensionView | null): () => void {
     const outer = { note: this.note, view: this.view }
     const turn = (inside: Omit<Place, 'at'>): void => {
@@ -121,7 +135,8 @@ export class ProfileLosses {
     if (rendered.steps !== undefined || this.found.steps !== undefined) {
       merged.steps = new Map([...rendered.steps ?? [], ...this.found.steps ?? []])
     }
-    const places = this.places(rendered, from, written, order)
+    const { nameOf = standIn, captionOf } = written
+    const places = this.places(rendered, from, { nameOf, captionOf }, order)
     let next = 0
     const add = (until?: Located): void => {
       for (let loss = losses[next]; loss !== undefined; loss = losses[++next]) {
@@ -134,36 +149,41 @@ export class ProfileLosses {
       const place = places[at]
       if (place !== undefined) add(place)
       merged.entries.push(entry)
-      merged.nodes.push(rendered.nodes[from + at] ?? null)
+      const node = rendered.nodes[from + at] ?? null
+      merged.nodes.push(node === null ? null : nameOf(node))
     })
     add()
     return merged
   }
 
   /** The place of each entry of the output behind the first `from`, where the filter met its node. */
-  private places(rendered: Findings, from: number, { about }: Written, order: RenderOrder): (Located | undefined)[] {
+  private places(rendered: Findings, from: number, { nameOf, captionOf }: Names, order: RenderOrder): (Located | undefined)[] {
     const wanted = rendered.entries.slice(from).map((entry, at) => {
       const node = rendered.nodes[from + at] ?? null
-      return node === null ? [] : about?.(entry, node) ?? [node]
+      const caption = node === null ? undefined : captionOf?.(entry, node)
+      const names = caption ?? (node === null ? [] : [node, rendererOrigin(node), nameOf(node)])
+      return { names, opens: caption !== undefined }
     })
     const places = new Map<Node, Located | undefined>()
-    for (const nodes of wanted) for (const node of nodes) for (const name of namesOf(node)) places.set(name, undefined)
-    if (places.size === 0) return []
+    const openings = new Map<Node, Located | undefined>()
+    for (const { names, opens } of wanted) for (const name of names) (opens ? openings : places).set(name, undefined)
+    if (places.size + openings.size === 0) return []
     let turn = 0
-    let inside: Omit<Place, 'at'> = { note: null, view: null }
+    let inside: Place = { note: null, view: null, at: 0 }
+    const find = (found: Map<Node, Located | undefined>, node: Node, at: number): void => {
+      if (!found.has(node) || found.get(node) !== undefined) return
+      const { note, view } = inside
+      found.set(node, order.locate({ note, view, at }, { owner: node, nodes: [node] }) ?? { note, path: [at] })
+    }
     this.met.forEach((node, at) => {
       for (let next = this.turns[turn]; next !== undefined && next.at <= at; next = this.turns[++turn]) inside = next
-      if (!places.has(node) || places.get(node) !== undefined) return
-      const place = { note: inside.note, view: inside.view, at: at + 1 }
-      places.set(node, order.locate(place, { owner: node, nodes: [node] }) ?? { note: inside.note, path: [at + 1] })
+      find(places, node, at + 1)
+      // Behind what stands before the caption, and before the first node in it.
+      find(openings, node, inside.at + 0.5)
     })
-    return wanted.map((nodes) => nodes.flatMap(namesOf).map((name) => places.get(name)).find((place) => place !== undefined))
+    return wanted.map(({ names, opens }) =>
+      names.map((name) => (opens ? openings : places).get(name)).find((place) => place !== undefined))
   }
-}
-
-/** The nodes a finding on `node` can be about: a renderer may have been given a copy. */
-function namesOf(node: Node): Node[] {
-  return [node, rendererOrigin(node), standIn(node)]
 }
 
 interface Located {

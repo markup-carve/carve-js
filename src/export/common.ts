@@ -10,7 +10,7 @@ import { pointerKey } from '../ast.ts'
 import { type ExtensionDefinition } from '../extensions/types.ts'
 import { derivedTextBudget } from '../derived-text.ts'
 import { capLosses } from '../api.ts'
-import { type Diagnostic, type Findings, locateFindings } from '../diagnostics.ts'
+import { type Diagnostic, type Findings, locateFindings, setStandIn, standIn } from '../diagnostics.ts'
 import type { DiagnosticCode } from '../diagnostic-codes.ts'
 import { type ExportTarget } from '../target-names.ts'
 import { attributeBlockText, isUrlAllowed } from '../html-attributes.ts'
@@ -18,7 +18,7 @@ import {
   CarveOptionError, checkType, extensionQuotes, extensionsValue, type HeadingIds, readOptions, type Profile, type Social, socialValue,
   type UrlPolicy, unreadOption,
 } from '../options.ts'
-import { admitsType, applyProfile, inlinesText, liveResolution } from '../profile.ts'
+import { admitsType, applyProfile, inlinesText, liveResolution, type ProfileRun } from '../profile.ts'
 import type { Written } from '../profile-losses.ts'
 import type { ExtensionView } from '../rendered-extensions.ts'
 import { listTableAsTable } from './list-table.ts'
@@ -244,7 +244,7 @@ function linkSettings(options: (ExportOptions & MarkdownSocialOptions) | undefin
 }
 
 /** C2-X-036: an export writes the fallback of an extension, its `children` where that is empty, and Markdown the rows of a list table. */
-function extensionLists({ target }: Exporter): Written['locate'] {
+function extensionLists({ target }: Exporter, before: ProfileRun['before']): Written['locate'] {
   const tables = new Map<Node, boolean>()
   const writes = ({ extension, step }: ExtensionView): boolean => {
     let table = tables.get(extension)
@@ -253,8 +253,10 @@ function extensionLists({ target }: Exporter): Written['locate'] {
       tables.set(extension, table)
     }
     if (table) return step !== 'fallback'
-    const empty = extension.type === 'block_extension' ? extension.fallback.length === 0 : extension.fallback === undefined
-    return step === (empty ? 'children' : 'fallback')
+    const { fallback } = extension
+    if (extension.type === 'inline_extension') return step === (fallback === undefined ? 'children' : 'fallback')
+    // Where the profile left nothing of a fallback, the export writes the children too.
+    return step === 'fallback' ? fallback !== undefined && before(fallback).length > 0 : fallback?.length === 0 && step === 'children'
   }
   return (view, _, at) => {
     for (let around = view; around !== null; around = around.above) if (!writes(around)) return null
@@ -262,10 +264,16 @@ function extensionLists({ target }: Exporter): Written['locate'] {
   }
 }
 
-/** The caption of a Markdown host is written, and reported, behind the host. */
-function reportedAt(entry: Diagnostic, node: Node): readonly Node[] {
-  const caption = entry.code === 'markdown-caption-flattened' ? captionOf(node)?.children : undefined
-  return caption?.flatMap((child): Node[] => isInlineParent(child) ? [child, ...child.children] : [child]) ?? [node]
+/** `copy`, which stands for `node` of the tree: a loss on it is one on `node`. */
+export function standingFor<T extends Node>(node: Node, copy: T): T {
+  setStandIn(copy, standIn(node))
+  return copy
+}
+
+/** The content of the caption that Markdown flattens behind its host, that of the made-up table of a list table included. */
+function flattenedCaption(entry: Diagnostic, node: Node): readonly Node[] | undefined {
+  if (entry.code !== 'markdown-caption-flattened') return undefined
+  return captionOf(node)?.children.flatMap((child): Node[] => isInlineParent(child) ? [child, ...child.children] : [child])
 }
 
 /** Applies a profile after target-specific tree changes, such as the Markdown heading shift. */
@@ -279,7 +287,7 @@ export function applyExportProfile(x: Exporter, options: ExportOptions | undefin
   x.resolution = liveResolution(x.resolution, run.gone, run.goneTargets)
   const from = x.losses.entries.length
   x.finishProfile = () => {
-    const written = { notes: footnoteDefinitions(x), locate: extensionLists(x), about: reportedAt }
+    const written = { notes: footnoteDefinitions(x), locate: extensionLists(x, run.before), captionOf: flattenedCaption }
     x.losses = run.losses.merge(x.losses, from, written)
     run.restore()
   }

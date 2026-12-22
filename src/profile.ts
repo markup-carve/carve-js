@@ -71,6 +71,8 @@ export interface ProfileRun {
   readonly goneTargets: ReadonlySet<string>
   /** Source indexes of the blocks left by profile degradation, when requested. */
   readonly rootOwners?: readonly number[]
+  /** What `list` held before the profile. */
+  before(list: readonly Node[]): readonly Node[]
   /** Puts every list the profile changed back as it was. */
   restore(): void
 }
@@ -389,8 +391,8 @@ function filterList<N extends Node>(
     else if (isOutside(filter, node, block, depth)) {
       // C2-H-165: one report for the degraded node, which stays in the tree; the nodes inside it are not reported again.
       const out = degrade(node)
-      // Where nothing is left, the siblings tell whether the list is written.
-      reportDegraded(filter, node, block, { owner, nodes: out.length > 0 ? out : list })
+      const dropped = out.length === 0 ? { dropped: { list, at: kept.length } } : {}
+      reportDegraded(filter, node, block, { owner, nodes: out, ...dropped })
       noteGone(filter, node)
       for (const part of out) {
         filter.losses.meet(part)
@@ -493,6 +495,7 @@ function filterNode(filter: Filter, node: Node, depth: number): void {
       }
       if (isQualifiedExtension(node)) filter.pending.push(filter.losses.enterSlot(node, step, start))
       else if (step === 'caption') filter.pending.push(filter.losses.enterCaption(node))
+      else if (step === 'title') filter.pending.push(filter.losses.enterTitle())
       filterSlot(filter, node, depth, nodes as Node[], step, single)
     })
   }, 'title' in node ? SOURCE_ORDER : undefined, filter.declarations)
@@ -549,6 +552,7 @@ export function applyProfile(
     gone: filter.gone,
     goneTargets: filter.goneTargets,
     ...(filter.rootOwners === undefined ? {} : { rootOwners: filter.rootOwners }),
+    before: (list) => filter.undo.get(list as Node[]) ?? list,
     restore: () => {
       // The lists are put back from the last change on, so a list inside a degraded part comes back before its parent.
       for (const [list, before] of [...filter.undo].reverse()) {

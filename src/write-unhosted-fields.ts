@@ -4,7 +4,7 @@ import {
   captionedFence, type DocumentNode, type ExtensionDeclaration, forEachSlot, isQualifiedExtension, type Node, type NonBreakingSpaceNode,
   SPEC_ORDER, type TextNode,
 } from './ast.ts'
-import { type Diagnostic, type Frame, inDocumentOrder, placeOf, walkPlaces } from './diagnostics.ts'
+import { type Diagnostic, type Frame, inDocumentOrder, type Place, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 
 const FIELDS = ['attrs', 'lang', 'dir'] as const
@@ -92,9 +92,11 @@ function writesSlot(parent: Frame, step: string, structures: ReadonlySet<string>
   return !fields.has(`${path}/${slot}`)
 }
 
-function fieldLoss(node: Unhosted, field: string, path: string): Diagnostic {
-  return { code: 'field-unspellable', severity: 'warning', channel: 'render-loss',
-    message: `Carve source cannot spell the field ${field} of a ${node.type} node here`, path: `${path}/${field}` }
+function fieldLoss(node: Unhosted, field: string, place: Place): Diagnostic {
+  const entry: Diagnostic = { code: 'field-unspellable', severity: 'warning', channel: 'render-loss',
+    message: `Carve source cannot spell the field ${field} of a ${node.type} node here` }
+  placeAt(entry, node, place, `/${field}`)
+  return entry
 }
 
 /** The losses of the writer on the stripped tree together with one per field that was taken out of `document`. */
@@ -109,8 +111,8 @@ export function withUnhostedLosses(document: DocumentNode, diagnostics: readonly
     frame.mark = above === null || (above.mark && writesSlot(above, step, structures, fields)) ||
       (above.above?.mark === true && isClaimedCaption(frame))
     if (!frame.mark || !isUnhosted(node) || !holdsUnhostedField(node)) return
-    const { pointer } = placeOf(frame, ordinal)
-    for (const field of FIELDS) if (node[field] !== undefined) losses.push(fieldLoss(node, field, pointer))
+    const place = placeOf(frame, ordinal)
+    for (const field of FIELDS) if (node[field] !== undefined) losses.push(fieldLoss(node, field, place))
   })
   return inDocumentOrder(document, [...losses, ...diagnostics])
 }

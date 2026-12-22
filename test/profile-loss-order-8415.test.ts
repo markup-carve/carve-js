@@ -254,3 +254,60 @@ it('gives the tree back as it was', () => {
   toMarkdown(document, { profile: 'article' })
   expect(JSON.stringify(document.children)).toBe(before)
 })
+
+describe('losses that leave nothing', () => {
+  const EMPTY = '::: details "T"\n``` =html\n```\n:::\n'
+
+  it('reports a slot that became empty where a renderer returned its list', () => {
+    expect(losses(EMPTY, details())).toEqual([`${DEGRADED} /children/0/slots/body/0`])
+    expect(losses(EMPTY, withRenderer((node, host) => host.blocks(node.slots?.['body'] ?? [])))).toEqual([`${DEGRADED} /children/0/slots/body/0`])
+  })
+
+  it.each([['Markdown', toMarkdown], ['plain text', toPlainText]])('reports a fallback that became empty in %s', (_, write) => {
+    const document = parse('::: details\n``` =html\n```\n:::\n', { extensions: details().extensions })
+    expect(write(document, { profile: 'article' }).diagnostics.map(({ code, path }) => `${code} ${path ?? ''}`)).toContain(`${DEGRADED} /children/0/fallback/0`)
+  })
+
+  it('keeps the place between the siblings', () => {
+    expect(losses('::: details "T"\na\n\n![b](javascript:x)\n\n``` =html\n```\n:::\n', details())).toEqual([
+      'destination-denied /children/0/slots/body/1/children/0/src', `${DEGRADED} /children/0/slots/body/2`,
+    ])
+  })
+})
+
+it('reads the renderer of an extension inside the copy of a cell', () => {
+  const [table, inline] = [listTable(), spoiler()]
+  const options = { extensions: [...table.extensions, ...inline.extensions], renderers: { ...table.renderers, ...inline.renderers } }
+  const found = losses('::: list-table\n- - a\n  - :spoiler[A `<b>`{=html} B]\n- - c\n  - d\n:::\n', options)
+  expect(found).toHaveLength(1)
+})
+
+describe('copies that a renderer made', () => {
+  it.each([['sealed', Object.seal], ['frozen', Object.freeze]])('names a %s node', (_, close) => {
+    const render = withRenderer((node, host) => host.blocks((node.slots?.['body'] ?? []).map((block) => {
+      const copy = structuredClone(block) as Block
+      close(copy)
+      if (copy.type === 'paragraph') copy.children.forEach((child) => close(child))
+      return copy
+    })))
+    expect(losses(DETAILS, render)).toEqual([`${DEGRADED} /children/0/slots/body/0/children/0`])
+  })
+
+  it.each<[string, (block: Block) => Block]>([['deep', (block) => structuredClone(block) as Block], ['shallow', (block) => ({ ...block })]])(
+    'tells a %s copy of the fallback from an equal slot', (_, copy) => {
+      expect(losses(DETAILS, withRenderer((node, host) => host.blocks(((node.fallback ?? []) as Block[]).map(copy)))))
+        .toEqual([`${DEGRADED} /children/0/fallback/1/children/0`])
+    })
+})
+
+it('orders the losses of a title that Markdown rewrites', () => {
+  const document = parse('::: note "`<b>`{=html} [x](javascript:y)"\na\n:::\n')
+  expect(toMarkdown(document, { profile: 'article' }).diagnostics.map(({ code }) => code).filter((code) => code !== 'markdown-container-flattened'))
+    .toEqual([DEGRADED, 'destination-denied'])
+})
+
+it.each(['', 'x '])('puts the caption of a Markdown list table before the losses in it after "%s"', (text) => {
+  const document = parse(`::: list-table "${text}\`<b>\`{=html}"\n- - a\n  - b\n- - c\n  - d\n:::\n`, { extensions: listTable().extensions })
+  expect(toMarkdown(document, { profile: 'article' }).diagnostics.map(({ code }) => code).filter((code) => code !== FALLBACK))
+    .toEqual(['markdown-caption-flattened', DEGRADED])
+})
