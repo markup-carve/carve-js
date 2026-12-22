@@ -14,7 +14,8 @@ import { inlineHtml } from './html-inline.ts'
 import {
   BodyReplay, DeferredOutput, DirectiveBody, type DirectiveContent, type NotePlacement, type PendingPart, SegmentLosses,
 } from './html-placement.ts'
-import { RenderedExtensions, type Written } from './profile-losses.ts'
+import type { Written } from './profile-losses.ts'
+import { RenderedExtensions } from './rendered-extensions.ts'
 import { liveNotes, NoteWriter, releaseLabel, writeNotes } from './html-notes.ts'
 import { ReferenceLog } from './note-references.ts'
 import { type Settings } from './options.ts'
@@ -418,5 +419,5 @@ export function renderDocument(
   finishPlacement(r, fragments)
   const notes = liveNotes(r).flatMap(({ definition, inline }) => definition ?? inline ?? [])
   return { html: r.out.slice(1), losses: r.losses, noteSection: r.noteSection,
-    written: { notes, holds: (view, nodes) => r.extensions.writes(view, nodes), rank: (view) => r.extensions.rank(view) } }
+    written: { notes, locate: (...place) => r.extensions.locate(...place) } }
 }

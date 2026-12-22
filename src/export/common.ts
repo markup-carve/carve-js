@@ -2,7 +2,7 @@
 // of the nodes whose output does not depend on the target.
 import { CarveError } from '../error.ts'
 import {
-  captionOf, type DocumentNode, type FootnoteNode, type ImageNode, type IncludeNode, type Inline, type LinkNode, type Node,
+  captionOf, type DocumentNode, type FootnoteNode, type ImageNode, type IncludeNode, type Inline, isInlineParent, type LinkNode, type Node,
   type NodeHandlers, type SmartPunctuationNode,
 } from '../ast.ts'
 import { type TreeSummary, validateTree } from '../ast-validate.ts'
@@ -19,7 +19,8 @@ import {
   type UrlPolicy, unreadOption,
 } from '../options.ts'
 import { admitsType, applyProfile, inlinesText, liveResolution } from '../profile.ts'
-import type { ExtensionView } from '../profile-losses.ts'
+import type { Written } from '../profile-losses.ts'
+import type { ExtensionView } from '../rendered-extensions.ts'
 import { listTableAsTable } from './list-table.ts'
 import { COUNT_DEFAULTS } from '../option-tables.ts'
 import { PROFILES } from '../render-tables.ts'
@@ -243,7 +244,7 @@ function linkSettings(options: (ExportOptions & MarkdownSocialOptions) | undefin
 }
 
 /** C2-X-036: an export writes the fallback of an extension, its `children` where that is empty, and Markdown the rows of a list table. */
-function extensionLists({ target }: Exporter): (view: ExtensionView | null) => boolean {
+function extensionLists({ target }: Exporter): Written['locate'] {
   const tables = new Map<Node, boolean>()
   const writes = ({ extension, step }: ExtensionView): boolean => {
     let table = tables.get(extension)
@@ -255,15 +256,16 @@ function extensionLists({ target }: Exporter): (view: ExtensionView | null) => b
     const empty = extension.type === 'block_extension' ? extension.fallback.length === 0 : extension.fallback === undefined
     return step === (empty ? 'children' : 'fallback')
   }
-  return (view) => {
-    for (let at = view; at !== null; at = at.above) if (!writes(at)) return false
-    return true
+  return (view, _, at) => {
+    for (let around = view; around !== null; around = around.above) if (!writes(around)) return null
+    return [at]
   }
 }
 
 /** The caption of a Markdown host is written, and reported, behind the host. */
-function reportedAt(entry: Diagnostic, node: Node): Node {
-  return entry.code === 'markdown-caption-flattened' ? captionOf(node)?.children[0] ?? node : node
+function reportedAt(entry: Diagnostic, node: Node): readonly Node[] {
+  const caption = entry.code === 'markdown-caption-flattened' ? captionOf(node)?.children : undefined
+  return caption?.flatMap((child): Node[] => isInlineParent(child) ? [child, ...child.children] : [child]) ?? [node]
 }
 
 /** Applies a profile after target-specific tree changes, such as the Markdown heading shift. */
@@ -271,12 +273,13 @@ export function applyExportProfile(x: Exporter, options: ExportOptions | undefin
   const profile = options?.profile
   if (profile === undefined || profile === 'full') return
   const settings = readOptions({ profile, urlPolicy: options?.urlPolicy, smartTypography: options?.smartTypography }, 'render')
-  const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.resolution.xrefText, settings, { output: 'export' })
+  const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.resolution.xrefText, settings,
+    { output: x.target === 'markdown' ? 'markdown' : 'text' })
   const before = x.resolution.notes
   x.resolution = liveResolution(x.resolution, run.gone, run.goneTargets)
   const from = x.losses.entries.length
   x.finishProfile = () => {
-    const written = { notes: footnoteDefinitions(x), holds: extensionLists(x), about: reportedAt }
+    const written = { notes: footnoteDefinitions(x), locate: extensionLists(x), about: reportedAt }
     x.losses = run.losses.merge(x.losses, from, written)
     run.restore()
   }

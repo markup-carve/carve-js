@@ -1,5 +1,5 @@
 // Escaping, the attribute order of C2-H-009 and the filter of C2-H-128.
-import type { RenderedExtensions } from './profile-losses.ts'
+import type { RenderedExtensions } from './rendered-extensions.ts'
 import { generatedValue } from './html-diff-values.ts'
 import { rendererOrigin } from './resolve-extension.ts'
 import { destinationRange, destinationSearchStart } from './destination-range.ts'

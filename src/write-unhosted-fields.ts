@@ -1,7 +1,7 @@
 // C2-W-117: `text` and `non_breaking_space` host no attribute block (C2-I-036), so their `attrs`, `lang` and `dir`
 // are left out before the writer runs and each one is reported at its own path.
 import {
-  type DocumentNode, type ExtensionDeclaration, forEachSlot, isQualifiedExtension, type Node, type NonBreakingSpaceNode,
+  captionedFence, type DocumentNode, type ExtensionDeclaration, forEachSlot, isQualifiedExtension, type Node, type NonBreakingSpaceNode,
   SPEC_ORDER, type TextNode,
 } from './ast.ts'
 import { type Diagnostic, type Frame, inDocumentOrder, placeOf, walkPlaces } from './diagnostics.ts'
@@ -57,7 +57,7 @@ export function withoutUnwritten(document: DocumentNode, unwritten: Unwritten, r
     const { node, above } = frame
     if (unwritten.ids) delete node.id
     // The mark is set where the fields go.
-    frame.mark = above === null || above.mark
+    frame.mark = above === null || above.mark || isClaimedCaption(frame)
     if (holdsUnhostedField(node)) {
       if (frame.mark) for (const field of FIELDS) delete node[field]
       else kept.add(keptBy(frame))
@@ -67,6 +67,12 @@ export function withoutUnwritten(document: DocumentNode, unwritten: Unwritten, r
     else frame.mark = false
   })
   return { document: copy, kept: [...kept] }
+}
+
+/** C2-X-082: whether `frame` holds the caption of a claimed code block, which the host writes beside the source of its claim. */
+function isClaimedCaption({ step, above }: Frame): boolean {
+  const claim = above?.above?.node
+  return step === 'caption' && claim !== undefined && captionedFence(claim) === above?.node
 }
 
 /** The path of the outermost extension above `frame` that keeps its fields. */
@@ -100,7 +106,8 @@ export function withUnhostedLosses(document: DocumentNode, diagnostics: readonly
   const losses: Diagnostic[] = []
   walkPlaces(document, (frame, ordinal) => {
     const { node, above, step } = frame
-    frame.mark = above === null || (above.mark && writesSlot(above, step, structures, fields))
+    frame.mark = above === null || (above.mark && writesSlot(above, step, structures, fields)) ||
+      (above.above?.mark === true && isClaimedCaption(frame))
     if (!frame.mark || !isUnhosted(node) || !holdsUnhostedField(node)) return
     const { pointer } = placeOf(frame, ordinal)
     for (const field of FIELDS) if (node[field] !== undefined) losses.push(fieldLoss(node, field, pointer))

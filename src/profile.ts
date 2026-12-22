@@ -19,7 +19,7 @@ import { type Settings } from './options.ts'
 import { type ProfileRule, PROFILES } from './render-tables.ts'
 import { type Resolution } from './resolve.ts'
 import { writtenNotes } from './note-references.ts'
-import { ProfileLosses } from './profile-losses.ts'
+import { type Left, ProfileLosses } from './profile-losses.ts'
 import { append } from './append.ts'
 
 interface Filter {
@@ -45,8 +45,11 @@ interface Filter {
   output: ProfileOutput
 }
 
-/** Only HTML writes the notes at a directive (C2-H-093), an inline note among them and a table caption before the rows. */
-export type ProfileOutput = 'html' | 'export'
+/**
+ * Only HTML writes the notes at a directive (C2-H-093), an inline note among them and a table caption before the rows.
+ * The text exports write the caption of a figure group before its panels.
+ */
+export type ProfileOutput = 'html' | 'markdown' | 'text'
 
 export interface ProfileOptions {
   captureRootOwners?: boolean
@@ -341,11 +344,11 @@ function degradationMessage(filter: Filter, node: Node, block: boolean): string 
     'move it to a shallower level or use a profile that permits the depth.'
 }
 
-/** C2-H-165: reports `node`, for which `left` stands in a list of `owner`. */
-function reportDegraded(filter: Filter, node: Node, block: boolean, owner: Node, left: readonly Node[]): void {
+/** C2-H-165: reports `node`, which the profile takes out. */
+function reportDegraded(filter: Filter, node: Node, block: boolean, left: Left): void {
   const message = degradationMessage(filter, node, block)
   addFinding(filter.losses.found, node, { code: 'profile-construct-degraded', severity: 'warning', channel: 'render-loss', message })
-  filter.losses.settle(left.length > 0 ? left : [owner])
+  filter.losses.settle(left)
 }
 
 /**
@@ -356,7 +359,7 @@ function filterUnwritten(filter: Filter, node: Node, block: boolean, depth: numb
   const outside = isOutside(filter, node, block, depth)
   if (node.type === 'footnote' && !outside) filterNote(filter, node, depth + containerLevel(node))
   // C2-H-163, C2-H-165: a definition, comment or frontmatter outside the profile is still reported; C2-H-178 exempts `abbreviation_def`.
-  if (outside && node.type !== 'abbreviation_def') reportDegraded(filter, node, block, node, [node])
+  if (outside && node.type !== 'abbreviation_def') reportDegraded(filter, node, block, { owner: node, nodes: [node] })
 }
 
 /**
@@ -375,11 +378,7 @@ function filterList<N extends Node>(
   let next = 0
   const advance = (): void => {
     if (next === nodes.length) {
-      if (changed && seen === undefined) {
-        filter.undo.set(list, [...list])
-        list.length = 0
-        for (const node of kept) list.push(node)
-      }
+      if (changed && seen === undefined) replaceList(filter, list, kept)
       return
     }
     const index = next++
@@ -390,16 +389,18 @@ function filterList<N extends Node>(
     else if (isOutside(filter, node, block, depth)) {
       // C2-H-165: one report for the degraded node, which stays in the tree; the nodes inside it are not reported again.
       const out = degrade(node)
-      reportDegraded(filter, node, block, owner, out)
+      // Where nothing is left, the siblings tell whether the list is written.
+      reportDegraded(filter, node, block, { owner, nodes: out.length > 0 ? out : list })
       noteGone(filter, node)
-      for (const part of out) kept.push(part)
+      for (const part of out) {
+        filter.losses.meet(part)
+        kept.push(part)
+      }
       rememberRoot(filter, list, index, out.length)
       changed = true
       return
     } else if (filter.writesAsText(node)) {
       keepTextLink(filter, node)
-    } else if (node.type === 'inline_footnote' && filter.output === 'html') {
-      filterNote(filter, node, depth + containerLevel(node))
     } else {
       notePlacement(filter, list, node)
       filterNode(filter, node, depth + containerLevel(node))
@@ -415,7 +416,7 @@ function keepTextLink(filter: Filter, node: Node): void {
   noteGone(filter, node)
   // C2-H-201: its cross-reference labels draw on the budget here, in output order, and the render reuses the result.
   if (chargeXref !== undefined && isInlineParent(node)) inlinesText(node.children)
-  filter.losses.settle([node])
+  filter.losses.settle({ owner: node, nodes: [node] })
 }
 
 /** C2-H-205: the body of a note is reported where the notes stand. */
@@ -424,8 +425,15 @@ function filterNote(filter: Filter, node: Node, depth: number): void {
   filterNode(filter, node, depth)
 }
 
-/** C2-H-093: the first directive at the top level places the notes, behind its own content. */
+function replaceList<N extends Node>(filter: Filter, list: N[], kept: readonly N[]): void {
+  filter.undo.set(list, [...list])
+  list.length = 0
+  for (const node of kept) list.push(node)
+}
+
+/** C2-H-093: the first directive at the top level places the notes, behind its own content. HTML writes an inline note with them. */
 function notePlacement(filter: Filter, list: readonly Node[], node: Node): void {
+  if (node.type === 'inline_footnote' && filter.output === 'html') filter.pending.push(filter.losses.enterNote(node))
   if ((node.type !== 'include' && node.type !== 'directive') || !filter.topLists.has(list)) return
   if (node.type === 'include' && node.children !== undefined) filter.topLists.add(node.children)
   if (node.type === 'directive' && node.kind === 'footnotes') filter.pending.push(() => { filter.losses.placeNotes() })
@@ -473,7 +481,8 @@ function isBlockSlot(node: Node, step: string, nodes: readonly Node[]): boolean 
 
 function filterNode(filter: Filter, node: Node, depth: number): void {
   const slots: (() => void)[] = []
-  const captionFirst = node.type === 'table' && filter.output === 'html'
+  const start = filter.losses.reached
+  const captionFirst = (node.type === 'table' && filter.output === 'html') || (node.type === 'figure_group' && filter.output === 'text')
   forEachSlot(node, (nodes, step, single) => {
     slots[captionFirst && step === 'caption' ? 'unshift' : 'push'](() => {
       // C2-H-201: metadata is never written, so its cross-references draw nothing on the budget.
@@ -482,7 +491,7 @@ function filterNode(filter: Filter, node: Node, depth: number): void {
         filter.pending.push(() => { chargeXref = outer })
         chargeXref = undefined
       }
-      if (isQualifiedExtension(node)) filter.pending.push(filter.losses.enterSlot(node, step))
+      if (isQualifiedExtension(node)) filter.pending.push(filter.losses.enterSlot(node, step, start))
       else if (step === 'caption') filter.pending.push(filter.losses.enterCaption(node))
       filterSlot(filter, node, depth, nodes as Node[], step, single)
     })

@@ -1,6 +1,7 @@
 // C2-W-117: a text and a non-breaking space lose attrs, lang and dir at the field, and nothing else changes.
 import { describe, expect, it } from 'vitest'
 import { type Block, type DocumentNode, type Inline } from '../src/ast.ts'
+import { mermaid } from '../public/extensions.ts'
 import { divSource } from '../src/extensions/claims.ts'
 import type { ExtensionDefinition } from '../src/extensions/types.ts'
 import { parse, writeWithDiagnostics } from '../src/index.ts'
@@ -88,6 +89,21 @@ describe('carve#8413: a node without an attribute block loses its fields alone',
     expect(output.diagnostics.map(({ code, path }) => `${code} ${path ?? ''}`)).toEqual([
       'structure-unspellable /children/0', ...lost('/children/0/fallback/0/children/0/dir', '/children/1/children/0/lang'),
     ])
+  })
+
+  it('reports a field in the caption of a claimed code block', () => {
+    const { extensions } = mermaid()
+    const source = '```mermaid\na\n```\n^ Cap\n'
+    const tree = parse(source, { extensions })
+    const fence = tree.children[0]?.type === 'block_extension' ? tree.children[0].fallback[0] : undefined
+    if (fence?.type !== 'code_block' || fence.caption === undefined) throw new Error('expected a captioned fence')
+    fence.caption.children = [paragraph(text('Cap', 'lang'))]
+    for (const options of [{}, { extensions }]) {
+      const output = writeWithDiagnostics(tree, options)
+      expect(output.source).toBe(source)
+      expect(output.diagnostics.map(({ code, path }) => `${code} ${path ?? ''}`))
+        .toEqual(lost('/children/0/fallback/0/caption/children/0/children/0/lang'))
+    }
   })
 
   it('still writes an attribute block at a node that hosts one', () => {

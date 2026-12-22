@@ -88,6 +88,24 @@ describe('losses in an extension', () => {
     expect(losses(table, listTable())[0]).toMatch(/^profile-construct-degraded .*(title|caption)/u)
   })
 
+  it('reports a construct without output beside written siblings', () => {
+    expect(losses('::: details\n```=html\n```\n\na\n:::\n', details())).toEqual([`${DEGRADED} /children/0/slots/body/0`])
+  })
+
+  it('follows a renderer that interleaves the content of its slots', () => {
+    const source = ':::: tabs\n::: tab "A"\n![a](javascript:x)\n:::\n\n::: tab "B `<i>`{=html}"\nb\n:::\n::::\n'
+    expect(losses(source, tabs({ mode: 'aria' }))).toEqual([
+      `${DEGRADED} /children/0/slots/tabs/1/slots/title/1`, 'destination-denied /children/0/slots/tabs/0/slots/body/0/children/0/src',
+    ])
+  })
+
+  it('orders and locates the losses of the render in a copy', () => {
+    const copied = withRenderer((node, host) => host.blocks(structuredClone(node.type === 'block_extension' ? node.slots?.['body'] ?? [] : [])))
+    expect(losses('::: details\n`<b>`{=html} ![a](javascript:x)\n:::\n', copied)).toEqual([
+      `${DEGRADED} /children/0/slots/body/0/children/0`, 'destination-denied /children/0/slots/body/0/children/2/src',
+    ])
+  })
+
   it('asks the renderer of a nested extension', () => {
     const nested = withRenderer((node, host) => {
       if (node.type !== 'block_extension') return host.blocks([])
@@ -211,6 +229,12 @@ it('puts the caption of a Markdown table behind the losses of its cells', () => 
     `${DEGRADED} /children/0/children/0/children/0/children/0/children/0/children/0`,
     'markdown-caption-flattened /children/0', `${DEGRADED} /children/0/caption/children/0/children/1`,
   ])
+})
+
+it('puts the caption of a Markdown list table behind the losses of its cells', () => {
+  const table = parse('::: list-table "C"\n- - `<b>`{=html}\n  - b\n- - c\n  - d\n:::\n', { extensions: listTable().extensions })
+  expect(toMarkdown(table, { profile: 'article' }).diagnostics.map(({ code }) => code).filter((code) => code !== 'extension-fallback-rendered'))
+    .toEqual([DEGRADED, 'markdown-caption-flattened'])
 })
 
 it('reports nothing for the slots of an extension without a fallback in an export', () => {
