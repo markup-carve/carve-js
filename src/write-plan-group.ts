@@ -25,14 +25,14 @@ import {
 import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
 import { bracedNameEscapes, inHyphenRun } from './write-prune-scan.ts'
-import { deferredKindRescue, dropKindRescue, finishWriterLint, repairGroupStageB } from './write-repair-stageb.ts'
+import { deferredKindRescue, dropKindRescue, repairGroupStageB } from './write-repair-stageb.ts'
 import { groupNodes, resetLines } from './write-repair-state.ts'
 import {
   lose, type LossMark, markLosses, recordedRaw, type ReadbackWriter, type RepairChoices, type RepairWriter,
   rollBackLosses, type Writer,
 } from './write-state.ts'
 
-type GroupChoices = RepairChoices & Pick<Writer, 'prunedFrom' | 'reportedBraceKinds' | 'reportedStarEscapes'>
+type GroupChoices = RepairChoices & Pick<Writer, 'prunedFrom' | 'bracedAnyway' | 'reportedBraceKinds' | 'reportedStarEscapes'>
 type EarlyWriter = GroupChoices & RepairWriter & Pick<Writer, 'blankFirst' | 'parsed' | 'lines' | 'probes'>
 import {
   beyondSourceDepth,
@@ -40,6 +40,7 @@ import {
   repairGroup,
   restoreGroup,
   saveGroup,
+  finishWriterLint,
   writeOrdinaryGroup,
   writeSimpleSpanForest,
 } from './write-repair-group.ts'
@@ -214,9 +215,11 @@ export function compareWithRepair(
  */
 export function clearGroupChoices(w: GroupChoices): void {
   if (w.escapes.size > 0) w.escapes = new Map()
+  w.caseEightLinks.clear()
   w.prunedFrom.clear()
   w.reportedBraceKinds.clear()
   w.reportedStarEscapes.clear()
+  if (w.bracedAnyway.size > 0) w.bracedAnyway = new Set()
   if (w.forms.size > 0) w.forms.clear()
   if (w.attempts.size > 0) w.attempts.clear()
 }
@@ -278,7 +281,8 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
     } finally {
       w.verbatimRefs = true
     }
-    takeVerbatimReferences(w, run, document.children.slice(from, end), first, references, run.stats.planned > planned)
+    takeVerbatimReferences(w, run, document.children.slice(from, end), first && !w.blankFirst, references,
+      run.stats.planned > planned)
   }
   if (w.losses.entries.length > mark.entries && (w.facts !== null || w.authored !== null)) {
     const settled = document.children.slice(from, end)
@@ -287,9 +291,26 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
   }
   dropKindRescue(w)
   if (w.losses.entries.length > mark.entries) {
-    restoreAttributeQuote(w, document.children.slice(from, end), first && !w.blankFirst, mark)
+    const settled = document.children.slice(from, end)
+    restoreAttributeQuote(w, settled, first && !w.blankFirst, mark)
+    if (w.losses.entries.length > mark.entries) finishSettledLint(w, settled, first && !w.blankFirst, end, mark)
   }
   return end
+}
+
+// Compare lint rounds against the representable tree and charge those reparses to the document budget.
+function finishSettledLint(w: Writer, group: readonly Node[], first: boolean, end: number, mark: LossMark): void {
+  const losses = w.losses.entries.slice(mark.entries)
+  if (losses.some(entry => entry.code === 'writer-refused')) return
+  // C2-W-040: quoting an opaque code value leaves its siblings in the original title.
+  if (losses.every((entry, index) => entry.code === 'field-unspellable' && w.losses.steps?.get(entry) === '/value' &&
+    w.losses.nodes[mark.entries + index]?.type === 'code')) return
+  const start = w.work.chars
+  try {
+    finishWriterLint(w, group, first, end, start)
+  } finally {
+    w.work.spent += w.work.chars - start
+  }
 }
 
 /** A quoted attribute shape can swallow a text quote until that quote itself is escaped. */
@@ -692,7 +713,8 @@ function writeParagraph(w: Writer, paragraph: Node): string[] {
 
 function paragraphReads(w: Writer, paragraphs: ReferenceParagraphs, paragraph: Node): boolean {
   const tree = paragraphTree(w, paragraphs, paragraph)
-  return sameLines(writeParagraph(w, paragraph), tree) || readsBack(w, [paragraph], true)
+  // The full group checks line-one restrictions. An isolated paragraph cannot assume that position.
+  return sameLines(writeParagraph(w, paragraph), tree) || readsBack(w, [paragraph], false)
 }
 
 function paragraphTree(w: Writer, paragraphs: ReferenceParagraphs, paragraph: Node): string[] {

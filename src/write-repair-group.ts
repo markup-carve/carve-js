@@ -1,4 +1,5 @@
 // Repair written groups, compare readback, and bound repeat attempts.
+import { sameStructure } from './write-structure.ts'
 import { CELL_PIPE, OPEN_BRACE } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { joinedValue, leadingTexts } from './write-check-openers.ts'
@@ -18,8 +19,8 @@ import {
 import { counterPairs, counterReadsBack, counterReportedKinds, treePairs } from './write-counter-model.ts'
 import { groupEnd, onlyUnspelledLost } from './write-group-shape.ts'
 import { addAsked, addEscapes } from './write-layout-sidecar.ts'
-import { hasTextMark } from './write-lint.ts'
-import { EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, pairReach } from './write-pairs.ts'
+import { addMissingCaretEscapes, askForText, hasTextMark, lintCandidates } from './write-lint.ts'
+import { EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, pairEscapes, pairReach, type Asked } from './write-pairs.ts'
 import { memoPass, type PassMemo, type PassRun, type Snapshot } from './write-passes.ts'
 import {
   compareWithRepair,
@@ -35,7 +36,7 @@ import { placeOpenedLineEscapes } from './write-check-stageb.ts'
 import { pruneGroupEscapes } from './write-prune-rounds.ts'
 import { matchesGroup } from './write-prune-scan.ts'
 import {
-  dropLinkFallback, groupNodes, type RepairHistory, repeatedRepair, resetLines,
+  dropLinkFallback, groupNodes, type RepairHistory, refuseRepair, repeatedRepair, resetLines, withinRepairBudget,
   settle,
 } from './write-repair-state.ts'
 import {
@@ -604,16 +605,24 @@ function escapeTableCloser(w: Pick<Writer, 'escapes'>, check: Check,
 }
 
 /** C2-W-099: test a first paragraph below a blank line before later escape choices are made. */
-export function tryFirstBlank(w: Writer, document: DocumentNode, group: readonly Node[], canParse: () => boolean): boolean {
-  if (group[0]?.type !== 'paragraph' || w.parsed?.children[0]?.type === 'paragraph' || !canParse()) return false
+export function tryFirstBlank(w: Writer, document: DocumentNode, group: readonly Node[], canParse: () => boolean): Check | null {
+  if (group[0]?.type !== 'paragraph' || !canParse()) return null
+  // C2-B-165: the reader consumes an initial BOM even when the remaining content is still a paragraph.
+  if (w.parsed?.children[0]?.type === 'paragraph' && w.lines[0]?.charCodeAt(0) !== 0xfeff) return null
   const parsed = w.parsed
   const below = compareGroup(w, document, group, false, true)
-  if (below.readsBack) {
+  if (below.readsBack || onlyFieldDifferences(below, group)) {
     w.blankFirst = true
-    return true
+    return below
   }
   w.parsed = parsed
-  return false
+  return null
+}
+
+/** A form can restore the container even when a field remains unspellable. */
+export function onlyFieldDifferences(check: Check, group: readonly Node[]): boolean {
+  return check.losses.length > 0 && check.losses.every(([, field]) => field !== null) &&
+    sameStructure(group, check.readback ?? [])
 }
 
 export function compareGroup(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean,
@@ -675,3 +684,87 @@ function counterEligible(w: Pick<Writer, 'linkKeys' | 'extensions' | 'lines'>, g
 }
 
 /** The last block of `nodes[from..to)` that is no comment, or `list` where all of them are comments. */
+
+function holdsPlainTitle({ plainTitles }: Pick<Writer, 'plainTitles'>, group: readonly Node[]): boolean {
+  return plainTitles !== undefined && groupNodes(group).some(node => node.type === 'code_block' && plainTitles.has(node))
+}
+
+/** C2-W-146 keeps a round of lint escapes only when the group still reads back. */
+export function finishWriterLint(w: Writer, group: readonly Node[], first: boolean, end: number, start?: number): void {
+  const checks = lintCandidates(w.lines.join('\n'), group, w.escapes)
+  // A non-text child can supply all the marks in a flattened title.
+  if (start !== undefined && holdsPlainTitle(w, group)) checks.pairs = checks.text = true
+  if (!(checks.pairs || checks.caret || checks.text)) return
+  const fits = () => start === undefined || withinRepairBudget(w, start)
+  const refuse = () => { if (group[0] !== undefined) refuseRepair(w, group[0]) }
+  if (!fits()) return refuse()
+  const expected = start !== undefined ? parseChunk(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`).children : group
+  runLintRounds(w, group, first, end, { checks, fits, refuse, expected })
+}
+
+interface LintPass {
+  checks: ReturnType<typeof lintCandidates>
+  expected: readonly Node[]
+  fits: () => boolean
+  refuse: () => void
+}
+
+function runLintRounds(w: Writer, group: readonly Node[], first: boolean, end: number, pass: LintPass): void {
+  const { fits, refuse, expected, checks } = pass
+  let upper = Infinity
+  for (let round = 0; round < MAX_PAIR_ROUNDS; round++) {
+    const request = lintRound(w, group, first, checks, round, Math.max(1, Math.floor(upper / 2)), fits, expected !== group)
+    if (request === undefined) return refuse()
+    if (request === null) return
+    const { asked, depth, dependent } = request
+    const saved = saveGroup(w, end)
+    const tryBatch = (batch: Asked) => tryLintRound(saved, w, group, first, batch, expected, fits)
+    const result = tryBatch(asked) && (dependent === null || tryBatch(dependent))
+    if (result === undefined) {
+      restoreGroup(w, saved)
+      return refuse()
+    }
+    if (result) {
+      upper = upper > depth ? upper - depth : Infinity
+      continue
+    }
+    restoreGroup(w, saved)
+    // A failed batch need not invalidate its first round. Retry shorter
+    // prefixes until the committed part is known or the first round fails.
+    if (depth === 1) return
+    upper = depth
+  }
+}
+
+function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: ReturnType<typeof lintCandidates>,
+  round: number, limit: number, fits: () => boolean, settled: boolean) {
+  const { pairs, caret, text, exposed } = checks
+  const asked = pairs && !settled ? pairEscapes(group, w.escapes, w.plainTitles) : new Map<TextNode, number[]>()
+  if (caret) addMissingCaretEscapes(w, group, asked)
+  // Most ordinary pairs settle in one round. Batch the remaining requests
+  // when they share a closer, even if the spelling has no text warning.
+  const schedule = settled || text || checks.continued || (round > 0 && (exposed || (pairs && asked.size > 0)))
+  const batch = schedule ? askForWrittenText(w, group, first, asked, limit, fits, settled) : { asked, depth: 1, dependent: null }
+  if (batch === undefined) return undefined
+  return asked.size === 0 ? null : batch
+}
+
+function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean,
+  asked: Asked, expected: readonly Node[], fits: () => boolean): boolean | undefined {
+  addAsked(w, asked)
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  if (saved.lines.length === w.lines.length && saved.lines.every((line, i) => line === w.lines[i])) return false
+  if (!fits()) return undefined
+  return readsBack(w, expected, first)
+}
+
+function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked, limit: number,
+  fits: () => boolean, settled: boolean) {
+  const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
+  const parsed = w.parsed
+  const reuse = parsed !== null && roundSources.get(parsed) === source
+  if (!reuse && !fits()) return undefined
+  const tree = reuse ? parsed : parseChunk(w, source)
+  return askForText(w, source, tree, group, asked, limit, settled)
+}

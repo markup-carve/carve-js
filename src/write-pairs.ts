@@ -1,13 +1,16 @@
 // C2-W-146: the text the escaping procedure wrote is tested with the pair rules of lint, and each
 // mark of a reported opening run takes a backslash, so canonical output does not fail them.
 import { ANGLE_CLOSE, ANGLE_OPEN, CLOSE_BRACE, ESCAPE_MARK, IMAGE_PREFIX, MARK, PAIR_MARK, PAIR_MARKS } from './write-tables.ts'
-import { forEachSlot, INLINE_PARENTS, titleOf, type Inline, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { forEachSlot, INLINE_PARENTS, titleOf, type Inline, type InlineExtensionNode, type Node,
+  type ParagraphNode, type TextNode } from './ast.ts'
+import type { Writer } from './write-state.ts'
+import { pushReversed } from './arrays.ts'
 import { quoted } from './write-attributes.ts'
 import { isEdgeSpaceAt, nextPair, pairEnd } from './pair-marks.ts'
 import { doubles } from './write-inline-text.ts'
 import { braceBlock } from './write-attributes.ts'
 
-const PAIR_RULES = [
+export const PAIR_RULES = [
   [MARK.underline, 'deprecated-bare-underline'], [MARK.strike, 'deprecated-bare-strike'], [MARK.highlight, 'deprecated-bare-highlight'],
   [MARK.strike.repeat(2), 'markdown-strikethrough-double-tilde'], [MARK.strong.repeat(2), 'markdown-strong-double-star'],
 ] as const
@@ -324,17 +327,67 @@ function positionedTitle(title: readonly Inline[], escapes: ReadonlyMap<TextNode
   return quoted(value).length === value.length + 2
 }
 
+export function writesFallback(node: InlineExtensionNode): boolean {
+  return node.source === undefined && node.name.includes('.')
+}
+
+/** C2-W-116: an empty paired node emits no boundary unless it carries an attribute block. */
+export function omittedPair(node: Node): boolean {
+  return 'children' in node && node.children?.length === 0 && Object.hasOwn(MARK, node.type) && braceBlock(node) === ''
+}
+
+/** C2-X-023: a source-less inline fallback continues the surrounding text run. */
+export function pairChildren(nodes: readonly Node[]): readonly Node[] {
+  if (!nodes.some(node => omittedPair(node) || node.type === 'small_caps' ||
+    (node.type === 'inline_extension' && writesFallback(node)))) return nodes
+  const result: Node[] = []
+  const pending: (Node | { boundary: InlineExtensionNode })[] = [...nodes].reverse()
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if ('boundary' in node) {
+      result.push(node.boundary)
+      continue
+    }
+    if (omittedPair(node)) continue
+    if (node.type === 'small_caps') pushReversed(pending, node.children)
+    else if (node.type !== 'inline_extension' || !writesFallback(node)) result.push(node)
+    else {
+      if (braceBlock(node) !== '') pending.push({ boundary: node })
+      pushReversed(pending, node.fallback ?? node.children)
+    }
+  }
+  return result
+}
+
 /** The escapes that the pair rules ask for in `group` under the escapes `escapes` already holds. */
-export function pairEscapes(group: readonly Node[], escapes: ReadonlyMap<TextNode, readonly number[]>): Asked {
+export function pairEscapes(group: readonly Node[], escapes: ReadonlyMap<TextNode, readonly number[]>,
+  titles?: Writer['plainTitles']): Asked {
   const found: Asked = new Map()
   const stack: Node[] = [...group]
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
-    if (node.type === 'highlight') testRuns(node.children, escapes, found, MARK.highlight)
-    else if (PARENTS.has(node.type) && 'children' in node) testChildren(node.children as readonly Node[], escapes, found)
-    const title = titleOf(node)
-    if (title !== undefined && (node.type !== 'code_block' || positionedTitle(title, escapes))) testChildren(title, escapes, found)
-    forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
+    if (node.type === 'highlight') testRuns(pairChildren(node.children), escapes, found, MARK.highlight)
+    else if (testsOwnRun(node) && 'children' in node) testChildren(pairChildren(node.children), escapes, found)
+    const title = node.type === 'code_block' ? titles?.get(node) ?? node.title : titleOf(node)
+    if (title !== undefined && (node.type !== 'code_block' || positionedTitle(title, escapes))) {
+      testChildren(pairChildren(title), escapes, found)
+    }
+    const fallback = emittedFallback(node)
+    if (fallback !== undefined) pushReversed(stack, fallback)
+    else forEachSlot(node, (nodes, step) => {
+      if (step === 'longDescription' || (step === 'title' && node.type === 'code_block')) return
+      pushReversed(stack, nodes)
+    })
   }
   dropEscaped(found, escapes)
   return found
+}
+
+function testsOwnRun(node: Node): boolean {
+  return PARENTS.has(node.type) && node.type !== 'small_caps' &&
+    (node.type !== 'inline_extension' || !writesFallback(node))
+}
+
+function emittedFallback(node: Node): readonly Node[] | undefined {
+  if (node.type === 'inline_extension' && writesFallback(node)) return node.fallback ?? node.children
+  if (node.type === 'block_extension' && node.source === undefined) return node.fallback
+  return undefined
 }

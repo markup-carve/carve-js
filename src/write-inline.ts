@@ -19,6 +19,7 @@ import { braceBlock } from './write-attributes.ts'
 import { parseChunk } from './write-check.ts'
 import { codeSpan } from './write-code-span.ts'
 import { imageNode } from './write-inline-image.ts'
+import { containsCaretLabel, scanTextNoteClosers } from './write-check-openers.ts'
 import { escapeLeadingCaret, labelText, linkNode } from './write-inline-links.ts'
 import { braced, bracedPair, loseAtomAttributes, NO_HOSTS, paired } from './write-inline-pairing.ts'
 import { textNode } from './write-inline-text.ts'
@@ -370,7 +371,7 @@ function placeEscapes(w: Writer, nodes: readonly Node[], at: number, end: number
     if (last === BACKSLASH) return trailingBackslash(w, node, after)
   }
   // Behind an unescaped `!` the bracket reads as span text whatever the caret starts.
-  if (node.type === 'span' && !afterBang) escapeLeadingCaret(w, node.children, flags)
+  if (node.type === 'span' && !afterBang && !w.caseEightLinks.has(node)) escapeLeadingCaret(w, node.children, flags)
   return undefined
 }
 
@@ -414,7 +415,13 @@ function partLast(node: Node, part: string): number {
     ? LINK_CLOSE : part.charCodeAt(part.length - 1)
 }
 
+/** A pending note affects only labels in this inline sequence. Most sequences have no caret label. */
+function prepareCaretLabels(w: Writer, nodes: readonly Node[]): void {
+  if (w.bareCarets && nodes.length > 1 && nodes.some(containsCaretLabel)) scanTextNoteClosers(w, nodes, null, false)
+}
+
 export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): string {
+  prepareCaretLabels(w, nodes)
   let out = ''
   // Whether `out` is empty or ends a line. Asking the string itself would flatten it once per node.
   let lineStart = true

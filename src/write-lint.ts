@@ -2,23 +2,24 @@
 import { escaped, pairedMarks, type ScheduledMark } from './pair-marks.ts'
 import { sourceLines } from './lint-source.ts'
 import {
-  childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, writtenCaption, type DocumentNode, type Node, type TextNode,
+  childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, SOURCE_ORDER, writtenCaption, type DocumentNode, type Node, type TextNode,
 } from './ast.ts'
 import { BarePairRounds } from './write-bare-pair-rounds.ts'
 import { IN_CELL } from './write-inline-flags.ts'
+import { createCheck } from './write-check-state.ts'
+import { locateTexts, TextContexts } from './write-text-locations.ts'
 import { textNode } from './write-inline-text.ts'
 import { inQuotedBrace } from './write-quoted-brace.ts'
 import { matchingFence } from './write-fences.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { isAttributeLine } from './lines.ts'
 import { caretLineEscapes } from './write-carets.ts'
-import { type Asked, hasMarksBelow, pairBoundary } from './write-pairs.ts'
+import { type Asked, hasMarksBelow, pairBoundary, pairEscapes } from './write-pairs.ts'
 import { WriterFindings } from './write-lint-runs.ts'
 import type { Writer } from './write-state.ts'
 import { ESCAPED_HEADER, NOTE_PREFIX, PAIR_RUN, TABLE_PAIR_RUN } from './write-tables.ts'
 
 // A necessary condition only. Syntax such as a strong opener, autolink or table pipe is not text.
-const REPORTABLE_MARKS = /[<*/_~={:|]/g
 const TEXT_MARK = /(?:^|[\s([{])[*/]\w|[*/_~=]\{|(?:^|\s)\{(?:[.#_a-zA-Z]|$)|~~~|:::(?:\S|$)/
 const BLOCK_BRACE = /(?:^|[ \t])\{[.#_a-zA-Z]/m
 
@@ -138,23 +139,51 @@ class ExtensionSources {
   }
 }
 
-function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque']): TextNode[] {
+const REPORTABLE_MARKS = /[<*/_~={:|]/g
+
+function textLeaves(nodes: readonly Node[], opaque: ExtensionSources['opaque'], titles?: Writer['plainTitles'],
+  contexts?: TextContexts): TextNode[] {
   const leaves: TextNode[] = []
+  let cell = false
+  let adjacent = false
+  function collectText(node: TextNode): void {
+    if (cell) contexts?.cells.add(node)
+    if (adjacent) contexts?.adjacent.add(node)
+    leaves.push(node)
+    adjacent = true
+  }
   function collect(node: Node): void {
-    if (node.type === 'text') leaves.push(node)
+    const parentCell = cell
+    if (node.type === 'table_cell') cell = true
+    if (node.type === 'text') collectText(node)
     else if (opaque.has(node)) {
       opaque.get(node)?.title?.forEach(collect)
       const caption = writtenCaption(node)
       if (caption) collect(caption)
-    } else forEachSlot(node, children => children.forEach(collect))
+    } else if (node.type === 'inline_extension' && node.source === undefined) (node.fallback ?? node.children).forEach(collect)
+    else if (node.type === 'block_extension' && node.source === undefined) node.fallback.forEach(collect)
+    else forEachSlot(node, (children, step) => {
+      if (step === 'longDescription') return
+      const title = step === 'title' && node.type === 'code_block' ? titles?.get(node) : undefined
+      if (node.type !== 'small_caps') adjacent = false
+      for (const child of title ?? children) {
+        const boundary = child.type !== 'small_caps' && child.type !== 'text'
+        if (boundary) adjacent = false
+        if (step === 'title' && node.type === 'code_block' && child.type === 'text') contexts?.titles.add(child)
+        collect(child)
+        if (boundary) adjacent = false
+      }
+    }, SOURCE_ORDER)
+    cell = parentCell
   }
   nodes.forEach(collect)
   return leaves
 }
 
 /** Every possible first mark in text, in slot order, even when readback coalesces adjacent nodes. */
-function* textMarks(nodes: readonly Node[], opaque: ExtensionSources['opaque']): Generator<[TextNode, number]> {
-  for (const node of textLeaves(nodes, opaque)) {
+function* textMarks(nodes: readonly Node[], opaque: ExtensionSources['opaque'],
+  titles?: Writer['plainTitles']): Generator<[TextNode, number]> {
+  for (const node of textLeaves(nodes, opaque, titles)) {
     for (const match of node.value.matchAll(REPORTABLE_MARKS)) yield [node, match.index]
   }
 }
@@ -330,6 +359,7 @@ class TextRequests {
 class SpanBoundaries {
   readonly quoted = new Set<number>()
   private readonly triggers = new Set<number>()
+  private readonly protectedAngles = new Set<number>()
   private readonly fragments: [number, number][] = []
   private readonly source: string
 
@@ -375,12 +405,17 @@ class SpanBoundaries {
     let first = Infinity
     for (let i = start; i < end; i++) if (!this.quoted.has(i)) first = Math.min(first, starts.get(i) ?? Infinity)
     if (first === Infinity) return
-    for (let i = start; i < end; i++) if (starts.get(i) === first) this.triggers.add(i)
+    for (let i = start; i < end; i++) {
+      if (starts.get(i) === first) this.triggers.add(i)
+      else if (this.source[i] === '<' && starts.has(i)) this.protectedAngles.add(i)
+    }
   }
 
   dependent(at: number): boolean {
     const source = this.source
     if (this.triggers.has(at)) return false
+    // Invalidating a literal attribute may expose an autolink before a later tag request hides it.
+    if (this.protectedAngles.has(at)) return true
     return source[at] === '*' || source[at] === '/' || source[at] === '{' || source[at - 1] === '{' || source[at + 1] === '}'
   }
 }
@@ -408,33 +443,77 @@ function matchUnpositioned(asked: Asked, written: readonly number[], supplied: G
   return unpositioned
 }
 
+/** A flattened leaf can supply delimiters that later become markup. Match only its surviving positions. */
+function* settledMarks(w: Writer, source: string, written: readonly number[], group: readonly Node[],
+  opaque: ExtensionSources['opaque'], tree: DocumentNode): Generator<[TextNode, number, number], void, void> {
+  const contexts = new TextContexts()
+  const leaves = textLeaves(group, opaque, w.plainTitles, contexts)
+  const positions = new Set(written)
+  const { starts } = locateTexts(createCheck(w), leaves, source, contexts, tree)
+  for (const node of leaves) {
+    const location = starts.get(node)
+    if (location === undefined) continue
+    const [start, escapes] = location
+    let before = 0
+    for (const mark of node.value.matchAll(REPORTABLE_MARKS)) {
+      while ((escapes[before] ?? Infinity) <= mark.index) before++
+      const position = start + mark.index + before
+      if (positions.has(position)) yield [node, mark.index, position]
+    }
+  }
+}
+
+function* lintMarks(w: Writer, source: string, written: readonly number[], group: readonly Node[],
+  opaque: ExtensionSources['opaque'], settled?: DocumentNode): Generator<[TextNode, number, number], void, void> {
+  if (settled !== undefined) {
+    yield* settledMarks(w, source, written, group, opaque, settled)
+    return
+  }
+  const supplied = textMarks(group, opaque, w.plainTitles)
+  for (const at of written) {
+    const next = supplied.next()
+    if (next.done) return
+    yield [next.value[0], next.value[1], at]
+  }
+}
+
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
-export function askForText(w: Writer, source: string, tree: DocumentNode, group: readonly Node[], asked: Asked, limit: number) {
+export function askForText(w: Writer, source: string, tree: DocumentNode, group: readonly Node[], asked: Asked,
+  limit: number, settled: boolean) {
   const { chars, lines } = sourceLines(source)
   const extensions = new ExtensionSources()
   if (source.includes(':') || source.includes('```')) extensions.visit(group, tree.children)
   const written = [...writtenMarks(tree, source, chars, extensions.opaque)]
-  // Discard cross-fragment matches before they can block unrelated rounds.
-  const requests = new TextRequests(asked)
-  if (w.wrapPoints?.size || (asked.size > 0 && written.includes(PROTECTED))) {
-    const unpositioned = matchUnpositioned(asked, written, textMarks(group, extensions.opaque))
-    requests.wrappedPairs(w, group, limit, unpositioned)
-  }
+  const requests = fragmentRequests(w, group, written, extensions.opaque, asked, settled, limit)
   const findings = new WriterFindings(source, lines, chars, new Set(written))
-  const { starts, batch, runs } = findings.collect(tree, scheduledPairs(asked, source))
+  const { starts, batch, runs } = findings.collect(tree, scheduledPairs(asked, source), settled)
   if (batch) requests.includeLaterRounds()
   if (starts.size === 0) return requests
   const boundaries = new SpanBoundaries(source, starts, runs)
-  const supplied = textMarks(group, extensions.opaque)
-  for (const at of written) {
-    const next = supplied.next()
-    if (next.done) break
-    const [node, offset] = next.value
+  const supplied = lintMarks(w, source, written, group, extensions.opaque, settled ? tree : undefined)
+  for (const [node, offset, at] of supplied) {
     if (at < 0) continue
     if (node.value[offset] !== source[at]) break
     const round = starts.get(at)
     if (round === undefined || round > limit) continue
     requests.add(node, offset, round, boundaries.dependent(at))
   }
+  return requests
+}
+
+function fragmentRequests(w: Writer, group: readonly Node[], written: readonly number[], opaque: ExtensionSources['opaque'],
+  asked: Asked, settled: boolean, limit: number): TextRequests {
+  const requests = new TextRequests(asked)
+  const fragments = settled && written.includes(FRAGMENT)
+  if (!fragments && !w.wrapPoints?.size && !(asked.size > 0 && written.includes(PROTECTED))) return requests
+  const unpositioned = matchUnpositioned(asked, written, textMarks(group, opaque, w.plainTitles))
+  if (fragments) {
+    const extra = pairEscapes(group, w.escapes, w.plainTitles)
+    matchUnpositioned(extra, written, textMarks(group, opaque, w.plainTitles))
+    for (const [node, offsets] of extra) {
+      if (unpositioned.has(node)) asked.set(node, [...(asked.get(node) ?? []), ...offsets])
+    }
+  }
+  requests.wrappedPairs(w, group, limit, unpositioned)
   return requests
 }

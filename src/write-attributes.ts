@@ -29,6 +29,11 @@ function isUnquoted(value: string): boolean {
   return true
 }
 
+export function quotedEscape(value: string, at: number): boolean {
+  if (value[at] === ATTR_QUOTE) return true
+  return value[at] === ESCAPE_MARK && (at + 1 === value.length || isAsciiPunctuation(value.charCodeAt(at + 1)))
+}
+
 /**
  * `value` in double quotes (C2-I-033): a quote takes a backslash, and so does a backslash that
  * would otherwise be read as an escape, which is one before ASCII punctuation or the closing quote.
@@ -37,9 +42,7 @@ export function quoted(value: string, pipes = false, ticks = false): string {
   let out: string = ATTR_QUOTE
   for (let at = 0; at < value.length; at++) {
     const char = value[at]!
-    const next = at + 1 < value.length ? value.charCodeAt(at + 1) : ATTR_QUOTE.charCodeAt(0)
-    if (char === ATTR_QUOTE || (char === ESCAPE_MARK && isAsciiPunctuation(next)) || (pipes && char === CELL_PIPE) ||
-      (ticks && char === CODE_MARK)) out += '\\'
+    if (quotedEscape(value, at) || (pipes && char === CELL_PIPE) || (ticks && char === CODE_MARK)) out += '\\'
     out += char
   }
   return `${out}${ATTR_QUOTE}`

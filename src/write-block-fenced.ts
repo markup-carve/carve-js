@@ -172,7 +172,7 @@ export function spelledCodeTitle(w: Writer, node: CodeBlockNode, title: string):
   let out = ''
   let start = 0
   let base = 0
-  for (const part of node.title ?? []) {
+  for (const part of w.plainTitles?.get(node) ?? node.title ?? []) {
     if (part.type !== 'text') return quoted(title).slice(1, -1)
     for (const offset of w.escapes.get(part) ?? []) {
       const at = base + offset
@@ -184,6 +184,15 @@ export function spelledCodeTitle(w: Writer, node: CodeBlockNode, title: string):
   return out + quoted(title.slice(start)).slice(1, -1)
 }
 
+/** C2-A-073: lint and the emitter address the same plain text across retries. */
+function rememberTitle(w: Writer, node: CodeBlockNode, title: string | null): void {
+  if (node.title === undefined || w.plainTitles?.has(node)) return
+  if (title === null || title.includes('\n')) (w.plainTitles ??= new Map()).set(node, [])
+  else if (node.title.some(part => part.type !== 'text')) {
+    (w.plainTitles ??= new Map()).set(node, [{ type: 'text', value: title }])
+  }
+}
+
 /** C2-W-037, C2-W-038, C2-W-040: a code block, and a raw block as the fence with `=` and its format. */
 export function codeBlock(w: Writer, node: CodeBlockNode | RawBlockNode, prefix: string): void {
   attributeLine(w, node, prefix)
@@ -192,6 +201,7 @@ export function codeBlock(w: Writer, node: CodeBlockNode | RawBlockNode, prefix:
   let info = fenceInfo(w, node)
   if (node.type === 'code_block') {
     const title = spellableInfo(w, node, 'title', codeTitle(w, node))
+    rememberTitle(w, node, title)
     info += openerTail(w, node, title, title === null ? '' : spelledCodeTitle(w, node, title))
   }
   const inner = bodyPrefix(w, prefix, lines)

@@ -15,6 +15,7 @@ import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { ARROW_MAX_BARS, BRACED_MARKS } from './inline-tables.ts'
 import { snippetUseEnd } from './snippets.ts'
 import { isAsciiPunctuation, isWordCharacter } from './unicode.ts'
+import { HOSTS } from './write-attribute-hosts.ts'
 import { NO_HOSTS } from './write-inline-pairing.ts'
 import { opensAngleAtom } from './write-plan-angle.ts'
 import { opensFirst } from './write-plan-block-rules.ts'
@@ -240,12 +241,6 @@ export function bracket(leaf: Leaf, at: number, escaped: Uint8Array): void {
   if (reading === UNREAD) undecide(leaf, 'footnote bracket')
   else if (reading === REFERENCE) escaped[at] = 1
 }
-
-// C2-I-036: the hosts of an attribute block; a node of any other type behind a block is left to the repair.
-export const HOSTS: ReadonlySet<string> = new Set([
-  'span', 'link', 'image', 'autolink', 'code', 'literal_inline', 'math', 'footnote_ref', 'inline_footnote', 'symbol',
-  'inline_extension', 'emphasis', 'strong', 'delete', 'insert', 'highlight', 'superscript', 'subscript', 'critic_comment',
-])
 
 export function isHost(leaf: Leaf, at: number): boolean {
   const owner = leaf.owners[at - 1]

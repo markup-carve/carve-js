@@ -1,7 +1,7 @@
 // What one run of the writer holds (spec/0.2/writer.md): the lines written so far, the escapes
 // and spellings the reparse asked for (C2-W-089), the facts of the sidecar and the losses.
 import { LINE_COMMENT } from './write-tables.ts'
-import type { DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, TextNode } from './ast.ts'
+import type { CodeBlockNode, DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, TextNode } from './ast.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import type { ClaimSpeller } from './extensions/claims.ts'
@@ -157,6 +157,12 @@ export interface RepairChoices {
   reportedStarEscapes: Map<TextNode, Set<number>>
   /** C2-W-125 case eight: the links whose caret stays bare behind the escaped closers of a text note. */
   caseEightLinks: Set<Node>
+  /** C2-I-033: whether the bracket repairs skip a quoted attribute value, as only the second write of a group does. */
+  attributeShields: boolean
+  /** The same for the scan that finds the note a label may keep its caret bare in. */
+  noteShields: boolean
+  /** C2-I-089: whether a pending text note may leave a caret or its own bracket bare; false where that lost a node. */
+  bareCarets: boolean
   /** C2-W-123: the colon containers written without their closer, which a comment line ends with their last fence. */
   openColons: Set<Node>
   /** C2-I-118: the escapes the comparison placed at once behind capped openers, in the order the rounds would place them. */
@@ -220,6 +226,8 @@ export interface LayoutWriter {
   wrapStarts: Set<Node> | null
   /** The only block of a caption written as its text (write-flatten.ts), and the source last written for that text. */
   captionParts: Map<Node, { block: Node, part: string }>
+  /** The single text run of a flattened code title, or an empty list for an omitted title. */
+  plainTitles?: Map<CodeBlockNode, TextNode[]>
   /** C2-B-137: the line comments reported because the open container above reads them in. */
   readComments: Set<Node>
   /** The longest colon run among the fenced containers below a node (C2-W-039). */
@@ -250,7 +258,7 @@ export interface ReadbackState {
   readTrees: Map<string, DocumentNode>
   readTreeVersion: number
   /** Shared parse budget and charge counters for every group in the document. */
-  work: { chars: number, limit: number, spent: number, source: number, written: number, rewritten: number }
+  work: { chars: number, limit: number, spent: number, cap: number, source: number, written: number, rewritten: number }
   /** Keyed links with a supplied href, whose target must match the first definition on reread. */
   keyedLinkHrefs: Set<LinkNode>
   /** One link per recent key, href and reference form for a cheap successful readback check. */
@@ -300,7 +308,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     reportedBraceKinds: new Set(),
     reportedStarEscapes: new Map(),
     forms: new Map(), glued: new Set(),
-    bracedAnyway: new Set(), caseEightLinks: new Set(),
+    bracedAnyway: new Set(), caseEightLinks: new Set(), attributeShields: false, noteShields: true, bareCarets: true,
     openColons: new Set(), starts: new Map(),
     attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),
     referenceHrefSample: new Map(), wrapPoints: null,
@@ -321,7 +329,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     authoredLeaves: new Map(), collapsedLabels: new Map(),
     labelReads: new Map(), readBacks: new Map(), readTrees: new Map(), readTreeVersion: 0,
     probes: new Map(), nodeIds: new Map(), standIns: new Map(), lostContent: new Set(), lineOpens: new Map(),
-    work: { chars: 0, limit: Infinity, spent: 0, source: 0, written: 0, rewritten: 0 },
+    work: { chars: 0, limit: Infinity, spent: 0, cap: Infinity, source: 0, written: 0, rewritten: 0 },
     leadingFrontmatter: null, pass: null,
   }
 }

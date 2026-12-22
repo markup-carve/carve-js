@@ -34,14 +34,14 @@ import { flattenSlots } from './write-flatten.ts'
 import { groupEnd } from './write-group-shape.ts'
 import { validateLayout } from './layout-validate.ts'
 import { readAbbreviations, readLayout } from './write-layout-sidecar.ts'
-import { clearGroupChoices, writeGroup } from './write-plan-group.ts'
+import { clearGroupChoices } from './write-plan-group.ts'
 import { resetRewriteCache } from './write-plan-readback.ts'
-import { groupNodes, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
+import { groupNodes, WORK_FACTOR, WORK_FLOOR, writeShieldedGroup } from './write-repair-state.ts'
 import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
 import { addSpanMarks } from './write-spans.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
-import { trimLineEnds } from './write-trim.ts'
+import { needsCoalescing, trimLineEnds } from './write-trim.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
 export interface LayoutEntry extends WriterFacts {
   path: string
@@ -245,7 +245,7 @@ function writeRepeatedGroup(w: Writer, run: WriterRun, document: DocumentNode, f
   const losses = w.losses.entries.length
   const parseVersion = w.parseCache.version
   const readVersion = w.readTreeVersion
-  const result = writeGroup(w, run, document, from, false)
+  const result = writeShieldedGroup(w, run, document, from, false)
   // A new kept source can change the charge of a later repair even when the group source is the same.
   if (w.parseCache.version !== parseVersion || w.readTreeVersion !== readVersion) repeated.clear()
   if (result === end && losses === w.losses.entries.length && !w.blankFirst &&
@@ -267,7 +267,7 @@ function writeDocumentGroup(w: Writer, run: WriterRun, document: DocumentNode, f
   if (run.path !== 'plan' || nodes.length < 3 || from === 0 || nodes[from]?.type !== 'paragraph' ||
     start === undefined || start <= lastSourceStart) {
     repeated.clear()
-    return writeGroup(w, run, document, from, first)
+    return writeShieldedGroup(w, run, document, from, first)
   }
   return writeRepeatedGroup(w, run, document, from, repeated)
 }
@@ -443,7 +443,7 @@ function writeWithSpanMarks(w: Writer, run: WriterRun, document: DocumentNode, o
 /** C2-W-151: the document written without the spaces and tabs that would end a line of text, then restored. */
 function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, original: string | null): string {
   resetRewriteCache()
-  const restore = trimLineEnds(document, (table) => tableFormat(w, table) !== 'pipe')
+  const restore = trimLineEnds(document, (table) => tableFormat(w, table) !== 'pipe', w.wrapPoints)
   try {
     return writeFlattened(w, run, document, original)
   } finally {
@@ -683,18 +683,31 @@ function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {
   return false
 }
 
+/** Coalescing writes and truncates the slot in place, so one it cannot change is copied first (C2-A-161). */
+function isFixedSlot(children: readonly Node[]): boolean {
+  if (!Object.isExtensible(children)) return true
+  if (children.length > 1 && Object.getOwnPropertyDescriptor(children, 'length')?.writable === false) return true
+  return needsCoalescing(children) && children.some((_, at) => {
+    const element = Object.getOwnPropertyDescriptor(children, at)
+    return element?.writable !== true || element.configurable !== true
+  })
+}
+
 /** Escape maps use node identity. A caller can reuse text at positions with different line rules. */
 function writableTree(document: DocumentNode): DocumentNode {
   const seen = new Set<Node>()
   const pending: Node[] = [document]
+  let fixedSlot = false
   while (pending.length > 0) {
     const node = pending.pop()
     if (node === undefined) break
     if (needsOccurrenceCopy(node, seen)) return copyOccurrences(document)
     if (node.type === 'text' && node.metadata === undefined) continue
     forEachSlot(node, children => {
+      fixedSlot ||= isFixedSlot(children)
       for (const child of children) pending.push(child)
     }, undefined, document.extensions)
+    if (fixedSlot) return copyOccurrences(document)
   }
   return Object.isFrozen(document) ? cloneTree(document) : document
 }

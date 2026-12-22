@@ -3,6 +3,7 @@
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import { BRACKET_CLOSE, BRACKET_OPEN, CODE_LIKE, MARK, NOTE_PREFIX, OPEN_BRACE, REPAIR_MARKS } from './write-tables.ts'
+import { bracketChildren } from './write-bracket-run.ts'
 import { pushAll } from './arrays.ts'
 import {
   captionedFence, captionOf, childNodes, withoutCaption, writtenCaption, type CommentNode,
@@ -385,7 +386,7 @@ function compareList(c: Check, written: readonly Node[], as: readonly Node[], ow
  * C2-A-175: `tree` with each lost ruby or small caps replaced by what its spelling reads as, or undefined where it holds
  * none. Such a node never reads back as itself, so a trial is judged on the tree it can give.
  */
-export function withLostContentRead(w: Writer, tree: Node): Node | undefined {
+export function withLostContentRead(w: Writer, tree: Node, supplied = false): Node | undefined {
   let changed = false
   const walk = (value: unknown): unknown => {
     if (Array.isArray(value)) {
@@ -399,6 +400,9 @@ export function withLostContentRead(w: Writer, tree: Node): Node | undefined {
   }
   const readAlone = (node: Node): unknown[] => {
     changed = true
+    if (supplied) {
+      return bracketChildren(node).flatMap(child => hasNoSpelling(w, child) ? readAlone(child) : [walk(child)])
+    }
     // A leading word keeps a spelling that starts like a block opener inline; the space keeps it apart from it.
     const read = parseChunk(w, `${LEAD}${writeInlines(w, [node], 0)}\n`).children[0]
     const inlines = read?.type === 'paragraph' ? [...read.children] : []
@@ -514,7 +518,7 @@ export function escapeBracket(c: Check, text: TextNode, at: number): boolean {
 export function escapeUnclosedBrackets(c: Check, owner: Node): boolean {
   if (!BRACKETED.has(owner.type)) return false
   const open: [TextNode, number][] = []
-  contentClosers(childNodes(owner), (node, offset) => !isEscaped(c, node, offset), null, open)
+  contentClosers(owner, (node, offset) => !isEscaped(c, node, offset), c.w.attributeShields, null, open)
   let asked = false
   for (const [text, at] of open) asked = escapeBracket(c, text, at) || asked
   // What the node took from behind its end is read again once it closes in place, so nothing behind it asks this round.

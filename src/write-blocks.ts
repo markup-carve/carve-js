@@ -28,12 +28,12 @@ import {
   writtenCaption
 } from './ast.ts'
 import { includeSource, unreadField } from './include.ts'
-import { isTypedFrontmatterOpener, leafExtensionParts } from './lines.ts'
+import { leafExtensionParts } from './lines.ts'
 import { snippetUseSpelling } from './snippets.ts'
 import { DIV_KINDS, HARD_BREAKS_CLASS } from './tree-tables.ts'
 import { type BlockParts, braceBlock, isName, quoted, titleQuotes, withSpelledValues } from './write-attributes.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
-import { INDENT_TAKERS, keptByDeparture, leavesNoDirectLine } from './write-block-departure.ts'
+import { INDENT_TAKERS, keptByDeparture, leavesNoDirectLine, typedLine } from './write-block-departure.ts'
 import { codeBlock, colonRun, columns, comment, isFenced, leadIndent, openerTail, spelledCodeTitle } from './write-block-fenced.ts'
 import { ENTRIES, hasCaption, writeBlocks, writeSiblings } from './write-block-sequence.ts'
 import { writeCaption as caption } from './write-caption.ts'
@@ -97,7 +97,7 @@ function textLeaf(
 function indentTypedOpener(w: Writer, node: ParagraphNode, first: number, attributed: boolean): void {
   const line = w.lines[first]
   if (line === undefined || node.children[0]?.type === 'text' || !line.startsWith(FRONTMATTER_OPEN)) return
-  if (!isTypedFrontmatterOpener(line, 0, line.length)) return
+  if (!typedLine(line)) return
   const before = w.topBlocks.get(node)
   const keep = attributed || !INDENT_TAKERS.has(before?.type ?? '') || keptByDeparture(w, node)
   // C2-B-026: directly below a container that ends in a block without lazy lines, the opener closes it and stays text.
