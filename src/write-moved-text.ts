@@ -12,6 +12,16 @@ import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './wri
 type Field = TextNode | CommentNode
 type MovedWriter = RepairWriter & ReadbackWriter & Pick<Writer, 'lines'>
 
+type ExtensionNode = Extract<Node, { type: 'inline_extension' | 'block_extension' }>
+/** What a reader without the extension reads for the source form of a node. */
+type CoreReader = (node: ExtensionNode) => Node | undefined
+
+/** For each node, the steps of the fields that the writer left out. */
+type OmittedFields = ReadonlyMap<Node, ReadonlySet<string>>
+
+/** Characters of a group compared at most: each takes a place in four lists. */
+const MAX_LENGTH = 200_000
+
 const TEXT = 0
 const COMMENT = 1
 const OTHER = 2
@@ -51,12 +61,14 @@ class CharacterRun {
   /** The fields in a lost heading, paragraph or line, which stands for what the end of its line took (C2-W-124). */
   readonly covered = new Set<Field>()
   private inLostHolder = false
-  /** The names of the extensions written in their source form. */
-  readonly opaque: Set<string>
+  private inSource = false
+  private readonly readCore: CoreReader
+  private readonly omitted: OmittedFields
 
-  constructor(nodes: readonly Node[], lost: ReadonlySet<Node>, opaque = new Set<string>()) {
+  constructor(nodes: readonly Node[], readCore: CoreReader, lost: ReadonlySet<Node> = new Set(), omitted: OmittedFields = new Map()) {
+    this.readCore = readCore
     this.lost = lost
-    this.opaque = opaque
+    this.omitted = omitted
     this.addAll(nodes)
   }
 
@@ -64,7 +76,8 @@ class CharacterRun {
     for (let at = 0; at < value.length; at++) this.addCode(value.charCodeAt(at), kind, owner)
   }
 
-  private addCode(code: number, kind: number, owner: Field | null): void {
+  private addCode(code: number, kind: number, field: Field | null): void {
+    const owner = this.inSource ? null : field
     this.codes.push(code)
     this.kinds.push(kind)
     this.owners.push(owner)
@@ -116,11 +129,18 @@ class CharacterRun {
     }
   }
 
-  private addExtension(node: Extract<Node, { type: 'inline_extension' | 'block_extension' }>): void {
-    // A source form reads back as a core node of its name, whose content is no field of the supplied tree.
-    if (node.source !== undefined && !this.lost.has(node)) this.opaque.add(node.source.name)
-    if (this.opaque.has(node.source?.name ?? node.name) && !this.lost.has(node)) this.addWrapped(node, () => undefined)
+  private addExtension(node: ExtensionNode): void {
+    if (node.source !== undefined && !this.lost.has(node)) this.addSource(node)
     else this.addWrapped(node, () => this.addAll(node.fallback ?? node.children))
+  }
+
+  /** A source form reads back as a core node, whose content is no field of the supplied tree. */
+  private addSource(node: ExtensionNode): void {
+    const core = this.readCore(node)
+    const outer = this.inSource
+    this.inSource = true
+    if (core !== undefined) this.addNode(core)
+    this.inSource = outer
   }
 
   private addWrapped(node: Node, addContent: () => void): void {
@@ -132,8 +152,10 @@ class CharacterRun {
 
   private addSlots(node: Node): void {
     const holder = LINE_HOLDERS.has(node.type)
+    const omitted = this.omitted.get(node)
     const addContent = () => forEachSlot(node, (children, step) => {
-      if (!step.startsWith('metadata/') && step !== 'short') this.addAll(children as readonly Node[], holder)
+      if (step.startsWith('metadata/') || step === 'short' || omitted?.has(`/${step.split('/')[0]}`) === true) return
+      this.addAll(children as readonly Node[], holder)
     }, SOURCE_ORDER)
     if (!holder) return this.addWrapped(node, addContent)
     const outer = this.inLostHolder
@@ -226,28 +248,45 @@ function dropIntactTexts(w: RepairWriter, from: number, { changed, unsure }: Fie
   for (const [entry, node] of kept) addFinding(w.losses, node, entry)
 }
 
-/** Whether a text or a comment stands in `nodes`. */
+/** The fields of each node that a loss since `from` names: the writer left them out. */
+function omittedFields(w: RepairWriter, from: number): OmittedFields {
+  const omitted = new Map<Node, Set<string>>()
+  w.losses.entries.slice(from).forEach((entry, at) => {
+    const node = w.losses.nodes[from + at]
+    const step = w.losses.steps?.get(entry)
+    if (node && step !== undefined) omitted.set(node, (omitted.get(node) ?? new Set()).add(step))
+  })
+  return omitted
+}
+
+/** Whether a text or a comment stands in `nodes`, and all of them have at most `MAX_LENGTH` characters. */
 function holdsFields(nodes: readonly Node[]): boolean {
   const pending = [...nodes]
+  let fields = 0
+  let length = 0
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (node.type === 'text' || node.type === 'comment') return true
+    if (node.type === 'text' || node.type === 'comment') {
+      fields++
+      length += node.value.length
+      if (length > MAX_LENGTH) return false
+    }
     if (node.type === 'inline_extension' || node.type === 'block_extension') pushAll(pending, node.fallback ?? [])
     forEachSlot(node, (children) => pushAll(pending, children as readonly Node[]))
   }
-  return false
+  return fields > 0
 }
 
 /**
  * Reports each text and comment of `group`, whose losses start at `from`, that its written lines read back with another
  * value. Returns the number of field losses it added.
  */
-export function reportMovedText(w: MovedWriter, group: readonly Node[], first: boolean, from: number): number {
+export function reportMovedText(w: MovedWriter, group: readonly Node[], first: boolean, from: number, readCore: CoreReader): number {
   if (!holdsFields(group)) return 0
   const structural = w.losses.nodes.slice(from).filter((node, at): node is Node =>
     node !== null && w.losses.entries[from + at]?.code === 'structure-unspellable')
-  const written = new CharacterRun(group, new Set(structural))
+  const written = new CharacterRun(group, readCore, new Set(structural), omittedFields(w, from))
   const parsed = parseWritten(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
-  const read = new CharacterRun(parsed.children, new Set(), written.opaque)
+  const read = new CharacterRun(parsed.children, readCore)
   const targets = alignRuns(written.codes, read.codes)
   if (targets === null) return 0
   const readback = new FieldReadback(written, read, targets)

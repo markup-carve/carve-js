@@ -75,6 +75,7 @@ it('refuses a source with a field that its form does not read back (C2-X-023)', 
     block({ form: 'fence', name: 'empty', body: 'ok\n', groupLabel: 'x\ny' }),
     block({ form: 'div', name: 'empty', body: 'ok\n', groupLabel: 'x\ny' }),
     block({ form: 'div', name: 'empty', body: 'ok\n', title: 'x\ny' }),
+    block({ form: 'div', name: 'empty', body: 'ok' }),
     { type: 'paragraph', children: [inline] },
   ]
   for (const host of hosts) for (const options of [undefined, { extensions: tabsExtensions }]) {

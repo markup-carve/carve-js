@@ -28,6 +28,7 @@ import {
 import { readsBack, writerEqual } from './write-plan-readback.ts'
 import { compareGroup, dropEscapes, restoreGroup, saveGroup } from './write-repair-group.ts'
 import { restoreEarlyState, saveEarlyState, writeGroup } from './write-plan-group.ts'
+import { coreReadback } from './write-extension-source.ts'
 import { reportMovedText } from './write-moved-text.ts'
 import type { WriterRun } from './write.ts'
 
@@ -544,7 +545,8 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
   const end = writeGroupModes(w, run, document, from, first)
   if (run.check && w.losses.entries.length > before && !refused(w)) {
     run.stats.movedLosses = (run.stats.movedLosses ?? 0) +
-      reportMovedText(w, document.children.slice(from, end), first && !w.blankFirst, before)
+      reportMovedText(w, document.children.slice(from, end), first && !w.blankFirst, before,
+        (node) => coreReadback(node, w))
   }
   return end
 }

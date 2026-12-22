@@ -139,3 +139,19 @@ it('reports the texts of a caption', () => {
   expect(written.diagnostics.map(({ path }) => path?.replace('/children/0/caption/children/0/', '')))
     .toEqual(['children/1/value', 'children/2/value', 'children/3/value', 'children/4/value'])
 })
+
+it('reports nothing in a field that is left out', () => {
+  const paths = ['x y', 'xy'].map((value) => writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [
+    paragraph({ type: 'image', src: 'a.png', alt: 'alt', longDescription: [paragraph(text(value))] })] })
+    .diagnostics.map(({ path }) => path))
+  expect(paths[0]).toEqual(paths[1])
+})
+
+it('keeps a plain extension beside a claimed one of its name', () => {
+  const tree = parse(':wiki[hey]', { extensions: [wikiExtension], positions: false })
+  const host = tree.children[0]
+  if (host?.type !== 'paragraph') throw new Error('no paragraph')
+  host.children.unshift({ type: 'inline_extension', name: 'wiki', children: [text('hello world')] }, text(' '))
+  host.children.push(caps())
+  expect(writeWithDiagnostics(tree).diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/3'])
+})

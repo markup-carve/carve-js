@@ -148,10 +148,16 @@ function coreBlock(node: BlockExtensionNode, scope: SourceScope): Node | undefin
 
 /** Whether the read `core` has the fields of `source`: a title or label with a line feed, for one, ends the opener. */
 function holdsOpener(core: Node, source: ExtensionSource): boolean {
-  if (core.type === 'div') return (core.title === undefined) === (source.title === undefined) && core.groupLabel === source.groupLabel
+  if (core.type === 'div') return (source.body === '' || source.body.endsWith('\n')) &&
+    (core.title === undefined) === (source.title === undefined) && core.groupLabel === source.groupLabel
   if (core.type !== 'code_block') return source.form !== 'fence' && source.title === undefined && source.groupLabel === undefined
   const title = core.title?.map((node) => node.type === 'text' ? node.value : '').join('')
   return core.syntax === source.name && core.value === source.body && title === source.title && core.groupLabel === source.groupLabel
+}
+
+/** What a reader without the extension reads for the source form of `node`. */
+export function coreReadback(node: BlockExtensionNode | InlineExtensionNode, scope: SourceScope): Node | undefined {
+  return node.type === 'inline_extension' ? coreInline(node, scope) : coreBlock(node, scope)
 }
 
 function langOf(node: BlockExtensionNode | InlineExtensionNode): { lang?: string } {
