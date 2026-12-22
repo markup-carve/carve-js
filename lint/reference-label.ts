@@ -90,13 +90,13 @@ function barsExtension(source: string, at: number): boolean {
 function masked(source: string, from: number, to: number, closed: readonly ClosedNode[]): string {
   let text = ''
   let at = from
+  let previousEnd = -1
   let bars = false
   for (const { start, end, type } of closed) {
     if (end <= at || end > to) continue
-    if (start > at) {
-      text += source.slice(at, start)
-      bars = barsExtension(source, start)
-    }
+    if (start > at) text += source.slice(at, start)
+    if (start !== previousEnd) bars = barsExtension(source, start)
+    previousEnd = end
     // A braced comment leaves what stands before it to decide.
     bars = type === 'symbol' || (type === 'comment' && bars)
     text += MASK.repeat(end - Math.max(at, start) - 1) + (bars ? WORD_MASK : MASK)
@@ -119,12 +119,15 @@ function markBefore(text: string, at: number): string {
 type BracketKind = 'label' | 'note' | 'extension' | 'pair' | 'text'
 
 // C2-I-094: the name of an inline extension, whose bracket holds content and no label.
-const EXTENSION_NAME = /(?:^|[^\p{L}\p{N}_:])(?:\\:)?:(?:[A-Za-z]|[A-Za-z_][\w-]*[A-Za-z0-9])$/u
+const EXTENSION_NAME = /^(?:[A-Za-z]|[A-Za-z_][\w-]*[A-Za-z0-9])$/
 const LONGEST_NAME = 256
 
 function followsExtensionName(text: string, at: number): boolean {
-  return /[A-Za-z0-9]/.test(text[at - 1] ?? '') && EXTENSION_NAME.test(text.slice(Math.max(0, at - LONGEST_NAME), at)) &&
-    !escaped(text, text.lastIndexOf(':', at))
+  if (!/[A-Za-z0-9]/.test(text[at - 1] ?? '')) return false
+  const from = Math.max(0, at - LONGEST_NAME)
+  const name = text.slice(from, at)
+  const colon = name.lastIndexOf(':')
+  return colon >= 0 && EXTENSION_NAME.test(name.slice(colon + 1)) && !escaped(text, from + colon) && !barsExtension(text, from + colon)
 }
 
 /** The bracket stack of a line. */

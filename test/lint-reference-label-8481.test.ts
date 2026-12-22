@@ -34,6 +34,8 @@ describe('comment-in-reference-label reads atoms and complete references first',
     ['foo{% a %}:s[x][k %% b]', 17],
     [':alpha::beta[x][k %% b]', 17],
     ['{^[a [x][^k %% b]]^}', 11],
+    ['foo{% a\nb %}:s[x][k %% b]', 19],
+    ['\\\\::s[x][k %% b]', 10],
     // An atom that starts on an earlier line ends before the brackets.
     ['a `span\nend` [x][a %% `b`]', 18],
   ])('reports %j', (source, offset) => {
@@ -63,6 +65,7 @@ describe('comment-in-reference-label reads atoms and complete references first',
     '{^^[a [x][^k %% b]]^}',
     '\\\\:s[x][k %% b]',
     '\\::s[x][k %% b]',
+    '\\\\\\::s[x][k %% b]',
     '[x][a `\u00a0%% ` [ %% b]',
   ])('does not report %j', (source) => {
     expect(columns(source)).toEqual([])
