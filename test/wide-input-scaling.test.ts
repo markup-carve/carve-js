@@ -24,6 +24,11 @@ describe('the 0.2 engine on wide input', () => {
       count => '::: tabs\n:::: tab "A"\nx\n::::\n:::\n\n'.repeat(count), { smallRepeats: 1_600, largeRepeats: 12_800, label: 'tab groups' })
   })
 
+  perfIt('C2-I-077: footnote openers before a line comment that hides the only closer scan linearly', () => {
+    expectBuiltInputScansLinearly(source => { parse(source) },
+      count => '`]` ' + '[^ '.repeat(count) + '` %% ` %% b]', { smallRepeats: 4_000, label: 'openers before a line comment' })
+  })
+
   perfIt('C2-M-006: an HTML fragment of many paragraphs imports linearly', () => {
     expectBuiltInputScansLinearly(source => { importDocument(source, { from: 'html' }) },
       count => '<p>x</p>'.repeat(count), { smallRepeats: 15_000, largeRepeats: 120_000, label: 'fragment paragraphs' })

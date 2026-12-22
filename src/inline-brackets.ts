@@ -75,12 +75,17 @@ function startsLineComment(state: InlineState, p: number): boolean {
  */
 function labelEnd(state: InlineState, pos: number): number {
   if (closerMissing(state.labelCloserMissingFrom, pos)) return NONE
+  if (pos >= state.labelCommentFrom && pos <= state.labelCommentAt) return NONE
   const text = state.text
   for (let p = pos; p < state.end; p++) {
     const code = text.charCodeAt(p)
     if (code === BRACKET_CLOSE) return p
     if (code === BACKSLASH) p++
-    else if (code === PERCENT && startsLineComment(state, p)) return NONE
+    else if (code === PERCENT && startsLineComment(state, p)) {
+      state.labelCommentFrom = pos
+      state.labelCommentAt = p
+      return NONE
+    }
   }
   // No later label can find a closer either.
   state.labelCloserMissingFrom = pos
