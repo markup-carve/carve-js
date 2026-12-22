@@ -178,3 +178,8 @@ it('counts no unwritten fallback toward its bound', () => {
   expect(writeWithDiagnostics(tree).diagnostics.map(({ path }) => path?.replace('/children/0/', '')))
     .toEqual(['children/1/value', 'children/2/value', 'children/3/value'])
 })
+
+it('reports no comment that reads back behind one that does not', () => {
+  check(paragraph({ type: 'strong', children: [comment(''), comment('note'), soft, text('z')] }), '{*%% %% note\nz*}\n',
+    ['s children/0/children/0'])
+})

@@ -29,7 +29,8 @@ function slideGaps(from: readonly number[], targets: Int32Array): void {
   for (let place = 0; place < targets.length; place++) {
     const target = targets[place] ?? -1
     if (target < 0) continue
-    if (gap < place && from[gap] === from[place]) {
+    // A code below zero is a mark, not a character.
+    if (gap < place && from[gap] === from[place] && (from[gap] ?? -1) >= 0) {
       targets[gap++] = target
       targets[place] = -1
     } else gap = place + 1

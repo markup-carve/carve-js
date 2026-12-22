@@ -1,5 +1,6 @@
 import { type Attrs, type Block, type BlockExtensionNode, cloneExpanded, type CodeBlockNode, type DivNode, type DocumentNode,
   forEachSlot, type LeafExtensionNode, type InlineExtensionNode, type Node, type SpanNode } from '../ast.ts'
+import { treesEqual } from '../ast-json.ts'
 import { plainText } from '../ast-text.ts'
 import type { ParsedTree } from '../ast-blocks.ts'
 import { CarveTreeError, fragmentValidator } from '../ast-validate.ts'
@@ -330,6 +331,14 @@ function replace(node: Node, pass: Pass, parent?: ParentSlot): Node {
   return node
 }
 
+/** `block` without its language if it is the claimed `node` or a copy of it. */
+function withoutClaimedLang(block: Block, node: Node): Block {
+  if (block !== node && !treesEqual(block, node)) return block
+  const bare = { ...block }
+  delete bare.lang
+  return bare
+}
+
 function attachClaim(transformed: BlockExtensionNode | InlineExtensionNode,
   input: ExtensionClaim, node: Node): void {
   transformed.source = input.source
@@ -340,12 +349,10 @@ function attachClaim(transformed: BlockExtensionNode | InlineExtensionNode,
   // C2-I-029, C2-X-024: the language is a part of the attribute block too.
   if (node.lang !== undefined) {
     transformed.lang = node.lang
-    if (transformed.type === 'block_extension') transformed.fallback = transformed.fallback.map((block) => {
-      if (block !== node) return block
-      const bare = { ...block }
-      delete bare.lang
-      return bare
-    })
+    // `validTransform` refuses a node without its fallback later.
+    if (transformed.type === 'block_extension' && Array.isArray(transformed.fallback)) {
+      transformed.fallback = transformed.fallback.map((block) => withoutClaimedLang(block, node))
+    }
   }
   if (node.pos !== undefined) transformed.pos = node.pos
 }

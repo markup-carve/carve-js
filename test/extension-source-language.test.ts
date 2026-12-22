@@ -86,9 +86,19 @@ it('refuses a source with a field that its form does not read back (C2-X-023)', 
   }
 })
 
-it('writes the language once when a transform keeps the claimed fence as its fallback', () => {
-  const extension: ExtensionDefinition = { ...mathBlock().extensions[0]!, name: 'ex.math',
-    transform: (claim) => ({ type: 'block_extension', name: 'ex.math', version: '1', children: [], fallback: [claim.node as Block] }) }
+describe('a transform of its own', () => {
   const source = `{:fr}\n${FENCE}math\nx\n${FENCE}\n`
-  expect(render(source, { extensions: [extension] }).match(/lang="fr"/gu)).toHaveLength(1)
+  const custom = (fallback: (node: Block) => Block[] | undefined): ExtensionDefinition => ({ ...mathBlock().extensions[0]!, name: 'ex.math',
+    transform: (claim) => ({ type: 'block_extension', name: 'ex.math', version: '1', children: [],
+      fallback: fallback(claim.node as Block) }) as BlockExtensionNode })
+
+  it('gives the language once when the fallback is the claimed fence or a copy of it', () => {
+    for (const fallback of [(node: Block) => [node], (node: Block) => [structuredClone(node)]]) {
+      expect(render(source, { extensions: [custom(fallback)] }).match(/lang="fr"/gu)).toHaveLength(1)
+    }
+  })
+
+  it('is refused without a fallback', () => {
+    expect(parse(source, { extensions: [custom(() => undefined)], positions: false }).children[0]?.type).toBe('code_block')
+  })
 })
