@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest'
+import { importDocument } from '../import/src/index.ts'
+import { format } from '../src/index.ts'
+
+describe('a pair whose content ends with its own braced opener (carve#8499)', () => {
+  const ROWS: [string, string][] = [
+    ['<p><em>{//</em></p>', '{/\\{///}'],
+    ['<p><em>{/ x</em>}</p>', '{/\\{/ x/}}'],
+    ['<p><em>{/</em>x</p>', '{/\\{//}x'],
+    ['<p><em>{/{/</em>/}</p>', '{/\\{/\\{//}/}'],
+    ['<p><em>{/{/</em>}/ A</p>', '{/\\{/\\{//}}/ A'],
+    ['<p><em>{/</em>} c</p>', '/\\{\\//} c'],
+  ]
+  const STRONG = ROWS.map(([html, expected]): [string, string] => [
+    html.replace(/<(\/?)em>|\//g, (_tag, close: string | undefined) => close === undefined ? '*' : `<${close}strong>`).replace('<*p>', '</p>'),
+    expected.replaceAll('/', '*'),
+  ])
+
+  it.each([
+    ...ROWS, ...STRONG,
+    ['<ul><li><em>{/{/</em>}/ A</li></ul>', '- {/\\{/\\{//}}/ A'],
+    ['<p><sup>{^{^</sup>^}</p>', '{^\\{^\\{^^}^}'],
+  ])('imports %j as %j', (html, expected) => {
+    const { source } = importDocument(html, { from: 'html' })
+    expect(source).toBe(`${expected}\n`)
+    expect(format(source)).toBe(source)
+  })
+})
