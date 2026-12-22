@@ -3,7 +3,7 @@
 // by node finds only the first field that changed. Both trees are written as one run of characters and aligned instead.
 import { alignRuns } from './align-runs.ts'
 import { pushAll } from './arrays.ts'
-import { type CommentNode, forEachSlot, isBreak, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
+import { captionedFence, type CommentNode, forEachSlot, isBreak, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
 import { addFinding, type Diagnostic } from './diagnostics.ts'
 import { parseWritten } from './write-readback.ts'
 import { LINE_HOLDERS } from './write-trim.ts'
@@ -62,6 +62,8 @@ class CharacterRun {
   readonly covered = new Set<Field>()
   private inLostHolder = false
   private inSource = false
+  /** The run has more than `MAX_LENGTH` characters and stops there. */
+  full = false
   private readonly readCore: CoreReader
   private readonly omitted: OmittedFields
 
@@ -73,10 +75,12 @@ class CharacterRun {
   }
 
   private add(value: string, kind: number, owner: Field | null): void {
-    for (let at = 0; at < value.length; at++) this.addCode(value.charCodeAt(at), kind, owner)
+    for (let at = 0; at < value.length && !this.full; at++) this.addCode(value.charCodeAt(at), kind, owner)
   }
 
   private addCode(code: number, kind: number, field: Field | null): void {
+    if (this.codes.length === MAX_LENGTH) this.full = true
+    if (this.full) return
     const owner = this.inSource ? null : field
     this.codes.push(code)
     this.kinds.push(kind)
@@ -139,8 +143,12 @@ class CharacterRun {
     const core = this.readCore(node)
     const outer = this.inSource
     this.inSource = true
-    if (core !== undefined) this.addNode(core)
+    // The host writes the caption of a claimed fence from its fallback, so its texts are fields.
+    if (core?.type === 'code_block') this.addCode(VERBATIM, OTHER, null)
+    else if (core !== undefined) this.addNode(core)
     this.inSource = outer
+    const caption = captionedFence(node)?.caption
+    if (caption !== undefined) this.addNode(caption)
   }
 
   private addWrapped(node: Node, addContent: () => void): void {
@@ -259,21 +267,15 @@ function omittedFields(w: RepairWriter, from: number): OmittedFields {
   return omitted
 }
 
-/** Whether a text or a comment stands in `nodes`, and all of them have at most `MAX_LENGTH` characters. */
+/** Whether a text or a comment stands in `nodes`. */
 function holdsFields(nodes: readonly Node[]): boolean {
   const pending = [...nodes]
-  let fields = 0
-  let length = 0
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (node.type === 'text' || node.type === 'comment') {
-      fields++
-      length += node.value.length
-      if (length > MAX_LENGTH) return false
-    }
+    if (node.type === 'text' || node.type === 'comment') return true
     if (node.type === 'inline_extension' || node.type === 'block_extension') pushAll(pending, node.fallback ?? [])
     forEachSlot(node, (children) => pushAll(pending, children as readonly Node[]))
   }
-  return fields > 0
+  return false
 }
 
 /**
@@ -287,6 +289,7 @@ export function reportMovedText(w: MovedWriter, group: readonly Node[], first: b
   const written = new CharacterRun(group, readCore, new Set(structural), omittedFields(w, from))
   const parsed = parseWritten(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
   const read = new CharacterRun(parsed.children, readCore)
+  if (written.full || read.full) return 0
   const targets = alignRuns(written.codes, read.codes)
   if (targets === null) return 0
   const readback = new FieldReadback(written, read, targets)

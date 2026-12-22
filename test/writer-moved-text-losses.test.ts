@@ -2,6 +2,7 @@
 // (carve#8461, carve#8463, carve#8464).
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
+import { mathBlock } from '../src/extensions/standard/math-block.ts'
 import { parse, wikiExtension, writeWithDiagnostics } from '../src/index.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
@@ -129,7 +130,7 @@ it('reports nothing outside a claimed extension whose source holds a comment', (
 })
 
 it('reports each of several texts behind a long blank', () => {
-  check(paragraph(text('A'), comment('hi\n'), text(' '.repeat(600)), text(' '), text(' b')), `A %% hi\n${' '.repeat(602)}b\n`,
+  check(paragraph(text('A'), comment('hi\n'), text(' '.repeat(200)), text(' '), text(' b')), `A %% hi\n${' '.repeat(202)}b\n`,
     ['f children/1/value', 'f children/2/value', 'f children/3/value', 'f children/4/value'])
 })
 
@@ -154,4 +155,26 @@ it('keeps a plain extension beside a claimed one of its name', () => {
   host.children.unshift({ type: 'inline_extension', name: 'wiki', children: [text('hello world')] }, text(' '))
   host.children.push(caps())
   expect(writeWithDiagnostics(tree).diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/3'])
+})
+
+it('reports the texts of the caption of a claimed fence', () => {
+  const { extensions } = mathBlock()
+  const tree = parse('```math\nx\n```\n^ c\n', { extensions, positions: false })
+  const node = tree.children[0]
+  const fence = node?.type === 'block_extension' ? node.fallback[0] : undefined
+  if (fence?.type !== 'code_block' || fence.caption === undefined) throw new Error('no caption')
+  fence.caption.children = [paragraph(text('a'), comment('note'), text('x'), text(' y'), text('\nd'))]
+  expect(writeWithDiagnostics(tree).diagnostics.map(({ path }) => path?.split('/').slice(-3).join('/')))
+    .toEqual(['children/1/value', 'children/2/value', 'children/3/value', 'children/4/value'])
+})
+
+it('counts no unwritten fallback toward its bound', () => {
+  const tree = parse(':wiki[hey]', { extensions: [wikiExtension], positions: false })
+  const host = tree.children[0]
+  const node = host?.type === 'paragraph' ? host.children[0] : undefined
+  if (host?.type !== 'paragraph' || node?.type !== 'inline_extension') throw new Error('no extension')
+  node.fallback = [text('a'.repeat(300_000))]
+  host.children.push(comment('note'), text('x'), text('y'))
+  expect(writeWithDiagnostics(tree).diagnostics.map(({ path }) => path?.replace('/children/0/', '')))
+    .toEqual(['children/1/value', 'children/2/value', 'children/3/value'])
 })

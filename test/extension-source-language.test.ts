@@ -1,6 +1,6 @@
 // C2-I-029, C2-X-024: the language of an attribute block moves to the extension that claims its host (carve#8434).
 import { describe, expect, it } from 'vitest'
-import type { BlockExtensionNode, DocumentNode, InlineExtensionNode } from '../src/ast.ts'
+import type { Block, BlockExtensionNode, DocumentNode, InlineExtensionNode } from '../src/ast.ts'
 import { detailsExtension, type ExtensionDefinition, parse, render, tabsExtensions, wikiExtension, writeWithDiagnostics } from '../src/index.ts'
 import { fencedRender } from '../src/extensions/standard/fenced-render.ts'
 import { mathBlock } from '../src/extensions/standard/math-block.ts'
@@ -84,4 +84,11 @@ it('refuses a source with a field that its form does not read back (C2-X-023)', 
     const { source, diagnostics } = writeWithDiagnostics(tree, options)
     expect([source, diagnostics.map(({ code }) => code)]).toEqual(['q\n', ['structure-unspellable']])
   }
+})
+
+it('writes the language once when a transform keeps the claimed fence as its fallback', () => {
+  const extension: ExtensionDefinition = { ...mathBlock().extensions[0]!, name: 'ex.math',
+    transform: (claim) => ({ type: 'block_extension', name: 'ex.math', version: '1', children: [], fallback: [claim.node as Block] }) }
+  const source = `{:fr}\n${FENCE}math\nx\n${FENCE}\n`
+  expect(render(source, { extensions: [extension] }).match(/lang="fr"/gu)).toHaveLength(1)
 })

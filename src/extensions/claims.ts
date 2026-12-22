@@ -338,7 +338,15 @@ function attachClaim(transformed: BlockExtensionNode | InlineExtensionNode,
     if (attrs !== undefined) transformed.attrs = attrs
   }
   // C2-I-029, C2-X-024: the language is a part of the attribute block too.
-  if (node.lang !== undefined) transformed.lang = node.lang
+  if (node.lang !== undefined) {
+    transformed.lang = node.lang
+    if (transformed.type === 'block_extension') transformed.fallback = transformed.fallback.map((block) => {
+      if (block !== node) return block
+      const bare = { ...block }
+      delete bare.lang
+      return bare
+    })
+  }
   if (node.pos !== undefined) transformed.pos = node.pos
 }
 
