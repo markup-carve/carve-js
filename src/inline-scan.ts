@@ -110,6 +110,8 @@ function resetScan(state: InlineState): void {
   state.commentCloserMissingFrom = NONE
   state.editorialCloserMissingFrom = NONE
   state.labelCloserMissingFrom = NONE
+  state.labelCommentFrom = NONE
+  state.labelCommentAt = NONE
   state.xrefFailEnd = NONE
   state.doubleQuoteFailEnd = NONE
   state.singleQuoteFailEnd = NONE
