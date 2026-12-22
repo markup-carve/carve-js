@@ -25,6 +25,7 @@ export interface PlacedNode {
 const MASK = '\ufffc'
 /** The end of a closed node that no sigil may follow. */
 const WORD_MASK = 'x'
+const NO_CHARS = new Uint32Array(0)
 
 /** Whether no bracket of the node pairs outside it. C2-I-072: a shortcut reference is a pair a label behind it would take. */
 export function isClosed(node: Node): boolean {
@@ -275,9 +276,10 @@ function commentBrackets(comment: string, label: boolean, reading: CaretReading)
   const from = label ? Math.max(close, 0) + 1 : 0
   // The letter keeps the text from starting a block; with the percent signs changed no comment starts in it.
   const text = `x${comment.slice(from).replaceAll('%%', 'xx')}`
-  const { chars } = sourceLines(text)
-  const nodes = /[`{<(:[]/.test(text) ? placedBelow(parse(text), chars, text.length) : []
-  return new OpenBrackets(new BracketText(text, chars, 0, text.length, nodes), reading).advance(text.length)
+  // Without a mark that starts a node, no node moves a bracket and no offset needs mapping.
+  const chars = /[`{<(:[]/.test(text) ? sourceLines(text).chars : null
+  const nodes = chars === null ? [] : placedBelow(parse(text), chars, text.length)
+  return new OpenBrackets(new BracketText(text, chars ?? NO_CHARS, 0, text.length, nodes), reading).advance(text.length)
 }
 
 /** The unmatched `]` behind the end of each line comment of `part`, read backward from the end of the content. */
