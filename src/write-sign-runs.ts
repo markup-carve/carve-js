@@ -2,6 +2,7 @@
 import type { Node, NodeOfType } from './ast.ts'
 import { inlineContent } from './ast-blocks.ts'
 import type { Check } from './write-check-state.ts'
+import { isEscaped } from './write-compare-values.ts'
 import { EM_DASH, EN_DASH } from './write-tables.ts'
 
 /** The longest run of characters behind a sign that can change how the sign reads. */
@@ -50,8 +51,16 @@ function tailJoins(c: Check, signs: readonly string[], tail: string): boolean {
   const source = signs.join('') + tail
   c.w.work.chars += source.length
   const [start, behind] = inlineContent(source)
-  // C2-W-088: a sign that still reads as one, and a sign behind the plus, are reported and escaped as such.
-  return start?.type === 'text' && (start.value !== '+' || behind === undefined)
+  if (start?.type !== 'text') return false
+  // C2-W-088: a sign behind the plus or behind the whole source is reported and escaped as such.
+  return behind === undefined || start.value !== '+' && start.value !== signs.join('')
+}
+
+/** Whether an earlier sign of the run of `es[i]` already took the backslash of case six. */
+export function settledRun(c: Check, es: readonly Node[], i: number): boolean {
+  const end = joinedRunEnd(c, es, i)
+  const next = end === null ? undefined : es[end + 1]
+  return next?.type === 'text' && isEscaped(c, next, 0)
 }
 
 /** The last sign of the run of `es[i]` where the reader takes the text behind an arrow, a comparison, a dash or a plus-minus sign in. */

@@ -15,7 +15,7 @@ import { parseChunk } from './write-readback.ts'
 import { changeForm, escapeAt, isEscaped } from './write-compare-values.ts'
 import { isLeafBlock } from './write-block-openers.ts'
 import { plainOnLines } from './write-check-lines.ts'
-import { isDash, joinedRunEnd } from './write-sign-runs.ts'
+import { isDash, joinedRunEnd, settledRun } from './write-sign-runs.ts'
 import { interruptsParagraph } from './write-check-forest.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { BRACED_MARKS, CLASS_KEY_REST } from './inline-tables.ts'
@@ -171,6 +171,7 @@ export function tableRepair(c: Check, es: readonly Node[], i: number): boolean {
   // C2-W-069 decides a paired node's alternate spelling without another trial parse.
   const alternate = (node.type === 'emphasis' || node.type === 'strong') && hasOtherForm(c, node)
   c.respelled.add(node)
+  if (settledRun(c, es, i)) return false
   for (const row of REPAIR_CASES) if (tableRepairRow(row.name, c, es, i)) return true
   // An unheld construct can be escaped in the fallback and preserve the bare form.
   const parsedConstruct = c.parsed.slice(c.parsedAt).some((parsed) => parsed.type !== 'text' &&
@@ -230,9 +231,8 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
   text_lengthens_node: (c, es, i) => {
     const node = es[i]
     if (node === undefined) return false
-    // An earlier sign of the run may have placed the backslash; no later row applies then.
     const end = joinedRunEnd(c, es, i)
-    if (end !== null) return escapeAfter(c, es, end) || true
+    if (end !== null) return escapeAfter(c, es, end)
     return LENGTHENABLE_NODES.has(node.type) ? escapeAfter(c, es, i) : escapeNameCloser(c, node)
   },
   smart_quote_before_sigil: (c, es, i) => {

@@ -45,6 +45,8 @@ describe('C2-W-125, case six: text that joins the run of a sign (#6695)', () => 
     ['x { +-\\---\\>', 'x { +-\\---\\>\n'],
     ['x {a=+-\\+}', 'x {a=+-\\+}\n'],
     ['x {a=----\\>}', 'x {a=----\\>}\n'],
+    ['x {a=----\\>@b}', 'x {a=----\\>@b}\n'],
+    ['x < !=\\<==', 'x \\< !=\\<==\n'],
     // The same characters behind other signs.
     ['x \\{a=--\\>!}\n\nx \\{a=...-->!}', 'x \\{a=--\\>!}\n\nx \\{a=...-->!}\n'],
     // The second dash of the run finds the backslash in place.
@@ -76,6 +78,10 @@ describe('C2-W-146: leading pipes in text written as authored (#6698)', () => {
 
   it('passes the independent check where the escaped pipe equals the form of the procedure', () => {
     expect(checkWriter('\\---->\n| a\n')).toBeNull()
+  })
+
+  it('keeps the loss of a block beside a pipe that the lint round escaped', () => {
+    expect(checkWriter('| a\n\n\\---->')).toContain('structure-unspellable')
   })
 
   it('leaves the pipe of a sibling that the escape procedure wrote', () => {

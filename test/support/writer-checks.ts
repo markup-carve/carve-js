@@ -1055,7 +1055,7 @@ function noteAuthoredPipe(taken: { authored: boolean } | undefined, written: str
   if (taken === undefined || original === undefined) return
   const authored = authoredBlocks(original)
   taken.authored = written.split('\n\n').map((block) => block.replace(/\n+$/, ''))
-    .some((block) => !authored.has(block) && holdsAuthored(authored, block))
+    .some((block) => !authored.has(block) && holdsAuthored(authored, block) && !candidateReadsBack(block, parse(block)))
 }
 
 function authoredFallback(written: string, form: string, tree: DocumentNode, original: string): boolean {
