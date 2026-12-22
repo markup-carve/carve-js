@@ -75,9 +75,9 @@ type PlacedTree = ResolvedTree & { depth?: number }
 
 const atMargin = (document: PlacedTree): PlacedTree => ({ ...document, depth: 0 })
 
-/** The HTML of one block. Only a renderer can tell the depth, so other trees are written at the left margin at once. */
+/** The HTML of one block. Only a renderer can tell the depth, and raw HTML has no indentation to take off again. */
 function fragment(document: PlacedTree, node: Node, _options: RenderOptions | undefined, deleted = false): string {
-  const depth = Object.keys(document.settings.renderers).length > 0 ? document.depth ?? 0 : 0
+  const depth = document.depth && holdsType(node, 'block_extension') && !holdsType(node, 'raw_block') ? document.depth : 0
   const html = indentHtml(placedFragment(document, node, depth), -depth)
   return deleted ? inert(html) : html
 }
@@ -614,12 +614,12 @@ function quoteDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resolve
 function sameBlock(old: Node, next: Node, oldDoc: PlacedTree, nextDoc: PlacedTree, options: RenderOptions | undefined): string {
   const depth = nextDoc.depth ?? 0
   const { rawHtml, renderers } = nextDoc.settings
-  const restore = depth > 0 && (rawHtml || Object.keys(renderers).length > 0) ? snapshot(next) : null
+  const restore = rawHtml || Object.keys(renderers).length > 0 ? snapshot(next) : null
   // Another depth alone is no change of the block.
   const before = fragment(atMargin(liveOld(oldDoc, options)), old, options)
   const after = fragment(atMargin(nextDoc), next, options)
   const same = sameRendered(before, after)
-  if (same && restore === null) return indentHtml(after, depth)
+  if (same && (restore === null || depth === 0)) return indentHtml(after, depth)
   restore?.()
   return same ? placedFragment(nextDoc, next, depth) : indentHtml(changedBlock(old, next, oldDoc, nextDoc, options), depth)
 }
@@ -707,6 +707,10 @@ function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: Diff
   }
   closeSections(levels, output, 0)
   return output.join('\n')
+}
+
+function holdsType(node: Node, type: Node['type']): boolean {
+  return node.type === type || containsNestedType(node, type)
 }
 
 function containsNestedType(node: Node, type: Node['type']): boolean {

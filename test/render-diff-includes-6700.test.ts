@@ -66,6 +66,12 @@ describe('C2-H-026, C2-H-219: headings of an expanded include in an HTML diff (#
     expect(live(html)).toBe(render(tree('new'), { renderers }))
   })
 
+  it('keeps the spaces of added raw HTML beside a renderer', () => {
+    const renderers = { 'org.example.x': { version: '1', render: () => ({ type: 'text' as const, value: '' }) } }
+    const html = diff('= A\n', '= A\n\n```=html\n<div>\n\u00a0<i>x</i>\n</div>\n```\n', { rawHtml: true, renderers })
+    expect(html).toContain('\u00a0<i>x</i>')
+  })
+
   it('gives the renderer of an added or removed block the depth of its own section', () => {
     const renderers = { 'org.example.x': { version: '1',
       render: (_node: unknown, host: { blockDepth: number }) => ({ type: 'text' as const, value: `depth ${host.blockDepth}` }) } }
@@ -98,7 +104,7 @@ describe('C2-H-026, C2-H-219: headings of an expanded include in an HTML diff (#
       ' <div>x</div> tail</div>')
   })
 
-  it('writes the new block of a renderer that edits its node', () => {
+  it.each(['', '= A\n\n'])('writes the new block of a renderer that edits its node below %j', head => {
     const extension = (before: string, url: string): DocumentNode => {
       const document = read(`${before}[a][k]\n\n[k]: ${url}\n`)
       document.extensions = [{ name: 'org.example.x', version: '1', required: false, slots: [] }]
@@ -108,7 +114,7 @@ describe('C2-H-026, C2-H-219: headings of an expanded include in an HTML diff (#
     }
     const renderers: RenderOptions['renderers'] = { 'org.example.x': { version: '1', render: (node, host) =>
       host.blocks([(node.children as DocumentNode['children']).shift()!]) } }
-    const html = renderDiff(extension('', '/old'), extension('= A\n\n', '/new'), { renderers })
+    const html = renderDiff(extension('', '/old'), extension(head, '/new'), { renderers })
     expect(html).toContain('href="/new"')
   })
 })
