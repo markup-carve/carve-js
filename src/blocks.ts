@@ -13,7 +13,9 @@ import {
   isLineComment, isQuoteMark, isTypedFrontmatterOpener, skipSpaces,
 } from './lines.ts'
 import { isRegionMarkerLine } from './include-source.ts'
-import { attachesBehindMarker, attachesBelow, endRegion, heldLineEnd, noteRegionLine, regionTakes, startMergedLine } from './plus.ts'
+import {
+  attachesBehindMarker, attachesBelow, endRegion, endsBody, heldLineEnd, noteRegionLine, regionTakes, startMergedLine,
+} from './plus.ts'
 import { advanceColumn, lineEndAt } from './source.ts'
 import { addLine, type BlockReads, type BlockState, NO_DEPTH, NO_LEAF, NO_LINE, writeEvent } from './state.ts'
 import {
@@ -291,7 +293,7 @@ function plusLine(state: BlockState, lineStart: number, end: number): boolean {
 /** C2-B-245: an effective standalone plus reads as a blank line of its host, all of whose containers it carries. */
 function attachedPlusLine(state: BlockState): void {
   const kind = state.leaf.kind
-  if (kind === NO_LEAF || kind === TABLE || isTextLeaf(kind)) return blankLine(state, state.containers.depth)
+  if (kind === NO_LEAF || kind === TABLE || isTextLeaf(kind) || endsBody(state)) return blankLine(state, state.containers.depth)
   state.plus.blankLines.push(state.lineCount - 1)
   state.above.heldBlankLine = state.above.heldBlankLine === NO_LINE ? state.lineCount - 1 : state.above.heldBlankLine
 }

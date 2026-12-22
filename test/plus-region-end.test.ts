@@ -2,6 +2,7 @@
 // virtual reading places it in the target stays.
 import { describe, expect, it } from 'vitest'
 import { fixSource } from '../lint/fix.ts'
+import { lint } from '../lint/lint.ts'
 import { render } from '../src/index.ts'
 
 describe('attachment region end', () => {
@@ -56,6 +57,33 @@ describe('attachment region end', () => {
     expect(fixSource(source, { rules: { 'plus-attach': 'on' } }).output).toBe(free)
     expect(render(source)).toBe(render(free))
     expect(render(source)).toContain(`<pre><code>${code}</code></pre>`)
+  })
+
+  // C2-B-256 (carve#8476): the plus ends a body that opened left of the content column of its item.
+  it.each([
+    ['> a\n+\n- ***\n%% x\n ```\n+\nx\n', '> a\n>\n> - ***\n> %% x\n>  ```\n>   ```\n>\n>   x\n',
+      '<blockquote>\n  <p>a</p>\n  <ul>\n    <li>\n      <hr>\n      <pre><code></code></pre>\n      <p>x</p>\n    </li>\n  </ul>\n</blockquote>'],
+    ['- a\n\n ```\n y\n+\nx\n', '- a\n\n ```\n y\n  ```\n\n  x\n',
+      '<ul>\n  <li>a\n    <pre><code>y\n</code></pre>\n    <p>x</p>\n  </li>\n</ul>'],
+    ['1. a\n\n  %%%%\n+\nx\n', '1. a\n\n  %%%%\n   %%%%\n\n   x\n', '<ol>\n  <li>a\n    <p>x</p>\n  </li>\n</ol>'],
+    // The plus stands between the closed block and the caption line.
+    ['- a\n\n ```\n+\n^ c\n', '- a\n\n ```\n  ```\n\n  ^ c\n',
+      '<ul>\n  <li>a\n    <pre><code></code></pre>\n    <p>^ c</p>\n  </li>\n</ul>'],
+    // At the content column, right of it and in a quote the body goes on.
+    ['- a\n\n  ```\n+\nx\n', '- a\n\n  ```\n\n  x\n', '<ul>\n  <li>a\n    <pre><code>\nx\n</code></pre>\n  </li>\n</ul>'],
+    ['- a\n\n   ```\n+\nx\n', '- a\n\n   ```\n\n  x\n', '<ul>\n  <li>a\n    <pre><code>\nx\n</code></pre>\n  </li>\n</ul>'],
+    ['> ```\n+\nx\n', '> ```\n>\n> x\n', '<blockquote>\n  <pre><code>\nx\n</code></pre>\n</blockquote>'],
+    // A line block is stripped by the content column (C2-B-130).
+    ['- a\n\n ::: |\n+\nx\n', '- a\n\n ::: |\n\n  x\n',
+      '<ul>\n  <li>a\n    <div class="line-block">\n      <p>x</p>\n    </div>\n  </li>\n</ul>'],
+  ])('ends or keeps the body above the plus in %j', (source, free, html) => {
+    expect(fixSource(source, { rules: { 'plus-attach': 'on' } }).output).toBe(free)
+    expect(render(source)).toBe(html)
+    expect(render(free)).toBe(html)
+  })
+
+  it('reports the body the plus ends as unclosed', () => {
+    expect(lint('- a\n\n ```\n+\nx\n').map((entry) => entry.code)).toContain('unclosed-code-fence')
   })
 
   it('writes the plus-free form with the sibling outside the host', () => {
