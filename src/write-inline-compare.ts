@@ -27,9 +27,11 @@ import { changes, type Check } from './write-check-state.ts'
 import { changeForm, differingField, escapeAt, isEscaped, mark, sameValue } from './write-compare-values.ts'
 import {
   BRACKETED, CLOSING_MARKS, endsLineWithCr, escapeEnd, escapeInContent, escapeLineStart, hasOtherForm,
-  joinsNext, lastText, respell,
+  joinsNext, respell,
 } from './write-check-openers.ts'
-import { escapeOpener, openerShift, textsBelow } from './write-check-forest.ts'
+import { escapeOpener, openerShift } from './write-check-forest.ts'
+import { earlierBraceRepair, endsWithOwnMark, repairTakenText, startsWithCloser } from './write-taken-text.ts'
+import { lastText, textsBelow } from './write-text-nodes.ts'
 import {
   compareInline,
   isPending,
@@ -167,7 +169,7 @@ export function matchCharacters(c: Check, e: TextNode, a: TextNode, at: Cursor, 
 /** Record the first mismatch after the shared text prefix. */
 function repairMismatchedCharacter(c: Check, e: TextNode, other: string, at: Cursor,
   es: readonly Node[], owner: Node, k: number): void {
-  if (c.stageB && earlierBraceRepair(c, es, at.i, at.vi + k)) return
+  if (earlierBraceRepair(c, es, at.i, at.vi + k)) return
   const target = caseOneBraceAt(c, owner, e, at.vi + k)
   if (!escapeAt(c, e, target)) differingCharacter(c, e, other, at, k)
   else if (at.vi + k === 0) markLengthening(c, es, at.i)
@@ -177,15 +179,6 @@ function repairMismatchedCharacter(c: Check, e: TextNode, other: string, at: Cur
 function caseOneBraceAt(c: Check, owner: Node, text: TextNode, at: number): number {
   return c.stageB && CLOSING_MARKS.has(owner.type) &&
     text.value[at + 1] === OPEN_BRACE ? at + 1 : at
-}
-
-/** A case-one brace in the node before this text has already repaired the same closer overlap. */
-function earlierBraceRepair(c: Check, es: readonly Node[], i: number, at: number): boolean {
-  const before = es[i - 1]
-  const current = es[i]
-  if (at !== 0 || before === undefined || current === undefined || !startsWithCloser(before, current)) return false
-  const inside = new Set(textsBelow(before))
-  return c.escapes.some(([text, offset]) => inside.has(text) && text.value[offset] === OPEN_BRACE)
 }
 
 /** C2-I-089: a footnote reference shape in a note reads as its source, its backslashes too, so its bracket takes one. */
@@ -219,13 +212,7 @@ export function parseEndsInText(c: Check, es: readonly Node[], at: Cursor, owner
     c.losses.push([es[at.i]!, 'value'])
     return false
   }
-  // C2-W-093: the node before took this text into its content, its mark closing the node in place of the node's own.
-  if (at.vi === 0 && at.i > 0 && startsWithCloser(es[at.i - 1]!, es[at.i]) && escapeAt(c, es[at.i] as TextNode, 0)) {
-    const placed = c.escapes.at(-1)
-    const owner = es[at.i - 1]
-    if (placed !== undefined && owner !== undefined) c.behind.set(placed, owner)
-    return false
-  }
+  if (repairTakenText(c, es, at.i, at.vi)) return false
   // C2-W-026, C2-W-092: the content ended at the start of a line, which opened a block.
   if (at.vi === 0 && at.i > 0 && isBreak(es[at.i - 1])) escapeLineStart(c, es, openerLine(es, at.i), owner)
   else if (CLOSING_MARKS.has(owner.type)) closedEarlyInText(c, es, at, owner)
@@ -252,15 +239,7 @@ export function markAtContentEdge(c: Check, owner: Node): boolean {
   if (!isPaired(owner) || !hasOtherForm(c, owner)) return false
   const mark = CLOSING_MARKS.get(owner.type)!
   const first = owner.children[0]
-  if (first?.type === 'text' && first.value.startsWith(mark) && !isEscaped(c, first, 0)) return true
-  const last = lastText(owner)
-  return last !== null && last.value.endsWith(mark) && !isEscaped(c, last, last.value.length - 1)
-}
-
-/** Whether `next` is text that starts with the closing mark of `node`. */
-export function startsWithCloser(node: Node, next: Node | undefined): boolean {
-  const mark = CLOSING_MARKS.get(node.type)
-  return mark !== undefined && next?.type === 'text' && next.value.startsWith(mark)
+  return (first?.type === 'text' && first.value.startsWith(mark) && !isEscaped(c, first, 0)) || endsWithOwnMark(c, owner)
 }
 
 /** The text node `es[at.i]` is matched to its end; the parse may hold more text behind it. */

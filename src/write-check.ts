@@ -44,7 +44,7 @@ export { escapeContentConstruct, escapeAcrossCloser } from './write-probes.ts'
 import { isLeafBlock, reportUnheld } from './write-block-openers.ts'
 export { hasOpenerShape, isPending, escapeOpeners } from './write-block-openers.ts'
 export {
-  simpleSpanForest, holdsCaretPair, extendChains, textsBelow, holdsPairingMark, closerOf, noneForms,
+  simpleSpanForest, holdsCaretPair, extendChains, holdsPairingMark, closerOf, noneForms,
   escapeContentLine, unformable, mayCross, MAX_ACROSS, outerInlines, aroundMarks, reportOpeners,
 } from './write-check-forest.ts'
 
