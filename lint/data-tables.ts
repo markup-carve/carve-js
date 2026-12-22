@@ -462,7 +462,7 @@ const K147 = new RegExp("^[ \\t]*>(?:[^ \\t\\[]|\\[(?:[^!]|!(?:[^NTIWC]|N(?:[^O]
 const K148 = new RegExp("^[ \\t]*(?:>[ \\t]*)+(?:(?:[-*]|[0-9]+[.)]|[A-Za-z][.)])[ \\t]*>[ \\t]*)?(?:\\[[^\\]]+\\]:[ \\t]*>[ \\t]*)?(?<mark>\\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\])", "")
 const K149 = new RegExp("^[ \\t]*(?:>[ \\t]*)+(?:(?:[-*]|[0-9]+[.)]|[A-Za-z][.)])[ \\t]*>[ \\t]*)?(?:\\[[^\\]]+\\]:[ \\t]*>[ \\t]*)?(?<mark>\\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\])", "d")
 const K150 = new RegExp("^\\*\\.[\\s\\S]*\\*$", "")
-const K151 = new RegExp("[,\\s]\\*$", "")
+const K151 = new RegExp("[, \\t\\n\\u00a0]\\*$", "")
 const K152 = new RegExp("^\\.[A-Za-z0-9]", "")
 const K153 = (_item: unknown): unknown => true
 const K154 = new RegExp("^(?:#+|=+)[ \\t]+[^ \\t][^\\n]*?[ \\t](?<run>#+)$", "")
