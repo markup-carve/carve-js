@@ -744,7 +744,7 @@ export function generateDataTables(json: string, ahead: string): string {
   // A value operator the model no longer uses leaves no helper behind.
   const used = functions.join('\n')
   const prelude = used.includes('joinOf(') ? PRELUDE : PRELUDE.replace(/^const joinOf = .*\n/m, '')
-  return ['// Generated from data/lint-model.json by lint/generate-data-tables.ts. Do not edit.', prelude,
+  return ['// Generated from data/lint-model.json and data/lint-model-ahead.json by lint/generate-data-tables.ts. Do not edit.', prelude,
     ...compiler.hoisted.map((code, index) => `const K${index} = ${code}`), '', ...functions.flatMap((code) => [code, '']),
     '/**',
     ' * `only`: the leaf of a line, the parent type of a block, the parent of an inline record or the kind of an attribute record',

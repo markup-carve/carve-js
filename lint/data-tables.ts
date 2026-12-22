@@ -1,4 +1,4 @@
-// Generated from data/lint-model.json by lint/generate-data-tables.ts. Do not edit.
+// Generated from data/lint-model.json and data/lint-model-ahead.json by lint/generate-data-tables.ts. Do not edit.
 import { type RuleId } from './catalog.ts'
 import { eligibleBareHighlight } from '../src/pair-marks.ts'
 import { type ModelAttribute } from './data-attributes.ts'
