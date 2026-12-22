@@ -1,5 +1,6 @@
 // C2-W-016, C2-W-117: a first line of one CR loses only its own value, and each later CR at a line end its own.
 import { describe, expect, it } from 'vitest'
+import type { DocumentNode } from '../src/ast.ts'
 import { formatWithDiagnostics, parse, writeWithDiagnostics } from '../src/index.ts'
 
 const FIRST = 'field-unspellable /children/0/children/0/value'
@@ -41,5 +42,13 @@ describe('a line that holds one CR', () => {
   it('reports nothing inside an expanded include', () => {
     const tree = parse('- \r\r\n- {{ a.crv }}', { includes: { resolver: () => ({ id: 'a.crv', text: 'z\r' }) } })
     expect(writeWithDiagnostics(tree).diagnostics.map((entry) => entry.path)).toEqual(['/children/0/children/0/children/0/children/0'])
+  })
+
+  it('keeps the loss of a soft break beside a line that keeps text', () => {
+    const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph',
+      children: [{ type: 'soft_break' }, { type: 'text', value: 'x\r' }, { type: 'soft_break' }] }] }
+    expect(writeWithDiagnostics(tree).diagnostics.map((entry) => `${entry.code} ${entry.path}`)).toEqual([
+      'structure-unspellable /children/0/children/0', 'field-unspellable /children/0/children/1/value',
+      'structure-unspellable /children/0/children/2'])
   })
 })

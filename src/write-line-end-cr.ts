@@ -4,12 +4,23 @@ import { childNodes, type Node, type TextNode } from './ast.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
 import { countCrEnds } from './write-trim.ts'
 
-const LINE_END_CR = /[ \t]*\r[ \t]*$/u
+function blanksBefore(value: string, from: number): number {
+  let at = from
+  while (value[at - 1] === ' ' || value[at - 1] === '\t') at--
+  return at
+}
 
-function endsInCr(children: readonly Node[], at: number): boolean {
+/** Where the last CR of `value` and the blanks around it start, or -1 where more than blanks follows it. */
+function lineEndCr(value: string): number {
+  const end = blanksBefore(value, value.length)
+  return value[end - 1] === '\r' ? blanksBefore(value, end - 1) : -1
+}
+
+/** Where the text `children[at]` ends a line in a CR, the end of what its line reads as; else -1. */
+function readEnd(children: readonly Node[], at: number): number {
   const child = children[at]
   const next = children[at + 1]
-  return child?.type === 'text' && (next === undefined || next.type === 'soft_break') && LINE_END_CR.test(child.value)
+  return child?.type === 'text' && (next === undefined || next.type === 'soft_break') ? lineEndCr(child.value) : -1
 }
 
 /** The texts of the paragraphs and headings below `roots` that lose a CR. A lost node has its one report (C2-A-175). */
@@ -21,24 +32,26 @@ function lineEndCrs(roots: readonly Node[], lost: ReadonlySet<Node>): TextNode[]
     if (node.type === 'include' || node.type === 'block_extension' || lost.has(node)) continue
     const children = childNodes(node)
     if (node.type !== 'paragraph' && node.type !== 'heading') pushReversed(pending, children)
-    else children.forEach((child, at) => { if (child.type === 'text' && endsInCr(children, at)) texts.push(child) })
+    else children.forEach((child, at) => { if (child.type === 'text' && readEnd(children, at) >= 0) texts.push(child) })
   }
   return texts
 }
 
 /** The inline `children` of a leaf as their lines read back. A line of one CR is blank, so at the start and the end its break goes too. */
 function readChildren(children: readonly Node[]): readonly Node[] {
-  if (!children.some((_, at) => endsInCr(children, at))) return children
-  const kept = children.flatMap((child, at): Node[] => {
-    if (child.type !== 'text' || !endsInCr(children, at)) return [child]
-    const value = child.value.replace(LINE_END_CR, '')
-    return value === '' ? [] : [{ ...child, value }]
-  })
   let from = 0
-  let to = kept.length
-  while (kept[from]?.type === 'soft_break') from++
-  while (to > from && kept[to - 1]?.type === 'soft_break') to--
-  return kept.slice(from, to)
+  let to = children.length
+  while (from < to && readEnd(children, from) === 0) from += 2
+  while (to > from && readEnd(children, to - 1) === 0) to -= children[to - 2]?.type === 'soft_break' ? 2 : 1
+  const kept = children.slice(from, Math.max(from, to))
+  let changed = kept.length < children.length
+  const read = kept.map((child, at) => {
+    const end = child.type === 'text' ? readEnd(kept, at) : -1
+    if (child.type !== 'text' || end < 0) return child
+    changed = true
+    return { ...child, value: child.value.slice(0, end) }
+  })
+  return changed ? read : children
 }
 
 /** `nodes` as they read back where no CR at a line end counts: a paragraph of blank lines is no block. */
