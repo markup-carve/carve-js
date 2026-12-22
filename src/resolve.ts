@@ -157,7 +157,7 @@ export interface Walk {
   /** The extension nodes around the visited node: a transform builds their nodes after the inline scan noted its leaves. */
   extensionDepth: number
   /** Note bodies are visited later, but their contents still belong to the same extension view. */
-  noteOwner?: number
+  noteOwner: number
   noteDepths?: Map<InlineFootnoteNode | FootnoteNode, number>
 }
 
@@ -174,7 +174,7 @@ function useNote(walk: Walk, node: FootnoteRefNode | InlineFootnoteNode, definit
   const ordinal = note.refIds.length + 1
   const id = node.attrs?.id ?? (ordinal === 1 ? `fnref${note.number}` : `fnref${note.number}-${ordinal}`)
   note.refIds.push(id)
-  note.refs.push({ node, owner: walk.noteOwner ?? 0 })
+  note.refs.push({ node, owner: walk.noteOwner })
   walk.noteRefs.push({ node, note, ordinal, authored: node.attrs?.id !== undefined })
   resolution.noteOf.set(node, note)
   resolution.refIds.set(node, id)
@@ -777,7 +777,8 @@ function newWalk(
     document, includeParents: null,
     headings: [], references: [], xrefs: [], captions: [], identified: [], unwrittenIds: [], noteRefs: [], titled: [],
     notesDirective: null, numberedFigures: 0, symbols, resolvableLeaves: facts?.resolvableLeaves ?? null, parent: null,
-    markupLine: facts?.markupLine ?? null, renderers, admitted, rendered: false, extensionDepth: 0, snippets: facts?.snippets ?? true,
+    markupLine: facts?.markupLine ?? null, renderers, admitted, rendered: false, extensionDepth: 0, noteOwner: 0,
+    snippets: facts?.snippets ?? true,
   }
 }
 

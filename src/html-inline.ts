@@ -470,27 +470,33 @@ function xrefLabel(r: Render, node: XrefNode, escaped: string, bytes: number | u
   return drawDerivedText(r, node, escaped, bytes) ? escaped : escapeText(node.key)
 }
 
-function noteMark(r: Render, node: FootnoteRefNode | InlineFootnoteNode, number: number, structural: Pair[]): string {
-  const attrs = attributes(r, node, { structural, id: r.resolution.refIds.get(rendererOrigin(node))!, idFirst: true, element: 'a' })
+function noteMark(r: Render, node: FootnoteRefNode | InlineFootnoteNode, origin: FootnoteRefNode | InlineFootnoteNode,
+  number: number, structural: Pair[]): string {
+  const attrs = attributes(r, node, { structural, id: r.resolution.refIds.get(origin)!, idFirst: true, element: 'a' })
   return `<a${attrs}><sup>${number}</sup></a>`
+}
+
+/** A renderer can place a reference several times, or return an edited note. */
+function rememberReference(r: Render, node: FootnoteRefNode | InlineFootnoteNode, origin: FootnoteRefNode | InlineFootnoteNode,
+  original: InlineFootnoteNode | null): void {
+  r.noteRefs.write(origin)
+  if (node.type === 'inline_footnote' && original && original !== node) (r.noteBodies ??= []).push(node)
 }
 
 /** C2-H-088: the anchor of a footnote reference or of an inline footnote. */
 function noteReference(node: FootnoteRefNode | InlineFootnoteNode, r: Render): string {
   const key = node.type === 'footnote_ref' ? node.key : undefined
-  const note = unresolvedFallback(node) ? undefined : r.resolution.noteOf.get(rendererOrigin(node))
+  const origin = rendererOrigin(node)
+  const note = unresolvedFallback(node) ? undefined : r.resolution.noteOf.get(origin)
   // C2-I-088: unresolved, its attribute blocks follow as one block in the fixed order (C2-I-085).
   if (note === undefined) return escapeText(`[^${key ?? ''}]${attributeBlockText(node)}`)
-  if (node.type === 'inline_footnote' && note.inline && note.inline !== node) {
-    (r.noteBodies ??= []).push(node)
-  }
-  r.noteRefs.write(rendererOrigin(node))
+  if (r.activeExtensions?.count) rememberReference(r, node, origin, note.inline)
   const structural: Pair[] = [['href', `#${note.id}`], ['role', 'doc-noteref']]
   if (r.settings.roundtrip && key !== undefined) structural.push(['data-carve-footnote-label', key])
-  if (r.linkDepth === 0) return noteMark(r, node, note.number, structural)
+  if (r.linkDepth === 0) return noteMark(r, node, origin, note.number, structural)
   const use = r.settings.roundtrip ? SNIPPET_MARKS.get(node) : undefined
   if (use !== undefined && use !== r.linkSnippet) structural.push(['data-carve-snippet-mark', String(use)])
-  r.linkNotes.push(noteMark(r, node, note.number, structural))
+  r.linkNotes.push(noteMark(r, node, origin, note.number, structural))
   return ''
 }
 

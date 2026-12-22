@@ -86,7 +86,12 @@ export function liveNotes(r: Render): readonly Note[] {
   return r.noteRefs.anyDiscarded ? writtenNotes(r.resolution.notes, r.noteRefs) : r.resolution.notes
 }
 
-interface NotePart { html: string, backlinks: string, body: Body | null, losses?: SegmentLosses }
+interface NotePart { note: Note, html: string, backlinks: string, body: Body | null, losses?: SegmentLosses }
+
+function withBacklinks({ html, backlinks }: NotePart, live: string): string {
+  const at = html.lastIndexOf(backlinks)
+  return at < 0 ? html : html.slice(0, at) + live + html.slice(at + backlinks.length)
+}
 
 // Write the bodies in number order. A renderer in a later note can still
 // remove the only path to an earlier one, so such a note waits for the end.
@@ -108,11 +113,18 @@ export class NoteWriter {
     const possible = new Set([0])
     const certain = new Set([0])
     for (const note of r.resolution.notes) {
-      const owners = note.refs.filter(({ node }) => !r.noteRefs.has(node)).map(ref => ref.owner)
-      if (!owners.some(owner => owner > note.number || possible.has(owner))) continue
+      if (note.refs[0]?.owner !== 0 || r.noteRefs.anyDiscarded) {
+        const owners = note.refs.filter(({ node }) => !r.noteRefs.has(node)).map(ref => ref.owner)
+        if (!owners.some(owner => owner > note.number || possible.has(owner))) continue
+        if (!owners.some(owner => certain.has(owner))) {
+          this.later ??= r.noteOutput = new DeferredOutput(r.losses)
+          possible.add(note.number)
+          this.write(note)
+          continue
+        }
+      }
       possible.add(note.number)
-      if (owners.some(owner => certain.has(owner))) certain.add(note.number)
-      else this.later ??= r.noteOutput = new DeferredOutput(r.losses)
+      certain.add(note.number)
       this.write(note)
     }
   }
@@ -124,7 +136,7 @@ export class NoteWriter {
     r.out = ''
     const body = this.bodies.body(r, note)
     writeNote(r, note, this.level, noteBlocks(body))
-    const part: NotePart = { html: r.out, backlinks: r.backlinks, body }
+    const part: NotePart = { note, html: r.out, backlinks: r.backlinks, body }
     if (this.later) part.losses = new SegmentLosses(r.losses, start)
     this.parts.set(note.number, part)
     r.out = previous
@@ -162,11 +174,8 @@ export class NoteWriter {
     for (const note of liveNotes(r)) {
       const part = this.parts.get(note.number)
       if (!part) continue
-      const { html } = part
-      const backlinks = backlinksHtml(r, note)
-      const at = backlinks === part.backlinks ? -1 : html.lastIndexOf(part.backlinks)
-      const body = at < 0 ? html : html.slice(0, at) + backlinks + html.slice(at + part.backlinks.length)
-      r.out += this.later?.fill(body, part.losses) ?? body
+      const html = note === part.note ? part.html : withBacklinks(part, backlinksHtml(r, note))
+      r.out += this.later?.fill(html, part.losses) ?? html
     }
     delete r.noteOutput
   }
