@@ -18,9 +18,10 @@ import { escapeAt } from './write-compare-values.ts'
 import { escapeUnclosedOpeners, contentFlags, CLOSING_MARKS } from './write-check-openers.ts'
 
 import {
-  textsBelow, compareInlines, extendChains, unformable, readsBracketConstruct, mayCross, closerOf, MAX_ACROSS,
+  compareInlines, extendChains, unformable, readsBracketConstruct, mayCross, closerOf, MAX_ACROSS,
   outerInlines, aroundMarks, reportOpeners,
 } from './write-check.ts'
+import { textsBelow } from './write-text-nodes.ts'
 
 // The rounds of one probe: past it, the step runs again in the next round of the writer.
 export const MAX_PROBE_ROUNDS = 32

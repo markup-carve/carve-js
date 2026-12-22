@@ -27,10 +27,11 @@ import { changes, type Check } from './write-check-state.ts'
 import { changeForm, differingField, escapeAt, isEscaped, mark, sameValue } from './write-compare-values.ts'
 import {
   BRACKETED, CLOSING_MARKS, endsLineWithCr, escapeEnd, escapeInContent, escapeLineStart, hasOtherForm,
-  joinsNext, lastText, respell,
+  joinsNext, respell,
 } from './write-check-openers.ts'
-import { escapeOpener, openerShift, textsBelow } from './write-check-forest.ts'
+import { escapeOpener, openerShift } from './write-check-forest.ts'
 import { earlierBraceRepair, endsWithOwnMark, repairTakenText, startsWithCloser } from './write-taken-text.ts'
+import { lastText, textsBelow } from './write-text-nodes.ts'
 import {
   compareInline,
   isPending,

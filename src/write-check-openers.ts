@@ -47,8 +47,8 @@ import {
   readsBracketConstruct,
   readsOtherBracketConstruct,
   textAt,
-  textsBelow,
 } from './write-check.ts'
+import { lastText, textsBelow } from './write-text-nodes.ts'
 import { CLOSING_MARKS } from './write-closing-marks.ts'
 type TextNoteWriter = ReadbackWriter & Pick<Writer, 'caseEightLinks' | 'escapes' | 'noteShields' | 'bareCarets'>
 /**
@@ -170,17 +170,6 @@ export function hasOtherForm(c: Check, node: Node): boolean {
   if (node.type === 'emphasis' || node.type === 'strong') return !isBracedAnyway(c.w, node)
   if (node.type === 'comment') return true
   return recordedRaw(c.w, node) !== undefined
-}
-
-/** The last text node below `node`, or `node` itself where it is one. */
-export function lastText(node: Node | undefined): TextNode | null {
-  let at = node
-  for (;;) {
-    if (at === undefined) return null
-    if (at.type === 'text') return at
-    const children = childNodes(at)
-    at = children[children.length - 1]
-  }
 }
 
 export const CR = 13

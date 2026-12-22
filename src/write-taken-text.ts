@@ -1,10 +1,10 @@
 // Repairs for the text behind a node that took that text into its content (C2-W-093, C2-W-125).
 import type { Node } from './ast.ts'
-import { textsBelow } from './write-check-forest.ts'
-import { CLOSING_MARKS, lastText } from './write-check-openers.ts'
 import type { Check } from './write-check-state.ts'
+import { CLOSING_MARKS } from './write-closing-marks.ts'
 import { escapeAt, isEscaped } from './write-compare-values.ts'
 import { OPEN_BRACE } from './write-tables.ts'
+import { lastText, textsBelow } from './write-text-nodes.ts'
 
 /**
  * A case-one brace in the node before this text has already repaired the same closer overlap: the brace took the closer

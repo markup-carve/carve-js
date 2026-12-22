@@ -31,6 +31,7 @@ import { escapeAt, isEscaped } from './write-compare-values.ts'
 import { BRACKETED, CLOSING_MARKS, contentFlag, escapeLeadingOpener, leadingTexts } from './write-check-openers.ts'
 
 import { standIn } from './write-probes.ts'
+import { textsBelow } from './write-text-nodes.ts'
 
 import { hasOpenerShape } from './write-check.ts'
 
@@ -261,11 +262,6 @@ export function holdsPairingMark(value: string, mark: string): boolean {
     if (canOpenBare(before, after) || canCloseBare(before, after)) return true
   }
   return false
-}
-
-/** The text nodes below `node`; `content` gives ruby pair text too, which only brackets reach (C2-A-175). */
-export function textsBelow(node: Node, content: (node: Node) => readonly Node[] = childNodes): TextNode[] {
-  return content(node).flatMap((child) => (child.type === 'text' ? [child] : textsBelow(child, content)))
 }
 
 // The nodes spelled with one mark before and one after their content, or with a brace around those marks.

@@ -16,7 +16,8 @@ import { changeForm, escapeAt, isEscaped } from './write-compare-values.ts'
 import { isLeafBlock } from './write-block-openers.ts'
 import { plainOnLines } from './write-check-lines.ts'
 import { isDash, joinedRunEnd, settledRun } from './write-sign-runs.ts'
-import { interruptsParagraph, textsBelow } from './write-check-forest.ts'
+import { interruptsParagraph } from './write-check-forest.ts'
+import { lastText, textsBelow } from './write-text-nodes.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { BRACED_MARKS, CLASS_KEY_REST } from './inline-tables.ts'
 import { REPAIR_CASES } from './write-repair-tables.ts'
@@ -26,7 +27,7 @@ import {
   BRACKETED, CLOSING_MARKS, braceAtContentEnd, escapeLineStart, contentBraceBeforeStart, escapeAfter,
   escapeAttributeKey, escapeBefore, escapeBeforeExtension, escapeCloserBeforeBrace, escapeInContent,
   escapeKeyCaret, escapeLoneBracket, escapeLoneClosers, escapeNoteCaret, escapeOwnerBrackets,
-  escapeTextNote, hasOtherForm, joinedValue, lastText, leadingTexts,
+  escapeTextNote, hasOtherForm, joinedValue, leadingTexts,
 } from './write-check-openers.ts'
 
 /** A fallback can detach an attribute and expose another unpaired closer. */
