@@ -11,7 +11,7 @@ import { DIFF_PUNCTUATION_RANGES } from './diff-punctuation.ts'
 import { captureValues, displayValues } from './html-diff-values.ts'
 import { comparableCode, DiffHighlights } from './html-highlights.ts'
 import { snapshot } from './snapshot.ts'
-import { notesDirective, placementBlocks, relativeNotes, sameNoteHtml } from './render-diff-notes.ts'
+import { notesDirective, relativeNotes, sameNoteHtml, topBlocks } from './render-diff-notes.ts'
 import { readOptions, type RenderOptions } from './options.ts'
 import { indentHtml, inside, replaceItemText, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
@@ -795,8 +795,8 @@ function resolvedDiff(oldResolved: DiffView, next: DiffView, canonical: string, 
   try {
     const nextResolved = { ...next, taskLabels: nextForm.taskLabels }
     const oldDoc = { ...oldResolved, taskLabels: oldForm.taskLabels }
-    const oldChildren = oldResolved.noteSection ? placementBlocks(oldResolved.document.children) : oldResolved.document.children
-    const children = next.noteSection ? placementBlocks(next.document.children) : next.document.children
+    const oldChildren = topBlocks(oldResolved, next.settings.sections)
+    const children = topBlocks(next, next.settings.sections)
     const notes = children.some(notesDirective) ? '' : diffNotes(oldResolved, next)
     const blocks = documentSteps(oldChildren, children, oldDoc, nextResolved, options)
     return reconcileLiveAttributes([blocks, notes].filter(Boolean).join('\n'), canonical)
