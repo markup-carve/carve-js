@@ -6,20 +6,27 @@ import { escapeAt, isEscaped } from './write-compare-values.ts'
 import { OPEN_BRACE } from './write-tables.ts'
 import { lastText, textsBelow } from './write-text-nodes.ts'
 
-/**
- * A case-one brace in the node before this text has already repaired the same closer overlap: a braced opener of that
- * node's own mark took its closer, as the text starts with the mark or the content of the node ends with it (carve#8499).
- */
+/** A case-one brace in the node before this text has already repaired the same closer overlap. */
 export function earlierBraceRepair(c: Check, es: readonly Node[], i: number, at: number): boolean {
   const before = es[i - 1]
   const current = es[i]
   if (!c.stageB || at !== 0 || before === undefined || current === undefined) return false
+  if (startsWithCloser(before, current)) return escapesBrace(c, before, () => true)
   // C2-W-125, case five: a closer of the node around both is a repair of its own.
-  if (!startsWithCloser(before, current) && (!endsWithOwnMark(c, before) || startsWithCloser(c.owner, current))) return false
-  const mark = CLOSING_MARKS.get(before.type)
+  return !startsWithCloser(c.owner, current) && ownOpenerTookCloser(c, before)
+}
+
+/** The content of `node` ends with its own mark, and a braced opener in it that this round escapes took its closer (carve#8499). */
+function ownOpenerTookCloser(c: Check, node: Node): boolean {
+  const mark = CLOSING_MARKS.get(node.type)
+  return endsWithOwnMark(c, node) && escapesBrace(c, node, (next) => (next ?? mark) === mark)
+}
+
+/** Whether this round escapes a `{` in the text of `node` whose next character `takes` accepts. */
+function escapesBrace(c: Check, node: Node, takes: (next: string | undefined) => boolean): boolean {
   // C2-W-010: read per text, since a scan of all escapes of the round would repeat for every node.
-  return textsBelow(before).some((text) => [...c.marks.get(text) ?? []].some(([offset, escaped]) =>
-    escaped && text.value[offset] === OPEN_BRACE && (text.value[offset + 1] ?? mark) === mark))
+  return textsBelow(node).some((text) => [...c.marks.get(text) ?? []].some(([offset, escaped]) =>
+    escaped && text.value[offset] === OPEN_BRACE && takes(text.value[offset + 1])))
 }
 
 /** Whether the content of `owner` ends with its own closing mark, unescaped. */
@@ -37,11 +44,12 @@ export function startsWithCloser(node: Node | null, next: Node | undefined): boo
 
 /** The node before `es[i]` took the text at `at` into its content; true where a repair of this round closes it again. */
 export function repairTakenText(c: Check, es: readonly Node[], i: number, at: number): boolean {
-  if (earlierBraceRepair(c, es, i, at)) return true
   const before = es[i - 1]
   const text = es[i]
-  // C2-W-093: a mark that starts this text closed the node in place of the node's own.
-  if (at !== 0 || before === undefined || text?.type !== 'text' || !startsWithCloser(before, text) || !escapeAt(c, text, 0)) return false
+  if (at !== 0 || before === undefined || text?.type !== 'text' || !startsWithCloser(before, text)) return false
+  if (c.stageB && ownOpenerTookCloser(c, before)) return true
+  // C2-W-093: the mark that starts this text closed the node in place of the node's own.
+  if (!escapeAt(c, text, 0)) return false
   const placed = c.escapes.at(-1)
   if (placed !== undefined) c.behind.set(placed, before)
   return true
