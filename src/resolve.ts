@@ -135,6 +135,8 @@ export interface Walk {
   xrefs: XrefNode[]
   captions: CaptionUse[]
   identified: Node[]
+  /** The expanded includes that the walk visited. */
+  files: IncludeNode[]
   /** The document order of the nodes with an authored id, when two of them share one. */
   idOrder: ReadonlyMap<Node, number> | null
   noteRefs: { node: FootnoteRefNode | InlineFootnoteNode, note: Note, ordinal: number, authored: boolean }[]
@@ -286,6 +288,7 @@ function visitInclude(node: IncludeNode, walk: Walk): void {
   const outer = walk.scope
   walk.scope = fileScope(walk, node, outer)
   walk.scopes.set(node, walk.scope)
+  walk.files.push(node)
   for (const child of children) visit(walk, child, node)
   walk.scope = outer
 }
@@ -510,7 +513,11 @@ function scopeForCopy(walk: Walk, origin: IncludeNode | null, current: Scope, re
 function unwrittenScopes(walk: Walk, node: Node, outer: Scope): { own: Scope, below: Scope } {
   const origin = COPY_SCOPE.get(node)
   const own = origin === undefined ? outer : scopeForCopy(walk, origin, outer, false)
-  return { own, below: node.type === 'include' && node.children !== undefined ? fileScope(walk, node, own, false) : own }
+  if (origin) walk.scopes.set(origin, own)
+  if (node.type !== 'include' || node.children === undefined) return { own, below: own }
+  const below = fileScope(walk, node, own, false)
+  walk.scopes.set(node, below)
+  return { own, below }
 }
 
 /** The scope of the file `include` reads, inside the scopes of the includes around it, before the walk reaches them. */
@@ -675,7 +682,7 @@ function newWalk(
     declarations: document.extensions ?? [], resolution, footnotes, supplied: facts === null,
     scope: { outer: null, definitions: resolution.definitions, footnotes, abbreviations: new Map() }, scopes: new Map(),
     document, includeParents: null,
-    headings: [], references: [], xrefs: [], captions: [], identified: [], idOrder: null, noteRefs: [], titled: [],
+    headings: [], references: [], xrefs: [], captions: [], identified: [], files: [], idOrder: null, noteRefs: [], titled: [],
     notesDirective: null, numberedFigures: 0, symbols, resolvableLeaves: facts?.resolvableLeaves ?? null, parent: null,
     markupLine: facts?.markupLine ?? null, renderers, admitted, rendered: false, extensionDepth: 0, noteOwner: 0,
     snippets: facts?.snippets ?? true,

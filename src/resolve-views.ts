@@ -45,7 +45,8 @@ export function viewedSlots(walk: Views, viewed: Viewed): Viewed[] {
   const expanded = node.type === 'include' && node.children !== undefined
   const below: Viewed[] = []
   forEachSlot(node, (nodes, step) => {
-    const active = viewed.active && node.type !== 'snippet_definition' && !(expanded && step === 'caption')
+    if (expanded && step === 'caption') return
+    const active = viewed.active && node.type !== 'snippet_definition'
     for (const child of nodes) below.push({ node: child, rendered, active })
   }, SOURCE_ORDER, walk.declarations)
   return below

@@ -61,8 +61,8 @@ function visitFile(walk: Walk, children: readonly Node[], scope: Scope, files: S
 export function visitUnwritten(walk: Walk, children: readonly Node[], scope: Scope, nodeScopes: NodeScopes): void {
   const files = new Set<Node>()
   visitFile(walk, children, scope, files, nodeScopes)
-  // The scopes name every include that the walk reached, also one inside a container.
-  for (const [node, file] of walk.scopes) {
-    if (node.type === 'include' && !files.has(node)) visitFile(walk, node.children ?? [], file, files, nodeScopes)
+  // An include inside a container has definitions too.
+  for (const file of walk.files) {
+    if (!files.has(file)) visitFile(walk, file.children ?? [], walk.scopes.get(file) ?? scope, files, nodeScopes)
   }
 }

@@ -99,6 +99,13 @@ describe('duplicate-id in document order (#6696)', () => {
     }
   })
 
+  it('C2-N-074: leaves the caption of an expanded include in an unused definition alone', () => {
+    const files = { x: '[^n]: a\n\n  {{ y @code }}\n  ^ [cap][r]\n\n[r]: /link\n', y: 'Y\n' }
+    const tree = JSON.stringify(parse('> {{ x }}', { includes: includes(files), positions: false }))
+    // The definition and the caption of the code block that the include became.
+    expect(tree.match(/"href":"\/link"/g)).toHaveLength(2)
+  })
+
   it('reads a wide unused definition', () => {
     expect(parse(`[^n]: ${'*x* '.repeat(70000)}`, { positions: false }).children).toHaveLength(1)
   })
