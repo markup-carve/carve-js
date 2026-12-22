@@ -45,14 +45,18 @@ export function commentInLabel(node: Node, path: string, context: LintContext): 
   const closed = scan.closed.get(node.pos.endLine)
   if (closed === undefined) return
   if (node.type !== 'comment' || node.form !== 'line') {
-    // A shortcut reference is a bracket pair that a label behind it would take (C2-I-072).
-    if ((node.type !== 'link' && node.type !== 'image') || node.refForm !== 'shortcut') closed.push([start, end])
+    if (!isShortcut(node)) closed.push([start, end])
     return
   }
-  const from = Math.max(context.lines[node.pos.startLine - 1]?.start ?? 0, scan.contentStart)
   // Only a comment that takes the label's closer leaves the label unclosed; `[ %%` had none to take.
-  if (nextClose(context.source.slice(start, end), 0) < 0 || !leavesLabelOpen(masked(context.source, from, start, closed))) return
-  context.report('comment-in-reference-label', start, end, path)
+  if (nextClose(context.source.slice(start, end), 0) < 0) return
+  const from = Math.max(context.lines[node.pos.startLine - 1]?.start ?? 0, scan.contentStart)
+  if (leavesLabelOpen(masked(context.source, from, start, closed))) context.report('comment-in-reference-label', start, end, path)
+}
+
+/** C2-I-072: a shortcut reference is a bracket pair that a label behind it would take. */
+function isShortcut(node: Node): boolean {
+  return (node.type === 'link' || node.type === 'image') && node.refForm === 'shortcut'
 }
 
 /** The source from `from` to `to` with a letter for each character of the closed nodes in it. */
@@ -79,40 +83,57 @@ function markBefore(text: string, at: number): string {
   return at > 0 && !escaped(text, at - 1) ? text[at - 1] ?? '' : ''
 }
 
+type BracketKind = 'label' | 'note' | 'pair' | 'text'
+
+/** The bracket stack of a line: each open bracket with whether it opens an inline footnote. */
+class OpenBrackets {
+  private readonly open: boolean[] = []
+  private notes = 0
+  /** The last `]` that closed an ordinary pair. */
+  private pairEnd = -1
+
+  close(at: number): void {
+    const note = this.open.pop()
+    if (note === true) this.notes--
+    if (note === false) this.pairEnd = at
+  }
+
+  push(kind: BracketKind): void {
+    if (kind === 'text') return
+    this.open.push(kind === 'note')
+    if (kind === 'note') this.notes++
+  }
+
+  /** What the `[` at `at` opens where no `]` cuts a label short. */
+  kind(text: string, at: number): BracketKind {
+    const before = markBefore(text, at)
+    const next = text[at + 1]
+    if (this.notes === 0) {
+      // C2-I-089: an inline footnote holds no footnote reference and no inline footnote.
+      if (before === '^') return 'note'
+      if (next === '^' && before !== '!') return emptyCaretLabel(text, at) ? 'text' : 'label'
+    }
+    // C2-I-078: a label that starts with an at-sign or a caret is no reference label.
+    return at > 0 && this.pairEnd === at - 1 && next !== '@' && next !== '^' ? 'label' : 'pair'
+  }
+}
+
 /** Whether `text` ends inside the label of a full reference or of a footnote reference. */
 function leavesLabelOpen(text: string): boolean {
   const lastClose = text.lastIndexOf(']')
-  // The open brackets, each with whether it opens an inline footnote, and the last `]` that closed an ordinary pair.
-  const open: boolean[] = []
-  let notes = 0
-  let pairEnd = -1
+  const brackets = new OpenBrackets()
   for (let at = 0; at < text.length; at++) {
     const mark = text[at]
     if (mark === '\\') at++
-    else if (mark === ']') {
-      const note = open.pop()
-      if (note === true) notes--
-      if (note === false) pairEnd = at
-    } else if (mark === '[') {
-      const kind = bracketKind(text, at, pairEnd === at - 1 && at > 0, notes > 0)
+    else if (mark === ']') brackets.close(at)
+    else if (mark === '[') {
+      const kind = brackets.kind(text, at)
       // C2-I-076: a label runs to the next `]` and holds every bracket before it.
       if (kind === 'label' && (lastClose < at || nextClose(text, at) < 0)) return true
-      if (kind === 'text') continue
-      open.push(kind === 'note')
-      if (kind === 'note') notes++
+      brackets.push(kind)
     }
   }
   return false
-}
-
-function bracketKind(text: string, at: number, behindPair: boolean, inNote: boolean): 'label' | 'note' | 'pair' | 'text' {
-  const before = markBefore(text, at)
-  const next = text[at + 1]
-  // C2-I-089: an inline footnote holds no footnote reference and no inline footnote.
-  if (before === '^' && !inNote) return 'note'
-  if (next === '^' && before !== '!' && !inNote) return emptyCaretLabel(text, at) ? 'text' : 'label'
-  // C2-I-078: a label that starts with an at-sign or a caret is no reference label.
-  return behindPair && next !== '@' && next !== '^' ? 'label' : 'pair'
 }
 
 /** C2-I-087: `[^]` has no label, so its `[` is text. */
