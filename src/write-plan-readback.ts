@@ -7,18 +7,15 @@ import {
   writtenCaption, writtenInlines,
 } from './ast.ts'
 import { TABLE } from './kinds.ts'
-import { sourceLines } from './lint-source.ts'
-import { escaped } from './pair-marks.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { sameSlotHost, SourceSiblings } from './write-source-siblings.ts'
-import { coveredSiblings, RecoveredRows, rowLint, wrappedParagraphs } from './write-recovered-rows.ts'
+import { coveredSiblings, RecoveredRows, wrappedParagraphs } from './write-recovered-rows.ts'
 import { RecoveredTables } from './write-table.ts'
 import { addAsked, addEscapes, readLayout } from './write-layout-sidecar.ts'
 import { buildLayout, createLayoutTrace } from './layout.ts'
 import { parseRecovery } from './write-readback.ts'
-import { authoredContent, authoredGroupSource, authoredSlot, cellFragments, restoreLazyPrefixes } from './write-authored-content.ts'
-import { RECOVERED_MARKS, RecoveredBoundaries, recoveredMarks } from './write-lint.ts'
-import { type Asked, pairEscapes } from './write-pairs.ts'
+import { authoredGroupSource, authoredSlot, cellFragments, restoreLazyPrefixes } from './write-authored-content.ts'
+import type { Asked } from './write-pairs.ts'
 import { QUALIFIED_SEPARATOR } from './write-tables.ts'
 import { withSpelledValues } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
@@ -226,15 +223,11 @@ function collectCellEscapes(check: ReturnType<typeof createCheck>, leaf: Node, j
 /** A join can expose pairs that did not share a physical line when the restored rows were checked. */
 export function finishRecoveredRows(w: Writer, group: DocumentNode['children'], first: boolean, joined: Writer['escapes'] | null,
   lint: () => void): void {
-  // A verified whole-source fallback has no leaf choices from which to regenerate its lines.
-  const wholeSource = !w.authoredLeaves.size && w.facts === null
-  if (wholeSource) useRecordedRows(w, group, first)
   if (!joined) recheckCoveredRows(w, group, first)
-  const layoutOnly = joined !== null && !wholeSource && !w.authoredLeaves.size
+  const layoutOnly = joined !== null && !w.authoredLeaves.size
   if (layoutOnly || !joined) restoreCellKinds(w, group, first, layoutOnly)
-  const runLint = layoutOnly ? rowLint(w, lint) : lint
-  runLint()
-  if (joined && !wholeSource && w.facts !== null) {
+  lint()
+  if (joined && w.facts !== null) {
     const rows = new RecoveredRows(w, w.facts)
     const wrapped = w.lines
     const escapes = w.escapes
@@ -245,7 +238,7 @@ export function finishRecoveredRows(w: Writer, group: DocumentNode['children'], 
     w.wrapStarts = null
     resetLines(w)
     writeBlocks(w, group, '', 0, false)
-    if (readsBack(w, group, first) || partialJoin(w, group, first, rows, joined)) runLint()
+    if (readsBack(w, group, first) || partialJoin(w, group, first, rows, joined)) lint()
     else {
       w.escapes = escapes
       w.lines = wrapped
@@ -280,7 +273,7 @@ function partialJoin(w: Writer, group: readonly Node[], first: boolean, rows: Re
   return rows.select(w, groupNodes(group), matching) && writeRecorded(w, group, first)
 }
 
-function alignRecoveredTables(w: Writer, group: readonly Node[], first: boolean): void {
+export function alignRecoveredTables(w: Writer, group: readonly Node[], first: boolean): void {
   if (w.authoredLeaves.size || !w.lines.some(line => line.includes('|'))) return
   const lead = first ? '' : '\n'
   const source = lead + w.lines.join('\n') + '\n'
@@ -378,10 +371,7 @@ function writtenSlots(w: Writer, group: readonly Node[], first: boolean, wrapped
 
 /** C2-W-088: whether the written group reads back once its authored paragraphs keep their lazy lines. */
 export function readsBackLazily(w: Writer, group: readonly Node[], first: boolean): boolean {
-  if (!restoreLazyPrefixes(w)) return false
-  if (readsBack(w, group, first)) return true
-  w.lazyPrefixes = undefined
-  return false
+  return restoreLazyPrefixes(w, () => readsBack(w, group, first))
 }
 
 function writeRecorded(w: Writer, group: readonly Node[], first: boolean): boolean {
@@ -390,14 +380,22 @@ function writeRecorded(w: Writer, group: readonly Node[], first: boolean): boole
   return readsBack(w, group, first)
 }
 
-function borrowsSource(w: Writer): boolean { return w.trialSpellings !== null && !w.ordinaryLint }
+function dropTexts(nodes: readonly Node[], asked: Asked): void {
+  for (const node of groupNodes(nodes)) if (node.type === 'text') asked.delete(node)
+}
 
-/** C2-W-075: the readback has already accepted the recorded text of these references. */
-export function protectRecoveredReferences(w: Writer, group: readonly Node[], asked: Asked): void {
-  if (!borrowsSource(w) || !w.rawReferences.size) return
+/** C2-W-075, C2-W-088 (carve#8421): a restored slot and an accepted reference text keep their bytes. */
+export function dropRestoredRequests(w: Writer, group: readonly Node[], ...requests: (Asked | null)[]): void {
+  if (w.trialSpellings === null) return
+  for (const asked of new Set(requests)) if (asked) dropRestored(w, group, asked)
+}
+
+function dropRestored(w: Writer, group: readonly Node[], asked: Asked): void {
+  for (const leaf of w.authoredLeaves.keys()) dropTexts(inlineTitleOf(leaf) ?? childNodes(leaf), asked)
+  if (!w.rawReferences.size) return
   for (const node of groupNodes(group)) {
     if (node.type !== 'link' || recordedRaw(w, node) === undefined) continue
-    for (const child of groupNodes(node.children)) if (child.type === 'text') asked.delete(child)
+    dropTexts(node.children, asked)
   }
 }
 
@@ -419,124 +417,13 @@ function* writableText(w: Writer, leaf: Node): Generator<TextNode> {
   }
 }
 
-/** Read the actual escape choices of the verified spelling. Continued cells keep their fragment-aware scan. */
-class RecoveredSpelling {
-  readonly source: string
-  readonly tree: DocumentNode
-  readonly chars: Uint32Array
-  readonly trace: ReturnType<typeof createLayoutTrace> | null
-  private readonly group: readonly Node[]
-  private readonly positions: ReturnType<typeof sourceLines>
-
-  constructor(w: Writer, group: readonly Node[], first: boolean) {
-    this.group = group
-    this.source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
-    this.trace = /(?:^|\n)[ \t>]*\+/.test(this.source) ? createLayoutTrace() : null
-    this.tree = this.trace ? parseRecovery(w, this.source, this.trace) : parseChunk(w, this.source)
-    this.positions = sourceLines(this.source)
-    this.chars = this.positions.chars
-  }
-
-  private marks(w: Writer): ReturnType<typeof recoveredMarks> {
-    return recoveredMarks(this.group, this.tree, this.source, this.chars, this.trace, w.plainTitles)
-  }
-
-  placedEscapes(w: Writer): Writer['escapes'] {
-    const actual = new Map(w.escapes)
-    const placed = new Map<TextNode, number[]>()
-    for (const [node, offset, at] of this.marks(w)) {
-      let offsets = placed.get(node)
-      if (!offsets) {
-        offsets = []
-        placed.set(node, offsets)
-      }
-      if (escaped(this.source, at)) offsets.push(offset)
-    }
-    for (const [node, offsets] of placed) {
-      actual.set(node, offsets)
-    }
-    return actual
-  }
-
-  private directRequests(w: Writer, asked: Asked): Map<TextNode, Set<number>> {
-    const requested = new Map<TextNode, Set<number>>()
-    for (const leaf of w.authoredLeaves.keys()) {
-      for (const node of writableText(w, leaf)) {
-        const offsets = asked.get(node)
-        if (offsets) requested.set(node, new Set(offsets))
-      }
-    }
-    return requested
-  }
-
-  /** A whole-group spelling still contains the same verbatim inline boundaries as a single leaf. */
-  private wholeRequests(w: Writer, asked: Asked): Map<TextNode, Set<number>> {
-    const requested = new Map<TextNode, Set<number>>()
-    const pending = [...this.group]
-    for (let node = pending.pop(); node; node = pending.pop()) {
-      if (verbatimInline(w, node)) continue
-      if (node.type === 'text') {
-        const offsets = asked.get(node)
-        if (offsets) requested.set(node, new Set(offsets))
-      } else forEachSlot(node, children => { for (const child of children) pending.push(child) })
-    }
-    return requested
-  }
-
-  apply(w: Writer, asked: Asked): void {
-    const whole = w.authoredLeaves.size === 0
-    const requested = whole ? this.wholeRequests(w, asked) : this.directRequests(w, asked)
-    if (requested.size === 0) return
-    const boundaries = new RecoveredBoundaries(this.group, this.tree, this.source, this.positions, this.trace)
-    const insertions = new Set<number>()
-    for (const [node, offset, at] of this.marks(w)) {
-      if (boundaries.protects(node, at)) continue
-      if (requested.get(node)?.has(offset) && !escaped(this.source, at)) insertions.add(at)
-    }
-    if (insertions.size === 0) return
-    this.insert(w, insertions, whole)
-  }
-
-  private insert(w: Writer, insertions: ReadonlySet<number>, whole: boolean): void {
-    const piece = (from: number, end: number) => this.source.slice(from, end).replace(RECOVERED_MARKS,
-      (mark: string, offset: number) => insertions.has(from + offset) ? '\\' + mark : mark)
-    if (whole) {
-      const start = this.source.length - w.lines.join('\n').length - 1
-      w.lines = piece(start, this.source.length - 1).split('\n')
-      return
-    }
-    const bytes = new TextEncoder().encode(this.source)
-    let mapped = true
-    const spell = (start: number, end: number) => {
-      const from = this.chars[start]
-      const to = this.chars[end]
-      if (from !== undefined && to !== undefined) return piece(from, to)
-      mapped = false
-      return ''
-    }
-    const fragments = this.trace ? cellFragments(this.source, this.trace, piece) : null
-    const hosts = matchingSlotHosts(w, this.group, this.tree.children)
-    for (const leaf of w.authoredLeaves.keys()) {
-      const host = hosts.get(leaf)
-      if (!host) continue
-      mapped = true
-      const content = fragments?.get(host) ?? authoredContent(bytes, host, spell)
-      if (mapped && typeof content === 'string') w.authoredLeaves.set(leaf, content)
-    }
-  }
-}
-
-export function writtenPairRequests(w: Writer, group: readonly Node[], first: boolean, pairs: boolean) {
-  const recovered = !borrowsSource(w) ? null : new RecoveredSpelling(w, group, first)
-  const escapes = recovered?.placedEscapes(w) ?? w.escapes
-  return { asked: pairs ? pairEscapes(group, escapes, w.plainTitles) : new Map<TextNode, number[]>(), escapes, recovered }
-}
-
-/** Only a whole-group fallback has no leaf choices from which to regenerate its verified source. */
-export function applyRecoveredEscapes(w: Writer, group: readonly Node[], first: boolean, asked: Asked): boolean {
-  if (!borrowsSource(w)) return false
-  new RecoveredSpelling(w, group, first).apply(w, asked)
-  return w.authoredLeaves.size === 0
+/** A recovered grid needs the trace of its fragments, which a cached tree cannot supply. */
+export function recoveredRead(w: Writer, first: boolean) {
+  const source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
+  // With only the grid restored, lint asks what an ordinary write of that grid would ask.
+  if (w.trialSpellings === null || !w.authoredLeaves.size || !/(?:^|\n)[ \t>]*\+/.test(source)) return null
+  const trace = createLayoutTrace()
+  return { source, tree: parseRecovery(w, source, trace), trace }
 }
 
 function sourceKey(node: Node): string {

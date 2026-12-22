@@ -15,10 +15,10 @@ it.each([
 })
 
 it.each([
-  ['|a|\n^ \\----> *foo\n  | abc*\n', '| a |\n^ \\----> *foo\n  \\| abc*\n'],
-  ['\\----> /u\n[here](/u)\n', '\\----> \\/u\n[here](/u)\n'],
-  ['\\----> *u\n`*`\n', '\\----> \\*u\n`*`\n'],
-])('honors local lint requests in multiline text in %j', (input, expected) => {
+  ['|a|\n^ \\----> *foo\n  | abc*\n', '| a |\n^ \\----> *foo\n  | abc*\n'],
+  ['\\----> /u\n[here](/u)\n', '\\----> /u\n[here](/u)\n'],
+  ['\\----> *u\n`*`\n', '\\----> *u\n`*`\n'],
+])('keeps restored multiline text in %j', (input, expected) => {
   const { tree, layout } = parseWithLayout(input, { positions: false })
   expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: expected, diagnostics: [] })
   expect(format(expected)).toBe(expected)

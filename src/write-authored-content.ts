@@ -1,6 +1,6 @@
 // Whitespace in source-backed leaf content used by the writer's repair fallback.
 import { COMMENT_OPEN, QUOTE_CODE, QUOTE_PREFIX } from './write-tables.ts'
-import { childNodes, inlineTitleOf, type Inline, type LineNode, type Node } from './ast.ts'
+import { childNodes, inlineTitleOf, type Inline, type LineNode, type Node, type ParagraphNode } from './ast.ts'
 import type { LayoutTrace } from './ast-inline.ts'
 import { AuthoredWraps } from './write-recovered-rows.ts'
 import { emitLines, PLACE_COLUMNS, trimEnd, type Writer } from './write-state.ts'
@@ -136,8 +136,7 @@ export function authoredGroupSource(w: Pick<Writer, 'authored' | 'facts'>, group
 }
 
 /** C2-B-184: read each fragment independently. The intervening pipes and neighboring cells are not content. */
-export function cellFragments(source: string, trace: LayoutTrace,
-  spell?: (start: number, end: number) => string): Map<Node, string> {
+export function cellFragments(source: string, trace: LayoutTrace): Map<Node, string> {
   const fragments = new Map<Node, string>()
   for (const [node, block] of trace.blocks) {
     const spans = block.spans
@@ -147,7 +146,7 @@ export function cellFragments(source: string, trace: LayoutTrace,
       const start = spans[at]
       const end = spans[at + 1]
       if (start === undefined || end === undefined) break
-      const part = spell ? spell(start, end) : source.slice(start, end)
+      const part = source.slice(start, end)
       if (part || at === 0) pieces.push(part)
     }
     fragments.set(node.children[0], pieces.join('\n'))
@@ -168,15 +167,14 @@ export const MISSING_POSITION = Symbol('missing inline position')
  * C2-W-088: the content of a leaf block as authored, from the sidecar's source: its inline nodes' byte range, each line
  * break without the container prefix that follows it and the spaces before it. Null where it cannot be cut out.
  */
-export function authoredContent(source: Uint8Array | null, leaf: Node,
-  spell?: (start: number, end: number) => string): string | null | typeof MISSING_POSITION {
+export function authoredContent(source: Uint8Array | null, leaf: Node): string | null | typeof MISSING_POSITION {
   const children = leaf.type === 'line' ? stanzaInlines(leaf) : inlineTitleOf(leaf) ?? childNodes(leaf)
   if (source === null) return null
   const range = authoredRange(leaf, children)
   if (range === null || range === MISSING_POSITION) return range
   const [from, to] = range
   // C2-B-010: a CR directly before an LF of the source is part of the line ending.
-  const decode = spell ?? ((start: number, end: number): string => authoredSlice(source, start, end))
+  const decode = (start: number, end: number): string => authoredSlice(source, start, end)
   const breaks = lineBreaks(children)
   // A line break inside a node that holds no break node, as the alternative text of an image, loses the prefix the
   // break before it shows, or the first one, where its line holds it.
@@ -228,33 +226,52 @@ function lineBreaks(nodes: readonly Node[]): Node[] {
   return breaks
 }
 
-/** C2-W-088: a lazy continuation can become a new block at the writer's content column.
- * Try the original prefixes on those lines alone, keeping every sibling's current spelling. The
- * prefixes stay for the later writes of the group. */
-export function restoreLazyPrefixes(w: Writer): boolean {
+/** C2-W-088: a lazy continuation can become a new block at the writer's content column. Restore the
+ * original prefixes of one more paragraph at a time, up to the first state that reads back. Every
+ * sibling keeps its current spelling, and the prefixes stay for the later writes of the group. */
+export function restoreLazyPrefixes(w: Writer, reads: () => boolean): boolean {
   const kept = new Map<Node, Map<number, string>>()
-  for (const [leaf, content] of w.authoredLeaves) {
-    if (leaf.type !== 'paragraph' || !content.includes('\n')) continue
-    const place = w.starts.get(leaf)
-    if (place === undefined) continue
-    const original = authoredGroupSource(w, [leaf])?.source.split(/\r?\n/u)
-    if (!original) continue
-    const start = Math.floor(place / PLACE_COLUMNS)
-    const lines = content.split('\n')
-    // CC-3453: a newline inside an inline, such as a braced comment, is not a paragraph break.
-    if (lines.length !== lineBreaks(leaf.children).length + 1) continue
-    for (let at = 1; at < lines.length; at++) {
-      const raw = trimEnd(original[at] ?? '')
-      const line = lines[at] ?? ''
-      if (!lessIndented(raw, w.lines[start + at], line)) continue
-      w.lines[start + at] = raw
-      const prefixes = kept.get(leaf) ?? new Map<number, string>()
-      kept.set(leaf, prefixes.set(at, raw.slice(0, raw.length - line.length)))
-    }
+  const lines = w.lines.slice()
+  const written = w.lines
+  w.lines = lines
+  const lazy = [...w.authoredLeaves].flatMap(([leaf, content]) => {
+    if (leaf.type !== 'paragraph') return []
+    const prefixes = lazyLines(w, leaf, content)
+    return prefixes ? [{ leaf, content: content.split('\n'), prefixes }] : []
+  })
+  for (const [index, { leaf, content, prefixes }] of lazy.entries()) {
+    const start = Math.floor((w.starts.get(leaf) ?? 0) / PLACE_COLUMNS)
+    for (const [at, prefix] of prefixes) lines[start + at] = prefix + (content[at] ?? '')
+    kept.set(leaf, prefixes)
+    // C2-W-133: the last trial takes all remaining paragraphs.
+    if (index + 1 < lazy.length && index + 1 >= MAX_LAZY_TRIALS) continue
+    w.lazyPrefixes = kept
+    if (reads()) return true
   }
-  if (kept.size === 0) return false
-  w.lazyPrefixes = kept
-  return true
+  w.lines = written
+  w.lazyPrefixes = undefined
+  return false
+}
+
+const MAX_LAZY_TRIALS = 8
+
+/** The original prefixes of the lazy lines in an authored paragraph, by line. */
+function lazyLines(w: Writer, leaf: ParagraphNode, content: string): Map<number, string> | null {
+  if (!content.includes('\n')) return null
+  const place = w.starts.get(leaf)
+  const breaks = lineBreaks(leaf.children).length
+  const original = place === undefined ? undefined : authoredGroupSource(w, [leaf])?.source.split(/\r?\n/u)
+  if (place === undefined || !original) return null
+  const start = Math.floor(place / PLACE_COLUMNS)
+  const lines = content.split('\n')
+  // CC-3453: a newline inside an inline, such as a braced comment, is not a paragraph break.
+  if (lines.length !== breaks + 1) return null
+  const prefixes = new Map<number, string>()
+  for (const [at, line] of lines.entries()) {
+    const raw = trimEnd(original[at] ?? '')
+    if (at > 0 && lessIndented(raw, w.lines[start + at], line)) prefixes.set(at, raw.slice(0, raw.length - line.length))
+  }
+  return prefixes.size > 0 ? prefixes : null
 }
 
 /** Emit an authored leaf, with the prefixes recovery kept on its lazy lines. */

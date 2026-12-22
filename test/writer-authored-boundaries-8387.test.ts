@@ -95,12 +95,13 @@ it('borrows title positions even when a sibling with a terminal CR has been repl
   expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: '::: warning "\\---->"\nnew\n:::\n', diagnostics: [] })
 })
 
+// carve#8421: C2-W-146 adds no escape to authored text that C2-W-088 restored.
 it.each([
-  '::: warning "\\---->"\na ~~c~~ b\n:::\n',
-  '::: warning "\\----> ~~c~~"\na ~~c~~ b\n:::\n',
-  '| a |\n^ \\----> a ~~c~~ b\n',
-])('places lint escapes in and beside a recovered slot in %j', source => {
-  const expected = source.replaceAll('~~c~~', '\\~\\~c~~')
+  ['::: warning "\\---->"\na ~~c~~ b\n:::\n', '::: warning "\\---->"\na \\~\\~c~~ b\n:::\n'],
+  ['::: warning "\\----> ~~c~~"\na ~~c~~ b\n:::\n', '::: warning "\\----> ~~c~~"\na \\~\\~c~~ b\n:::\n'],
+  ['| a |\n^ \\----> a ~~c~~ b\n', '| a |\n^ \\----> a ~~c~~ b\n'],
+  ['^ \\---->\n', '^ \\---->\n'],
+])('escapes the siblings of a restored slot but not its own text in %j', (source, expected) => {
   expect(format(source)).toBe(expected)
   expect(format(expected)).toBe(expected)
   expect(treesEqual(parse(expected), parse(source))).toBe(true)
@@ -123,7 +124,7 @@ it('finds an unchanged label by its host range after deleting a sibling', () => 
 
 it.each([
   ['\\----> _c\\_\n', '\\----> _c\\_\n'],
-  ['\\----> \\_a _b_\n', '\\----> \\_a \\_b_\n'],
+  ['\\----> \\_a _b_\n', '\\----> \\_a _b_\n'],
   ['| _a _b_ |\n+ more |\n^ \\---->\n', '| \\_a \\_b_ |\n+ more |\n^ \\---->\n'],
   ['|a|\n+ ~~t~~ |\n^ \\---->\n', '| a |\n+ \\~\\~t~~ |\n^ \\---->\n'],
 ])('respects written escapes and wrap boundaries in %j', (source, expected) => {
@@ -133,7 +134,7 @@ it.each([
 
 it.each([
   ['| <i> |\n| abc |\n^ \\---->\n', '| \\<i> |\n| abc  |\n^ \\---->\n'],
-  ['|\\----> ~~t~~|\n|a|\n', '| \\----> \\~\\~t~~ |\n| a              |\n'],
+  ['|\\----> ~~t~~|\n|a|\n', '| \\----> ~~t~~ |\n| a            |\n'],
 ])('aligns table columns with the final lint spelling in %j', (source, expected) => {
   expect(format(source, { alignTables: true })).toBe(expected)
   expect(format(expected, { alignTables: true })).toBe(expected)
@@ -159,19 +160,19 @@ it('charges the recovered positions, verification and lint to the shared documen
   expect(limited.losses.entries.map(entry => entry.code)).toContain('writer-refused')
 })
 
-it('escapes direct text while preserving the original syntax of a nested span', () => {
+it('keeps the direct text and the nested span of a restored paragraph', () => {
   const source = '\\----> <i> [~~c~~]{}\n'
-  const expected = '\\----> \\<i> [~~c~~]{}\n'
+  const expected = source
   expect(format(source)).toBe(expected)
   expect(format(expected)).toBe(expected)
   expect(treesEqual(parse(expected), parse(source))).toBe(true)
 })
 
 it.each([
-  ['\\----> =a=\\>\n', '\\----> \\=a=\\>\n'],
-  ['\\----> =a=\\!\n', '\\----> \\=a=\\!\n'],
-  ['|a|\n^ \\----> ~~c~~\n  b\n', '| a |\n^ \\----> \\~\\~c~~\n  b\n'],
-  ['|a|\n^ \\---->\n  ~~c~~\n', '| a |\n^ \\---->\n  \\~\\~c~~\n'],
+  ['\\----> =a=\\>\n', '\\----> =a=\\>\n'],
+  ['\\----> =a=\\!\n', '\\----> =a=\\!\n'],
+  ['|a|\n^ \\----> ~~c~~\n  b\n', '| a |\n^ \\----> ~~c~~\n  b\n'],
+  ['|a|\n^ \\---->\n  ~~c~~\n', '| a |\n^ \\---->\n  ~~c~~\n'],
   ['|\\---->|\n+ foo |\n^ ~~t~~\n', '| \\----> |\n+ foo |\n^ \\~\\~t~~\n'],
   ['| \\----> |\n+ b |\n^ ~~c~~\n', '| \\----> |\n+ b |\n^ \\~\\~c~~\n'],
 ])('uses the verified line boundaries for lint in %j', (source, expected) => {
@@ -232,11 +233,11 @@ it.each([true, false])('keeps both fragments of a cell when editing its caption 
 
 it.each([
   ['| \\----> |\n+ /a/    |\n| ~~c~~  |\n', '| \\---->  |\n+ /a/     |\n| \\~\\~c~~ |\n'],
-  ['| \\----> |\n+ /a/ ~~c~~ |\n', '| \\---->      |\n+ /a/ \\~\\~c~~ |\n'],
-  ['|\\---->|\n+ ~~t~~ |\n', '| \\---->  |\n+ \\~\\~t~~ |\n'],
-  ['| \\----> ~~t~~ |\n+ foo |\n', '| \\----> \\~\\~t~~ |\n+ foo            |\n'],
-  ['|\\---->|\n+ ~~t~~ |\n+ ~~u~~ |\n', '| \\---->  |\n+ \\~\\~t~~ |\n+ \\~\\~u~~ |\n'],
-])('aligns the final escapes of continued cells in %j', (source, expected) => {
+  ['| \\----> |\n+ /a/ ~~c~~ |\n', '| \\---->    |\n+ /a/ ~~c~~ |\n'],
+  ['|\\---->|\n+ ~~t~~ |\n', '| \\----> |\n+ ~~t~~  |\n'],
+  ['| \\----> ~~t~~ |\n+ foo |\n', '| \\----> ~~t~~ |\n+ foo          |\n'],
+  ['|\\---->|\n+ ~~t~~ |\n+ ~~u~~ |\n', '| \\----> |\n+ ~~t~~  |\n+ ~~u~~  |\n'],
+])('aligns the final spelling of continued cells in %j', (source, expected) => {
   for (const positions of [true, false]) {
     const { tree, layout } = parseWithLayout(source, { positions })
     expect(writeWithDiagnostics(tree, { layout, alignTables: true })).toMatchObject({ source: expected, diagnostics: [] })
@@ -283,8 +284,8 @@ it.each([
 })
 
 it.each([
-  ['|\\---->|\n+ *{.c} |\n', '| \\----> \\*{.c} |\n'],
-  ['| \\---->\\ |\n+ ~~t~~ |\n', '| \\---->\\ |\n+ \\~\\~t~~ |\n'],
+  ['|\\---->|\n+ *{.c} |\n', '| \\----> *{.c} |\n'],
+  ['| \\---->\\ |\n+ ~~t~~ |\n', '| \\---->\\ |\n+ ~~t~~   |\n'],
   ['| \\---->\\ |\n+ abcdefg |\n| ~~xyz~~ |\n', '| \\---->\\   |\n+ abcdefg   |\n| \\~\\~xyz~~ |\n'],
 ])('uses the normalized rows of %j for lint and alignment', (source, expected) => {
   const options = { normalize: true, alignTables: true }
@@ -328,9 +329,9 @@ it.each(['warning', 'note'])('finds the surviving container after removing a %s 
   expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: source.replace(removed, ''), diagnostics: [] })
 })
 
-it('escapes writable link text alongside direct text in a recovered caption', () => {
+it('keeps link text and direct text of a restored caption', () => {
   const source = '|a|\n^ \\----> [~~foo~~](url) ~~x~~\n'
-  const expected = '| a |\n^ \\----> [\\~\\~foo~~](url) \\~\\~x~~\n'
+  const expected = '| a |\n^ \\----> [~~foo~~](url) ~~x~~\n'
   expect(format(source)).toBe(expected)
   expect(format(expected)).toBe(expected)
   expect(treesEqual(parse(expected), parse(source))).toBe(true)
@@ -366,8 +367,8 @@ it.each([
 
 it.each([
   ['| a |\n+ b | \\----> |\n+ c | foo |\n', '| a | |\n+ b | \\----> |\n+ c | foo |\n'],
-  ['\\----> [a <u>][id] <x>\n', '\\----> [a <u>][id] \\<x>\n'],
-  ['|a|\n^ \\----> [~~foo~~\n  bar](url)\n', '| a |\n^ \\----> [\\~\\~foo~~\n  bar](url)\n'],
+  ['\\----> [a <u>][id] <x>\n', '\\----> [a <u>][id] <x>\n'],
+  ['|a|\n^ \\----> [~~foo~~\n  bar](url)\n', '| a |\n^ \\----> [~~foo~~\n  bar](url)\n'],
 ])('preserves authored fragments and reference boundaries in %j', (source, expected) => {
   expect(format(source)).toBe(expected)
   expect(format(expected)).toBe(expected)
@@ -401,7 +402,7 @@ it.each([
 })
 
 it.each([
-  ['::: |\n^ cap \\---->\n:::\n', '::: |\n\\^ cap \\---->\n:::\n'],
+  ['::: |\n^ cap \\---->\n:::\n', '::: |\n^ cap \\---->\n:::\n'],
   ['::: warning "x\r"\nabc\n:::\n', '::: warning "x\r"\nabc\n:::\n'],
 ])('uses the physical spelling of %j in unchecked recovery', (source, expected) => {
   const { tree, layout } = parseWithLayout(source)
@@ -409,7 +410,7 @@ it.each([
 })
 
 it.each([
-  ['| *{.c} \\----> |\n+ x* |\n', '| \\*{.c} \\----> x* |\n'],
+  ['| *{.c} \\----> |\n+ x* |\n', '| *{.c} \\----> |\n+ x* |\n'],
   ['| \\----> | \\! |\n+ a | %% b |\n', '| \\----> | ! |\n+ a | %% b |\n'],
 ])('chooses canonical spelling and wraps after the final lint change in %j', (source, expected) => {
   expect(format(source, { normalize: true })).toBe(expected)
@@ -419,8 +420,8 @@ it.each([
 })
 
 it.each([
-  ['| *{.c} \\----> | _a |\n+ x* | b_ |\n', '| \\*{.c} \\----> x* | \\_a b_ |\n'],
-  ['| *{.c} \\----> ~~a |\n+ b~~ x* |\n', '| \\*{.c} \\----> \\~\\~a b~~ x* |\n'],
+  ['| *{.c} \\----> | _a |\n+ x* | b_ |\n', '| *{.c} \\----> | _a |\n+ x* | b_ |\n'],
+  ['| *{.c} \\----> ~~a |\n+ b~~ x* |\n', '| *{.c} \\----> ~~a |\n+ b~~ x* |\n'],
   ['| \\----> /a | /c |\n+ b/ | d/ |\n', '| \\----> /a | /c |\n+ b/ | d/ |\n'],
   ['|[~~foo~~][id]|\n^ \\---->\n', '| [\\~\\~foo~~][id] |\n^ \\---->\n'],
 ])('rechecks escapes in the selected row layout and preserves the resulting reference text in %j', (input, expected) => {
@@ -431,7 +432,7 @@ it.each([
 })
 
 it.each([
-  ['| \\----> /a ~~ |\n| ^ |\n+ ~~b~~ b/ |\n', '| \\----> /a ~~ |\n| ^ |\n+ \\~\\~b~~ b/ |\n'],
+  ['| \\----> /a ~~ |\n| ^ |\n+ ~~b~~ b/ |\n', '| \\----> /a ~~ |\n| ^ |\n+ ~~b~~ b/ |\n'],
   ['| \\----> /a |\n| ^ |\n+ b/ |\n|  |\n+ x |\n', '| \\----> /a |\n| ^ |\n+ b/ |\n| |\n+ x |\n'],
   ['| \\----> /a [~~y~~]{} |\n| ^ |\n+ b/ |\n', '| \\----> /a [~~y~~]{} |\n| ^ |\n+ b/ |\n'],
   ['| \\----> /a _a |\n| ^ |\n+ b_ b/ |\n', '| \\----> /a _a |\n| ^ |\n+ b_ b/ |\n'],
@@ -467,7 +468,7 @@ it('preserves a new cell next to a split cell on the same recorded continuation'
 })
 
 it.each([
-  ['| *{.c} \\----> | /a |\n+ x* | b/ |\n', '| \\*{.c} \\----> x* | \\/a b/ |\n', true, false],
+  ['| *{.c} \\----> | /a |\n+ x* | b/ |\n', '| *{.c} \\----> | /a |\n+ x* | b/ |\n', true, false],
   ['| \\----> /a | /a |\n| ^ | ^ |\n+ b/ | b/ |\n', '| \\----> /a | /a |\n| ^ | ^ |\n+ b/ | b/ |\n', false, false],
   ['| \\----> |\n+ abcdef\\  |\n| test |\n', '| \\---->   |\n+ abcdef\\  |\n| test     |\n', false, true],
 ] as const)('uses the escapes and break spacing of the final fragment layout in %j', (input, expected, normalize, alignTables) => {
@@ -498,10 +499,10 @@ it('matches a positionless image paragraph by its surviving caption', () => {
   })
 })
 
-it('keeps double-star requests across adjacent text nodes on a recovered line', () => {
+it('keeps the double stars of a restored paragraph across adjacent text nodes', () => {
   const { tree, layout } = parseWithLayout('\\---->\n**bold**\n', { positions: false })
   ofType(tree.children[0], 'paragraph').children.splice(-1, 1, { type: 'text', value: '*' }, { type: 'text', value: '*bold**' })
-  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: '\\---->\n\\*\\*bold**\n', diagnostics: [] })
+  expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: '\\---->\n**bold**\n', diagnostics: [] })
 })
 
 it.each([
@@ -642,9 +643,9 @@ it.each(['foo', '\\---->'])('does not disturb a different table when recovering 
   expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: `::a[${label}]\n\n| a b |\n`, diagnostics: [] })
 })
 
-it.each(['*', '/'])('keeps local escapes in recovered multiline %s pairs', mark => {
+it.each(['*', '/'])('keeps the text of restored multiline %s pairs', mark => {
   const input = `|a|\n^ \\----> ${mark}~~x~~\n  y${mark}\n`
-  const expected = `| a |\n^ \\----> ${mark}\\~\\~x~~\n  y${mark}\n`
+  const expected = `| a |\n^ \\----> ${mark}~~x~~\n  y${mark}\n`
   expect(format(input)).toBe(expected)
   expect(format(expected)).toBe(expected)
   expect(treesEqual(parse(input), parse(expected))).toBe(true)
@@ -716,12 +717,9 @@ it.each([
   expect(treesEqual(parse(result.source), tree)).toBe(true)
 })
 
-it.each(['*', '/'])('keeps a local %s escape before attributes in a multiline caption', marker => {
+it.each(['*', '/'])('keeps a bare %s before attributes in a restored multiline caption', marker => {
   const input = `| a |\n^ \\----> ${marker}{.c}\n  b\n`
-  const expected = input.replace(marker, '\\' + marker)
-  expect(formatWithDiagnostics(input)).toMatchObject({ source: expected, diagnostics: [] })
-  expect(format(expected)).toBe(expected)
-  expect(treesEqual(parse(input), parse(expected))).toBe(true)
+  expect(formatWithDiagnostics(input)).toMatchObject({ source: input, diagnostics: [] })
 })
 
 it('reports proxy-backed attribute loss even for a null-prototype attribute record', () => {

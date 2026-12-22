@@ -20,7 +20,7 @@ import { counterPairs, counterReadsBack, counterReportedKinds, treePairs } from 
 import { groupEnd, onlyUnspelledLost } from './write-group-shape.ts'
 import { addAsked, addEscapes } from './write-layout-sidecar.ts'
 import { addMissingCaretEscapes, askForText, hasTextMark, lintCandidates } from './write-lint.ts'
-import { EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, pairReach, type Asked } from './write-pairs.ts'
+import { EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, pairEscapes, pairReach, type Asked } from './write-pairs.ts'
 import { memoPass, type PassMemo, type PassRun, type Snapshot } from './write-passes.ts'
 import {
   compareWithRepair,
@@ -32,7 +32,7 @@ import {
   verbatimReferences,
 } from './write-plan-group.ts'
 import {
-  applyRecoveredEscapes, groupEqual, protectRecoveredReferences, readsBack, roundSources, writerEqual, writtenPairRequests,
+  dropRestoredRequests, groupEqual, readsBack, recoveredRead, roundSources, writerEqual,
 } from './write-plan-readback.ts'
 import { placeOpenedLineEscapes } from './write-check-stageb.ts'
 import { pruneGroupEscapes } from './write-prune-rounds.ts'
@@ -752,37 +752,34 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
   round: number, limit: number, fits: () => boolean, settled: boolean) {
   if (exhausted(w)) return null
   const { pairs, caret, text, exposed } = checks
-  const request = writtenPairRequests(w, group, first, pairs && !settled)
-  const { asked } = request
-  if (caret) addMissingCaretEscapes(request, group, asked)
+  const asked = pairs && !settled ? pairEscapes(group, w.escapes, w.plainTitles) : new Map<TextNode, number[]>()
+  if (caret) addMissingCaretEscapes(w, group, asked)
   // Most ordinary pairs settle in one round. Batch the remaining requests
   // when they share a closer, even if the spelling has no text warning.
   const schedule = settled || text || checks.continued || (round > 0 && (exposed || (pairs && asked.size > 0)))
-  const batch = schedule ? askForWrittenText(w, group, first, request, limit, fits, settled) : { asked, depth: 1, dependent: null }
+  const batch = schedule ? askForWrittenText(w, group, first, asked, limit, fits, settled) : { asked, depth: 1, dependent: null }
   if (batch === undefined) return undefined
+  dropRestoredRequests(w, group, asked, batch.asked, batch.dependent)
   return asked.size === 0 ? null : batch
 }
 
 function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean,
   asked: Asked, expected: readonly Node[], fits: () => boolean): boolean | undefined {
-  protectRecoveredReferences(w, group, asked)
   addAsked(w, asked)
-  if (!applyRecoveredEscapes(w, group, first, asked)) {
-    resetLines(w)
-    writeBlocks(w, group, '', 0, false)
-  }
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
   if (saved.lines.length === w.lines.length && saved.lines.every((line, i) => line === w.lines[i])) return false
   if (!fits()) return undefined
   return readsBack(w, expected, first)
 }
 
-function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, request: ReturnType<typeof writtenPairRequests>,
-  limit: number, fits: () => boolean, settled: boolean) {
-  const { recovered, escapes, asked } = request
+function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked, limit: number,
+  fits: () => boolean, settled: boolean) {
+  const recovered = recoveredRead(w, first)
   const source = recovered?.source ?? `${first ? '' : '\n'}${w.lines.join('\n')}\n`
   const parsed = recovered?.tree ?? w.parsed
   const reuse = parsed !== null && (recovered !== null || roundSources.get(parsed) === source)
   if (!reuse && !fits()) return undefined
   const tree = reuse ? parsed : parseChunk(w, source)
-  return askForText(w, source, tree, group, asked, { limit, settled, escapes, trace: recovered?.trace })
+  return askForText(w, source, tree, group, asked, { limit, settled, trace: recovered?.trace })
 }

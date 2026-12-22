@@ -140,8 +140,6 @@ export interface PlanWriter {
   originalSlotContent?: (leaf: Node) => string | null
   /** Spelling of each leaf in the current repair attempt, to skip redundant authored rewrites. */
   trialSpellings: Map<Node, string> | null
-  /** Whether lint regenerates a recovered group from the writer's own escapes, as no source text was borrowed for it. */
-  ordinaryLint?: boolean
   /** Prototype: the frontmatter that stands first in the document and may use the bare opener (C2-B-161). */
   leadingFrontmatter: Node | null
 }

@@ -19,8 +19,8 @@ it('reports losses only for attributes of emitted atoms', () => {
   expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source, diagnostics: [] })
 })
 
-it.each(['~', '!', '<i>'])('skips expanded %j while locating later escapes', text => {
-  const input = '::: warning\n{{ a.crv }}\n\n\\----> ~~x~~\n:::\n'
+it.each(['~', '!', '<i>'])('skips expanded %j while locating the escapes of a later sibling', text => {
+  const input = '::: warning\n{{ a.crv }}\n\n\\---->\n\n~~x~~\n:::\n'
   const { tree, layout } = parseWithLayout(input, { includes: () => ({ id: 'a.crv', text }) })
   const source = input.replace('~~x~~', '\\~\\~x~~')
   expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source, diagnostics: [] })

@@ -3,7 +3,7 @@ import { escaped, pairedMarks, type ScheduledMark } from './pair-marks.ts'
 import type { LayoutTrace } from './ast-inline.ts'
 import { sourceLines } from './lint-source.ts'
 import {
-  childNodes, CHILDREN_ONLY, forEachSlot, isBreak, NO_SLOTS, slotShape, SOURCE_ORDER, writtenCaption, type DocumentNode, type Node,
+  childNodes, CHILDREN_ONLY, forEachSlot, NO_SLOTS, slotShape, SOURCE_ORDER, writtenCaption, type DocumentNode, type Node,
   type TextNode,
 } from './ast.ts'
 import { BarePairRounds } from './write-bare-pair-rounds.ts'
@@ -244,8 +244,6 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, o
   }
 }
 
-export const RECOVERED_MARKS = /[<>!*/_~={:|^}]/g
-
 interface CellFragment {
   start: number
   end: number
@@ -314,77 +312,6 @@ class JoinedMarks {
   }
 }
 
-/** Mark positions in the spelling of restored content, matched to supplied text leaves in slot order. */
-export function* recoveredMarks(group: readonly Node[], tree: DocumentNode, source: string,
-  chars: Uint32Array, trace: LayoutTrace | null, titles?: Writer['plainTitles']): Generator<[TextNode, number, number]> {
-  const joined = trace ? new JoinedMarks(source, trace, RECOVERED_MARKS).positions : undefined
-  const extensions = new ExtensionSources()
-  extensions.visit(group, tree.children)
-  const marks = RECOVERED_MARKS
-  const supplied = textMarks(group, extensions.opaque, titles, marks)
-  for (const at of writtenMarks(tree, source, chars, extensions.opaque, marks, joined)) {
-    const next = supplied.next()
-    if (next.done) return
-    if (at < 0) continue
-    const [node, offset] = next.value
-    if (node.value[offset] !== source[at]) return
-    yield [node, offset, at]
-  }
-}
-
-/** A recovered multiline slot still owns delimiter decisions across physical lines
- * (CC-2323). Only unescaped marks in written text can compete across a soft break. */
-export class RecoveredBoundaries {
-  private readonly crossLine = new Set<number>()
-  private readonly isolated = new Set<TextNode>()
-  private readonly source: string
-
-  constructor(group: readonly Node[], tree: DocumentNode, source: string,
-    positions: ReturnType<typeof sourceLines>, trace: LayoutTrace | null) {
-    this.source = source
-    const stars = new Map<number, number>()
-    const slashes = new Map<number, number>()
-    for (const [, , at] of recoveredMarks(group, tree, source, positions.chars, trace)) {
-      const mark = source[at]
-      if ((mark === '*' || mark === '/') && !escaped(source, at)) {
-        const last = mark === '*' ? stars : slashes
-        last.set(positions.offsetLines[at]!, at)
-      }
-    }
-    const visit = (node: Node): void => {
-      if (node.type === 'soft_break' && node.pos) {
-        this.note(stars, node.pos.startLine, node.pos.endLine)
-        this.note(slashes, node.pos.startLine, node.pos.endLine)
-      } else forEachSlot(node, children => children.forEach(visit))
-    }
-    visit(tree)
-    if (source.includes('|')) for (const node of group) this.visitQuoted(node, false)
-  }
-
-  private note(last: ReadonlyMap<number, number>, start: number, end: number): void {
-    const at = last.get(start)
-    if (at !== undefined && last.has(end)) this.crossLine.add(at)
-  }
-
-  /** The pinned quote fallback keeps an isolated pipe immediately before the closer (#6698). */
-  private visitQuoted(node: Node, quoted: boolean): void {
-    if (quoted && (node.type === 'strong' || node.type === 'emphasis')) {
-      const end = node.children.at(-1)
-      if (end?.type === 'text' && end.value === '|' && isBreak(node.children.at(-2))) this.isolated.add(end)
-    }
-    const inside = node.type === 'block_quote' || (quoted && node.type !== 'caption')
-    forEachSlot(node, children => { for (const child of children) this.visitQuoted(child, inside) })
-  }
-
-  protects(node: TextNode, at: number): boolean {
-    const mark = this.source[at]
-    if (mark === '|') return this.isolated.has(node)
-    return this.crossLine.has(at) && this.source[at + 1] !== '{' && this.source[at - 1] !== mark
-  }
-}
-
-// Independent bare pairs can consume the same closer in successive rounds.
-// Tilde pairs can cross adjacent leaves. Their width belongs to the written run.
 function scheduledPairs(asked: Asked, source: string): Set<ScheduledMark> | null {
   const pairs = new Set<ScheduledMark>()
   if (source.includes('=<')) pairs.add('=')
@@ -634,19 +561,17 @@ interface TextLint {
   limit: number
   /** Whether the group lost something, so the marks match the tree its source reads back to. */
   settled: boolean
-  /** The escapes of the written source, which a recovered spelling holds apart from the writer. */
-  escapes: Writer['escapes']
   trace?: LayoutTrace | null | undefined
 }
 
 /** Only starts inside a positioned text leaf can request an escape (C2-W-090, C2-W-107). */
 export function askForText(w: Writer, source: string, tree: DocumentNode, group: readonly Node[], asked: Asked,
-  { limit, settled, escapes, trace }: TextLint) {
+  { limit, settled, trace }: TextLint) {
   const { chars, lines } = sourceLines(source)
   const extensions = new ExtensionSources()
   extensions.scan(source, group, tree)
   let written = [...writtenMarks(tree, source, chars, extensions.opaque)]
-  const requests = fragmentRequests(w, group, written, extensions.opaque, asked, { limit, settled, escapes })
+  const requests = fragmentRequests(w, group, written, extensions.opaque, asked, { limit, settled })
   // Pair matching uses fragment boundaries above. Text rules need physical offsets on each restored line.
   if (trace) {
     const joined = new JoinedMarks(source, trace, REPORTABLE_MARKS)
@@ -669,18 +594,18 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
 }
 
 function fragmentRequests(w: Writer, group: readonly Node[], written: readonly number[], opaque: ExtensionSources['opaque'],
-  asked: Asked, { limit, settled, escapes }: TextLint): TextRequests {
+  asked: Asked, { limit, settled }: TextLint): TextRequests {
   const requests = new TextRequests(asked)
   const fragments = settled && written.includes(FRAGMENT)
   if (!fragments && !w.wrapPoints?.size && !(asked.size > 0 && written.includes(PROTECTED))) return requests
   const unpositioned = matchUnpositioned(asked, written, textMarks(group, opaque, w.plainTitles))
   if (fragments) {
-    const extra = pairEscapes(group, escapes, w.plainTitles)
+    const extra = pairEscapes(group, w.escapes, w.plainTitles)
     matchUnpositioned(extra, written, textMarks(group, opaque, w.plainTitles))
     for (const [node, offsets] of extra) {
       if (unpositioned.has(node)) asked.set(node, [...(asked.get(node) ?? []), ...offsets])
     }
   }
-  requests.wrappedPairs({ escapes, wrapPoints: w.wrapPoints }, group, limit, unpositioned)
+  requests.wrappedPairs(w, group, limit, unpositioned)
   return requests
 }
