@@ -44,7 +44,7 @@ function tailBehind(es: readonly Node[], from: number): string {
   if (tail === '' || tail !== text) return tail
   let at = from + 1
   for (; isDash(es[at]); at++) tail += signSource(es[at])
-  return tail + (SMART_RUN_TAIL.exec(textBehind(es, at))?.[0] ?? '')
+  return tail + (SMART_RUN_TAIL.exec(signSource(es[at]) || textBehind(es, at))?.[0] ?? '')
 }
 
 function tailJoins(c: Check, signs: readonly string[], tail: string): boolean {

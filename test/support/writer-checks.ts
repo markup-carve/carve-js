@@ -1035,7 +1035,7 @@ function listFrame(line: string): { quote: string, contentColumn: number } | nul
  */
 /** C2-W-146, ruled in carve#8355: a text pipe at the start of a line takes a backslash in authored text too. */
 function escapedPipe(line: string): string {
-  const prefix = /^[ >]*(?:(?:[-*]|[A-Za-z0-9]*[.)]|\[\^[^\]]+\]:|\[[^\]]\]|[=#]{1,6}|::?) [ >]*)*/.exec(line)?.[0] ?? ''
+  const prefix = /^[ >]*(?:(?:(?:[-*]|[A-Za-z0-9]*[.)])(?:\{[^{}]*\})?|\[\^[^\]]+\]:|\[[^\]]\]|[=#]{1,6}|::?) [ >]*)*/.exec(line)?.[0] ?? ''
   const rest = line.slice(prefix.length)
   const closed = /\|(?:[ \t]*\{[^{}]*\})?[ \t]*$/.test(rest.replace(/\\./g, '..'))
   return rest.startsWith('|') && !closed ? prefix + '\\' + rest : line
@@ -1050,12 +1050,20 @@ function holdsAuthored(authored: ReadonlySet<string>, block: string): boolean {
   })
 }
 
-/** Records the fallback where its escaped pipe makes the authored text equal to the form of the procedure. */
-function noteAuthoredPipe(taken: { authored: boolean } | undefined, written: string, original: string | undefined): void {
+/** Records the blocks the fallback settled where the escaped pipe makes them equal to the form of the procedure. */
+function noteAuthoredPipe(taken: { authored: boolean, pipes: string[] } | undefined, written: string, original: string | undefined): void {
   if (taken === undefined || original === undefined) return
   const authored = authoredBlocks(original)
-  taken.authored = written.split('\n\n').map((block) => block.replace(/\n+$/, ''))
-    .some((block) => !authored.has(block) && holdsAuthored(authored, block) && !candidateReadsBack(block, parse(block)))
+  taken.pipes = written.split('\n\n').map((block) => block.replace(/\n+$/, ''))
+    .filter((block) => !authored.has(block) && holdsAuthored(authored, block) && !candidateReadsBack(block, parse(block)))
+}
+
+/** Whether the authored block that holds the loss is one of `blocks`. */
+function lossInBlocks(loss: Diagnostic, src: string, blocks: readonly string[]): boolean {
+  if (blocks.length === 0 || loss.range === undefined) return false
+  const at = loss.range.startOffset
+  const authored = authoredBlocks((src.slice(0, at).split('\n\n').at(-1) ?? '') + (src.slice(at).split('\n\n')[0] ?? ''))
+  return blocks.some((block) => holdsAuthored(authored, block))
 }
 
 function authoredFallback(written: string, form: string, tree: DocumentNode, original: string): boolean {
@@ -1073,7 +1081,7 @@ function authoredFallback(written: string, form: string, tree: DocumentNode, ori
  */
 function checkWritten(
   tree: DocumentNode, written: string, losses: readonly Diagnostic[], path: string, undecided: string[], original?: string,
-  taken?: { authored: boolean },
+  taken?: { authored: boolean, pipes: string[] },
 ): string | null {
   if (losses.length > 0) {
     const reported = losses.map((entry) => `${entry.code} at ${show(entry.path ?? '')}`).join(', ')
@@ -1143,12 +1151,12 @@ export function checkWriter(src: string, undecided: string[] = []): string | nul
   const losses = formatted.diagnostics.filter((entry) => entry.channel === 'render-loss')
   const recordedRefusal = isRefusal(tree, losses)
   const plainRefusal = isRefusal(tree, plain.diagnostics)
-  const taken = { authored: false }
+  const taken = { authored: false, pipes: [] as string[] }
   const recorded = recordedRefusal ? null : checkWritten(tree, formatted.source, losses, 'with the record', undecided, src, taken)
   if (recorded !== null) return recorded
   // C2-W-088, C2-W-117: without the sidecar there is no authored-block fallback, so the plain write reports the loss.
-  const unspellable = taken.authored && plain.diagnostics.length > 0 &&
-    plain.diagnostics.every((entry) => entry.channel === 'render-loss')
+  const unspellable = plain.diagnostics.length > 0 && plain.diagnostics.every((entry) =>
+    entry.channel === 'render-loss' && (taken.authored || lossInBlocks(entry, src, taken.pipes)))
   if (unspellable) return null
   const failure = plainRefusal ? null : checkWritten(tree, plain.source, plain.diagnostics, 'without the record', undecided)
   if (failure !== null) return failure
