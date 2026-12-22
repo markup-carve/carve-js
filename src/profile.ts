@@ -1,13 +1,13 @@
 // The profiles of C2-H-129 and C2-H-163: a node outside the profile is written in its degraded form
 // (C2-H-165). The profile is a render option and changes no tree (C2-H-121): the render applies it to the
 // resolved tree, writes it, and puts every list back, so resolution has seen the whole tree.
-import { profileOrigin, renderDestination, unresolvedFallback } from './resolve-extension.ts'
+import { renderDestination, unresolvedFallback } from './resolve-extension.ts'
 import { pushReversed } from './arrays.ts'
 import {
   type Block, type BlockQuoteNode, type CaptionNode, captionOf, DEFINITION_TYPES, type DocumentNode, type ExtensionDeclaration,
   forEachSlot, type HeadingNode, type Inline,
-  isBlockParent, isInlineParent, type ListItemNode, type Node, type NodeHandlers, type NodeOfType, type ParagraphNode, type TableCellNode,
-  type TableNode, type TableRowNode, titleOf, type XrefNode,
+  isBlockParent, isInlineParent, type ListItemNode, type Node, type NodeHandlers, type NodeOfType, type ParagraphNode, SOURCE_ORDER,
+  type TableCellNode, type TableNode, type TableRowNode, titleOf, type XrefNode,
 } from './ast.ts'
 import { isIndexEntry, plainText, sourcePlainText, taskText } from './ast-text.ts'
 import { NODE_TABLE } from './ast-validate.ts'
@@ -18,17 +18,19 @@ import { type Settings } from './options.ts'
 import { type ProfileRule, PROFILES } from './render-tables.ts'
 import { type Resolution } from './resolve.ts'
 import { writtenNotes } from './note-references.ts'
+import { ProfileLosses } from './profile-losses.ts'
 import { append } from './append.ts'
 
 interface Filter {
-  pairing?: ProfilePairing | undefined
   pending: (() => void)[]
   declarations: readonly ExtensionDeclaration[]
   name: string
   rule: ProfileRule
-  findings: Findings
-  /** Each list the filter changed, with what it held before. */
-  undo: [Node[], Node[]][]
+  losses: ProfileLosses
+  /** The lists whose nodes the document writes at its top level, where a directive can place the notes (C2-H-093). */
+  topLists: Set<readonly Node[]>
+  /** Each list the filter changed, with what it held before, in the order of the changes. */
+  undo: Map<Node[], Node[]>
   /** The footnote references and inline footnotes inside degraded nodes: they write no reference. */
   gone: Set<Node>
   /** C2-H-177: the `#id` targets of the degraded headings, which write no id. */
@@ -39,10 +41,22 @@ interface Filter {
   rootList?: DocumentNode['children']
   /** Leaves inline lists alone: only blocks are degraded. */
   blocksOnly?: boolean
+  /** The output writes the text of an inline note at its mark, not where the notes stand. */
+  inlineNotesInPlace: boolean
+}
+
+export interface ProfileOptions {
+  captureRootOwners?: boolean
+  blocksOnly?: boolean
+  inlineNotesInPlace?: boolean
+  /** Makes the charge of derived text, which reports to the losses it is given. */
+  charge?: (losses: Findings) => XrefCharge
 }
 
 /** What a profile did to a tree for one render. */
 export interface ProfileRun {
+  /** C2-H-205: what the profile degraded, to be merged into the losses of the render. */
+  readonly losses: ProfileLosses
   /** Accessible names read from task items before their descendants degrade. */
   readonly taskLabels: ReadonlyMap<ListItemNode, string>
   /** The footnote references and inline footnotes that the degraded forms took out. */
@@ -324,30 +338,10 @@ function degradationMessage(filter: Filter, node: Node, block: boolean): string 
     'move it to a shallower level or use a profile that permits the depth.'
 }
 
-// C2-H-165: pair occurrences only between opposite sides of one claim.
-// Each visit to a repeated object on the same side still owns a separate loss.
-class ProfilePairing {
-  private readonly counts = new Map<Node, number>()
-  fallback = false
-
-  private readonly outer: ProfilePairing | undefined
-
-  constructor(outer?: ProfilePairing) { this.outer = outer }
-
-  paired(node: Node): boolean {
-    const origin = profileOrigin(node)
-    const previous = this.counts.get(origin) ?? 0
-    const delta = this.fallback ? -1 : 1
-    this.counts.set(origin, previous + delta)
-    // Only the first half of a match contributes an occurrence to its parent.
-    return previous * delta < 0 || this.outer?.paired(node) === true
-  }
-}
-
 function reportDegraded(filter: Filter, node: Node, block: boolean): void {
-  if (filter.pairing?.paired(node)) return
   const message = degradationMessage(filter, node, block)
-  addFinding(filter.findings, node, { code: 'profile-construct-degraded', severity: 'warning', channel: 'render-loss', message })
+  addFinding(filter.losses.found, node, { code: 'profile-construct-degraded', severity: 'warning', channel: 'render-loss', message })
+  filter.losses.settle()
 }
 
 /**
@@ -356,7 +350,7 @@ function reportDegraded(filter: Filter, node: Node, block: boolean): void {
  */
 function filterUnwritten(filter: Filter, node: Node, block: boolean, depth: number): void {
   const outside = isOutside(filter, node, block, depth)
-  if (node.type === 'footnote' && !outside) filterNode(filter, node, depth + containerLevel(node))
+  if (node.type === 'footnote' && !outside) filterNote(filter, node, depth + containerLevel(node))
   // C2-H-163, C2-H-165: a definition, comment or frontmatter outside the profile is still reported; C2-H-178 exempts `abbreviation_def`.
   if (outside && node.type !== 'abbreviation_def') reportDegraded(filter, node, block)
 }
@@ -368,20 +362,24 @@ function filterUnwritten(filter: Filter, node: Node, block: boolean, depth: numb
 function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, depth: number, degrade: (node: N) => N[]): void {
   if (!block && filter.blocksOnly === true) return
   const kept: N[] = []
+  // Two slots can share a list. The second visit reads what it held and changes nothing.
+  const seen = filter.undo.get(list) as N[] | undefined
+  const nodes = seen ?? list
   let changed = false
   let next = 0
   const advance = (): void => {
-    if (next === list.length) {
-      if (changed) {
-        filter.undo.push([list, [...list]])
+    if (next === nodes.length) {
+      if (changed && seen === undefined) {
+        filter.undo.set(list, [...list])
         list.length = 0
         for (const node of kept) list.push(node)
       }
       return
     }
     const index = next++
-    const node = list[index]!
+    const node = nodes[index]!
     filter.pending.push(advance)
+    filter.losses.meet(node)
     if (UNWRITTEN.includes(node.type)) filterUnwritten(filter, node, block, depth)
     else if (isOutside(filter, node, block, depth)) {
       // C2-H-165: one report for the degraded node, which stays in the tree; the nodes inside it are not reported again.
@@ -394,7 +392,10 @@ function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, d
       return
     } else if (filter.writesAsText(node)) {
       keepTextLink(filter, node)
+    } else if (node.type === 'inline_footnote' && !filter.inlineNotesInPlace) {
+      filterNote(filter, node, depth + containerLevel(node))
     } else {
+      notePlacement(filter, list, node)
       filterNode(filter, node, depth + containerLevel(node))
     }
     kept.push(node)
@@ -408,6 +409,20 @@ function keepTextLink(filter: Filter, node: Node): void {
   noteGone(filter, node)
   // C2-H-201: its cross-reference labels draw on the budget here, in output order, and the render reuses the result.
   if (chargeXref !== undefined && isInlineParent(node)) inlinesText(node.children)
+  filter.losses.settle()
+}
+
+/** C2-H-205: the body of a note is reported where the notes stand. */
+function filterNote(filter: Filter, node: Node, depth: number): void {
+  filter.pending.push(filter.losses.enterNote(node))
+  filterNode(filter, node, depth)
+}
+
+/** C2-H-093: the first directive at the top level places the notes, behind its own content. */
+function notePlacement(filter: Filter, list: readonly Node[], node: Node): void {
+  if ((node.type !== 'include' && node.type !== 'directive') || !filter.topLists.has(list)) return
+  if (node.type === 'include' && node.children !== undefined) filter.topLists.add(node.children)
+  if (node.type === 'directive' && node.kind === 'footnotes') filter.pending.push(() => { filter.losses.placeNotes() })
 }
 
 function rememberRoot(filter: Filter, list: Node[], index: number, count: number): void {
@@ -450,7 +465,6 @@ function isBlockSlot(node: Node, step: string, nodes: readonly Node[]): boolean 
 
 function filterNode(filter: Filter, node: Node, depth: number): void {
   const slots: (() => void)[] = []
-  const pairing = node.type === 'block_extension' || node.type === 'inline_extension' ? new ProfilePairing(filter.pairing) : undefined
   forEachSlot(node, (nodes, step, single) => {
     slots.push(() => {
       // C2-H-201: metadata is never written, so its cross-references draw nothing on the budget.
@@ -459,16 +473,16 @@ function filterNode(filter: Filter, node: Node, depth: number): void {
         filter.pending.push(() => { chargeXref = outer })
         chargeXref = undefined
       }
-      if (pairing) {
-        const previous = filter.pairing
-        filter.pending.push(() => { filter.pairing = previous })
-        pairing.fallback = step === 'fallback'
-        filter.pairing = pairing
-      }
+      if (isQualifiedExtension(node)) filter.pending.push(filter.losses.enterSlot(node, step))
+      else if (step === 'caption') filter.pending.push(filter.losses.enterCaption(node))
       filterSlot(filter, node, depth, nodes as Node[], step, single)
     })
-  }, undefined, filter.declarations)
+  }, 'title' in node ? SOURCE_ORDER : undefined, filter.declarations)
   pushReversed(filter.pending, slots)
+}
+
+function isQualifiedExtension(node: Node): node is NodeOfType['block_extension' | 'inline_extension'] {
+  return node.type === 'block_extension' || (node.type === 'inline_extension' && node.name.includes('.'))
 }
 
 function filterSlot(filter: Filter, node: Node, depth: number, list: Node[], step: string, single: boolean): void {
@@ -485,27 +499,28 @@ function filterSlot(filter: Filter, node: Node, depth: number, list: Node[], ste
 
 /**
  * C2-H-129: replaces every node of `document` that is outside the profile by its degraded form,
- * in place, and reports each one. The children of the document stand at depth 0, as in 0.1. The
+ * in place, and records a loss for each one. The children of the document stand at depth 0, as in 0.1. The
  * render calls `restore` when it has written the tree (C2-H-121).
  */
 export function applyProfile(
-  document: DocumentNode, name: string, rule: ProfileRule, findings: Findings, texts: ReadonlyMap<Node, string>,
-  policy: Pick<Settings, 'allowed' | 'denied' | 'smartTypography'>, captureRootOwners = false, blocksOnly = false,
-  charge?: XrefCharge,
+  document: DocumentNode, name: string, rule: ProfileRule, texts: ReadonlyMap<Node, string>,
+  policy: Pick<Settings, 'allowed' | 'denied' | 'smartTypography'>,
+  { captureRootOwners = false, blocksOnly = false, inlineNotesInPlace = false, charge }: ProfileOptions = {},
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
   walkPlaces(document, ({ node }) => {
     if (node.type === 'list_item' && node.task !== undefined) taskLabels.set(node, taskText(node.children, document.extensions ?? []))
   })
   const filter: Filter = {
-    pending: [], name, rule, findings, declarations: document.extensions ?? [], undo: [], gone: new Set(), goneTargets: new Set(),
-    writesAsText: (node) => name === 'comment' && isDeniedLink(node, policy), blocksOnly,
+    pending: [], name, rule, losses: new ProfileLosses(), topLists: new Set([document.children]),
+    declarations: document.extensions ?? [], undo: new Map(), gone: new Set(), goneTargets: new Set(),
+    writesAsText: (node) => name === 'comment' && isDeniedLink(node, policy), blocksOnly, inlineNotesInPlace,
     ...(captureRootOwners ? { rootOwners: [], rootList: document.children } : {}),
   }
   const outerTypography = smartTypography
   xrefTexts = texts
   smartTypography = policy.smartTypography
-  chargeXref = charge
+  chargeXref = charge?.(filter.losses.found)
   try {
     filterNode(filter, document, 0)
     for (let task = filter.pending.pop(); task !== undefined; task = filter.pending.pop()) task()
@@ -515,6 +530,7 @@ export function applyProfile(
     chargeXref = undefined
   }
   return {
+    losses: filter.losses,
     taskLabels,
     gone: filter.gone,
     goneTargets: filter.goneTargets,
@@ -546,5 +562,5 @@ export function profiledBlocks(document: DocumentNode, resolution: Resolution, s
   Pick<ProfileRun, 'restore' | 'taskLabels'> {
   const rule = PROFILES.get(settings.profile)
   if (rule === undefined || settings.profile === 'full') return { restore: () => undefined, taskLabels: new Map() }
-  return applyProfile(document, settings.profile, rule, { entries: [], nodes: [] }, resolution.xrefText, settings, false, true)
+  return applyProfile(document, settings.profile, rule, resolution.xrefText, settings, { blocksOnly: true })
 }

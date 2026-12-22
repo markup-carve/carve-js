@@ -14,6 +14,7 @@ import { inlineHtml } from './html-inline.ts'
 import {
   BodyReplay, DeferredOutput, DirectiveBody, type DirectiveContent, type NotePlacement, type PendingPart, SegmentLosses,
 } from './html-placement.ts'
+import { RenderedExtensions, type Written } from './profile-losses.ts'
 import { liveNotes, NoteWriter, releaseLabel, writeNotes } from './html-notes.ts'
 import { ReferenceLog } from './note-references.ts'
 import { type Settings } from './options.ts'
@@ -385,6 +386,7 @@ export interface RenderedDocument {
   noteSection: Render['noteSection']
   html: string
   losses: Findings
+  written: Written
 }
 
 /**
@@ -408,10 +410,13 @@ export function renderDocument(
     usedIds: Object.keys(settings.renderers).length === 0 
       ? { ids: new Set(), prefixes: new Set(), generated: new Set(), log: [] } : authoredIds(document),
     noteRefs: new ReferenceLog(),
-    renderInlineExtension: (node) => resumeContent(r, callRenderer(r, node)), failedExtension: null, blockWriter: contentBlocks,
+    renderInlineExtension: (node) => resumeContent(r, callRenderer(r, node)), failedExtension: null,
+    extensions: new RenderedExtensions(), blockWriter: contentBlocks,
   }
   if (settings.roundtrip) reportExpanded(r, document)
   writeDocument(r, document, fragments, rootOwners)
   finishPlacement(r, fragments)
-  return { html: r.out.slice(1), losses: r.losses, noteSection: r.noteSection }
+  const notes = liveNotes(r).flatMap(({ definition, inline }) => definition ?? inline ?? [])
+  return { html: r.out.slice(1), losses: r.losses, noteSection: r.noteSection,
+    written: { notes, list: (view) => r.extensions.writes(view) } }
 }

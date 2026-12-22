@@ -1,8 +1,9 @@
+import { setStandIn, standIn } from '../../src/diagnostics.ts'
 import { blockIndent, relativeBlocks } from '../../src/extensions/block-indent.ts'
 import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
 import { detailsExtension } from '../../src/extensions/standard/details.ts'
 import { element, type ElementOutput, type OutputAttribute, type OutputNode, text } from '../../src/extensions/output.ts'
-import type { BlockExtensionNode, ExtensionRenderer, ExtensionRenderHost, Node } from '../../src/index.ts'
+import type { BlockExtensionNode, ExtensionRenderer, ExtensionRenderHost, Node, TextNode } from '../../src/index.ts'
 import { authorAttrs, withClass } from '../common/attrs.ts'
 
 /**
@@ -22,15 +23,23 @@ function isBlank(node: Node | undefined): boolean {
   return node?.type === 'soft_break' || (node?.type === 'text' && node.value.trim() === '')
 }
 
+/** A copy stands for its text in the losses of a profile (C2-X-036). */
+function withValue(node: TextNode, value: string): TextNode {
+  if (value === node.value) return node
+  const copy = { ...node, value }
+  setStandIn(copy, standIn(node))
+  return copy
+}
+
 /** The title without the whitespace at its two ends, as the summary writes it. */
 export function trimmedTitle(nodes: readonly Node[]): Node[] {
   const title = [...nodes]
   while (isBlank(title[0])) title.shift()
   while (isBlank(title.at(-1))) title.pop()
   const first = title[0]
-  if (first?.type === 'text') title[0] = { ...first, value: first.value.trimStart() }
+  if (first?.type === 'text') title[0] = withValue(first, first.value.trimStart())
   const last = title.at(-1)
-  if (last?.type === 'text') title[title.length - 1] = { ...last, value: last.value.trimEnd() }
+  if (last?.type === 'text') title[title.length - 1] = withValue(last, last.value.trimEnd())
   return title
 }
 

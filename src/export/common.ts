@@ -19,6 +19,8 @@ import {
   type UrlPolicy, unreadOption,
 } from '../options.ts'
 import { admitsType, applyProfile, inlinesText, liveResolution } from '../profile.ts'
+import type { ExtensionView } from '../profile-losses.ts'
+import { listTableAsTable } from './list-table.ts'
 import { COUNT_DEFAULTS } from '../option-tables.ts'
 import { PROFILES } from '../render-tables.ts'
 import { utf8Length } from '../positions.ts'
@@ -108,7 +110,8 @@ export interface Exporter {
   derivedReported: boolean
   depth: number
   linkDepth: number
-  restoreProfile: (() => void) | undefined
+  /** C2-H-205: adds the losses of the profile and puts the tree back. */
+  finishProfile: (() => void) | undefined
   /** The footnote definitions whose every reference the profile removed; they are not written. */
   hiddenNotes: ReadonlySet<Node>
 }
@@ -200,7 +203,7 @@ export function startExport(
     ...linkSettings(options),
     losses, derivedBudget, derivedLeft: snippetBudget?.left ?? derivedBudget,
     derivedReported: snippetBudget?.reported ?? false, depth: 0, linkDepth: 0,
-    restoreProfile: undefined, hiddenNotes: new Set(),
+    finishProfile: undefined, hiddenNotes: new Set(),
   }
 }
 
@@ -239,22 +242,35 @@ function linkSettings(options: (ExportOptions & MarkdownSocialOptions) | undefin
   return { social: options?.social ?? null, linksAllowed }
 }
 
+/** C2-X-036: an export writes the fallback of an extension, its content where that is empty, and Markdown the rows of a list table. */
+function writesExtensionList({ target }: Exporter, { extension, step }: ExtensionView): boolean {
+  const fallback = step === 'fallback'
+  if (target === 'markdown' && extension.type === 'block_extension' && listTableAsTable(extension) !== undefined) return !fallback
+  const empty = extension.type === 'block_extension' ? extension.fallback.length === 0 : extension.fallback === undefined
+  return fallback !== empty
+}
+
 /** Applies a profile after target-specific tree changes, such as the Markdown heading shift. */
 export function applyExportProfile(x: Exporter, options: ExportOptions | undefined): void {
   const profile = options?.profile
   if (profile === undefined || profile === 'full') return
   const settings = readOptions({ profile, urlPolicy: options?.urlPolicy, smartTypography: options?.smartTypography }, 'render')
-  const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.losses, x.resolution.xrefText, settings)
+  const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.resolution.xrefText, settings, { inlineNotesInPlace: true })
   const before = x.resolution.notes
   x.resolution = liveResolution(x.resolution, run.gone, run.goneTargets)
-  x.restoreProfile = run.restore
+  const from = x.losses.entries.length
+  x.finishProfile = () => {
+    const written = { notes: footnoteDefinitions(x), list: (view: ExtensionView) => writesExtensionList(x, view) }
+    x.losses = run.losses.merge(x.losses, from, written)
+    run.restore()
+  }
   const written = new Set(x.resolution.notes.map((note) => note.definition))
   x.hiddenNotes = new Set(before.flatMap((note) => (note.definition === null || written.has(note.definition) ? [] : [note.definition])))
 }
 
 /** The result of a run: the losses take their positions from the copy, which keeps the positions of the input. */
 export function finishExport(x: Exporter, output: string, options: ExportOptions | undefined): ExportResult {
-  x.restoreProfile?.()
+  x.finishProfile?.()
   const found = locateFindings(x.document, x.losses)
   // C2-H-205: the cap keeps the first losses and changes no output; strictLosses counts the suppressed ones too.
   const maxLosses = options?.maxLosses ?? MAX_LOSSES_DEFAULT

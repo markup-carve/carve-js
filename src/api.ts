@@ -261,18 +261,20 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
   const derived = startDerivedBudget(document)
   const decided = new Map<Node, boolean>()
   derived.decided = decided
-  const charge = (node: Node, text: string): boolean => {
-    const fits = chargeDerived(derived, losses, node, utf8Length(escapeText(text)), document, resolved.source)
+  const charge = (found: Findings) => (node: Node, text: string): boolean => {
+    const fits = chargeDerived(derived, found, node, utf8Length(escapeText(text)), document, resolved.source)
     decided.set(node, fits)
     return fits
   }
-  const run = applyProfile(document, settings.profile, rule, losses, xrefTexts, settings, fragments !== undefined, false, charge)
+  const run = applyProfile(document, settings.profile, rule, xrefTexts, settings, { captureRootOwners: fragments !== undefined, charge })
   try {
     const resolution = liveResolution(resolved.resolution, run.gone, run.goneTargets)
     const labels = resolved.taskLabels
     const taskLabels = labels === undefined || labels.size === 0 ? run.taskLabels : new Map([...run.taskLabels, ...labels])
-    return renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, taskLabels, fragments,
+    const from = losses.entries.length
+    const rendered = renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, taskLabels, fragments,
       run.rootOwners?.map((index) => sourceOwners?.[index] ?? index), derived)
+    return { ...rendered, losses: run.losses.merge(rendered.losses, from, rendered.written) }
   } finally {
     run.restore()
   }

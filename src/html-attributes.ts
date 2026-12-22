@@ -1,4 +1,5 @@
 // Escaping, the attribute order of C2-H-009 and the filter of C2-H-128.
+import type { RenderedExtensions } from './profile-losses.ts'
 import { generatedValue } from './html-diff-values.ts'
 import { rendererOrigin } from './resolve-extension.ts'
 import { destinationRange, destinationSearchStart } from './destination-range.ts'
@@ -37,6 +38,8 @@ export interface Render {
   renderInlineExtension: (node: InlineExtensionNode) => ExtensionWriter
   activeExtensions?: { nodes: Map<Node, Set<number>>, count: number }
   failedExtension: BlockExtensionNode | InlineExtensionNode | null
+  /** C2-X-036: what the renderers wrote, which decides the losses of a profile that count. */
+  extensions: RenderedExtensions
   /** Writes blocks through the writer of their type: the dispatcher of html-blocks.ts, which the block families call back. */
   blockWriter: (r: Render, nodes: readonly Node[], level: number) => BlockWriter
   settings: Settings

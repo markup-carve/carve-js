@@ -296,10 +296,12 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
     const known = r.bodyReplay?.takeFailure(rendererOrigin(node))
     if (known !== undefined) throw new Error(known)
     host = rendererHost(r, level, claimed !== undefined, node.type === 'block_extension')
-    const output = channel(rendererView(node), host)
+    const read = rendererView(node)
+    const output = channel(read, host)
     checkOutput(output, renderer.trustedRaw === true)
     const html = yield* serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: admitsSvgDataSource(renderer) })
     r.directiveBody?.outcomes.push([rendererOrigin(node), undefined])
+    r.extensions.wrote(claimed ?? node, read)
     return html
   } catch (error) {
     restore(r, before)

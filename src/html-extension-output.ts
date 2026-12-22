@@ -288,6 +288,7 @@ export function* resumeContent(r: Render, root: ContentWriter<ContentResult>): E
 }
 
 function* writeContent(r: Render, item: ContentOutput): ContentWriter<string> {
+  r.extensions.hand(item.nodes)
   if (item.block) return yield { blocks: item.nodes, depth: item.depth ?? 0, relative: followsHostDepth(item) }
   const bidi = r.bidi
   r.bidi = true
