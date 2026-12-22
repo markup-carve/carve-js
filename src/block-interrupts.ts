@@ -102,7 +102,7 @@ function isSiblingMark(state: BlockState, matched: number, end: number): boolean
  * leaf and always fits; a description is one more container, and past the cap its mark is text.
  */
 export function markFits(state: BlockState, end: number, depth = state.containers.depth): boolean {
-  return descriptionMarkEnd(state.src, state.cursor.pos, end) < 0 || depth <= MAX_DEPTH
+  return depth <= MAX_DEPTH || descriptionMarkEnd(state.src, state.cursor.pos, end) < 0
 }
 
 /**
