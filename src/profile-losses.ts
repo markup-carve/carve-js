@@ -132,12 +132,13 @@ export class ProfileLosses {
   merge(rendered: Findings, from: number, written: Written): Findings {
     if (this.losses.length === 0) return rendered
     const order = new RenderOrder(written, this.section)
-    const placed = new Set<Node | null>()
+    const placed = new Map<string, Set<Node | null>>()
     const losses = this.losses.flatMap(({ entry, node, place, left }) => {
       // The first visit of a shared list may have placed this loss.
-      const at = isRepeated(place.view) && placed.has(node) ? null : order.locate(place, left)
+      const same = placed.get(entry.code) ?? new Set()
+      const at = isRepeated(place.view) && same.has(node) ? null : order.locate(place, left)
       if (at === null) return []
-      placed.add(node)
+      placed.set(entry.code, same.add(node))
       return [{ entry, node, at }]
     })
     if (losses.length === 0) return rendered

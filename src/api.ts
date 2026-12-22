@@ -264,10 +264,12 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
   const { reported } = derived
   const charge = (found: Findings) => (node: Node, text: string, again: boolean): boolean => {
     const known = again ? decided.get(node) : undefined
-    if (known !== undefined) return known
+    if (known === true) return true
     // The merge keeps the first report of the budget that the output holds.
     derived.reported = reported
-    const fits = chargeDerived(derived, found, node, utf8Length(escapeText(text)), document, resolved.source)
+    // A list read again draws nothing, but its copy can be the one that is written, so it reports the overrun too.
+    const cost = known === false ? Infinity : utf8Length(escapeText(text))
+    const fits = chargeDerived(derived, found, node, cost, document, resolved.source)
     decided.set(node, fits)
     return fits
   }

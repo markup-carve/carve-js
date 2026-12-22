@@ -45,6 +45,7 @@ export class RenderedExtensions {
   private lists: ReadonlyMap<Node, ReadonlyMap<string, number>> | undefined
   /** How many nodes were returned before each element a renderer made. */
   private readonly elements = new Map<Diagnostic, number>()
+  private readonly slotPlaces = new Map<Extension, Set<number>>()
   private readonly nearest = new Map<readonly Node[], readonly (number | undefined)[]>()
 
   /** Starts the call of a renderer; the result ends it, with the node the renderer read or null for a failure. */
@@ -108,7 +109,7 @@ export class RenderedExtensions {
       const written = this.writtenAs(extension)
       if (index === undefined && (written !== undefined || step !== 'fallback')) return null
       // The slots and the fallback can share a title, so only the list tells which of them a renderer above read.
-      if (written === undefined && step === 'fallback' && this.returnsSlot(extension)) return null
+      if (written === undefined && step === 'fallback' && this.readsSlot(extension, index)) return null
       if (written !== undefined && index !== undefined) path.unshift(index)
       // Without a renderer of its own, the one of a node above took the content, or the host wrote the fallback.
       if (written === undefined && index !== undefined) continue
@@ -140,8 +141,24 @@ export class RenderedExtensions {
     return place ?? (step === undefined ? this.indexOf(owner) : undefined)
   }
 
-  private returnsSlot(extension: Extension): boolean {
-    return [...this.returnedLists().get(extension)?.keys() ?? []].some((name) => name.startsWith('slots/'))
+  /** Whether a renderer returned a slot of `extension` and nothing else that holds the content at `index`. */
+  private readsSlot(extension: Extension, index: number | undefined): boolean {
+    let places = this.slotPlaces.get(extension)
+    if (places === undefined) this.slotPlaces.set(extension, places = this.placesOfSlots(extension))
+    return places.size > 0 && (index === undefined || places.has(index))
+  }
+
+  /** The place of each slot of `extension` that a renderer returned, and those of the nodes in it. */
+  private placesOfSlots(extension: Extension): Set<number> {
+    const places = new Set<number>()
+    const returned = this.returnedLists().get(extension)
+    forEachSlot(extension, (nodes, name) => {
+      const start = returned?.get(name)
+      if (start === undefined || !name.startsWith('slots/')) return
+      places.add(start)
+      for (const node of nodes) places.add(this.indexOf(node) ?? start)
+    })
+    return places
   }
 
   private returnedLists(): ReadonlyMap<Node, ReadonlyMap<string, number>> {

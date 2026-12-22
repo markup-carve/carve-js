@@ -434,6 +434,25 @@ it('counts a list that two slots of an extension share once', () => {
   const options: RenderOptions = { extensions: [box], profile: 'comment' }
   const html = withSnippetLimits({ derivedTextBytes: 6 }, () => render('{#h}\n# ABC\n\n:box[</#h>] </#h>\n', options))
   expect(html).toContain('ABC ABC')
+  // Only the copy that is written reports, and it reports the overrun that the first reading of the list met.
+  const found = withSnippetLimits({ derivedTextBytes: 0 }, () => losses('{#h}\n= ABC\n\n:box[</#h>]\n', options))
+  expect(found).toEqual([
+    `${DEGRADED} /children/0`, `${FALLBACK} /children/1/children/0`,
+    'derived-text-budget /children/1/children/0/children/0', `${DEGRADED} /children/1/children/0/children/0`,
+  ])
+})
+
+it('keeps the losses of a nested fallback that a renderer returns beside a slot', () => {
+  const mixed = withRenderer((node, host) => {
+    const inner = node.slots?.['body']?.[0]
+    return inner?.type === 'block_extension'
+      ? fragment([host.inlines((inner.slots?.['title'] ?? []) as Inline[]), host.blocks(inner.fallback.slice(1))]) : text('')
+  })
+  const nested = (title: string): string => `:::: details "O"\n::: details "${title}"\n\`<b>\`{=html}\n:::\n::::\n`
+  const body = `${DEGRADED} /children/0/slots/body/0/fallback/1/children/0`
+  expect(losses(nested('I'), mixed)).toEqual([body])
+  expect(losses(nested('I `<i>`{=html}'), mixed)).toEqual([`${DEGRADED} /children/0/slots/body/0/slots/title/1`, body])
+  expect(() => render(nested('I'), { ...mixed, profile: 'article', strictLosses: true })).toThrow(DEGRADED)
 })
 
 it('puts the caption of a figure panel before its host in a text export', () => {
