@@ -10,8 +10,7 @@ import { type LintContext } from './types.ts'
 const CLOSED_NODES: readonly Node['type'][] = ['code', 'math', 'literal_inline', 'raw_inline', 'autolink', 'symbol',
   'link', 'image', 'span', 'inline_extension', 'critic_comment', 'comment', 'xref']
 /** The nodes that hold inline content of their own; a table cell starts within its line. */
-const CONTENT_NODES: readonly Node['type'][] = ['paragraph', 'heading', 'caption', 'definition_term', 'line', 'table_cell', 'cell_paragraph',
-  'snippet_definition', 'leaf_extension', 'admonition']
+const CONTENT_NODES: readonly Node['type'][] = ['paragraph', 'heading', 'caption', 'definition_term', 'line', 'table_cell', 'cell_paragraph', 'table']
 export const LABEL_COMMENT_NODES: readonly Node['type'][] = [...CLOSED_NODES, ...CONTENT_NODES]
 const CLOSED: ReadonlySet<string> = new Set(CLOSED_NODES)
 
@@ -30,6 +29,7 @@ interface LabelScan {
   contentEnd: number
   /** Whether the current content is a table cell that continues on another row; such a cell has no position. */
   split: boolean
+  tableEnd: number
 }
 
 const scans = new WeakMap<LintContext, LabelScan>()
@@ -44,7 +44,7 @@ function mayHoldFinding(line: string): boolean {
 function labelScan(context: LintContext): LabelScan {
   let scan = scans.get(context)
   if (scan === undefined) {
-    scan = { closed: new Map(), filled: [], contentStart: 0, contentEnd: 0, split: false }
+    scan = { closed: new Map(), filled: [], contentStart: 0, contentEnd: 0, split: false, tableEnd: 0 }
     if (context.source.includes('%%')) {
       for (const line of context.lines) if (mayHoldFinding(line.text)) scan.closed.set(line.number, [])
     }
@@ -61,6 +61,7 @@ function enterContent(scan: LabelScan, node: Node, context: LintContext): void {
   if (node.pos === undefined) return
   scan.contentStart = context.chars[node.pos.startOffset] ?? 0
   scan.contentEnd = context.chars[node.pos.endOffset] ?? context.source.length
+  if (node.type === 'table') scan.tableEnd = scan.contentEnd
 }
 
 export function commentInLabel(node: Node, path: string, context: LintContext): void {
@@ -87,9 +88,10 @@ function startsInLabel(context: LintContext, start: number, line: number, closed
   const scan = labelScan(context)
   const { source } = context
   const lineStart = context.lines[line - 1]?.start ?? 0
+  const split = scan.split && start < scan.tableEnd
   // A comment behind the last cell of a row is no part of that cell.
-  if (!scan.split && scan.contentEnd > lineStart && start >= scan.contentEnd) return false
-  const from = scan.split ? partStart(source, lineStart, start, closed) : Math.max(lineStart, scan.contentStart)
+  if (!split && scan.contentEnd > lineStart && start >= scan.contentEnd) return false
+  const from = split ? partStart(source, lineStart, start, closed) : Math.max(lineStart, scan.contentStart)
   return leavesLabelOpen(source.slice(from, start), masked(source, from, start, closed))
 }
 
@@ -251,7 +253,7 @@ function leavesLabelOpen(source: string, text: string): boolean {
   for (let at = 0; at < text.length; at++) {
     const mark = text[at]
     if (mark === '\\') at++
-    else if (mark === '{') at = Math.max(at, readAttributeBlock(text, at, text.length, memo, null) - 1)
+    else if (mark === '{') at = Math.max(at, readAttributeBlock(source, at, source.length, memo, null) - 1)
     else if (mark === ']') brackets.close(at)
     else if (mark === '[') {
       const kind = brackets.kind(text, ends, at)

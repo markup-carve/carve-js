@@ -43,6 +43,8 @@ describe('comment-in-reference-label reads atoms and complete references first',
     ['| a |\n\n{$x}: [x][a %% b]', 18],
     ['::foo[[x][a %% b]]', 11],
     ['| a |\n+ b |\n\n::: note "[x|y][a %% b]"\n:::', 30],
+    ['| a |\n+ b |\n\n::: panel "[x|y][a %% b]"\n:::', 31],
+    ['z {x=[`a b`}][k %% b]', 15],
     // An atom that starts on an earlier line ends before the brackets.
     ['a `span\nend` [x][a %% `b`]', 18],
   ])('reports %j', (source, offset) => {
