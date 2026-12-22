@@ -81,7 +81,7 @@ function openerBefore(c: Check, nodes: readonly Node[], end: number, mark: strin
 
 function holdsOpenMark(c: Check, text: TextNode, mark: string): boolean {
   for (let at = text.value.indexOf(mark); at >= 0; at = text.value.indexOf(mark, at + 1)) {
-    if (!/^[ \t\n}]/u.test(text.value.slice(at + 1, at + 2)) && !isEscaped(c, text, at)) return true
+    if (!/^[ \t\n]/u.test(text.value.slice(at + 1, at + 2)) && !isEscaped(c, text, at)) return true
   }
   return false
 }
