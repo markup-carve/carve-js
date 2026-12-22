@@ -59,17 +59,35 @@ describe('C2-W-125, case six: text that joins the run of a sign (#6695)', () => 
   ])('writes %j without the other escapes', (source, expected) => expectFormat(source, expected))
 })
 
-describe('C2-W-146: leading pipes in text written as authored (#6698)', () => {
+describe('C2-W-146: leading pipes in text written as authored (carve#8490)', () => {
   it.each([
-    ['> `\n> >`*[\n|*[^\n{]|', '> `\n> >`*[\n> \\|*[^\n> {]|\n'],
-    ['`\n>`*[\n|*[^\n{]|', '`\n>`*[\n\\|*[^\n{]|\n'],
-  ])('escapes the leading text pipe of %j', (source, expected) => {
+    '| a\n\\---->\n',
+    '= x\n  | \\---->\n',
+    '::: |\n| \\---->\n:::\n',
+    '| a |\n^ x\n  | \\---->\n',
+  ])('keeps the bytes of the restored block %j, which lint reports', (source) => {
+    expectFormat(source, source)
+    expect(lint(source).map((entry) => entry.code)).toContain('table-shaped-paragraph')
+  })
+
+  it.each(['\\| \\---->\n', '::: |\n\\| \\---->\n:::\n'])('keeps the authored backslash of %j, which lints clean', (source) => {
+    expectFormat(source, source)
+    expect(lint(source)).toEqual([])
+  })
+
+  it.each([['| a\n', '\\| a\n'], ['::: |\n| a\n:::\n', '::: |\n\\| a\n:::\n']])('escapes the pipe of %j, which the writer spells',
+    (source, expected) => expectFormat(source, expected))
+
+  it.each([
+    ['> `\n> >`*[\n|*[^\n{]|', '> `\n> >`*[\n> |*[^\n> {]|\n'],
+    ['`\n>`*[\n|*[^\n{]|', '`\n>`*[\n|*[^\n{]|\n'],
+  ])('keeps the leading text pipe of %j', (source, expected) => {
     expectFormat(source, expected)
-    expect(lint(expected).map((entry) => entry.code)).toEqual(['unresolved-footnote'])
+    expect(lint(expected).map((entry) => entry.code)).toEqual(['table-shaped-paragraph', 'unresolved-footnote'])
   })
 
   it('keeps the text of a full reference in the block', () => {
-    expectFormat('[x\n| abc][ k]\n`\n>`*[\n|*[^\n{]|\n\n[k]: /u\n', '[x\n| abc][ k]\n`\n>`*[\n\\|*[^\n{]|\n\n[k]: /u\n')
+    expectFormat('[x\n| abc][ k]\n`\n>`*[\n|*[^\n{]|\n\n[k]: /u\n', '[x\n| abc][ k]\n`\n>`*[\n|*[^\n{]|\n\n[k]: /u\n')
   })
 
   it('leaves the pipe of a paragraph beside a table that only takes its rows back', () => {
@@ -93,14 +111,14 @@ describe('C2-W-146: leading pipes in text written as authored (#6698)', () => {
   it('keeps the escape of an arrow on a caret line, and the caret', () => expectFormat('^ \\---->\n', '^ \\---->\n'))
 
   it.each([
-    ['^ \\---->\n| a', '^ \\---->\n\\| a\n'],
-    ['- ^ \\---->\n| a', '- ^ \\---->\n  \\| a\n'],
-    ['^ \\---->\n\\| b\n| a', '^ \\---->\n\\| b\n\\| a\n'],
-    ['^ \\---->\n| a \\|', '^ \\---->\n\\| a \\|\n'],
-    ['- [x] | a\n  ^ \\---->', '- [x] \\| a\n  ^ \\---->\n'],
-    ['- [?] | a\n  ^ \\---->', '- [?] \\| a\n  ^ \\---->\n'],
-    ['. | a\n  ^ \\---->', '. \\| a\n  ^ \\---->\n'],
-    ['- [ ] | a\n  ^ \\---->', '- [ ] \\| a\n  ^ \\---->\n'],
+    ['^ \\---->\n| a', '^ \\---->\n| a\n'],
+    ['- ^ \\---->\n| a', '- ^ \\---->\n  | a\n'],
+    ['^ \\---->\n\\| b\n| a', '^ \\---->\n\\| b\n| a\n'],
+    ['^ \\---->\n| a \\|', '^ \\---->\n| a \\|\n'],
+    ['- [x] | a\n  ^ \\---->', '- [x] | a\n  ^ \\---->\n'],
+    ['- [?] | a\n  ^ \\---->', '- [?] | a\n  ^ \\---->\n'],
+    ['. | a\n  ^ \\---->', '. | a\n  ^ \\---->\n'],
+    ['- [ ] | a\n  ^ \\---->', '- [ ] | a\n  ^ \\---->\n'],
   ])('passes the independent check for %j', (source, expected) => {
     expectFormat(source, expected)
     expect(checkWriter(source)).toBeNull()

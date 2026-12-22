@@ -19,7 +19,7 @@ import { leavesKindBare } from './write-kinds.ts'
 import { addAsked } from './write-layout-sidecar.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
 import {
-  acceptReadback, addPlanned, alignRecoveredTables, authoredGroupReadsBack, escapeAuthoredPipes,
+  acceptReadback, addPlanned, alignRecoveredTables, authoredGroupReadsBack,
   finishRecoveredRows, noteReason, planReason, plannedCrLoss, sourceSlots, planWrite, readsBack,
   readsBackLazily, repairableNodes, type RepairTarget, restoreEscapes, retryRecordedRows, settledPlan,
 } from './write-plan-readback.ts'
@@ -401,13 +401,11 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
       const lint = () => finishWriterLint(w, group, first, end)
       finishRecoveredRows(w, group, first, facts === null ? escapes : null, lint)
       acceptReadback(w, group, mark)
-      escapeAuthoredPipes(w, group, first, false)
       return true
     }
     if (authoredGroupReadsBack(w, group, first)) {
       alignRecoveredTables(w, group, first)
       acceptReadback(w, group, mark)
-      escapeAuthoredPipes(w, group, first, true)
       return true
     }
     w.lines = lines
