@@ -1,7 +1,7 @@
-import { type TextNode } from '../src/ast.ts'
+import type { TextNode } from '../src/ast.ts'
 import { sourceNode } from '../src/ast.ts'
-import { type TextPiece } from '../src/joined-text.ts'
-import { type LintContext } from './types.ts'
+import type { TextPiece } from '../src/joined-text.ts'
+import type { LintContext } from './types.ts'
 
 /** The lines of a pipe table row that a continuation row joined: it has no position (C2-A-158), so its layout gives them. */
 export function joinedRowLines(path: string, context: LintContext): { startLine: number, endLine: number } | undefined {

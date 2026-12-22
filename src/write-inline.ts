@@ -517,15 +517,18 @@ function escapeGluedBacktick(w: Pick<Writer, 'escapes'>, node: TextNode, before:
   if (escapes[0] !== 0) w.escapes.set(node, [0, ...escapes])
 }
 
+/** The source of content that the text `last` ends. */
+function writeTextEnd(w: Writer, nodes: readonly Node[], last: Node, flags: number): string {
+  if (!losesLastCr(nodes, nodes.length - 2, flags)) return trimEnd(writeInlines(w, nodes, flags))
+  return writeInlines(w, nodes.slice(0, -2), flags) + unspelledSpace(w, nodes[nodes.length - 2]!) + lostCr(w, last)
+}
+
 /** The source of the content of a text leaf: no space or tab of text stands at its end (C2-W-022). */
 export function writeContent(w: Writer, nodes: readonly Node[], flags: number): string {
   const last = nodes[nodes.length - 1]
   if (last?.type === 'non_breaking_space') return writeInlines(w, nodes.slice(0, -1), flags) + unspelledSpace(w, last)
-  if (losesLastCr(nodes, nodes.length - 2, flags)) {
-    return writeInlines(w, nodes.slice(0, -2), flags) + unspelledSpace(w, nodes[nodes.length - 2]!) + lostCr(w, last!)
-  }
+  if (last?.type === 'text') return writeTextEnd(w, nodes, last, flags)
   const out = writeInlines(w, nodes, flags)
-  if (last?.type === 'text') return trimEnd(out)
   // The line ending of a hard break at the end of the content is the line ending of the leaf (C2-W-022). In a hard-break
   // block that line ending alone is no break at the end of the content, so the backslash stays (C2-I-102).
   if (last?.type !== 'hard_break' || !out.endsWith('\n')) return out
