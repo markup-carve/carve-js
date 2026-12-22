@@ -26,9 +26,9 @@ function resolveUnwrittenFootnote(walk: Walk, footnote: FootnoteNode, scope: Sco
   walk.scope = walk.scopes.get(footnote) ?? scope
   const pending = viewedSlots(walk, { node: footnote, rendered: false, active: true })
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    readUnwritten(walk, next)
     // A snippet copy can refer to a note in here, whose body was then read with the written notes.
     if (walk.resolution.noteOf.has(next.node)) continue
-    readUnwritten(walk, next)
     for (const below of viewedSlots(walk, next)) pending.push(below)
   }
 }

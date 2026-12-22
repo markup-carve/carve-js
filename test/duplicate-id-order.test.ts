@@ -98,6 +98,12 @@ describe('duplicate-id in document order (#6696)', () => {
     expect(diagnostics.map((entry) => entry.code)).toContain('duplicate-id')
   })
 
+  it('reserves the own id of a note in an unused definition when a snippet copy refers to it', () => {
+    const files = { x: '{$s}: link[^inner]\n\n{#a}\n[^inner]: note\n' }
+    const { html } = renderWithDiagnostics('[^n]: hello\n\n  {{ x }}\n\n{{ $s }}\n\n# a', { includes: includes(files) })
+    expect(html).toContain('id="a-2"')
+  })
+
   it('keeps the document order of a note that a snippet copy takes from a view outside the walk', () => {
     const files = { x: '{$s}: link[^inner]\n\n[^inner]: {#a}\n  # First\n' }
     const source = ':::box\n{{ x }}\n:::\n\n{{ $s }}\n\n[^m]: {#a}\n  # Second\n\n[^m] </#a>'
