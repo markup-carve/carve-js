@@ -26,10 +26,16 @@ export class RenderedExtensions {
   private readonly rendered = new Map<Node, RenderedExtension>()
   /** The returned nodes; null holds the place of an empty list or of an element with entries, and that of a discarded node. */
   private readonly returned: (Node | null)[] = []
-  /** The extension node whose renderer returned each of them. */
-  private readonly returnedBy: Node[] = []
+  /** The renderer call that returned each of them. */
+  private readonly returnedBy: Caller[] = []
   private calls = 0
-  private current: Node | null = null
+  private current: Caller | null = null
+  /** The calls whose result the output holds. */
+  private callers: Caller[] = []
+  private callersOf: ReadonlyMap<Node, readonly Caller[]> | undefined
+  /** The call that read each extension the walk met, by the place where it met it. */
+  private readonly callerAt = new Map<number, Caller | undefined>()
+  private readonly metCalls = new Map<Node, number>()
   private handed: HandedList[] = []
   /** The nodes the output holds, each with its first place there. */
   private output: ReadonlyMap<Node, OutputPosition> | undefined
@@ -46,11 +52,11 @@ export class RenderedExtensions {
   /** The index among the returned nodes of each element a renderer made. */
   private readonly elements = new Map<Diagnostic, number>()
   private readonly slotPlaces = new Map<Extension, Set<number>>()
-  /** The places of each node by the extension whose renderer returned them, from the first place on. */
-  private readonly byRenderer = new Map<OutputPosition, Map<Node, number[]>>()
+  /** The places of each node by the renderer call that returned them, from the first place on. */
+  private readonly byRenderer = new Map<OutputPosition, Map<Caller, number[]>>()
   private readonly lossVisits = new Visits()
   private readonly entryVisits = new Visits()
-  private readonly nearest = new Map<readonly Node[], readonly (Node | undefined)[]>()
+  private readonly nearest = new Map<readonly Node[], Map<Caller, readonly (Node | undefined)[]>>()
 
   /** Starts the call of a renderer; the result ends it, with the node the renderer read or null for a failure. */
   call(extension: Node): (read: Extension | null) => void {
@@ -58,7 +64,7 @@ export class RenderedExtensions {
     const outer = this.handed
     const { current } = this
     this.handed = []
-    this.current = rendererOrigin(extension)
+    const caller: Caller = this.current = { extension: rendererOrigin(extension), call: 0 }
     return (read) => {
       const { handed } = this
       this.handed = outer
@@ -68,7 +74,9 @@ export class RenderedExtensions {
         this.returnedBy.length = before
         return
       }
-      const written = new RenderedExtension(read, handed, this.calls++)
+      caller.call = this.calls++
+      this.callers.push(caller)
+      const written = new RenderedExtension(read, handed, caller.call)
       for (const name of [extension, rendererOrigin(extension), standIn(extension)]) this.rendered.set(name, written)
     }
   }
@@ -93,7 +101,9 @@ export class RenderedExtensions {
   /** Forgets what the renderers returned between two points: the host calls them again for the same content. */
   discard(from: RenderedPosition, to: RenderedPosition): void {
     this.returned.fill(null, from.returned, to.returned)
-    for (const [extension, { call }] of this.rendered) if (call >= from.calls && call < to.calls) this.rendered.delete(extension)
+    const isBetween = ({ call }: { call: number }): boolean => call >= from.calls && call < to.calls
+    for (const [extension, written] of this.rendered) if (isBetween(written)) this.rendered.delete(extension)
+    this.callers = this.callers.filter((caller) => !isBetween(caller))
   }
 
   /** The node of the document that `node`, which a renderer returned, stands for. */
@@ -150,11 +160,52 @@ export class RenderedExtensions {
 
   /** The copy that the nearest extension from `view` on with a renderer returned: it returned the content of the ones without. */
   private copyAt(view: ExtensionView | null, visit: number, visits: Visits): ReturnedCopy {
-    for (let around = view; around !== null; around = around.above) {
-      if (this.writtenAs(around.extension) === undefined) continue
-      return { by: this.nameOf(around.extension), order: (item) => visits.order(around.start, item, visit) }
+    const around = this.nearestWritten(view)
+    if (around === null) return { by: undefined, order: () => 0 }
+    return { by: this.callerOf(around, visits), order: (item) => visits.order(around.start, item, visit) }
+  }
+
+  private nearestWritten(view: ExtensionView | null): ExtensionView | null {
+    let around = view
+    while (around !== null && this.writtenAs(around.extension) === undefined) around = around.above
+    return around
+  }
+
+  /** The call that read the extension of `view` where the walk met it: an extension that stands twice is read twice. */
+  private callerOf(view: ExtensionView, visits: Visits): Caller | undefined {
+    // Without recursion: extensions can nest deeper than the call stack.
+    const unknown: ExtensionView[] = []
+    let around = this.nearestWritten(view)
+    while (around !== null && !this.callerAt.has(around.start)) {
+      unknown.push(around)
+      around = this.nearestWritten(around.above)
     }
-    return { by: undefined, order: () => 0 }
+    for (const { above, extension, start } of unknown.reverse()) {
+      const outer = this.nearestWritten(above)
+      const isWritten = outer === null || this.indexOf(extension, {
+        by: this.callerAt.get(outer.start), order: (item) => visits.order(outer.start, item, start),
+      }) !== undefined
+      this.callerAt.set(start, isWritten ? this.nextCaller(this.nameOf(extension)) : undefined)
+    }
+    return this.callerAt.get(view.start)
+  }
+
+  private nextCaller(extension: Node): Caller | undefined {
+    this.callersOf ??= this.readCallers()
+    const call = this.metCalls.get(extension) ?? 0
+    this.metCalls.set(extension, call + 1)
+    return this.callersOf.get(extension)?.[call]
+  }
+
+  private readCallers(): Map<Node, Caller[]> {
+    const callers = new Map<Node, Caller[]>()
+    for (const caller of this.callers) {
+      const name = this.nameOf(caller.extension)
+      const known = callers.get(name)
+      if (known === undefined) callers.set(name, [caller])
+      else known.push(caller)
+    }
+    return callers
   }
 
   private placeOf({ owner, nodes, visit, dropped }: Left, view: ExtensionView, visits: Visits): number | undefined {
@@ -162,14 +213,16 @@ export class RenderedExtensions {
     if (dropped === undefined) return this.indexIn(nodes, copy)
     const { list, at } = dropped
     if (list.length === 0) return this.placeOfEmpty(owner, list, owner === view.extension ? view.step : undefined, copy)
-    let nearest = this.nearest.get(list)
-    if (nearest === undefined) this.nearest.set(list, nearest = this.nearestIn(list))
+    if (copy.by === undefined) return undefined
+    const known = this.nearest.get(list) ?? new Map<Caller, readonly (Node | undefined)[]>()
+    const nearest = known.get(copy.by) ?? this.nearestIn(list, copy.by)
+    this.nearest.set(list, known.set(copy.by, nearest))
     const node = nearest[at]
     return node === undefined ? undefined : this.indexOf(node, copy)
   }
 
   private indexIn(nodes: readonly Node[], copy: ReturnedCopy): number | undefined {
-    const node = this.firstOf(nodes)
+    const node = copy.by === undefined ? undefined : this.firstOf(nodes, copy.by)
     return node === undefined ? undefined : this.indexOf(node, copy)
   }
 
@@ -215,18 +268,21 @@ export class RenderedExtensions {
     return this.lists = lists
   }
 
-  /** For each place in `list`, what the output holds of the node before it, or of the one behind it. */
-  private nearestIn(list: readonly Node[]): (Node | undefined)[] {
-    const own = list.map((node) => this.firstOf([node]))
+  /** For each place in `list`, what `by` returned of the node before it, or of the one behind it. */
+  private nearestIn(list: readonly Node[], by: Caller): (Node | undefined)[] {
+    const own = list.map((node) => this.firstOf([node], by))
     const places: (Node | undefined)[] = [undefined]
     for (const node of own) places.push(node ?? places.at(-1))
     const first = own.find((node) => node !== undefined)
     return places.map((node) => node ?? first)
   }
 
-  /** The first node in `nodes` or their content that the output holds: a renderer can return the content alone. */
-  private firstOf(nodes: readonly Node[]): Node | undefined {
-    for (const node of subtrees(nodes, false)) if (this.positionOf(node) !== undefined) return node
+  /** The first node in `nodes` or their content that `by` returned: a renderer can return the content alone. */
+  private firstOf(nodes: readonly Node[], by: Caller): Node | undefined {
+    for (const node of subtrees(nodes, false)) {
+      const first = this.positionOf(node)
+      if (first !== undefined && this.placesBy(first, by).length > 0) return node
+    }
     return undefined
   }
 
@@ -244,16 +300,15 @@ export class RenderedExtensions {
     return own.length === 0 ? undefined : own[order(this.nameOf(node))]
   }
 
-  /** The places of a node, of which `first` is the first, that the renderer of `by` returned. */
-  private placesBy(first: OutputPosition, by: Node): readonly number[] {
+  /** The places of a node, of which `first` is the first, that the call `by` returned. */
+  private placesBy(first: OutputPosition, by: Caller): readonly number[] {
     let places = this.byRenderer.get(first)
     if (places === undefined) {
-      places = new Map<Node, number[]>()
+      places = new Map<Caller, number[]>()
       this.byRenderer.set(first, places)
       for (let position: OutputPosition | undefined = first; position !== undefined; position = position.next) {
-        const name = this.nameOf(position.by)
-        const known = places.get(name)
-        if (known === undefined) places.set(name, [position.at])
+        const known = places.get(position.by)
+        if (known === undefined) places.set(position.by, [position.at])
         else known.push(position.at)
       }
     }
@@ -277,12 +332,12 @@ export class RenderedExtensions {
   }
 
   /** Gives `node` and its content one place, or a place for each node a renderer put in it, in any order. */
-  private place(returned: Node, by: Node, output: Map<Node, OutputPosition>, last: Map<Node, OutputPosition>): void {
+  private place(returned: Node, by: Caller, output: Map<Node, OutputPosition>, last: Map<Node, OutputPosition>): void {
     const pending = [returned]
     for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
       const made = this.made.has(node)
       const at = this.reached++
-      if (made) this.madePlaces.set(node, { extension: by, at })
+      if (made) this.madePlaces.set(node, { extension: by.extension, at })
       for (const inside of made ? [node] : subtrees([node], false)) {
         const name = this.named(inside)
         const position: OutputPosition = { at, by }
@@ -314,17 +369,22 @@ export interface RenderedPosition {
   calls: number
 }
 
-/** One place of a node in the output, the extension whose renderer returned it there, and the next place of the node. */
+/** One call of the renderer of `extension`, numbered when it ends. */
+interface Caller {
+  extension: Node
+  call: number
+}
+
+/** One place of a node in the output, the renderer call that returned it there, and the next place of the node. */
 interface OutputPosition {
   at: number
-  by: Node
+  by: Caller
   next?: OutputPosition
 }
 
-/** Which of the places of a node or a list is meant: that of the renderer `by`, at the index `order` gives this visit. */
+/** Which of the places of a node or a list is meant: that of the call `by`, at the index `order` gives this visit. */
 interface ReturnedCopy {
-  /** The extension of the document. */
-  by: Node | undefined
+  by: Caller | undefined
   order: (item: object) => number
 }
 

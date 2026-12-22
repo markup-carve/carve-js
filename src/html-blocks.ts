@@ -12,8 +12,9 @@ import {
 } from './html-attributes.ts'
 import {
   bareParagraph, captionLine, expandedBlocks, finishBlock, headingTags, includeParagraph, isBareImage, isIncludeParagraph,
-  isPlain, isSilenced, isTextParagraph, line, NO_CLASSES, onlyComments, paragraphHtml, rawLine, tag, visibleBlocks, writeBody, writeTitle,
+  isPlain, isSilenced, isTextParagraph, line, NO_CLASSES, paragraphHtml, rawLine, tag, visibleBlocks, writeBody, writeTitle,
 } from './html-block-core.ts'
+import { onlyComments } from './comment-lines.ts'
 import { blockExtension } from './html-extensions.ts'
 import { captioned, isCaptionedBlock } from './html-figures.ts'
 import { degradedInlines, inlineHtml, mergedAttrs } from './html-inline.ts'

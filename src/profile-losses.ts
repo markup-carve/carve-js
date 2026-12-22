@@ -257,6 +257,7 @@ export class ProfileLosses {
 
 interface WantedNode {
   written: Located[]
+  sorted?: true
   /** Where the filter met a node that the output does not hold there. */
   other?: Located
 }
@@ -292,7 +293,9 @@ class MetPlaces {
   of(node: Node): readonly Located[] | undefined {
     const known = this.found.get(node)
     if (known === undefined || known.written.length === 0) return known?.other === undefined ? undefined : [known.other]
-    return known.written.length === 1 ? known.written : known.written.sort((a, b) => this.order.compare(a, b))
+    if (known.sorted === undefined) known.written.sort((a, b) => this.order.compare(a, b))
+    known.sorted = true
+    return known.written
   }
 }
 

@@ -2,7 +2,7 @@
 import { pushAll } from './arrays.ts'
 import {
   type AbbreviationNode, type Attrs, type AutolinkNode, type CaptionNumberNode, type FootnoteRefNode, type ImageNode,
-  type Inline, type InlineExtensionNode, type InlineFootnoteNode, type InlineParent, isBreak, type LinkNode,
+  type Inline, type InlineExtensionNode, type InlineFootnoteNode, type InlineParent, type LinkNode,
   type LinkReferenceDefinitionNode, type LiteralInlineNode, type MathNode, type MentionNode, type Node, type NodeOfType,
   type RawInlineNode, type RubyNode, type SpanNode, type SymbolNode, type TagNode, type XrefNode,
 } from './ast.ts'
@@ -10,6 +10,7 @@ import {
   attributeBlockText, attributes, carriesAttributes, deniesUrl, destination, escapeAttribute, escapeCarrierText, escapeText,
   escapeTextNode, isDenied, keyValue, loss, type ExtensionContent, type Pair, type Render, snippetCarriers, type TagParts,
 } from './html-attributes.ts'
+import { isSkippedBreak } from './comment-lines.ts'
 import { inlinesText, type XrefTexts } from './profile.ts'
 import { quotedGlyph } from './ast-text.ts'
 import { socialUrl } from './social.ts'
@@ -30,40 +31,6 @@ type InlineWriters = { [T in keyof NodeOfType]?: ((node: NodeOfType[T], r: Rende
   (T extends NodeOfType['comment' | 'snippet_use']['type'] ? null : never) }
 type RequiredInlineWriters = { [T in Inline['type']]-?: Exclude<InlineWriters[T], undefined> }
 
-
-/** A space or tab only text, which a comment-only line may hold beside its comments. */
-function isBlank(value: string): boolean {
-  for (let p = 0; p < value.length; p++) {
-    const code = value.charCodeAt(p)
-    if (code !== 0x20 && code !== 0x09) return false
-  }
-  return true
-}
-
-/**
- * Whether the line that starts beside `from` and runs in the direction `step` holds only comments and spaces, with
- * at least one comment. `atEnd` asks in addition that the line ends the content and not at a break. In the
- * children of an inline node (`nested`) the line runs on past the list, where it holds the markup of the node.
- */
-function isCommentOnlyLine(nodes: readonly Inline[], from: number, step: number, atEnd: boolean, nested: boolean): boolean {
-  let comment = false
-  let at = from
-  for (; at >= 0 && at < nodes.length; at += step) {
-    const node = nodes[at]!
-    if (node.type === 'comment') comment = true
-    else if (isBreak(node)) return comment && !atEnd
-    else if (node.type !== 'text' || !isBlank(node.value)) return false
-  }
-  return comment && !nested
-}
-
-/**
- * C2-H-069: a comment-only line takes one line break around it with it: the one behind it, or the one before it
- * when the content ends with the comment. Each line is read at most twice, from the break on either side.
- */
-export function isSkippedBreak(nodes: readonly Inline[], at: number, nested: boolean): boolean {
-  return isCommentOnlyLine(nodes, at - 1, -1, false, nested) || isCommentOnlyLine(nodes, at + 1, 1, true, nested)
-}
 
 function writeOwn<T extends keyof NodeOfType>(r: Render, type: T, node: NodeOfType[T]): string | ParentWriter | undefined {
   return WRITERS[type]?.(node, r)

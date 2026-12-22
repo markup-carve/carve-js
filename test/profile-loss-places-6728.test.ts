@@ -136,3 +136,75 @@ it('counts a node that the body and the fallback of nested extensions share once
   expect(count((node, host) => host.blocks(node.children as Block[]))).toBe(1)
   expect(count((node, host) => host.blocks([...node.children, ...node.fallback ?? []] as Block[]))).toBe(2)
 })
+
+describe('an inline extension object that stands twice', () => {
+  const shared = (children: Inline[], fallback: Inline[]): DocumentNode => {
+    const extension: Inline = { type: 'inline_extension', name: 'x.in', version: '1', children, fallback }
+    return { ...documentOf(paragraph(extension, extension)), extensions: [{ name: 'x.in', version: '1', required: false, slots: [] }] }
+  }
+  const found = (document: DocumentNode, render: NonNullable<ExtensionRenderer['render']>): string[] =>
+    losses(document, { renderers: { 'x.in': { version: '1', render } } })
+  const loss = `${DEGRADED} /children/0/children/0/children/0`
+
+  it('has one loss for each copy its renderer returns', () => {
+    const list = [raw()]
+    expect(found(shared(list, list), (node, host) => host.inlines(node.children as Inline[]))).toEqual([loss, loss])
+  })
+
+  it('has no loss from a call that returns something else', () => {
+    let calls = 0
+    const document = shared([raw()], [{ type: 'text', value: 'z' }])
+    expect(found(document, (node, host) => calls++ === 0 ? host.inlines(node.children as Inline[]) : text('other'))).toEqual([loss])
+  })
+})
+
+it('orders the long descriptions of an extension by what its renderer returned', () => {
+  const extension: Inline = { type: 'inline_extension', name: 'x.in', version: '1',
+    children: [described(paragraph(raw()))], fallback: [described(paragraph(raw()))] }
+  const document: DocumentNode = { ...documentOf(paragraph(extension)), extensions: [{ name: 'x.in', version: '1', required: false, slots: [] }] }
+  const render: NonNullable<ExtensionRenderer['render']> = (node, host) =>
+    fragment([host.inlines(node.fallback as Inline[]), host.inlines(node.children as Inline[])])
+  expect(losses(document, { renderers: { 'x.in': { version: '1', render } } })).toEqual(
+    ['fallback', 'children'].map((slot) => `${DEGRADED} /children/0/children/0/${slot}/0/longDescription/0/children/0`))
+})
+
+it('finds the neighbor of an empty node in what its own renderer returned', () => {
+  const both: Inline = { type: 'text', value: 's' }
+  const extension = (name: string, children: Inline[]): Inline => ({ type: 'inline_extension', name, version: '1', children, fallback: [] })
+  const document: DocumentNode = {
+    ...documentOf(paragraph(extension('x.a', [{ type: 'text', value: 'q' }, both]),
+      extension('x.b', [both, raw(''), { type: 'text', value: 'o' }]))),
+    extensions: ['x.a', 'x.b'].map((name) => ({ name, version: '1', required: false, slots: [] })),
+  }
+  const last: ExtensionRenderer = { version: '1', render: (node, host) => host.inlines(node.children.slice(-1) as Inline[]) }
+  expect(losses(document, { renderers: { 'x.a': last, 'x.b': last } })).toEqual([`${DEGRADED} /children/0/children/1/children/1`])
+})
+
+describe('a long description in a list item', () => {
+  const items = (...contents: Block[][]): DocumentNode => documentOf({ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight',
+    children: contents.map((children) => ({ type: 'list_item', children })) } as Block)
+  const codes = (document: DocumentNode): (string | undefined)[] => losses(document).map((loss) => loss.split(' ')[0])
+
+  it('stands in the item behind a paragraph of a break alone', () => {
+    const document = items([paragraph({ type: 'hard_break' }), paragraph(described(paragraph(raw())))], [paragraph(denied())])
+    expect(codes(document)).toEqual([DEGRADED, DENIED])
+  })
+
+  it('stands behind the list for the opening paragraph alone, also where that paragraph stands twice', () => {
+    const block = paragraph(described(paragraph(raw())))
+    expect(codes(items([block, block], [paragraph(denied())]))).toEqual([DEGRADED, DENIED, DEGRADED])
+  })
+})
+
+it('sorts the places of a node that stands often once', () => {
+  let compared = 0
+  const { sort } = Array.prototype
+  Array.prototype.sort = function (this: unknown[], by?: (a: unknown, b: unknown) => number) {
+    return sort.call(this, by === undefined ? undefined : (a, b) => { compared++; return by(a, b) }) as unknown[]
+  }
+  try {
+    const image = denied()
+    renderWithDiagnostics(documentOf(paragraph(raw(), ...Array.from({ length: 1000 }, () => image))), { profile: 'article', maxLosses: 1 })
+  } finally { Array.prototype.sort = sort }
+  expect(compared).toBeLessThan(20_000)
+})

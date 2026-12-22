@@ -161,11 +161,15 @@ function citationGroup(w: RepairWriter, node: CitationGroupNode): string {
   return node.raw
 }
 
+function sourceForm(source: { name: string, body: string }): string {
+  return `:${source.name}[${source.body}]`
+}
+
 function inlineExtension(w: Writer, node: InlineExtensionNode, flags: number): string {
   if (!node.name.includes(QUALIFIED_SEPARATOR)) return `:${node.name}[${writeInlines(w, node.children, flags)}]`
   const source = node.source
   if (source?.form === 'inline') {
-    const form = `:${source.name}[${source.body}]`
+    const form = sourceForm(source)
     let same = w.directSpelling || w.extensions.length === 0
     if (!same) {
       try {
@@ -231,8 +235,8 @@ export function writeInline(w: Writer, node: Node, flags: number): string {
   if (out === null) return childrenOnly(w, node, flags)
   // C2-I-036, C2-W-117: an atom that hosts no attribute block leaves its attributes out.
   if (node.type === 'small_caps' || node.type === 'ruby') return out
-  // C2-X-049: the loss of an extension covers its attributes, which its fallback does not take.
-  if (node.type === 'inline_extension' && w.lost.has(node)) return out
+  // C2-X-049: the loss of an extension covers its attributes, which the fallback of a refused source does not take.
+  if (node.type === 'inline_extension' && node.source?.form === 'inline' && out !== sourceForm(node.source)) return out
   if (NO_HOSTS.has(node.type)) {
     loseAtomAttributes(w, node)
     return out

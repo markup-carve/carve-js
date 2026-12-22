@@ -6,7 +6,7 @@ import { pushReversed } from './arrays.ts'
 import {
   type Block, type BlockQuoteNode, type CaptionNode, captionOf, DEFINITION_TYPES, type DocumentNode, type ExtensionDeclaration,
   forEachSlot, type HeadingNode, type Inline,
-  isBlockParent, isBreak, isInlineParent, isQualifiedExtension, type ListItemNode,
+  isBlockParent, isInlineParent, isQualifiedExtension, type ListItemNode,
   type Node, type NodeHandlers, type NodeOfType, type ParagraphNode, SOURCE_ORDER,
   type TableCellNode, type TableNode, type TableRowNode, titleOf, type XrefNode,
 } from './ast.ts'
@@ -14,6 +14,7 @@ import { isIndexEntry, plainText, sourcePlainText, taskText } from './ast-text.t
 import { NODE_TABLE } from './ast-validate.ts'
 import { addFinding, type Findings, walkPlaces } from './diagnostics.ts'
 import { passesPolicy } from './html-attributes.ts'
+import { onlyComments } from './comment-lines.ts'
 import { includeSource } from './include.ts'
 import { type Settings } from './options.ts'
 import { type ProfileRule, PROFILES } from './render-tables.ts'
@@ -60,7 +61,7 @@ interface Filter {
   titleLast: TitlePlace
   /** C2-H-080: the long descriptions met in the block the filter is in, which HTML writes behind that block. */
   descriptions: Descriptions | null
-  openings: Map<readonly Node[], Node | null>
+  openings: Map<readonly Node[], number>
   /** The panels of the figure groups met. */
   panels: Set<Node>
 }
@@ -438,7 +439,7 @@ function filterList<N extends Node>(
       keepTextLink(filter, node)
     } else {
       notePlacement(filter, list, node)
-      placeBlockDescriptions(filter, owner, node, nodes)
+      placeBlockDescriptions(filter, owner, node, index, nodes)
       filterNode(filter, node, depth + containerLevel(node))
     }
     kept.push(node)
@@ -458,37 +459,37 @@ function degradedAt<N extends Node>(filter: Filter, node: N, degrade: (node: N) 
   return out
 }
 
-function placeBlockDescriptions(filter: Filter, owner: Node, node: Node, nodes: readonly Node[]): void {
-  if (filter.descriptions !== null && endsBlock(filter, owner, node, nodes)) placeDescriptions(filter, node)
+function placeBlockDescriptions(filter: Filter, owner: Node, node: Node, at: number, nodes: readonly Node[]): void {
+  if (filter.descriptions !== null && endsBlock(filter, owner, node, at, nodes)) placeDescriptions(filter, node)
 }
 
 /**
- * Whether HTML writes `node`, a member of the block list `nodes` of `owner`, as a block of its own. The parts of a list
+ * Whether HTML writes `node`, at the index `at` of the block list `nodes` of `owner`, as a block of its own. The parts of a list
  * or a table and the text that opens an item stand inside the lines of the block around them.
  */
-function endsBlock(filter: Filter, owner: Node, node: Node, nodes: readonly Node[]): boolean {
+function endsBlock(filter: Filter, owner: Node, node: Node, at: number, nodes: readonly Node[]): boolean {
   if (!NODE_TABLE.BLOCKS.includes(node.type)) return false
   if (owner.type === 'figure_group') return node.type === 'table' || captionedLeaf(node) === undefined
   if (owner.type !== 'list_item' && owner.type !== 'table_cell' && owner.type !== 'definition_description') return true
-  return openingText(filter, owner, nodes) !== node
+  return openingText(filter, owner, nodes) !== at
 }
 
-/** The paragraph of `nodes` that HTML writes on the line of `owner`, or null. Found once per list. */
-function openingText(filter: Filter, owner: Node, nodes: readonly Node[]): Node | null {
+/** The index in `nodes` of the paragraph that HTML writes on the line of `owner`, or -1. Found once per list. */
+function openingText(filter: Filter, owner: Node, nodes: readonly Node[]): number {
   const known = filter.openings.get(nodes)
   if (known !== undefined) return known
   const at = nodes.findIndex(isWritten)
   const first = nodes[at]
   const alone = owner.type !== 'definition_description' || !nodes.slice(at + 1).some(isWritten)
-  const opening = first?.type === 'paragraph' && first.caption === undefined && first.role !== 'image' && alone ? first : null
+  const opening = first?.type === 'paragraph' && first.caption === undefined && first.role !== 'image' && alone ? at : -1
   filter.openings.set(nodes, opening)
   return opening
 }
 
-/** C2-H-019: a paragraph of comments writes nothing. */
+/** C2-H-019: a paragraph of comments writes nothing, one of breaks alone writes them. */
 function isWritten(node: Node): boolean {
-  return !UNWRITTEN.includes(node.type) &&
-    !(node.type === 'paragraph' && node.children.every((child) => child.type === 'comment' || isBreak(child)))
+  if (node.type !== 'paragraph') return !UNWRITTEN.includes(node.type)
+  return node.children.length > 0 && !onlyComments(node.children)
 }
 
 /** HTML writes the long descriptions of the images in `block` behind it, those in its inline extensions among them. */
@@ -503,16 +504,24 @@ function placeDescriptions(filter: Filter, block: Node): void {
     if (own.waiting.length === 0) return
     const behind: Left = { owner: block, nodes: [block], visit }
     // The renderer of an extension orders the images in it, so its descriptions share one place behind the block.
-    const places = new Map<ExtensionView | null, Place>()
+    const places = new Map<number, Place>()
     pushReversed(pending, own.waiting.map(({ around, filterThis }) => () => {
-      if (around !== own.around) {
-        const place = places.get(around) ?? losses.place()
-        places.set(around, place)
+      if (around !== null && around !== own.around) {
+        const { start } = outermost(around, own.around)
+        const place = places.get(start) ?? losses.place()
+        places.set(start, place)
         pending.push(losses.enterDescription(around, { place, block: behind }))
       }
       filterThis()
     }))
   })
+}
+
+/** The list around `view` that stands directly in `outer`. */
+function outermost(view: ExtensionView, outer: ExtensionView | null): ExtensionView {
+  let around = view
+  while (around.above !== null && around.above !== outer) around = around.above
+  return around
 }
 
 function keepTextLink(filter: Filter, node: Node): void {

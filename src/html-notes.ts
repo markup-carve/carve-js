@@ -2,8 +2,9 @@
 import { type Block, type DirectiveNode, type FootnoteNode, type InlineFootnoteNode, isBreak, type Node } from './ast.ts'
 import { escapeAttribute, type Render } from './html-attributes.ts'
 import {
-  attr, finishBlock, isTextParagraph, isVisible, line, onlyComments, rawLine, tag, titleLines, writeBlocks,
+  attr, finishBlock, isTextParagraph, isVisible, line, rawLine, tag, titleLines, writeBlocks,
 } from './html-block-core.ts'
+import { onlyComments } from './comment-lines.ts'
 import { DeferredOutput, type DirectiveContent, SegmentLosses } from './html-placement.ts'
 import { writtenNotes } from './note-references.ts'
 import { rendererOrigin } from './resolve-extension.ts'
