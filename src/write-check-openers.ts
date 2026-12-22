@@ -27,7 +27,7 @@ import { AT_PAIRED_END, IN_BRACKET, IN_EMPHASIS, IN_NOTE, IN_STRONG, writeInline
 import { type Attempt, isBracedAnyway, recordedRaw, type ReadbackWriter, type Writer } from './write-state.ts'
 
 import { type Check, createCheck } from './write-check-state.ts'
-import { changeForm, escapeAt, isEscaped, mark } from './write-compare-values.ts'
+import { changeForm, escapeAt, firstTextBelow, isEscaped, mark } from './write-compare-values.ts'
 
 import {
   closerOf,
@@ -133,13 +133,15 @@ function escapeLeadingLineMarkup(c: Check, nodes: readonly Node[], from: number,
 
 /** A block opener can start in the first text inside an inline node on the line. */
 function escapeNestedLineStart(c: Check, root: Node): boolean {
-  let node = root
-  while (node.type !== 'text') {
-    const first = childNodes(node)[0]
-    if (first === undefined) return false
-    node = first
-  }
-  return escapeLeadingOpener(c, [node])
+  const node = firstTextBelow(root)
+  if (node === null) return false
+  if (node === root) return escapeLeadingOpener(c, [node])
+  // Comparison and opener lines both report the line: the backslash of the first report already repairs it.
+  if (c.ownEscapes.has(node)) return true
+  if (!escapeLeadingOpener(c, [node])) return false
+  // C2-W-088: a construct on the opener of a tree node is that node, so its repair gives no kind.
+  c.ownEscapes.set(node, new Set(c.lineEscapes.get(node)))
+  return true
 }
 
 /**

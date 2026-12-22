@@ -22,13 +22,13 @@ import type { Writer } from './write-state.ts'
 import { ESCAPED_HEADER, NOTE_PREFIX, PAIR_RUN, TABLE_PAIR_RUN } from './write-tables.ts'
 
 // A necessary condition only. Syntax such as a strong opener, autolink or table pipe is not text.
-const TEXT_MARK = /(?:^|[\s([{])[*/]\w|[*/_~=]\{|(?:^|\s)\{(?:[.#_a-zA-Z]|$)|~~~|:::(?:\S|$)/
+const TEXT_MARK = /(?:^|[\s([{])[*/]\w|[*/_~=]\{|(?:^|\s)\{(?:[.#_a-zA-Z]|$)|~~~|:::(?:[^ \t]|$)/
 const BLOCK_BRACE = /(?:^|[ \t])\{[.#_a-zA-Z]/m
 
 function possibleText(source: string): boolean {
   // Lint masks opaque spans inside a tag, including angles in code.
   if (source.includes('<') && source.includes('>') && /<\/?[a-zA-Z][\w:-]*(?:\s|\/?>)/.test(source)) return true
-  if (source.includes('|') || source.includes('~~~') || /:::\S/.test(source)) return true
+  if (source.includes('|') || source.includes('~~~') || /:::[^ \t\n]/.test(source)) return true
   if (source.includes('*') && !source.includes('{')) return true
   if (/(?:^|[\s(\[]|\\\{)[*/]\w/.test(source)) return true
   if (!source.includes('{')) return false

@@ -1,7 +1,7 @@
 // Values and escape requests compared during one writer repair pass.
 import { isBracketMark } from './write-tables.ts'
 import { AST_RESULTS } from './ast-tables.ts'
-import { isRecord, type Attrs, type Node, type TextNode, titleOf } from './ast.ts'
+import { childNodes, isRecord, type Attrs, type Node, type TextNode, titleOf } from './ast.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import { spelledValue } from './write-attributes.ts'
 import type { Check } from './write-check-state.ts'
@@ -98,6 +98,13 @@ export function isEscaped(c: Check, node: TextNode, at: number): boolean {
   if (asked !== undefined) return asked
   const written = c.w.escapes.get(node) ?? []
   return written[firstFrom(written, at)] === at
+}
+
+/** The text that starts `node`: itself, or the first child of each node below it. Null where that is no text. */
+export function firstTextBelow(node: Node): TextNode | null {
+  let at: Node | undefined = node
+  while (at !== undefined && at.type !== 'text') at = childNodes(at)[0]
+  return at ?? null
 }
 
 /** Asks for a backslash before the character `at` of the text node. False where that character takes none. */
