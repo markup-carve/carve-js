@@ -397,7 +397,8 @@ function beforeTarget(state: BlockState, lineStart: number, end: number): boolea
   const src = state.src
   const cursor = state.cursor
   const matched = state.plus.reads.matchContainers(state, lineStart, end)
-  if (cursor.pos >= end) return false
+  // Behind the prefix a line of only quote marks opens a quote, which is the target (C2-B-246).
+  if (cursor.pos >= end) return !isBlank(src, lineStart, end)
   const pos = cursor.pos
   if (isLineComment(src, pos, end) && isRegionMarkerLine(src, pos, end) && matched <= state.plus.host) return false
   state.plus.virtual = true
