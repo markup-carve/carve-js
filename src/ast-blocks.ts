@@ -58,28 +58,13 @@ function isContiguous(src: string, spans: number[]): boolean {
 }
 
 /** C2-A-045, C2-A-046: every line of an opaque body with a line break after it. */
-function bodyValue(src: string, node: BlockNode): string {
-  const spans = node.spans!
+function bodyValue(src: string, spans: number[]): string {
   if (spans.length === 0) return ''
   // A body at column 0 with bare line feeds is one piece of the source, which is the usual case.
-  if (node.padding === undefined && isContiguous(src, spans)) return `${src.slice(spans[0], spans[spans.length - 1])}\n`
-  return `${bodyLines(src, node).join('\n')}\n`
-}
-
-function padLines(lines: string[], padding: readonly number[]): void {
-  for (let at = 0; at < padding.length; at += 2) {
-    const line = (padding[at] ?? 0) / 2
-    lines[line] = ' '.repeat(padding[at + 1] ?? 0) + (lines[line] ?? '')
-  }
-}
-
-/** The lines of an opaque body, each behind its spaces of a virtual prefix (C2-B-251). */
-function bodyLines(src: string, node: BlockNode): string[] {
-  const spans = node.spans!
+  if (isContiguous(src, spans)) return `${src.slice(spans[0], spans[spans.length - 1])}\n`
   const lines: string[] = []
   for (let at = 0; at < spans.length; at += 2) lines.push(src.slice(spans[at], spans[at + 1]))
-  if (node.padding !== undefined) padLines(lines, node.padding)
-  return lines
+  return `${lines.join('\n')}\n`
 }
 
 /** The inline content of the text leaf `node`, with the abbreviations in its text (C2-I-098). */
@@ -117,7 +102,10 @@ function commentNode(ctx: TreeContext, node: BlockNode): CommentNode {
 
 /** C2-A-074: the body of a comment block, its lines joined by line breaks. */
 function commentBlockNode(ctx: TreeContext, node: BlockNode): CommentNode {
-  return { type: 'comment', form: 'block', value: bodyLines(ctx.src, node).join('\n') }
+  const lines: string[] = []
+  const spans = node.spans!
+  for (let at = 0; at < spans.length; at += 2) lines.push(ctx.src.slice(spans[at], spans[at + 1]))
+  return { type: 'comment', form: 'block', value: lines.join('\n') }
 }
 
 /** C2-A-049: the format is the word on the opener, or `yaml`. */
@@ -128,7 +116,7 @@ function frontmatterNode(ctx: TreeContext, node: BlockNode): FrontmatterNode {
   let wordEnd = word
   while (wordEnd < src.length && src.charCodeAt(wordEnd) > SPACE) wordEnd++
   const format = wordEnd > word ? src.slice(word, wordEnd) : 'yaml'
-  return { type: 'frontmatter', format, value: bodyValue(src, node) }
+  return { type: 'frontmatter', format, value: bodyValue(src, node.spans!) }
 }
 
 /** C2-B-254: a nonterminal or invalid run is further words. */
@@ -156,7 +144,7 @@ function codeNode(ctx: TreeContext, node: BlockNode): Block {
   if ((node.flags & FLAG_DELIMITED) !== 0) return delimitedTableNode(ctx, node)
   const info = readOpenerInfo(src, node.start + node.aux)
   const word = info.wordStart < 0 ? '' : src.slice(info.wordStart, info.wordEnd)
-  const value = bodyValue(src, node)
+  const value = bodyValue(src, node.spans!)
   // C2-B-116: `=` and a format name make a raw block, which takes no title and no label (C2-B-122).
   if ((node.flags & FLAG_RAW) !== 0) {
     const raw: Block = { type: 'raw_block', format: word.slice(1), value }

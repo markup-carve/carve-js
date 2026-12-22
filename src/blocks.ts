@@ -393,7 +393,7 @@ function opaqueLine(state: BlockState, lineStart: number, end: number, blank: bo
     above.captionDepth = kind === CODE && !leaf.raw ? state.containers.depth : NO_DEPTH
     return
   }
-  writeBodySpan(state, bodyContentStart(state, end), end, bodyPadding(state))
+  writeBodySpan(state, bodyContentStart(state, end), end)
 }
 
 /** C2-B-029: a comment block open in a line block body is stripped by at most its opener's indent, as outside one. */
@@ -402,19 +402,8 @@ function bodyContentStart(state: BlockState, end: number): number {
   return leaf.kind === LINE_BLOCK && leaf.commentRun > 0 ? contentStart(state, end, leaf.commentColumn) : opaqueContentStart(state, end)
 }
 
-/**
- * C2-B-251: the spaces of the host prefix that stand past the fence column are content. Only a plus below a body that is
- * still open, whose fence stands left of the content column, gives any.
- */
-function bodyPadding(state: BlockState): number {
-  const { prefixColumn, origin } = state.cursor
-  const kind = state.leaf.kind
-  return kind === CODE || kind === COMMENT_BLOCK ? Math.max(0, prefixColumn - origin - state.leaf.fenceColumn) : 0
-}
-
-/** A body line, with the number of spaces before it that no source byte holds in the flags of its event. */
-function writeBodySpan(state: BlockState, start: number, end: number, padding = 0): void {
-  writeEvent(state, padding === 0 ? SPAN_TAG : eventTag(SPAN, 0, padding), start, end)
+function writeBodySpan(state: BlockState, start: number, end: number): void {
+  writeEvent(state, SPAN_TAG, start, end)
   if (state.leaf.kind === LINE_BLOCK) noteStanza(state, start, end)
 }
 

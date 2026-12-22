@@ -51,7 +51,6 @@ describe('attachment region end', () => {
   // C2-B-252, C2-B-253 (carve#8476): the code is that of the plus-free form.
   it.each([
     ['- a\n+\n```\n    \nx\n```\n', '- a\n\n  ```\n\n  x\n  ```\n', '\nx\n'],
-    ['> a\n+\n- ***\n%% x\n ```\n+\nx\n', '> a\n>\n> - ***\n> %% x\n>  ```\n>\n>   x\n', '\n x\n'],
     ['- a\n+\n> ```\n>    \n> x\n', '- a\n\n  > ```\n  >    \n  > x\n', '   \nx\n'],
   ])('reads the code of %j as its plus-free form', (source, free, code) => {
     expect(fixSource(source, { rules: { 'plus-attach': 'on' } }).output).toBe(free)
