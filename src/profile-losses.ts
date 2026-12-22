@@ -136,7 +136,7 @@ export class ProfileLosses {
     const losses = this.losses.flatMap(({ entry, node, place, left }) => {
       // The first visit of a shared list may have placed this loss; a node can also stand twice in one visit.
       const same = placed.get(entry.code) ?? new Map<Node | null, ExtensionView | null>()
-      const repeated = isRepeated(place.view) && same.has(node) && same.get(node) !== place.view
+      const repeated = isRepeated(place.view, same.get(node) ?? null)
       const at = repeated ? null : order.locate(place, left)
       if (at === null) return []
       placed.set(entry.code, same.set(node, place.view))
@@ -216,8 +216,14 @@ function withOneBudgetReport(findings: Findings, from: number): Findings {
   return { ...findings, entries: findings.entries.filter((_, at) => kept[at]), nodes: findings.nodes.filter((_, at) => kept[at]) }
 }
 
-function isRepeated(view: ExtensionView | null): boolean {
-  for (let around = view; around !== null; around = around.above) if (around.repeats) return true
+/** Whether `view` reads a list again that `earlier` read as another slot of the same extension. */
+function isRepeated(view: ExtensionView | null, earlier: ExtensionView | null): boolean {
+  for (let again = view; again !== null; again = again.above) {
+    if (!again.repeats) continue
+    for (let first = earlier; first !== null; first = first.above) {
+      if (first !== again && first.extension === again.extension && first.start === again.start) return true
+    }
+  }
   return false
 }
 

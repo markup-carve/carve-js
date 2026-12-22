@@ -322,8 +322,8 @@ class Originals {
     const keys = copies.map(this.contentOf)
     const held = this.lists.slice(0, -1).map((list) => ({ list, count: keys.filter((key) => list.has(key)).length }))
       .sort((a, b) => b.count - a.count).map(({ list }) => list)
-    return copies.map((copy, at) => {
-      const key = keys[at]!
+    return copies.map((copy) => {
+      const key = this.contentOf(copy)
       const around = this.around(copy)
       const original = around !== undefined && this.contentOf(around) === key ? around : this.take([...held, ...this.lists.slice(-1)], key)
       if (original !== undefined) this.used.add(original)

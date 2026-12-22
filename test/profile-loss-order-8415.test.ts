@@ -450,6 +450,10 @@ it('reports a node twice that stands twice in a list two slots share', () => {
     children: [{ type: 'paragraph', children: [{ type: 'inline_extension', name: 'x.y', version: '1', children: shared, fallback: shared }] }],
   }
   expect(renderWithDiagnostics(document, { profile: 'article' }).diagnostics.map(({ code }) => code)).toEqual([FALLBACK, DEGRADED, DEGRADED])
+  // The same node in another place of the document is no earlier reading of the list.
+  document.children.unshift({ type: 'paragraph', children: [raw] })
+  expect(renderWithDiagnostics(document, { profile: 'article' }).diagnostics.map(({ code }) => code))
+    .toEqual([DEGRADED, FALLBACK, DEGRADED, DEGRADED])
 })
 
 it('keeps the losses of a nested fallback that a renderer returns beside a slot', () => {
