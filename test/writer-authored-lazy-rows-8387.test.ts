@@ -35,3 +35,14 @@ it.each([true, false])('escapes an edited sibling of a lazy paragraph with posit
   expect(format(expected)).toBe(expected)
   expect(treesEqual(parse(expected), tree)).toBe(true)
 })
+
+it.each([undefined, 'de'])('reads an atom back when the object prototype holds lang %j', value => {
+  const { tree, layout } = parseWithLayout('\\---->\n')
+  Object.defineProperty(Object.prototype, 'lang', { value, writable: true, configurable: true })
+  try {
+    expect(() => writeWithDiagnostics(tree, { layout })).not.toThrow()
+    if (value === undefined) expect(writeWithDiagnostics(tree, { layout })).toMatchObject({ source: '\\---->\n', diagnostics: [] })
+  } finally {
+    Reflect.deleteProperty(Object.prototype, 'lang')
+  }
+})

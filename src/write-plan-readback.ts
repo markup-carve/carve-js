@@ -75,7 +75,8 @@ function uncovered(nodes: readonly Node[], plan: Plan): boolean {
 
 /** Reusing an atom with a field loss must not merge two readback positions. */
 export function attributedAtom(node: Node): boolean {
-  return ('attrs' in node || 'lang' in node || 'dir' in node) && NO_HOSTS.has(node.type)
+  return NO_HOSTS.has(node.type) && (('attrs' in node && node.attrs !== undefined) ||
+    ('lang' in node && node.lang !== undefined) || ('dir' in node && node.dir !== undefined))
 }
 
 /** C2-I-036, C2-W-117: attributes on an atom without a host cannot be recovered by spelling it differently. */
@@ -675,7 +676,8 @@ function withoutAtomAttributes(node: Node): Node {
       if ('dir' in atom) delete atom.dir
     }
   })
-  return bare
+  // Deleting a field cannot hide a value the prototype supplies.
+  return hasAttributedInline(bare) ? node : bare
 }
 
 function hasAttributedInline(node: Node): boolean {
