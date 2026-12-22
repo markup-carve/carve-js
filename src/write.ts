@@ -18,7 +18,7 @@ import { buildSource } from './ast-blocks.ts'
 import { copySlotTree, positionSensitive } from './write-slot-copy.ts'
 import { validateTree } from './ast-validate.ts'
 import {
-  childNodes, type CommentNode, forEachSlot, holdsNodeId, type DocumentNode,
+  childNodes, type CommentNode, forEachSlot, type DocumentNode,
   isRecord, type Node, pointerToken, type TextNode,
 } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
@@ -42,6 +42,7 @@ import { addSpanMarks } from './write-spans.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
 import { needsCoalescing, trimLineEnds } from './write-trim.ts'
+import { unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
 export interface LayoutEntry extends WriterFacts {
   path: string
@@ -485,7 +486,19 @@ function attachAuthoredSource(w: Pick<Writer, 'authored' | 'authoredLines'>,
   w.authoredLines = shared?.lines ?? null
 }
 
-export function writeTreeWithStats(document: DocumentNode, options: WriteOptions | undefined, path: WriterPath = 'plan',
+/** Writes a tree that is known to be valid. A field of a text that source has no place for never reaches the writer. */
+export function writeTreeWithStats(...[document, options, ...rest]: Parameters<typeof writeSpellableTree>):
+  { output: WriteOutput, stats: WriterStats } {
+  const unwritten = unwrittenFields(document, document.extensions)
+  if (!unwritten.ids && !unwritten.fields) return writeSpellableTree(document, options, ...rest)
+  // C2-A-228: host node ids are not written and are no loss.
+  const spellable = withoutUnwritten(document, unwritten, new Set(options?.extensions?.map(({ name }) => name)))
+  const { output, stats } = writeSpellableTree(spellable, options, ...rest)
+  if (!unwritten.fields) return { output, stats }
+  return { output: { ...output, diagnostics: withUnhostedLosses(document, output.diagnostics) }, stats }
+}
+
+function writeSpellableTree(document: DocumentNode, options: WriteOptions | undefined, path: WriterPath = 'plan',
   check = options?.check !== false, linkKeys?: ReadonlySet<string>, original: string | null = layoutSource(options?.layout),
   verifiedSourceBytes?: Uint8Array, budget?: LossBudget, abbreviations?: ReadonlyMap<string, string>,
   authoredSource?: AuthoredSource, repairCode = true):
@@ -493,8 +506,6 @@ export function writeTreeWithStats(document: DocumentNode, options: WriteOptions
   const inputDocument = document
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
   const run: WriterRun = { path, check, stats }
-  // C2-A-228: host node ids are not written and are no loss.
-  if (holdsNodeId(document, document.extensions)) document = withoutNodeIds(document)
   const layout = options?.layout
   const facts = layout === undefined ? null : new Map<Node, WriterFacts>()
   const w = createWriter(facts, options?.alignTables === true, spellClaimedNode, options?.extensions)
@@ -510,7 +521,7 @@ export function writeTreeWithStats(document: DocumentNode, options: WriteOptions
   const diagnostics = writerDiagnostics(document, w, stats, source, budget, check)
   stats.parses = w.parses
   const first = { output: { source, diagnostics }, stats }
-  const retryCode = (tree: DocumentNode) => writeTreeWithStats(tree, options, path, check, linkKeys, original,
+  const retryCode = (tree: DocumentNode) => writeSpellableTree(tree, options, path, check, linkKeys, original,
     verifiedSourceBytes, budget, abbreviations, authoredSource, false)
   const result = repairCodeLineFeeds(document, first, repairCode, check, retryCode)
   return recoverStructuralLoss(result, {
@@ -540,22 +551,10 @@ function recoverStructuralLoss(result: { output: WriteOutput, stats: WriterStats
     entry.code === 'structure-unspellable') || result.output.diagnostics.some((entry) =>
     entry.code !== 'structure-unspellable' && writerHasLoss([entry]))) return result
   const { document, options, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode } = request
-  const repaired = writeTreeWithStats(document, options, 'repair', check, linkKeys, original,
+  const repaired = writeSpellableTree(document, options, 'repair', check, linkKeys, original,
     verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode)
   const stats = combineStats([result.stats, repaired.stats])
   return writerHasLoss(repaired.output.diagnostics) ? { ...result, stats } : { ...repaired, stats }
-}
-
-
-/** Writes a tree that is known to be valid. */
-function withoutNodeIds(document: DocumentNode): DocumentNode {
-  const copy = copySlotTree(document)
-  const strip = (node: Node): void => {
-    delete node.id
-    forEachSlot(node, (children) => { for (const child of children) strip(child) }, undefined, copy.extensions)
-  }
-  strip(copy)
-  return copy
 }
 
 export function writeTree(document: DocumentNode, options: WriteOptions | undefined, check?: boolean,

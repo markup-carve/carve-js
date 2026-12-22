@@ -9,16 +9,19 @@ const documentOf = (block: Block): DocumentNode => ({ type: 'document', astVersi
 const paragraph = (children: Inline[]): DocumentNode => documentOf({ type: 'paragraph', children })
 const reports = (document: DocumentNode): string[] =>
   writeWithDiagnostics(document).diagnostics.map((entry) => `${entry.code} ${entry.path ?? ''}`)
-const FIELDS: [string, unknown][] = [['lang', 'de'], ['dir', 'rtl'], ['metadata', { title: [text('t')] }]]
+const FIELDS: [name: string, field: unknown, report: string][] = [
+  ['lang', 'de', 'field-unspellable /children/0/children/1/lang'], ['dir', 'rtl', 'field-unspellable /children/0/children/1/dir'],
+  ['metadata', { title: [text('t')] }, 'structure-unspellable /children/0'],
+]
 
 describe('carve#6343: text fields the writer cannot spell are reported', () => {
-  it.each(FIELDS)('%s on a text of only line-end spaces', (name, field) => {
+  it.each(FIELDS)('%s on a text of only line-end spaces', (name, field, report) => {
     const output = writeWithDiagnostics(paragraph([text('a'), withField('  ', name, field)]))
-    expect(output.diagnostics.map((entry) => `${entry.code} ${entry.path ?? ''}`)).toEqual(['structure-unspellable /children/0'])
+    expect(output.diagnostics.map((entry) => `${entry.code} ${entry.path ?? ''}`)).toEqual([report])
   })
 
-  it.each(FIELDS)('%s on a text after a text', (name, field) => {
-    expect(reports(paragraph([text('a'), withField('b', name, field)]))).toEqual(['structure-unspellable /children/0'])
+  it.each(FIELDS)('%s on a text after a text', (name, field, report) => {
+    expect(reports(paragraph([text('a'), withField('b', name, field)]))).toEqual([report])
   })
 
   it('plain adjacent texts still write quietly', () => {

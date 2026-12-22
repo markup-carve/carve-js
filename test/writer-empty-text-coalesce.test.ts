@@ -91,10 +91,10 @@ describe('carve-js#5398: empty texts beside a nonempty text', () => {
     expect(written(paragraph([text('a'), shared, code, shared]))[1]).not.toEqual([])
   })
 
-  it('keeps an empty text with a field, and locates later losses in the supplied tree', () => {
+  it('reports the field of an empty text at the text, and locates later losses in the supplied tree', () => {
     expect(written(paragraph([text('a'), { ...text(''), lang: 'de' } as Inline]))[1])
-      .toEqual(['structure-unspellable /children/0'])
+      .toEqual(['field-unspellable /children/0/children/1/lang'])
     const [, losses] = written(paragraph([text(''), text('a'), text(''), text('b'), { ...text('c'), lang: 'de' } as Inline]))
-    expect(losses).toEqual(['structure-unspellable /children/0'])
+    expect(losses).toEqual(['field-unspellable /children/0/children/4/lang'])
   })
 })

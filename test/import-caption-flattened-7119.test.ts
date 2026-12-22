@@ -88,7 +88,7 @@ describe('carve#7119: flattened caption wrappers', () => {
     const written = writeWithDiagnostics(document)
     expect(written.source).toBe('![x](i)\n^ cap\n')
     expect(written.diagnostics.map((entry) => entry.path)).toEqual([
-      '/children/0/caption/children/0', '/children/0/caption/children/0/children/0',
+      '/children/0/caption/children/0', '/children/0/caption/children/0/children/0/children/0/dir',
     ])
   })
 
