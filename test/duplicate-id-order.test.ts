@@ -1,6 +1,9 @@
 // C2-A-039, C2-L-011: the first node of an authored id in document order wins, also beside footnote bodies.
 import { describe, expect, it } from 'vitest'
-import { lint } from '../src/index.ts'
+import { lint, parse, renderWithDiagnostics } from '../src/index.ts'
+import { spoilerExtensions } from '../src/extensions/standard/details.ts'
+import type { ExtensionDefinition } from '../src/extensions/types.ts'
+import { includes } from './support/includes.ts'
 
 function duplicates(source: string): [string | undefined, number | undefined][] {
   return lint(source).filter((entry) => entry.code === 'duplicate-id').map((entry) => [entry.path, entry.range?.startOffset])
@@ -24,7 +27,35 @@ describe('duplicate-id in document order (#6696)', () => {
       .toEqual(['/children/0/children/0/children/1', '/children/0/children/1'])
   })
 
-  it('compares one view of a claimed fence in an unused definition', () => {
-    expect(duplicates('[^n]: a\n\n  {#a}\n  ```mermaid\n  graph\n  ```\n')).toEqual([])
+  it('compares one view of an extension in an unused definition', () => {
+    const codes = lint('[^n]: :spoiler[[x]{#a}]', { extensions: spoilerExtensions }).map((entry) => entry.code)
+    expect(codes).toEqual(['unused-footnote-definition'])
+  })
+
+  it('orders the ids of the fallback that resolution visits', () => {
+    const foo: ExtensionDefinition = {
+      name: 'test.foo', version: '1', props: {}, slots: {}, matcher: { form: 'inline', name: 'foo' },
+      transform: (claim) => claim.form === 'inline' ? {
+        type: 'inline_extension', name: 'test.foo', version: '1',
+        children: claim.children.slice(1), fallback: claim.children,
+      } : null,
+    }
+    const { diagnostics } = renderWithDiagnostics(':foo[[A]{#a}[B]{#a}]', { extensions: [foo] })
+    expect(diagnostics.map((entry) => [entry.code, entry.range?.startOffset])).toContainEqual(['duplicate-id', 16])
+  })
+
+  it('skips the caption that an expanded include in an unused definition hands on', () => {
+    const { diagnostics } = renderWithDiagnostics('[^n]: a\n\n  {{ x @code }}\n  ^ [cap]{#a}\n', { includes: includes({ x: 'X\n' }) })
+    expect(diagnostics.filter((entry) => entry.code === 'duplicate-id')).toEqual([])
+  })
+
+  it('reports an id on a text node of an inline note', () => {
+    const tree = parse('[]{#a}^[txt]', { positions: false })
+    const paragraph = tree.children[0]
+    const note = paragraph?.type === 'paragraph' ? paragraph.children[1] : undefined
+    const text = note?.type === 'inline_footnote' ? note.children[0] : undefined
+    if (text === undefined) throw new Error('no text')
+    text.attrs = { id: 'a' }
+    expect(renderWithDiagnostics(tree).diagnostics.map((entry) => entry.path)).toEqual(['/children/0/children/1/children/0'])
   })
 })

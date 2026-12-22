@@ -1,5 +1,5 @@
 import {
-  clearInactiveReferences, detachFallbacks, includeParents, type IncludePlace, isolateFallbacks, rendersSlots,
+  clearInactiveReferences, detachFallbacks, includeParents, type IncludePlace, isolateFallbacks,
 } from './resolve-extension.ts'
 // Resolution (C2-A-103 to C2-A-117, C2-A-133 to C2-A-135): references against definitions and
 // headings, footnote numbers, heading ids, caption numbers, cross-references and column alignment.
@@ -25,6 +25,7 @@ import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
 import { type HeadingIds } from './options.ts'
 import { attributesAct } from './include.ts'
 import { alignColumns } from './resolve-columns.ts'
+import { rendersSlots } from './resolve-views.ts'
 import { visitReference, visitSnippetDefinition, visitUnwritten } from './resolve-unwritten.ts'
 import {
   captionMark, findTargets, generateIds, generateLabelIds, generateNoteIds, headingId, lookUp, report, reserveIds,

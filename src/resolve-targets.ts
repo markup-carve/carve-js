@@ -2,13 +2,13 @@
 import type { DiagnosticCode } from './diagnostic-codes.ts'
 import {
   type BlockExtensionNode, type CaptionNode, type FigureGroupNode, type HeadingNode, type Inline,
-  type LinkReferenceDefinitionNode, type Node, captionedFence, captionOf, childNodes, forEachSlot, SOURCE_ORDER,
+  type LinkReferenceDefinitionNode, type Node, captionedFence, captionOf, childNodes,
 } from './ast.ts'
-import { pushReversed } from './arrays.ts'
 import { foldLabel } from './ast-attributes.ts'
 import { captionLabelText, plainText, writtenText } from './ast-text.ts'
 import { addFinding } from './diagnostics.ts'
 import { attributesAct } from './include.ts'
+import { inDocumentOrder } from './resolve-views.ts'
 import { slugify } from './slug.ts'
 import { trimEndWhitespace } from './source.ts'
 import type { CaptionHost, IdMode, Reference, Resolution, Scope, Walk } from './resolve.ts'
@@ -88,28 +88,6 @@ export function findTargets(walk: Walk, mode: IdMode,
 
 function duplicateIdMessage(id: string): string {
   return `Duplicate authored id "${id}": the first node in document order wins id lookup. Change one id.`
-}
-
-/** C2-L-011: `nodes` in document order. The walk reaches a footnote body behind the text that refers to it. */
-function inDocumentOrder(walk: Walk, nodes: readonly Node[]): Node[] {
-  // A supplied tree may hold one node object at several places.
-  const missing = new Map<Node, number>()
-  for (const node of nodes) missing.set(node, (missing.get(node) ?? 0) + 1)
-  const ordered: Node[] = []
-  const pending: Node[] = [walk.document]
-  const below: Node[] = []
-  for (let node = pending.pop(); node !== undefined && ordered.length < nodes.length; node = pending.pop()) {
-    const left = missing.get(node) ?? 0
-    if (left > 0) {
-      ordered.push(node)
-      missing.set(node, left - 1)
-    }
-    forEachSlot(node, (children) => { for (const child of children) if (child.type !== 'text') below.push(child) }, SOURCE_ORDER,
-      walk.declarations)
-    pushReversed(pending, below)
-    below.length = 0
-  }
-  return ordered
 }
 
 function authoredId(node: Node): string[] {

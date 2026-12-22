@@ -1,3 +1,4 @@
+import { rendersSlots } from './resolve-views.ts'
 import { pushAll, pushReversed } from './arrays.ts'
 import {
   type BlockExtensionNode, cloneExpanded, type DocumentNode, forEachSlot, type HeadingNode, type IncludeNode,
@@ -270,12 +271,6 @@ function isolateList<T extends Node>(list: T[], paths: ReadonlySet<Node>): T[] {
   const copy = cloneExpanded(list, paths)
   carryNodeMarks(list, copy, carryAuthoredList)
   return copy
-}
-
-export function rendersSlots(node: BlockExtensionNode | InlineExtensionNode, walk: Walk, outer: boolean): boolean {
-  const renderer = walk.renderers[node.name]
-  const admitted = node.type === 'block_extension' ? walk.admitted.block : walk.admitted.inline
-  return outer || (renderer !== undefined && renderer.version === node.version && admitted)
 }
 
 export interface IncludePlace { node: IncludeNode, parent: IncludeNode | null }
