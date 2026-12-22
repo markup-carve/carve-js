@@ -23,16 +23,43 @@ export function earlierBraceRepair(c: Check, es: readonly Node[], i: number, at:
  */
 function ownOpenerTookCloser(c: Check, es: readonly Node[], i: number): boolean {
   const node = es[i - 1]
-  const behind = es[i]
   const mark = node === undefined ? undefined : CLOSING_MARKS.get(node.type)
-  if (c.rescueRound || node === undefined || behind?.type !== 'text' || mark === undefined || !endsWithOwnMark(c, node)) return false
-  // C2-W-125: a brace behind the `}`, or a closer that a node around both or a bare brace before them takes, is a repair of its own.
+  if (c.rescueRound || node === undefined || mark === undefined || !endsWithOwnMark(c, node)) return false
+  if (!closesNothing(c, es, i, mark) || holdsQuotedValue(c)) return false
+  return escapesBrace(c, node, (next) => (next ?? mark) === mark)
+}
+
+/** Whether the text `es[i]` starts with a `}` or the closer `mark}` that nothing around it can take (C2-W-125). */
+function closesNothing(c: Check, es: readonly Node[], i: number, mark: string): boolean {
+  const behind = es[i]
+  if (behind?.type !== 'text') return false
   const closer = behind.value.startsWith(mark + CLOSE_BRACE)
-  if (!closer && !/^\}(?!\{)/u.test(behind.value)) return false
+  // A brace behind the `}` can open. C2-I-057: a later mark would pair with the mark of the closer.
+  if (closer ? markBehind(c, es, i, mark) : !/^\}(?!\{)/u.test(behind.value)) return false
   if (openBraceBefore(c, es, i - 1)) return false
-  if (c.around.some(([nodes, at]) => (closer && startsWithCloser(nodes[at], behind)) || openBraceBefore(c, nodes, at))) return false
+  return !c.around.some(([nodes, at]) => (closer && startsWithCloser(nodes[at], behind)) || openBraceBefore(c, nodes, at))
+}
+
+function holdsQuotedValue(c: Check): boolean {
   c.quotedValue ??= c.source !== null && /=[ \t]*["']/u.test(c.source)
-  return !c.quotedValue && escapesBrace(c, node, (next) => (next ?? mark) === mark)
+  return c.quotedValue
+}
+
+/** Whether a text of the list from `es[i]` on holds `mark` behind its first character. */
+function markBehind(c: Check, es: readonly Node[], i: number, mark: string): boolean {
+  const byMark = c.lastMarks.get(es) ?? new Map<string, number>()
+  c.lastMarks.set(es, byMark)
+  const last = byMark.get(mark) ?? lastTextWith(es, mark)
+  byMark.set(mark, last)
+  return last >= i
+}
+
+function lastTextWith(es: readonly Node[], mark: string): number {
+  for (let at = es.length - 1; at >= 0; at--) {
+    const node = es[at]
+    if (node?.type === 'text' && node.value.includes(mark, 1)) return at
+  }
+  return -1
 }
 
 /** Whether the text of the list `nodes` itself holds an unescaped `{` before `nodes[end]`. */

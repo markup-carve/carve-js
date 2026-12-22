@@ -121,6 +121,8 @@ export interface Check {
   quotedValue: boolean | null
   /** Per inline list, whether its own text before node `end` holds an unescaped `{` (C2-W-010: each list is read once). */
   openBraces: Map<readonly Node[], { end: number, found: boolean }>
+  /** Per inline list and mark, the last text that holds the mark behind its first character (C2-W-010: read once). */
+  lastMarks: Map<readonly Node[], Map<string, number>>
   /** C2-W-040: the content under comparison is a container title, whose markup quotes take a backslash. */
   inTitle: boolean
   /** Text scanned for note openers in this comparison; a retraction makes it eligible again. */
@@ -140,7 +142,7 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
     constructs: new Set(), behind: new Map(), lengthening: new Set(), pairedLengthening: new Set(), capped: [],
     earlyCloser: false, notesDone: new Map(), note: null,
     parsed: [], parsedAt: 0, formsAround: false, stopNode: null, stopByte: 0, breakPrefix: null, noteScan: null,
-    quotedValue: null, openBraces: new Map(),
+    quotedValue: null, openBraces: new Map(), lastMarks: new Map(),
   }
 }
 
