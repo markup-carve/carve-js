@@ -449,12 +449,12 @@ function fenced(w: PlanWriter & Pick<Writer, 'facts' | 'colonRuns' | 'openColons
  * that a list above them would read in (C2-B-138). Every other comment stands inside the fence.
  */
 function commentsBelowCloser(w: Writer, node: BlockQuoteNode): number {
-  const children = node.children
-  const late = hasCaption(node) ? trailingComments(children) : 0
-  const first = children.length - late
-  const before = children[first - 1]
-  if (late === 0 || before === undefined || !isReadIntoContainer(w, before, children[first]!)) return 0
-  return children.slice(first).every((child) => child.type === 'comment' && child.form === 'line' && !isRegionMarker(child)) ? late : 0
+  const late = hasCaption(node) ? trailingComments(node.children) : 0
+  const [before, first] = node.children.slice(node.children.length - late - 1)
+  if (late === 0 || before === undefined || first === undefined) return 0
+  if (!isReadIntoContainer(w, before, first)) return 0
+  const comments = node.children.slice(-late)
+  return comments.every((child) => child.type === 'comment' && child.form === 'line' && !isRegionMarker(child)) ? late : 0
 }
 
 /** C2-W-031, C2-W-082: a quote with `>` lines, or as a quote fence where the sidecar records that form. */
