@@ -5,8 +5,9 @@ import { buildSource, type ParseFacts, type ParsedTree } from './ast-blocks.ts'
 import { withTextTypography } from './ast-text.ts'
 import { expandTree, reportNoResolver } from './expand.ts'
 import type { LayoutTrace } from './ast-inline.ts'
+import type { JoinedText } from './joined-text.ts'
 import { validateTree } from './ast-validate.ts'
-import { renderDocument, type RenderedDocument } from './html.ts'
+import { firstNotesDirective, renderDocument, type RenderedDocument } from './html.ts'
 import { spellClaimedNode } from './write.ts'
 import { buildLayout, createLayoutTrace, type SourceLayout } from './layout.ts'
 import { addFinding, type Diagnostic, type Findings, locateFindings } from './diagnostics.ts'
@@ -261,18 +262,33 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
   const derived = startDerivedBudget(document)
   const decided = new Map<Node, boolean>()
   derived.decided = decided
-  const charge = (node: Node, text: string): boolean => {
-    const fits = chargeDerived(derived, losses, node, utf8Length(escapeText(text)), document, resolved.source)
+  const { reported } = derived
+  const charge = (found: Findings) => (node: Node, text: string, again: boolean): boolean => {
+    const known = again ? decided.get(node) : undefined
+    if (known === true) return true
+    // The merge keeps the first report of the budget that the output holds.
+    derived.reported = reported
+    // A list read again draws nothing, but its copy can be the one that is written, so it reports the overrun too.
+    const cost = known === false ? Infinity : utf8Length(escapeText(text))
+    const fits = chargeDerived(derived, found, node, cost, document, resolved.source)
     decided.set(node, fits)
     return fits
   }
-  const run = applyProfile(document, settings.profile, rule, losses, xrefTexts, settings, fragments !== undefined, false, charge)
+  const placement = resolved.resolution.notes.length === 0 ? undefined : firstNotesDirective(document.children)
+  const run = applyProfile(document, settings.profile, rule, xrefTexts, settings, {
+    captureRootOwners: fragments !== undefined, charge,
+    // C2-H-158: the title of the note section stands behind the content of the directive that places it.
+    titleLast: (node) => node === placement,
+  })
   try {
+    derived.reported = reported
     const resolution = liveResolution(resolved.resolution, run.gone, run.goneTargets)
     const labels = resolved.taskLabels
     const taskLabels = labels === undefined || labels.size === 0 ? run.taskLabels : new Map([...run.taskLabels, ...labels])
-    return renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, taskLabels, fragments,
+    const from = losses.entries.length
+    const rendered = renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, taskLabels, fragments,
       run.rootOwners?.map((index) => sourceOwners?.[index] ?? index), derived)
+    return { ...rendered, losses: run.losses.merge(rendered.losses, from, rendered.written) }
   } finally {
     run.restore()
   }
@@ -394,10 +410,17 @@ function dropPositions(document: DocumentNode): void {
   }
 }
 
+interface LintParse extends LayoutResult {
+  resolved: ResolvedTree
+  includes: boolean
+  /** The source pieces of the text that continuation rows joined. */
+  joined: JoinedText
+}
+
 /** The lint caller owns this tree and never exposes or mutates its inert table children. */
 export function parseWithLayoutForLint(src: string | Uint8Array, options?: ParseOptions, suppressNoResolver = false,
   compactTables = true, leading = true):
-  LayoutResult & { resolved: ResolvedTree, includes: boolean } {
+  LintParse {
   return parseWithLayoutCore(src, options, { compactTables, suppressNoResolver, leading })
 }
 
@@ -407,7 +430,7 @@ export function renderForLint(resolved: ResolvedTree): string {
 }
 function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | undefined,
   lint?: { compactTables: boolean, suppressNoResolver: boolean, leading: boolean }):
-  LayoutResult & { resolved: ResolvedTree, includes: boolean } {
+  LintParse {
   const settings = readOptions(options, 'parse')
   const trace = createLayoutTrace()
   if (lint?.compactTables) trace.compactTables = true
@@ -418,7 +441,8 @@ function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | u
   const diagnostics = lint?.suppressNoResolver ? found.filter((entry) => entry.code !== 'include-no-resolver') : found
   return { tree: resolved.document,
     ...capIncludeDiagnostics(diagnostics, settings.includes?.maxDiagnostics ?? 100),
-    layout: sourceLayout(source, resolved.document, trace), resolved, includes: (parsed.facts?.includes.length ?? 0) > 0 }
+    layout: sourceLayout(source, resolved.document, trace), resolved, joined: trace.joined,
+    includes: (parsed.facts?.includes.length ?? 0) > 0 }
 }
 /** C2-L-056: the layout of bytes that are not well-formed UTF-8 keeps them in base64, and its ranges count them. */
 function sourceLayout(source: SourceText, document: DocumentNode, trace: LayoutTrace): SourceLayout {

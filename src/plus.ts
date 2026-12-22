@@ -2,7 +2,7 @@
 // each line of an attachment region behind the host prefix of C2-B-251 without building that line.
 import { CR, GREATER, PAREN_CLOSE, PLUS, STAR } from './chars.ts'
 import {
-  BULLET_LIST, DESCRIPTION_LIST, DIV, FLAG_ALPHA, FLAG_PAREN, FLAG_ROMAN, FLAG_STAR, FLAG_UPPER, isIndentContainer,
+  BULLET_LIST, CODE, COMMENT_BLOCK, DESCRIPTION_LIST, DIV, FLAG_ALPHA, FLAG_PAREN, FLAG_ROMAN, FLAG_STAR, FLAG_UPPER, isIndentContainer,
   isLabel, isList, isOpaqueLeaf, isTextLeaf, ITEM, LINE_BLOCK, ORDERED_LIST, PARAGRAPH, QUOTE, TABLE,
 } from './kinds.ts'
 import { continuesLabel, keepsDescriptionList } from './block-interrupts.ts'
@@ -209,14 +209,27 @@ export function attachesBelow(state: BlockState, lineStart: number, end: number)
   else if (line > 0 && host !== NO_DEPTH) reason = refusalBelow(state, end, false)
   if (host === NO_DEPTH || reason >= 0) {
     if (host !== NO_DEPTH || insideItemOrQuote(state)) {
-      plus.records.push({ marker: false, plus: lineStart, regionEnd: -1, reason, prefix: '' })
+      plus.records.push({ marker: false, plus: lineStart, regionEnd: -1, reason, prefix: '', closer: '' })
     }
     return false
   }
   plus.host = host
   plus.opened = false
-  plus.records.push({ marker: false, plus: lineStart, regionEnd: -1, reason: -1, prefix: notePrefix(state, host) })
+  const closer = endsBody(state) ? String.fromCharCode(state.leaf.fenceChar).repeat(state.leaf.fenceLength) : ''
+  plus.records.push({ marker: false, plus: lineStart, regionEnd: -1, reason: -1, prefix: notePrefix(state, host), closer })
   return true
+}
+
+/**
+ * C2-B-256: a plus ends the open code fence or comment block that opened left of its item's content column. Read on, each
+ * line of the body would hold prefix spaces that no source byte holds.
+ */
+export function endsBody(state: BlockState): boolean {
+  const { kind, fenceColumn } = state.leaf
+  if (kind !== CODE && kind !== COMMENT_BLOCK) return false
+  const containers = state.containers
+  const host = containers.depth - 1
+  return containers.kind[host] === ITEM && fenceColumn < (containers.content[host] ?? 0)
 }
 
 /** C2-W-163: a nested container can prevent attachment while the plus still stands in an item or quote. */
@@ -239,7 +252,7 @@ export function attachesBehindMarker(state: BlockState, end: number): boolean {
   if (!isPlusLine(src, cursor.pos, end)) return false
   const reason = refusalBelow(state, end, true)
   if (reason >= 0) {
-    plus.records.push({ marker: true, plus: cursor.pos, regionEnd: -1, reason, prefix: '' })
+    plus.records.push({ marker: true, plus: cursor.pos, regionEnd: -1, reason, prefix: '', closer: '' })
     return false
   }
   plus.merge = true
@@ -247,7 +260,7 @@ export function attachesBehindMarker(state: BlockState, end: number): boolean {
   plus.opened = false
   plus.column = cursor.column
   plus.origin = cursor.origin
-  plus.records.push({ marker: true, plus: cursor.pos, regionEnd: -1, reason: -1, prefix: '' })
+  plus.records.push({ marker: true, plus: cursor.pos, regionEnd: -1, reason: -1, prefix: '', closer: '' })
   return true
 }
 

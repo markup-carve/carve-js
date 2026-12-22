@@ -7,7 +7,7 @@ import {
 import { braceBlock } from '../write-attributes.ts'
 import {
   allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink,
-  isSkippedBreak, isUnresolved, loss, nested, noteNumber, profileAdmitsBlock, rawDropped, referenceLabel, smartText, stripBidi,
+  isSkippedBreak, isUnresolved, loss, nested, noteNumber, profileAdmitsBlock, rawDropped, referenceLabel, smartText, standingFor, stripBidi,
   unexpandedInclude, xrefText,
 } from './common.ts'
 import { displayWidth, toSubscript, toSuperscript } from './terminal.ts'
@@ -527,7 +527,7 @@ function unwrapStrong(nodes: readonly Inline[]): Inline[] {
   return nodes.flatMap((node): Inline[] => {
     if (node.type === 'strong') return unwrapStrong(node.children)
     if ('children' in node && Array.isArray(node.children)) {
-      return [{ ...node, children: unwrapStrong(node.children as Inline[]) } as Inline]
+      return [standingFor(node, { ...node, children: unwrapStrong(node.children as Inline[]) } as Inline)]
     }
     return [node]
   })

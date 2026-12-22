@@ -1,5 +1,6 @@
 // C2-I-098 to C2-I-100: each occurrence of a defined term in the ordinary text of an inline flow
 // is an abbreviation node. A term is ASCII letters and digits (C2-B-084) and matches a whole word.
+import { PieceSlicer, SourceCursor } from './joined-text.ts'
 import { type AbbreviationNode, type Inline, type InlineParent, isInlineParent, type TextNode } from './ast.ts'
 import { addText, type TreeContext } from './ast-inline.ts'
 import { utf8Length } from './positions.ts'
@@ -67,26 +68,15 @@ interface Split {
   start: number
   parts: Inline[]
   done: number
-  // The last index whose source offset was asked for, and that offset: indexes only grow, so no index is walked twice.
-  seen: number
-  seenOffset: number
+  cursor: SourceCursor
   // C2-I-100: the atom ranges of the value, in order, and the first one not yet behind the words read.
   atoms: number[] | undefined
   atom: number
 }
 
-/** The source offset of index `index` of the value: an escape is two characters of source. */
+/** The source offset of index `index` of the value, or -1 for a text with no place in the source. */
 function offsetOf(split: Split, index: number): number {
-  if (split.start < 0) return -1
-  const { value } = split
-  const src = split.ctx.src
-  let at = split.seenOffset
-  for (let seen = split.seen; seen < index; seen++, at++) {
-    if (src[at] === '\\' && src[at + 1] === value[seen]) at++
-  }
-  split.seen = index
-  split.seenOffset = at
-  return at
+  return split.start < 0 ? -1 : split.cursor.offsetOf(index)
 }
 
 function addTerm(split: Split, at: number, end: number, expansion: string): void {
@@ -111,6 +101,19 @@ function addTerm(split: Split, at: number, end: number, expansion: string): void
   split.done = end
 }
 
+/** The text parts of a joined text keep their source pieces. */
+function noteJoinedParts({ ctx, node, value, parts, atoms }: Split): void {
+  const pieces = ctx.trace?.joined.get(node)
+  if (pieces === undefined) return
+  const slicer = new PieceSlicer(new SourceCursor(ctx.src, value, atoms), value.length, pieces)
+  let at = 0
+  for (const part of parts) {
+    const size = part.type === 'text' ? part.value.length : part.type === 'abbreviation' ? part.key.length : 0
+    if (part.type === 'text') ctx.trace?.joined.set(part, slicer.slice(at, at + size))
+    at += size
+  }
+}
+
 /** The parts of one text node: its text around the abbreviation nodes of the terms in it, or null when it holds none. */
 /** C2-I-099: whether the word `[at, end)` of `value` stands alone: the character on each side is absent or is no word character. */
 function standsAlone(value: string, at: number, end: number, before: number, after: number): boolean {
@@ -130,9 +133,10 @@ function outsideAtoms(split: Split, at: number, end: number): boolean {
 function splitText(ctx: TreeContext, node: TextNode, before: number, after: number): Inline[] | null {
   const value = node.value
   const start = node.pos?.startOffset ?? -1
-  const split: Split = {
-    ctx, node, value, start, parts: [], done: 0, seen: 0, seenOffset: start, atoms: ctx.atoms.get(node), atom: 0,
-  }
+  const atoms = ctx.atoms.get(node)
+  const cursor = new SourceCursor(ctx.src, value, atoms)
+  cursor.moveTo(0, start)
+  const split: Split = { ctx, node, value, start, parts: [], done: 0, cursor, atoms, atom: 0 }
   for (let at = 0; at < value.length;) {
     const end = wordEnd(value, at)
     const expansion = end === at ? undefined : ctx.abbreviations.get(value.slice(at, end))
@@ -143,6 +147,7 @@ function splitText(ctx: TreeContext, node: TextNode, before: number, after: numb
   }
   if (split.parts.length === 0) return null
   if (split.done < value.length) addText(ctx, split.parts, value.slice(split.done), offsetOf(split, split.done), node.pos?.endOffset ?? -1)
+  noteJoinedParts(split)
   return split.parts
 }
 

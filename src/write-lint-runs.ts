@@ -8,6 +8,7 @@ import { nextPair, pairEnd, type ScheduledMark } from './pair-marks.ts'
 import { PAIR_RULES } from './write-pairs.ts'
 import { BarePairRounds } from './write-bare-pair-rounds.ts'
 import { isAttributeLine } from './lines.ts'
+import type { LayoutTrace } from './ast-inline.ts'
 
 const ATTRIBUTE_PREFIX = /^\{[.#_A-Za-z]/
 const TEXT_BLOCKS: ReadonlySet<Node['type']> = new Set(['paragraph', 'caption', 'heading', 'definition_term', 'line'])
@@ -53,12 +54,15 @@ export class WriterFindings {
   private readonly writable: ReadonlySet<number>
   private readonly leaves: Node[] = []
   private readonly runs: Run[] = []
+  private readonly joinedRuns: Pick<Run, 'start' | 'end'>[] = []
   private readonly starts = new Map<number, number>()
   private readonly openers = new Map<number, number>()
   private readonly tagLines: number[][] = []
   private readonly attributeLines = new Map<number, string>()
+  private readonly trace: LayoutTrace | null
 
-  constructor(source: string, lines: Line[], chars: Uint32Array, writable: ReadonlySet<number>) {
+  constructor(source: string, lines: Line[], chars: Uint32Array, writable: ReadonlySet<number>, trace: LayoutTrace | null) {
+    this.trace = trace
     this.source = source
     this.lines = lines
     this.chars = chars
@@ -77,6 +81,7 @@ export class WriterFindings {
       if (leaf.type === 'paragraph' || leaf.type === 'heading' || TABLE.has(leaf.type)) this.collectTags(line)
     }
     for (const run of this.runs) this.inlineMarks(run)
+    for (const { start, end } of this.joinedRuns) this.attributeMarks(this.source.slice(start, end), start)
     const batch = this.scheduleRounds(settled && pairs !== null ? new Set(['~~', '~', '_', '=']) : pairs)
     if (settled) for (const run of this.runs) this.survivingPairs(run, batch)
     return { starts: this.starts, batch, runs: this.runs }
@@ -163,10 +168,24 @@ export class WriterFindings {
       for (let n = pos.startLine; n <= pos.endLine; n++) this.leaves[n - 1] = node
       paragraph = node.type === 'paragraph'
     }
+    if (pos === undefined && node.type === 'table_row') this.joinedRow(node)
     markContent(node, this)
     maskLeaf(node, undefined, this, quotes)
     if (node.type === 'block_quote') quotes++
     forEachSlot(node, children => this.children(children, paragraph, quotes, node.type === 'code_block'))
+  }
+
+  /** C2-W-157: every line of a row that a continuation row joined is a line of that row. */
+  private joinedRow(node: Node): void {
+    const row = this.trace?.blocks.get(node)
+    if (row === undefined) return
+    let low = 0
+    for (let high = this.lines.length - 1; low < high;) {
+      const middle = (low + high) >> 1
+      if ((this.lines[middle]?.end ?? 0) > row.start) high = middle
+      else low = middle + 1
+    }
+    for (let index = low; (this.lines[index]?.start ?? Infinity) < row.end; index++) this.leaves[index] = node
   }
 
   // A raw run spans consecutive text and soft breaks in one slot. A formed closer
@@ -180,7 +199,10 @@ export class WriterFindings {
         continue
       }
       const pos = child.pos
-      if (pos === undefined) continue
+      if (pos === undefined) {
+        for (const piece of this.trace?.joined.get(child) ?? []) this.joinedRuns.push(piece)
+        continue
+      }
       const end = this.chars[pos.endOffset] ?? this.source.length
       if (run === undefined) {
         const start = this.chars[pos.startOffset] ?? 0

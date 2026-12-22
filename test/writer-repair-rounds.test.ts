@@ -114,6 +114,7 @@ it('C2-W-117 reports fields on a later text after an earlier text is lost', () =
   expect(result.source).toBe(' \t w\n')
   expect(result.diagnostics.map((entry) => [entry.code, entry.path])).toEqual([
     ['field-unspellable', '/children/0/children/0/value'],
-    ['field-unspellable', '/children/0/children/1'],
+    ['field-unspellable', '/children/0/children/1/dir'],
+    ['field-unspellable', '/children/0/children/1/value'],
   ])
 })

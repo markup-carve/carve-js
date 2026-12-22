@@ -19,16 +19,16 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
     expect(firstStructureMismatch([expected], [actual])).toEqual({ node: expected, inserted: true })
   })
 
-  for (const [field, value, suffix, lostField] of [
-    ['lang', 'de', '{:de}', 'value'],
-    ['dir', 'rtl', '', 'dir'],
-    ['attrs', { classes: ['c'] }, '{.c}', 'value'],
+  for (const [field, value] of [
+    ['lang', 'de'],
+    ['dir', 'rtl'],
+    ['attrs', { classes: ['c'] }],
   ] as const) {
     it(`reports ${field} at the text field`, () => {
       const written = writeWithDiagnostics(document({ type: 'text', value: 'Hello', [field]: value }))
-      expect(written.source).toBe(`{$x}: Hello${suffix}\n\n{{ $x }}\n`)
+      expect(written.source).toBe('{$x}: Hello\n\n{{ $x }}\n')
       expect(written.diagnostics.map(({ code, path }) => [code, path])).toEqual([
-        ['field-unspellable', `/children/0/children/0/${lostField}`],
+        ['field-unspellable', `/children/0/children/0/${field}`],
       ])
     })
   }
@@ -37,18 +37,19 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
     const written = writeWithDiagnostics(document({ type: 'emphasis', children: [
       { type: 'text', value: 'Hello', lang: 'de' },
     ] }))
-    expect(written.source).toBe('{$x}: /Hello{:de}/\n\n{{ $x }}\n')
+    expect(written.source).toBe('{$x}: /Hello/\n\n{{ $x }}\n')
     expect(written.diagnostics.map(({ code, path }) => [code, path])).toEqual([
-      ['field-unspellable', '/children/0/children/0/children/0/value'],
+      ['field-unspellable', '/children/0/children/0/children/0/lang'],
     ])
   })
 
-  it('does not attribute a partial text match to its value field', () => {
+  it('reports only the direction of a text whose value reads back', () => {
     const written = writeWithDiagnostics(document({ type: 'emphasis', children: [
       { type: 'text', value: '/{/[', dir: 'rtl' },
     ] }))
-    expect(written.diagnostics.some(({ path }) => path?.endsWith('/value'))).toBe(false)
-    expect(written.diagnostics.map(({ code }) => code)).toEqual(['structure-unspellable'])
+    expect(written.diagnostics.map(({ code, path }) => [code, path])).toEqual([
+      ['field-unspellable', '/children/0/children/0/children/0/dir'],
+    ])
   })
 
   it('does not compare an empty text node with the text after it', () => {
@@ -60,13 +61,13 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
     ] } as unknown as DocumentNode)
     expect(written.source).toBe('{$x}: z\n\n{{ $x }}\n')
     expect(written.diagnostics.map(({ code, path }) => [code, path])).toEqual([
-      ['structure-unspellable', '/children/0'],
+      ['field-unspellable', '/children/0/children/0/dir'],
     ])
   })
 
-  for (const [kind, value, field, data, lost] of [
-    ['strong', '.a*/].', 'dir', 'rtl', 'dir'],
-    ['emphasis', 'a/]]', 'attrs', { classes: ['c'] }, 'value'],
+  for (const [kind, value, field, data] of [
+    ['strong', '.a*/].', 'dir', 'rtl'],
+    ['emphasis', 'a/]]', 'attrs', { classes: ['c'] }],
   ] as const) {
     it(`keeps ${kind} around text with an unspellable ${field}`, () => {
       const written = writeWithDiagnostics(document({ type: kind, children: [
@@ -74,20 +75,20 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
       ] }))
       expect(parse(written.source).children[0]).toMatchObject({
         type: 'snippet_definition', children: [
-          { type: kind, children: [{ type: 'text', value: lost === 'value' ? `${value}{.c}` : value }] },
+          { type: kind, children: [{ type: 'text', value }] },
         ],
       })
       expect(written.diagnostics.map(({ code, path }) => [code, path])).toEqual([
-        ['field-unspellable', `/children/0/children/0/children/0/${lost}`],
+        ['field-unspellable', `/children/0/children/0/children/0/${field}`],
       ])
     })
   }
 
-  for (const [before, value, codes] of [
-    ['/*/', '/', ['structure-unspellable']],
-    ['/a|*:/', '/_/ :a', ['structure-unspellable', 'field-unspellable']],
+  for (const [before, value] of [
+    ['/*/', '/'],
+    ['/a|*:/', '/_/ :a'],
   ] as const) {
-    it(`reports a changed sibling structure before a text field loss (${before})`, () => {
+    it(`reports only the language of a text behind a sibling (${before})`, () => {
       const written = writeWithDiagnostics({ astVersion: '3.0', type: 'document', children: [
         { type: 'snippet_definition', name: 'x', children: [
           { type: 'text', value: before },
@@ -95,11 +96,13 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
         ] },
         { type: 'snippet_use', name: 'x', mode: 'block' },
       ] } as unknown as DocumentNode)
-      expect(written.diagnostics.map(({ code }) => code)).toEqual(codes)
+      expect(written.diagnostics.map(({ code, path }) => [code, path])).toEqual([
+        ['field-unspellable', '/children/0/children/1/children/0/lang'],
+      ])
     })
   }
 
-  it('reports a changed sibling structure beside an unspellable direction', () => {
+  it('reports only the direction of a text beside a sibling', () => {
     const written = writeWithDiagnostics({ astVersion: '3.0', type: 'document', children: [
       { type: 'snippet_definition', name: 'x', children: [
         { type: 'text', value: '/*/' },
@@ -108,12 +111,11 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
       { type: 'snippet_use', name: 'x', mode: 'block' },
     ] } as unknown as DocumentNode)
     expect(written.diagnostics.map(({ code, path }) => [code, path])).toEqual([
-      ['structure-unspellable', '/children/0'],
       ['field-unspellable', '/children/0/children/1/children/0/dir'],
     ])
   })
 
-  it('locates a changed sibling after an earlier surviving text field', () => {
+  it('reports each text at its own field', () => {
     const written = writeWithDiagnostics({ astVersion: '3.0', type: 'document', children: [
       { type: 'snippet_definition', name: 'x', children: [
         { type: 'emphasis', children: [{ type: 'text', value: 'Hello', dir: 'rtl' }] },
@@ -124,7 +126,7 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
     ] } as unknown as DocumentNode)
     expect(written.diagnostics.map(({ code, path }) => [code, path])).toEqual([
       ['field-unspellable', '/children/0/children/0/children/0/dir'],
-      ['structure-unspellable', '/children/0/children/2/children/0'],
+      ['field-unspellable', '/children/0/children/2/children/0/lang'],
     ])
   })
 })

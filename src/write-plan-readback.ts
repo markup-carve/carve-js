@@ -419,10 +419,12 @@ function* writableText(w: Writer, leaf: Node): Generator<TextNode> {
 }
 
 /** A recovered grid needs the trace of its fragments, which a cached tree cannot supply. */
-export function recoveredRead(w: Writer, first: boolean) {
+export function recoveredRead(w: Writer, first: boolean, text: boolean) {
   const source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
-  // With only the grid restored, lint asks what an ordinary write of that grid would ask.
-  if (w.trialSpellings === null || !w.authoredLeaves.size || !/(?:^|\n)[ \t>]*\+/.test(source)) return null
+  // With only the grid restored, lint asks what an ordinary write of that grid would ask. The text rules need the
+  // source pieces of the joined cells there as well.
+  const asked = (text && source.includes('|')) || (w.trialSpellings !== null && w.authoredLeaves.size > 0)
+  if (!asked || !/(?:^|\n)[ \t>]*\+/.test(source)) return null
   const trace = createLayoutTrace()
   return { source, tree: parseRecovery(w, source, trace), trace }
 }

@@ -23,7 +23,7 @@ it('only resolves a heading in a view that contains it', () => {
 it('applies the comment profile to a denied reference as text', () => {
   const result = renderWithDiagnostics(':color[[a ![b](y)][r]]\n\n[r]: javascript:x', { ...colorSwatch(), profile: 'comment' })
   expect(result.html).toBe('<p>a [img: b]</p>')
-  expect(result.diagnostics.map(d => d.code)).toEqual(['profile-construct-degraded', 'destination-denied'])
+  expect(result.diagnostics.map(d => d.code)).toEqual(['destination-denied', 'profile-construct-degraded'])
 })
 
 it('keeps task labels from before profile degradation when the renderer sees a private reference', () => {

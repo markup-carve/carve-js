@@ -32,10 +32,12 @@ describe('C2-W-146 reads an interior byte order mark as content (C2-B-165)', () 
   })
 })
 
-it('drops only the byte order mark from the whitespace class of the catalog', () => {
+it('keeps space, tab, LF and no-break space of the whitespace class of the catalog', () => {
   const differing = (catalog: RegExp, compiled: RegExp, around: (space: string) => string) =>
     Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code))
       .filter(char => (around(char).search(catalog) < 0) !== (around(char).search(compiled) < 0))
-  expect(differing(OPENER, INLINE_OPENER, space => `q${space}/a`)).toEqual(['\ufeff'])
-  expect(differing(/^\/\w+[.!?,;:]*\s*$/, PATH_WORD, space => `/a${space}`)).toEqual(['\ufeff'])
+  const dropped = Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code))
+    .filter(char => /\s/u.test(char) && !' \t\n\u00a0'.includes(char))
+  expect(differing(OPENER, INLINE_OPENER, space => `q${space}/a`)).toEqual(dropped)
+  expect(differing(/^\/\w+[.!?,;:]*\s*$/, PATH_WORD, space => `/a${space}`)).toEqual(dropped)
 })

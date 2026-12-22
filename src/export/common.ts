@@ -2,15 +2,15 @@
 // of the nodes whose output does not depend on the target.
 import { CarveError } from '../error.ts'
 import {
-  type DocumentNode, type FootnoteNode, type ImageNode, type IncludeNode, type Inline, type LinkNode, type Node, type NodeHandlers,
-  type SmartPunctuationNode,
+  captionOf, type DocumentNode, type FootnoteNode, type ImageNode, type IncludeNode, type Inline, isInlineParent, type LinkNode, type Node,
+  type NodeHandlers, type SmartPunctuationNode,
 } from '../ast.ts'
 import { type TreeSummary, validateTree } from '../ast-validate.ts'
 import { pointerKey } from '../ast.ts'
 import { type ExtensionDefinition } from '../extensions/types.ts'
 import { derivedTextBudget } from '../derived-text.ts'
 import { capLosses } from '../api.ts'
-import { type Diagnostic, type Findings, locateFindings } from '../diagnostics.ts'
+import { type Diagnostic, type Findings, locateFindings, setStandIn, standIn } from '../diagnostics.ts'
 import type { DiagnosticCode } from '../diagnostic-codes.ts'
 import { type ExportTarget } from '../target-names.ts'
 import { attributeBlockText, isUrlAllowed } from '../html-attributes.ts'
@@ -18,7 +18,10 @@ import {
   CarveOptionError, checkType, extensionQuotes, extensionsValue, type HeadingIds, readOptions, type Profile, type Social, socialValue,
   type UrlPolicy, unreadOption,
 } from '../options.ts'
-import { admitsType, applyProfile, inlinesText, liveResolution } from '../profile.ts'
+import { admitsType, applyProfile, inlinesText, liveResolution, type ProfileRun } from '../profile.ts'
+import type { Written } from '../profile-losses.ts'
+import type { ExtensionView } from '../rendered-extensions.ts'
+import { listTableAsTable, listTableDivAsTable, listTableSource } from './list-table.ts'
 import { COUNT_DEFAULTS } from '../option-tables.ts'
 import { PROFILES } from '../render-tables.ts'
 import { utf8Length } from '../positions.ts'
@@ -108,7 +111,8 @@ export interface Exporter {
   derivedReported: boolean
   depth: number
   linkDepth: number
-  restoreProfile: (() => void) | undefined
+  /** C2-H-205: adds the losses of the profile and puts the tree back. */
+  finishProfile: (() => void) | undefined
   /** The footnote definitions whose every reference the profile removed; they are not written. */
   hiddenNotes: ReadonlySet<Node>
 }
@@ -200,7 +204,7 @@ export function startExport(
     ...linkSettings(options),
     losses, derivedBudget, derivedLeft: snippetBudget?.left ?? derivedBudget,
     derivedReported: snippetBudget?.reported ?? false, depth: 0, linkDepth: 0,
-    restoreProfile: undefined, hiddenNotes: new Set(),
+    finishProfile: undefined, hiddenNotes: new Set(),
   }
 }
 
@@ -239,22 +243,69 @@ function linkSettings(options: (ExportOptions & MarkdownSocialOptions) | undefin
   return { social: options?.social ?? null, linksAllowed }
 }
 
+/** C2-X-036: an export writes the fallback of an extension, its `children` where that is empty, and Markdown the rows of a list table. */
+function extensionLists({ target }: Exporter, before: ProfileRun['before']): Written['locate'] {
+  const tables = new Map<Node, boolean>()
+  const writes = ({ extension, step }: ExtensionView): boolean => {
+    let table = tables.get(extension)
+    if (table === undefined) {
+      table = target === 'markdown' && extension.type === 'block_extension' && listTableAsTable(extension) !== undefined
+      tables.set(extension, table)
+    }
+    if (table) return step !== 'fallback'
+    const { fallback } = extension
+    if (extension.type === 'inline_extension') return step === (fallback === undefined ? 'children' : 'fallback')
+    // Where the profile left nothing of a fallback, the export writes the children too.
+    return step === 'fallback' ? fallback !== undefined && before(fallback).length > 0 : fallback?.length === 0 && step === 'children'
+  }
+  return (view, _, at) => {
+    for (let around = view; around !== null; around = around.above) if (!writes(around)) return null
+    return [at]
+  }
+}
+
+/** `copy`, which stands for `node` of the tree: a loss on it is one on `node`. */
+export function standingFor<T extends Node>(node: Node, copy: T): T {
+  setStandIn(copy, standIn(node))
+  return copy
+}
+
+/** The content of the caption that Markdown flattens behind its host, that of the made-up table of a list table included. */
+function flattenedCaption(entry: Diagnostic, node: Node): readonly Node[] | undefined {
+  if (entry.code !== 'markdown-caption-flattened') return undefined
+  return captionOf(node)?.children.flatMap((child): Node[] => isInlineParent(child) ? [child, ...child.children] : [child])
+}
+
 /** Applies a profile after target-specific tree changes, such as the Markdown heading shift. */
 export function applyExportProfile(x: Exporter, options: ExportOptions | undefined): void {
   const profile = options?.profile
   if (profile === undefined || profile === 'full') return
   const settings = readOptions({ profile, urlPolicy: options?.urlPolicy, smartTypography: options?.smartTypography }, 'render')
-  const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.losses, x.resolution.xrefText, settings)
+  const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.resolution.xrefText, settings,
+    {
+    output: x.target === 'markdown' ? 'markdown' : 'text',
+    titleLast: (node) => x.target === 'markdown' && node.type === 'div' && listTableDivAsTable(node) !== undefined,
+  })
   const before = x.resolution.notes
   x.resolution = liveResolution(x.resolution, run.gone, run.goneTargets)
-  x.restoreProfile = run.restore
+  const from = x.losses.entries.length
+  x.finishProfile = () => {
+    const written = {
+      notes: footnoteDefinitions(x),
+      locate: extensionLists(x, run.before),
+      captionOf: flattenedCaption,
+      sourceOf: listTableSource,
+    }
+    x.losses = run.losses.merge(x.losses, from, written)
+    run.restore()
+  }
   const written = new Set(x.resolution.notes.map((note) => note.definition))
   x.hiddenNotes = new Set(before.flatMap((note) => (note.definition === null || written.has(note.definition) ? [] : [note.definition])))
 }
 
 /** The result of a run: the losses take their positions from the copy, which keeps the positions of the input. */
 export function finishExport(x: Exporter, output: string, options: ExportOptions | undefined): ExportResult {
-  x.restoreProfile?.()
+  x.finishProfile?.()
   const found = locateFindings(x.document, x.losses)
   // C2-H-205: the cap keeps the first losses and changes no output; strictLosses counts the suppressed ones too.
   const maxLosses = options?.maxLosses ?? MAX_LOSSES_DEFAULT

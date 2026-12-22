@@ -22,7 +22,7 @@ describe('C2-W-150 value operators', () => {
   it('compiles nfc, fold, fold_space and both list forms', () => {
     const rule = (value: unknown) => JSON.stringify({ text_leaves: [], verbatim_leaves: [], row_leaves: [], rules: [{
       id: 'r', over: 'line', report: [{ start: 0, end: 0, values: { v: value } }] }] })
-    const code = (value: unknown) => generateDataTables(rule(value))
+    const code = (value: unknown) => generateDataTables(rule(value), '{"rules":[]}')
     expect(code({ nfc: { f: 'text' } })).toContain(".normalize('NFC')")
     expect(code({ fold: { f: 'text' } })).toContain('foldKey(')
     expect(code({ fold_space: { f: 'text' } })).toContain('foldLabel(')

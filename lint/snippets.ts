@@ -3,7 +3,7 @@ import { type DocumentNode, forEachSlot, type HeadingNode, type Inline, type Nod
 import { isSilent } from '../src/ast-text.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { snippetRegistry } from '../src/snippet-expand.ts'
-import { attributeLinesHoldId, readSnippetMarker } from '../src/snippets.ts'
+import { attributeLinesHoldId, readSnippetMarker, snippetValueStart } from '../src/snippets.ts'
 import { type RuleId } from './catalog.ts'
 import { type LintContext, type Rule } from './types.ts'
 
@@ -54,8 +54,7 @@ function unusedSnippets(document: DocumentNode, context: LintContext): void {
 function refusedMarkerEnd(source: string, block: number, start: number, end: number): number {
   const marker = readSnippetMarker(source, start, end)
   if (marker === null || !(marker.hasId || (start > block && attributeLinesHoldId(source, block, start)))) return -1
-  const value = marker.markerEnd
-  return source.charCodeAt(value) !== 32 || source.slice(value + 1, end).trim() === '' ? -1 : value
+  return snippetValueStart(source, end, { ...marker, hasId: false }) < 0 ? -1 : marker.markerEnd
 }
 
 /**
@@ -74,6 +73,7 @@ function definitionIds(document: DocumentNode, context: LintContext): void {
     if (source.charCodeAt(start) !== 123 || source.charCodeAt(start + 1) !== 36) return
     let end = source.indexOf('\n', start)
     if (end < 0) end = source.length
+    else if (source.charCodeAt(end - 1) === 13) end--
     const value = refusedMarkerEnd(source, block, start, end)
     if (value >= 0) context.report('snippet-definition-id', start, value, `/children/${index}`)
   })

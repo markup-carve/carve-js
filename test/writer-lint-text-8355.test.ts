@@ -115,7 +115,7 @@ it.each([
 
 describe('C2-W-146 group boundaries and source positions', () => {
   it.each([
-    ['| <i> |\n+ b |\n| <b> |', '| <i> |\n+ b |\n| \\<b> |'],
+    ['| <i> |\n+ b |\n| <b> |', '| \\<i> |\n+ b |\n| \\<b> |'],
     ['<<!--x <i> -->', '<<!--x \\<i> -->'],
     ['<span x=`<`>', '\\<span x=`<`>'],
   ])('locates the reported text mark in %j', (input, expected) => {
@@ -165,7 +165,8 @@ describe('C2-W-146 applies a round to writable occurrences only', () => {
 })
 
 it('keeps the C2-W-146 text patterns in sync with the lint model', () => {
-  const model = readFileSync(new URL('../data/lint-model.json', import.meta.url), 'utf8')
+  const model = ['lint-model.json', 'lint-model-ahead.json']
+    .map(file => readFileSync(new URL(`../data/${file}`, import.meta.url), 'utf8')).join('')
   for (const pattern of [TAG, OPENER, BEFORE_ATTRS]) {
     expect(model.includes(JSON.stringify(pattern.source.replaceAll('\\/', '/')))).toBe(true)
   }

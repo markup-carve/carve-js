@@ -1,8 +1,9 @@
+import { setStandIn, standIn } from '../../src/diagnostics.ts'
 import { blockIndent, relativeBlocks } from '../../src/extensions/block-indent.ts'
 import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
 import { detailsExtension } from '../../src/extensions/standard/details.ts'
 import { element, type ElementOutput, type OutputAttribute, type OutputNode, text } from '../../src/extensions/output.ts'
-import type { BlockExtensionNode, ExtensionRenderer, ExtensionRenderHost, Node } from '../../src/index.ts'
+import type { BlockExtensionNode, ExtensionRenderer, ExtensionRenderHost, Node, TextNode } from '../../src/index.ts'
 import { authorAttrs, withClass } from '../common/attrs.ts'
 
 /**
@@ -13,13 +14,22 @@ export function container(name: string, attributes: readonly OutputAttribute[], 
   host: ExtensionRenderHost): ElementOutput {
   const indent = blockIndent(host)
   const children: OutputNode[] = [text(`\n${indent}  `), inner]
-  if (body.length > 0) children.push(text('\n'), relativeBlocks(host, body, 1))
-  children.push(text(`\n${indent}`))
+  if (body.length > 0) children.push(text('\n'))
+  // An empty body is handed over too: the profile may have emptied it (C2-X-036).
+  children.push(relativeBlocks(host, body, 1), text(`\n${indent}`))
   return element(name, attributes, children)
 }
 
 function isBlank(node: Node | undefined): boolean {
   return node?.type === 'soft_break' || (node?.type === 'text' && node.value.trim() === '')
+}
+
+/** A copy stands for its text in the losses of a profile (C2-X-036). */
+function withValue(node: TextNode, value: string): TextNode {
+  if (value === node.value) return node
+  const copy = { ...node, value }
+  setStandIn(copy, standIn(node))
+  return copy
 }
 
 /** The title without the whitespace at its two ends, as the summary writes it. */
@@ -28,9 +38,9 @@ export function trimmedTitle(nodes: readonly Node[]): Node[] {
   while (isBlank(title[0])) title.shift()
   while (isBlank(title.at(-1))) title.pop()
   const first = title[0]
-  if (first?.type === 'text') title[0] = { ...first, value: first.value.trimStart() }
+  if (first?.type === 'text') title[0] = withValue(first, first.value.trimStart())
   const last = title.at(-1)
-  if (last?.type === 'text') title[title.length - 1] = { ...last, value: last.value.trimEnd() }
+  if (last?.type === 'text') title[title.length - 1] = withValue(last, last.value.trimEnd())
   return title
 }
 
