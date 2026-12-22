@@ -301,12 +301,12 @@ function nextBreak(nodes: readonly Node[], from: number): number {
 /** The line ends in the spelling of `es` before `es[end]`. */
 function writtenBreaks(c: Check, es: readonly Node[], end: number): number {
   const prior = c.breakPrefix
-  const changed = changes(c)
-  const current = prior?.nodes === es && prior.end <= end && prior.changes === changed &&
+  // C2-W-010: a repair the comparison asks for changes no spelling before the next write, so the count stands.
+  const current = prior?.nodes === es && prior.end <= end &&
     prior.escapes === c.w.escapes.size && prior.forms === c.w.forms.size && prior.flags === c.flags ? prior : null
   let breaks = current?.breaks ?? 0
   for (let k = current?.end ?? 0; k < end; k++) breaks += nodeBreaks(c, es[k]!)
-  c.breakPrefix = { nodes: es, end, breaks, changes: changed, escapes: c.w.escapes.size, forms: c.w.forms.size, flags: c.flags }
+  c.breakPrefix = { nodes: es, end, breaks, escapes: c.w.escapes.size, forms: c.w.forms.size, flags: c.flags }
   return breaks
 }
 
