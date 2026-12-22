@@ -7,7 +7,7 @@ import { pushAll } from './arrays.ts'
 import { forEachSlot, type Node, type TableNode, type TextNode } from './ast.ts'
 
 /** The block nodes whose inline content ends at a line end. */
-const LINE_HOLDERS: ReadonlySet<string> = new Set([
+export const LINE_HOLDERS: ReadonlySet<string> = new Set([
   'paragraph', 'heading', 'definition_term', 'cell_paragraph', 'line', 'citation_definition',
 ])
 

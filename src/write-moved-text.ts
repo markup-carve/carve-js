@@ -4,6 +4,7 @@
 import { alignRuns } from './align-runs.ts'
 import { type CommentNode, forEachSlot, isBreak, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
 import { parseWritten } from './write-readback.ts'
+import { LINE_HOLDERS } from './write-trim.ts'
 import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
 
 type Field = TextNode | CommentNode
@@ -13,14 +14,22 @@ const TEXT = 0
 const COMMENT = 1
 const OTHER = 2
 const LINE_FEED = 10
+/** The characters that the start or end of a line, or the marks of a comment, take from a text. */
+const LINE_CODES: ReadonlySet<number> = new Set([9, LINE_FEED, 13, 32, 37])
 /** Stands before the value of a comment, so that an empty comment has a character too. */
 const COMMENT_START = -1
+
+function isBlank(code: number): boolean {
+  return code === 32 || code === 9
+}
 
 /** The characters a tree gives in source order, each with its kind and the field it belongs to. */
 class CharacterRun {
   readonly codes: number[] = []
   readonly kinds: number[] = []
   readonly owners: (Field | null)[] = []
+  /** The blanks at the end of a line that the writer drops without a report (C2-W-151). */
+  readonly ends: boolean[] = []
   private readonly lost: ReadonlySet<Node>
 
   constructor(nodes: readonly Node[], lost: ReadonlySet<Node>) {
@@ -36,10 +45,16 @@ class CharacterRun {
     this.codes.push(code)
     this.kinds.push(kind)
     this.owners.push(owner)
+    this.ends.push(false)
   }
 
-  private addAll(nodes: readonly Node[]): void {
-    for (const node of nodes) this.addNode(node)
+  /** `holder`: the end of the list is the end of a line. */
+  private addAll(nodes: readonly Node[], holder = false): void {
+    nodes.forEach((node, at) => {
+      this.addNode(node)
+      const next = nodes[at + 1]
+      if (node.type === 'text' && (next === undefined ? holder : next.type === 'soft_break')) this.markEnd(node)
+    })
   }
 
   private addNode(node: Node): void {
@@ -51,6 +66,11 @@ class CharacterRun {
     else if (node.type === 'ruby') this.addRuby(node)
     else if (node.type === 'inline_extension' || node.type === 'block_extension') this.addExtension(node)
     else if (!this.addAtom(node)) this.addSlots(node)
+  }
+
+  /** The last text `owner` stands at the end of a line. */
+  private markEnd(owner: TextNode): void {
+    for (let at = this.codes.length - 1; this.owners[at] === owner && isBlank(this.codes[at]!); at--) this.ends[at] = true
   }
 
   /** The nodes whose characters are no field of this report. Returns false for every other node. */
@@ -80,17 +100,22 @@ class CharacterRun {
   }
 
   private addSlots(node: Node): void {
+    const holder = LINE_HOLDERS.has(node.type)
     forEachSlot(node, (children, step) => {
-      if (!step.startsWith('metadata/')) this.addAll(children as readonly Node[])
+      if (!step.startsWith('metadata/') && step !== 'short') this.addAll(children as readonly Node[], holder)
     }, SOURCE_ORDER)
     // The end of a block ends its line.
-    if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'line') this.addCode(LINE_FEED, OTHER, null)
+    if (holder) this.addCode(LINE_FEED, OTHER, null)
   }
 }
 
 /** How the fields of the supplied tree read back. */
 class FieldReadback {
   readonly changed = new Set<Field>()
+  /** The fields that lost characters to a comment or to the end of a line, not to markup in a lost node. */
+  readonly moved = new Set<Field>()
+  /** The texts with a line feed that reads back as a break. */
+  readonly broken = new Set<Field>()
   /** The comments that are no comment of the read tree. */
   readonly missing = new Set<Field>()
   private readonly written: CharacterRun
@@ -106,10 +131,13 @@ class FieldReadback {
   private compare(at: number, target: number): void {
     const owner = this.written.owners[at]
     if (owner === null || owner === undefined) return
-    const kept = target >= 0 && this.read.kinds[target] === this.written.kinds[at]
-    if (kept) return
+    const kind = target < 0 ? null : this.read.kinds[target]!
+    if (kind === this.written.kinds[at] || this.written.ends[at] === true) return
     this.changed.add(owner)
-    if (this.written.codes[at] === COMMENT_START) this.missing.add(owner)
+    const code = this.written.codes[at]!
+    if (code === COMMENT_START) this.missing.add(owner)
+    if (owner.type === 'comment' || kind === COMMENT || (kind === null && LINE_CODES.has(code))) this.moved.add(owner)
+    else if (code === LINE_FEED) this.broken.add(owner)
   }
 
   /** A comment that also holds characters of another field has another value. */
@@ -121,7 +149,10 @@ class FieldReadback {
       if (this.read.kinds[at] !== COMMENT) continue
       const source = sources.get(at) ?? null
       if (this.read.codes[at] === COMMENT_START) start = source
-      else if (start !== null && source !== start) this.changed.add(start)
+      else if (start !== null && source !== start) {
+        this.changed.add(start)
+        this.moved.add(start)
+      }
     }
   }
 }
@@ -156,9 +187,10 @@ export function reportMovedText(w: MovedWriter, group: readonly Node[], first: b
   const read = new CharacterRun(parsed.children, new Set())
   const targets = alignRuns(written.codes, read.codes)
   if (targets === null) return 0
-  const { changed, missing } = new FieldReadback(written, read, targets)
+  const { changed, moved, broken, missing } = new FieldReadback(written, read, targets)
   dropIntactTexts(w, from, changed, new Set(written.owners))
+  if (moved.size === 0) return 0
   const before = w.losses.entries.length
-  for (const node of changed) lose(w, node, missing.has(node) ? null : 'value')
+  for (const node of [...moved, ...broken]) lose(w, node, missing.has(node) ? null : 'value')
   return w.losses.entries.length - before - missing.size
 }
