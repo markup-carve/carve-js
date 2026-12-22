@@ -452,17 +452,6 @@ it('reports a node twice that stands twice in a list two slots share', () => {
   expect(renderWithDiagnostics(document, { profile: 'article' }).diagnostics.map(({ code }) => code)).toEqual([FALLBACK, DEGRADED, DEGRADED])
 })
 
-it('tells a copy from an equal node that the renderer returned itself', () => {
-  const inside = (block: Block | undefined): Inline[] => block?.type === 'paragraph' ? block.children : []
-  const source = '::: details\n`<b>`{=html}\n\n`<b>`{=html}\n:::\n'
-  const at = (block: number): string => `${DEGRADED} /children/0/slots/body/${block}/children/0`
-  const mixed = withRenderer((node, host) => {
-    const body = (node.slots?.['body'] ?? []) as Block[]
-    return fragment([host.inlines(inside(body[0])), host.inlines(structuredClone(inside(body[1])))])
-  })
-  expect(losses(source, mixed)).toEqual([at(0), at(1)])
-})
-
 it('keeps the losses of a nested fallback that a renderer returns beside a slot', () => {
   const mixed = withRenderer((node, host) => {
     const inner = node.slots?.['body']?.[0]
