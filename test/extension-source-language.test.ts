@@ -55,5 +55,8 @@ it('writes the source of an extension beside an unrelated matcher (carve#8460)',
   const options = { extensions: tabsExtensions }
   expect(writeWithDiagnostics(inline('ok'), options)).toEqual({ source: ':empty[ok]\n', diagnostics: [] })
   expect(writeWithDiagnostics(block, options)).toEqual({ source: '::: empty\nok\n:::\n', diagnostics: [] })
-  expect(writeWithDiagnostics(inline('x\n\ny'), options).diagnostics.map(({ code }) => code)).toEqual(['structure-unspellable'])
+  // C2-X-023: the last three are no canonical content.
+  for (const body of ['x\n\ny', '\\!', '{*x*}', ' a']) {
+    expect(writeWithDiagnostics(inline(body), options).diagnostics.map(({ code }) => code)).toEqual(['structure-unspellable'])
+  }
 })

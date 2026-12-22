@@ -92,6 +92,12 @@ function isCanonical(source: ExtensionSource, scope: SourceScope): boolean {
     isCanonicalText(`::: ${source.name} "${source.title}"\n\n:::\n`, scope)
 }
 
+/** C2-X-023: whether the inline source form of `node` holds the spelling that the writer gives its content. */
+export function isCanonicalInline(node: InlineExtensionNode, scope: SourceScope): boolean {
+  const { source } = node
+  return source?.form === 'inline' && isCanonicalText(`:${source.name}[${source.body}]\n`, scope)
+}
+
 /** C2-X-049: only a writer with the matcher of the extension `node` can test its source by the transform. */
 export function ownsExtension(w: Pick<Writer, 'extensions'>, node: BlockExtensionNode | InlineExtensionNode): boolean {
   return w.extensions.some((extension) => extension.name === node.name && extension.matcher !== undefined)

@@ -21,6 +21,11 @@ describe('C2-H-174: the name of a task (carve#8450)', () => {
     expect(name('- [ ] > a\ufeff')).toBe('a\ufeff')
   })
 
+  it('reads a long run of inner spaces in linear time', () => {
+    const inner = ' '.repeat(200_000)
+    expect(name(`- [ ] a${inner}b`)).toBe(`a${inner}b`)
+  }, 20_000)
+
   it('falls back for white space alone', () => {
     expect(name('- [ ] \u2002')).toBe('Task')
   })

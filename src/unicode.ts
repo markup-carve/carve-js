@@ -89,11 +89,15 @@ export function isWhitespace(code: number): boolean {
 
 export const NO_BREAK_SPACE = 0xa0
 
-const WHITE_SPACE_ENDS = /^\p{White_Space}+|\p{White_Space}+$/gu
+const WHITE_SPACE = /^\p{White_Space}$/u
 
 /** `text` without Unicode white space at its ends. `String.trim` also takes U+FEFF, which is content (C2-B-165). */
 export function trimWhiteSpace(text: string): string {
-  return text.replace(WHITE_SPACE_ENDS, '')
+  let start = 0
+  let end = text.length
+  while (start < end && WHITE_SPACE.test(text.charAt(start))) start++
+  while (end > start && WHITE_SPACE.test(text.charAt(end - 1))) end--
+  return text.slice(start, end)
 }
 
 /** Whitespace for a test of the character before or after a position: a no-break space counts too. */

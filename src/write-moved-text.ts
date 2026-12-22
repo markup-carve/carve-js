@@ -3,7 +3,7 @@
 // by node finds only the first field that changed. Both trees are written as one run of characters and aligned instead.
 import { alignRuns } from './align-runs.ts'
 import { type CommentNode, forEachSlot, isBreak, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
-import type { Diagnostic } from './diagnostics.ts'
+import { addFinding, type Diagnostic } from './diagnostics.ts'
 import { parseWritten } from './write-readback.ts'
 import { LINE_HOLDERS } from './write-trim.ts'
 import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
@@ -147,12 +147,13 @@ class FieldReadback {
 
   /** A comment that also holds characters of another field has another value. */
   private findJoinedComments(targets: Int32Array): void {
-    const sources = new Map<number, Field | null>()
-    targets.forEach((target, at) => { if (target >= 0) sources.set(target, this.written.owners[at] ?? null) })
     let start: Field | null = null
+    let from = 0
     for (let at = 0; at < this.read.codes.length; at++) {
       if (this.read.kinds[at] !== COMMENT) continue
-      const source = sources.get(at) ?? null
+      // The targets that are not -1 ascend.
+      while ((targets[from] ?? at) < at) from++
+      const source = targets[from] === at ? this.written.owners[from] ?? null : null
       if (this.read.codes[at] === COMMENT_START) start = source
       else if (start !== null && source !== start) {
         this.changed.add(start)
@@ -167,16 +168,17 @@ function dropIntactTexts(w: RepairWriter, from: number, changed: ReadonlySet<Nod
   const { steps } = w.losses
   const kept: [Diagnostic, Node | null][] = []
   const dropped: Node[] = []
-  w.losses.entries.forEach((entry, at) => {
-    const node = w.losses.nodes[at] ?? null
-    const intact = at >= from && node?.type === 'text' && steps?.get(entry) === '/value' && compared.has(node) && !changed.has(node)
+  w.losses.entries.slice(from).forEach((entry, at) => {
+    const node = w.losses.nodes[from + at] ?? null
+    const intact = node?.type === 'text' && steps?.get(entry) === '/value' && compared.has(node) && !changed.has(node)
     if (intact) dropped.push(node)
     else kept.push([entry, node])
   })
-  if (dropped.length === 0 || kept.length === from) return
+  if (dropped.length === 0 || kept.length === 0) return
   for (const node of dropped) w.lost.delete(node)
-  w.losses.entries = kept.map(([entry]) => entry)
-  w.losses.nodes = kept.map(([, node]) => node)
+  w.losses.entries.length = from
+  w.losses.nodes.length = from
+  for (const [entry, node] of kept) addFinding(w.losses, node, entry)
 }
 
 /** Whether `run` holds a text or a comment. */

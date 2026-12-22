@@ -80,3 +80,17 @@ it('reports the text behind raw citations that open a comment (carve#8464)', () 
   check(paragraph(...citations, text('x'), text('y'), text('\nz')), 'aabc %% ](u)xy\nz\n',
     [...lost, 'f children/3/value', 'f children/4/value', 'f children/5/value'])
 })
+
+describe('one node object at two places', () => {
+  it('reports the text that the comment took, not the one before it', () => {
+    const shared = text('x')
+    check(paragraph(shared, comment('note'), text('a'), shared), 'x %% noteax\n',
+      ['f children/1/value', 'f children/2/value', 'f children/3/value'])
+  })
+
+  it('reports the comment that is kept with another value', () => {
+    const shared = comment('n')
+    check(paragraph(shared, soft, text('b'), shared, text('d')), '%% n\nb %% nd\n',
+      ['s children/0', 'f children/3/value', 'f children/4/value'])
+  })
+})

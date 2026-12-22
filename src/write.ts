@@ -658,11 +658,32 @@ function writableTree(document: DocumentNode): DocumentNode {
   return Object.isFrozen(document) ? copySlotTree(document) : document
 }
 
+/** Whether one text or comment object stands at two places of `document`. */
+function sharesField(document: DocumentNode): boolean {
+  const seen = new Set<Node>()
+  const pending: Node[] = [document]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'text' || node.type === 'comment') {
+      if (seen.has(node)) return true
+      seen.add(node)
+    }
+    forEachSlot(node, (children) => pushAll(pending, children), undefined, document.extensions)
+  }
+  return false
+}
+
+/** Losses are kept by node, so a tree with a loss and a shared text or comment is written again with a node for each place. */
+function writeOccurrences(document: DocumentNode, options: WriteOptions | undefined): WriteOutput {
+  const output = writeTree(writableTree(document), options)
+  if (!writerHasLoss(output.diagnostics) || !sharesField(document)) return output
+  return writeTree(copyOccurrences(document, true), options)
+}
+
 /** The canonical Carve source of a tree, with what could not be written (C2-W-011). The tree is validated first. */
 export function writeWithDiagnostics(document: DocumentNode, options?: WriteOptions): WriteOutput {
   validateTree(document, undefined, undefined, options?.extensions)
   // Trimming temporarily edits nodes; snapshots and other frozen trees need their own writable copy.
-  return writeTree(writableTree(document), options)
+  return writeOccurrences(document, options)
 }
 
 /**
@@ -672,7 +693,7 @@ export function writeWithDiagnostics(document: DocumentNode, options?: WriteOpti
 export function writeReadingLayout(document: DocumentNode, options?: WriteOptions): WriteOutput {
   validateTree(document, undefined, undefined, options?.extensions)
   if (options?.layout !== undefined) validateLayout(options.layout, document)
-  return writeTree(writableTree(document), options)
+  return writeOccurrences(document, options)
 }
 
 /** An importer can retry false nested-bracket losses without changing the public writer's spelling. */
