@@ -1,0 +1,35 @@
+// C2-W-016, C2-W-117: a first line of one CR loses only its own value, and each later CR at a line end its own.
+import { describe, expect, it } from 'vitest'
+import { formatWithDiagnostics } from '../src/index.ts'
+
+const FIRST = 'field-unspellable /children/0/children/0/value'
+const THIRD = 'field-unspellable /children/0/children/2/value'
+const QUOTED = 'field-unspellable /children/0/children/0/children/0/value'
+const MARKER = 'structure-unspellable /children/0/children/0/children/0/children/0'
+const ITEM = 'field-unspellable /children/0/children/1/children/0/children/0/value'
+
+const CASES: [string, string, string[]][] = [
+  ['\r\r\n\r', '\r\n\r\n', [FIRST, THIRD]],
+  ['\r\r\n\r\r\n\r', '\r\n\r\n\r\n', [FIRST, THIRD, 'field-unspellable /children/0/children/4/value']],
+  ['\r\r\na\nb', '\r\na\nb\n', [FIRST]],
+  ['\r\r\na\nb\nc', '\r\na\nb\nc\n', [FIRST]],
+  ['\r\r\n\r\r\na\nb', '\r\n\r\na\nb\n', [FIRST, THIRD]],
+  ['\r\r\na\r\r\nb', '\r\na\r\nb\n', [FIRST, THIRD]],
+  ['\r\r\n!x\nb', '\r\n!x\nb\n', [FIRST]],
+  ['\r\r\n- a\nb', '\r\n\\- a\nb\n', [FIRST]],
+  ['> \r\r\n> a\n> b', '> \r\n> a\n> b\n', [QUOTED]],
+  ['> \r\r\n>\n> z', '> \r\n>\n> z\n', [QUOTED]],
+  ['> \r\r\n>\n> z\r', '> \r\n>\n> z\r\n', [QUOTED, 'field-unspellable /children/0/children/1/children/0/value']],
+  ['> \r\r\n>\n> !hello', '> \r\n>\n> !hello\n', [QUOTED]],
+  ['- \r\r\n-\n- z\r', '- \r\n  -\n- z\r\n', [MARKER, ITEM]],
+  ['- \r\r\n- z\r', '- \r\n- z\r\n', [MARKER, ITEM]],
+]
+
+describe('a line that holds one CR', () => {
+  it.each(CASES)('reports each lost value of %j once', (source, expected, losses) => {
+    const result = formatWithDiagnostics(source)
+    expect(result.source).toBe(expected)
+    expect(result.diagnostics.filter((entry) => entry.channel === 'render-loss')
+      .map((entry) => `${entry.code} ${entry.path}`)).toEqual(losses)
+  })
+})
