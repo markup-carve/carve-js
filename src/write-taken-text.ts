@@ -12,12 +12,13 @@ export function earlierBraceRepair(c: Check, es: readonly Node[], i: number, at:
   const current = es[i]
   if (!c.stageB || at !== 0 || before === undefined || current === undefined) return false
   if (startsWithCloser(before, current)) return escapesBrace(c, before, () => true)
-  // C2-W-125, case five: a closer of the node around both is a repair of its own.
-  return !startsWithCloser(c.owner, current) && ownOpenerTookCloser(c, before)
+  return ownOpenerTookCloser(c, before, current)
 }
 
 /** The content of `node` ends with its own mark, and a braced opener in it that this round escapes took its closer (carve#8499). */
-function ownOpenerTookCloser(c: Check, node: Node): boolean {
+function ownOpenerTookCloser(c: Check, node: Node, behind: Node): boolean {
+  // C2-W-125: a closer of the node around both, or an opening brace, is a repair of its own.
+  if (startsWithCloser(c.owner, behind) || (behind.type === 'text' && behind.value.startsWith(OPEN_BRACE))) return false
   const mark = CLOSING_MARKS.get(node.type)
   return endsWithOwnMark(c, node) && escapesBrace(c, node, (next) => (next ?? mark) === mark)
 }
@@ -47,7 +48,7 @@ export function repairTakenText(c: Check, es: readonly Node[], i: number, at: nu
   const before = es[i - 1]
   const text = es[i]
   if (at !== 0 || before === undefined || text?.type !== 'text' || !startsWithCloser(before, text)) return false
-  if (c.stageB && ownOpenerTookCloser(c, before)) return true
+  if (c.stageB && ownOpenerTookCloser(c, before, text)) return true
   // C2-W-093: the mark that starts this text closed the node in place of the node's own.
   if (!escapeAt(c, text, 0)) return false
   const placed = c.escapes.at(-1)

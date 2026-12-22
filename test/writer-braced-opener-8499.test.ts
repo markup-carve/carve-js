@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
-import { format } from '../src/index.ts'
+import { format, parse } from '../src/index.ts'
+import { writeTreeWithStats } from '../src/write.ts'
 
 describe('a pair whose content ends with its own braced opener (carve#8499)', () => {
   const ROWS: [string, string][] = [
@@ -25,9 +26,18 @@ describe('a pair whose content ends with its own braced opener (carve#8499)', ()
     ['<p><em><sup>{^{^</sup>/} {/z</em></p>', '{/{^\\{^\\{^^}\\/} \\{/z/}'],
     ['<p><strong><em>{//</em>?/}*} {*z</strong></p>', '{*{/\\{///}?/}\\*} \\{*z*}'],
     ['<p><em>{^z^}<strong>/}</strong></em>/ hi</p>', '{/\\{^z^}*\\/}*/}/ hi'],
+    ['<p><sup><sup>{^{^</sup>^}</sup>?</p>', '{^{^\\{^\\{^^}\\^}^}?'],
   ])('imports %j as %j', (html, expected) => {
     const { source } = importDocument(html, { from: 'html' })
     expect(source).toBe(`${expected}\n`)
     expect(format(source)).toBe(source)
+  })
+
+  it('C2-W-010: takes no more repair parses for more nested pairs', () => {
+    const counts = [8, 64].map((times) => {
+      const { source } = importDocument(`<p>${'<sup><sup>{^{^</sup>^}</sup>?'.repeat(times)}</p>`, { from: 'html' })
+      return writeTreeWithStats(parse(source), undefined, 'plan', true).stats.parses
+    })
+    expect(counts[1]).toBe(counts[0])
   })
 })
