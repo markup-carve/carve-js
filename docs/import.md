@@ -28,15 +28,18 @@ const { tree, source, diagnostics } = importDocument('# Hello *world*\n', { from
 | `maxNodes` | nonnegative integer | HTML only: refuse an import whose nodes, including generated table cells, exceed this caller budget. |
 | `maxDepth` | nonnegative integer | HTML only: refuse an import whose elements nest deeper than this; an element of the body's top level stands at depth 1, and text and comments do not count. |
 | `preserveHeadingIds` | list of ids | Markdown and GFM only: the anchors of the published page, one per heading in document order. Each id the renderer would not generate becomes the heading's authored id (`{#legacy-hello}` above `= Hello World`). A list of another length throws `ImportInputError`. |
+| `alignmentClasses` | map, default `{}` | HTML only. Map `left`, `center` or `right` on paragraphs, headings and divs to class names, for example `{ right: 'align-right' }`. An empty map leaves alignment unchanged. Table cells keep their structural alignment (C2-M-121). |
+| `allowLosses` | list of loss codes, default `[]` | Omit these codes from diagnostics and strict checks. |
+| `maxLosses` | nonnegative integer, default `100` | Keep the first losses up to this limit and count the rest in `suppressedDiagnostics`. |
 | `strictLosses` | boolean, default `false` | Makes each loss of the import an error (C2-M-082). |
 | `constructs` | boolean, default `false` | Markdown, GFM and Djot: adds `constructs` to the result, a record of each construct of the input. |
 
 The result holds `tree` (the validated tree), `source` (the writer's Carve text) and `diagnostics`. An input
 the importer cannot read throws `ImportInputError`; exceeding `maxNodes` or `maxDepth` throws `ImportLimitError`
 before returning a tree: `option` names the budget (`maxNodes` or `maxDepth`) and `limit` is the number the caller
-gave (C2-M-114, C2-T-080). An unknown option throws `CarveOptionError`. The core entry
-keeps its own `importDocument`, which reads HTML only (C2-T-005): it refuses `markdown`, `gfm`, `djot` and `bbcode`
-with a `CarveOptionError` that names this entry.
+gave (C2-M-114, C2-T-080). An unknown option throws `CarveOptionError`. The package root `@markup-carve/carve` accepts
+`from: 'html'` and `from: 'bbcode'` (C2-T-076). For `markdown`, `gfm` or `djot`, import `importDocument`
+from `@markup-carve/carve/import` instead.
 
 Strict Markdown import may escape text that GFM import leaves bare. For example, the strict Markdown rendering
 of strike-like text can yield `\\~\\~gone~~ https://example.com` in Carve source; GFM recognizes the strike
