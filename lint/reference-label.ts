@@ -10,7 +10,8 @@ import { type LintContext } from './types.ts'
 const CLOSED_NODES: readonly Node['type'][] = ['code', 'math', 'literal_inline', 'raw_inline', 'autolink', 'symbol',
   'link', 'image', 'span', 'inline_extension', 'critic_comment', 'comment', 'xref']
 /** The nodes that hold inline content of their own; a table cell starts within its line. */
-const CONTENT_NODES: readonly Node['type'][] = ['paragraph', 'heading', 'caption', 'definition_term', 'line', 'table_cell', 'cell_paragraph']
+const CONTENT_NODES: readonly Node['type'][] = ['paragraph', 'heading', 'caption', 'definition_term', 'line', 'table_cell', 'cell_paragraph',
+  'snippet_definition', 'leaf_extension', 'admonition']
 export const LABEL_COMMENT_NODES: readonly Node['type'][] = [...CLOSED_NODES, ...CONTENT_NODES]
 const CLOSED: ReadonlySet<string> = new Set(CLOSED_NODES)
 
@@ -87,16 +88,24 @@ function startsInLabel(context: LintContext, start: number, line: number, closed
   const { source } = context
   const lineStart = context.lines[line - 1]?.start ?? 0
   // A comment behind the last cell of a row is no part of that cell.
-  if (!scan.split && start >= scan.contentEnd) return false
+  if (!scan.split && scan.contentEnd > lineStart && start >= scan.contentEnd) return false
   const from = scan.split ? partStart(source, lineStart, start, closed) : Math.max(lineStart, scan.contentStart)
   return leavesLabelOpen(source.slice(from, start), masked(source, from, start, closed))
 }
 
 /** Where the part of a split cell that holds `at` starts: behind the last bar that no closed node holds. */
 function partStart(source: string, lineStart: number, at: number, closed: readonly ClosedNode[]): number {
-  const held = (bar: number): boolean => escaped(source, bar) || closed.some(node => node.start < bar && bar < node.end)
+  // Of nested nodes only the outermost counts. The bars and the nodes are both walked from the end.
+  const outer: ClosedNode[] = []
+  for (const node of closed) if (node.end > (outer.at(-1)?.end ?? 0)) outer.push(node)
   let bar = source.lastIndexOf('|', at - 1)
-  while (bar >= lineStart && held(bar)) bar = source.lastIndexOf('|', bar - 1)
+  while (bar >= lineStart) {
+    while ((outer.at(-1)?.start ?? -1) > bar) outer.pop()
+    const node = outer.at(-1)
+    if (node !== undefined && bar < node.end) bar = source.lastIndexOf('|', node.start)
+    else if (escaped(source, bar)) bar = source.lastIndexOf('|', bar - 1)
+    else break
+  }
   return Math.max(lineStart, bar + 1)
 }
 

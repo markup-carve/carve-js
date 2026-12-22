@@ -39,6 +39,10 @@ describe('comment-in-reference-label reads atoms and complete references first',
     ['| a | b |\n+ ^[ | [x][^n %% b] |', 23],
     ['| a | b |\n+ `|` | [x][k %% b] |', 23],
     ['𝑎:s[x][k %% b]', 11],
+    // The content of a snippet, a leaf extension and a title, also behind a table.
+    ['| a |\n\n{$x}: [x][a %% b]', 18],
+    ['::foo[[x][a %% b]]', 11],
+    ['| a |\n+ b |\n\n::: note "[x|y][a %% b]"\n:::', 30],
     // An atom that starts on an earlier line ends before the brackets.
     ['a `span\nend` [x][a %% `b`]', 18],
   ])('reports %j', (source, offset) => {
