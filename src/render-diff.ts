@@ -75,10 +75,8 @@ type PlacedTree = ResolvedTree & { depth?: number }
 
 const atMargin = (document: PlacedTree): PlacedTree => ({ ...document, depth: 0 })
 
-/** The HTML of one block. Only a renderer can tell the depth, and raw HTML has no indentation to take off again. */
-function fragment(document: PlacedTree, node: Node, _options: RenderOptions | undefined, deleted = false): string {
-  const depth = document.depth && holdsType(node, 'block_extension') && !holdsType(node, 'raw_block') ? document.depth : 0
-  const html = indentHtml(placedFragment(document, node, depth), -depth)
+function fragment(document: ResolvedTree, node: Node, _options: RenderOptions | undefined, deleted = false): string {
+  const html = placedFragment(document, node, 0)
   return deleted ? inert(html) : html
 }
 
@@ -196,11 +194,19 @@ function replacedBlock(before: string, after: string): string {
   return [blockMarker('old', before), blockMarker('new', after)].filter(Boolean).join('\n')
 }
 
-function blockMarker(kind: 'old' | 'new', html: string): string {
+function blockMarker(kind: 'old' | 'new', html: string, depth = 0): string {
   if (html === '') return ''
   const open = kind === 'old' ? OPEN_DEL : OPEN_INS
   const close = kind === 'old' ? CLOSE_DEL : CLOSE_INS
-  return `${open}\n${indentHtml(html, 1)}\n${close}`
+  const indent = '  '.repeat(depth)
+  return `${indent}${open}\n${indentHtml(html, 1)}\n${indent}${close}`
+}
+
+/** A whole block on one side only. Its renderer sees the depth of its own document. */
+function markedBlock(kind: 'old' | 'new', node: Node, document: PlacedTree, depth: number): string {
+  const own = document.depth ?? 0
+  const html = placedFragment(document, node, own)
+  return blockMarker(kind, kind === 'old' ? indentHtml(inert(html), depth - own) : html, depth)
 }
 
 function cellInlines(node: Node | undefined): Inline[] | null {
@@ -621,24 +627,22 @@ function sameBlock(old: Node, next: Node, oldDoc: PlacedTree, nextDoc: PlacedTre
   const same = sameRendered(before, after)
   if (same && (restore === null || depth === 0)) return indentHtml(after, depth)
   restore?.()
-  return same ? placedFragment(nextDoc, next, depth) : indentHtml(changedBlock(old, next, oldDoc, nextDoc, options), depth)
+  return same ? placedFragment(nextDoc, next, depth) : changedBlock(old, next, oldDoc, nextDoc, options)
 }
 
 /** A block marked inside is put together from its parts, which stand at no depth of their own. */
 function changedBlock(old: Node, next: Node, oldDoc: PlacedTree, nextDoc: PlacedTree, options: RenderOptions | undefined): string {
-  return recursiveBlock(next.type) ? pairedBlock(old, next, atMargin(oldDoc), atMargin(nextDoc), options)
-    : replacedBlock(fragment(oldDoc, old, options, true), fragment(nextDoc, next, options))
+  const depth = nextDoc.depth ?? 0
+  if (recursiveBlock(next.type)) return indentHtml(pairedBlock(old, next, atMargin(oldDoc), atMargin(nextDoc), options), depth)
+  return [markedBlock('old', old, oldDoc, depth), markedBlock('new', next, nextDoc, depth)].filter(Boolean).join('\n')
 }
 
-function renderBlockStep(step: Step<Node>, oldDoc: PlacedTree, nextDoc: PlacedTree,
+function renderBlockStep({ kind, old, next }: Step<Node>, oldDoc: PlacedTree, nextDoc: PlacedTree,
   options: RenderOptions | undefined): string {
-  const { kind, old, next } = step
-  if (kind === 'same' && old && next) return sameBlock(old, next, oldDoc, nextDoc, options)
-  let html = ''
-  if (kind === 'old' && old) html = blockMarker('old', fragment(oldDoc, old, options, true))
-  else if (kind === 'new' && next) html = blockMarker('new', fragment(nextDoc, next, options))
-  else if (old && next) html = changedBlock(old, next, oldDoc, nextDoc, options)
-  return indentHtml(html, nextDoc.depth ?? 0)
+  if (kind === 'old' && old) return markedBlock('old', old, oldDoc, nextDoc.depth ?? 0)
+  if (kind === 'new' && next) return markedBlock('new', next, nextDoc, nextDoc.depth ?? 0)
+  if (!old || !next) return ''
+  return (kind === 'same' ? sameBlock : changedBlock)(old, next, oldDoc, nextDoc, options)
 }
 
 function blockSteps(old: readonly Node[], next: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -707,10 +711,6 @@ function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: Diff
   }
   closeSections(levels, output, 0)
   return output.join('\n')
-}
-
-function holdsType(node: Node, type: Node['type']): boolean {
-  return node.type === type || containsNestedType(node, type)
 }
 
 function containsNestedType(node: Node, type: Node['type']): boolean {

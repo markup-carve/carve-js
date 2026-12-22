@@ -75,7 +75,8 @@ describe('C2-H-026, C2-H-219: headings of an expanded include in an HTML diff (#
   it('gives the renderer of an added or removed block the depth of its own section', () => {
     const renderers = { 'org.example.x': { version: '1',
       render: (_node: unknown, host: { blockDepth: number }) => ({ type: 'text' as const, value: `depth ${host.blockDepth}` }) } }
-    const block = { type: 'block_extension' as const, name: 'org.example.x', version: '1', children: [], fallback: [] }
+    const block = { type: 'block_extension' as const, name: 'org.example.x', version: '1', children: [{ type: 'raw_block' as const, format: 'html', value: 'x' }],
+      fallback: [] }
     const extensions = [{ name: 'org.example.x', version: '1', required: false, slots: [] }]
     const long = { ...read('== A\n\n=== B\n'), extensions }
     long.children.push(block)
