@@ -8,7 +8,7 @@ import {
 import { attributes, type BlockWriter, type ContentWriter, type Pair, type Render } from './html-attributes.ts'
 import { captionLine, isTextParagraph, line, paragraphHtml, tag, visibleBlocks, writeBlocks } from './html-block-core.ts'
 import { inlineHtml } from './html-inline.ts'
-import { headMarks } from './resolve.ts'
+import { headMarks } from './resolve-columns.ts'
 import { ageCovered, skipCovered, type MarkedTableGrid } from './table-grid.ts'
 import { percentageText } from './decimal.ts'
 

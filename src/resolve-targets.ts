@@ -2,8 +2,9 @@
 import type { DiagnosticCode } from './diagnostic-codes.ts'
 import {
   type BlockExtensionNode, type CaptionNode, type FigureGroupNode, type HeadingNode, type Inline,
-  type LinkReferenceDefinitionNode, type Node, captionedFence, captionOf, childNodes,
+  type LinkReferenceDefinitionNode, type Node, captionedFence, captionOf, childNodes, forEachSlot, SOURCE_ORDER,
 } from './ast.ts'
+import { pushReversed } from './arrays.ts'
 import { foldLabel } from './ast-attributes.ts'
 import { captionLabelText, plainText, writtenText } from './ast-text.ts'
 import { addFinding } from './diagnostics.ts'
@@ -89,19 +90,52 @@ function duplicateIdMessage(id: string): string {
   return `Duplicate authored id "${id}": the first node in document order wins id lookup. Change one id.`
 }
 
+/** C2-L-011: `nodes` in document order. The walk reaches a footnote body behind the text that refers to it. */
+function inDocumentOrder(walk: Walk, nodes: readonly Node[]): Node[] {
+  // A supplied tree may hold one node object at several places.
+  const missing = new Map<Node, number>()
+  for (const node of nodes) missing.set(node, (missing.get(node) ?? 0) + 1)
+  const ordered: Node[] = []
+  const pending: Node[] = [walk.document]
+  const below: Node[] = []
+  for (let node = pending.pop(); node !== undefined && ordered.length < nodes.length; node = pending.pop()) {
+    const left = missing.get(node) ?? 0
+    if (left > 0) {
+      ordered.push(node)
+      missing.set(node, left - 1)
+    }
+    forEachSlot(node, (children) => { for (const child of children) if (child.type !== 'text') below.push(child) }, SOURCE_ORDER,
+      walk.declarations)
+    pushReversed(pending, below)
+    below.length = 0
+  }
+  return ordered
+}
+
+function authoredId(node: Node): string[] {
+  return node.attrs?.id === undefined ? [] : [node.attrs.id]
+}
+
 /**
  * C2-H-024: authored ids are reserved first, in document order, also that of an unresolved reference,
  * which writes its block as text (C2-I-085). C2-A-039: the first node of an id wins, whatever its type.
  */
 export function reserveIds(walk: Walk): Set<string> {
-  const taken = new Set<string>()
-  for (const node of walk.identified) {
-    const id = node.attrs?.id
-    if (id === undefined) continue
-    if (taken.has(id)) report(walk.resolution, node, 'duplicate-id', duplicateIdMessage(id))
-    else taken.add(id)
-  }
+  const { identified } = walk
+  const taken = new Set(identified.flatMap(authoredId))
+  if (taken.size < identified.length) reportDuplicateIds(walk, inDocumentOrder(walk, identified))
+  for (const id of walk.reservedIds) taken.add(id)
   return taken
+}
+
+function reportDuplicateIds(walk: Walk, nodes: readonly Node[]): void {
+  const seen = new Set<string>()
+  for (const node of nodes) {
+    for (const id of authoredId(node)) {
+      if (seen.has(id)) report(walk.resolution, node, 'duplicate-id', duplicateIdMessage(id))
+      seen.add(id)
+    }
+  }
 }
 
 /** C2-H-022, C2-H-024: a slug that is taken gets the suffix `-2`, then `-3`, and so on. */
