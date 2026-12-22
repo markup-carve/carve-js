@@ -54,9 +54,11 @@ describe('losses in an extension', () => {
   it('follows the nodes that a renderer takes from both copies or copies itself', () => {
     const mixed = withRenderer((node, host) => fragment(node.type === 'block_extension'
       ? [host.inlines(node.slots?.['title'] ?? []), host.blocks(node.fallback.slice(1))] : []))
-    expect(losses('::: details "T"\n`<b>`{=html}\n:::\n', mixed)).toEqual([`${DEGRADED} /children/0/fallback/1/children/0`])
+    expect(losses('::: details "T `<i>`{=html}"\n`<b>`{=html}\n:::\n', mixed)).toEqual([
+      `${DEGRADED} /children/0/slots/title/1`, `${DEGRADED} /children/0/fallback/1/children/0`,
+    ])
     const copied = withRenderer((node, host) => host.blocks(structuredClone(node.type === 'block_extension' ? node.slots?.['body'] ?? [] : [])))
-    expect(losses('::: details\n`<b>`{=html}\n:::\n', copied)).toEqual([`${DEGRADED} /children/0/slots/body/0/children/0`])
+    expect(losses('::: details "T `<i>`{=html}"\n`<b>`{=html}\n:::\n', copied)).toEqual([`${DEGRADED} /children/0/slots/body/0/children/0`])
   })
 
   it('asks the renderer of a nested extension', () => {
@@ -169,13 +171,10 @@ describe('losses of an export', () => {
     expect(paths).toEqual(['/children/2/children/0', '/children/3/children/0/children/0'])
   })
 
-  it('puts an inline note at its mark in plain text and among the definitions in Markdown', () => {
+  it.each([['Markdown', toMarkdown], ['plain text', toPlainText]])('reports an inline note at its mark in %s', (_, write) => {
     const notes = parse('a^[`<b>`{=html}]\n\n`<i>`{=html}\n')
-    const paths = (write: typeof toMarkdown): (string | undefined)[] => write(notes, { profile: 'article' }).diagnostics
-      .filter(({ code }) => code === DEGRADED).map(({ path }) => path)
-    const [inside, behind] = ['/children/0/children/1/children/0', '/children/1/children/0']
-    expect(paths(toMarkdown)).toEqual([behind, inside])
-    expect(paths(toPlainText)).toEqual([inside, behind])
+    const paths = write(notes, { profile: 'article' }).diagnostics.filter(({ code }) => code === DEGRADED).map(({ path }) => path)
+    expect(paths).toEqual(['/children/0/children/1/children/0', '/children/1/children/0'])
   })
 })
 

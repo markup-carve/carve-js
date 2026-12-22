@@ -10,7 +10,7 @@ import { pointerKey } from '../ast.ts'
 import { type ExtensionDefinition } from '../extensions/types.ts'
 import { derivedTextBudget } from '../derived-text.ts'
 import { capLosses } from '../api.ts'
-import { type Diagnostic, type Findings, locateFindings, walkPlaces } from '../diagnostics.ts'
+import { type Diagnostic, type Findings, locateFindings } from '../diagnostics.ts'
 import type { DiagnosticCode } from '../diagnostic-codes.ts'
 import { type ExportTarget } from '../target-names.ts'
 import { attributeBlockText, isUrlAllowed } from '../html-attributes.ts'
@@ -243,21 +243,14 @@ function linkSettings(options: (ExportOptions & MarkdownSocialOptions) | undefin
 }
 
 /** C2-X-036: an export writes the fallback of an extension, its content where that is empty, and Markdown the rows of a list table. */
-function writesExtensionList({ target }: Exporter, { extension, step }: ExtensionView): boolean {
-  const fallback = step === 'fallback'
-  if (target === 'markdown' && extension.type === 'block_extension' && listTableAsTable(extension) !== undefined) return !fallback
-  const empty = extension.type === 'block_extension' ? extension.fallback.length === 0 : extension.fallback === undefined
-  return fallback !== empty
-}
-
-/** The notes in the order of their bodies: Markdown writes the inline ones among the definitions. */
-function writtenNotes(x: Exporter): readonly Node[] {
-  const definitions = footnoteDefinitions(x)
-  if (x.target !== 'markdown') return definitions
-  const written = new Set<Node>(definitions)
-  const notes: Node[] = []
-  walkPlaces(x.document, ({ node }) => { if (node.type === 'inline_footnote' || written.has(node)) notes.push(node) })
-  return notes
+function writesExtensionLists({ target }: Exporter, view: ExtensionView | null): boolean {
+  for (let at = view; at !== null; at = at.above) {
+    const { extension } = at
+    const table = target === 'markdown' && extension.type === 'block_extension' && listTableAsTable(extension) !== undefined
+    const empty = extension.type === 'block_extension' ? extension.fallback.length === 0 : extension.fallback === undefined
+    if ((at.step === 'fallback') === (table || empty)) return false
+  }
+  return true
 }
 
 /** Applies a profile after target-specific tree changes, such as the Markdown heading shift. */
@@ -265,13 +258,12 @@ export function applyExportProfile(x: Exporter, options: ExportOptions | undefin
   const profile = options?.profile
   if (profile === undefined || profile === 'full') return
   const settings = readOptions({ profile, urlPolicy: options?.urlPolicy, smartTypography: options?.smartTypography }, 'render')
-  const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.resolution.xrefText, settings,
-    { output: x.target === 'markdown' ? 'markdown' : 'text' })
+  const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.resolution.xrefText, settings, { output: 'export' })
   const before = x.resolution.notes
   x.resolution = liveResolution(x.resolution, run.gone, run.goneTargets)
   const from = x.losses.entries.length
   x.finishProfile = () => {
-    const written = { notes: writtenNotes(x), list: (view: ExtensionView) => writesExtensionList(x, view) }
+    const written = { notes: footnoteDefinitions(x), holds: (view: ExtensionView | null) => writesExtensionLists(x, view) }
     x.losses = run.losses.merge(x.losses, from, written)
     run.restore()
   }

@@ -45,11 +45,8 @@ interface Filter {
   output: ProfileOutput
 }
 
-/**
- * Where an output writes what the tree holds elsewhere. HTML and Markdown write an inline note where the notes stand, the
- * text exports at its mark. Only HTML places the notes at a directive (C2-H-093) and a table caption before the rows.
- */
-export type ProfileOutput = 'html' | 'markdown' | 'text'
+/** Only HTML writes the notes at a directive (C2-H-093), an inline note among them and a table caption before the rows. */
+export type ProfileOutput = 'html' | 'export'
 
 export interface ProfileOptions {
   captureRootOwners?: boolean
@@ -344,10 +341,11 @@ function degradationMessage(filter: Filter, node: Node, block: boolean): string 
     'move it to a shallower level or use a profile that permits the depth.'
 }
 
-function reportDegraded(filter: Filter, node: Node, block: boolean): void {
+/** C2-H-165: reports `node`, for which `left` stands in its list. */
+function reportDegraded(filter: Filter, node: Node, block: boolean, left: readonly Node[]): void {
   const message = degradationMessage(filter, node, block)
   addFinding(filter.losses.found, node, { code: 'profile-construct-degraded', severity: 'warning', channel: 'render-loss', message })
-  filter.losses.settle()
+  filter.losses.settle(left)
 }
 
 /**
@@ -358,7 +356,7 @@ function filterUnwritten(filter: Filter, node: Node, block: boolean, depth: numb
   const outside = isOutside(filter, node, block, depth)
   if (node.type === 'footnote' && !outside) filterNote(filter, node, depth + containerLevel(node))
   // C2-H-163, C2-H-165: a definition, comment or frontmatter outside the profile is still reported; C2-H-178 exempts `abbreviation_def`.
-  if (outside && node.type !== 'abbreviation_def') reportDegraded(filter, node, block)
+  if (outside && node.type !== 'abbreviation_def') reportDegraded(filter, node, block, [node])
 }
 
 /**
@@ -390,7 +388,7 @@ function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, d
     else if (isOutside(filter, node, block, depth)) {
       // C2-H-165: one report for the degraded node, which stays in the tree; the nodes inside it are not reported again.
       const out = degrade(node)
-      reportDegraded(filter, node, block)
+      reportDegraded(filter, node, block, out)
       noteGone(filter, node)
       for (const part of out) kept.push(part)
       rememberRoot(filter, list, index, out.length)
@@ -398,7 +396,7 @@ function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, d
       return
     } else if (filter.writesAsText(node)) {
       keepTextLink(filter, node)
-    } else if (node.type === 'inline_footnote' && filter.output !== 'text') {
+    } else if (node.type === 'inline_footnote' && filter.output === 'html') {
       filterNote(filter, node, depth + containerLevel(node))
     } else {
       notePlacement(filter, list, node)
@@ -415,7 +413,7 @@ function keepTextLink(filter: Filter, node: Node): void {
   noteGone(filter, node)
   // C2-H-201: its cross-reference labels draw on the budget here, in output order, and the render reuses the result.
   if (chargeXref !== undefined && isInlineParent(node)) inlinesText(node.children)
-  filter.losses.settle()
+  filter.losses.settle([node])
 }
 
 /** C2-H-205: the body of a note is reported where the notes stand. */

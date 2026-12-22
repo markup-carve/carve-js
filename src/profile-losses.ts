@@ -27,23 +27,25 @@ interface FoundLoss {
   node: Node | null
   place: Place
   view: ExtensionView | null
+  /** What stands in the list of the view for the node; none where it writes nothing. */
+  nodes: readonly Node[]
 }
 
 /** What an output wrote, as far as it decides which losses of a profile count. */
 export interface Written {
   /** The notes whose bodies the output holds, in their order there. */
   notes: readonly Node[]
-  /** Whether the list of an extension node was written. */
-  list: (view: ExtensionView) => boolean
+  /** Whether it holds the nodes, which stand in the list of the view. */
+  holds: (view: ExtensionView | null, nodes: readonly Node[]) => boolean
 }
 
 /** What the renderers of the extension nodes returned, kept by the render. */
 export class RenderedExtensions {
-  /** Each extension node that a renderer wrote, with the node it read and whether it returned any content. */
-  private readonly rendered = new Map<Node, { read: Extension, returned: boolean }>()
+  /** Each extension node that a renderer wrote, with the node it read and what it returned. */
+  private readonly rendered = new Map<Node, { read: Extension, returned: readonly Node[] }>()
   private readonly returned: Node[] = []
-  private content: ReadonlySet<Node> | undefined
-  private readonly steps = new Map<Extension, ReadonlySet<string>>()
+  private content: Set<Node> | undefined
+  private readonly matched = new Set<Extension>()
 
   /** Starts the call of a renderer; the result ends it, with the node the renderer read or null for a failure. */
   call(extension: Node): (read: Extension | null) => void {
@@ -53,7 +55,7 @@ export class RenderedExtensions {
         this.returned.length = before
         return
       }
-      const written = { read, returned: this.returned.length > before }
+      const written = { read, returned: this.returned.slice(before) }
       this.rendered.set(extension, written).set(rendererOrigin(extension), written)
     }
   }
@@ -62,38 +64,40 @@ export class RenderedExtensions {
     pushAll(this.returned, nodes)
   }
 
-  /** C2-X-036: the `children` and slots that a renderer wrote, and the fallback where none did. */
-  writes({ extension, step }: ExtensionView): boolean {
-    let steps = this.steps.get(extension)
-    if (steps === undefined) this.steps.set(extension, steps = this.written(extension))
-    return steps.has(step)
+  /** C2-X-036: whether the output holds `nodes`, which stand in the list of `view`. */
+  writes(view: ExtensionView | null, nodes: readonly Node[]): boolean {
+    let inside = nodes
+    for (let at = view; at !== null; at = at.above) {
+      const { extension, step } = at
+      const written = this.rendered.get(extension) ?? this.rendered.get(rendererOrigin(extension))
+      if (written !== undefined) this.matchCopies(extension, written)
+      if (!this.holds(inside)) {
+        if (written !== undefined || step !== 'fallback') return false
+        inside = [extension]
+      } else if (written !== undefined) inside = [extension]
+      // Otherwise the renderer of a node above took the content of this one.
+    }
+    return true
   }
 
-  private written(extension: Extension): ReadonlySet<string> {
-    const { read, returned } = this.rendered.get(extension) ?? this.rendered.get(rendererOrigin(extension)) ??
-      { read: extension, returned: null }
+  private holds(nodes: readonly Node[]): boolean {
     const content = this.content ??= new Set([...subtrees(this.returned, false)].map(standIn))
-    const all = new Set<string>()
-    const steps = new Set<string>()
-    const active = new Set<Node>()
-    const visit = (list: readonly Node[], step: string): void => {
-      if (step.startsWith('metadata/')) return
-      all.add(step)
-      for (const node of subtrees(list, true)) {
-        const origin = standIn(node)
-        if (step !== 'fallback') active.add(origin)
-        // A supplied tree can share nodes between the two copies.
-        if (content.has(origin) && (step !== 'fallback' || !active.has(origin))) steps.add(step)
-      }
+    return nodes.length === 0 || nodes.some((node) => content.has(standIn(node)))
+  }
+
+  /** A renderer may return its own copies of the nodes it read; each one stands for the equal node. */
+  private matchCopies(extension: Extension, { read, returned }: { read: Extension, returned: readonly Node[] }): void {
+    if (this.matched.has(extension)) return
+    this.matched.add(extension)
+    const own = [...subtrees([read], true)]
+    const known = new Set(own.map(standIn))
+    const copies = new Set(returned.filter((node) => !known.has(standIn(node))).map((node) => JSON.stringify(node)))
+    if (copies.size === 0) return
+    this.holds(own)
+    for (const node of own) {
+      if (!copies.delete(JSON.stringify(node))) continue
+      for (const equal of subtrees([node], false)) this.content?.add(standIn(equal))
     }
-    forEachSlot(read, (list, step) => { if (step !== 'fallback') visit(list, step) })
-    visit(read.fallback ?? [], 'fallback')
-    if (steps.size > 0) return steps
-    // The parent of the node may have written its slots; otherwise a node without a renderer writes its fallback.
-    if (returned === null) return new Set(['fallback'])
-    // Only copies that the renderer made came back, so the content it read counts as written.
-    if (returned) all.delete('fallback')
-    return returned ? all : steps
   }
 }
 
@@ -127,12 +131,12 @@ export class ProfileLosses {
     return { note: this.note, at: this.met.length }
   }
 
-  /** Gives the losses reported since the last call the place of the filter. */
-  settle(): void {
+  /** Gives the losses reported since the last call the place of the filter and the nodes they left. */
+  settle(left: readonly Node[]): void {
     const { entries, nodes } = this.found
     const settled = this.losses.length
     entries.slice(settled).forEach((entry, at) => {
-      this.losses.push({ entry, node: nodes[settled + at] ?? null, place: this.place(), view: this.view })
+      this.losses.push({ entry, node: nodes[settled + at] ?? null, place: this.place(), view: this.view, nodes: left })
     })
   }
 
@@ -174,7 +178,7 @@ export class ProfileLosses {
    */
   merge(rendered: Findings, from: number, written: Written): Findings {
     const order = new RenderOrder(written.notes, this.section)
-    const losses = this.losses.filter((loss) => order.writes(loss.place) && isWritten(loss.view, written.list))
+    const losses = this.losses.filter((loss) => order.writes(loss.place) && written.holds(loss.view, loss.nodes))
     if (this.turns.length > 0) losses.sort((a, b) => order.compare(a.place, b.place))
     if (losses.length === 0) return rendered
     const merged: Findings = { entries: rendered.entries.slice(0, from), nodes: rendered.nodes.slice(0, from) }
@@ -239,10 +243,4 @@ class RenderOrder {
     if (b.note === null) return b.at <= this.section ? 1 : -1
     return (this.ranks.get(a.note) ?? 0) - (this.ranks.get(b.note) ?? 0)
   }
-}
-
-/** C2-X-036: whether every extension above a loss was written through the list that leads to it. */
-function isWritten(view: ExtensionView | null, writes: Written['list']): boolean {
-  for (let at = view; at !== null; at = at.above) if (!writes(at)) return false
-  return true
 }

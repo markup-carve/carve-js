@@ -418,5 +418,5 @@ export function renderDocument(
   finishPlacement(r, fragments)
   const notes = liveNotes(r).flatMap(({ definition, inline }) => definition ?? inline ?? [])
   return { html: r.out.slice(1), losses: r.losses, noteSection: r.noteSection,
-    written: { notes, list: (view) => r.extensions.writes(view) } }
+    written: { notes, holds: (view, nodes) => r.extensions.writes(view, nodes) } }
 }
