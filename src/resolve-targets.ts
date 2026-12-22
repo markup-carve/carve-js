@@ -104,9 +104,9 @@ export function reserveIds(walk: Walk): Set<string> {
   if (taken.size < identified.length) {
     const ordered = inDocumentOrder(walk, identified)
     reportDuplicateIds(walk, ordered)
-    walk.idOrder = new Map(ordered.map((node, at) => [node, at]))
+    // A map keeps the last place of a node object that stands at several, so the first comes last.
+    walk.idOrder = new Map(ordered.map((node, at): [Node, number] => [node, at]).reverse())
   }
-  for (const id of walk.reservedIds) taken.add(id)
   return taken
 }
 

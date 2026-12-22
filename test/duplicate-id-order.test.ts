@@ -71,4 +71,31 @@ describe('duplicate-id in document order (#6696)', () => {
   ])('C2-H-024: a cross-reference takes the first node of an id among %s', (_name, source, link) => {
     expect(renderWithDiagnostics(source).html).toContain(link)
   })
+
+  it('takes the first place of a heading that stands twice', () => {
+    const tree = parse('{#a}\n# First\n\n{#a}\n# Second\n\n</#a>', { positions: false })
+    const [first] = tree.children
+    if (first === undefined) throw new Error('no heading')
+    tree.children.splice(2, 0, first)
+    // A copy of a tree without a prototype keeps shared nodes.
+    const shared = { ...tree }
+    Object.setPrototypeOf(shared, null)
+    expect(renderWithDiagnostics(shared).html).toContain('<a href="#a">First</a>')
+  })
+
+  it('C2-N-053: resolves an include inside an unused definition in the scope of its file', () => {
+    const files = { x: '[^n]: a\n\n  {{ y }}\n\n[r]: /x\n', y: '[text][r]\n\n[r]: /y\n' }
+    const tree = JSON.stringify(parse('> {{ x }}', { includes: includes(files), positions: false }))
+    expect(tree).toContain('"children":[{"type":"text","value":"text"}],"href":"/y"')
+  })
+
+  it('C2-X-032: an id outside the visited view of an extension leaves generated ids alone', () => {
+    const foo: ExtensionDefinition = {
+      name: 'test.foo', version: '1', props: {}, slots: {}, matcher: { form: 'inline', name: 'foo' },
+      transform: (claim) => claim.form === 'inline' ? {
+        type: 'inline_extension', name: 'test.foo', version: '1', children: claim.children, fallback: [{ type: 'text', value: 'x' }],
+      } : null,
+    }
+    expect(renderWithDiagnostics('[^n]: :foo[[A]{#a}]\n\n# a', { extensions: [foo] }).html).toContain('id="a"')
+  })
 })

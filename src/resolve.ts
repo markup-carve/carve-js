@@ -135,8 +135,6 @@ export interface Walk {
   xrefs: XrefNode[]
   captions: CaptionUse[]
   identified: Node[]
-  /** C2-H-024: the authored ids of unwritten footnotes that are no anchors, which generated ids still avoid. */
-  reservedIds: string[]
   /** The document order of the nodes with an authored id, when two of them share one. */
   idOrder: ReadonlyMap<Node, number> | null
   noteRefs: { node: FootnoteRefNode | InlineFootnoteNode, note: Note, ordinal: number, authored: boolean }[]
@@ -640,7 +638,7 @@ export function resolve(
   })
   visit(walk, document, null)
   visitNoteBodies(walk, top)
-  visitUnwritten(walk, document.children, top)
+  visitUnwritten(walk, document.children, top, fileScope)
   const targets = findTargets(walk, mode, headingFor)
   const taken = reserveIds(walk)
   generateIds(walk, mode, taken, PUBLISHED_IDS.get(document))
@@ -670,7 +668,7 @@ function newWalk(
     declarations: document.extensions ?? [], resolution, footnotes, supplied: facts === null,
     scope: { outer: null, definitions: resolution.definitions, footnotes, abbreviations: new Map() }, scopes: new Map(),
     document, includeParents: null,
-    headings: [], references: [], xrefs: [], captions: [], identified: [], reservedIds: [], idOrder: null, noteRefs: [], titled: [],
+    headings: [], references: [], xrefs: [], captions: [], identified: [], idOrder: null, noteRefs: [], titled: [],
     notesDirective: null, numberedFigures: 0, symbols, resolvableLeaves: facts?.resolvableLeaves ?? null, parent: null,
     markupLine: facts?.markupLine ?? null, renderers, admitted, rendered: false, extensionDepth: 0, noteOwner: 0,
     snippets: facts?.snippets ?? true,
@@ -682,7 +680,7 @@ export function headingIdsAlone(document: DocumentNode, mode: HeadingIds): Map<N
   const walk = newWalk(document, null, {})
   visit(walk, document, null)
   // No note is resolved here, so every footnote definition is read as unwritten and its ids are reserved (C2-H-024).
-  visitUnwritten(walk, document.children, walk.scope)
+  visitUnwritten(walk, document.children, walk.scope, fileScope)
   const taken = reserveIds(walk)
   generateIds(walk, mode, taken)
   const ids = new Map<Node, string>()
