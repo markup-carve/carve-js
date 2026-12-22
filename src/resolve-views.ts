@@ -67,5 +67,7 @@ export function inDocumentOrder(walk: Views & Pick<Walk, 'document'>, nodes: rea
     }
     pushReversed(pending, viewedSlots(walk, next).filter(({ active }) => active))
   }
+  // A note that only a snippet copy refers to can stand in a view outside the walk.
+  for (const [node, left] of missing) for (let at = 0; at < left; at++) ordered.push(node)
   return ordered
 }

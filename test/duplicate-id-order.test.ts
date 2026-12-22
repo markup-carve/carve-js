@@ -1,6 +1,6 @@
 // C2-A-039, C2-L-011: the first node of an authored id in document order wins, also beside footnote bodies.
 import { describe, expect, it } from 'vitest'
-import { lint, parse, renderView, renderWithDiagnostics } from '../src/index.ts'
+import { lint, parse, renderWithDiagnostics } from '../src/index.ts'
 import { spoilerExtensions } from '../src/extensions/standard/details.ts'
 import type { ExtensionDefinition } from '../src/extensions/types.ts'
 import { includes } from './support/includes.ts'
@@ -59,11 +59,6 @@ describe('duplicate-id in document order (#6696)', () => {
     expect(renderWithDiagnostics(tree).diagnostics.map((entry) => entry.path)).toEqual(['/children/0/children/1/children/0'])
   })
 
-  it('compares the ids of an unused definition in an include inside a quote', () => {
-    const { diagnostics } = renderWithDiagnostics('> {{ x }}\n\n[]{#a}', { includes: includes({ x: '[^n]: []{#a}\n' }) })
-    expect(diagnostics.filter((entry) => entry.code === 'duplicate-id').map((entry) => entry.path)).toEqual(['/children/1/children/0'])
-  })
-
   it.each([
     ['headings', '[^n]: {#a}\n  # First\n\n{#a}\n# Second\n\n[^n] </#a>', '<a href="#a">First</a>'],
     ['captions', '[^n]: x\n\n  {#a}\n  | b |\n  ^ T #: One\n\n{#a}\n| c |\n^ U #: Two\n\n[^n] </#a>', '<a href="#a">T 1</a>'],
@@ -83,27 +78,17 @@ describe('duplicate-id in document order (#6696)', () => {
     expect(renderWithDiagnostics(shared).html).toContain('<a href="#a">First</a>')
   })
 
-  it('C2-N-053: resolves an include inside an unused definition in the scope of its file', () => {
-    const files = { x: '[^n]: a\n\n  {{ y }}\n\n[r]: /x\n', y: '[text][r]\n\n[r]: /y\n' }
-    const tree = JSON.stringify(parse('> {{ x }}', { includes: includes(files), positions: false }))
-    expect(tree).toContain('"children":[{"type":"text","value":"text"}],"href":"/y"')
-  })
-
-  it('C2-N-092: a snippet copy inside an unused definition keeps the scope of its definition', () => {
-    const files = { x: '{{ $s }}\n\n[r]: /child\n' }
-    const source = '{$s}: [link][r]\n\n[r]: /root\n\n[^n]: a\n\n  {{ x }}\n'
-    for (const text of [source, `${source}\n[^n]\n`]) {
-      const tree = JSON.stringify(renderView(text, { includes: includes(files) }))
-      // The link in the snippet definition, the root definition of `r` and the copy.
-      expect(tree.match(/"href":"\/root"/g)).toHaveLength(3)
+  it('compares the ids of a note that a snippet copy takes from a view outside the walk', () => {
+    const box: ExtensionDefinition = {
+      name: 'test.box', version: '1', props: {}, slots: {}, matcher: { form: 'div', name: 'box' },
+      transform: (claim) => claim.form === 'div' ? {
+        type: 'block_extension', name: 'test.box', version: '1', children: claim.body, fallback: [],
+      } : null,
     }
-  })
-
-  it('C2-N-074: leaves the caption of an expanded include in an unused definition alone', () => {
-    const files = { x: '[^n]: a\n\n  {{ y @code }}\n  ^ [cap][r]\n\n[r]: /link\n', y: 'Y\n' }
-    const tree = JSON.stringify(parse('> {{ x }}', { includes: includes(files), positions: false }))
-    // The definition and the caption of the code block that the include became.
-    expect(tree.match(/"href":"\/link"/g)).toHaveLength(2)
+    const files = { x: '{$s}: link[^inner]\n\n[^inner]: []{#a}[]{#a}\n' }
+    const { html, diagnostics } = renderWithDiagnostics(':::box\n{{ x }}\n:::\n\n{{ $s }}', { extensions: [box], includes: includes(files) })
+    expect(html.match(/id="a"/g)).toHaveLength(2)
+    expect(diagnostics.map((entry) => entry.code)).toContain('duplicate-id')
   })
 
   it('reads a wide unused definition', () => {

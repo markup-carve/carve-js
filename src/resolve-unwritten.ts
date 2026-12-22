@@ -11,11 +11,7 @@ export function visitReference(node: Reference, walk: Walk): void {
   if (walk.scope.outer !== null) walk.scopes.set(node, walk.scope)
 }
 
-/** The scope that a node of an unwritten note is read in, and the scope of the nodes below it. */
-export type NodeScopes = (walk: Walk, node: Node, outer: Scope) => { own: Scope, below: Scope }
-
-function readUnwritten(walk: Walk, { node, active }: Viewed, scope: Scope): void {
-  walk.scope = scope
+function readUnwritten(walk: Walk, { node, active }: Viewed): void {
   if (node.type === 'link' || node.type === 'image') visitReference(node, walk)
   if (node.type === 'xref') walk.xrefs.push(node)
   if (node.type === 'table') alignColumns(node, walk)
@@ -26,16 +22,12 @@ function readUnwritten(walk: Walk, { node, active }: Viewed, scope: Scope): void
  * C2-A-109: a reference in a footnote definition that no reference uses, or that a duplicate lost to (C2-B-085), still
  * resolves, although the note is not written. Only its references and authored ids are read: it takes no number and no id.
  */
-function resolveUnwrittenFootnote(walk: Walk, footnote: FootnoteNode, outer: Scope, nodeScopes: NodeScopes): void {
-  const pending: { viewed: Viewed, scope: Scope }[] = []
-  const enter = (viewed: Viewed, scope: Scope): void => {
-    for (const below of viewedSlots(walk, viewed)) pending.push({ viewed: below, scope })
-  }
-  enter({ node: footnote, rendered: false, active: true }, walk.scopes.get(footnote) ?? outer)
+function resolveUnwrittenFootnote(walk: Walk, footnote: FootnoteNode, scope: Scope): void {
+  walk.scope = walk.scopes.get(footnote) ?? scope
+  const pending = viewedSlots(walk, { node: footnote, rendered: false, active: true })
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const { own, below } = nodeScopes(walk, next.viewed.node, next.scope)
-    readUnwritten(walk, next.viewed, own)
-    enter(next.viewed, below)
+    readUnwritten(walk, next)
+    for (const below of viewedSlots(walk, next)) pending.push(below)
   }
 }
 
@@ -48,21 +40,9 @@ export function visitSnippetDefinition(walk: Walk, definition: Node): void {
   }
 }
 
-function visitFile(walk: Walk, children: readonly Node[], scope: Scope, files: Set<Node>, nodeScopes: NodeScopes): void {
+export function visitUnwritten(walk: Walk, children: readonly Node[], scope: Scope): void {
   children.forEach((child) => {
-    if (child.type === 'include') {
-      files.add(child)
-      visitFile(walk, child.children ?? [], walk.scopes.get(child) ?? scope, files, nodeScopes)
-    }
-    if (child.type === 'footnote' && !walk.resolution.noteOf.has(child)) resolveUnwrittenFootnote(walk, child, scope, nodeScopes)
+    if (child.type === 'include') visitUnwritten(walk, child.children ?? [], walk.scopes.get(child) ?? scope)
+    if (child.type === 'footnote' && !walk.resolution.noteOf.has(child)) resolveUnwrittenFootnote(walk, child, scope)
   })
-}
-
-export function visitUnwritten(walk: Walk, children: readonly Node[], scope: Scope, nodeScopes: NodeScopes): void {
-  const files = new Set<Node>()
-  visitFile(walk, children, scope, files, nodeScopes)
-  // An include inside a container has definitions too.
-  for (const file of walk.files) {
-    if (!files.has(file)) visitFile(walk, file.children ?? [], walk.scopes.get(file) ?? scope, files, nodeScopes)
-  }
 }
