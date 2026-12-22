@@ -18,6 +18,7 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
   ['CC-3441', { fields: ['carve'], fix: 'carve#8355: the pin leaves the text stars before attributes bare' }],
   ['CC-2905', { fields: ['stdout'], fix: 'carve#8355: the pin leaves the unclosed slash in a Djot import bare' }],
   ['CC-3502', { fields: ['carve'], fix: 'carve#8355: the pin writes the unclosed attribute brace bare below a fence' }],
+  ['CC-3569', { fields: ['carve', 'diagnostics:field-unspellable'], fix: 'carve#8413: the pin glues the language of a text behind it' }],
 ])
 
 /** The field each refused tree is refused at: the field its clauses decide. */

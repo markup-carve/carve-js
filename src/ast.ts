@@ -258,6 +258,11 @@ export function forEachSlot(node: Node, visit: SlotVisitor, order = SPEC_ORDER,
   }
 }
 
+/** C2-X-032: a node of a registered name, which carries a fallback. */
+export function isQualifiedExtension(node: Node): node is BlockExtensionNode | InlineExtensionNode {
+  return node.type === 'block_extension' || (node.type === 'inline_extension' && node.name.includes('.'))
+}
+
 /** Whether `node` or a node in its slots carries a host id (C2-A-224). */
 export function holdsNodeId(node: Node, declarations: readonly ExtensionDeclaration[] = []): boolean {
   if (node.id !== undefined) return true

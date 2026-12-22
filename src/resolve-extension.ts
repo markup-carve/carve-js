@@ -236,7 +236,6 @@ function pairCopies(root: Extension, declarations: DocumentNode['extensions']): 
       for (const node of copiedDescendants(children, declarations)) {
         if (node.type === 'block_extension' || node.type === 'inline_extension') claims.add(node)
         const source = sourceNode(node)
-        PROFILE_ORIGIN.set(node, profileOrigin(source))
         if (node.type === 'link' || node.type === 'image') continue
         if (step === 'fallback') fallback.push(node)
         else active.add(source, node)
@@ -310,12 +309,6 @@ export function transformView({ document, resolution }: Pick<Walk, 'document' | 
 
 // Each transform owns a new tree. Reconnect a fallback only to an active copy
 // in that same tree, even when the fallback was visited first.
-const PROFILE_ORIGIN = new WeakMap<Node, Node>()
-
-export function profileOrigin(node: Node): Node {
-  return PROFILE_ORIGIN.get(node) ?? node
-}
-
 export function carryTransformMarks(view: DocumentNode, copy: DocumentNode, project?: Resolution): void {
   if (ISOLATED.has(view)) ISOLATED.add(copy)
   if (!project && view.extensions === undefined) return carrySnippetMarks(view, copy)
@@ -331,7 +324,6 @@ export function carryTransformMarks(view: DocumentNode, copy: DocumentNode, proj
       const active = COUNTERPART.get(node)
       if (active) pairs.push([target, active])
       if (!copies.has(node)) copies.set(node, target)
-      PROFILE_ORIGIN.set(target, profileOrigin(node))
     })
   })
   for (const [fallback, { claim, original }] of pairs) {
