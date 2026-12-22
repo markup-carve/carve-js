@@ -1,6 +1,7 @@
 import { isInlineParent, type Inline, type Node } from '../src/ast.ts'
 import { type LintContext, type Rule } from './types.ts'
 import { lintPlus } from './plus.ts'
+import { commentInLabel, LABEL_COMMENT_NODES } from './reference-label.ts'
 import { escaped } from '../src/pair-marks.ts'
 import { type AttributeMemo, emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 import { plainText } from '../src/ast-text.ts'
@@ -173,63 +174,6 @@ function platformTokens(node: Node, path: string, context: LintContext, sigil: '
       { host: 'GitHub', text: source.slice(at, end) })
     found = end - range[0] - 1
   }
-}
-
-function commentInLabel(node: Node, path: string, context: LintContext): void {
-  if (node.type !== 'comment' || node.form !== 'line' || node.pos === undefined) return
-  const line = context.lines[node.pos.startLine - 1]
-  const range = bounds(node, context)
-  if (line === undefined || range === null) return
-  const before = context.source.slice(line.start, range[0])
-  if (!labelOpenerBeforeComment(before)) return
-  // C2-I-077: only a comment that takes the label's closer leaves the label unclosed; `[ %%` had none to take.
-  if (!hasUnescapedClose(context.source.slice(range[0], line.end))) return
-  context.report('comment-in-reference-label', range[0], range[1], path)
-}
-
-function hasUnescapedClose(source: string): boolean {
-  for (let at = 0; at < source.length; at++) {
-    if (source[at] === ']' && !escaped(source, at)) return true
-  }
-  return false
-}
-
-function labelOpenerBeforeComment(before: string): boolean {
-  let open = before.lastIndexOf('[')
-  while (open >= 0 && escaped(before, open)) open = before.lastIndexOf('[', open - 1)
-  if (open < 0) return false
-  if (hasUnescapedClose(before.slice(open + 1))) return false
-  // C2-I-072, C2-I-087: a label follows an unescaped `]`, or starts with `[^` outside an inline footnote.
-  const full = pairClosesBefore(before, open)
-  const footnote = before[open + 1] === '^'
-    && (before[open - 1] !== '^' || escaped(before, open - 1))
-    && !insideInlineFootnote(before, open)
-  return full || footnote
-}
-
-function insideInlineFootnote(before: string, open: number): boolean {
-  const brackets: boolean[] = []
-  for (let at = 0; at < open; at++) {
-    if (escaped(before, at)) continue
-    if (before[at] === '[') brackets.push(before[at - 1] === '^' && !escaped(before, at - 1))
-    else if (before[at] === ']') brackets.pop()
-  }
-  return brackets.includes(true)
-}
-
-function pairClosesBefore(before: string, open: number): boolean {
-  if (before[open - 1] !== ']' || escaped(before, open - 1)) return false
-  const brackets: number[] = []
-  for (let at = 0; at < open; at++) {
-    if (escaped(before, at)) continue
-    if (before[at] === '[') brackets.push(at)
-    else if (before[at] === ']') {
-      const start = brackets.pop()
-      if (at === open - 1) return start !== undefined
-        && (before[start - 1] !== '^' || escaped(before, start - 1))
-    }
-  }
-  return false
 }
 
 /** C2-W-106 table: a block of an item, after its first, that starts past the marker and short of the content column. */
@@ -546,7 +490,7 @@ export const NODE_RULES: readonly Rule[] = [
   nodeRule('bidi-control-in-source', ['text', 'code', 'code_block', 'math'], bidiControl),
   nodeRule('platform-issue-reference', [...PLATFORM_NODES], (node, path, context) => platformTokens(node, path, context, '#')),
   nodeRule('platform-mention-token', [...PLATFORM_NODES], (node, path, context) => platformTokens(node, path, context, '@')),
-      nodeRule('comment-in-reference-label', ['comment'], commentInLabel),
+      nodeRule('comment-in-reference-label', LABEL_COMMENT_NODES, commentInLabel),
     nodeRule('braced-span-opener-as-text', ['text', 'smart_punctuation', ...DELIMITED_SPANS, ...BRACKETS, ...INLINE_LEAVES] as
       Node['type'][],
       bracedSpanAsText),
