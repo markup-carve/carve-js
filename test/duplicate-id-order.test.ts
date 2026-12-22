@@ -129,6 +129,14 @@ describe('duplicate-id in document order (#6696)', () => {
     expect(renderWithDiagnostics(source, { extensions: [box], includes: includes(files) }).html).toContain('<a href="#a">First</a>')
   })
 
+  it.each(['x', '[^n]'])('leaves the metadata of a definition out of the reserved ids beside %j', (text) => {
+    const tree = parse(`[^n]: b\n\n${text}\n\n# b`, { positions: false })
+    const note = tree.children.find((node) => node.type === 'footnote')
+    if (note === undefined) throw new Error('no note')
+    note.metadata = { title: [{ type: 'span', attrs: { id: 'b' }, children: [{ type: 'text', value: 'q' }] }] }
+    expect(renderWithDiagnostics(tree).html).toContain('<section id="b">')
+  })
+
   it('reads a wide unused definition', () => {
     expect(parse(`[^n]: ${'*x* '.repeat(70000)}`, { positions: false }).children).toHaveLength(1)
   })
