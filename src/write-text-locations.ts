@@ -110,10 +110,11 @@ function metadataTail(node: Node): [number, number] | undefined {
   if (end < node.pos.endOffset) return [end, node.pos.endOffset]
 }
 
-function attributePrefix(node: Node): [number, number] | undefined {
-  if (!node.attrs || !node.pos) return
+function openingRange(node: Node): [number, number] | undefined {
+  if (!node.pos) return
   const first = writtenNodes(node)[0]?.pos
-  if (first && first.startLine > node.pos.startLine) return [node.pos.startOffset, first.startOffset]
+  if (first && Object.hasOwn(MARK, node.type)) return [node.pos.startOffset, first.startOffset]
+  if (first && node.attrs && first.startLine > node.pos.startLine) return [node.pos.startOffset, first.startOffset]
 }
 
 /** Text in a code, literal, or math span cannot be the source of a text leaf. */
@@ -127,7 +128,7 @@ function inertRanges(nodes: readonly Node[], settled: boolean): [number, number]
       continue
     }
     if (settled) {
-      const prefix = attributePrefix(node)
+      const prefix = openingRange(node)
       if (prefix) ranges.push(prefix)
       const tail = metadataRange(node)
       if (tail) ranges.push(tail)

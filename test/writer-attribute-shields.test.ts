@@ -84,6 +84,22 @@ describe('brackets of a quoted attribute that a later escape breaks up (carve#84
     expect(written.slice(length + 1)).toBe('^[{k="^["}\\[^\\]()[\\^]()\n')
   })
 
+  it('reports every lost node of a group whose retries all lose one', () => {
+    const tree = paragraph({ type: 'emphasis', children: [] }, { type: 'link', href: 'u', children: [text('[]()[^]')] })
+    expect(writeWithDiagnostics(tree).diagnostics.map(entry => entry.path)).toEqual(['/children/0/children/0', '/children/0/children/1'])
+  })
+
+  it('writes a lossy paragraph the same behind another lossy one', () => {
+    const lossy = (): DocumentNode['children'] =>
+      paragraph({ type: 'emphasis', children: [] }, { type: 'link', href: 'u', children: [text('[^x][^]')] }).children
+    const behind = (first: Inline): string => {
+      const tree = paragraph(first)
+      tree.children.push(...lossy())
+      return writeWithDiagnostics(tree).source
+    }
+    expect(behind({ type: 'small_caps', children: [text('p')] })).toBe(behind(text('p')))
+  })
+
   it('charges the readbacks of the repair rounds', () => {
     const w = createWriter(null, false)
     const tree = paragraph({ type: 'small_caps', children: [text('^[*x* _x_')] })
@@ -215,6 +231,14 @@ describe('the bracket scans of a long text', () => {
 })
 
 describe('lint escapes of a group that lost its wrappers (carve#8381)', () => {
+  it('stay the same where the text is split behind an opening mark', () => {
+    const strong = (...values: string[]): DocumentNode =>
+      paragraph({ type: 'strong', children: [{ type: 'small_caps', children: values.map(text) }] })
+    const { source } = writeWithDiagnostics(strong('*', '*x**'))
+    expect(source).toBe(writeWithDiagnostics(strong('**x**')).source)
+    expect(format(source)).toBe(source)
+  })
+
   it('do not depend on a flattened title in an earlier block', () => {
     const caps = (value: string): Inline => ({ type: 'small_caps', children: [text(value)] })
     const lossy = paragraph(caps('*'), caps('x'))

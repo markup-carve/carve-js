@@ -538,8 +538,7 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
   const before = saved.losses.entries
   const spent = w.work.spent
   const end = writeGroup(w, run, document, from, first)
-  let least = w.losses.entries.length - before
-  if (least === 0 || refused(w)) return end
+  if (w.losses.entries.length === before || refused(w)) return end
   const group = document.children.slice(from, end)
   const modes = otherModes(w, run, group)
   if (modes.length === 0 || keepsContent(w, group, first, before)) return end
@@ -560,23 +559,14 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
     // The rounds read some results back without a charge.
     w.work.spent = Math.max(w.work.spent, charged + w.work.chars - chars)
   }
-  let best = FIRST
-  let last = FIRST
   for (const mode of modes) {
     w.work.cap = cap
     write(mode)
     w.work.cap = Infinity
-    last = mode
-    if (refused(w)) continue
-    const lost = w.losses.entries.length - before
-    if (lost === 0 || keepsContent(w, group, first, before)) return end
-    if (lost < least) {
-      least = lost
-      best = mode
-    }
+    if (!refused(w) && (w.losses.entries.length === before || keepsContent(w, group, first, before))) return end
   }
-  // The losses are kept as a mark, not a copy, so an earlier result is written again.
-  if (best !== last) write(best)
+  // Fewer reported losses can hide one, so only a form that keeps the content replaces the first.
+  write(FIRST)
   return end
 }
 
@@ -587,9 +577,10 @@ function otherModes(w: Pick<Writer, 'lines' | 'lostContent'>, run: WriterRun, gr
   const source = w.lines.join('\n')
   if (!source.includes(BRACKET_OPEN) && !source.includes(BRACKET_CLOSE)) return []
   const modes: Mode[] = []
-  const carets = groupNodes(group).some(node => node.type === 'text' && node.value.includes(NOTE_PREFIX))
+  const texts = groupNodes(group).filter(node => node.type === 'text')
+  const carets = texts.some(node => node.value.includes(NOTE_PREFIX))
   if (carets) modes.push({ ...FIRST, bareCarets: false })
-  if (w.lostContent.size > 0 || (source.includes(OPEN_BRACE) && source.includes(ATTR_EQUALS))) {
+  if (texts.some(node => w.lostContent.has(node)) || (source.includes(OPEN_BRACE) && source.includes(ATTR_EQUALS))) {
     modes.push({ ...FIRST, attributeShields: true })
     if (carets) modes.push({ ...FIRST, attributeShields: true, bareCarets: false }, { ...FIRST, noteShields: false })
   }

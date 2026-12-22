@@ -677,11 +677,10 @@ export function containsCaretLabel(node: Node): boolean {
 
 export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: readonly Node[], found: [TextNode, number][] | null,
   allPairs: boolean): void {
-  // A label in a wrapper leaves the closers of a note opened outside it alone.
-  const pair = (child: Node): boolean => child.type === 'link' && !scan.inherited && (allPairs ? holdsCaretPair(child) : caretText(child))
+  const pair = (child: Node): boolean => child.type === 'link' && (allPairs ? holdsCaretPair(child) : caretText(child))
   if (!children.some(allPairs ? holdsCaretPair : containsCaretLabel)) return
   const scan: TextNoteScan = { crossed: false, nested: false, label: null, blanks: 0, depth: 0,
-    closers: [], inherited: false, caret: false, reconsider: false, masked: false }
+    closers: [], inherited: false, outside: 0, caret: false, reconsider: false, masked: false }
   scanNoteSequence(w, children, scan, found, pair)
 }
 
@@ -714,6 +713,7 @@ function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: Tex
     return
   } else if (scan.nested && !recorded && child.type !== 'inline_footnote') { scan.caret = false; return }
   scan.closers = []
+  scan.outside = 0
   scan.depth = 0
   scan.blanks = 0
   scan.caret = false
@@ -727,9 +727,9 @@ function recordCaret(w: TextNoteWriter | undefined, child: Node, scan: TextNoteS
       scan.bare = child
       w?.caseEightLinks.add(child)
     }
-  } else if (child.type === 'link' && pair(child) && scan.closers.length > 0) {
+  } else if (child.type === 'link' && pair(child) && scan.closers.length > scan.outside) {
     if (found === null) return true
-    pushAll(found, scan.closers)
+    pushAll(found, scan.closers.slice(scan.outside))
     if (keepCaret(w, child)) w?.caseEightLinks.add(child)
   } else return false
   return true

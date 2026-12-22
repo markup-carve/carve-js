@@ -252,6 +252,8 @@ export interface TextNoteScan {
   closers: [TextNode, number][]
   /** Whether the pending opener and its closers stand outside the wrapper being read. */
   inherited: boolean
+  /** How many of the closers stand outside the wrapper. A label in it leaves them alone. */
+  outside: number
   caret: boolean
   reconsider: boolean
 }
@@ -282,7 +284,7 @@ export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string):
   for (; at < value.length; at++) {
     trackLabel(scan, value.charAt(at))
     if (startsTrial(scan, value, at)) {
-      if (scan.inherited) scan.closers = []
+      if (scan.inherited) { scan.closers = []; scan.outside = 0 }
       scan.inherited = false
       scan.depth = 1
       at++
@@ -317,14 +319,16 @@ export function enterNoteChild(scan: TextNoteScan, child: Node): void {
 /** Reads the content of a wrapper: a label in it belongs to an opener of its own before one outside it (C2-I-089). */
 export function nestNote(scan: TextNoteScan, read: () => void): void {
   crossNoteBoundary(scan)
-  const { nested, inherited, closers } = scan
+  const { nested, inherited, closers, outside } = scan
   scan.nested = scan.inherited = true
+  scan.outside = closers.length
   read()
   // An opener inside the wrapper put these aside. A label behind the wrapper still needs them.
   if (!scan.inherited && scan.closers !== closers) {
     pushAll(closers, scan.closers)
     scan.closers = closers
   }
+  scan.outside = Math.min(outside, scan.closers.length)
   scan.nested = nested
   scan.inherited = inherited
   crossNoteBoundary(scan)
