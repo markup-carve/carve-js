@@ -33,11 +33,13 @@ describe('a pair whose content ends with its own braced opener (carve#8499)', ()
     expect(format(source)).toBe(source)
   })
 
-  // A quoted attribute value in the text leaves the repair one round fewer.
+  // The kind rescue reaches each of these only where its rounds still ask for that backslash (C2-W-088).
   it.each([
     '<p>{a="{/"} <em>{/{/</em>/x/}</p>',
     '<p>{a="{/"} <sup><sup>{^{^</sup>/^}z/}</sup></p>',
     '<p>{a="{/"} {/<em>{/{/</em>/}{a}</p>',
+    '<p><em><em>{/{/</em>}{a="{/"}</em>/x/}</p>',
+    '<blockquote><p>{a="{/"} <em>{/{/</em>/x/}</p><p><strong>{a="/"} /x</strong> <em>{/{/</em>/}x/}</p></blockquote>',
     '<p>{a="{^"} <sup><em><sup>{^{^</sup>^}</em></sup></p>',
   ])('keeps the backslash behind the pair that %j needs', (html) => {
     expect(importDocument(html, { from: 'html' }).diagnostics).toEqual([])

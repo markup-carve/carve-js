@@ -117,8 +117,8 @@ export interface Check {
   /** Prefix of the current inline list already counted for line resynchronization. */
   breakPrefix: { nodes: readonly Node[], end: number, breaks: number,
     escapes: number, forms: number, flags: number } | null
-  /** Per inline list, whether its own text before node `end` holds an unescaped `{` (C2-W-010: each list is read once). */
-  openBraces: Map<readonly Node[], { end: number, found: boolean }>
+  /** Whether `source` holds a quoted attribute value, read once when a repair depends on it. */
+  quotedValue: boolean | null
   /** C2-W-040: the content under comparison is a container title, whose markup quotes take a backslash. */
   inTitle: boolean
   /** Text scanned for note openers in this comparison; a retraction makes it eligible again. */
@@ -137,7 +137,7 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
     reported: new Set(), bareRows: new Set(), inTitle: false,
     constructs: new Set(), behind: new Map(), lengthening: new Set(), pairedLengthening: new Set(), capped: [],
     earlyCloser: false, notesDone: new Map(), note: null,
-    parsed: [], parsedAt: 0, formsAround: false, stopNode: null, stopByte: 0, breakPrefix: null, noteScan: null, openBraces: new Map(),
+    parsed: [], parsedAt: 0, formsAround: false, stopNode: null, stopByte: 0, breakPrefix: null, noteScan: null, quotedValue: null,
   }
 }
 

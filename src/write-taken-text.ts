@@ -18,28 +18,20 @@ export function earlierBraceRepair(c: Check, es: readonly Node[], i: number, at:
 /**
  * The content of the node before `es[i]` ends with its own mark, and a braced opener in it that this round escapes took
  * its closer. The text `es[i]`, a `}` or that closer again, then opens and closes nothing once the node closes in place
- * (carve#8499), unless a node or a bare brace before it can still take it, which is a repair of its own (C2-W-125).
+ * (carve#8499). The text still asks where the kind rescue (C2-W-088) could not make up for it: in a repeated round, which
+ * is the last one once it asks for nothing new, and beside a quoted attribute value, which no escaped opener leaves intact.
  */
 function ownOpenerTookCloser(c: Check, es: readonly Node[], i: number): boolean {
   const node = es[i - 1]
   const behind = es[i]
   const mark = node === undefined ? undefined : CLOSING_MARKS.get(node.type)
-  if (node === undefined || behind?.type !== 'text' || mark === undefined || !endsWithOwnMark(c, node)) return false
-  if (!behind.value.startsWith(mark + CLOSE_BRACE) && !behind.value.startsWith(CLOSE_BRACE)) return false
-  if (openBraceBefore(c, es, i - 1)) return false
-  if (c.around.some(([nodes, at]) => startsWithCloser(nodes[at], behind) || openBraceBefore(c, nodes, at))) return false
-  return escapesBrace(c, node, (next) => (next ?? mark) === mark)
-}
-
-/** Whether the text of the list `nodes` itself holds an unescaped `{` before `nodes[end]`. */
-function openBraceBefore(c: Check, nodes: readonly Node[], end: number): boolean {
-  const seen = c.openBraces.get(nodes) ?? { end: 0, found: false }
-  for (; seen.end < end && !seen.found; seen.end++) {
-    const node = nodes[seen.end]
-    seen.found = node?.type === 'text' && [...node.value.matchAll(/\{/gu)].some(({ index }) => !isEscaped(c, node, index))
-  }
-  c.openBraces.set(nodes, seen)
-  return seen.found
+  if (c.rescueRound || node === undefined || behind?.type !== 'text' || mark === undefined || !endsWithOwnMark(c, node)) return false
+  // C2-W-125: a brace behind the `}`, or a closer of a node around both, is a repair of its own.
+  const closer = behind.value.startsWith(mark + CLOSE_BRACE)
+  if (!closer && !/^\}(?!\{)/u.test(behind.value)) return false
+  if (closer && c.around.some(([nodes, at]) => startsWithCloser(nodes[at], behind))) return false
+  c.quotedValue ??= c.source !== null && /=[ \t]*"/u.test(c.source)
+  return !c.quotedValue && escapesBrace(c, node, (next) => (next ?? mark) === mark)
 }
 
 /** Whether this round escapes a `{` in the text of `node` whose next character `takes` accepts. */
