@@ -18,7 +18,22 @@ export function alignRuns(from: readonly number[], to: readonly number[]): Int32
   const rows = searchRows(from, to, start, end)
   if (rows === null) return null
   traceRows(rows, from.length - start - end, to.length - start - end, start, targets)
+  slideGaps(from, targets)
   return targets
+}
+
+/** Moves each run of unaligned codes as far back as equal codes allow: of equal characters, a line end takes the last. */
+function slideGaps(from: readonly number[], targets: Int32Array): void {
+  // The unaligned run directly before `place` starts at `gap`.
+  let gap = 0
+  for (let place = 0; place < targets.length; place++) {
+    const target = targets[place] ?? -1
+    if (target < 0) continue
+    if (gap < place && from[gap] === from[place]) {
+      targets[gap++] = target
+      targets[place] = -1
+    } else gap = place + 1
+  }
 }
 
 /** The furthest place on each diagonal after each number of edits, up to the first that reaches both ends. */

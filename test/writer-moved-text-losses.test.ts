@@ -2,7 +2,7 @@
 // (carve#8461, carve#8463, carve#8464).
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
-import { writeWithDiagnostics } from '../src/index.ts'
+import { parse, wikiExtension, writeWithDiagnostics } from '../src/index.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
 const comment = (value: string): Inline => ({ type: 'comment', form: 'line', value })
@@ -102,4 +102,20 @@ it('reports only the heading that reads back as a paragraph (C2-W-124)', () => {
 it('keeps the loss at a blank that also stands in the next wrapper', () => {
   check(paragraph(text(' '), caps(), { type: 'strong', children: [text(' x ')] }), ' {* x *}\n',
     ['f children/0/value', 's children/1'])
+})
+
+it('gives a carriage return at the line end to the last text that has one', () => {
+  check(paragraph(text(' a'), text('b\r'), text('\r')), ' ab\r\r\n', ['f children/0/value', 'f children/2/value'])
+})
+
+it('keeps the loss of a blank that the spelling of a lost node could give', () => {
+  const inner: Inline = { type: 'comment', form: 'braced', value: 'hi\n%% next' }
+  check(paragraph(text(' '), caps(caps(inner), raw('%% hi')), text('ab ')), ' {% hi\n%% next %}%% hiab\n',
+    ['f children/0/value', 's children/1', 's children/1/children/0', 'f children/1/children/0/children/0/value',
+      's children/1/children/1', 'f children/2/value'])
+})
+
+it('reports no field of a fallback that is not written', () => {
+  const tree = parse(':wiki[- x\ny]', { extensions: [wikiExtension], positions: false })
+  expect(writeWithDiagnostics(tree).diagnostics.map(({ path }) => path).filter((path) => path?.includes('fallback'))).toEqual([])
 })

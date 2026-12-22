@@ -139,10 +139,17 @@ function coreBlock(node: BlockExtensionNode, scope: SourceScope): Node | undefin
     const [first, ...rest] = readInScope(spelling, read).children
     return rest.length === 0 ? first : undefined
   })
-  if (core === undefined) return undefined
+  if (core === undefined || (source.form === 'fence' && !holdsFence(core, source))) return undefined
   const attrs = core.type === 'div' ? { ...node.attrs, classes: [source.name, ...node.attrs?.classes ?? []] } : node.attrs
   const caption = captionedFence(node)?.caption
   return { ...core, ...(attrs === undefined ? {} : { attrs }), ...langOf(node), ...(caption === undefined ? {} : { caption }) } as Node
+}
+
+/** Whether the read fence `core` has the fields of `source`: a title with a line feed, for one, ends the opener. */
+function holdsFence(core: Node, source: ExtensionSource): boolean {
+  if (core.type !== 'code_block') return false
+  const title = core.title?.map((node) => node.type === 'text' ? node.value : '').join('')
+  return core.syntax === source.name && core.value === source.body && title === source.title && core.groupLabel === source.groupLabel
 }
 
 function langOf(node: BlockExtensionNode | InlineExtensionNode): { lang?: string } {

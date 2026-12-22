@@ -44,12 +44,13 @@ class CharacterRun {
   readonly codes: number[] = []
   readonly kinds: number[] = []
   readonly owners: (Field | null)[] = []
+  /** The nodes with a structural loss, which the writer did not write in their own form. */
+  private readonly lost: ReadonlySet<Node>
   /** The blanks at the end of a line that the writer drops without a report (C2-W-151). */
   readonly ends: boolean[] = []
   /** The fields in a lost heading, paragraph or line, which stands for what the end of its line took (C2-W-124). */
   readonly covered = new Set<Field>()
   private inLostHolder = false
-  private readonly lost: ReadonlySet<Node>
 
   constructor(nodes: readonly Node[], lost: ReadonlySet<Node>) {
     this.lost = lost
@@ -146,14 +147,26 @@ class FieldReadback {
   readonly broken = new Set<Field>()
   /** The comments that are no comment of the read tree. */
   readonly missing = new Set<Field>()
+  /** The texts whose neighbors do not read back next to them, so that their characters can belong to another field. */
+  readonly unsure = new Set<Field>()
   private readonly written: CharacterRun
   private readonly read: CharacterRun
 
   constructor(written: CharacterRun, read: CharacterRun, targets: Int32Array) {
     this.written = written
     this.read = read
-    targets.forEach((target, at) => this.compare(at, target))
+    targets.forEach((target, at) => {
+      this.compare(at, target)
+      this.checkNeighbors(at, target, targets)
+    })
     this.findJoinedComments(targets)
+  }
+
+  private checkNeighbors(at: number, target: number, targets: Int32Array): void {
+    const owner = this.written.owners[at]
+    if (owner === null || owner === undefined) return
+    const next = targets[at + 1] ?? this.read.codes.length
+    if ((targets[at - 1] ?? -1) !== target - 1 || next !== target + 1) this.unsure.add(owner)
   }
 
   private compare(at: number, target: number): void {
@@ -187,14 +200,15 @@ class FieldReadback {
   }
 }
 
-/** Takes back the value losses of texts that read back as they were, unless no other loss of the group would stay. */
-function dropIntactTexts(w: RepairWriter, from: number, changed: ReadonlySet<Node>, compared: ReadonlySet<Node | null>): void {
+/** Takes back the value losses of the texts in `compared` that surely read back as they were, unless no other loss stays. */
+function dropIntactTexts(w: RepairWriter, from: number, { changed, unsure }: FieldReadback, compared: ReadonlySet<Node | null>): void {
   const { steps } = w.losses
   const kept: [Diagnostic, Node | null][] = []
   const dropped: Node[] = []
   w.losses.entries.slice(from).forEach((entry, at) => {
     const node = w.losses.nodes[from + at] ?? null
-    const intact = node?.type === 'text' && steps?.get(entry) === '/value' && compared.has(node) && !changed.has(node)
+    const intact = node?.type === 'text' && steps?.get(entry) === '/value' && compared.has(node) && !changed.has(node) &&
+      !unsure.has(node)
     if (intact) dropped.push(node)
     else kept.push([entry, node])
   })
@@ -222,15 +236,18 @@ function holdsFields(nodes: readonly Node[]): boolean {
  */
 export function reportMovedText(w: MovedWriter, group: readonly Node[], first: boolean, from: number): number {
   if (!holdsFields(group)) return 0
-  const written = new CharacterRun(group, w.lost)
+  const structural = w.losses.nodes.slice(from).filter((node, at): node is Node =>
+    node !== null && w.losses.entries[from + at]?.code === 'structure-unspellable')
+  const written = new CharacterRun(group, new Set(structural))
   const parsed = parseWritten(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
   const read = new CharacterRun(parsed.children, new Set())
   const targets = alignRuns(written.codes, read.codes)
   if (targets === null) return 0
-  const { changed, moved, broken, missing } = new FieldReadback(written, read, targets)
-  dropIntactTexts(w, from, changed, new Set(written.owners))
+  const readback = new FieldReadback(written, read, targets)
+  dropIntactTexts(w, from, readback, new Set(written.owners))
+  const { moved, broken, missing } = readback
   if (moved.size === 0) return 0
   const before = w.losses.entries.length
   for (const node of [...moved, ...broken]) lose(w, node, missing.has(node) ? null : 'value')
-  return w.losses.entries.length - before - missing.size
+  return w.losses.entries.slice(before).filter(({ code }) => code === 'field-unspellable').length
 }

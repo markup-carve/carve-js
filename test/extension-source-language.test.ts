@@ -63,3 +63,14 @@ it('writes the source of an extension beside an unrelated matcher (carve#8460)',
     expect(writeWithDiagnostics(inline(body), options).diagnostics.map(({ code }) => code)).toEqual(['structure-unspellable'])
   }
 })
+
+it('refuses the source of a fence whose title ends its opener (C2-X-023)', () => {
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', extensions: [{ name: 'ex.empty', version: '1', required: false, slots: [] }],
+    children: [{ type: 'block_extension', name: 'ex.empty', version: '1', children: [],
+      fallback: [{ type: 'paragraph', children: [{ type: 'text', value: 'q' }] }],
+      source: { form: 'fence', name: 'empty', body: 'ok\n', title: 'x\ny' } }] }
+  for (const options of [undefined, { extensions: tabsExtensions }]) {
+    const { source, diagnostics } = writeWithDiagnostics(tree, options)
+    expect([source, diagnostics.map(({ code }) => code)]).toEqual(['q\n', ['structure-unspellable']])
+  }
+})
