@@ -118,25 +118,32 @@ class InlineSequence {
     throw error
   }
 
-  /** Stay in the current list until a writer actually needs another slot. */
+  /** Stay in the current list until a writer needs another slot. Only then does the list need its position and output. */
   private writeList(r: Render, list: InlineList): void {
     const { nodes, lead, nested } = list
+    let { at, out } = list
     // Match render's completion check even for malformed slots from an extension (C2-X-050).
-    while (list.at !== nodes.length) {
-      const at = list.at++
+    for (; at !== nodes.length; at++) {
       const node = nodes[at]!
-      if (node.type === 'text') {
-        list.out += r.verse ? verseText(r, node.value, at === lead) : escapeTextNode(r, node.value)
+      const type = node.type
+      if (type === 'text') {
+        out += r.verse ? verseText(r, node.value, at === lead) : escapeTextNode(r, node.value)
         continue
       }
-      if (isBreak(node)) {
+      if (type === 'soft_break' || type === 'hard_break') {
         list.hasComments ??= nodes.some(child => child.type === 'comment')
         if (list.hasComments && isSkippedBreak(nodes, at, nested)) continue
       }
-      const value = writeOwn(r, node.type, node) ?? ''
-      if (typeof value === 'string') list.out += value
-      else return this.accept(r, value, value.next())
+      const value = writeOwn(r, type, node) ?? ''
+      if (typeof value === 'string') out += value
+      else {
+        list.at = at + 1
+        list.out = out
+        return this.accept(r, value, value.next())
+      }
     }
+    list.at = at
+    list.out = out
   }
 
   private resume(r: Render, parent: InlineFrame, html: string): void {
