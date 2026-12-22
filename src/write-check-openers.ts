@@ -49,7 +49,7 @@ import {
   textsBelow,
 } from './write-check.ts'
 import { CLOSING_MARKS } from './write-closing-marks.ts'
-type TextNoteWriter = ReadbackWriter & Pick<Writer, 'caseEightLinks' | 'escapes' | 'attributeShields'>
+type TextNoteWriter = ReadbackWriter & Pick<Writer, 'caseEightLinks' | 'escapes' | 'attributeShields' | 'bareCarets'>
 /**
  * The offsets at which a line that reads as a block opener can be made text, best first (C2-W-092).
  * C2-W-099: of a hyphen run the second hyphen. An ordered marker is escaped at its delimiter,
@@ -715,7 +715,7 @@ function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: Tex
     crossNoteBoundary(scan)
     scan.caret = false
     return
-  }
+  } else if (scan.nested && !recorded) { scan.caret = false; return }
   scan.closers = []
   scan.depth = 0
   scan.blanks = 0
@@ -724,7 +724,7 @@ function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: Tex
 
 function recordCaret(w: TextNoteWriter | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][] | null,
   pair: (node: Node) => boolean): boolean {
-  if ((child.type === 'link' || child.type === 'span') && pendingCaret(child, scan)) {
+  if ((child.type === 'link' || child.type === 'span') && w?.bareCarets !== false && pendingCaret(child, scan)) {
     if (child.type === 'span' || keepCaret(w, child)) {
       scan.bare = child
       w?.caseEightLinks.add(child)

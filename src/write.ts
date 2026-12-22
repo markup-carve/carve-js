@@ -708,7 +708,7 @@ function writableTree(document: DocumentNode): DocumentNode {
       fixedSlot ||= isFixedSlot(children)
       for (const child of children) pending.push(child)
     }, undefined, document.extensions)
-    if (fixedSlot) return copyOccurrences(document, true)
+    if (fixedSlot) return copyOccurrences(document)
   }
   return Object.isFrozen(document) ? cloneTree(document) : document
 }

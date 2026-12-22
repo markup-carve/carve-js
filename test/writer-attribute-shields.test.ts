@@ -21,6 +21,10 @@ describe('brackets of a quoted attribute that a later escape breaks up (carve#84
     '[{a="["}\\[a\\]\\[b\\]{a="]"}]{}',
     '^\\[{k="^["}[^]()[\\^]()',
     '^[[{k="]"}\\][^]()[^][]',
+    '^[{a="^["}*[\\^]()*\\][\\^]()',
+    '^[*\\]\'[*{{a="]"}[\\^][]',
+    '^[*[^^{a=[}{b=]}/*[\\^](u)*^[[][\\^][]',
+    '^[*[^][x][\\^](u)* [\\^][]',
   ])('keeps the parsed tree of %s', source => {
     expectRoundTrip(parse(source, { positions: false }))
   })
@@ -42,6 +46,10 @@ describe('brackets of a quoted attribute that a later escape breaks up (carve#84
 
   it('escapes text beside a complete attribute as before', () => {
     expect(expectRoundTrip(paragraph({ type: 'span', children: [text('"{a="]"}')] }))).toBe('[\\"{a=\\"\\]\\"}]{}\n')
+  })
+
+  it('asks once for a closer before several nested caret labels', () => {
+    expectRoundTrip(parse('^[' + '\\]'.repeat(400) + '*' + '[\\^](u)'.repeat(400) + '*', { positions: false }))
   })
 
   it('reads a long unfinished value in linear time', () => {
@@ -70,6 +78,15 @@ describe('text slots that cannot be coalesced in place (C2-A-161)', () => {
       expect(children).toHaveLength(original.length)
       children.forEach((child, index) => { expect(child).toBe(original[index]) })
     }
+  })
+
+  it('keeps the identity of shared text beside a frozen slot', () => {
+    const shared = text('-')
+    const children = () => [text('-'), shared, text('-'), shared]
+    const slot: Inline[] = children()
+    Object.freeze(slot)
+    const frozen: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: slot }] }
+    expect(writeWithDiagnostics(frozen)).toEqual(writeWithDiagnostics(paragraph(...children())))
   })
 
   it('reads an element defined by a getter', () => {
