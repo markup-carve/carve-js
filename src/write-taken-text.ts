@@ -7,17 +7,19 @@ import { OPEN_BRACE } from './write-tables.ts'
 import { lastText, textsBelow } from './write-text-nodes.ts'
 
 /**
- * A case-one brace in the node before this text has already repaired the same closer overlap: the brace took the closer
- * of that node, as the text starts with that mark or the content of the node ends with it (carve#8499).
+ * A case-one brace in the node before this text has already repaired the same closer overlap: a braced opener of that
+ * node's own mark took its closer, as the text starts with the mark or the content of the node ends with it (carve#8499).
  */
 export function earlierBraceRepair(c: Check, es: readonly Node[], i: number, at: number): boolean {
   const before = es[i - 1]
   const current = es[i]
   if (!c.stageB || at !== 0 || before === undefined || current === undefined) return false
-  if (!startsWithCloser(before, current) && !endsWithOwnMark(c, before)) return false
+  // C2-W-125, case five: a closer of the node around both is a repair of its own.
+  if (!startsWithCloser(before, current) && (!endsWithOwnMark(c, before) || startsWithCloser(c.owner, current))) return false
+  const mark = CLOSING_MARKS.get(before.type)
   // C2-W-010: read per text, since a scan of all escapes of the round would repeat for every node.
-  return textsBelow(before).some((text) =>
-    [...c.marks.get(text) ?? []].some(([offset, escaped]) => escaped && text.value[offset] === OPEN_BRACE))
+  return textsBelow(before).some((text) => [...c.marks.get(text) ?? []].some(([offset, escaped]) =>
+    escaped && text.value[offset] === OPEN_BRACE && (text.value[offset + 1] ?? mark) === mark))
 }
 
 /** Whether the content of `owner` ends with its own closing mark, unescaped. */
@@ -28,8 +30,8 @@ export function endsWithOwnMark(c: Check, owner: Node): boolean {
 }
 
 /** Whether `next` is text that starts with the closing mark of `node`. */
-export function startsWithCloser(node: Node, next: Node | undefined): boolean {
-  const mark = CLOSING_MARKS.get(node.type)
+export function startsWithCloser(node: Node | null, next: Node | undefined): boolean {
+  const mark = node === null ? undefined : CLOSING_MARKS.get(node.type)
   return mark !== undefined && next?.type === 'text' && next.value.startsWith(mark)
 }
 

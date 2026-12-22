@@ -20,6 +20,9 @@ describe('a pair whose content ends with its own braced opener (carve#8499)', ()
     ...ROWS, ...STRONG,
     ['<ul><li><em>{/{/</em>}/ A</li></ul>', '- {/\\{/\\{//}}/ A'],
     ['<p><sup>{^{^</sup>^}</p>', '{^\\{^\\{^^}^}'],
+    // An escaped brace of another mark took no closer, so the repair behind the pair stays.
+    ['<p><strong><em>{*x*}/</em>*} {*z</strong></p>', '{*{/\\{*x\\*}//}\\*} \\{*z*}'],
+    ['<p><em><sup>{^{^</sup>/} {/z</em></p>', '{/{^\\{^\\{^^}\\/} \\{/z/}'],
   ])('imports %j as %j', (html, expected) => {
     const { source } = importDocument(html, { from: 'html' })
     expect(source).toBe(`${expected}\n`)
