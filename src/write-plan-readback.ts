@@ -1,4 +1,5 @@
 // Compare planned source with readback and retain authored choices.
+import { countCrEnds } from './write-trim.ts'
 import { treeKey, treesEqual } from './ast-json.ts'
 import {
   childNodes, type DocumentNode, forEachSlot, type Inline, inlineTitleOf, isInlineParent, isRecord,
@@ -15,7 +16,7 @@ import { RecoveredTables } from './write-table.ts'
 import { addAsked, addEscapes, readLayout } from './write-layout-sidecar.ts'
 import { buildLayout, createLayoutTrace } from './layout.ts'
 import { parseRecovery } from './write-readback.ts'
-import { authoredContent, authoredGroupSource, authoredSlot, cellFragments } from './write-authored-content.ts'
+import { authoredContent, authoredGroupSource, authoredSlot, cellFragments, restoreLazyPrefixes } from './write-authored-content.ts'
 import { RECOVERED_MARKS, RecoveredBoundaries, recoveredMarks } from './write-lint.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
 import { QUALIFIED_SEPARATOR } from './write-tables.ts'
@@ -70,19 +71,6 @@ function uncovered(nodes: readonly Node[], plan: Plan): boolean {
     if (node.type === 'text' && !plan.covered.has(node)) return true
     forEachSlot(node, (children) => { for (const child of children) pending.push(child) })
   }
-}
-
-/** Whether only spaces and tabs follow the last CR of `line`; a lone CR before other content is no line end (C2-B-010). */
-function endsWithCr(line: string): boolean {
-  let at = line.length - 1
-  while (at >= 0 && (line.charCodeAt(at) === 32 || line.charCodeAt(at) === 9)) at--
-  return at >= 0 && line.charCodeAt(at) === 13
-}
-
-function countCrEnds(lines: readonly string[]): number {
-  let count = 0
-  for (const line of lines) if (endsWithCr(line)) count++
-  return count
 }
 
 /** Reusing an atom with a field loss must not merge two readback positions. */
@@ -322,11 +310,11 @@ export function retryRecordedRows(w: Writer, group: DocumentNode['children'], fi
   restoreRequiredEscapes(w, joined, wrapped, matching)
   if (before !== w.escapes.size) matching = writtenSlots(w, group, first)
   for (const [leaf, content] of authored) if (!matching.has(leaf)) w.authoredLeaves.set(leaf, content)
-  if (writeRecorded(w, group, first)) return true
+  if (writeRecorded(w, group, first) || readsBackLazily(w, group, first)) return true
   const retry = w.authoredLeaves.size !== authored.size || joined.size !== w.escapes.size
   w.escapes = joined
   w.authoredLeaves = authored
-  if (retry && writeRecorded(w, group, first)) return true
+  if (retry && (writeRecorded(w, group, first) || readsBackLazily(w, group, first))) return true
   w.lines = previous
   w.facts = null
   w.wrapPoints = null
@@ -387,15 +375,25 @@ function writtenSlots(w: Writer, group: readonly Node[], first: boolean, wrapped
   return writtenSlots(w, group, first)
 }
 
+/** C2-W-088: whether the written group reads back once its authored paragraphs keep their lazy lines. */
+export function readsBackLazily(w: Writer, group: readonly Node[], first: boolean): boolean {
+  if (!restoreLazyPrefixes(w)) return false
+  if (readsBack(w, group, first)) return true
+  w.lazyPrefixes = undefined
+  return false
+}
+
 function writeRecorded(w: Writer, group: readonly Node[], first: boolean): boolean {
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   return readsBack(w, group, first)
 }
 
+function borrowsSource(w: Writer): boolean { return w.trialSpellings !== null && !w.ordinaryLint }
+
 /** C2-W-075: the readback has already accepted the recorded text of these references. */
 export function protectRecoveredReferences(w: Writer, group: readonly Node[], asked: Asked): void {
-  if (w.trialSpellings === null || !w.rawReferences.size) return
+  if (!borrowsSource(w) || !w.rawReferences.size) return
   for (const node of groupNodes(group)) {
     if (node.type !== 'link' || recordedRaw(w, node) === undefined) continue
     for (const child of groupNodes(node.children)) if (child.type === 'text') asked.delete(child)
@@ -528,14 +526,14 @@ class RecoveredSpelling {
 }
 
 export function writtenPairRequests(w: Writer, group: readonly Node[], first: boolean, pairs: boolean) {
-  const recovered = w.trialSpellings === null ? null : new RecoveredSpelling(w, group, first)
+  const recovered = !borrowsSource(w) ? null : new RecoveredSpelling(w, group, first)
   const escapes = recovered?.placedEscapes(w) ?? w.escapes
   return { asked: pairs ? pairEscapes(group, escapes, w.plainTitles) : new Map<TextNode, number[]>(), escapes, recovered }
 }
 
 /** Only a whole-group fallback has no leaf choices from which to regenerate its verified source. */
 export function applyRecoveredEscapes(w: Writer, group: readonly Node[], first: boolean, asked: Asked): boolean {
-  if (w.trialSpellings === null) return false
+  if (!borrowsSource(w)) return false
   new RecoveredSpelling(w, group, first).apply(w, asked)
   return w.authoredLeaves.size === 0
 }

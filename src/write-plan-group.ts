@@ -7,9 +7,7 @@ import {
   captionOf, childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, type Node, type ParagraphNode,
   type TextNode, writtenCaption, writtenInlines,
 } from './ast.ts'
-import {
-  authoredContent, authoredGroupSource, authoredSlot, isAuthoredBlock, MISSING_POSITION, restoreLazyPrefixes,
-} from './write-authored-content.ts'
+import { authoredContent, authoredGroupSource, authoredSlot, isAuthoredBlock, MISSING_POSITION } from './write-authored-content.ts'
 import { RecoveryLimit } from './write-readback.ts'
 import { cellSpelling } from './write-table.ts'
 import { writeBlocks } from './write-block-sequence.ts'
@@ -22,7 +20,7 @@ import { addAsked } from './write-layout-sidecar.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
 import {
   acceptReadback, addPlanned, finishRecoveredRows, noteReason, planReason, plannedCrLoss, sourceSlots,
-  planWrite, readsBack, repairableNodes, type RepairTarget, restoreEscapes, retryRecordedRows, settledPlan,
+  planWrite, readsBack, readsBackLazily, repairableNodes, type RepairTarget, restoreEscapes, retryRecordedRows, settledPlan,
 } from './write-plan-readback.ts'
 import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
@@ -413,6 +411,7 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
       w.wrapStarts = wrapStarts
     }
     w.trialSpellings = null
+    w.lazyPrefixes = undefined
     w.authoredLeaves.clear()
     w.treeReferences.clear()
   }
@@ -430,10 +429,7 @@ function restoreRecoveredReferences(w: Writer, group: readonly Node[], first: bo
 
 /** A source-backed group can keep its full authored layout when leaf content cannot preserve lazy prefixes. */
 function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolean, prefixesOnly = false): boolean {
-  if (restoreLazyPrefixes(w) && readsBack(w, group, first)) {
-    w.authoredLeaves.clear()
-    return true
-  }
+  if (readsBackLazily(w, group, first)) return true
   if (prefixesOnly) return false
   const range = authoredGroupSource(w, group)
   if (range === null) return false

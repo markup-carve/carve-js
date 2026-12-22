@@ -3,7 +3,7 @@ import { COMMENT_OPEN, QUOTE_CODE, QUOTE_PREFIX } from './write-tables.ts'
 import { childNodes, inlineTitleOf, type Inline, type LineNode, type Node } from './ast.ts'
 import type { LayoutTrace } from './ast-inline.ts'
 import { AuthoredWraps } from './write-recovered-rows.ts'
-import { PLACE_COLUMNS, trimEnd, type Writer } from './write-state.ts'
+import { emitLines, PLACE_COLUMNS, trimEnd, type Writer } from './write-state.ts'
 
 /** C2-B-024: the trailing lazy comments are written separately from the stanza line. */
 export function stanzaInlines(line: LineNode): readonly Inline[] {
@@ -229,9 +229,10 @@ function lineBreaks(nodes: readonly Node[]): Node[] {
 }
 
 /** C2-W-088: a lazy continuation can become a new block at the writer's content column.
- * Try the original prefixes on those lines alone, keeping every sibling's current spelling. */
+ * Try the original prefixes on those lines alone, keeping every sibling's current spelling. The
+ * prefixes stay for the later writes of the group. */
 export function restoreLazyPrefixes(w: Writer): boolean {
-  let changed = false
+  const kept = new Map<Node, Map<number, string>>()
   for (const [leaf, content] of w.authoredLeaves) {
     if (leaf.type !== 'paragraph' || !content.includes('\n')) continue
     const place = w.starts.get(leaf)
@@ -244,12 +245,26 @@ export function restoreLazyPrefixes(w: Writer): boolean {
     if (lines.length !== lineBreaks(leaf.children).length + 1) continue
     for (let at = 1; at < lines.length; at++) {
       const raw = trimEnd(original[at] ?? '')
-      if (!lessIndented(raw, w.lines[start + at], lines[at]!)) continue
+      const line = lines[at] ?? ''
+      if (!lessIndented(raw, w.lines[start + at], line)) continue
       w.lines[start + at] = raw
-      changed = true
+      const prefixes = kept.get(leaf) ?? new Map<number, string>()
+      kept.set(leaf, prefixes.set(at, raw.slice(0, raw.length - line.length)))
     }
   }
-  return changed
+  if (kept.size === 0) return false
+  w.lazyPrefixes = kept
+  return true
+}
+
+/** Emit an authored leaf, with the prefixes recovery kept on its lazy lines. */
+export function emitAuthored(w: Writer, leaf: Node, prefix: string, indent: string, content: string): void {
+  const first = w.lines.length
+  emitLines(w, prefix, indent, content)
+  const prefixes = w.lazyPrefixes?.get(leaf)
+  if (prefixes === undefined) return
+  const lines = content.split('\n')
+  for (const [at, lazy] of prefixes) if (lines[at] !== undefined) w.lines[first + at] = lazy + lines[at]
 }
 
 function lessIndented(raw: string, written: string | undefined, content: string): boolean {

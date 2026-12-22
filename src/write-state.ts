@@ -133,11 +133,15 @@ export interface PlanWriter {
   authoredLines: readonly string[] | null
   /** C2-W-088: the leaf blocks written with their authored content instead of their spelling, while that fallback tries them. */
   authoredLeaves: Map<Node, string>
+  /** What stands before the lazy continuation lines of an authored paragraph, by line, while recovery keeps them. */
+  lazyPrefixes?: Map<Node, Map<number, string>> | undefined
   /** A positionless top-level edit can move a leaf outside the range at its current index. */
   sourceTableRows?: SourceTableRows
   originalSlotContent?: (leaf: Node) => string | null
   /** Spelling of each leaf in the current repair attempt, to skip redundant authored rewrites. */
   trialSpellings: Map<Node, string> | null
+  /** Whether lint regenerates a recovered group from the writer's own escapes, as no source text was borrowed for it. */
+  ordinaryLint?: boolean
   /** Prototype: the frontmatter that stands first in the document and may use the bare opener (C2-B-161). */
   leadingFrontmatter: Node | null
 }
