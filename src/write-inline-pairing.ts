@@ -1,14 +1,14 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
 import { pushAll } from './arrays.ts'
-import { BRACE_OPEN, CLOSE_BRACE, OPEN_BRACE, SLASH, STAR, canOpenBare } from './write-tables.ts'
+import { BRACE_OPEN, BRACKETED, CLOSE_BRACE, OPEN_BRACE, SLASH, STAR, canOpenBare } from './write-tables.ts'
 import {
   childNodes,
   type InlineParent,
   type Node
 } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
-import { omittedPair, pairChildren } from './write-pairs.ts'
+import { omittedPair, pairChildren, writesFallback } from './write-pairs.ts'
 import { isBoundarySpace, isJoining, isWordCharacter } from './unicode.ts'
 import type { InlineWriter } from './write-inline.ts'
 import { AT_PAIRED_END, IN_EMPHASIS, IN_STRONG, writeInlines } from './write-inline.ts'
@@ -80,13 +80,19 @@ export function pairingMark(node: InlineParent, mark: number): boolean {
     if (child.type !== 'text') continue
     const value = child.value
     const next = node.children[index + 1]
-    // A delimiter split from the following smart punctuation can pair in the bare form.
-    if (next?.type === 'smart_punctuation' && value.endsWith(char)) return true
+    if (next?.type === 'smart_punctuation' && loneMarkAtEnd(value, mark)) return true
     if (splitOpeningMark(node.children, index, value, mark)) return true
     if (openingTextMark(value, mark, char) || splitCloseMark(value, mark, next)) return true
     if (bracedCloserInText(value, mark, char)) return true
   }
   return false
+}
+
+/** A delimiter split from what follows it can pair in the bare form. C2-I-049, C2-I-055: a run and a braced opener cannot. */
+function loneMarkAtEnd(value: string, mark: number): boolean {
+  const end = value.length - 1
+  const previous = value.charCodeAt(end - 1)
+  return value.charCodeAt(end) === mark && previous !== mark && previous !== BRACE_OPEN
 }
 
 function bracedCloserInText(value: string, mark: number, char: string): boolean {
@@ -210,10 +216,16 @@ export function needsPairProtection(node: InlineParent, flags: number, mark: num
     nestedEdgeMark(node, mark) || parentMarkAtEdge(node, flags, mark) || edgeMark(node, mark)
 }
 
+/** C2-I-007: the content of a node written in brackets pairs only within them. */
+function ownScope(node: Node): boolean {
+  return BRACKETED.has(node.type) && !(node.type === 'inline_extension' && writesFallback(node))
+}
+
 /** A delimiter in a nested transparent span can pair with this span's bare closer. */
 export function nestedPairingMark(node: InlineParent, mark: number): boolean {
   const pending: Node[] = node.children.filter((child) => child.type !== 'text')
   for (let child = pending.pop(); child !== undefined; child = pending.pop()) {
+    if (ownScope(child)) continue
     if (child.type === 'text' && pairingText(child.value, mark)) return true
     pushAll(pending, childNodes(child))
   }
@@ -246,7 +258,7 @@ export function parentMarkAtEdge(node: InlineParent, flags: number, mark: number
 /** A nested span can expose this pair's closing mark at either edge of its own text. */
 export function nestedEdgeMark(node: InlineParent, mark: number): boolean {
   for (const child of node.children) {
-    if (child.type === 'text') continue
+    if (child.type === 'text' || ownScope(child)) continue
     for (const nested of childNodes(child)) {
       if (nested.type === 'text' && (nested.value.charCodeAt(0) === mark ||
         nested.value.charCodeAt(nested.value.length - 1) === mark)) return true
