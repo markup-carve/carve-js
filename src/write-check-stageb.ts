@@ -16,7 +16,7 @@ import { changeForm, escapeAt, isEscaped } from './write-compare-values.ts'
 import { isLeafBlock } from './write-block-openers.ts'
 import { plainOnLines } from './write-check-lines.ts'
 import { isDash, joinedRunEnd, settledRun } from './write-sign-runs.ts'
-import { interruptsParagraph } from './write-check-forest.ts'
+import { interruptsParagraph, textsBelow } from './write-check-forest.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { BRACED_MARKS, CLASS_KEY_REST } from './inline-tables.ts'
 import { REPAIR_CASES } from './write-repair-tables.ts'
@@ -194,6 +194,14 @@ export function repairedBracketBelow(c: Check, root: Node): boolean {
     pushAll(pending, childNodes(node))
   }
   return false
+}
+
+/** C2-W-125: an escape at a line start inside a pair repairs that pair before a form change is needed. */
+export function repairedLineBelow(c: Check, root: Node): boolean {
+  const lines = c.escapes.filter(([text, at]) => c.lineEscapes.get(text)?.has(at)).map(([text]) => text)
+  if (lines.length === 0) return false
+  const texts = new Set<Node>(textsBelow(root))
+  return lines.some(text => texts.has(text))
 }
 
 /** The generated row names select the existing escape-placement primitives. */

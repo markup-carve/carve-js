@@ -133,6 +133,10 @@ export interface PlanWriter {
   authoredLines: readonly string[] | null
   /** C2-W-088: the leaf blocks written with their authored content instead of their spelling, while that fallback tries them. */
   authoredLeaves: Map<Node, string>
+  /** The line in `lines` where each of them starts. */
+  authoredStarts: Map<Node, number>
+  /** The bytes of `authored` that the matched source host of a leaf without a position holds. */
+  authoredRanges: Map<Node, [number, number]>
   /** What stands before the lazy continuation lines of an authored paragraph, by line, while recovery keeps them. */
   lazyPrefixes?: Map<Node, Map<number, string>> | undefined
   /** A positionless top-level edit can move a leaf outside the range at its current index. */
@@ -140,6 +144,8 @@ export interface PlanWriter {
   originalSlotContent?: (leaf: Node) => string | null
   /** Spelling of each leaf in the current repair attempt, to skip redundant authored rewrites. */
   trialSpellings: Map<Node, string> | null
+  /** C2-W-161: whether the source fallback rejected a form that differs only in its effective plus form. */
+  plusRejected: boolean
   /** Prototype: the frontmatter that stands first in the document and may use the bare opener (C2-B-161). */
   leadingFrontmatter: Node | null
 }
@@ -173,6 +179,8 @@ export interface RepairChoices {
   noteShields: boolean
   /** C2-I-089: whether a pending text note may leave a caret or its own bracket bare; false where that lost a node. */
   bareCarets: boolean
+  /** C2-I-089: whether a failed fallback goes on beside a bare `^[`, after every other form lost a node. */
+  noteRounds: boolean
   /** C2-W-123: the colon containers written without their closer, which a comment line ends with their last fence. */
   openColons: Set<Node>
   /** C2-I-118: the escapes the comparison placed at once behind capped openers, in the order the rounds would place them. */
@@ -320,7 +328,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     reportedBraceKinds: new Set(),
     reportedStarEscapes: new Map(),
     forms: new Map(), glued: new Set(),
-    bracedAnyway: new Set(), caseEightLinks: new Set(), attributeShields: false, noteShields: true, bareCarets: true,
+    bracedAnyway: new Set(), caseEightLinks: new Set(), attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false,
     openColons: new Set(), starts: new Map(),
     attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),
     referenceHrefSample: new Map(), wrapPoints: null,
@@ -338,7 +346,8 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     parseCache: { trees: new Map(), version: 0, treeChars: 0, recent: [],
       kept: { parsed: new Map(), bare: new Map(), chars: 0 } },
     extensionSources: new Map(), verifiedSourceBytes: undefined, authored: null, authoredLines: null,
-    authoredLeaves: new Map(), trialSpellings: null, collapsedLabels: new Map(),
+    authoredLeaves: new Map(), authoredStarts: new Map(), authoredRanges: new Map(),
+    trialSpellings: null, plusRejected: false, collapsedLabels: new Map(),
     labelReads: new Map(), readBacks: new Map(), readTrees: new Map(), readTreeVersion: 0,
     probes: new Map(), nodeIds: new Map(), standIns: new Map(), lostContent: new Set(), lineOpens: new Map(),
     work: { chars: 0, limit: Infinity, spent: 0, cap: Infinity, source: 0, written: 0, rewritten: 0 },

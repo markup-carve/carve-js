@@ -1,6 +1,6 @@
 // The byte locations of supplied text nodes in a writer round's source.
 import { pushAll, pushReversed } from './arrays.ts'
-import { childNodes, inlineTitleOf, writtenCaption, type Node, type TextNode } from './ast.ts'
+import { childNodes, inlineTitleOf, writtenCaption, type Node, type Position, type TextNode } from './ast.ts'
 import type { Check } from './write-check-state.ts'
 import { IN_CELL } from './write-inline-flags.ts'
 import { escapeOffsets } from './write-inline-text.ts'
@@ -89,18 +89,25 @@ function escapedValue(value: string, escapes: readonly number[]): string {
   return written + value.slice(from)
 }
 
-// Destinations and attributes are not the next leaf, even when they spell the same text.
+// Destinations, attributes and group labels are not the next leaf, even when they spell the same text.
 function metadataRange(node: Node): [number, number] | undefined {
   if (!node.pos) return
   if (node.type === 'text') return
   // A split text run may itself supply the opening mark of a newly formed atom.
   if (node.type === 'autolink' || node.type === 'footnote_ref') return [node.pos.startOffset + 1, node.pos.endOffset]
-  if (node.type === 'code_block') {
-    const start = node.title?.at(-1)?.pos?.endOffset ?? node.pos.startOffset
-    return [start, node.caption?.pos?.startOffset ?? node.pos.endOffset]
-  }
+  const opener = openerRange(node, node.pos)
+  if (opener) return opener
   if (node.type === 'image' || writtenNodes(node).length === 0) return [node.pos.startOffset, node.pos.endOffset]
   return metadataTail(node)
+}
+
+/** The opener of a fence behind its title: up to the caption of a code block, or the first block below a group label. */
+function openerRange(node: Node, { startOffset, endOffset }: Position): [number, number] | undefined {
+  const code = node.type === 'code_block'
+  if (!code && !('groupLabel' in node && node.groupLabel !== undefined)) return
+  const title = code ? node.title : inlineTitleOf(node)
+  const next = code ? node.caption : childNodes(node)[0]
+  return [title?.at(-1)?.pos?.endOffset ?? startOffset, next?.pos?.startOffset ?? endOffset]
 }
 
 /** The inline nodes besides the marks that a destination, a label or attributes can follow. */

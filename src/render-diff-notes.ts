@@ -1,5 +1,5 @@
-// The directive that places endnotes is a top-level block after include expansion.
-// Retain include ownership on both sides of that block for roundtrip templates.
+// Headings and the directive that places endnotes are top-level blocks after include expansion.
+// Retain include ownership around those blocks for roundtrip templates.
 import type { DocumentNode, IncludeNode, Node } from './ast.ts'
 import type { RenderedDocument } from './html.ts'
 import { comparableValues } from './html-diff-values.ts'
@@ -12,7 +12,7 @@ export function notesDirective(node: Node | undefined): boolean {
   return node?.type === 'directive' && node.kind === 'footnotes'
 }
 
-export function placementBlocks(children: Children): Children {
+function placementBlocks(children: Children): Children {
   for (const [at, node] of children.entries()) {
     if (notesDirective(node)) break
     if (node.type !== 'include' || !node.children) continue
@@ -22,9 +22,27 @@ export function placementBlocks(children: Children): Children {
   return children
 }
 
+/** The blocks of a view as the document writes them, with the headings of its includes where it has sections. */
+export function topBlocks(view: { document: DocumentNode, noteSection: string }, sections: boolean): Children {
+  const children = view.noteSection ? placementBlocks(view.document.children) : view.document.children
+  return sections ? sectionBlocks(children) : children
+}
+
+/** C2-H-026: a heading of an expanded include opens a section of the document. */
+function sectionBlocks(children: Children): Children {
+  if (!children.some(includedHeading)) return children
+  return children.flatMap(node => node.type === 'include' && node.children && includedHeading(node)
+    ? splitInclude(node, node.children) : [node])
+}
+
+function includedHeading(node: Node): boolean {
+  return node.type === 'include' && node.children !== undefined &&
+    node.children.some(child => child.type === 'heading' || includedHeading(child))
+}
+
 // Keep headings on the same section stack as the directive. Runs between
 // them still belong to the include for roundtrip template ownership.
-function splitInclude(node: IncludeNode, inside: Children, host: Node): Children {
+function splitInclude(node: IncludeNode, inside: Children, host?: Node): Children {
   const blocks: Children = []
   let run: Children = []
   const finishRun = (): void => {

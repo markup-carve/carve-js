@@ -4,16 +4,17 @@ import { type CaptionNode, type DefinitionListNode, type DocumentNode, type Inli
 import { withFallbacks } from './resolve-extension.ts'
 import { treeKey, treesEqual } from './ast-json.ts'
 import { render, renderTree, renderTreeOutput, resolveDiffView, type ResolvedTree } from './api.ts'
-import { type OutputNode } from './extensions/output.ts'
-import { type ExtensionRenderer } from './extensions/types.ts'
 import { align, type Matcher, type Step } from './diff-align.ts'
 import { DIFF_PUNCTUATION_RANGES } from './diff-punctuation.ts'
 import { captureValues, displayValues } from './html-diff-values.ts'
 import { comparableCode, DiffHighlights } from './html-highlights.ts'
+import { FRAGMENT_DEPTHS } from './html.ts'
 import { snapshot } from './snapshot.ts'
-import { notesDirective, placementBlocks, relativeNotes, sameNoteHtml } from './render-diff-notes.ts'
+import { notesDirective, relativeNotes, sameNoteHtml, topBlocks } from './render-diff-notes.ts'
 import { readOptions, type RenderOptions } from './options.ts'
-import { indentHtml, inside, replaceItemText, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
+import { closeSections, containsNestedType, headingSection, indentHtml, inside, recursiveBlock, replaceItemText,
+  replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
+import { inert, safeRenderer } from './render-diff-inert.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
 import { profiledBlocks } from './profile.ts'
 import { inRanges, isLetter, isMark, isNumber } from './unicode.ts'
@@ -54,22 +55,6 @@ function compatible(a: Node, b: Node): boolean {
 const NODES: Matcher<Node> = { same: equal, key: treeKey, canPair: compatible, pairKey: (node) => treeKey(pairShape(node)) }
 const TOKENS: Matcher<string> = { same: (a, b) => a === b, key: (token) => token, canPair: () => false }
 
-/** C2-H-222: in an old-only region the `raw` output of a renderer is written as text. */
-function inertOutput(output: OutputNode): OutputNode {
-  if (typeof output !== 'object' || output === null) return output
-  if (output.type === 'raw' && typeof output.html === 'string') return { type: 'text', value: output.html }
-  if (output.type === 'element' && Array.isArray(output.children)) return { ...output, children: output.children.map(inertOutput) }
-  if (output.type === 'fragment' && Array.isArray(output.children)) return { ...output, children: output.children.map(inertOutput) }
-  return output
-}
-
-function safeRenderer(renderer: ExtensionRenderer): ExtensionRenderer {
-  const { render, buildTime } = renderer
-  return { version: renderer.version,
-    ...(render === undefined ? {} : { render: (node, host) => inertOutput(render(node, host)) }),
-    ...(buildTime === undefined ? {} : { buildTime: (node, host) => inertOutput(buildTime(node, host)) }) } satisfies ExtensionRenderer
-}
-
 function oldOptions(options: RenderOptions | undefined, highlights?: DiffHighlights): RenderOptions {
   const renderers = Object.fromEntries(Object.entries(options?.renderers ?? {}).map(([name, renderer]) =>
     [name, safeRenderer(renderer)]))
@@ -81,20 +66,27 @@ function liveOld(document: ResolvedTree, options: RenderOptions | undefined): Re
   return { ...document, settings: readOptions(options, 'renderDiff') }
 }
 
-function inert(html: string): string {
-  return html.replace(/<[A-Za-z][^>]*>/g, (tag) =>
-    tag.replace(/\s(?:id|name|data-carve-[\w-]+|data-source-[\w-]+)="[^"]*"/g, ''))
-}
-
 function sameRendered(before: string, after: string): boolean {
   return comparableCode(inert(before)) === comparableCode(inert(after))
 }
 
+/** A resolved tree, with the number of sections open where a block of it is written. */
+type PlacedTree = ResolvedTree & { depth?: number }
+
+const atMargin = (document: PlacedTree): PlacedTree => ({ ...document, depth: 0 })
+
 function fragment(document: ResolvedTree, node: Node, _options: RenderOptions | undefined, deleted = false): string {
+  const html = placedFragment(document, node, 0)
+  return deleted ? inert(html) : html
+}
+
+function placedFragment(document: ResolvedTree, node: Node, depth: number): string {
   const input: ResolvedTree = { ...document, document: { ...document.document, children: [node] } as DocumentNode,
     resolution: { ...document.resolution, notes: [] } }
+  if (depth > 0) FRAGMENT_DEPTHS.set(input.document, depth)
   const html = renderTree(input)
-  return deleted ? inert(html) : html
+  const raw = node.type === 'raw_block' || (node.type === 'include' && containsNestedType(node, 'raw_block'))
+  return !raw && html === '  '.repeat(depth) ? '' : html
 }
 
 interface DiffView extends ResolvedTree {
@@ -204,11 +196,19 @@ function replacedBlock(before: string, after: string): string {
   return [blockMarker('old', before), blockMarker('new', after)].filter(Boolean).join('\n')
 }
 
-function blockMarker(kind: 'old' | 'new', html: string): string {
+function blockMarker(kind: 'old' | 'new', html: string, depth = 0): string {
   if (html === '') return ''
   const open = kind === 'old' ? OPEN_DEL : OPEN_INS
   const close = kind === 'old' ? CLOSE_DEL : CLOSE_INS
-  return `${open}\n${indentHtml(html, 1)}\n${close}`
+  const indent = '  '.repeat(depth)
+  return `${indent}${open}\n${indentHtml(html, 1)}\n${indent}${close}`
+}
+
+/** A whole block on one side only. Its renderer sees the depth of its own document. */
+function markedBlock(kind: 'old' | 'new', node: Node, document: PlacedTree, depth: number): string {
+  const own = document.depth ?? 0
+  const html = placedFragment(document, node, own)
+  return blockMarker(kind, kind === 'old' ? indentHtml(inert(html), depth - own) : html, depth)
 }
 
 function cellInlines(node: Node | undefined): Inline[] | null {
@@ -618,44 +618,40 @@ function quoteDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resolve
     withoutSections(nextDoc), options))
 }
 
-function recursiveBlock(type: Node['type']): boolean {
-  return type === 'paragraph' || type === 'heading' || type === 'block_quote' || type === 'list' ||
-    type === 'table' || type === 'definition_list'
+/** Renderers read the depth and raw HTML keeps its columns, so an unchanged block is written inside its sections. */
+function sameBlock(old: Node, next: Node, oldDoc: PlacedTree, nextDoc: PlacedTree, options: RenderOptions | undefined): string {
+  const depth = nextDoc.depth ?? 0
+  const { rawHtml, renderers } = nextDoc.settings
+  const restore = rawHtml || Object.keys(renderers).length > 0 ? snapshot(next) : null
+  // Another depth alone is no change of the block.
+  const shared = restore !== null && oldDoc.depth === depth ? depth : 0
+  const before = placedFragment(liveOld(oldDoc, options), old, shared)
+  const after = placedFragment(nextDoc, next, shared)
+  const same = sameRendered(before, after)
+  if (same && (restore === null || shared === depth)) return indentHtml(after, depth - shared)
+  restore?.()
+  return same ? placedFragment(nextDoc, next, depth) : changedBlock(old, next, oldDoc, nextDoc, options)
 }
 
-function renderBlockStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+/** A block marked inside is put together from its parts, which stand at no depth of their own. */
+function changedBlock(old: Node, next: Node, oldDoc: PlacedTree, nextDoc: PlacedTree, options: RenderOptions | undefined): string {
+  const depth = nextDoc.depth ?? 0
+  if (recursiveBlock(next.type)) return indentHtml(pairedBlock(old, next, atMargin(oldDoc), atMargin(nextDoc), options), depth)
+  return [markedBlock('old', old, oldDoc, depth), markedBlock('new', next, nextDoc, depth)].filter(Boolean).join('\n')
+}
+
+function renderBlockStep({ kind, old, next }: Step<Node>, oldDoc: PlacedTree, nextDoc: PlacedTree,
   options: RenderOptions | undefined): string {
-  if (step.kind === 'old' && step.old) return blockMarker('old', fragment(oldDoc, step.old, options, true))
-  if (step.kind === 'new' && step.next) return blockMarker('new', fragment(nextDoc, step.next, options))
-  if (step.kind === 'same' && step.old && step.next) {
-    const before = fragment(liveOld(oldDoc, options), step.old, options)
-    const after = fragment(nextDoc, step.next, options)
-    if (sameRendered(before, after)) return after
-    return recursiveBlock(step.next.type) ? pairedBlock(step.old, step.next, oldDoc, nextDoc, options)
-      : replacedBlock(fragment(oldDoc, step.old, options, true), after)
-  }
-  return step.old && step.next ? pairedBlock(step.old, step.next, oldDoc, nextDoc, options) : ''
+  if (kind === 'old' && old) return markedBlock('old', old, oldDoc, nextDoc.depth ?? 0)
+  if (kind === 'new' && next) return markedBlock('new', next, nextDoc, nextDoc.depth ?? 0)
+  if (!old || !next) return ''
+  return (kind === 'same' ? sameBlock : changedBlock)(old, next, oldDoc, nextDoc, options)
 }
 
 function blockSteps(old: readonly Node[], next: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
   return align(old, next, NODES)
     .map((step) => renderBlockStep(step, oldDoc, nextDoc, options)).filter(Boolean).join('\n')
-}
-
-function headingSection(html: string): { open: string, heading: string } | null {
-  const first = html.indexOf('\n')
-  const last = html.lastIndexOf('\n')
-  if (first < 0 || last <= first || !html.endsWith('</section>')) return null
-  const heading = indentHtml(html.slice(first + 1, last), -1)
-  return { open: html.slice(0, first), heading }
-}
-
-function closeSections(levels: number[], output: string[], through: number): void {
-  while (levels.length > 0 && levels[levels.length - 1]! >= through) {
-    levels.pop()
-    output.push(`${'  '.repeat(levels.length)}</section>`)
-  }
 }
 
 function appendHeadingStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -696,25 +692,28 @@ function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: Diff
     const body = placementBody(step, oldHost, oldDoc, nextDoc, options)
     return [body, notes].filter(Boolean).join('\n')
   }
-  const writeStep = (step: Step<Node>): string => {
-    if (noteHost && step.next === noteHost) return atNoteHost(step)
-    if (oldHost && step.old === oldHost && !step.next) return blockMarker('old', inert(oldDoc.deletedNotes?.().noteBody ?? ''))
-    return renderBlockStep(step, oldDoc, nextDoc, options)
+  const writeStep = (step: Step<Node>, oldDepth: number, depth: number): string => {
+    if (noteHost && step.next === noteHost) return indentHtml(atNoteHost(step), depth)
+    if (oldHost && step.old === oldHost && !step.next) {
+      return indentHtml(blockMarker('old', inert(oldDoc.deletedNotes?.().noteBody ?? '')), depth)
+    }
+    return renderBlockStep(step, { ...oldDoc, depth: oldDepth }, { ...nextDoc, depth }, options)
   }
-  if (!nextDoc.settings.sections) return steps.map(writeStep).filter(Boolean).join('\n')
+  if (!nextDoc.settings.sections) return steps.map(step => writeStep(step, 0, 0)).filter(Boolean).join('\n')
   const output: string[] = []
   const levels: number[] = []
+  const oldLevels: number[] = []
   for (const step of steps) {
+    if (step.old?.type === 'heading') {
+      closeSections(oldLevels, [], step.old.level)
+      oldLevels.push(step.old.level)
+    }
     if (appendHeadingStep(step, oldDoc, nextDoc, options, levels, output)) continue
-    const html = writeStep(step)
-    if (html !== '') output.push(indentHtml(html, levels.length))
+    const html = writeStep(step, oldLevels.length, levels.length)
+    if (html !== '') output.push(html)
   }
   closeSections(levels, output, 0)
   return output.join('\n')
-}
-
-function containsNestedType(node: Node, type: Node['type']): boolean {
-  return 'children' in node && node.children.some((child) => child.type === type || containsNestedType(child, type))
 }
 
 function nestedBlockChange(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -795,8 +794,8 @@ function resolvedDiff(oldResolved: DiffView, next: DiffView, canonical: string, 
   try {
     const nextResolved = { ...next, taskLabels: nextForm.taskLabels }
     const oldDoc = { ...oldResolved, taskLabels: oldForm.taskLabels }
-    const oldChildren = oldResolved.noteSection ? placementBlocks(oldResolved.document.children) : oldResolved.document.children
-    const children = next.noteSection ? placementBlocks(next.document.children) : next.document.children
+    const oldChildren = topBlocks(oldResolved, next.settings.sections)
+    const children = topBlocks(next, next.settings.sections)
     const notes = children.some(notesDirective) ? '' : diffNotes(oldResolved, next)
     const blocks = documentSteps(oldChildren, children, oldDoc, nextResolved, options)
     return reconcileLiveAttributes([blocks, notes].filter(Boolean).join('\n'), canonical)

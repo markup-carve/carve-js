@@ -1,4 +1,6 @@
 // renderDiff: moving fragment HTML to the depth render writes it at, and filling an element's text slot.
+import type { Node } from './ast.ts'
+
 /** Elements whose content lines are all block lines. */
 const BLOCK_PARENTS = new Set(['blockquote', 'colgroup', 'details', 'div', 'dl', 'figure', 'aside', 'nav', 'ol', 'section',
   'table', 'tbody', 'tfoot', 'thead', 'tr', 'ul'])
@@ -54,10 +56,13 @@ export function withInside(html: string, value: string): string {
 }
 
 export function replaceTextElement(html: string, value: string): string {
-  const match = /<(p|h[1-6]|li|dt|dd)\b[^>]*>/.exec(html)
+  // C2-H-208: a heading shifted below level six is a div.
+  const match = /<(p|h[1-6]|li|dt|dd|div(?=[^>]*\srole="heading"))\b[^>]*>/.exec(html)
   if (match === null) return withInside(html, value)
   const start = match.index + match[0].length
-  const end = html.indexOf(`</${match[1]}>`, start)
+  const close = `</${match[1]}>`
+  // Raw HTML in the heading can hold a div of its own.
+  const end = match[1] === 'div' ? html.lastIndexOf(close) : html.indexOf(close, start)
   return end < 0 ? html : html.slice(0, start) + value + html.slice(end)
 }
 
@@ -72,4 +77,29 @@ export function replaceItemText(html: string, value: string, task: boolean): str
   const paragraphEnd = head[1] === undefined ? -1 : html.indexOf('</p>', head[0].length)
   const end = paragraphEnd < 0 ? html.lastIndexOf('</li>') : paragraphEnd
   return end < head[0].length ? html : html.slice(0, head[0].length) + value + html.slice(end)
+}
+
+export function headingSection(html: string): { open: string, heading: string } | null {
+  const first = html.indexOf('\n')
+  const last = html.lastIndexOf('\n')
+  if (first < 0 || last <= first || !html.endsWith('</section>')) return null
+  const heading = indentHtml(html.slice(first + 1, last), -1)
+  return { open: html.slice(0, first), heading }
+}
+
+export function closeSections(levels: number[], output: string[], through: number): void {
+  while (levels.length > 0 && levels[levels.length - 1]! >= through) {
+    levels.pop()
+    output.push(`${'  '.repeat(levels.length)}</section>`)
+  }
+}
+
+/** Whether a changed block of this type is marked inside, not as a whole. */
+export function recursiveBlock(type: Node['type']): boolean {
+  return type === 'paragraph' || type === 'heading' || type === 'block_quote' || type === 'list' ||
+    type === 'table' || type === 'definition_list'
+}
+
+export function containsNestedType(node: Node, type: Node['type']): boolean {
+  return 'children' in node && node.children.some((child) => child.type === type || containsNestedType(child, type))
 }
