@@ -225,6 +225,15 @@ interface HandedList {
   start: number
 }
 
+/** Each node of `copied` with the one at its place in `original`, which is equal. */
+function pairs(copied: Node, original: Node): [Node, Node][] {
+  const inside = [...subtrees([original], true)]
+  return [...subtrees([copied], true)].flatMap((copy, at): [Node, Node][] => {
+    const node = inside[at]
+    return node === undefined ? [] : [[copy, node]]
+  })
+}
+
 /** An extension node that a renderer wrote. */
 class RenderedExtension {
   /** The node the renderer read. */
@@ -261,19 +270,18 @@ class RenderedExtension {
       const unknown = nodes.filter((node) => !known.has(nameOf(node)))
       if (unknown.length === 0) continue
       originals ??= new Originals(this.read, own)
-      originals.of(unknown).forEach((original, at) => {
+      const found = originals.of(unknown)
+      for (const [at, copied] of unknown.entries()) {
+        const original = found[at]
         if (original === undefined) {
           // The renderer changed the copy; what is in it can still be equal.
-          made.add(unknown[at]!)
-          forEachSlot(unknown[at]!, (content) => { lists.push(content) })
-          return
+          made.add(copied)
+          forEachSlot(copied, (content) => { lists.push(content) })
+          continue
         }
-        const inside = subtrees([original], true)
-        for (const copy of subtrees([unknown[at]!], true)) {
-          const node = inside.next().value
-          if (node !== undefined && !known.has(nameOf(copy))) copies.set(copy, nameOf(node))
-        }
-      })
+        const added = pairs(copied, original).filter(([copy]) => !known.has(nameOf(copy)))
+        for (const [copy, node] of added) copies.set(copy, nameOf(node))
+      }
     }
   }
 }
