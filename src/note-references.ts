@@ -4,35 +4,55 @@ import type { Node } from './ast.ts'
 import type { Note } from './resolve.ts'
 
 export type NoteReference = Note['refs'][number]['node']
-interface Edge { node: NoteReference, target: Note }
+type Gone = Pick<ReadonlySet<Node>, 'has'>
 
-function outgoing(notes: readonly Note[], gone: ReadonlySet<Node>): Map<number, Edge[]> {
-  const edges = new Map<number, Edge[]>()
+// A renderer can place one node several times. A reference is gone only if a
+// failure discarded it and no other occurrence was written.
+export class ReferenceLog {
+  private readonly discarded = new Set<Node>()
+  private readonly written = new Set<Node>()
+  private readonly log: [Set<Node>, Node][] = []
+
+  private add(set: Set<Node>, node: Node): void {
+    if (set.has(node)) return
+    set.add(node)
+    this.log.push([set, node])
+  }
+
+  discard(node: Node): void { this.add(this.discarded, node) }
+  write(node: Node): void { this.add(this.written, node) }
+  has(node: Node): boolean { return this.discarded.has(node) && !this.written.has(node) }
+
+  get anyDiscarded(): boolean { return this.discarded.size > 0 }
+  get position(): number { return this.log.length }
+
+  rollback(position: number): void {
+    for (const [set, node] of this.log.splice(position)) set.delete(node)
+  }
+
+  /** The body that held these references is written again. */
+  forget(nodes: readonly Node[]): void {
+    for (const node of nodes) this.written.delete(node)
+  }
+}
+
+function reachedNotes(notes: readonly Note[], gone: Gone): Set<number> {
+  const edges = new Map<number, Note[]>()
   for (const target of notes) {
     for (const { node, owner } of target.refs) {
       if (gone.has(node)) continue
       const list = edges.get(owner)
-      if (list) list.push({ node, target })
-      else edges.set(owner, [{ node, target }])
+      if (list) list.push(target)
+      else edges.set(owner, [target])
     }
   }
-  return edges
+  const reached = new Set([0])
+  for (const owner of reached) for (const target of edges.get(owner) ?? []) reached.add(target.number)
+  return reached
 }
 
-/** Follow each reference once. A writer may discard more references while it
- * writes an owner, before the traversal continues to that owner's children. */
-export function* reachedNotes(notes: readonly Note[], gone: ReadonlySet<Node>): Generator<Note, void, void> {
-  const edges = outgoing(notes, gone)
-  const pending = new Set(edges.get(0)?.map(edge => edge.target))
-  for (const note of pending) {
-    yield note
-    for (const edge of edges.get(note.number) ?? []) if (!gone.has(edge.node)) pending.add(edge.target)
-  }
-}
-
-export function writtenNotes(notes: readonly Note[], gone: ReadonlySet<Node>): Note[] {
-  const written = new Set([0])
-  for (const note of reachedNotes(notes, gone)) written.add(note.number)
+export function writtenNotes(notes: readonly Note[], gone: Gone): Note[] {
+  const written = reachedNotes(notes, gone)
   const result: Note[] = []
   for (const note of notes) {
     if (!written.has(note.number)) continue

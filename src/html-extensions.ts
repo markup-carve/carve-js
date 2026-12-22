@@ -7,7 +7,7 @@ import { generatedValue } from './html-diff-values.ts'
 import { plainText } from './ast-text.ts'
 import { deferGroupIds } from './extensions/group-id.ts'
 import { deferIndent } from './extensions/block-indent.ts'
-import { DeferredOutput } from './html-placement.ts'
+import { deferredOutput } from './html-placement.ts'
 import { MAX_TREE_DEPTH, NODE_TABLE } from './ast-validate.ts'
 import { walkPlaces } from './diagnostics.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
@@ -73,27 +73,32 @@ export function* blockExtension(r: Render, node: BlockExtensionNode, level: numb
   try { yield* writeFallback() } finally { restoreRefs?.() }
 }
 
-function rendererHost(r: Render, blockDepth: number, captioned: boolean): ExtensionRenderHost {
+function rendererHost(r: Render, blockDepth: number, captioned: boolean, block: boolean): ExtensionRenderHost {
+  const directive = r.directiveBody
+  const provisional = block && directive !== undefined && directive.indent !== '' ? directive : undefined
   const host: ExtensionRenderHost = {
     blocks: (nodes, depth) => ({ type: 'content', nodes, block: true, ...(depth === undefined ? {} : { depth }) }),
     inlines: (nodes) => ({ type: 'content', nodes, block: false }),
     plainText: (nodes) => plainText(nodes.filter(isInlineNode)),
     attributes: (node, options) => attributePairs(r, node, { ...options, origin: rendererOrigin(node) }),
-    nextId: (prefix, writtenSuffixes) => nextExtensionId(r, prefix, writtenSuffixes),
+    nextId: (prefix, writtenSuffixes) => publicId(r, prefix, writtenSuffixes),
     labels: r.settings.labels,
     profile: r.settings.profile,
     mode: r.settings.mode,
     urlPolicy: r.settings.urlPolicy,
     sourceLines: r.settings.sourceLines,
-    blockDepth,
+    get blockDepth() {
+      if (provisional) provisional.depthRead = true
+      return blockDepth
+    },
     captioned,
   }
-  if (r.directiveBody) deferIndent(host, r.directiveBody.indent)
+  if (provisional) deferIndent(host, provisional.indent, blockDepth)
   deferGroupIds(host, (prefix, suffixes) => {
     // Count the request for public nextId immediately. The standard scheme's
     // own ordinal is assigned only where the controls are written (C2-X-048).
     r.extensionIds++
-    const later = r.notePlacement ? r.notePlacement.deferred ??= new DeferredOutput(r.losses) : r.noteOutput
+    const later = deferredOutput(r)
     const allocate = (): string => nextExtensionId(r, prefix, suffixes, true)
     if (!later) return allocate()
     return prefix + '-' + later.add(() => allocate().slice(prefix.length + 1))
@@ -105,14 +110,22 @@ function isInlineNode(node: Node): node is Inline {
   return NODE_TABLE.INLINES.includes(node.type)
 }
 
+function reserve(used: Render['usedIds'], set: Set<string>, value: string): void {
+  if (set.has(value)) return
+  set.add(value)
+  used.log.push([set, value])
+}
+
 function useId(used: Render['usedIds'], id: string): void {
-  const add = (set: Set<string>, value: string): void => {
-    if (set.has(value)) return
-    set.add(value)
-    used.log.push([set, value])
-  }
-  add(used.ids, id)
-  for (let at = id.indexOf('-'); at >= 0; at = id.indexOf('-', at + 1)) add(used.prefixes, id.slice(0, at))
+  reserve(used, used.ids, id)
+  for (let at = id.indexOf('-'); at >= 0; at = id.indexOf('-', at + 1)) reserve(used, used.prefixes, id.slice(0, at))
+}
+
+// A canceled directive body keeps the ids its renderers already received.
+function publicId(r: Render, prefix: string, suffixes?: readonly string[]): string {
+  const id = r.bodyReplay?.takeId(prefix) ?? nextExtensionId(r, prefix, suffixes)
+  r.directiveBody?.ids.push([prefix, id])
+  return id
 }
 
 /** C2-X-044: a generated id is neither an id in use nor the start of one followed by `-`. */
@@ -122,16 +135,18 @@ function nextExtensionId(r: Render, prefix: string, writtenSuffixes?: readonly s
   do { candidate = `${prefix}-${++number}` }
   while (writtenSuffixes === undefined
     ? r.usedIds.ids.has(candidate) || r.usedIds.prefixes.has(candidate)
-    : writtenSuffixes.some((suffix) => r.usedIds.ids.has(`${candidate}${suffix}`)))
+    // The bare name can be a radio group, so the public ids and the schemes share it.
+    : r.usedIds.generated.has(candidate) || writtenSuffixes.some((suffix) => r.usedIds.ids.has(`${candidate}${suffix}`)))
   if (group) r.groupIds = new Map(r.groupIds).set(prefix, number)
   else r.extensionIds = number
   useId(r.usedIds, candidate)
+  reserve(r.usedIds, r.usedIds.generated, candidate)
   for (const suffix of writtenSuffixes ?? []) useId(r.usedIds, `${candidate}${suffix}`)
   return group ? prefix + '-' + generatedValue(r.settings, String(number)) : candidate
 }
 
 export function authoredIds(document: DocumentNode): Render['usedIds'] {
-  const used: Render['usedIds'] = { ids: new Set(), prefixes: new Set(), log: [] }
+  const used: Render['usedIds'] = { ids: new Set(), prefixes: new Set(), generated: new Set(), log: [] }
   walkPlaces(document, ({ node }) => {
     if (node.attrs?.id !== undefined && attributesAct(node)) useId(used, node.attrs.id)
     if (node.type === 'heading' && node.generatedId !== undefined) useId(used, node.generatedId)
@@ -150,7 +165,9 @@ interface RenderCheckpoint {
   idCount: number
   lossCount: number
   nodeCount: number
-  discardedCount: number
+  noteRefs: number
+  bodyIds: number
+  bodyOutcomes: number
   noteCount: number
   linkDepth: number
   linkSnippet: number | undefined
@@ -164,7 +181,8 @@ interface RenderCheckpoint {
 function checkpoint(r: Render): RenderCheckpoint {
   return { out: r.out, count: r.count, bidi: r.bidi, extensionIds: r.extensionIds, derived: { ...r.derived },
     groups: r.groupIds,
-    discardedCount: r.discardedNoteRefs?.length ?? 0,
+    noteRefs: r.noteRefs.position,
+    bodyIds: r.directiveBody?.ids.length ?? 0, bodyOutcomes: r.directiveBody?.outcomes.length ?? 0,
     noteCount: r.noteBodies?.length ?? 0, idCount: r.usedIds.log.length,
     lossCount: r.losses.entries.length, nodeCount: r.losses.nodes.length,
     linkDepth: r.linkDepth, linkSnippet: r.linkSnippet, linkNotes: r.linkNotes.slice(), abbrDepth: r.abbrDepth,
@@ -185,7 +203,11 @@ function restore(r: Render, before: RenderCheckpoint): void {
   r.linkDepth = before.linkDepth
   r.linkSnippet = before.linkSnippet
   r.linkNotes = before.linkNotes
-  if (r.discardedNoteRefs) r.discardedNoteRefs.length = before.discardedCount
+  r.noteRefs.rollback(before.noteRefs)
+  if (r.directiveBody) {
+    r.directiveBody.ids.length = before.bodyIds
+    r.directiveBody.outcomes.length = before.bodyOutcomes
+  }
   if (r.noteBodies) r.noteBodies.length = before.noteCount
   r.abbrDepth = before.abbrDepth
   r.backlinkHost = before.backlinkHost
@@ -222,7 +244,7 @@ function discardNoteRefs(r: Render, root: BlockExtensionNode | InlineExtensionNo
     if (node.type === 'footnote') continue
     const origin = rendererOrigin(node)
     if ((origin.type === 'footnote_ref' || origin.type === 'inline_footnote') && r.resolution.refIds.has(origin)) {
-      (r.discardedNoteRefs ??= []).push(origin)
+      r.noteRefs.discard(origin)
     }
     // C2-X-082: the host writes a claimed caption outside its own renderer.
     // An enclosing renderer failure discards that host output too.
@@ -253,12 +275,17 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
   const before = checkpoint(r)
   const leave = enterRenderer(r, rendererOrigin(node), level, claimed !== undefined)
   try {
-    const output = channel(rendererView(node), rendererHost(r, level, claimed !== undefined))
+    const known = r.bodyReplay?.takeFailure(rendererOrigin(node))
+    if (known !== undefined) throw new Error(known)
+    const output = channel(rendererView(node), rendererHost(r, level, claimed !== undefined, node.type === 'block_extension'))
     checkOutput(output, renderer.trustedRaw === true)
-    return yield* serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: admitsSvgDataSource(renderer) })
+    const html = yield* serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: admitsSvgDataSource(renderer) })
+    r.directiveBody?.outcomes.push([rendererOrigin(node), undefined])
+    return html
   } catch (error) {
     restore(r, before)
     const detail = error instanceof Error ? error.message : String(error)
+    r.directiveBody?.outcomes.push([rendererOrigin(node), detail])
     // C2-X-050: resolution visited the slots, so the fallback is written unresolved.
     const message = `the extension ${node.name} renderer failed: ${detail}; its fallback is written unresolved`
     loss(r, claimed ?? node, 'extension-renderer-failed', message)

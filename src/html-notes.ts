@@ -4,8 +4,8 @@ import { escapeAttribute, type Render } from './html-attributes.ts'
 import {
   attr, finishBlock, isTextParagraph, isVisible, line, onlyComments, rawLine, tag, titleLines, writeBlocks,
 } from './html-block-core.ts'
-import { type DirectiveBody, DeferredOutput, SegmentLosses } from './html-placement.ts'
-import { type NoteReference, reachedNotes, writtenNotes } from './note-references.ts'
+import { DeferredOutput, type DirectiveContent, SegmentLosses } from './html-placement.ts'
+import { writtenNotes } from './note-references.ts'
 import { rendererOrigin } from './resolve-extension.ts'
 import { type Note } from './resolve.ts'
 
@@ -33,21 +33,20 @@ class ReturnedBodies {
   private readonly bodies = new Map<Node, Body>()
   private consumed = 0
 
-  blocks(r: Render, note: Note): Block[] {
+  body(r: Render, note: Note): Body | null {
     const records = r.noteBodies ?? []
     while (this.consumed < records.length) {
       const body = records[this.consumed++]
       if (body) this.bodies.set(rendererOrigin(body), body)
     }
-    return noteBlocks(this.bodies, note)
+    const original = note.definition ?? note.inline
+    return original && (this.bodies.get(original) ?? original)
   }
 }
 
 /** The body of a note. C2-H-090: that of an inline footnote is one paragraph. */
-function noteBlocks(bodies: ReadonlyMap<Node, Body>, note: Note): Block[] {
-  const original = note.definition ?? note.inline
-  if (original === null) return []
-  const body = bodies.get(original) ?? original
+function noteBlocks(body: Body | null): Block[] {
+  if (body === null) return []
   if (body.type === 'footnote') return body.children
   if (commentsAndBreaks(body.children)) return []
   return [{ type: 'paragraph', children: [...body.children] }]
@@ -84,68 +83,111 @@ function writeNote(r: Render, note: Note, level: number, blocks: Block[]): void 
 }
 
 export function liveNotes(r: Render): readonly Note[] {
-  return r.discardedNoteRefs?.length ? writtenNotes(r.resolution.notes, new Set(r.discardedNoteRefs)) : r.resolution.notes
+  return r.noteRefs.anyDiscarded ? writtenNotes(r.resolution.notes, r.noteRefs) : r.resolution.notes
 }
 
-// A later note can be the only remaining path to an earlier one. Render an
-// owner before following its references, then emit the bodies in number order.
+interface NotePart { html: string, backlinks: string, body: Body | null, losses?: SegmentLosses }
+
+// Write the bodies in number order. A renderer in a later note can still
+// remove the only path to an earlier one, so such a note waits for the end.
+export class NoteWriter {
+  private readonly r: Render
+  private readonly level: number
+  private readonly bodies = new ReturnedBodies()
+  private readonly parts = new Map<number, NotePart>()
+  private later: DeferredOutput | undefined
+
+  constructor(r: Render, level: number, later?: DeferredOutput) {
+    this.r = r
+    this.level = level
+    this.later = later
+  }
+
+  collect(): void {
+    const { r } = this
+    const possible = new Set([0])
+    const certain = new Set([0])
+    for (const note of r.resolution.notes) {
+      const owners = note.refs.filter(({ node }) => !r.noteRefs.has(node)).map(ref => ref.owner)
+      if (!owners.some(owner => owner > note.number || possible.has(owner))) continue
+      possible.add(note.number)
+      if (owners.some(owner => certain.has(owner))) certain.add(note.number)
+      else this.later ??= r.noteOutput = new DeferredOutput(r.losses)
+      this.write(note)
+    }
+  }
+
+  private write(note: Note): void {
+    const { r } = this
+    const previous = r.out
+    const start = r.losses.entries.length
+    r.out = ''
+    const body = this.bodies.body(r, note)
+    writeNote(r, note, this.level, noteBlocks(body))
+    const part: NotePart = { html: r.out, backlinks: r.backlinks, body }
+    if (this.later) part.losses = new SegmentLosses(r.losses, start)
+    this.parts.set(note.number, part)
+    r.out = previous
+  }
+
+  /** Content after the section can return an edited note body or restore a reference. */
+  complete(): void {
+    const { r } = this
+    const { notes } = r.resolution
+    const rewritten = new Set<number>()
+    const inside = new Map<number, Node[]>()
+    for (const { refs } of notes) for (const { node, owner } of refs) {
+      const nodes = inside.get(owner)
+      if (nodes) nodes.push(node)
+      else inside.set(owner, [node])
+    }
+    const originals = new Map(notes.map(note => [note.number, note]))
+    const outdated = (note: Note): boolean => {
+      const part = this.parts.get(note.number)
+      return !part || (!rewritten.has(note.number) && part.body !== this.bodies.body(r, note))
+    }
+    for (let next = liveNotes(r).filter(outdated); next.length; next = liveNotes(r).filter(outdated)) {
+      for (const { number } of next) {
+        const note = originals.get(number)
+        if (!note) continue
+        rewritten.add(number)
+        r.noteRefs.forget(inside.get(number) ?? [])
+        this.write(note)
+      }
+    }
+  }
+
+  emit(): void {
+    const { r } = this
+    for (const note of liveNotes(r)) {
+      const part = this.parts.get(note.number)
+      if (!part) continue
+      const { html } = part
+      const backlinks = backlinksHtml(r, note)
+      const at = backlinks === part.backlinks ? -1 : html.lastIndexOf(part.backlinks)
+      const body = at < 0 ? html : html.slice(0, at) + backlinks + html.slice(at + part.backlinks.length)
+      r.out += this.later?.fill(body, part.losses) ?? body
+    }
+    delete r.noteOutput
+  }
+}
+
 function writeNoteList(r: Render, notes: readonly Note[], level: number): void {
-  const bodies = new ReturnedBodies()
   if (!Object.keys(r.settings.renderers).length) {
-    for (const note of notes) writeNote(r, note, level, bodies.blocks(r, note))
+    for (const note of notes) writeNote(r, note, level, noteBlocks(note.definition ?? note.inline))
     return
   }
-  writeDependentNotes(r, notes, level, bodies)
-}
-
-interface NotePart { start: number, end: number, backlinks: string, losses?: SegmentLosses }
-
-function writeDependentNotes(r: Render, notes: readonly Note[], level: number, bodies: ReturnedBodies): void {
-  const start = r.out.length
-  const discarded = r.discardedNoteRefs?.length ?? 0
-  let consumed = discarded
-  const gone = new Set<NoteReference>()
-  const parts = new Map<number, NotePart>()
-  let reordered = false
-  for (const note of reachedNotes(notes, gone)) {
-    if (notes[parts.size] !== note) {
-      reordered = true
-      r.noteOutput ??= new DeferredOutput(r.losses)
-    }
-    const lossStart = r.losses.entries.length
-    const before = r.out.length
-    writeNote(r, note, level, bodies.blocks(r, note))
-    const part: NotePart = { start: before, end: r.out.length, backlinks: r.backlinks }
-    if (reordered) part.losses = new SegmentLosses(r.losses, lossStart)
-    parts.set(note.number, part)
-    while (r.discardedNoteRefs && consumed < r.discardedNoteRefs.length) {
-      const node = r.discardedNoteRefs[consumed++]
-      if (node) gone.add(node)
-    }
-  }
-  if (!reordered && consumed === discarded && parts.size === notes.length) return
-  assembleNotes(r, parts, start)
-}
-
-function assembleNotes(r: Render, parts: ReadonlyMap<number, NotePart>, start: number): void {
-  const output = r.out
-  r.out = output.slice(0, start)
-  for (const note of liveNotes(r)) {
-    const part = parts.get(note.number)
-    if (!part) continue
-    const html = output.slice(part.start, part.end)
-    const at = html.lastIndexOf(part.backlinks)
-    const body = at < 0 ? html : html.slice(0, at) + backlinksHtml(r, note) + html.slice(at + part.backlinks.length)
-    r.out += r.noteOutput?.fill(body, part.losses) ?? body
-  }
-  delete r.noteOutput
+  const writer = new NoteWriter(r, level)
+  writer.collect()
+  writer.emit()
 }
 
 /**
  * C2-H-089: the footnotes in one section, in number order. C2-H-158: the title and the label of
  * the directive that places it are its first children, and a title names it.
  */
-export function writeNotes(r: Render, level: number, directive: DirectiveNode | null, children?: DirectiveBody): void {
+export function writeNotes(r: Render, level: number, directive: DirectiveNode | null, children?: DirectiveContent,
+  writer?: NoteWriter): void {
   const notes = liveNotes(r)
   if (notes.length === 0) {
     if (directive) writeEmptyDirective(r, directive, level, children)
@@ -160,7 +202,8 @@ export function writeNotes(r: Render, level: number, directive: DirectiveNode | 
   if (directive) titleLines(r, directive, level + 1, id ?? null, children?.title)
   line(r, level + 1, '<hr>')
   line(r, level + 1, '<ol>')
-  writeNoteList(r, notes, level + 2)
+  if (writer) writer.emit()
+  else writeNoteList(r, notes, level + 2)
   line(r, level + 1, '</ol>')
   line(r, level, '</section>')
   r.noteSection = { html: r.out.slice(start + 1), body: children?.html.slice(1) ?? '', level }
@@ -168,7 +211,7 @@ export function writeNotes(r: Render, level: number, directive: DirectiveNode | 
 
 // C2-H-158: a placement with no surviving notes is an ordinary directive.
 // Reuse both rendered parts, including the fallback of a failed renderer.
-function writeEmptyDirective(r: Render, node: DirectiveNode, level: number, children?: DirectiveBody): void {
+function writeEmptyDirective(r: Render, node: DirectiveNode, level: number, children?: DirectiveContent): void {
   line(r, level, `<div${tag(r, node, { base: [node.kind], alignStyle: true })}>`)
   const before = r.count
   titleLines(r, node, level + 1, null, children?.title)

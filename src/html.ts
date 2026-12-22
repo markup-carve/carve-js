@@ -11,8 +11,11 @@ import { contentBlocks, dispatchBlocks, writeBlock } from './html-blocks.ts'
 import { resumeContent } from './html-extension-output.ts'
 import { authoredIds, callRenderer, rendererChannel } from './html-extensions.ts'
 import { inlineHtml } from './html-inline.ts'
-import { DeferredOutput, DirectiveBody, SegmentLosses } from './html-placement.ts'
-import { liveNotes, releaseLabel, writeNotes } from './html-notes.ts'
+import {
+  BodyReplay, DeferredOutput, DirectiveBody, type DirectiveContent, type NotePlacement, type PendingPart, SegmentLosses,
+} from './html-placement.ts'
+import { liveNotes, NoteWriter, releaseLabel, writeNotes } from './html-notes.ts'
+import { ReferenceLog } from './note-references.ts'
 import { type Settings } from './options.ts'
 import { includeMessage } from './expand.ts'
 import { PROFILES } from './render-tables.ts'
@@ -166,72 +169,96 @@ function pendingNotes(r: Render, children: readonly Node[], start: number): bool
 }
 
 function placeNotes(r: Render, node: DirectiveNode, level: number, children: readonly Node[], index: number): void {
-  if (!pendingNotes(r, children, index + 1)) return writePlacement(r, node, level)
-  r.notePlacement = { node, level, offset: r.out.length, lossStart: r.losses.entries.length }
-}
-
-function writePlacement(r: Render, node: DirectiveNode, level: number): void {
   if (!liveNotes(r).length) {
     releaseLabel(r, node)
     writeBlock(r, node.type, node, level)
     return
   }
-  const body = new DirectiveBody()
-  const previous = r.out
-  r.out = ''
-  if (pendingNotes(r, [node], 0)) writeDependentBody(r, node, level, body)
-  else {
-    dispatchBlocks(r, node.children, level)
-    body.html = r.out
-    if (node.title !== undefined) body.title = inlineHtml(r, node.title)
-  }
-  r.out = previous
-  writeNotes(r, level, node, body)
+  const pending = pendingNotes(r, children, index + 1)
+  if (!pending && !pendingNotes(r, [node], 0)) return writePlacement(r, node, level)
+  startPlacement(r, node, level)
+  if (!pending || !liveNotes(r).length) finishPlacement(r)
 }
 
-// The title and body can both cancel placement. Capture the deciding content
-// once, then fill the indentation and budgeted text in output order.
-function writeDependentBody(r: Render, node: DirectiveNode, level: number, body: DirectiveBody): void {
-  let depth = level
-  const start = r.losses.entries.length
-  const later = new DeferredOutput(r.losses)
-  r.noteOutput = later
-  body.indent = later.add(() => depth === level ? '' : '  ')
-  r.directiveBody = body
+function writePlacement(r: Render, node: DirectiveNode, level: number): void {
+  const previous = r.out
+  r.out = ''
   dispatchBlocks(r, node.children, level)
-  const titleStart = r.losses.entries.length
-  if (node.title !== undefined) body.title = inlineHtml(r, node.title)
+  const content: DirectiveContent = { html: r.out }
+  if (node.title !== undefined) content.title = inlineHtml(r, node.title)
+  r.out = previous
+  writeNotes(r, level, node, content)
+}
+
+// Any part can still cancel the section. Call the renderers in output order,
+// but hold what they write until the surviving references are known.
+function startPlacement(r: Render, node: DirectiveNode, level: number): void {
+  const later = new DeferredOutput(r.losses)
+  const previous = r.out
+  const placement: NotePlacement = { node, level, offset: previous.length, lossStart: 0, deferred: later,
+    body: { html: '', losses: new SegmentLosses(r.losses, r.losses.entries.length) },
+    notes: new NoteWriter(r, level + 2, later), canceled: false }
+  r.notePlacement = placement
+  const directive = r.directiveBody = new DirectiveBody(later.add(() => placement.canceled ? '  ' : ''))
+  placement.body = capture(r, () => { dispatchBlocks(r, node.children, level) })
   delete r.directiveBody
-  delete r.noteOutput
-  const titleLosses = new SegmentLosses(r.losses, titleStart)
-  const bodyLosses = new SegmentLosses(r.losses, start)
-  const content = r.out
-  if (!liveNotes(r).length) {
-    releaseLabel(r, node)
-    depth++
-    if (body.title !== undefined) body.title = later.fill(body.title, titleLosses)
-  }
-  body.html = later.fill(content, bodyLosses)
-  if (depth === level && body.title !== undefined) body.title = later.fill(body.title, titleLosses)
+  if (directive.depthRead) placement.replay = directive
+  const { title } = node
+  if (title !== undefined) placement.title = capture(r, () => { r.out = inlineHtml(r, title) })
+  if (liveNotes(r).length) placement.notes.collect()
+  r.out = previous
+  placement.lossStart = r.losses.entries.length
+}
+
+function capture(r: Render, write: () => void): PendingPart {
+  const start = r.losses.entries.length
+  r.out = ''
+  write()
+  return { html: r.out, losses: new SegmentLosses(r.losses, start) }
+}
+
+// Renderers that read the depth wrote for the section, whose body stands one
+// level higher than that of the ordinary directive.
+function rewriteBody(r: Render, placement: NotePlacement, first: DirectiveBody): void {
+  const { extensionIds } = r
+  r.bodyReplay = new BodyReplay(first)
+  placement.body = capture(r, () => { dispatchBlocks(r, placement.node.children, placement.level + 1) })
+  delete r.bodyReplay
+  r.extensionIds = extensionIds
 }
 
 function finishPlacement(r: Render, fragments?: string[]): void {
-  if (!r.notePlacement) return
-  const { node, level, offset, positions, deferred, lossStart } = r.notePlacement
-  const losses = new SegmentLosses(r.losses, lossStart)
-  delete r.notePlacement
+  const placement = r.notePlacement
+  if (!placement) return
+  const { node, level, offset, positions, deferred, notes } = placement
+  const suffixLosses = new SegmentLosses(r.losses, placement.lossStart)
   const document = r.out
+  notes.complete()
+  if (!liveNotes(r).length) {
+    placement.canceled = true
+    releaseLabel(r, node)
+    if (placement.replay) rewriteBody(r, placement, placement.replay)
+  }
+  delete r.notePlacement
   r.out = ''
-  writePlacement(r, node, level)
-  if (!deferred) losses.emit()
+  writeNotes(r, level, node, fillContent(placement), notes)
   const output = r.out
-  const suffix = document.slice(offset)
-  r.out = document.slice(0, offset) + output + (deferred?.fill(suffix, losses) ?? suffix)
-  if (fragments && positions) for (const [owner, at] of positions) {
+  r.out = document.slice(0, offset) + output + deferred.fill(document.slice(offset), suffixLosses)
+  if (!fragments) return
+  for (const [owner, at] of positions ?? []) {
     const fragment = fragments[owner] ?? ''
     fragments[owner] = fragment.slice(0, at) + output + fragment.slice(at)
   }
-  if (deferred && fragments) fragments.forEach((value, at) => { fragments[at] = deferred.fill(value) })
+  fragments.forEach((value, at) => { fragments[at] = deferred.fill(value) })
+}
+
+/** The body stands before the section, but after the title of an ordinary directive. */
+function fillContent({ body, title, deferred, canceled }: NotePlacement): DirectiveContent {
+  const fill = (part: PendingPart): string => deferred.fill(part.html, part.losses)
+  if (!title) return { html: fill(body) }
+  if (canceled) return { title: fill(title), html: fill(body) }
+  const html = fill(body)
+  return { html, title: fill(title) }
 }
 
 function writeDocumentChild(r: Render, document: DocumentNode, children: readonly Node[], index: number,
@@ -374,7 +401,9 @@ export function renderDocument(
     backlinkHost: null, backlinks: '', bidi, longDescriptions: [], extensionIds: 0,
     document, source, snippets: SNIPPET_BUDGETS.has(document), derived, xrefTextCache: new Map(),
     silenced: new Set(),
-    usedIds: Object.keys(settings.renderers).length === 0 ? { ids: new Set(), prefixes: new Set(), log: [] } : authoredIds(document),
+    usedIds: Object.keys(settings.renderers).length === 0 
+      ? { ids: new Set(), prefixes: new Set(), generated: new Set(), log: [] } : authoredIds(document),
+    noteRefs: new ReferenceLog(),
     renderInlineExtension: (node) => resumeContent(r, callRenderer(r, node)), failedExtension: null, blockWriter: contentBlocks,
   }
   if (settings.roundtrip) reportExpanded(r, document)

@@ -9,21 +9,21 @@ import {
   type InlineExtensionNode, type InlineFootnoteNode,
   type ListItemNode, type Node, type ParagraphNode,
 } from './ast.ts'
-import type { DirectiveBody, DeferredOutput, NotePlacement } from './html-placement.ts'
+import type { BodyReplay, DeferredOutput, DirectiveBody, NotePlacement } from './html-placement.ts'
 import { type DerivedBudget } from './derived-text.ts'
 import { addFinding, type Diagnostic, type Findings, markTopLevelRange, standIn } from './diagnostics.ts'
 import { DEFAULT_DENIED_SCHEMES } from './option-tables.ts'
 import { ByteCursor, utf8Length } from './positions.ts'
 import { type Settings, type UrlPolicy } from './options.ts'
 import { DROPPED_NAMES, DROPPED_PREFIXES, PROBE_REMOVED, STYLE_PATTERNS, URL_LIST_ATTRIBUTES } from './render-tables.ts'
-import type { NoteReference } from './note-references.ts'
+import type { ReferenceLog } from './note-references.ts'
 import { type Resolution } from './resolve.ts'
 import { BIDI_FIRST, isAsciiLetter, isBidiControl } from './unicode.ts'
 
 /** An extension's content is a fresh inline list, including its own comment and verse boundaries. */
 export interface ExtensionContent { content: readonly Inline[] }
 export type ExtensionWriter = Generator<ExtensionContent, string | null, string>
-export type ContentRequest = ExtensionContent | { blocks: readonly Node[], depth: number }
+export type ContentRequest = ExtensionContent | { blocks: readonly Node[], depth: number, relative: boolean }
 export type ContentWriter<T> = Generator<ContentRequest, T, string>
 export type BlockWriter = ContentWriter<void>
 
@@ -33,7 +33,7 @@ export interface Render {
   extensionIds: number
   groupIds?: ReadonlyMap<string, number>
   /** The ids in use, each hyphen-led prefix of them, and the order of additions, so a failed renderer can undo its own. */
-  usedIds: { ids: Set<string>, prefixes: Set<string>, log: [Set<string>, string][] }
+  usedIds: { ids: Set<string>, prefixes: Set<string>, generated: Set<string>, log: [Set<string>, string][] }
   renderInlineExtension: (node: InlineExtensionNode) => ExtensionWriter
   activeExtensions?: { nodes: Map<Node, Set<number>>, count: number }
   failedExtension: BlockExtensionNode | InlineExtensionNode | null
@@ -58,8 +58,9 @@ export interface Render {
   linkNotes: string[]
   notePlacement?: NotePlacement
   directiveBody?: DirectiveBody
+  bodyReplay?: BodyReplay
   noteSection?: { html: string, body: string, level: number }
-  discardedNoteRefs?: NoteReference[]
+  noteRefs: ReferenceLog
   noteOutput?: DeferredOutput
   /** Returned note bodies in output order, rolled back if a renderer fails. */
   noteBodies?: (InlineFootnoteNode | FootnoteNode)[]

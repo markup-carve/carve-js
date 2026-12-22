@@ -1,4 +1,4 @@
-import { blockIndent } from '../../src/extensions/block-indent.ts'
+import { blockIndent, relativeBlocks } from '../../src/extensions/block-indent.ts'
 import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
 import type { Attrs, Block, ExtensionClaim, ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost, ListItemNode, ListNode, Node } from '../../src/index.ts'
 import { type ColumnLists, readColumnLists } from '../../src/ast-table.ts'
@@ -160,8 +160,8 @@ class Lines {
 function cellContent(item: ListItemNode, host: ExtensionRenderHost): OutputNode[] {
   if (item.children.length === 1 && item.children[0]?.type === 'paragraph') return [host.inlines(item.children[0].children)]
   // A cell of several blocks writes them at the depth of the table, one line after another.
-  return item.children.flatMap((block, at) => at === 0 ? [host.blocks([block], host.blockDepth)]
-    : [text('\n'), host.blocks([block], host.blockDepth)])
+  return item.children.flatMap((block, at) => at === 0 ? [relativeBlocks(host, [block])]
+    : [text('\n'), relativeBlocks(host, [block])])
 }
 
 const CELL_ALIGNS = ['left', 'right', 'center']

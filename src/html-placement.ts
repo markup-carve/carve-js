@@ -1,13 +1,43 @@
 // A placement directive can precede the last renderer that decides which notes survive.
 import type { Findings } from './diagnostics.ts'
-import type { DirectiveNode } from './ast.ts'
+import type { DirectiveNode, Node } from './ast.ts'
+import type { Render } from './html-attributes.ts'
+import type { NoteWriter } from './html-notes.ts'
+
+export interface DirectiveContent { html: string, title?: string }
+export interface PendingPart { html: string, losses: SegmentLosses }
 
 // Keep indentation on generated lines, even when a nested buffer contributes
 // to the same output. Literal lines of code and raw HTML carry no marker.
 export class DirectiveBody {
-  indent = ''
-  html = ''
-  title?: string
+  /** The step to add at the current depth, empty inside content with a depth of its own. */
+  indent: string
+  depthRead = false
+  readonly ids: [prefix: string, id: string][] = []
+  /** Renderer calls in order of completion, with the message of a failure. */
+  readonly outcomes: [node: Node, failure: string | undefined][] = []
+
+  constructor(indent: string) { this.indent = indent }
+}
+
+/** Repeats the ids and failures of the first pass over a directive body. */
+export class BodyReplay {
+  private readonly ids = new Map<string, string[]>()
+  private readonly failures = new Map<Node, (string | undefined)[]>()
+
+  constructor(first: DirectiveBody) {
+    for (const [prefix, id] of first.ids) queue(this.ids, prefix, id)
+    for (const [node, failure] of first.outcomes) queue(this.failures, node, failure)
+  }
+
+  takeId(prefix: string): string | undefined { return this.ids.get(prefix)?.shift() }
+  takeFailure(node: Node): string | undefined { return this.failures.get(node)?.shift() }
+}
+
+function queue<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const list = map.get(key)
+  if (list) list.push(value)
+  else map.set(key, [value])
 }
 
 export interface NotePlacement {
@@ -16,7 +46,17 @@ export interface NotePlacement {
   offset: number
   lossStart: number
   positions?: [number, number][]
-  deferred?: DeferredOutput
+  deferred: DeferredOutput
+  body: PendingPart
+  title?: PendingPart
+  notes: NoteWriter
+  canceled: boolean
+  replay?: DirectiveBody
+}
+
+/** Where values that depend on the final output order wait, or undefined where the output is final. */
+export function deferredOutput(r: Pick<Render, 'notePlacement' | 'noteOutput'>): DeferredOutput | undefined {
+  return r.notePlacement?.deferred ?? r.noteOutput
 }
 
 // A segment may move before a sibling after the writer has already

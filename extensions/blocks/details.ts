@@ -1,4 +1,4 @@
-import { blockIndent } from '../../src/extensions/block-indent.ts'
+import { blockIndent, relativeBlocks } from '../../src/extensions/block-indent.ts'
 import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
 import { detailsExtension } from '../../src/extensions/standard/details.ts'
 import { element, type ElementOutput, type OutputAttribute, type OutputNode, text } from '../../src/extensions/output.ts'
@@ -13,7 +13,7 @@ export function container(name: string, attributes: readonly OutputAttribute[], 
   host: ExtensionRenderHost): ElementOutput {
   const indent = blockIndent(host)
   const children: OutputNode[] = [text(`\n${indent}  `), inner]
-  if (body.length > 0) children.push(text('\n'), host.blocks(body, host.blockDepth + 1))
+  if (body.length > 0) children.push(text('\n'), relativeBlocks(host, body, 1))
   children.push(text(`\n${indent}`))
   return element(name, attributes, children)
 }

@@ -18,7 +18,7 @@ import { blockExtension } from './html-extensions.ts'
 import { captioned, isCaptionedBlock } from './html-figures.ts'
 import { degradedInlines, inlineHtml, mergedAttrs } from './html-inline.ts'
 import { table } from './html-tables.ts'
-import { DeferredOutput } from './html-placement.ts'
+import { deferredOutput } from './html-placement.ts'
 import { CarveOptionError } from './options.ts'
 import { copyDestination } from './resolve-extension.ts'
 import { hasAuthoredName } from './resolve.ts'
@@ -244,7 +244,7 @@ function admonitionName(r: Render, node: AdmonitionNode, id: string | null): Pai
 function* admonition(r: Render, node: AdmonitionNode, level: number): BlockWriter {
   const origin = rendererOrigin(node)
   const label = r.resolution.labelIds.get(origin) ?? null
-  const later = r.notePlacement && label ? r.notePlacement.deferred ??= new DeferredOutput(r.losses) : r.noteOutput
+  const later = deferredOutput(r)
   const id = label && later ? later.add(() => r.resolution.labelIds.get(origin) ?? label) : label
   line(r, level, `<aside${tag(r, node, { base: ['admonition', node.kind], generated: admonitionName(r, node, id) })}>`)
   const before = r.count
@@ -293,7 +293,7 @@ function codeBlock(r: Render, node: CodeBlockNode, level: number): void {
   // C2-H-048: a supplied tree may hold any inline title, which the attribute takes as plain text (C2-H-143).
   const title = node.title === undefined ? undefined : plainText(node.title)
   const defaultHtml = preHtml(r, node, node.syntax, title, node.groupLabel)
-  const later = r.notePlacement && r.settings.codeBlockRenderer ? r.notePlacement.deferred ??= new DeferredOutput(r.losses) : r.noteOutput
+  const later = deferredOutput(r)
   const render = (): string => highlighted(r, node, defaultHtml)
   line(r, level, later ? later.add(render) : render())
 }

@@ -13,7 +13,7 @@ import {
 import { inlinesText, type XrefTexts } from './profile.ts'
 import { quotedGlyph } from './ast-text.ts'
 import { socialUrl } from './social.ts'
-import { DeferredOutput } from './html-placement.ts'
+import { deferredOutput } from './html-placement.ts'
 import { drawDerivedText } from './derived-text.ts'
 import { renderDestination, rendererOrigin, unresolveFallback, unresolvedFallback } from './resolve-extension.ts'
 import { xrefDisplayText } from './resolve.ts'
@@ -340,7 +340,7 @@ function displayTexts(r: Render): XrefTexts {
 
 /** C2-H-165: render plain inline content with the same cross-reference display and budget as a link. */
 export function degradedInlines(r: Render, nodes: readonly Inline[]): string {
-  const later = r.notePlacement ? r.notePlacement.deferred ??= new DeferredOutput(r.losses) : r.noteOutput
+  const later = deferredOutput(r)
   // Resolve the spelling while the renderer's fallback is active. Only the
   // budget decision for an actual cross-reference waits for output order.
   const charge = (xref: XrefNode, text: string): boolean | string => {
@@ -458,7 +458,7 @@ function xref(node: XrefNode, r: Render): string {
     bytes = cached.bytes
   }
   // C2-H-201: past the budget the key stands for the generated text.
-  const later = r.notePlacement ? r.notePlacement.deferred ??= new DeferredOutput(r.losses) : r.noteOutput
+  const later = deferredOutput(r)
   const text = later ? later.add(() => xrefLabel(r, node, escaped, bytes)) : xrefLabel(r, node, escaped, bytes)
   if (r.linkDepth > 0) return text
   const structural: Pair[] = [['href', href]]
@@ -484,6 +484,7 @@ function noteReference(node: FootnoteRefNode | InlineFootnoteNode, r: Render): s
   if (node.type === 'inline_footnote' && note.inline && note.inline !== node) {
     (r.noteBodies ??= []).push(node)
   }
+  r.noteRefs.write(rendererOrigin(node))
   const structural: Pair[] = [['href', `#${note.id}`], ['role', 'doc-noteref']]
   if (r.settings.roundtrip && key !== undefined) structural.push(['data-carve-footnote-label', key])
   if (r.linkDepth === 0) return noteMark(r, node, note.number, structural)
@@ -557,7 +558,7 @@ function abbreviation(node: AbbreviationNode, r: Render): string {
   const term = escapeText(node.key)
   const expansion = node.expansion ?? r.resolution.expansionOf.get(node)
   if (r.abbrDepth > 0 || expansion === undefined) return term
-  const later = r.notePlacement ? r.notePlacement.deferred ??= new DeferredOutput(r.losses) : r.noteOutput
+  const later = deferredOutput(r)
   return later ? later.add(() => abbrLabel(r, node, expansion, term)) : abbrLabel(r, node, expansion, term)
 }
 
