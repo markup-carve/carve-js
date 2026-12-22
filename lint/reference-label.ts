@@ -3,6 +3,7 @@
 import { type Node } from '../src/ast.ts'
 import { emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 import { escaped } from '../src/pair-marks.ts'
+import { isBoundarySpace } from '../src/unicode.ts'
 import { type LintContext } from './types.ts'
 
 /** The nodes whose brackets pair with nothing outside them. An open note changes a footnote inside it, so the scan reads both. */
@@ -12,7 +13,6 @@ const CLOSED_NODES: readonly Node['type'][] = ['code', 'math', 'literal_inline',
 const CONTENT_NODES: readonly Node['type'][] = ['paragraph', 'heading', 'caption', 'definition_term', 'line', 'table_cell', 'cell_paragraph']
 export const LABEL_COMMENT_NODES: readonly Node['type'][] = [...CLOSED_NODES, ...CONTENT_NODES]
 const CLOSED: ReadonlySet<string> = new Set(CLOSED_NODES)
-const CANDIDATE = /\[.*%%.*\]/
 
 interface LabelScan {
   /** The ranges of the closed nodes that end on a line, for each line that could hold a finding. */
@@ -22,12 +22,19 @@ interface LabelScan {
 
 const scans = new WeakMap<LintContext, LabelScan>()
 
+/** Whether a `[`, a `%%` and a `]` follow each other on the line. */
+function mayHoldFinding(line: string): boolean {
+  const open = line.indexOf('[')
+  const comment = open < 0 ? -1 : line.indexOf('%%', open)
+  return comment >= 0 && line.includes(']', comment)
+}
+
 function labelScan(context: LintContext): LabelScan {
   let scan = scans.get(context)
   if (scan === undefined) {
     scan = { closed: new Map(), contentStart: 0 }
     if (context.source.includes('%%')) {
-      for (const line of context.lines) if (CANDIDATE.test(line.text)) scan.closed.set(line.number, [])
+      for (const line of context.lines) if (mayHoldFinding(line.text)) scan.closed.set(line.number, [])
     }
     scans.set(context, scan)
   }
@@ -96,6 +103,11 @@ type BracketKind = 'label' | 'note' | 'extension' | 'pair' | 'text'
 const EXTENSION_NAME = /(?:^|[^\p{L}\p{N}_:])(?:\\:)?:(?:[A-Za-z]|[A-Za-z_][\w-]*[A-Za-z0-9])$/u
 const LONGEST_NAME = 256
 
+function followsExtensionName(text: string, at: number): boolean {
+  return /[A-Za-z0-9]/.test(text[at - 1] ?? '') && EXTENSION_NAME.test(text.slice(Math.max(0, at - LONGEST_NAME), at)) &&
+    !escaped(text, text.lastIndexOf(':', at))
+}
+
 /** The bracket stack of a line. */
 class OpenBrackets {
   private readonly open: BracketKind[] = []
@@ -120,7 +132,7 @@ class OpenBrackets {
 
   /** What the `[` at `at` opens where no `]` cuts a label short. */
   kind(text: string, ends: LabelEnds, at: number): BracketKind {
-    if (/[A-Za-z0-9]/.test(text[at - 1] ?? '') && EXTENSION_NAME.test(text.slice(Math.max(0, at - LONGEST_NAME), at))) return 'extension'
+    if (followsExtensionName(text, at)) return 'extension'
     const before = markBefore(text, at)
     const next = text[at + 1]
     if (this.notes === 0) {
@@ -155,7 +167,14 @@ class LabelEnds {
   }
 }
 
-const COMMENT_MARK = /[ \t]%%/
+const COMMENT_MARK = /[ \t\u00a0]%%/
+
+/** The last `%%` behind a space, or -1. */
+function lastCommentIn(source: string): number {
+  let at = source.lastIndexOf('%%')
+  while (at > 0 && !isBoundarySpace(source.charCodeAt(at - 1))) at = source.lastIndexOf('%%', at - 1)
+  return at > 0 ? at : -1
+}
 
 /** `found`, or the length of `source` where nothing was found from `from` on. */
 function orEnd(found: number, source: string, from = 0): number {
@@ -166,7 +185,7 @@ function orEnd(found: number, source: string, from = 0): number {
 function leavesLabelOpen(source: string, text: string): boolean {
   if (!text.includes('][') && !text.includes('[^')) return false
   // A label ends at a `]` and fails at a line comment, also at one that reads as part of an atom here.
-  const lastEnd = Math.max(lastCloseIn(source), source.lastIndexOf(' %%'), source.lastIndexOf('\t%%'))
+  const lastEnd = Math.max(lastCloseIn(source), lastCommentIn(source))
   const ends = new LabelEnds(source)
   const brackets = new OpenBrackets()
   const memo = emptyMemo()

@@ -26,6 +26,10 @@ describe('comment-in-reference-label reads atoms and complete references first',
     ['| [`]`][k %% b] |', 9],
     // Each table cell is read on its own.
     ['| a %% hello | [x][a %% b] |', 20],
+    // An escaped colon starts no extension.
+    ['\\:s[x][k %% b]', 8],
+    [':\\:s[x][k %% b]', 9],
+    ['[x\u2028][k %% b]', 8],
     // An atom that starts on an earlier line ends before the brackets.
     ['a `span\nend` [x][a %% `b`]', 18],
   ])('reports %j', (source, offset) => {
@@ -49,6 +53,9 @@ describe('comment-in-reference-label reads atoms and complete references first',
     '[x][a ` %% ]` %% b]',
     ':formula[^log[2 %% y]]',
     ':s[x][k %% b]',
+    '\\\\:s[x][k %% b]',
+    '\\::s[x][k %% b]',
+    '[x][a `\u00a0%% ` [ %% b]',
   ])('does not report %j', (source) => {
     expect(columns(source)).toEqual([])
   })
