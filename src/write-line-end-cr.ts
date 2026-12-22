@@ -42,7 +42,7 @@ function readChildren(children: readonly Node[]): readonly Node[] {
   let from = 0
   let to = children.length
   while (from < to && readEnd(children, from) === 0) from += 2
-  while (to > from && readEnd(children, to - 1) === 0) to -= children[to - 2]?.type === 'soft_break' ? 2 : 1
+  while (to > from && readEnd(children, to - 1) === 0) to -= to - 2 > from && children[to - 2]?.type === 'soft_break' ? 2 : 1
   const kept = children.slice(from, Math.max(from, to))
   let changed = kept.length < children.length
   const read = kept.map((child, at) => {

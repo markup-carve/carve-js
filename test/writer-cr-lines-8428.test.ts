@@ -28,6 +28,7 @@ const CASES: [string, string, string[]][] = [
   ['\r\r\n\r\r\n\\*x*', '\r\n\r\n\\*x*\n', [FIRST, THIRD]],
   ['\r\r\n^ ^[\\][^[{,]][]\r', '\r\n\\^ ^[\\][^[{,]][]\r\n', [FIRST, 'field-unspellable /children/0/children/4/value']],
   ['\r\r\na\r\r\n\\{#a}*x*\nb', '\r\na\r\n\\{#a}*x*\nb\n', [FIRST, THIRD]],
+  ['\r\r\n> x\n> x', '\r\n\\> x\n\\> x\n', [FIRST]],
   ['- \r\r\n- z\r', '- \r\n- z\r\n', [MARKER, ITEM]],
 ]
 
@@ -50,5 +51,12 @@ describe('a line that holds one CR', () => {
     expect(writeWithDiagnostics(tree).diagnostics.map((entry) => `${entry.code} ${entry.path}`)).toEqual([
       'structure-unspellable /children/0/children/0', 'field-unspellable /children/0/children/1/value',
       'structure-unspellable /children/0/children/2'])
+  })
+
+  it('keeps the loss of a soft break above a line of one CR', () => {
+    const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph',
+      children: [{ type: 'soft_break' }, { type: 'text', value: '\r' }] }] }
+    expect(writeWithDiagnostics(tree).diagnostics.map((entry) => `${entry.code} ${entry.path}`)).toEqual([
+      'structure-unspellable /children/0/children/0', 'field-unspellable /children/0/children/1/value'])
   })
 })

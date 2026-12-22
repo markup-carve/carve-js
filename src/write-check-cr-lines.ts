@@ -23,6 +23,12 @@ function blankCrEnd(nodes: readonly Node[]): number {
   return at
 }
 
+/** Where the first line of `nodes` that reads back starts. */
+export function firstReadLine(nodes: readonly Node[]): number {
+  const end = blankCrEnd(nodes)
+  return end < nodes.length ? end : 0
+}
+
 function loseTexts(c: Check, nodes: readonly Node[]): void {
   for (const node of nodes) if (node.type === 'text') c.losses.push([node, 'value'])
 }
