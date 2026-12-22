@@ -255,7 +255,7 @@ export function joinsNextCode(nodes: readonly Node[], at: number): boolean {
 /** The written form of the part `nodes[at..end)`. */
 function writePart(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number): string {
   const node = nodes[at]!
-  const ended = lineEndSpace(w, nodes, at, flags)
+  const ended = lineEndSpace(w, nodes, at, node, flags)
   if (ended !== null) return ended
   // C2-W-117, C2-W-124: two line endings make a blank line, so each soft break behind a break is lost.
   if (node.type === 'soft_break' && isBreak(nodes[at - 1])) lose(w, node, null)
@@ -279,9 +279,8 @@ function losesLastCr(nodes: readonly Node[], at: number, flags: number): boolean
   return nodes[at]?.type === 'non_breaking_space' && cr?.type === 'text' && LAST_CR.test(cr.value) && (flags & IN_CELL) === 0
 }
 
-/** The form of `nodes[at]` before a soft break when it is a no-break space that ends the line, or the CR behind one. */
-function lineEndSpace(w: Writer, nodes: readonly Node[], at: number, flags: number): string | null {
-  const node = nodes[at]!
+/** The form of `node`, which is `nodes[at]`, before a soft break when it is a no-break space that ends the line, or the CR behind one. */
+function lineEndSpace(w: Writer, nodes: readonly Node[], at: number, node: Node, flags: number): string | null {
   if (nodes[at + 1]?.type === 'soft_break') {
     if (node.type === 'non_breaking_space') return unspelledSpace(w, node)
     return losesLastCr(nodes, at - 1, flags) ? lostCr(w, node) : null
@@ -525,8 +524,9 @@ function escapeGluedBacktick(w: Pick<Writer, 'escapes'>, node: TextNode, before:
 
 /** The source of content that the text `last` ends. */
 function writeTextEnd(w: Writer, nodes: readonly Node[], last: Node, flags: number): string {
-  if (!losesLastCr(nodes, nodes.length - 2, flags)) return trimEnd(writeInlines(w, nodes, flags))
-  return writeInlines(w, nodes.slice(0, -2), flags) + unspelledSpace(w, nodes[nodes.length - 2]!) + lostCr(w, last)
+  const space = nodes[nodes.length - 2]
+  if (space === undefined || !losesLastCr(nodes, nodes.length - 2, flags)) return trimEnd(writeInlines(w, nodes, flags))
+  return writeInlines(w, nodes.slice(0, -2), flags) + unspelledSpace(w, space) + lostCr(w, last)
 }
 
 /** The source of the content of a text leaf: no space or tab of text stands at its end (C2-W-022). */
