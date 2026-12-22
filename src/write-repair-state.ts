@@ -523,9 +523,9 @@ interface Mode extends Pick<Writer, 'attributeShields' | 'noteShields' | 'bareCa
   rounds: boolean
 }
 
-/** What all retries together may charge: a few times the first write, so input that no form spells costs no more. */
-const RETRY_FACTOR = 2
-const RETRY_FLOOR = 100_000
+/** What all retries together may charge: as much as the first write, or this many characters for a small group. */
+const RETRY_FACTOR = 1
+const RETRY_FLOOR = 20_000
 
 /**
  * A bracket inside a quoted attribute value is opaque (C2-I-033), and a pending note lets a label keep its caret bare
@@ -549,6 +549,7 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
   const cap = w.work.spent + allowed
   const write = (mode: Mode): void => {
     restoreEarlyState(w, saved)
+    const { chars, spent: charged } = w.work
     w.attributeShields = mode.attributeShields
     w.noteShields = mode.noteShields
     w.bareCarets = mode.bareCarets
@@ -556,6 +557,8 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
     w.attributeShields = FIRST.attributeShields
     w.noteShields = FIRST.noteShields
     w.bareCarets = FIRST.bareCarets
+    // The rounds read some results back without a charge.
+    w.work.spent = Math.max(w.work.spent, charged + w.work.chars - chars)
   }
   let best = FIRST
   let last = FIRST

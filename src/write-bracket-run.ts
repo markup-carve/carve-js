@@ -321,7 +321,10 @@ export function nestNote(scan: TextNoteScan, read: () => void): void {
   scan.nested = scan.inherited = true
   read()
   // An opener inside the wrapper put these aside. A label behind the wrapper still needs them.
-  if (!scan.inherited && scan.closers !== closers) scan.closers = [...closers, ...scan.closers]
+  if (!scan.inherited && scan.closers !== closers) {
+    pushAll(closers, scan.closers)
+    scan.closers = closers
+  }
   scan.nested = nested
   scan.inherited = inherited
   crossNoteBoundary(scan)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { DocumentNode, Inline, TextNode } from '../src/ast.ts'
+import { childNodes, type DocumentNode, type Inline, type TextNode } from '../src/ast.ts'
 import { format, parse, parseWithLayout, treesEqual, writeWithDiagnostics } from '../src/index.ts'
 import { BracketRun } from '../src/write-bracket-run.ts'
 import { scanTextNoteClosers } from '../src/write-check-openers.ts'
@@ -65,9 +65,24 @@ describe('brackets of a quoted attribute that a later escape breaks up (carve#84
     expectRoundTrip(parse('^[' + '\\]'.repeat(400) + '*' + '[\\^](u)'.repeat(400) + '*', { positions: false }))
   })
 
+  it('keeps a quoted value in a ruby base of a link', () => {
+    const pair = { type: 'ruby_pair' as const, base: [text('{k="^["}')], annotation: [text('[]()')] }
+    const { source, diagnostics } = writeWithDiagnostics(paragraph({ type: 'link', href: 'u', children: [{ type: 'ruby', pairs: [pair] }] }))
+    expect(source).toBe('[{k="^["}(\\[\\]())](u)\n')
+    expect(diagnostics.map(entry => entry.path)).toEqual(['/children/0/children/0/children/0'])
+  })
+
   it('gives a group the same retries behind many other blocks', () => {
     const source = '^[\\]*[^][]*\n'
     expectRoundTrip(parse(`${`${'x'.repeat(1500)}\n\n`.repeat(60)}${source}`, { positions: false }))
+  })
+
+  it('charges the readbacks of the repair rounds', () => {
+    const w = createWriter(null, false)
+    const tree = paragraph({ type: 'small_caps', children: [text('^[*x* _x_')] })
+    const stats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
+    writeShieldedGroup(w, { path: 'plan', check: true, stats }, tree, 0, true)
+    expect(w.work.spent).toBe(w.work.chars)
   })
 
   it('charges every parse of a group it writes again', () => {
@@ -166,6 +181,16 @@ describe('the bracket scans of a long text', () => {
       run.add(node)
       run.finish()
     }, size => `{k="${'\\]'.repeat(size)}[^]`)
+  })
+
+  it('reads many wrappers that each open a note in linear time', () => {
+    const wrappers = (size: number): DocumentNode => paragraph(text('^[]'),
+      ...Array.from({ length: size }, (): Inline => ({ type: 'strong', children: [text('^[]')] })),
+      { type: 'link', href: 'u', children: [text('^')] })
+    const [small, large] = [wrappers(1000).children, wrappers(16_000).children].map(children => childNodes(children[0]!))
+    const { ratio, times } = growthRatio(() => { scanTextNoteClosers(undefined, small!, [], true) },
+      () => { scanTextNoteClosers(undefined, large!, [], true) })
+    expect(ratio, `${times.map(time => time.toFixed(1)).join(', ')} ms`).toBeLessThan(80)
   })
 
   it('writes the continuation rows of one text in linear time', () => {

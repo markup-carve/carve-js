@@ -3,6 +3,7 @@
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import { BRACKET_CLOSE, BRACKET_OPEN, CODE_LIKE, MARK, NOTE_PREFIX, OPEN_BRACE, REPAIR_MARKS } from './write-tables.ts'
+import { bracketChildren } from './write-bracket-run.ts'
 import { pushAll } from './arrays.ts'
 import {
   captionedFence, captionOf, childNodes, withoutCaption, writtenCaption, type CommentNode,
@@ -400,8 +401,7 @@ export function withLostContentRead(w: Writer, tree: Node, supplied = false): No
   const readAlone = (node: Node): unknown[] => {
     changed = true
     if (supplied) {
-      if (node.type !== 'small_caps') return [node]
-      return node.children.flatMap(child => hasNoSpelling(w, child) ? readAlone(child) : [walk(child)])
+      return bracketChildren(node).flatMap(child => hasNoSpelling(w, child) ? readAlone(child) : [walk(child)])
     }
     // A leading word keeps a spelling that starts like a block opener inline; the space keeps it apart from it.
     const read = parseChunk(w, `${LEAD}${writeInlines(w, [node], 0)}\n`).children[0]
