@@ -40,6 +40,10 @@ describe('text of a cell that a continuation row joined (C2-W-140, C2-W-157)', (
     formats(source, expected, code)
   })
 
+  it('starts each fragment outside the quotes of the one before', () => {
+    formats("| {\\' |\n+ \\<x> |", "| {\\' |\n+ \\<x> |\n", 'bare-html-tag')
+  })
+
   it('reads the text beside an abbreviation behind a quoted value with backslashes', () => {
     const source = '*[A]: foo\n\n| {k="\\\\foo"} A**b** |\n+ x |'
     expect(found(source)).toContainEqual(['markdown-strong-double-star', '/children/1/children/0/children/0/children/0/children/0', 26, 31])
@@ -100,6 +104,12 @@ describe('a no-break space before a CR that ends its line (C2-W-016, C2-W-022, C
     expect(source).toBe('\u00a0\n\u00a0\n')
     expect(diagnostics.map(d => d.path)).toEqual(
       ['/children/0/children/0', '/children/0/children/1/value', '/children/0/children/3', '/children/0/children/4/value'])
+  })
+
+  it('reports no loss of the lines that follow', () => {
+    const { source, diagnostics } = formatWithDiagnostics('\\ \r\r\nx\ny\nz')
+    expect(source).toBe('\u00a0\nx\ny\nz\n')
+    expect(diagnostics.map(d => d.path)).toEqual(['/children/0/children/0', '/children/0/children/1/value'])
   })
 
   it.each(['| \\ \r |\n', '\\ \r\\\nb\n', '\\ \r %% c\n'])('keeps the CR of %j, which ends no line', source => {

@@ -289,6 +289,12 @@ function lineEndSpace(w: Writer, nodes: readonly Node[], at: number, flags: numb
   return nodes[at + 2]?.type === 'soft_break' && losesLastCr(nodes, at, flags) ? unspelledSpace(w, node) : null
 }
 
+/** `nodes` as their spelling reads back: without the text of each CR that `lineEndSpace` left out. */
+export function withoutLostCrs(nodes: readonly Node[], flags: number): readonly Node[] {
+  const lost = (at: number): boolean => nodes[at + 1]?.type === 'soft_break' && losesLastCr(nodes, at - 1, flags)
+  return nodes.some((_, at) => lost(at)) ? nodes.filter((_, at) => !lost(at)) : nodes
+}
+
 function lostCr(w: RepairWriter, node: Node): string {
   lose(w, node, 'value')
   return ''

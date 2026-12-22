@@ -221,18 +221,23 @@ const PROTECTED = -1
 const FRAGMENT = -2
 
 /** CC-8324 preserves ordinary pair requests in continued fragments. */
-function* fragmentMarks(text: TextNode, marks: RegExp, label: boolean, positions?: readonly number[]): Generator<number> {
-  const cursor = { at: 0, brace: false, quote: 0 }
+function* fragmentMarks(text: TextNode, marks: RegExp, label: boolean, joined?: JoinedMarks): Generator<number> {
+  let cursor = { at: 0, brace: false, quote: 0 }
   let index = 0
+  let piece = 0
   for (const mark of text.value.matchAll(marks)) {
-    const at = positions?.[index++]
+    // Each piece is inline content of its own, so a quote of one piece protects nothing in the next.
+    for (let next = joined?.starts[piece]; next !== undefined && next <= mark.index; next = joined?.starts[++piece]) {
+      cursor = { at: next, brace: false, quote: 0 }
+    }
+    const at = joined?.positions[index++]
     yield label || inQuotedBrace(text.value, mark.index, cursor) ? PROTECTED : at ?? FRAGMENT
   }
 }
 
 /** Backslashes alter the positions of these marks without changing their order. */
 function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, opaque: ExtensionSources['opaque'],
-  marks = REPORTABLE_MARKS, joined?: ReadonlyMap<object, number[]>): Generator<number> {
+  marks = REPORTABLE_MARKS, joined?: ReadonlyMap<object, JoinedMarks>): Generator<number> {
   const labels = source.includes('[') ? collapsedReferenceTexts(tree.children) : undefined
   for (const text of textLeaves(tree.children, opaque)) {
     // A continuation row has no contiguous source span. Consume its marks on both
@@ -248,13 +253,20 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, o
   }
 }
 
+/** The marks of a joined text: where its pieces start in the value, and the source offset of each mark. */
+interface JoinedMarks {
+  starts: number[]
+  positions: number[]
+}
+
 /** A join removes the text position. The trace keeps the source of each piece, which holds the marks in the same order. */
-function joinedMarks(source: string, trace: LayoutTrace, marks: RegExp): Map<object, number[]> {
-  const positions = new Map<object, number[]>()
+function joinedMarks(source: string, trace: LayoutTrace, marks: RegExp): Map<object, JoinedMarks> {
+  const found = new Map<object, JoinedMarks>()
   for (const [text, pieces] of trace.joined) {
-    positions.set(text, pieces.flatMap(({ start, end }) => [...source.slice(start, end).matchAll(marks)].map(mark => start + mark.index)))
+    const positions = pieces.flatMap(({ start, end }) => [...source.slice(start, end).matchAll(marks)].map(mark => start + mark.index))
+    found.set(text, { starts: pieces.map(piece => piece.at), positions })
   }
-  return positions
+  return found
 }
 
 function scheduledPairs(asked: Asked, source: string): Set<ScheduledMark> | null {
