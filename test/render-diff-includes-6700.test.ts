@@ -66,6 +66,12 @@ describe('C2-H-026, C2-H-219: headings of an expanded include in an HTML diff (#
     expect(live(html)).toBe(render(tree('new'), { renderers }))
   })
 
+  it('keeps a raw HTML line of two spaces in a section', () => {
+    const source = '= A\n\n```=html\n  \n```\n\n@\n'
+    const after = source.replace('@', 'new')
+    expect(live(diff(source.replace('@', 'old'), after, { rawHtml: true }))).toBe(render(read(after), { rawHtml: true }))
+  })
+
   it('keeps the spaces of added raw HTML beside a renderer', () => {
     const renderers = { 'org.example.x': { version: '1', render: () => ({ type: 'text' as const, value: '' }) } }
     const html = diff('= A\n', '= A\n\n```=html\n<div>\n\u00a0<i>x</i>\n</div>\n```\n', { rawHtml: true, renderers })

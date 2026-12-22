@@ -85,7 +85,7 @@ function placedFragment(document: ResolvedTree, node: Node, depth: number): stri
     resolution: { ...document.resolution, notes: [] } }
   if (depth > 0) FRAGMENT_DEPTHS.set(input.document, depth)
   const html = renderTree(input)
-  return html === '  '.repeat(depth) ? '' : html
+  return node.type !== 'raw_block' && html === '  '.repeat(depth) ? '' : html
 }
 
 interface DiffView extends ResolvedTree {
