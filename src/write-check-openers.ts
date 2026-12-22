@@ -722,6 +722,7 @@ function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: Tex
 function recordCaret(w: TextNoteWriter | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][] | null,
   pair: (node: Node) => boolean): boolean {
   if ((child.type === 'link' || child.type === 'span') && w?.bareCarets !== false && pendingCaret(child, scan)) {
+    delete scan.bare
     if (child.type === 'span' || keepCaret(w, child)) {
       scan.bare = child
       w?.caseEightLinks.add(child)

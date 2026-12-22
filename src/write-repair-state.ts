@@ -523,8 +523,8 @@ interface Mode extends Pick<Writer, 'attributeShields' | 'noteShields' | 'bareCa
   rounds: boolean
 }
 
-/** What all retries together may charge: as much as the first write, or this many characters for a small group. */
-const RETRY_FACTOR = 1
+/** What all retries together may charge: a multiple of the first write, or this many characters for a small group. */
+const RETRY_FACTOR = 3
 const RETRY_FLOOR = 20_000
 
 /**
@@ -588,14 +588,13 @@ function otherModes(w: Pick<Writer, 'lines' | 'lostContent'>, run: WriterRun, gr
   if (!source.includes(BRACKET_OPEN) && !source.includes(BRACKET_CLOSE)) return []
   const modes: Mode[] = []
   const carets = groupNodes(group).some(node => node.type === 'text' && node.value.includes(NOTE_PREFIX))
-  if (carets) {
-    if (run.path === 'plan' && run.check) modes.push({ ...FIRST, rounds: true })
-    modes.push({ ...FIRST, bareCarets: false })
-  }
+  if (carets) modes.push({ ...FIRST, bareCarets: false })
   if (w.lostContent.size > 0 || (source.includes(OPEN_BRACE) && source.includes(ATTR_EQUALS))) {
     modes.push({ ...FIRST, attributeShields: true })
     if (carets) modes.push({ ...FIRST, attributeShields: true, bareCarets: false }, { ...FIRST, noteShields: false })
   }
+  // Last, since the rounds can take all that the retries may charge.
+  if (carets && run.path === 'plan' && run.check) modes.push({ ...FIRST, rounds: true })
   return modes
 }
 

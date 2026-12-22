@@ -32,6 +32,7 @@ describe('brackets of a quoted attribute that a later escape breaks up (carve#84
     '^[*[^][x][\\^](u)* [\\^][]',
     '^[*\\]^\\[[^][][^][]*',
     '^[\\][][^[^][]]{}',
+    '^[[^]()^[[\\^][k][^][]',
     '^[*\\]^[*[^][]*{a="]"}',
     '^[{a="["}[[\\^]{}[][^]{}[^][]',
     '^[*^[^]{}*}* [\\^][k]',
@@ -75,6 +76,12 @@ describe('brackets of a quoted attribute that a later escape breaks up (carve#84
   it('gives a group the same retries behind many other blocks', () => {
     const source = '^[\\]*[^][]*\n'
     expectRoundTrip(parse(`${`${'x'.repeat(1500)}\n\n`.repeat(60)}${source}`, { positions: false }))
+  })
+
+  it.each([1000, 5000, 80_000])('finds the same spelling behind %i characters of the same paragraph', length => {
+    const source = '^\\[{k="^["}[^]()[\\^]()'
+    const written = expectRoundTrip(parse(`${'x'.repeat(length)} ${source}`, { positions: false }))
+    expect(written.slice(length + 1)).toBe('^[{k="^["}\\[^\\]()[\\^]()\n')
   })
 
   it('charges the readbacks of the repair rounds', () => {
