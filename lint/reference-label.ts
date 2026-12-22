@@ -41,6 +41,9 @@ export function commentInLabel(node: Node, path: string, context: LintContext): 
   const end = context.chars[node.pos.endOffset] ?? context.source.length
   if (!CLOSED.has(node.type)) {
     scan.contentStart = start
+    // What closed earlier on this line stands in another table cell.
+    const earlier = scan.closed.get(node.pos.startLine)
+    if (earlier !== undefined) earlier.length = 0
     return
   }
   const closed = scan.closed.get(node.pos.endLine)
@@ -107,34 +110,64 @@ class OpenBrackets {
   }
 
   /** Opens the `[` at `at` and returns where the scan goes on: a complete footnote label is passed whole (C2-I-076). */
-  take(kind: BracketKind, source: string, at: number): number {
+  take(kind: BracketKind, ends: LabelEnds, at: number): number {
     if (kind === 'text') return at
-    const close = kind === 'label' && source[at + 1] === '^' ? nextClose(source, at) : -1
-    if (close >= 0) return close
+    if (kind === 'label' && ends.source[at + 1] === '^') return Math.max(at, ends.close(at))
     this.open.push(kind === 'label' ? 'pair' : kind)
     if (kind === 'note') this.notes++
     return at
   }
 
   /** What the `[` at `at` opens where no `]` cuts a label short. */
-  kind(text: string, at: number): BracketKind {
+  kind(text: string, ends: LabelEnds, at: number): BracketKind {
     if (/[A-Za-z0-9]/.test(text[at - 1] ?? '') && EXTENSION_NAME.test(text.slice(Math.max(0, at - LONGEST_NAME), at))) return 'extension'
     const before = markBefore(text, at)
     const next = text[at + 1]
     if (this.notes === 0) {
       // C2-I-089: an inline footnote holds no footnote reference and no inline footnote.
       if (before === '^') return 'note'
-      if (next === '^' && before !== '!') return emptyCaretLabel(text, at) ? 'text' : 'label'
+      if (next === '^' && before !== '!') return ends.isEmptyFootnote(at) ? 'text' : 'label'
     }
     // C2-I-078: a label that starts with an at-sign or a caret is no reference label.
     return at > 0 && this.pairEnd === at - 1 && next !== '@' && next !== '^' ? 'label' : 'pair'
   }
 }
 
+/** C2-I-076, C2-I-077: where a label of the line ends. The positions asked for only grow, so each end is found once. */
+class LabelEnds {
+  readonly source: string
+  private bracket = 0
+  private comment = 0
+
+  constructor(source: string) { this.source = source }
+
+  /** The `]` that closes a label opened at `at`, or -1 where a line comment or the end of the line comes first. */
+  close(at: number): number {
+    if (this.bracket <= at) this.bracket = orEnd(nextClose(this.source, at), this.source)
+    if (this.comment <= at) this.comment = orEnd(this.source.slice(at).search(COMMENT_MARK) + at, this.source, at)
+    return this.bracket < this.comment ? this.bracket : -1
+  }
+
+  /** C2-I-087: `[^]` has no label, so its `[` is text. */
+  isEmptyFootnote(at: number): boolean {
+    const close = this.close(at)
+    return close >= 0 && /^[ \t]*$/.test(this.source.slice(at + 2, close))
+  }
+}
+
+const COMMENT_MARK = /[ \t]%%/
+
+/** `found`, or the length of `source` where nothing was found from `from` on. */
+function orEnd(found: number, source: string, from = 0): number {
+  return found < from ? source.length : found
+}
+
 /** Whether the line `source` ends inside the label of a full reference or of a footnote reference. */
 function leavesLabelOpen(source: string, text: string): boolean {
+  if (!text.includes('][') && !text.includes('[^')) return false
   // A label ends at a `]` and fails at a line comment, also at one that reads as part of an atom here.
   const lastEnd = Math.max(lastCloseIn(source), source.lastIndexOf(' %%'), source.lastIndexOf('\t%%'))
+  const ends = new LabelEnds(source)
   const brackets = new OpenBrackets()
   const memo = emptyMemo()
   for (let at = 0; at < text.length; at++) {
@@ -143,10 +176,10 @@ function leavesLabelOpen(source: string, text: string): boolean {
     else if (mark === '{') at = Math.max(at, readAttributeBlock(text, at, text.length, memo, null) - 1)
     else if (mark === ']') brackets.close(at)
     else if (mark === '[') {
-      const kind = brackets.kind(text, at)
+      const kind = brackets.kind(text, ends, at)
       // C2-I-076: a label is taken whole up to the next `]` of the source, before any atom in it is read.
       if (kind === 'label' && lastEnd < at) return true
-      at = brackets.take(kind, source, at)
+      at = brackets.take(kind, ends, at)
     }
   }
   return false
@@ -157,10 +190,4 @@ function lastCloseIn(source: string): number {
   let at = source.lastIndexOf(']')
   while (at >= 0 && escaped(source, at)) at = at === 0 ? -1 : source.lastIndexOf(']', at - 1)
   return at
-}
-
-/** C2-I-087: `[^]` has no label, so its `[` is text. */
-function emptyCaretLabel(text: string, at: number): boolean {
-  const close = nextClose(text, at)
-  return close >= 0 && text.slice(at + 2, close).trim() === ''
 }

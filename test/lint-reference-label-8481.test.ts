@@ -16,6 +16,7 @@ describe('comment-in-reference-label reads atoms and complete references first',
     ['[<http://a.b/]>][k %% b]', 18],
     ['[][[ %%]', 4],
     [':s[a][^k %% b]', 8],
+    ['[[^\u00a0]][k %% b]', 9],
     [':[a](u)[^k %% b]', 10],
     // The open note makes `[^x]` an ordinary pair (C2-I-089).
     ['^[see [^x][label %% b]]', 16],
