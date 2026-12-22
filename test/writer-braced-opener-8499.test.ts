@@ -37,6 +37,7 @@ describe('a pair whose content ends with its own braced opener (carve#8499)', ()
   it.each([
     '<p>{a="{/"} <em>{/{/</em>/x/}</p>',
     '<p>{a="{/"} <sup><sup>{^{^</sup>/^}z/}</sup></p>',
+    '<p>{a="{/"} {/<em>{/{/</em>/}{a}</p>',
     '<p>{a="{^"} <sup><em><sup>{^{^</sup>^}</em></sup></p>',
   ])('keeps the backslash behind the pair that %j needs', (html) => {
     expect(importDocument(html, { from: 'html' }).diagnostics).toEqual([])
