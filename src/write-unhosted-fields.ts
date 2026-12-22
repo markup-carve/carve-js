@@ -6,6 +6,7 @@ import {
 } from './ast.ts'
 import { type Diagnostic, type Frame, inDocumentOrder, type Place, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { copySlotTree } from './write-slot-copy.ts'
+import { holdsFallback } from './write-state.ts'
 
 const FIELDS = ['attrs', 'lang', 'dir'] as const
 
@@ -82,13 +83,13 @@ function keptBy(frame: Frame): string {
   return placeOf(at, 0).pointer
 }
 
-/** Whether the source spells what stands below `parent` through `step`, given the paths of the nodes and fields lost. */
-function writesSlot(parent: Frame, step: string, structures: ReadonlySet<string>, fields: ReadonlySet<string>): boolean {
+/** Whether the source spells what stands below `parent` through `step`, given the paths of the extensions written as their fallback and of the fields lost. */
+function writesSlot(parent: Frame, step: string, fallbacks: ReadonlySet<string>, fields: ReadonlySet<string>): boolean {
   const slot = step.replace(/\/\d+$/u, '')
   if (slot.startsWith('metadata')) return false
   if (parent.node.type === 'include') return slot !== 'children'
   const path = placeOf(parent, 0).pointer
-  if (isQualifiedExtension(parent.node)) return structures.has(path) && slot === 'fallback'
+  if (isQualifiedExtension(parent.node)) return fallbacks.has(path) && slot === 'fallback'
   return !fields.has(`${path}/${slot}`)
 }
 
@@ -101,14 +102,14 @@ function fieldLoss(node: Unhosted, field: string, place: Place): Diagnostic {
 
 /** The losses of the writer on the stripped tree together with one per field that was taken out of `document`. */
 export function withUnhostedLosses(document: DocumentNode, diagnostics: readonly Diagnostic[]): Diagnostic[] {
-  const pathsOf = (code: Diagnostic['code']): Set<string> =>
-    new Set(diagnostics.flatMap((entry) => entry.code === code && entry.path !== undefined ? [entry.path] : []))
-  const structures = pathsOf('structure-unspellable')
-  const fields = pathsOf('field-unspellable')
+  const pathsOf = (matches: (entry: Diagnostic) => boolean): Set<string> =>
+    new Set(diagnostics.flatMap((entry) => matches(entry) && entry.path !== undefined ? [entry.path] : []))
+  const fallbacks = pathsOf(holdsFallback)
+  const fields = pathsOf(({ code }) => code === 'field-unspellable')
   const losses: Diagnostic[] = []
   walkPlaces(document, (frame, ordinal) => {
     const { node, above, step } = frame
-    frame.mark = above === null || (above.mark && writesSlot(above, step, structures, fields)) ||
+    frame.mark = above === null || (above.mark && writesSlot(above, step, fallbacks, fields)) ||
       (above.above?.mark === true && isClaimedCaption(frame))
     if (!frame.mark || !isUnhosted(node) || !holdsUnhostedField(node)) return
     const place = placeOf(frame, ordinal)

@@ -448,6 +448,21 @@ export function lose(w: RepairWriter, node: Node, field: string | null): void {
   }
 }
 
+// Marks an entry of an extension whose fallback stands in the source, not one whose source form reads back as something else.
+const FALLBACK_LOSSES = new WeakSet<Diagnostic>()
+
+/** C2-A-175: loses the extension `node`, whose fallback is written in its place. */
+export function loseToFallback(w: RepairWriter, node: Node): void {
+  const before = w.losses.entries.length
+  lose(w, node, null)
+  const entry = w.losses.entries[before]
+  if (entry !== undefined) FALLBACK_LOSSES.add(entry)
+}
+
+export function holdsFallback(entry: Diagnostic): boolean {
+  return FALLBACK_LOSSES.has(entry)
+}
+
 /** A point in the losses of `w` that `rollBackLosses` returns to. */
 export interface LossMark {
   entries: number

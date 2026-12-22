@@ -48,7 +48,7 @@ import { BARE_BREAKS, IN_FIGURE_GROUP, lineCommentText, writeContent, writeInlin
 import { listMarkers } from './write-lists.ts'
 import { AFTER_MARK, AS_CONTENT, AS_INLINES, AS_LINE, IN_TITLE, LINE_START, planLeaf } from './write-plan.ts'
 import {
-  emit, emitLines, lose, markLosses, notePlace, rollBackLosses,
+  emit, emitLines, lose, loseToFallback, markLosses, notePlace, rollBackLosses,
   type PlanWriter, type RepairWriter, type Writer,
 } from './write-state.ts'
 import { writeTable } from './write-table.ts'
@@ -642,7 +642,7 @@ function extensionSpelling(w: Writer, node: BlockExtensionNode): string | null {
 
 function blockExtension(w: Writer, node: BlockExtensionNode, prefix: string, flags: number): void {
   if (extensionSource(w, node, prefix)) return caption(w, writtenCaption(node), prefix, flags)
-  lose(w, node, null)
+  loseToFallback(w, node)
   writeBlocks(w, node.fallback, prefix, flags, false)
 }
 

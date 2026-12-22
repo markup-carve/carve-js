@@ -23,7 +23,7 @@ import { containsCaretLabel, scanTextNoteClosers } from './write-check-openers.t
 import { escapeLeadingCaret, labelText, linkNode } from './write-inline-links.ts'
 import { braced, bracedPair, loseAtomAttributes, NO_HOSTS, paired } from './write-inline-pairing.ts'
 import { textNode } from './write-inline-text.ts'
-import { lose, trimEnd, type RepairWriter, type Writer } from './write-state.ts'
+import { lose, loseToFallback, trimEnd, type RepairWriter, type Writer } from './write-state.ts'
 
 
 /** The content stands in a table cell: a pipe in text takes a backslash (C2-W-098). */
@@ -175,7 +175,7 @@ function inlineExtension(w: Writer, node: InlineExtensionNode, flags: number): s
     }
     if (same) return form
   }
-  lose(w, node, null)
+  loseToFallback(w, node)
   return writeInlines(w, node.fallback ?? node.children, flags)
 }
 
@@ -231,6 +231,8 @@ export function writeInline(w: Writer, node: Node, flags: number): string {
   if (out === null) return childrenOnly(w, node, flags)
   // C2-I-036, C2-W-117: an atom that hosts no attribute block leaves its attributes out.
   if (node.type === 'small_caps' || node.type === 'ruby') return out
+  // C2-X-049: the loss of an extension covers its attributes, which its fallback does not take.
+  if (node.type === 'inline_extension' && w.lost.has(node)) return out
   if (NO_HOSTS.has(node.type)) {
     loseAtomAttributes(w, node)
     return out
