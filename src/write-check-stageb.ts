@@ -425,8 +425,8 @@ function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number, acr
   if (!c.rescueRound && after !== null && after.value[0] !== CLOSE_BRACE && readsOn(node, after)) return false
   // The text that joins the sign keeps it from forming, not the brace.
   if (!c.rescueRound && joinedRunEnd(c, es, i) !== null) return false
-  const block = c.rescueRound ? null : attributeTextAround(c)
-  if (block !== null && !nameReadsOnPastDash(es, i)) return block.repaired ||= escapeNearestBrace(c, es, i)
+  const block = nameReadsOnPastDash(es, i) ? null : attributeTextAround(c)
+  if (block !== null) return block.repaired ||= escapeNearestBrace(c, es, i)
   const plain = c.rescueRound
     ? c.parsed.slice(c.parsedAt, c.parsedAt + 1).every((node) => node.type === 'text' || acrossBreaks && isBreak(node))
     : plainOnLines(c, es, i, acrossBreaks, (node) => nodeBreaks(c, node))

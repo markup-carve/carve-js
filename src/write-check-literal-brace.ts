@@ -10,7 +10,7 @@ const ESCAPED_BRACE = `\\${OPEN_BRACE}`
 /** C2-I-035: the unattached attribute block whose text holds the missing node, so its brace took the node, or null. */
 export function attributeTextAround(c: Check): AttributeText | null {
   const text = c.parsed[c.parsedAt]
-  if (text?.type !== 'text') return null
+  if (c.rescueRound || text?.type !== 'text') return null
   const read = c.attributeText?.text === text && c.attributeText.offset <= c.parsedOffset ? c.attributeText
     : { text, offset: 0, open: -1, end: -1, repaired: false, memo: emptyMemo() }
   c.attributeText = read
