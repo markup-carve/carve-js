@@ -1,7 +1,7 @@
 // The text cases of C2-W-146. C2-W-108 uses the spelling before lint controls or options.
 // Source positions are byte offsets. The writer and the rule patterns use string offsets.
 import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
-import { TAG_OR_PREFIX, OPENER, BEFORE_ATTRS } from './write-lint-patterns.ts'
+import { TAG_OR_PREFIX, BEFORE_ATTRS, FENCE_TEXT, INLINE_OPENER, PATH_WORD } from './write-lint-patterns.ts'
 import { bodyStartOf, type Line, markContent, maskLeaf, maskLine, quotedStart, trimEndAt } from './lint-source.ts'
 import { inQuotedBrace } from './write-quoted-brace.ts'
 import { nextPair, pairEnd, type ScheduledMark } from './pair-marks.ts'
@@ -228,7 +228,7 @@ export class WriterFindings {
   }
 
   private blockStart(candidate: string, start: number, first: boolean): void {
-    if (first && /^(?:~~~|:{3,}\S)/.test(candidate)) this.starts.set(start, 1)
+    if (first && FENCE_TEXT.test(candidate)) this.starts.set(start, 1)
     if (!ATTRIBUTE_PREFIX.test(candidate)) return
     if (!isAttributeLine(candidate, 0, candidate.length)) {
       this.starts.set(start, 1)
@@ -268,7 +268,7 @@ export class WriterFindings {
     if (!run.paragraph) return
     const star = text.lastIndexOf('*')
     const slash = text.lastIndexOf('/')
-    for (const match of text.matchAll(OPENER)) {
+    for (const match of text.matchAll(INLINE_OPENER)) {
       const index = match.index + match[0].length - 2
       if (index !== (text[index] === '*' ? star : slash)) continue
       const at = run.start + index
@@ -296,7 +296,7 @@ export class WriterFindings {
     if (this.source.slice(at - 2, at) === '](') return true
     const line = this.lines[run.last - 1]
     return line !== undefined && at >= line.start && this.leaves[run.last - 1] !== this.leaves[run.last] &&
-      /^\/\w+[.!?,;:]*\s*$/.test(line.text.slice(at - line.start))
+      PATH_WORD.test(line.text.slice(at - line.start))
   }
 
   // Each unclosed mark must be last in its own raw run and in the masked rest of
