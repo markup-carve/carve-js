@@ -43,7 +43,7 @@ function textRun(nodes: readonly Node[], start: number): [number, boolean] {
   return [end, filled && empty]
 }
 
-function needsCoalescing(nodes: readonly Node[]): boolean {
+export function needsCoalescing(nodes: readonly Node[]): boolean {
   let text = false
   for (const node of nodes) {
     if (node.type === 'text' && (text || node.value === '')) return true

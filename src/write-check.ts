@@ -518,7 +518,7 @@ export function escapeBracket(c: Check, text: TextNode, at: number): boolean {
 export function escapeUnclosedBrackets(c: Check, owner: Node): boolean {
   if (!BRACKETED.has(owner.type)) return false
   const open: [TextNode, number][] = []
-  contentClosers(owner, (node, offset) => !isEscaped(c, node, offset), null, open)
+  contentClosers(owner, (node, offset) => !isEscaped(c, node, offset), c.w.attributeShields, null, open)
   let asked = false
   for (const [text, at] of open) asked = escapeBracket(c, text, at) || asked
   // What the node took from behind its end is read again once it closes in place, so nothing behind it asks this round.

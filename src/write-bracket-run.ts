@@ -2,6 +2,7 @@ import { childNodes, type Node, type TextNode, writtenInlines } from './ast.ts'
 import { pushAll } from './arrays.ts'
 import { HOSTS } from './write-attribute-hosts.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
+import type { Writer } from './write-state.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, NOTE_OPEN, NOTE_PREFIX, isBracketCode, MARK } from './write-tables.ts'
 
 // Ruby punctuation separates attribute fragments while leaving label pairing continuous.
@@ -21,8 +22,10 @@ export class BracketRun {
   private readonly parts: TextNode[] = []
   private readonly attached = new Set<TextNode>()
   private readonly pairBlanks: boolean
+  private readonly shields: boolean
 
-  constructor(bare: (node: TextNode, at: number) => boolean, open: [TextNode, number][], owner: Node) {
+  constructor(bare: (node: TextNode, at: number) => boolean, open: [TextNode, number][], owner: Node, shields: boolean) {
+    this.shields = shields
     this.pairBlanks = owner.type === 'inline_footnote' ||
       (owner.type === 'link' && (owner.refForm === 'collapsed' || owner.refForm === 'shortcut'))
     this.bare = bare
@@ -47,7 +50,7 @@ export class BracketRun {
   finish(): Closer[] {
     if (this.parts.length === 0) return this.closers
     const raw = this.parts.map(node => this.fragment(node)).join('')
-    const value = this.maskLabels(raw)
+    const value = this.shields ? this.maskLabels(raw) : raw
     let offset = 0
     for (const node of this.parts) {
       for (let at = 0; at < node.value.length; at++) {
@@ -69,11 +72,6 @@ export class BracketRun {
     const value = maskQuotedBrackets(raw, this.open.length)
     if (this.pairBlanks || !value.includes('[^')) return value
     const original = this.parts.map(node => node.value).join('')
-    // A host repair detaches the attribute. Its quoted backslashes now
-    // represent literal text and its bracket partners have to be recomputed.
-    if (/[\]}]\{[^{}]*\\[\[\]]/.test(original)) return raw
-    if (/\]\([^()]*\)\{[^{}]*\\[\[\]]/.test(original)) return raw
-    if (/\{[^{}]*\\\][^{}]*\}\[\^/.test(original)) return value
     const prior = maskQuotedBrackets(original)
     let cursor = 0
     const labels = raw.replace(/\[\^(?=[ \t\n]*\])/g, (label: string, start: number) => {
@@ -98,7 +96,7 @@ export class BracketRun {
 }
 
 /** Preserve text offsets when an intact attribute crosses a text boundary. */
-export function* noteFragments(nodes: readonly Node[], scan: TextNoteScan, escapes?: ReadonlyMap<TextNode, readonly number[]>):
+export function* noteFragments(nodes: readonly Node[], scan: TextNoteScan, w?: Pick<Writer, 'escapes' | 'attributeShields'>):
 Generator<[Node, string], void, void> {
   for (let at = 0; at < nodes.length;) {
     const node = nodes[at++]
@@ -110,7 +108,8 @@ Generator<[Node, string], void, void> {
     const start = at - 1
     while (nodes[at]?.type === 'text') at++
     const run = nodes.slice(start, at)
-    const values = bracketFragments(run, value => maskReferenceLabels(maskQuotedBrackets(value), scan.depth > 0), escapes)
+    const values = bracketFragments(run, value =>
+      maskReferenceLabels(w?.attributeShields === false ? value : maskQuotedBrackets(value), scan.depth > 0), w?.escapes)
     for (const child of run) if (child.type === 'text') yield [child, values.get(child) ?? child.value]
   }
 }

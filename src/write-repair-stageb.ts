@@ -248,7 +248,7 @@ function splitTextNoteOpeners(roots: readonly Node[]): Set<TextNode> {
 
 // A newly reported opener can leave its partner free to end an enclosing label.
 function repairFallbackPartners(w: Writer, group: readonly Node[], reported: readonly [TextNode, number][]): void {
-  if (!reported.some(([text, at]) => text.value[at] === BRACKET_OPEN)) return
+  if (!w.attributeShields || !reported.some(([text, at]) => text.value[at] === BRACKET_OPEN)) return
   const partners = createCheck(w)
   escapePartnerClosers(partners, group)
   addEscapes(w, partners.escapes)

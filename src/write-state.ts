@@ -157,6 +157,8 @@ export interface RepairChoices {
   reportedStarEscapes: Map<TextNode, Set<number>>
   /** C2-W-125 case eight: the links whose caret stays bare behind the escaped closers of a text note. */
   caseEightLinks: Set<Node>
+  /** C2-I-033: whether the bracket repairs skip a quoted attribute value, as only the second write of a group does. */
+  attributeShields: boolean
   /** C2-W-123: the colon containers written without their closer, which a comment line ends with their last fence. */
   openColons: Set<Node>
   /** C2-I-118: the escapes the comparison placed at once behind capped openers, in the order the rounds would place them. */
@@ -302,7 +304,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     reportedBraceKinds: new Set(),
     reportedStarEscapes: new Map(),
     forms: new Map(), glued: new Set(),
-    bracedAnyway: new Set(), caseEightLinks: new Set(),
+    bracedAnyway: new Set(), caseEightLinks: new Set(), attributeShields: false,
     openColons: new Set(), starts: new Map(),
     attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),
     referenceHrefSample: new Map(), wrapPoints: null,

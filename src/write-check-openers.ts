@@ -49,7 +49,7 @@ import {
   textsBelow,
 } from './write-check.ts'
 import { CLOSING_MARKS } from './write-closing-marks.ts'
-type TextNoteWriter = ReadbackWriter & Pick<Writer, 'caseEightLinks' | 'escapes'>
+type TextNoteWriter = ReadbackWriter & Pick<Writer, 'caseEightLinks' | 'escapes' | 'attributeShields'>
 /**
  * The offsets at which a line that reads as a block opener can be made text, best first (C2-W-092).
  * C2-W-099: of a hyphen run the second hyphen. An ordered marker is escaped at its delimiter,
@@ -224,14 +224,14 @@ function escapeVisibleBracket(c: Check, owner: Node): boolean {
   const open: [TextNode, number][] = []
   const inner: Node[] = []
   const bare = (node: TextNode, at: number): boolean => !isEscaped(c, node, at)
-  for (const [node, at] of contentClosers(owner, bare, inner, open)) if (escapeCloserOf(c, [node, at])) return true
+  for (const [node, at] of contentClosers(owner, bare, c.w.attributeShields, inner, open)) if (escapeCloserOf(c, [node, at])) return true
   if (open.some(([node, at]) => escapeAt(c, node, at))) return true
   return inner.some(child => escapeVisibleBracket(c, child))
 }
 
 export function escapeLoneClosers(c: Check, e: Node): boolean {
   let asked = false
-  for (const [text, at, partner] of contentClosers(e, (node, offset) => !isEscaped(c, node, offset), null)) {
+  for (const [text, at, partner] of contentClosers(e, (node, offset) => !isEscaped(c, node, offset), c.w.attributeShields, null)) {
     if (partner === null) asked = escapeAt(c, text, at) || asked
   }
   return asked
@@ -241,9 +241,9 @@ export function escapeLoneClosers(c: Check, e: Node): boolean {
  * The bare `]` in the content of `owner`, a bracketed node, each with the bare `[` of that content it closes, or
  * null. A bracketed node inside has its own content: it is skipped, or pushed to `inner` where that is given.
  */
-export function contentClosers(owner: Node, bare: (node: TextNode, at: number) => boolean,
+export function contentClosers(owner: Node, bare: (node: TextNode, at: number) => boolean, shields: boolean,
   inner: Node[] | null, open: [TextNode, number][] = []): Closer[] {
-  const run = new BracketRun(bare, open, owner)
+  const run = new BracketRun(bare, open, owner, shields)
   const pending: (Node | null)[] = [...run.sequence(pairChildren(childNodes(owner)))].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (node === null) run.finish()
@@ -295,7 +295,7 @@ export function escapeOwnerBrackets(c: Check, es: readonly Node[], i: number): b
   const below = new Set(textsBelow(e, writtenInlines))
   const open: [TextNode, number][] = []
   let asked = false
-  for (const [text, at, partner] of contentClosers(owner, (node, offset) => !isEscaped(c, node, offset), null, open)) {
+  for (const [text, at, partner] of contentClosers(owner, (node, i) => !isEscaped(c, node, i), c.w.attributeShields, null, open)) {
     if (partner === null && below.has(text)) asked = escapeBracket(c, text, at) || asked
   }
   for (const [text, at] of asked ? [] : open) if (below.has(text)) asked = escapeBracket(c, text, at) || asked
@@ -688,7 +688,7 @@ function scanNoteSequence(w: TextNoteWriter | undefined, nodes: readonly Node[],
   const children = pairChildren(nodes)
   scan.caret = false
   scan.label = null
-  for (const [child, value] of noteFragments(children, scan, w?.escapes)) {
+  for (const [child, value] of noteFragments(children, scan, w)) {
     if (child.type === 'text') scanTextNote(child, scan, value)
     else scanTextNoteChild(w, child, scan, found, pair)
   }
