@@ -1,0 +1,33 @@
+// C2-I-077, C2-I-089 (carve#8504): the finding stands where the brackets form a label once the comment is read as text,
+// across the lines of the content (CC-8550 to CC-8556).
+import { describe, expect, it } from 'vitest'
+import { lint } from '../src/index.ts'
+
+const offsets = (source: string): (number | undefined)[] =>
+  lint(source).filter((entry) => entry.code === 'comment-in-reference-label').map((entry) => entry.range?.startOffset)
+
+describe('comment-in-reference-label reads open notes and earlier lines', () => {
+  it.each([
+    // A note opener that never closes is text, so `[^a` opens a footnote label.
+    ['^[see [x][^a %% b]', 12],
+    ['x ^[a [^b %% c] y', 9],
+    // A braced comment leaves the word before it to decide, also when the second one wraps.
+    ['foo{% first %}{% second\nline %}:s[x][label %% b]', 42],
+    // C2-I-080: the pair and the label may open on an earlier line.
+    ['[x\ny][k %% b]', 7],
+    ['[x][k\nfoo %% b]', 9],
+  ])('reports %j', (source, offset) => {
+    expect(offsets(source)).toEqual([offset])
+  })
+
+  it.each([
+    // Inside a note that opened on an earlier line `[^` opens no footnote reference.
+    '^[note\n[^foo %% b]\n]]',
+    // The note closes only once the comment is read as text.
+    '^[note\n[^foo %% b]\n]',
+    // The outer opener is text, so `^[inner]` is a note, and a note takes no label.
+    '^[see ^[inner][a %% b]',
+  ])('does not report %j', (source) => {
+    expect(offsets(source)).toEqual([])
+  })
+})

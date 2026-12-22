@@ -7,7 +7,6 @@ describe('carve#6913: lint recognizes a reference label opener', () => {
   it.each([
     '\\[^a %% b]',
     'x ^[^a %% b] y',
-    'x ^[a [^b %% c] y',
     '[x\\][a %% b]',
     '\\[x][a %% b]',
     '[x][a %% b\\]',
