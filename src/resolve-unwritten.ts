@@ -1,5 +1,5 @@
 // What resolution reads of content that is not written: unused footnote definitions and snippet definitions.
-import { childNodes, type FootnoteNode, forEachSlot, type IncludeNode, type Node } from './ast.ts'
+import { childNodes, type FootnoteNode, forEachSlot, type Node } from './ast.ts'
 import { attributesAct } from './include.ts'
 import type { Reference, Scope, Walk } from './resolve.ts'
 import { alignColumns } from './resolve-columns.ts'
@@ -11,8 +11,8 @@ export function visitReference(node: Reference, walk: Walk): void {
   if (walk.scope.outer !== null) walk.scopes.set(node, walk.scope)
 }
 
-/** The scope of an included file inside a note, whose findings and notes stay out of the document. */
-export type FileScope = (walk: Walk, node: IncludeNode, outer: Scope, reportDuplicates: boolean) => Scope
+/** The scope that a node of an unwritten note is read in, and the scope of the nodes below it. */
+export type NodeScopes = (walk: Walk, node: Node, outer: Scope) => { own: Scope, below: Scope }
 
 function readUnwritten(walk: Walk, { node, active }: Viewed, scope: Scope): void {
   walk.scope = scope
@@ -26,16 +26,16 @@ function readUnwritten(walk: Walk, { node, active }: Viewed, scope: Scope): void
  * C2-A-109: a reference in a footnote definition that no reference uses, or that a duplicate lost to (C2-B-085), still
  * resolves, although the note is not written. Only its references and authored ids are read: it takes no number and no id.
  */
-function resolveUnwrittenFootnote(walk: Walk, footnote: FootnoteNode, outer: Scope, fileScope: FileScope): void {
-  const enter = (viewed: Viewed, scope: Scope) => viewedSlots(walk, viewed).map((below) => ({ viewed: below, scope }))
-  const pending = enter({ node: footnote, rendered: false, active: true }, walk.scopes.get(footnote) ?? outer)
+function resolveUnwrittenFootnote(walk: Walk, footnote: FootnoteNode, outer: Scope, nodeScopes: NodeScopes): void {
+  const pending: { viewed: Viewed, scope: Scope }[] = []
+  const enter = (viewed: Viewed, scope: Scope): void => {
+    for (const below of viewedSlots(walk, viewed)) pending.push({ viewed: below, scope })
+  }
+  enter({ node: footnote, rendered: false, active: true }, walk.scopes.get(footnote) ?? outer)
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const { viewed, scope } = next
-    const { node } = viewed
-    readUnwritten(walk, viewed, scope)
-    // C2-N-053: the content of an included file resolves in the scope of that file.
-    const inner = node.type === 'include' && node.children !== undefined ? fileScope(walk, node, scope, false) : scope
-    pending.push(...enter(viewed, inner))
+    const { own, below } = nodeScopes(walk, next.viewed.node, next.scope)
+    readUnwritten(walk, next.viewed, own)
+    enter(next.viewed, below)
   }
 }
 
@@ -48,21 +48,21 @@ export function visitSnippetDefinition(walk: Walk, definition: Node): void {
   }
 }
 
-function visitFile(walk: Walk, children: readonly Node[], scope: Scope, files: Set<Node>, fileScope: FileScope): void {
+function visitFile(walk: Walk, children: readonly Node[], scope: Scope, files: Set<Node>, nodeScopes: NodeScopes): void {
   children.forEach((child) => {
     if (child.type === 'include') {
       files.add(child)
-      visitFile(walk, child.children ?? [], walk.scopes.get(child) ?? scope, files, fileScope)
+      visitFile(walk, child.children ?? [], walk.scopes.get(child) ?? scope, files, nodeScopes)
     }
-    if (child.type === 'footnote' && !walk.resolution.noteOf.has(child)) resolveUnwrittenFootnote(walk, child, scope, fileScope)
+    if (child.type === 'footnote' && !walk.resolution.noteOf.has(child)) resolveUnwrittenFootnote(walk, child, scope, nodeScopes)
   })
 }
 
-export function visitUnwritten(walk: Walk, children: readonly Node[], scope: Scope, fileScope: FileScope): void {
+export function visitUnwritten(walk: Walk, children: readonly Node[], scope: Scope, nodeScopes: NodeScopes): void {
   const files = new Set<Node>()
-  visitFile(walk, children, scope, files, fileScope)
+  visitFile(walk, children, scope, files, nodeScopes)
   // The scopes name every include that the walk reached, also one inside a container.
   for (const [node, file] of walk.scopes) {
-    if (node.type === 'include' && !files.has(node)) visitFile(walk, node.children ?? [], file, files, fileScope)
+    if (node.type === 'include' && !files.has(node)) visitFile(walk, node.children ?? [], file, files, nodeScopes)
   }
 }

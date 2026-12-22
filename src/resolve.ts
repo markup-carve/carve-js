@@ -506,6 +506,13 @@ function scopeForCopy(walk: Walk, origin: IncludeNode | null, current: Scope, re
   return origin === null ? top : copyScope(walk, origin, top, reportDuplicates)
 }
 
+/** C2-N-053, C2-N-092: the scopes around and inside a node of an unwritten note, whose duplicate definitions are not reported. */
+function unwrittenScopes(walk: Walk, node: Node, outer: Scope): { own: Scope, below: Scope } {
+  const origin = COPY_SCOPE.get(node)
+  const own = origin === undefined ? outer : scopeForCopy(walk, origin, outer, false)
+  return { own, below: node.type === 'include' && node.children !== undefined ? fileScope(walk, node, own, false) : own }
+}
+
 /** The scope of the file `include` reads, inside the scopes of the includes around it, before the walk reaches them. */
 function copyScope(walk: Walk, include: IncludeNode, top: Scope, reportDuplicates = true): Scope {
   const known = walk.scopes.get(include)
@@ -638,7 +645,7 @@ export function resolve(
   })
   visit(walk, document, null)
   visitNoteBodies(walk, top)
-  visitUnwritten(walk, document.children, top, fileScope)
+  visitUnwritten(walk, document.children, top, unwrittenScopes)
   const targets = findTargets(walk, mode, headingFor)
   const taken = reserveIds(walk)
   generateIds(walk, mode, taken, PUBLISHED_IDS.get(document))
@@ -680,7 +687,7 @@ export function headingIdsAlone(document: DocumentNode, mode: HeadingIds): Map<N
   const walk = newWalk(document, null, {})
   visit(walk, document, null)
   // No note is resolved here, so every footnote definition is read as unwritten and its ids are reserved (C2-H-024).
-  visitUnwritten(walk, document.children, walk.scope, fileScope)
+  visitUnwritten(walk, document.children, walk.scope, unwrittenScopes)
   const taken = reserveIds(walk)
   generateIds(walk, mode, taken)
   const ids = new Map<Node, string>()

@@ -1,6 +1,6 @@
 // C2-A-039, C2-L-011: the first node of an authored id in document order wins, also beside footnote bodies.
 import { describe, expect, it } from 'vitest'
-import { lint, parse, renderWithDiagnostics } from '../src/index.ts'
+import { lint, parse, renderView, renderWithDiagnostics } from '../src/index.ts'
 import { spoilerExtensions } from '../src/extensions/standard/details.ts'
 import type { ExtensionDefinition } from '../src/extensions/types.ts'
 import { includes } from './support/includes.ts'
@@ -87,6 +87,20 @@ describe('duplicate-id in document order (#6696)', () => {
     const files = { x: '[^n]: a\n\n  {{ y }}\n\n[r]: /x\n', y: '[text][r]\n\n[r]: /y\n' }
     const tree = JSON.stringify(parse('> {{ x }}', { includes: includes(files), positions: false }))
     expect(tree).toContain('"children":[{"type":"text","value":"text"}],"href":"/y"')
+  })
+
+  it('C2-N-092: a snippet copy inside an unused definition keeps the scope of its definition', () => {
+    const files = { x: '{{ $s }}\n\n[r]: /child\n' }
+    const source = '{$s}: [link][r]\n\n[r]: /root\n\n[^n]: a\n\n  {{ x }}\n'
+    for (const text of [source, `${source}\n[^n]\n`]) {
+      const tree = JSON.stringify(renderView(text, { includes: includes(files) }))
+      // The link in the snippet definition, the root definition of `r` and the copy.
+      expect(tree.match(/"href":"\/root"/g)).toHaveLength(3)
+    }
+  })
+
+  it('reads a wide unused definition', () => {
+    expect(parse(`[^n]: ${'*x* '.repeat(70000)}`, { positions: false }).children).toHaveLength(1)
   })
 
   it('C2-X-032: an id outside the visited view of an extension leaves generated ids alone', () => {
