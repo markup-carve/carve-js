@@ -14,11 +14,17 @@ export interface ExtensionView {
   extension: Extension
   /** `children`, `fallback` or `slots/` and a name. */
   step: string
+  /** Where the filter entered the list and left it, as `Place.at`. */
+  start: number
+  end: number
+  /** How far the list stands in the output from where the filter met it. */
+  shift: number
 }
 
-/** The document, or the note whose body holds the nodes; `at` counts the nodes the filter met, in render order. */
+/** The document, or the note whose body holds the nodes, and the list there; `at` counts the nodes the filter met. */
 interface Place {
   note: Node | null
+  view: ExtensionView | null
   at: number
 }
 
@@ -26,8 +32,7 @@ interface FoundLoss {
   entry: Diagnostic
   node: Node | null
   place: Place
-  view: ExtensionView | null
-  /** What stands in the list of the view for the node; none where it writes nothing. */
+  /** What stands in the list for the node, or what holds the list where nothing does. */
   nodes: readonly Node[]
 }
 
@@ -37,6 +42,10 @@ export interface Written {
   notes: readonly Node[]
   /** Whether it holds the nodes, which stand in the list of the view. */
   holds: (view: ExtensionView | null, nodes: readonly Node[]) => boolean
+  /** Where a renderer wrote a list of an extension, compared with its other lists. */
+  rank?: (view: ExtensionView) => number
+  /** The node whose place an entry of the output has, where that is not the node it is about. */
+  about?: (entry: Diagnostic, node: Node) => Node
 }
 
 /** What the renderers of the extension nodes returned, kept by the render. */
@@ -44,7 +53,8 @@ export class RenderedExtensions {
   /** Each extension node that a renderer wrote, with the node it read and what it returned. */
   private readonly rendered = new Map<Node, { read: Extension, returned: readonly Node[] }>()
   private readonly returned: Node[] = []
-  private content: Set<Node> | undefined
+  /** The nodes the output holds, each with the index of the returned node it stands in. */
+  private content: Map<Node, number> | undefined
   private readonly matched = new Set<Extension>()
 
   /** Starts the call of a renderer; the result ends it, with the node the renderer read or null for a failure. */
@@ -71,7 +81,8 @@ export class RenderedExtensions {
       const { extension, step } = at
       const written = this.rendered.get(extension) ?? this.rendered.get(rendererOrigin(extension))
       if (written !== undefined) this.matchCopies(extension, written)
-      if (!this.holds(inside)) {
+      // An empty list has only the extension itself to stand for it.
+      if (inside[0] === extension || !this.holds(inside)) {
         if (written !== undefined || step !== 'fallback') return false
         inside = [extension]
       } else if (written !== undefined) inside = [extension]
@@ -80,9 +91,31 @@ export class RenderedExtensions {
     return true
   }
 
+  /** The first place of a node of the list among what the renderers returned. */
+  rank({ extension, step }: ExtensionView): number {
+    const written = this.rendered.get(extension) ?? this.rendered.get(rendererOrigin(extension))
+    if (written === undefined) return 0
+    this.matchCopies(extension, written)
+    let rank = Infinity
+    forEachSlot(written.read, (list, name) => {
+      if (name !== step) return
+      for (const node of subtrees(list, true)) rank = Math.min(rank, this.output().get(standIn(node)) ?? Infinity)
+    })
+    return rank
+  }
+
+  private output(): Map<Node, number> {
+    if (this.content !== undefined) return this.content
+    const content = this.content = new Map<Node, number>()
+    this.returned.forEach((node, at) => {
+      for (const inside of subtrees([node], false)) if (!content.has(standIn(inside))) content.set(standIn(inside), at)
+    })
+    return content
+  }
+
   private holds(nodes: readonly Node[]): boolean {
-    const content = this.content ??= new Set([...subtrees(this.returned, false)].map(standIn))
-    return nodes.length === 0 || nodes.some((node) => content.has(standIn(node)))
+    const output = this.output()
+    return nodes.some((node) => output.has(standIn(node)))
   }
 
   /** A renderer may return its own copies of the nodes it read; each one stands for the equal node. */
@@ -91,12 +124,17 @@ export class RenderedExtensions {
     this.matched.add(extension)
     const own = [...subtrees([read], true)]
     const known = new Set(own.map(standIn))
-    const copies = new Set(returned.filter((node) => !known.has(standIn(node))).map((node) => JSON.stringify(node)))
+    const copies = new Map<string, number[]>()
+    for (const node of returned) {
+      const at = this.output().get(standIn(node))
+      if (known.has(standIn(node)) || at === undefined) continue
+      const key = JSON.stringify(node)
+      copies.set(key, [...copies.get(key) ?? [], at])
+    }
     if (copies.size === 0) return
-    this.holds(own)
     for (const node of own) {
-      if (!copies.delete(JSON.stringify(node))) continue
-      for (const equal of subtrees([node], false)) this.content?.add(standIn(equal))
+      const at = copies.get(JSON.stringify(node))?.shift()
+      if (at !== undefined) for (const equal of subtrees([node], false)) this.output().set(standIn(equal), at)
     }
   }
 }
@@ -118,6 +156,9 @@ export class ProfileLosses {
   private readonly met: Node[] = []
   /** Where in `met` the filter entered a note or left it. */
   private readonly turns: Place[] = []
+  /** The lists of each extension node, by the visits of the filter. */
+  private readonly visits: ExtensionView[][] = []
+  private readonly lastVisit = new Map<Extension, ExtensionView[]>()
   private note: Node | null = null
   private view: ExtensionView | null = null
   private section: number | null = null
@@ -128,7 +169,7 @@ export class ProfileLosses {
   }
 
   private place(): Place {
-    return { note: this.note, at: this.met.length }
+    return { note: this.note, view: this.view, at: this.met.length }
   }
 
   /** Gives the losses reported since the last call the place of the filter and the nodes they left. */
@@ -136,7 +177,7 @@ export class ProfileLosses {
     const { entries, nodes } = this.found
     const settled = this.losses.length
     entries.slice(settled).forEach((entry, at) => {
-      this.losses.push({ entry, node: nodes[settled + at] ?? null, place: this.place(), view: this.view, nodes: left })
+      this.losses.push({ entry, node: nodes[settled + at] ?? null, place: this.place(), nodes: left })
     })
   }
 
@@ -161,8 +202,21 @@ export class ProfileLosses {
   /** Enters the list of `extension` at `step`. The returned function leaves it. */
   enterSlot(extension: Extension, step: string): () => void {
     const above = this.view
-    this.view = { above, extension, step }
-    return () => { this.view = above }
+    const start = this.met.length
+    const view: ExtensionView = { above, extension, step, start, end: start, shift: 0 }
+    const visit = this.lastVisit.get(extension)
+    if (visit?.at(-1)?.end === start && visit[0]?.above === above) visit.push(view)
+    else {
+      this.visits.push([view])
+      this.lastVisit.set(extension, this.visits.at(-1) ?? [])
+    }
+    this.view = view
+    this.turns.push(this.place())
+    return () => {
+      view.end = this.met.length
+      this.view = above
+      this.turns.push(this.place())
+    }
   }
 
   /** C2-X-082: the host writes the caption of a claimed code block in both views. */
@@ -178,14 +232,19 @@ export class ProfileLosses {
    */
   merge(rendered: Findings, from: number, written: Written): Findings {
     const order = new RenderOrder(written.notes, this.section)
-    const losses = this.losses.filter((loss) => order.writes(loss.place) && written.holds(loss.view, loss.nodes))
-    if (this.turns.length > 0) losses.sort((a, b) => order.compare(a.place, b.place))
+    const losses = this.losses.filter((loss) => order.writes(loss.place) && written.holds(loss.place.view, loss.nodes))
     if (losses.length === 0) return rendered
+    if (written.rank !== undefined) this.follow(written.rank)
+    if (this.turns.length > 0) losses.sort((a, b) => order.compare(a.place, b.place))
     const merged: Findings = { entries: rendered.entries.slice(0, from), nodes: rendered.nodes.slice(0, from) }
     if (rendered.steps !== undefined || this.found.steps !== undefined) {
       merged.steps = new Map([...rendered.steps ?? [], ...this.found.steps ?? []])
     }
-    const placeOf = this.places(rendered.nodes.slice(from))
+    const about = rendered.nodes.map((node, at) => {
+      const entry = rendered.entries[at]
+      return node === null || entry === undefined ? node : written.about?.(entry, node) ?? node
+    })
+    const placeOf = this.places(about.slice(from))
     let next = 0
     const add = (until: Place | undefined): void => {
       for (let loss = losses[next]; loss !== undefined; loss = losses[++next]) {
@@ -196,13 +255,28 @@ export class ProfileLosses {
     }
     rendered.entries.slice(from).forEach((entry, at) => {
       const node = rendered.nodes[from + at] ?? null
-      const place = node === null ? undefined : placeOf(node)
+      const placed = about[from + at] ?? null
+      const place = placed === null ? undefined : placeOf(placed)
       if (place !== undefined) add(place)
       merged.entries.push(entry)
       merged.nodes.push(node)
     })
     add(undefined)
     return merged
+  }
+
+  /** Moves the lists of each extension node to the order in which its renderer wrote them. */
+  private follow(rank: (view: ExtensionView) => number): void {
+    for (const visit of this.visits) {
+      let start = visit[0]?.start ?? 0
+      const ranked = visit.length < 2 ? [] : visit.map((view) => ({ view, rank: rank(view) }))
+      // Two lists that were not written have the same infinite rank and keep their order.
+      ranked.sort((a, b) => a.rank === b.rank ? 0 : a.rank - b.rank)
+      for (const { view } of ranked) {
+        view.shift = start - view.start
+        start += view.end - view.start
+      }
+    }
   }
 
   /** The places where the filter first met `nodes`. */
@@ -213,10 +287,10 @@ export class ProfileLosses {
       places.set(node, undefined).set(rendererOrigin(node), undefined).set(standIn(node), undefined)
     }
     let turn = 0
-    let note: Node | null = null
+    let inside: Omit<Place, 'at'> = { note: null, view: null }
     if (places.size > 0) this.met.forEach((node, at) => {
-      for (let next = this.turns[turn]; next !== undefined && next.at <= at; next = this.turns[++turn]) note = next.note
-      if (places.has(node) && places.get(node) === undefined) places.set(node, { note, at: at + 1 })
+      for (let next = this.turns[turn]; next !== undefined && next.at <= at; next = this.turns[++turn]) inside = next
+      if (places.has(node) && places.get(node) === undefined) places.set(node, { note: inside.note, view: inside.view, at: at + 1 })
     })
     return (node) => places.get(node) ?? places.get(rendererOrigin(node)) ?? places.get(standIn(node))
   }
@@ -238,9 +312,16 @@ class RenderOrder {
   }
 
   compare(a: Place, b: Place): number {
-    if (a.note === b.note) return a.at - b.at
+    if (a.note === b.note) return position(a) - position(b)
     if (a.note === null) return a.at <= this.section ? -1 : 1
     if (b.note === null) return b.at <= this.section ? 1 : -1
     return (this.ranks.get(a.note) ?? 0) - (this.ranks.get(b.note) ?? 0)
   }
+}
+
+/** Where the output holds the place, with the lists around it moved. */
+function position({ at, view }: Place): number {
+  let position = at
+  for (let around = view; around !== null; around = around.above) position += around.shift
+  return position
 }

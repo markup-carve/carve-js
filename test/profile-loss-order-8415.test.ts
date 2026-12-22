@@ -4,7 +4,7 @@ import { details, listTable, spoiler, tableOfContents, tabs } from '../public/ex
 import { type Block, type DocumentNode } from '../src/ast.ts'
 import { toAnsi, toMarkdown, toPlainText } from '../src/export/index.ts'
 import { parse, render, type RenderOptions, renderWithDiagnostics } from '../src/index.ts'
-import { fragment } from '../src/extensions/output.ts'
+import { fragment, text } from '../src/extensions/output.ts'
 import type { ExtensionRenderer } from '../src/extensions/types.ts'
 
 const DETAILS = '::: details "Test"\n`<b>hi</b>`{=html}\n:::\n'
@@ -59,6 +59,33 @@ describe('losses in an extension', () => {
     ])
     const copied = withRenderer((node, host) => host.blocks(structuredClone(node.type === 'block_extension' ? node.slots?.['body'] ?? [] : [])))
     expect(losses('::: details "T `<i>`{=html}"\n`<b>`{=html}\n:::\n', copied)).toEqual([`${DEGRADED} /children/0/slots/body/0/children/0`])
+  })
+
+  it('reports each of two equal nodes that a renderer copied', () => {
+    const copied = withRenderer((node, host) => {
+      const body = node.type === 'block_extension' ? node.slots?.['body']?.[0] : undefined
+      return host.inlines(structuredClone(body?.type === 'paragraph' ? body.children : []))
+    })
+    expect(losses('::: details\n`<b>`{=html} *x* `<b>`{=html}\n:::\n', copied)).toEqual([
+      `${DEGRADED} /children/0/slots/body/0/children/0`, `${DEGRADED} /children/0/slots/body/0/children/4`,
+    ])
+  })
+
+  it('reports a construct without output only in the copy that is written', () => {
+    const source = '::: details\na\n\n> ```=html\n> ```\n:::\n'
+    expect(losses(source, details())).toEqual([`${DEGRADED} /children/0/slots/body/1/children/0`])
+    expect(losses(source, withRenderer(() => text('other')))).toEqual([])
+  })
+
+  it('follows the order in which a renderer writes the slots', () => {
+    const swapped = withRenderer((node, host) => fragment(node.type === 'block_extension'
+      ? [host.blocks(node.slots?.['body'] ?? []), host.inlines(node.slots?.['title'] ?? [])] : []))
+    expect(losses('::: details "T `<i>`{=html}"\n![a](javascript:x) `<b>`{=html}\n:::\n\n`<u>`{=html}\n', swapped)).toEqual([
+      'destination-denied /children/0/slots/body/0/children/0/src', `${DEGRADED} /children/0/slots/body/0/children/2`,
+      `${DEGRADED} /children/0/slots/title/1`, `${DEGRADED} /children/1/children/0`,
+    ])
+    const table = '::: list-table "C `<i>`{=html}"\n- - ![a](javascript:x)\n  - b\n- - c\n  - d\n:::\n'
+    expect(losses(table, listTable())[0]).toMatch(/^profile-construct-degraded .*(title|caption)/u)
   })
 
   it('asks the renderer of a nested extension', () => {
@@ -176,6 +203,21 @@ describe('losses of an export', () => {
     const paths = write(notes, { profile: 'article' }).diagnostics.filter(({ code }) => code === DEGRADED).map(({ path }) => path)
     expect(paths).toEqual(['/children/0/children/1/children/0', '/children/1/children/0'])
   })
+})
+
+it('puts the caption of a Markdown table behind the losses of its cells', () => {
+  const table = parse('| `<b>`{=html} |\n^ c `<i>`{=html}\n')
+  expect(toMarkdown(table, { profile: 'article' }).diagnostics.map(({ code, path }) => `${code} ${path ?? ''}`)).toEqual([
+    `${DEGRADED} /children/0/children/0/children/0/children/0/children/0/children/0`,
+    'markdown-caption-flattened /children/0', `${DEGRADED} /children/0/caption/children/0/children/1`,
+  ])
+})
+
+it('reports nothing for the slots of an extension without a fallback in an export', () => {
+  const document: DocumentNode = { type: 'document', astVersion: '3.0', extensions: [{ name: 'x.y', version: '1', required: false, slots: ['a'] }],
+    children: [{ type: 'block_extension', name: 'x.y', version: '1', children: [], fallback: [],
+      slots: { a: [{ type: 'raw_block', format: 'html', value: '<b>' }] } }] }
+  expect(toPlainText(document, { profile: 'article' }).diagnostics.filter(({ code }) => code === DEGRADED)).toEqual([])
 })
 
 it('gives the tree back as it was', () => {

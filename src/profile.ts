@@ -341,11 +341,11 @@ function degradationMessage(filter: Filter, node: Node, block: boolean): string 
     'move it to a shallower level or use a profile that permits the depth.'
 }
 
-/** C2-H-165: reports `node`, for which `left` stands in its list. */
-function reportDegraded(filter: Filter, node: Node, block: boolean, left: readonly Node[]): void {
+/** C2-H-165: reports `node`, for which `left` stands in a list of `owner`. */
+function reportDegraded(filter: Filter, node: Node, block: boolean, owner: Node, left: readonly Node[]): void {
   const message = degradationMessage(filter, node, block)
   addFinding(filter.losses.found, node, { code: 'profile-construct-degraded', severity: 'warning', channel: 'render-loss', message })
-  filter.losses.settle(left)
+  filter.losses.settle(left.length > 0 ? left : [owner])
 }
 
 /**
@@ -356,14 +356,16 @@ function filterUnwritten(filter: Filter, node: Node, block: boolean, depth: numb
   const outside = isOutside(filter, node, block, depth)
   if (node.type === 'footnote' && !outside) filterNote(filter, node, depth + containerLevel(node))
   // C2-H-163, C2-H-165: a definition, comment or frontmatter outside the profile is still reported; C2-H-178 exempts `abbreviation_def`.
-  if (outside && node.type !== 'abbreviation_def') reportDegraded(filter, node, block, [node])
+  if (outside && node.type !== 'abbreviation_def') reportDegraded(filter, node, block, node, [node])
 }
 
 /**
  * Filters one list in place. Its nodes stand `depth` levels below the children of the document.
  * `degrade` gives the nodes that replace one outside the profile; `block` names the axis of the list.
  */
-function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, depth: number, degrade: (node: N) => N[]): void {
+function filterList<N extends Node>(
+  filter: Filter, owner: Node, list: N[], block: boolean, depth: number, degrade: (node: N) => N[],
+): void {
   if (!block && filter.blocksOnly === true) return
   const kept: N[] = []
   // Two slots can share a list. The second visit reads what it held and changes nothing.
@@ -388,7 +390,7 @@ function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, d
     else if (isOutside(filter, node, block, depth)) {
       // C2-H-165: one report for the degraded node, which stays in the tree; the nodes inside it are not reported again.
       const out = degrade(node)
-      reportDegraded(filter, node, block, out)
+      reportDegraded(filter, node, block, owner, out)
       noteGone(filter, node)
       for (const part of out) kept.push(part)
       rememberRoot(filter, list, index, out.length)
@@ -448,12 +450,14 @@ function keep<N extends Node>(node: N): N[] {
 
 /** C2-H-129: filters the children of `node`, whose nodes stand at `depth`, by the kind of list they make. */
 function filterChildren(filter: Filter, node: Node, depth: number): void {
-  if (isInlineParent(node)) filterList<Inline>(filter, node.children, false, depth, degradedInline)
-  else if (node.type === 'list') filterList(filter, node.children, true, depth, degradedItem)
-  else if (node.type === 'document') filterList<DocumentNode['children'][number]>(filter, node.children, true, depth, degradedBlocks)
-  else if (isBlockParent(node)) filterList<Block>(filter, node.children, true, depth, degradedBlocks)
-  else if (node.type === 'table_cell') filterList<TableCellNode['children'][number]>(filter, node.children, true, depth, degradedBlocks)
-  else if ('children' in node) filterList<Node>(filter, node.children, true, depth, keep)
+  if (isInlineParent(node)) filterList<Inline>(filter, node, node.children, false, depth, degradedInline)
+  else if (node.type === 'list') filterList(filter, node, node.children, true, depth, degradedItem)
+  else if (node.type === 'document') filterList<DocumentNode['children'][number]>(filter, node, node.children, true, depth, degradedBlocks)
+  else if (isBlockParent(node)) filterList<Block>(filter, node, node.children, true, depth, degradedBlocks)
+  else if (node.type === 'table_cell') {
+    filterList<TableCellNode['children'][number]>(filter, node, node.children, true, depth, degradedBlocks)
+  }
+  else if ('children' in node) filterList<Node>(filter, node, node.children, true, depth, keep)
 }
 
 /**
@@ -493,9 +497,9 @@ function filterSlot(filter: Filter, node: Node, depth: number, list: Node[], ste
     for (const child of [...list].reverse()) filterNode(filter, child, depth + containerLevel(child))
   }
   else if (isBlockSlot(node, step, list)) {
-    filterList<Block>(filter, list as Block[], true, depth, degradedBlocks)
+    filterList<Block>(filter, node, list as Block[], true, depth, degradedBlocks)
   }
-  else filterList<Inline>(filter, list as Inline[], false, depth, degradedInline)
+  else filterList<Inline>(filter, node, list as Inline[], false, depth, degradedInline)
 }
 
 /**

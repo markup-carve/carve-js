@@ -2,8 +2,8 @@
 // of the nodes whose output does not depend on the target.
 import { CarveError } from '../error.ts'
 import {
-  type DocumentNode, type FootnoteNode, type ImageNode, type IncludeNode, type Inline, type LinkNode, type Node, type NodeHandlers,
-  type SmartPunctuationNode,
+  captionOf, type DocumentNode, type FootnoteNode, type ImageNode, type IncludeNode, type Inline, type LinkNode, type Node,
+  type NodeHandlers, type SmartPunctuationNode,
 } from '../ast.ts'
 import { type TreeSummary, validateTree } from '../ast-validate.ts'
 import { pointerKey } from '../ast.ts'
@@ -242,15 +242,28 @@ function linkSettings(options: (ExportOptions & MarkdownSocialOptions) | undefin
   return { social: options?.social ?? null, linksAllowed }
 }
 
-/** C2-X-036: an export writes the fallback of an extension, its content where that is empty, and Markdown the rows of a list table. */
-function writesExtensionLists({ target }: Exporter, view: ExtensionView | null): boolean {
-  for (let at = view; at !== null; at = at.above) {
-    const { extension } = at
-    const table = target === 'markdown' && extension.type === 'block_extension' && listTableAsTable(extension) !== undefined
+/** C2-X-036: an export writes the fallback of an extension, its `children` where that is empty, and Markdown the rows of a list table. */
+function extensionLists({ target }: Exporter): (view: ExtensionView | null) => boolean {
+  const tables = new Map<Node, boolean>()
+  const writes = ({ extension, step }: ExtensionView): boolean => {
+    let table = tables.get(extension)
+    if (table === undefined) {
+      table = target === 'markdown' && extension.type === 'block_extension' && listTableAsTable(extension) !== undefined
+      tables.set(extension, table)
+    }
+    if (table) return step !== 'fallback'
     const empty = extension.type === 'block_extension' ? extension.fallback.length === 0 : extension.fallback === undefined
-    if ((at.step === 'fallback') === (table || empty)) return false
+    return step === (empty ? 'children' : 'fallback')
   }
-  return true
+  return (view) => {
+    for (let at = view; at !== null; at = at.above) if (!writes(at)) return false
+    return true
+  }
+}
+
+/** The caption of a Markdown host is written, and reported, behind the host. */
+function reportedAt(entry: Diagnostic, node: Node): Node {
+  return entry.code === 'markdown-caption-flattened' ? captionOf(node)?.children[0] ?? node : node
 }
 
 /** Applies a profile after target-specific tree changes, such as the Markdown heading shift. */
@@ -263,7 +276,7 @@ export function applyExportProfile(x: Exporter, options: ExportOptions | undefin
   x.resolution = liveResolution(x.resolution, run.gone, run.goneTargets)
   const from = x.losses.entries.length
   x.finishProfile = () => {
-    const written = { notes: footnoteDefinitions(x), holds: (view: ExtensionView | null) => writesExtensionLists(x, view) }
+    const written = { notes: footnoteDefinitions(x), holds: extensionLists(x), about: reportedAt }
     x.losses = run.losses.merge(x.losses, from, written)
     run.restore()
   }
