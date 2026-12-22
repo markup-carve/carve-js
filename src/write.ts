@@ -443,7 +443,7 @@ function writeWithSpanMarks(w: Writer, run: WriterRun, document: DocumentNode, o
 /** C2-W-151: the document written without the spaces and tabs that would end a line of text, then restored. */
 function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, original: string | null): string {
   resetRewriteCache()
-  const restore = trimLineEnds(document, (table) => tableFormat(w, table) !== 'pipe')
+  const restore = trimLineEnds(document, (table) => tableFormat(w, table) !== 'pipe', w.wrapPoints)
   try {
     return writeFlattened(w, run, document, original)
   } finally {

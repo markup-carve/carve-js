@@ -679,7 +679,7 @@ export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: rea
   const pair = (child: Node): boolean => child.type === 'link' && (allPairs ? holdsCaretPair(child) : caretText(child))
   if (!children.some(allPairs ? holdsCaretPair : containsCaretLabel)) return
   const scan: TextNoteScan = { crossed: false, nested: false, label: null, blanks: 0, depth: 0,
-    closers: [], caret: false, reconsider: false }
+    closers: [], caret: false, reconsider: false, masked: false }
   scanNoteSequence(w, children, scan, found, pair)
 }
 

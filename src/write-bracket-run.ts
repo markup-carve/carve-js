@@ -243,6 +243,7 @@ export function reserveCaret(scan: TextNoteScan, child: Node, bare?: Set<Node>):
 
 export interface TextNoteScan {
   bare?: Node
+  masked: boolean
   crossed: boolean
   nested: boolean
   label: 'open' | 'caret' | 'key' | null
@@ -261,8 +262,8 @@ function hasNoteOpener(value: string, afterCaret: boolean): boolean {
   return value.includes(NOTE_OPEN) || (afterCaret && value.startsWith(BRACKET_OPEN))
 }
 
-function startsTrial(scan: TextNoteScan, value: string, text: TextNode, at: number): boolean {
-  return (canStartNote(scan) || value !== text.value) && value.startsWith(NOTE_OPEN, at)
+function startsTrial(scan: TextNoteScan, value: string, at: number): boolean {
+  return value.startsWith(NOTE_OPEN, at) && (scan.masked || canStartNote(scan))
 }
 
 export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string): void {
@@ -274,9 +275,11 @@ export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string):
     at = 1
   }
   scan.caret = value.endsWith(NOTE_PREFIX)
+  // On the scan, not in a local: V8 moves the comparison of a local into the loop below.
+  scan.masked = value !== text.value
   for (; at < value.length; at++) {
     trackLabel(scan, value.charAt(at))
-    if (startsTrial(scan, value, text, at)) {
+    if (startsTrial(scan, value, at)) {
       scan.depth = 1
       at++
     } else if (scan.depth > 0 && value[at] === BRACKET_OPEN) scan.depth++

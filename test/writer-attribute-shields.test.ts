@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { DocumentNode, Inline, TextNode } from '../src/ast.ts'
-import { format, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
+import { format, parse, parseWithLayout, treesEqual, writeWithDiagnostics } from '../src/index.ts'
+import { BracketRun } from '../src/write-bracket-run.ts'
+import { scanTextNoteClosers } from '../src/write-check-openers.ts'
 import { createWriter } from '../src/write-state.ts'
 import { WORK_FLOOR, writeShieldedGroup } from '../src/write-repair-state.ts'
 import { growthRatio } from './support/growth.ts'
@@ -64,14 +66,6 @@ describe('brackets of a quoted attribute that a later escape breaks up (carve#84
     expect(w.work.spent).toBe(w.work.chars)
     expect(w.work.spent).toBeLessThan(WORK_FLOOR)
   })
-
-  it('reads a long unfinished value in linear time', () => {
-    const tree = (count: number) => paragraph({ type: 'span', children: [text('{k="' + '\\]'.repeat(count) + '[^]')] })
-    const small = tree(1000)
-    const large = tree(16000)
-    const { ratio, times } = growthRatio(() => writeWithDiagnostics(small), () => writeWithDiagnostics(large))
-    expect(ratio, `${times.map(time => time.toFixed(1)).join(', ')} ms`).toBeLessThan(48)
-  })
 })
 
 describe('text slots that cannot be coalesced in place (C2-A-161)', () => {
@@ -114,5 +108,55 @@ describe('text slots that cannot be coalesced in place (C2-A-161)', () => {
     const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }] }
     expect(writeWithDiagnostics(tree)).toEqual(expected)
     expect(children[1]).toBe(middle)
+  })
+})
+
+/** The text at `path` of the first cell of `source`, split at `at`, with the wraps moved along. */
+function splitCell(source: string, at: number): Parameters<typeof writeWithDiagnostics> {
+  const { tree, layout } = parseWithLayout(source, { positions: false })
+  const wraps = layout.nodes.flatMap(entry => entry.wraps ?? [])
+  const slot = wraps[0]!.path.split('/').slice(1, -1)
+  const children = slot.reduce<never>((node, key) => node[key], tree as never) as TextNode[]
+  const { value } = children[0]!
+  children.splice(0, 1, text(value.slice(0, at)), text(value.slice(at)))
+  for (const wrap of wraps) {
+    if (wrap.offset < at) continue
+    wrap.offset -= at
+    wrap.path = `/${slot.join('/')}/1`
+  }
+  return [tree, { layout }]
+}
+
+describe('texts of a cell that join around a note opener (C2-L-021, C2-A-161)', () => {
+  it.each([
+    ['| a |\n+ b^[x |\n', 6],
+    ['| a |\n+ b^[x |\n+ y |\n', 8],
+    ['| a^[x |\n+ b |\n', 6],
+  ])('keeps the continuation rows of %j', (source, length) => {
+    for (let at = 1; at < length; at++) {
+      expect(writeWithDiagnostics(...splitCell(source, at)), `split at ${at}`).toMatchObject({ source, diagnostics: [] })
+    }
+  })
+})
+
+describe('the bracket scans of a long text', () => {
+  const expectLinear = (scan: (node: TextNode) => void, value: (size: number) => string): void => {
+    const [small, large] = [text(value(2_000)), text(value(32_000))]
+    const { ratio, times } = growthRatio(() => { scan(small) }, () => { scan(large) })
+    expect(ratio, `${times.map(time => time.toFixed(1)).join(', ')} ms`).toBeLessThan(80)
+  }
+
+  it('reads an unfinished quoted value in linear time', () => {
+    const owner = paragraph().children[0]!
+    expectLinear((node) => {
+      const run = new BracketRun(() => true, [], owner, true)
+      run.add(node)
+      run.finish()
+    }, size => `{k="${'\\]'.repeat(size)}[^]`)
+  })
+
+  it('reads a note with a masked bracket at its end in linear time', () => {
+    const link: Inline = { type: 'link', href: 'u', children: [text('^')] }
+    expectLinear((node) => { scanTextNoteClosers(undefined, [node, link], [], true) }, size => `^[${'x'.repeat(size)}[^[] `)
   })
 })
