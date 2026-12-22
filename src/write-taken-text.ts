@@ -45,19 +45,20 @@ function holdsQuotedValue(c: Check): boolean {
   return c.quotedValue
 }
 
-/** Whether a text of the list from `es[i]` on holds `mark`, apart from one directly behind a node of that mark. */
+/** Whether `mark` stands behind the first character of the text `es[i]` or in a later text of the list. */
 function markBehind(c: Check, es: readonly Node[], i: number, mark: string): boolean {
   const byMark = c.lastMarks.get(es) ?? new Map<string, number>()
   c.lastMarks.set(es, byMark)
   const last = byMark.get(mark) ?? lastTextWith(es, mark)
   byMark.set(mark, last)
-  return last >= i
+  const text = es[i]
+  return last > i || (last === i && text?.type === 'text' && text.value.includes(mark, 1))
 }
 
 function lastTextWith(es: readonly Node[], mark: string): number {
   for (let at = es.length - 1; at >= 0; at--) {
     const node = es[at]
-    if (node?.type === 'text' && node.value.includes(mark, startsWithCloser(es[at - 1], node) ? 1 : 0)) return at
+    if (node?.type === 'text' && node.value.includes(mark)) return at
   }
   return -1
 }
