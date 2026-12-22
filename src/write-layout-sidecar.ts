@@ -271,7 +271,8 @@ function hasCurrentLayout(facts: ReadonlyMap<Node, WriterFacts>, table: TableNod
   for (const group of table.children) {
     for (const row of childNodes(group)) {
       if (row.type !== 'table_row') continue
-      if (facts.has(row) || row.children.some(cell => facts.has(cell))) return true
+      if ((facts.get(row)?.startOffset ?? -1) >= start ||
+        row.children.some(cell => (facts.get(cell)?.startOffset ?? -1) >= start)) return true
     }
   }
   return false

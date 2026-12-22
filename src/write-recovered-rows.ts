@@ -175,3 +175,16 @@ export function wrappedParagraphs(w: Writer): Node[] {
   }
   return leaves
 }
+
+/** A recovered grid with no authored leaves still emits its inline content normally. */
+export function rowLint(w: Writer, lint: () => void): () => void {
+  return () => {
+    const trials = w.trialSpellings
+    w.trialSpellings = null
+    try {
+      lint()
+    } finally {
+      w.trialSpellings = trials
+    }
+  }
+}

@@ -10,7 +10,7 @@ import { sourceLines } from './lint-source.ts'
 import { escaped } from './pair-marks.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { sameSlotHost, SourceSiblings } from './write-source-siblings.ts'
-import { coveredSiblings, RecoveredRows, wrappedParagraphs } from './write-recovered-rows.ts'
+import { coveredSiblings, RecoveredRows, rowLint, wrappedParagraphs } from './write-recovered-rows.ts'
 import { RecoveredTables } from './write-table.ts'
 import { addAsked, addEscapes, readLayout } from './write-layout-sidecar.ts'
 import { buildLayout, createLayoutTrace } from './layout.ts'
@@ -201,9 +201,9 @@ function recheckCoveredRows(w: Writer, group: readonly Node[], first: boolean): 
   }
 }
 
-/** Restore bulk opener choices for independent single-line cells beside a required wrap. */
-function restoreCellKinds(w: Writer, group: readonly Node[], first: boolean): void {
-  if (!w.escapes.size || !w.authoredLeaves.size) return
+/** Restore bulk openers on regenerated rows, excluding authored and still split siblings of a verbatim cell. */
+function restoreCellKinds(w: Writer, group: readonly Node[], first: boolean, layoutOnly: boolean): void {
+  if (!w.escapes.size || (!layoutOnly && !w.authoredLeaves.size)) return
   const cells = groupNodes(group).filter(node => node.type === 'table_cell')
   const wrapped = (cell: Node) => w.facts?.get(cell)?.wraps?.length
   if (!cells.some(wrapped)) return
@@ -211,7 +211,7 @@ function restoreCellKinds(w: Writer, group: readonly Node[], first: boolean): vo
   check.flags = IN_CELL
   check.source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
   for (const cell of cells) {
-    if (wrapped(cell)) continue
+    if (!layoutOnly && wrapped(cell)) continue
     for (const leaf of cell.children) collectCellEscapes(check, leaf, w.escapes)
   }
   const count = check.escapes.length
@@ -240,11 +240,11 @@ export function finishRecoveredRows(w: Writer, group: DocumentNode['children'], 
   // A verified whole-source fallback has no leaf choices from which to regenerate its lines.
   const wholeSource = !w.authoredLeaves.size && w.facts === null
   if (wholeSource) useRecordedRows(w, group, first)
-  if (!joined) {
-    recheckCoveredRows(w, group, first)
-    restoreCellKinds(w, group, first)
-  }
-  lint()
+  if (!joined) recheckCoveredRows(w, group, first)
+  const layoutOnly = joined !== null && !wholeSource && !w.authoredLeaves.size
+  if (layoutOnly || !joined) restoreCellKinds(w, group, first, layoutOnly)
+  const runLint = layoutOnly ? rowLint(w, lint) : lint
+  runLint()
   if (joined && !wholeSource && w.facts !== null) {
     const rows = new RecoveredRows(w, w.facts)
     const wrapped = w.lines
@@ -256,7 +256,7 @@ export function finishRecoveredRows(w: Writer, group: DocumentNode['children'], 
     w.wrapStarts = null
     resetLines(w)
     writeBlocks(w, group, '', 0, false)
-    if (readsBack(w, group, first) || partialJoin(w, group, first, rows, joined)) lint()
+    if (readsBack(w, group, first) || partialJoin(w, group, first, rows, joined)) runLint()
     else {
       w.escapes = escapes
       w.lines = wrapped
