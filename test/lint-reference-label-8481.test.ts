@@ -1,0 +1,36 @@
+// C2-I-077 (carve#8481, carve#8467): a comment is reported where the brackets would form a label without it.
+import { describe, expect, it } from 'vitest'
+import { lint } from '../src/index.ts'
+
+const columns = (source: string): (number | undefined)[] =>
+  lint(source).filter((entry) => entry.code === 'comment-in-reference-label').map((entry) => entry.range?.startOffset)
+
+describe('comment-in-reference-label reads atoms and complete references first', () => {
+  it.each([
+    ['[`]`][k %% b]', 7],
+    ['[[^][ %%]', 5],
+    ['[x][ ][k %% b]', 8],
+    ['![a][ ][k %% b]', 9],
+    ['[x $`]`$][k %% b]', 11],
+    ['[x {# ] #}][k %% b]', 13],
+    ['[<http://a.b/]>][k %% b]', 18],
+    ['[][[ %%]', 4],
+    ['> q\n> [`]`][k %% b]', 13],
+    ['- [`]`][k %% b]', 9],
+    ['| [`]`][k %% b] |', 9],
+  ])('reports %j', (source, offset) => {
+    expect(columns(source)).toEqual([offset])
+  })
+
+  it.each([
+    '![a `][` %% b]',
+    '[x][][ %%]',
+    '[x][k][a %% b]',
+    '[^x][ %%]',
+    '![^a %% b]',
+    '[x][@bob %% b]',
+    '[x][a `]` %% b]',
+  ])('does not report %j', (source) => {
+    expect(columns(source)).toEqual([])
+  })
+})
