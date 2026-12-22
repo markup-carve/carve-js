@@ -19,8 +19,9 @@ import { leavesKindBare } from './write-kinds.ts'
 import { addAsked } from './write-layout-sidecar.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
 import {
-  acceptReadback, addPlanned, alignRecoveredTables, finishRecoveredRows, noteReason, planReason, plannedCrLoss, sourceSlots,
-  planWrite, readsBack, readsBackLazily, repairableNodes, type RepairTarget, restoreEscapes, retryRecordedRows, settledPlan,
+  acceptReadback, addPlanned, alignRecoveredTables, authoredGroupReadsBack, finishRecoveredRows, noteReason, planReason,
+  plannedCrLoss, sourceSlots, planWrite, readsBack, readsBackLazily, repairableNodes,
+  type RepairTarget, restoreEscapes, retryRecordedRows, settledPlan,
 } from './write-plan-readback.ts'
 import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
@@ -430,39 +431,6 @@ function restoreRecoveredReferences(w: Writer, group: readonly Node[], first: bo
   if (!w.authoredLeaves.size) return
   const trial = groupTrial(w, group, first, w.lines)
   if (!trial.rewrite() && !trial.reads()) takeOneByOne(w, references, trial)
-}
-
-/** A source-backed group can keep its full authored layout when leaf content cannot preserve lazy prefixes. */
-function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
-  if (readsBackLazily(w, group, first)) return true
-  const range = authoredGroupSource(w, group)
-  if (range === null) return false
-  const authored = range.source.replaceAll('\r\n', '\n')
-  // C2-W-016: a CR at a line end has no writer spelling, even in an authored fallback.
-  if (/\r[ \t]*(?:\n|$)/u.test(authored)) return false
-  const lines = authored.replace(/\n$/u, '').split('\n')
-  const previous = w.lines
-  w.lines = lines.map((line, at) => {
-    const written = lines.length === previous.length ? previous[at] : undefined
-    const core = written?.replace(/[ \t]+$/u, '')
-    // The writer's earlier line keeps meaningful verbatim spaces; match its content before preserving them here.
-    if (written !== undefined && /[ \t]$/u.test(written) && core !== undefined &&
-      line.replace(/[ \t]+$/u, '').endsWith(core)) return line
-    // Outside verbatim content only one space behind an odd backslash is the hard-break spelling.
-    const trimmed = line.replace(/(\\*)[ \t]+$/u, (_, slashes: string) => slashes.length % 2 === 0 ? slashes : `${slashes} `)
-    if (written === undefined) return trimmed
-    let mismatch = 0
-    while (mismatch < trimmed.length && trimmed[mismatch] === written[mismatch]) mismatch++
-    if (mismatch === 0) return trimmed
-    // Keep the writer's canonical host spacing when only one whitespace run differs on this authored line.
-    const trimmedTail = trimmed.slice(mismatch).replace(/^[ \t]+/u, '')
-    const writtenTail = written.slice(mismatch).replace(/^[ \t]+/u, '')
-    return trimmedTail === writtenTail ? written : trimmed
-  })
-  if (!readsBack(w, group, first)) return false
-  // Only the whole group verified. The failed slot choices cannot reproduce it.
-  w.authoredLeaves.clear()
-  return true
 }
 
 interface AuthoredTrials {
