@@ -1050,22 +1050,6 @@ function holdsAuthored(authored: ReadonlySet<string>, block: string): boolean {
   })
 }
 
-/** Records the blocks the fallback settled where the escaped pipe makes them equal to the form of the procedure. */
-function noteAuthoredPipe(taken: { authored: boolean, pipes: string[] } | undefined, written: string, original: string | undefined): void {
-  if (taken === undefined || original === undefined) return
-  const authored = authoredBlocks(original)
-  taken.pipes = written.split('\n\n').map((block) => block.replace(/\n+$/, ''))
-    .filter((block) => !authored.has(block) && holdsAuthored(authored, block) && !candidateReadsBack(block, parse(block)))
-}
-
-/** Whether the authored block that holds the loss is one of `blocks`. */
-function lossInBlocks(loss: Diagnostic, src: string, blocks: readonly string[]): boolean {
-  if (blocks.length === 0 || loss.range === undefined) return false
-  const at = loss.range.startOffset
-  const authored = authoredBlocks((src.slice(0, at).split('\n\n').at(-1) ?? '') + (src.slice(at).split('\n\n')[0] ?? ''))
-  return blocks.some((block) => holdsAuthored(authored, block))
-}
-
 function authoredFallback(written: string, form: string, tree: DocumentNode, original: string): boolean {
   const ours = written.split('\n\n')
   const theirs = form.split('\n\n')
@@ -1081,7 +1065,7 @@ function authoredFallback(written: string, form: string, tree: DocumentNode, ori
  */
 function checkWritten(
   tree: DocumentNode, written: string, losses: readonly Diagnostic[], path: string, undecided: string[], original?: string,
-  taken?: { authored: boolean, pipes: string[] },
+  taken?: { authored: boolean },
 ): string | null {
   if (losses.length > 0) {
     const reported = losses.map((entry) => `${entry.code} at ${show(entry.path ?? '')}`).join(', ')
@@ -1092,7 +1076,6 @@ function checkWritten(
   // not a nested link's bracket ownership or a plus line's attachment. Clause cases pin those bytes;
   // all inputs still take the readback and stability gates here.
   if (written.length <= 1024) {
-    noteAuthoredPipe(taken, written, original)
     const reference = referenceForm(written, tree)
     if ('gap' in reference) undecided.push(`${path}: ${show(written)}: ${reference.gap}`)
     else if (reference.form !== written && !hasNestedLink(tree) && !written.includes('\\+') &&
@@ -1151,12 +1134,12 @@ export function checkWriter(src: string, undecided: string[] = []): string | nul
   const losses = formatted.diagnostics.filter((entry) => entry.channel === 'render-loss')
   const recordedRefusal = isRefusal(tree, losses)
   const plainRefusal = isRefusal(tree, plain.diagnostics)
-  const taken = { authored: false, pipes: [] as string[] }
+  const taken = { authored: false }
   const recorded = recordedRefusal ? null : checkWritten(tree, formatted.source, losses, 'with the record', undecided, src, taken)
   if (recorded !== null) return recorded
   // C2-W-088, C2-W-117: without the sidecar there is no authored-block fallback, so the plain write reports the loss.
-  const unspellable = plain.diagnostics.length > 0 && plain.diagnostics.every((entry) =>
-    entry.channel === 'render-loss' && (taken.authored || lossInBlocks(entry, src, taken.pipes)))
+  const unspellable = taken.authored && plain.diagnostics.length > 0 &&
+    plain.diagnostics.every((entry) => entry.channel === 'render-loss')
   if (unspellable) return null
   const failure = plainRefusal ? null : checkWritten(tree, plain.source, plain.diagnostics, 'without the record', undecided)
   if (failure !== null) return failure

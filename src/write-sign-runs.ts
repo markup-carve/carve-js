@@ -58,6 +58,10 @@ function tailJoins(c: Check, signs: readonly string[], tail: string): boolean {
 
 /** Whether an earlier sign of the run of `es[i]` already took the backslash of case six. */
 export function settledRun(c: Check, es: readonly Node[], i: number): boolean {
+  const before = es[i - 1]
+  // The backslash of an earlier sign restores the arrow behind the joined text as well.
+  if (before?.type === 'text' && isEscaped(c, before, 0) && joinedRunEnd(c, es, i - 2) === i - 2 &&
+    SMART_RUN_TAIL.exec(before.value)?.[0] === before.value) return true
   const end = joinedRunEnd(c, es, i)
   const next = end === null ? undefined : es[end + 1]
   return next?.type === 'text' && isEscaped(c, next, 0)
