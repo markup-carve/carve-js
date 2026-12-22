@@ -1,0 +1,62 @@
+// C2-W-125, case six: signs of smart punctuation whose source the text behind them joins.
+import type { Node, NodeOfType } from './ast.ts'
+import { inlineContent } from './ast-blocks.ts'
+import type { Check } from './write-check-state.ts'
+import { EM_DASH, EN_DASH } from './write-tables.ts'
+
+/** The longest run of characters behind a sign that can change how the sign reads. */
+const SMART_RUN_TAIL = /^[<>=!+-]{1,5}/
+
+/** One hyphen run, or one other sign, and whether the reader takes the text behind it into it. */
+export interface SignRun { nodes: readonly Node[], first: number, last: number, joins: boolean }
+
+export function isDash(node: Node | undefined): node is NodeOfType['smart_punctuation'] & { source: typeof EN_DASH | typeof EM_DASH } {
+  return node?.type === 'smart_punctuation' && (node.source === EN_DASH || node.source === EM_DASH)
+}
+
+function signSource(node: Node | undefined): string {
+  return node?.type === 'smart_punctuation' ? node.source : ''
+}
+
+function textBehind(es: readonly Node[], at: number): string {
+  const node = es[at]
+  return node?.type === 'text' ? node.value : ''
+}
+
+/** The run of the sign `es[i]`. Each dash of a run asks for it, so the last one is kept. */
+function signRun(c: Check, es: readonly Node[], i: number): SignRun {
+  const known = c.signRun
+  if (known?.nodes === es && known.first <= i && i <= known.last) return known
+  let [first, last] = [i, i]
+  while (isDash(es[first]) && isDash(es[first - 1])) first--
+  while (isDash(es[last]) && isDash(es[last + 1])) last++
+  const tail = tailBehind(es, last + 1)
+  const run = { nodes: es, first, last, joins: tail !== '' && tailJoins(c, es.slice(first, last + 1).map(signSource), tail) }
+  c.signRun = run
+  return run
+}
+
+/** The characters behind a sign that can change how it reads, across the hyphen run behind the first of them. */
+function tailBehind(es: readonly Node[], from: number): string {
+  const text = textBehind(es, from)
+  let tail = SMART_RUN_TAIL.exec(text)?.[0] ?? ''
+  if (tail === '' || tail !== text) return tail
+  let at = from + 1
+  for (; isDash(es[at]); at++) tail += signSource(es[at])
+  return tail + (SMART_RUN_TAIL.exec(textBehind(es, at))?.[0] ?? '')
+}
+
+function tailJoins(c: Check, signs: readonly string[], tail: string): boolean {
+  const source = signs.join('') + tail
+  c.w.work.chars += source.length
+  const [start, behind] = inlineContent(source)
+  // C2-W-088: a sign that still reads as one, and a sign behind the plus, are reported and escaped as such.
+  return start?.type === 'text' && (start.value !== '+' || behind === undefined)
+}
+
+/** The last sign of the run of `es[i]` where the reader takes the text behind an arrow, a comparison, a dash or a plus-minus sign in. */
+export function joinedRunEnd(c: Check, es: readonly Node[], i: number): number | null {
+  if (es[i]?.type !== 'smart_punctuation') return null
+  const run = signRun(c, es, i)
+  return run.joins ? run.last : null
+}

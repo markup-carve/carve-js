@@ -1,10 +1,10 @@
 // Ordered Stage B repairs for missing writer nodes.
 import { pushAll, pushReversed } from './arrays.ts'
 import {
-  ATTRIBUTE_START, ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, CLOSE_BRACE, DASH_MARK, DASH_START, EM_DASH, EN_DASH, NAME_TAIL,
+  ATTRIBUTE_START, ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, CLOSE_BRACE, DASH_MARK, DASH_START, NAME_TAIL,
   NOT_EQUAL, ONLY_HYPHENS, OPEN_BRACE,
 } from './write-tables.ts'
-import { childNodes, forEachSlot, isBreak, type Node, type NodeOfType, type TextNode } from './ast.ts'
+import { childNodes, forEachSlot, isBreak, type Node, type TextNode } from './ast.ts'
 import { writerEqual } from './write-plan-readback.ts'
 import { plainNameEnd } from './inline-atoms.ts'
 import { writeInlines } from './write-inline.ts'
@@ -15,6 +15,7 @@ import { parseChunk } from './write-readback.ts'
 import { changeForm, escapeAt, isEscaped } from './write-compare-values.ts'
 import { isLeafBlock } from './write-block-openers.ts'
 import { plainOnLines } from './write-check-lines.ts'
+import { isDash, joinedRunEnd } from './write-sign-runs.ts'
 import { interruptsParagraph } from './write-check-forest.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { BRACED_MARKS, CLASS_KEY_REST } from './inline-tables.ts'
@@ -228,7 +229,11 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
   },
   text_lengthens_node: (c, es, i) => {
     const node = es[i]
-    return node !== undefined && (LENGTHENABLE_NODES.has(node.type) ? escapeAfter(c, es, i) : escapeNameCloser(c, node))
+    if (node === undefined) return false
+    // An earlier sign of the run may have placed the backslash; no later row applies then.
+    const end = joinedRunEnd(c, es, i)
+    if (end !== null) return escapeAfter(c, es, end) || true
+    return LENGTHENABLE_NODES.has(node.type) ? escapeAfter(c, es, i) : escapeNameCloser(c, node)
   },
   smart_quote_before_sigil: (c, es, i) => {
     const node = es[i]
@@ -256,10 +261,6 @@ function escapeNameCloser(c: Check, node: Node): boolean {
   if (!NAME_TAIL.test(tail.value) || tail.value.includes(DASH_START)) return false
   const bare = (name.type === 'tag' ? name.name : name.target) + tail.value + mark
   return plainNameEnd(bare, 0) === bare.length && escapeAt(c, tail, tail.value.length - 1)
-}
-
-function isDash(node: Node | undefined): node is NodeOfType['smart_punctuation'] & { source: typeof EN_DASH | typeof EM_DASH } {
-  return node?.type === 'smart_punctuation' && (node.source === EN_DASH || node.source === EM_DASH)
 }
 
 /** Regrouped dashes can hide later C2-W-125 case four boundaries from the comparison. */
@@ -326,6 +327,7 @@ function escapeNestedOpeningBrace(c: Check, root: Node): boolean {
   return false
 }
 
+// C2-I-115, C2-I-117. A run of four bars is text already, so a longer tail decides nothing more.
 const LENGTHENABLE_NODES: ReadonlySet<Node['type']> = new Set([
   'code', 'literal_inline', 'math', 'raw_inline', 'mention', 'tag', 'link', 'image', 'autolink', 'inline_footnote',
 ])
@@ -410,6 +412,8 @@ function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number, acr
   // A rescue round looks at the parse of this node only and also reaches a node that reads on.
   const after = textAt(es, i + 1)
   if (!c.rescueRound && after !== null && after.value[0] !== CLOSE_BRACE && readsOn(node, after)) return false
+  // The text that joins the sign keeps it from forming, not the brace.
+  if (!c.rescueRound && joinedRunEnd(c, es, i) !== null) return false
   const plain = c.rescueRound
     ? c.parsed.slice(c.parsedAt, c.parsedAt + 1).every((node) => node.type === 'text' || acrossBreaks && isBreak(node))
     : plainOnLines(c, es, i, acrossBreaks, (node) => nodeBreaks(c, node))

@@ -1033,12 +1033,37 @@ function listFrame(line: string): { quote: string, contentColumn: number } | nul
  * C2-W-088: the written form takes the authored-block fallback where neither candidate reads back and each block it
  * writes differently from the procedure is a block of the authored source; such a block is exempt from the escape test.
  */
+/** C2-W-146, ruled in carve#8355: a text pipe at the start of a line takes a backslash in authored text too. */
+function escapedPipe(line: string): string {
+  const prefix = /^[ >]*(?:(?:[-*]|[A-Za-z0-9]*[.)]|\[\^[^\]]+\]:|\[[^\]]\]|[=#]{1,6}|::?) [ >]*)*/.exec(line)?.[0] ?? ''
+  const rest = line.slice(prefix.length)
+  const closed = /\|(?:[ \t]*\{[^{}]*\})?[ \t]*$/.test(rest.replace(/\\./g, '..'))
+  return rest.startsWith('|') && !closed ? prefix + '\\' + rest : line
+}
+
+function holdsAuthored(authored: ReadonlySet<string>, block: string): boolean {
+  if (authored.has(block)) return true
+  const lines = block.split('\n')
+  return [...authored].some((form) => {
+    const forms = form.split('\n')
+    return forms.length === lines.length && lines.every((line, at) => line === forms[at] || line === escapedPipe(forms[at] ?? ''))
+  })
+}
+
+/** Records the fallback where its escaped pipe makes the authored text equal to the form of the procedure. */
+function noteAuthoredPipe(taken: { authored: boolean } | undefined, written: string, original: string | undefined): void {
+  if (taken === undefined || original === undefined) return
+  const authored = authoredBlocks(original)
+  taken.authored = written.split('\n\n').map((block) => block.replace(/\n+$/, ''))
+    .some((block) => !authored.has(block) && holdsAuthored(authored, block))
+}
+
 function authoredFallback(written: string, form: string, tree: DocumentNode, original: string): boolean {
   const ours = written.split('\n\n')
   const theirs = form.split('\n\n')
   if (ours.length !== theirs.length || candidateReadsBack(written, tree)) return false
   const authored = authoredBlocks(original)
-  return ours.every((block, at) => block === theirs[at] || authored.has(block.replace(/\n+$/, '')))
+  return ours.every((block, at) => block === theirs[at] || holdsAuthored(authored, block.replace(/\n+$/, '')))
 }
 
 /**
@@ -1059,6 +1084,7 @@ function checkWritten(
   // not a nested link's bracket ownership or a plus line's attachment. Clause cases pin those bytes;
   // all inputs still take the readback and stability gates here.
   if (written.length <= 1024) {
+    noteAuthoredPipe(taken, written, original)
     const reference = referenceForm(written, tree)
     if ('gap' in reference) undecided.push(`${path}: ${show(written)}: ${reference.gap}`)
     else if (reference.form !== written && !hasNestedLink(tree) && !written.includes('\\+') &&
