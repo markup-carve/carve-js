@@ -5,9 +5,9 @@ import { emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 import { escaped } from '../src/pair-marks.ts'
 import { type LintContext } from './types.ts'
 
-/** The nodes whose brackets pair with nothing outside them. */
-const CLOSED_NODES: readonly Node['type'][] = ['code', 'math', 'literal_inline', 'raw_inline', 'autolink', 'symbol', 'footnote_ref',
-  'link', 'image', 'span', 'inline_footnote', 'inline_extension', 'critic_comment', 'comment', 'xref']
+/** The nodes whose brackets pair with nothing outside them. An open note changes a footnote inside it, so the scan reads both. */
+const CLOSED_NODES: readonly Node['type'][] = ['code', 'math', 'literal_inline', 'raw_inline', 'autolink', 'symbol',
+  'link', 'image', 'span', 'inline_extension', 'critic_comment', 'comment', 'xref']
 /** The nodes that hold inline content of their own; a table cell starts within its line. */
 const CONTENT_NODES: readonly Node['type'][] = ['paragraph', 'heading', 'caption', 'definition_term', 'line', 'table_cell', 'cell_paragraph']
 export const LABEL_COMMENT_NODES: readonly Node['type'][] = [...CLOSED_NODES, ...CONTENT_NODES]
@@ -60,14 +60,17 @@ function isShortcut(node: Node): boolean {
   return (node.type === 'link' || node.type === 'image') && node.refForm === 'shortcut'
 }
 
-/** The source from `from` to `to` with a letter for each character of the closed nodes in it. */
+/** Stands for a character of a closed node: no bracket, space or part of a name. */
+const MASK = '\ufffc'
+
+/** The source from `from` to `to` with the closed nodes in it masked. */
 function masked(source: string, from: number, to: number, closed: readonly [number, number][]): string {
   let text = ''
   let at = from
   for (const [start, end] of closed) {
     if (end <= at || end > to) continue
     if (start > at) text += source.slice(at, start)
-    text += 'x'.repeat(end - Math.max(at, start))
+    text += MASK.repeat(end - Math.max(at, start))
     at = end
   }
   return text + source.slice(at, to)
@@ -103,10 +106,14 @@ class OpenBrackets {
     if (kind === 'pair') this.pairEnd = at
   }
 
-  push(kind: BracketKind): void {
-    if (kind === 'text') return
-    this.open.push(kind)
+  /** Opens the `[` at `at` and returns where the scan goes on: a complete footnote label is passed whole (C2-I-076). */
+  take(kind: BracketKind, source: string, at: number): number {
+    if (kind === 'text') return at
+    const close = kind === 'label' && source[at + 1] === '^' ? nextClose(source, at) : -1
+    if (close >= 0) return close
+    this.open.push(kind === 'label' ? 'pair' : kind)
     if (kind === 'note') this.notes++
+    return at
   }
 
   /** What the `[` at `at` opens where no `]` cuts a label short. */
@@ -126,7 +133,8 @@ class OpenBrackets {
 
 /** Whether the line `source` ends inside the label of a full reference or of a footnote reference. */
 function leavesLabelOpen(source: string, text: string): boolean {
-  const lastClose = lastCloseIn(source)
+  // A label ends at a `]` and fails at a line comment, also at one that reads as part of an atom here.
+  const lastEnd = Math.max(lastCloseIn(source), source.lastIndexOf(' %%'), source.lastIndexOf('\t%%'))
   const brackets = new OpenBrackets()
   const memo = emptyMemo()
   for (let at = 0; at < text.length; at++) {
@@ -137,8 +145,8 @@ function leavesLabelOpen(source: string, text: string): boolean {
     else if (mark === '[') {
       const kind = brackets.kind(text, at)
       // C2-I-076: a label is taken whole up to the next `]` of the source, before any atom in it is read.
-      if (kind === 'label' && lastClose < at) return true
-      brackets.push(kind === 'label' ? 'pair' : kind)
+      if (kind === 'label' && lastEnd < at) return true
+      at = brackets.take(kind, source, at)
     }
   }
   return false
