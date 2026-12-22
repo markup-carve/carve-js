@@ -49,6 +49,7 @@ describe('C2-W-125, case six: text that joins the run of a sign (#6695)', () => 
     ['x < !=\\<==', 'x \\< !=\\<==\n'],
     ['x < !=\\<-->', 'x \\< !=\\<-->\n'],
     ['^[!=\\===>', '^[!=\\===>\n'],
+    ['x <=\\===<=\\===', 'x <=\\===<====\n'],
     // The same characters behind other signs.
     ['x \\{a=--\\>!}\n\nx \\{a=...-->!}', 'x \\{a=--\\>!}\n\nx \\{a=...-->!}\n'],
     // The second dash of the run finds the backslash in place.
