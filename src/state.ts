@@ -117,6 +117,7 @@ export interface BlockReads {
   captionsAfterParagraph: (state: BlockState, matched: number, end: number) => boolean
   captionsAfterBlock: (state: BlockState, matched: number, end: number) => boolean
   isCommentCloserLine: (state: BlockState, lineStart: number, end: number) => boolean
+  continuesStanza: (state: BlockState, matched: number, lineStart: number, end: number) => boolean
 }
 
 /** C2-B-243 to C2-B-252: the open attachment region and a marker line still waiting for its target line. */
@@ -166,7 +167,7 @@ const refuse = (): never => {
 }
 const NO_READS: BlockReads = {
   matchContainers: refuse, matchBehindPrefix: refuse, interruptsLeaf: refuse,
-  captionsAfterParagraph: refuse, captionsAfterBlock: refuse, isCommentCloserLine: refuse,
+  captionsAfterParagraph: refuse, captionsAfterBlock: refuse, isCommentCloserLine: refuse, continuesStanza: refuse,
 }
 
 function createState(): BlockState {

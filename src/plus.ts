@@ -3,7 +3,7 @@
 import { CR, GREATER, PAREN_CLOSE, PLUS, STAR } from './chars.ts'
 import {
   BULLET_LIST, DESCRIPTION_LIST, DIV, FLAG_ALPHA, FLAG_PAREN, FLAG_ROMAN, FLAG_STAR, FLAG_UPPER, isIndentContainer,
-  isLabel, isList, isOpaqueLeaf, isTextLeaf, ITEM, ORDERED_LIST, PARAGRAPH, QUOTE, TABLE,
+  isLabel, isList, isOpaqueLeaf, isTextLeaf, ITEM, LINE_BLOCK, ORDERED_LIST, PARAGRAPH, QUOTE, TABLE,
 } from './kinds.ts'
 import { continuesLabel, keepsDescriptionList } from './block-interrupts.ts'
 import {
@@ -343,6 +343,8 @@ function memberOfTarget(state: BlockState, matched: number, end: number): boolea
   const depth = state.containers.depth
   if (isComment(src, pos, end)) return isTextLeaf(leaf.kind) || depth > target
   if (continuesTextLeaf(state, matched, end)) return true
+  // C2-B-024: an open stanza takes lazy lines as a paragraph does.
+  if (leaf.kind === LINE_BLOCK && state.plus.reads.continuesStanza(state, matched, -1, end)) return true
   if (leaf.kind === TABLE && matched === depth && (rowClosingPipe(src, pos, end) >= 0 || continuationClosingPipe(src, pos, end) >= 0)) {
     return true
   }

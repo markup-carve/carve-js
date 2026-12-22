@@ -33,6 +33,9 @@ describe('attachment region end', () => {
     ['- a\n+\n> q\n>\n', '<ul>\n  <li>a\n    <blockquote><p>q</p></blockquote>\n  </li>\n</ul>\n'],
     // A mark at the column of the description list keeps it.
     ['- +\n:: x\n:: y\n: d\n: e\n', '<ul>\n  <li>\n    <dl>\n      <dt>x</dt>\n      <dt>y</dt>\n      <dd>d</dd>\n      <dd>e</dd>\n    </dl>\n  </li>\n</ul>\n'],
+    // An open stanza takes a lazy line, in a description and in a quote (C2-B-024).
+    ['- +\n:: x\n: ::: |\n  first\nlazy\n  second\n  :::\n', '<ul>\n  <li>\n    <dl>\n      <dt>x</dt>\n      <dd>\n        <div class="line-block">\n          <p>first<br>\nlazy<br>\nsecond</p>\n        </div>\n      </dd>\n    </dl>\n  </li>\n</ul>\n'],
+    ['- a\n+\n> ::: |\n> first\nlazy\n> second\n> :::\n', '<ul>\n  <li>a\n    <blockquote>\n      <div class="line-block">\n        <p>first<br>\nlazy<br>\nsecond</p>\n      </div>\n    </blockquote>\n  </li>\n</ul>\n'],
   ])('keeps the line in the target in %j', (source, html) => {
     expect(render(source)).toBe(html.trimEnd())
   })
