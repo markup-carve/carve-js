@@ -198,8 +198,8 @@ function* textMarks(nodes: readonly Node[], opaque: ExtensionSources['opaque'],
   }
 }
 
-/** Escapes inside a collapsed label would also change its reference key. `full` adds the texts of full references. */
-export function collapsedReferenceTexts(group: readonly Node[], full = false): Set<TextNode> {
+/** Escapes inside a collapsed label would also change its reference key. */
+export function collapsedReferenceTexts(group: readonly Node[]): Set<TextNode> {
   const texts = new Set<TextNode>()
   const pending = group.map((node) => ({ node, label: false }))
   for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
@@ -209,7 +209,7 @@ export function collapsedReferenceTexts(group: readonly Node[], full = false): S
       continue
     }
     const inside = label || (node.type === 'link' || node.type === 'image') &&
-      (node.refForm === 'collapsed' || node.refForm === 'shortcut' || full && node.refForm === 'full')
+      (node.refForm === 'collapsed' || node.refForm === 'shortcut')
     forEachSlot(node, children => {
       for (const child of children) pending.push({ node: child, label: inside })
     })
@@ -595,24 +595,6 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
     requests.add(node, offset, round, boundaries.dependent(at))
   }
   return requests
-}
-
-/**
- * C2-W-146: the offsets in `source` of the text pipes that `table-shaped-paragraph` reports, for text that is written as
- * authored in the blocks `leaves`. Its other marks stay as authored, and so does the text of a reference (C2-W-075).
- */
-export function authoredPipes(source: string, tree: DocumentNode, leaves: ReadonlySet<Node>): number[] {
-  const { chars, lines } = sourceLines(source)
-  const extensions = new ExtensionSources()
-  extensions.visit(tree.children, tree.children)
-  const references = collapsedReferenceTexts(tree.children, true)
-  const written = new Set<number>()
-  for (const text of textLeaves(tree.children, extensions.opaque)) {
-    const from = text.pos === undefined || references.has(text) ? undefined : chars[text.pos.startOffset]
-    if (from === undefined || text.pos === undefined) continue
-    for (const mark of source.slice(from, chars[text.pos.endOffset]).matchAll(/\|/g)) written.add(from + mark.index)
-  }
-  return new WriterFindings(source, lines, chars, written).leadingPipes(tree, leaves)
 }
 
 function fragmentRequests(w: Writer, group: readonly Node[], written: readonly number[], opaque: ExtensionSources['opaque'],

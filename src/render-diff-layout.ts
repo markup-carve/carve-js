@@ -39,7 +39,7 @@ export function indentHtml(html: string, level: number): string {
     const block = isBlockLine(line, open.at(-1))
     trackElements(line, open)
     if (!block) return line
-    return level > 0 ? '  '.repeat(level) + line : line.slice(Math.min(-2 * level, line.length - line.trimStart().length))
+    return level > 0 ? '  '.repeat(level) + line : line.slice(Math.min(-2 * level, /^ */.exec(line)![0].length))
   }).join('\n')
 }
 
@@ -64,6 +64,21 @@ export function replaceTextElement(html: string, value: string): string {
   // Raw HTML in the heading can hold a div of its own.
   const end = match[1] === 'div' ? html.lastIndexOf(close) : html.indexOf(close, start)
   return end < 0 ? html : html.slice(0, start) + value + html.slice(end)
+}
+
+/** The level of the quote below its figure, if a caption gives it one. */
+export function quoteLevel(html: string): number {
+  const prefix = html.slice(0, Math.max(0, html.indexOf('<blockquote')))
+  return Math.floor((/(?:^|\n)( *)$/.exec(prefix)?.[1]?.length ?? 0) / 2)
+}
+
+export function replaceQuoteBody(html: string, body: string, level: number): string {
+  const start = html.indexOf('<blockquote')
+  const open = start < 0 ? -1 : html.indexOf('>', start) + 1
+  const close = html.lastIndexOf('</blockquote>')
+  if (open < 1 || close < open) return html
+  return html.slice(0, open) + (body === '' ? '\n' : `\n${indentHtml(body, level + 1)}\n${'  '.repeat(level)}`)
+    + html.slice(close)
 }
 
 /** The checkbox `render` writes first in a task item; raw HTML in an ordinary item is content (carve-js#6461). */

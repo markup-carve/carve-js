@@ -1,6 +1,6 @@
 // The block elements of spec/0.2/html.md and the dispatcher that writes each block through the writer of its type.
 import { rendererOrigin } from './resolve-extension.ts'
-import {
+import { type DocumentNode,
   type AdmonitionNode, type Block, type BlockQuoteNode, type CodeBlockNode, type DefinitionDescriptionNode, type DirectiveNode,
   type DivNode, type FigureGroupNode, type ImageNode, type IncludeNode, type Inline, type LeafExtensionNode, type LineBlockNode,
   type LineNode, type ListItemNode, type ListNode, type Marker, type Node, type NodeOfType, type ParagraphNode, type RawBlockNode,
@@ -308,6 +308,9 @@ function highlighted(r: Render, node: CodeBlockNode, defaultHtml: string): strin
 }
 
 /** C2-H-050, C2-H-053, C2-H-054, C2-H-134. */
+/** The documents whose render wrote raw HTML, which a diff keeps even where it is blank. */
+export const RAW_WRITTEN = new WeakSet<DocumentNode>()
+
 function rawBlock(r: Render, node: RawBlockNode, level: number): void {
   if (node.format !== 'html') {
     loss(r, node, 'raw-format-dropped', `Dropped block raw format "${node.format}" while rendering HTML`)
@@ -317,6 +320,7 @@ function rawBlock(r: Render, node: RawBlockNode, level: number): void {
     line(r, level, preHtml(r, node, 'html'))
     return
   }
+  RAW_WRITTEN.add(r.document)
   const value = node.value
   rawLine(r, value.endsWith('\n') ? value.slice(0, -1) : value)
 }
