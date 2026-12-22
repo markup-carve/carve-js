@@ -2,6 +2,7 @@
 // state and the switches it read are those of an earlier pass of the same repair takes that pass's result instead of
 // running its rounds again. It is charged the parses a rerun would make, and where the recorded work would pass the
 // budget it runs.
+import { pushAll } from './arrays.ts'
 import type { DocumentNode, Node, TextNode } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { type Attempt, type PassTrace, rollBackLosses, type RepairWriter, type WholeTest, type Writer } from './write-state.ts'
@@ -400,7 +401,7 @@ function runWholeTests(w: Writer, tests: WholeTest[] | null): Charge[] | null {
       const idle = !test.gives() && !exhausted(w) && sameBeside(test.state, snapshot(w), TRIAL_FIELDS) &&
         samePlaced(test.linkPlaced, w.linkPlaced)
       if (!idle) return null
-      charges.push(...w.pass.charges)
+      pushAll(charges, w.pass.charges)
     }
     return charges
   } finally {
@@ -453,9 +454,9 @@ function replay(w: Writer, known: PassRecord, start: Snapshot): void {
 function mergeTrace(outer: PassTrace, inner: PassTrace): void {
   outer.reads |= inner.reads
   const logged = outer.logged.length
-  outer.logged.push(...inner.logged)
-  outer.checks.push(...inner.checks.map((at) => at + logged))
-  outer.charges.push(...inner.charges)
+  pushAll(outer.logged, inner.logged)
+  pushAll(outer.checks, inner.checks.map((at) => at + logged))
+  pushAll(outer.charges, inner.charges)
   outer.skipped[0] += inner.skipped[0]
   outer.skipped[1] += inner.skipped[1]
   for (const node of inner.braced) outer.braced.add(node)

@@ -1,5 +1,6 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
+import { pushAll } from './arrays.ts'
 import { BRACE_OPEN, CLOSE_BRACE, OPEN_BRACE, SLASH, STAR, canOpenBare } from './write-tables.ts'
 import {
   childNodes,
@@ -214,7 +215,7 @@ export function nestedPairingMark(node: InlineParent, mark: number): boolean {
   const pending: Node[] = node.children.filter((child) => child.type !== 'text')
   for (let child = pending.pop(); child !== undefined; child = pending.pop()) {
     if (child.type === 'text' && pairingText(child.value, mark)) return true
-    pending.push(...childNodes(child))
+    pushAll(pending, childNodes(child))
   }
   return false
 }

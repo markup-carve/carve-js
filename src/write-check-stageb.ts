@@ -1,4 +1,5 @@
 // Ordered Stage B repairs for missing writer nodes.
+import { pushAll, pushReversed } from './arrays.ts'
 import {
   ATTRIBUTE_START, ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, CLOSE_BRACE, DASH_MARK, DASH_START, EM_DASH, EN_DASH, NAME_TAIL,
   NOT_EQUAL, ONLY_HYPHENS, OPEN_BRACE,
@@ -188,7 +189,7 @@ export function repairedBracketBelow(c: Check, root: Node): boolean {
   const pending = [...childNodes(root)]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (node.type === 'text' && brackets.has(node)) return true
-    pending.push(...childNodes(node))
+    pushAll(pending, childNodes(node))
   }
   return false
 }
@@ -397,7 +398,7 @@ function textsIn(roots: readonly Node[]): TextNode[] {
   const pending = [...roots].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (node.type === 'text') texts.push(node)
-    else pending.push(...[...childNodes(node)].reverse())
+    else pushReversed(pending, childNodes(node))
   }
   return texts
 }
@@ -679,7 +680,7 @@ class LineStarts {
   }
 
   private enter(): void {
-    if (this.block !== undefined && !isLeafBlock(this.block)) this.pending.push(...[...childNodes(this.block)].reverse())
+    if (this.block !== undefined && !isLeafBlock(this.block)) pushReversed(this.pending, childNodes(this.block))
   }
 
   private starting(block: Node): readonly Node[] | 'opener' | 'line' {

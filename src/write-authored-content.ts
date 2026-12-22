@@ -1,4 +1,5 @@
 // Whitespace in source-backed leaf content used by the writer's repair fallback.
+import { pushAll } from './arrays.ts'
 import { COMMENT_OPEN, QUOTE_CODE, QUOTE_PREFIX } from './write-tables.ts'
 import { childNodes, inlineTitleOf, type Inline, type LineNode, type Node, type ParagraphNode } from './ast.ts'
 import type { LayoutTrace } from './ast-inline.ts'
@@ -47,7 +48,7 @@ function bracedCommentContinuationLines(nodes: readonly Node[]): Set<number> {
     if (node.type === 'comment' && node.form === 'braced' && node.value.includes('\n') && node.pos !== undefined) {
       for (let line = node.pos.startLine + 1; line <= node.pos.endLine; line++) lines.add(line)
     }
-    pending.push(...childNodes(node))
+    pushAll(pending, childNodes(node))
   }
   return lines
 }
