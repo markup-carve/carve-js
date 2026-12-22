@@ -43,11 +43,15 @@ export function relativeNotes(section?: RenderedDocument['noteSection']): { note
   return { noteSection: indentHtml(section.html, -section.level), noteBody: indentHtml(section.body, -section.level) }
 }
 
+// Only the block elements of C2-H-016 receive a generated final annotation.
+// Inline elements retain an authored attribute of the same name.
+const ANNOTATED_BLOCK = /<(?:p|h[1-6]|pre|blockquote|ul|ol|li|dl|dt|dd|div|aside|figure|table|thead|tbody|tfoot|tr|hr|details|nav)\b[^>]*>/g
+
 export function sameNoteHtml(before: string, after: string, sourceLines: boolean): boolean {
   const view = (html: string): string => {
     const code = comparableCode(html)
     if (!sourceLines) return code
-    return code.replace(/<[A-Za-z][^>]*>/g, tag => tag.replace(/ data-source-line="[0-9]+"(?=\s*\/?>)/, ''))
+    return code.replace(ANNOTATED_BLOCK, tag => tag.replace(/ data-source-line="[0-9]+"(?=\s*\/?>)/, ''))
   }
   return before === after || view(before) === view(after)
 }

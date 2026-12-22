@@ -1,15 +1,15 @@
 // Document assembly of spec/0.2/html.md: the sections of C2-H-026, the roundtrip templates, the footnote section's
 // place and the per-block fragments; the block elements are written by html-blocks.ts.
 import { SNIPPET_BUDGETS } from './snippet-marks.ts'
-import { cloneTree, type DirectiveNode, type DocumentNode, forEachSlot, type FrontmatterNode,
-  type HeadingNode, type ListItemNode, type Node } from './ast.ts'
+import { cloneTree, type BlockExtensionNode, type DirectiveNode, type DocumentNode, forEachSlot, type FrontmatterNode,
+  type HeadingNode, type InlineExtensionNode, type ListItemNode, type Node } from './ast.ts'
 import { type Findings } from './diagnostics.ts'
 import { type DerivedBudget, startDerivedBudget } from './derived-text.ts'
 import { attributes, escapeCarrierText, loss, type Render } from './html-attributes.ts'
 import { attr, expandedBlocks, expandedNode, headingHtml, headingId, idCarriers, line } from './html-block-core.ts'
 import { contentBlocks, dispatchBlocks, writeBlock } from './html-blocks.ts'
 import { resumeContent } from './html-extension-output.ts'
-import { authoredIds, callRenderer } from './html-extensions.ts'
+import { authoredIds, callRenderer, rendererChannel } from './html-extensions.ts'
 import { inlineHtml } from './html-inline.ts'
 import { DeferredOutput, DirectiveBody, SegmentLosses } from './html-placement.ts'
 import { liveNotes, releaseLabel, writeNotes } from './html-notes.ts'
@@ -130,6 +130,11 @@ function writeTemplateRun(r: Render, document: DocumentNode, children: readonly 
   return end
 }
 
+function inactiveContent(node: InlineExtensionNode | BlockExtensionNode): readonly Node[] {
+  if (node.type === 'inline_extension' && !node.name.includes('.')) return node.children
+  return node.fallback ?? node.children
+}
+
 // A later renderer may still drop a reference or return an edited note.
 // Only those dependencies require us to postpone the section.
 function pendingNotes(r: Render, children: readonly Node[], start: number): boolean {
@@ -138,7 +143,8 @@ function pendingNotes(r: Render, children: readonly Node[], start: number): bool
   for (const node of pending) {
     if (node.type === 'footnote') continue
     if (node.type === 'block_extension' || node.type === 'inline_extension') {
-      if (containsLiveNote(node, r.resolution.noteOf, r.document.extensions)) return true
+      if (!rendererChannel(r, node)) append(pending, inactiveContent(node))
+      else if (containsLiveNote(node, r.resolution.noteOf, r.document.extensions)) return true
       continue
     }
     forEachSlot(node, parts => { for (const child of parts) pending.push(child) }, undefined, r.document.extensions)

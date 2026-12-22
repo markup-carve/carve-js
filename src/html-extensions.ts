@@ -11,7 +11,7 @@ import { MAX_TREE_DEPTH, NODE_TABLE } from './ast-validate.ts'
 import { walkPlaces } from './diagnostics.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
 import { SNIPPET_DEPTH } from './snippet-expand.ts'
-import { type ExtensionRenderHost } from './extensions/types.ts'
+import { type ExtensionRenderer, type ExtensionRenderHost } from './extensions/types.ts'
 import { attributePairs, attributes, type BlockWriter, type ContentWriter, loss, type Render } from './html-attributes.ts'
 import { admitsSvgDataSource, checkOutput, serializeOutput } from './html-extension-output.ts'
 import { captionLine, line, NO_CLASSES, tag, writeBlocks, writeBody } from './html-block-core.ts'
@@ -233,16 +233,22 @@ function discardNoteRefs(r: Render, root: BlockExtensionNode | InlineExtensionNo
   }
 }
 
+export function rendererChannel(r: Render, node: InlineExtensionNode | BlockExtensionNode): ExtensionRenderer['render'] {
+  if (node.type === 'inline_extension' && !node.name.includes('.')) return undefined
+  const renderer = r.settings.renderers[node.name]
+  if (!renderer || renderer.version !== node.version) return undefined
+  return r.settings.mode === 'static' ? renderer.buildTime : renderer.render
+}
+
 /**
  * The output of the renderer of `node` for the mode of the render, or null where none matches its name and version or
  * the renderer fails; a failure undoes what the call wrote and is reported as a loss on `claimed` or `node`.
  */
 export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtensionNode, level = 0,
   claimed?: BlockExtensionNode): ContentWriter<string | null> {
+  const channel = rendererChannel(r, node)
   const renderer = r.settings.renderers[node.name]
-  if (renderer === undefined || renderer.version !== node.version) return null
-  const channel = r.settings.mode === 'static' ? renderer.buildTime : renderer.render
-  if (channel === undefined) return null
+  if (!renderer || !channel) return null
   const before = checkpoint(r)
   const leave = enterRenderer(r, rendererOrigin(node), level, claimed !== undefined)
   try {

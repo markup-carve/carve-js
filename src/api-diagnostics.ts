@@ -1,5 +1,6 @@
 // The parse diagnostic and transformed-root bookkeeping used by the public API.
-import { type DocumentNode, type Node, sourceNode } from './ast.ts'
+import { pushReversed } from './arrays.ts'
+import { type DocumentNode, forEachSlot, type Node, sourceNode } from './ast.ts'
 import { type ParsedTree } from './ast-blocks.ts'
 import { emptyMemo, NestedValues, readAttributeBlock } from './attributes.ts'
 import { type Diagnostic, type Findings, locateFindings, placeOf, walkPlaces } from './diagnostics.ts'
@@ -231,4 +232,42 @@ export function capDiagnostics(diagnostics: Diagnostic[], settings: Settings): {
   const included = capIncludeDiagnostics(diagnostics, settings.includes?.maxDiagnostics ?? 100)
   const losses = capLosses(included.diagnostics, settings)
   return { diagnostics: losses.diagnostics, suppressedDiagnostics: included.suppressedDiagnostics + losses.suppressedDiagnostics }
+}
+
+/** C2-X-055: how often each authored id occurs in one render view. */
+export function viewIdCounts(document: DocumentNode): Map<string, number> {
+  const counts = new Map<string, number>()
+  const pending: Node[] = [document]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const id = node.attrs?.id
+    if (id !== undefined) counts.set(id, (counts.get(id) ?? 0) + 1)
+    const children: Node[] = []
+    forEachSlot(node, (nodes, step) => {
+      if (step !== 'fallback') for (const child of nodes) children.push(child)
+    }, undefined, document.extensions)
+    pushReversed(pending, children)
+  }
+  return counts
+}
+
+/** An id the transform used once more than its input did, where that makes it a duplicate. */
+export function addedDuplicate(before: ReadonlyMap<string, number>, after: ReadonlyMap<string, number>): string | undefined {
+  for (const [id, count] of after) if (count > 1 && count > (before.get(id) ?? 0)) return id
+  return undefined
+}
+
+/** Preserve the source view's diagnostics when reporting a transformed render or diff. */
+export function transformedDiagnostics(settings: Settings, sourceDiagnostics: Diagnostic[], failures: Diagnostic[],
+  shiftDiagnostics: Diagnostic[], view: Diagnostic[]): Diagnostic[] {
+  const sourceKeys = new Set(sourceDiagnostics.map((entry) => JSON.stringify([
+    entry.code, entry.channel, entry.message, entry.path,
+  ])))
+  const viewDiagnostics = view.filter((entry) => !sourceKeys.has(JSON.stringify([
+    entry.code, entry.channel, entry.message, entry.path,
+  ])))
+  const diagnostics = [...sourceDiagnostics, ...failures, ...shiftDiagnostics, ...viewDiagnostics]
+  if (settings.strictLosses) for (const entry of diagnostics) {
+    if (entry.channel === 'render-loss') entry.severity = 'error'
+  }
+  return diagnostics
 }

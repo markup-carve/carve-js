@@ -1,7 +1,6 @@
 // The public interface of the 0.2 engine: `parse` gives the tree of contract 3.0, `render` gives HTML.
 // Both are compositions of three stages: parse (source to tree), resolve (tree to resolved tree) and render.
 import { cloneExpanded, cloneTree, type DocumentNode, forEachSlot, type ListItemNode, type ReadonlyDocumentNode, sameTree } from './ast.ts'
-import { pushReversed } from './arrays.ts'
 import { buildSource, type ParseFacts, type ParsedTree } from './ast-blocks.ts'
 import { withTextTypography } from './ast-text.ts'
 import { expandTree, reportNoResolver } from './expand.ts'
@@ -32,7 +31,8 @@ import { append } from './append.ts'
 import { denseListHtml } from './fast-dense-list.ts'
 import { fastCoreHtml } from './fast-core-html.ts'
 import { firstAboveSix, HEADING_SHIFT_CODE, headingShiftMessage, shiftHeadings } from './heading-shift.ts'
-import { capDiagnostics, capIncludeDiagnostics, parseDiagnostics, transformedRootOwners } from './api-diagnostics.ts'
+import { addedDuplicate, capDiagnostics, capIncludeDiagnostics, parseDiagnostics, transformedDiagnostics,
+  transformedRootOwners, viewIdCounts } from './api-diagnostics.ts'
 
 export { type ParsedTree } from './ast-blocks.ts'
 export { capLosses } from './api-diagnostics.ts'
@@ -333,10 +333,21 @@ export function renderTree(resolved: ResolvedTree): string {
   return renderTreeOutput(resolved).html
 }
 
+// Source findings belong to the tree before a document transform cloned or
+// removed their nodes. Fragments of the resulting view share this record.
+const diffSources = new WeakMap<Findings, Diagnostic[]>()
+
 export function renderTreeOutput(resolved: ResolvedTree): RenderedDocument {
-  const rendered = renderStage(resolved)
-  if (!resolved.settings.strictLosses || rendered.losses.entries.length === 0) return rendered
-  throw new CarveRenderError(locateFindings(resolved.document, rendered.losses))
+  const { settings } = resolved
+  const source = diffSources.get(resolved.losses)
+  const rendered = renderStage(resolved, source === undefined)
+  if (!settings.strictLosses || (!source?.length && !rendered.losses.entries.length)) return rendered
+  const losses = locateFindings(resolved.document, rendered.losses)
+  if (!source) throw new CarveRenderError(losses)
+  const combined = transformedDiagnostics(settings, source, [], [], losses)
+  const retained = capDiagnostics(combined, settings).diagnostics
+  if (retained.length) throw new CarveRenderError(retained)
+  return rendered
 }
 
 /** Render top-level blocks with the complete document's resolution and neighboring blocks in scope. */
@@ -506,28 +517,6 @@ function appendFindings(to: Findings, from: Findings): void {
   for (let at = 0; at < from.entries.length; at++) addFinding(to, from.nodes[at] ?? null, from.entries[at]!)
 }
 
-/** C2-X-055: how often each authored id occurs in one render view. */
-function viewIdCounts(document: DocumentNode): Map<string, number> {
-  const counts = new Map<string, number>()
-  const pending: Node[] = [document]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    const id = node.attrs?.id
-    if (id !== undefined) counts.set(id, (counts.get(id) ?? 0) + 1)
-    const children: Node[] = []
-    forEachSlot(node, (nodes, step) => {
-      if (step !== 'fallback') for (const child of nodes) children.push(child)
-    }, undefined, document.extensions)
-    pushReversed(pending, children)
-  }
-  return counts
-}
-
-/** An id the transform used once more than its input did, where that makes it a duplicate. */
-function addedDuplicate(before: ReadonlyMap<string, number>, after: ReadonlyMap<string, number>): string | undefined {
-  for (const [id, count] of after) if (count > 1 && count > (before.get(id) ?? 0)) return id
-  return undefined
-}
-
 /** Whether a transform gave back its input as it was; a tree too deep to compare counts as changed. */
 function unchanged(next: DocumentNode, view: DocumentNode): boolean {
   try {
@@ -640,6 +629,14 @@ function registeredTransforms(settings: Settings): NamedDocumentTransform[] {
   return transforms
 }
 
+function rememberDiffSource(source: ResolvedTree, view: ResolvedTree): ResolvedTree {
+  const { settings } = source
+  if (!settings.strictLosses) return view
+  if (settings.headingShift !== 0) reportShiftAboveSix(source.document, settings.headingShift, source.losses)
+  diffSources.set(view.losses, source === view ? [] : expansionDiagnostics(source, source.losses))
+  return view
+}
+
 /** The resolved render view that a two-tree renderer compares, including registered document transforms. */
 export function resolveDiffView(document: DocumentNode, options?: RenderOptions, sourceOwners?: number[]): ResolvedTree {
   const settings = readOptions(options, 'render')
@@ -653,18 +650,16 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
     withRenderText(settings, () => applyDocumentTransforms(transformView(resolved), transforms, settings.extensions, owners)))
   if (settings.strictLosses && transformed.failures.length > 0) throw new CarveRenderError(transformed.failures)
   if (sourceOwners !== undefined && owners !== undefined) sourceOwners.push(...owners)
-  if (!transformed.changed) return resolved
+  if (!transformed.changed) return rememberDiffSource(resolved, resolved)
   const expanded = expandStage(transformed.view, inputStage(transformed.view, settings, true, transformed.validated),
     settings, true)
   const final = shiftedResolve(expanded.parsed, settings, expanded.parsed.document === transformed.view, 0)
-  appendFindings(final.losses, resolved.losses)
-  if (settings.headingShift !== 0) reportShiftAboveSix(resolved.document, settings.headingShift, final.losses)
   appendFindings(final.losses, expanded.findings)
   if (sourceOwners !== undefined && final.document.children.length !== transformed.view.children.length) {
     const expandedOwners = transformedRootOwners(transformed.view, final.document)
     sourceOwners.splice(0, sourceOwners.length, ...expandedOwners.map((index) => owners?.[index] ?? -1))
   }
-  return final
+  return rememberDiffSource(resolved, final)
 }
 
 /** C2-X-053 to C2-X-055: transforms run in registration order on a copy, leaving the authored tree intact. */
@@ -731,16 +726,7 @@ function transformedRender(
     if (direct !== undefined) return direct
   }
   const rendered = plainRender(validated ? view : resolved.document, settings, validated, 0, false, true)
-  const sourceKeys = new Set(sourceDiagnostics.map((entry) => JSON.stringify([
-    entry.code, entry.channel, entry.message, entry.path,
-  ])))
-  const viewDiagnostics = rendered.diagnostics.filter((entry) => !sourceKeys.has(JSON.stringify([
-    entry.code, entry.channel, entry.message, entry.path,
-  ])))
-  const diagnostics = [...sourceDiagnostics, ...failures, ...shiftDiagnostics, ...viewDiagnostics]
-  if (settings.strictLosses) for (const entry of diagnostics) {
-    if (entry.channel === 'render-loss') entry.severity = 'error'
-  }
+  const diagnostics = transformedDiagnostics(settings, sourceDiagnostics, failures, shiftDiagnostics, rendered.diagnostics)
   const capped = capDiagnostics(diagnostics, settings)
   const lost = diagnostics.some((entry) => entry.channel === 'render-loss' && !settings.allowLosses.has(entry.code))
   return { html: settings.strictLosses && lost ? '' : rendered.html,
