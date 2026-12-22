@@ -42,22 +42,26 @@ export function headingId(heading: HeadingNode): string | undefined {
   return heading.attrs?.id ?? heading.generatedId
 }
 
+export function headingTextKey(heading: HeadingNode): string {
+  return foldLabel(plainText(heading.children)).normalize('NFC')
+}
+
 /**
  * C2-I-084: the folded plain text of each heading that can be a target; the first heading wins. The tree alone gives
  * it, so a tree resolves the same with and without its source.
  */
-function headingIndex(walk: Walk, mode: IdMode): Map<string, HeadingNode> {
+export function headingIndex(headings: readonly HeadingNode[], mode: IdMode): Map<string, HeadingNode> {
   const index = new Map<string, HeadingNode>()
-  for (const heading of walk.headings) {
+  for (const heading of headings) {
     if (mode === 'off' ? heading.attrs?.id === undefined : mode === 'parse' && headingId(heading) === undefined) continue
-    const text = foldLabel(plainText(heading.children)).normalize('NFC')
+    const text = headingTextKey(heading)
     if (text !== '' && !index.has(text)) index.set(text, heading)
   }
   return index
 }
 
 /** What a reference resolves to: a definition, or a heading (C2-I-084). */
-type Target = LinkReferenceDefinitionNode | HeadingNode
+export type Target = LinkReferenceDefinitionNode | HeadingNode
 
 /** C2-A-109: the definition or the heading each reference resolves to. An image never resolves to a heading (C2-I-083). */
 export function findTargets(walk: Walk, mode: IdMode,
@@ -73,7 +77,7 @@ export function findTargets(walk: Walk, mode: IdMode,
     if (scope !== undefined && target !== undefined) walk.resolution.definitionOf.set(reference, target)
     // C2-I-081, C2-A-213: a heading alone never forms a shortcut reference, so a supplied one stays unresolved.
     if (target === undefined && reference.type === 'link' && reference.refForm !== 'shortcut') {
-      headings ??= headingIndex(walk, mode)
+      headings ??= headingIndex(walk.headings, mode)
       target = headingFor(headings, key)
     }
     if (target !== undefined) targets.set(reference, target)

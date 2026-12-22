@@ -1,5 +1,5 @@
 // What the snippet pass leaves beside the render view for resolution and the renderer (C2-N-092, C2-N-094, C2-H-215).
-import { type DocumentNode, type IncludeNode, type Node } from './ast.ts'
+import { type DocumentNode, type IncludeNode, cloneTree, forEachSlot, type Node, sourceNode } from './ast.ts'
 
 /** C2-H-215: what the carriers of one expanded use say. */
 export interface SnippetCarrier {
@@ -36,8 +36,26 @@ export const DEEP_VIEWS = new WeakSet<DocumentNode>()
 export const SNIPPET_BUDGETS = new WeakMap<DocumentNode, SnippetBudget>()
 
 
-function carryNode(from: Node, to: Node, includes: Map<Node, Node>): void {
-  if (from.type === 'include') includes.set(from, to)
+// A staged expansion or transform copies the same include separately in each extension slot.
+const INCLUDE_ORIGINS = new WeakMap<IncludeNode, IncludeNode>()
+
+export function includeOrigin(node: IncludeNode): IncludeNode {
+  const source = INCLUDE_ORIGINS.get(node) ?? sourceNode(node)
+  return source.type === 'include' ? source : node
+}
+
+export function copyForExpansion(document: DocumentNode): DocumentNode {
+  const copy = cloneTree(document)
+  if (document.extensions !== undefined) carryNodeMarks(document, copy)
+  return copy
+}
+
+function carryNode(from: Node, to: Node, includes: Map<IncludeNode, IncludeNode>): void {
+  if (from.type === 'include' && to.type === 'include') {
+    INCLUDE_ORIGINS.set(to, includeOrigin(from))
+    includes.set(from, to)
+    includes.set(includeOrigin(from), to)
+  }
   const carrier = SNIPPET_CARRIERS.get(from)
   if (carrier !== undefined) SNIPPET_CARRIERS.set(to, carrier)
   const mark = SNIPPET_MARKS.get(from)
@@ -50,33 +68,38 @@ function carryNode(from: Node, to: Node, includes: Map<Node, Node>): void {
  * Carries the side tables of an expanded view onto `copy`, a clone of it of the same shape, so the nodes a document
  * transform keeps still carry their snippet carriers and note marks (C2-H-215).
  */
-export function carrySnippetMarks(view: DocumentNode, copy: DocumentNode): void {
+export function carrySnippetMarks(view: DocumentNode, copy: DocumentNode,
+  copyList?: (from: readonly Node[], to: readonly Node[]) => void): void {
   const budget = SNIPPET_BUDGETS.get(view)
-  if (budget === undefined && !MARKED_VIEWS.has(view)) return
+  if (budget === undefined && !MARKED_VIEWS.has(view) && !copyList) return
   if (budget !== undefined) SNIPPET_BUDGETS.set(copy, budget)
   if (MARKED_VIEWS.has(view)) MARKED_VIEWS.add(copy)
   // The origin of a copy is an include of the view; in the clone it is that include's clone.
-  remapOrigins(copy, carryNodeMarks(view, copy))
+  remapOrigins(copy, carryNodeMarks(view, copy, copyList))
 }
 
 /** A caption fallback stays in the same document, so its include scopes need no remapping. */
-export function carryNodeMarks(view: DocumentNode | Node[], copy: DocumentNode | Node[]): Map<Node, Node> {
-  const pending: [unknown, unknown][] = [[view, copy]]
-  const includes = new Map<Node, Node>()
+export function carryNodeMarks(view: DocumentNode | Node[], copy: DocumentNode | Node[],
+  copyList?: (from: readonly Node[], to: readonly Node[]) => void): Map<IncludeNode, IncludeNode> {
+  const pending: [readonly Node[], readonly Node[]][] = [[Array.isArray(view) ? view : [view], Array.isArray(copy) ? copy : [copy]]]
+  const includes = new Map<IncludeNode, IncludeNode>()
   for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
     const [from, to] = pair
-    if (typeof from !== 'object' || from === null || typeof to !== 'object' || to === null) continue
-    if (Array.isArray(from)) {
-      for (let at = 0; at < from.length; at++) pending.push([from[at], (to as unknown[])[at]])
-      continue
-    }
-    carryNode(from as Node, to as Node, includes)
-    for (const key of Object.keys(from)) pending.push([(from as Record<string, unknown>)[key], (to as Record<string, unknown>)[key]])
+    copyList?.(from, to)
+    from.forEach((node, at) => {
+      const target = to[at]
+      if (target === undefined || node === target) return
+      carryNode(node, target, includes)
+      const slots: (readonly Node[])[] = []
+      forEachSlot(target, nodes => slots.push(nodes))
+      let index = 0
+      forEachSlot(node, nodes => pending.push([nodes, slots[index++] ?? []]))
+    })
   }
   return includes
 }
 
-function remapOrigins(copy: DocumentNode, includes: ReadonlyMap<Node, Node>): void {
+function remapOrigins(copy: DocumentNode, includes: ReadonlyMap<IncludeNode, IncludeNode>): void {
   if (includes.size === 0) return
   const pending: unknown[] = [copy]
   for (let value = pending.pop(); value !== undefined; value = pending.pop()) {
@@ -86,7 +109,7 @@ function remapOrigins(copy: DocumentNode, includes: ReadonlyMap<Node, Node>): vo
       continue
     }
     const origin = COPY_SCOPE.get(value as Node)
-    if (origin !== undefined && origin !== null) COPY_SCOPE.set(value as Node, (includes.get(origin) ?? origin) as IncludeNode)
+    if (origin !== undefined && origin !== null) COPY_SCOPE.set(value as Node, includes.get(origin) ?? origin)
     for (const item of Object.values(value)) pending.push(item)
   }
 }

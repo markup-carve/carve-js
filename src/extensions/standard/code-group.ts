@@ -1,3 +1,4 @@
+import { groupId } from '../group-id.ts'
 import type { Attrs, Block, BlockExtensionNode, CodeBlockNode, InlineExtensionNode, Node } from '../../ast.ts'
 import { element, type OutputAttribute, type OutputNode, raw, text } from '../output.ts'
 import type { ExtensionClaim, ExtensionRenderer, ExtensionRenderHost } from '../types.ts'
@@ -114,7 +115,7 @@ class CodeGroupRendering {
 
   private renderCss(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode {
     const panels = panelsOf(node, host)
-    const group = host.nextId(this.idPrefix)
+    const group = groupId(host, this.idPrefix)
     const controls: OutputNode[] = []
     const bodies: OutputNode[] = []
     for (const [at, panel] of panels.entries()) {
@@ -130,7 +131,7 @@ class CodeGroupRendering {
 
   private renderAria(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode {
     const panels = panelsOf(node, host)
-    const group = host.nextId(this.idPrefix)
+    const group = groupId(host, this.idPrefix)
     const controls: OutputNode[] = []
     const bodies: OutputNode[] = []
     for (const [at, panel] of panels.entries()) {

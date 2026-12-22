@@ -1,4 +1,5 @@
 // The block nodes of the public tree (spec/0.2/ast.md), from the block tree and its inline content.
+import { lineBlockComment } from './ast-line-comment.ts'
 import { virtualLines } from './plus-lines.ts'
 import {
   AST_VERSION, type Block, type BlockQuoteNode, type CaptionNode, type CodeBlockNode, type CommentNode, type DefinitionListNode,
@@ -17,7 +18,7 @@ import {
 } from './ast-inline.ts'
 import { includeNode, linkDefinitionFields, linkDefinitionTail, openerTitle } from './ast-lines.ts'
 import { delimitedTableNode, tableNode } from './ast-table.ts'
-import { BRACE_OPEN, LF, PERCENT, SPACE } from './chars.ts'
+import { BRACE_OPEN, LF, SPACE } from './chars.ts'
 import { scanBlocks } from './blocks.ts'
 import { emptyBlockEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { readSnippetMarker, snippetUseName, snippetValueStart } from './snippets.ts'
@@ -29,7 +30,7 @@ import {
   HEADING, INCLUDE, LEAF_EXTENSION, SNIPPET_DEFINITION, SNIPPET_USE, isOpaqueLeaf,
   LINE_BLOCK, LINK_DEFINITION, ORDERED_LIST, PARAGRAPH, QUOTE, TABLE, TERM, THEMATIC_BREAK,
 } from './kinds.ts'
-import { attributeBlocksEnd, fenceRunLength, isBareRun, leafExtensionParts, skipSpaces, trimEnd } from './lines.ts'
+import { attributeBlocksEnd, leafExtensionParts, trimEnd } from './lines.ts'
 import { lineFeedAt } from './source.ts'
 import { definitionLabel, type OpenerInfo, readOpenerInfo } from './opener.ts'
 import { addParseFindings, ATTRIBUTE_FALLBACK, TITLE_SYNTAX, UNCLOSED } from './parse-findings.ts'
@@ -202,36 +203,6 @@ function lazyLineComment(ctx: TreeContext, line: LineNode, start: number, end: n
   const value = commentValue(ctx.src.slice(start + 2, end), false)
   line.children.push(place(ctx, { type: 'comment', form: 'line', value } satisfies CommentNode, start, end))
   if (line.pos !== undefined) line.pos.endOffset = end
-}
-
-/**
- * C2-B-123, C2-B-108: a comment block in the body of a line block, which adds no line and ends no stanza: the node
- * and the index of its last span, or null where the span at `at` opens none. Unclosed, it runs to the body's end.
- */
-function lineBlockComment(ctx: TreeContext, spans: readonly number[], at: number): [CommentNode, number] | null {
-  const src = ctx.src
-  const start = skipSpaces(src, spans[at]!, spans[at + 1]!)
-  const length = fenceRunLength(src, start, spans[at + 1]!, PERCENT)
-  if (length === 0) return null
-  const lines: string[] = []
-  const tail = skipSpaces(src, start + length, spans[at + 1]!)
-  if (tail < spans[at + 1]!) lines.push(src.slice(tail, spans[at + 1]))
-  let last = at + 2
-  while (last < spans.length && !isBareRun(src, skipSpaces(src, spans[last]!, spans[last + 1]!), spans[last + 1]!, PERCENT, length)) {
-    lines.push(src.slice(spans[last], spans[last + 1]))
-    last += 2
-  }
-  const end = Math.min(last, spans.length - 2)
-  const out = place(ctx, { type: 'comment', form: 'block', value: lines.join('\n') } satisfies CommentNode, start, spans[end + 1]!)
-  // C2-B-111: a comment block that the body ends before its closer is unclosed, as one outside a line block.
-  if (last >= spans.length) {
-    const block: BlockNode = {
-      kind: COMMENT_BLOCK, start, end: spans[end + 1]!, aux: 0, flags: 0, exitFlags: FLAG_UNCLOSED, facts: 0, rowFacts: 0,
-      children: null, spans: null, attributes: null,
-    }
-    ctx.notes.push({ what: UNCLOSED, node: out, block, from: 0 })
-  }
-  return [out, end]
 }
 
 /** C2-B-122: what follows the sigil of a sigil div is further words and reported. */
@@ -522,7 +493,7 @@ function numberMarkOffset(src: string, start: number, value: string, found: { at
     if (escaped) at++
     if (escaped || value[index] !== '#') continue
     // A character that starts no tag name follows it, or nothing does.
-    if (index + 1 === value.length || !isAsciiNameCharacter(value.charCodeAt(index + 1))) {
+    if (!isAsciiNameCharacter(src.charCodeAt(at + 1))) {
       found.at = index
       return at
     }

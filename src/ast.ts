@@ -426,25 +426,42 @@ interface ExpandedRecord { [key: string]: ExpandedField }
 
 /** The view has only ordinary tree data. Every occurrence has its own copy, including repeated transform output. */
 export function cloneExpanded(root: DocumentNode): DocumentNode
-export function cloneExpanded(root: Node[]): Node[]
-export function cloneExpanded(root: DocumentNode | Node[]): DocumentNode | Node[] {
+export function cloneExpanded<T extends Node>(root: T[], paths?: ReadonlySet<Node>): T[]
+export function cloneExpanded(root: DocumentNode | Node[], paths?: ReadonlySet<Node>): DocumentNode | Node[] {
   const result = Array.isArray(root) ? root.slice() : { ...root }
   const pending: (DocumentNode | Node[] | ExpandedRecord | ExpandedField[])[] = [result]
   for (let copy = pending.pop(); copy !== undefined; copy = pending.pop()) {
     for (const key of Object.keys(copy)) {
       const field = Array.isArray(copy) ? copy[Number(key)] : ownField(copy, key)
-      if (typeof field !== 'object' || field === null) continue
+      if (typeof field !== 'object' || field === null || outsidePaths(field, paths)) continue
       if (!isExpandedContainer(field)) {
         Object.defineProperty(copy, key, { value: structuredClone(field) })
         continue
       }
       const child = copyContainer(field)
+      keepSourceNode(field, child, paths)
       // An opaque payload can have an own __proto__ key.
       Object.defineProperty(copy, key, { value: child, writable: true, enumerable: true, configurable: true })
       pending.push(child)
     }
   }
   return result
+}
+
+// A selective copy of a shared fallback belongs to the same parse and retains its source facts.
+const SOURCE_NODES = new WeakMap<Node, Node>()
+
+export function sourceNode(node: Node): Node {
+  return SOURCE_NODES.get(node) ?? node
+}
+
+function keepSourceNode(field: ExpandedRecord | ExpandedField[], child: ExpandedRecord | ExpandedField[],
+  paths?: ReadonlySet<Node>): void {
+  if (paths !== undefined && isNode(field) && isNode(child)) SOURCE_NODES.set(child, sourceNode(field))
+}
+
+function outsidePaths(field: object, paths: ReadonlySet<Node> | undefined): boolean {
+  return paths !== undefined && isNode(field) && !paths.has(field)
 }
 
 function copyContainer(field: ExpandedRecord | ExpandedField[]): ExpandedRecord | ExpandedField[] {

@@ -293,7 +293,9 @@ function lineCommentEnd(src: string, node: InlineFrame): number {
 /** True for a node that resolution reads: it carries an id, or it is a reference, a note or a cross-reference. */
 function isResolvable(node: InlineFrame): boolean {
   if (node.attributes !== null && node.attributes.id !== null) return true
-  return node.kind === XREF || node.kind === FOOTNOTE_REF || node.kind === INLINE_FOOTNOTE || (node.flags & FLAG_REFERENCE) !== 0
+  // An inline claim can introduce a reference even when its source contains none.
+  return node.kind === INLINE_EXTENSION || node.kind === XREF || node.kind === FOOTNOTE_REF ||
+    node.kind === INLINE_FOOTNOTE || (node.flags & FLAG_REFERENCE) !== 0
 }
 
 /** Adds the public node of the closed frame `node` to `list`. */

@@ -1,4 +1,5 @@
 // C2-H-062, C2-H-063: a captioned block written as a figure, and the attributes that stay on the block inside it.
+import { rendererOrigin } from './resolve-extension.ts'
 import { type Attrs, type BlockQuoteNode, type CaptionNode, type CodeBlockNode, type Node, type ParagraphNode } from './ast.ts'
 import { type BlockWriter, type Render } from './html-attributes.ts'
 import { captionLine, line, tag, writeBlocks } from './html-block-core.ts'
@@ -29,7 +30,7 @@ export function* captioned(r: Render, node: CaptionedBlock, level: number, base:
   delete inner.dir
   if (kept !== undefined) inner.attrs = kept
   const pos = node.pos
-  const markup = r.resolution.markupLines.get(node)
+  const markup = r.resolution.markupLines.get(rendererOrigin(node))
   if (pos !== undefined && markup !== undefined) inner.pos = { ...pos, startLine: markup }
   yield* writeBlocks(r, [inner], level + 1)
   yield* captionLine(r, node.caption, 'figcaption', level + 1)

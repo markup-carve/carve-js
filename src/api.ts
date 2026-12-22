@@ -1,20 +1,17 @@
 // The public interface of the 0.2 engine: `parse` gives the tree of contract 3.0, `render` gives HTML.
 // Both are compositions of three stages: parse (source to tree), resolve (tree to resolved tree) and render.
 import { cloneExpanded, cloneTree, type DocumentNode, forEachSlot, type ListItemNode, type ReadonlyDocumentNode, sameTree } from './ast.ts'
-import { pushReversed } from './arrays.ts'
 import { buildSource, type ParseFacts, type ParsedTree } from './ast-blocks.ts'
 import { withTextTypography } from './ast-text.ts'
 import { expandTree, reportNoResolver } from './expand.ts'
 import type { LayoutTrace } from './ast-inline.ts'
 import { validateTree } from './ast-validate.ts'
-import { renderDocument } from './html.ts'
+import { renderDocument, type RenderedDocument } from './html.ts'
 import { spellClaimedNode } from './write.ts'
 import { buildLayout, createLayoutTrace, type SourceLayout } from './layout.ts'
 import { addFinding, type Diagnostic, type Findings, locateFindings } from './diagnostics.ts'
-import {
-  expandSnippets, markDefinitions, holdsSnippetNode, holdsSnippetUse, refuseTransformSnippets,
-} from './snippet-expand.ts'
-import { carrySnippetBudget, carrySnippetMarks, DEEP_VIEWS } from './snippet-marks.ts'
+import { expandSnippets, markDefinitions, holdsSnippetNode, holdsSnippetUse, refuseTransformSnippets } from './snippet-expand.ts'
+import { carrySnippetBudget, copyForExpansion, DEEP_VIEWS } from './snippet-marks.ts'
 import { CarveError } from './error.ts'
 import { type DocumentTransform, type NamedDocumentTransform } from './extensions/types.ts'
 export type { DocumentTransform, NamedDocumentTransform } from './extensions/types.ts'
@@ -26,6 +23,7 @@ import { escapeText } from './html-attributes.ts'
 import { admitsType, applyProfile, liveResolution } from './profile.ts'
 import { checkLength, NO_PROFILE, plainParagraph, profileRule } from './render-input.ts'
 export { CarveInputError, checkLength } from './render-input.ts'
+import { carryTransformMarks, transformView, withFallbacks } from './resolve-extension.ts'
 import { type Resolution, resolve, xrefDisplayText } from './resolve.ts'
 import { applyExtensions, declareExtensions, holdsClaimable } from './extensions/claims.ts'
 import { base64, mapPositions, type SourceText, sourceText } from './byte-source.ts'
@@ -33,7 +31,8 @@ import { append } from './append.ts'
 import { denseListHtml } from './fast-dense-list.ts'
 import { fastCoreHtml } from './fast-core-html.ts'
 import { firstAboveSix, HEADING_SHIFT_CODE, headingShiftMessage, shiftHeadings } from './heading-shift.ts'
-import { capDiagnostics, capIncludeDiagnostics, parseDiagnostics, transformedRootOwners } from './api-diagnostics.ts'
+import { addedDuplicate, capDiagnostics, capIncludeDiagnostics, parseDiagnostics, transformedDiagnostics,
+  transformedRootOwners, viewIdCounts } from './api-diagnostics.ts'
 
 export { type ParsedTree } from './ast-blocks.ts'
 export { capLosses } from './api-diagnostics.ts'
@@ -129,7 +128,7 @@ function withExtensionSnippets(parsed: ParsedTree, transformed: boolean): Parsed
  * Without one every include is reported, and a source without includes is returned as it was parsed.
  */
 function parseSource(src: string, settings: Settings, positions: boolean, trace: LayoutTrace | null = null,
-  byteLength: number | null = null, built: { positions: boolean } = { positions: false }): ParsedTree {
+  byteLength: number | null = null, built: { positions: boolean } = { positions: false }, leading = true): ParsedTree {
   const names = settings.extensions.length > 0
   const parse = (text: string, outer: ParseFacts['scope'] | null, forced = false, frontmatterOpens = true,
     bytes: number | null = null): ParsedTree => {
@@ -143,7 +142,7 @@ function parseSource(src: string, settings: Settings, positions: boolean, trace:
       holdsClaimable(tree.document, settings.extensions, tree.facts?.sourceNames ?? null)) tree = build(true)
     return withExtensionSnippets(applyExtensions({ ...tree, source: text }, settings.extensions, spellClaimedNode), names)
   }
-  const parsed = parse(src, null, false, true, byteLength)
+  const parsed = parse(src, null, false, leading, byteLength)
   const facts = parsed.facts
   const includes = settings.includes
   // C2-N-006: expansion runs where a resolver is given, also over a document that holds no include.
@@ -161,10 +160,11 @@ function parseSource(src: string, settings: Settings, positions: boolean, trace:
 }
 
 /** C2-B-218: the parse of a string or of bytes; the positions of bytes count the source bytes. */
-function parseInput(source: SourceText, settings: Settings, positions: boolean, trace: LayoutTrace | null = null): ParsedTree {
+function parseInput(source: SourceText, settings: Settings, positions: boolean, trace: LayoutTrace | null = null,
+  leading = true): ParsedTree {
   const bytes = source.bytes
   const built = { positions: false }
-  const parsed = parseSource(source.text, settings, positions, trace, bytes?.length ?? null, built)
+  const parsed = parseSource(source.text, settings, positions, trace, bytes?.length ?? null, built, leading)
   if (bytes !== null) {
     mapPositions(source, parsed.document)
     parsed.document.srcByteLength = bytes.length
@@ -201,10 +201,11 @@ function withRenderText<T>(settings: Settings, run: () => T): T {
 }
 
 /** The resolve stage: the tree is resolved in place. C2-H-121: the profile waits for the render. */
-function resolveStage(parsed: ParsedTree, settings: Settings): ResolvedTree {
+function resolveStage(parsed: ParsedTree, settings: Settings, lint = false): ResolvedTree {
   const rule = profileRule(settings)
   const losses: Findings = { entries: [], nodes: [] }
-  const admitted = { block: admitsType(rule, 'block_extension', true), inline: admitsType(rule, 'inline_extension', false) }
+  const admitted = { block: admitsType(rule, 'block_extension', true), inline: admitsType(rule, 'inline_extension', false),
+    sourceReferences: lint }
   const selectedRenderers = Object.fromEntries(Object.entries(settings.renderers).filter(([, renderer]) =>
     settings.mode === 'static' ? renderer.buildTime !== undefined : renderer.render !== undefined))
   const resolution = withRenderText(settings, () =>
@@ -220,7 +221,7 @@ function resolveStage(parsed: ParsedTree, settings: Settings): ResolvedTree {
  * back, so the resolved tree is the same afterwards and the stage can run more than once.
  */
 function renderStage(resolved: ResolvedTree, reportShift = true, fragments?: string[], sourceOwners?: readonly number[]):
-  { html: string, losses: Findings } {
+  RenderedDocument {
   const rendered = renderProfiled(resolved, reportShift, fragments, sourceOwners)
   const allowed = resolved.settings.allowLosses
   if (allowed.size === 0) return rendered
@@ -231,19 +232,22 @@ function renderStage(resolved: ResolvedTree, reportShift = true, fragments?: str
     losses.entries.push(entry)
     losses.nodes.push(rendered.losses.nodes[index]!)
   })
-  return { html: rendered.html, losses }
+  return { ...rendered, losses }
 }
 
 function renderProfiled(resolved: ResolvedTree, reportShift: boolean, fragments?: string[], sourceOwners?: readonly number[]):
-  { html: string, losses: Findings } {
-  return withRenderText(resolved.settings, () => renderProfiledText(resolved, reportShift, fragments, sourceOwners))
+  RenderedDocument {
+  return withFallbacks(resolved.resolution, () =>
+    withRenderText(resolved.settings, () => renderProfiledText(resolved, reportShift, fragments, sourceOwners)))
 }
 
 function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragments?: string[], sourceOwners?: readonly number[]):
-  { html: string, losses: Findings } {
+  RenderedDocument {
   const { document, settings } = resolved
   const losses: Findings = { entries: [...resolved.losses.entries], nodes: [...resolved.losses.nodes] }
-  if (reportShift && settings.headingShift !== 0) reportShiftAboveSix(document, settings.headingShift, losses)
+  if (reportShift && settings.headingShift !== 0 && !losses.entries.some(e => e.code === HEADING_SHIFT_CODE)) {
+    reportShiftAboveSix(document, settings.headingShift, losses)
+  }
   const rule = profileRule(settings)
   if (rule === NO_PROFILE) return renderDocument(document, settings, resolved.resolution, losses, resolved.bidi,
     resolved.source, undefined, fragments, sourceOwners)
@@ -324,14 +328,25 @@ function shiftedResolve(parsed: ParsedTree, settings: Settings, supplied: boolea
   return resolved
 }
 
-/**
- * The render stage: the HTML fragment of a resolved tree, with the options it was resolved for.
- * Under `strictLosses` a render loss throws.
- */
+/** Render the resolved view with its settings. Under `strictLosses` a render loss throws. */
 export function renderTree(resolved: ResolvedTree): string {
-  const rendered = renderStage(resolved)
-  if (!resolved.settings.strictLosses || rendered.losses.entries.length === 0) return rendered.html
-  throw new CarveRenderError(locateFindings(resolved.document, rendered.losses))
+  return renderTreeOutput(resolved).html
+}
+
+// Source findings belong to the tree before a document transform cloned or
+// removed their nodes. Fragments of the resulting view share this record.
+const diffSources = new WeakMap<Findings, Diagnostic[]>()
+
+export function renderTreeOutput(resolved: ResolvedTree): RenderedDocument {
+  const { settings } = resolved
+  const source = diffSources.get(resolved.losses)
+  const rendered = renderStage(resolved, source === undefined)
+  if (!settings.strictLosses || (!source?.length && !rendered.losses.entries.length)) return rendered
+  const losses = locateFindings(resolved.document, rendered.losses)
+  if (!source) throw new CarveRenderError(losses)
+  const combined = transformedDiagnostics(settings, source, [], [], losses)
+  const retained = capDiagnostics(combined, settings).diagnostics
+  throw new CarveRenderError(retained)
 }
 
 /** Render top-level blocks with the complete document's resolution and neighboring blocks in scope. */
@@ -365,7 +380,7 @@ export function parse(src: string | Uint8Array, options?: ParseOptions): Documen
  * positions, so they are built and then dropped from the tree under `positions: false`.
  */
 export function parseWithLayout(src: string | Uint8Array, options?: ParseOptions): LayoutResult {
-  const { tree, diagnostics, suppressedDiagnostics, layout } = parseWithLayoutCore(src, options, false)
+  const { tree, diagnostics, suppressedDiagnostics, layout } = parseWithLayoutCore(src, options)
   if (options?.positions === false) dropPositions(tree)
   return { tree, diagnostics, suppressedDiagnostics, layout }
 }
@@ -381,32 +396,30 @@ function dropPositions(document: DocumentNode): void {
 
 /** The lint caller owns this tree and never exposes or mutates its inert table children. */
 export function parseWithLayoutForLint(src: string | Uint8Array, options?: ParseOptions, suppressNoResolver = false,
-  compactTables = true):
+  compactTables = true, leading = true):
   LayoutResult & { resolved: ResolvedTree, includes: boolean } {
-  return parseWithLayoutCore(src, options, compactTables, suppressNoResolver)
+  return parseWithLayoutCore(src, options, { compactTables, suppressNoResolver, leading })
 }
 
 /** The HTML of a tree that `parseWithLayoutForLint` resolved, for the lint facts that read the rendered ids (C2-W-150). */
 export function renderForLint(resolved: ResolvedTree): string {
   return renderStage(resolved, false).html
 }
-
-function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | undefined, compactTables: boolean,
-  suppressNoResolver = false):
+function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | undefined,
+  lint?: { compactTables: boolean, suppressNoResolver: boolean, leading: boolean }):
   LayoutResult & { resolved: ResolvedTree, includes: boolean } {
   const settings = readOptions(options, 'parse')
   const trace = createLayoutTrace()
-  if (compactTables) trace.compactTables = true
+  if (lint?.compactTables) trace.compactTables = true
   const source = sourceText(src)
-  const parsed = parseInput(source, settings, true, trace)
-  const resolved = resolveStage(parsed, settings)
+  const parsed = parseInput(source, settings, true, trace, lint?.leading)
+  const resolved = resolveStage(parsed, settings, lint !== undefined)
   const found = parseDiagnostics(resolved, parsed)
-  const diagnostics = suppressNoResolver ? found.filter((entry) => entry.code !== 'include-no-resolver') : found
+  const diagnostics = lint?.suppressNoResolver ? found.filter((entry) => entry.code !== 'include-no-resolver') : found
   return { tree: resolved.document,
     ...capIncludeDiagnostics(diagnostics, settings.includes?.maxDiagnostics ?? 100),
     layout: sourceLayout(source, resolved.document, trace), resolved, includes: (parsed.facts?.includes.length ?? 0) > 0 }
 }
-
 /** C2-L-056: the layout of bytes that are not well-formed UTF-8 keeps them in base64, and its ranges count them. */
 function sourceLayout(source: SourceText, document: DocumentNode, trace: LayoutTrace): SourceLayout {
   // The ranges are those of the positions, which count the source bytes already.
@@ -414,7 +427,6 @@ function sourceLayout(source: SourceText, document: DocumentNode, trace: LayoutT
   const bytes = source.bytes
   return bytes === null ? layout : { ...layout, encoding: 'base64', source: base64(bytes) }
 }
-
 /**
  * The HTML of Carve source or of a tree (spec/0.2/html.md), with the diagnostics of the run, each
  * with its position (C2-A-173). Under `strictLosses` a render that lost something returns no output.
@@ -422,7 +434,6 @@ function sourceLayout(source: SourceText, document: DocumentNode, trace: LayoutT
 export function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderResult {
   return renderWithSettings(input, readOptions(options, 'render'))
 }
-
 /** Internal entry for callers that already validated their render settings. */
 export function renderWithSettings(input: string | Uint8Array | ReadonlyDocumentNode, settings: Settings): RenderResult {
   const registered = registeredTransforms(settings)
@@ -467,7 +478,7 @@ function expandStage(input: string | Uint8Array | DocumentNode, parsed: ParsedTr
     return { parsed, findings }
   }
   if (!hasExpandableUse(parsed)) return { parsed, findings }
-  const own = isCallerTree(input) ? { ...parsed, document: cloneTree(parsed.document) } : parsed
+  const own = isCallerTree(input) ? { ...parsed, document: copyForExpansion(parsed.document) } : parsed
   const touched = expandSnippets(own.document, findings, expansionSettings(settings, parsed.source, origins),
     parsed.document)
   const leaves = own.facts?.resolvableLeaves as Set<Node> | undefined
@@ -505,29 +516,6 @@ function appendFindings(to: Findings, from: Findings): void {
   for (let at = 0; at < from.entries.length; at++) addFinding(to, from.nodes[at] ?? null, from.entries[at]!)
 }
 
-
-/** C2-X-055: how often each authored id occurs in one render view. */
-function viewIdCounts(document: DocumentNode): Map<string, number> {
-  const counts = new Map<string, number>()
-  const pending: Node[] = [document]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    const id = node.attrs?.id
-    if (id !== undefined) counts.set(id, (counts.get(id) ?? 0) + 1)
-    const children: Node[] = []
-    forEachSlot(node, (nodes, step) => {
-      if (step !== 'fallback') for (const child of nodes) children.push(child)
-    }, undefined, document.extensions)
-    pushReversed(pending, children)
-  }
-  return counts
-}
-
-/** An id the transform used once more than its input did, where that makes it a duplicate. */
-function addedDuplicate(before: ReadonlyMap<string, number>, after: ReadonlyMap<string, number>): string | undefined {
-  for (const [id, count] of after) if (count > 1 && count > (before.get(id) ?? 0)) return id
-  return undefined
-}
-
 /** Whether a transform gave back its input as it was; a tree too deep to compare counts as changed. */
 function unchanged(next: DocumentNode, view: DocumentNode): boolean {
   try {
@@ -550,7 +538,7 @@ function runTransform(entry: DocumentTransform, view: DocumentNode, rootOwners?:
   if (rootRefs !== undefined) for (const [index, node] of input.children.entries()) {
     rememberRootNodes(node, rootOwners?.[index] ?? index, rootRefs, view.extensions)
   }
-  carrySnippetMarks(view, input)
+  carryTransformMarks(view, input)
   const next = entry.transform(input)
   if (next !== input) carrySnippetBudget(input, next)
   return { next, ...(rootRefs === undefined ? {} : { nextOwners: transformedOwners(view, next, rootOwners!, rootRefs) }) }
@@ -640,6 +628,14 @@ function registeredTransforms(settings: Settings): NamedDocumentTransform[] {
   return transforms
 }
 
+function rememberDiffSource(source: ResolvedTree, view: ResolvedTree): ResolvedTree {
+  const { settings } = source
+  if (!settings.strictLosses) return view
+  if (settings.headingShift !== 0) reportShiftAboveSix(source.document, settings.headingShift, source.losses)
+  diffSources.set(view.losses, source === view ? [] : expansionDiagnostics(source, source.losses))
+  return view
+}
+
 /** The resolved render view that a two-tree renderer compares, including registered document transforms. */
 export function resolveDiffView(document: DocumentNode, options?: RenderOptions, sourceOwners?: number[]): ResolvedTree {
   const settings = readOptions(options, 'render')
@@ -649,18 +645,20 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
   const owners = sourceOwners === undefined ? undefined : resolved.document.children.length === document.children.length
     ? document.children.map((_, index) => index) : transformedRootOwners(document, resolved.document)
   markTransformBaseline(document, resolved.document)
-  const transformed = withRenderText(settings, () => applyDocumentTransforms(resolved.document, transforms, settings.extensions, owners))
+  const transformed = withFallbacks(resolved.resolution, () =>
+    withRenderText(settings, () => applyDocumentTransforms(transformView(resolved), transforms, settings.extensions, owners)))
   if (settings.strictLosses && transformed.failures.length > 0) throw new CarveRenderError(transformed.failures)
   if (sourceOwners !== undefined && owners !== undefined) sourceOwners.push(...owners)
-  if (!transformed.changed) return resolved
+  if (!transformed.changed) return rememberDiffSource(resolved, resolved)
   const expanded = expandStage(transformed.view, inputStage(transformed.view, settings, true, transformed.validated),
     settings, true)
   const final = shiftedResolve(expanded.parsed, settings, expanded.parsed.document === transformed.view, 0)
+  appendFindings(final.losses, expanded.findings)
   if (sourceOwners !== undefined && final.document.children.length !== transformed.view.children.length) {
     const expandedOwners = transformedRootOwners(transformed.view, final.document)
     sourceOwners.splice(0, sourceOwners.length, ...expandedOwners.map((index) => owners?.[index] ?? -1))
   }
-  return final
+  return rememberDiffSource(resolved, final)
 }
 
 /** C2-X-053 to C2-X-055: transforms run in registration order on a copy, leaving the authored tree intact. */
@@ -720,33 +718,20 @@ function transformedRender(
   }
   const shiftDiagnostics = settings.allowLosses.has(HEADING_SHIFT_CODE) ? [] : locateFindings(resolved.document, shiftLosses)
   markTransformBaseline(authored, resolved.document)
-  const { view, failures, validated, changed } = withRenderText(settings, () =>
-    applyDocumentTransforms(resolved.document, transforms, settings.extensions))
+  const { view, failures, validated, changed } = withFallbacks(resolved.resolution, () =>
+    withRenderText(settings, () => applyDocumentTransforms(transformView(resolved), transforms, settings.extensions)))
   if (!changed) {
     const direct = unchangedViewRender(resolved, sourceDiagnostics, failures, settings)
     if (direct !== undefined) return direct
   }
-  const rendered = plainRender(view, settings, validated, 0, false, true)
-  const sourceKeys = new Set(sourceDiagnostics.map((entry) => JSON.stringify([
-    entry.code, entry.channel, entry.message, entry.path,
-  ])))
-  const viewDiagnostics = rendered.diagnostics.filter((entry) => !sourceKeys.has(JSON.stringify([
-    entry.code, entry.channel, entry.message, entry.path,
-  ])))
-  const diagnostics = [...sourceDiagnostics, ...failures, ...shiftDiagnostics, ...viewDiagnostics]
-  if (settings.strictLosses) for (const entry of diagnostics) {
-    if (entry.channel === 'render-loss') entry.severity = 'error'
-  }
+  const rendered = plainRender(validated ? view : resolved.document, settings, validated, 0, false, true)
+  const diagnostics = transformedDiagnostics(settings, sourceDiagnostics, failures, shiftDiagnostics, rendered.diagnostics)
   const capped = capDiagnostics(diagnostics, settings)
   const lost = diagnostics.some((entry) => entry.channel === 'render-loss' && !settings.allowLosses.has(entry.code))
   return { html: settings.strictLosses && lost ? '' : rendered.html,
     diagnostics: capped.diagnostics, suppressedDiagnostics: capped.suppressedDiagnostics + rendered.suppressedDiagnostics }
 }
 
-/**
- * The HTML fragment of Carve source or of a tree: the three stages in a row. Under `strictLosses`
- * a render loss throws. The diagnostics are not asked for, so they are given a position only where a loss is thrown.
- */
 function writableRenderInput(input: string | Uint8Array | ReadonlyDocumentNode, settings: Settings):
   string | Uint8Array | DocumentNode {
   // The staged API resolves an unfrozen tree in place; the public calls pass a `renderCopy`.

@@ -190,7 +190,9 @@ export function startExport(
   const snippetBudget = SNIPPET_BUDGETS.get(copy)
   const smartTypography = options?.smartTypography !== false
   const quotes = smartTypography ? extensionQuotes(extensionsValue(options?.extensions)) : null
-  const resolution = withTextTypography(smartTypography, quotes, () => resolve(copy, exportHeadingIds(document, summary), null))
+  // The Markdown list-table writer also consumes the row slots of a fallback-resolved table.
+  const resolution = withTextTypography(smartTypography, quotes, () =>
+    resolve(copy, exportHeadingIds(document, summary), null, {}, {}, { block: true, inline: true, sourceReferences: true }))
   const derivedBudget = snippetBudget?.budget ?? derivedTextBudget(document, undefined)
   return {
     target, profile: options?.profile ?? 'full', document: copy, resolution,

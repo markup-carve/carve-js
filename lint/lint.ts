@@ -1,7 +1,9 @@
 import { CONTENT_TYPES, markContent, maskLeaf, maskLine, OPAQUE_LEAF_TYPES } from '../src/lint-source.ts'
 import { lintSnippets, reconcileSnippetFootnotes, SNIPPET_RULES } from './snippets.ts'
-import { childNodes, forEachSlot, type DocumentNode, type Node, SOURCE_ORDER } from '../src/ast.ts'
+import { childNodes, cloneTree, forEachSlot, type DocumentNode, type Node, SOURCE_ORDER } from '../src/ast.ts'
 import { NODE_SLOTS } from '../src/ast-tables.ts'
+import { resolve } from '../src/resolve.ts'
+import { withTextTypography } from '../src/ast-text.ts'
 import { parseWithLayoutForLint } from '../src/api.ts'
 import type { SourceLayout } from '../src/layout.ts'
 import { hasIncludeResolver, parseOptions } from './parse-options.ts'
@@ -308,7 +310,7 @@ function collectKeys(node: Node, path: string, context: LintContext): void {
 function visit(node: Node, path: string, context: LintContext, controls: Control[][], quotes: number,
   local = false, emit = true): void {
   if (!local) {
-    context.nodeTypes.set(path, node.type)
+    context.nodeTypes.set(path, node.type === 'block_extension' && node.source?.form === 'div' ? 'div' : node.type)
     collectKeys(node, path, context)
     // C2-A-027: the parse lifts `{:fr}` into `lang` (and `dir`), so an attribute line may leave `attrs` unset.
     if ((node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined) && node.pos !== undefined) {
@@ -448,6 +450,11 @@ export function reusedPreparedLint(source: string, options: LintOptions, documen
   return handle
 }
 
+/** Incremental fingerprints must see the same destinations as the lint rules. */
+export function preparedLintTree(input: PreparedLint): DocumentNode {
+  return preparedLint.get(input)?.parsed?.tree ?? input.document
+}
+
 export function preparedLayout(input: PreparedLint): SourceLayout | undefined {
   const state = preparedLint.get(input)
   return state?.parsed?.layout ?? state?.layout
@@ -456,8 +463,14 @@ export function preparedLayout(input: PreparedLint): SourceLayout | undefined {
 export function prepareLint(source: string, options: LintOptions = {}): PreparedLint {
   validateOptions(options)
   const parsed = parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options), false)
+  // The public parse record has only the selected extension view. Lint also reads the other view.
+  const document = parsed.tree.extensions === undefined ? parsed.tree : cloneTree(parsed.tree)
+  if (document !== parsed.tree) {
+    const { smartTypography, quotes, headingIds, symbols } = parsed.resolved.settings
+    withTextTypography(smartTypography, quotes, () => resolve(document, headingIds, null, symbols))
+  }
   const handle = {
-    document: parsed.tree,
+    document,
     diagnostics: parsed.diagnostics.map(copyDiagnostic),
     suppressedDiagnostics: parsed.suppressedDiagnostics,
   }
@@ -494,7 +507,12 @@ function lintWithIncludes(source: string, options: LintOptions, facts: SourceFac
   const rest: LintOptions = { ...options }
   // With extensions the expansion, which parses without them, may read another tree.
   const expands = facts.includes || options.extensions !== undefined
-  const all = lintIncludes(source, options.includes, { diagnostics: own, suppressedDiagnostics }, (text) => lintSource(text, rest),
+  // C2-N-020, C2-N-086: parse the slice with the same frontmatter eligibility as expansion.
+  const all = lintIncludes(source, options.includes, { diagnostics: own, suppressedDiagnostics },
+    (text, leading) => {
+      const parsed = parseWithLayoutForLint(text, parseOptions(rest), true, true, leading)
+      return lintSource(text, rest, undefined, parsed, undefined, leading)
+    },
     (text, node, path) => lintPayload(text, node, path, rest), expands)
   return { ...all, diagnostics: sourceOrder(uniqueFindings(all.diagnostics)) }
 }
@@ -546,7 +564,7 @@ export function lintPayload(text: string, node: Node, path: string, options: Lin
 interface SourceFacts { includes: boolean, suppressedDiagnostics: number }
 
 function lintSource(source: string, options: LintOptions, facts?: SourceFacts, prepared?: LintParse,
-  reuse?: LintReuse): Diagnostic[] {
+  reuse?: LintReuse, leading = true): Diagnostic[] {
   const parsed = prepared ?? parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options))
   if (facts !== undefined) {
     facts.includes = parsed.includes
@@ -554,6 +572,7 @@ function lintSource(source: string, options: LintOptions, facts?: SourceFacts, p
   }
   if (options.upgrade !== true && declaresBelow02(parsed.tree)) options = { ...options, upgrade: true }
   const context = createContext(source, options, new Map(parsed.layout.nodes.map((entry) => [entry.path, entry])))
+  context.frontmatterOpens = leading
   context.resolved = parsed.resolved
   const controls: Control[][] = Array.from({ length: context.lines.length + 1 }, () => [])
   runRules(parsed, context, controls, reuse)

@@ -206,7 +206,7 @@ export function attachesBelow(state: BlockState, lineStart: number, end: number)
   if (line > 0 && isEmptyAbove(src, ...physicalLine(state, line - 1))) reason = PLUS_REFUSED_BLANK_ABOVE
   else if (line > 0 && host !== NO_DEPTH) reason = refusalBelow(state, end, false)
   if (host === NO_DEPTH || reason >= 0) {
-    if (host !== NO_DEPTH || afterQuote(state, line)) {
+    if (host !== NO_DEPTH || insideItemOrQuote(state)) {
       plus.records.push({ marker: false, plus: lineStart, regionEnd: -1, reason, prefix: '' })
     }
     return false
@@ -217,12 +217,13 @@ export function attachesBelow(state: BlockState, lineStart: number, end: number)
   return true
 }
 
-/** A quote closed by the blank lines directly above `line` (C2-W-163: a plus directly after a quote). */
-function afterQuote(state: BlockState, line: number): boolean {
-  if (line === 0 || state.plus.quoteBlankLine === NO_DEPTH) return false
-  let first = line - 1
-  while (first > 0 && isBlank(state.src, ...physicalLine(state, first - 1))) first--
-  return first < line && first === state.plus.quoteBlankLine
+/** C2-W-163: a nested container can prevent attachment while the plus still stands in an item or quote. */
+function insideItemOrQuote(state: BlockState): boolean {
+  const { depth, kind } = state.containers
+  for (let at = depth - 2; at > 0; at--) {
+    if (kind[at] === ITEM || kind[at] === QUOTE) return true
+  }
+  return false
 }
 
 /** C2-B-241, C2-B-244: the cursor stands on the `+` of a marker-line plus that takes effect. */

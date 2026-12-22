@@ -291,7 +291,9 @@ function lossesOf(args: ParsedArgs, entries: readonly Diagnostic[]): { losses: D
   const allowed = allowedLosses(args)
   const losses = entries.filter((entry) => entry.channel === 'render-loss' && !allowed.has(entry.code))
   const limit = (args.values['max-render-losses'] as number | undefined) ?? 100
-  return { losses, retained: losses.slice(0, limit), suppressed: Math.max(0, losses.length - limit) }
+  const retained = losses.slice(0, limit)
+  if (args.values['strict-losses'] === true) for (const entry of retained) entry.severity = 'error'
+  return { losses, retained, suppressed: losses.length - retained.length }
 }
 
 /** `render --strict` counts parse entries even though C2-T-025 writes only retained losses on stderr. */

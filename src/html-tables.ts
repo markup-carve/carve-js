@@ -1,5 +1,6 @@
 // The tables of spec/0.2/html.md: groups, rows and cells (C2-H-055 to C2-H-058), columns (C2-H-152) and the keys a
 // table reads (C2-H-153).
+import { rendererOrigin } from './resolve-extension.ts'
 import {
   type Block, type CellParagraphNode, type Node, type TableBodyNode, type TableCellNode, type TableColumnNode, type TableFootNode,
   type TableHeadNode, type TableNode, type TableRowNode,
@@ -53,9 +54,17 @@ function* cellContent(r: Render, cell: TableCellNode, level: number): ContentWri
   const open = isTextParagraph(first) ? paragraphHtml(r, first, yield { content: first.children }) : ''
   const rest = open === '' ? visible : visible.slice(1)
   if (rest.length === 0) return open
-  const inner: Render = { ...r, out: '', count: 0 }
-  yield* writeBlocks(inner, rest, level + 1)
-  return `${open}${inner.out}\n${'  '.repeat(level)}`
+  // Keep the host, note reachability and ID allocator shared with the row.
+  const { out, count } = r
+  r.out = ''
+  r.count = 0
+  try {
+    yield* writeBlocks(r, rest, level + 1)
+    return `${open}${r.out}\n${'  '.repeat(level)}${r.directiveBody?.indent ?? ''}`
+  } finally {
+    r.out = out
+    r.count = count
+  }
 }
 
 // C2-H-058: the spans of a cell come from its counts alone; an authored key of either name is never written.
@@ -213,7 +222,7 @@ export function* table(r: Render, node: TableNode, level: number): BlockWriter {
   line(r, level, `<table${tag(r, withoutTableKeys(node))}>`)
   const caption = node.caption
   if (caption !== undefined) yield* captionLine(r, caption, 'caption', level + 1)
-  const grid = r.resolution.tableGrids.get(node)
+  const grid = r.resolution.tableGrids.get(rendererOrigin(node))
   const layout: TableLayout = { columns: node.columns, headValign: headMarks(node, 'valign', grid), rowHeads: 0, grid, row: 0 }
   writeColumnGroup(r, layout.columns, level + 1)
   yield* writeGroups(r, layout, node.children.filter(isGroup), level + 1)

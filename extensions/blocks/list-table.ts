@@ -1,3 +1,4 @@
+import { blockIndent, relativeBlocks } from '../../src/extensions/block-indent.ts'
 import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
 import type { Attrs, Block, ExtensionClaim, ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost, ListItemNode, ListNode, Node } from '../../src/index.ts'
 import { type ColumnLists, readColumnLists } from '../../src/ast-table.ts'
@@ -159,8 +160,8 @@ class Lines {
 function cellContent(item: ListItemNode, host: ExtensionRenderHost): OutputNode[] {
   if (item.children.length === 1 && item.children[0]?.type === 'paragraph') return [host.inlines(item.children[0].children)]
   // A cell of several blocks writes them at the depth of the table, one line after another.
-  return item.children.flatMap((block, at) => at === 0 ? [host.blocks([block], host.blockDepth)]
-    : [text('\n'), host.blocks([block], host.blockDepth)])
+  return item.children.flatMap((block, at) => at === 0 ? [relativeBlocks(host, [block])]
+    : [text('\n'), relativeBlocks(host, [block])])
 }
 
 const CELL_ALIGNS = ['left', 'right', 'center']
@@ -239,7 +240,7 @@ export const listTableRenderer: ExtensionRenderer = { version: '1', render(node,
   const bodyEnd = table.rows.length - foot
   const boundaries = bodyBoundaries(table.rowHeads, head, bodyEnd)
   resolveSpans(table.rows, groupIds(table.rows.length, head, foot, boundaries))
-  const indent = '  '.repeat(host.blockDepth)
+  const indent = blockIndent(host)
   const label = table.label === undefined || table.label === '' ? null
     : [element('p', [['class', 'div-label']], [text(table.label)]), text(`\n${indent}`)]
   const columns = readColumnLists((name) => attrValue(table.attrs, name) ?? null)

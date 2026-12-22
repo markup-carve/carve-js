@@ -1,6 +1,7 @@
 // The profiles of C2-H-129 and C2-H-163: a node outside the profile is written in its degraded form
 // (C2-H-165). The profile is a render option and changes no tree (C2-H-121): the render applies it to the
 // resolved tree, writes it, and puts every list back, so resolution has seen the whole tree.
+import { profileOrigin, renderDestination, unresolvedFallback } from './resolve-extension.ts'
 import { pushReversed } from './arrays.ts'
 import {
   type Block, type BlockQuoteNode, type CaptionNode, captionOf, DEFINITION_TYPES, type DocumentNode, type ExtensionDeclaration,
@@ -15,10 +16,12 @@ import { passesPolicy } from './html-attributes.ts'
 import { includeSource } from './include.ts'
 import { type Settings } from './options.ts'
 import { type ProfileRule, PROFILES } from './render-tables.ts'
-import { type Note, type Resolution } from './resolve.ts'
+import { type Resolution } from './resolve.ts'
+import { writtenNotes } from './note-references.ts'
 import { append } from './append.ts'
 
 interface Filter {
+  pairing?: ProfilePairing | undefined
   pending: (() => void)[]
   declarations: readonly ExtensionDeclaration[]
   name: string
@@ -65,7 +68,7 @@ let smartTypography = true
 let chargeXref: XrefCharge | undefined
 
 /** C2-H-201: draws the label of a degraded resolved cross-reference on the render's budget; false writes its key. */
-export type XrefCharge = (node: XrefNode, text: string) => boolean
+export type XrefCharge = (node: XrefNode, text: string) => boolean | string
 
 function profilePlainText(nodes: readonly Inline[]): string {
   return smartTypography ? plainText(nodes) : sourcePlainText(nodes)
@@ -82,9 +85,10 @@ const LEAF_TEXT: NodeHandlers<string> = {
 }
 
 function resolvedXrefText(node: XrefNode): string {
-  if (node.href === undefined) return `</#${node.key}>`
+  if (node.href === undefined || unresolvedFallback(node)) return `</#${node.key}>`
   const text = xrefTexts.get(node) ?? ''
-  return chargeXref === undefined || chargeXref(node, text) ? text : node.key
+  const display = chargeXref?.(node, text) ?? true
+  return typeof display === 'string' ? display : display ? text : node.key
 }
 
 function leafText<T extends keyof NodeOfType>(type: T, node: NodeOfType[T]): string | undefined {
@@ -320,7 +324,28 @@ function degradationMessage(filter: Filter, node: Node, block: boolean): string 
     'move it to a shallower level or use a profile that permits the depth.'
 }
 
+// C2-H-165: pair occurrences only between opposite sides of one claim.
+// Each visit to a repeated object on the same side still owns a separate loss.
+class ProfilePairing {
+  private readonly counts = new Map<Node, number>()
+  fallback = false
+
+  private readonly outer: ProfilePairing | undefined
+
+  constructor(outer?: ProfilePairing) { this.outer = outer }
+
+  paired(node: Node): boolean {
+    const origin = profileOrigin(node)
+    const previous = this.counts.get(origin) ?? 0
+    const delta = this.fallback ? -1 : 1
+    this.counts.set(origin, previous + delta)
+    // Only the first half of a match contributes an occurrence to its parent.
+    return previous * delta < 0 || this.outer?.paired(node) === true
+  }
+}
+
 function reportDegraded(filter: Filter, node: Node, block: boolean): void {
+  if (filter.pairing?.paired(node)) return
   const message = degradationMessage(filter, node, block)
   addFinding(filter.findings, node, { code: 'profile-construct-degraded', severity: 'warning', channel: 'render-loss', message })
 }
@@ -392,8 +417,9 @@ function rememberRoot(filter: Filter, list: Node[], index: number, count: number
 
 /** C2-H-163: a resolved link whose destination fails the URL policy; an unresolved reference keeps its brackets. */
 function isDeniedLink(node: Node, policy: Pick<Settings, 'allowed' | 'denied'>): boolean {
-  if (node.type !== 'link' || (node.key !== undefined && node.href === undefined)) return false
-  return !passesPolicy(policy, node.href ?? '')
+  if (node.type !== 'link') return false
+  const href = node.key === undefined ? node.href : renderDestination(node).href
+  return href !== undefined && !passesPolicy(policy, href)
 }
 
 /** A member keeps its place: every profile allows the members of the constructs it allows. */
@@ -424,6 +450,7 @@ function isBlockSlot(node: Node, step: string, nodes: readonly Node[]): boolean 
 
 function filterNode(filter: Filter, node: Node, depth: number): void {
   const slots: (() => void)[] = []
+  const pairing = node.type === 'block_extension' || node.type === 'inline_extension' ? new ProfilePairing(filter.pairing) : undefined
   forEachSlot(node, (nodes, step, single) => {
     slots.push(() => {
       // C2-H-201: metadata is never written, so its cross-references draw nothing on the budget.
@@ -431,6 +458,12 @@ function filterNode(filter: Filter, node: Node, depth: number): void {
         const outer = chargeXref
         filter.pending.push(() => { chargeXref = outer })
         chargeXref = undefined
+      }
+      if (pairing) {
+        const previous = filter.pairing
+        filter.pending.push(() => { filter.pairing = previous })
+        pairing.fallback = step === 'fallback'
+        filter.pairing = pairing
       }
       filterSlot(filter, node, depth, nodes as Node[], step, single)
     })
@@ -496,83 +529,13 @@ export function applyProfile(
   }
 }
 
-/** The references that stand in the note `note` itself, each inline footnote taken as a reference and not entered. */
-function referencesIn(node: Node, out: Node[]): void {
-  const pending: Node[] = [node]
-  for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
-    forEachSlot(current, (nodes) => {
-      for (const child of nodes) {
-        if (child.type === 'footnote_ref' || child.type === 'inline_footnote') out.push(child)
-        else pending.push(child)
-      }
-    })
-  }
-}
-
-/** The note that each reference id stands in; a reference in the body has none. */
-function referenceOwners(resolution: Resolution): Map<string, Note> {
-  const owners = new Map<string, Note>()
-  for (const note of resolution.notes) {
-    const references: Node[] = []
-    const body = note.definition ?? note.inline
-    if (body !== null) referencesIn(body, references)
-    for (const reference of references) {
-      const id = resolution.refIds.get(reference)
-      if (id !== undefined) owners.set(id, note)
-    }
-  }
-  return owners
-}
-
-/**
- * C2-H-094: the notes that are written, from the body outward: a note with a reference that is written, which is one
- * the degraded forms left that stands in the body or in a note that is written.
- */
-function writtenNotes(resolution: Resolution, goneIds: ReadonlySet<string>): Note[] {
-  const owners = referenceOwners(resolution)
-  const written = new Set<Note>()
-  const isWritten = (id: string): boolean => {
-    if (goneIds.has(id)) return false
-    const owner = owners.get(id)
-    return owner === undefined || written.has(owner)
-  }
-  for (let grew = true; grew;) {
-    grew = false
-    for (const note of resolution.notes) {
-      if (written.has(note) || !note.refIds.some(isWritten)) continue
-      written.add(note)
-      grew = true
-    }
-  }
-  const notes: Note[] = []
-  for (const note of resolution.notes) if (written.has(note)) notes.push({ ...note, refIds: note.refIds.filter(isWritten) })
-  return notes
-}
-
 /**
  * The resolution as the render sees it under a profile: a note keeps its number, and only the
  * references that the degraded forms left write a backlink. A note with none writes nothing.
  */
 export function liveResolution(resolution: Resolution, gone: ReadonlySet<Node>, goneTargets: ReadonlySet<string>): Resolution {
   if (gone.size === 0 && goneTargets.size === 0) return resolution
-  const goneIds = new Set<string>()
-  for (const node of gone) {
-    const id = resolution.refIds.get(node)
-    if (id !== undefined) goneIds.add(id)
-  }
-  return { ...resolution, notes: writtenNotes(resolution, goneIds), goneTargets }
-}
-
-/** The resolution with the notes the whole document writes under its profile; a lone fragment cannot see which references degrade. */
-export function profiledNotes(document: DocumentNode, resolution: Resolution, settings: Settings): Resolution {
-  const rule = PROFILES.get(settings.profile)
-  if (rule === undefined || settings.profile === 'full') return resolution
-  const run = applyProfile(document, settings.profile, rule, { entries: [], nodes: [] }, resolution.xrefText, settings)
-  try {
-    return { ...resolution, notes: liveResolution(resolution, run.gone, new Set()).notes }
-  } finally {
-    run.restore()
-  }
+  return { ...resolution, notes: writtenNotes(resolution.notes, gone), goneTargets }
 }
 
 /**
