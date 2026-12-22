@@ -63,8 +63,8 @@ function noteRun(nodes: readonly Node[], start: number, end: number): TextNode |
     if (node?.type !== 'text') return undefined
     value += node.value
   }
-  // A line break can incur a field loss. Keep its original leaf for the diagnostic.
-  if (!value.includes('^[') || /[\r\n]/.test(value)) return undefined
+  // A control character or lone surrogate is a field loss. Keep its original leaf for the diagnostic.
+  if (!value.includes('^[') || /[\p{Cc}\p{Cs}]/u.test(value)) return undefined
   const joined: TextNode = { ...first, type: 'text', value }
   setStandIn(joined, first)
   return joined

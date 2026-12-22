@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { DocumentNode, Inline, TextNode } from '../src/ast.ts'
 import { format, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
+import { createWriter } from '../src/write-state.ts'
+import { WORK_FLOOR, writeShieldedGroup } from '../src/write-repair-state.ts'
 import { growthRatio } from './support/growth.ts'
 
 const text = (value: string): TextNode => ({ type: 'text', value })
@@ -24,6 +26,7 @@ describe('brackets of a quoted attribute that a later escape breaks up (carve#84
     '^[{a="^["}*[\\^]()*\\][\\^]()',
     '^[*\\]\'[*{{a="]"}[\\^][]',
     '^[*[^^{a=[}{b=]}/*[\\^](u)*^[[][\\^][]',
+    '^[*[\\][^][]\\[*^[]]{}',
     '^[*[^][x][\\^](u)* [\\^][]',
   ])('keeps the parsed tree of %s', source => {
     expectRoundTrip(parse(source, { positions: false }))
@@ -52,6 +55,16 @@ describe('brackets of a quoted attribute that a later escape breaks up (carve#84
     expectRoundTrip(parse('^[' + '\\]'.repeat(400) + '*' + '[\\^](u)'.repeat(400) + '*', { positions: false }))
   })
 
+  it('charges every parse of a group it writes again', () => {
+    const w = createWriter(null, false)
+    const tree = paragraph({ type: 'small_caps', children: [text('[' + 'x'.repeat(9000))] })
+    const stats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
+    writeShieldedGroup(w, { path: 'plan', check: true, stats }, tree, 0, true)
+    expect(w.work.chars).toBeGreaterThan(0)
+    expect(w.work.spent).toBe(w.work.chars)
+    expect(w.work.spent).toBeLessThan(WORK_FLOOR)
+  })
+
   it('reads a long unfinished value in linear time', () => {
     const tree = (count: number) => paragraph({ type: 'span', children: [text('{k="' + '\\]'.repeat(count) + '[^]')] })
     const small = tree(1000)
@@ -78,6 +91,11 @@ describe('text slots that cannot be coalesced in place (C2-A-161)', () => {
       expect(children).toHaveLength(original.length)
       children.forEach((child, index) => { expect(child).toBe(original[index]) })
     }
+  })
+
+  it('reports a lost control character at its own leaf', () => {
+    const { diagnostics } = writeWithDiagnostics(paragraph(text('^['), text('z\u0000')))
+    expect(diagnostics.map(entry => entry.path)).toEqual(['/children/0/children/1/value'])
   })
 
   it('keeps the identity of shared text beside a frozen slot', () => {

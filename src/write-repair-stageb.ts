@@ -260,7 +260,8 @@ function repairFallbackPartners(w: Writer, group: readonly Node[], reported: rea
 
 // A verification parse reports fresh tuples for the same opener. Its
 // earlier case-eight choice still applies at the same text offset.
-function fallbackOpeners(choices: StageBChoices, verified: Check): [TextNode, number][] {
+function fallbackOpeners(w: Pick<Writer, 'bareCarets'>, choices: StageBChoices, verified: Check): [TextNode, number][] {
+  if (!w.bareCarets) return [...choices.reported.filter(escape => !choices.moved.has(escape)), ...verified.constructs]
   const moved = new Map<TextNode, Set<number>>()
   for (const [node, at] of choices.moved) {
     if (!moved.has(node)) moved.set(node, new Set())
@@ -279,7 +280,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
   const bulk = saveGroup(w, end)
   restoreGroup(w, original)
   dropCaseEightCaret(w)
-  const reported = fallbackOpeners(choices, verified)
+  const reported = fallbackOpeners(w, choices, verified)
   const labelTexts = collapsedReferenceTexts(group)
   const verifiedRepairs = verified.escapes.filter((escape) => !verified.constructs.has(escape) && !labelTexts.has(escape[0]))
   addEscapes(w, [...reported, ...choices.repairs, ...verifiedRepairs].filter(([text, at]) =>

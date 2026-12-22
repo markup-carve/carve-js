@@ -159,7 +159,7 @@ export interface RepairChoices {
   caseEightLinks: Set<Node>
   /** C2-I-033: whether the bracket repairs skip a quoted attribute value, as only the second write of a group does. */
   attributeShields: boolean
-  /** C2-I-089: whether a pending text note may leave the caret of a label bare; false where that lost a node. */
+  /** C2-I-089: whether a pending text note may leave a caret or its own bracket bare; false where that lost a node. */
   bareCarets: boolean
   /** C2-W-123: the colon containers written without their closer, which a comment line ends with their last fence. */
   openColons: Set<Node>
@@ -256,7 +256,7 @@ export interface ReadbackState {
   readTrees: Map<string, DocumentNode>
   readTreeVersion: number
   /** Shared parse budget and charge counters for every group in the document. */
-  work: { chars: number, limit: number, spent: number, source: number, written: number, rewritten: number }
+  work: { chars: number, limit: number, spent: number, cap: number, source: number, written: number, rewritten: number }
   /** Keyed links with a supplied href, whose target must match the first definition on reread. */
   keyedLinkHrefs: Set<LinkNode>
   /** One link per recent key, href and reference form for a cheap successful readback check. */
@@ -327,7 +327,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     authoredLeaves: new Map(), collapsedLabels: new Map(),
     labelReads: new Map(), readBacks: new Map(), readTrees: new Map(), readTreeVersion: 0,
     probes: new Map(), nodeIds: new Map(), standIns: new Map(), lostContent: new Set(), lineOpens: new Map(),
-    work: { chars: 0, limit: Infinity, spent: 0, source: 0, written: 0, rewritten: 0 },
+    work: { chars: 0, limit: Infinity, spent: 0, cap: Infinity, source: 0, written: 0, rewritten: 0 },
     leadingFrontmatter: null, pass: null,
   }
 }
