@@ -438,10 +438,14 @@ class RecoveredSpelling {
     this.chars = this.positions.chars
   }
 
+  private marks(w: Writer): ReturnType<typeof recoveredMarks> {
+    return recoveredMarks(this.group, this.tree, this.source, this.chars, this.trace, w.plainTitles)
+  }
+
   placedEscapes(w: Writer): Writer['escapes'] {
     const actual = new Map(w.escapes)
     const placed = new Map<TextNode, number[]>()
-    for (const [node, offset, at] of recoveredMarks(this.group, this.tree, this.source, this.chars, this.trace)) {
+    for (const [node, offset, at] of this.marks(w)) {
       let offsets = placed.get(node)
       if (!offsets) {
         offsets = []
@@ -486,7 +490,7 @@ class RecoveredSpelling {
     if (requested.size === 0) return
     const boundaries = new RecoveredBoundaries(this.group, this.tree, this.source, this.positions, this.trace)
     const insertions = new Set<number>()
-    for (const [node, offset, at] of recoveredMarks(this.group, this.tree, this.source, this.chars, this.trace)) {
+    for (const [node, offset, at] of this.marks(w)) {
       if (boundaries.protects(node, at)) continue
       if (requested.get(node)?.has(offset) && !escaped(this.source, at)) insertions.add(at)
     }
@@ -526,7 +530,7 @@ class RecoveredSpelling {
 export function writtenPairRequests(w: Writer, group: readonly Node[], first: boolean, pairs: boolean) {
   const recovered = w.trialSpellings === null ? null : new RecoveredSpelling(w, group, first)
   const escapes = recovered?.placedEscapes(w) ?? w.escapes
-  return { asked: pairs ? pairEscapes(group, escapes) : new Map<TextNode, number[]>(), escapes, recovered }
+  return { asked: pairs ? pairEscapes(group, escapes, w.plainTitles) : new Map<TextNode, number[]>(), escapes, recovered }
 }
 
 /** Only a whole-group fallback has no leaf choices from which to regenerate its verified source. */

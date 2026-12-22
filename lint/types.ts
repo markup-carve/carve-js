@@ -11,6 +11,12 @@ import { type IncludeConfig, type IncludeResolver } from '../src/include-setting
 import { type LintPlatform } from '../src/option-tables.ts'
 import { type ResolvedTree } from '../src/api.ts'
 
+/** C2-T-024: the findings of a lint run, and the number of include failures its cap held back. */
+export interface LintResult {
+  diagnostics: Diagnostic[]
+  suppressedDiagnostics: number
+}
+
 export interface LintOptions {
   rules?: Partial<Record<RuleId, 'on' | 'off'>>
   platforms?: readonly LintPlatform[]
@@ -23,6 +29,7 @@ export interface LintOptions {
 }
 
 export interface LintContext {
+  frontmatterOpens?: boolean
   source: string
   bytes: Uint32Array
   chars: Uint32Array

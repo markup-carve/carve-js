@@ -1,24 +1,29 @@
 // Escaping, the attribute order of C2-H-009 and the filter of C2-H-128.
+import { generatedValue } from './html-diff-values.ts'
+import { rendererOrigin } from './resolve-extension.ts'
 import { destinationRange, destinationSearchStart } from './destination-range.ts'
 import { deniedAttributeRange, definitionRange } from './html-denied-attribute.ts'
 import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
-  type Block, type BlockExtensionNode, type DocumentNode, type Inline, type InlineExtensionNode, type ListItemNode,
-  type Node, type ParagraphNode,
+  type Block, type BlockExtensionNode, type DocumentNode, type FootnoteNode, type Inline,
+  type InlineExtensionNode, type InlineFootnoteNode,
+  type ListItemNode, type Node, type ParagraphNode,
 } from './ast.ts'
+import type { BodyReplay, DeferredOutput, DirectiveBody, NotePlacement } from './html-placement.ts'
 import { type DerivedBudget } from './derived-text.ts'
 import { addFinding, type Diagnostic, type Findings, markTopLevelRange, standIn } from './diagnostics.ts'
 import { DEFAULT_DENIED_SCHEMES } from './option-tables.ts'
 import { ByteCursor, utf8Length } from './positions.ts'
 import { type Settings, type UrlPolicy } from './options.ts'
 import { DROPPED_NAMES, DROPPED_PREFIXES, PROBE_REMOVED, STYLE_PATTERNS, URL_LIST_ATTRIBUTES } from './render-tables.ts'
+import type { ReferenceLog } from './note-references.ts'
 import { type Resolution } from './resolve.ts'
 import { BIDI_FIRST, isAsciiLetter, isBidiControl } from './unicode.ts'
 
 /** An extension's content is a fresh inline list, including its own comment and verse boundaries. */
 export interface ExtensionContent { content: readonly Inline[] }
 export type ExtensionWriter = Generator<ExtensionContent, string | null, string>
-export type ContentRequest = ExtensionContent | { blocks: readonly Node[], depth: number }
+export type ContentRequest = ExtensionContent | { blocks: readonly Node[], depth: number, relative: boolean }
 export type ContentWriter<T> = Generator<ContentRequest, T, string>
 export type BlockWriter = ContentWriter<void>
 
@@ -26,8 +31,9 @@ export type BlockWriter = ContentWriter<void>
 export interface Render {
   taskLabels: ReadonlyMap<ListItemNode, string> | undefined
   extensionIds: number
+  groupIds?: ReadonlyMap<string, number>
   /** The ids in use, each hyphen-led prefix of them, and the order of additions, so a failed renderer can undo its own. */
-  usedIds: { ids: Set<string>, prefixes: Set<string>, log: [Set<string>, string][] }
+  usedIds: { ids: Set<string>, prefixes: Set<string>, generated: Set<string>, log: [Set<string>, string][] }
   renderInlineExtension: (node: InlineExtensionNode) => ExtensionWriter
   activeExtensions?: { nodes: Map<Node, Set<number>>, count: number }
   failedExtension: BlockExtensionNode | InlineExtensionNode | null
@@ -50,6 +56,14 @@ export interface Render {
   linkSnippet?: number | undefined
   /** C2-H-088: note marks awaiting the close of the enclosing link. */
   linkNotes: string[]
+  notePlacement?: NotePlacement
+  directiveBody?: DirectiveBody
+  bodyReplay?: BodyReplay
+  noteSection?: { html: string, body: string, level: number }
+  noteRefs: ReferenceLog
+  noteOutput?: DeferredOutput
+  /** Returned note bodies in output order, rolled back if a renderer fails. */
+  noteBodies?: (InlineFootnoteNode | FootnoteNode)[]
   abbrDepth: number
   /** The paragraph that takes the backlinks of the note that is written, and their text (C2-H-091). */
   backlinkHost: ParagraphNode | null
@@ -383,7 +397,7 @@ export function isDenied(r: Render, url: string, node: Node): boolean {
     r.losses.steps.set(entry, `/${field}`)
   }
   const definition = (node.type === 'link' || node.type === 'image') && node.key !== undefined
-    ? r.resolution.definitionOf.get(node) ?? r.resolution.definitions.get(node.key) : undefined
+    ? r.resolution.definitionOf.get(rendererOrigin(node)) ?? r.resolution.definitions.get(node.key) : undefined
   if (definition === undefined) nodeRange(r, entry, node, url, url.length)
   else definitionRange(r, definition)
   return true
@@ -714,7 +728,7 @@ export function attributes(r: Render, node: Node | null, parts: TagParts): strin
   // C2-H-016: the source line stands after the snippet carriers too.
   const text = list.text + renderCarriers(r, node, parts.origin)
   const line = sourceLine(r, node, parts)
-  return line === null ? text : `${text} data-source-line="${line}"`
+  return line === null ? text : `${text} data-source-line="${generatedValue(r.settings, line)}"`
 }
 
 /** C2-X-033: the same attributes as `attributes`, as name and value pairs the host escapes and maps later. */

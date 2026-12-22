@@ -27,10 +27,10 @@ describe('carve-js#6212: references in extension views', () => {
   ]
   const extensions = [detailsExtension, spoilerBlockExtension, ...tabsExtensions]
 
-  it.each(forms)('C2-A-107: resolves title and fallback references in %s', (form) => {
+  it.each(forms)('C2-X-032: resolves only fallback references in %s', (form) => {
     const tree = parse(definitions + form, { extensions, positions: false })
     const extension = (form.startsWith('>') ? (tree.children[1] as { children: BlockExtensionNode[] }).children[0] : tree.children[1]) as BlockExtensionNode
-    expect(extension.slots?.['title']?.find((node) => node.type === 'link')).toMatchObject({ href: 'https://x.org' })
+    expect(extension.slots?.['title']?.find((node) => node.type === 'link')).not.toHaveProperty('href')
     const fallback = extension.fallback?.[0]
     expect(fallback?.type).toBe('paragraph')
     if (fallback?.type === 'paragraph') {
@@ -40,7 +40,7 @@ describe('carve-js#6212: references in extension views', () => {
     }
   })
 
-  it('resolves the inactive fallback for a renderer while retaining an unresolved failure copy', () => {
+  it('leaves the inactive fallback unresolved when a renderer is registered', () => {
     const parsed = parseTree(definitions + forms[0], { extensions, positions: false })
     resolve(parsed.document, 'keep-case', parsed.facts, {}, { 'carve.details': { version: '1' } })
     const extension = parsed.document.children[1] as BlockExtensionNode
@@ -48,7 +48,7 @@ describe('carve-js#6212: references in extension views', () => {
     const fallback = extension.fallback?.[0]
     if (fallback?.type === 'paragraph' && fallback.children[0]?.type === 'strong') {
       expect(fallback.children[0].children[1]).toMatchObject({ type: 'link', key: 'r' })
-      expect(fallback.children[0].children[1]).toHaveProperty('href', 'https://x.org')
+      expect(fallback.children[0].children[1]).not.toHaveProperty('href')
     } else throw new Error('expected a strong fallback title')
   })
 
@@ -79,7 +79,7 @@ describe('carve-js#6212: references in extension views', () => {
     expect(failed.html).toContain('data-carve-snippet')
   })
 
-  it('keeps the definition scope of a snippet copied into the inactive view', () => {
+  it('resolves a copied snippet in its definition scope only in the active view', () => {
     const source = '[r]: /outer\n\n{{ a }}\n\n::: details\n{{ $s }}\n:::\n'
     const includes = ({ path }: { path: string }) => path === 'a'
       ? { text: '[r]: /inner\n\n{$s}: [x][r]\n', id: path } : { error: 'not-found' as const }
@@ -87,8 +87,10 @@ describe('carve-js#6212: references in extension views', () => {
     const resolved = resolveTree(parsed, { extensions })
     const extension = resolved.document.children[2] as BlockExtensionNode
     expect(extension.slots?.['body']?.[0]).toMatchObject({ type: 'paragraph', children: [
-      { type: 'link', href: '/inner' },
+      { type: 'link', key: 'r' },
     ] })
+    const body = extension.slots?.['body']?.[0]
+    if (body?.type === 'paragraph') expect(body.children[0]).not.toHaveProperty('href')
     expect(extension.fallback?.[0]).toMatchObject({ type: 'paragraph', children: [
       { type: 'link', href: '/inner' },
     ] })

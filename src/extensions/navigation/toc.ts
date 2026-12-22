@@ -1,3 +1,4 @@
+import { groupId } from '../group-id.ts'
 import { pushAll } from '../../arrays.ts'
 import { type Attrs, type Block, type BlockExtensionNode, type DirectiveNode, type DocumentNode, type HeadingNode, type Inline,
   type InlineExtensionNode, type ListItemNode, type ListNode, type Node } from '../../ast.ts'
@@ -278,7 +279,7 @@ function placementHead(node: BlockExtensionNode, host: ExtensionRenderHost): { h
   const head: OutputNode[] = []
   let name = navName(host, node)
   if (title.length > 0) {
-    const id = name.length === 0 ? '' : host.nextId('toc-title')
+    const id = name.length === 0 ? '' : groupId(host, 'toc-title')
     if (id !== '') name = [['aria-labelledby', id]]
     const attributes: OutputAttribute[] = id === '' ? [['class', 'admonition-title']] : [['class', 'admonition-title'], ['id', id]]
     head.push(element('p', attributes, [host.inlines(title)]))

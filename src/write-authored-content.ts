@@ -256,3 +256,8 @@ function lessIndented(raw: string, written: string | undefined, content: string)
   if (!content || !written || raw.length >= written.length) return false
   return raw.endsWith(content) && written.endsWith(content) && raw.trimStart() === written.trimStart()
 }
+
+/** C2-W-088: the leaf blocks whose authored source can stand in for their spelling. */
+export function isAuthoredBlock(leaf: Node): boolean {
+  return leaf.type === 'paragraph' || leaf.type === 'heading' || leaf.type === 'definition_term' || leaf.type === 'cell_paragraph'
+}

@@ -1,4 +1,5 @@
 // Opaque quoted attribute values keep their authored backslashes.
+import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { BRACE_CLOSE, BRACE_OPEN, ESCAPE_CODE, ESCAPE_MARK, isAttributeQuote } from './write-tables.ts'
 
 export interface BraceQuoteCursor {
@@ -31,4 +32,47 @@ export function quotedPipeAlreadyEscaped(value: string, at: number, cursor: Brac
   let backslashes = 0
   for (let before = at - 1; before >= 0 && value[before] === ESCAPE_MARK; before--) backslashes++
   return backslashes % 2 === 1
+}
+
+// A matched label can host an attribute. An unmatched closer will be escaped
+// in this round and leaves the following attribute independent.
+class AttributeCursor {
+  private depth: number | undefined
+
+  constructor(depth: number | undefined) {
+    this.depth = depth
+  }
+
+  next(value: string, from: number): number {
+    if (this.depth === undefined) return value.indexOf('{', from)
+    for (let at = from; at < value.length; at++) {
+      if (value[at] === '{') return at
+      if (value[at] === '[') this.depth++
+      if (this.depth > 0 && value[at] === ']') {
+        this.depth--
+        if (value[at + 1] === '{' && value[at - 1] !== '[') at++
+      }
+    }
+    return -1
+  }
+}
+
+/** C2-I-035: only an intact attribute can shield bracket syntax. Preserve offsets for repair requests. */
+export function maskQuotedBrackets(value: string, depth?: number, original = value): string {
+  if (!value.includes('{') || (!original.includes('[') && !original.includes(']'))) return value
+  const memo = emptyMemo()
+  let result: string[] | undefined
+  const cursor = new AttributeCursor(depth)
+  for (let at = cursor.next(value, 0); at >= 0; at = cursor.next(value, at + 1)) {
+    const end = readAttributeBlock(value, at, value.length, memo, null)
+    if (end < 0) continue
+    for (let i = at + 1; i < end; i++) {
+      if (original[i] === '[' || original[i] === ']') {
+        result ??= value.split('')
+        result[i] = ' '
+      }
+    }
+    at = end - 1
+  }
+  return result?.join('') ?? value
 }

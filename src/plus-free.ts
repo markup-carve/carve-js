@@ -5,17 +5,21 @@ import { acquireState, type PlusRecord, releaseState } from './state.ts'
 const BACKSLASH = String.fromCharCode(92)
 
 let lastSource: string | undefined
+let lastLeading = true
 let lastForms: PlusRecord[] = []
 
 /** The plus forms of `src` as the block pass finds them, effective and refused. The last result is kept for repeated calls. */
-export function plusForms(src: string): PlusRecord[] {
+export function plusForms(src: string, leading = true): PlusRecord[] {
   if (!src.includes('+')) return []
-  if (src === lastSource) return lastForms
+  if (src === lastSource && leading === lastLeading) return lastForms
   const state = acquireState()
   try {
+    state.frontmatterOpens = leading
     scanBlocks(state, src)
-    lastForms = state.plus.records
+    // The pool reuses even an empty records array on the next scan. Keep the cached list independent.
+    lastForms = state.plus.records.slice()
     lastSource = src
+    lastLeading = leading
     return lastForms
   } finally {
     releaseState(state)

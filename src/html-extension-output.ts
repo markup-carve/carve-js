@@ -3,6 +3,7 @@ import { type Inline, isRecord, type Node } from './ast.ts'
 import { NODE_TABLE } from './ast-validate.ts'
 import type { ContentOutput, ElementOutput, OutputAttribute, OutputNode } from './extensions/output.ts'
 import type { ExtensionRenderer } from './extensions/types.ts'
+import { followsHostDepth } from './extensions/block-indent.ts'
 import {
   deniesUrl, escapeAttribute, escapeText, type ContentRequest, type ContentWriter, type ExtensionContent,
   type ExtensionWriter, isDroppedAttribute, keyValue, loss,
@@ -208,7 +209,10 @@ function writeAttributes(r: Render, element: string, pairs: readonly (readonly [
 }
 
 /** The core HTML of blocks at `depth`, every line as the core writes it there (a raw HTML line keeps its column). */
-function* blocksHtml(r: Render, nodes: readonly Node[], depth: number): ContentWriter<string> {
+function* blocksHtml(r: Render, { blocks: nodes, depth, relative }: BlockRequest): ContentWriter<string> {
+  const directive = r.directiveBody
+  const indent = directive?.indent ?? ''
+  if (directive && !relative) directive.indent = ''
   const previous = r.out
   const bidi = r.bidi
   const count = r.count
@@ -224,6 +228,7 @@ function* blocksHtml(r: Render, nodes: readonly Node[], depth: number): ContentW
     }
     return html
   } finally {
+    if (directive) directive.indent = indent
     r.out = previous
     r.bidi = bidi
     r.count = count
@@ -271,7 +276,7 @@ export function* resumeContent(r: Render, root: ContentWriter<ContentResult>): E
     failure = undefined
     if (!result.done) {
       stack.push(writer)
-      writer = blocksHtml(r, result.value.blocks, result.value.depth)
+      writer = blocksHtml(r, result.value)
       input = ''
       continue
     }
@@ -283,7 +288,7 @@ export function* resumeContent(r: Render, root: ContentWriter<ContentResult>): E
 }
 
 function* writeContent(r: Render, item: ContentOutput): ContentWriter<string> {
-  if (item.block) return yield { blocks: item.nodes, depth: item.depth ?? 0 }
+  if (item.block) return yield { blocks: item.nodes, depth: item.depth ?? 0, relative: followsHostDepth(item) }
   const bidi = r.bidi
   r.bidi = true
   try { return yield { content: item.nodes.filter(isInline) } }

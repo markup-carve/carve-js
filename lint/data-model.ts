@@ -1,6 +1,7 @@
+import { ancestorPaths, ancestorTypes, blockParentOffset } from './block-path.ts'
 import { bodyStartOf, quotedStart, trimEndAt } from '../src/lint-source.ts'
 export { quotedStart } from '../src/lint-source.ts'
-import { forEachSlot, INLINE_PARENTS, type Inline, type Node } from '../src/ast.ts'
+import { captionedFence, forEachSlot, INLINE_PARENTS, type Inline, type Node } from '../src/ast.ts'
 import { plainText } from '../src/ast-text.ts'
 import { inlineContent } from '../src/ast-blocks.ts'
 import { generatedIdNodes, htmlIds, isRendered, renderedIds } from './rendered-ids.ts'
@@ -30,7 +31,7 @@ export interface ModelLine {
   leaf_first: boolean
   attached_here: boolean
   closes_container: boolean
-  readonly ancestors: string[]
+  readonly ancestors: Node['type'][]
   readonly ancestor_ids: string[]
   readonly shape: string
   readonly quote_prefix: boolean
@@ -79,7 +80,7 @@ export interface ModelBlock {
   readonly source_format: string | undefined
   readonly group: string | undefined
   readonly row_index: number | undefined
-  readonly ancestors: string[]
+  readonly ancestors: Node['type'][]
   readonly ancestor_ids: string[]
   readonly identity: string
   readonly layout: NodeLayout | undefined
@@ -144,7 +145,7 @@ export function quoteDepth(path: string, types: Map<string, string>): number {
   if (cache === undefined) return 0
   const known = cache.get(path)
   if (known !== undefined) return known
-  const split = path.lastIndexOf('/children/')
+  const split = blockParentOffset(path)
   const parent = split < 0 ? undefined : path.slice(0, split)
   const depth = parent === undefined ? 0 : quoteDepth(parent, types) + (types.get(parent) === 'block_quote' ? 1 : 0)
   cache.set(path, depth)
@@ -189,28 +190,6 @@ function leaves(walked: readonly Walked[], count: number, chars: Uint32Array): L
   return out
 }
 
-function ancestorTypes(path: string, types: Map<string, string>): string[] {
-  const out: string[] = []
-  let current = path
-  for (let split = current.lastIndexOf('/children/'); split >= 0; split = current.lastIndexOf('/children/')) {
-    current = current.slice(0, split)
-    const type = types.get(current)
-    if (type !== undefined) out.push(type)
-  }
-  return out
-}
-
-/** The paths of the blocks that hold the node at `path`, innermost first, the document last. */
-function ancestorPaths(path: string): string[] {
-  const out: string[] = []
-  for (let split = path.lastIndexOf('/children/'); split >= 0; split = path.lastIndexOf('/children/')) {
-    path = path.slice(0, split)
-    out.push(path)
-  }
-  if (out.at(-1) !== '') out.push('')
-  return out
-}
-
 interface LineFields {
   number: number, start: number, end: number, text: string, body: string, body_start: number, body_end: number
   blank: boolean, leaf: string, leaf_id: string, leaf_first: boolean, attached_here: boolean, closes_container: boolean
@@ -234,7 +213,7 @@ class LineRecord {
   readonly leaf_start: number
   /** The number of quotes that hold the line's leaf. */
   readonly quote_depth: number
-  private ancestorsCache: string[] | undefined = undefined
+  private ancestorsCache: Node['type'][] | undefined = undefined
   private idsCache: string[] | undefined = undefined
   private colonCache: ColonContainer[] | undefined = undefined
   private shapeCache: string | undefined = undefined
@@ -273,7 +252,7 @@ class LineRecord {
     this.tables = tables
   }
 
-  get ancestors(): string[] { return (this.ancestorsCache ??= ancestorTypes(this.path, this.context.nodeTypes as Map<string, string>)) }
+  get ancestors(): Node['type'][] { return (this.ancestorsCache ??= ancestorTypes(this.path, this.context.nodeTypes)) }
   /** The identities of the blocks of `ancestors`, item by item. */
   get ancestor_ids(): string[] { return (this.idsCache ??= this.path === '' ? [] : ancestorPaths(this.path)) }
   get open_colon(): ColonContainer[] { return (this.colonCache ??= openColon(this, this.context)) }
@@ -390,7 +369,7 @@ function isLazy(line: ModelLine, context: LintContext): boolean {
   if (!TEXT_LEAVES.has(line.leaf) || line.leaf_first) return false
   const marks = quoteMarks(line)
   if (marks < line.quote_depth) return true
-  for (let path = line.leaf_id, split = path.lastIndexOf('/children/'); split >= 0; split = path.lastIndexOf('/children/')) {
+  for (let path = line.leaf_id, split = blockParentOffset(path); split >= 0; split = blockParentOffset(path)) {
     path = path.slice(0, split)
     const content = context.layouts.get(path)?.contentColumn
     if (content !== undefined) return columnOf(context.source, line.body_start, marks) < content
@@ -403,7 +382,7 @@ function ownerOf(parent: string, types: Map<string, string>): { path: string, ty
   let path = parent
   let type = types.get(path) ?? 'document'
   while (type === 'definition_list' && path !== '') {
-    const split = path.lastIndexOf('/children/')
+    const split = blockParentOffset(path)
     path = split < 0 ? '' : path.slice(0, split)
     type = types.get(path) ?? 'document'
   }
@@ -422,7 +401,7 @@ export function itemOwnerOf(owner: { path: string, type: string }, types: Map<st
   const visited: string[] = []
   while (COLON_CONTAINERS.has(type) && path !== '') {
     visited.push(path)
-    const split = path.lastIndexOf('/children/')
+    const split = blockParentOffset(path)
     path = split < 0 ? '' : path.slice(0, split)
     type = types.get(path) ?? 'document'
     const found = cache.get(path)
@@ -492,8 +471,22 @@ function markerLineStart(source: string, start: number, end: number, marker: str
   return -1
 }
 
+/** C2-A-084: the group and panel rules both read the caption of the fence a claim represents. */
+function panelView(node: Node): Node {
+  if (node.type === 'figure_group' && node.children.some(child => captionedFence(child) !== undefined)) {
+    return { ...node, children: node.children.map(child => captionedFence(child) ?? child) }
+  }
+  const fence = captionedFence(node)
+  if (fence === undefined) return node
+  const panel = { ...fence }
+  if (node.attrs !== undefined) panel.attrs = node.attrs
+  if (node.pos === undefined) delete panel.pos
+  else panel.pos = node.pos
+  return panel
+}
+
 class BlockRecord {
-  private ancestorsCache: string[] | undefined = undefined
+  private ancestorsCache: Node['type'][] | undefined = undefined
   private ancestorIdsCache: string[] | undefined = undefined
   private quotes: number | undefined = undefined
   private columnCache: number | undefined = undefined
@@ -521,7 +514,7 @@ class BlockRecord {
     this.spanEnd = end
     this.containers = containers
     this.lines = lines
-    this.node = item.node
+    this.node = panelView(item.node)
     this.type = blockType(item.node)
     this.path = item.path
     this.format = item.format
@@ -533,7 +526,7 @@ class BlockRecord {
   }
 
   get attributed(): boolean { return this.node.attrs !== undefined }
-  get ancestors(): string[] { return (this.ancestorsCache ??= ancestorTypes(this.path, this.context.nodeTypes as Map<string, string>)) }
+  get ancestors(): Node['type'][] { return (this.ancestorsCache ??= ancestorTypes(this.path, this.context.nodeTypes)) }
   get ancestor_ids(): string[] { return (this.ancestorIdsCache ??= ancestorPaths(this.path)) }
   /** The identity of the block, as ancestor_ids gives the identities of the blocks that hold it. */
   get identity(): string { return this.path }
@@ -905,7 +898,9 @@ export class DataWalk {
     const holder = this.holder
     // Inline content holds no block and no line of its own; the caption of an image paragraph is a block (C2-W-140).
     if (holder !== undefined && node.type !== 'caption' && path.charCodeAt(holder.path.length) === 47 && path.startsWith(holder.path)) {
-      if (holder.inline) this.inlineChild(node, path, parent, parentPath, index, holder.type)
+      // C2-A-081: keep the caption line record, but its inline content belongs to the paragraph.
+      if (holder.type === 'caption' && node.type === 'paragraph') this.holder = { path, type: node.type, inline: true }
+      else if (holder.inline) this.inlineChild(node, path, parent, parentPath, index, holder.type)
       return
     }
     if (this.textRuns) this.run(node, parent, parentPath, index, blockType(parent))

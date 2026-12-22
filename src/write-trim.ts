@@ -2,6 +2,7 @@
 // supplied tree while the writer runs, so neither the write nor its comparison sees them, and put back after it.
 // Nodes keep their identity, so a loss is still located in the tree as supplied. An empty text that coalesces into
 // a nonempty neighbor is taken out the same way (C2-A-040, C2-A-161).
+import { setStandIn } from './diagnostics.ts'
 import { pushAll } from './arrays.ts'
 import { forEachSlot, type Node, type TableNode, type TextNode } from './ast.ts'
 
@@ -16,6 +17,9 @@ function trimmedEnd(value: string): number {
   return end
 }
 
+/** The places in the texts of a cell at which its continuation rows start (C2-L-021). */
+type WrapPoints = Map<TextNode, number[]> | null
+
 interface Trimming {
   readonly pending: Node[]
   readonly values: [TextNode, string][]
@@ -23,6 +27,7 @@ interface Trimming {
   readonly removed: [Node[], Node[]][]
   /** The same for empty texts that coalesce away, shared with the cells of a table, which a table form never restores. */
   readonly coalesced: [Node[], Node[]][]
+  readonly wraps: WrapPoints
 }
 
 // The attribute block of a text follows it, so a field dropped with the node is a loss.
@@ -42,14 +47,56 @@ function textRun(nodes: readonly Node[], start: number): [number, boolean] {
   return [end, filled && empty]
 }
 
-function holdsEmptyText(nodes: readonly Node[]): boolean {
-  for (const node of nodes) if (node.type === 'text' && node.value === '') return true
+export function needsCoalescing(nodes: readonly Node[]): boolean {
+  let text = false
+  for (const node of nodes) {
+    if (node.type === 'text' && (text || node.value === '')) return true
+    text = node.type === 'text'
+  }
   return false
 }
 
+/** The wraps of `parts` as places in their joined `value`, or undefined where one has no joining space before it there. */
+function joinedWraps(parts: readonly TextNode[], value: string, wraps: NonNullable<WrapPoints>): number[] | undefined {
+  const points: number[] = []
+  let base = 0
+  for (const part of parts) {
+    for (const point of wraps.get(part) ?? []) {
+      const at = base + point
+      if (at > 0 && (value[at - 1] !== ' ' || at === points[points.length - 1])) return undefined
+      points.push(at)
+    }
+    base += part.value.length
+  }
+  return points
+}
+
+// A text note can report openers on both sides of a leaf boundary. All rounds
+// must see the same plain run (C2-A-161), including repairs after the initial scan.
+function noteRun(nodes: readonly Node[], start: number, end: number, wraps: WrapPoints): TextNode | undefined {
+  const first = nodes[start]
+  if (end - start < 2 || first?.type !== 'text') return undefined
+  let value = ''
+  const parts: TextNode[] = []
+  for (let at = start; at < end; at++) {
+    const node = nodes[at]
+    if (node?.type !== 'text') return undefined
+    parts.push(node)
+    value += node.value
+  }
+  // A control character or lone surrogate is a field loss. Keep its original leaf for the diagnostic.
+  if (!value.includes('^[') || /[\p{Cc}\p{Cs}]/u.test(value)) return undefined
+  const points = wraps?.size ? joinedWraps(parts, value, wraps) : []
+  if (points === undefined) return undefined
+  const joined: TextNode = { ...first, type: 'text', value }
+  if (points.length > 0) wraps?.set(joined, points)
+  setStandIn(joined, first)
+  return joined
+}
+
 /** Drops each empty text of a run of plain texts that holds a nonempty one: coalescing leaves nothing of it. */
-function dropEmptyTexts(nodes: Node[], coalesced: [Node[], Node[]][]): void {
-  if (!holdsEmptyText(nodes)) return
+function dropEmptyTexts(nodes: Node[], { coalesced, wraps }: Trimming): void {
+  if (!needsCoalescing(nodes)) return
   // By position, not by node: a supplied tree may hold one node object at two places.
   const original = [...nodes]
   let kept = 0
@@ -59,7 +106,9 @@ function dropEmptyTexts(nodes: Node[], coalesced: [Node[], Node[]][]): void {
       nodes[kept++] = original[start++]!
       continue
     }
-    for (let at = start; at < end; at++) if (!mixed || (original[at] as TextNode).value !== '') nodes[kept++] = original[at]!
+    const note = noteRun(original, start, end, wraps)
+    if (note !== undefined) nodes[kept++] = note
+    else for (let at = start; at < end; at++) if (!mixed || (original[at] as TextNode).value !== '') nodes[kept++] = original[at]!
     start = end
   }
   if (kept === nodes.length) return
@@ -68,13 +117,13 @@ function dropEmptyTexts(nodes: Node[], coalesced: [Node[], Node[]][]): void {
 }
 
 /** Every list below the groups of a table. */
-function dropCellEmptyTexts(groups: Node[], coalesced: [Node[], Node[]][]): void {
-  dropEmptyTexts(groups, coalesced)
+function dropCellEmptyTexts(groups: Node[], run: Trimming): void {
+  dropEmptyTexts(groups, run)
   const pending = [...groups]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (node.type === 'text') continue
     forEachSlot(node, (list, _, single) => {
-      if (!single) dropEmptyTexts(list as Node[], coalesced)
+      if (!single) dropEmptyTexts(list as Node[], run)
       for (const child of list) pending.push(child as Node)
     })
   }
@@ -123,7 +172,7 @@ function drain(run: Trimming, delimited: (table: TableNode) => boolean): void {
     if (node.type === 'text') continue
     const holder = LINE_HOLDERS.has(node.type)
     forEachSlot(node, (list, step, single) => {
-      if (!single) dropEmptyTexts(list as Node[], run.coalesced)
+      if (!single) dropEmptyTexts(list as Node[], run)
       if (node.type === 'table' && step === 'children') trimCells(node, list as Node[], run, delimited)
       else trimList(list as Node[], holder && step === 'children', single, run)
     })
@@ -133,9 +182,9 @@ function drain(run: Trimming, delimited: (table: TableNode) => boolean): void {
 /** A table that trimming would turn delimited keeps its cells as they are, as one that is delimited already. */
 function trimCells(table: TableNode, groups: Node[], run: Trimming, delimited: (table: TableNode) => boolean): void {
   // Before the form is chosen: the cells of a tree and of its coalesced tree pick the same form.
-  dropCellEmptyTexts(groups, run.coalesced)
+  dropCellEmptyTexts(groups, run)
   if (delimited(table)) return
-  const cells: Trimming = { pending: [...groups].reverse(), values: [], removed: [], coalesced: run.coalesced }
+  const cells: Trimming = { pending: [...groups].reverse(), values: [], removed: [], coalesced: run.coalesced, wraps: run.wraps }
   drain(cells, delimited)
   if (delimited(table)) {
     restore(cells)
@@ -162,10 +211,12 @@ function restore({ values, removed }: Trimming): void {
  * Drops the spaces and tabs at the end of each text node that stands before a soft break or at the end of the
  * content of a line holder, the text nodes that hold nothing else, and the empty texts that coalesce away.
  * `delimited` says whether a table is written in a delimited form, where a cell keeps them as data (C2-W-066) while
- * its caption is still trimmed. Returns the function that restores the tree, or null where nothing changed.
+ * its caption is still trimmed. `wraps` gains the places of joined texts. Returns the function that restores
+ * the tree, or null where nothing changed.
  */
-export function trimLineEnds(document: Node, delimited: (table: TableNode) => boolean): (() => void) | null {
-  const run: Trimming = { pending: [document], values: [], removed: [], coalesced: [] }
+export function trimLineEnds(document: Node, delimited: (table: TableNode) => boolean,
+  wraps: WrapPoints = null): (() => void) | null {
+  const run: Trimming = { pending: [document], values: [], removed: [], coalesced: [], wraps }
   drain(run, delimited)
   if (run.values.length === 0 && run.removed.length === 0 && run.coalesced.length === 0) return null
   return () => {

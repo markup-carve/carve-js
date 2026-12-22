@@ -1,6 +1,6 @@
 // The diagnostics record (C2-A-172, C2-A-173): its entries, and the position each one takes from the node it is about.
 import { NODE_SLOTS } from './ast-tables.ts'
-import { type DocumentNode, type ExtensionDeclaration, forEachSlot, type Node, SOURCE_ORDER } from './ast.ts'
+import { type DocumentNode, type ExtensionDeclaration, forEachSlot, type Node, sourceNode, SOURCE_ORDER } from './ast.ts'
 import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { type ByteRange } from './byte-range.ts'
 
@@ -45,6 +45,15 @@ export function authoredList(list: readonly Node[]): readonly Node[] {
   return AUTHORED_LISTS.get(list) ?? list
 }
 
+/** In the same document, a copied list still locates surviving nodes at their authored indices. */
+export function carryAuthoredList(from: readonly Node[], to: readonly Node[]): void {
+  const authored = AUTHORED_LISTS.get(from)
+  if (authored === undefined || from === to) return
+  const copies = new Map<Node, Node>()
+  from.forEach((node, at) => copies.set(node, to[at]!))
+  AUTHORED_LISTS.set(to, authored.map(node => copies.get(node) ?? node))
+}
+
 interface Placed {
   [STAND_IN]?: Node
 }
@@ -56,7 +65,8 @@ export function setStandIn(node: Node & Placed, authored: Node): void {
 
 /** The authored node a finding on `node` is located at: `node` itself unless the snippet expansion placed it. */
 export function standIn(node: Node & Placed): Node {
-  return node[STAND_IN] ?? node
+  const origin: Node & Placed = sourceNode(node)
+  return node[STAND_IN] ?? origin[STAND_IN] ?? node
 }
 
 // Ranges a renderer found by searching the top-level source, which do not hold for a node of an included file.
@@ -198,6 +208,8 @@ function pointers(document: DocumentNode, wanted: Set<Node>): Map<Node, Place> {
   while (stack.length > 0 && found.size < wanted.size) {
     const frame = stack.pop()!
     if (wanted.has(frame.node)) found.set(frame.node, placeOf(frame, ordinal))
+    const origin = sourceNode(frame.node)
+    if (wanted.has(origin) && !found.has(origin)) found.set(origin, placeOf(frame, ordinal))
     ordinal++
     pushSlots(stack, frame, document.extensions ?? [], true)
   }

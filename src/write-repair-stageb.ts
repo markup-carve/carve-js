@@ -8,25 +8,26 @@ import { escaped as isEscapedAt } from './pair-marks.ts'
 import { isBoundarySpace } from './unicode.ts'
 import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
-import { askForText, lintCandidates, addMissingCaretEscapes, collapsedReferenceTexts } from './write-lint.ts'
-import { dashRepairs, repairedBracketBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
+import { protectedPartners } from './write-bracket-run.ts'
+import { collapsedReferenceTexts } from './write-lint.ts'
+import { dashRepairs, repairedBracketBelow, repairExposedOwnerClosers, repairLoneClosers } from './write-check-stageb.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { createCheck } from './write-check-state.ts'
-import { earlyTextNoteClosers, exhausted, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
-import { checkLeafLines } from './write-group-shape.ts'
-import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds } from './write-kinds.ts'
-import { addAsked, addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
-import type { Asked } from './write-pairs.ts'
-import { applyRecoveredEscapes, groupEqual, protectRecoveredReferences, readsBack, roundSources,
-  writtenPairRequests } from './write-plan-readback.ts'
+import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
+import { checkLeafLines, onlyUnspelledLost } from './write-group-shape.ts'
 import {
-  compareGroup, dropEscapes, MAX_PAIR_ROUNDS, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
+  constructKinds, dropTextBraceRepairs, escapeKinds, escapePartnerClosers, escapeReportedKinds, type ReportedKinds,
+} from './write-kinds.ts'
+import { addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
+import { groupEqual } from './write-plan-readback.ts'
+import {
+  compareGroup, dropEscapes, finishWriterLint, onlyFieldDifferences, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
 } from './write-repair-group.ts'
 import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
-import { dropLinkFallback, groupNodes, refuseRepair, resetLines, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
-import { lose, type RepairWriter, type Writer } from './write-state.ts'
-import { attributedTextStructureLoss, nodeSubtree, sameStructure } from './write-structure.ts'
+import { dropLinkFallback, groupNodes, refuseRepair, resetLines, withinRepairBudget } from './write-repair-state.ts'
+import { lose, type LossMark, type RepairWriter, type Writer } from './write-state.ts'
+import { attributedTextStructureLoss, nodeSubtree } from './write-structure.ts'
 import type { WriterRun } from './write.ts'
 /** C2-W-088: one bare comparison, one complete candidate and one reported-opener fallback. */
 export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
@@ -41,22 +42,18 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
   writeBlocks(w, group, '', 0, false)
   if (w.lines.length === 0) return end
   if (!stageBWithinBudget(w, group, start)) return end
-  const unformed = compareGroup(w, document, group, first, true)
-  if (first && tryFirstBlank(w, document, group, () => stageBWithinBudget(w, group, start))) {
-    finishWriterLint(w, group, false, end)
-    countRepaired(w, run, start)
-    return end
-  }
-  const bare = bareWithForms(w, document, group, first, end, start, unformed)
+  const unformed = initialComparison(w, document, group, first, start)
+  const lead = first && !w.blankFirst
+  const bare = bareWithForms(w, document, group, lead, end, start, unformed)
   if (bare === null) return end
   if (bare.readsBack) {
-    finishWriterLint(w, group, first, end)
-    if (bare !== unformed) countRepaired(w, run, start)
+    finishWriterLint(w, group, lead, end)
+    if (bare !== unformed || first !== lead) countRepaired(w, run, start)
     return end
   }
   // C2-W-005: when line one alone changes the block and the bare comparison asks for no
   // escape or alternate form, the candidate starts below one blank line.
-  if (first && stageBInitialBlank(w, bare, group, lossStart)) w.blankFirst = true
+  if (lead && stageBInitialBlank(w, bare, group, lossStart)) w.blankFirst = true
   const original = saveGroup(w, end)
   const choices = stageBBareChoices(w, bare, group)
   resetLines(w)
@@ -70,9 +67,10 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
     w.capOpeners = null
   }
   if (!stageBWithinBudget(w, group, start)) return end
-  const verified = compareGroup(w, document, group, first && !w.blankFirst, true)
+  const candidateFirst = first && !w.blankFirst
+  const verified = compareGroup(w, document, group, candidateFirst, true)
   if (verified.readsBack) {
-    finishWriterLint(w, group, first && !w.blankFirst, end)
+    finishWriterLint(w, group, candidateFirst, end)
     countRepaired(w, run, start)
     return end
   }
@@ -85,6 +83,13 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
     w.work.spent += w.work.chars - start
   }
 }
+/** C2-W-099: carry the comparison for the selected line position into the remaining rounds. */
+function initialComparison(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, start: number): Check {
+  const bare = compareGroup(w, document, group, first, true)
+  if (!first) return bare
+  return tryFirstBlank(w, document, group, () => stageBWithinBudget(w, group, start)) ?? bare
+}
+
 function countRepaired(w: Writer, run: WriterRun, start: number): void {
   run.stats.repaired++
   run.stats.work.push([w.lines.join('\n').length, w.work.chars - start])
@@ -103,20 +108,15 @@ function bareWithForms(w: Writer, document: DocumentNode, group: readonly Node[]
   writeBlocks(w, group, '', 0, false)
   if (!stageBWithinBudget(w, group, start)) return null
   const formed = compareGroup(w, document, group, first, true)
-  // A form can restore the container while a field remains unspellable; keep that structural repair.
-  const fieldLossOnly = formed.losses.length > 0 && formed.losses.every(([, field]) => field !== null) &&
-    sameStructure(group, w.parsed?.children ?? [])
-  if (formed.readsBack || formed.constructs.size > 0 || formed.forms.length > 0 || fieldLossOnly) return formed
+  if (formed.readsBack || formed.constructs.size > 0 || formed.forms.length > 0 || onlyFieldDifferences(formed, group)) return formed
   restoreGroup(w, unformed)
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   return bare
 }
 /** C2-W-133 counts every group parse against the one document repair budget. */
-function stageBWithinBudget(w: Pick<Writer, 'lines' | 'work' | 'losses'>, group: readonly Node[], start: number): boolean {
-  const size = w.lines.reduce((total, line) => total + line.length + 1, 0) + 1
-  const budget = Math.max(WORK_FLOOR, Math.max(w.work.source, w.work.written + size) * WORK_FACTOR)
-  if (w.work.spent + w.work.chars - start + size <= budget) return true
+export function stageBWithinBudget(w: Pick<Writer, 'lines' | 'work' | 'losses'>, group: readonly Node[], start: number): boolean {
+  if (withinRepairBudget(w, start)) return true
   const host = group[0]
   if (host !== undefined) refuseRepair(w, host)
   return false
@@ -143,6 +143,10 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
   repairBracketContent(bare, group)
   repairNestedClosers(bare, group)
   escapeCommentText(bare, group)
+  if (caseEight.length) {
+    const labels = collapsedReferenceTexts(group)
+    bare.escapes = bare.escapes.filter(([node, at]) => at !== 0 || node.value !== NOTE_PREFIX || !labels.has(node))
+  }
   const repairs = bare.escapes.filter((escape) => !bare.constructs.has(escape))
   repairs.push(...caseEight)
   const splitNotes = splitTextNoteOpeners(group)
@@ -242,6 +246,36 @@ function splitTextNoteOpeners(roots: readonly Node[]): Set<TextNode> {
   return found
 }
 
+// A newly reported opener can leave its partner free to end an enclosing label.
+function repairFallbackPartners(w: Writer, group: readonly Node[], reported: readonly [TextNode, number][]): void {
+  if (!reported.some(([text, at]) => text.value[at] === BRACKET_OPEN)) return
+  if (w.attributeShields) repairShieldedPartners(w, group)
+  // An escaped opener leaves its closer to a pending text note. The first write keeps the escapes of an authored form.
+  if (!w.bareCarets) addEscapes(w, earlyTextNoteClosers(group, w, true))
+}
+
+function repairShieldedPartners(w: Writer, group: readonly Node[]): void {
+  const partners = createCheck(w)
+  escapePartnerClosers(partners, group)
+  addEscapes(w, partners.escapes)
+  if (partners.escapes.length) dropEscapes(w, protectedPartners(group, w.escapes))
+  const exposed = createCheck(w)
+  repairLoneClosers(exposed, group)
+  addEscapes(w, exposed.escapes)
+}
+
+// A verification parse reports fresh tuples for the same opener. Its
+// earlier case-eight choice still applies at the same text offset.
+function fallbackOpeners(w: Pick<Writer, 'bareCarets'>, choices: StageBChoices, verified: Check): [TextNode, number][] {
+  if (!w.bareCarets) return [...choices.reported.filter(escape => !choices.moved.has(escape)), ...verified.constructs]
+  const moved = new Map<TextNode, Set<number>>()
+  for (const [node, at] of choices.moved) {
+    if (!moved.has(node)) moved.set(node, new Set())
+    moved.get(node)?.add(at)
+  }
+  return [...choices.reported, ...verified.constructs].filter(([node, at]) => !moved.get(node)?.has(at))
+}
+
 /** Keep only reported openers when the complete candidate did not read back. */
 function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
   first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number,
@@ -252,11 +286,12 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
   const bulk = saveGroup(w, end)
   restoreGroup(w, original)
   dropCaseEightCaret(w)
-  const reported = [...choices.reported, ...verified.constructs].filter((escape) => !choices.moved.has(escape))
+  const reported = fallbackOpeners(w, choices, verified)
   const labelTexts = collapsedReferenceTexts(group)
   const verifiedRepairs = verified.escapes.filter((escape) => !verified.constructs.has(escape) && !labelTexts.has(escape[0]))
   addEscapes(w, [...reported, ...choices.repairs, ...verifiedRepairs].filter(([text, at]) =>
     !labelTexts.has(text) || text.value[at] !== BRACKET_OPEN))
+  repairFallbackPartners(w, group, reported)
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
@@ -265,6 +300,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     finishWriterLint(w, group, first && !w.blankFirst, end)
     return
   }
+  if (w.losses.entries.length > lossStart && onlyUnspelledLost(w, group, first, lossStart, w.parsed)) return
   dropTextBraceRepairs(fallback, group)
   const fallbackKinds = constructKinds(fallback, group)
   if (w.lines.some((line) => line.includes(ATTR_QUOTE))) {
@@ -743,58 +779,17 @@ function dropCaseEightCaret(w: Pick<Writer, 'caseEightLinks' | 'escapes'>): void
   }
 }
 
-/** C2-W-146 keeps a round of lint escapes only when the group still reads back. */
-export function finishWriterLint(w: Writer, group: readonly Node[], first: boolean, end: number): void {
-  const checks = lintCandidates(w.lines.join('\n'), group, w.escapes)
-  if (!checks.pairs && !checks.caret && !checks.text) return
-  let upper = Infinity
-  for (let round = 0; round < MAX_PAIR_ROUNDS; round++) {
-    const request = lintRound(w, group, first, checks, round, Math.max(1, Math.floor(upper / 2)))
-    if (request === null) return
-    const { asked, depth, dependent } = request
-    const saved = saveGroup(w, end)
-    const authored = w.authoredLeaves
-    if (authored.size > 0) w.authoredLeaves = new Map(authored)
-    if (tryLintRound(saved, w, group, first, asked) &&
-      (dependent === null || tryLintRound(saved, w, group, first, dependent))) {
-      upper = upper > depth ? upper - depth : Infinity
-      continue
-    }
-    restoreGroup(w, saved)
-    w.authoredLeaves = authored
-    // A failed batch need not invalidate its first round. Retry shorter
-    // prefixes until the committed part is known or the first round fails.
-    if (depth === 1) return
-    upper = depth
+// Compare lint rounds against the representable tree and charge those reparses to the document budget.
+export function finishSettledLint(w: Writer, group: readonly Node[], first: boolean, end: number, mark: LossMark): void {
+  const losses = w.losses.entries.slice(mark.entries)
+  if (losses.some(entry => entry.code === 'writer-refused')) return
+  // C2-W-040: quoting an opaque code value leaves its siblings in the original title.
+  if (losses.every((entry, index) => entry.code === 'field-unspellable' && w.losses.steps?.get(entry) === '/value' &&
+    w.losses.nodes[mark.entries + index]?.type === 'code')) return
+  const start = w.work.chars
+  try {
+    finishWriterLint(w, group, first, end, start)
+  } finally {
+    w.work.spent += w.work.chars - start
   }
-}
-
-function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: ReturnType<typeof lintCandidates>,
-  round: number, limit: number) {
-  if (exhausted(w)) return null
-  const { pairs, caret, text, exposed } = checks
-  const request = writtenPairRequests(w, group, first, pairs)
-  if (caret) addMissingCaretEscapes(request, group, request.asked)
-  const schedule = text || checks.continued || (round > 0 && (exposed || (pairs && request.asked.size > 0)))
-  const batch = schedule ? askForWrittenText(w, group, first, request, limit) : { asked: request.asked, depth: 1, dependent: null }
-  return request.asked.size === 0 ? null : batch
-}
-
-function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean, asked: Asked): boolean {
-  protectRecoveredReferences(w, group, asked)
-  addAsked(w, asked)
-  if (!applyRecoveredEscapes(w, group, first, asked)) {
-    resetLines(w)
-    writeBlocks(w, group, '', 0, false)
-  }
-  if (saved.lines.length === w.lines.length && saved.lines.every((line, i) => line === w.lines[i])) return false
-  return readsBack(w, group, first)
-}
-
-function askForWrittenText(w: Writer, group: readonly Node[], first: boolean,
-  request: ReturnType<typeof writtenPairRequests>, limit: number) {
-  const { recovered, escapes, asked } = request
-  const source = recovered?.source ?? (first ? '' : '\n') + w.lines.join('\n') + '\n'
-  const tree = recovered?.tree ?? (w.parsed && roundSources.get(w.parsed) === source ? w.parsed : parseChunk(w, source))
-  return askForText({ escapes, wrapPoints: w.wrapPoints }, source, tree, group, asked, limit, recovered?.trace)
 }

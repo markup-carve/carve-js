@@ -155,6 +155,12 @@ export function openerDepartures(w: DepartureWriter, nodes: readonly Node[]): Op
   return { indented, columnZero }
 }
 
+/** C2-B-010: the following LF absorbs a terminal CR before block recognition. */
+export function typedLine(line: string): boolean {
+  const end = line.endsWith('\r') ? line.length - 1 : line.length
+  return isTypedFrontmatterOpener(line, 0, end)
+}
+
 /** Whether `node` is a top-level paragraph without attributes below a container whose first line reads as a typed opener. */
 export function opensTypedBelow(w: Pick<Writer, 'topBlocks'>, before: Node, node: Node): boolean {
   if (!INDENT_TAKERS.has(before.type) || node.type !== 'paragraph' || !w.topBlocks.has(node) || node.attrs !== undefined) return false
@@ -162,7 +168,7 @@ export function opensTypedBelow(w: Pick<Writer, 'topBlocks'>, before: Node, node
   if (lead?.type !== 'smart_punctuation' || lead.source !== FRONTMATTER_OPEN) return false
   if (after !== undefined && after.type !== 'soft_break') return false
   const line = `---${next?.type === 'text' ? next.value : ''}`
-  return isTypedFrontmatterOpener(line, 0, line.length)
+  return typedLine(line)
 }
 
 export const INDENT_TAKERS: ReadonlySet<string> = new Set(['list', 'footnote', 'definition_list'])

@@ -7,7 +7,8 @@ import { type LintOptions } from './types.ts'
 import { parseOptions } from './parse-options.ts'
 import { CarveOptionError, readOptions } from '../src/options.ts'
 import { includeSettings } from '../src/include-settings.ts'
-import { lint, lintPreparedWithReuse, validateOptions, prepareLint, preparedLayout, reusedPreparedLint, type PreparedLint } from './lint.ts'
+import { lint, lintPreparedWithReuse, validateOptions, prepareLint, preparedLayout, preparedLintTree,
+  reusedPreparedLint, type PreparedLint } from './lint.ts'
 import { LINE_NUMBER_MESSAGES, RULE_SCOPES } from './rule-scopes.ts'
 
 const scopesByCode: Readonly<Record<string, typeof RULE_SCOPES[keyof typeof RULE_SCOPES] | undefined>> = RULE_SCOPES
@@ -81,7 +82,7 @@ class IncrementalLintCache implements IncrementalLintSession {
     const reused = this.#reusePreparation(source)
     if (reused !== undefined) return reused
     const prepared = prepareLint(source, this.#options)
-    const blocks = blockRecords(source, prepared.document)
+    const blocks = blockRecords(source, preparedLintTree(prepared))
     const fast = this.#diagnostics === undefined || this.#options.includes !== undefined
       || this.#options.extensions !== undefined || blocks[0]?.type === 'frontmatter' ? undefined
       : unchangedGlobalFacts(this.#blocks, blocks, this.#diagnostics, this.#parseDiagnostics, prepared, this.#options)
@@ -89,7 +90,7 @@ class IncrementalLintCache implements IncrementalLintSession {
     const matches = reusableBlocks(this.#blocks, blocks)
     const unchanged = new Set(matches.keys())
     const cached = shiftedFindings(this.#blocks, blocks, matches)
-    const diagnostics = lintPreparedWithReuse(prepared, {
+    const { diagnostics } = lintPreparedWithReuse(prepared, {
       unchanged, cached,
       capture: (entries) => cacheFindings(blocks, entries),
     })

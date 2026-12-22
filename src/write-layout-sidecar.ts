@@ -1,4 +1,5 @@
 // Read supplied layout facts and apply writer escape requests.
+import { dropEscapes } from './write-repair-group.ts'
 import { nodeAt, type LayoutEntry } from './write.ts'
 import { refuseLeafLines } from './write-group-shape.ts'
 import { childNodes, pointerToken, titleOf, type DocumentNode, type Node, type TableNode, type TableRowNode, type TextNode } from './ast.ts'
@@ -173,13 +174,6 @@ export function addAsked(w: RepairChoices, asked: Asked): void {
   }
 }
 
-function removeEscape(w: RepairChoices, node: TextNode, at: number): boolean {
-  const list = w.escapes.get(node) ?? []
-  const place = list.indexOf(at)
-  if (place >= 0) list.splice(place, 1)
-  return place >= 0
-}
-
 /** A form a comparison asked for: the node keeps it whatever stands before it. */
 export function setForm(w: RepairChoices, node: Node): void {
   w.glued.delete(node)
@@ -196,7 +190,7 @@ export function applyChanges(w: Writer, check: Check): boolean {
     for (const node of check.forms) setForm(w, node)
     return true
   }
-  for (const [node, at] of check.retracted) removeEscape(w, node, at)
+  dropEscapes(w, check.retracted.filter(([node]) => w.escapes.has(node)))
   addEscapes(w, check.escapes)
   for (const node of check.forms) setForm(w, node)
   if (check.escapes.length + check.forms.length + check.retracted.length > 0) return true

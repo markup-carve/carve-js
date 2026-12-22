@@ -6,6 +6,8 @@ import {
   type InlineParent,
   type Node
 } from './ast.ts'
+import { braceBlock } from './write-attributes.ts'
+import { omittedPair, pairChildren } from './write-pairs.ts'
 import { isBoundarySpace, isJoining, isWordCharacter } from './unicode.ts'
 import type { InlineWriter } from './write-inline.ts'
 import { AT_PAIRED_END, IN_EMPHASIS, IN_STRONG, writeInlines } from './write-inline.ts'
@@ -79,14 +81,55 @@ export function pairingMark(node: InlineParent, mark: number): boolean {
     const next = node.children[index + 1]
     // A delimiter split from the following smart punctuation can pair in the bare form.
     if (next?.type === 'smart_punctuation' && value.endsWith(char)) return true
+    if (splitOpeningMark(node.children, index, value, mark)) return true
     if (openingTextMark(value, mark, char) || splitCloseMark(value, mark, next)) return true
-    for (let at = value.indexOf(`${char}${CLOSE_BRACE}`, 1); at > 0; at = value.indexOf(`${char}${CLOSE_BRACE}`, at + 1)) {
-      const previous = value.charCodeAt(at - 1)
-      // C2-I-049, C2-I-055: a run is text, and behind a `{` the mark is a braced opener.
-      if (previous !== mark && previous !== BRACE_OPEN && !isBoundarySpace(codeBefore(value, at))) return true
-    }
+    if (bracedCloserInText(value, mark, char)) return true
   }
   return false
+}
+
+function bracedCloserInText(value: string, mark: number, char: string): boolean {
+  for (let at = value.indexOf(`${char}${CLOSE_BRACE}`, 1); at > 0; at = value.indexOf(`${char}${CLOSE_BRACE}`, at + 1)) {
+    const previous = value.charCodeAt(at - 1)
+    // C2-I-049, C2-I-055: a run is text, and behind a `{` the mark is a braced opener.
+    if (previous !== mark && previous !== BRACE_OPEN && !isBoundarySpace(codeBefore(value, at))) return true
+  }
+  return false
+}
+
+/** The closer of a preceding atom or span supplies the left boundary of the next text delimiter. */
+function splitOpeningMark(nodes: readonly Node[], index: number, value: string, mark: number): boolean {
+  if (value.charCodeAt(0) !== mark) return false
+  const next = value.codePointAt(1) ?? followingPoint(nodes, index + 1)
+  if (next === undefined || next === mark) return false
+  const before = boundaryNode(nodes, index)
+  if (before === undefined || before.type === 'mention' || before.type === 'tag' || before.type === 'abbreviation') return false
+  const previous = before.type === 'text' ? codeBefore(before.value, before.value.length) : CLOSE_BRACE.charCodeAt(0)
+  return previous !== mark && previous !== BRACE_OPEN && !isJoining(next) && canOpenBare(previous, next)
+}
+
+function followingPoint(nodes: readonly Node[], start: number): number | undefined {
+  for (let at = start; at < nodes.length; at++) {
+    const child = nodes[at]
+    if (child === undefined) continue
+    for (const node of pairChildren([child])) {
+      if (node.type !== 'text') return undefined
+      if (node.value !== '') return node.value.codePointAt(0)
+    }
+  }
+  return undefined
+}
+
+function boundaryNode(nodes: readonly Node[], end = nodes.length): Node | undefined {
+  for (let at = end - 1; at >= 0; at--) {
+    const node = nodes[at]!
+    if (omittedPair(node) || (node.type === 'text' && !node.value)) continue
+    const transparent = node.type === 'inline_extension' && node.source === undefined && node.name.includes('.') && braceBlock(node) === ''
+    if (node.type !== 'small_caps' && !transparent) return node
+    const edge = boundaryNode(transparent ? node.fallback ?? node.children : node.children)
+    if (edge !== undefined) return edge
+  }
+  return undefined
 }
 
 export function openingTextMark(value: string, mark: number, char: string): boolean {

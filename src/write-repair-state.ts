@@ -1,5 +1,5 @@
 // Settle readback repairs and track repeated group attempts.
-import { BRACKET_OPEN, MARK, NOTE_PREFIX, OPEN_BRACE } from './write-tables.ts'
+import { ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, MARK, NOTE_PREFIX, OPEN_BRACE } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
 import { childNodes, type DocumentNode, forEachSlot, isBreak, type Node, type TextNode } from './ast.ts'
 import { addFinding } from './diagnostics.ts'
@@ -7,10 +7,12 @@ import { writeBlocks } from './write-block-sequence.ts'
 import type { RoundStep } from './write-chain.ts'
 import {
   type Check, escapeAt, escapeCappedRun, exhausted, extendChains,
+  hasNoSpelling,
   holdsCaretPair,
   openerOffsets,
+  parseChunk,
 } from './write-check.ts'
-import { escapeReportedKinds, groupTree, isAsked, keepCodeTrial } from './write-group-shape.ts'
+import { escapeReportedKinds, groupTree, isAsked, keepCodeTrial, onlyUnspelledLost } from './write-group-shape.ts'
 import { applyChanges } from './write-layout-sidecar.ts'
 import { dropTextBraceRepairs } from './write-kinds.ts'
 import { logTrials, MAX_RETESTED_TRIALS } from './write-passes.ts'
@@ -21,6 +23,8 @@ import {
 } from './write-state.ts'
 import { readsBack, writerEqual } from './write-plan-readback.ts'
 import { compareGroup } from './write-repair-group.ts'
+import { restoreEarlyState, saveEarlyState, writeGroup } from './write-plan-group.ts'
+import type { WriterRun } from './write.ts'
 
 export function settle(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, initial: boolean,
   step: RoundStep | null = null): boolean {
@@ -445,7 +449,7 @@ export interface RepairHistory {
   recent: string[]
   seen: Set<string>
   rounds: number
-  /** The budget of the document when this repair started (C2-W-133). */
+  /** What the writes of all rounds may reach (C2-W-133). */
   budget: number
   /** Whether a limit of C2-W-133 stopped the rounds. */
   limited: boolean
@@ -457,14 +461,28 @@ export interface RepairHistory {
 export const WORK_FACTOR = 1000
 export const WORK_FLOOR = 24_000_000
 
+/** C2-W-133: what the repair of the document may charge, less where a retry has a limit of its own. */
+export function repairBudget(w: Pick<Writer, 'work'>, size: number): number {
+  return Math.min(w.work.cap, Math.max(WORK_FLOOR, Math.max(w.work.source, w.work.written + size) * WORK_FACTOR))
+}
+
+/** C2-W-133: count the pending spelling before each additional group parse. */
+export function withinRepairBudget(w: Pick<Writer, 'lines' | 'work'>, start: number): boolean {
+  const size = w.lines.reduce((total, line) => total + line.length + 1, 0) + 1
+  return w.work.spent + w.work.chars - start + size <= repairBudget(w, size)
+}
+
 /** C2-W-133: stop a repeated repair state or an exhausted repair budget. */
 export function repeatedRepair(w: Writer, group: readonly Node[], history: RepairHistory): boolean {
   const chars = w.lines.reduce((total, line) => total + line.length + 1, 0)
   let spent = false
   if (history.rounds === 0) {
-    history.budget = Math.max(WORK_FLOOR, Math.max(w.work.source, w.work.written + chars) * WORK_FACTOR)
-    w.work.limit = w.work.chars + history.budget - w.work.spent
-    spent = w.work.spent >= history.budget
+    const budget = repairBudget(w, chars)
+    const left = budget - w.work.spent
+    w.work.limit = w.work.chars + left
+    spent = left <= 0
+    // The limit of a retry counts from where the retry starts, for the writes as for the parses.
+    history.budget = w.work.cap === Infinity ? budget : w.work.rewritten + left
   }
   history.rounds++
   // The writes of the rounds draw on a pool of the same size, so a round whose parse is cached still counts.
@@ -498,4 +516,91 @@ export function resetLines(w: PlanWriter & RepairChoices & Pick<Writer, 'prewrit
   w.bareDotLead = null
   w.prewrittenAttributes = null
   w.starts.clear()
+}
+
+interface Mode extends Pick<Writer, 'attributeShields' | 'noteShields' | 'bareCarets'> {
+  /** Whether the repair rounds write the group, as they do for a document that lost a node (C2-W-088). */
+  rounds: boolean
+}
+
+/** What all retries together may charge: a multiple of the first write, or this many characters for a small group. */
+const RETRY_FACTOR = 3
+const RETRY_FLOOR = 20_000
+
+/**
+ * A bracket inside a quoted attribute value is opaque (C2-I-033), and a pending note lets a label keep its caret bare
+ * (C2-I-089). An escape placed later can undo either, so the group is first written with every bracket counted. Where
+ * that loses something, it is written again by the repair rounds, then without bare carets, then with the quoted
+ * brackets left out (C2-W-010).
+ */
+export function writeShieldedGroup(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean): number {
+  const saved = saveEarlyState(w)
+  const before = saved.losses.entries
+  const spent = w.work.spent
+  const end = writeGroup(w, run, document, from, first)
+  if (w.losses.entries.length === before || refused(w)) return end
+  const group = document.children.slice(from, end)
+  const modes = otherModes(w, run, group)
+  if (modes.length === 0 || keepsContent(w, group, first, before)) return end
+  const allowed = Math.max(RETRY_FLOOR, RETRY_FACTOR * (w.work.spent - spent))
+  // C2-W-133: the retries and a last write have to fit, or a refusal would replace the result already here.
+  if (!withinRepairBudget(w, w.work.chars - 2 * allowed)) return end
+  const cap = w.work.spent + allowed
+  const write = (mode: Mode): void => {
+    restoreEarlyState(w, saved)
+    const { chars, spent: charged } = w.work
+    w.attributeShields = mode.attributeShields
+    w.noteShields = mode.noteShields
+    w.bareCarets = mode.bareCarets
+    writeGroup(w, mode.rounds ? { ...run, path: 'repair' } : run, document, from, first)
+    w.attributeShields = FIRST.attributeShields
+    w.noteShields = FIRST.noteShields
+    w.bareCarets = FIRST.bareCarets
+    // The rounds read some results back without a charge.
+    w.work.spent = Math.max(w.work.spent, charged + w.work.chars - chars)
+  }
+  for (const mode of modes) {
+    w.work.cap = cap
+    write(mode)
+    w.work.cap = Infinity
+    if (!refused(w) && (w.losses.entries.length === before || keepsContent(w, group, first, before))) return end
+  }
+  // Fewer reported losses can hide one, so only a form that keeps the content replaces the first.
+  write(FIRST)
+  return end
+}
+
+const FIRST: Mode = { attributeShields: false, noteShields: true, bareCarets: true, rounds: false }
+
+/** The forms that can differ from the first one for the source written last. */
+function otherModes(w: Pick<Writer, 'lines' | 'lostContent'>, run: WriterRun, group: readonly Node[]): Mode[] {
+  const source = w.lines.join('\n')
+  if (!source.includes(BRACKET_OPEN) && !source.includes(BRACKET_CLOSE)) return []
+  const modes: Mode[] = []
+  const texts = groupNodes(group).filter(node => node.type === 'text')
+  const carets = texts.some(node => node.value.includes(NOTE_PREFIX))
+  if (carets) modes.push({ ...FIRST, bareCarets: false })
+  if (texts.some(node => w.lostContent.has(node)) || (source.includes(OPEN_BRACE) && source.includes(ATTR_EQUALS))) {
+    modes.push({ ...FIRST, attributeShields: true })
+    if (carets) modes.push({ ...FIRST, attributeShields: true, bareCarets: false }, { ...FIRST, noteShields: false })
+  }
+  // Last, since the rounds can take all that the retries may charge.
+  if (carets && run.path === 'plan' && run.check) modes.push({ ...FIRST, rounds: true })
+  return modes
+}
+
+function refused(w: Pick<Writer, 'losses'>): boolean {
+  return w.losses.entries.at(-1)?.code === 'writer-refused'
+}
+
+/** C2-A-175: a node without a spelling is lost in every form, so the content it held decides. */
+function keepsContent(w: Writer, group: readonly Node[], first: boolean, before: number): boolean {
+  if (!w.losses.nodes.slice(before).every(node => node !== null && hasNoSpelling(w, node))) return false
+  const start = w.work.chars
+  // Without room for this parse there is none for another write either.
+  if (!withinRepairBudget(w, start)) return true
+  const lead = first && !w.blankFirst
+  const kept = onlyUnspelledLost(w, group, lead, before, parseChunk(w, `${lead ? '' : '\n'}${w.lines.join('\n')}\n`))
+  w.work.spent += w.work.chars - start
+  return kept
 }

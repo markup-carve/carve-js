@@ -8,6 +8,7 @@ import { fileLines, type LineRange, lineRange, regionRange } from '../src/includ
 import { CarveOptionError } from '../src/options.ts'
 import { unitBytes, utf8Length } from '../src/positions.ts'
 import { usedNames } from './snippets.ts'
+import { type LintResult } from './types.ts'
 import { holdsSnippetUse, snippetRegistry } from '../src/snippet-expand.ts'
 
 /** The text the resolver returned for each id, as the expansion read it. */
@@ -17,7 +18,7 @@ function recording(config: IncludeSettings, texts: Map<string, string>): Include
     if ('text' in answer) texts.set(answer.id, typeof answer.text === 'string' ? answer.text : new TextDecoder().decode(answer.text))
     return answer
   }
-  const out: IncludeConfig = { resolver, depth: config.depth, bytes: config.bytes }
+  const out: IncludeConfig = { resolver, depth: config.depth, bytes: config.bytes, maxDiagnostics: config.maxDiagnostics }
   if (config.file !== undefined) out.file = config.file
   return out
 }
@@ -45,7 +46,7 @@ function sectionLines(node: IncludeNode): LineRange | null {
 
 interface Visit {
   texts: ReadonlyMap<string, string>
-  lintFile: (source: string) => Diagnostic[]
+  lintFile: (source: string, leading: boolean) => Diagnostic[]
   lintPayload: (text: string, node: Node, path: string) => Diagnostic[]
   references: ReferenceFindings
   seen: Set<string>
@@ -220,6 +221,7 @@ function lineOfByte(text: string, byte: number): number {
 
 /** The part of the file that is linted, and the bytes before it. */
 interface Linted {
+  leading: boolean
   source: string
   shift: number
   /** C2-N-086: for a section, the lines whose findings are kept. */
@@ -268,12 +270,17 @@ function pathUnder(paths: ReadonlyMap<string, string>, path: string): string | n
 
 function lintedPart(node: IncludeNode, text: string): Linted {
   const lines = fileLines(text)
-  if (node.section !== undefined) return { source: text, shift: 0, kept: sectionLines(node), paths: sectionPaths(node, text) }
+  if (node.section !== undefined) {
+    return { source: text, shift: 0, leading: true, kept: sectionLines(node), paths: sectionPaths(node, text) }
+  }
   const range = parsedLines(node, text)
-  if (range.from === 0 && range.to === lines.starts.length) return { source: text, shift: 0, kept: null, paths: null }
-  if (range.from >= range.to) return { source: '', shift: 0, kept: null, paths: null }
+  if (range.from === 0 && range.to === lines.starts.length) {
+    return { source: text, shift: 0, leading: true, kept: null, paths: null }
+  }
+  if (range.from >= range.to) return { source: '', shift: 0, leading: false, kept: null, paths: null }
   const start = lines.starts[range.from]!
-  return { source: text.slice(start, lines.nexts[range.to - 1]), shift: utf8Length(text.slice(0, start)), kept: null, paths: null }
+  return { source: text.slice(start, lines.nexts[range.to - 1]), shift: utf8Length(text.slice(0, start)),
+    leading: range.from === 0, kept: null, paths: null }
 }
 
 /** C2-N-087: one finding of an included file, or null where it is outside a section or reported already. */
@@ -327,7 +334,7 @@ function lintInclude(visit: Visit, node: IncludeNode, path: string, includedBy: 
   }
   const part = lintedPart(node, text)
   visit.parts.push({ path: `${path}/children/`, text, part })
-  for (const entry of visit.lintFile(part.source)) {
+  for (const entry of visit.lintFile(part.source, part.leading)) {
     keepLocated(visit, located(visit, node, text, part, entry, path, includedBy), path)
   }
 }
@@ -335,7 +342,7 @@ function lintInclude(visit: Visit, node: IncludeNode, path: string, includedBy: 
 /** C2-N-086: a rule that reads the payload of a block also runs on the child of a code include, in its file. */
 function lintCodeChild(visit: Visit, node: IncludeNode, text: string, path: string,
   includedBy: NonNullable<Diagnostic['includedBy']>): void {
-  const whole: Linted = { source: text, shift: 0, kept: null, paths: null }
+  const whole: Linted = { source: text, shift: 0, leading: true, kept: null, paths: null }
   ;(node.children ?? []).forEach((child, index) => {
     for (const entry of visit.lintPayload(text, child, `/children/${index}`)) {
       keepLocated(visit, located(visit, node, text, whole, entry, path, includedBy), path)
@@ -363,12 +370,13 @@ function walk(visit: Visit, node: Node, path: string, file: string | undefined,
 }
 
 /** C2-N-085: the findings in the included files of `source`, after an expansion with the caller's resolver. */
-export function lintIncludes(source: string, value: unknown, own: Diagnostic[], lintFile: (source: string) => Diagnostic[],
-  lintPayload: Visit['lintPayload'], expands = true): Diagnostic[] {
+export function lintIncludes(source: string, value: unknown, root: LintResult, lintFile: (source: string, leading: boolean) => Diagnostic[],
+  lintPayload: Visit['lintPayload'], expands = true): LintResult {
+  const own = root.diagnostics
   const config = includeSettings(value, (reason) => new CarveOptionError('includes', reason))
-  if (config === null) return own
+  if (config === null) return root
   // A source without includes expands to its own tree: nothing is added, and only a reference finding can be dropped.
-  if (!expands && !own.some((entry) => RECONCILED.has(entry.code))) return own
+  if (!expands && !own.some((entry) => RECONCILED.has(entry.code))) return root
   const texts = new Map<string, string>()
   const expanded = parseWithDiagnostics(source, { includes: recording(config, texts) })
   const references = referenceFindings(expanded.tree)
@@ -387,5 +395,8 @@ export function lintIncludes(source: string, value: unknown, own: Diagnostic[], 
   const found = new Set([...own, ...visit.out].map(findingKey))
   const crossFile = expanded.diagnostics.filter((entry) => entry.channel === 'parse' &&
     !found.has(findingKey(entry)) && !expansion.includes(entry) && inLintedPart(visit, entry))
-  return [...own.filter((entry) => reconciled(entry, references)), ...expansion, ...crossFile, ...visit.out]
+  return {
+    diagnostics: [...own.filter((entry) => reconciled(entry, references)), ...expansion, ...crossFile, ...visit.out],
+    suppressedDiagnostics: expanded.suppressedDiagnostics,
+  }
 }

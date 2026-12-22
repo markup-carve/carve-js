@@ -27,18 +27,40 @@ import {
   escapeTextNote, hasOtherForm, joinedValue, lastText, leadingTexts,
 } from './write-check-openers.ts'
 
+/** A fallback can detach an attribute and expose another unpaired closer. */
+export function repairLoneClosers(c: Check, roots: readonly Node[]): void {
+  const pending = [...roots]
+  for (const node of pending) {
+    if (BRACKETED.has(node.type)) escapeLoneClosers(c, node)
+    for (const child of childNodes(node)) pending.push(child)
+  }
+}
+
 /** Apply table case five where a reported construct or a prior repair exposes bracket content. */
 export function repairBracketContent(c: Check, roots: readonly Node[]): void {
   if (!REPAIR_CASES.some((row) => row.name === 'closer_or_bracket_in_node')) return
-  if (c.constructs.size === 0 && c.escapes.length === 0) return
+  const flattened = c.constructs.size === 0 && c.escapes.length === 0
+  if (flattened && (!c.w.attributeShields || c.w.lostContent.size === 0)) return
   const pending = [...roots]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (BRACKETED.has(node.type)) {
+    if (BRACKETED.has(node.type) && (!flattened || flattenedBracket(c, node))) {
       escapeLoneClosers(c, node)
       escapeUnclosedBrackets(c, node)
     }
     for (const child of childNodes(node)) pending.push(child)
   }
+}
+
+function flattenedBracket(c: Check, label: Node): boolean {
+  const pending = [...childNodes(label)]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'text') {
+      if (c.w.lostContent.has(node) && (node.value.includes(BRACKET_OPEN) || node.value.includes(BRACKET_CLOSE))) return true
+    } else if (!BRACKETED.has(node.type)) {
+      for (const child of childNodes(node)) pending.push(child)
+    }
+  }
+  return false
 }
 
 /**
@@ -123,6 +145,22 @@ function repairTextClosers(c: Check, text: TextNode, marks: readonly string[]): 
   }
 }
 
+/** An extra reference can consume the text brackets inside a missing note before row five sees them. */
+function reportedLabel(c: Check, node: Node): boolean {
+  if (node.type !== 'inline_footnote') return false
+  const prefix = c.parsed[c.parsedAt]
+  const label = c.parsed[c.parsedAt + 1]
+  if (prefix?.type !== 'text' || label?.type !== 'link' || label.key === undefined) return false
+  const first = node.children[0]
+  if (first?.type !== 'text') return false
+  const at = first.value.indexOf(BRACKET_OPEN)
+  if (at < 0 || !prefix.value.endsWith('^[' + first.value.slice(0, at))) return false
+  if (!escapeAt(c, first, at)) return false
+  const opener = c.escapes.at(-1)
+  if (opener !== undefined) c.constructs.add(opener)
+  return true
+}
+
 /** Apply the first applicable C2-W-125 row to this missing node, without a trial parse. */
 export function tableRepair(c: Check, es: readonly Node[], i: number): boolean {
   const node = es[i]
@@ -182,7 +220,8 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
   },
   closer_or_bracket_in_node: (c, es, i) => {
     const node = es[i]
-    return node !== undefined && (escapeBeforeExtension(c, es, i) || escapeCloserBeforeBrace(c, es, i) || escapeUnclosedBrackets(c, node) ||
+    return node !== undefined && (escapeBeforeExtension(c, es, i) || escapeCloserBeforeBrace(c, es, i) ||
+      reportedLabel(c, node) || escapeUnclosedBrackets(c, node) ||
       escapeOwnerBrackets(c, es, i) || escapeInContent(c, node) || escapeLoneBracket(c, es, i) || escapeKeyCaret(c, node) ||
       escapeOwnerCloserInside(c, node))
   },

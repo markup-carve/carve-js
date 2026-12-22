@@ -8,6 +8,7 @@ import {
   attributes, type BlockWriter, carriesAttributes, escapeAttribute, escapeText, isDenied, loss, prefixAttribute,
   type Pair, type Render, type TagParts,
 } from './html-attributes.ts'
+import { renderDestination, unresolvedFallback } from './resolve-extension.ts'
 import { resumeContent } from './html-extension-output.ts'
 import { inlineHtml, isEmptyDroppedLink, isSkippedBreak } from './html-inline.ts'
 import { includeSource } from './include.ts'
@@ -26,7 +27,7 @@ const LINE_STARTS: readonly string[] = Array.from({ length: CACHED_LEVELS }, (_,
 
 /** Adds one line to the output, indented by `level`. */
 export function line(r: Render, level: number, text: string): void {
-  r.out += (level < CACHED_LEVELS ? LINE_STARTS[level]! : `\n${'  '.repeat(level)}`) + text
+  r.out += (level < CACHED_LEVELS ? LINE_STARTS[level]! : `\n${'  '.repeat(level)}`) + (r.directiveBody?.indent ?? '') + text
   r.count++
 }
 
@@ -128,7 +129,9 @@ export function isSilenced(r: Render, node: ParagraphNode): boolean {
 export function isBareImage(node: ParagraphNode): boolean {
   if (node.role !== 'image' || node.dir !== undefined) return false
   // A block image that a profile degraded holds its text and keeps its `<p>` (C2-H-165).
-  for (const child of node.children) if (child.type === 'image') return child.key === undefined || child.src !== undefined
+  for (const child of node.children) {
+    if (child.type === 'image') return child.key === undefined || renderDestination(child).href !== undefined
+  }
   return false
 }
 
@@ -151,7 +154,7 @@ export function paragraphHtml(r: Render, node: ParagraphNode, inner = inlineHtml
 }
 
 export function headingId(node: HeadingNode): string | undefined {
-  return node.attrs?.id ?? node.generatedId
+  return node.attrs?.id ?? (unresolvedFallback(node) ? undefined : node.generatedId)
 }
 
 /** C2-A-134: under `roundtrip` a carrier says whether the id of a heading was authored or generated. */
@@ -210,9 +213,14 @@ export function bareParagraph(r: Render, node: ParagraphNode, html: string): str
 
 /** C2-H-154: the title of the opener and then its label, each only when the author wrote it. */
 export function* writeTitle(r: Render, node: AdmonitionNode | DivNode | DirectiveNode, level: number, id: string | null): BlockWriter {
-  const title = node.title
+  const title = node.title === undefined ? undefined : yield { content: node.title }
+  titleLines(r, node, level, id, title)
+}
+
+export function titleLines(r: Render, node: AdmonitionNode | DivNode | DirectiveNode, level: number, id: string | null,
+  title: string | undefined): void {
   if (title !== undefined) {
-    line(r, level, `<p class="admonition-title"${id === null ? '' : ` id="${attr(r, 'id', id)}"`}>${yield { content: title }}</p>`)
+    line(r, level, `<p class="admonition-title"${id === null ? '' : ` id="${attr(r, 'id', id)}"`}>${title}</p>`)
   }
   const label = node.groupLabel
   if (label !== undefined) line(r, level, `<p class="div-label">${escapeText(label)}</p>`)

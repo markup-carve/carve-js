@@ -1,0 +1,340 @@
+import { childNodes, type Node, type TextNode, writtenInlines } from './ast.ts'
+import { pushAll } from './arrays.ts'
+import { HOSTS } from './write-attribute-hosts.ts'
+import { maskQuotedBrackets } from './write-quoted-brace.ts'
+import type { Writer } from './write-state.ts'
+import { BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, NOTE_OPEN, NOTE_PREFIX, isBracketCode, MARK } from './write-tables.ts'
+
+// Ruby punctuation separates attribute fragments while leaving label pairing continuous.
+export function bracketChildren(node: Node): readonly Node[] {
+  if (node.type !== 'ruby') return writtenInlines(node)
+  return node.pairs.flatMap((pair): Node[] =>
+    [...pair.base, { type: 'text', value: '(' }, ...pair.annotation, { type: 'text', value: ')' }])
+}
+
+export type Closer = [TextNode, number, [TextNode, number] | null]
+
+/** C2-I-033: a quoted value can span adjacent text leaves after a wrapper is lost. */
+export class BracketRun {
+  private readonly bare: (node: TextNode, at: number) => boolean
+  private readonly open: [TextNode, number][]
+  private readonly closers: Closer[] = []
+  private readonly parts: TextNode[] = []
+  private readonly attached = new Set<TextNode>()
+  private readonly pairBlanks: boolean
+  private readonly shields: boolean
+
+  constructor(bare: (node: TextNode, at: number) => boolean, open: [TextNode, number][], owner: Node, shields: boolean) {
+    this.shields = shields
+    this.pairBlanks = owner.type === 'inline_footnote' ||
+      (owner.type === 'link' && (owner.refForm === 'collapsed' || owner.refForm === 'shortcut'))
+    this.bare = bare
+    this.open = open
+  }
+
+  // A brace touching an attribute host would become its attributes. The writer has
+  // to escape that brace, which leaves its brackets exposed to the surrounding label.
+  sequence(nodes: readonly Node[]): readonly Node[] {
+    let host = false
+    for (const node of nodes) {
+      if (host && node.type === 'text' && node.value.startsWith('{')) this.attached.add(node)
+      if (node.type !== 'text' || node.value !== '') host = HOSTS.has(node.type) || Object.hasOwn(MARK, node.type)
+    }
+    return nodes
+  }
+
+  add(node: TextNode): void {
+    this.parts.push(node)
+  }
+
+  finish(): Closer[] {
+    if (this.parts.length === 0) return this.closers
+    const raw = this.parts.map(node => this.fragment(node)).join('')
+    const value = this.shields ? this.maskLabels(raw) : raw
+    let offset = 0
+    for (const node of this.parts) {
+      for (let at = 0; at < node.value.length; at++) {
+        const ch = value.charCodeAt(offset + at)
+        if (!isBracketCode(ch) || !this.bare(node, at)) continue
+        if (ch === BRACKET_OPEN_CODE) this.open.push([node, at])
+        else this.closers.push([node, at, this.open.pop() ?? null])
+      }
+      offset += node.value.length
+    }
+    this.parts.length = 0
+    return this.closers
+  }
+
+  // A blank reference normally contributes only its closer. When repairing an
+  // attribute has exposed an opening bracket, pair the blank as ordinary text
+  // so the exposed opener, not the blank's closer, gets the escape.
+  private maskLabels(raw: string): string {
+    const value = maskQuotedBrackets(raw, this.open.length)
+    if (this.pairBlanks || !value.includes('[^')) return value
+    const original = this.parts.map(node => node.value).join('')
+    const prior = maskQuotedBrackets(original)
+    let cursor = 0
+    const labels = raw.replace(/\[\^(?=[ \t\n]*\])/g, (label: string, start: number) => {
+      let exposed = false
+      for (; cursor < start; cursor++) {
+        if (value[cursor] === '[') exposed = prior[cursor] === ' '
+        else if (value[cursor] === ']') exposed = false
+      }
+      return exposed ? label : '!^'
+    })
+    return maskQuotedBrackets(labels, this.open.length)
+  }
+
+  // An escaped closer cannot host attributes. An escaped quote cannot delimit a value.
+  // Mask both before joining the leaves, keeping the original offsets for repair.
+  private fragment(node: TextNode): string {
+    return node.value.replace(/["'\[\]{]/g, (mark: string, at: number) => {
+      if (mark === '{' && at === 0 && this.attached.has(node)) return '!'
+      return this.bare(node, at) ? mark : '!'
+    })
+  }
+}
+
+/** Preserve text offsets when an intact attribute crosses a text boundary. */
+export function* noteFragments(nodes: readonly Node[], scan: TextNoteScan, w?: Pick<Writer, 'escapes' | 'noteShields'>):
+Generator<[Node, string], void, void> {
+  for (let at = 0; at < nodes.length;) {
+    const node = nodes[at++]
+    if (node === undefined) break
+    if (node.type !== 'text') {
+      yield [node, '']
+      continue
+    }
+    const start = at - 1
+    while (nodes[at]?.type === 'text') at++
+    const run = nodes.slice(start, at)
+    const values = bracketFragments(run, value =>
+      maskReferenceLabels(w?.noteShields === false ? value : maskQuotedBrackets(value), scan.depth > 0), w?.escapes)
+    for (const child of run) if (child.type === 'text') yield [child, values.get(child) ?? child.value]
+  }
+}
+
+export function bracketFragments(nodes: readonly (Node | null)[], mask: (value: string) => string = maskQuotedBrackets,
+  escapes?: ReadonlyMap<TextNode, readonly number[]>): Map<TextNode, string> {
+  const values = new Map<TextNode, string>()
+  let run: TextNode[] = []
+  function flush(): void {
+    if (run.length === 0) return
+    const raw = run.map(node => noteFragment(node, escapes?.get(node))).join('')
+    const masked = mask(raw)
+    let at = 0
+    for (const node of run) {
+      values.set(node, masked.slice(at, at + node.value.length))
+      at += node.value.length
+    }
+    run = []
+  }
+  for (const node of nodes) {
+    if (node?.type === 'text') run.push(node)
+    else flush()
+  }
+  flush()
+  return values
+}
+
+// A partner repair may detach a quoted attribute. The escapes that used to
+// protect its brackets would now become literal characters inside the value.
+export function protectedPartners(nodes: readonly Node[], escapes: ReadonlyMap<TextNode, readonly number[]>): [TextNode, number][] {
+  const dropped: [TextNode, number][] = []
+  const pending = [...nodes]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const children = childNodes(node)
+    pushAll(pending, children)
+    if (!children.some(child => child.type === 'text' && child.value.includes('{'))) continue
+    let run: TextNode[] = []
+    for (const child of children) {
+      if (child.type === 'text') run.push(child)
+      else if (run.length) {
+        pushAll(dropped, protectedInRun(run, escapes))
+        run = []
+      }
+    }
+    if (run.length) pushAll(dropped, protectedInRun(run, escapes))
+  }
+  return dropped
+}
+
+function protectedInRun(run: readonly TextNode[], escapes: ReadonlyMap<TextNode, readonly number[]>): [TextNode, number][] {
+  const raw = run.map(node => node.value).join('')
+  const scan = run.map(node => noteFragment(node, escapes.get(node), true)).join('')
+  const masked = maskQuotedBrackets(scan, 0, raw)
+  const dropped: [TextNode, number][] = []
+  let offset = 0
+  for (const node of run) {
+    for (const at of escapes.get(node) ?? []) {
+      if (masked[offset + at] === ' ' && isBracketCode(node.value.charCodeAt(at))) dropped.push([node, at])
+    }
+    offset += node.value.length
+  }
+  return dropped
+}
+
+// C2-I-076, C2-I-087: the first pass consumes a nonblank reference label
+// up to its closer. Its internal brackets cannot deepen a pending note.
+function maskReferenceLabels(value: string, pending: boolean): string {
+  const ranges: [number, number][] = []
+  let depth = pending ? 1 : 0
+  for (let at = 0; at < value.length; at++) {
+    if (depth === 0) {
+      at = value.indexOf(NOTE_OPEN, at) + 1
+      if (at === 0) break
+      depth++
+      continue
+    }
+    if (!value.startsWith('[^', at)) {
+      depth += bracketDelta(value.charAt(at))
+      continue
+    }
+    const end = value.indexOf(']', at + 2)
+    if (end < 0) break
+    ranges.push([at + 2, end])
+    at = end
+  }
+  return maskLabelOpeners(value, ranges)
+}
+
+function bracketDelta(char: string): number {
+  if (char === BRACKET_OPEN) return 1
+  return char === BRACKET_CLOSE ? -1 : 0
+}
+
+function maskLabelOpeners(value: string, ranges: readonly [number, number][]): string {
+  let result: string[] | undefined
+  for (const [start, end] of ranges) {
+    for (let i = start; i < end; i++) {
+      if (value[i] !== '[') continue
+      result ??= value.split('')
+      result[i] = 'x'
+    }
+  }
+  return result?.join('') ?? value
+}
+
+const NOTE_SYNTAX = new Set([NOTE_PREFIX, BRACKET_OPEN, '{', '"', "'"])
+
+function noteFragment(node: TextNode, offsets?: readonly number[], closers = false): string {
+  if (!offsets?.length) return node.value
+  const value = node.value.split('')
+  for (const at of offsets) {
+    if (NOTE_SYNTAX.has(node.value.charAt(at)) || (closers && node.value[at] === BRACKET_CLOSE)) value[at] = '!'
+  }
+  return value.join('')
+}
+
+// An ordinary label may escape its caret. A collapsed label with the same
+// key cannot, so let it use the note context instead (C2-W-075).
+export function reserveCaret(scan: TextNoteScan, child: Node, bare?: Set<Node>): void {
+  if (!scan.bare || !bare) return
+  const pending = [child]
+  for (const node of pending) {
+    if (node.type === 'link' && (node.refForm === 'collapsed' || node.refForm === 'shortcut') && node.key?.startsWith('^')) {
+      bare.delete(scan.bare)
+      delete scan.bare
+      return
+    }
+    pushAll(pending, childNodes(node))
+  }
+}
+
+export interface TextNoteScan {
+  bare?: Node
+  masked: boolean
+  crossed: boolean
+  nested: boolean
+  label: 'open' | 'caret' | 'key' | null
+  blanks: number
+  depth: number
+  closers: [TextNode, number][]
+  /** Whether the pending opener and its closers stand outside the wrapper being read. */
+  inherited: boolean
+  /** How many of the closers stand outside the wrapper. A label in it leaves them alone. */
+  outside: number
+  caret: boolean
+  reconsider: boolean
+}
+
+function canStartNote(scan: TextNoteScan): boolean {
+  return scan.depth === 0 || scan.closers.length > 0
+}
+
+function hasNoteOpener(value: string, afterCaret: boolean): boolean {
+  return value.includes(NOTE_OPEN) || (afterCaret && value.startsWith(BRACKET_OPEN))
+}
+
+function startsTrial(scan: TextNoteScan, value: string, at: number): boolean {
+  return value.startsWith(NOTE_OPEN, at) && (scan.masked || canStartNote(scan))
+}
+
+export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string): void {
+  if (scan.depth === 0) { scan.blanks = 0; scan.crossed = false }
+  scan.reconsider ||= hasNoteOpener(text.value, scan.caret)
+  let at = 0
+  if (scan.caret && value[0] === BRACKET_OPEN && canStartNote(scan)) {
+    scan.depth = 1
+    at = 1
+  }
+  scan.caret = value.endsWith(NOTE_PREFIX)
+  // On the scan, not in a local: V8 moves the comparison of a local into the loop below.
+  scan.masked = value !== text.value
+  for (; at < value.length; at++) {
+    trackLabel(scan, value.charAt(at))
+    if (startsTrial(scan, value, at)) {
+      if (scan.inherited) { scan.closers = []; scan.outside = 0 }
+      scan.inherited = false
+      scan.depth = 1
+      at++
+    } else if (scan.depth > 0 && value[at] === BRACKET_OPEN) scan.depth++
+    else if (scan.depth === 1 && value[at] === BRACKET_CLOSE) scan.closers.push([text, at])
+    else if (scan.depth > 1 && value[at] === BRACKET_CLOSE) closeNested(scan)
+  }
+}
+
+// C2-I-087: the opening bracket of a blank reference is text. Its closer
+// can therefore end the pending note before a later label (C2-I-089).
+function trackLabel(scan: TextNoteScan, ch: string): void {
+  if (scan.blanks && ch === '{') scan.crossed = true
+  if (ch === BRACKET_OPEN) scan.label = 'open'
+  else if (scan.label === 'open' && ch === NOTE_PREFIX) scan.label = 'caret'
+  else if (scan.label === 'caret' && !/[ \t\n\]]/.test(ch)) scan.label = 'key'
+  else if (scan.label === 'open' || (scan.label === 'key' && ch === BRACKET_CLOSE)) scan.label = null
+}
+
+function closeNested(scan: TextNoteScan): void {
+  if (scan.label === 'caret') scan.blanks++
+  scan.label = null
+  scan.depth--
+}
+
+export function enterNoteChild(scan: TextNoteScan, child: Node): void {
+  // A span opening in a reference key contributes its closer to that key.
+  if (child.type === 'span' && scan.label === 'key' && scan.depth > 1) scan.depth--
+  scan.label = null
+}
+
+/** Reads the content of a wrapper: a label in it belongs to an opener of its own before one outside it (C2-I-089). */
+export function nestNote(scan: TextNoteScan, read: () => void): void {
+  crossNoteBoundary(scan)
+  const { nested, inherited, closers, outside } = scan
+  scan.nested = scan.inherited = true
+  scan.outside = closers.length
+  read()
+  // An opener inside the wrapper put these aside. A label behind the wrapper still needs them.
+  if (!scan.inherited && scan.closers !== closers) {
+    pushAll(closers, scan.closers)
+    scan.closers = closers
+  }
+  scan.outside = Math.min(outside, scan.closers.length)
+  scan.nested = nested
+  scan.inherited = inherited
+  crossNoteBoundary(scan)
+}
+
+export function crossNoteBoundary(scan: TextNoteScan): void {
+  scan.crossed = scan.depth > 0
+  if (scan.blanks >= scan.depth) scan.depth = 0
+}

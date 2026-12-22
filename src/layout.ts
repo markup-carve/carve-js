@@ -1,6 +1,6 @@
 // The source-layout record of spec/0.2/source-layout.md: how the author spelled the document, in a
 // second object beside the tree. It is built from what the tree builder traced, and only on request (C2-A-003).
-import { captionOf, type DocumentNode, type ExtensionDeclaration, forEachSlot, type Node, SOURCE_ORDER,
+import { captionOf, type DocumentNode, type ExtensionDeclaration, forEachSlot, type Node, SOURCE_ORDER, sourceNode,
   type TableCellNode } from './ast.ts'
 import { BYTE_ORDER_MARK, CR, LF } from './chars.ts'
 import { CELL, QUOTE, ROW, TABLE } from './kinds.ts'
@@ -149,7 +149,7 @@ function visitBlock(walk: Walk, node: Node, path: string, origin: BlockNode, fra
   const start = firstOffset(origin)
   // C2-A-154: a block that carries a caption ends behind it.
   const captionNode = captionOf(node)
-  const caption = captionNode === undefined ? undefined : walk.trace.blocks.get(captionNode)
+  const caption = captionNode === undefined ? undefined : walk.trace.blocks.get(sourceNode(captionNode))
   const end = caption === undefined ? origin.end : Math.max(origin.end, caption.end)
   const facts: Facts = {}
   measureBlock(walk.src, node, origin, frame.quotes, facts, walk.trace.virtualLines)
@@ -167,7 +167,7 @@ function visitBlock(walk: Walk, node: Node, path: string, origin: BlockNode, fra
 /** C2-L-022: the reference of a link or an image, from its opening bracket to the bracket that closes its label. */
 function visitInline(walk: Walk, node: Node, path: string, frame: Frame): void {
   if ((node.type !== 'link' && node.type !== 'image') || node.key === undefined) return
-  const origin = walk.trace.inlines.get(node)
+  const origin = walk.trace.inlines.get(sourceNode(node))
   if (origin === undefined || origin.aux === 0) return
   const start = node.type === 'image' ? origin.start + 1 : origin.start
   // Inside a container the reference is read without the prefixes of the lines it crosses, as its label is.
@@ -187,7 +187,7 @@ function visitExtension(walk: Walk, node: Node, path: string, frame: Frame): Fra
 }
 
 function visit(walk: Walk, node: Node, path: string, frame: Frame): void {
-  const origin = walk.trace.blocks.get(node)
+  const origin = walk.trace.blocks.get(sourceNode(node))
   let inner = frame
   if (origin !== undefined) inner = visitBlock(walk, node, path, origin, frame)
   else if ((node.type === 'block_extension' || node.type === 'inline_extension') && node.source !== undefined) {
@@ -207,7 +207,7 @@ function visitList(walk: Walk, nodes: readonly Node[], base: string, frame: Fram
   for (let index = 0; index < nodes.length; index++) {
     const node = nodes[index]!
     if (node.type === 'table_column') continue
-    if (node.type === 'table_cell' && !walk.trace.blocks.has(node) && node.children[0]?.type === 'cell_paragraph'
+    if (node.type === 'table_cell' && !walk.trace.blocks.has(sourceNode(node)) && node.children[0]?.type === 'cell_paragraph'
       && node.children[0].children.length === 0) continue
     visit(walk, node, `${base}/${index}`, frame)
   }

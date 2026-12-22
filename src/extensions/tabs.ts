@@ -1,3 +1,4 @@
+import { groupId } from './group-id.ts'
 import { type Block, type BlockExtensionNode, type DivNode, type InlineExtensionNode, type Node } from '../ast.ts'
 import { element, type OutputAttribute, type OutputNode, text } from './output.ts'
 import { plainText } from '../ast-text.ts'
@@ -119,7 +120,7 @@ function renderTabs(node: BlockExtensionNode | InlineExtensionNode, host: Extens
   if (node.type !== 'block_extension') throw new TypeError('carve.tabs is a block extension')
   const tabs = node.slots?.['tabs'] ?? []
   const suffixes = tabs.flatMap((_, at) => mode === 'aria' ? [`-${at}`, `-${at}-panel`] : [`-${at}`])
-  const group = host.nextId('tabs', suffixes)
+  const group = groupId(host, 'tabs', suffixes)
   const selected = selectedTab(tabs)
   const controls: OutputNode[] = []
   const panels: OutputNode[] = []

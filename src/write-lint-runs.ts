@@ -4,7 +4,8 @@ import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
 import { TAG_OR_PREFIX, OPENER, BEFORE_ATTRS } from './write-lint-patterns.ts'
 import { bodyStartOf, type Line, markContent, maskLeaf, maskLine, quotedStart, trimEndAt } from './lint-source.ts'
 import { inQuotedBrace } from './write-quoted-brace.ts'
-import type { ScheduledMark } from './pair-marks.ts'
+import { nextPair, pairEnd, type ScheduledMark } from './pair-marks.ts'
+import { PAIR_RULES } from './write-pairs.ts'
 import { BarePairRounds } from './write-bare-pair-rounds.ts'
 import { isAttributeLine } from './lines.ts'
 
@@ -65,7 +66,7 @@ export class WriterFindings {
     this.writable = writable
   }
 
-  collect(tree: DocumentNode, pairs: ReadonlySet<ScheduledMark> | null) {
+  collect(tree: DocumentNode, pairs: ReadonlySet<ScheduledMark> | null, settled = false) {
     this.visit(tree, false, 0)
     for (const [index, raw] of this.lines.entries()) {
       const line = maskLine(raw, this.leafMask)
@@ -76,8 +77,27 @@ export class WriterFindings {
       if (leaf.type === 'paragraph' || leaf.type === 'heading' || TABLE.has(leaf.type)) this.collectTags(line)
     }
     for (const run of this.runs) this.inlineMarks(run)
-    const batch = this.scheduleRounds(pairs)
+    const batch = this.scheduleRounds(settled && pairs !== null ? new Set(['~~', '~', '_', '=']) : pairs)
+    if (settled) for (const run of this.runs) this.survivingPairs(run, batch)
     return { starts: this.starts, batch, runs: this.runs }
+  }
+
+  // C2-W-146: a formed node splits a supplied text leaf into independent runs.
+  // Read the emitted escapes as they stand and request only positioned text marks.
+  private survivingPairs(run: Run, batch: boolean): void {
+    const from = run.start - run.before.length
+    const raw = this.source.slice(from, run.end + run.after.length)
+    for (const [mark, id] of PAIR_RULES) {
+      if (batch && !run.codeTitle && mark !== '**') continue
+      for (let at = nextPair(raw, mark, id, run.before.length); at >= 0; at = nextPair(raw, mark, id, pairEnd)) {
+        if (from + pairEnd > run.end) continue
+        this.requestMark(from + at, mark.length)
+      }
+    }
+  }
+
+  private requestMark(at: number, length: number): void {
+    for (let i = at; i < at + length; i++) if (this.writable.has(i)) this.starts.set(i, 1)
   }
 
   private scheduleRounds(pairs: ReadonlySet<ScheduledMark> | null): boolean {

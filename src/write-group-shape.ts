@@ -158,11 +158,12 @@ function givesTree(
  * C2-A-175: a ruby or small caps has no spelling, so its loss alone is no sign of a pass that failed, where the group
  * reads back as its tree with each such node read as its content.
  */
-export function onlyUnspelledLost(w: Writer, group: readonly Node[], first: boolean, reported: number): boolean {
+export function onlyUnspelledLost(w: Writer, group: readonly Node[], first: boolean, reported: number,
+  read?: DocumentNode): boolean {
   if (!w.losses.nodes.slice(reported).every((node) => node !== null && hasNoSpelling(w, node))) return false
-  const parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`).children
+  const parsed = read?.children ?? parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`).children
   return parsed.length === group.length &&
-    parsed.every((block, index) => treesEqual(withLostContentRead(w, group[index]!) ?? group[index]!, block))
+    parsed.every((block, index) => treesEqual(withLostContentRead(w, group[index]!, read !== undefined) ?? group[index]!, block))
 }
 
 function treesEqualDefined(expected: Node | undefined, actual: Node): boolean {

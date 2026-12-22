@@ -58,8 +58,9 @@ export function escapeOffsets(w: TextEscapes, node: TextNode, flags: number): re
   return out
 }
 
-/** The text `value[from, to)` with the backslashes it needs. */
-export function escaped(w: TextTrace, node: TextNode, value: string, from: number, to: number, flags: number): string {
+/** The text `value[from, to)` with the backslashes it needs. Ascending parts of one value share a `cursor`. */
+export function escaped(w: TextTrace, node: TextNode, value: string, from: number, to: number, flags: number,
+  cursor?: BraceQuoteCursor): string {
   const escapes = w.escapes.get(node) ?? []
   const trace = w.escapeTrace
   if (!mayAlwaysEscape(value, flags)) {
@@ -75,17 +76,16 @@ export function escaped(w: TextTrace, node: TextNode, value: string, from: numbe
     }
     return out + value.slice(start, to)
   }
-  return escapedAlways(trace, node, escapes, from, to, flags)
+  return escapedAlways(trace, node, escapes, from, to, flags, cursor)
 }
 
 /** `escaped` where the flags make some characters take a backslash whatever `escapes` holds. */
 export function escapedAlways(trace: Writer['escapeTrace'], node: TextNode, escapes: readonly number[], from: number, to: number,
-  flags: number): string {
+  flags: number, cursor: BraceQuoteCursor = { at: 0, brace: false, quote: 0 }): string {
   const value = node.value
   let out = ''
   let next = firstFrom(escapes, from)
   let start = from
-  const cursor: BraceQuoteCursor = { at: 0, brace: false, quote: 0 }
   for (let at = from; at < to; at++) {
     const asked = next < escapes.length && escapes[next] === at
     if (asked) next++
@@ -160,10 +160,11 @@ export function textNode(w: TextWriter, node: TextNode, flags: number): string {
   if (points === undefined && !w.escapes.has(node) && !mayAlwaysEscape(value, flags)) return value
   let out = ''
   let from = 0
+  const cursor: BraceQuoteCursor = { at: 0, brace: false, quote: 0 }
   for (const point of points ?? []) {
     // C2-L-021: the joining space before the fragment is the line break of the continuation row.
-    out += `${escaped(w, node, value, from, Math.max(from, point - 1), flags)}\n`
+    out += `${escaped(w, node, value, from, Math.max(from, point - 1), flags, cursor)}\n`
     from = point
   }
-  return out + escaped(w, node, value, from, value.length, flags)
+  return out + escaped(w, node, value, from, value.length, flags, cursor)
 }

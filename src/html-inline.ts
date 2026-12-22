@@ -13,8 +13,10 @@ import {
 import { inlinesText, type XrefTexts } from './profile.ts'
 import { quotedGlyph } from './ast-text.ts'
 import { socialUrl } from './social.ts'
+import { deferredOutput } from './html-placement.ts'
 import { drawDerivedText } from './derived-text.ts'
-import { unresolveFallback, xrefDisplayText } from './resolve.ts'
+import { renderDestination, rendererOrigin, unresolveFallback, unresolvedFallback } from './resolve-extension.ts'
+import { xrefDisplayText } from './resolve.ts'
 import { utf8Length } from './positions.ts'
 import { verseLeadTextIndex, verseSpacing } from './verse.ts'
 import { SNIPPET_CARRIERS, SNIPPET_MARKS } from './snippet-marks.ts'
@@ -306,7 +308,7 @@ function withRel<N extends Node>(r: Render, node: N, structural: Pair[]): N {
 /** C2-N-054: a reference in an included file takes the definition resolution chose for it. */
 function definitionFor(r: Render, node: LinkNode | ImageNode, key: string | undefined): LinkReferenceDefinitionNode | undefined {
   if (key === undefined) return undefined
-  return r.resolution.definitionOf.get(node) ?? r.resolution.definitions.get(key)
+  return r.resolution.definitionOf.get(rendererOrigin(node)) ?? r.resolution.definitions.get(key)
 }
 
 /** C2-H-163, C2-H-165: under `comment` a link the policy denies is the plain text of its children, and no `<a>`. */
@@ -326,13 +328,26 @@ function isUnresolvedLink(r: Render, href: string | undefined, definition: objec
 export function isEmptyDroppedLink(r: Render, node: LinkNode): boolean {
   if (r.settings.profile !== 'comment') return false
   const key = node.key
-  if (key !== undefined && isUnresolvedLink(r, node.href, definitionFor(r, node, key))) return false
-  return deniesUrl(r, node.href ?? '') && inlinesText(node.children, displayTexts(r)) === ''
+  const href = key === undefined ? node.href : renderDestination(node).href
+  if (key !== undefined && isUnresolvedLink(r, href, definitionFor(r, node, key))) return false
+  return deniesUrl(r, href ?? '') && inlinesText(node.children, displayTexts(r)) === ''
 }
 
 /** C2-H-165: a link written as text writes each cross-reference as its link text, in the form `xrefDisplay` selects. */
 function displayTexts(r: Render): XrefTexts {
   return { get: (node) => (node.type === 'xref' ? xrefDisplayText(r.resolution, node, r.settings.xrefDisplay) : undefined) }
+}
+
+/** C2-H-165: render plain inline content with the same cross-reference display and budget as a link. */
+export function degradedInlines(r: Render, nodes: readonly Inline[]): string {
+  const later = deferredOutput(r)
+  // Resolve the spelling while the renderer's fallback is active. Only the
+  // budget decision for an actual cross-reference waits for output order.
+  const charge = (xref: XrefNode, text: string): boolean | string => {
+    const escaped = escapeText(text)
+    return later ? later.add(() => xrefLabel(r, xref, escaped, undefined)) : drawDerivedText(r, xref, escaped)
+  }
+  return escapeText(inlinesText(nodes, displayTexts(r), r.settings.smartTypography, charge))
 }
 
 function link(node: LinkNode, r: Render): ParentWriter {
@@ -348,7 +363,7 @@ function* carrierLink(node: LinkNode, writer: ParentWriter): ParentWriter {
 
 /** The original spelling of a heading use frozen by a document transform, if this render omitted its heading. */
 function* profileLink(node: LinkNode, r: Render): ParentWriter {
-  const href = node.href
+  const href = renderDestination(node).href
   if (href !== undefined && r.resolution.goneTargets?.has(href) === true) {
     const frozen = Object.values(node.data ?? {}).map(frozenHeadingUse).find((use) => use !== undefined)
     if (frozen?.kind === 'xref') return escapeText(`</#${frozen.key}>`)
@@ -362,7 +377,7 @@ function* profileLink(node: LinkNode, r: Render): ParentWriter {
 
 export function* linkHtml(node: LinkNode, r: Render): ParentWriter {
   const key = node.key
-  const href = node.href
+  const { href, tooltip } = node.key === undefined ? node : renderDestination(node)
   const definition = definitionFor(r, node, key)
   // C2-H-081, C2-H-085: an unresolved reference writes its ordinary text, inside link text too.
   if (key !== undefined && isUnresolvedLink(r, href, definition)) {
@@ -371,11 +386,8 @@ export function* linkHtml(node: LinkNode, r: Render): ParentWriter {
   }
   // C2-H-081: a link inside link text writes its content and no element.
   if (r.linkDepth > 0) return yield node.children
-  if (isDroppedLink(r, href ?? '', node)) {
-    const charge = (xref: Node, text: string): boolean => drawDerivedText(r, xref, escapeText(text))
-    return escapeText(inlinesText(node.children, displayTexts(r), undefined, charge))
-  }
-  const title = node.tooltip ?? definition?.tooltip
+  if (isDroppedLink(r, href ?? '', node)) return degradedInlines(r, node.children)
+  const title = tooltip ?? definition?.tooltip
   const structural: Pair[] = [['href', destination(r, href ?? '', node)]]
   if (title !== undefined) structural.push(['title', title])
   const merged = withRel(r, withDefinition(node, definition), structural)
@@ -394,11 +406,12 @@ export function* linkHtml(node: LinkNode, r: Render): ParentWriter {
 function image(node: ImageNode, r: Render): string {
   if (node.longDescription !== undefined) r.longDescriptions.push(node.longDescription)
   const key = node.key
-  const src = node.src
+  const target = key === undefined ? undefined : renderDestination(node)
+  const src = target === undefined ? node.src : target.href
   const alt = node.alt ?? ''
   if (key !== undefined && src === undefined) return `![${escapeText(alt)}]${unresolvedLabel(node, key)}`
   const definition = definitionFor(r, node, key)
-  const title = node.tooltip ?? definition?.tooltip
+  const title = (target === undefined ? node.tooltip : target.tooltip) ?? definition?.tooltip
   const structural: Pair[] = [['src', destination(r, src ?? '', node)]]
   // C2-H-080: an unknown alt text, neither alt nor decorative, writes no alt attribute.
   if (node.alt !== undefined || node.decorative === true) structural.push(['alt', alt])
@@ -420,6 +433,7 @@ function autolink(node: AutolinkNode, r: Render): string {
 }
 
 function xref(node: XrefNode, r: Render): string {
+  if (unresolvedFallback(node)) return escapeText(`</#${node.key}>`)
   const href = node.href
   // C2-H-177: outside the profile, inside a link written as text, it writes its link text, which the profile pass charged.
   const fits = r.derived.decided?.get(node)
@@ -444,30 +458,45 @@ function xref(node: XrefNode, r: Render): string {
     bytes = cached.bytes
   }
   // C2-H-201: past the budget the key stands for the generated text.
-  const text = drawDerivedText(r, node, escaped, bytes) ? escaped : escapeText(node.key)
+  const later = deferredOutput(r)
+  const text = later ? later.add(() => xrefLabel(r, node, escaped, bytes)) : xrefLabel(r, node, escaped, bytes)
   if (r.linkDepth > 0) return text
   const structural: Pair[] = [['href', href]]
   if (r.settings.roundtrip) structural.push(['data-carve-xref', null])
   return `<a${attributes(r, node, { structural, element: 'a' })}>${text}</a>`
 }
 
-function noteMark(r: Render, node: FootnoteRefNode | InlineFootnoteNode, number: number, structural: Pair[]): string {
-  const attrs = attributes(r, node, { structural, id: r.resolution.refIds.get(node)!, idFirst: true, element: 'a' })
+function xrefLabel(r: Render, node: XrefNode, escaped: string, bytes: number | undefined): string {
+  return drawDerivedText(r, node, escaped, bytes) ? escaped : escapeText(node.key)
+}
+
+function noteMark(r: Render, node: FootnoteRefNode | InlineFootnoteNode, origin: FootnoteRefNode | InlineFootnoteNode,
+  number: number, structural: Pair[]): string {
+  const attrs = attributes(r, node, { structural, id: r.resolution.refIds.get(origin)!, idFirst: true, element: 'a' })
   return `<a${attrs}><sup>${number}</sup></a>`
+}
+
+/** A renderer can place a reference several times, or return an edited note. */
+function rememberReference(r: Render, node: FootnoteRefNode | InlineFootnoteNode, origin: FootnoteRefNode | InlineFootnoteNode,
+  original: InlineFootnoteNode | null): void {
+  r.noteRefs.write(origin)
+  if (node.type === 'inline_footnote' && original && original !== node) (r.noteBodies ??= []).push(node)
 }
 
 /** C2-H-088: the anchor of a footnote reference or of an inline footnote. */
 function noteReference(node: FootnoteRefNode | InlineFootnoteNode, r: Render): string {
   const key = node.type === 'footnote_ref' ? node.key : undefined
-  const note = r.resolution.noteOf.get(node)
+  const origin = rendererOrigin(node)
+  const note = unresolvedFallback(node) ? undefined : r.resolution.noteOf.get(origin)
   // C2-I-088: unresolved, its attribute blocks follow as one block in the fixed order (C2-I-085).
   if (note === undefined) return escapeText(`[^${key ?? ''}]${attributeBlockText(node)}`)
+  if (r.activeExtensions?.count) rememberReference(r, node, origin, note.inline)
   const structural: Pair[] = [['href', `#${note.id}`], ['role', 'doc-noteref']]
   if (r.settings.roundtrip && key !== undefined) structural.push(['data-carve-footnote-label', key])
-  if (r.linkDepth === 0) return noteMark(r, node, note.number, structural)
+  if (r.linkDepth === 0) return noteMark(r, node, origin, note.number, structural)
   const use = r.settings.roundtrip ? SNIPPET_MARKS.get(node) : undefined
   if (use !== undefined && use !== r.linkSnippet) structural.push(['data-carve-snippet-mark', String(use)])
-  r.linkNotes.push(noteMark(r, node, note.number, structural))
+  r.linkNotes.push(noteMark(r, node, origin, note.number, structural))
   return ''
 }
 
@@ -534,7 +563,13 @@ function literal(node: LiteralInlineNode, r: Render): string {
 function abbreviation(node: AbbreviationNode, r: Render): string {
   const term = escapeText(node.key)
   const expansion = node.expansion ?? r.resolution.expansionOf.get(node)
-  if (r.abbrDepth > 0 || expansion === undefined || !drawDerivedText(r, node, expansion)) return term
+  if (r.abbrDepth > 0 || expansion === undefined) return term
+  const later = deferredOutput(r)
+  return later ? later.add(() => abbrLabel(r, node, expansion, term)) : abbrLabel(r, node, expansion, term)
+}
+
+function abbrLabel(r: Render, node: AbbreviationNode, expansion: string, term: string): string {
+  if (!drawDerivedText(r, node, expansion)) return term
   if (!carriesAttributes(r, node)) return `<abbr title="${escapeAttribute(expansion)}">${term}</abbr>`
   return `<abbr${attributes(r, node, { structural: [['title', expansion]] })}>${term}</abbr>`
 }

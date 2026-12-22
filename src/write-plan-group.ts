@@ -7,7 +7,9 @@ import {
   captionOf, childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, type Node, type ParagraphNode,
   type TextNode, writtenCaption, writtenInlines,
 } from './ast.ts'
-import { authoredContent, authoredGroupSource, authoredSlot, MISSING_POSITION, restoreLazyPrefixes } from './write-authored-content.ts'
+import {
+  authoredContent, authoredGroupSource, authoredSlot, isAuthoredBlock, MISSING_POSITION, restoreLazyPrefixes,
+} from './write-authored-content.ts'
 import { RecoveryLimit } from './write-readback.ts'
 import { cellSpelling } from './write-table.ts'
 import { writeBlocks } from './write-block-sequence.ts'
@@ -25,22 +27,17 @@ import {
 import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
 import { bracedNameEscapes, inHyphenRun } from './write-prune-scan.ts'
-import { deferredKindRescue, dropKindRescue, finishWriterLint, repairGroupStageB } from './write-repair-stageb.ts'
-import { groupNodes, refuseRepair, resetLines, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
+import { deferredKindRescue, dropKindRescue, finishSettledLint, repairGroupStageB } from './write-repair-stageb.ts'
+import { groupNodes, refuseRepair, repairBudget, resetLines } from './write-repair-state.ts'
 import {
   lose, type LossMark, markLosses, recordedRaw, type ReadbackWriter, type RepairChoices, type RepairWriter,
   rollBackLosses, type Writer,
 } from './write-state.ts'
 
-type GroupChoices = RepairChoices & Pick<Writer, 'prunedFrom' | 'reportedBraceKinds' | 'reportedStarEscapes'>
+type GroupChoices = RepairChoices & Pick<Writer, 'prunedFrom' | 'bracedAnyway' | 'reportedBraceKinds' | 'reportedStarEscapes'>
 type EarlyWriter = GroupChoices & RepairWriter & Pick<Writer, 'blankFirst' | 'parsed' | 'lines' | 'probes'>
 import {
-  beyondSourceDepth,
-  MAX_PAIR_ROUNDS,
-  repairGroup,
-  restoreGroup,
-  saveGroup,
-  writeOrdinaryGroup,
+  beyondSourceDepth, finishWriterLint, MAX_PAIR_ROUNDS, repairGroup, restoreGroup, saveGroup, writeOrdinaryGroup,
   writeSimpleSpanForest,
 } from './write-repair-group.ts'
 import type { WriterRun } from './write.ts'
@@ -214,9 +211,11 @@ export function compareWithRepair(
  */
 export function clearGroupChoices(w: GroupChoices): void {
   if (w.escapes.size > 0) w.escapes = new Map()
+  w.caseEightLinks.clear()
   w.prunedFrom.clear()
   w.reportedBraceKinds.clear()
   w.reportedStarEscapes.clear()
+  if (w.bracedAnyway.size > 0) w.bracedAnyway = new Set()
   if (w.forms.size > 0) w.forms.clear()
   if (w.attempts.size > 0) w.attempts.clear()
 }
@@ -278,19 +277,23 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
     } finally {
       w.verbatimRefs = true
     }
-    takeVerbatimReferences(w, run, document.children.slice(from, end), first, references, run.stats.planned > planned)
+    takeVerbatimReferences(w, run, document.children.slice(from, end), first && !w.blankFirst, references,
+      run.stats.planned > planned)
   }
   if (w.losses.entries.length > mark.entries && !plannedCrLoss(w, mark, run.stats.planned > planned)) {
     settleGroup(w, document.children.slice(from, end), first, mark, references.length > 0, end)
   }
   dropKindRescue(w)
+  if (w.losses.entries.length > mark.entries) {
+    finishSettledLint(w, document.children.slice(from, end), first && !w.blankFirst, end, mark)
+  }
   return end
 }
 
 /** C2-W-133: charge every post-repair parse once, including a deferred kind rescue. */
 function settleGroup(w: Writer, group: DocumentNode['children'], first: boolean, mark: LossMark, references: boolean, end: number): void {
   const size = w.lines.reduce((total, line) => total + line.length + 1, 0)
-  const budget = Math.max(WORK_FLOOR, Math.max(w.work.source, w.work.written + size) * WORK_FACTOR)
+  const budget = repairBudget(w, size)
   const host = group[0]
   if (!host || w.losses.entries.slice(mark.entries).some(entry => entry.code === 'writer-refused')) return
   const start = w.work.chars
@@ -423,10 +426,6 @@ function restoreRecoveredReferences(w: Writer, group: readonly Node[], first: bo
   if (!w.authoredLeaves.size) return
   const trial = groupTrial(w, group, first, w.lines)
   if (!trial.rewrite() && !trial.reads()) takeOneByOne(w, references, trial)
-}
-
-function isAuthoredBlock(leaf: Node): boolean {
-  return leaf.type === 'paragraph' || leaf.type === 'heading' || leaf.type === 'definition_term' || leaf.type === 'cell_paragraph'
 }
 
 /** A source-backed group can keep its full authored layout when leaf content cannot preserve lazy prefixes. */
@@ -713,7 +712,8 @@ function writeParagraph(w: Writer, paragraph: Node): string[] {
 
 function paragraphReads(w: Writer, paragraphs: ReferenceParagraphs, paragraph: Node): boolean {
   const tree = paragraphTree(w, paragraphs, paragraph)
-  return sameLines(writeParagraph(w, paragraph), tree) || readsBack(w, [paragraph], true)
+  // The full group checks line-one restrictions. An isolated paragraph cannot assume that position.
+  return sameLines(writeParagraph(w, paragraph), tree) || readsBack(w, [paragraph], false)
 }
 
 function paragraphTree(w: Writer, paragraphs: ReferenceParagraphs, paragraph: Node): string[] {

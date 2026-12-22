@@ -1,4 +1,5 @@
 // The block elements of spec/0.2/html.md and the dispatcher that writes each block through the writer of its type.
+import { rendererOrigin } from './resolve-extension.ts'
 import {
   type AdmonitionNode, type Block, type BlockQuoteNode, type CodeBlockNode, type DefinitionDescriptionNode, type DirectiveNode,
   type DivNode, type FigureGroupNode, type ImageNode, type IncludeNode, type Inline, type LeafExtensionNode, type LineBlockNode,
@@ -15,9 +16,11 @@ import {
 } from './html-block-core.ts'
 import { blockExtension } from './html-extensions.ts'
 import { captioned, isCaptionedBlock } from './html-figures.ts'
-import { inlineHtml, mergedAttrs } from './html-inline.ts'
+import { degradedInlines, inlineHtml, mergedAttrs } from './html-inline.ts'
 import { table } from './html-tables.ts'
+import { deferredOutput } from './html-placement.ts'
 import { CarveOptionError } from './options.ts'
+import { copyDestination } from './resolve-extension.ts'
 import { hasAuthoredName } from './resolve.ts'
 import { LINE_BLOCK_CLASS, TASK_CHECKED, TASK_NO_STATE } from './tree-tables.ts'
 
@@ -59,7 +62,10 @@ export function dispatchBlocks(r: Render, nodes: readonly Node[], level: number)
 }
 
 export function* contentBlocks(r: Render, nodes: readonly Node[], level: number): BlockWriter {
-  for (const node of nodes) yield* contentBlock(r, node.type, node, level)
+  for (const node of nodes) {
+    if (node.type === 'footnote' && rendererOrigin(node) !== node) (r.noteBodies ??= []).push(node)
+    yield* contentBlock(r, node.type, node, level)
+  }
 }
 
 function container(name: string): (r: Render, node: Parent, level: number) => BlockWriter {
@@ -84,6 +90,7 @@ function* paragraph(r: Render, node: ParagraphNode, level: number): BlockWriter 
 function withParagraphAttributes(paragraph: ParagraphNode, child: Inline): Inline {
   if (child.type !== 'image' || (paragraph.attrs === undefined && paragraph.lang === undefined)) return child
   const merged: ImageNode = { ...child, attrs: mergedAttrs(child.attrs ?? {}, paragraph.attrs ?? {}) }
+  copyDestination(child, merged)
   const lang = child.lang ?? paragraph.lang
   if (lang !== undefined) merged.lang = lang
   return merged
@@ -143,7 +150,8 @@ function itemOpen(r: Render, node: ListItemNode, bullet: boolean): string {
   if (task === undefined) return `<li${tag(r, node)}>`
   const state: Pair[] = TASK_NO_STATE.includes(task.mark) ? [] : [['data-task-state', task.mark]]
   const checked = TASK_CHECKED.includes(task.mark) ? ' checked' : ''
-  const content = r.taskLabels?.get(node) ?? taskText(node.children, r.document.extensions ?? [])
+  const beforeProfile = r.taskLabels?.get(rendererOrigin(node))
+  const content = beforeProfile ?? taskText(node.children, r.document.extensions ?? [])
   const open = `<li${tag(r, node, { structural: state, base: ['task'],
     ...(bullet ? { style: 'list-style: none', styleFirst: true } : {}) })}>`
   const empty = content.trim() === ''
@@ -234,7 +242,10 @@ function admonitionName(r: Render, node: AdmonitionNode, id: string | null): Pai
 
 /** C2-H-154: an admonition is `<aside>` with the classes `admonition` and its kind. */
 function* admonition(r: Render, node: AdmonitionNode, level: number): BlockWriter {
-  const id = r.resolution.labelIds.get(node) ?? null
+  const origin = rendererOrigin(node)
+  const label = r.resolution.labelIds.get(origin) ?? null
+  const later = deferredOutput(r)
+  const id = label && later ? later.add(() => r.resolution.labelIds.get(origin) ?? label) : label
   line(r, level, `<aside${tag(r, node, { base: ['admonition', node.kind], generated: admonitionName(r, node, id) })}>`)
   const before = r.count
   yield* writeTitle(r, node, level + 1, id)
@@ -282,12 +293,18 @@ function codeBlock(r: Render, node: CodeBlockNode, level: number): void {
   // C2-H-048: a supplied tree may hold any inline title, which the attribute takes as plain text (C2-H-143).
   const title = node.title === undefined ? undefined : plainText(node.title)
   const defaultHtml = preHtml(r, node, node.syntax, title, node.groupLabel)
+  const later = deferredOutput(r)
+  const render = (): string => highlighted(r, node, defaultHtml)
+  line(r, level, later ? later.add(render) : render())
+}
+
+function highlighted(r: Render, node: CodeBlockNode, defaultHtml: string): string {
   const html = r.settings.codeBlockRenderer?.(node, defaultHtml)
   // C2-H-207: a result that is neither text nor nothing refuses the render.
   if (html !== undefined && html !== null && typeof html !== 'string') {
     throw new CarveOptionError('codeBlockRenderer', 'returned a value that is neither text nor nothing')
   }
-  line(r, level, html ?? defaultHtml)
+  return html ?? defaultHtml
 }
 
 /** C2-H-050, C2-H-053, C2-H-054, C2-H-134. */
@@ -352,8 +369,8 @@ function* include(r: Render, node: IncludeNode, level: number): BlockWriter {
   line(r, level, includeParagraph(r, node, false))
   // C2-N-074, C2-H-165: its caption follows as one more paragraph of its plain text.
   const caption = node.caption?.children[0]
-  const text = caption?.type === 'paragraph' ? plainText(caption.children) : ''
-  if (text !== '') line(r, level, `<p>${escapeText(text)}</p>`)
+  const text = caption?.type === 'paragraph' ? degradedInlines(r, caption.children) : ''
+  if (text !== '') line(r, level, `<p>${text}</p>`)
 }
 
 function* leafExtension(r: Render, node: LeafExtensionNode, level: number): BlockWriter {

@@ -1,22 +1,21 @@
+import {
+  clearInactiveReferences, detachFallbacks, includeParents, type IncludePlace, isolateFallbacks, rendersSlots,
+} from './resolve-extension.ts'
 // Resolution (C2-A-103 to C2-A-117, C2-A-133 to C2-A-135): references against definitions and
 // headings, footnote numbers, heading ids, caption numbers, cross-references and column alignment.
-// The results are written into the tree beside the authored constructs; what a renderer needs
-// besides them is returned.
+// Resolution returns the extra information needed by the renderer.
 import { pushReversed } from './arrays.ts'
 import { snippetRegistry } from './snippet-expand.ts'
 import type { DiagnosticCode } from './diagnostic-codes.ts'
-import { COPY_SCOPE } from './snippet-marks.ts'
+import { COPY_SCOPE, includeOrigin } from './snippet-marks.ts'
 import {
   type AbbreviationDefNode, type AbbreviationNode, type AdmonitionNode, type BlockExtensionNode,
-  type BlockQuoteNode, type CaptionNode, type CodeBlockNode,
-  type DirectiveNode, type DivNode, type InlineExtensionNode,
+  type BlockQuoteNode, type CaptionNode, type CodeBlockNode, type DirectiveNode, type DivNode, type InlineExtensionNode,
   type DocumentNode, type ExtensionDeclaration, type FigureGroupNode, type FootnoteNode, type FootnoteRefNode,
   type HeadingNode, type ImageNode, type IncludeNode, type InlineFootnoteNode, type LinkNode, type LinkReferenceDefinitionNode,
-  captionedFence,
+  captionedFence, sourceNode,
   CHILDREN_ONLY, childNodes, forEachSlot, NO_SLOTS, slotShape, SOURCE_ORDER, type MathNode, type Node, isNodeOfType,
-  type NodeOfType, type ParagraphNode,
-  type TableCellNode, type TableNode,
-  type TableRowNode, type XrefNode,
+  type NodeOfType, type ParagraphNode, type TableCellNode, type TableNode, type TableRowNode, type XrefNode,
 } from './ast.ts'
 import { inlineContent, type ParseFacts } from './ast-blocks.ts'
 import { foldLabel } from './ast-attributes.ts'
@@ -41,6 +40,7 @@ export interface Note {
   inline: InlineFootnoteNode | null
   /** The ids of its references in the order of the document, for the backlinks (C2-H-091). */
   refIds: string[]
+  refs: { node: FootnoteRefNode | InlineFootnoteNode, owner: number }[]
 }
 
 /** A value of `headingIds`, or `parse`: keep the heading ids a resolved tree holds, as an export of it does. */
@@ -53,6 +53,8 @@ export const RESOLVED_HEADING_IDS = new WeakMap<DocumentNode, HeadingIds>()
 const PUBLISHED_IDS = new WeakMap<DocumentNode, ReadonlyMap<HeadingNode, string>>()
 
 export interface Resolution {
+  /** C2-X-032: only selected slots supply derived identities to a transform's core copies. */
+  renderedClaims?: WeakSet<BlockExtensionNode | InlineExtensionNode>
   definitions: Map<string, LinkReferenceDefinitionNode>
   /** The definition's expansion for rendering, including uses whose parse-budget copy was omitted. */
   expansionOf: Map<Node, string>
@@ -124,9 +126,10 @@ export interface Walk {
   scopes: Map<Node, Scope>
   document: DocumentNode
   /** The include around each include, found once a snippet copy needs the scope of a file not yet visited. */
-  includeParents: Map<IncludeNode, IncludeNode | null> | null
+  includeParents: Map<IncludeNode, IncludePlace> | null
   headings: HeadingNode[]
   references: Reference[]
+  privateRefs?: Reference[]
   xrefs: XrefNode[]
   captions: CaptionUse[]
   identified: Node[]
@@ -153,22 +156,25 @@ export interface Walk {
   rendered: boolean
   /** The extension nodes around the visited node: a transform builds their nodes after the inline scan noted its leaves. */
   extensionDepth: number
+  /** Note bodies are visited later, but their contents still belong to the same extension view. */
+  noteOwner: number
+  noteDepths?: Map<InlineFootnoteNode | FootnoteNode, number>
 }
 
-/** C2-W-113: a duplicate is a finding of the parse channel, reported on the later node. */
 /** C2-H-087, C2-H-088: the note of a reference takes the next number at its first reference. */
 function useNote(walk: Walk, node: FootnoteRefNode | InlineFootnoteNode, definition: FootnoteNode | null): void {
   const resolution = walk.resolution
   let note = definition === null ? undefined : resolution.noteOf.get(definition)
   if (note === undefined) {
     const number = resolution.notes.length + 1
-    note = { number, id: `fn${number}`, definition, inline: node.type === 'inline_footnote' ? node : null, refIds: [] }
+    note = { number, id: `fn${number}`, definition, inline: node.type === 'inline_footnote' ? node : null, refIds: [], refs: [] }
     resolution.notes.push(note)
     if (definition !== null) resolution.noteOf.set(definition, note)
   }
   const ordinal = note.refIds.length + 1
   const id = node.attrs?.id ?? (ordinal === 1 ? `fnref${note.number}` : `fnref${note.number}-${ordinal}`)
   note.refIds.push(id)
+  note.refs.push({ node, owner: walk.noteOwner })
   walk.noteRefs.push({ node, note, ordinal, authored: node.attrs?.id !== undefined })
   resolution.noteOf.set(node, note)
   resolution.refIds.set(node, id)
@@ -204,7 +210,7 @@ function visitHost(node: CaptionHost, walk: Walk): void {
   const panel = walk.parent?.type === 'figure_group' && node.type !== 'figure_group'
   if (node.type === 'table') alignColumns(node, walk)
   if (node.caption !== undefined) walk.captions.push({ caption: node.caption, host: node, panel })
-  const line = node.caption === undefined || node.type === 'table' ? undefined : walk.markupLine?.(node)
+  const line = node.caption === undefined || node.type === 'table' ? undefined : walk.markupLine?.(sourceNode(node))
   if (line !== undefined) walk.resolution.markupLines.set(node, line)
   visitSlots(walk, node)
 }
@@ -316,9 +322,10 @@ const STEPS = new Map<string, Step>([
   on('footnote_ref', NOTHING, visitFootnoteRef),
   on('inline_footnote', NOTHING, (node, walk) => {
     useNote(walk, node, null)
+    rememberNoteView(node, walk)
     if (walk.scope.outer !== null) walk.scopes.set(node, walk.scope)
   }),
-  on('footnote', NOTHING, null),
+  on('footnote', NOTHING, rememberNoteView),
   on('heading', LEAF, (node, walk) => void walk.headings.push(node)),
   on('paragraph', LEAF, null),
   on('definition_term', LEAF, null),
@@ -343,35 +350,14 @@ const STEPS = new Map<string, Step>([
 function visitClaimedCaption(node: BlockExtensionNode, caption: CaptionNode, panel: boolean, walk: Walk): void {
   visit(walk, caption, node, () => {
     walk.captions.push({ caption, host: node, panel })
-    const line = walk.markupLine?.(node)
+    const line = walk.markupLine?.(sourceNode(node))
     if (line !== undefined) walk.resolution.markupLines.set(node, line)
   })
 }
 
 type Renderers = Readonly<Record<string, { version: string }>>
-export interface Admitted { block: boolean, inline: boolean }
+export interface Admitted { block: boolean, inline: boolean, sourceReferences?: boolean }
 const ALL_ADMITTED: Admitted = { block: true, inline: true }
-
-const INACTIVE_FALLBACK_REFS = new WeakMap<BlockExtensionNode | InlineExtensionNode, Reference[]>()
-
-/** C2-X-050: write failed renderer fallbacks with unresolved references, then restore the render view. */
-export function unresolveFallback(node: BlockExtensionNode | InlineExtensionNode): () => void {
-  const refs = INACTIVE_FALLBACK_REFS.get(node) ?? []
-  const saved = refs.map((ref) => ({ ref, href: ref.type === 'link' ? ref.href : ref.src, tooltip: ref.tooltip }))
-  for (const ref of refs) {
-    if (ref.type === 'link') delete ref.href
-    else delete ref.src
-    delete ref.tooltip
-  }
-  return () => {
-    for (const { ref, href, tooltip } of saved) {
-      if (ref.type === 'link') { if (href === undefined) delete ref.href; else ref.href = href }
-      else if (href !== undefined) ref.src = href
-      if (tooltip === undefined) delete ref.tooltip
-      else ref.tooltip = tooltip
-    }
-  }
-}
 
 /**
  * C2-X-032: one view of an extension node, its children and named slots when a renderer is registered for it or for an
@@ -380,9 +366,8 @@ export function unresolveFallback(node: BlockExtensionNode | InlineExtensionNode
 function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Walk): void {
   const fence = captionedFence(node)
   const panel = walk.parent?.type === 'figure_group'
-  const renderer = walk.renderers[node.name]
-  const admitted = node.type === 'block_extension' ? walk.admitted.block : walk.admitted.inline
-  const rendered = walk.rendered || (renderer !== undefined && renderer.version === node.version && admitted)
+  const rendered = rendersSlots(node, walk, walk.rendered)
+  if (rendered) (walk.resolution.renderedClaims ??= new WeakSet()).add(node)
   const outer = walk.rendered
   walk.extensionDepth++
   forEachSlot(node, (nodes, step) => {
@@ -402,9 +387,18 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
 
 function visitInactiveExtensionSlot(node: BlockExtensionNode | InlineExtensionNode, nodes: readonly Node[], step: string,
   rendered: boolean, walk: Walk): void {
-  const refs = step === 'fallback' && rendered ? [] : undefined
+  // The host visits a claimed fence caption in both views (C2-X-082).
+  const fence = step === 'fallback' ? captionedFence(node) : undefined
+  if (fence !== undefined) {
+    nodes = fence.title ?? []
+    if (!rendered) return visitInactiveReferences(nodes, walk)
+  }
+  // Lint and export inspect authored source on a private copy, including list-table rows.
+  if (walk.admitted.sourceReferences) return visitInactiveReferences(nodes, walk)
+  if (step !== 'fallback' || !rendered) return clearInactiveReferences(nodes)
+  const refs: Reference[] = []
   visitInactiveReferences(nodes, walk, refs)
-  if (refs !== undefined) INACTIVE_FALLBACK_REFS.set(node, refs)
+  if (refs.length > 0) for (const ref of refs) (walk.privateRefs ??= []).push(ref)
 }
 
 /** Resolve references in inactive slots when the fallback renders, without counting notes or numbered hosts twice. */
@@ -469,7 +463,7 @@ function isCaptionedBlock(node: Node): node is ParagraphNode | CodeBlockNode | B
 
 /** Whether the leaf `node` may hold a node that resolution reads: any leaf of a supplied tree, and the noted leaves of a parse. */
 function mayResolve(walk: Walk, node: Node): boolean {
-  return walk.resolvableLeaves === null || walk.extensionDepth > 0 || walk.resolvableLeaves.has(node)
+  return walk.resolvableLeaves === null || walk.extensionDepth > 0 || walk.resolvableLeaves.has(sourceNode(node))
 }
 
 /** Copy roots switch file scope. Store the surrounding visitor state with each deferred child. */
@@ -520,23 +514,9 @@ function scopeForCopy(walk: Walk, origin: IncludeNode | null, current: Scope, re
 function copyScope(walk: Walk, include: IncludeNode, top: Scope, reportDuplicates = true): Scope {
   const known = walk.scopes.get(include)
   if (known !== undefined) return known
-  const parent = (walk.includeParents ??= includeParents(walk.document)).get(include) ?? null
-  return fileScope(walk, include, parent === null ? top : copyScope(walk, parent, top, reportDuplicates), reportDuplicates)
-}
-
-function includeParents(document: DocumentNode): Map<IncludeNode, IncludeNode | null> {
-  const parents = new Map<IncludeNode, IncludeNode | null>()
-  const pending: [Node, IncludeNode | null][] = [[document, null]]
-  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
-    const [node, around] = entry
-    let inner = around
-    if (node.type === 'include') {
-      parents.set(node, around)
-      inner = node
-    }
-    forEachSlot(node, (nodes) => { for (const child of nodes) pending.push([child, inner]) }, undefined, document.extensions)
-  }
-  return parents
+  const places = walk.includeParents ??= includeParents(walk)
+  const { node, parent } = places.get(include) ?? places.get(includeOrigin(include)) ?? { node: include, parent: null }
+  return fileScope(walk, node, parent === null ? top : copyScope(walk, parent, top, reportDuplicates), reportDuplicates)
 }
 
 function visitNode(walk: Walk, node: Node, parent: Node | null): void {
@@ -682,6 +662,31 @@ export function resolvePublishedIds(document: DocumentNode, published: ReadonlyM
   }
 }
 
+function rememberNoteView(node: FootnoteNode | InlineFootnoteNode, walk: Walk): void {
+  if (walk.extensionDepth === 0) return
+  walk.noteDepths ??= new Map()
+  walk.noteDepths.set(node, walk.extensionDepth)
+}
+
+function visitNoteBodies(walk: Walk, top: Scope): void {
+  const { resolution } = walk
+  // C2-H-025: the content of the notes follows the document body, in the order of the footnote numbers.
+  for (let at = 0; at < resolution.notes.length; at++) {
+    const note = resolution.notes[at]!
+    const body = note.definition ?? note.inline
+    if (body === null) continue
+    walk.noteOwner = note.number
+    // The host writes the definition, even when its reference came from a renderer.
+    walk.extensionDepth = walk.noteDepths?.get(body) ?? 0
+    walk.rendered = false
+    walk.scope = walk.scopes.get(body) ?? top
+    for (const child of body.children) visit(walk, child, body)
+  }
+  walk.noteOwner = 0
+  walk.extensionDepth = 0
+  walk.rendered = false
+}
+
 /**
  * Resolves `document` in place. `facts` is what the parse knows of a tree it built from source;
  * without it a heading matches by its plain text alone (C2-I-084), and every node is walked.
@@ -695,6 +700,7 @@ export function resolve(
   const walk = newWalk(document, facts, symbols, renderers, admitted)
   const resolution = walk.resolution
   const top = walk.scope
+  isolateFallbacks(document)
   collectDefinitions(document, walk, facts)
   // C2-N-090: a later snippet definition of a name stays, renders nothing and reports at its `$` and name.
   if (walk.snippets) snippetRegistry(document, (node) => {
@@ -705,14 +711,7 @@ export function resolve(
     addFinding(resolution.findings, node, entry)
   })
   visit(walk, document, null)
-  // C2-H-025: the content of the notes follows the document body, in the order of the footnote numbers.
-  for (let at = 0; at < resolution.notes.length; at++) {
-    const note = resolution.notes[at]!
-    const body = note.definition ?? note.inline
-    if (body === null) continue
-    walk.scope = walk.scopes.get(body) ?? top
-    for (const child of body.children) visit(walk, child, body)
-  }
+  visitNoteBodies(walk, top)
   visitUnwritten(walk, document.children, top)
   const targets = findTargets(walk, mode, headingFor)
   const taken = reserveIds(walk)
@@ -721,6 +720,7 @@ export function resolve(
   generateLabelIds(walk, taken)
   generateNoteIds(walk, taken)
   setDestinations(walk, targets)
+  if (document.extensions !== undefined && walk.references.length) detachFallbacks(walk, targets, referenceHeadingKey)
   resolveXrefs(walk)
   // C2-N-006: a tree in which expansion ran keeps it among its stages.
   document.stages = document.stages?.[0] === 'includeExpansion'
@@ -777,7 +777,8 @@ function newWalk(
     document, includeParents: null,
     headings: [], references: [], xrefs: [], captions: [], identified: [], unwrittenIds: [], noteRefs: [], titled: [],
     notesDirective: null, numberedFigures: 0, symbols, resolvableLeaves: facts?.resolvableLeaves ?? null, parent: null,
-    markupLine: facts?.markupLine ?? null, renderers, admitted, rendered: false, extensionDepth: 0, snippets: facts?.snippets ?? true,
+    markupLine: facts?.markupLine ?? null, renderers, admitted, rendered: false, extensionDepth: 0, noteOwner: 0,
+    snippets: facts?.snippets ?? true,
   }
 }
 
