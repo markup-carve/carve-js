@@ -42,8 +42,10 @@ function extensionSlots(walk: Views, viewed: Viewed, node: BlockExtensionNode | 
 export function viewedSlots(walk: Views, viewed: Viewed): Viewed[] {
   const { node } = viewed
   if (isExtension(node)) return extensionSlots(walk, viewed, node)
+  // Resolution reads the body of a definition and not its metadata.
+  if (node.type === 'footnote') return node.children.map((child) => ({ node: child, rendered: false, active: viewed.active }))
   // The host writes a note, even when its reference came from a renderer.
-  const rendered = node.type !== 'footnote' && node.type !== 'inline_footnote' && viewed.rendered
+  const rendered = node.type !== 'inline_footnote' && viewed.rendered
   // C2-N-074: an expanded include hands its caption to its content. C2-N-090: a snippet definition renders nothing.
   const expanded = node.type === 'include' && node.children !== undefined
   const below: Viewed[] = []
