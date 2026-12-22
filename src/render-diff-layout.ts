@@ -66,6 +66,21 @@ export function replaceTextElement(html: string, value: string): string {
   return end < 0 ? html : html.slice(0, start) + value + html.slice(end)
 }
 
+/** The level of the quote below its figure, if a caption gives it one. */
+export function quoteLevel(html: string): number {
+  const prefix = html.slice(0, Math.max(0, html.indexOf('<blockquote')))
+  return Math.floor((/(?:^|\n)( *)$/.exec(prefix)?.[1]?.length ?? 0) / 2)
+}
+
+export function replaceQuoteBody(html: string, body: string, level: number): string {
+  const start = html.indexOf('<blockquote')
+  const open = start < 0 ? -1 : html.indexOf('>', start) + 1
+  const close = html.lastIndexOf('</blockquote>')
+  if (open < 1 || close < open) return html
+  return html.slice(0, open) + (body === '' ? '\n' : `\n${indentHtml(body, level + 1)}\n${'  '.repeat(level)}`)
+    + html.slice(close)
+}
+
 /** The checkbox `render` writes first in a task item; raw HTML in an ordinary item is content (carve-js#6461). */
 export function taskCheckbox(html: string, at: number, task: boolean): string | undefined {
   return task ? /^<input\b[^>]*>/.exec(html.slice(at))?.[0] : undefined
