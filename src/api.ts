@@ -261,9 +261,12 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
   const derived = startDerivedBudget(document)
   const decided = new Map<Node, boolean>()
   derived.decided = decided
+  const { reported } = derived
   const charge = (found: Findings) => (node: Node, text: string): boolean => {
+    const known = decided.get(node)
+    if (known !== undefined) return known
     // The merge keeps the first report of the budget that the output holds.
-    derived.reported = false
+    derived.reported = reported
     const fits = chargeDerived(derived, found, node, utf8Length(escapeText(text)), document, resolved.source)
     decided.set(node, fits)
     return fits
@@ -275,7 +278,7 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
     titleLast: (node) => node === placement,
   })
   try {
-    derived.reported = false
+    derived.reported = reported
     const resolution = liveResolution(resolved.resolution, run.gone, run.goneTargets)
     const labels = resolved.taskLabels
     const taskLabels = labels === undefined || labels.size === 0 ? run.taskLabels : new Map([...run.taskLabels, ...labels])

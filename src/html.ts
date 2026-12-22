@@ -429,5 +429,5 @@ export function renderDocument(
   const notes = liveNotes(r).flatMap(({ definition, inline }) => definition ?? inline ?? [])
   return { html: r.out.slice(1), losses: r.losses, noteSection: r.noteSection,
     written: { notes, locate: (...place) => r.extensions.locate(...place), nameOf: r.extensions.nameOf,
-      placeInside: r.extensions.placeInside } }
+      placeInside: r.extensions.placeInside, madeAt: r.extensions.madeAt } }
 }

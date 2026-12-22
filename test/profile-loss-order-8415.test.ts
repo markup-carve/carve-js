@@ -5,7 +5,8 @@ import { type Block, type DocumentNode, type Inline } from '../src/ast.ts'
 import { toAnsi, toMarkdown, toPlainText } from '../src/export/index.ts'
 import { parse, render, type RenderOptions, renderWithDiagnostics } from '../src/index.ts'
 import { element, fragment, text } from '../src/extensions/output.ts'
-import type { ExtensionRenderer } from '../src/extensions/types.ts'
+import type { ExtensionDefinition, ExtensionRenderer } from '../src/extensions/types.ts'
+import { withSnippetLimits } from '../src/harness-limits.ts'
 
 const DETAILS = '::: details "Test"\n`<b>hi</b>`{=html}\n:::\n'
 const DEGRADED = 'profile-construct-degraded'
@@ -419,4 +420,26 @@ it('follows the order a renderer gave the content of a node it made', () => {
   })
   expect(losses('::: details\n![a](javascript:x) b `<i>`{=html}\n:::\n', render).map((loss) => loss.split(' ')[0]))
     .toEqual([DEGRADED, 'destination-denied'])
+})
+
+it('puts the loss of a node that a renderer made behind the content before it', () => {
+  const render = withRenderer((_, host) => host.inlines([{ type: 'image', src: 'javascript:x', alt: 'x' }]))
+  expect(losses('`<b>`{=html}\n\n::: details\nx\n:::\n', render).map((loss) => loss.split(' ')[0])).toEqual([DEGRADED, 'destination-denied'])
+})
+
+it('counts a list that two slots of an extension share once', () => {
+  const box: ExtensionDefinition = { name: 'test.box', version: '1', props: {}, slots: {}, matcher: { form: 'inline', name: 'box' },
+    transform: (claim) => claim.form !== 'inline' ? null : { type: 'inline_extension', name: 'test.box', version: '1',
+      children: claim.node.children, fallback: claim.node.children } }
+  const options: RenderOptions = { extensions: [box], profile: 'comment' }
+  const html = withSnippetLimits({ derivedTextBytes: 6 }, () => render('{#h}\n# ABC\n\n:box[</#h>] </#h>\n', options))
+  expect(html).toContain('ABC ABC')
+})
+
+it('puts the caption of a figure panel before its host in a text export', () => {
+  const source = '::: figure\n> [a](javascript:x)\n^ C `<b>`{=html}\n:::\n'
+  for (const run of [toPlainText, toAnsi]) {
+    const paths = run(parse(source), { profile: 'article' }).diagnostics.map(({ code }) => code)
+    expect(paths.indexOf(DEGRADED)).toBe(0)
+  }
 })

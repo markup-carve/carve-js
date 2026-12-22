@@ -44,11 +44,13 @@ interface Filter {
   blocksOnly?: boolean
   output: ProfileOutput
   titleLast: (node: Node) => boolean
+  /** The panels of the figure groups met. */
+  panels: Set<Node>
 }
 
 /**
  * Only HTML writes the notes at a directive (C2-H-093), an inline note among them and a table caption before the rows.
- * The text exports write the caption of a figure group before its panels.
+ * The text exports write the caption of a figure group before its panels, and that of a panel before its host.
  */
 export type ProfileOutput = 'html' | 'markdown' | 'text'
 
@@ -487,7 +489,9 @@ function isBlockSlot(node: Node, step: string, nodes: readonly Node[]): boolean 
 function filterNode(filter: Filter, node: Node, depth: number): void {
   const slots: (() => void)[] = []
   const start = filter.losses.reached
-  const captionFirst = (node.type === 'table' && filter.output === 'html') || (node.type === 'figure_group' && filter.output === 'text')
+  const captionFirst = node.type === 'table' ? filter.output === 'html'
+    : filter.output === 'text' && (node.type === 'figure_group' || filter.panels.has(node))
+  if (node.type === 'figure_group') for (const panel of node.children) filter.panels.add(panel)
   forEachSlot(node, (nodes, step, single) => {
     slots[captionFirst && step === 'caption' ? 'unshift' : 'push'](() => {
       // C2-H-201: metadata is never written, so its cross-references draw nothing on the budget.
@@ -534,7 +538,7 @@ export function applyProfile(
   const filter: Filter = {
     pending: [], name, rule, losses: new ProfileLosses(), topLists: new Set(output === 'html' ? [document.children] : []),
     declarations: document.extensions ?? [], undo: new Map(), gone: new Set(), goneTargets: new Set(),
-    writesAsText: (node) => name === 'comment' && isDeniedLink(node, policy), blocksOnly, output, titleLast,
+    writesAsText: (node) => name === 'comment' && isDeniedLink(node, policy), blocksOnly, output, titleLast, panels: new Set(),
     ...(captureRootOwners ? { rootOwners: [], rootList: document.children } : {}),
   }
   const outerTypography = smartTypography

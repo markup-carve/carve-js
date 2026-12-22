@@ -2,7 +2,7 @@
 import { pushAll, pushReversed } from './arrays.ts'
 import { type BlockExtensionNode, forEachSlot, type InlineExtensionNode, isQualifiedExtension, type Node } from './ast.ts'
 import { type Diagnostic, standIn } from './diagnostics.ts'
-import { type Left } from './profile-losses.ts'
+import type { Left, MadePlace } from './profile-losses.ts'
 import { rendererOrigin } from './resolve-extension.ts'
 import { originalList } from './snippet-marks.ts'
 
@@ -25,6 +25,9 @@ export type OutputPlace = readonly number[]
 export class RenderedExtensions {
   private readonly rendered = new Map<Node, RenderedExtension>()
   private readonly returned: Node[] = []
+  /** The extension node whose renderer returned each of them. */
+  private readonly returnedBy: Node[] = []
+  private current: Node | null = null
   private handed: HandedList[] = []
   /** The nodes the output holds, each with its place there. */
   private output: ReadonlyMap<Node, number> | undefined
@@ -32,6 +35,7 @@ export class RenderedExtensions {
   private readonly copies = new Map<Node, Node>()
   /** The returned nodes that a renderer made or changed. */
   private readonly made = new Set<Node>()
+  private readonly madePlaces = new Map<Node, MadePlace>()
   /** The place of each returned node, and the first place behind them. */
   private readonly starts: number[] = []
   private reached = 0
@@ -45,12 +49,16 @@ export class RenderedExtensions {
   call(extension: Node): (read: Extension | null) => void {
     const before = this.returned.length
     const outer = this.handed
+    const { current } = this
     this.handed = []
+    this.current = rendererOrigin(extension)
     return (read) => {
       const { handed } = this
       this.handed = outer
+      this.current = current
       if (read === null) {
         this.returned.length = before
+        this.returnedBy.length = before
         return
       }
       const written = new RenderedExtension(read, handed)
@@ -61,12 +69,19 @@ export class RenderedExtensions {
   hand(nodes: readonly Node[]): void {
     this.handed.push({ nodes, start: this.returned.length })
     pushAll(this.returned, nodes)
+    if (this.current !== null) for (let count = nodes.length; count > 0; count--) this.returnedBy.push(this.current)
   }
 
   /** The node of the document that `node`, which a renderer returned, stands for. */
   readonly nameOf = (node: Node): Node => {
     this.output ??= this.readOutput()
     return this.named(node)
+  }
+
+  /** Where the output holds `node`, which a renderer made. */
+  readonly madeAt = (node: Node): MadePlace | undefined => {
+    this.output ??= this.readOutput()
+    return this.madePlaces.get(node)
   }
 
   private readonly named = (node: Node): Node => this.copies.get(node) ?? standIn(node)
@@ -171,19 +186,20 @@ export class RenderedExtensions {
       this.rendered.set(this.named(extension), written)
     }
     const output = new Map<Node, number>()
-    this.returned.forEach((node) => {
+    this.returned.forEach((node, index) => {
       this.starts.push(this.reached)
-      this.place(node, output)
+      this.place(node, this.returnedBy[index]!, output)
     })
     return output
   }
 
   /** Gives `node` and its content one place, or a place for each node a renderer put in it, in any order. */
-  private place(returned: Node, output: Map<Node, number>): void {
+  private place(returned: Node, extension: Node, output: Map<Node, number>): void {
     const pending = [returned]
     for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
       const made = this.made.has(node)
       const at = this.reached++
+      if (made) this.madePlaces.set(node, { extension, at })
       for (const inside of made ? [node] : subtrees([node], false)) {
         const name = this.named(inside)
         if (!output.has(name)) output.set(name, at)

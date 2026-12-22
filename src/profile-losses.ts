@@ -3,7 +3,7 @@
 // found, and the merge keeps the ones whose place was written.
 import { captionedFence, type Node } from './ast.ts'
 import { type Diagnostic, type Findings, standIn } from './diagnostics.ts'
-import { type Extension, type ExtensionView, type OutputPlace } from './rendered-extensions.ts'
+import type { Extension, ExtensionView, OutputPlace } from './rendered-extensions.ts'
 import { rendererOrigin } from './resolve-extension.ts'
 
 /** The document, or the note whose body holds the nodes, and the list there; `at` counts the nodes the filter met. */
@@ -28,6 +28,12 @@ export interface Left {
   dropped?: { list: readonly Node[], at: number }
 }
 
+/** The extension node whose renderer made a node, and the place among what that renderer returned. */
+export interface MadePlace {
+  extension: Node
+  at: number
+}
+
 /** What an output wrote, as far as it decides which losses of a profile count and where. */
 export interface Written {
   /** The notes whose bodies the output holds, in their order there. */
@@ -40,6 +46,8 @@ export interface Written {
   sourceOf?: (node: Node) => Node | undefined
   /** The place of an entry among what a renderer returned for the extension node the entry is about. */
   placeInside?: (entry: Diagnostic) => number | undefined
+  /** Where a renderer put a node it made, or undefined. */
+  madeAt?: (node: Node) => MadePlace | undefined
   /** The content of the caption that an entry of the output is about; the entry stands before all of it. */
   captionOf?: (entry: Diagnostic, node: Node) => readonly Node[] | undefined
 }
@@ -124,9 +132,13 @@ export class ProfileLosses {
   merge(rendered: Findings, from: number, written: Written): Findings {
     if (this.losses.length === 0) return rendered
     const order = new RenderOrder(written, this.section)
+    // Two slots of an extension can share a list, whose nodes the filter then met twice.
+    const named = new Set<Node>()
     const losses = this.losses.flatMap(({ entry, node, place, left }) => {
-      const at = order.locate(place, left)
-      return at === null ? [] : [{ entry, node, at }]
+      const at = node !== null && named.has(node) ? null : order.locate(place, left)
+      if (at === null) return []
+      if (node !== null) named.add(node)
+      return [{ entry, node, at }]
     })
     if (losses.length === 0) return rendered
     if (this.turns.length > 0) losses.sort((a, b) => order.compare(a.at, b.at))
@@ -157,16 +169,19 @@ export class ProfileLosses {
 
   /** The place of each entry of the output behind the first `from`, where the filter met its node. */
   private places(rendered: Findings, from: number, written: Written, order: RenderOrder): (Located | undefined)[] {
-    const { nameOf = standIn, sourceOf, captionOf, placeInside } = written
+    const { nameOf = standIn, sourceOf, captionOf, placeInside, madeAt } = written
     const wanted = rendered.entries.slice(from).map((entry, at) => {
       const node = rendered.nodes[from + at] ?? null
       const caption = node === null ? undefined : captionOf?.(entry, node)
       const names = caption ?? (node === null ? [] : [sourceOf?.(node) ?? node, rendererOrigin(node), nameOf(node)])
-      return { names, opens: caption !== undefined, inside: placeInside?.(entry) }
+      return { names, opens: caption !== undefined, inside: placeInside?.(entry), made: node === null ? undefined : madeAt?.(node) }
     })
     const places = new Map<Node, Located | undefined>()
     const openings = new Map<Node, Located | undefined>()
-    for (const { names, opens } of wanted) for (const name of names) (opens ? openings : places).set(name, undefined)
+    for (const { names, opens, made } of wanted) {
+      for (const name of names) (opens ? openings : places).set(name, undefined)
+      if (made !== undefined) places.set(made.extension, undefined)
+    }
     if (places.size + openings.size === 0) return []
     let turn = 0
     let inside: Place = { note: null, view: null, at: 0 }
@@ -181,9 +196,11 @@ export class ProfileLosses {
       // Behind what stands before the caption, and before the first node in it.
       find(openings, node, inside.at + 0.5)
     })
-    return wanted.map(({ names, opens, inside: at }) => {
+    const placed = (place: Located | undefined, at: number | undefined): Located | undefined =>
+      place === undefined || at === undefined ? place : { ...place, path: [...place.path, at] }
+    return wanted.map(({ names, opens, inside: at, made }) => {
       const place = names.map((name) => (opens ? openings : places).get(name)).find((found) => found !== undefined)
-      return place === undefined || at === undefined ? place : { ...place, path: [...place.path, at] }
+      return place === undefined && made !== undefined ? placed(places.get(made.extension), made.at) : placed(place, at)
     })
   }
 }
