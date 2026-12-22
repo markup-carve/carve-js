@@ -10,7 +10,7 @@ import { sourceLines } from './lint-source.ts'
 import { escaped } from './pair-marks.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { sameSlotHost, SourceSiblings } from './write-source-siblings.ts'
-import { RecoveredRows } from './write-recovered-rows.ts'
+import { coveredSiblings, RecoveredRows, wrappedParagraphs } from './write-recovered-rows.ts'
 import { RecoveredTables } from './write-table.ts'
 import { addAsked, addEscapes, readLayout } from './write-layout-sidecar.ts'
 import { buildLayout, createLayoutTrace } from './layout.ts'
@@ -169,7 +169,9 @@ export function sourceSlots(w: Writer, group: readonly Node[], source: string, o
   const parsed = parseRecovery(w, source, trace)
   const tables = new Map<number, TableNode>()
   const positioned = matchingSlotHosts(w, group, parsed.children, origin, tables)
-  const moved = w.facts && tables.size ? w.sourceTableRows?.match(w.facts, tables, origin) : undefined
+  const original = () => !w.authored || (origin === 0 && bytes.length === w.authored.length) ? parsed :
+    parseChunk(w, new TextDecoder('utf-8', { ignoreBOM: true }).decode(w.authored))
+  const moved = w.facts && tables.size ? w.sourceTableRows?.match(w.facts, tables, origin, original) : undefined
   const fragments = cellFragments(source, trace)
   return leaf => {
     const host = positioned.get(leaf)
@@ -180,21 +182,11 @@ export function sourceSlots(w: Writer, group: readonly Node[], source: string, o
   }
 }
 
-/** Only unchanged siblings can still carry provisional escapes from joining a row span. */
-function coveredSiblings(w: Writer, group: readonly Node[]): Node[] {
-  const covered: Node[] = []
-  for (const node of groupNodes(group)) {
-    if (node.type !== 'table_cell' || !w.facts?.get(node)?.wraps?.some(wrap => wrap.row)) continue
-    for (const leaf of node.children) if (!w.authoredLeaves.has(leaf)) covered.push(leaf)
-  }
-  return covered
-}
-
 /** An ordinary write joins fragments across a row span. Once recovery restores their physical
  * lines, discard escapes needed only by that join, subject to a full group readback. */
 function recheckCoveredRows(w: Writer, group: readonly Node[], first: boolean): void {
   if (!w.facts || !w.escapes.size || !w.authoredLeaves.size) return
-  const covered = coveredSiblings(w, group)
+  const covered = coveredSiblings(w, groupNodes(group))
   if (!covered.length) return
   const joined = w.escapes
   const previous = w.lines
@@ -202,8 +194,8 @@ function recheckCoveredRows(w: Writer, group: readonly Node[], first: boolean): 
   for (const leaf of covered) for (const text of writableText(w, leaf)) candidate.delete(text)
   if (joined.size === candidate.size) return
   w.escapes = candidate
-  restoreRequiredEscapes(w, joined, covered, writtenSlots(w, group, first))
-  if (joined.size === w.escapes.size || !writeRecorded(w, group, first)) {
+  restoreRequiredEscapes(w, joined, covered, writtenSlots(w, group, first, covered))
+  if (!writeRecorded(w, group, first)) {
     w.escapes = joined
     w.lines = previous
   }
@@ -325,7 +317,7 @@ export function retryRecordedRows(w: Writer, group: DocumentNode['children'], fi
   w.escapes = new Map(joined)
   const wrapped = wrappedParagraphs(w)
   for (const leaf of wrapped) for (const text of writableText(w, leaf)) w.escapes.delete(text)
-  let matching = writtenSlots(w, group, first)
+  let matching = writtenSlots(w, group, first, wrapped)
   const before = w.escapes.size
   restoreRequiredEscapes(w, joined, wrapped, matching)
   if (before !== w.escapes.size) matching = writtenSlots(w, group, first)
@@ -363,15 +355,6 @@ function useRecordedRows(w: Writer, group: DocumentNode['children'], first: bool
   return true
 }
 
-/** Only cells that regained a physical break can lose provisional escapes from joining their lines. */
-function wrappedParagraphs(w: Writer): Node[] {
-  const leaves: Node[] = []
-  for (const [node, facts] of w.facts ?? []) {
-    if (node.type === 'table_cell' && facts.wraps?.length) leaves.push(...node.children)
-  }
-  return leaves
-}
-
 function restoreRequiredEscapes(w: Writer, joined: Writer['escapes'], wrapped: readonly Node[],
   matching: ReadonlyMap<Node, Node>): void {
   for (const leaf of wrapped) {
@@ -384,11 +367,24 @@ function restoreRequiredEscapes(w: Writer, joined: Writer['escapes'], wrapped: r
 }
 
 /** Match only the candidate with the current escapes, before borrowing additional authored spellings. */
-function writtenSlots(w: Writer, group: readonly Node[], first: boolean): Map<Node, Node> {
+function writtenSlots(w: Writer, group: readonly Node[], first: boolean, wrapped?: readonly Node[]): Map<Node, Node> {
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   const source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
-  return matchingSlotHosts(w, group, parseChunk(w, source).children)
+  const parsed = parseChunk(w, source)
+  const matching = matchingSlotHosts(w, group, parsed.children)
+  if (!wrapped?.length) return matching
+  // Ask the physical fragments which openers still need escaping before restoring a joined list.
+  const cells = new Set(wrapped)
+  const check = createCheck(w, true)
+  check.flags = IN_CELL
+  check.source = source
+  forEachWrittenSlot(group, parsed.children, (expected, actual, host) => {
+    if (cells.has(host) && !matching.has(host)) compareInlines(check, expected, actual, host)
+  })
+  if (!check.escapes.length) return matching
+  addEscapes(w, check.escapes)
+  return writtenSlots(w, group, first)
 }
 
 function writeRecorded(w: Writer, group: readonly Node[], first: boolean): boolean {

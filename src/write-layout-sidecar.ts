@@ -217,12 +217,13 @@ export class SourceTableRows {
 
   /** Looking up a label must not install row records in a different group. Only the cell
    * borrowing its own source can request the corresponding layout, once per table. */
-  match(facts: ReadonlyMap<Node, WriterFacts>, tables: ReadonlyMap<number, TableNode>, origin: number) {
+  match(facts: ReadonlyMap<Node, WriterFacts>, tables: ReadonlyMap<number, TableNode>, origin: number,
+    original: () => DocumentNode) {
     const byLeaf = new Map<Node, TableNode>()
     const pending = new Map<TableNode, LayoutEntry[]>()
     for (const [start, table] of tables) {
-      if (facts.get(table)?.startOffset === start + origin) continue
-      this.index ??= this.byStart()
+      if (hasCurrentLayout(facts, table, start + origin)) continue
+      this.index ??= this.byStart(original())
       const rows = this.index.get(start + origin)
       if (!rows) continue
       pending.set(table, rows)
@@ -238,13 +239,19 @@ export class SourceTableRows {
     }
   }
 
-  private byStart(): Map<number, LayoutEntry[]> {
+  private byStart(original: DocumentNode): Map<number, LayoutEntry[]> {
     const index = new Map<number, LayoutEntry[]>()
     let prefix = ''
     let rows: LayoutEntry[] | undefined
     for (const entry of this.entries) {
       if (entry.sourceFormat !== undefined && entry.startOffset !== undefined) {
         prefix = entry.path
+        // The source tree still has a moved table at its old path. An orphan never identified it.
+        const table = nodeAt(original, prefix)
+        if (table?.type !== 'table' || table.pos?.startOffset !== entry.startOffset) {
+          rows = undefined
+          continue
+        }
         rows = []
         index.set(entry.startOffset, rows)
       } else if (rows && (entry.continuationLines || entry.wraps) && entry.path.startsWith(prefix + '/')) {
@@ -255,6 +262,19 @@ export class SourceTableRows {
     }
     return index
   }
+}
+
+/** C2-L-058: an omitted table entry does not invalidate its applicable row and cell facts. */
+function hasCurrentLayout(facts: ReadonlyMap<Node, WriterFacts>, table: TableNode, start: number): boolean {
+  const entry = facts.get(table)
+  if (entry) return entry.startOffset === start
+  for (const group of table.children) {
+    for (const row of childNodes(group)) {
+      if (row.type !== 'table_row') continue
+      if (facts.has(row) || row.children.some(cell => facts.has(cell))) return true
+    }
+  }
+  return false
 }
 
 function* tableLeaves(table: TableNode): Generator<Node> {

@@ -1,14 +1,18 @@
 // Writer copies of caller-supplied nodes. Values outside the declared AST slots are opaque.
 import type { Fields } from './ast-validate-values.ts'
 import { RULES, ruleFields } from './ast-validate-schema.ts'
-import { type CaptionNode, forEachSlot, isRecord, type Node, pointerToken } from './ast.ts'
+import { type CaptionNode, type DocumentNode, forEachSlot, isRecord, type Node, pointerToken } from './ast.ts'
 import { CAPTION_MARK } from './write-tables.ts'
 
 /** Copy only AST slots. Opaque data and attributes keep their original values and getters. */
-export function copySlotTree<T extends Node>(root: T, copyText = true): T {
+export function copySlotTree(root: DocumentNode, copyText?: boolean): DocumentNode
+export function copySlotTree(root: Node, copyText?: boolean): Node
+export function copySlotTree(root: Node, copyText = true): Node {
   const extensions = root.type === 'document' ? root.extensions : undefined
   const copied = new WeakMap<object, SlotContainer>()
-  function visit<N extends Node>(node: N): N {
+  function visit(node: CaptionNode): CaptionNode
+  function visit(node: Node): Node
+  function visit(node: Node): Node {
     // Other writer rules, such as hyphen runs, rely on shared text retaining its identity.
     if (!copyText && node.type === 'text' && !positionSensitive(node.value) && node.metadata === undefined &&
       !Object.isFrozen(node)) return node

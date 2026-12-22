@@ -393,6 +393,7 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
     const rest = affectedLeaves(group, null).filter((leaf) => isAuthoredBlock(leaf) && !failing.has(leaf))
     const tested = authoredTrials(w, group, first)
     if (authoredReadsBack(w, group, first, leaves, tested, true) || retryRecordedRows(w, group, first) ||
+      authoredGroupReadsBack(w, group, first, true) ||
       authoredReadsBack(w, group, first, rest, tested, false) || authoredGroupReadsBack(w, group, first)) {
       restoreRecoveredReferences(w, group, first)
       const lint = () => finishWriterLint(w, group, first, end)
@@ -429,11 +430,12 @@ function isAuthoredBlock(leaf: Node): boolean {
 }
 
 /** A source-backed group can keep its full authored layout when leaf content cannot preserve lazy prefixes. */
-function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
+function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolean, prefixesOnly = false): boolean {
   if (restoreLazyPrefixes(w) && readsBack(w, group, first)) {
     w.authoredLeaves.clear()
     return true
   }
+  if (prefixesOnly) return false
   const range = authoredGroupSource(w, group)
   if (range === null) return false
   const authored = range.source.replaceAll('\r\n', '\n')

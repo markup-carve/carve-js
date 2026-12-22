@@ -156,3 +156,22 @@ export class AuthoredWraps {
     return true
   }
 }
+
+/** Only unchanged siblings can still carry provisional escapes from joining a row span. */
+export function coveredSiblings(w: Writer, group: readonly Node[]): Node[] {
+  const covered: Node[] = []
+  for (const node of group) {
+    if (node.type !== 'table_cell' || !w.facts?.get(node)?.wraps?.some(wrap => wrap.row)) continue
+    for (const leaf of node.children) if (!w.authoredLeaves.has(leaf)) covered.push(leaf)
+  }
+  return covered
+}
+
+/** Only cells that regained a physical break can lose provisional escapes from joining their lines. */
+export function wrappedParagraphs(w: Writer): Node[] {
+  const leaves: Node[] = []
+  for (const [node, facts] of w.facts ?? []) {
+    if (node.type === 'table_cell' && facts.wraps?.length) leaves.push(...node.children)
+  }
+  return leaves
+}
