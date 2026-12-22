@@ -45,14 +45,18 @@ function searchRows(from: readonly number[], to: readonly number[], start: numbe
   return null
 }
 
+function at(row: Int32Array, place: number): number {
+  return row[place] ?? 0
+}
+
 /** Whether the script reaches `diagonal` with its edit number `edits` by an insertion. */
 function inserts(last: Int32Array, edits: number, diagonal: number): boolean {
-  return diagonal === -edits || (diagonal !== edits && last[diagonal + edits - 1]! < last[diagonal + edits + 1]!)
+  return diagonal === -edits || (diagonal !== edits && at(last, diagonal + edits - 1) < at(last, diagonal + edits + 1))
 }
 
 /** `last` is the row of `edits - 1`, so its diagonal `d` stands at `d + edits`. */
 function furthest(last: Int32Array, edits: number, diagonal: number): number {
-  return inserts(last, edits, diagonal) ? last[diagonal + edits + 1]! : last[diagonal + edits - 1]! + 1
+  return inserts(last, edits, diagonal) ? at(last, diagonal + edits + 1) : at(last, diagonal + edits - 1) + 1
 }
 
 function traceRows(rows: readonly Int32Array[], width: number, height: number, start: number, targets: Int32Array): void {

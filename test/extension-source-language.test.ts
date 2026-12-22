@@ -1,0 +1,59 @@
+// C2-I-029, C2-X-024: the language of an attribute block moves to the extension that claims its host (carve#8434).
+import { describe, expect, it } from 'vitest'
+import type { BlockExtensionNode, DocumentNode, InlineExtensionNode } from '../src/ast.ts'
+import { detailsExtension, type ExtensionDefinition, parse, render, tabsExtensions, wikiExtension, writeWithDiagnostics } from '../src/index.ts'
+import { fencedRender } from '../src/extensions/standard/fenced-render.ts'
+import { mathBlock } from '../src/extensions/standard/math-block.ts'
+
+const FENCE = '`'.repeat(3)
+
+function claimed(source: string, written: string, extensions: readonly ExtensionDefinition[]): BlockExtensionNode | InlineExtensionNode {
+  const tree = parse(source, { extensions, positions: false })
+  for (const options of [{ extensions }, undefined]) {
+    expect(writeWithDiagnostics(tree, options)).toEqual({ source: written, diagnostics: [] })
+  }
+  const first = tree.children[0]
+  const node = first?.type === 'paragraph' ? first.children[0] : first
+  if (node?.type !== 'block_extension' && node?.type !== 'inline_extension') throw new Error('no extension')
+  return node
+}
+
+describe.each(['', 'fr'])('language %j', (lang) => {
+  const block = `{:${lang}}`
+
+  it('stays on a claimed fence and its figure', () => {
+    const { extensions } = mathBlock()
+    const source = `${block}\n${FENCE}math\n${FENCE}\n^ x\n`
+    const node = claimed(source, source, extensions)
+    expect(node.lang).toBe(lang)
+    expect(node.fallback?.[0]).not.toHaveProperty('lang')
+    expect(render(source, { extensions })).toBe(
+      `<figure lang="${lang}">\n  <pre><code class="language-math"></code></pre>\n  <figcaption>x</figcaption>\n</figure>`)
+    const diagram = `${block}\n${FENCE}mermaid\na\n${FENCE}\n`
+    expect(claimed(diagram, diagram, fencedRender({ language: 'mermaid' }).extensions).lang).toBe(lang)
+  })
+
+  it('stays on a claimed inline extension', () => {
+    expect(claimed(`:wiki[x]${block}`, `:wiki[x]${block}\n`, [wikiExtension]).lang).toBe(lang)
+  })
+
+  it('stays on a claimed div and on each tab', () => {
+    expect(claimed(`${block}\n:::details\n:::`, `${block}\n::: details\n\n:::\n`, [detailsExtension]).lang).toBe(lang)
+    const source = `${block}\n:::: tabs\n${block}\n::: tab "A"\na\n:::\n::::\n`
+    const tabs = claimed(source, source, tabsExtensions)
+    expect([tabs.lang, tabs.slots?.['tabs']?.[0]?.lang]).toEqual([lang, lang])
+  })
+})
+
+it('writes the source of an extension beside an unrelated matcher (carve#8460)', () => {
+  const extension = (node: DocumentNode['children'][number]): DocumentNode => ({ type: 'document', astVersion: '3.0',
+    children: [node], extensions: [{ name: 'ex.empty', version: '1', required: false, slots: [] }] })
+  const inline = (body: string): DocumentNode => extension({ type: 'paragraph', children: [{ type: 'inline_extension',
+    name: 'ex.empty', version: '1', children: [], fallback: [], source: { form: 'inline', name: 'empty', body } }] })
+  const block = extension({ type: 'block_extension', name: 'ex.empty', version: '1', children: [], fallback: [],
+    source: { form: 'div', name: 'empty', body: 'ok\n' } })
+  const options = { extensions: tabsExtensions }
+  expect(writeWithDiagnostics(inline('ok'), options)).toEqual({ source: ':empty[ok]\n', diagnostics: [] })
+  expect(writeWithDiagnostics(block, options)).toEqual({ source: '::: empty\nok\n:::\n', diagnostics: [] })
+  expect(writeWithDiagnostics(inline('x\n\ny'), options).diagnostics.map(({ code }) => code)).toEqual(['structure-unspellable'])
+})

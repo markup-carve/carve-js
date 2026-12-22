@@ -1,0 +1,82 @@
+// C2-W-117, C2-W-124: every text and comment field that a comment or a line end changed is reported at its own path
+// (carve#8461, carve#8463, carve#8464).
+import { describe, expect, it } from 'vitest'
+import type { Block, DocumentNode, Inline } from '../src/ast.ts'
+import { writeWithDiagnostics } from '../src/index.ts'
+
+const text = (value: string): Inline => ({ type: 'text', value })
+const comment = (value: string): Inline => ({ type: 'comment', form: 'line', value })
+const caps = (...children: Inline[]): Inline => ({ type: 'small_caps', children })
+const raw = (value: string): Inline => ({ type: 'citation_group', raw: value, children: [] })
+const soft: Inline = { type: 'soft_break' }
+const paragraph = (...children: Inline[]): Block => ({ type: 'paragraph', children })
+const quote = (...children: Inline[]): Block => ({ type: 'block_quote', children: [paragraph(...children)] })
+const lines = (...children: Inline[]): Block => ({ type: 'line_block', children: [{ type: 'line', children }] })
+
+function check(block: Block, source: string, expected: string[]): void {
+  const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [block] }
+  const before = structuredClone(document)
+  const written = writeWithDiagnostics(document)
+  expect(written.source).toBe(source)
+  expect(written.diagnostics.map(({ code, path }) => `${code[0]} ${path?.replace('/children/0/', '')}`)).toEqual(expected)
+  expect(document).toEqual(before)
+}
+
+describe('fields of joined text', () => {
+  it('reports a carriage return behind a trimmed blank', () => {
+    check(lines(text('a\r\nb'), text(' c\r '), comment('note')), '::: |\na\r\nb c\r\n:::\n',
+      ['f children/0/children/0/value', 'f children/0/children/1/value', 's children/0/children/2'])
+  })
+
+  it('reports each blank behind a comment with a line feed', () => {
+    check(paragraph(text('A'), comment('hi\n'), text(' '), text(' '), text(' b')), 'A %% hi\n   b\n',
+      ['f children/1/value', 'f children/2/value', 'f children/3/value', 'f children/4/value'])
+  })
+
+  it('reports no text that reads back as it was', () => {
+    check(paragraph(text('A'), comment('hi\nz'), text('\t'), text(' '), text(' b')), 'A %% hi\nz\t  b\n', ['f children/1/value'])
+  })
+
+  const all = ['f children/1/value', 'f children/2/value', 'f children/3/value', 'f children/4/value']
+  const wrapped = ['s children/1', 'f children/1/children/1/value', ...all.slice(1)]
+  const inQuote = (paths: string[]): string[] => paths.map((entry) => entry.replace(' ', ' children/0/'))
+  it('reports each text a line comment consumes', () => {
+    check(paragraph(text('a'), comment('note'), text('x'), text(' y'), text('\nd')), 'a %% notex y\nd\n', all)
+    const content = [text('a'), caps(text('foo'), comment('hi')), text('x'), text(' y'), text('\nz')]
+    check(paragraph(...content), 'afoo %% hix y\nz\n', wrapped)
+    check(quote(...content), '> afoo %% hix y\n> z\n', inQuote(wrapped))
+  })
+
+  it('reads the comment on the last line of a comment value', () => {
+    const content = [text('a'), comment('hi\n%% next'), text('x'), text(' y'), soft, text('z')]
+    check(paragraph(...content), 'a %% hi\n%% nextx y\nz\n', all.slice(0, 3))
+    check(quote(...content), '> a %% hi\n> %% nextx y\n> z\n', inQuote(all.slice(0, 3)))
+    check({ type: 'heading', level: 1, children: [comment('`a\nb %% c`'), text('x'), text(' y')] },
+      '= %% `a\n  b %% c`x y\n', ['f children/0/value', 'f children/1/value', 'f children/2/value'])
+  })
+
+  it('reports a comment that reads back as text', () => {
+    check(paragraph({ type: 'strong', children: [comment('hi'), comment('hi'), text('x'), text(' y'), soft, text('z')] }),
+      '{*%% hi %% hix y\nz*}\n',
+      ['s children/0/children/0', 'f children/0/children/1/value', 'f children/0/children/2/value', 'f children/0/children/3/value'])
+  })
+
+  it('reports a blank before a wrapper that writes nothing', () => {
+    check(paragraph(text(' a'), text(' b '), caps()), ' a b \n', ['f children/0/value', 'f children/1/value', 's children/2'])
+    check(lines(text('a\r\nb'), text(' c '), caps(soft), text('z')), '::: |\na\r\nb c \nz\n:::\n',
+      ['f children/0/children/0/value', 'f children/0/children/1/value', 's children/0/children/2'])
+  })
+})
+
+it('reports the fields inside a lost wrapper (carve#8463)', () => {
+  check(paragraph(caps(comment('note'), text('xy\nz'))), '%% notexy\nz\n',
+    ['s children/0', 'f children/0/children/0/value', 'f children/0/children/1/value'])
+})
+
+it('reports the text behind raw citations that open a comment (carve#8464)', () => {
+  const citations = [text('a'), raw('abc'), raw(' %% ](u)')]
+  const lost = ['s children/1', 's children/2']
+  check(paragraph(...citations, text('xy\nz')), 'aabc %% ](u)xy\nz\n', [...lost, 'f children/3/value'])
+  check(paragraph(...citations, text('x'), text('y'), text('\nz')), 'aabc %% ](u)xy\nz\n',
+    [...lost, 'f children/3/value', 'f children/4/value', 'f children/5/value'])
+})

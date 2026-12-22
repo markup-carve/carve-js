@@ -162,20 +162,20 @@ function citationGroup(w: RepairWriter, node: CitationGroupNode): string {
   return node.raw
 }
 
+function inlineFormReadsBack(w: Writer, node: InlineExtensionNode, form: string): boolean {
+  try {
+    const parsed = parseChunk(w, `${form}${braceBlock(node)}\n`).children[0]
+    const read = parsed?.type === 'paragraph' && parsed.children.length === 1 ? parsed.children[0] : undefined
+    return read !== undefined && (ownsExtension(w, node) ? treesEqual(node, read) : sourceCoreEquivalent(node, read, w))
+  } catch { return false }
+}
+
 function inlineExtension(w: Writer, node: InlineExtensionNode, flags: number): string {
   if (!node.name.includes(QUALIFIED_SEPARATOR)) return `:${node.name}[${writeInlines(w, node.children, flags)}]`
   const source = node.source
   if (source?.form === 'inline') {
     const form = `:${source.name}[${source.body}]`
-    let same = w.directSpelling || w.extensions.length === 0
-    if (!same) {
-      try {
-        const parsed = parseChunk(w, `${form}${braceBlock(node)}\n`).children[0]
-        const read = parsed?.type === 'paragraph' && parsed.children.length === 1 ? parsed.children[0] : undefined
-        same = read !== undefined && (ownsExtension(w, node) ? treesEqual(node, read) : sourceCoreEquivalent(node, read, w))
-      } catch { same = false }
-    }
-    if (same) return form
+    if (w.directSpelling || w.extensions.length === 0 || inlineFormReadsBack(w, node, form)) return form
   }
   lose(w, node, null)
   return writeInlines(w, node.fallback ?? node.children, flags)

@@ -3,6 +3,7 @@
 // by node finds only the first field that changed. Both trees are written as one run of characters and aligned instead.
 import { alignRuns } from './align-runs.ts'
 import { type CommentNode, forEachSlot, isBreak, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
+import type { Diagnostic } from './diagnostics.ts'
 import { parseWritten } from './write-readback.ts'
 import { LINE_HOLDERS } from './write-trim.ts'
 import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
@@ -15,12 +16,21 @@ const COMMENT = 1
 const OTHER = 2
 const LINE_FEED = 10
 /** The characters that the start or end of a line, or the marks of a comment, take from a text. */
-const LINE_CODES: ReadonlySet<number> = new Set([9, LINE_FEED, 13, 32, 37])
+const LINE_CODES: ReadonlySet<number | undefined> = new Set([9, LINE_FEED, 13, 32, 37])
 /** Stands before the value of a comment, so that an empty comment has a character too. */
 const COMMENT_START = -1
 
-function isBlank(code: number): boolean {
+function isBlank(code: number | undefined): boolean {
   return code === 32 || code === 9
+}
+
+function atomText(node: Node): string | null {
+  if (node.type === 'include') return ''
+  if (node.type === 'citation_group') return node.raw
+  if (node.type === 'smart_punctuation') return node.source
+  if (node.type === 'non_breaking_space') return '\u00a0'
+  if (node.type === 'abbreviation') return node.key
+  return 'value' in node && typeof node.value === 'string' ? node.value : null
 }
 
 /** The characters a tree gives in source order, each with its kind and the field it belongs to. */
@@ -70,17 +80,12 @@ class CharacterRun {
 
   /** The last text `owner` stands at the end of a line. */
   private markEnd(owner: TextNode): void {
-    for (let at = this.codes.length - 1; this.owners[at] === owner && isBlank(this.codes[at]!); at--) this.ends[at] = true
+    for (let at = this.codes.length - 1; this.owners[at] === owner && isBlank(this.codes[at]); at--) this.ends[at] = true
   }
 
   /** The nodes whose characters are no field of this report. Returns false for every other node. */
   private addAtom(node: Node): boolean {
-    if (node.type === 'include') return true
-    const spelled = node.type === 'citation_group' ? node.raw
-      : node.type === 'smart_punctuation' ? node.source
-        : node.type === 'non_breaking_space' ? '\u00a0'
-          : node.type === 'abbreviation' ? node.key
-            : 'value' in node && typeof node.value === 'string' ? node.value : null
+    const spelled = atomText(node)
     if (spelled !== null) this.add(spelled, OTHER, null)
     return spelled !== null
   }
@@ -131,12 +136,12 @@ class FieldReadback {
   private compare(at: number, target: number): void {
     const owner = this.written.owners[at]
     if (owner === null || owner === undefined) return
-    const kind = target < 0 ? null : this.read.kinds[target]!
+    const kind = this.read.kinds[target]
     if (kind === this.written.kinds[at] || this.written.ends[at] === true) return
     this.changed.add(owner)
-    const code = this.written.codes[at]!
+    const code = this.written.codes[at]
     if (code === COMMENT_START) this.missing.add(owner)
-    if (owner.type === 'comment' || kind === COMMENT || (kind === null && LINE_CODES.has(code))) this.moved.add(owner)
+    if (owner.type === 'comment' || kind === COMMENT || (kind === undefined && LINE_CODES.has(code))) this.moved.add(owner)
     else if (code === LINE_FEED) this.broken.add(owner)
   }
 
@@ -159,16 +164,19 @@ class FieldReadback {
 
 /** Takes back the value losses of texts that read back as they were, unless no other loss of the group would stay. */
 function dropIntactTexts(w: RepairWriter, from: number, changed: ReadonlySet<Node>, compared: ReadonlySet<Node | null>): void {
-  const { entries, nodes, steps } = w.losses
-  const intact = (at: number): boolean => {
-    const node = nodes[at]
-    return node?.type === 'text' && steps?.get(entries[at]!) === '/value' && compared.has(node) && !changed.has(node)
-  }
-  const kept = entries.map((_, at) => at).filter((at) => at < from || !intact(at))
-  if (kept.length === entries.length || kept.length === from) return
-  for (let at = from; at < entries.length; at++) if (intact(at)) w.lost.delete(nodes[at]!)
-  w.losses.entries = kept.map((at) => entries[at]!)
-  w.losses.nodes = kept.map((at) => nodes[at]!)
+  const { steps } = w.losses
+  const kept: [Diagnostic, Node | null][] = []
+  const dropped: Node[] = []
+  w.losses.entries.forEach((entry, at) => {
+    const node = w.losses.nodes[at] ?? null
+    const intact = at >= from && node?.type === 'text' && steps?.get(entry) === '/value' && compared.has(node) && !changed.has(node)
+    if (intact) dropped.push(node)
+    else kept.push([entry, node])
+  })
+  if (dropped.length === 0 || kept.length === from) return
+  for (const node of dropped) w.lost.delete(node)
+  w.losses.entries = kept.map(([entry]) => entry)
+  w.losses.nodes = kept.map(([, node]) => node)
 }
 
 /** Whether `run` holds a text or a comment. */
