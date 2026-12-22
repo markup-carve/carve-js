@@ -60,12 +60,14 @@ export function viewedSlots(walk: Views, viewed: Viewed): Viewed[] {
  */
 function placesOf(walk: OrderedViews, nodes: ReadonlyMap<Node, number>): Place[] {
   const places: Place[] = []
-  const pending: (Viewed & { note: boolean })[] = [{ node: walk.document, rendered: false, active: true, note: false }]
+  const pending: (Viewed & { selected: boolean })[] = [{ node: walk.document, rendered: false, active: true, selected: true }]
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const { node, active } = next
-    const note = next.note || walk.resolution.noteOf.has(node)
-    if ((active || note) && nodes.has(node)) places.push({ node, selected: active })
-    pushReversed(pending, viewedSlots(walk, next).map((below) => ({ ...below, note })))
+    const { node } = next
+    // The body of such a note selects its own views again.
+    const active = next.active || walk.resolution.noteOf.has(node)
+    const selected = next.selected && next.active
+    if (active && nodes.has(node)) places.push({ node, selected })
+    pushReversed(pending, viewedSlots(walk, { ...next, active }).map((below) => ({ ...below, selected })))
   }
   return places
 }

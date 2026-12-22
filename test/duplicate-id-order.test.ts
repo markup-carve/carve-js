@@ -16,6 +16,13 @@ const box: ExtensionDefinition = {
   } : null,
 }
 
+const both: ExtensionDefinition = {
+  name: 'test.both', version: '1', props: {}, slots: {}, matcher: { form: 'div', name: 'both' },
+  transform: (claim) => claim.form === 'div' ? {
+    type: 'block_extension', name: 'test.both', version: '1', children: claim.body.slice(1), fallback: claim.body,
+  } : null,
+}
+
 describe('duplicate-id in document order (#6696)', () => {
   it.each([
     ['an inline note before a span', '^[[]{#a}][]{#a}', '/children/0/children/1', 12],
@@ -99,15 +106,15 @@ describe('duplicate-id in document order (#6696)', () => {
   })
 
   it('takes the place of a note in the visited view when both views hold it', () => {
-    const both: ExtensionDefinition = {
-      name: 'test.both', version: '1', props: {}, slots: {}, matcher: { form: 'div', name: 'both' },
-      transform: (claim) => claim.form === 'div' ? {
-        type: 'block_extension', name: 'test.both', version: '1', children: claim.body.slice(1), fallback: claim.body,
-      } : null,
-    }
     const source = ':::both\n{#a}\n# First\n\n{{ x }}\n:::\n\n</#a>'
     const files = { x: '[^n]\n\n[^n]: {#a}\n  # Second\n' }
     expect(renderWithDiagnostics(source, { extensions: [both], includes: includes(files) }).html).toContain('<a href="#a">First</a>')
+  })
+
+  it('reads one view of an extension in a note that a snippet copy takes from a view outside the walk', () => {
+    const files = { x: '{$s}: link[^n]\n\n[^n]: t\n\n  :::both\n  {#a}\n  # First\n\n  {#a}\n  # Second\n  :::\n' }
+    const source = ':::box\n{{ x }}\n:::\n\n{{ $s }}\n\n</#a>'
+    expect(renderWithDiagnostics(source, { extensions: [box, both], includes: includes(files) }).html).toContain('<a href="#a">First</a>')
   })
 
   it('reserves the own id of a note in an unused definition when a snippet copy refers to it', () => {
