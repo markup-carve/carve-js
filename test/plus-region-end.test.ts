@@ -3,7 +3,8 @@
 import { describe, expect, it } from 'vitest'
 import { fixSource } from '../lint/fix.ts'
 import { lint } from '../lint/lint.ts'
-import { render } from '../src/index.ts'
+import { parseWithDiagnostics, render } from '../src/index.ts'
+import { includes } from './support/includes.ts'
 
 describe('attachment region end', () => {
   it.each([
@@ -98,6 +99,14 @@ describe('attachment region end', () => {
     const source = '- a\n\n ```\n+\nx\n\n> ```\n\n- b\n\n %%%\n+\ny\n'
     const lines = lint(source).filter((entry) => entry.code.startsWith('unclosed-')).map((entry) => /line (\d+)/.exec(entry.message)?.[1])
     expect(lines).toEqual(['4', '7', '12'])
+  })
+
+  it.each([
+    ['intro\n- a\n\n %%%\n+\nx\n', '{{ b @lines:2-6 }}\n', '; a continuation marker on line 5 ends it.'],
+    ['intro\n> ```\n> y\n\nx\n', '{{ b @lines:2-5 }}\n', '; it ends at the end of its container on line 3.'],
+  ])('counts the line of the report in the included file %j', (b, source, ending) => {
+    const { diagnostics } = parseWithDiagnostics(source, { includes: includes({ b }) })
+    expect(diagnostics.map((entry) => entry.message)).toEqual([expect.stringContaining(ending)])
   })
 
   it('writes the plus-free form with the sibling outside the host', () => {

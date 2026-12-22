@@ -84,18 +84,23 @@ function containerMessage(width: number, word: string | null): string {
   return `This ${width}-colon ${word} has no closer; it runs to the end of its container. ${close}`
 }
 
-function fenceEnding(src: string, block: BlockNode, lines: LineCounter): string {
-  if (onlySpaces(src, block.end, src.length)) return 'it runs to the end of the document'
-  return `it ends at the end of its container on line ${lines.lineOf(block.end)}`
+/** The line a body ends on. The position of an included node counts in its own file, also below a selection of lines. */
+function endLineOf(note: ParseNote, lines: LineCounter): number {
+  return note.node.pos?.endLine ?? lines.lineOf(note.block.end)
+}
+
+function fenceEnding(src: string, note: ParseNote, lines: LineCounter): string {
+  if (onlySpaces(src, note.block.end, src.length)) return 'it runs to the end of the document'
+  return `it ends at the end of its container on line ${endLineOf(note, lines)}`
 }
 
 function unclosedMessage(src: string, note: ParseNote, lines: LineCounter): [DiagnosticCode, string] {
   const block = note.block
   const run = openerRun(src, block)
   // C2-B-256: the plus stands on the line below the body.
-  const plusEnding = (block.exitFlags & FLAG_PLUS_ENDED) === 0 ? '' : `a continuation marker on line ${lines.lineOf(block.end) + 1} ends it`
+  const plusEnding = (block.exitFlags & FLAG_PLUS_ENDED) === 0 ? '' : `a continuation marker on line ${endLineOf(note, lines) + 1} ends it`
   if (block.kind === CODE) {
-    const message = `The ${run} fence opened here has no closing fence; ${plusEnding || fenceEnding(src, block, lines)}. `
+    const message = `The ${run} fence opened here has no closing fence; ${plusEnding || fenceEnding(src, note, lines)}. `
     return ['unclosed-code-fence', `${message}Add a closing ${run} where the code should stop.`]
   }
   if (block.kind === COMMENT_BLOCK) {
