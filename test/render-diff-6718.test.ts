@@ -100,6 +100,16 @@ describe('C2-H-219, C2-H-222: custom renderers in an HTML diff (#6718)', () => {
     expect(renderDiff(read('= A\n', () => false), read('= A\n\n{{ blank }}\n', () => false), options)).toContain('<ins')
   })
 
+  it('shows a renderer in an added include its own raw HTML only', () => {
+    const renderers = renderer((node) => {
+      if ((node.children as Block[]).some((child) => child.type === 'raw_block' && child.value.trim() !== '')) throw new Error('not blank')
+      return { type: 'text', value: '' }
+    })
+    const include = read('= A\n\n{{ blank }}\n', (node) => node.type === 'raw_block')
+    expect(renderDiff(read('= A\n', () => false), include, { rawHtml: true, strictLosses: true, renderers }))
+      .toBe('<section id="A">\n  <h1>A</h1>\n</section>')
+  })
+
   it('keeps the marker around blank raw HTML in the fallback of an extension', () => {
     const include = read('= A\n\n{{ blank }}\n', (node) => node.type === 'raw_block')
     const failing = renderer(() => { throw new Error('no') })
