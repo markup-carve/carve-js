@@ -44,6 +44,8 @@ export const AT_PAIRED_END = 128
 export const TICKED_CELL = 256
 
 const TAB = 9
+/** A text that holds one CR, which spaces and tabs may surround. */
+const LAST_CR = /^[ \t]*\r[ \t]*$/u
 
 /** A writer per inline node type, each of which reads a node of its own type. */
 type InlineWriters = { [T in keyof NodeOfType]?: (w: Writer, node: NodeOfType[T], flags: number) => string }
@@ -253,7 +255,8 @@ export function joinsNextCode(nodes: readonly Node[], at: number): boolean {
 /** The written form of the part `nodes[at..end)`. */
 function writePart(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number): string {
   const node = nodes[at]!
-  if (node.type === 'non_breaking_space' && nodes[at + 1]?.type === 'soft_break') return unspelledSpace(w, node)
+  const ended = lineEndSpace(w, nodes, at, flags)
+  if (ended !== null) return ended
   // C2-W-117, C2-W-124: two line endings make a blank line, so each soft break behind a break is lost.
   if (node.type === 'soft_break' && isBreak(nodes[at - 1])) lose(w, node, null)
   const part = end > at + 1 ? codeRun(nodes, at, end) : writeInline(w, node, flags)
@@ -265,6 +268,30 @@ function writePart(w: Writer, nodes: readonly Node[], at: number, end: number, f
 function unspelledSpace(w: RepairWriter, node: Node): string {
   lose(w, node, null)
   return '\u00a0'
+}
+
+/**
+ * C2-W-016, C2-W-022: `nodes[at]` is a no-break space, and only a CR stands between it and the line end. The CR has no
+ * spelling there, so the space ends the line.
+ */
+function losesLastCr(nodes: readonly Node[], at: number, flags: number): boolean {
+  const cr = nodes[at + 1]
+  return nodes[at]?.type === 'non_breaking_space' && cr?.type === 'text' && LAST_CR.test(cr.value) && (flags & IN_CELL) === 0
+}
+
+/** The form of `nodes[at]` before a soft break when it is a no-break space that ends the line, or the CR behind one. */
+function lineEndSpace(w: Writer, nodes: readonly Node[], at: number, flags: number): string | null {
+  const node = nodes[at]!
+  if (nodes[at + 1]?.type === 'soft_break') {
+    if (node.type === 'non_breaking_space') return unspelledSpace(w, node)
+    return losesLastCr(nodes, at - 1, flags) ? lostCr(w, node) : null
+  }
+  return nodes[at + 2]?.type === 'soft_break' && losesLastCr(nodes, at, flags) ? unspelledSpace(w, node) : null
+}
+
+function lostCr(w: RepairWriter, node: Node): string {
+  lose(w, node, 'value')
+  return ''
 }
 
 /** C2-W-069: the braced form of an emphasis or strong `node` whose bare mark cannot pair where it stands. */
@@ -494,6 +521,9 @@ function escapeGluedBacktick(w: Pick<Writer, 'escapes'>, node: TextNode, before:
 export function writeContent(w: Writer, nodes: readonly Node[], flags: number): string {
   const last = nodes[nodes.length - 1]
   if (last?.type === 'non_breaking_space') return writeInlines(w, nodes.slice(0, -1), flags) + unspelledSpace(w, last)
+  if (losesLastCr(nodes, nodes.length - 2, flags)) {
+    return writeInlines(w, nodes.slice(0, -2), flags) + unspelledSpace(w, nodes[nodes.length - 2]!) + lostCr(w, last!)
+  }
   const out = writeInlines(w, nodes, flags)
   if (last?.type === 'text') return trimEnd(out)
   // The line ending of a hard break at the end of the content is the line ending of the leaf (C2-W-022). In a hard-break

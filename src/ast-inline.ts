@@ -1,5 +1,5 @@
 // The inline nodes of the public tree (spec/0.2/ast.md), built straight from the events of the inline pass.
-import { type JoinedText, piecesOf } from './joined-text.ts'
+import { type JoinedText, piecesOf, type TextPiece } from './joined-text.ts'
 import { type VirtualLines } from './plus-lines.ts'
 import {
   type AbbreviationNode, type Attrs, type DeleteNode, type EmphasisNode, type HighlightNode, type ImageNode, type IncludeNode, type Inline,
@@ -252,22 +252,29 @@ function addRun(ctx: TreeContext, list: Inline[], value: string, start: number, 
   else if (last.pos !== undefined) last.pos.endOffset = end
 }
 
+/** The source pieces of the text that joins `before`, one space and `next`. */
+function joinedPieces(trace: LayoutTrace, before: Inline | undefined, next: Inline | undefined): TextPiece[] {
+  const text = before?.type === 'text' ? before : null
+  const pieces = text === null ? [] : [...piecesOf(trace.joined, text)]
+  if (next?.type !== 'text') return pieces
+  const from = (text?.value.length ?? 0) + 1
+  for (const piece of piecesOf(trace.joined, next)) pieces.push({ ...piece, at: piece.at + from })
+  return pieces
+}
+
 /**
  * C2-B-184, C2-A-094: appends the nodes of the next fragment of a cell, which starts at the source
  * offset `fragment`, behind one space of text. C2-L-020: the text node that holds the space records it.
  */
 export function joinFragment(ctx: TreeContext, list: Inline[], nodes: Inline[], fragment: number): void {
   const before = list[list.length - 1]
-  const pieces = ctx.trace !== null && before?.type === 'text' ? [...piecesOf(ctx.trace.joined, before)] : []
+  const pieces = ctx.trace === null ? [] : joinedPieces(ctx.trace, before, nodes[0])
   addText(ctx, list, ' ', -1, -1)
   const text = list[list.length - 1]!
   if (ctx.trace !== null && text.type === 'text') {
     const breaks = ctx.trace.breaks.get(text)
     if (breaks === undefined) ctx.trace.breaks.set(text, [text.value.length, fragment])
     else breaks.push(text.value.length, fragment)
-    if (nodes[0]?.type === 'text') {
-      for (const piece of piecesOf(ctx.trace.joined, nodes[0])) pieces.push({ ...piece, at: piece.at + text.value.length })
-    }
     ctx.trace.joined.set(text, pieces)
   }
   const first = nodes[0]

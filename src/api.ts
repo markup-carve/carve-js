@@ -426,7 +426,8 @@ function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | u
   const diagnostics = lint?.suppressNoResolver ? found.filter((entry) => entry.code !== 'include-no-resolver') : found
   return { tree: resolved.document,
     ...capIncludeDiagnostics(diagnostics, settings.includes?.maxDiagnostics ?? 100),
-    layout: sourceLayout(source, resolved.document, trace), resolved, joined: trace.joined, includes: (parsed.facts?.includes.length ?? 0) > 0 }
+    layout: sourceLayout(source, resolved.document, trace), resolved, joined: trace.joined,
+    includes: (parsed.facts?.includes.length ?? 0) > 0 }
 }
 /** C2-L-056: the layout of bytes that are not well-formed UTF-8 keeps them in base64, and its ranges count them. */
 function sourceLayout(source: SourceText, document: DocumentNode, trace: LayoutTrace): SourceLayout {

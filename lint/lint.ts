@@ -328,17 +328,21 @@ const LINE_MARK_TYPES: ReadonlySet<Node['type']> = new Set([
   'code_block', 'raw_block', 'frontmatter', 'comment',
 ])
 
+/** C2-W-157: the lines of a row that a continuation row joined, which has no `pos` (C2-A-158), are lines of that row. */
+function markLeafLines(node: Node, path: string, context: LintContext): void {
+  const pos = node.pos ?? (node.type === 'table_row' ? joinedRowLines(path, context) : undefined)
+  if (pos === undefined) return
+  const type = node.type === 'comment' && node.form === 'block' ? 'comment_block' : node.type
+  markNodeLines(context.lines, type, path, pos.startLine, pos.endLine)
+}
+
 /** Dispatch source facts only for node kinds that can contribute them. */
 function markVisitFacts(node: Node, path: string, context: LintContext, controls: Control[][], quotes: number): void {
   const facts = VISIT_FACTS.get(node.type) ?? 0
   if (facts === 0) return
-  const type = node.type
-  const pos = node.pos ?? (type === 'table_row' ? joinedRowLines(path, context) : undefined)
+  const pos = node.pos
   if (pos !== undefined && (facts & FACT_CLOSER) !== 0) markDescriptionAndCloser(node, context)
-  if (pos !== undefined && (facts & FACT_LINE) !== 0) {
-    markNodeLines(context.lines, type === 'comment' && node.form === 'block' ? 'comment_block' : type,
-      path, pos.startLine, pos.endLine)
-  }
+  if ((facts & FACT_LINE) !== 0) markLeafLines(node, path, context)
   if (pos !== undefined && (facts & FACT_CONTENT) !== 0) markContent(node, context)
   if ((facts & FACT_OPAQUE) !== 0) maskLeaf(node, context.layouts.get(path), context, quotes)
   if ((facts & FACT_CONTROL) !== 0 && pos !== undefined) {
