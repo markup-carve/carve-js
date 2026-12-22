@@ -1,4 +1,5 @@
 // Compare planned source with readback and retain authored choices.
+import { withoutLineEndCrs } from './write-line-end-cr.ts'
 import { countCrEnds } from './write-trim.ts'
 import { treeKey, treesEqual } from './ast-json.ts'
 import {
@@ -638,7 +639,13 @@ function checkedReadback(w: Writer, group: readonly Node[], first: boolean, resu
 const MAX_READ_BACKS = 16
 const MAX_READ_BACK_GROUPS = 4
 
-export function groupEqual(w: WriterEquality, group: readonly Node[], parsed: readonly Node[]): boolean {
+export function groupEqual(w: WriterEquality & Pick<Writer, 'lines'>, group: readonly Node[], parsed: readonly Node[]): boolean {
+  if (sameGroup(w, group, parsed)) return true
+  const kept = withoutLineEndCrs(w, group)
+  return kept !== group && sameGroup(w, kept, parsed)
+}
+
+function sameGroup(w: WriterEquality, group: readonly Node[], parsed: readonly Node[]): boolean {
   return parsed.length === group.length && parsed.every((node, at) => writerEqual(w, group[at]!, node))
 }
 

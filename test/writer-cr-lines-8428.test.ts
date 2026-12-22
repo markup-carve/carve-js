@@ -23,6 +23,10 @@ const CASES: [string, string, string[]][] = [
   ['> \r\r\n>\n> !hello', '> \r\n>\n> !hello\n', [QUOTED]],
   ['- \r\r\n-\n- z\r', '- \r\n  -\n- z\r\n', [MARKER, ITEM]],
   ['- [ ] \r\r\n  z', '- [ ] \r\n  z\n', ['field-unspellable /children/0/children/0/task', 'field-unspellable /children/0/children/0/children/0/children/0/value']],
+  ['\r\r\n\\---\\-\n*x* /y/', '\r\n\\---\\-\n*x* /y/\n', [FIRST]],
+  ['\r\r\n\r\r\n\\*x*', '\r\n\r\n\\*x*\n', [FIRST, THIRD]],
+  ['\r\r\n^ ^[\\][^[{,]][]\r', '\r\n\\^ ^[\\][^[{,]][]\r\n', [FIRST, 'field-unspellable /children/0/children/4/value']],
+  ['\r\r\na\r\r\n\\{#a}*x*\nb', '\r\na\r\n\\{#a}*x*\nb\n', [FIRST, THIRD]],
   ['- \r\r\n- z\r', '- \r\n- z\r\n', [MARKER, ITEM]],
 ]
 

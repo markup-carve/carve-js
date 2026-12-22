@@ -1,11 +1,10 @@
 // C2-W-016: a line of one CR reads back as a blank line, which starts no paragraph and holds no text.
-import { pushReversed } from './arrays.ts'
 import { childNodes, type Node, type TextNode } from './ast.ts'
-import { CR } from './write-check-openers.ts'
 import type { Check } from './write-check-state.ts'
 
 const CR_LINE = /^[ \t]*\r$/u
 const LF = 10
+const CR = 13
 const BEFORE_CR: ReadonlySet<number> = new Set([9, LF, 32, 62])
 const ENCODER = new TextEncoder()
 
@@ -63,30 +62,4 @@ export function withoutBlankCrParagraphs(c: Check, es: readonly Node[], as: read
   if (kept.length < as.length) return es
   for (const node of es) if (isBlankCrParagraph(node)) loseBlankCrLines(c, node)
   return kept
-}
-
-const LINE_END_CR = /\r[ \t]*$/u
-
-/** The texts of the paragraphs and headings of `root` that end a line, in document order. C2-N-081: an include writes no children. */
-function lineEndTexts(root: Node): TextNode[] {
-  const texts: TextNode[] = []
-  const pending = [root]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    const children = childNodes(node)
-    if (node.type === 'paragraph' || node.type === 'heading') {
-      children.forEach((child, at) => {
-        const next = children[at + 1]
-        if (child.type === 'text' && (next === undefined || next.type === 'soft_break')) texts.push(child)
-      })
-    } else if (node.type !== 'include') pushReversed(pending, children)
-  }
-  return texts
-}
-
-/**
- * C2-W-117: `block` read back as another block. That loss stands at its first text (C2-W-124), and each later CR at a
- * line end is lost whatever the block reads as.
- */
-export function loseLaterCrs(c: Check, block: Node): void {
-  for (const text of lineEndTexts(block).slice(1)) if (LINE_END_CR.test(text.value)) c.losses.push([text, 'value'])
 }

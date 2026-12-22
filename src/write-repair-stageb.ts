@@ -89,7 +89,7 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
 /** C2-W-099: carry the comparison for the selected line position into the remaining rounds. */
 function initialComparison(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, start: number): Check {
   const bare = compareGroup(w, document, group, first, true)
-  if (!first) return bare
+  if (!first || bare.readsBack) return bare
   return tryFirstBlank(w, document, group, () => stageBWithinBudget(w, group, start)) ?? bare
 }
 

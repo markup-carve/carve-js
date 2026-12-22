@@ -2,7 +2,7 @@
 // and compared with the tree they were written from. Where the parse reads a construct that the
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
-import { afterBlankCrLines, isBlankCrParagraph, loseBlankCrLines, loseLaterCrs, withoutBlankCrParagraphs } from './write-check-cr-lines.ts'
+import { afterBlankCrLines, isBlankCrParagraph, loseBlankCrLines, withoutBlankCrParagraphs } from './write-check-cr-lines.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, CODE_LIKE, MARK, NOTE_PREFIX, OPEN_BRACE, REPAIR_MARKS } from './write-tables.ts'
 import { bracketChildren } from './write-bracket-run.ts'
 import { pushAll } from './arrays.ts'
@@ -559,10 +559,7 @@ function blockMismatch(c: Check, e: Node): void {
   c.misaligned = true
   // C2-W-092: the first line of a paragraph read as a block opener.
   if (e.type === 'paragraph' && e.children.length > 0) escapeLineStart(c, e.children, 0, e)
-  else {
-    c.losses.push([e, null])
-    loseLaterCrs(c, e)
-  }
+  else c.losses.push([e, null])
 }
 
 /** The block `e` has no block in the parse: the block above it took its lines. */
