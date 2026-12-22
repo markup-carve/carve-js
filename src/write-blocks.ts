@@ -36,7 +36,7 @@ import { emitAuthored, stanzaInlines } from './write-authored-content.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
 import { INDENT_TAKERS, keptByDeparture, leavesNoDirectLine, typedLine } from './write-block-departure.ts'
 import { codeBlock, colonRun, columns, comment, isFenced, leadIndent, openerTail, spelledCodeTitle } from './write-block-fenced.ts'
-import { ENTRIES, hasCaption, writeBlocks, writeSiblings } from './write-block-sequence.ts'
+import { ENTRIES, hasCaption, isReadIntoContainer, isRegionMarker, writeBlocks, writeSiblings } from './write-block-sequence.ts'
 import { writeCaption as caption } from './write-caption.ts'
 import { parseChunk } from './write-check.ts'
 import { matchingFence } from './write-fences.ts'
@@ -444,12 +444,27 @@ function fenced(w: PlanWriter & Pick<Writer, 'facts' | 'colonRuns' | 'openColons
   if (!w.openColons.has(node)) emit(w, prefix, run)
 }
 
+/**
+ * C2-A-082: the number of comments at the end of a fenced quote that stand between its closer and its caption: those
+ * that a list above them would read in (C2-B-138). Every other comment stands inside the fence.
+ */
+function commentsBelowCloser(w: Writer, node: BlockQuoteNode): number {
+  const children = node.children
+  const late = hasCaption(node) ? trailingComments(children) : 0
+  const first = children.length - late
+  const before = children[first - 1]
+  if (late === 0 || before === undefined || !isReadIntoContainer(w, before, children[first]!)) return 0
+  return children.slice(first).every((child) => child.type === 'comment' && child.form === 'line' && !isRegionMarker(child)) ? late : 0
+}
+
 /** C2-W-031, C2-W-082: a quote with `>` lines, or as a quote fence where the sidecar records that form. */
 function blockQuote(w: Writer, node: BlockQuoteNode, prefix: string, flags: number): void {
   attributeLine(w, node, prefix)
   const children = node.children
   if (isFenced(w, node)) {
-    fenced(w, node, prefix, ' >', false, () => writeBlocks(w, children, prefix, flags, false))
+    const inside = children.length - commentsBelowCloser(w, node)
+    fenced(w, node, prefix, ' >', false, () => writeBlocks(w, children.slice(0, inside), prefix, flags, false))
+    for (const late of children.slice(inside)) if (late.type === 'comment') comment(w, late, prefix)
     return caption(w, node.caption, prefix, flags)
   }
   if (children.length === 0) {
