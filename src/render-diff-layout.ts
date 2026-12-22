@@ -39,7 +39,7 @@ export function indentHtml(html: string, level: number): string {
     const block = isBlockLine(line, open.at(-1))
     trackElements(line, open)
     if (!block) return line
-    return level > 0 ? '  '.repeat(level) + line : line.slice(Math.min(-2 * level, line.length - line.trimStart().length))
+    return level > 0 ? '  '.repeat(level) + line : line.slice(Math.min(-2 * level, /^ */.exec(line)![0].length))
   }).join('\n')
 }
 

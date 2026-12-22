@@ -13,9 +13,13 @@ import { snapshot } from './snapshot.ts'
  */
 export type PlacedTree = ResolvedTree & { depth?: number, base?: number }
 
+export function levelOf(document: PlacedTree): number {
+  return (document.base ?? 0) + (document.depth ?? 0)
+}
+
 /** The parts of a block, written at its margin. */
 export function atMargin(document: PlacedTree): PlacedTree {
-  return { ...document, depth: 0, base: (document.base ?? 0) + (document.depth ?? 0) }
+  return { ...document, depth: 0, base: levelOf(document) }
 }
 
 /** The blocks of a container, `levels` below it. Headings there render without a section wrapper. */
@@ -35,14 +39,15 @@ export function fragment(document: PlacedTree, node: Node, _options: RenderOptio
 
 export function placedFragment(document: PlacedTree, node: Node, depth: number): string {
   // Another place matters to renderers alone, and raw HTML would lose its columns on the way back.
-  const base = hasRenderers(document) && holds(document, node, part => rendered(document, part)) ? document.base ?? 0 : 0
+  const base = hasRenderers(document) && collect(document, node, part => rendered(document, part)).length > 0 ? document.base ?? 0 : 0
   const input: ResolvedTree = { ...document, document: { ...document.document, children: [node] } as DocumentNode,
     resolution: { ...document.resolution, notes: [] } }
   if (depth + base > 0) FRAGMENT_DEPTHS.set(input.document, depth + base)
-  const html = keepNode(document, node, () => renderTree(input))
   const indent = '  '.repeat(depth + base)
-  const empty = !writesRaw(document, node) && html.split('\n').every(line => line === indent)
-  return empty ? '' : indentHtml(html, -base)
+  const blank = (text: string): boolean => text.split('\n').every(line => line === indent)
+  const write = (): string => keepNode(document, node, () => renderTree(input))
+  const html = write()
+  return blank(html) && !writesRaw(document, node, () => !blank(write())) ? '' : indentHtml(html, -base)
 }
 
 /** A renderer may edit the nodes it receives, and every node is rendered more than once. */
@@ -55,19 +60,23 @@ export function keepNode<T>(document: ResolvedTree, node: Node, write: () => T):
 const rendered = (document: ResolvedTree, node: Node): boolean =>
   node.type === 'block_extension' && Object.hasOwn(document.settings.renderers, node.name)
 
-/** Whether blank HTML of `node` can be its raw HTML. The children of a rendered extension are up to its renderer. */
-function writesRaw(document: ResolvedTree, node: Node): boolean {
-  return node.type === 'raw_block' ||
-    node.type === 'include' && holds(document, node, part => part.type === 'raw_block', part => rendered(document, part))
+/** Whether the blank HTML of `node` is its raw HTML: only then does other raw HTML show. A renderer may drop its children. */
+function writesRaw(document: ResolvedTree, node: Node, shows: () => boolean): boolean {
+  if (node.type !== 'include') return node.type === 'raw_block'
+  const raws = collect(document, node, part => part.type === 'raw_block')
+  if (raws.length === 0) return false
+  const restore = snapshot(node)
+  // A frozen node keeps its blank content and counts as silent.
+  for (const raw of raws) Reflect.set(raw, 'value', 'x')
+  try { return shows() } finally { restore() }
 }
 
-function holds(document: ResolvedTree, root: Node, wanted: (node: Node) => boolean,
-  closed: (node: Node) => boolean = () => false): boolean {
+function collect(document: ResolvedTree, root: Node, wanted: (node: Node) => boolean): Node[] {
+  const found: Node[] = []
   const pending = [root]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (wanted(node)) return true
-    if (!closed(node)) forEachSlot(node, nodes => { for (const child of nodes) pending.push(child) },
-      undefined, document.document.extensions)
+    if (wanted(node)) found.push(node)
+    forEachSlot(node, nodes => { for (const child of nodes) pending.push(child) }, undefined, document.document.extensions)
   }
-  return false
+  return found
 }

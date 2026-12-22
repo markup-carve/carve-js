@@ -99,4 +99,39 @@ describe('C2-H-219, C2-H-222: custom renderers in an HTML diff (#6718)', () => {
     const options = { rawHtml: true, renderers: renderer(() => ({ type: 'text', value: '' })) }
     expect(renderDiff(read('= A\n', () => false), read('= A\n\n{{ blank }}\n', () => false), options)).toContain('<ins')
   })
+
+  it('keeps the marker around blank raw HTML in the fallback of an extension', () => {
+    const include = read('= A\n\n{{ blank }}\n', (node) => node.type === 'raw_block')
+    const failing = renderer(() => { throw new Error('no') })
+    const other = { [NAME]: { ...failing[NAME]!, version: '2' } }
+    const fill = (node: Node): void => {
+      if (node.type === 'block_extension') node.fallback = node.children.splice(0) as Block[]
+      else if ('children' in node) for (const child of (node.children ?? []) as Node[]) fill(child)
+    }
+    fill(include)
+    for (const renderers of [failing, other]) {
+      expect(renderDiff(read('= A\n', () => false), include, { rawHtml: true, renderers })).toContain('<ins')
+    }
+  })
+
+  it('keeps the nonbreaking space of raw HTML beside a rendered extension in a container', () => {
+    FILES['mixed'] = '[a][k]\n\n```=html\n<div>\n\u00a0<i>x</i>\n</div>\n```\n'
+    const source = (word: string): DocumentNode => read(`> {{ mixed }}\n>\n> ${word}\n\n[k]: /u\n`, isLink)
+    const renderers = renderer((node, host) => host.blocks(node.children as Block[]))
+    expect(renderDiff(source('old'), source('new'), { rawHtml: true, renderers })).toContain('\u00a0<i>x</i>')
+  })
+
+  it('reports no strict loss at a depth that the old document never writes', () => {
+    const at = (head: string, url: string): DocumentNode => read(`${head}[a][k]\n\n[k]: ${url}\n`, isLink)
+    const seen: string[] = []
+    const renderers = renderer((node, host) => {
+      const old = JSON.stringify(node).includes('/old')
+      seen.push(`${old ? 'old' : 'new'} ${host.blockDepth}`)
+      if (old && host.blockDepth === 1) throw new Error('no old link at depth one')
+      return host.blocks(node.children as Block[])
+    })
+    const html = renderDiff(at('', '/old'), at('= A\n\n', '/new'), { renderers, strictLosses: true })
+    expect(seen).toContain('old 1')
+    expect(html).toMatch(/<del[^]*href="\/old"[^]*<ins[^]*href="\/new"/)
+  })
 })

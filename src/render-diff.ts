@@ -13,7 +13,7 @@ import { readOptions, type RenderOptions } from './options.ts'
 import { closeSections, containsNestedType, headingSection, indentHtml, inside, quoteLevel, recursiveBlock,
   replaceItemText, replaceQuoteBody, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
 import { inert, safeRenderer } from './render-diff-inert.ts'
-import { atMargin, fragment, hasRenderers, insideContainer, keepNode, placedFragment,
+import { atMargin, fragment, hasRenderers, insideContainer, keepNode, levelOf, placedFragment,
   type PlacedTree } from './render-diff-place.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
 import { profiledBlocks } from './profile.ts'
@@ -63,8 +63,11 @@ function oldOptions(options: RenderOptions | undefined, highlights?: DiffHighlig
 }
 
 /** The old tree as `next` writes it. Another place alone is no change of a block, so it stands at that of `next`. */
-function liveOld(document: ResolvedTree, next: PlacedTree, options: RenderOptions | undefined): PlacedTree {
-  return { ...document, base: next.base ?? 0, settings: readOptions(options, 'renderDiff') }
+function liveOld(document: PlacedTree, next: PlacedTree, options: RenderOptions | undefined): PlacedTree {
+  const settings = readOptions(options, 'renderDiff')
+  // A loss at a place where the old document never writes the block is no loss of the diff.
+  if (levelOf(document) !== levelOf(next)) settings.strictLosses = false
+  return { ...document, base: next.base ?? 0, settings }
 }
 
 function sameRendered(before: string, after: string): boolean {
