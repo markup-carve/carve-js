@@ -10,7 +10,8 @@ export interface Viewed { node: Node, rendered: boolean, active: boolean }
 
 type Views = Pick<Walk, 'declarations' | 'renderers' | 'admitted'>
 type OrderedViews = Views & Pick<Walk, 'document' | 'resolution'>
-interface Place { node: Node, selected: boolean }
+/** `written` is false in a footnote definition that no reference uses, whose nodes are no targets. */
+export interface Place { node: Node, selected: boolean, written: boolean }
 
 export function rendersSlots(node: BlockExtensionNode | InlineExtensionNode, walk: Views, outer: boolean): boolean {
   const renderer = walk.renderers[node.name]
@@ -60,33 +61,35 @@ export function viewedSlots(walk: Views, viewed: Viewed): Viewed[] {
  */
 function placesOf(walk: OrderedViews, nodes: ReadonlyMap<Node, number>): Place[] {
   const places: Place[] = []
-  const pending: (Viewed & { selected: boolean })[] = [{ node: walk.document, rendered: false, active: true, selected: true }]
+  const pending: (Viewed & Place)[] = [{ node: walk.document, rendered: false, active: true, selected: true, written: true }]
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const { node } = next
     // The body of such a note selects its own views again.
-    const active = next.active || walk.resolution.noteOf.has(node)
+    const note = walk.resolution.noteOf.has(node)
+    const active = next.active || note
     const selected = next.selected && next.active
-    if (active && nodes.has(node)) places.push({ node, selected })
-    pushReversed(pending, viewedSlots(walk, { ...next, active }).map((below) => ({ ...below, selected })))
+    const written = note || next.written && node.type !== 'footnote'
+    if (active && nodes.has(node)) places.push({ node, selected, written })
+    pushReversed(pending, viewedSlots(walk, { ...next, active }).map((below) => ({ ...below, selected, written })))
   }
   return places
 }
 
 /** C2-L-011: `nodes` in document order. The walk reaches a footnote body behind the text that refers to it. */
-export function inDocumentOrder(walk: OrderedViews, nodes: readonly Node[]): Node[] {
+export function inDocumentOrder(walk: OrderedViews, nodes: readonly Node[]): Place[] {
   // A supplied tree may hold one node object at several places.
   const missing = new Map<Node, number>()
   for (const node of nodes) missing.set(node, (missing.get(node) ?? 0) + 1)
   const places = placesOf(walk, missing)
   const selected = new Set(places.flatMap((place) => place.selected ? [place.node] : []))
-  const ordered: Node[] = []
+  const ordered: Place[] = []
   for (const place of places) {
     const left = missing.get(place.node) ?? 0
     if (left === 0 || !place.selected && selected.has(place.node)) continue
-    ordered.push(place.node)
+    ordered.push(place)
     missing.set(place.node, left - 1)
   }
   // An id must never drop out of the comparison, so a node that no view reaches comes last.
-  for (const [node, left] of missing) for (let at = 0; at < left; at++) ordered.push(node)
+  for (const [node, left] of missing) for (let at = 0; at < left; at++) ordered.push({ node, selected: false, written: true })
   return ordered
 }

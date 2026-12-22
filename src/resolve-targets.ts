@@ -8,7 +8,7 @@ import { foldLabel } from './ast-attributes.ts'
 import { captionLabelText, plainText, writtenText } from './ast-text.ts'
 import { addFinding } from './diagnostics.ts'
 import { attributesAct } from './include.ts'
-import { inDocumentOrder } from './resolve-views.ts'
+import { inDocumentOrder, type Place } from './resolve-views.ts'
 import { slugify } from './slug.ts'
 import { trimEndWhitespace } from './source.ts'
 import type { CaptionHost, IdMode, Reference, Resolution, Scope, Walk } from './resolve.ts'
@@ -103,11 +103,17 @@ export function reserveIds(walk: Walk): Set<string> {
   const taken = new Set(identified.flatMap(authoredId))
   if (taken.size < identified.length) {
     const ordered = inDocumentOrder(walk, identified)
-    reportDuplicateIds(walk, ordered)
-    // A map keeps the last place of a node object that stands at several, so the first comes last.
-    walk.idOrder = new Map(ordered.map((node, at): [Node, number] => [node, at]).reverse())
+    reportDuplicateIds(walk, ordered.map(({ node }) => node))
+    walk.idOrder = targetOrder(ordered)
   }
   return taken
+}
+
+/** The first place of each node that is written, since a node object can stand at several. */
+function targetOrder(places: readonly Place[]): Map<Node, number> {
+  const order = new Map<Node, number>()
+  for (const [at, { node, written }] of places.entries()) if (written && !order.has(node)) order.set(node, at)
+  return order
 }
 
 function reportDuplicateIds(walk: Walk, nodes: readonly Node[]): void {

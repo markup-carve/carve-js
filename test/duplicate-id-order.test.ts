@@ -137,6 +137,17 @@ describe('duplicate-id in document order (#6696)', () => {
     expect(renderWithDiagnostics(tree).html).toContain('<section id="b">')
   })
 
+  it('takes no target from an unused definition when a node object stands there too', () => {
+    const tree = parse('[^n]: {#a}\n  # Shared\n\n{#a}\n# First\n\nx\n\n</#a>', { positions: false })
+    const [note] = tree.children
+    const heading = note?.type === 'footnote' ? note.children[0] : undefined
+    if (heading === undefined) throw new Error('no heading')
+    tree.children.splice(2, 1, heading)
+    const shared = { ...tree }
+    Object.setPrototypeOf(shared, null)
+    expect(renderWithDiagnostics(shared).html).toContain('<a href="#a">First</a>')
+  })
+
   it('reads a wide unused definition', () => {
     expect(parse(`[^n]: ${'*x* '.repeat(70000)}`, { positions: false }).children).toHaveLength(1)
   })
