@@ -286,6 +286,8 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
   addEscapes(w, [...reported, ...choices.repairs, ...verifiedRepairs].filter(([text, at]) =>
     !labelTexts.has(text) || text.value[at] !== BRACKET_OPEN))
   repairFallbackPartners(w, group, reported)
+  // An escaped opener leaves its closer to a pending text note.
+  if (reported.some(([text, at]) => text.value[at] === BRACKET_OPEN)) addEscapes(w, earlyTextNoteClosers(group, w, true))
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)

@@ -449,7 +449,7 @@ export interface RepairHistory {
   recent: string[]
   seen: Set<string>
   rounds: number
-  /** The budget of the document when this repair started (C2-W-133). */
+  /** What the writes of all rounds may reach (C2-W-133). */
   budget: number
   /** Whether a limit of C2-W-133 stopped the rounds. */
   limited: boolean
@@ -477,9 +477,12 @@ export function repeatedRepair(w: Writer, group: readonly Node[], history: Repai
   const chars = w.lines.reduce((total, line) => total + line.length + 1, 0)
   let spent = false
   if (history.rounds === 0) {
-    history.budget = repairBudget(w, chars)
-    w.work.limit = w.work.chars + history.budget - w.work.spent
-    spent = w.work.spent >= history.budget
+    const budget = repairBudget(w, chars)
+    const left = budget - w.work.spent
+    w.work.limit = w.work.chars + left
+    spent = left <= 0
+    // The limit of a retry counts from where the retry starts, for the writes as for the parses.
+    history.budget = w.work.cap === Infinity ? budget : w.work.rewritten + left
   }
   history.rounds++
   // The writes of the rounds draw on a pool of the same size, so a round whose parse is cached still counts.

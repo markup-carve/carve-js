@@ -317,9 +317,11 @@ export function enterNoteChild(scan: TextNoteScan, child: Node): void {
 /** Reads the content of a wrapper: a label in it belongs to an opener of its own before one outside it (C2-I-089). */
 export function nestNote(scan: TextNoteScan, read: () => void): void {
   crossNoteBoundary(scan)
-  const { nested, inherited } = scan
+  const { nested, inherited, closers } = scan
   scan.nested = scan.inherited = true
   read()
+  // An opener inside the wrapper put these aside. A label behind the wrapper still needs them.
+  if (!scan.inherited && scan.closers !== closers) scan.closers = [...closers, ...scan.closers]
   scan.nested = nested
   scan.inherited = inherited
   crossNoteBoundary(scan)

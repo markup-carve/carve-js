@@ -32,6 +32,8 @@ describe('brackets of a quoted attribute that a later escape breaks up (carve#84
     '^[*[^][x][\\^](u)* [\\^][]',
     '^[*\\]^\\[[^][][^][]*',
     '^[\\][][^[^][]]{}',
+    '^[*\\]^[*[^][]*{a="]"}',
+    '^[{a="["}[[\\^]{}[][^]{}[^][]',
     '^[*^[^]{}*}* [\\^][k]',
     '^[*^[^](u)*}[\\^][k][\\^][]',
     '^\\[{x="]"}[\\^]{}[x]][\\^]()',
@@ -61,6 +63,11 @@ describe('brackets of a quoted attribute that a later escape breaks up (carve#84
 
   it('asks once for a closer before several nested caret labels', () => {
     expectRoundTrip(parse('^[' + '\\]'.repeat(400) + '*' + '[\\^](u)'.repeat(400) + '*', { positions: false }))
+  })
+
+  it('gives a group the same retries behind many other blocks', () => {
+    const source = '^[\\]*[^][]*\n'
+    expectRoundTrip(parse(`${`${'x'.repeat(1500)}\n\n`.repeat(60)}${source}`, { positions: false }))
   })
 
   it('charges every parse of a group it writes again', () => {
