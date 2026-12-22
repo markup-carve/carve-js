@@ -9,6 +9,13 @@ function duplicates(source: string): [string | undefined, number | undefined][] 
   return lint(source).filter((entry) => entry.code === 'duplicate-id').map((entry) => [entry.path, entry.range?.startOffset])
 }
 
+const box: ExtensionDefinition = {
+  name: 'test.box', version: '1', props: {}, slots: {}, matcher: { form: 'div', name: 'box' },
+  transform: (claim) => claim.form === 'div' ? {
+    type: 'block_extension', name: 'test.box', version: '1', children: claim.body, fallback: [],
+  } : null,
+}
+
 describe('duplicate-id in document order (#6696)', () => {
   it.each([
     ['an inline note before a span', '^[[]{#a}][]{#a}', '/children/0/children/1', 12],
@@ -78,17 +85,23 @@ describe('duplicate-id in document order (#6696)', () => {
     expect(renderWithDiagnostics(shared).html).toContain('<a href="#a">First</a>')
   })
 
+  it('reads a note in an unused definition once when a snippet copy refers to it', () => {
+    const files = { x: '{$s}: link[^inner]\n\n[^inner]: []{#a}\n' }
+    const { diagnostics } = renderWithDiagnostics('[^n]: hello\n\n  {{ x }}\n\n{{ $s }}', { includes: includes(files) })
+    expect(diagnostics.filter((entry) => entry.code === 'duplicate-id')).toEqual([])
+  })
+
   it('compares the ids of a note that a snippet copy takes from a view outside the walk', () => {
-    const box: ExtensionDefinition = {
-      name: 'test.box', version: '1', props: {}, slots: {}, matcher: { form: 'div', name: 'box' },
-      transform: (claim) => claim.form === 'div' ? {
-        type: 'block_extension', name: 'test.box', version: '1', children: claim.body, fallback: [],
-      } : null,
-    }
     const files = { x: '{$s}: link[^inner]\n\n[^inner]: []{#a}[]{#a}\n' }
     const { html, diagnostics } = renderWithDiagnostics(':::box\n{{ x }}\n:::\n\n{{ $s }}', { extensions: [box], includes: includes(files) })
     expect(html.match(/id="a"/g)).toHaveLength(2)
     expect(diagnostics.map((entry) => entry.code)).toContain('duplicate-id')
+  })
+
+  it('keeps the document order of a note that a snippet copy takes from a view outside the walk', () => {
+    const files = { x: '{$s}: link[^inner]\n\n[^inner]: {#a}\n  # First\n' }
+    const source = ':::box\n{{ x }}\n:::\n\n{{ $s }}\n\n[^m]: {#a}\n  # Second\n\n[^m] </#a>'
+    expect(renderWithDiagnostics(source, { extensions: [box], includes: includes(files) }).html).toContain('<a href="#a">First</a>')
   })
 
   it('reads a wide unused definition', () => {

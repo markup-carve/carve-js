@@ -53,21 +53,23 @@ export function viewedSlots(walk: Views, viewed: Viewed): Viewed[] {
 }
 
 /** C2-L-011: `nodes` in document order. The walk reaches a footnote body behind the text that refers to it. */
-export function inDocumentOrder(walk: Views & Pick<Walk, 'document'>, nodes: readonly Node[]): Node[] {
+export function inDocumentOrder(walk: Views & Pick<Walk, 'document' | 'resolution'>, nodes: readonly Node[]): Node[] {
   // A supplied tree may hold one node object at several places.
   const missing = new Map<Node, number>()
   for (const node of nodes) missing.set(node, (missing.get(node) ?? 0) + 1)
   const ordered: Node[] = []
   const pending: Viewed[] = [{ node: walk.document, rendered: false, active: true }]
   for (let next = pending.pop(); next !== undefined && ordered.length < nodes.length; next = pending.pop()) {
+    // A snippet copy can refer to a note in a view outside the walk, and the note is then written.
+    const active = next.active || walk.resolution.noteOf.has(next.node)
     const left = missing.get(next.node) ?? 0
-    if (left > 0) {
+    if (active && left > 0) {
       ordered.push(next.node)
       missing.set(next.node, left - 1)
     }
-    pushReversed(pending, viewedSlots(walk, next).filter(({ active }) => active))
+    pushReversed(pending, viewedSlots(walk, { ...next, active }))
   }
-  // A note that only a snippet copy refers to can stand in a view outside the walk.
+  // An id must never drop out of the comparison, so a node that no view reaches comes last.
   for (const [node, left] of missing) for (let at = 0; at < left; at++) ordered.push(node)
   return ordered
 }
