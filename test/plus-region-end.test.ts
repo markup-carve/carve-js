@@ -12,6 +12,14 @@ describe('attachment region end', () => {
     // An alphabetic marker does not continue a Roman list (C2-B-050).
     ['- a\n+\ni. b\na. c\n', '<ul>\n  <li>a\n    <ol type="i">\n      <li>b</li>\n    </ol>\n  </li>\n</ul>\n<ol type="a">\n  <li>c</li>\n</ol>\n'],
     ['- a\n+\n- b\n1. c\n', '<ul>\n  <li>a\n    <ul>\n      <li>b</li>\n    </ul>\n  </li>\n</ul>\n<ol>\n  <li>c</li>\n</ol>\n'],
+    // A term owns no lines, so a line that is no mark of the list closes the description list (C2-B-071, C2-B-234).
+    ['- +\n:: x\nlazy\n', '<ul>\n  <li>\n    <dl>\n      <dt>x</dt>\n    </dl>\n  </li>\n</ul>\n<p>lazy</p>\n'],
+    ['- +\n:: x\n^ cap\n', '<ul>\n  <li>\n    <dl>\n      <dt>x</dt>\n    </dl>\n  </li>\n</ul>\n<p>^ cap</p>\n'],
+    ['- +\n:: x\n1. b\n', '<ul>\n  <li>\n    <dl>\n      <dt>x</dt>\n    </dl>\n  </li>\n</ul>\n<ol>\n  <li>b</li>\n</ol>\n'],
+    // carve-js#6702: any sibling block below the description list ends the region, also below a closed description block.
+    ['- +\n:: x\nb\n', '<ul>\n  <li>\n    <dl>\n      <dt>x</dt>\n    </dl>\n  </li>\n</ul>\n<p>b</p>\n'],
+    ['- +\n:: x\n# b\n', '<ul>\n  <li>\n    <dl>\n      <dt>x</dt>\n    </dl>\n  </li>\n</ul>\n<section id="b">\n  <h1>b</h1>\n</section>\n'],
+    ['- a\n+\n:: x\n: # h\nz\n', '<ul>\n  <li>a\n    <dl>\n      <dt>x</dt>\n      <dd>\n        <h1 id="h">h</h1>\n      </dd>\n    </dl>\n  </li>\n</ul>\n<p>z</p>\n'],
   ])('ends the region before the sibling in %j', (source, html) => {
     expect(render(source)).toBe(html.trimEnd())
   })
@@ -23,6 +31,11 @@ describe('attachment region end', () => {
     ['- a\n+\n1. b\n2. c\n', '<ul>\n  <li>a\n    <ol>\n      <li>b</li>\n      <li>c</li>\n    </ol>\n  </li>\n</ul>\n'],
     // A line of quote marks reads as a blank line of the target quote.
     ['- a\n+\n> q\n>\n', '<ul>\n  <li>a\n    <blockquote><p>q</p></blockquote>\n  </li>\n</ul>\n'],
+    // A mark at the column of the description list keeps it.
+    ['- +\n:: x\n:: y\n: d\n: e\n', '<ul>\n  <li>\n    <dl>\n      <dt>x</dt>\n      <dt>y</dt>\n      <dd>d</dd>\n      <dd>e</dd>\n    </dl>\n  </li>\n</ul>\n'],
+    // An open stanza takes a lazy line, in a description and in a quote (C2-B-024).
+    ['- +\n:: x\n: ::: |\n  first\nlazy\n  second\n  :::\n', '<ul>\n  <li>\n    <dl>\n      <dt>x</dt>\n      <dd>\n        <div class="line-block">\n          <p>first<br>\nlazy<br>\nsecond</p>\n        </div>\n      </dd>\n    </dl>\n  </li>\n</ul>\n'],
+    ['- a\n+\n> ::: |\n> first\nlazy\n> second\n> :::\n', '<ul>\n  <li>a\n    <blockquote>\n      <div class="line-block">\n        <p>first<br>\nlazy<br>\nsecond</p>\n      </div>\n    </blockquote>\n  </li>\n</ul>\n'],
   ])('keeps the line in the target in %j', (source, html) => {
     expect(render(source)).toBe(html.trimEnd())
   })

@@ -65,7 +65,7 @@ export function scanBlocks(state: BlockState, src: string): void {
 }
 
 const READS: BlockReads = {
-  matchContainers, matchBehindPrefix, interruptsLeaf, captionsAfterParagraph, captionsAfterBlock, isCommentCloserLine,
+  matchContainers, matchBehindPrefix, interruptsLeaf, captionsAfterParagraph, captionsAfterBlock, isCommentCloserLine, continuesStanza,
 }
 
 function resetPlus(state: BlockState): void {
@@ -340,21 +340,24 @@ function openLine(state: BlockState, matched: number, lineStart: number, end: nu
  * definition. A lazy comment-only line is no line of the stanza: its comment ends the line above.
  */
 function lazyStanzaLine(state: BlockState, matched: number, lineStart: number, end: number): boolean {
+  if (!continuesStanza(state, matched, lineStart, end)) return false
+  const pos = state.cursor.pos
+  // C2-B-027, C2-B-130: the containers that own a lazy line strip it; the spaces left are verse content.
+  if (isLineComment(state.src, pos, end)) writeEvent(state, eventTag(SPAN, COMMENT, 0), pos, end)
+  else writeEvent(state, SPAN_TAG, contentStart(state, end, lineBlockStrip(state, matched)), end)
+  state.contentEnd = end
+  return true
+}
+
+/** The test of `lazyStanzaLine`, which writes nothing. */
+function continuesStanza(state: BlockState, matched: number, lineStart: number, end: number): boolean {
   const src = state.src
   const pos = state.cursor.pos
   if (state.above.heldBlankLine !== NO_LINE || !state.leaf.stanzaOpen) return false
   if (isRegionMarkerLine(src, pos, end) || interruptsLeaf(state, matched, lineStart, end)) return false
-  if (isLineComment(src, pos, end)) {
-    writeEvent(state, eventTag(SPAN, COMMENT, 0), pos, end)
-    state.contentEnd = end
-    return true
-  }
+  if (isLineComment(src, pos, end)) return true
   if (headingLevel(src, pos, end) > 0 || isQuoteMark(src, pos, end) || isAttributeLine(src, pos, end)) return false
-  if (isDefinition(src, pos, end)) return false
-  // C2-B-027, C2-B-130: the containers that own a lazy line strip it; the spaces left are verse content.
-  writeEvent(state, SPAN_TAG, contentStart(state, end, lineBlockStrip(state, matched)), end)
-  state.contentEnd = end
-  return true
+  return !isDefinition(src, pos, end)
 }
 
 /** A line of an open opaque leaf that the leaf's container owns. */

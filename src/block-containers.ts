@@ -7,12 +7,12 @@ import {
   FLAG_UPPER, FOOTNOTE, isIndentContainer, isList, ITEM, ORDERED_LIST, QUOTE,
 } from './kinds.ts'
 import {
-  bulletMarkerEnd, decimalValue, descriptionMarkEnd, footnoteMarkerEnd, isDescriptionListMark, isListMarker, isQuoteMark,
+  bulletMarkerEnd, decimalValue, descriptionMarkEnd, footnoteMarkerEnd, isListMarker, isQuoteMark,
   orderedDelimiter, orderedMarkerEnd, romanValue, taskBoxEnd,
 } from './lines.ts'
 import { advanceColumn } from './source.ts'
 import { type BlockState, MAX_DEPTH } from './state.ts'
-import { MARKER_SHAPES, markFits } from './block-interrupts.ts'
+import { keepsDescriptionList, MARKER_SHAPES } from './block-interrupts.ts'
 import { closeTo, passQuoteMark, push, shapesAt, skipIndent } from './block-stack.ts'
 import { bulletStyle, LIST_BOUNDARY_BLANKS, orderedStyle } from './block-list-style.ts'
 
@@ -99,12 +99,7 @@ export function closeUnowned(state: BlockState, matched: number, end: number): v
     closeTo(state, keepsList ? matched : matched - 1)
   }
   const top = containers.depth - 1
-  if (containers.kind[top] === DESCRIPTION_LIST) {
-    // C2-B-071: a term owns no lines, so only a mark at the list's column keeps the list. C2-B-052.
-    const sibling = cursor.column - cursor.origin === containers.column[top] &&
-      isDescriptionListMark(src, cursor.pos, end) && markFits(state, end) && state.above.blankCount < LIST_BOUNDARY_BLANKS
-    if (!sibling) closeTo(state, top)
-  }
+  if (containers.kind[top] === DESCRIPTION_LIST && !keepsDescriptionList(state, top, end)) closeTo(state, top)
 }
 
 /** Tries the container shapes the first character allows, in the order of their bits. */

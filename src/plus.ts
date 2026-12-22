@@ -2,10 +2,10 @@
 // each line of an attachment region behind the host prefix of C2-B-251 without building that line.
 import { CR, GREATER, PAREN_CLOSE, PLUS, STAR } from './chars.ts'
 import {
-  BULLET_LIST, DIV, FLAG_ALPHA, FLAG_PAREN, FLAG_ROMAN, FLAG_STAR, FLAG_UPPER, isIndentContainer, isLabel, isList,
-  isOpaqueLeaf, isTextLeaf, ITEM, ORDERED_LIST, PARAGRAPH, QUOTE, TABLE,
+  BULLET_LIST, DESCRIPTION_LIST, DIV, FLAG_ALPHA, FLAG_PAREN, FLAG_ROMAN, FLAG_STAR, FLAG_UPPER, isIndentContainer,
+  isLabel, isList, isOpaqueLeaf, isTextLeaf, ITEM, LINE_BLOCK, ORDERED_LIST, PARAGRAPH, QUOTE, TABLE,
 } from './kinds.ts'
-import { continuesLabel } from './block-interrupts.ts'
+import { continuesLabel, keepsDescriptionList } from './block-interrupts.ts'
 import {
   bulletMarkerEnd, captionContentStart, continuationClosingPipe, isAttributeLine, isLineComment, isListMarker, orderedDelimiter,
   orderedMarkerEnd, romanLetterValue, rowClosingPipe,
@@ -343,6 +343,8 @@ function memberOfTarget(state: BlockState, matched: number, end: number): boolea
   const depth = state.containers.depth
   if (isComment(src, pos, end)) return isTextLeaf(leaf.kind) || depth > target
   if (continuesTextLeaf(state, matched, end)) return true
+  // C2-B-024: an open stanza takes lazy lines as a paragraph does.
+  if (leaf.kind === LINE_BLOCK && state.plus.reads.continuesStanza(state, matched, -1, end)) return true
   if (leaf.kind === TABLE && matched === depth && (rowClosingPipe(src, pos, end) >= 0 || continuationClosingPipe(src, pos, end) >= 0)) {
     return true
   }
@@ -357,11 +359,15 @@ function continuesTextLeaf(state: BlockState, matched: number, end: number): boo
   return !state.plus.reads.interruptsLeaf(state, matched, -1, end)
 }
 
-/**
- * The stack depth left once the line closes the containers that do not own it (C2-B-026). Below a marker the list
- * stays open only for a sibling; another kind or style closes it (C2-B-050).
- */
+/** The stack depth left once the line closes the containers that do not own it, as `closeUnowned` closes them (C2-B-026). */
 function stillInside(state: BlockState, matched: number, end: number): number {
+  const depth = ownedDepth(state, matched, end)
+  const top = depth - 1
+  return state.containers.kind[top] === DESCRIPTION_LIST && !keepsDescriptionList(state, top, end) ? top : depth
+}
+
+/** Below a marker the list of an item stays open only for a sibling; another kind or style closes it (C2-B-050). */
+function ownedDepth(state: BlockState, matched: number, end: number): number {
   const containers = state.containers
   if (matched >= containers.depth) return containers.depth
   if (containers.kind[matched] !== ITEM) return matched
