@@ -232,7 +232,7 @@ function* fragmentMarks(text: TextNode, marks: RegExp, label: boolean, positions
 
 /** Backslashes alter the positions of these marks without changing their order. */
 function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, opaque: ExtensionSources['opaque'],
-  marks = REPORTABLE_MARKS, joined?: ReadonlyMap<Node, number[]>): Generator<number> {
+  marks = REPORTABLE_MARKS, joined?: ReadonlyMap<object, number[]>): Generator<number> {
   const labels = source.includes('[') ? collapsedReferenceTexts(tree.children) : undefined
   for (const text of textLeaves(tree.children, opaque)) {
     // A continuation row has no contiguous source span. Consume its marks on both
@@ -248,72 +248,13 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, o
   }
 }
 
-interface CellFragment {
-  start: number
-  end: number
-  previous: CellFragment | undefined
-}
-
-/** A join removes the text position. The trace retains each fragment start and the offset just
- * past its joining space. A preceding text piece ends its fragment, a following one starts it. */
-class JoinedMarks {
-  readonly positions = new Map<Node, number[]>()
-  private readonly source: string
-
-  private readonly marks: RegExp
-
-  constructor(source: string, trace: LayoutTrace, marks: RegExp) {
-    this.marks = marks
-    this.source = source
-    for (const [node, block] of trace.blocks) {
-      const spans = block.spans
-      if (node.type !== 'table_cell' || !spans || spans.length <= 2) continue
-      const starts = this.fragmentStarts(spans)
-      const paragraph = node.children[0]
-      if (paragraph?.type !== 'cell_paragraph') continue
-      for (const child of paragraph.children) {
-        const breaks = trace.breaks.get(child)
-        if (child.type === 'text' && breaks) this.collect(child, breaks, starts)
-      }
-    }
+/** A join removes the text position. The trace keeps the source of each piece, which holds the marks in the same order. */
+function joinedMarks(source: string, trace: LayoutTrace, marks: RegExp): Map<object, number[]> {
+  const positions = new Map<object, number[]>()
+  for (const [text, pieces] of trace.joined) {
+    positions.set(text, pieces.flatMap(({ start, end }) => [...source.slice(start, end).matchAll(marks)].map(mark => start + mark.index)))
   }
-
-  private fragmentStarts(spans: readonly number[]): Map<number, CellFragment> {
-    const starts = new Map<number, CellFragment>()
-    let previous: CellFragment | undefined
-    for (let at = 0; at < spans.length; at += 2) {
-      const start = spans[at]
-      const end = spans[at + 1]
-      if (start === undefined || end === undefined || start === end) continue
-      previous = { start, end, previous }
-      starts.set(start, previous)
-    }
-    return starts
-  }
-
-  private collect(text: TextNode, breaks: readonly number[], starts: ReadonlyMap<number, CellFragment>): void {
-    const positions: number[] = []
-    for (let i = 0; i < breaks.length; i += 2) {
-      const offset = breaks[i]
-      const from = breaks[i + 1]
-      if (offset === undefined || from === undefined) return
-      const fragment = starts.get(from)
-      if (!fragment) return
-      if (i === 0 && fragment.previous) {
-        this.piece(positions, text.value.slice(0, offset - 1), fragment.previous, true)
-      }
-      const next = breaks[i + 2]
-      this.piece(positions, text.value.slice(offset, next === undefined ? undefined : next - 1), fragment, false)
-    }
-    this.positions.set(text, positions)
-  }
-
-  private piece(positions: number[], value: string, { start, end }: CellFragment, suffix: boolean): void {
-    const count = value.match(this.marks)?.length ?? 0
-    if (count === 0) return
-    const matches = [...this.source.slice(start, end).matchAll(this.marks)]
-    for (const mark of suffix ? matches.slice(-count) : matches.slice(0, count)) positions.push(start + mark.index)
-  }
+  return positions
 }
 
 function scheduledPairs(asked: Asked, source: string): Set<ScheduledMark> | null {
@@ -578,8 +519,8 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
   const requests = fragmentRequests(w, group, written, extensions.opaque, asked, { limit, settled })
   // Pair matching uses fragment boundaries above. Text rules need physical offsets on each restored line.
   if (trace) {
-    const joined = new JoinedMarks(source, trace, REPORTABLE_MARKS)
-    written = [...writtenMarks(tree, source, chars, extensions.opaque, REPORTABLE_MARKS, joined.positions)]
+    const joined = joinedMarks(source, trace, REPORTABLE_MARKS)
+    written = [...writtenMarks(tree, source, chars, extensions.opaque, REPORTABLE_MARKS, joined)]
   }
   const findings = new WriterFindings(source, lines, chars, new Set(written), trace ?? null)
   const { starts, batch, runs } = findings.collect(tree, scheduledPairs(asked, source), settled)

@@ -18,20 +18,62 @@ export function piecesOf(joined: JoinedText, text: TextNode): TextPiece[] {
   return [{ at: 0, start: text.pos.startOffset, end: text.pos.endOffset }]
 }
 
-/** Slices the pieces of a joined text, whose source is `src`, by parts of its value that come in order: one pass over both. */
-export class PieceSlicer {
+/** Finds the source offsets of indexes of a text value that come in order, so no index is walked twice. */
+export class SourceCursor {
   private readonly src: string
   private readonly value: string
-  private readonly pieces: readonly TextPiece[]
-  private index = 0
-  /** The index of the value and the source offset that the scan of the current piece has reached. */
+  /** The `[start, end)` ranges of the value that stand in it as written, and the first one not yet passed. */
+  private readonly atoms: readonly number[]
+  private atom = 0
   private seen = 0
-  private offset = -1
+  private offset = 0
 
-  constructor(src: string, value: string, pieces: readonly TextPiece[]) {
+  constructor(src: string, value: string, atoms: readonly number[] | undefined) {
     this.src = src
     this.value = value
+    this.atoms = atoms ?? []
+  }
+
+  /** Continues at index `seen` of the value, which stands at `offset` of the source. */
+  moveTo(seen: number, offset: number): void {
+    this.seen = seen
+    this.offset = offset
+  }
+
+  /** The source offset of index `index`: outside an atom, an escape is two characters of source. */
+  offsetOf(index: number): number {
+    for (; this.seen < index; this.seen++, this.offset++) if (!this.verbatim() && this.escaped()) this.offset++
+    return this.offset
+  }
+
+  private escaped(): boolean {
+    return this.src[this.offset] === '\\' && this.src[this.offset + 1] === this.value[this.seen]
+  }
+
+  private verbatim(): boolean {
+    while ((this.atoms[this.atom + 1] ?? Infinity) <= this.seen) this.atom += 2
+    return (this.atoms[this.atom] ?? Infinity) <= this.seen
+  }
+}
+
+/** Slices the pieces of a joined text by parts of its value that come in order: one pass over both. */
+export class PieceSlicer {
+  private readonly cursor: SourceCursor
+  private readonly size: number
+  private readonly pieces: readonly TextPiece[]
+  private index = 0
+
+  constructor(cursor: SourceCursor, size: number, pieces: readonly TextPiece[]) {
+    this.cursor = cursor
+    this.size = size
     this.pieces = pieces
+    this.enter(0)
+  }
+
+  private enter(index: number): void {
+    this.index = index
+    const piece = this.pieces[index]
+    if (piece !== undefined) this.cursor.moveTo(piece.at, piece.start)
   }
 
   /** The pieces of the part `[from, to)` of the value. */
@@ -40,29 +82,16 @@ export class PieceSlicer {
     for (let piece = this.pieces[this.index]; piece !== undefined && piece.at < to; piece = this.pieces[this.index]) {
       // One joining space stands between two pieces.
       const next = this.pieces[this.index + 1]
-      const last = next === undefined ? this.value.length : next.at - 1
+      const last = next === undefined ? this.size : next.at - 1
       const first = Math.max(from, piece.at)
       const end = Math.min(to, last)
       if (first < end) {
-        const start = this.offsetOf(piece, first)
-        out.push({ at: first - from, start, end: end === last ? piece.end : this.offsetOf(piece, end) })
+        const start = this.cursor.offsetOf(first)
+        out.push({ at: first - from, start, end: end === last ? piece.end : this.cursor.offsetOf(end) })
       }
       if (last > to) break
-      this.index++
-      this.offset = -1
+      this.enter(this.index + 1)
     }
     return out
-  }
-
-  /** The source offset of index `index` of the value: an escape is two characters of source. */
-  private offsetOf(piece: TextPiece, index: number): number {
-    if (this.offset < 0) {
-      this.seen = piece.at
-      this.offset = piece.start
-    }
-    for (; this.seen < index; this.seen++, this.offset++) {
-      if (this.src[this.offset] === '\\' && this.src[this.offset + 1] === this.value[this.seen]) this.offset++
-    }
-    return this.offset
   }
 }

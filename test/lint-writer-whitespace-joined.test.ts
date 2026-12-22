@@ -40,6 +40,16 @@ describe('text of a cell that a continuation row joined (C2-W-140, C2-W-157)', (
     formats(source, expected, code)
   })
 
+  it('reads the text beside an abbreviation behind a quoted value with backslashes', () => {
+    const source = '*[A]: foo\n\n| {k="\\\\foo"} A**b** |\n+ x |'
+    expect(found(source)).toContainEqual(['markdown-strong-double-star', '/children/1/children/0/children/0/children/0/children/0', 26, 31])
+  })
+
+  it('places an abbreviation behind a quoted value with backslashes', () => {
+    const tree = parse('*[A]: foo\n\n{k="\\\\foo"} A b A')
+    expect(tree.children[1]).toMatchObject({ children: [{ type: 'text' }, { pos: { startOffset: 23, endOffset: 24 } }, {}, { pos: { startOffset: 27 } }] })
+  })
+
   it('keeps the source of the text around abbreviations, behind an escape too', () => {
     const source = '*[A]: foo\n\n|\\/ A **b** A|\n+A **c**|'
     expect(lint(source).filter(d => d.code === 'markdown-strong-double-star')
