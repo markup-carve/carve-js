@@ -266,7 +266,13 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
     decided.set(node, fits)
     return fits
   }
-  const run = applyProfile(document, settings.profile, rule, xrefTexts, settings, { captureRootOwners: fragments !== undefined, charge })
+  const placement = resolved.resolution.notes.length === 0 ? undefined
+    : document.children.find((node) => node.type === 'directive' && node.kind === 'footnotes')
+  const run = applyProfile(document, settings.profile, rule, xrefTexts, settings, {
+    captureRootOwners: fragments !== undefined, charge,
+    // C2-H-158: the title of the note section stands behind the content of the directive that places it.
+    titleLast: (node) => node === placement,
+  })
   try {
     const resolution = liveResolution(resolved.resolution, run.gone, run.goneTargets)
     const labels = resolved.taskLabels

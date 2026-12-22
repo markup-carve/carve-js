@@ -43,6 +43,7 @@ interface Filter {
   /** Leaves inline lists alone: only blocks are degraded. */
   blocksOnly?: boolean
   output: ProfileOutput
+  titleLast: (node: Node) => boolean
 }
 
 /**
@@ -55,6 +56,8 @@ export interface ProfileOptions {
   captureRootOwners?: boolean
   blocksOnly?: boolean
   output?: ProfileOutput
+  /** Whether the output writes the title of a node behind its children. */
+  titleLast?: (node: Node) => boolean
   /** Makes the charge of derived text, which reports to the losses it is given. */
   charge?: (losses: Findings) => XrefCharge
 }
@@ -498,7 +501,7 @@ function filterNode(filter: Filter, node: Node, depth: number): void {
       else if (step === 'title') filter.pending.push(filter.losses.enterTitle())
       filterSlot(filter, node, depth, nodes as Node[], step, single)
     })
-  }, 'title' in node ? SOURCE_ORDER : undefined, filter.declarations)
+  }, 'title' in node && !filter.titleLast(node) ? SOURCE_ORDER : undefined, filter.declarations)
   pushReversed(filter.pending, slots)
 }
 
@@ -522,7 +525,7 @@ function filterSlot(filter: Filter, node: Node, depth: number, list: Node[], ste
 export function applyProfile(
   document: DocumentNode, name: string, rule: ProfileRule, texts: ReadonlyMap<Node, string>,
   policy: Pick<Settings, 'allowed' | 'denied' | 'smartTypography'>,
-  { captureRootOwners = false, blocksOnly = false, output = 'html', charge }: ProfileOptions = {},
+  { captureRootOwners = false, blocksOnly = false, output = 'html', titleLast = () => false, charge }: ProfileOptions = {},
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
   walkPlaces(document, ({ node }) => {
@@ -531,7 +534,7 @@ export function applyProfile(
   const filter: Filter = {
     pending: [], name, rule, losses: new ProfileLosses(), topLists: new Set(output === 'html' ? [document.children] : []),
     declarations: document.extensions ?? [], undo: new Map(), gone: new Set(), goneTargets: new Set(),
-    writesAsText: (node) => name === 'comment' && isDeniedLink(node, policy), blocksOnly, output,
+    writesAsText: (node) => name === 'comment' && isDeniedLink(node, policy), blocksOnly, output, titleLast,
     ...(captureRootOwners ? { rootOwners: [], rootList: document.children } : {}),
   }
   const outerTypography = smartTypography

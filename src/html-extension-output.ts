@@ -309,7 +309,9 @@ export function* serializeOutput(r: Render, output: OutputNode, context: OutputC
       case 'content': out += yield* writeContent(r, item); break
       case 'element': {
         const folded = item.name.toLowerCase()
+        const before = r.losses.entries.length
         out += `<${item.name}${writeAttributes(r, folded, item.attributes, context)}>`
+        r.extensions.mark(r.losses.entries.slice(before))
         if (!VOID_ELEMENTS.has(folded)) {
           pending.push(`</${item.name}>`)
           if (item.children !== undefined) pushReversed(pending, item.children)

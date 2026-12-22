@@ -36,13 +36,12 @@ export interface Written {
   locate: (view: ExtensionView | null, left: Left, at: number) => OutputPlace | null
   /** The node of the document that a node the output holds stands for. */
   nameOf?: (node: Node) => Node
+  /** The node of the document that a node the output made for itself is made from. */
+  sourceOf?: (node: Node) => Node | undefined
+  /** The place of an entry among what a renderer returned for the extension node the entry is about. */
+  placeInside?: (entry: Diagnostic) => number | undefined
   /** The content of the caption that an entry of the output is about; the entry stands before all of it. */
   captionOf?: (entry: Diagnostic, node: Node) => readonly Node[] | undefined
-}
-
-interface Names {
-  nameOf: (node: Node) => Node
-  captionOf: Written['captionOf'] | undefined
 }
 
 export class ProfileLosses {
@@ -135,8 +134,8 @@ export class ProfileLosses {
     if (rendered.steps !== undefined || this.found.steps !== undefined) {
       merged.steps = new Map([...rendered.steps ?? [], ...this.found.steps ?? []])
     }
-    const { nameOf = standIn, captionOf } = written
-    const places = this.places(rendered, from, { nameOf, captionOf }, order)
+    const { nameOf = standIn } = written
+    const places = this.places(rendered, from, written, order)
     let next = 0
     const add = (until?: Located): void => {
       for (let loss = losses[next]; loss !== undefined; loss = losses[++next]) {
@@ -157,12 +156,13 @@ export class ProfileLosses {
   }
 
   /** The place of each entry of the output behind the first `from`, where the filter met its node. */
-  private places(rendered: Findings, from: number, { nameOf, captionOf }: Names, order: RenderOrder): (Located | undefined)[] {
+  private places(rendered: Findings, from: number, written: Written, order: RenderOrder): (Located | undefined)[] {
+    const { nameOf = standIn, sourceOf, captionOf, placeInside } = written
     const wanted = rendered.entries.slice(from).map((entry, at) => {
       const node = rendered.nodes[from + at] ?? null
       const caption = node === null ? undefined : captionOf?.(entry, node)
-      const names = caption ?? (node === null ? [] : [node, rendererOrigin(node), nameOf(node)])
-      return { names, opens: caption !== undefined }
+      const names = caption ?? (node === null ? [] : [sourceOf?.(node) ?? node, rendererOrigin(node), nameOf(node)])
+      return { names, opens: caption !== undefined, inside: placeInside?.(entry) }
     })
     const places = new Map<Node, Located | undefined>()
     const openings = new Map<Node, Located | undefined>()
@@ -181,8 +181,10 @@ export class ProfileLosses {
       // Behind what stands before the caption, and before the first node in it.
       find(openings, node, inside.at + 0.5)
     })
-    return wanted.map(({ names, opens }) =>
-      names.map((name) => (opens ? openings : places).get(name)).find((place) => place !== undefined))
+    return wanted.map(({ names, opens, inside: at }) => {
+      const place = names.map((name) => (opens ? openings : places).get(name)).find((found) => found !== undefined)
+      return place === undefined || at === undefined ? place : { ...place, path: [...place.path, at] }
+    })
   }
 }
 

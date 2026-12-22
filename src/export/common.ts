@@ -21,7 +21,7 @@ import {
 import { admitsType, applyProfile, inlinesText, liveResolution, type ProfileRun } from '../profile.ts'
 import type { Written } from '../profile-losses.ts'
 import type { ExtensionView } from '../rendered-extensions.ts'
-import { listTableAsTable } from './list-table.ts'
+import { listTableAsTable, listTableDivAsTable, listTableSource } from './list-table.ts'
 import { COUNT_DEFAULTS } from '../option-tables.ts'
 import { PROFILES } from '../render-tables.ts'
 import { utf8Length } from '../positions.ts'
@@ -282,12 +282,20 @@ export function applyExportProfile(x: Exporter, options: ExportOptions | undefin
   if (profile === undefined || profile === 'full') return
   const settings = readOptions({ profile, urlPolicy: options?.urlPolicy, smartTypography: options?.smartTypography }, 'render')
   const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.resolution.xrefText, settings,
-    { output: x.target === 'markdown' ? 'markdown' : 'text' })
+    {
+    output: x.target === 'markdown' ? 'markdown' : 'text',
+    titleLast: (node) => x.target === 'markdown' && node.type === 'div' && listTableDivAsTable(node) !== undefined,
+  })
   const before = x.resolution.notes
   x.resolution = liveResolution(x.resolution, run.gone, run.goneTargets)
   const from = x.losses.entries.length
   x.finishProfile = () => {
-    const written = { notes: footnoteDefinitions(x), locate: extensionLists(x, run.before), captionOf: flattenedCaption }
+    const written = {
+      notes: footnoteDefinitions(x),
+      locate: extensionLists(x, run.before),
+      captionOf: flattenedCaption,
+      sourceOf: listTableSource,
+    }
     x.losses = run.losses.merge(x.losses, from, written)
     run.restore()
   }

@@ -1,7 +1,7 @@
 // C2-X-036: which copy of an extension the renderers wrote, and where, told by the nodes they returned.
 import { pushAll } from './arrays.ts'
 import { type BlockExtensionNode, forEachSlot, type InlineExtensionNode, isQualifiedExtension, type Node } from './ast.ts'
-import { standIn } from './diagnostics.ts'
+import { type Diagnostic, standIn } from './diagnostics.ts'
 import { type Left } from './profile-losses.ts'
 import { rendererOrigin } from './resolve-extension.ts'
 
@@ -29,6 +29,7 @@ export class RenderedExtensions {
   private output: ReadonlyMap<Node, number> | undefined
   /** The nodes a renderer copied itself, each with the node it stands for; such a copy may be frozen. */
   private readonly copies = new Map<Node, Node>()
+  private readonly elements = new Map<Diagnostic, number>()
   private readonly nearest = new Map<readonly Node[], readonly (number | undefined)[]>()
 
   /** Starts the call of a renderer; the result ends it, with the node the renderer read or null for a failure. */
@@ -54,7 +55,20 @@ export class RenderedExtensions {
   }
 
   /** The node of the document that `node`, which a renderer returned, stands for. */
-  readonly nameOf = (node: Node): Node => this.copies.get(node) ?? standIn(node)
+  readonly nameOf = (node: Node): Node => {
+    this.output ??= this.readOutput()
+    return this.named(node)
+  }
+
+  private readonly named = (node: Node): Node => this.copies.get(node) ?? standIn(node)
+
+  /** Marks `entries`, found on an element that a renderer made, with the place of that element between the returned nodes. */
+  mark(entries: readonly Diagnostic[]): void {
+    for (const entry of entries) this.elements.set(entry, this.returned.length - 0.5)
+  }
+
+  /** The place below its extension node of an entry found on an element that a renderer made. */
+  readonly placeInside = (entry: Diagnostic): number | undefined => this.elements.get(entry)
 
   /** Where the output holds what is `left` in the list of `view` at the place `at`, or null. */
   locate(view: ExtensionView | null, left: Left, at: number): OutputPlace | null {
@@ -114,13 +128,13 @@ export class RenderedExtensions {
   private readOutput(): Map<Node, number> {
     // The renderer around a copied extension ends last, and names the copy that the one of the extension read.
     for (const [extension, written] of [...this.rendered].reverse()) {
-      written.nameCopies(this.copies, this.nameOf)
-      this.rendered.set(this.nameOf(extension), written)
+      written.nameCopies(this.copies, this.named)
+      this.rendered.set(this.named(extension), written)
     }
     const output = new Map<Node, number>()
     this.returned.forEach((node, index) => {
       for (const inside of subtrees([node], false)) {
-        const name = this.nameOf(inside)
+        const name = this.named(inside)
         if (!output.has(name)) output.set(name, index)
       }
     })
@@ -160,12 +174,17 @@ class RenderedExtension {
     const own = [...subtrees([this.read], true)]
     const known = new Set(own.map(nameOf))
     let originals: Originals | undefined
-    for (const { nodes } of this.handed) {
+    const lists = this.handed.map(({ nodes }) => nodes)
+    for (const nodes of lists) {
       const unknown = nodes.filter((node) => !known.has(nameOf(node)))
       if (unknown.length === 0) continue
       originals ??= new Originals(this.read, own)
       originals.of(unknown).forEach((original, at) => {
-        if (original === undefined) return
+        if (original === undefined) {
+          // The renderer changed the copy; what is in it can still be equal.
+          forEachSlot(unknown[at]!, (content) => { lists.push(content) })
+          return
+        }
         const inside = subtrees([original], true)
         for (const copy of subtrees([unknown[at]!], true)) {
           const node = inside.next().value

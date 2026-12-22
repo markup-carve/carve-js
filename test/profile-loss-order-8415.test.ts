@@ -4,7 +4,7 @@ import { details, listTable, spoiler, tableOfContents, tabs } from '../public/ex
 import { type Block, type DocumentNode, type Inline } from '../src/ast.ts'
 import { toAnsi, toMarkdown, toPlainText } from '../src/export/index.ts'
 import { parse, render, type RenderOptions, renderWithDiagnostics } from '../src/index.ts'
-import { fragment, text } from '../src/extensions/output.ts'
+import { element, fragment, text } from '../src/extensions/output.ts'
 import type { ExtensionRenderer } from '../src/extensions/types.ts'
 
 const DETAILS = '::: details "Test"\n`<b>hi</b>`{=html}\n:::\n'
@@ -344,4 +344,44 @@ it('finds the neighbors of many dropped blocks once', () => {
   const start = performance.now()
   expect(renderWithDiagnostics(source, { profile: 'article', extensions: details().extensions, maxLosses: 1 }).suppressedDiagnostics).toBe(6000)
   expect(performance.now() - start).toBeLessThan(4000)
+})
+
+it('finds what is unchanged in a copy that the renderer changed', () => {
+  const render = withRenderer((node, host) => host.blocks((structuredClone(node.slots?.['body'] ?? []) as Block[])
+    .map((block) => ({ ...block, attrs: { classes: ['k'] } }))))
+  expect(losses(DETAILS, render)).toEqual([`${DEGRADED} /children/0/slots/body/0/children/0`])
+})
+
+it('names a copy where no loss of the profile stands in an extension', () => {
+  const render = withRenderer((node, host) => host.blocks(structuredClone(node.slots?.['body'] ?? []) as Block[]))
+  expect(losses('`<b>`{=html}\n\n::: details\n![a](javascript:x)\n:::\n', render)).toEqual([
+    `${DEGRADED} /children/0/children/0`, 'destination-denied /children/1/slots/body/0/children/0/src',
+  ])
+})
+
+it('puts the loss of an element behind the content before it', () => {
+  const render = withRenderer((node, host) => fragment([
+    host.blocks((node.slots?.['body'] ?? []) as Block[]), element('a', [['href', 'javascript:x']], []), host.blocks((node.slots?.['body'] ?? []) as Block[]),
+  ]))
+  expect(losses(DETAILS, render).map((loss) => loss.split(' ')[0])).toEqual([DEGRADED, 'destination-denied'])
+})
+
+describe('a title that stands behind the content', () => {
+  it('of the directive that places the notes', () => {
+    const source = '::: footnotes "T `<b>`{=html}"\na `<i>`{=html}\n:::\n\n'
+    expect(losses(`${source}x[^n]\n\n[^n]: y\n`)).toEqual([`${DEGRADED} /children/0/children/0/children/1`, `${DEGRADED} /children/0/title/1`])
+    expect(losses(source)).toEqual([`${DEGRADED} /children/0/title/1`, `${DEGRADED} /children/0/children/0/children/1`])
+  })
+
+  it('of a list table that no extension claimed, in Markdown', () => {
+    const document = parse('::: list-table "`<b>`{=html}"\n- - `<i>`{=html}\n  - b\n- - c\n  - d\n:::\n')
+    expect(toMarkdown(document, { profile: 'article' }).diagnostics.filter(({ code }) => code === DEGRADED).map(({ path }) => path?.split('/')[3]))
+      .toEqual(['children', 'title'])
+  })
+})
+
+it('places the losses on the rows and cells of a converted list table', () => {
+  const document = parse('`<b>`{=html}\n\n{header-cols=1}\n::: list-table\n- - a\n  - b\n- - c\n  - d\n:::\n', { extensions: listTable().extensions })
+  expect(toMarkdown(document, { profile: 'article' }).diagnostics.map(({ code }) => code).filter((code) => code !== FALLBACK))
+    .toEqual([DEGRADED, 'table-header-cell-demoted', 'table-header-cell-demoted'])
 })

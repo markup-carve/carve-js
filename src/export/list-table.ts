@@ -33,6 +33,13 @@ export function listTableSpanSource(cell: TableCellNode): ListItemNode | undefin
   return spanSources.get(cell)
 }
 
+const sources = new WeakMap<Node, ListItemNode>()
+
+/** The list item that a row or a cell of a converted list table is made from. */
+export function listTableSource(node: Node): ListItemNode | undefined {
+  return sources.get(node)
+}
+
 function cell(item: ListItemNode, blocks: Block[], header: boolean): TableCellNode {
   const mark = span(item, blocks)
   if (mark !== undefined) {
@@ -97,8 +104,13 @@ function rowsOf(outer: Node | undefined, attrs: Attrs | undefined): { rows: Tabl
     if (entries === undefined) return undefined
     width = Math.max(width, entries.length)
     const rowHead = index < headRows || value(entries[0]?.item.attrs, 'header-row') !== undefined
-    rows.push({ type: 'table_row', children: entries.map(({ item, blocks }, column) =>
-      cell(item, blocks, rowHead || column < headCols || value(item.attrs, 'header') !== undefined)) })
+    const converted: TableRowNode = { type: 'table_row', children: entries.map(({ item, blocks }, column) => {
+      const made = cell(item, blocks, rowHead || column < headCols || value(item.attrs, 'header') !== undefined)
+      sources.set(made, item)
+      return made
+    }) }
+    sources.set(converted, row)
+    rows.push(converted)
   }
   return { rows, width }
 }
