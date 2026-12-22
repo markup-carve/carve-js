@@ -1,9 +1,10 @@
 // C2-H-205 and C2-X-036: the losses of a profile follow the output, in its order and in the copy of an extension it holds.
 import { describe, expect, it } from 'vitest'
-import { details, spoiler, tableOfContents } from '../public/extensions.ts'
+import { details, listTable, spoiler, tableOfContents, tabs } from '../public/extensions.ts'
 import { type Block, type DocumentNode } from '../src/ast.ts'
 import { toAnsi, toMarkdown, toPlainText } from '../src/export/index.ts'
 import { parse, render, type RenderOptions, renderWithDiagnostics } from '../src/index.ts'
+import { fragment } from '../src/extensions/output.ts'
 import type { ExtensionRenderer } from '../src/extensions/types.ts'
 
 const DETAILS = '::: details "Test"\n`<b>hi</b>`{=html}\n:::\n'
@@ -48,6 +49,41 @@ describe('losses in an extension', () => {
   it('names the fallback that a renderer returned', () => {
     const fallback = withRenderer((node, host) => host.blocks(node.type === 'block_extension' ? node.fallback : []))
     expect(losses(DETAILS, fallback)).toEqual([`${DEGRADED} /children/0/fallback/1/children/0`])
+  })
+
+  it('follows the nodes that a renderer takes from both copies or copies itself', () => {
+    const mixed = withRenderer((node, host) => fragment(node.type === 'block_extension'
+      ? [host.inlines(node.slots?.['title'] ?? []), host.blocks(node.fallback.slice(1))] : []))
+    expect(losses('::: details "T"\n`<b>`{=html}\n:::\n', mixed)).toEqual([`${DEGRADED} /children/0/fallback/1/children/0`])
+    const copied = withRenderer((node, host) => host.blocks(structuredClone(node.type === 'block_extension' ? node.slots?.['body'] ?? [] : [])))
+    expect(losses('::: details\n`<b>`{=html}\n:::\n', copied)).toEqual([`${DEGRADED} /children/0/slots/body/0/children/0`])
+  })
+
+  it('asks the renderer of a nested extension', () => {
+    const nested = withRenderer((node, host) => {
+      if (node.type !== 'block_extension') return host.blocks([])
+      const body = node.slots?.['body'] ?? []
+      return body[0]?.type === 'block_extension' ? host.blocks(body) : host.inlines(node.slots?.['title'] ?? [])
+    })
+    expect(losses(':::: details "O"\n::: details "I"\n`<b>`{=html}\n:::\n::::\n', nested)).toEqual([])
+  })
+
+  it('names the slots of a tab, which the renderer of the tabs writes', () => {
+    expect(losses(':::: tabs\n::: tab "T `<i>`{=html}"\n`<b>`{=html}\n:::\n::::\n', tabs())).toEqual([
+      `${DEGRADED} /children/0/slots/tabs/0/slots/title/1`, `${DEGRADED} /children/0/slots/tabs/0/slots/body/0/children/0`,
+    ])
+  })
+
+  it('names a cell of a list table', () => {
+    const found = losses('::: list-table\n- - a\n  - `<b>`{=html}\n- - c\n  - d\n:::\n', listTable())
+    expect(found).toEqual([`${DEGRADED} /children/0/slots/rows/0/children/0/children/0/children/1/children/0/children/0`])
+  })
+
+  it('reads the content of an extension once for all its losses', () => {
+    const start = performance.now()
+    const body = '`<b>`{=html} '.repeat(20_000)
+    expect(renderWithDiagnostics(`::: details\n${body}\n:::\n`, { ...details(), profile: 'article', maxLosses: 1 }).suppressedDiagnostics).toBe(19_999)
+    expect(performance.now() - start).toBeLessThan(5_000)
   })
 
   it('names the fallback after a renderer failure', () => {
@@ -107,6 +143,13 @@ describe('losses in the order of the render', () => {
     ])
   })
 
+  it('reports a table caption before the cells', () => {
+    expect(losses('|= ![a](javascript:x) |\n| b |\n^ `<b>`{=html}\n')).toEqual([
+      `${DEGRADED} /children/0/caption/children/0/children/0`,
+      'destination-denied /children/0/children/0/children/0/children/0/children/0/children/0/src',
+    ])
+  })
+
   it('gives no entry for a note without a reference', () => {
     expect(losses('a\n\n[^n]: `<b>`{=html}\n')).toEqual([])
   })
@@ -118,6 +161,21 @@ describe('losses of an export', () => {
   it.each([['Markdown', toMarkdown], ['plain text', toPlainText], ['ANSI', toAnsi]])('names the fallback in %s', (_, write) => {
     const paths = write(document, { profile: 'article' }).diagnostics.filter(({ code }) => code === DEGRADED).map(({ path }) => path)
     expect(paths).toEqual(['/children/0/fallback/1/children/0'])
+  })
+
+  it.each([['Markdown', toMarkdown], ['plain text', toPlainText], ['ANSI', toAnsi]])('puts the notes last in %s', (_, write) => {
+    const notes = parse('a[^n]\n\n::: footnotes\n:::\n\n`<i>`{=html}\n\n[^n]: `<b>`{=html}\n')
+    const paths = write(notes, { profile: 'article' }).diagnostics.filter(({ code }) => code === DEGRADED).map(({ path }) => path)
+    expect(paths).toEqual(['/children/2/children/0', '/children/3/children/0/children/0'])
+  })
+
+  it('puts an inline note at its mark in plain text and among the definitions in Markdown', () => {
+    const notes = parse('a^[`<b>`{=html}]\n\n`<i>`{=html}\n')
+    const paths = (write: typeof toMarkdown): (string | undefined)[] => write(notes, { profile: 'article' }).diagnostics
+      .filter(({ code }) => code === DEGRADED).map(({ path }) => path)
+    const [inside, behind] = ['/children/0/children/1/children/0', '/children/1/children/0']
+    expect(paths(toMarkdown)).toEqual([behind, inside])
+    expect(paths(toPlainText)).toEqual([inside, behind])
   })
 })
 

@@ -6,7 +6,8 @@ import { pushReversed } from './arrays.ts'
 import {
   type Block, type BlockQuoteNode, type CaptionNode, captionOf, DEFINITION_TYPES, type DocumentNode, type ExtensionDeclaration,
   forEachSlot, type HeadingNode, type Inline,
-  isBlockParent, isInlineParent, type ListItemNode, type Node, type NodeHandlers, type NodeOfType, type ParagraphNode, SOURCE_ORDER,
+  isBlockParent, isInlineParent, isQualifiedExtension, type ListItemNode,
+  type Node, type NodeHandlers, type NodeOfType, type ParagraphNode, SOURCE_ORDER,
   type TableCellNode, type TableNode, type TableRowNode, titleOf, type XrefNode,
 } from './ast.ts'
 import { isIndexEntry, plainText, sourcePlainText, taskText } from './ast-text.ts'
@@ -41,14 +42,19 @@ interface Filter {
   rootList?: DocumentNode['children']
   /** Leaves inline lists alone: only blocks are degraded. */
   blocksOnly?: boolean
-  /** The output writes the text of an inline note at its mark, not where the notes stand. */
-  inlineNotesInPlace: boolean
+  output: ProfileOutput
 }
+
+/**
+ * Where an output writes what the tree holds elsewhere. HTML and Markdown write an inline note where the notes stand, the
+ * text exports at its mark. Only HTML places the notes at a directive (C2-H-093) and a table caption before the rows.
+ */
+export type ProfileOutput = 'html' | 'markdown' | 'text'
 
 export interface ProfileOptions {
   captureRootOwners?: boolean
   blocksOnly?: boolean
-  inlineNotesInPlace?: boolean
+  output?: ProfileOutput
   /** Makes the charge of derived text, which reports to the losses it is given. */
   charge?: (losses: Findings) => XrefCharge
 }
@@ -392,7 +398,7 @@ function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, d
       return
     } else if (filter.writesAsText(node)) {
       keepTextLink(filter, node)
-    } else if (node.type === 'inline_footnote' && !filter.inlineNotesInPlace) {
+    } else if (node.type === 'inline_footnote' && filter.output !== 'text') {
       filterNote(filter, node, depth + containerLevel(node))
     } else {
       notePlacement(filter, list, node)
@@ -465,8 +471,9 @@ function isBlockSlot(node: Node, step: string, nodes: readonly Node[]): boolean 
 
 function filterNode(filter: Filter, node: Node, depth: number): void {
   const slots: (() => void)[] = []
+  const captionFirst = node.type === 'table' && filter.output === 'html'
   forEachSlot(node, (nodes, step, single) => {
-    slots.push(() => {
+    slots[captionFirst && step === 'caption' ? 'unshift' : 'push'](() => {
       // C2-H-201: metadata is never written, so its cross-references draw nothing on the budget.
       if (step.startsWith('metadata/')) {
         const outer = chargeXref
@@ -479,10 +486,6 @@ function filterNode(filter: Filter, node: Node, depth: number): void {
     })
   }, 'title' in node ? SOURCE_ORDER : undefined, filter.declarations)
   pushReversed(filter.pending, slots)
-}
-
-function isQualifiedExtension(node: Node): node is NodeOfType['block_extension' | 'inline_extension'] {
-  return node.type === 'block_extension' || (node.type === 'inline_extension' && node.name.includes('.'))
 }
 
 function filterSlot(filter: Filter, node: Node, depth: number, list: Node[], step: string, single: boolean): void {
@@ -505,16 +508,16 @@ function filterSlot(filter: Filter, node: Node, depth: number, list: Node[], ste
 export function applyProfile(
   document: DocumentNode, name: string, rule: ProfileRule, texts: ReadonlyMap<Node, string>,
   policy: Pick<Settings, 'allowed' | 'denied' | 'smartTypography'>,
-  { captureRootOwners = false, blocksOnly = false, inlineNotesInPlace = false, charge }: ProfileOptions = {},
+  { captureRootOwners = false, blocksOnly = false, output = 'html', charge }: ProfileOptions = {},
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
   walkPlaces(document, ({ node }) => {
     if (node.type === 'list_item' && node.task !== undefined) taskLabels.set(node, taskText(node.children, document.extensions ?? []))
   })
   const filter: Filter = {
-    pending: [], name, rule, losses: new ProfileLosses(), topLists: new Set([document.children]),
+    pending: [], name, rule, losses: new ProfileLosses(), topLists: new Set(output === 'html' ? [document.children] : []),
     declarations: document.extensions ?? [], undo: new Map(), gone: new Set(), goneTargets: new Set(),
-    writesAsText: (node) => name === 'comment' && isDeniedLink(node, policy), blocksOnly, inlineNotesInPlace,
+    writesAsText: (node) => name === 'comment' && isDeniedLink(node, policy), blocksOnly, output,
     ...(captureRootOwners ? { rootOwners: [], rootList: document.children } : {}),
   }
   const outerTypography = smartTypography

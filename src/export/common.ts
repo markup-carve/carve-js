@@ -10,7 +10,7 @@ import { pointerKey } from '../ast.ts'
 import { type ExtensionDefinition } from '../extensions/types.ts'
 import { derivedTextBudget } from '../derived-text.ts'
 import { capLosses } from '../api.ts'
-import { type Diagnostic, type Findings, locateFindings } from '../diagnostics.ts'
+import { type Diagnostic, type Findings, locateFindings, walkPlaces } from '../diagnostics.ts'
 import type { DiagnosticCode } from '../diagnostic-codes.ts'
 import { type ExportTarget } from '../target-names.ts'
 import { attributeBlockText, isUrlAllowed } from '../html-attributes.ts'
@@ -250,17 +250,28 @@ function writesExtensionList({ target }: Exporter, { extension, step }: Extensio
   return fallback !== empty
 }
 
+/** The notes in the order of their bodies: Markdown writes the inline ones among the definitions. */
+function writtenNotes(x: Exporter): readonly Node[] {
+  const definitions = footnoteDefinitions(x)
+  if (x.target !== 'markdown') return definitions
+  const written = new Set<Node>(definitions)
+  const notes: Node[] = []
+  walkPlaces(x.document, ({ node }) => { if (node.type === 'inline_footnote' || written.has(node)) notes.push(node) })
+  return notes
+}
+
 /** Applies a profile after target-specific tree changes, such as the Markdown heading shift. */
 export function applyExportProfile(x: Exporter, options: ExportOptions | undefined): void {
   const profile = options?.profile
   if (profile === undefined || profile === 'full') return
   const settings = readOptions({ profile, urlPolicy: options?.urlPolicy, smartTypography: options?.smartTypography }, 'render')
-  const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.resolution.xrefText, settings, { inlineNotesInPlace: true })
+  const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.resolution.xrefText, settings,
+    { output: x.target === 'markdown' ? 'markdown' : 'text' })
   const before = x.resolution.notes
   x.resolution = liveResolution(x.resolution, run.gone, run.goneTargets)
   const from = x.losses.entries.length
   x.finishProfile = () => {
-    const written = { notes: footnoteDefinitions(x), list: (view: ExtensionView) => writesExtensionList(x, view) }
+    const written = { notes: writtenNotes(x), list: (view: ExtensionView) => writesExtensionList(x, view) }
     x.losses = run.losses.merge(x.losses, from, written)
     run.restore()
   }

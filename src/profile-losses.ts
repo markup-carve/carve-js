@@ -2,7 +2,7 @@
 // (C2-H-205, C2-X-036). The filter reads the whole tree before the render, so each loss keeps the place where it was
 // found, and the merge keeps the ones whose place was written.
 import { pushAll } from './arrays.ts'
-import { type BlockExtensionNode, captionedFence, forEachSlot, type InlineExtensionNode, type Node } from './ast.ts'
+import { type BlockExtensionNode, captionedFence, forEachSlot, type InlineExtensionNode, isQualifiedExtension, type Node } from './ast.ts'
 import { type Diagnostic, type Findings, standIn } from './diagnostics.ts'
 import { rendererOrigin } from './resolve-extension.ts'
 
@@ -37,46 +37,72 @@ export interface Written {
   list: (view: ExtensionView) => boolean
 }
 
-/** What the renderers of the extension nodes wrote, kept by the render. */
+/** What the renderers of the extension nodes returned, kept by the render. */
 export class RenderedExtensions {
-  /** Each extension node that a renderer wrote, with the node that the renderer read. */
-  private readonly rendered = new Map<Node, Extension>()
-  private readonly handed: Node[] = []
-  /** The nodes in `handed` and inside them, read when a loss asks for them. */
+  /** Each extension node that a renderer wrote, with the node it read and whether it returned any content. */
+  private readonly rendered = new Map<Node, { read: Extension, returned: boolean }>()
+  private readonly returned: Node[] = []
   private content: ReadonlySet<Node> | undefined
+  private readonly steps = new Map<Extension, ReadonlySet<string>>()
 
-  wrote(extension: Node, read: Extension): void {
-    this.rendered.set(extension, read)
-    this.rendered.set(rendererOrigin(extension), read)
+  /** Starts the call of a renderer; the result ends it, with the node the renderer read or null for a failure. */
+  call(extension: Node): (read: Extension | null) => void {
+    const before = this.returned.length
+    return (read) => {
+      if (read === null) {
+        this.returned.length = before
+        return
+      }
+      const written = { read, returned: this.returned.length > before }
+      this.rendered.set(extension, written).set(rendererOrigin(extension), written)
+    }
   }
 
   hand(nodes: readonly Node[]): void {
-    pushAll(this.handed, nodes)
+    pushAll(this.returned, nodes)
   }
 
-  /** C2-X-036: the `children` and slots that the renderer wrote, and the fallback where none did. */
+  /** C2-X-036: the `children` and slots that a renderer wrote, and the fallback where none did. */
   writes({ extension, step }: ExtensionView): boolean {
-    const read = this.rendered.get(extension) ?? this.rendered.get(rendererOrigin(extension))
-    if (read === undefined) return step === 'fallback'
-    const { fallback = [], children, slots = {} } = read
-    // A renderer may return the fallback, which can share its nodes with the slots.
-    if (step === 'fallback') return this.holds(fallback) && ![children, ...Object.values(slots)].some((list) => this.holds(list))
-    return this.holds(step === 'children' ? children : slots[step.slice('slots/'.length)] ?? [])
+    let steps = this.steps.get(extension)
+    if (steps === undefined) this.steps.set(extension, steps = this.written(extension))
+    return steps.has(step)
   }
 
-  /** Whether the renderer returned a node of `list`, or one inside them. */
-  private holds(list: readonly Node[]): boolean {
-    const content = this.content ??= new Set([...subtrees(this.handed)].map(standIn))
-    for (const node of subtrees(list)) if (content.has(standIn(node))) return true
-    return false
+  private written(extension: Extension): ReadonlySet<string> {
+    const { read, returned } = this.rendered.get(extension) ?? this.rendered.get(rendererOrigin(extension)) ??
+      { read: extension, returned: null }
+    const content = this.content ??= new Set([...subtrees(this.returned, false)].map(standIn))
+    const all = new Set<string>()
+    const steps = new Set<string>()
+    const active = new Set<Node>()
+    const visit = (list: readonly Node[], step: string): void => {
+      if (step.startsWith('metadata/')) return
+      all.add(step)
+      for (const node of subtrees(list, true)) {
+        const origin = standIn(node)
+        if (step !== 'fallback') active.add(origin)
+        // A supplied tree can share nodes between the two copies.
+        if (content.has(origin) && (step !== 'fallback' || !active.has(origin))) steps.add(step)
+      }
+    }
+    forEachSlot(read, (list, step) => { if (step !== 'fallback') visit(list, step) })
+    visit(read.fallback ?? [], 'fallback')
+    if (steps.size > 0) return steps
+    // The parent of the node may have written its slots; otherwise a node without a renderer writes its fallback.
+    if (returned === null) return new Set(['fallback'])
+    // Only copies that the renderer made came back, so the content it read counts as written.
+    if (returned) all.delete('fallback')
+    return returned ? all : steps
   }
 }
 
-function* subtrees(list: readonly Node[]): Generator<Node> {
+/** The nodes of `list` and those inside them, on request without the content of an extension, which its own renderer selects. */
+function* subtrees(list: readonly Node[], extensions: boolean): Generator<Node> {
   const pending: Node[] = [...list]
   for (const node of pending) {
     yield node
-    forEachSlot(node, (nodes) => { pushAll(pending, nodes) })
+    if (extensions || !isQualifiedExtension(node)) forEachSlot(node, (nodes) => { pushAll(pending, nodes) })
   }
 }
 

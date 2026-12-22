@@ -492,10 +492,18 @@ export function writeTreeWithStats(...[document, options, ...rest]: Parameters<t
   const unwritten = unwrittenFields(document, document.extensions)
   if (!unwritten.ids && !unwritten.fields) return writeSpellableTree(document, options, ...rest)
   // C2-A-228: host node ids are not written and are no loss.
-  const spellable = withoutUnwritten(document, unwritten, new Set(options?.extensions?.map(({ name }) => name)))
-  const { output, stats } = writeSpellableTree(spellable, options, ...rest)
-  if (!unwritten.fields) return { output, stats }
-  return { output: { ...output, diagnostics: withUnhostedLosses(document, output.diagnostics) }, stats }
+  const registered = new Set(options?.extensions?.map(({ name }) => name))
+  const failed = new Set<string>()
+  for (;;) {
+    const { document: spellable, kept } = withoutUnwritten(document, unwritten, registered, failed)
+    const { output, stats } = writeSpellableTree(spellable, options, ...rest)
+    if (!unwritten.fields) return { output, stats }
+    // C2-X-049: an extension that does not read back is written as its fallback, which is core source.
+    const refused = output.diagnostics.flatMap(({ code, path }) =>
+      code === 'structure-unspellable' && path !== undefined && kept.includes(path) ? [path] : [])
+    if (refused.length === 0) return { output: { ...output, diagnostics: withUnhostedLosses(document, output.diagnostics) }, stats }
+    for (const path of refused) failed.add(path)
+  }
 }
 
 function writeSpellableTree(document: DocumentNode, options: WriteOptions | undefined, path: WriterPath = 'plan',

@@ -1,6 +1,8 @@
 // C2-W-117: a text and a non-breaking space lose attrs, lang and dir at the field, and nothing else changes.
 import { describe, expect, it } from 'vitest'
 import { type Block, type DocumentNode, type Inline } from '../src/ast.ts'
+import { divSource } from '../src/extensions/claims.ts'
+import type { ExtensionDefinition } from '../src/extensions/types.ts'
 import { parse, writeWithDiagnostics } from '../src/index.ts'
 
 const FIELDS = { attrs: { classes: ['k'] }, lang: 'de', dir: 'rtl' } as const
@@ -66,6 +68,26 @@ describe('carve#8413: a node without an attribute block loses its fields alone',
     const before = JSON.stringify(document)
     expect(writeWithDiagnostics(document, { check: false }).diagnostics).toEqual(writeWithDiagnostics(document).diagnostics)
     expect(JSON.stringify(document)).toBe(before)
+  })
+
+  it('keeps an extension whose transform gives a text with a field', () => {
+    const box: ExtensionDefinition = { name: 'test.box', version: '1', props: {}, slots: { title: { kind: 'inline', optional: true } },
+      matcher: { form: 'div', name: 'box' }, transform: (claim) => claim.form !== 'div' ? null : { type: 'block_extension',
+        name: 'test.box', version: '1', children: claim.node.children, fallback: claim.node.children,
+        slots: { title: [{ type: 'text', value: 'Title', lang: 'de' }] }, source: divSource(claim.node, claim.name) } }
+    const source = '::: box\nx\n:::\n'
+    const tree = parse(source, { extensions: [box] })
+    expect(writeWithDiagnostics(tree, { extensions: [box] })).toMatchObject({ source, diagnostics: [] })
+    const changed = structuredClone(tree)
+    changed.children.push(paragraph(text('a', 'lang')))
+    const host = changed.children[0]
+    if (host?.type !== 'block_extension') throw new Error('expected an extension')
+    host.fallback = [paragraph(text('y', 'dir'))]
+    const output = writeWithDiagnostics(changed, { extensions: [box] })
+    expect(output.source).toBe('y\n\na\n')
+    expect(output.diagnostics.map(({ code, path }) => `${code} ${path ?? ''}`)).toEqual([
+      'structure-unspellable /children/0', ...lost('/children/0/fallback/0/children/0/dir', '/children/1/children/0/lang'),
+    ])
   })
 
   it('still writes an attribute block at a node that hosts one', () => {

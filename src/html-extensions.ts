@@ -291,6 +291,7 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
   if (!renderer || !channel) return null
   const before = checkpoint(r)
   const leave = enterRenderer(r, rendererOrigin(node), level, claimed !== undefined)
+  const returned = r.extensions.call(claimed ?? node)
   let host: ExtensionRenderHost | undefined
   try {
     const known = r.bodyReplay?.takeFailure(rendererOrigin(node))
@@ -301,10 +302,11 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
     checkOutput(output, renderer.trustedRaw === true)
     const html = yield* serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: admitsSvgDataSource(renderer) })
     r.directiveBody?.outcomes.push([rendererOrigin(node), undefined])
-    r.extensions.wrote(claimed ?? node, read)
+    returned(read)
     return html
   } catch (error) {
     restore(r, before)
+    returned(null)
     const detail = error instanceof Error ? error.message : String(error)
     // C2-X-050: resolution visited the slots, so the fallback is written unresolved.
     const message = `the extension ${node.name} renderer failed: ${detail}; its fallback is written unresolved`

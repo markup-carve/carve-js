@@ -1,8 +1,8 @@
 // C2-W-117: `text` and `non_breaking_space` host no attribute block (C2-I-036), so their `attrs`, `lang` and `dir`
 // are left out before the writer runs and each one is reported at its own path.
 import {
-  type DocumentNode, type ExtensionDeclaration, forEachSlot, type InlineExtensionNode, type BlockExtensionNode, type Node,
-  type NonBreakingSpaceNode, SPEC_ORDER, type TextNode,
+  type DocumentNode, type ExtensionDeclaration, forEachSlot, isQualifiedExtension, type Node, type NonBreakingSpaceNode,
+  SPEC_ORDER, type TextNode,
 } from './ast.ts'
 import { type Diagnostic, type Frame, inDocumentOrder, placeOf, walkPlaces } from './diagnostics.ts'
 import { copySlotTree } from './write-slot-copy.ts'
@@ -10,7 +10,6 @@ import { copySlotTree } from './write-slot-copy.ts'
 const FIELDS = ['attrs', 'lang', 'dir'] as const
 
 type Unhosted = TextNode | NonBreakingSpaceNode
-type Extension = BlockExtensionNode | InlineExtensionNode
 
 /** What of a supplied tree has no place in source and is taken out of the tree the writer sees. */
 export interface Unwritten {
@@ -40,26 +39,41 @@ export function unwrittenFields(root: Node, declarations: readonly ExtensionDecl
   return found
 }
 
-function isQualifiedExtension(node: Node): node is Extension {
-  return (node.type === 'block_extension' || node.type === 'inline_extension') && node.name.includes('.')
+/** A tree without what source cannot spell, and the paths of the extensions that still hold such a field. */
+export interface Spellable {
+  document: DocumentNode
+  kept: readonly string[]
 }
 
 /**
- * A copy of `document` without the fields of `unwritten`. C2-X-049: a `registered` extension that loses a field does not
- * read back to an equal node, so its copy has no source record and the writer writes the fallback.
+ * A copy of `document` without the fields of `unwritten`. A `registered` extension with a source record keeps them, as its
+ * transform may produce them (C2-X-049), unless the writer already wrote its fallback: `failed` holds the paths of those.
  */
-export function withoutUnwritten(document: DocumentNode, unwritten: Unwritten, registered: ReadonlySet<string>): DocumentNode {
+export function withoutUnwritten(document: DocumentNode, unwritten: Unwritten, registered: ReadonlySet<string>,
+  failed: ReadonlySet<string>): Spellable {
   const copy = copySlotTree(document)
-  const strip = (node: Node): boolean => {
+  const kept = new Set<string>()
+  walkPlaces(copy, (frame) => {
+    const { node, above } = frame
     if (unwritten.ids) delete node.id
-    let lost = holdsUnhostedField(node)
-    if (lost) for (const field of FIELDS) delete node[field]
-    forEachSlot(node, (children) => { for (const child of children) if (strip(child)) lost = true }, undefined, copy.extensions)
-    if (lost && isQualifiedExtension(node) && registered.has(node.name)) delete node.source
-    return lost
-  }
-  strip(copy)
-  return copy
+    // The mark is set where the fields go.
+    frame.mark = above === null || above.mark
+    if (holdsUnhostedField(node)) {
+      if (frame.mark) for (const field of FIELDS) delete node[field]
+      else kept.add(keptBy(frame))
+    }
+    if (!frame.mark || !isQualifiedExtension(node) || node.source === undefined || !registered.has(node.name)) return
+    if (failed.has(placeOf(frame, 0).pointer)) delete node.source
+    else frame.mark = false
+  })
+  return { document: copy, kept: [...kept] }
+}
+
+/** The path of the outermost extension above `frame` that keeps its fields. */
+function keptBy(frame: Frame): string {
+  let at = frame
+  while (at.above !== null && !at.above.mark) at = at.above
+  return placeOf(at, 0).pointer
 }
 
 /** Whether the source spells what stands below `parent` through `step`, given the paths of the nodes and fields lost. */
