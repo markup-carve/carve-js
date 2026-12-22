@@ -706,9 +706,26 @@ function fieldValues(name: string, args: Expr[], field: string, sets: Record<str
   return Array.isArray(list) && list.every((item) => typeof item === 'string') ? list as string[] : undefined
 }
 
-/** The rules of data/lint-model.json compiled to TypeScript, one function per rule. */
-export function generateDataTables(json: string): string {
+/**
+ * The pinned model with the rules of `data/lint-model-ahead.json` in place of its own rules of the same ids: rulings of
+ * the specification newer than the pin. An id the pin already states that way is stale and has to leave the file.
+ */
+function currentModel(json: string, ahead: string): Model {
   const model = JSON.parse(json) as Model
+  const newer = (JSON.parse(ahead) as Pick<Model, 'rules'>).rules
+  for (const id of new Set(newer.map((rule) => rule.id))) {
+    const own = (rules: readonly DataRule[]): DataRule[] => rules.filter((rule) => rule.id === id)
+    if (own(newer).length !== own(model.rules).length) throw new Error(`lint-model-ahead: the pin has other rules for ${id}`)
+    if (JSON.stringify(own(newer)) === JSON.stringify(own(model.rules))) throw new Error(`lint-model-ahead: the pin already states ${id}`)
+    const next = own(newer).values()
+    model.rules = model.rules.map((rule) => (rule.id === id ? next.next().value ?? rule : rule))
+  }
+  return model
+}
+
+/** The rules of data/lint-model.json compiled to TypeScript, one function per rule. */
+export function generateDataTables(json: string, ahead: string): string {
+  const model = currentModel(json, ahead)
   const compiler = new Compiler(model)
   const sets = { text_leaves: model.text_leaves, verbatim_leaves: model.verbatim_leaves, row_leaves: model.row_leaves }
   const needs: { block: string[], inline: string[] }[] = []
@@ -727,7 +744,7 @@ export function generateDataTables(json: string): string {
   // A value operator the model no longer uses leaves no helper behind.
   const used = functions.join('\n')
   const prelude = used.includes('joinOf(') ? PRELUDE : PRELUDE.replace(/^const joinOf = .*\n/m, '')
-  return ['// Generated from data/lint-model.json by lint/generate-data-tables.ts. Do not edit.', prelude,
+  return ['// Generated from data/lint-model.json and data/lint-model-ahead.json by lint/generate-data-tables.ts. Do not edit.', prelude,
     ...compiler.hoisted.map((code, index) => `const K${index} = ${code}`), '', ...functions.flatMap((code) => [code, '']),
     '/**',
     ' * `only`: the leaf of a line, the parent type of a block, the parent of an inline record or the kind of an attribute record',
@@ -793,7 +810,8 @@ export function generateOperatorMatrix(json: string, matrixJson: string): string
 if (process.argv[1] === import.meta.filename) {
   const root = join(import.meta.dirname, '..')
   const path = join(import.meta.dirname, 'data-tables.ts')
-  const generated = generateDataTables(readFileSync(join(root, 'data/lint-model.json'), 'utf8'))
+  const generated = generateDataTables(readFileSync(join(root, 'data/lint-model.json'), 'utf8'),
+    readFileSync(join(root, 'data/lint-model-ahead.json'), 'utf8'))
   if (process.argv.includes('--check')) {
     if (readFileSync(path, 'utf8') !== generated) throw new Error('lint/data-tables.ts is stale; run tsx lint/generate-data-tables.ts')
   } else writeFileSync(path, generated)

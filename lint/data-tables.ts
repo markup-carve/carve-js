@@ -1,4 +1,4 @@
-// Generated from data/lint-model.json by lint/generate-data-tables.ts. Do not edit.
+// Generated from data/lint-model.json and data/lint-model-ahead.json by lint/generate-data-tables.ts. Do not edit.
 import { type RuleId } from './catalog.ts'
 import { eligibleBareHighlight } from '../src/pair-marks.ts'
 import { type ModelAttribute } from './data-attributes.ts'
@@ -314,8 +314,8 @@ function scan(line: ModelLine, from: number, chars: string, step: -1 | 1): numbe
 const K0 = new RegExp("^!\\[\\]", "")
 const K1 = new Set<unknown>(["heading","paragraph"])
 const K2 = new Set<unknown>(["table_cell","table_row"])
-const K3 = new RegExp("^(?:[^<]|(?:<<)*(?:<<(?:[^<]|$)|<(?:[^!<]|$|!(?:[^-]|$)|!-(?:[^-]|$)|!--(?:[^-\\n\\r\\u{2028}\\u{2029}]|-[^-\\n\\r\\u{2028}\\u{2029}]|--+[^->\\n\\r\\u{2028}\\u{2029}])*--+>)))*?<*(?<tag></?[A-Za-z][A-Za-z0-9_:-]*(?:\\s[^<>]*)?/?>)", "u")
-const K4 = new RegExp("^(?:[^<]|(?:<<)*(?:<<(?:[^<]|$)|<(?:[^!<]|$|!(?:[^-]|$)|!-(?:[^-]|$)|!--(?:[^-\\n\\r\\u{2028}\\u{2029}]|-[^-\\n\\r\\u{2028}\\u{2029}]|--+[^->\\n\\r\\u{2028}\\u{2029}])*--+>)))*?<*(?<tag></?[A-Za-z][A-Za-z0-9_:-]*(?:\\s[^<>]*)?/?>)", "du")
+const K3 = new RegExp("^(?:[^<]|(?:<<)*(?:<<(?:[^<]|$)|<(?:[^!<]|$|!(?:[^-]|$)|!-(?:[^-]|$)|!--(?:[^-\\n\\r\\u{2028}\\u{2029}]|-[^-\\n\\r\\u{2028}\\u{2029}]|--+[^->\\n\\r\\u{2028}\\u{2029}])*--+>)))*?<*(?<tag></?[A-Za-z][A-Za-z0-9_:-]*(?:[ \\t][^<>]*)?/?>)", "u")
+const K4 = new RegExp("^(?:[^<]|(?:<<)*(?:<<(?:[^<]|$)|<(?:[^!<]|$|!(?:[^-]|$)|!-(?:[^-]|$)|!--(?:[^-\\n\\r\\u{2028}\\u{2029}]|-[^-\\n\\r\\u{2028}\\u{2029}]|--+[^->\\n\\r\\u{2028}\\u{2029}])*--+>)))*?<*(?<tag></?[A-Za-z][A-Za-z0-9_:-]*(?:[ \\t][^<>]*)?/?>)", "du")
 const K5 = new RegExp("(?<label>\\[(?<caret>\\^)?[ \\t\\n]+\\])", "gd")
 const K6 = linearPattern("^[ \\t]*(?:> [ \\t]*)*(?<c>[^\\n]*?)[ \\t]*$")
 const K7 = (item: unknown): unknown => (!same(obj(item)?.["type"], "text") ? obj(item)?.["start"] : false)
@@ -349,20 +349,20 @@ const K34 = (item: unknown): unknown => (Boolean(obj(item)?.["xref"]) ? foldKey(
 const K35 = (item: unknown): unknown => (Boolean(obj(item)?.["xref"]) ? str(obj(item)?.["id"]).normalize('NFC') : false)
 const K36 = (item: unknown): unknown => ((Boolean(obj(item)?.["rendered"])) ? foldKey(str(obj(item)?.["id"])) : false)
 const K37 = (item: unknown): unknown => (Boolean(obj(item)?.["rendered"]) ? obj(item)?.["id"] : false)
-const K38 = new RegExp("^(?:\\*?\\s*(?:Caption|Table|Tabelle|Figure|Image)(?:\\s+\\d+)?\\s*:|:\\s+\\S)", "i")
-const K39 = new RegExp("(?:^|\\n)[ \\t]*(?:carve|carve-version):[ \\t]*(?<v>0*[1-9]\\d*(?:\\.\\d+)*|0+\\.0*(?:[3-9]|[1-9]\\d+)(?:\\.\\d+)*|0+\\.0*2(?:\\.0+)*\\.0*[1-9]\\d*(?:\\.\\d+)*)[ \\t]*(?:\\n|$)", "")
-const K40 = new RegExp("(?:^|\\n)[ \\t]*(?:carve|carve-version):[ \\t]*(?<v>0*[1-9]\\d*(?:\\.\\d+)*|0+\\.0*(?:[3-9]|[1-9]\\d+)(?:\\.\\d+)*|0+\\.0*2(?:\\.0+)*\\.0*[1-9]\\d*(?:\\.\\d+)*)[ \\t]*(?:\\n|$)", "d")
-const K41 = new RegExp("(?:^|\\n)[ \\t]*(?:carve|carve-version):[ \\t]*(?<v>\\S*[^\\d.\\s]\\S*|\\.\\S*|\\S*\\.|\\S*\\.\\.\\S*|0*[1-9]\\d*(?:\\.\\d+)*|0+\\.0*(?:[3-9]|[1-9]\\d+)(?:\\.\\d+)*|0+\\.0*2(?:\\.0+)*\\.0*[1-9]\\d*(?:\\.\\d+)*)[ \\t]*(?:\\n|$)", "")
-const K42 = new RegExp("(?:^|\\n)[ \\t]*(?:carve|carve-version):[ \\t]*(?<v>\\S*[^\\d.\\s]\\S*|\\.\\S*|\\S*\\.|\\S*\\.\\.\\S*|0*[1-9]\\d*(?:\\.\\d+)*|0+\\.0*(?:[3-9]|[1-9]\\d+)(?:\\.\\d+)*|0+\\.0*2(?:\\.0+)*\\.0*[1-9]\\d*(?:\\.\\d+)*)[ \\t]*(?:\\n|$)", "d")
-const K43 = new RegExp("^%%[^\\n]*?carve-version:[ \\t]*(?<v>0*[1-9]\\d*(?:\\.\\d+)*|0+\\.0*(?:[3-9]|[1-9]\\d+)(?:\\.\\d+)*|0+\\.0*2(?:\\.0+)*\\.0*[1-9]\\d*(?:\\.\\d+)*)(?:[ \\t;]|$)", "")
-const K44 = new RegExp("^%%[^\\n]*?carve-version:[ \\t]*(?<v>0*[1-9]\\d*(?:\\.\\d+)*|0+\\.0*(?:[3-9]|[1-9]\\d+)(?:\\.\\d+)*|0+\\.0*2(?:\\.0+)*\\.0*[1-9]\\d*(?:\\.\\d+)*)(?:[ \\t;]|$)", "d")
+const K38 = new RegExp("^(?:\\*?[ \\t]*(?:Caption|Table|Tabelle|Figure|Image)(?:[ \\t]+\\d+)?[ \\t]*:|:[ \\t]+[^ \\t])", "i")
+const K39 = new RegExp("(?:^|\\n)[ \\t]*(?:carve|carve-version):[ \\t]*(?<v>0*[1-9][0-9]*(?:\\.[0-9]+)*|0+\\.0*(?:[3-9]|[1-9][0-9]+)(?:\\.[0-9]+)*|0+\\.0*2(?:\\.0+)*\\.0*[1-9][0-9]*(?:\\.[0-9]+)*)[ \\t]*(?:\\r?\\n|$)", "")
+const K40 = new RegExp("(?:^|\\n)[ \\t]*(?:carve|carve-version):[ \\t]*(?<v>0*[1-9][0-9]*(?:\\.[0-9]+)*|0+\\.0*(?:[3-9]|[1-9][0-9]+)(?:\\.[0-9]+)*|0+\\.0*2(?:\\.0+)*\\.0*[1-9][0-9]*(?:\\.[0-9]+)*)[ \\t]*(?:\\r?\\n|$)", "d")
+const K41 = new RegExp("(?:^|\\n)[ \\t]*(?:carve|carve-version):[ \\t]*(?:(?<v>0*[1-9][0-9]*(?:\\.[0-9]+)*|0+\\.0*(?:[3-9]|[1-9][0-9]+)(?:\\.[0-9]+)*|0+\\.0*2(?:\\.0+)*\\.0*[1-9][0-9]*(?:\\.[0-9]+)*|(?:[0-9.]*[^0-9. \\t\\r\\n]|[0-9.]*\\r+[^ \\t\\r\\n]|(?:[0-9]+\\.)*\\.)[^ \\t\\n]*?|[0-9.]*\\.)[ \\t]*(?:\\r?\\n|$)|(?<cr>[0-9.]*\\r+?)(?:[ \\t]+(?:\\r?\\n|$)|\\r\\n|(?<eof>$)))", "")
+const K42 = new RegExp("(?:^|\\n)[ \\t]*(?:carve|carve-version):[ \\t]*(?:(?<v>0*[1-9][0-9]*(?:\\.[0-9]+)*|0+\\.0*(?:[3-9]|[1-9][0-9]+)(?:\\.[0-9]+)*|0+\\.0*2(?:\\.0+)*\\.0*[1-9][0-9]*(?:\\.[0-9]+)*|(?:[0-9.]*[^0-9. \\t\\r\\n]|[0-9.]*\\r+[^ \\t\\r\\n]|(?:[0-9]+\\.)*\\.)[^ \\t\\n]*?|[0-9.]*\\.)[ \\t]*(?:\\r?\\n|$)|(?<cr>[0-9.]*\\r+?)(?:[ \\t]+(?:\\r?\\n|$)|\\r\\n|(?<eof>$)))", "d")
+const K43 = new RegExp("^%%[^\\n]*?carve-version:[ \\t]*(?<v>0*[1-9][0-9]*(?:\\.[0-9]+)*|0+\\.0*(?:[3-9]|[1-9][0-9]+)(?:\\.[0-9]+)*|0+\\.0*2(?:\\.0+)*\\.0*[1-9][0-9]*(?:\\.[0-9]+)*)(?:[ \\t;]|$)", "")
+const K44 = new RegExp("^%%[^\\n]*?carve-version:[ \\t]*(?<v>0*[1-9][0-9]*(?:\\.[0-9]+)*|0+\\.0*(?:[3-9]|[1-9][0-9]+)(?:\\.[0-9]+)*|0+\\.0*2(?:\\.0+)*\\.0*[1-9][0-9]*(?:\\.[0-9]+)*)(?:[ \\t;]|$)", "d")
 const K45 = (item: unknown): unknown => !Boolean(obj(item)?.["blank"])
 const K46 = new Set<string>(["frontmatter"])
-const K47 = new RegExp("(?:^|\\n)[ \\t]*(?:carve|carve-version):[ \\t]*(?<v>\\S+)[ \\t]*(?:\\n|$)", "")
-const K48 = new RegExp("(?:^|\\n)[ \\t]*(?:carve|carve-version):[ \\t]*(?<v>\\S+)[ \\t]*(?:\\n|$)", "d")
-const K49 = (item: unknown): unknown => (same(obj(obj(item)?.["line"])?.["number"], 1) && same(obj(obj(item)?.["parent"])?.["type"], "document") && (hit(K47, K48, obj(item)?.["text"]) && mark(num(obj(item)?.["start"]))))
-const K50 = new RegExp("^%%[^\\n]*?carve-version:[ \\t]*(?<v>[^\\s;]*[^\\d.\\s;][^\\s;]*|\\.[^\\s;]*|[^\\s;]*\\.|[^\\s;]*\\.\\.[^\\s;]*|0*[1-9]\\d*(?:\\.\\d+)*|0+\\.0*(?:[3-9]|[1-9]\\d+)(?:\\.\\d+)*|0+\\.0*2(?:\\.0+)*\\.0*[1-9]\\d*(?:\\.\\d+)*)(?:[ \\t;]|$)", "")
-const K51 = new RegExp("^%%[^\\n]*?carve-version:[ \\t]*(?<v>[^\\s;]*[^\\d.\\s;][^\\s;]*|\\.[^\\s;]*|[^\\s;]*\\.|[^\\s;]*\\.\\.[^\\s;]*|0*[1-9]\\d*(?:\\.\\d+)*|0+\\.0*(?:[3-9]|[1-9]\\d+)(?:\\.\\d+)*|0+\\.0*2(?:\\.0+)*\\.0*[1-9]\\d*(?:\\.\\d+)*)(?:[ \\t;]|$)", "d")
+const K47 = new RegExp("(?:^|\\n)[ \\t]*(?:carve|carve-version):[ \\t]*(?<v>[^ \\t\\n]*[^ \\t\\r\\n]|[^ \\t\\n]*?\\r(?:[ \\t]|\\r|(?<eof>$)))[ \\t]*(?:\\r?\\n|$)", "")
+const K48 = new RegExp("(?:^|\\n)[ \\t]*(?:carve|carve-version):[ \\t]*(?<v>[^ \\t\\n]*[^ \\t\\r\\n]|[^ \\t\\n]*?\\r(?:[ \\t]|\\r|(?<eof>$)))[ \\t]*(?:\\r?\\n|$)", "d")
+const K49 = (item: unknown): unknown => (same(obj(obj(item)?.["line"])?.["number"], 1) && same(obj(obj(item)?.["parent"])?.["type"], "document") && (hit(K47, K48, obj(item)?.["text"]) && mark(num(obj(item)?.["start"]))) && !(num(group("eof", 0)) < num(obj(item)?.["end"])))
+const K50 = new RegExp("^%%[^\\n]*?carve-version:[ \\t]*(?<v>0*[1-9][0-9]*(?:\\.[0-9]+)*|0+\\.0*(?:[3-9]|[1-9][0-9]+)(?:\\.[0-9]+)*|0+\\.0*2(?:\\.0+)*\\.0*[1-9][0-9]*(?:\\.[0-9]+)*|(?:[0-9.]*[^0-9. \\t;]|(?:[0-9]+\\.)*\\.)[^ \\t;]*|[0-9.]*\\.)(?:[ \\t;]|$)", "")
+const K51 = new RegExp("^%%[^\\n]*?carve-version:[ \\t]*(?<v>0*[1-9][0-9]*(?:\\.[0-9]+)*|0+\\.0*(?:[3-9]|[1-9][0-9]+)(?:\\.[0-9]+)*|0+\\.0*2(?:\\.0+)*\\.0*[1-9][0-9]*(?:\\.[0-9]+)*|(?:[0-9.]*[^0-9. \\t;]|(?:[0-9]+\\.)*\\.)[^ \\t;]*|[0-9.]*\\.)(?:[ \\t;]|$)", "d")
 const K52 = new RegExp("`$", "")
 const K53 = new RegExp("\\n$", "")
 const K54 = new RegExp(" $", "")
@@ -769,9 +769,13 @@ function rule11(self: ModelBlock, path: string, context: LintContext): void {
   let v_numeric_at: unknown = UNSET
   let g_numeric_at: Record<string, [number, number]> | undefined
   let b_numeric_at = 0
-  if (!(same(self.parent?.["type"], "document") && same(self.line?.["number"], 1) && (hit(K41, K42, self.text) && mark(num(self.start))))) return
+  if (!(same(self.parent?.["type"], "document") && same(self.line?.["number"], 1) && (hit(K41, K42, self.text) && mark(num(self.start))) && !(num(group("eof", 0)) < num(self.end)))) return
   if (same((v_numeric_at === UNSET ? (g_numeric_at = groups, b_numeric_at = base, v_numeric_at = (((hit(K39, K40, self.text) && mark(num(self.start))) ? group("v", 0) : -1)), groups = g_numeric_at, base = b_numeric_at, v_numeric_at) : v_numeric_at), group("v", 0))) {
     context.report("carve-version-unsupported", num(group("v", 0)), num(group("v", 1)), path, { "version": String(JSON.stringify(str(self.text).slice((num(group("v", 0)) - num(self.start)), (num(group("v", 1)) - num(self.start)))).slice(1, -1)) }, 1)
+    return
+  }
+  if ((num(group("cr", 0)) >= 0)) {
+    context.report("carve-version-unsupported", num(group("cr", 0)), num(group("cr", 1)), path, { "version": String(JSON.stringify(str(self.text).slice((num(group("cr", 0)) - num(self.start)), (num(group("cr", 1)) - num(self.start)))).slice(1, -1)) }, 0)
     return
   }
   context.report("carve-version-unsupported", num(group("v", 0)), num(group("v", 1)), path, { "version": String(JSON.stringify(str(self.text).slice((num(group("v", 0)) - num(self.start)), (num(group("v", 1)) - num(self.start)))).slice(1, -1)) }, 0)

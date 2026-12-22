@@ -22,6 +22,7 @@ import { DATA_RULE_IDS, runDataRules, startDataWalk } from './data-rules.ts'
 import { DATA_RULES } from './data-tables.ts'
 import { RULE_SCOPES } from './rule-scopes.ts'
 import { active } from './active.ts'
+import { joinedRowLines } from './joined-rows.ts'
 import { sourceOrder } from './entry-order.ts'
 
 interface Control {
@@ -327,17 +328,21 @@ const LINE_MARK_TYPES: ReadonlySet<Node['type']> = new Set([
   'code_block', 'raw_block', 'frontmatter', 'comment',
 ])
 
+/** C2-W-157: the lines of a row that a continuation row joined, which has no `pos` (C2-A-158), are lines of that row. */
+function markLeafLines(node: Node, path: string, context: LintContext): void {
+  const pos = node.pos ?? (node.type === 'table_row' ? joinedRowLines(path, context) : undefined)
+  if (pos === undefined) return
+  const type = node.type === 'comment' && node.form === 'block' ? 'comment_block' : node.type
+  markNodeLines(context.lines, type, path, pos.startLine, pos.endLine)
+}
+
 /** Dispatch source facts only for node kinds that can contribute them. */
 function markVisitFacts(node: Node, path: string, context: LintContext, controls: Control[][], quotes: number): void {
   const facts = VISIT_FACTS.get(node.type) ?? 0
   if (facts === 0) return
-  const type = node.type
   const pos = node.pos
   if (pos !== undefined && (facts & FACT_CLOSER) !== 0) markDescriptionAndCloser(node, context)
-  if (pos !== undefined && (facts & FACT_LINE) !== 0) {
-    markNodeLines(context.lines, type === 'comment' && node.form === 'block' ? 'comment_block' : type,
-      path, pos.startLine, pos.endLine)
-  }
+  if ((facts & FACT_LINE) !== 0) markLeafLines(node, path, context)
   if (pos !== undefined && (facts & FACT_CONTENT) !== 0) markContent(node, context)
   if ((facts & FACT_OPAQUE) !== 0) maskLeaf(node, context.layouts.get(path), context, quotes)
   if ((facts & FACT_CONTROL) !== 0 && pos !== undefined) {
@@ -574,6 +579,7 @@ function lintSource(source: string, options: LintOptions, facts?: SourceFacts, p
   const context = createContext(source, options, new Map(parsed.layout.nodes.map((entry) => [entry.path, entry])))
   context.frontmatterOpens = leading
   context.resolved = parsed.resolved
+  context.joined = parsed.joined
   const controls: Control[][] = Array.from({ length: context.lines.length + 1 }, () => [])
   runRules(parsed, context, controls, reuse)
   // C2-T-031: a parse also writes the render losses of a failed claim (C2-X-050); lint returns its parse channel only.

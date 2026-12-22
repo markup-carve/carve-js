@@ -676,8 +676,8 @@ it('preserves the diagnostic for a proxy-backed inline atom with or without a si
 
 it.each([
   ['| \\<i> |\n| ^ |\n+ b |\n', '| \\<i> |\n| ^ |\n+ b |\n'],
-  ['| a |\n| ^ |\n+ \\<i> |\n', '| a |\n| ^ |\n+ <i> |\n'],
-])('escapes only tags reported on their physical line in %j', (rows, expected) => {
+  ['| a |\n| ^ |\n+ \\<i> |\n', '| a |\n| ^ |\n+ \\<i> |\n'],
+])('escapes the tags reported on a line of a joined row in %j', (rows, expected) => {
   const sibling = '| \\----> /a |\n+ b/ |\n'
   expect(formatWithDiagnostics(rows + sibling)).toMatchObject({ source: expected + sibling, diagnostics: [] })
 })
