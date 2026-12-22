@@ -49,11 +49,25 @@ function onlySpaces(src: string, pos: number, end: number): boolean {
   return true
 }
 
-/** The 1-based line of the offset `pos`. */
-function lineOf(src: string, pos: number): number {
-  let line = 1
-  for (let p = src.indexOf('\n'); p >= 0 && p < pos; p = src.indexOf('\n', p + 1)) line++
-  return line
+/** Counts lines onward from the last offset asked for, so offsets in source order cost one pass over the source. */
+class LineCounter {
+  private readonly src: string
+  private line = 1
+  private feed: number
+
+  constructor(src: string) {
+    this.src = src
+    this.feed = src.indexOf('\n')
+  }
+
+  /** The 1-based line of the offset `pos`, which is not before the last one. */
+  lineOf(pos: number): number {
+    while (this.feed >= 0 && this.feed < pos) {
+      this.line++
+      this.feed = this.src.indexOf('\n', this.feed + 1)
+    }
+    return this.line
+  }
 }
 
 /** Some nested blocks have no recorded opener width, so read theirs from the source. */
@@ -70,18 +84,18 @@ function containerMessage(width: number, word: string | null): string {
   return `This ${width}-colon ${word} has no closer; it runs to the end of its container. ${close}`
 }
 
-function fenceEnding(src: string, block: BlockNode): string {
+function fenceEnding(src: string, block: BlockNode, lines: LineCounter): string {
   if (onlySpaces(src, block.end, src.length)) return 'it runs to the end of the document'
-  return `it ends at the end of its container on line ${lineOf(src, block.end)}`
+  return `it ends at the end of its container on line ${lines.lineOf(block.end)}`
 }
 
-function unclosedMessage(src: string, note: ParseNote): [DiagnosticCode, string] {
+function unclosedMessage(src: string, note: ParseNote, lines: LineCounter): [DiagnosticCode, string] {
   const block = note.block
   const run = openerRun(src, block)
   // C2-B-256: the plus stands on the line below the body.
-  const plusEnding = (block.exitFlags & FLAG_PLUS_ENDED) === 0 ? '' : `a continuation marker on line ${lineOf(src, block.end) + 1} ends it`
+  const plusEnding = (block.exitFlags & FLAG_PLUS_ENDED) === 0 ? '' : `a continuation marker on line ${lines.lineOf(block.end) + 1} ends it`
   if (block.kind === CODE) {
-    const message = `The ${run} fence opened here has no closing fence; ${plusEnding || fenceEnding(src, block)}. `
+    const message = `The ${run} fence opened here has no closing fence; ${plusEnding || fenceEnding(src, block, lines)}. `
     return ['unclosed-code-fence', `${message}Add a closing ${run} where the code should stop.`]
   }
   if (block.kind === COMMENT_BLOCK) {
@@ -248,9 +262,11 @@ export function addParseFindings(src: string, source: string, notes: readonly Pa
   if (offsets !== null) for (let at = 0; at < source.length; at++) offsets[at + 1] = offsets[at]! + unitBytes(source, at)
   // A block is noted once its children are built, so an inner block may come first.
   const ordered = [...notes].sort((a, b) => a.block.start - b.block.start)
+  // Only leaf blocks ask for a line, and those never nest, so their ends are in order too.
+  const lines = new LineCounter(src)
   for (const note of ordered) {
     if (note.what === UNCLOSED) {
-      const [code, message] = unclosedMessage(src, note)
+      const [code, message] = unclosedMessage(src, note, lines)
       addFinding(findings, note.node, { code, severity: 'error', channel: 'parse', message })
     } else if (note.what === ATTRIBUTE_FALLBACK) {
       const message = attributeMessage(src, note)

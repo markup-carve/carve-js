@@ -94,6 +94,12 @@ describe('attachment region end', () => {
     expect(lint(source).filter((entry) => entry.code.startsWith('unclosed-')).map((entry) => entry.message)).toEqual([message])
   })
 
+  it('names the line of each ended body in a document with several', () => {
+    const source = '- a\n\n ```\n+\nx\n\n> ```\n\n- b\n\n %%%\n+\ny\n'
+    const lines = lint(source).filter((entry) => entry.code.startsWith('unclosed-')).map((entry) => /line (\d+)/.exec(entry.message)?.[1])
+    expect(lines).toEqual(['4', '7', '12'])
+  })
+
   it('writes the plus-free form with the sibling outside the host', () => {
     expect(fixSource('- a\n+\n# h\nz\n', { rules: { 'plus-attach': 'on' } }).output).toBe('- a\n\n  # h\nz\n')
   })
