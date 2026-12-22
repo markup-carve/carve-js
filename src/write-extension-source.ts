@@ -95,7 +95,8 @@ function isCanonical(source: ExtensionSource, scope: SourceScope): boolean {
 /** C2-X-023: whether the inline source form of `node` holds the spelling that the writer gives its content. */
 export function isCanonicalInline(node: InlineExtensionNode, scope: SourceScope): boolean {
   const { source } = node
-  return source?.form === 'inline' && isCanonicalText(`:${source.name}[${source.body}]\n`, scope)
+  return source?.form === 'inline' && source.title === undefined && source.groupLabel === undefined &&
+    isCanonicalText(`:${source.name}[${source.body}]\n`, scope)
 }
 
 /** C2-X-049: only a writer with the matcher of the extension `node` can test its source by the transform. */
@@ -139,15 +140,16 @@ function coreBlock(node: BlockExtensionNode, scope: SourceScope): Node | undefin
     const [first, ...rest] = readInScope(spelling, read).children
     return rest.length === 0 ? first : undefined
   })
-  if (core === undefined || (source.form === 'fence' && !holdsFence(core, source))) return undefined
+  if (core === undefined || !holdsOpener(core, source)) return undefined
   const attrs = core.type === 'div' ? { ...node.attrs, classes: [source.name, ...node.attrs?.classes ?? []] } : node.attrs
   const caption = captionedFence(node)?.caption
   return { ...core, ...(attrs === undefined ? {} : { attrs }), ...langOf(node), ...(caption === undefined ? {} : { caption }) } as Node
 }
 
-/** Whether the read fence `core` has the fields of `source`: a title with a line feed, for one, ends the opener. */
-function holdsFence(core: Node, source: ExtensionSource): boolean {
-  if (core.type !== 'code_block') return false
+/** Whether the read `core` has the fields of `source`: a title or label with a line feed, for one, ends the opener. */
+function holdsOpener(core: Node, source: ExtensionSource): boolean {
+  if (core.type === 'div') return (core.title === undefined) === (source.title === undefined) && core.groupLabel === source.groupLabel
+  if (core.type !== 'code_block') return source.form !== 'fence' && source.title === undefined && source.groupLabel === undefined
   const title = core.title?.map((node) => node.type === 'text' ? node.value : '').join('')
   return core.syntax === source.name && core.value === source.body && title === source.title && core.groupLabel === source.groupLabel
 }

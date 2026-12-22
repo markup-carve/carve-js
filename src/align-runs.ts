@@ -1,7 +1,7 @@
 // The shortest edit script between two runs of codes (Myers, "An O(ND) Difference Algorithm"), bounded in its work.
 
 /** Edits searched at most; the search keeps one row for each. */
-const MAX_EDITS = 600
+const MAX_EDITS = 2000
 /** Codes times edits searched at most, so that a long run with many edits stays linear. */
 const MAX_WORK = 8_000_000
 

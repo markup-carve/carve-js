@@ -64,12 +64,22 @@ it('writes the source of an extension beside an unrelated matcher (carve#8460)',
   }
 })
 
-it('refuses the source of a fence whose title ends its opener (C2-X-023)', () => {
-  const tree: DocumentNode = { type: 'document', astVersion: '3.0', extensions: [{ name: 'ex.empty', version: '1', required: false, slots: [] }],
-    children: [{ type: 'block_extension', name: 'ex.empty', version: '1', children: [],
-      fallback: [{ type: 'paragraph', children: [{ type: 'text', value: 'q' }] }],
-      source: { form: 'fence', name: 'empty', body: 'ok\n', title: 'x\ny' } }] }
-  for (const options of [undefined, { extensions: tabsExtensions }]) {
+it('refuses a source with a field that its form does not read back (C2-X-023)', () => {
+  const fallback = [{ type: 'paragraph' as const, children: [{ type: 'text' as const, value: 'q' }] }]
+  const block = (source: BlockExtensionNode['source']): BlockExtensionNode =>
+    ({ type: 'block_extension', name: 'ex.empty', version: '1', children: [], fallback, ...(source === undefined ? {} : { source }) })
+  const inline: InlineExtensionNode = { type: 'inline_extension', name: 'ex.empty', version: '1', children: [],
+    fallback: [{ type: 'text', value: 'q' }], source: { form: 'inline', name: 'empty', body: 'ok', title: 'T' } }
+  const hosts: DocumentNode['children'] = [
+    block({ form: 'fence', name: 'empty', body: 'ok\n', title: 'x\ny' }),
+    block({ form: 'fence', name: 'empty', body: 'ok\n', groupLabel: 'x\ny' }),
+    block({ form: 'div', name: 'empty', body: 'ok\n', groupLabel: 'x\ny' }),
+    block({ form: 'div', name: 'empty', body: 'ok\n', title: 'x\ny' }),
+    { type: 'paragraph', children: [inline] },
+  ]
+  for (const host of hosts) for (const options of [undefined, { extensions: tabsExtensions }]) {
+    const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [host],
+      extensions: [{ name: 'ex.empty', version: '1', required: false, slots: [] }] }
     const { source, diagnostics } = writeWithDiagnostics(tree, options)
     expect([source, diagnostics.map(({ code }) => code)]).toEqual(['q\n', ['structure-unspellable']])
   }

@@ -119,3 +119,23 @@ it('reports no field of a fallback that is not written', () => {
   const tree = parse(':wiki[- x\ny]', { extensions: [wikiExtension], positions: false })
   expect(writeWithDiagnostics(tree).diagnostics.map(({ path }) => path).filter((path) => path?.includes('fallback'))).toEqual([])
 })
+
+it('reports nothing outside a claimed extension whose source holds a comment', () => {
+  const tree = parse(':wiki[hi {% hi %}] fine', { extensions: [wikiExtension], positions: false })
+  const host = tree.children[0]
+  if (host?.type !== 'paragraph') throw new Error('no paragraph')
+  host.children.push(caps())
+  expect(writeWithDiagnostics(tree).diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/2'])
+})
+
+it('reports each of several texts behind a long blank', () => {
+  check(paragraph(text('A'), comment('hi\n'), text(' '.repeat(600)), text(' '), text(' b')), `A %% hi\n${' '.repeat(602)}b\n`,
+    ['f children/1/value', 'f children/2/value', 'f children/3/value', 'f children/4/value'])
+})
+
+it('reports the texts of a caption', () => {
+  const caption = { type: 'caption' as const, children: [paragraph(text('a'), comment('note'), text('x'), text(' y'), text('\nd'))] }
+  const written = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [{ type: 'code_block', value: 'c\n', caption }] } as DocumentNode)
+  expect(written.diagnostics.map(({ path }) => path?.replace('/children/0/caption/children/0/', '')))
+    .toEqual(['children/1/value', 'children/2/value', 'children/3/value', 'children/4/value'])
+})

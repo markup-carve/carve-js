@@ -51,9 +51,12 @@ class CharacterRun {
   /** The fields in a lost heading, paragraph or line, which stands for what the end of its line took (C2-W-124). */
   readonly covered = new Set<Field>()
   private inLostHolder = false
+  /** The names of the extensions written in their source form. */
+  readonly opaque: Set<string>
 
-  constructor(nodes: readonly Node[], lost: ReadonlySet<Node>) {
+  constructor(nodes: readonly Node[], lost: ReadonlySet<Node>, opaque = new Set<string>()) {
     this.lost = lost
+    this.opaque = opaque
     this.addAll(nodes)
   }
 
@@ -97,8 +100,10 @@ class CharacterRun {
   /** The nodes whose characters are no field of this report. Returns false for every other node. */
   private addAtom(node: Node): boolean {
     const spelled = atomText(node)
-    if (node.type === 'code_block' || node.type === 'raw_block') this.addCode(VERBATIM, OTHER, null)
-    else if (spelled !== null) this.add(spelled, OTHER, null)
+    if (node.type === 'code_block' || node.type === 'raw_block') {
+      this.addCode(VERBATIM, OTHER, null)
+      this.addSlots(node)
+    } else if (spelled !== null) this.add(spelled, OTHER, null)
     return spelled !== null
   }
 
@@ -112,7 +117,9 @@ class CharacterRun {
   }
 
   private addExtension(node: Extract<Node, { type: 'inline_extension' | 'block_extension' }>): void {
-    if (node.source !== undefined && !this.lost.has(node)) this.add(node.source.body, OTHER, null)
+    // A source form reads back as a core node of its name, whose content is no field of the supplied tree.
+    if (node.source !== undefined && !this.lost.has(node)) this.opaque.add(node.source.name)
+    if (this.opaque.has(node.source?.name ?? node.name) && !this.lost.has(node)) this.addWrapped(node, () => undefined)
     else this.addWrapped(node, () => this.addAll(node.fallback ?? node.children))
   }
 
@@ -240,7 +247,7 @@ export function reportMovedText(w: MovedWriter, group: readonly Node[], first: b
     node !== null && w.losses.entries[from + at]?.code === 'structure-unspellable')
   const written = new CharacterRun(group, new Set(structural))
   const parsed = parseWritten(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
-  const read = new CharacterRun(parsed.children, new Set())
+  const read = new CharacterRun(parsed.children, new Set(), written.opaque)
   const targets = alignRuns(written.codes, read.codes)
   if (targets === null) return 0
   const readback = new FieldReadback(written, read, targets)
