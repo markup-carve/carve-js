@@ -148,6 +148,7 @@ const MAX_CODE_POINT = 0x10ffff
 const REPLACEMENT = '\ufffd'
 
 // Most inline leaves need no conversion. C2-H-176 also permits tab, LF, FF and CR in HTML.
+// One character is cheaper to look at than to search.
 const CHECK_TEXT = /[^\t\n\f\r\x20-\x7e]|[&<>]/
 const CHECK_ATTRIBUTE = /[^\t\n\f\r\x20-\x7e]|[&<>"']/
 
@@ -177,7 +178,7 @@ function invalidHtmlWidth(text: string, at: number): number {
  */
 export function escapeCarrierText(text: string): string {
   if (typeof text !== 'string') throw new TypeError('expected a string to escape')
-  if (!CHECK_TEXT.test(text)) return text
+  if (text.length > 1 && !CHECK_TEXT.test(text)) return text
   let out = ''
   let from = 0
   for (let at = 0; at < text.length; at++) {
@@ -212,7 +213,7 @@ export function escapeTextNode(r: Render, text: string): string {
  */
 export function escapeText(text: string): string {
   if (typeof text !== 'string') throw new TypeError('expected a string to escape')
-  if (!CHECK_TEXT.test(text)) return text
+  if (text.length > 1 && !CHECK_TEXT.test(text)) return text
   let out = ''
   let from = 0
   for (let at = 0; at < text.length; at++) {
