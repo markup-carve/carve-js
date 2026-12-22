@@ -1,14 +1,14 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
 import { pushAll } from './arrays.ts'
-import { BRACE_OPEN, BRACKETED, CLOSE_BRACE, OPEN_BRACE, SLASH, STAR, canOpenBare } from './write-tables.ts'
+import { BRACE_OPEN, BRACKETED, CLOSE_BRACE, OPEN_BRACE, QUALIFIED_SEPARATOR, SLASH, STAR, canOpenBare } from './write-tables.ts'
 import {
   childNodes,
   type InlineParent,
   type Node
 } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
-import { omittedPair, pairChildren, writesFallback } from './write-pairs.ts'
+import { omittedPair, pairChildren } from './write-pairs.ts'
 import { isBoundarySpace, isJoining, isWordCharacter } from './unicode.ts'
 import type { InlineWriter } from './write-inline.ts'
 import { AT_PAIRED_END, IN_EMPHASIS, IN_STRONG, writeInlines } from './write-inline.ts'
@@ -216,9 +216,9 @@ export function needsPairProtection(node: InlineParent, flags: number, mark: num
     nestedEdgeMark(node, mark) || parentMarkAtEdge(node, flags, mark) || edgeMark(node, mark)
 }
 
-/** C2-I-007: the content of a node written in brackets pairs only within them. */
+/** C2-I-007: the content of a node written in brackets pairs only within them. C2-W-116: a qualified extension can write its fallback. */
 function ownScope(node: Node): boolean {
-  return BRACKETED.has(node.type) && !(node.type === 'inline_extension' && writesFallback(node))
+  return BRACKETED.has(node.type) && !(node.type === 'inline_extension' && node.name.includes(QUALIFIED_SEPARATOR))
 }
 
 /** A delimiter in a nested transparent span can pair with this span's bare closer. */

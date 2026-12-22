@@ -1,6 +1,6 @@
 // C2-W-016, C2-W-117: a first line of one CR loses only its own value, and each later CR at a line end its own.
 import { describe, expect, it } from 'vitest'
-import { formatWithDiagnostics } from '../src/index.ts'
+import { formatWithDiagnostics, parse, writeWithDiagnostics } from '../src/index.ts'
 
 const FIRST = 'field-unspellable /children/0/children/0/value'
 const THIRD = 'field-unspellable /children/0/children/2/value'
@@ -22,6 +22,7 @@ const CASES: [string, string, string[]][] = [
   ['> \r\r\n>\n> z\r', '> \r\n>\n> z\r\n', [QUOTED, 'field-unspellable /children/0/children/1/children/0/value']],
   ['> \r\r\n>\n> !hello', '> \r\n>\n> !hello\n', [QUOTED]],
   ['- \r\r\n-\n- z\r', '- \r\n  -\n- z\r\n', [MARKER, ITEM]],
+  ['- [ ] \r\r\n  z', '- [ ] \r\n  z\n', ['field-unspellable /children/0/children/0/task', 'field-unspellable /children/0/children/0/children/0/children/0/value']],
   ['- \r\r\n- z\r', '- \r\n- z\r\n', [MARKER, ITEM]],
 ]
 
@@ -31,5 +32,10 @@ describe('a line that holds one CR', () => {
     expect(result.source).toBe(expected)
     expect(result.diagnostics.filter((entry) => entry.channel === 'render-loss')
       .map((entry) => `${entry.code} ${entry.path}`)).toEqual(losses)
+  })
+
+  it('reports nothing inside an expanded include', () => {
+    const tree = parse('- \r\r\n- {{ a.crv }}', { includes: { resolver: () => ({ id: 'a.crv', text: 'z\r' }) } })
+    expect(writeWithDiagnostics(tree).diagnostics.map((entry) => entry.path)).toEqual(['/children/0/children/0/children/0/children/0'])
   })
 })
