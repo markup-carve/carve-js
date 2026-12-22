@@ -99,3 +99,5 @@ export const FLAG_TIGHT = 1
 export const FLAG_IMAGE = 2
 export const FLAG_UNCLOSED = 4
 export const FLAG_BLOCK_MATH = 8
+// A plus ended the unclosed body (C2-B-256).
+export const FLAG_PLUS_ENDED = 16

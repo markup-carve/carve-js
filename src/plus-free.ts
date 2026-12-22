@@ -85,8 +85,11 @@ function unescapedSlice(src: string, record: PlusRecord): PlusFreeSlice {
   const all = lines(src, start, record.regionEnd)
   if (!record.marker) {
     const [plusLine = '', ...rest] = all
-    const blank = prefix.replace(/[ \t]+$/, '') + plusLine.slice(terminatorStart(plusLine))
-    return { start, end: record.regionEnd, text: blank + rest.map((line) => prefixed(line, prefix)).join('') }
+    const terminator = plusLine.slice(terminatorStart(plusLine))
+    // C2-B-256: the closer of a body the plus ends stands on its own line above the blank one.
+    const closer = record.closer === '' ? '' : prefix + record.closer + terminator
+    const blank = prefix.replace(/[ \t]+$/, '') + terminator
+    return { start, end: record.regionEnd, text: closer + blank + rest.map((line) => prefixed(line, prefix)).join('') }
   }
   const [, target = '', ...rest] = all
   const merged = src.slice(start, record.plus) + target

@@ -146,8 +146,8 @@ export function push(state: BlockState, kind: number, flags: number, pos: number
   writeEvent(state, enterTag(state, kind, flags), pos, aux)
 }
 
-/** Closes the open leaf or table. The facts of a leaf are set here (C2-B-191). */
-export function closeLeaf(state: BlockState): void {
+/** Closes the open leaf or table. The facts of a leaf are set here (C2-B-191); `facts` adds one its closing line decides. */
+export function closeLeaf(state: BlockState, facts = 0): void {
   const leaf = state.leaf
   const kind = leaf.kind
   if (kind === NO_LEAF) return
@@ -162,7 +162,7 @@ export function closeLeaf(state: BlockState): void {
     state.above.captionDepth = state.containers.depth
     return
   }
-  writeEvent(state, eventTag(EXIT, kind, leafFacts(state, kind)), state.contentEnd, 0)
+  writeEvent(state, eventTag(EXIT, kind, facts | leafFacts(state, kind)), state.contentEnd, 0)
 }
 
 function leafFacts(state: BlockState, kind: number): number {
