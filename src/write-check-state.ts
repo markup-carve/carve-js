@@ -121,7 +121,7 @@ export interface Check {
   quotedValue: boolean | null
   /** Per inline list, whether its own text before node `end` holds an unescaped `{` (C2-W-010: each list is read once). */
   openBraces: Map<readonly Node[], { end: number, found: boolean }>
-  /** Per inline list and mark, the last text that holds the mark behind its first character (C2-W-010: read once). */
+  /** Per inline list and mark, the last text that holds the mark for `markBehind` (C2-W-010: read once). */
   lastMarks: Map<readonly Node[], Map<string, number>>
   /** C2-W-040: the content under comparison is a container title, whose markup quotes take a backslash. */
   inTitle: boolean

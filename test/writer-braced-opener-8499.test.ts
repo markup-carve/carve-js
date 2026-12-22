@@ -32,6 +32,7 @@ describe('a pair whose content ends with its own braced opener (carve#8499)', ()
     // The first slash behind the pair would open an emphasis with the last one.
     ['<p># a <em>{/{/</em>/}x/}</p>', '\\# a {/\\{/\\{//}\\/}x/}'],
     ['<p># a <em>{/{/</em>/}<code>k</code>y/}</p>', '\\# a {/\\{/\\{//}\\/}`k`y/}'],
+    ['<p># a <em>{/{/</em>/}<code>k</code>/}</p>', '\\# a {/\\{/\\{//}\\/}`k`/}'],
   ])('imports %j as %j', (html, expected) => {
     const { source } = importDocument(html, { from: 'html' })
     expect(source).toBe(`${expected}\n`)
