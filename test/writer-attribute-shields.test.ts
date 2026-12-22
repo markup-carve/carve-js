@@ -30,6 +30,9 @@ describe('brackets of a quoted attribute that a later escape breaks up (carve#84
     '^[*[^^{a=[}{b=]}/*[\\^](u)*^[[][\\^][]',
     '^[*[\\][^][]\\[*^[]]{}',
     '^[*[^][x][\\^](u)* [\\^][]',
+    '^[*\\]^\\[[^][][^][]*',
+    '^\\[{x="]"}[\\^]{}[x]][\\^]()',
+    '[{x="^["}[\\^][k]',
   ])('keeps the parsed tree of %s', source => {
     expectRoundTrip(parse(source, { positions: false }))
   })
@@ -158,5 +161,16 @@ describe('the bracket scans of a long text', () => {
   it('reads a note with a masked bracket at its end in linear time', () => {
     const link: Inline = { type: 'link', href: 'u', children: [text('^')] }
     expectLinear((node) => { scanTextNoteClosers(undefined, [node, link], [], true) }, size => `^[${'x'.repeat(size)}[^[] `)
+  })
+})
+
+describe('lint escapes of a group that lost its wrappers (carve#8381)', () => {
+  it('do not depend on a flattened title in an earlier block', () => {
+    const caps = (value: string): Inline => ({ type: 'small_caps', children: [text(value)] })
+    const lossy = paragraph(caps('*'), caps('x'))
+    const titled = paragraph(caps('*'), caps('x'))
+    titled.children.unshift({ type: 'code_block', title: [{ type: 'code', value: '/' }, text(' z')], value: 'x\n' })
+    const alone = writeWithDiagnostics(lossy).source
+    expect(writeWithDiagnostics(titled).source.endsWith(`\n\n${alone}`)).toBe(true)
   })
 })

@@ -515,7 +515,7 @@ export function resetLines(w: PlanWriter & RepairChoices & Pick<Writer, 'prewrit
   w.starts.clear()
 }
 
-interface Mode extends Pick<Writer, 'attributeShields' | 'bareCarets'> {
+interface Mode extends Pick<Writer, 'attributeShields' | 'noteShields' | 'bareCarets'> {
   /** Whether the repair rounds write the group, as they do for a document that lost a node (C2-W-088). */
   rounds: boolean
 }
@@ -546,9 +546,11 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
   const write = (mode: Mode): void => {
     restoreEarlyState(w, saved)
     w.attributeShields = mode.attributeShields
+    w.noteShields = mode.noteShields
     w.bareCarets = mode.bareCarets
     writeGroup(w, mode.rounds ? { ...run, path: 'repair' } : run, document, from, first)
     w.attributeShields = FIRST.attributeShields
+    w.noteShields = FIRST.noteShields
     w.bareCarets = FIRST.bareCarets
   }
   let best = FIRST
@@ -571,19 +573,21 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
   return end
 }
 
-const FIRST: Mode = { attributeShields: false, bareCarets: true, rounds: false }
+const FIRST: Mode = { attributeShields: false, noteShields: true, bareCarets: true, rounds: false }
 
 /** The forms that can differ from the first one for the source written last. */
 function otherModes(w: Pick<Writer, 'lines' | 'lostContent'>, run: WriterRun, group: readonly Node[]): Mode[] {
   const source = w.lines.join('\n')
   if (!source.includes(BRACKET_OPEN) && !source.includes(BRACKET_CLOSE)) return []
   const modes: Mode[] = []
-  if (groupNodes(group).some(node => node.type === 'text' && node.value.includes(NOTE_PREFIX))) {
+  const carets = groupNodes(group).some(node => node.type === 'text' && node.value.includes(NOTE_PREFIX))
+  if (carets) {
     if (run.path === 'plan' && run.check) modes.push({ ...FIRST, rounds: true })
     modes.push({ ...FIRST, bareCarets: false })
   }
   if (w.lostContent.size > 0 || (source.includes(OPEN_BRACE) && source.includes(ATTR_EQUALS))) {
     modes.push({ ...FIRST, attributeShields: true })
+    if (carets) modes.push({ ...FIRST, attributeShields: true, bareCarets: false }, { ...FIRST, noteShields: false })
   }
   return modes
 }

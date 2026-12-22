@@ -11,7 +11,8 @@ import {
 } from './write-tables.ts'
 import { pairChildren, writesFallback } from './write-pairs.ts'
 import {
-  bracketChildren, BracketRun, type Closer, crossNoteBoundary, enterNoteChild, noteFragments, reserveCaret, scanTextNote, type TextNoteScan,
+  bracketChildren, BracketRun, type Closer, crossNoteBoundary, enterNoteChild, nestNote, noteFragments, reserveCaret, scanTextNote,
+  type TextNoteScan,
 } from './write-bracket-run.ts'
 import { pushAll, pushReversed } from './arrays.ts'
 import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, type TextNode, writtenInlines } from './ast.ts'
@@ -49,7 +50,7 @@ import {
   textsBelow,
 } from './write-check.ts'
 import { CLOSING_MARKS } from './write-closing-marks.ts'
-type TextNoteWriter = ReadbackWriter & Pick<Writer, 'caseEightLinks' | 'escapes' | 'attributeShields' | 'bareCarets'>
+type TextNoteWriter = ReadbackWriter & Pick<Writer, 'caseEightLinks' | 'escapes' | 'noteShields' | 'bareCarets'>
 /**
  * The offsets at which a line that reads as a block opener can be made text, best first (C2-W-092).
  * C2-W-099: of a hyphen run the second hyphen. An ordered marker is escaped at its delimiter,
@@ -679,7 +680,7 @@ export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: rea
   const pair = (child: Node): boolean => child.type === 'link' && (allPairs ? holdsCaretPair(child) : caretText(child))
   if (!children.some(allPairs ? holdsCaretPair : containsCaretLabel)) return
   const scan: TextNoteScan = { crossed: false, nested: false, label: null, blanks: 0, depth: 0,
-    closers: [], caret: false, reconsider: false, masked: false }
+    closers: [], inherited: false, caret: false, reconsider: false, masked: false }
   scanNoteSequence(w, children, scan, found, pair)
 }
 
@@ -704,12 +705,7 @@ function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: Tex
   const recorded = recordCaret(w, child, scan, found, pair)
   if (!recorded && (child.type === 'strong' || child.type === 'emphasis' || child.type === 'span')) {
     // C2-I-087, C2-I-089: a nested label cannot repair an outer opener.
-    crossNoteBoundary(scan)
-    const nested = scan.nested
-    scan.nested = true
-    scanNoteSequence(w, childNodes(child), scan, found, pair)
-    scan.nested = nested
-    crossNoteBoundary(scan)
+    nestNote(scan, () => { scanNoteSequence(w, childNodes(child), scan, found, pair) })
     return
   } else if (child.type === 'code' || isBreak(child)) {
     crossNoteBoundary(scan)

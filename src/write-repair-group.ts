@@ -685,11 +685,15 @@ function counterEligible(w: Pick<Writer, 'linkKeys' | 'extensions' | 'lines'>, g
 
 /** The last block of `nodes[from..to)` that is no comment, or `list` where all of them are comments. */
 
+function holdsPlainTitle({ plainTitles }: Pick<Writer, 'plainTitles'>, group: readonly Node[]): boolean {
+  return plainTitles !== undefined && groupNodes(group).some(node => node.type === 'code_block' && plainTitles.has(node))
+}
+
 /** C2-W-146 keeps a round of lint escapes only when the group still reads back. */
 export function finishWriterLint(w: Writer, group: readonly Node[], first: boolean, end: number, start?: number): void {
   const checks = lintCandidates(w.lines.join('\n'), group, w.escapes)
   // A non-text child can supply all the marks in a flattened title.
-  if (start !== undefined && w.plainTitles !== undefined) checks.pairs = checks.text = true
+  if (start !== undefined && holdsPlainTitle(w, group)) checks.pairs = checks.text = true
   if (!(checks.pairs || checks.caret || checks.text)) return
   const fits = () => start === undefined || withinRepairBudget(w, start)
   const refuse = () => { if (group[0] !== undefined) refuseRepair(w, group[0]) }

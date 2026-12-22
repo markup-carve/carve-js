@@ -96,7 +96,7 @@ export class BracketRun {
 }
 
 /** Preserve text offsets when an intact attribute crosses a text boundary. */
-export function* noteFragments(nodes: readonly Node[], scan: TextNoteScan, w?: Pick<Writer, 'escapes' | 'attributeShields'>):
+export function* noteFragments(nodes: readonly Node[], scan: TextNoteScan, w?: Pick<Writer, 'escapes' | 'noteShields'>):
 Generator<[Node, string], void, void> {
   for (let at = 0; at < nodes.length;) {
     const node = nodes[at++]
@@ -109,7 +109,7 @@ Generator<[Node, string], void, void> {
     while (nodes[at]?.type === 'text') at++
     const run = nodes.slice(start, at)
     const values = bracketFragments(run, value =>
-      maskReferenceLabels(w?.attributeShields === false ? value : maskQuotedBrackets(value), scan.depth > 0), w?.escapes)
+      maskReferenceLabels(w?.noteShields === false ? value : maskQuotedBrackets(value), scan.depth > 0), w?.escapes)
     for (const child of run) if (child.type === 'text') yield [child, values.get(child) ?? child.value]
   }
 }
@@ -250,6 +250,8 @@ export interface TextNoteScan {
   blanks: number
   depth: number
   closers: [TextNode, number][]
+  /** Whether the pending opener and its closers stand outside the wrapper being read. */
+  inherited: boolean
   caret: boolean
   reconsider: boolean
 }
@@ -280,6 +282,8 @@ export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string):
   for (; at < value.length; at++) {
     trackLabel(scan, value.charAt(at))
     if (startsTrial(scan, value, at)) {
+      if (scan.inherited) scan.closers = []
+      scan.inherited = false
       scan.depth = 1
       at++
     } else if (scan.depth > 0 && value[at] === BRACKET_OPEN) scan.depth++
@@ -308,6 +312,17 @@ export function enterNoteChild(scan: TextNoteScan, child: Node): void {
   // A span opening in a reference key contributes its closer to that key.
   if (child.type === 'span' && scan.label === 'key' && scan.depth > 1) scan.depth--
   scan.label = null
+}
+
+/** Reads the content of a wrapper: a label in it belongs to an opener of its own before one outside it (C2-I-089). */
+export function nestNote(scan: TextNoteScan, read: () => void): void {
+  crossNoteBoundary(scan)
+  const { nested, inherited } = scan
+  scan.nested = scan.inherited = true
+  read()
+  scan.nested = nested
+  scan.inherited = inherited
+  crossNoteBoundary(scan)
 }
 
 export function crossNoteBoundary(scan: TextNoteScan): void {

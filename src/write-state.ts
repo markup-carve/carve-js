@@ -159,6 +159,8 @@ export interface RepairChoices {
   caseEightLinks: Set<Node>
   /** C2-I-033: whether the bracket repairs skip a quoted attribute value, as only the second write of a group does. */
   attributeShields: boolean
+  /** The same for the scan that finds the note a label may keep its caret bare in. */
+  noteShields: boolean
   /** C2-I-089: whether a pending text note may leave a caret or its own bracket bare; false where that lost a node. */
   bareCarets: boolean
   /** C2-W-123: the colon containers written without their closer, which a comment line ends with their last fence. */
@@ -306,7 +308,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     reportedBraceKinds: new Set(),
     reportedStarEscapes: new Map(),
     forms: new Map(), glued: new Set(),
-    bracedAnyway: new Set(), caseEightLinks: new Set(), attributeShields: false, bareCarets: true,
+    bracedAnyway: new Set(), caseEightLinks: new Set(), attributeShields: false, noteShields: true, bareCarets: true,
     openColons: new Set(), starts: new Map(),
     attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),
     referenceHrefSample: new Map(), wrapPoints: null,
