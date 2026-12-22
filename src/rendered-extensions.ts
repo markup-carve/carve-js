@@ -16,6 +16,8 @@ export interface ExtensionView {
   step: string
   /** Where the walk met the extension. */
   start: number
+  /** Whether an earlier slot of the extension holds the same list. */
+  repeats: boolean
 }
 
 /** The place of a node in an output: its place in the walk, behind that of each returned node around it. */

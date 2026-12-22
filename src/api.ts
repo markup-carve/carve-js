@@ -262,8 +262,8 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
   const decided = new Map<Node, boolean>()
   derived.decided = decided
   const { reported } = derived
-  const charge = (found: Findings) => (node: Node, text: string): boolean => {
-    const known = decided.get(node)
+  const charge = (found: Findings) => (node: Node, text: string, again: boolean): boolean => {
+    const known = again ? decided.get(node) : undefined
     if (known !== undefined) return known
     // The merge keeps the first report of the budget that the output holds.
     derived.reported = reported

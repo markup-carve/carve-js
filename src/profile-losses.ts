@@ -98,8 +98,8 @@ export class ProfileLosses {
   }
 
   /** Enters the list at `step` of `extension`, met at `start`. The returned function leaves it. */
-  enterSlot(extension: Extension, step: string, start: number): () => void {
-    return this.enter(this.note, { above: this.view, extension, step, start })
+  enterSlot(extension: Extension, step: string, start: number, repeats: boolean): () => void {
+    return this.enter(this.note, { above: this.view, extension, step, start, repeats })
   }
 
   /** C2-X-082: the host writes the caption of a claimed code block in both views. */
@@ -132,13 +132,12 @@ export class ProfileLosses {
   merge(rendered: Findings, from: number, written: Written): Findings {
     if (this.losses.length === 0) return rendered
     const order = new RenderOrder(written, this.section)
-    // Two slots of an extension can share a list, whose nodes the filter then met twice.
-    const named = new Map<Node | null, Set<string>>()
+    const placed = new Set<Node | null>()
     const losses = this.losses.flatMap(({ entry, node, place, left }) => {
-      const codes = named.get(node) ?? new Set()
-      const at = codes.has(entry.code) ? null : order.locate(place, left)
+      // The first visit of a shared list may have placed this loss.
+      const at = isRepeated(place.view) && placed.has(node) ? null : order.locate(place, left)
       if (at === null) return []
-      if (node !== null) named.set(node, codes.add(entry.code))
+      placed.add(node)
       return [{ entry, node, at }]
     })
     if (losses.length === 0) return rendered
@@ -213,6 +212,11 @@ function withOneBudgetReport(findings: Findings, from: number): Findings {
   if (first < 0) return findings
   const kept = findings.entries.map((entry, at) => at <= first || !isReport(entry))
   return { ...findings, entries: findings.entries.filter((_, at) => kept[at]), nodes: findings.nodes.filter((_, at) => kept[at]) }
+}
+
+function isRepeated(view: ExtensionView | null): boolean {
+  for (let around = view; around !== null; around = around.above) if (around.repeats) return true
+  return false
 }
 
 interface Located {

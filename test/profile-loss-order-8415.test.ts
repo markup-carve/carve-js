@@ -448,3 +448,17 @@ it('reports the budget of derived text beside the loss of the same reference', (
   const found = withSnippetLimits({ derivedTextBytes: 3 }, () => losses('{#h}\n= ABC\n\n</#h> </#h>\n', { profile: 'comment' }))
   expect(found.map((loss) => loss.split(' ')[0])).toEqual([DEGRADED, DEGRADED, 'derived-text-budget', DEGRADED])
 })
+
+it('charges and reports each occurrence of one node in a supplied tree', () => {
+  const [heading, paragraph] = parse('{#h}\n= ABC\n\n</#h>\n').children
+  if (paragraph?.type !== 'paragraph' || heading === undefined) throw new Error('expected a paragraph')
+  const xref = paragraph.children[0]!
+  const supplied = (...children: Inline[]): DocumentNode =>
+    ({ type: 'document', astVersion: '3.0', children: [heading, { type: 'paragraph', children }] })
+  const space: Inline = { type: 'text', value: ' ' }
+  const output = (document: DocumentNode): [string, string[]] => withSnippetLimits({ derivedTextBytes: 3 }, () => {
+    const { html, diagnostics } = renderWithDiagnostics(document, { profile: 'comment' })
+    return [html, diagnostics.map(({ code }) => code)]
+  })
+  expect(output(supplied(xref, space, xref))).toEqual(output(supplied(xref, space, structuredClone(xref))))
+})

@@ -93,9 +93,11 @@ const NO_TEXTS: XrefTexts = new Map()
 let xrefTexts = NO_TEXTS
 let smartTypography = true
 let chargeXref: XrefCharge | undefined
+/** Whether the filter reads a list again that another slot of the same extension shares: its references are charged. */
+let chargedBefore = false
 
 /** C2-H-201: draws the label of a degraded resolved cross-reference on the render's budget; false writes its key. */
-export type XrefCharge = (node: XrefNode, text: string) => boolean | string
+export type XrefCharge = (node: XrefNode, text: string, again: boolean) => boolean | string
 
 function profilePlainText(nodes: readonly Inline[]): string {
   return smartTypography ? plainText(nodes) : sourcePlainText(nodes)
@@ -114,7 +116,7 @@ const LEAF_TEXT: NodeHandlers<string> = {
 function resolvedXrefText(node: XrefNode): string {
   if (node.href === undefined || unresolvedFallback(node)) return `</#${node.key}>`
   const text = xrefTexts.get(node) ?? ''
-  const display = chargeXref?.(node, text) ?? true
+  const display = chargeXref?.(node, text, chargedBefore) ?? true
   return typeof display === 'string' ? display : display ? text : node.key
 }
 
@@ -488,6 +490,7 @@ function isBlockSlot(node: Node, step: string, nodes: readonly Node[]): boolean 
 
 function filterNode(filter: Filter, node: Node, depth: number): void {
   const slots: (() => void)[] = []
+  const met = new Set<readonly Node[]>()
   const start = filter.losses.reached
   const captionFirst = node.type === 'table' ? filter.output === 'html'
     : filter.output === 'text' && (node.type === 'figure_group' || filter.panels.has(node))
@@ -500,7 +503,13 @@ function filterNode(filter: Filter, node: Node, depth: number): void {
         filter.pending.push(() => { chargeXref = outer })
         chargeXref = undefined
       }
-      if (isQualifiedExtension(node)) filter.pending.push(filter.losses.enterSlot(node, step, start))
+      if (isQualifiedExtension(node)) {
+        const repeats = met.has(nodes)
+        met.add(nodes)
+        const outer = chargedBefore
+        filter.pending.push(() => { chargedBefore = outer }, filter.losses.enterSlot(node, step, start, repeats))
+        chargedBefore ||= repeats
+      }
       else if (step === 'caption') filter.pending.push(filter.losses.enterCaption(node))
       else if (step === 'title') filter.pending.push(filter.losses.enterTitle())
       filterSlot(filter, node, depth, nodes as Node[], step, single)
@@ -552,6 +561,7 @@ export function applyProfile(
     xrefTexts = NO_TEXTS
     smartTypography = outerTypography
     chargeXref = undefined
+    chargedBefore = false
   }
   return {
     losses: filter.losses,
