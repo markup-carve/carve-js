@@ -520,9 +520,9 @@ interface Mode extends Pick<Writer, 'attributeShields' | 'noteShields' | 'bareCa
   rounds: boolean
 }
 
-/** What a retry may charge: a few times the first write, so input that no form spells costs no more than that. */
+/** What all retries together may charge: a few times the first write, so input that no form spells costs no more. */
 const RETRY_FACTOR = 2
-const RETRY_FLOOR = 200_000
+const RETRY_FLOOR = 100_000
 
 /**
  * A bracket inside a quoted attribute value is opaque (C2-I-033), and a pending note lets a label keep its caret bare
@@ -541,8 +541,9 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
   const modes = otherModes(w, run, group)
   if (modes.length === 0 || keepsContent(w, group, first, before)) return end
   const allowed = Math.max(RETRY_FLOOR, RETRY_FACTOR * (w.work.spent - spent))
-  // C2-W-133: every further write has to fit, or a refusal would replace the result already here.
-  if (!withinRepairBudget(w, w.work.chars - (modes.length + 1) * allowed)) return end
+  // C2-W-133: the retries and a last write have to fit, or a refusal would replace the result already here.
+  if (!withinRepairBudget(w, w.work.chars - 2 * allowed)) return end
+  const cap = w.work.spent + allowed
   const write = (mode: Mode): void => {
     restoreEarlyState(w, saved)
     w.attributeShields = mode.attributeShields
@@ -556,7 +557,7 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
   let best = FIRST
   let last = FIRST
   for (const mode of modes) {
-    w.work.cap = w.work.spent + allowed
+    w.work.cap = cap
     write(mode)
     w.work.cap = Infinity
     last = mode

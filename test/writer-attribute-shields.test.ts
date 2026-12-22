@@ -31,6 +31,9 @@ describe('brackets of a quoted attribute that a later escape breaks up (carve#84
     '^[*[\\][^][]\\[*^[]]{}',
     '^[*[^][x][\\^](u)* [\\^][]',
     '^[*\\]^\\[[^][][^][]*',
+    '^[\\][][^[^][]]{}',
+    '^[*^[^]{}*}* [\\^][k]',
+    '^[*^[^](u)*}[\\^][k][\\^][]',
     '^\\[{x="]"}[\\^]{}[x]][\\^]()',
     '[{x="^["}[\\^][k]',
   ])('keeps the parsed tree of %s', source => {
@@ -156,6 +159,14 @@ describe('the bracket scans of a long text', () => {
       run.add(node)
       run.finish()
     }, size => `{k="${'\\]'.repeat(size)}[^]`)
+  })
+
+  it('writes the continuation rows of one text in linear time', () => {
+    const { tree, layout } = parseWithLayout(`| a^[x |\n${'+ a\\! |\n'.repeat(4000)}`, { positions: false })
+    const short = parseWithLayout(`| a^[x |\n${'+ a\\! |\n'.repeat(250)}`, { positions: false })
+    const { ratio, times } = growthRatio(() => writeWithDiagnostics(short.tree, { layout: short.layout }),
+      () => writeWithDiagnostics(tree, { layout }))
+    expect(ratio, `${times.map(time => time.toFixed(1)).join(', ')} ms`).toBeLessThan(48)
   })
 
   it('reads a note with a masked bracket at its end in linear time', () => {
