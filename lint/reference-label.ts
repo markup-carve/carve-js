@@ -3,7 +3,7 @@
 import { type Node } from '../src/ast.ts'
 import { emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 import { escaped } from '../src/pair-marks.ts'
-import { isBoundarySpace } from '../src/unicode.ts'
+import { codePointBefore, isBoundarySpace, isWordCharacter } from '../src/unicode.ts'
 import { type LintContext } from './types.ts'
 
 /** The nodes whose brackets pair with nothing outside them. An open note changes a footnote inside it, so the scan reads both. */
@@ -23,7 +23,10 @@ interface ClosedNode {
 interface LabelScan {
   /** The closed nodes that end on a line, for each line that could hold a finding. */
   closed: Map<number, ClosedNode[]>
+  /** The lists of `closed` that the current content filled. */
+  filled: ClosedNode[][]
   contentStart: number
+  contentEnd: number
   /** Whether the current content is a table cell that continues on another row; such a cell has no position. */
   split: boolean
 }
@@ -40,7 +43,7 @@ function mayHoldFinding(line: string): boolean {
 function labelScan(context: LintContext): LabelScan {
   let scan = scans.get(context)
   if (scan === undefined) {
-    scan = { closed: new Map(), contentStart: 0, split: false }
+    scan = { closed: new Map(), filled: [], contentStart: 0, contentEnd: 0, split: false }
     if (context.source.includes('%%')) {
       for (const line of context.lines) if (mayHoldFinding(line.text)) scan.closed.set(line.number, [])
     }
@@ -51,12 +54,12 @@ function labelScan(context: LintContext): LabelScan {
 
 /** Moves the scan to the start of `node`, which holds inline content of its own. */
 function enterContent(scan: LabelScan, node: Node, context: LintContext): void {
+  for (const nodes of scan.filled) nodes.length = 0
+  scan.filled.length = 0
   scan.split = node.pos === undefined
   if (node.pos === undefined) return
   scan.contentStart = context.chars[node.pos.startOffset] ?? 0
-  // What closed earlier on this line stands in another table cell.
-  const earlier = scan.closed.get(node.pos.startLine)
-  if (earlier !== undefined) earlier.length = 0
+  scan.contentEnd = context.chars[node.pos.endOffset] ?? context.source.length
 }
 
 export function commentInLabel(node: Node, path: string, context: LintContext): void {
@@ -68,7 +71,9 @@ export function commentInLabel(node: Node, path: string, context: LintContext): 
   const start = context.chars[node.pos.startOffset] ?? 0
   const end = context.chars[node.pos.endOffset] ?? context.source.length
   if (node.type !== 'comment' || node.form !== 'line') {
-    if (!isShortcut(node)) closed.push({ start, end, type: node.type })
+    if (isShortcut(node)) return
+    if (closed.length === 0) scan.filled.push(closed)
+    closed.push({ start, end, type: node.type })
     return
   }
   // Only a comment that takes the label's closer leaves the label unclosed; `[ %%` had none to take.
@@ -79,11 +84,20 @@ export function commentInLabel(node: Node, path: string, context: LintContext): 
 /** Whether the comment at `start` on the line `line` starts inside a label of its content. */
 function startsInLabel(context: LintContext, start: number, line: number, closed: readonly ClosedNode[]): boolean {
   const scan = labelScan(context)
-  const from = Math.max(context.lines[line - 1]?.start ?? 0, scan.contentStart)
-  const text = masked(context.source, from, start, closed)
-  // Each part of a split cell stands behind a bar of its own.
-  const part = scan.split ? lastUnescaped(text, '|') + 1 : 0
-  return leavesLabelOpen(context.source.slice(from + part, start), text.slice(part))
+  const { source } = context
+  const lineStart = context.lines[line - 1]?.start ?? 0
+  // A comment behind the last cell of a row is no part of that cell.
+  if (!scan.split && start >= scan.contentEnd) return false
+  const from = scan.split ? partStart(source, lineStart, start, closed) : Math.max(lineStart, scan.contentStart)
+  return leavesLabelOpen(source.slice(from, start), masked(source, from, start, closed))
+}
+
+/** Where the part of a split cell that holds `at` starts: behind the last bar that no closed node holds. */
+function partStart(source: string, lineStart: number, at: number, closed: readonly ClosedNode[]): number {
+  const held = (bar: number): boolean => escaped(source, bar) || closed.some(node => node.start < bar && bar < node.end)
+  let bar = source.lastIndexOf('|', at - 1)
+  while (bar >= lineStart && held(bar)) bar = source.lastIndexOf('|', bar - 1)
+  return Math.max(lineStart, bar + 1)
 }
 
 /** C2-I-072: a shortcut reference is a bracket pair that a label behind it would take. */
@@ -98,7 +112,7 @@ const WORD_MASK = 'x'
 
 /** C2-I-090, C2-I-129: whether the source before `at` ends in a character that no extension starts behind. */
 function barsExtension(source: string, at: number): boolean {
-  return /[\p{L}\p{N}]$/u.test(source.slice(Math.max(0, at - 2), at)) || markBefore(source, at) === ':'
+  return isWordCharacter(codePointBefore(source, at)) || markBefore(source, at) === ':'
 }
 
 /** The source from `from` to `to` with the closed nodes in it masked. */
@@ -221,7 +235,7 @@ function orEnd(found: number, source: string, from = 0): number {
 function leavesLabelOpen(source: string, text: string): boolean {
   if (!text.includes('][') && !text.includes('[^')) return false
   // A label ends at a `]` and fails at a line comment, also at one that reads as part of an atom here.
-  const lastEnd = Math.max(lastUnescaped(source, ']'), lastCommentIn(source))
+  const lastEnd = Math.max(lastCloseIn(source), lastCommentIn(source))
   const ends = new LabelEnds(source)
   const brackets = new OpenBrackets()
   const memo = emptyMemo()
@@ -240,9 +254,9 @@ function leavesLabelOpen(source: string, text: string): boolean {
   return false
 }
 
-/** The last `mark` that no backslash escapes, or -1. */
-function lastUnescaped(source: string, mark: string): number {
-  let at = source.lastIndexOf(mark)
-  while (at >= 0 && escaped(source, at)) at = at === 0 ? -1 : source.lastIndexOf(mark, at - 1)
+/** The last `]` that no backslash escapes, or -1. */
+function lastCloseIn(source: string): number {
+  let at = source.lastIndexOf(']')
+  while (at >= 0 && escaped(source, at)) at = at === 0 ? -1 : source.lastIndexOf(']', at - 1)
   return at
 }
