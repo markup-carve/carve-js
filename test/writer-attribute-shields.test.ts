@@ -32,6 +32,7 @@ describe('brackets of a quoted attribute that a later escape breaks up (carve#84
     '^[*[^][x][\\^](u)* [\\^][]',
     '^[*\\]^\\[[^][][^][]*',
     '^[\\][][^[^][]]{}',
+    '\\[^[[][^][][]',
     '^[[^]()^[[\\^][k][^][]',
     '^[*\\]^[*[^][]*{a="]"}',
     '^[{a="["}[[\\^]{}[][^]{}[^][]',
@@ -236,6 +237,14 @@ describe('lint escapes of a group that lost its wrappers (carve#8381)', () => {
       paragraph({ type: 'strong', children: [{ type: 'small_caps', children: values.map(text) }] })
     const { source } = writeWithDiagnostics(strong('*', '*x**'))
     expect(source).toBe(writeWithDiagnostics(strong('**x**')).source)
+    expect(format(source)).toBe(source)
+  })
+
+  it('skip the attributes of a note that spell the same text', () => {
+    const caps = (): Inline => ({ type: 'small_caps', children: [text('_x_')] })
+    const note: Inline = { type: 'inline_footnote', children: [text('y')], attrs: { keyValues: [['a', '_x_']] } }
+    const { source } = writeWithDiagnostics(paragraph(note, caps(), caps()))
+    expect(source).toBe('^[y]{a=_x_}\\_x__x_\n')
     expect(format(source)).toBe(source)
   })
 

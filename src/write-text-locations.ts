@@ -103,9 +103,12 @@ function metadataRange(node: Node): [number, number] | undefined {
   return metadataTail(node)
 }
 
+/** The inline nodes besides the marks that a destination, a label or attributes can follow. */
+const TAILED: ReadonlySet<string> = new Set(['link', 'span', 'inline_footnote', 'inline_extension'])
+
 function metadataTail(node: Node): [number, number] | undefined {
   if (!node.pos) return
-  if (node.type !== 'link' && node.type !== 'span' && !Object.hasOwn(MARK, node.type)) return
+  if (!TAILED.has(node.type) && !Object.hasOwn(MARK, node.type)) return
   const end = childNodes(node).at(-1)?.pos?.endOffset ?? node.pos.startOffset + 1
   if (end < node.pos.endOffset) return [end, node.pos.endOffset]
 }

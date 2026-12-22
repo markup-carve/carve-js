@@ -250,8 +250,8 @@ function splitTextNoteOpeners(roots: readonly Node[]): Set<TextNode> {
 function repairFallbackPartners(w: Writer, group: readonly Node[], reported: readonly [TextNode, number][]): void {
   if (!reported.some(([text, at]) => text.value[at] === BRACKET_OPEN)) return
   if (w.attributeShields) repairShieldedPartners(w, group)
-  // An escaped opener leaves its closer to a pending text note.
-  addEscapes(w, earlyTextNoteClosers(group, w, true))
+  // An escaped opener leaves its closer to a pending text note. The first write keeps the escapes of an authored form.
+  if (!w.bareCarets) addEscapes(w, earlyTextNoteClosers(group, w, true))
 }
 
 function repairShieldedPartners(w: Writer, group: readonly Node[]): void {

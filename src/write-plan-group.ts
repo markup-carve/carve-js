@@ -32,7 +32,7 @@ import {
   rollBackLosses, type Writer,
 } from './write-state.ts'
 
-type GroupChoices = RepairChoices & Pick<Writer, 'prunedFrom' | 'reportedBraceKinds' | 'reportedStarEscapes'>
+type GroupChoices = RepairChoices & Pick<Writer, 'prunedFrom' | 'bracedAnyway' | 'reportedBraceKinds' | 'reportedStarEscapes'>
 type EarlyWriter = GroupChoices & RepairWriter & Pick<Writer, 'blankFirst' | 'parsed' | 'lines' | 'probes'>
 import {
   beyondSourceDepth,
@@ -219,6 +219,7 @@ export function clearGroupChoices(w: GroupChoices): void {
   w.prunedFrom.clear()
   w.reportedBraceKinds.clear()
   w.reportedStarEscapes.clear()
+  if (w.bracedAnyway.size > 0) w.bracedAnyway = new Set()
   if (w.forms.size > 0) w.forms.clear()
   if (w.attempts.size > 0) w.attempts.clear()
 }
