@@ -160,6 +160,8 @@ class Lines {
 
 function cellContent(item: ListItemNode, host: ExtensionRenderHost): OutputNode[] {
   if (item.children.length === 1 && item.children[0]?.type === 'paragraph') return [host.inlines(item.children[0].children)]
+  // An empty cell is handed over too: the profile may have emptied it (C2-X-036).
+  if (item.children.length === 0) return [relativeBlocks(host, item.children)]
   // A cell of several blocks writes them at the depth of the table, one line after another.
   return item.children.flatMap((block, at) => at === 0 ? [relativeBlocks(host, [block])]
     : [text('\n'), relativeBlocks(host, [block])])

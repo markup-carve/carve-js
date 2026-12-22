@@ -152,7 +152,7 @@ export class ProfileLosses {
       merged.nodes.push(node === null ? null : nameOf(node))
     })
     add()
-    return merged
+    return withOneBudgetReport(merged, from)
   }
 
   /** The place of each entry of the output behind the first `from`, where the filter met its node. */
@@ -186,6 +186,15 @@ export class ProfileLosses {
       return place === undefined || at === undefined ? place : { ...place, path: [...place.path, at] }
     })
   }
+}
+
+/** C2-H-201: only the first construct that overran the budget of derived text is reported. */
+function withOneBudgetReport(findings: Findings, from: number): Findings {
+  const isReport = ({ code }: Diagnostic): boolean => code === 'derived-text-budget'
+  const first = findings.entries.findIndex((entry, at) => at >= from && isReport(entry))
+  if (first < 0) return findings
+  const kept = findings.entries.map((entry, at) => at <= first || !isReport(entry))
+  return { ...findings, entries: findings.entries.filter((_, at) => kept[at]), nodes: findings.nodes.filter((_, at) => kept[at]) }
 }
 
 interface Located {

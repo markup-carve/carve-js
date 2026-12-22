@@ -6,7 +6,7 @@ import { withTextTypography } from './ast-text.ts'
 import { expandTree, reportNoResolver } from './expand.ts'
 import type { LayoutTrace } from './ast-inline.ts'
 import { validateTree } from './ast-validate.ts'
-import { renderDocument, type RenderedDocument } from './html.ts'
+import { firstNotesDirective, renderDocument, type RenderedDocument } from './html.ts'
 import { spellClaimedNode } from './write.ts'
 import { buildLayout, createLayoutTrace, type SourceLayout } from './layout.ts'
 import { addFinding, type Diagnostic, type Findings, locateFindings } from './diagnostics.ts'
@@ -262,18 +262,20 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
   const decided = new Map<Node, boolean>()
   derived.decided = decided
   const charge = (found: Findings) => (node: Node, text: string): boolean => {
+    // The merge keeps the first report of the budget that the output holds.
+    derived.reported = false
     const fits = chargeDerived(derived, found, node, utf8Length(escapeText(text)), document, resolved.source)
     decided.set(node, fits)
     return fits
   }
-  const placement = resolved.resolution.notes.length === 0 ? undefined
-    : document.children.find((node) => node.type === 'directive' && node.kind === 'footnotes')
+  const placement = resolved.resolution.notes.length === 0 ? undefined : firstNotesDirective(document.children)
   const run = applyProfile(document, settings.profile, rule, xrefTexts, settings, {
     captureRootOwners: fragments !== undefined, charge,
     // C2-H-158: the title of the note section stands behind the content of the directive that places it.
     titleLast: (node) => node === placement,
   })
   try {
+    derived.reported = false
     const resolution = liveResolution(resolved.resolution, run.gone, run.goneTargets)
     const labels = resolved.taskLabels
     const taskLabels = labels === undefined || labels.size === 0 ? run.taskLabels : new Map([...run.taskLabels, ...labels])

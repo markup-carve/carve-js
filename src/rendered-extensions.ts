@@ -1,9 +1,10 @@
 // C2-X-036: which copy of an extension the renderers wrote, and where, told by the nodes they returned.
-import { pushAll } from './arrays.ts'
+import { pushAll, pushReversed } from './arrays.ts'
 import { type BlockExtensionNode, forEachSlot, type InlineExtensionNode, isQualifiedExtension, type Node } from './ast.ts'
 import { type Diagnostic, standIn } from './diagnostics.ts'
 import { type Left } from './profile-losses.ts'
 import { rendererOrigin } from './resolve-extension.ts'
+import { originalList } from './snippet-marks.ts'
 
 export type Extension = BlockExtensionNode | InlineExtensionNode
 
@@ -25,10 +26,18 @@ export class RenderedExtensions {
   private readonly rendered = new Map<Node, RenderedExtension>()
   private readonly returned: Node[] = []
   private handed: HandedList[] = []
-  /** The nodes the output holds, each with the index of the returned node it stands in. */
+  /** The nodes the output holds, each with its place there. */
   private output: ReadonlyMap<Node, number> | undefined
   /** The nodes a renderer copied itself, each with the node it stands for; such a copy may be frozen. */
   private readonly copies = new Map<Node, Node>()
+  /** The returned nodes that a renderer made or changed. */
+  private readonly made = new Set<Node>()
+  /** The place of each returned node, and the first place behind them. */
+  private readonly starts: number[] = []
+  private reached = 0
+  /** The place of each list a renderer returned, by the node that holds it and the name of the list there. */
+  private lists: ReadonlyMap<Node, ReadonlyMap<string, number>> | undefined
+  /** How many nodes were returned before each element a renderer made. */
   private readonly elements = new Map<Diagnostic, number>()
   private readonly nearest = new Map<readonly Node[], readonly (number | undefined)[]>()
 
@@ -64,11 +73,14 @@ export class RenderedExtensions {
 
   /** Marks `entries`, found on an element that a renderer made, with the place of that element between the returned nodes. */
   mark(entries: readonly Diagnostic[]): void {
-    for (const entry of entries) this.elements.set(entry, this.returned.length - 0.5)
+    for (const entry of entries) this.elements.set(entry, this.returned.length)
   }
 
   /** The place below its extension node of an entry found on an element that a renderer made. */
-  readonly placeInside = (entry: Diagnostic): number | undefined => this.elements.get(entry)
+  readonly placeInside = (entry: Diagnostic): number | undefined => {
+    const returned = this.elements.get(entry)
+    return returned === undefined ? undefined : this.placeBehind(returned)
+  }
 
   /** Where the output holds what is `left` in the list of `view` at the place `at`, or null. */
   locate(view: ExtensionView | null, left: Left, at: number): OutputPlace | null {
@@ -78,6 +90,8 @@ export class RenderedExtensions {
       const { extension, step, start } = around
       const written = this.writtenAs(extension)
       if (index === undefined && (written !== undefined || step !== 'fallback')) return null
+      // The slots and the fallback can share a title, so only the list tells which of them a renderer above read.
+      if (written === undefined && step === 'fallback' && this.returnsSlot(extension)) return null
       if (written !== undefined && index !== undefined) path.unshift(index)
       // Without a renderer of its own, the one of a node above took the content, or the host wrote the fallback.
       if (written === undefined && index !== undefined) continue
@@ -95,11 +109,36 @@ export class RenderedExtensions {
   private placeOf({ owner, nodes, dropped }: Left, view: ExtensionView): number | undefined {
     if (dropped === undefined) return this.firstOf(nodes)
     const { list, at } = dropped
-    // The list around an empty one tells whether it is written.
-    if (list.length === 0) return owner === view.extension ? this.writtenAs(view.extension)?.placeOfEmpty(view.step) : this.indexOf(owner)
+    if (list.length === 0) return this.placeOfEmpty(owner, list, owner === view.extension ? view.step : undefined)
     let nearest = this.nearest.get(list)
     if (nearest === undefined) this.nearest.set(list, nearest = this.nearestIn(list))
     return nearest[at]
+  }
+
+  /** The place of a list in which the profile left nothing. Where no renderer returned it, that of the node that holds it. */
+  private placeOfEmpty(owner: Node, list: readonly Node[], step: string | undefined): number | undefined {
+    let name = step
+    if (name === undefined) forEachSlot(owner, (nodes, slot) => { if (nodes === list) name = slot })
+    const place = this.returnedLists().get(owner)?.get(name ?? 'children')
+    return place ?? (step === undefined ? this.indexOf(owner) : undefined)
+  }
+
+  private returnsSlot(extension: Extension): boolean {
+    return [...this.returnedLists().get(extension)?.keys() ?? []].some((name) => name.startsWith('slots/'))
+  }
+
+  private returnedLists(): ReadonlyMap<Node, ReadonlyMap<string, number>> {
+    if (this.lists !== undefined) return this.lists
+    this.output ??= this.readOutput()
+    const lists = new Map<Node, Map<string, number>>()
+    for (const written of new Set(this.rendered.values())) {
+      written.readLists((nodes, holder, name) => {
+        const list = lists.get(this.named(holder)) ?? new Map<string, number>()
+        list.set(name, this.placeBehind(nodes.start))
+        lists.set(this.named(holder), list)
+      })
+    }
+    return this.lists = lists
   }
 
   /** For each place in `list`, the index of the node before it that the output holds, or of the one behind it. */
@@ -128,17 +167,37 @@ export class RenderedExtensions {
   private readOutput(): Map<Node, number> {
     // The renderer around a copied extension ends last, and names the copy that the one of the extension read.
     for (const [extension, written] of [...this.rendered].reverse()) {
-      written.nameCopies(this.copies, this.named)
+      written.nameCopies(this.copies, this.made, this.named)
       this.rendered.set(this.named(extension), written)
     }
     const output = new Map<Node, number>()
-    this.returned.forEach((node, index) => {
-      for (const inside of subtrees([node], false)) {
-        const name = this.named(inside)
-        if (!output.has(name)) output.set(name, index)
-      }
+    this.returned.forEach((node) => {
+      this.starts.push(this.reached)
+      this.place(node, output)
     })
     return output
+  }
+
+  /** Gives `node` and its content one place, or a place for each node a renderer put in it, in any order. */
+  private place(returned: Node, output: Map<Node, number>): void {
+    const pending = [returned]
+    for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+      const made = this.made.has(node)
+      const at = this.reached++
+      for (const inside of made ? [node] : subtrees([node], false)) {
+        const name = this.named(inside)
+        if (!output.has(name)) output.set(name, at)
+      }
+      const content: Node[] = []
+      if (made && !isQualifiedExtension(node)) forEachSlot(node, (nodes) => { pushAll(content, nodes) })
+      pushReversed(pending, content)
+    }
+  }
+
+  /** The place behind the first `returned` nodes. */
+  private placeBehind(returned: number): number {
+    this.output ??= this.readOutput()
+    return (this.starts[returned] ?? this.reached) - 0.5
   }
 }
 
@@ -160,15 +219,20 @@ class RenderedExtension {
     this.handed = handed
   }
 
-  /** The place of the list at `step`, in which the profile left nothing, where the renderer returned that list. */
-  placeOfEmpty(step: string): number | undefined {
-    let list: readonly Node[] | undefined
-    forEachSlot(this.read, (nodes, name) => { if (name === step) list = nodes })
-    return this.handed.find(({ nodes }) => nodes === list)?.start
+  /** Calls `visit` for each list the renderer read and returned, with the node that holds it and its name there. */
+  readLists(visit: (list: HandedList, holder: Node, name: string) => void): void {
+    const handed = new Map(this.handed.map((list) => [originalList(list.nodes), list]))
+    if (handed.size === 0) return
+    for (const holder of subtrees([this.read], true)) {
+      forEachSlot(holder, (nodes, name) => {
+        const list = handed.get(nodes)
+        if (list !== undefined) visit(list, holder, name)
+      })
+    }
   }
 
   /** Adds to `copies` each returned node that is a copy of one the renderer read, with that node. */
-  nameCopies(copies: Map<Node, Node>, nameOf: (node: Node) => Node): void {
+  nameCopies(copies: Map<Node, Node>, made: Set<Node>, nameOf: (node: Node) => Node): void {
     if (this.named) return
     this.named = true
     const own = [...subtrees([this.read], true)]
@@ -182,6 +246,7 @@ class RenderedExtension {
       originals.of(unknown).forEach((original, at) => {
         if (original === undefined) {
           // The renderer changed the copy; what is in it can still be equal.
+          made.add(unknown[at]!)
           forEachSlot(unknown[at]!, (content) => { lists.push(content) })
           return
         }
@@ -198,25 +263,26 @@ class RenderedExtension {
 /** The nodes a renderer read, by their content and by the list that holds them. */
 class Originals {
   /** The lists of the extension node, and last all nodes below them; each by content, the first node at the end. */
-  private readonly lists: Map<string, Node[]>[] = []
+  private readonly lists: Map<number, Node[]>[] = []
   private readonly parents = new Map<Node, Node>()
   private readonly used = new Set<Node>()
+  private readonly contentOf = new Contents().of
 
   constructor(read: Extension, own: readonly Node[]) {
-    forEachSlot(read, (nodes) => { this.lists.push(byContent(nodes)) })
-    this.lists.push(byContent(own))
+    forEachSlot(read, (nodes) => { this.lists.push(byContent(nodes, this.contentOf)) })
+    this.lists.push(byContent(own, this.contentOf))
     for (const node of own) forEachSlot(node, (nodes) => { for (const child of nodes) this.parents.set(standIn(child), node) })
   }
 
   /** The original of each of `copies`, which a renderer returned as one list: from the list that holds most of them. */
   of(copies: readonly Node[]): (Node | undefined)[] {
-    const keys = copies.map(contentKey)
+    const keys = copies.map(this.contentOf)
     const held = this.lists.slice(0, -1).map((list) => ({ list, count: keys.filter((key) => list.has(key)).length }))
       .sort((a, b) => b.count - a.count).map(({ list }) => list)
     return copies.map((copy, at) => {
       const key = keys[at]!
       const around = this.around(copy)
-      const original = around !== undefined && contentKey(around) === key ? around : this.take([...held, ...this.lists.slice(-1)], key)
+      const original = around !== undefined && this.contentOf(around) === key ? around : this.take([...held, ...this.lists.slice(-1)], key)
       if (original !== undefined) this.used.add(original)
       return original
     })
@@ -229,7 +295,7 @@ class Originals {
     return parent
   }
 
-  private take(lists: readonly Map<string, Node[]>[], key: string): Node | undefined {
+  private take(lists: readonly Map<number, Node[]>[], key: number): Node | undefined {
     for (const list of lists) {
       const nodes = list.get(key) ?? []
       for (let node = nodes.pop(); node !== undefined; node = nodes.pop()) if (!this.used.has(node)) return node
@@ -238,22 +304,49 @@ class Originals {
   }
 }
 
-function byContent(nodes: readonly Node[]): Map<string, Node[]> {
-  const found = new Map<string, Node[]>()
+/** Numbers values so that equal ones share a number, whatever the order of their fields. */
+class Contents {
+  private readonly numbers = new Map<string, number>()
+  private readonly read = new Map<object, number>()
+
+  readonly of = (root: object): number => {
+    // A stack: content can nest deeper than the call stack.
+    const pending = [root]
+    for (let value = pending.at(-1); value !== undefined; value = pending.at(-1)) {
+      const fields = Object.entries(value) as [string, unknown][]
+      const unread = fields.flatMap(([, field]) => isObject(field) && !this.read.has(field) ? [field] : [])
+      if (!this.read.has(value) && unread.length > 0) {
+        pushAll(pending, unread)
+        continue
+      }
+      pending.pop()
+      if (!this.read.has(value)) this.read.set(value, this.number(Array.isArray(value), fields))
+    }
+    return this.read.get(root)!
+  }
+
+  private number(list: boolean, fields: [string, unknown][]): number {
+    const known = fields.flatMap(([name, field]) => field === undefined ? [] : [[name, isObject(field) ? [this.read.get(field)] : field]])
+    const key = JSON.stringify([list, list ? known : known.sort(([a], [b]) => String(a) < String(b) ? -1 : 1)])
+    let number = this.numbers.get(key)
+    if (number === undefined) this.numbers.set(key, number = this.numbers.size)
+    return number
+  }
+}
+
+function isObject(value: unknown): value is object {
+  return typeof value === 'object' && value !== null
+}
+
+function byContent(nodes: readonly Node[], contentOf: (node: Node) => number): Map<number, Node[]> {
+  const found = new Map<number, Node[]>()
   for (const node of [...nodes].reverse()) {
-    const key = contentKey(node)
+    const key = contentOf(node)
     const equal = found.get(key)
     if (equal === undefined) found.set(key, [node])
     else equal.push(node)
   }
   return found
-}
-
-/** The content of `node`, whatever the order of its fields. */
-function contentKey(node: Node): string {
-  return JSON.stringify(node, (_, value: object | string | number | boolean | null) =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
-      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)) : value)
 }
 
 /** The nodes of `list` and those inside them, on request without the content of an extension, which its own renderer selects. */

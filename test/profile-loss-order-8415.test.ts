@@ -385,3 +385,38 @@ it('places the losses on the rows and cells of a converted list table', () => {
   expect(toMarkdown(document, { profile: 'article' }).diagnostics.map(({ code }) => code).filter((code) => code !== FALLBACK))
     .toEqual([DEGRADED, 'table-header-cell-demoted', 'table-header-cell-demoted'])
 })
+
+it('reads content that nests deeper than the call stack', () => {
+  let nested: Inline = { type: 'text', value: 'x' }
+  for (let depth = 0; depth < 5_000; depth++) nested = { type: 'span', children: [nested] }
+  const read = render('::: details\n[*x*]{} `<b>`{=html}\n:::\n', withRenderer((node, host) => {
+    const [block] = node.slots?.['body'] ?? []
+    if (block?.type !== 'paragraph') throw new Error('expected a paragraph')
+    return host.blocks([{ type: 'paragraph', children: [nested, ...block.children] }])
+  }))
+  expect(read).toContain('<strong>x</strong>')
+})
+
+describe('an empty raw block, which leaves nothing', () => {
+  it('that is all of a list table cell', () => {
+    const source = '::: list-table\n- - a\n  - ``` =html\n    ```\n- - c\n  - d\n:::\n'
+    const found = losses(source, listTable())
+    expect(found).toHaveLength(1)
+    expect(found[0]).toMatch(new RegExp(`^${DEGRADED} /children/0/slots/`, 'u'))
+  })
+
+  it.each(['', 'a\n\n'])('in a tab behind %j', (before) => {
+    const found = losses(`:::: tabs\n::: tab "One"\n${before}\`\`\` =html\n\`\`\`\n:::\n::::\n`, tabs())
+    expect(found).toEqual([`${DEGRADED} /children/0/slots/tabs/0/slots/body/${before === '' ? 0 : 1}`])
+  })
+})
+
+it('follows the order a renderer gave the content of a node it made', () => {
+  const render = withRenderer((node, host) => {
+    const [block] = structuredClone(node.slots?.['body'] ?? []) as Block[]
+    if (block?.type !== 'paragraph') throw new Error('expected a paragraph')
+    return host.blocks([{ ...block, children: [...block.children].reverse() }])
+  })
+  expect(losses('::: details\n![a](javascript:x) b `<i>`{=html}\n:::\n', render).map((loss) => loss.split(' ')[0]))
+    .toEqual([DEGRADED, 'destination-denied'])
+})
