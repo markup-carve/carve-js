@@ -5,6 +5,7 @@ import { buildSource, type ParseFacts, type ParsedTree } from './ast-blocks.ts'
 import { withTextTypography } from './ast-text.ts'
 import { expandTree, reportNoResolver } from './expand.ts'
 import type { LayoutTrace } from './ast-inline.ts'
+import type { JoinedText } from './joined-text.ts'
 import { validateTree } from './ast-validate.ts'
 import { renderDocument, type RenderedDocument } from './html.ts'
 import { spellClaimedNode } from './write.ts'
@@ -394,10 +395,17 @@ function dropPositions(document: DocumentNode): void {
   }
 }
 
+interface LintParse extends LayoutResult {
+  resolved: ResolvedTree
+  includes: boolean
+  /** The source pieces of the text that continuation rows joined. */
+  joined: JoinedText
+}
+
 /** The lint caller owns this tree and never exposes or mutates its inert table children. */
 export function parseWithLayoutForLint(src: string | Uint8Array, options?: ParseOptions, suppressNoResolver = false,
   compactTables = true, leading = true):
-  LayoutResult & { resolved: ResolvedTree, includes: boolean } {
+  LintParse {
   return parseWithLayoutCore(src, options, { compactTables, suppressNoResolver, leading })
 }
 
@@ -407,7 +415,7 @@ export function renderForLint(resolved: ResolvedTree): string {
 }
 function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | undefined,
   lint?: { compactTables: boolean, suppressNoResolver: boolean, leading: boolean }):
-  LayoutResult & { resolved: ResolvedTree, includes: boolean } {
+  LintParse {
   const settings = readOptions(options, 'parse')
   const trace = createLayoutTrace()
   if (lint?.compactTables) trace.compactTables = true
@@ -418,7 +426,7 @@ function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | u
   const diagnostics = lint?.suppressNoResolver ? found.filter((entry) => entry.code !== 'include-no-resolver') : found
   return { tree: resolved.document,
     ...capIncludeDiagnostics(diagnostics, settings.includes?.maxDiagnostics ?? 100),
-    layout: sourceLayout(source, resolved.document, trace), resolved, includes: (parsed.facts?.includes.length ?? 0) > 0 }
+    layout: sourceLayout(source, resolved.document, trace), resolved, joined: trace.joined, includes: (parsed.facts?.includes.length ?? 0) > 0 }
 }
 /** C2-L-056: the layout of bytes that are not well-formed UTF-8 keeps them in base64, and its ranges count them. */
 function sourceLayout(source: SourceText, document: DocumentNode, trace: LayoutTrace): SourceLayout {

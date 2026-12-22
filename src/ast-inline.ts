@@ -1,4 +1,5 @@
 // The inline nodes of the public tree (spec/0.2/ast.md), built straight from the events of the inline pass.
+import { type JoinedText, piecesOf } from './joined-text.ts'
 import { type VirtualLines } from './plus-lines.ts'
 import {
   type AbbreviationNode, type Attrs, type DeleteNode, type EmphasisNode, type HighlightNode, type ImageNode, type IncludeNode, type Inline,
@@ -54,6 +55,8 @@ export interface LayoutTrace {
   compactTables?: boolean
   /** C2-L-020: per text node of a cell, pairs of the offset in its value and the source offset at which a fragment starts. */
   breaks: Map<Node, number[]>
+  /** The source pieces of each text node of a cell that a continuation row joined. */
+  joined: JoinedText
   /** C2-L-025, C2-L-052: the lines effective plus forms read behind a virtual prefix. */
   virtualLines?: VirtualLines
 }
@@ -254,12 +257,18 @@ function addRun(ctx: TreeContext, list: Inline[], value: string, start: number, 
  * offset `fragment`, behind one space of text. C2-L-020: the text node that holds the space records it.
  */
 export function joinFragment(ctx: TreeContext, list: Inline[], nodes: Inline[], fragment: number): void {
+  const before = list[list.length - 1]
+  const pieces = ctx.trace !== null && before?.type === 'text' ? [...piecesOf(ctx.trace.joined, before)] : []
   addText(ctx, list, ' ', -1, -1)
   const text = list[list.length - 1]!
   if (ctx.trace !== null && text.type === 'text') {
     const breaks = ctx.trace.breaks.get(text)
     if (breaks === undefined) ctx.trace.breaks.set(text, [text.value.length, fragment])
     else breaks.push(text.value.length, fragment)
+    if (nodes[0]?.type === 'text') {
+      for (const piece of piecesOf(ctx.trace.joined, nodes[0])) pieces.push({ ...piece, at: piece.at + text.value.length })
+    }
+    ctx.trace.joined.set(text, pieces)
   }
   const first = nodes[0]
   if (first?.type === 'text' && text.type === 'text') {

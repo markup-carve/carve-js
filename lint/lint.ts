@@ -22,6 +22,7 @@ import { DATA_RULE_IDS, runDataRules, startDataWalk } from './data-rules.ts'
 import { DATA_RULES } from './data-tables.ts'
 import { RULE_SCOPES } from './rule-scopes.ts'
 import { active } from './active.ts'
+import { joinedRowLines } from './joined-rows.ts'
 import { sourceOrder } from './entry-order.ts'
 
 interface Control {
@@ -332,7 +333,7 @@ function markVisitFacts(node: Node, path: string, context: LintContext, controls
   const facts = VISIT_FACTS.get(node.type) ?? 0
   if (facts === 0) return
   const type = node.type
-  const pos = node.pos
+  const pos = node.pos ?? (type === 'table_row' ? joinedRowLines(path, context) : undefined)
   if (pos !== undefined && (facts & FACT_CLOSER) !== 0) markDescriptionAndCloser(node, context)
   if (pos !== undefined && (facts & FACT_LINE) !== 0) {
     markNodeLines(context.lines, type === 'comment' && node.form === 'block' ? 'comment_block' : type,
@@ -574,6 +575,7 @@ function lintSource(source: string, options: LintOptions, facts?: SourceFacts, p
   const context = createContext(source, options, new Map(parsed.layout.nodes.map((entry) => [entry.path, entry])))
   context.frontmatterOpens = leading
   context.resolved = parsed.resolved
+  context.joined = parsed.joined
   const controls: Control[][] = Array.from({ length: context.lines.length + 1 }, () => [])
   runRules(parsed, context, controls, reuse)
   // C2-T-031: a parse also writes the render losses of a failed claim (C2-X-050); lint returns its parse channel only.

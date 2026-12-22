@@ -11,6 +11,7 @@ import { type NodeLayout } from '../src/layout.ts'
 import { shapeOf } from './data-shape.ts'
 import { groupOf, pipeTables, rowIndexOf, TableLines } from './data-table.ts'
 import { type Line, type LintContext } from './types.ts'
+import { commentLine, joinedPieces, joinedRowLines } from './joined-rows.ts'
 import { TextRunRecord } from './template-text.ts'
 import { globSlash, attributeScanText, bracketPairEndsForLeaf, scansBrackets } from './inline-source-facts.ts'
 
@@ -169,14 +170,35 @@ interface Leaves { type: string[], id: string[], first: boolean[], head: number[
 
 const blockType = (node: Node): string => (node.type === 'comment' && node.form === 'block' ? 'comment_block' : node.type)
 
+/** C2-W-157: every line of a joined pipe table row is a line of the `table_row`, save a comment line between them. */
+function joinedRowLeaf(out: Leaves, path: string, quotes: number, context: LintContext): void {
+  const span = joinedRowLines(path, context)
+  if (span === undefined) return
+  for (let index = span.startLine - 1; index < span.endLine; index++) {
+    if (commentLine(index, context)) continue
+    out.type[index] = 'table_row'
+    out.id[index] = path
+    out.first[index] = index === span.startLine - 1
+    out.head[index] = span.startLine
+    out.start[index] = context.chars[context.layouts.get(path)?.startOffset ?? 0] ?? 0
+    out.last[index] = span.endLine
+    out.quotes[index] = quotes
+  }
+}
+
 /** The innermost leaf block of each line: later, deeper nodes of the walk overwrite their holders. */
-function leaves(walked: readonly Walked[], count: number, chars: Uint32Array): Leaves {
+function leaves(walked: readonly Walked[], count: number, context: LintContext): Leaves {
+  const { chars } = context
   const out: Leaves = { type: new Array<string>(count).fill('none'), id: new Array<string>(count).fill(''),
     first: new Array<boolean>(count).fill(false), head: new Array<number>(count).fill(0), last: new Array<number>(count).fill(0),
     start: new Array<number>(count).fill(-1), quotes: new Array<number>(count).fill(0) }
   for (const { node, path, quotes } of walked) {
     const type = blockType(node)
-    if (!LEAF_TYPES.has(type) || node.pos === undefined) continue
+    if (!LEAF_TYPES.has(type)) continue
+    if (node.pos === undefined) {
+      if (node.type === 'table_row') joinedRowLeaf(out, path, quotes ?? 0, context)
+      continue
+    }
     for (let number = node.pos.startLine; number <= node.pos.endLine; number++) {
       out.type[number - 1] = type
       out.id[number - 1] = path
@@ -825,6 +847,9 @@ export class DataWalk {
     const joins = open !== undefined && open.next === index && open.path === parentPath
     if (node.pos === undefined) {
       if (joins) open.next = index + 1
+      if (node.type === 'text') for (const { start, end } of joinedPieces(node, this.context)) {
+        this.inline.push(new TextRunRecord(parentPath, start, end, index + 1, leaf, parent.type, this.context))
+      }
       return
     }
     const start = this.context.chars[node.pos.startOffset] ?? 0
@@ -979,7 +1004,7 @@ const isNeeded = (needed: ReadonlySet<string>, type: string): boolean => needed.
 export function buildModel<T>(walked: readonly Walked[], context: LintContext,
   runsFor: (type: string, parent: string) => readonly T[], needed: ReadonlySet<string> = new Set()): LineModel<T> {
   const { source, lines } = context
-  const found = leaves(walked, lines.length, context.chars)
+  const found = leaves(walked, lines.length, context)
   // C2-B-010: the empty rest after the last line terminator is no line.
   const count = lines.length > 1 && lines[lines.length - 1]!.text === '' && source.endsWith('\n') ? lines.length - 1 : lines.length
   const model = new LineList(count, found, context, walked)

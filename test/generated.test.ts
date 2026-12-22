@@ -34,7 +34,7 @@ it('C2-W-106 lint/catalog.ts is generated from the specification table', () => {
 })
 
 it('lint/data-tables.ts is generated from data/lint-model.json', () => {
-  expect(read('lint/data-tables.ts')).toBe(generateDataTables(read('data/lint-model.json')))
+  expect(read('lint/data-tables.ts')).toBe(generateDataTables(read('data/lint-model.json'), read('data/lint-model-ahead.json')))
 })
 
 const specData = join(process.env['CARVE_SPEC_DIR'] ?? join(root, 'spec'), 'spec/0.2/data')

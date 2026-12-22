@@ -122,6 +122,42 @@ function footnoteMarkerRange(source: Uint8Array, start: number, limit: number): 
 }
 
 /**
+ * C2-W-138: a claim replaces its original div or code block, so a finding of the tree builder on that block is in no
+ * tree. It is about the claimed node with the same source extent. A range that names a part of the opener stays.
+ */
+function locateOnClaims(document: DocumentNode, entries: readonly Diagnostic[], nodes: readonly (Node | null)[]): void {
+  // One block can have several findings, and one file included twice gives two blocks with one extent.
+  const orphaned = new Map<string, Map<Node, Diagnostic[]>>()
+  entries.forEach((entry, index) => {
+    const node = nodes[index]
+    if (entry.path !== '' || node?.pos === undefined) return
+    const key = extentKey(node.pos.file, node.pos)
+    const blocks = orphaned.get(key) ?? new Map<Node, Diagnostic[]>()
+    blocks.set(node, [...(blocks.get(node) ?? []), entry])
+    orphaned.set(key, blocks)
+  })
+  if (orphaned.size > 0) walkPlaces(document, (frame, ordinal) => {
+    const { pos } = frame.node
+    if (frame.node.type !== 'block_extension' || frame.node.source === undefined || pos === undefined) return
+    const blocks = orphaned.get(extentKey(frame.file, pos))
+    const [block, found] = blocks?.entries().next().value ?? []
+    if (blocks === undefined || block === undefined || found === undefined) return
+    blocks.delete(block)
+    const place = placeOf(frame, ordinal)
+    for (const entry of found) {
+      entry.path = place.pointer
+      entry.range ??= { startOffset: pos.startOffset, endOffset: pos.endOffset }
+      if (place.file !== undefined) entry.file = place.file
+      if (place.includedBy.length > 0) entry.includedBy = place.includedBy
+    }
+  })
+}
+
+function extentKey(file: string | undefined, pos: { startOffset: number, endOffset: number }): string {
+  return `${file ?? ''}:${pos.startOffset}:${pos.endOffset}`
+}
+
+/**
  * C2-A-172: the findings of the parse channel, each with its position: those the tree builder noted, in document
  * order, then those of resolution. The notes get their messages here, so a parse that asks for none writes none.
  */
@@ -132,35 +168,7 @@ export function parseDiagnostics(resolved: ResolvedTree, parsed: ParsedTree): Di
   const findings = noted.entries.length === 0 ? found
     : { entries: [...noted.entries, ...found.entries], nodes: [...noted.nodes, ...found.nodes] }
   const diagnostics = locateFindings(resolved.document, findings)
-  // A claim replaces its original div or code block. Locate an unclosed opener on the claimed node
-  // with the same source extent, so the parse finding keeps its path and byte range.
-  const orphaned = new Map<string, number[]>()
-  diagnostics.forEach((entry, index) => {
-    const node = findings.nodes[index]
-    if (entry.range !== undefined || node?.pos === undefined) return
-    if (entry.code !== 'unclosed-container-fence' && entry.code !== 'unclosed-code-fence') return
-    const key = `${node.pos.file ?? ''}:${node.pos.startOffset}:${node.pos.endOffset}`
-    const indexes = orphaned.get(key) ?? []
-    indexes.push(index)
-    orphaned.set(key, indexes)
-  })
-  if (orphaned.size > 0) walkPlaces(resolved.document, (frame, ordinal) => {
-    if (frame.node.type !== 'block_extension' || frame.node.source === undefined) return
-    const pos = frame.node.pos
-    if (pos === undefined) return
-    const key = `${frame.file ?? ''}:${pos.startOffset}:${pos.endOffset}`
-    const pending = orphaned.get(key)
-    const index = pending?.shift()
-    if (index === undefined) return
-    const place = placeOf(frame, ordinal)
-    const entry = diagnostics[index]
-    if (entry === undefined) return
-    entry.path = place.pointer
-    entry.range = { startOffset: pos.startOffset, endOffset: pos.endOffset }
-    if (place.file !== undefined) entry.file = place.file
-    if (place.includedBy.length > 0) entry.includedBy = place.includedBy
-    if (pending?.length === 0) orphaned.delete(key)
-  })
+  locateOnClaims(resolved.document, diagnostics.slice(0, noted.entries.length), noted.nodes)
   if (typeof parsed.source !== 'string') return diagnostics
   const top = new TextEncoder().encode(parsed.source)
   const files = new Map<string, Uint8Array>()

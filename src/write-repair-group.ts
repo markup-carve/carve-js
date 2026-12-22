@@ -757,7 +757,7 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
   // Most ordinary pairs settle in one round. Batch the remaining requests
   // when they share a closer, even if the spelling has no text warning.
   const schedule = settled || text || checks.continued || (round > 0 && (exposed || (pairs && asked.size > 0)))
-  const batch = schedule ? askForWrittenText(w, group, first, asked, limit, fits, settled) : { asked, depth: 1, dependent: null }
+  const batch = schedule ? askForWrittenText(w, group, first, asked, { limit, fits, settled, text }) : { asked, depth: 1, dependent: null }
   if (batch === undefined) return undefined
   dropRestoredRequests(w, group, asked, batch.asked, batch.dependent)
   return asked.size === 0 ? null : batch
@@ -773,9 +773,9 @@ function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], firs
   return readsBack(w, expected, first)
 }
 
-function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked, limit: number,
-  fits: () => boolean, settled: boolean) {
-  const recovered = recoveredRead(w, first)
+function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked,
+  { limit, fits, settled, text }: { limit: number, fits: () => boolean, settled: boolean, text: boolean }) {
+  const recovered = recoveredRead(w, first, text)
   const source = recovered?.source ?? `${first ? '' : '\n'}${w.lines.join('\n')}\n`
   const parsed = recovered?.tree ?? w.parsed
   const reuse = parsed !== null && (recovered !== null || roundSources.get(parsed) === source)

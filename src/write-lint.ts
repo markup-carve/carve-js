@@ -581,7 +581,7 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
     const joined = new JoinedMarks(source, trace, REPORTABLE_MARKS)
     written = [...writtenMarks(tree, source, chars, extensions.opaque, REPORTABLE_MARKS, joined.positions)]
   }
-  const findings = new WriterFindings(source, lines, chars, new Set(written))
+  const findings = new WriterFindings(source, lines, chars, new Set(written), trace ?? null)
   const { starts, batch, runs } = findings.collect(tree, scheduledPairs(asked, source), settled)
   if (batch) requests.includeLaterRounds()
   if (starts.size === 0) return requests

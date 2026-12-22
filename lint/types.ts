@@ -3,6 +3,7 @@ export type { Line } from '../src/lint-source.ts'
 import { type HeadingNode, type Node } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { type NodeLayout } from '../src/layout.ts'
+import { type JoinedText } from '../src/joined-text.ts'
 import { type RuleId } from './catalog.ts'
 import { type DataWalk } from './data-model.ts'
 import { type ExtensionDefinition } from '../src/extensions/types.ts'
@@ -37,6 +38,8 @@ export interface LintContext {
   leafMask: Uint8Array
   lines: Line[]
   layouts: Map<string, NodeLayout>
+  /** The source pieces of the text that continuation rows joined, by its node. */
+  joined?: JoinedText
   nodeTypes: Map<string, Node['type']>
   nodeRules: Map<Node['type'], Rule[]>
   options: LintOptions
