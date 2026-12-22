@@ -44,8 +44,9 @@ function nextLineStart(src: string, end: number): number {
 }
 
 function lineEnd(src: string, start: number): number {
-  let end = src.indexOf('\n', start)
-  if (end < 0) end = src.length
+  const end = src.indexOf('\n', start)
+  // C2-B-010: without a line feed behind it, a CR is content.
+  if (end < 0) return src.length
   return end > start && src.charCodeAt(end - 1) === CR ? end - 1 : end
 }
 
