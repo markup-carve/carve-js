@@ -94,3 +94,7 @@ describe('one node object at two places', () => {
       ['s children/0', 'f children/3/value', 'f children/4/value'])
   })
 })
+
+it('reports only the heading that reads back as a paragraph (C2-W-124)', () => {
+  check({ type: 'heading', level: 1, children: [text('\r')] }, '= \r\n', ['s /children/0'])
+})

@@ -40,6 +40,9 @@ class CharacterRun {
   readonly owners: (Field | null)[] = []
   /** The blanks at the end of a line that the writer drops without a report (C2-W-151). */
   readonly ends: boolean[] = []
+  /** The fields in a lost heading, paragraph or line, which stands for what the end of its line took (C2-W-124). */
+  readonly covered = new Set<Field>()
+  private inLostHolder = false
   private readonly lost: ReadonlySet<Node>
 
   constructor(nodes: readonly Node[], lost: ReadonlySet<Node>) {
@@ -55,6 +58,7 @@ class CharacterRun {
     this.codes.push(code)
     this.kinds.push(kind)
     this.owners.push(owner)
+    if (this.inLostHolder && owner !== null) this.covered.add(owner)
     this.ends.push(false)
   }
 
@@ -106,9 +110,12 @@ class CharacterRun {
 
   private addSlots(node: Node): void {
     const holder = LINE_HOLDERS.has(node.type)
+    const outer = this.inLostHolder
+    if (holder) this.inLostHolder = this.lost.has(node)
     forEachSlot(node, (children, step) => {
       if (!step.startsWith('metadata/') && step !== 'short') this.addAll(children as readonly Node[], holder)
     }, SOURCE_ORDER)
+    this.inLostHolder = outer
     // The end of a block ends its line.
     if (holder) this.addCode(LINE_FEED, OTHER, null)
   }
@@ -140,6 +147,7 @@ class FieldReadback {
     if (kind === this.written.kinds[at] || this.written.ends[at] === true) return
     this.changed.add(owner)
     const code = this.written.codes[at]
+    if (kind === undefined && this.written.covered.has(owner)) return
     if (code === COMMENT_START) this.missing.add(owner)
     if (owner.type === 'comment' || kind === COMMENT || (kind === undefined && LINE_CODES.has(code))) this.moved.add(owner)
     else if (code === LINE_FEED) this.broken.add(owner)
