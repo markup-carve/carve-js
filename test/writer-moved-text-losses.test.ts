@@ -183,3 +183,7 @@ it('reports no comment that reads back behind one that does not', () => {
   check(paragraph({ type: 'strong', children: [comment(''), comment('note'), soft, text('z')] }), '{*%% %% note\nz*}\n',
     ['s children/0/children/0'])
 })
+
+it('gives no neighbor to the dropped space of a line comment', () => {
+  check(paragraph(text('A'), comment('hi\nz '), caps(text(' b'))), 'A %% hi\nz b\n', ['f children/1/value', 's children/2'])
+})

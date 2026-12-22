@@ -5,6 +5,7 @@ import {
   NESTED_NOTE, OPEN_BRACE, PADDED_CLOSE, PADDED_OPEN, QUALIFIED_SEPARATOR, REPAIR_MARKS,
 } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
+import type { ExtensionSource } from './extensions/types.ts'
 import {
   type AutolinkNode, childNodes, type CitationGroupNode, type CommentNode,
   type InlineExtensionNode,
@@ -171,11 +172,15 @@ function inlineFormReadsBack(w: Writer, node: InlineExtensionNode, form: string)
   } catch { return false }
 }
 
+function sourceForm(source: ExtensionSource): string {
+  return `:${source.name}[${source.body}]`
+}
+
 function inlineExtension(w: Writer, node: InlineExtensionNode, flags: number): string {
   if (!node.name.includes(QUALIFIED_SEPARATOR)) return `:${node.name}[${writeInlines(w, node.children, flags)}]`
   const source = node.source
   if (source?.form === 'inline') {
-    const form = `:${source.name}[${source.body}]`
+    const form = sourceForm(source)
     if (w.directSpelling || (w.extensions.length === 0 ? isCanonicalInline(node, w) : inlineFormReadsBack(w, node, form))) return form
   }
   lose(w, node, null)
@@ -238,6 +243,8 @@ export function writeInline(w: Writer, node: Node, flags: number): string {
     loseAtomAttributes(w, node)
     return out
   }
+  // The fallback of a refused source is no host of the attributes of its extension.
+  if (node.type === 'inline_extension' && node.source?.form === 'inline' && out !== sourceForm(node.source)) return out
   // C2-W-076: the attribute block is glued to its host. C2-I-040: a span takes the block with no part.
   const block = braceBlock(node, (flags & IN_CELL) !== 0 ? { pipes: true } : undefined)
   return node.type === 'span' && block === '' ? `${out}{}` : out + block

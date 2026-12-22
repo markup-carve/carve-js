@@ -87,13 +87,14 @@ it('refuses a source with a field that its form does not read back (C2-X-023)', 
 })
 
 describe('a transform of its own', () => {
-  const source = `{:fr}\n${FENCE}math\nx\n${FENCE}\n`
+  const source = `{:fr #a}\n${FENCE}math\nx\n${FENCE}\n`
   const custom = (fallback: (node: Block) => Block[] | undefined): ExtensionDefinition => ({ ...mathBlock().extensions[0]!, name: 'ex.math',
     transform: (claim) => ({ type: 'block_extension', name: 'ex.math', version: '1', children: [],
       fallback: fallback(claim.node as Block) }) as BlockExtensionNode })
 
   it('gives the language once when the fallback is the claimed fence or a copy of it', () => {
-    for (const fallback of [(node: Block) => [node], (node: Block) => [structuredClone(node)]]) {
+    for (const fallback of [(node: Block) => [node], (node: Block) => [structuredClone(node)],
+      (node: Block) => { const { attrs: _, ...bare } = node; return [bare as Block] }]) {
       expect(render(source, { extensions: [custom(fallback)] }).match(/lang="fr"/gu)).toHaveLength(1)
     }
   })
@@ -101,4 +102,25 @@ describe('a transform of its own', () => {
   it('is refused without a fallback', () => {
     expect(parse(source, { extensions: [custom(() => undefined)], positions: false }).children[0]?.type).toBe('code_block')
   })
+})
+
+it('checks the attributes and the language of a block beside an unrelated matcher', () => {
+  const block = (fields: Partial<BlockExtensionNode>): DocumentNode => ({ type: 'document', astVersion: '3.0',
+    extensions: [{ name: 'ex.box', version: '1', required: false, slots: [] }],
+    children: [{ type: 'block_extension', name: 'ex.box', version: '1', children: [], fallback: [{ type: 'paragraph', children: [{ type: 'text', value: 'q' }] }],
+      source: { form: 'div', name: 'box', body: 'ok\n' }, ...fields }] })
+  const codes = (fields: Partial<BlockExtensionNode>): string[] =>
+    writeWithDiagnostics(block(fields), { extensions: tabsExtensions }).diagnostics.map(({ code }) => code)
+  expect(codes({ attrs: { id: 'i', classes: ['k'] }, lang: 'fr' })).toEqual([])
+  expect(codes({ attrs: { classes: ['foo bar'] } })).toContain('structure-unspellable')
+  expect(codes({ lang: 'fr CA' })).toContain('structure-unspellable')
+})
+
+it('leaves out the attributes of an inline source that it refuses', () => {
+  const node: InlineExtensionNode = { type: 'inline_extension', name: 'ex.empty', version: '1', children: [], fallback: [],
+    source: { form: 'inline', name: 'empty', body: '\\!' }, attrs: { id: 'g' } }
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', extensions: [{ name: 'ex.empty', version: '1', required: false, slots: [] }],
+    children: [{ type: 'paragraph', children: [{ type: 'strong', children: [{ type: 'text', value: 'a' }] }, node] }] }
+  const { source, diagnostics } = writeWithDiagnostics(tree)
+  expect([source, diagnostics.map(({ code }) => code)]).toEqual(['*a*\n', ['structure-unspellable']])
 })

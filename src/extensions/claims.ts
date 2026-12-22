@@ -333,10 +333,14 @@ function replace(node: Node, pass: Pass, parent?: ParentSlot): Node {
 
 /** `block` without its language if it is the claimed `node` or a copy of it. */
 function withoutClaimedLang(block: Block, node: Node): Block {
-  if (block !== node && !treesEqual(block, node)) return block
   const bare = { ...block }
   delete bare.lang
-  return bare
+  if (block === node) return bare
+  const claimed = { ...node }
+  delete claimed.lang
+  // The transform can have left out the attributes, which the extension holds.
+  if (bare.attrs === undefined) delete claimed.attrs
+  return block.lang === node.lang && treesEqual(bare, claimed) ? bare : block
 }
 
 function attachClaim(transformed: BlockExtensionNode | InlineExtensionNode,

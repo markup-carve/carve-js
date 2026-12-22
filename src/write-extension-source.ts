@@ -1,10 +1,11 @@
 import { CODE_FENCE_MARK, CODE_MIN, COLON_MARK, DIV_FENCE, DIV_MIN } from './write-tables.ts'
-import { type BlockExtensionNode, captionedFence, captionOf, childNodes,
+import { type Attrs, type BlockExtensionNode, captionedFence, captionOf, childNodes,
   type DocumentNode, type Inline, type InlineExtensionNode, type Node } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
 import { isClaimableName } from './ast-validate.ts'
 import { readCore, readCoreWithLayout } from './core-read.ts'
 import { buildSource } from './ast-blocks.ts'
+import { remainingAttrs } from './extensions/claims.ts'
 import { readOpenerInfo } from './opener.ts'
 import { NO_SCOPE, scopeOfText, type SourceScope } from './source-scope.ts'
 import { quoted } from './write-attributes.ts'
@@ -111,6 +112,15 @@ export function sourceCoreEquivalent(expected: Node, actual: Node | undefined, s
   if (expected.type !== 'block_extension') return false
   const core = coreBlock(expected, scope)
   return core !== undefined && sameCoreNode(core, actual, expected.source!.name) && sameCaption(core, actual)
+}
+
+/** Whether the read core node has the attributes, language and direction of `expected`; the class of a div is its name. */
+export function sameHostFields(expected: Node, actual: Node | undefined): boolean {
+  const host = (attrs: Attrs | undefined, node: Node | undefined): Node => ({ type: 'span', children: [],
+    ...(attrs === undefined ? {} : { attrs }),
+    ...(node?.lang === undefined ? {} : { lang: node.lang }), ...(node?.dir === undefined ? {} : { dir: node.dir }) })
+  const attrs = actual?.type === 'div' && actual.attrs !== undefined ? remainingAttrs(actual.attrs) : actual?.attrs
+  return treesEqual(host(expected.attrs, expected), host(attrs, actual))
 }
 
 /** The last values read from source texts: a readback asks for one text many times. */

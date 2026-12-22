@@ -7,7 +7,7 @@ import { captionedFence, type CommentNode, forEachSlot, isBreak, type Node, SOUR
 import { addFinding, type Diagnostic } from './diagnostics.ts'
 import { parseWritten } from './write-readback.ts'
 import { LINE_HOLDERS } from './write-trim.ts'
-import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
+import { lose, trimEnd, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
 
 type Field = TextNode | CommentNode
 type MovedWriter = RepairWriter & ReadbackWriter & Pick<Writer, 'lines'>
@@ -102,7 +102,8 @@ class CharacterRun {
     if (node.type === 'text') this.add(node.value, TEXT, node)
     else if (node.type === 'comment') {
       this.addCode(COMMENT_START, COMMENT, node)
-      this.add(node.value, COMMENT, node)
+      // The writer reports and drops the spaces at the end of a line comment.
+      this.add(node.form === 'line' ? trimEnd(node.value) : node.value, COMMENT, node)
     } else if (isBreak(node)) this.addCode(LINE_FEED, OTHER, null)
     else if (node.type === 'ruby') this.addRuby(node)
     else if (node.type === 'inline_extension' || node.type === 'block_extension') this.addExtension(node)
