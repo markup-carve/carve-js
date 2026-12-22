@@ -1,6 +1,6 @@
 // The interruption rules of the block pass: which line ends or continues an open leaf (C2-B-0xx), and where a caption
 // may follow a block.
-import { continuesList } from './block-list-style.ts'
+import { continuesList, LIST_BOUNDARY_BLANKS } from './block-list-style.ts'
 import { COLON } from './chars.ts'
 import {
   SHAPE_ABBREVIATION_DEFINITION, SHAPE_BULLET, SHAPE_CAPTION, SHAPE_CODE_FENCE_OPENER, SHAPE_COMMENT_BLOCK_OPENER, SHAPE_DESCRIPTION,
@@ -101,8 +101,18 @@ function isSiblingMark(state: BlockState, matched: number, end: number): boolean
  * C2-B-190: a mark at the cursor, below the open description list, opens its block. A term is a
  * leaf and always fits; a description is one more container, and past the cap its mark is text.
  */
-export function markFits(state: BlockState, end: number): boolean {
-  return descriptionMarkEnd(state.src, state.cursor.pos, end) < 0 || state.containers.depth <= MAX_DEPTH
+export function markFits(state: BlockState, end: number, depth = state.containers.depth): boolean {
+  return descriptionMarkEnd(state.src, state.cursor.pos, end) < 0 || depth <= MAX_DEPTH
+}
+
+/**
+ * C2-B-071: a term owns no lines, so with nothing open inside the description list at `list`, only a mark at the
+ * list's column keeps it. C2-B-052.
+ */
+export function keepsDescriptionList(state: BlockState, list: number, end: number): boolean {
+  const cursor = state.cursor
+  return cursor.column - cursor.origin === state.containers.column[list] && isDescriptionListMark(state.src, cursor.pos, end) &&
+    markFits(state, end, list + 1) && state.above.blankCount < LIST_BOUNDARY_BLANKS
 }
 
 /** C2-B-016: a definition line at column 0 while a definition is open. */
