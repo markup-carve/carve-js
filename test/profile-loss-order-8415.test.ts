@@ -443,3 +443,8 @@ it('puts the caption of a figure panel before its host in a text export', () => 
     expect(paths.indexOf(DEGRADED)).toBe(0)
   }
 })
+
+it('reports the budget of derived text beside the loss of the same reference', () => {
+  const found = withSnippetLimits({ derivedTextBytes: 3 }, () => losses('{#h}\n= ABC\n\n</#h> </#h>\n', { profile: 'comment' }))
+  expect(found.map((loss) => loss.split(' ')[0])).toEqual([DEGRADED, DEGRADED, 'derived-text-budget', DEGRADED])
+})

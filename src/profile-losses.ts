@@ -133,11 +133,12 @@ export class ProfileLosses {
     if (this.losses.length === 0) return rendered
     const order = new RenderOrder(written, this.section)
     // Two slots of an extension can share a list, whose nodes the filter then met twice.
-    const named = new Set<Node>()
+    const named = new Map<Node | null, Set<string>>()
     const losses = this.losses.flatMap(({ entry, node, place, left }) => {
-      const at = node !== null && named.has(node) ? null : order.locate(place, left)
+      const codes = named.get(node) ?? new Set()
+      const at = codes.has(entry.code) ? null : order.locate(place, left)
       if (at === null) return []
-      if (node !== null) named.add(node)
+      if (node !== null) named.set(node, codes.add(entry.code))
       return [{ entry, node, at }]
     })
     if (losses.length === 0) return rendered
