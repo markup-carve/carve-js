@@ -49,9 +49,9 @@ export function loseLineEnds(w: RepairWriter, document: DocumentNode, lost: Line
 
 /**
  * Reports each written text that holds a line feed, which reads back as two nodes, and each text that a line comment
- * takes in. A write without a loss holds neither.
+ * takes in, except the fields in `compared`. A write without a loss holds neither.
  */
-export function loseChangedTexts(w: RepairWriter, document: DocumentNode): void {
+export function loseChangedTexts(w: RepairWriter, document: DocumentNode, compared: ReadonlySet<Node>): void {
   if (w.losses.entries.length === 0 || w.losses.entries.some((entry) => entry.code === 'writer-refused')) return
   const lost = new Set(w.losses.nodes.map((node) => node === null ? null : standIn(node)))
   const fallbacks = writtenFallbacks(w)
@@ -65,7 +65,7 @@ export function loseChangedTexts(w: RepairWriter, document: DocumentNode): void 
       pushAll(pending, children)
     }
   }
-  for (const text of changed) if (!lost.has(text)) lose(w, text, 'value')
+  for (const text of changed) if (!lost.has(text) && !compared.has(text)) lose(w, text, 'value')
 }
 
 type Slots = (node: Node) => (readonly Node[])[]

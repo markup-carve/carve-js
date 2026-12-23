@@ -85,6 +85,8 @@ export interface WriterStats {
   work: [number, number][]
   /** The line-feed losses a `LossBudget` left out. */
   droppedLosses?: number
+  /** The losses that only `reportMovedText` found. */
+  movedLosses?: number
 }
 
 /** What an import keeps of the writer's losses (C2-H-204, C2-H-205): the codes it leaves out, and how many it keeps. */
@@ -98,6 +100,8 @@ export interface WriterRun {
   path: WriterPath
   check: boolean
   stats: WriterStats
+  /** The texts and comments whose changes `reportMovedText` has already named. */
+  compared: Set<Node>
 }
 
 export interface WriteOutput {
@@ -531,7 +535,7 @@ function writeSpellableTree(document: DocumentNode, options: WriteOptions | unde
   { output: WriteOutput, stats: WriterStats } {
   const inputDocument = document
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
-  const run: WriterRun = { path, check, stats }
+  const run: WriterRun = { path, check, stats, compared: new Set() }
   const layout = options?.layout
   const facts = layout === undefined ? null : new Map<Node, WriterFacts>()
   const w = createWriter(facts, options?.alignTables === true, spellClaimedNode, options?.extensions)
@@ -544,7 +548,7 @@ function writeSpellableTree(document: DocumentNode, options: WriteOptions | unde
   w.work.source = original?.length ?? 0
   const source = writeTrimmed(w, run, document, original)
   referenceHrefLosses(w, document, source, linkKeys)
-  if (check) loseChangedTexts(w, document)
+  if (check) loseChangedTexts(w, document, run.compared)
   const diagnostics = writerDiagnostics(document, w, stats, source, budget, check)
   stats.parses = w.parses
   const first = { output: { source, diagnostics }, stats }
@@ -571,12 +575,15 @@ interface RecoveryRequest {
   repairCode: boolean
 }
 
-/** C2-W-088: try the existing repair path when Stage B leaves only a structural loss. */
+/**
+ * C2-W-088: try the existing repair path when Stage B leaves only a structural loss. A field that `reportMovedText`
+ * added follows from that loss.
+ */
 function recoverStructuralLoss(result: { output: WriteOutput, stats: WriterStats }, request: RecoveryRequest):
   { output: WriteOutput, stats: WriterStats } {
   if (request.path !== 'plan' || !request.check || !result.output.diagnostics.some((entry) =>
-    entry.code === 'structure-unspellable') || result.output.diagnostics.some((entry) =>
-    entry.code !== 'structure-unspellable' && writerHasLoss([entry]))) return result
+    entry.code === 'structure-unspellable') || result.output.diagnostics.filter((entry) =>
+    entry.code !== 'structure-unspellable' && writerHasLoss([entry])).length > (result.stats.movedLosses ?? 0)) return result
   const { document, options, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode } = request
   const repaired = writeSpellableTree(document, options, 'repair', check, linkKeys, original,
     verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode)

@@ -169,6 +169,11 @@ function holdsOpener(core: Node, source: ExtensionSource): boolean {
   return core.syntax === source.name && core.value === source.body && title === source.title && core.groupLabel === source.groupLabel
 }
 
+/** What a reader without the extension reads for the source form of `node`. */
+export function coreReadback(node: BlockExtensionNode | InlineExtensionNode, scope: SourceScope): Node | undefined {
+  return node.type === 'inline_extension' ? coreInline(node, scope) : coreBlock(node, scope)
+}
+
 function langOf(node: BlockExtensionNode | InlineExtensionNode): { lang?: string } {
   return node.lang === undefined ? {} : { lang: node.lang }
 }
@@ -195,8 +200,7 @@ export function withCoreSources(tree: Node, scope: SourceScope): Node | undefine
     if (Array.isArray(value)) return value.map(walk)
     if (value === null || typeof value !== 'object') return value
     const node = value as Node
-    const core = node.type === 'inline_extension' ? coreInline(node, scope)
-      : node.type === 'block_extension' ? coreBlock(node, scope) : undefined
+    const core = node.type === 'inline_extension' || node.type === 'block_extension' ? coreReadback(node, scope) : undefined
     if (core !== undefined) { changed = true; return core }
     return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, walk(field)]))
   }
