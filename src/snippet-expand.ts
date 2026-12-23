@@ -3,12 +3,11 @@
 import { pushReversed } from './arrays.ts'
 import { AST_RESULTS } from './ast-tables.ts'
 import {
-  type Attrs, type BlockExtensionNode, captionOf, cloneExpanded, cloneTree, type DocumentNode, forEachSlot, type IncludeNode,
-  type InlineExtensionNode, isQualifiedExtension, type Node, type SnippetDefinitionNode, type SnippetOrigin, type SnippetUseNode, walkLists,
+  type Attrs, captionOf, cloneExpanded, cloneTree, type DocumentNode, forEachSlot, type IncludeNode,
+  isRecord, type Node, type SnippetDefinitionNode, type SnippetOrigin, type SnippetUseNode, walkLists,
 } from './ast.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
 import { derivedTextBudget } from './derived-text.ts'
-import { extensionSpan } from './extensions/claims.ts'
 import { harnessLimits } from './harness-limits.ts'
 import { addFinding, type Findings, keepAuthoredList, setStandIn } from './diagnostics.ts'
 import type { DiagnosticCode } from './diagnostic-codes.ts'
@@ -17,6 +16,7 @@ import {
   AUTHORED_DEFINITIONS, carryNodeMarks, COPY_SCOPE, DEEP_VIEWS, MARKED_VIEWS, SNIPPET_BUDGETS, type SnippetBudget, SNIPPET_CARRIERS,
   SNIPPET_MARKS, type SnippetCarrier, TRANSFORM_DEFINITIONS,
 } from './snippet-marks.ts'
+import { coreWrapper, detachFallback, extensionSnippets, isExtension } from './snippet-core.ts'
 import { snippetUseSpelling } from './snippets.ts'
 
 /** C2-N-093: `snippet_depth` and `snippet_nodes` of data/limits.json. */
@@ -204,31 +204,16 @@ function copyField(copy: Copy, field: string, value: unknown, clone: Cloner): un
     const slots = value as Record<string, Node[]>
     return Object.fromEntries(Object.entries(slots).map(([name, nodes]) => [name, clone.list(nodes)]))
   }
+  if (field === 'locator' && isRecord(value) && holdsNodes(value['children'])) {
+    copy.bytes += opaqueBytes(value['label'], false)
+    return { ...value, children: clone.list(value['children']) }
+  }
   if (!OPAQUE.has(field)) {
     if (holdsNodes(value)) return clone.list(value)
     if (isNode(value)) return clone.node(value)
   }
   copy.bytes += opaqueBytes(value, OPAQUE.has(field))
   return value !== null && typeof value === 'object' ? structuredClone(value) : value
-}
-
-function isExtension(node: Node): node is BlockExtensionNode | InlineExtensionNode {
-  return node.type === 'inline_extension' || node.type === 'block_extension'
-}
-
-/**
- * C2-X-022: the span that stands for an extension node in a fallback, or undefined where its own fallback stands there
- * bare. A claimed inline source form gives the span it gives when written there itself; the attributes of any other
- * registered extension go on a span around its fallback (C2-X-035).
- */
-function coreWrapper(node: BlockExtensionNode | InlineExtensionNode): Node | undefined {
-  if (node.type === 'block_extension') return undefined
-  if (!isQualifiedExtension(node)) return extensionSpan(node)
-  const { attrs, lang, fallback: children = [], source } = node
-  const common = { children, ...(attrs === undefined ? {} : { attrs }), ...(lang === undefined ? {} : { lang }) }
-  if (source?.form === 'inline' && children.length > 0) return extensionSpan({ type: 'inline_extension', name: source.name, ...common })
-  if (attrs?.classes === undefined && attrs?.keyValues === undefined && lang === undefined) return undefined
-  return { type: 'span', ...common }
 }
 
 /**
@@ -297,6 +282,9 @@ interface Pass {
   pending: Work[]
   ancestors: Node[]
   extensions: DocumentNode['extensions']
+  /** The snippets whose copy holds an extension node, and the nodes whose fallback has its own lists for them. */
+  extended: ReadonlySet<string>
+  detached: Set<Node>
 }
 
 const MESSAGES: Record<string, (name: string) => string> = {
@@ -505,7 +493,15 @@ function matchCaptionUses(pass: Pass, source: Node, copy: Node): void {
   }, undefined, pass.extensions)
 }
 
+/** C2-X-022: no copy shares lists, so only a node the view held before the pass needs this. */
+function detach(pass: Pass, node: Node | undefined): void {
+  if (node === undefined || pass.extended.size === 0 || pass.current !== 0 || !isExtension(node) || pass.detached.has(node)) return
+  pass.detached.add(node)
+  detachFallback(node, pass.extended)
+}
+
 function enterNode(pass: Pass, node: Node, core: boolean): void {
+  detach(pass, node)
   // A link's note moves out of a use only where the link stands outside that copy (C2-H-215).
   if (pass.current !== 0 && (node.type === 'footnote_ref' || node.type === 'inline_footnote' || node.type === 'link')) {
     SNIPPET_MARKS.set(node, pass.current)
@@ -514,6 +510,7 @@ function enterNode(pass: Pass, node: Node, core: boolean): void {
   const mirrored = node.type === 'include' && node.caption !== undefined && node.children !== undefined
   if (mirrored) {
     const child = node.children?.[0]
+    detach(pass, child)
     const copy = child === undefined ? undefined : captionOf(child)
     if (copy !== undefined && node.caption !== undefined) matchCaptionUses(pass, node.caption, copy)
   }
@@ -563,6 +560,7 @@ export function expandSnippets(document: DocumentNode, findings: Findings, setti
     depth: harnessLimits()?.snippetDepth ?? SNIPPET_DEPTH, limit: harnessLimits()?.snippetNodes ?? SNIPPET_NODES,
     total: 0, budget: { budget, left: budget, reported: false }, admitted: 0, findings, authored: new Map(), settings, current: 0,
     extensions: document.extensions, touched: new Set(), ancestors: [], pending: [], origin: undefined,
+    extended: extensionSnippets([...registry.values()].map((entry) => entry.definition)), detached: new Set(),
   }
   walkView(pass, document)
   if (pass.deep) DEEP_VIEWS.add(document)

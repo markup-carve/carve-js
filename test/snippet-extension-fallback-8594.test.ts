@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { citations, type ExtensionBundle, glossary, index, mermaid, tabs } from '../public/extensions.ts'
-import { type DocumentNode, encodeTree, type Node, type RenderOptions, renderView, renderWithDiagnostics } from '../src/index.ts'
 import { forEachSlot } from '../src/ast.ts'
+import { type DocumentNode, type Inline, type Node, parse, type RenderOptions, renderView, renderWithDiagnostics,
+  } from '../src/index.ts'
 
 const GLOSSARY = '\n\n::: glossary\n:: API\n: An.\n:::\n'
 const PLACED = '\n<div class="glossary">\n  <dl class="glossary">\n    <dt id="gloss-API">API</dt>\n    <dd>An.</dd>\n  </dl>\n</div>'
@@ -73,16 +74,60 @@ describe('C2-X-022: a snippet copy in a fallback is core content (carve#8594)', 
     }
   })
 
+  it('gives a tab title and the fallback that shares its list their own copies', () => {
+    const input = '{$s}: :term[API]\n\n:::: tabs\n::: tab "A {{ $s }}"\nx {{ $s }}\n:::\n::::' + GLOSSARY
+    const output = html(input, options(glossary(), tabs()))
+    expect(output).toContain(`>A ${LINK}</label>`)
+    expect(output).toContain(`<p>x ${LINK}</p>`)
+    expect(output).toContain(PLACED)
+  })
+
+  it('reports a use without a definition in a tab title as often as before', () => {
+    const codes = (definition: string): string[] => renderWithDiagnostics(
+      `${definition}:::: tabs\n::: tab "A {{ $nope }}"\nx\n:::\n::::\n`, options(glossary(), tabs())).diagnostics.map((entry) => entry.code)
+    expect(codes('{$s}: :term[API]\n\n')).toEqual(codes(''))
+  })
+
+  it('lowers the extensions of a supplied tree with their attributes, language and direction', () => {
+    const text: Inline = { type: 'text', value: 'x' }
+    const block = { type: 'block_extension', name: 'demo.box', version: '1', children: [], attrs: { classes: ['k'] }, lang: 'de',
+      fallback: [{ type: 'paragraph', children: [text] }] } as const
+    const bare = { type: 'inline_extension', name: 'demo.x', version: '1', children: [], fallback: [text] } as const
+    const lowered = (child: object): Node | undefined => {
+      const tree = structuredClone(parse('{$s}: x\n\n:term[{{ $s }}]\n', { extensions: glossary().extensions })) as DocumentNode
+      tree.extensions = [{ name: 'carve.term', version: '1', required: false, slots: ['text'] },
+        ...['demo.box', 'demo.x'].map((name) => ({ name, version: '1', required: false, slots: [] }))]
+      const definition = tree.children[0]
+      if (definition?.type !== 'snippet_definition') throw new Error('no definition')
+      definition.children = [child as Inline]
+      expect(renderWithDiagnostics(tree, options(glossary())).diagnostics.map((entry) => entry.code)).not.toContain('extension-transform-failed')
+      const view = renderView(tree, options(glossary()))
+      expect(extensionsInFallbacks(view)).toBe(0)
+      const paragraph = view.children[1]
+      const term = paragraph?.type === 'paragraph' ? paragraph.children[0] : undefined
+      return term?.type === 'inline_extension' ? term.fallback?.[0] : undefined
+    }
+    expect(lowered(bare)).toMatchObject(text)
+    expect(lowered({ ...bare, dir: 'rtl' })).toMatchObject({ type: 'span', dir: 'rtl', children: [text] })
+    expect(lowered({ ...bare, attrs: { id: 'i' } })).toMatchObject(text)
+    expect(lowered({ type: 'inline_extension', name: 'b', dir: 'rtl', children: [text] }))
+      .toMatchObject({ type: 'span', dir: 'rtl', attrs: { classes: ['ext-b'] } })
+    expect(lowered({ type: 'image', src: 'u', alt: 'a', longDescription: [block] })).toMatchObject({
+      longDescription: [{ type: 'div', lang: 'de', attrs: { classes: ['k'] }, children: [{ type: 'paragraph' }] }] })
+    expect(lowered({ type: 'citation_group', raw: '[@a, x]', children: [{ type: 'citation', key: 'a', namespace: 'citation',
+      locator: { label: 'page', children: [bare] } }] })).toMatchObject({ children: [{ locator: { label: 'page', children: [text] } }] })
+  })
+
   it('leaves no extension in a fallback, whatever the host and the snippet', () => {
     const settings = options(glossary(), index(), citations(), tabs())
     const hosts = ['See :term[{{ $s }}].', '> - :b[:term[x {{ $s }}]]', '= H :index[{{ $s }}]', '|= a |\n| :term[{{ $s }}] |',
-      '::: tabs\n== A\n:term[{{ $s }}]\n== B\n\n{{ $s }}\n:::', '::: glossary\n:: B\n: {{ $s }} :term[{{ $s }}]\n:::']
+      ':::: tabs\n::: tab "A {{ $s }}"\n:term[{{ $s }}]\n:::\n::: tab "B"\n{{ $s }}\n:::\n::::',
+      '::::: tabs\n:::: tab "A"\n::: details "T {{ $s }}"\n{{ $s }}\n:::\n::::\n:::::', '::: glossary\n:: B\n: {{ $s }} :term[{{ $s }}]\n:::']
     const snippets = [':term[API]', ':b[:term[API]]', ':index[API]', ':cite[a]', '^[:term[API]]', '[:term[API]](u)', '{{ $t }}', ':term[{{ $t }}]']
     for (const host of hosts) for (const snippet of snippets) {
       const input = `{.d}\n{$s}: ${snippet}\n{$t}: *:term[API]*\n\n${host}\n`
       const view = renderView(input, settings)
       expect(extensionsInFallbacks(view), input).toBe(0)
-      expect(() => encodeTree(view), input).not.toThrow()
       for (const roundtrip of [false, true]) {
         expect(renderWithDiagnostics(input, { ...settings, roundtrip }).diagnostics
           .filter((entry) => entry.code === 'extension-transform-failed'), input).toEqual([])

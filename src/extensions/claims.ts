@@ -238,6 +238,7 @@ export function extensionSpan(node: InlineExtensionNode): SpanNode {
     ...(keyValues === undefined ? {} : { keyValues }) }, children: node.children }
   if (node.pos !== undefined) span.pos = node.pos
   if (node.lang !== undefined) span.lang = node.lang
+  if (node.dir !== undefined) span.dir = node.dir
   return span
 }
 
