@@ -3,6 +3,7 @@
 // spells a `]` before its own closer.
 import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, writtenInlines } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
+import { isBoundarySpace } from './unicode.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
 import { recordedRaw, type ReadbackWriter } from './write-state.ts'
 import { BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK, LABEL_MARK, LABEL_OPEN } from './write-tables.ts'
@@ -15,7 +16,7 @@ function endsLabel(spelling: string): boolean {
   for (let at = 0; at < spelling.length; at++) {
     if (spelling[at] === ESCAPE_MARK) at++
     else if (spelling[at] === BRACKET_CLOSE) return true
-    else if (spelling.startsWith(LINE_COMMENT, at) && /[ \t\n]/u.test(spelling.charAt(at - 1))) return true
+    else if (spelling.startsWith(LINE_COMMENT, at) && isBoundarySpace(spelling.charCodeAt(at - 1))) return true
   }
   return false
 }
@@ -28,7 +29,8 @@ function stopsLabel(field: unknown): boolean {
 
 function atomStopsLabel(node: Node): boolean {
   if (BRACKETED.has(node.type) || node.type === 'image' || node.type === 'footnote_ref' || node.type === 'citation_group') return true
-  if (node.type === 'comment' && node.form === 'line') return true
+  // C2-W-059: a braced comment is written with a space before its value.
+  if (node.type === 'comment') return node.form === 'line' || endsLabel(` ${node.value}`)
   return endsLabel(braceBlock(node)) || Object.entries(node).some(([name, field]) => !NOT_SPELLED.has(name) && stopsLabel(field))
 }
 

@@ -1,7 +1,7 @@
 // Settle readback repairs and track repeated group attempts.
 import { ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, MARK, NOTE_PREFIX, OPEN_BRACE } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
-import { childNodes, type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, type TextNode } from './ast.ts'
+import { captionOf, childNodes, type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, type TextNode } from './ast.ts'
 import { addFinding } from './diagnostics.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import type { RoundStep } from './write-chain.ts'
@@ -11,7 +11,7 @@ import {
   openerOffsets,
   parseChunk,
 } from './write-check.ts'
-import { readLineEnds } from './write-inline.ts'
+import { readLineEnds, withContent } from './write-inline.ts'
 import { holdsCaretPair } from './write-pending-note.ts'
 import { protectedPartners } from './write-bracket-run.ts'
 import { repairLoneClosers } from './write-check-stageb.ts'
@@ -577,8 +577,9 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
     w.work.cap = Infinity
     if (!refused(w) && (w.losses.entries.length === before || keepsContent(w, group, first, before))) return end
   }
-  // Fewer reported losses can hide one, so only a form that keeps the content replaces the first.
-  write(FIRST)
+  // Fewer reported losses can hide one, so only a form that keeps the content replaces the first. A caret pair that no
+  // form is known to keep takes the escapes that count every pair.
+  write({ ...FIRST, anyCaret: modes.some((mode) => mode.anyCaret) })
   return end
 }
 
@@ -614,9 +615,10 @@ const LINE_LEAVES: ReadonlySet<Node['type']> = new Set(['paragraph', 'heading', 
 function withReadEnds(node: Node, lost: Set<Node>): Node {
   const children = childNodes(node)
   const leaf = LINE_LEAVES.has(node.type)
-  if (children.length === 0 || (!leaf && isInlineParent(node))) return node
-  const read = leaf ? readLineEnds(children, lost) : children.map((child) => withReadEnds(child, lost))
-  return read.length === children.length && read.every((child, at) => child === children[at]) ? node : { ...node, children: read } as Node
+  if (!leaf && isInlineParent(node)) return node
+  const read = withContent(node, leaf ? readLineEnds(children, lost) : children.map((child) => withReadEnds(child, lost)))
+  const caption = captionOf(node)
+  return caption === undefined ? read : { ...read, caption: withReadEnds(caption, lost) } as Node
 }
 
 /** C2-A-175: a node without a spelling is lost in every form, so the content it held decides. */

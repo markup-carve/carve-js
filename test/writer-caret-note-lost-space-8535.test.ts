@@ -28,7 +28,7 @@ describe('C2-W-125 case eight: a text ^[ stays bare only before a caret pair tha
     expect(format(result.source)).toBe(result.source)
   })
 
-  it.each(['^b /[a/]', '^\n', '^ %% c ]\nb', '^b `a %% x`', '^b![x](i)', '^b </#a]b>', '^b{k="]"}', '^/b/{k="\\\\]"}', '^b`x\\ %% x`'])('keeps the opener bare before %j', (text) => {
+  it.each(['^b /[a/]', '^\n', '^ %% c ]\nb', '^b `a %% x`', '^b![x](i)', '^b </#a]b>', '^b{k="]"}', '^/b/{k="\\\\]"}', '^b`x\\ %% x`', '^b `x\u00a0%% x`', '^b{% %% a %}'])('keeps the opener bare before %j', (text) => {
     const source = `^[a\\][${text}](u)\n`
     const result = writeWithDiagnostics(parse(source))
     expect(result.diagnostics).toEqual([])
@@ -85,6 +85,8 @@ describe('C2-W-022, C2-W-097: U+00A0 at a line end needs no doubled backslash be
   it.each([
     ['^[[x][^b](u)]\\ \r', '^[[x][^b](u)]\u00a0\n'],
     ['^[^[\\][\\^b](u)\\ \r', '^[^[\\][\\^b](u)\u00a0\n'],
+    ['![x](u)\n^ ^[[x][^b](u)]\\ \r', '![x](u)\n^ ^[[x][^b](u)]\u00a0\n'],
+    ['^[^[\\][\\^b](u) *a\\ \r\r\nb*', '^[^[\\][\\^b](u) *a\u00a0\nb*\n'],
   ])('keeps the notes and links of %j beside the lost space', (source, expected) => {
     const result = formatWithDiagnostics(source)
     expect(result.source).toBe(expected)

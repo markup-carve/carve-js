@@ -554,6 +554,12 @@ export function withSpelledEnd(nodes: readonly Node[], flags: number): readonly 
   return tail === 0 ? nodes : [...nodes.slice(0, -tail), UNSPELLED_SPACE]
 }
 
+/** `node` with `children` in place of its own, or `node` itself where they are the same nodes. */
+export function withContent(node: Node, children: Node[]): Node {
+  const own = childNodes(node)
+  return children.length === own.length && children.every((child, at) => child === own[at]) ? node : { ...node, children } as Node
+}
+
 /** Adds the U+00A0 of a line end to `read`: it joins the text before it. */
 function pushSpelledSpace(read: Node[]): void {
   const before = read.at(-1)
@@ -563,17 +569,17 @@ function pushSpelledSpace(read: Node[]): void {
 
 /**
  * The inline `nodes` of a leaf as they read back where each no-break space at a line end is U+00A0 and a CR behind it is
- * gone. Adds the nodes that changed to `lost`.
+ * gone. The end of the content of an inline node, which is not `leaf`, ends no line. Adds the nodes that changed to `lost`.
  */
-export function readLineEnds(nodes: readonly Node[], lost: Set<Node>): Node[] {
+export function readLineEnds(nodes: readonly Node[], lost: Set<Node>, leaf = true): Node[] {
   const read: Node[] = []
   for (let at = 0; at < nodes.length; at++) {
     const node = nodes[at]
     if (node === undefined) break
     const cr = losesLastCr(nodes, at, 0) ? nodes[at + 1] : undefined
     const next = nodes[cr === undefined ? at + 1 : at + 2]
-    if (node.type !== 'non_breaking_space' || (next !== undefined && next.type !== 'soft_break')) {
-      read.push(node)
+    if (node.type !== 'non_breaking_space' || (next === undefined ? !leaf : next.type !== 'soft_break')) {
+      read.push(withContent(node, readLineEnds(childNodes(node), lost, false)))
       continue
     }
     lost.add(node)
