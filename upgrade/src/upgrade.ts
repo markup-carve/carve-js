@@ -19,7 +19,7 @@ import { itemColumns, itemParagraphBreaks, nestedOrderedBreaks } from './rules/l
 import { lineEnd, lineOf, lineStart, lineText, readLines } from './source.ts'
 import { mappedRemainderReport, mappedReport, mappedRewrite, mathClassReport } from './mapped-rows.ts'
 import { applyTabs, planTabs, sameHost } from './tabs.ts'
-import { inputLine, rescueMismatch } from './rescue-chain.ts'
+import { inputLine, rescueHiddenRuns, rescueMismatch } from './rescue-chain.ts'
 import { respellExtensions, sameExtensionHosts, type RegisteredExtension } from './extension-respell.ts'
 import { includeExplainsMismatch, withoutIncludeEdits } from './include-preservation.ts'
 
@@ -638,7 +638,14 @@ function upgradeSourceInSession(input: string): UpgradeResult {
 }
 
 function upgradeSource(input: string): UpgradeResult {
-  return withUpgradeSession(() => upgradeSourceInSession(input))
+  return withUpgradeSession(() => withHiddenRuns(input, upgradeSourceInSession(input)))
+}
+
+function withHiddenRuns(input: string, result: UpgradeResult): UpgradeResult {
+  const rescued = result.check === 'mismatch' ? null : rescueHiddenRuns(input, result.output)
+  if (rescued === null) return result
+  const records = hasEntry(result.records, 'U-450') ? result.records : [...result.records, rescued.record]
+  return { ...result, output: rescued.output, changed: rescued.output !== input, records }
 }
 
 /** The rules, then the first rescue whose spelling keeps the 0.1 HTML. */
@@ -694,7 +701,7 @@ function withTabRecords(tabRecords: ReportRecord[], records: ReportRecord[]): Re
  */
 function upgradeCore(input: string): UpgradeResult {
   const classTabs = mappedRewrite(input)
-  if (classTabs?.record.entry === 'U-427') return preservingMappedResult(input, classTabs)
+  if (classTabs?.record.entry === 'U-427') return withHiddenRuns(input, preservingMappedResult(input, classTabs))
   const plan = planTabs(input)
   if (plan.edits.length === 0 && plan.records.length === 0) return upgradeSource(input)
   const plain = (): UpgradeResult => {

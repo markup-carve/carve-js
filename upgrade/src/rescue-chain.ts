@@ -2,10 +2,10 @@
 import { compareHtmlExact } from './compare.ts'
 import { type Context } from './context.ts'
 import { type Edit, offsetBefore } from './edits.ts'
-import { html01, html02 } from './engines.ts'
+import { html01, html02, parse01 } from './engines.ts'
 import { recordOf, type ReportRecord } from './report.ts'
 import { lineOf, readLines } from './source.ts'
-import { keepsUnusedNotes, respellArrowRuns } from './arrow-run-rescue.ts'
+import { keepsUnusedNotes, respellArrowRuns, respellHiddenRuns } from './arrow-run-rescue.ts'
 import { rescuePlus } from './plus-rescue.ts'
 import { rescueQuote } from './quote-rescue.ts'
 import { rescueFence } from './fence-rescue.ts'
@@ -73,12 +73,24 @@ export function rescueMismatch(input: string, output: string, mismatch: ReportRe
   return outputLine > 0 && outputLine !== mismatch.line && !reported ? rescueEscape(input, output, mismatch, outputLine) : null
 }
 
+function arrowRecord(line: number): ReportRecord {
+  return recordOf('U-450', line, 'an arrow or comparison run that 0.2 reads differently is written as the characters 0.1 wrote')
+}
+
+/** U-450 in the unused footnotes of a result that passed: its check reads HTML, which does not show them. */
+export function rescueHiddenRuns(input: string, output: string): Rescued | null {
+  const respelled = respellHiddenRuns(input, output)
+  if (respelled === null) return null
+  // Another rewrite can have moved the footnote.
+  const start = parse01(input).footnoteDefPos?.[respelled.key]?.startLine
+  return { output: respelled.output, record: arrowRecord(start === undefined ? 0 : start + respelled.below) }
+}
+
 /** U-450, with another rescue for what still differs then. */
 function rescueArrowRuns(input: string, output: string, mismatch: ReportRecord, source: RescueSource): Rescued | null {
   const respelled = respellArrowRuns(input, output)
   if (respelled === null) return null
-  const record = recordOf('U-450', inputLine(input, source.edits, respelled.at),
-    'an arrow or comparison run that 0.2 reads differently is written as the characters 0.1 wrote')
+  const record = arrowRecord(inputLine(input, source.edits, respelled.at))
   let line: number
   try {
     const { difference } = compareHtmlExact(html01(input), html02(respelled.output, false))

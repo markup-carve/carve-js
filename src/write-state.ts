@@ -285,6 +285,8 @@ export interface ReadbackState {
   /** Shared parse budget and charge counters for every group in the document. */
   work: {
     chars: number, limit: number, recoveryLimit?: number, spent: number, cap: number, source: number, written: number, rewritten: number
+    /** Whether a group kept a text whose lint escapes did not read back or fit the budget. */
+    unsettledLint?: boolean
   }
   /** Keyed links with a supplied href, whose target must match the first definition on reread. */
   keyedLinkHrefs: Set<LinkNode>

@@ -85,6 +85,8 @@ export interface WriterStats {
   work: [number, number][]
   /** The line-feed losses a `LossBudget` left out. */
   droppedLosses?: number
+  /** Whether a lint escape was given up for the group around it. */
+  unsettledLint?: boolean
   /** The losses that only `reportMovedText` found. */
   movedLosses?: number
 }
@@ -131,12 +133,15 @@ export function writerHasLoss(diagnostics: readonly Diagnostic[]): boolean {
 export const spellClaimedNode: ClaimSpeller = (node, scope, authoredSource) => {
   const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [node] }
   const read = scopeOfTree(node, scope)
-  if (authoredSource === null) return read === NO_SCOPE ? write(document)
-    : writeWithLinkKeys(document, read.linkKeys, read.abbreviations)
-  const result = writeTreeWithStats(document, undefined, 'plan', true, read === NO_SCOPE ? undefined : read.linkKeys,
-    authoredSource.source, undefined, undefined, read === NO_SCOPE ? undefined : read.abbreviations, authoredSource).output
-  if (writerHasLoss(result.diagnostics)) throw new CarveWriteError(result.diagnostics)
-  return result.source
+  if (authoredSource === null) {
+    return { source: read === NO_SCOPE ? write(document) : writeWithLinkKeys(document, read.linkKeys, read.abbreviations), readBack: null }
+  }
+  const { output, stats } = writeTreeWithStats(document, undefined, 'plan', true, read === NO_SCOPE ? undefined : read.linkKeys,
+    authoredSource.source, undefined, undefined, read === NO_SCOPE ? undefined : read.abbreviations, authoredSource)
+  if (writerHasLoss(output.diagnostics)) throw new CarveWriteError(output.diagnostics)
+  const { source } = output
+  const settled = stats.repaired === 0 && stats.unsettledLint !== true
+  return { source, readBack: settled ? () => buildSource(source, true).document.children : null }
 }
 
 /** A wrapper whose only written content is one plain line-feed text. */
@@ -553,6 +558,7 @@ function writeSpellableTree(document: DocumentNode, options: WriteOptions | unde
   if (check) loseChangedTexts(w, document, compared)
   const diagnostics = writerDiagnostics(document, w, stats, source, budget, check)
   stats.parses = w.parses
+  stats.unsettledLint = w.work.unsettledLint === true
   const first = { output: { source, diagnostics }, stats }
   const retryCode = (tree: DocumentNode) => writeSpellableTree(tree, options, path, check, linkKeys, original,
     verifiedSourceBytes, budget, abbreviations, authoredSource, false)
