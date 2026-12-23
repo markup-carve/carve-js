@@ -12,6 +12,7 @@ import { omittedPair, pairChildren } from './write-pairs.ts'
 import { isBoundarySpace, isJoining, isWordCharacter } from './unicode.ts'
 import type { InlineWriter } from './write-inline.ts'
 import { AT_PAIRED_END, IN_EMPHASIS, IN_STRONG, writeInlines } from './write-inline.ts'
+import { parseChunk } from './write-readback.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
 
 
@@ -192,9 +193,36 @@ export function paired(mark: string, bit: number, inside: number): InlineWriter 
   return (w, node, flags) => {
     const content = contentOf(w, node, flags | inside | AT_PAIRED_END)
     if (content === null) return ''
-    const braced = bracedPair(w, node, flags, bit, inside)
+    const braced = bracedPair(w, node, flags, bit, inside) || bracedAroundUnescaped(w, node, mark, content)
     return braced ? `${OPEN_BRACE}${mark}${content}${mark}${CLOSE_BRACE}` : `${mark}${content}${mark}`
   }
+}
+
+/**
+ * C2-W-069, C2-I-048: raw citations, ruby and fallbacks take no escape, so a mark in them can close the bare pair around
+ * them. The written content decides: the marks and braces of its parts can join, and a backslash or a code span of one part
+ * can cover the next (carve#8524). Where the braced form closes early too, the pair stays bare.
+ */
+function bracedAroundUnescaped(w: Writer, node: InlineParent, mark: string, content: string): boolean {
+  if (w.directSpelling || !content.includes(mark) || !holdsUnescaped(node)) return false
+  if (readsAsOnePair(w, node, `${mark}${content}${mark}`) ||
+    !readsAsOnePair(w, node, `${OPEN_BRACE}${mark}${content}${mark}${CLOSE_BRACE}`)) return false
+  w.bracedAnyway.add(node)
+  return true
+}
+
+const UNESCAPED: ReadonlySet<string> = new Set(['citation_group', 'ruby', 'small_caps'])
+
+/** Whether `node` holds content that the writer places as it is, at any depth. */
+function holdsUnescaped(node: Node): boolean {
+  return childNodes(node).some((child) => UNESCAPED.has(child.type) ||
+    (child.type === 'inline_extension' && child.name.includes(QUALIFIED_SEPARATOR)) || holdsUnescaped(child))
+}
+
+function readsAsOnePair(w: Writer, node: Node, source: string): boolean {
+  const { children } = parseChunk(w, `${source}\n`)
+  const [first] = children
+  return children.length === 1 && first?.type === 'paragraph' && first.children.length === 1 && first.children[0]?.type === node.type
 }
 
 export function bracedPair(w: Pick<Writer, 'kindsBelow' | 'bracedAnyway' | 'forms'>,
