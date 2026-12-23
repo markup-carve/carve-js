@@ -1,7 +1,19 @@
 // State of one writer repair comparison and its requested changes.
 import type { Node, TextNode } from './ast.ts'
+import type { AttributeMemo } from './attributes.ts'
 import type { SignRun } from './write-sign-runs.ts'
 import type { Writer } from './write-state.ts'
+
+/** The last brace of a parsed text read up to `offset`, and where its attribute block ends. */
+export interface AttributeText {
+  text: Node
+  offset: number
+  open: number
+  end: number
+  /** The brace took its backslash, which frees every node the block took. */
+  repaired: boolean
+  memo: AttributeMemo
+}
 
 /** One comparison of written blocks with their parse: what it asks the next write to change. */
 export interface Check {
@@ -108,6 +120,10 @@ export interface Check {
   /** The parsed list and the place in it of the node under respelling, for the test of `note`. */
   parsed: readonly Node[]
   parsedAt: number
+  /** The offset in the parsed text at `parsedAt` where the comparison stopped. */
+  parsedOffset: number
+  /** The attribute block read last in a parsed text (`attributeTextAround`). */
+  attributeText: AttributeText | null
   /** In a probe: a node around the probed content, outside `around`, can form (`noneForms`). */
   formsAround: boolean
   /** The first node of the inline content under comparison at which its comparison stopped (`reportUnheld`). */
@@ -141,7 +157,8 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
     reported: new Set(), bareRows: new Set(), inTitle: false,
     constructs: new Set(), behind: new Map(), lengthening: new Set(), pairedLengthening: new Set(), capped: [],
     earlyCloser: false, notesDone: new Map(), note: null,
-    parsed: [], parsedAt: 0, formsAround: false, stopNode: null, stopByte: 0, breakPrefix: null, noteScan: null,
+    parsed: [], parsedAt: 0, parsedOffset: 0, attributeText: null,
+    formsAround: false, stopNode: null, stopByte: 0, breakPrefix: null, noteScan: null,
     quotedValue: null, openersBefore: new Map(), lastMarks: new Map(),
   }
 }

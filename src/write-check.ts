@@ -2,6 +2,7 @@
 // and compared with the tree they were written from. Where the parse reads a construct that the
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
+import { afterBlankCrLines, firstReadLine, isBlankCrParagraph, loseBlankCrLines, withoutBlankCrParagraphs } from './write-check-cr-lines.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, CODE_LIKE, MARK, NOTE_PREFIX, OPEN_BRACE, REPAIR_MARKS } from './write-tables.ts'
 import { bracketChildren } from './write-bracket-run.ts'
 import { pushAll } from './arrays.ts'
@@ -372,7 +373,7 @@ function noteStop(c: Check, e: Node, as: readonly Node[], at: Cursor): void {
 }
 
 function compareList(c: Check, written: readonly Node[], as: readonly Node[], owner: Node): void {
-  const es = withLostContent(c, withoutLostCrs(written, c.flags))
+  const es = withLostContent(c, withoutLostCrs(afterBlankCrLines(c, written, as, owner), c.flags))
   if (es === written) return compareWritten(c, es, as, owner)
   const before = c.losses.length
   compareWritten(c, es, as, owner)
@@ -557,13 +558,14 @@ export function compareInline(c: Check, e: Node, a: Node): void {
 function blockMismatch(c: Check, e: Node): void {
   c.misaligned = true
   // C2-W-092: the first line of a paragraph read as a block opener.
-  if (e.type === 'paragraph' && e.children.length > 0) escapeLineStart(c, e.children, 0, e)
+  if (e.type === 'paragraph' && e.children.length > 0) escapeLineStart(c, e.children, firstReadLine(e.children), e)
   else c.losses.push([e, null])
 }
 
 /** The block `e` has no block in the parse: the block above it took its lines. */
 function missingBlock(c: Check, e: Node): void {
   // C2-W-016: a paragraph whose line holds only a CR, and spaces, is a blank line once the line ending takes the CR.
+  if (isBlankCrParagraph(e)) return loseBlankCrLines(c, e)
   const first = e.type === 'paragraph' ? e.children[0] : undefined
   if (first?.type === 'text' && endsLineWithCr(first.value, 0)) {
     c.losses.push([first, 'value'])
@@ -773,6 +775,7 @@ export function holdsLostBreak(c: Check, e: Node): boolean {
 
 /** Compares the blocks `es` of `owner`, as they were written, with their parse `as`. */
 export function compareBlocks(c: Check, es: readonly Node[], as: readonly Node[], owner: Node, absorbed = false): void {
+  es = withoutBlankCrParagraphs(c, es, as)
   const end = alignedBlockEnd(c, es, as)
   if (end < es.length) {
     as = as.slice(0, as.length - es.length + end)

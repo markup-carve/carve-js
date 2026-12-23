@@ -25,7 +25,7 @@ import {
   isBracedAnyway, recordedRaw, type PlanWriter, type ReadbackWriter, type RepairChoices, type RepairWriter,
   type Writer,
 } from './write-state.ts'
-import { readsBack, writerEqual } from './write-plan-readback.ts'
+import { groupEqual, readsBack } from './write-plan-readback.ts'
 import { compareGroup, dropEscapes, restoreGroup, saveGroup } from './write-repair-group.ts'
 import { restoreEarlyState, saveEarlyState, writeGroup } from './write-plan-group.ts'
 import type { WriterRun } from './write.ts'
@@ -160,7 +160,7 @@ function dropEscapesAfterConstruct(w: Writer, group: readonly Node[], first: boo
   const candidates = new Map(savedEscapes)
   for (const [node, at] of kept) candidates.set(node, [...(candidates.get(node) ?? []), at].sort((a, b) => a - b))
   const parsed = groupTree(w, group, first, candidates).children
-  const equal = parsed.length === group.length && parsed.every((node, at) => writerEqual(w, group[at]!, node))
+  const equal = groupEqual(w, group, parsed)
   w.escapes = savedEscapes
   w.lines = savedLines
   w.lead = savedLead

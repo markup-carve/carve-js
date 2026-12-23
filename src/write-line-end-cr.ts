@@ -1,0 +1,147 @@
+// C2-W-016: a CR at the end of a written line is read as part of the line ending, so no spelling keeps it.
+import { pushAll, pushReversed } from './arrays.ts'
+import { captionOf, childNodes, type CommentNode, type HeadingNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { lose, type RepairWriter, type Writer } from './write-state.ts'
+import { countCrEnds } from './write-trim.ts'
+
+// C2-N-081, C2-X-023: these write their source instead of their children.
+function writesSource(node: Node): boolean {
+  return node.type === 'include' || node.type === 'block_extension' || (node.type === 'inline_extension' && node.source !== undefined)
+}
+
+function blanksBefore(value: string, from: number): number {
+  let at = from
+  while (value[at - 1] === ' ' || value[at - 1] === '\t') at--
+  return at
+}
+
+/** Where the last CR of `value` and the blanks around it start, or -1 where more than blanks follows it. */
+function lineEndCr(value: string): number {
+  const end = blanksBefore(value, value.length)
+  return value[end - 1] === '\r' ? blanksBefore(value, end - 1) : -1
+}
+
+/** The text or line comment `children[at]` where its line ends in a CR. The last child ends a line only where its `leaf` does. */
+function crAtEnd(children: readonly Node[], at: number, leaf: boolean): TextNode | CommentNode | null {
+  const child = children[at]
+  const next = children[at + 1]
+  if (!child || (next === undefined ? !leaf : next.type !== 'soft_break')) return null
+  return (child.type === 'text' || (child.type === 'comment' && child.form === 'line')) && lineEndCr(child.value) >= 0 ? child : null
+}
+
+/** The texts and comments below `roots` that lose a CR. A `lost` structure has its one report (C2-A-175). */
+function lineEndCrs(roots: readonly Node[], lost: ReadonlySet<Node>): Node[] {
+  const found: Node[] = []
+  const pending: [Node, boolean][] = roots.map((root): [Node, boolean] => [root, false]).reverse()
+  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
+    const [node, inline] = entry
+    if (lost.has(node)) continue
+    const caption = captionOf(node)
+    if (caption) pending.push([caption, false])
+    if (writesSource(node)) continue
+    const leaf = node.type === 'paragraph' || node.type === 'heading'
+    const children = childNodes(node)
+    if (leaf || inline) children.forEach((_, at) => { const end = crAtEnd(children, at, leaf); if (end) found.push(end) })
+    pushReversed(pending, children.map((child): [Node, boolean] => [child, leaf || inline]))
+  }
+  return found
+}
+
+function withValue(node: TextNode | CommentNode): Node[] {
+  const value = node.value.slice(0, lineEndCr(node.value))
+  return node.type === 'text' && value === '' ? [] : [{ ...node, value }]
+}
+
+/** The inline `children` below a leaf as their lines read back, where the leaf itself ends no line in them. */
+function readInline(children: readonly Node[], leaf: boolean): readonly Node[] {
+  let changed = false
+  const read = children.flatMap((child, at): Node[] => {
+    const end = crAtEnd(children, at, leaf)
+    const nested = writesSource(child) ? [] : childNodes(child)
+    const kept = end ? nested : readInline(nested, false)
+    if (!end && kept === nested) return [child]
+    changed = true
+    return end ? withValue(end) : [{ ...child, children: kept } as Node]
+  })
+  return changed ? read : children
+}
+
+/** The lines of `children`, each behind the soft break that starts it. */
+function splitLines(children: readonly Node[]): Node[][] {
+  const lines: Node[][] = []
+  let from = 0
+  children.forEach((child, at) => {
+    if (child.type !== 'soft_break') return
+    lines.push(children.slice(from, at))
+    from = at
+  })
+  return [...lines, children.slice(from)]
+}
+
+/** The inline `children` of a leaf as the blocks of lines they read back as: a line of one CR is blank, so it ends its block. */
+function readLeaf(children: readonly Node[]): Node[][] {
+  const blocks: Node[][] = []
+  let block: Node[] | null = null
+  for (const line of splitLines(children)) {
+    const start = line.slice(0, line[0]?.type === 'soft_break' ? 1 : 0)
+    const text = line.slice(start.length)
+    const read = readInline(text, true)
+    const blank = text.length > 0 && read.length === 0
+    if (!blank) {
+      if (block) pushAll(block, start)
+      block ??= []
+      pushAll(block, read)
+      continue
+    }
+    // An empty line that the tree supplied holds no CR, so its break stays a loss.
+    if (block) blocks.push(block.length === 0 ? start : block)
+    block = null
+  }
+  return block ? [...blocks, block] : blocks
+}
+
+/** The blocks `leaf` reads back as. */
+function readLeafBlocks(leaf: ParagraphNode | HeadingNode): Node[] {
+  const [first = [], ...rest] = readLeaf(leaf.children)
+  const same = rest.length === 0 && first.length === leaf.children.length && first.every((child, at) => child === leaf.children[at])
+  if (same) return [leaf]
+  const below = rest.map((children) => ({ type: 'paragraph', children }) as Node)
+  const blank = leaf.type === 'paragraph' && first.length === 0 && leaf.attrs === undefined
+  return blank ? below : [{ ...leaf, children: first } as Node, ...below]
+}
+
+/** The blocks `node` reads back as, before its caption. */
+function readHost(node: Node): Node[] {
+  if (writesSource(node)) return [node]
+  if (node.type === 'paragraph' || node.type === 'heading') return readLeafBlocks(node)
+  const children = childNodes(node)
+  const kept = readBlocks(children)
+  return kept === children ? [node] : [{ ...node, children: kept } as Node]
+}
+
+/** `nodes` as they read back where no CR at a line end counts: a paragraph of blank lines is no block. */
+function readBlocks(nodes: readonly Node[]): readonly Node[] {
+  let changed = false
+  const read = nodes.flatMap((node): Node[] => {
+    const blocks = readHost(node)
+    const caption = captionOf(node)
+    const captioned = caption && readBlocks([caption])[0]
+    if (blocks[0] === node && captioned === caption) return blocks
+    changed = true
+    return captioned === caption ? blocks : blocks.map((block, at) => at === 0 ? { ...block, caption: captioned } as Node : block)
+  })
+  return changed ? read : nodes
+}
+
+/** The blocks of the written `group` as they read back once `loseLineEndCrs` reports the CR of each line end. */
+export function withoutLineEndCrs(w: Pick<Writer, 'lines'>, group: readonly Node[]): readonly Node[] {
+  return countCrEnds(w.lines) === 0 ? group : readBlocks(group)
+}
+
+/** C2-W-117: reports each CR at a line end of the written `group`, whose losses start at `from`, whatever its block reads as. */
+export function loseLineEndCrs(w: RepairWriter & Pick<Writer, 'lines'>, group: readonly Node[], from: number): void {
+  if (countCrEnds(w.lines) === 0) return
+  const structures = w.losses.nodes.slice(from).filter((_, at) => w.losses.entries[from + at]?.code === 'structure-unspellable')
+  if (structures.some((node) => node === null || node.type === 'document')) return
+  for (const node of lineEndCrs(group, new Set(structures as Node[]))) lose(w, node, 'value')
+}
