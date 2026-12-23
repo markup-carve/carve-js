@@ -1,12 +1,17 @@
 // C2-W-125, case six: signs of smart punctuation whose source the text behind them joins.
-import type { Node, NodeOfType } from './ast.ts'
+import { forEachSlot, type Node, type NodeOfType, type TextNode } from './ast.ts'
 import { inlineContent } from './ast-blocks.ts'
+import { ARROW_MAX_BARS } from './inline-tables.ts'
 import type { Check } from './write-check-state.ts'
 import { isEscaped } from './write-compare-values.ts'
 import { EM_DASH, EN_DASH } from './write-tables.ts'
 
 /** The longest run of characters behind a sign that can change how the sign reads. */
 const SMART_RUN_TAIL = /^[<>=!+-]{1,5}/
+
+/** The end of a text that the run of the sign behind it takes in. One bar more than an arrow has decides (C2-I-115). */
+const SIGN_RUN_HEAD = /(?:<|<?-+|<?=+)$/
+const SIGN_RUN_HEAD_LENGTH = ARROW_MAX_BARS + 1
 
 /** One hyphen run, or one other sign, and whether the reader takes the text behind it into it. */
 export interface SignRun { nodes: readonly Node[], first: number, last: number, joins: boolean }
@@ -72,4 +77,32 @@ export function joinedRunEnd(c: Check, es: readonly Node[], i: number): number |
   if (es[i]?.type !== 'smart_punctuation') return null
   const run = signRun(c, es, i)
   return run.joins ? run.last : null
+}
+
+/**
+ * C2-W-090: the last character of each text below `nodes` that joins the sign behind it to a run longer than an arrow,
+ * which stays text (C2-I-115). Such a run is no construct, so no parse of it reports an opener.
+ */
+export function signHeadRepairs(work: Check['w']['work'], nodes: readonly Node[]): [TextNode, number][] {
+  const repairs: [TextNode, number][] = []
+  for (const node of nodes) {
+    forEachSlot(node, (children) => {
+      for (const [at, child] of children.entries()) {
+        if (child.type === 'text' && joinsSignBehind(work, child.value, children, at + 1)) repairs.push([child, child.value.length - 1])
+      }
+    })
+  }
+  return repairs
+}
+
+function joinsSignBehind(work: Check['w']['work'], text: string, nodes: readonly Node[], sign: number): boolean {
+  let end = sign
+  while (isDash(nodes[end])) end++
+  const source = nodes.slice(sign, Math.max(end, sign + 1)).map(signSource).join('')
+  if (source === '') return false
+  const head = SIGN_RUN_HEAD.exec(text.slice(-SIGN_RUN_HEAD_LENGTH))?.[0] ?? ''
+  if (head === '') return false
+  work.chars += head.length + source.length
+  const [start] = inlineContent(head + source)
+  return start?.type === 'text' && start.value.length > head.length
 }
