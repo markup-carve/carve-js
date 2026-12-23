@@ -20,6 +20,7 @@ function tabNode(node: DivNode): BlockExtensionNode {
   if (node.pos !== undefined) result.pos = node.pos
   const attrs = node.attrs === undefined ? undefined : remainingAttrs(node.attrs)
   if (attrs !== undefined) result.attrs = attrs
+  if (node.lang !== undefined) result.lang = node.lang
   return result
 }
 

@@ -18,7 +18,7 @@ import { isAsciiPunctuation, isWordCharacter } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
 import { parseChunk } from './write-check.ts'
 import { codeSpan } from './write-code-span.ts'
-import { isCanonicalInline } from './write-extension-source.ts'
+import { isCanonicalInline, ownsExtension } from './write-extension-source.ts'
 import { imageNode } from './write-inline-image.ts'
 import { containsCaretLabel, scanTextNoteClosers } from './write-check-openers.ts'
 import { escapeLeadingCaret, labelText, linkNode } from './write-inline-links.ts'
@@ -171,10 +171,15 @@ function sourceReadsBack(w: Writer, node: InlineExtensionNode, form: string): bo
   if (w.directSpelling) return true
   let known = w.extensionSources.get(node)
   if (known === undefined) {
-    const same = w.extensions.length === 0 ? isCanonicalInline(form, w) : claimsBack(w, node, form)
+    const same = ownsExtension(w, node) ? claimsBack(w, node, form) : readsAsCore(w, node, form)
     w.extensionSources.set(node, known = { canonical: same, readsBack: same })
   }
   return known.canonical
+}
+
+/** C2-X-023: without the matcher of the extension, `form` has to read as one core extension that holds every source field. */
+function readsAsCore(w: Writer, node: InlineExtensionNode, form: string): boolean {
+  return node.source?.title === undefined && node.source?.groupLabel === undefined && isCanonicalInline(form, w)
 }
 
 /** C2-X-049: whether the matcher gives `node` back for `form`. */

@@ -11,11 +11,12 @@ export function attrValue(attrs: Attrs | undefined, name: string): string | unde
 }
 
 /**
- * The authored attributes of `attrs` as output pairs. Names that are no HTML attribute names or that `consumed` lists are
- * left out, and every value passes the filter of C2-H-161; the host applies its own filters and the `idPrefix` mapping.
+ * The authored attributes of `attrs` and the language of its block (C2-H-009) as output pairs. Names that are no HTML
+ * attribute names or that `consumed` lists are left out, and every value passes the filter of C2-H-161; the host applies
+ * its own filters and the `idPrefix` mapping.
  */
-export function authorAttrs(attrs: Attrs | undefined, consumed: readonly string[] = []): OutputAttribute[] {
-  if (attrs === undefined) return []
+export function authorAttrs(attrs: Attrs | undefined, consumed: readonly string[] = [], lang?: string): OutputAttribute[] {
+  if (attrs === undefined && lang === undefined) return []
   const pairs: OutputAttribute[] = []
   const used = new Set<string>()
   const add = (name: string, value: string): void => {
@@ -24,10 +25,11 @@ export function authorAttrs(attrs: Attrs | undefined, consumed: readonly string[
     used.add(lower)
     pairs.push([name, keyValue(lower, value)])
   }
-  if (attrs.id !== undefined) add('id', attrs.id)
+  if (attrs?.id !== undefined) add('id', attrs.id)
   // C2-H-012: a repeated class is written once, at its first place.
-  if (attrs.classes?.length) add('class', [...new Set(attrs.classes)].join(' '))
-  for (const [name, value] of attrs.keyValues ?? []) add(name, value)
+  if (attrs?.classes?.length) add('class', [...new Set(attrs.classes)].join(' '))
+  if (lang !== undefined) add('lang', lang)
+  for (const [name, value] of attrs?.keyValues ?? []) add(name, value)
   return pairs
 }
 
