@@ -524,6 +524,8 @@ export function resetLines(w: PlanWriter & RepairChoices): void {
 }
 
 interface Mode extends Pick<Writer, 'attributeShields' | 'noteShields' | 'bareCarets' | 'noteRounds'> {
+  /** Whether every caret pair counts for a pending note, not only one that it lets form. */
+  anyCaret: boolean
   /** Whether the repair rounds write the group, as they do for a document that lost a node (C2-W-088). */
   rounds: boolean
 }
@@ -558,11 +560,13 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
     w.noteShields = mode.noteShields
     w.bareCarets = mode.bareCarets
     w.noteRounds = mode.noteRounds
+    if (mode.anyCaret) w.caretPairs = null
     writeGroup(w, mode.rounds ? { ...run, path: 'repair' } : run, document, from, first)
     w.attributeShields = FIRST.attributeShields
     w.noteShields = FIRST.noteShields
     w.bareCarets = FIRST.bareCarets
     w.noteRounds = FIRST.noteRounds
+    w.caretPairs ??= new Map()
     // The rounds read some results back without a charge.
     w.work.spent = Math.max(w.work.spent, charged + w.work.chars - chars)
   }
@@ -577,7 +581,7 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
   return end
 }
 
-const FIRST: Mode = { attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false, rounds: false }
+const FIRST: Mode = { attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false, anyCaret: false, rounds: false }
 
 /** The forms that can differ from the first one for the source written last. */
 function otherModes(w: Pick<Writer, 'lines' | 'lostContent'>, run: WriterRun, group: readonly Node[]): Mode[] {
@@ -586,7 +590,7 @@ function otherModes(w: Pick<Writer, 'lines' | 'lostContent'>, run: WriterRun, gr
   const modes: Mode[] = []
   const texts = groupNodes(group).filter(node => node.type === 'text')
   const carets = texts.some(node => node.value.includes(NOTE_PREFIX))
-  if (carets) modes.push({ ...FIRST, bareCarets: false })
+  if (carets) modes.push({ ...FIRST, anyCaret: true }, { ...FIRST, bareCarets: false })
   if (texts.some(node => w.lostContent.has(node)) || (source.includes(OPEN_BRACE) && source.includes(ATTR_EQUALS))) {
     modes.push({ ...FIRST, attributeShields: true })
     if (carets) modes.push({ ...FIRST, attributeShields: true, bareCarets: false }, { ...FIRST, noteShields: false })

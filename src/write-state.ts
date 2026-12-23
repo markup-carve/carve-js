@@ -174,8 +174,8 @@ export interface RepairChoices {
   reportedStarEscapes: Map<TextNode, Set<number>>
   /** C2-W-125 case eight: the links whose caret stays bare behind the escaped closers of a text note. */
   caseEightLinks: Set<Node>
-  /** What `holdsCaretPair` found, by node. */
-  caretPairs: Map<Node, boolean>
+  /** What `holdsCaretPair` found, by node; null where the test of a pending note lost a node, so every caret pair counts. */
+  caretPairs: Map<Node, boolean> | null
   /** C2-I-033: whether the bracket repairs skip a quoted attribute value, as only the second write of a group does. */
   attributeShields: boolean
   /** The same for the scan that finds the note a label may keep its caret bare in. */

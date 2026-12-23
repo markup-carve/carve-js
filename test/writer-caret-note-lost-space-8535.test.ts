@@ -34,6 +34,19 @@ describe('C2-W-125 case eight: a text ^[ stays bare only before a caret pair tha
     expect(result.source).toBe(source)
     expect(treesEqual(parse(result.source), parse(source))).toBe(true)
   })
+
+  it.each([
+    ['a caret pair behind a link that is none', '^[a\\] [^b](u) [^[b]][] ^[\\]]', '^[a\\] [\\^b](u) [^[b]][] ^[\\]]'],
+    ['a lone caret behind a link that is none', '^[a\\] [\\^b](u) [\\^](u)', '^[a\\] [\\^b](u) [^](u)'],
+    ['a footnote reference behind two notes', '^[a\\] ^[b] [^][][^n]\\]\\]', '^[a\\] ^[b\\] [^][][^n]\\]\\]'],
+    ['a pair that only the wider test keeps', '^[a\\][\\]\\]`]`[^][]\\][b](u)[^][]', '^[a\\][\\]\\]`]`[^][]\\][b](u)[^][]'],
+  ])('loses no node: %s', (_name, source, expected) => {
+    const tree = parse(`${source}\n\n[^n]: n\n`)
+    const result = writeWithDiagnostics(tree)
+    expect(result.diagnostics).toEqual([])
+    expect(result.source).toBe(`${expected}\n\n[^n]: n\n`)
+    expect(treesEqual(parse(result.source), tree)).toBe(true)
+  })
 })
 
 describe('C2-W-022, C2-W-097: U+00A0 at a line end needs no doubled backslash before it (carve#8536)', () => {

@@ -2,7 +2,8 @@
 // The label behind `[^` runs to the next `]`, so a pair forms there only where it has no label, or where its content
 // spells a `]` before its own closer.
 import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, writtenInlines } from './ast.ts'
-import { BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, LABEL_MARK } from './write-tables.ts'
+import { recordedRaw, type ReadbackWriter } from './write-state.ts'
+import { BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, LABEL_MARK, LABEL_OPEN } from './write-tables.ts'
 
 /** A `]`, or the start of a line comment, which leaves the label without a closer (C2-I-077). */
 const LABEL_STOP = /\]|(?:^|[ \t\n])%%/u
@@ -44,23 +45,45 @@ class LabelScan {
   }
 }
 
+function startsWithCaret(node: Node): node is LinkNode | SpanNode {
+  if (node.type !== 'link' && node.type !== 'span') return false
+  const first = node.children[0]
+  return first?.type === 'text' && first.value.startsWith(LABEL_MARK)
+}
+
 function formsBehindNote(pair: LinkNode | SpanNode): boolean {
-  const first = pair.children[0]
-  if (first?.type !== 'text' || !first.value.startsWith(LABEL_MARK)) return false
   const scan = new LabelScan()
   return scan.ends(pair.children, LABEL_MARK.length) || scan.blank
 }
 
 /**
  * Whether `node` or a node below it is link or span text starting with a caret that a pending `^[` lets form. One inside
- * an inline footnote opens nothing there (C2-I-089), so it does not count.
+ * an inline footnote opens nothing there (C2-I-089), so it does not count. With no `memo`, every such pair counts.
  */
-export function holdsCaretPair(memo: Map<Node, boolean>, node: Node): boolean {
+export function holdsCaretPair(memo: Map<Node, boolean> | null, node: Node): boolean {
+  if (memo === null) {
+    return startsWithCaret(node) || (node.type !== 'inline_footnote' && childNodes(node).some((child) => holdsCaretPair(null, child)))
+  }
   let holds = memo.get(node)
   if (holds === undefined) {
-    holds = ((node.type === 'link' || node.type === 'span') && formsBehindNote(node)) ||
+    holds = (startsWithCaret(node) && formsBehindNote(node)) ||
       (node.type !== 'inline_footnote' && childNodes(node).some((child) => holdsCaretPair(memo, child)))
     memo.set(node, holds)
   }
   return holds
 }
+
+/** Link text that is a lone caret: `^a` or `^ a` would read as a footnote key, and the rounds decide those. */
+export function caretText(link: LinkNode | SpanNode): boolean {
+  const first = link.children[0]
+  return link.children.length === 1 && first?.type === 'text' && first.value === LABEL_MARK
+}
+
+/** C2-W-075: a reference written as authored keeps its caret as spelled, so only a bare one keeps it bare here. */
+export function bareAuthoredCaret(w: ReadbackWriter | undefined, link: LinkNode): boolean {
+  const raw = w === undefined ? undefined : recordedRaw(w, link)
+  return raw === undefined || raw.startsWith(LABEL_OPEN)
+}
+
+/** Which caret pairs of a scan take the closers of a pending note, and which a pending note lets form at all. */
+export interface CaretPairs { records: (node: Node) => boolean, holds: (node: Node) => boolean }

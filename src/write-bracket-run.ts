@@ -258,8 +258,8 @@ export interface TextNoteScan {
   reconsider: boolean
   /** How many text `^[` stand open. */
   notes: number
-  /** Behind a caret pair that a note lets form: the open text brackets that a later `]` closes before that note. */
-  spare: number | null
+  /** Behind a caret pair that a note lets form: the open text `[` and the other open `^[`, which a later `]` closes first. */
+  behind: { brackets: number, notes: number } | null
 }
 
 function canStartNote(scan: TextNoteScan): boolean {
@@ -302,11 +302,13 @@ export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string):
 
 /** C2-W-125 case eight: adds each `]` of `value` that would end the pending note behind its caret pair to `found`. */
 export function lateClosers(text: TextNode, value: string, scan: TextNoteScan, found: [TextNode, number][]): void {
-  if (scan.spare === null) return
+  const open = scan.behind
+  if (open === null) return
   for (let at = 0; at < value.length; at++) {
-    if (value[at] === BRACKET_OPEN) scan.spare++
+    if (value[at] === BRACKET_OPEN) open.brackets++
     else if (value[at] !== BRACKET_CLOSE) continue
-    else if (scan.spare > 0) scan.spare--
+    else if (open.brackets > 0) open.brackets--
+    else if (open.notes > 0) open.notes--
     else found.push([text, at])
   }
 }
@@ -331,6 +333,8 @@ export function enterNoteChild(scan: TextNoteScan, child: Node): void {
   // A span opening in a reference key contributes its closer to that key.
   if (child.type === 'span' && scan.label === 'key' && scan.depth > 1) scan.depth--
   scan.label = null
+  // C2-I-089: a note that a later `]` closes would take this reference as text.
+  if (scan.behind !== null && child.type === 'footnote_ref') scan.behind.notes = 0
 }
 
 /** Reads the content of a wrapper: a label in it belongs to an opener of its own before one outside it (C2-I-089). */
