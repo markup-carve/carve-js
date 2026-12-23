@@ -332,11 +332,9 @@ export class RenderedExtensions {
 
   private readOutput(): Map<Node, OutputPosition> {
     // The renderer around a copied extension ends last, and names the copy that the one of the extension read.
-    for (const [extension, written] of [...this.rendered].reverse()) {
-      written.nameCopies(this.copies, this.made, this.named)
-      this.rendered.set(this.named(extension), written)
-    }
-    for (const written of this.repeated) written.nameCopies(this.copies, this.made, this.named)
+    const calls = [...new Set([...this.rendered.values(), ...this.repeated])].sort((a, b) => b.call - a.call)
+    for (const written of calls) written.nameCopies(this.copies, this.made, this.named)
+    for (const [extension, written] of [...this.rendered].reverse()) this.rendered.set(this.named(extension), written)
     const output = new Map<Node, OutputPosition>()
     const last = new Map<Node, OutputPosition>()
     this.returned.forEach((node, index) => {

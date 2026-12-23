@@ -52,6 +52,16 @@ it('reports each copy that a renderer cloned from a shared extension', () => {
   ]))
 })
 
+it('names the copies of nested extensions from the outer call to the inner one', () => {
+  const shared = extension('x.out', [extension('x.in', [raw()], [text('f')])], [text('o')])
+  const cloned: ExtensionRenderer = { version: '1', render: (node, host) => host.inlines(structuredClone(node.children as Inline[])) }
+  const transform = (): DocumentNode => documentOf(paragraph(shared, shared))
+  const extensions = [{ name: 'x.make', version: '1', props: {}, slots: {}, documentTransform: { transform } }]
+  for (const inner of [written, cloned]) {
+    expect(codes(run('', { extensions, renderers: { 'x.out': cloned, 'x.in': inner } }, inner))).toEqual([DEGRADED, DEGRADED])
+  }
+})
+
 it.each([
   [0, [`${DEGRADED} /children/1/children/0/children/0`, `${DENIED} /children/1/children/1/src`]],
   [1, [`${DENIED} /children/1/children/1/src`, `${DEGRADED} /children/0/children/0/children/0/children/0`]],
