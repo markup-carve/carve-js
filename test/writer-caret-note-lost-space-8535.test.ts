@@ -18,6 +18,7 @@ describe('C2-W-125 case eight: a text ^[ stays bare only before a caret pair tha
     ['a lone closer in the link text', `^[a]${link('^b]')}`, '^\\[a][\\^b\\]](u)'],
     ['a bracket pair in the link text', `^[a]${link('^[b]')}`, '^[a\\][^[b]](u)'],
     ['a closer in a code span of the link text', `^[a]${link('^<code>c]</code>')}`, '^[a\\][^`c]`](u)'],
+    ['an escaped closer in a code span of the link text', `^[a]${link('^<code>c\\]</code>')}`, '^\\[a][\\^`c\\]`](u)'],
     ['a link in an emphasis', `^[a]<em>${link('^b')}</em>`, '^\\[a]/[\\^b](u)/'],
     ['a span', '^[a]<span class="c">^b</span>', '^\\[a][\\^b]{.c}'],
     ['a closer that a later note opener takes', `^[a] ^[n ${link('^')}]]`, '^[a\\] ^[n [^](u)]\\]'],
@@ -27,7 +28,7 @@ describe('C2-W-125 case eight: a text ^[ stays bare only before a caret pair tha
     expect(format(result.source)).toBe(result.source)
   })
 
-  it.each(['^b /[a/]', '^\n', '^ %% c ]\nb', '^b `a %% x`', '^b![x](i)', '^b </#a]b>'])('keeps the opener bare before %j', (text) => {
+  it.each(['^b /[a/]', '^\n', '^ %% c ]\nb', '^b `a %% x`', '^b![x](i)', '^b </#a]b>', '^b{k="]"}'])('keeps the opener bare before %j', (text) => {
     const source = `^[a\\][${text}](u)\n`
     const result = writeWithDiagnostics(parse(source))
     expect(result.diagnostics).toEqual([])
@@ -39,6 +40,8 @@ describe('C2-W-125 case eight: a text ^[ stays bare only before a caret pair tha
     ['a caret pair behind a link that is none', '^[a\\] [^b](u) [^[b]][] ^[\\]]', '^[a\\] [\\^b](u) [^[b]][] ^[\\]]'],
     ['a lone caret behind a link that is none', '^[a\\] [\\^b](u) [\\^](u)', '^[a\\] [\\^b](u) [^](u)'],
     ['a footnote reference behind two notes', '^[a\\] ^[b] [^][][^n]\\]\\]', '^[a\\] ^[b\\] [^][][^n]\\]\\]'],
+    ['a pair that only the wider test keeps with its caret escaped', '^[*[^b]\\]*[\\^][b]\\]^[[^][]', '^\\[*[^b]\\]*[\\^][b]\\]^[[^][]'],
+    ['a bracket in a footnote label', '^[a\\]\\[^n\\][^[b]][][^[b]](u)', '^[a\\]\\[^n\\][^[b]][][^[b]](u)'],
     ['a pair that only the wider test keeps', '^[a\\][\\]\\]`]`[^][]\\][b](u)[^][]', '^[a\\][\\]\\]`]`[^][]\\][b](u)[^][]'],
   ])('loses no node: %s', (_name, source, expected) => {
     const tree = parse(`${source}\n\n[^n]: n\n`)

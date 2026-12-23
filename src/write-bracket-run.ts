@@ -333,8 +333,10 @@ export function enterNoteChild(scan: TextNoteScan, child: Node): void {
   // A span opening in a reference key contributes its closer to that key.
   if (child.type === 'span' && scan.label === 'key' && scan.depth > 1) scan.depth--
   scan.label = null
-  // C2-I-089: a note that a later `]` closes would take this reference as text.
-  if (scan.behind !== null && child.type === 'footnote_ref') scan.behind.notes = 0
+  if (scan.behind === null || child.type !== 'footnote_ref') return
+  // C2-I-089: a note that a later `]` closes would take this reference as text. A `[` in its label leaves a bracket open.
+  scan.behind.notes = 0
+  scan.behind.brackets += child.key.split(BRACKET_OPEN).length - 1
 }
 
 /** Reads the content of a wrapper: a label in it belongs to an opener of its own before one outside it (C2-I-089). */

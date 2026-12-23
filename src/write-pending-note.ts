@@ -2,16 +2,18 @@
 // The label behind `[^` runs to the next `]`, so a pair forms there only where it has no label, or where its content
 // spells a `]` before its own closer.
 import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, writtenInlines } from './ast.ts'
+import { maskQuotedBrackets } from './write-quoted-brace.ts'
 import { recordedRaw, type ReadbackWriter } from './write-state.ts'
 import { BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, LABEL_MARK, LABEL_OPEN } from './write-tables.ts'
 
 /** A `]`, or the start of a line comment, which leaves the label without a closer (C2-I-077). */
-const LABEL_STOP = /\]|(?:^|[ \t\n])%%/u
+const LABEL_STOP = /\]|[ \t\n]%%/u
+const ESCAPED_CHARACTER = /\\[\s\S]/gu
 const NOT_SPELLED: ReadonlySet<string> = new Set(['type', 'pos', 'children', 'pairs'])
 
 /** Whether a field of an inline node, or of its attributes, spells the end of a label: a label reads no atom (C2-I-076). */
 function stopsLabel(field: unknown): boolean {
-  if (typeof field === 'string') return LABEL_STOP.test(field)
+  if (typeof field === 'string') return LABEL_STOP.test(field.replace(ESCAPED_CHARACTER, ''))
   return typeof field === 'object' && field !== null && Object.values(field).some(stopsLabel)
 }
 
@@ -19,6 +21,10 @@ function atomStopsLabel(node: Node): boolean {
   if (BRACKETED.has(node.type) || node.type === 'image' || node.type === 'footnote_ref' || node.type === 'citation_group') return true
   if (node.type === 'comment' && node.form === 'line') return true
   return Object.entries(node).some(([name, field]) => !NOT_SPELLED.has(name) && stopsLabel(field))
+}
+
+function closers(value: string): number {
+  return value.split(BRACKET_CLOSE).length - 1
 }
 
 class LabelScan {
@@ -37,6 +43,8 @@ class LabelScan {
 
   private textEnds(value: string): boolean {
     if (/[^ \t\n]/u.test(value)) this.blank = false
+    // C2-I-033: a bracket in a quoted attribute value takes no backslash.
+    if (closers(maskQuotedBrackets(value)) < closers(value)) return true
     for (const [mark] of value.matchAll(/[[\]]/gu)) {
       if (mark === BRACKET_OPEN) this.depth++
       else if (mark === BRACKET_CLOSE && this.depth > 0) return true

@@ -590,7 +590,7 @@ function otherModes(w: Pick<Writer, 'lines' | 'lostContent'>, run: WriterRun, gr
   const modes: Mode[] = []
   const texts = groupNodes(group).filter(node => node.type === 'text')
   const carets = texts.some(node => node.value.includes(NOTE_PREFIX))
-  if (carets) modes.push({ ...FIRST, anyCaret: true }, { ...FIRST, bareCarets: false })
+  if (carets) modes.push({ ...FIRST, bareCarets: false })
   if (texts.some(node => w.lostContent.has(node)) || (source.includes(OPEN_BRACE) && source.includes(ATTR_EQUALS))) {
     modes.push({ ...FIRST, attributeShields: true })
     if (carets) modes.push({ ...FIRST, attributeShields: true, bareCarets: false }, { ...FIRST, noteShields: false })
@@ -599,7 +599,8 @@ function otherModes(w: Pick<Writer, 'lines' | 'lostContent'>, run: WriterRun, gr
   if (carets && run.path === 'plan' && run.check) modes.push({ ...FIRST, rounds: true })
   // Last, since these rounds keep escapes that the forms above do without.
   if (carets) modes.push({ ...FIRST, bareCarets: false, noteRounds: true })
-  return modes
+  if (!group.some((node) => holdsCaretPair(null, node))) return modes
+  return [FIRST, ...modes].map((mode): Mode => ({ ...mode, anyCaret: true })).concat(modes)
 }
 
 function refused(w: Pick<Writer, 'losses'>): boolean {
