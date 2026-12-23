@@ -11,7 +11,7 @@ import {
   TOKEN_WIDTH,
 } from './inline-state.ts'
 import { BARE_MARKS, BRACED_MARKS } from './inline-tables.ts'
-import { codePointAt, isBoundarySpace, isJoining, isWordCharacter } from './unicode.ts'
+import { isBoundarySpace, isJoining, isWordCharacter } from './unicode.ts'
 
 const SLASH_MARK = BRACED_MARKS.indexOf(BARE_MARKS[0]!)
 // Classes of a stack entry: the nine braced marks, then the two bare delimiters, a bracket
@@ -24,10 +24,9 @@ function markIndex(text: string, pos: number): number {
   return BRACED_MARKS.indexOf(text[pos]!)
 }
 
-/** C2-I-047, C2-I-048: what the single bare delimiter at `pos` can do. */
-function flanking(state: InlineState, pos: number): number {
+/** C2-I-047, C2-I-048: what the single bare delimiter at `pos` can do before the character `after`. */
+function flanking(state: InlineState, pos: number, after: number): number {
   const before = characterBefore(state, pos)
-  const after = characterAfter(state, pos + 1)
   const wordBefore = isWordCharacter(before)
   const wordAfter = isWordCharacter(after)
   let flags = wordBefore && wordAfter ? BETWEEN_WORDS : 0
@@ -49,9 +48,10 @@ export function scanBareMark(state: InlineState, pos: number): number {
     if (closer) countBracedClose(state, pushToken(state, TOKEN_BRACED_CLOSE, last, last + 2, mark, NONE, 0, NONE))
     return closer ? last + 2 : last + 1
   }
-  // C2-I-050: a delimiter before a combining mark is text.
-  if (isJoining(codePointAt(text, pos + 1, state.end))) return pos + 1
-  const flags = flanking(state, pos)
+  // C2-I-050, C2-I-026: a delimiter before a combining mark is text, also across braced comments.
+  const after = characterAfter(state, pos + 1)
+  if (isJoining(after)) return pos + 1
+  const flags = flanking(state, pos, after)
   if (closer) countBracedClose(state, pushToken(state, TOKEN_BRACED_CLOSE, pos, pos + 2, mark, NONE, flags, NONE))
   else if (flags !== 0) countBare(state, pushToken(state, TOKEN_DELIMITER, pos, pos + 1, mark, NONE, flags, NONE))
   return closer ? pos + 2 : pos + 1
