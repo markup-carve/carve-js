@@ -232,11 +232,12 @@ function isCoreExtension(node: Node): node is InlineExtensionNode {
 }
 
 /** C2-A-124: the span the renderer writes for an unqualified inline extension (C2-H-076). */
-function extensionSpan(node: InlineExtensionNode): SpanNode {
+export function extensionSpan(node: InlineExtensionNode): SpanNode {
   const { id, keyValues, classes = [] } = node.attrs ?? {}
   const span: SpanNode = { type: 'span', attrs: { ...(id === undefined ? {} : { id }), classes: [`ext-${node.name}`, ...classes],
     ...(keyValues === undefined ? {} : { keyValues }) }, children: node.children }
   if (node.pos !== undefined) span.pos = node.pos
+  if (node.lang !== undefined) span.lang = node.lang
   return span
 }
 
