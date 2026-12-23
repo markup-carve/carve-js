@@ -32,3 +32,15 @@ export function charsText(codes: readonly number[], start = 0, end = codes.lengt
   for (let at = start; at < end; at += 4096) out += String.fromCharCode(...codes.slice(at, Math.min(at + 4096, end)))
   return out
 }
+
+/** The index of the first entry of the ascending list `list` that is not below `value`. */
+export function firstAtOrAbove(list: readonly number[], value: number): number {
+  let low = 0
+  let high = list.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (list[middle]! < value) low = middle + 1
+    else high = middle
+  }
+  return low
+}

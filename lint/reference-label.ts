@@ -1,27 +1,20 @@
 // C2-I-077: a line comment that starts inside a reference label. The rule finds the inline content of the comment, so it
 // must see the nodes in tree order.
 import { childNodes, type Node, titleOf } from '../src/ast.ts'
+import { firstAtOrAbove } from '../src/arrays.ts'
+import { continuationClosingPipe, rowClosingPipe, separatorPipes } from '../src/lines.ts'
 import { quotedStart } from '../src/lint-source.ts'
-import { escaped } from '../src/pair-marks.ts'
 import { ancestorTypes } from './block-path.ts'
 import { type ContentLines, LabelScan, nextClose } from './label-scan.ts'
 import { type LintContext } from './types.ts'
 
-/** The nodes that a bar inside does not end a cell for. */
-const CLOSED_NODES: readonly Node['type'][] = ['code', 'math', 'literal_inline', 'raw_inline', 'autolink', 'symbol',
+/** The inline nodes that can hold or stand before a comment. */
+const INLINE_NODES: readonly Node['type'][] = ['code', 'math', 'literal_inline', 'raw_inline', 'autolink', 'symbol',
   'link', 'image', 'span', 'inline_extension', 'critic_comment', 'comment', 'xref']
-const CLOSED: ReadonlySet<string> = new Set(CLOSED_NODES)
-
-/** A node with its place in the source, in UTF-16 units. */
-interface PlacedNode {
-  node: Node
-  start: number
-  end: number
-}
 
 /** The nodes that hold inline content of their own; a table cell starts within its line. */
 const CONTENT_NODES: readonly Node['type'][] = ['paragraph', 'heading', 'caption', 'definition_term', 'line', 'table_cell', 'cell_paragraph', 'table']
-export const LABEL_COMMENT_NODES: readonly Node['type'][] = [...CLOSED_NODES, ...CONTENT_NODES, 'leaf_extension',
+export const LABEL_COMMENT_NODES: readonly Node['type'][] = [...INLINE_NODES, ...CONTENT_NODES, 'leaf_extension',
   'snippet_definition', 'citation_definition', 'admonition', 'directive', 'div']
 const CONTENT: ReadonlySet<string> = new Set(CONTENT_NODES)
 /** The nodes whose title is a content, and those whose children are one behind a marker. */
@@ -32,7 +25,7 @@ interface CommentScan {
   /** The numbers of the lines that could hold a finding. */
   candidates: Set<number>
   /** The nodes of the current content seen so far, by the line they end on. */
-  closed: Map<number, PlacedNode[]>
+  seen: Map<number, Node[]>
   content: Node | null
   contentPath: string
   contentStart: number
@@ -41,12 +34,10 @@ interface CommentScan {
   scan: LabelScan | null
   /** Whether the current content is a table cell that continues on another row; such a cell has no position. */
   split: boolean
+  tableStart: number
   tableEnd: number
-}
-
-/** Whether a bar inside the node ends no cell. C2-I-072: a shortcut reference is a pair a label behind it would take. */
-function isClosed(node: Node): boolean {
-  return CLOSED.has(node.type) && !((node.type === 'link' || node.type === 'image') && node.refForm === 'shortcut')
+  /** The pipes of the rows of split cells, by the number of their line. */
+  pipes: Map<number, number[]>
 }
 
 const scans = new WeakMap<LintContext, CommentScan>()
@@ -60,8 +51,8 @@ function mayHoldFinding(line: string): boolean {
 function commentScan(context: LintContext): CommentScan {
   let scan = scans.get(context)
   if (scan === undefined) {
-    scan = { candidates: new Set(), closed: new Map(), content: null, contentPath: '', contentStart: 0, contentEnd: 0, scan: null, split: false,
-      tableEnd: 0 }
+    scan = { candidates: new Set(), seen: new Map(), content: null, contentPath: '', contentStart: 0, contentEnd: 0, scan: null, split: false,
+      tableStart: 0, tableEnd: 0, pipes: new Map() }
     if (context.source.includes('%%') && context.source.includes('[')) {
       for (const line of context.lines) if (mayHoldFinding(line.text)) scan.candidates.add(line.number)
     }
@@ -93,7 +84,7 @@ function enterHeld(scan: CommentScan, node: Node, path: string, context: LintCon
   const start = inlines[0]?.pos?.startOffset
   const end = inlines.at(-1)?.pos?.endOffset
   if (start === undefined || end === undefined) return
-  scan.closed.clear()
+  scan.seen.clear()
   scan.scan = null
   scan.content = node
   scan.contentPath = path
@@ -103,7 +94,7 @@ function enterHeld(scan: CommentScan, node: Node, path: string, context: LintCon
 }
 
 function enterContent(scan: CommentScan, node: Node, path: string, context: LintContext): void {
-  scan.closed.clear()
+  scan.seen.clear()
   scan.scan = null
   scan.content = node
   scan.contentPath = path
@@ -111,7 +102,9 @@ function enterContent(scan: CommentScan, node: Node, path: string, context: Lint
   if (node.pos === undefined) return
   scan.contentStart = context.chars[node.pos.startOffset] ?? 0
   scan.contentEnd = context.chars[node.pos.endOffset] ?? context.source.length
-  if (node.type === 'table') scan.tableEnd = scan.contentEnd
+  if (node.type !== 'table') return
+  scan.tableStart = scan.contentStart
+  scan.tableEnd = scan.contentEnd
 }
 
 export function commentInLabel(node: Node, path: string, context: LintContext): void {
@@ -124,9 +117,9 @@ export function commentInLabel(node: Node, path: string, context: LintContext): 
   const start = context.chars[pos.startOffset] ?? 0
   const end = context.chars[pos.endOffset] ?? context.source.length
   if (node.type !== 'comment' || node.form !== 'line') {
-    const nodes = scan.closed.get(pos.endLine)
-    if (nodes === undefined) scan.closed.set(pos.endLine, [{ node, start, end }])
-    else nodes.push({ node, start, end })
+    const nodes = scan.seen.get(pos.endLine)
+    if (nodes === undefined) scan.seen.set(pos.endLine, [node])
+    else nodes.push(node)
     return
   }
   if (startsInLabel(scan, context, start, end, pos.startLine)) context.report('comment-in-reference-label', start, end, path)
@@ -145,9 +138,9 @@ function startsInLabel(scan: CommentScan, context: LintContext, start: number, e
     return interruptsIn(scan.scan, context, start, end)
   }
   // Content without a node of its own, or one part of a split cell: only what stands on the line.
-  const nodes = scan.closed.get(line) ?? []
-  const from = split ? partStart(source, lineStart, start, nodes) : lineStart
-  const definitions = shortcutKeys(nodes.map((placed) => placed.node))
+  const nodes = scan.seen.get(line) ?? []
+  const from = split ? partStart(scan, context, line, start) : lineStart
+  const definitions = shortcutKeys(nodes)
   return new LabelScan({ source, spans: [from, end], cell: split, definitions }).interrupts(start, end)
 }
 
@@ -186,20 +179,21 @@ function sourceSpans(scan: CommentScan, { lines, nodeTypes }: LintContext, line:
   return spans
 }
 
-/** Where the part of a split cell that holds `at` starts: behind the last bar that no closed node holds. */
-function partStart(source: string, lineStart: number, at: number, nodes: readonly PlacedNode[]): number {
-  // Of nested nodes only the outermost counts. The bars and the nodes are both walked from the end.
-  const outer: PlacedNode[] = []
-  for (const node of nodes) {
-    if (isClosed(node.node) && node.end > (outer.at(-1)?.end ?? 0)) outer.push(node)
+/** Where the part of a split cell that holds `at` starts: behind the last pipe that ends a cell of the row (C2-B-169). */
+function partStart(scan: CommentScan, { source, lines }: LintContext, line: number, at: number): number {
+  const { start, text } = lines[line - 1] ?? { start: 0, text: '' }
+  let pipes = scan.pipes.get(line)
+  if (pipes === undefined) {
+    pipes = rowPipes(source, Math.max(start, scan.tableStart), start + text.length)
+    scan.pipes.set(line, pipes)
   }
-  let bar = source.lastIndexOf('|', at - 1)
-  while (bar >= lineStart) {
-    while ((outer.at(-1)?.start ?? -1) > bar) outer.pop()
-    const node = outer.at(-1)
-    if (node !== undefined && bar < node.end) bar = source.lastIndexOf('|', node.start)
-    else if (escaped(source, bar)) bar = source.lastIndexOf('|', bar - 1)
-    else break
-  }
-  return Math.max(lineStart, bar + 1)
+  return (pipes[firstAtOrAbove(pipes, at) - 1] ?? start - 1) + 1
+}
+
+/** The marker and the separating pipes of the table row or continuation row between `from` and `end`. */
+function rowPipes(source: string, from: number, end: number): number[] {
+  let marker = from
+  while (marker < end && ' \t>'.includes(source.charAt(marker))) marker++
+  const closing = Math.max(rowClosingPipe(source, marker, end), continuationClosingPipe(source, marker, end))
+  return closing < 0 ? [] : [marker, ...separatorPipes(source, marker + 1, closing + 1)]
 }
