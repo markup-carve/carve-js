@@ -285,26 +285,32 @@ function parsedStarts(parsed: DocumentNode | null): ParsedStarts {
 const MAX_JOINED_SIGN_ROUNDS = 4
 
 /**
- * C2-W-117: the group did not read back and keeps a loss. Where a text joins a sign of the tree (C2-W-090), the form with that
- * sign escaped replaces it if it reports fewer losses. It is optional, so a spent budget (C2-W-133) refuses nothing.
+ * C2-W-117: the group did not read back and keeps a loss. Where a text joins a sign of the tree (C2-W-090), the form
+ * with that sign escaped replaces it if it reports fewer losses. It is optional, so a spent budget (C2-W-133) refuses nothing.
  */
 export function spellJoinedSigns(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, end: number,
   mark: LossMark): void {
-  const lost = w.losses.nodes.slice(mark.entries)
-  if (!lost.some((node) => node?.type === 'smart_punctuation')) return
+  if (!w.losses.nodes.slice(mark.entries).some((node) => node?.type === 'smart_punctuation')) return
   if (w.losses.entries.slice(mark.entries).some((entry) => entry.code === 'writer-refused')) return
-  const heads = signHeadRepairs(w.work, groupNodes(group)).filter(([text, at]) => w.escapes.get(text)?.includes(at) !== true)
-  if (heads.length === 0) return
   const start = w.work.chars
+  try {
+    const heads = signHeadRepairs(w.work, groupNodes(group)).filter(([text, at]) => w.escapes.get(text)?.includes(at) !== true)
+    if (heads.length > 0) takeFewerLosses(w, document, group, first, end, mark, heads, start)
+  } finally {
+    w.work.spent += w.work.chars - start
+  }
+}
+
+function takeFewerLosses(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, end: number,
+  mark: LossMark, heads: readonly [TextNode, number][], start: number): void {
+  const before = w.losses.nodes.length
   const saved = saveGroup(w, end)
   const putBack = keepLosses(w, mark)
   try {
     addEscapes(w, heads)
-    if (escapedForm(w, document, group, first, mark, start) && w.losses.nodes.length < mark.entries + lost.length) return
+    if (escapedForm(w, document, group, first, mark, start) && w.losses.nodes.length < before) return
   } catch (error) {
     if (!(error instanceof RecoveryLimit)) throw error
-  } finally {
-    w.work.spent += w.work.chars - start
   }
   rollBackLosses(w, mark)
   putBack()
