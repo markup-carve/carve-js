@@ -127,6 +127,14 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     expect(offsets(`^[a\n${`[x][${'a'.repeat(500)}\n%% b]\n`.repeat(12)}`)).toHaveLength(12)
   })
 
+  it('finds the same in an incremental lint when only the indent of a heading changes', () => {
+    const session = createIncrementalLintSession()
+    session.analyze('foo\n\n == [x][k\n %% b]')
+    const source = 'foo\n \n== [x][k\n %% b]'
+    expect(offsets(source)).toEqual([16])
+    expect(session.analyze(source).diagnostics).toEqual(lint(source))
+  })
+
   it('finds the same in an incremental lint when only a definition changes', () => {
     const source = (key: string): string =>
       `^[note [^foo %% b] ![x\ny %% z] [[\n]]\n\none\n\ntwo\n\nthree\n\n[${key}]: /url\n`

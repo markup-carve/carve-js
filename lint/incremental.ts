@@ -17,6 +17,8 @@ const lineNumberMessages: ReadonlySet<string> = LINE_NUMBER_MESSAGES
 interface BlockCache {
   text: string
   body: string
+  /** What stands behind the block, with the indent of the next one. */
+  separator: string
   tree: string
   type: DocumentNode['children'][number]['type']
   start: number
@@ -249,7 +251,7 @@ function blockRecords(source: string, document: DocumentNode): BlockCache[] {
     // A reference or snippet can change the resolved tree without changing this block's source.
     const dependsOnOtherBlocks = abbreviationDefinitions || /\[[^\]]+\](?!\()|\{\{/.test(text)
     const body = source.slice(from, to)
-    return { text, body, tree: dependsOnOtherBlocks ? JSON.stringify(node).replace(/,?"pos":\{[^{}]*\}/g, '') : node.type,
+    return { text, body, separator, tree: dependsOnOtherBlocks ? JSON.stringify(node).replace(/,?"pos":\{[^{}]*\}/g, '') : node.type,
       type: node.type,
       start, end, startLine: node.pos?.startLine ?? 1, findings: [], reusable: true,
       plainText: plainTextBlock(node) }
@@ -302,6 +304,7 @@ function oneChangedBlock(previous: readonly BlockCache[], next: readonly BlockCa
 
 function safePlainChange(before: BlockCache, after: BlockCache): boolean {
   return before.plainText && after.plainText && before.start === after.start && before.startLine === after.startLine
+    && before.separator === after.separator && before.body.endsWith('+') === after.body.endsWith('+')
     && safeProse(before.body) && safeProse(after.body)
 }
 
