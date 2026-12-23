@@ -14,7 +14,7 @@ export interface ContentLines {
 
 /** The characters that a document may read again whatever its length, and the times its length that it may at least. */
 const FREE_READS = 1 << 18
-const READS_PER_CHARACTER = 2
+const READS_PER_CHARACTER = 8
 
 /**
  * The characters that the comments of one document may still read again: each is read as text in a pass of its own over

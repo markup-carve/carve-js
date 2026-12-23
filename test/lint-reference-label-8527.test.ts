@@ -45,6 +45,10 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     expect(offsets(`^[a\n${labels}`)).toHaveLength(40)
   })
 
+  it('reads the comments of a paragraph of 90,000 characters', () => {
+    expect(offsets(`${'a'.repeat(90000)}\n${'^[note [^foo %% b]]\n'.repeat(3)}`)).toEqual([])
+  })
+
   it('looks for the opener of a label behind the last comment only', () => {
     const time = (count: number): number => {
       const source = `^[x]\n${'a %% b]\n'.repeat(count)}`
