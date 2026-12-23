@@ -1,10 +1,10 @@
-import { isInlineParent, type Inline, type Node } from '../src/ast.ts'
+import { type Inline, isInlineParent, isQualifiedExtension, type Node } from '../src/ast.ts'
 import { type LintContext, type Rule } from './types.ts'
 import { lintPlus } from './plus.ts'
 import { commentInLabel, LABEL_COMMENT_NODES } from './reference-label.ts'
 import { escaped } from '../src/pair-marks.ts'
 import { type AttributeMemo, emptyMemo, readAttributeBlock } from '../src/attributes.ts'
-import { plainText } from '../src/ast-text.ts'
+import { isSilent, plainText } from '../src/ast-text.ts'
 import { foldLabel } from '../src/ast-attributes.ts'
 import { semanticNameFormEnd } from '../src/semantic-name-form.ts'
 
@@ -438,14 +438,24 @@ function foldedLinkText(value: string): string {
   return foldLabel(value).toLowerCase()
 }
 
+/** C2-X-032: a lint has no renderer, so the text of a claimed extension is its fallback. */
+function shownChildren(node: Inline): readonly Inline[] {
+  if (node.type === 'inline_extension' && isQualifiedExtension(node)) return node.fallback ?? []
+  return isInlineParent(node) ? node.children : []
+}
+
 function holdsImage(nodes: readonly Inline[]): boolean {
   for (const node of nodes) {
     if (node.type === 'image') return true
     if (node.type === 'ruby') {
       if (node.pairs.some((pair) => holdsImage(pair.base) || holdsImage(pair.annotation))) return true
-    } else if (isInlineParent(node) && holdsImage(node.children)) return true
+    } else if (holdsImage(shownChildren(node))) return true
   }
   return false
+}
+
+function shownText(nodes: readonly Inline[]): string {
+  return nodes.map((node) => isInlineParent(node) && !isSilent(node) ? shownText(shownChildren(node)) : plainText([node])).join('')
 }
 
 function hasDescriptiveLabel(node: Extract<Node, { type: 'link' }>): boolean {
@@ -458,7 +468,7 @@ function hasDescriptiveLabel(node: Extract<Node, { type: 'link' }>): boolean {
 
 function nonDescriptiveLink(node: Node, path: string, context: LintContext): void {
   if (node.type !== 'link' || node.href === undefined || holdsImage(node.children) || hasDescriptiveLabel(node)) return
-  if (NON_DESCRIPTIVE_TEXT.has(foldedLinkText(plainText(node.children)))) {
+  if (NON_DESCRIPTIVE_TEXT.has(foldedLinkText(shownText(node.children)))) {
     reportNode('non-descriptive-link-text', node, path, context)
   }
 }

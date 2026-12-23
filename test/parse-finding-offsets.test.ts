@@ -16,3 +16,17 @@ it('counts original bytes before and inside consecutive parse findings (C2-B-218
     { code: 'delimited-table-malformed', range: { startOffset: 72, endOffset: 73 } },
   ])
 })
+
+it.each([
+  ['{table}\n``` csv {#}\na,b\n```\n', 16, 19],
+  ['{table}\n```tsv "T" y\na\tb\n```\n', 19, 20],
+  ['> {table}\n> ``` csv~\n> a,b\n> ```\n', 19, 20],
+])('reports the further words of a csv or tsv fence that is a table in %j (C2-B-122)', (source, startOffset, endOffset) => {
+  const { tree, diagnostics } = parseWithDiagnostics(source)
+  expect(JSON.stringify(tree)).toContain('"type":"table"')
+  expect(diagnostics).toMatchObject([{ code: 'fence-title-syntax', range: { startOffset, endOffset } }])
+})
+
+it('reports no further words on a table fence with valid opener parts', () => {
+  expect(parseWithDiagnostics('{table}\n``` csv "T" [L] {.a}\na,b\n```\n').diagnostics).toEqual([])
+})
