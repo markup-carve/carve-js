@@ -183,7 +183,7 @@ export class ProfileLosses {
     if (this.losses.length === 0) return rendered
     const shifts = this.titleShifts()
     const order = new RenderOrder(written, this.section, shifts)
-    const losses = this.losses.flatMap(({ entry, node, place, left }) => {
+    const losses = this.inCallOrder(order).flatMap(({ entry, node, place, left }) => {
       const at = order.locate(place, left)
       return at === null ? [] : [{ entry, node, at }]
     })
@@ -212,6 +212,13 @@ export class ProfileLosses {
     })
     add()
     return withOneBudgetReport(merged, from)
+  }
+
+  /** The losses in the order in which the render reaches their lists, which is the order of its renderer calls. */
+  private inCallOrder(order: RenderOrder): readonly FoundLoss[] {
+    if (this.losses.every(({ place }) => place.note === null)) return this.losses
+    const placed = this.losses.map((loss) => ({ loss, at: { note: loss.place.note, path: [order.shifted(loss.place.at)] } }))
+    return placed.sort((a, b) => order.compare(a.at, b.at)).map(({ loss }) => loss)
   }
 
   /** How far each place moves because a title stands at the other end of its node, or null where none does. */

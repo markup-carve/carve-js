@@ -1,4 +1,4 @@
-// C2-H-205 and C2-X-036: one loss for each written copy of a shared extension, in the order of the output.
+// C2-H-205 and C2-X-036: one loss for each written copy of a repeated extension, in the order of the output.
 import { expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline, InlineExtensionNode } from '../src/ast.ts'
 import { toMarkdown, toPlainText } from '../src/export/index.ts'
@@ -25,12 +25,17 @@ const run = (source: string | DocumentNode, options: RenderOptions, inner: Exten
   renderWithDiagnostics(source, { profile: 'article', renderers: { 'x.in': inner }, ...options }).diagnostics
     .map(({ code, path }) => `${code} ${path ?? ''}`)
 
-/** The losses of a tree that the caller supplies, and those of the tree that a transform gives. */
+const codes = (losses: string[]): string[] => losses.map((loss) => loss.split(' ')[0]!)
+
+/**
+ * The losses of a tree that the caller supplies, which the render copies, and the codes for the tree of a transform,
+ * where a repeated node stays one object with one path.
+ */
 const losses = (document: () => DocumentNode, inner: () => ExtensionRenderer = () => written): string[][] => [
   run(document(), {}, inner()),
-  run('', { extensions: [{ name: 'x.make', version: '1', props: {}, slots: {}, documentTransform: { transform: document } }] }, inner()),
+  codes(run('', { extensions: [{ name: 'x.make', version: '1', props: {}, slots: {}, documentTransform: { transform: document } }] }, inner())),
 ]
-const both = (expected: string[]): string[][] => [expected, expected]
+const both = (expected: string[]): string[][] => [expected, codes(expected)]
 
 it('reports a shared extension behind one whose fallback stands for it', () => {
   const shared = extension('x.in', [raw()], [text('f')])

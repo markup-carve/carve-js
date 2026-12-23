@@ -25,7 +25,7 @@ import { escapeText } from './html-attributes.ts'
 import { admitsType, applyProfile, liveResolution } from './profile.ts'
 import { checkLength, NO_PROFILE, plainParagraph, profileRule } from './render-input.ts'
 export { CarveInputError, checkLength } from './render-input.ts'
-import { carryTransformMarks, transformView, unsharedView, withFallbacks } from './resolve-extension.ts'
+import { carryTransformMarks, transformView, withFallbacks } from './resolve-extension.ts'
 import { type Resolution, resolve, xrefDisplayText } from './resolve.ts'
 import { applyExtensions, declareExtensions, holdsClaimable } from './extensions/claims.ts'
 import { base64, mapPositions, type SourceText, sourceText } from './byte-source.ts'
@@ -628,7 +628,7 @@ function applyDocumentTransforms(view: DocumentNode, transforms: readonly NamedD
       const added = addedDuplicate(counts ?? viewIdCounts(view), after)
       if (added !== undefined) throw new Error(`duplicate authored id ${added}`)
       counts = after
-      view = unsharedView(next)
+      view = next
       adoptRootOwners(rootOwners, nextOwners)
       validated = true
       changed = true

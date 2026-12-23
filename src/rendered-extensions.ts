@@ -24,6 +24,8 @@ export type OutputPlace = readonly number[]
 /** What the renderers of the extension nodes returned, kept by the render. */
 export class RenderedExtensions {
   private readonly rendered = new Map<Node, RenderedExtension>()
+  /** The earlier calls for an extension that stands several times; `rendered` holds the last one. */
+  private repeated: RenderedExtension[] = []
   /** The returned nodes; null holds the place of an empty list or of an element with entries, and that of a discarded node. */
   private readonly returned: (Node | null)[] = []
   /** The renderer call that returned each of them. */
@@ -36,6 +38,7 @@ export class RenderedExtensions {
   /** The call that read each extension the walk met, by the place where it met it. */
   private readonly callerAt = new Map<number, Caller | undefined>()
   private readonly metCalls = new Map<Node, number>()
+  private readonly inFallbacks = new Set<ExtensionView>()
   private handed: HandedList[] = []
   /** The nodes the output holds, each with its first place there. */
   private output: ReadonlyMap<Node, OutputPosition> | undefined
@@ -77,6 +80,8 @@ export class RenderedExtensions {
       caller.call = this.calls++
       this.callers.push(caller)
       const written = new RenderedExtension(read, handed, caller.call)
+      const earlier = this.rendered.get(standIn(extension))
+      if (earlier !== undefined) this.repeated.push(earlier)
       for (const name of [extension, rendererOrigin(extension), standIn(extension)]) this.rendered.set(name, written)
     }
   }
@@ -104,6 +109,7 @@ export class RenderedExtensions {
     const isBetween = ({ call }: { call: number }): boolean => call >= from.calls && call < to.calls
     for (const [extension, written] of this.rendered) if (isBetween(written)) this.rendered.delete(extension)
     this.callers = this.callers.filter((caller) => !isBetween(caller))
+    this.repeated = this.repeated.filter((written) => !isBetween(written))
   }
 
   /** The node of the document that `node`, which a renderer returned, stands for. */
@@ -182,12 +188,21 @@ export class RenderedExtensions {
     }
     for (const { above, extension, start } of unknown.reverse()) {
       const outer = this.nearestWritten(above)
-      const isWritten = outer === null || this.indexOf(extension, {
+      const isWritten = outer === null ? this.isInFallbacks(above) : this.indexOf(extension, {
         by: this.callerAt.get(outer.start), order: (item) => visits.order(outer.start, item, start),
       }) !== undefined
       this.callerAt.set(start, isWritten ? this.nextCaller(this.nameOf(extension)) : undefined)
     }
     return this.callerAt.get(view.start)
+  }
+
+  /** Whether the host writes the list of `view`: without a renderer around it, only a fallback reaches the output. */
+  private isInFallbacks(view: ExtensionView | null): boolean {
+    let around = view
+    while (around !== null && around.step === 'fallback' && !this.inFallbacks.has(around)) around = around.above
+    if (around !== null && around.step !== 'fallback') return false
+    for (let known = view; known !== around && known !== null; known = known.above) this.inFallbacks.add(known)
+    return true
   }
 
   private nextCaller(extension: Node): Caller | undefined {
@@ -321,6 +336,7 @@ export class RenderedExtensions {
       written.nameCopies(this.copies, this.made, this.named)
       this.rendered.set(this.named(extension), written)
     }
+    for (const written of this.repeated) written.nameCopies(this.copies, this.made, this.named)
     const output = new Map<Node, OutputPosition>()
     const last = new Map<Node, OutputPosition>()
     this.returned.forEach((node, index) => {
