@@ -26,7 +26,8 @@ interface KeptPercent {
   inLabel: boolean
 }
 
-function exactReads(text: string): number {
+/** How often a content may be read exactly for its images. */
+export function exactReads(text: string): number {
   let { length } = text
   for (let at = text.indexOf(SPACED_PERCENT); at >= 0; at = text.indexOf(SPACED_PERCENT, at + SPACED_PERCENT.length)) length--
   return Math.max(EXACT_READS, Math.floor(FREE_CHARACTERS / length))

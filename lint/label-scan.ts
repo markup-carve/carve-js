@@ -1,5 +1,6 @@
 // C2-I-077: whether a line comment starts inside a label that its text would close (the ruling on carve#8399). The parser
 // answers: it reads the content again with the comment as text, and the label it then forms holds the comment.
+import { exactReads } from '../src/alt-images.ts'
 import { FLAG_SHORTCUT, FOOTNOTE_REF, LABEL } from '../src/inline-kinds.ts'
 import { scanTokens } from '../src/inline-scan.ts'
 import { acquireInlineState, type InlineState, releaseInlineState, TOKEN_A, TOKEN_B, TOKEN_C, TOKEN_WIDTH } from
@@ -16,13 +17,15 @@ export interface ContentLines {
 }
 
 /**
- * Each comment is read as text in a pass of its own over its content. A content may read this many characters again, or
+ * Each comment is read as text in a read of its own over its content. A content may read this many characters again, or
  * this many times its length; past that a comment is read with the text from the start of the previous comment to
- * `NEAR` characters behind it.
+ * `NEAR` characters behind it. A read may take the passes that settle the images of the content and `SETTLING_PASSES`
+ * more; notes that multiply those make it count as several.
  * The limit counts per content, so an incremental lint finds what a fresh one does.
  */
 const FREE_READS = 1 << 15
 const READS_PER_CONTENT = 8
+const SETTLING_PASSES = 4
 const NEAR = 128
 
 /** The marks in a comment that start a comment. */
@@ -43,6 +46,7 @@ export class LabelScan {
   /** The same for the comments whose label may open in an earlier one only; past it they are not reported. */
   private leftOver: number
   private readonly length: number
+  private readonly passesPerRead: number
   /**
    * The first note or image opener. Behind it the text of a comment and what follows decide too, since the note or the
    * image may close there (C2-I-074, C2-I-089).
@@ -62,6 +66,7 @@ export class LabelScan {
     const text = content.source.slice(from, content.spans.at(-1))
     this.previous = { start: from, end: from }
     this.length = text.length
+    this.passesPerRead = exactReads(text) + SETTLING_PASSES
     this.left = Math.max(FREE_READS, READS_PER_CONTENT * text.length)
     this.leftOver = this.left
     const opener = text.search(/[\^!]\[/)
@@ -76,15 +81,18 @@ export class LabelScan {
     this.previous = { start, end }
     if (!this.mayOpenLabel(previous, start)) return false
     if (this.open < previous.end) {
-      this.leftOver -= this.length
-      return this.leftOver >= 0 && labelHolds(this.content, start, end)
+      if (this.leftOver < this.length) return false
+      const { holds, read } = readAsText(this.content, start, end)
+      this.leftOver -= Math.max(this.length, read / this.passesPerRead)
+      return holds
     }
     // C2-B-138: a comment alone on its line ends the atoms before it, which run on once it is text.
     const alone = /[\s>]/.test(this.content.source.charAt(start - 1))
     if (this.opener < start || alone) {
-      if (this.left < this.length) return labelHolds(near(this.content, previous.start, end + NEAR), start, end)
-      this.left -= this.length
-      return labelHolds(this.content, start, end)
+      if (this.left < this.length) return readAsText(near(this.content, previous.start, end + NEAR), start, end).holds
+      const { holds, read } = readAsText(this.content, start, end)
+      this.left -= Math.max(this.length, read / this.passesPerRead)
+      return holds
     }
     this.cut ??= cutComments(this.content)
     return this.cut.has(this.content.source.indexOf('%%', start))
@@ -144,30 +152,42 @@ function cutComments({ source, spans, cell, definitions }: ContentLines): Set<nu
   }
 }
 
-/** Whether a label holds the comment from `start` to `end` when the comment is read as text. */
-function labelHolds({ source, spans, cell, definitions }: ContentLines, start: number, end: number): boolean {
+interface TextRead {
+  /** Whether a label holds the comment. */
+  holds: boolean
+  /** The characters that the passes read. */
+  read: number
+}
+
+/** Reads the content with the comment from `start` to `end` as text. */
+function readAsText({ source, spans, cell, definitions }: ContentLines, start: number, end: number): TextRead {
   const from = spans[0] ?? 0
   const text = source.slice(start, end).replace(COMMENT_MARKS, '$1\\%%')
-  const read = source.slice(from, start) + text + source.slice(end, spans.at(-1))
+  const content = source.slice(from, start) + text + source.slice(end, spans.at(-1))
   const longer = text.length - (end - start)
   const moved = spans.map((at) => at - from + (at >= end ? longer : 0))
   const mark = start - from + text.indexOf('\\%%')
   const state = acquireInlineState()
   try {
     state.definitions = definitions
-    scanTokens(state, read, moved, 0, moved.length, true, cell)
-    const { tokens, tokenLength } = state
-    for (let token = 0; token < tokenLength; token += TOKEN_WIDTH) {
-      if (tokens[token] !== LABEL && tokens[token] !== FOOTNOTE_REF) continue
-      // C2-I-072: a shortcut has no label of its own.
-      if (tokens[token] === LABEL && tokens[token + TOKEN_C] === FLAG_SHORTCUT) continue
-      const last = sourceOffset(state, tokens[token + TOKEN_B] ?? 0)
-      if (last > mark) return sourceOffset(state, tokens[token + TOKEN_A] ?? 0) <= mark
-    }
-    return false
+    scanTokens(state, content, moved, 0, moved.length, true, cell)
+    return { holds: holdsMark(state, mark), read: state.charactersRead }
   } finally {
     releaseInlineState(state)
   }
+}
+
+/** Whether a label that `state` read holds the character at `mark`. */
+function holdsMark(state: InlineState, mark: number): boolean {
+  const { tokens, tokenLength } = state
+  for (let token = 0; token < tokenLength; token += TOKEN_WIDTH) {
+    if (tokens[token] !== LABEL && tokens[token] !== FOOTNOTE_REF) continue
+    // C2-I-072: a shortcut has no label of its own.
+    if (tokens[token] === LABEL && tokens[token + TOKEN_C] === FLAG_SHORTCUT) continue
+    const last = sourceOffset(state, tokens[token + TOKEN_B] ?? 0)
+    if (last > mark) return sourceOffset(state, tokens[token + TOKEN_A] ?? 0) <= mark
+  }
+  return false
 }
 
 /** The place in the source of the offset `at` of the content that `state` read. */
