@@ -77,12 +77,12 @@ it('distinguishes a quoted bracket from an unfinished attribute in note content'
   expect(writeWithDiagnostics(note).source).toBe('^[{"\\[\\[\\[]\n')
 })
 
-it('keeps the emitted attribute boundary after a flattened inline extension', () => {
+it('leaves out the attributes of a flattened inline extension', () => {
   const name = 'test.box'
   const doc = paragraph([{ type: 'inline_extension', name, version: '1', children: [],
     fallback: [{ type: 'text', value: '*' }], attrs: { classes: ['c'] } }, { type: 'text', value: '*x**' }])
   doc.extensions = [{ name, version: '1', required: false, slots: [] }]
-  expect(writeWithDiagnostics(doc).source).toBe('\\*{.c}*x**\n')
+  expect(writeWithDiagnostics(doc).source).toBe('\\*\\*x**\n')
 })
 
 it('matches intact quoted attributes across lost wrappers and automatic backslash escapes', () => {

@@ -280,7 +280,8 @@ export function writeInline(w: Writer, node: Node, flags: number): string {
   // C2-I-036, C2-W-117: an atom that hosts no attribute block leaves its attributes out.
   if (node.type === 'small_caps' || node.type === 'ruby') return out
   // C2-X-049: the loss of an extension covers its attributes, which the fallback of a refused source does not take.
-  if (node.type === 'inline_extension' && node.source?.form === 'inline' && out !== sourceForm(node.source)) return out
+  if (node.type === 'inline_extension' && node.name.includes(QUALIFIED_SEPARATOR) &&
+    (node.source?.form !== 'inline' || out !== sourceForm(node.source))) return out
   if (NO_HOSTS.has(node.type)) {
     loseAtomAttributes(w, node)
     return out

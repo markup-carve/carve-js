@@ -288,7 +288,8 @@ function writeDocument(w: Writer, run: WriterRun, document: DocumentNode): strin
     before = nodes[at - 1]!
     list = lastBlock(nodes, from, at, list)
   }
-  // C2-W-022: the output ends with one line ending.
+  // C2-W-022: the output ends with one line ending, also behind a block that writes nothing.
+  while (out.length > 1 && out[out.length - 1] === '') out.pop()
   return out.length === 0 ? '\n' : `${out.join('\n')}\n`
 }
 
