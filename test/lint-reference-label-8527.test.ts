@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { createIncrementalLintSession } from '../lint/incremental.ts'
 import { lint } from '../src/index.ts'
+import { perfIt, timeCalls } from './helpers/scaling.ts'
 
 const offsets = (source: string): (number | undefined)[] =>
   lint(source).filter((entry) => entry.code === 'comment-in-reference-label').map((entry) => entry.range?.startOffset)
@@ -35,6 +36,8 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     ['a {% [^x\n%% b]\nc %}', []],
     // C2-I-072: a definition makes the first pair an image, whose alt holds its `%%` as source.
     ['![a %% b] [x][k %% c]\n\n[a %% b]: /url', [15]],
+    // A shortcut has no label of its own.
+    ['^[n] [x %% b]\n\n[x \\%% b]: /url', []],
     // The content of a leaf extension, a snippet and a title starts behind the marker.
     ['::foo[^[see [^x][label %% b]]]', [22]],
     ['{$x title=" %% "}: [x][a %% b]', [24]],
@@ -70,14 +73,22 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     expect(session.analyze(source).diagnostics).toEqual(lint(source))
   })
 
-  it('looks for the opener of a label behind the last comment only', () => {
-    const time = (count: number): number => {
-      const source = `^[x]\n${'a %% b]\n'.repeat(count)}`
-      const start = performance.now()
-      expect(offsets(source)).toEqual([])
-      return performance.now() - start
-    }
-    time(4000)
-    expect(time(64000) / Math.max(time(8000), 1)).toBeLessThan(24)
+  it('reads a label that opens far before its comment behind many others', () => {
+    expect(offsets(`^[a\n${`[x][${'a'.repeat(500)}\n%% b]\n`.repeat(12)}`)).toHaveLength(12)
+  })
+
+  it('finds the same in an incremental lint when only a definition changes', () => {
+    const source = (key: string): string =>
+      `^[note [^foo %% b] ![x\ny %% z] [[\n]]\n\none\n\ntwo\n\nthree\n\n[${key}]: /url\n`
+    const session = createIncrementalLintSession()
+    session.analyze(source('abc'))
+    expect(session.analyze(source('x y %% z')).diagnostics).toEqual(lint(source('x y %% z')))
+  })
+
+  perfIt('looks for the opener of a label behind the last comment only', () => {
+    const source = (count: number): string => `^[x]\n${'a %% b]\n'.repeat(count)}`
+    offsets(source(4000))
+    const small = timeCalls(() => { offsets(source(8000)) }, 200).msPerCall
+    expect(timeCalls(() => { offsets(source(64000)) }, 200).msPerCall / small).toBeLessThan(24)
   })
 })

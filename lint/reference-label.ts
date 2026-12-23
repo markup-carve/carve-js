@@ -42,7 +42,6 @@ interface CommentScan {
   /** Whether the current content is a table cell that continues on another row; such a cell has no position. */
   split: boolean
   tableEnd: number
-  definitions: ReadonlySet<string> | null
 }
 
 /** Whether a bar inside the node ends no cell. C2-I-072: a shortcut reference is a pair a label behind it would take. */
@@ -62,26 +61,35 @@ function commentScan(context: LintContext): CommentScan {
   let scan = scans.get(context)
   if (scan === undefined) {
     scan = { candidates: new Set(), closed: new Map(), content: null, contentPath: '', contentStart: 0, contentEnd: 0, scan: null, split: false,
-      tableEnd: 0, definitions: null }
+      tableEnd: 0 }
     if (context.source.includes('%%') && context.source.includes('[')) {
       for (const line of context.lines) if (mayHoldFinding(line.text)) scan.candidates.add(line.number)
     }
-    if (scan.candidates.size > 0) scan.definitions = definitionKeys(context)
     scans.set(context, scan)
   }
   return scan
 }
 
-/** The keys of the link definitions, which stand at the top level (C2-B-081). */
-function definitionKeys({ resolved }: LintContext): ReadonlySet<string> | null {
-  const keys = new Set<string>()
-  for (const node of resolved?.document.children ?? []) if (node.type === 'link_reference_definition') keys.add(node.key)
-  return keys.size === 0 ? null : keys
+/**
+ * The keys of the shortcut references among `inlines`. The definitions of the document are not read: an incremental lint
+ * keeps the findings of a block whose own nodes did not change.
+ */
+function shortcutKeys(inlines: readonly Node[], keys = new Set<string>()): ReadonlySet<string> {
+  for (const node of inlines) {
+    if ((node.type === 'link' || node.type === 'image') && node.refForm === 'shortcut' && node.key !== undefined) keys.add(node.key)
+    shortcutKeys(childNodes(node), keys)
+  }
+  return keys
+}
+
+/** The inline nodes of a content. */
+function inlinesOf(node: Node): readonly Node[] {
+  return TITLED.has(node.type) ? titleOf(node) ?? [] : childNodes(node)
 }
 
 /** Enters the inline content that `node` holds behind a marker of its own. */
 function enterHeld(scan: CommentScan, node: Node, path: string, context: LintContext): void {
-  const inlines = TITLED.has(node.type) ? titleOf(node) ?? [] : childNodes(node)
+  const inlines = inlinesOf(node)
   const start = inlines[0]?.pos?.startOffset
   const end = inlines.at(-1)?.pos?.endOffset
   if (start === undefined || end === undefined) return
@@ -140,7 +148,8 @@ function startsInLabel(scan: CommentScan, context: LintContext, start: number, e
   // Content without a node of its own, or one part of a split cell: only what stands on the line.
   const nodes = scan.closed.get(line) ?? []
   const from = split ? partStart(source, lineStart, start, nodes) : lineStart
-  return new LabelScan({ source, spans: [from, end], cell: split, definitions: scan.definitions }).interrupts(start, end)
+  const definitions = shortcutKeys(nodes.map((placed) => placed.node))
+  return new LabelScan({ source, spans: [from, end], cell: split, definitions }).interrupts(start, end)
 }
 
 /** The lines of the current content, which holds the line `line`. */
@@ -158,7 +167,7 @@ function contentLines(scan: CommentScan, content: Node, { source, lines, nodeTyp
     spans.push(start, Math.max(start, Math.min(text.end, contentEnd)))
   }
   return { source, spans, cell: content.type === 'cell_paragraph' || content.type === 'table_cell',
-    definitions: scan.definitions }
+    definitions: shortcutKeys(inlinesOf(content)) }
 }
 
 /** Where the part of a split cell that holds `at` starts: behind the last bar that no closed node holds. */

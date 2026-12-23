@@ -1,8 +1,9 @@
 // C2-I-077: whether a line comment starts inside a label that its text would close (the ruling on carve#8399). The parser
 // answers: it reads the content again with the comment as text, and the label it then forms holds the comment.
-import { FOOTNOTE_REF, LABEL } from '../src/inline-kinds.ts'
+import { FLAG_SHORTCUT, FOOTNOTE_REF, LABEL } from '../src/inline-kinds.ts'
 import { scanTokens } from '../src/inline-scan.ts'
-import { acquireInlineState, type InlineState, releaseInlineState, TOKEN_A, TOKEN_B, TOKEN_WIDTH } from '../src/inline-state.ts'
+import { acquireInlineState, type InlineState, releaseInlineState, TOKEN_A, TOKEN_B, TOKEN_C, TOKEN_WIDTH } from
+  '../src/inline-state.ts'
 import { escaped } from '../src/pair-marks.ts'
 
 /** One inline content: the start and the end of each of its lines, without the prefixes of its containers. */
@@ -10,13 +11,14 @@ export interface ContentLines {
   source: string
   spans: readonly number[]
   cell: boolean
-  /** C2-I-072: the keys of the link definitions, which form shortcut references. */
-  definitions: ReadonlySet<string> | null
+  /** C2-I-072: the keys of the shortcut references in the content, which only a definition forms. */
+  definitions: ReadonlySet<string>
 }
 
 /**
  * Each comment is read as text in a pass of its own over its content. A content may read this many characters again, or
- * this many times its length; past that a comment is read with the text up to `NEAR` characters before and behind it.
+ * this many times its length; past that a comment is read with the text from `NEAR` characters before the label that may
+ * hold it to `NEAR` characters behind it.
  * The limit counts per content, so an incremental lint finds what a fresh one does.
  */
 const FREE_READS = 1 << 15
@@ -61,13 +63,13 @@ export class LabelScan {
 
   /** Whether the line comment from `start` to `end` starts inside a label. */
   interrupts(start: number, end: number): boolean {
-    const mayOpen = this.mayOpenLabel(start)
+    const open = this.labelOpener(start)
     this.floor = end
-    if (!mayOpen) return false
+    if (open < 0) return false
     // C2-B-138: a comment alone on its line ends the atoms before it, which run on once it is text.
     const alone = /[\s>]/.test(this.content.source.charAt(start - 1))
     if (this.opener < start || alone) {
-      if (this.left < this.length) return labelHolds(near(this.content, start - NEAR, end + NEAR), start, end)
+      if (this.left < this.length) return labelHolds(near(this.content, open - NEAR, end + NEAR), start, end)
       this.left -= this.length
       return labelHolds(this.content, start, end)
     }
@@ -75,11 +77,14 @@ export class LabelScan {
     return this.cut.has(this.content.source.indexOf('%%', start))
   }
 
-  /** A label ends at the first `]`, so one that runs on to `at` opens behind the last, and behind the last comment. */
-  private mayOpenLabel(at: number): boolean {
+  /**
+   * The last `[` that may open a label that runs on to `at`, or -1. A label ends at the first `]`, so it opens behind the
+   * last, and behind the last comment.
+   */
+  private labelOpener(at: number): number {
     const before = this.content.source.slice(this.floor, at)
     const open = before.lastIndexOf('[')
-    return open >= 0 && nextClose(before, open) < 0
+    return open >= 0 && nextClose(before, open) < 0 ? this.floor + open : -1
   }
 }
 
@@ -127,6 +132,8 @@ function labelHolds({ source, spans, cell, definitions }: ContentLines, start: n
     const { tokens, tokenLength } = state
     for (let token = 0; token < tokenLength; token += TOKEN_WIDTH) {
       if (tokens[token] !== LABEL && tokens[token] !== FOOTNOTE_REF) continue
+      // C2-I-072: a shortcut has no label of its own.
+      if (tokens[token] === LABEL && tokens[token + TOKEN_C] === FLAG_SHORTCUT) continue
       const last = sourceOffset(state, tokens[token + TOKEN_B] ?? 0)
       if (last > mark) return sourceOffset(state, tokens[token + TOKEN_A] ?? 0) <= mark
     }
