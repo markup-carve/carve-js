@@ -280,7 +280,7 @@ function compareAfterTextNode(c: Check, es: readonly Node[], as: readonly Node[]
   if (c.w.lost.has(node)) return stepOver(c, es, as, at)
   const losses = c.losses.length
   if (respell(c, es, at.i)) return stepOver(c, es, as, at)
-  if (splitAtomLoss(c, node, fragment)) return false
+  if (splitAtomLoss(c, node, fragment)) return stepOver(c, es, as, at)
   return c.losses.length > losses && stepOver(c, es, as, at)
 }
 /** A partial text prefix of an atom's spelling belongs to the atom when the parser split its form. */

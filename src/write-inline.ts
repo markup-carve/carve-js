@@ -1,7 +1,7 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
 import {
-  BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE, CLOSE_BRACE, CODE_UNIT, endsWithCodeRun, ESCAPE_MARK, HARD_BREAK_END, IMAGE_CODE, LINK_CLOSE,
+  BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE, CELL_PIPE, CLOSE_BRACE, CODE_UNIT, endsWithCodeRun, ESCAPE_MARK, ESCAPED_PIPE, HARD_BREAK_END, IMAGE_CODE, LINK_CLOSE,
   MARK, NESTED_NOTE, OPEN_BRACE, PADDED_CLOSE, PADDED_OPEN, QUALIFIED_SEPARATOR, REPAIR_MARKS,
 } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
@@ -179,6 +179,15 @@ function sourceForm(source: { name: string, body: string }): string {
   return `:${source.name}[${source.body}]`
 }
 
+/** An escaped character, a code span, a backtick run without a closing run, or a pipe that a cell would end at. */
+const PIPE_PLACES = /\\[^]|(`+)(?!`)[^]*?[^`]\1(?!`)|`+|\|/gu
+
+/** `form` as it stands in the content that `flags` tell of. C2-W-098: in a cell each pipe outside a code span takes a backslash. */
+function placedForm(form: string, flags: number): string {
+  if ((flags & IN_CELL) === 0 || !form.includes(CELL_PIPE)) return form
+  return form.replace(PIPE_PLACES, (part) => part === CELL_PIPE ? ESCAPED_PIPE : part)
+}
+
 /** Whether the source form of `node` reads back on its own. Its place in the output is tested with the output (C2-W-006). */
 function sourceReadsBack(w: Writer, node: InlineExtensionNode, form: string): boolean {
   if (w.directSpelling) return true
@@ -222,7 +231,7 @@ function inlineExtension(w: Writer, node: InlineExtensionNode, flags: number): s
   if (!node.name.includes(QUALIFIED_SEPARATOR)) return `:${node.name}[${writeInlines(w, node.children, flags)}]`
   if (node.source?.form === 'inline') {
     const form = sourceForm(node.source)
-    if (sourceReadsBack(w, node, form)) return form
+    if (sourceReadsBack(w, node, form)) return placedForm(form, flags)
   }
   loseToFallback(w, node)
   w.edge = edge
@@ -283,7 +292,7 @@ export function writeInline(w: Writer, node: Node, flags: number): string {
   if (node.type === 'small_caps' || node.type === 'ruby') return out
   // C2-X-049: the loss of an extension covers its attributes, which the fallback of a refused source does not take.
   if (node.type === 'inline_extension' && node.name.includes(QUALIFIED_SEPARATOR) &&
-    (node.source?.form !== 'inline' || out !== sourceForm(node.source))) return out
+    (node.source?.form !== 'inline' || out !== placedForm(sourceForm(node.source), flags))) return out
   if (NO_HOSTS.has(node.type)) {
     loseAtomAttributes(w, node)
     return out

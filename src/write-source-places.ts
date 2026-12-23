@@ -10,11 +10,26 @@ import { codePointBefore, isWordCharacter } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { MARK } from './write-tables.ts'
-import { fallbackLoss, holdsFallback } from './write-state.ts'
+import { fallbackLoss, lossOf } from './write-state.ts'
 import type { WriteOptions } from './write.ts'
 
 export function hasInlineSource(node: Node): node is InlineExtensionNode {
   return node.type === 'inline_extension' && isQualifiedExtension(node) && node.source?.form === 'inline'
+}
+
+/** C2-A-175: whether an inline extension has no inline source, so its fallback is written. */
+function lacksInlineSource(node: Node): node is InlineExtensionNode {
+  return node.type === 'inline_extension' && isQualifiedExtension(node) && node.source?.form !== 'inline'
+}
+
+/** C2-W-116: whether `node` is a pair or small caps that is left out where its content is. An attribute block is written. */
+function needsContent(node: Node): boolean {
+  return node.type === 'small_caps' || (Object.hasOwn(MARK, node.type) && braceBlock(node) === '')
+}
+
+/** Whether the writer puts nothing or other nodes in the place of `node`, whatever stands beside it. */
+export function givesWay(node: Node): boolean {
+  return lacksInlineSource(node) || (needsContent(node) && childNodes(node).length === 0)
 }
 
 function endsInWord(text: string, before: boolean): boolean {
@@ -31,7 +46,7 @@ function closesPlace(node: Node, before: boolean): boolean {
   // An attribute block behind any other node ends with a brace.
   if (braceBlock(node) !== '') return false
   // C2-W-116: a pair without content is not written.
-  if (Object.hasOwn(MARK, node.type) && childNodes(node).length === 0) return before
+  if (needsContent(node) && childNodes(node).length === 0) return before
   if (node.type === 'citation_group') return endsInWord(node.raw, before)
   if (node.type === 'abbreviation') return endsInWord(node.key, before)
   // The colon of a text can take a backslash, the one of a symbol cannot.
@@ -53,7 +68,7 @@ export function isWrittenBelow(parent: Node, step: string): boolean {
   return !isQualifiedExtension(parent) && isWrittenSlot(parent, step.replace(/\/\d+$/u, ''))
 }
 
-/** A walk over what the writer writes of a tree, in which `refused` holds the paths of the extensions that give their fallback. */
+/** A walk over what the writer writes of a tree, in which `refused` holds the paths of the nodes that give their content or nothing. */
 class SourcePlaces {
   private readonly document: DocumentNode
   private readonly refused: Set<string>
@@ -63,8 +78,8 @@ class SourcePlaces {
     this.refused = refused
   }
 
-  /** Refuses each inline source that starts nothing where it stands. */
-  refuseClosed(): void {
+  /** Refuses each inline source that starts nothing where it stands, and each node that gives way anywhere. */
+  refuse(): void {
     this.slots(this.document, '')
   }
 
@@ -84,6 +99,7 @@ class SourcePlaces {
   }
 
   private sibling(node: Node, path: string, before: boolean): boolean {
+    if (givesWay(node)) this.refused.add(path)
     if (node.type === 'small_caps') return this.list(childNodes(node), `${path}/children`, before)
     if (node.type === 'ruby') return this.ruby(node, path, before)
     if (isQualifiedExtension(node)) return this.extension(node, path, before)
@@ -109,12 +125,22 @@ class SourcePlaces {
   }
 }
 
-/** Adds to `refused` the paths of the inline sources of `document` that start nothing where they stand. */
-export function refuseClosedPlaces(document: DocumentNode, refused: Set<string>): void {
-  new SourcePlaces(document, refused).refuseClosed()
+/** Adds to `refused` the paths of the inline sources of `document` that start nothing where they stand, and of the nodes that give way. */
+export function refusePlaces(document: DocumentNode, refused: Set<string>): void {
+  new SourcePlaces(document, refused).refuse()
 }
 
-/** A copy of a tree in which each refused inline extension is replaced by its fallback. */
+/** What stands in the place of a refused `node`, with the slot it comes from. */
+function contentInPlace(node: Node): readonly [slot: string, content: readonly Node[]] {
+  return node.type === 'inline_extension' && node.fallback !== undefined ? ['fallback', node.fallback] : ['children', childNodes(node)]
+}
+
+function withoutSource(node: BlockExtensionNode | InlineExtensionNode): Node {
+  const { source: _source, attrs: _attrs, lang: _lang, dir: _dir, ...rest } = node
+  return rest
+}
+
+/** A copy of a tree in which each refused inline node is replaced by its fallback, or left out where it has no content. */
 export class PlacedFallbacks {
   readonly document: DocumentNode
   private readonly source: DocumentNode
@@ -139,8 +165,8 @@ export class PlacedFallbacks {
     }, undefined, this.document.extensions)
   }
 
-  private isRefused(node: Node, path: string): node is InlineExtensionNode {
-    return hasInlineSource(node) && this.refused.has(path)
+  private isRefused(node: Node, path: string): boolean {
+    return (hasInlineSource(node) || givesWay(node)) && this.refused.has(path)
   }
 
   private fill(nodes: readonly Node[], slot: string): void {
@@ -152,16 +178,15 @@ export class PlacedFallbacks {
         steps.push(`${at}`)
         return [node]
       }
-      const field = node.fallback === undefined ? 'children' : 'fallback'
-      const content = node.fallback ?? node.children
-      content.forEach((_, index) => { steps.push(`${at}/${field}/${index}`) })
+      const [field, content] = contentInPlace(node)
+      const inner = this.steps.get(content)
+      content.forEach((_, index) => { steps.push(`${at}/${field}/${inner?.[index] ?? index}`) })
       return content
     })
-    // A list without content is a loss of its host, so an extension that gives nothing stays as its own loss.
+    // A list without content is a loss of its host, so a node that gives nothing stays as its own loss.
     const [first] = list
-    if (filled.length === 0 && first !== undefined && isQualifiedExtension(first)) {
-      const { source: _source, attrs: _attrs, lang: _lang, dir: _dir, ...rest } = first
-      filled.push(rest)
+    if (filled.length === 0 && first !== undefined) {
+      filled.push(isQualifiedExtension(first) ? withoutSource(first) : first)
       steps.push('0')
     }
     spliceAll(list, 0, list.length, filled)
@@ -187,14 +212,14 @@ export class PlacedFallbacks {
     for (const entry of diagnostics) {
       if (entry.path === undefined) continue
       entry.path = this.sourcePath(entry.path)
-      if (holdsFallback(entry)) reported.add(entry.path)
+      if (entry.code === 'structure-unspellable') reported.add(entry.path)
     }
     const lost: Diagnostic[] = []
     walkPlaces(this.source, (frame, ordinal) => {
-      if (!hasInlineSource(frame.node)) return
+      if (!hasInlineSource(frame.node) && !givesWay(frame.node)) return
       const place = placeOf(frame, ordinal)
       if (!this.refused.has(place.pointer) || reported.has(place.pointer)) return
-      const entry = fallbackLoss(frame.node)
+      const entry = isQualifiedExtension(frame.node) ? fallbackLoss(frame.node) : lossOf(frame.node, null)
       placeAt(entry, frame.node, place, '')
       lost.push(entry)
     })
