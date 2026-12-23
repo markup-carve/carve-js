@@ -11,7 +11,7 @@ import type {
 } from './ast.ts'
 import { emailEnd, urlEnd } from './inline-atoms.ts'
 import { divRunLength, isListMarker, isThematicBreak, orderedDelimiter, rowClosingPipe } from './lines.ts'
-import { isAsciiPunctuation, isBoundarySpace } from './unicode.ts'
+import { isAsciiPunctuation } from './unicode.ts'
 import { escapePipes, isLabelSpace, labelLike, rawReference, target } from './write-inline-links.ts'
 import { IN_CELL, TICKED_CELL } from './write-inline.ts'
 import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
@@ -256,28 +256,14 @@ export function mayMisread(alt: string): boolean {
 }
 
 /**
- * Whether a `%%` that may start a comment (C2-I-023) stands in a label of the alt text `spelled`. In a note the label is
- * an ordinary bracket (C2-I-089), and behind many images that never form the `%%` cuts it, so such a spelling reads back
- * in some places only.
+ * Whether `![spelled]` with `tail` reads as one image whose alt is `alt` (C2-I-074), wherever it stands: behind many
+ * images that never form, a `%%` cuts a label in the alt.
  */
-function cutsLabel(spelled: string): boolean {
-  if (!spelled.includes('%%')) return false
-  let label = false
-  for (let at = 0; at < spelled.length; at++) {
-    const pair = spelled.slice(at, at + 2)
-    if (label && pair === '%%' && isBoundarySpace(spelled.charCodeAt(at - 1))) return true
-    const end = label ? 0 : atomEnd(spelled, at)
-    if (end > 0) at = end - 1
-    else if (pair === '[^' || pair === '][') label = true
-    else if (pair[0] === BRACKET_CLOSE) label = false
-    if (end <= 0 && (pair[0] === ESCAPE_MARK || pair === '][')) at++
-  }
-  return false
-}
-
-/** Whether `![spelled]` with `tail` reads as one image whose alt is `alt` (C2-I-074), wherever it stands. */
 export function readsBackAlt(spelled: string, alt: string, tail: string): boolean {
-  if (cutsLabel(spelled)) return false
-  const read = inlineContent(`![${spelled}]${tail}`)
-  return read.length === 1 && read[0]!.type === 'image' && read[0]!.alt === alt
+  const source = `![${spelled}]${tail}`
+  const reads = (exact: boolean): boolean => {
+    const read = inlineContent(source, exact)
+    return read.length === 1 && read[0]!.type === 'image' && read[0]!.alt === alt
+  }
+  return reads(true) && (!spelled.includes('%%') || reads(false))
 }

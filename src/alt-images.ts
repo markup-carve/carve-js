@@ -23,6 +23,8 @@ interface KeptPercent {
 }
 
 export class AltImages {
+  /** Whether contents are read exactly; if not, each is read as one past its exact reads. */
+  exact = true
   /** The openers that form no image. */
   private readonly refused = new Set<number>()
   private reads = 0
@@ -44,7 +46,7 @@ export class AltImages {
     this.exactReads = Math.max(EXACT_READS, Math.floor(FREE_CHARACTERS / length))
     this.reads = 0
     this.refused.clear()
-    this.confirmed = null
+    this.confirmed = this.exact ? null : new Set()
     this.narrowed = null
     this.narrows = false
   }

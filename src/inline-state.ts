@@ -271,6 +271,7 @@ export function releaseInlineState(state: InlineState): void {
   state.nestedValues = null
   state.text = ''
   state.definitions = null
+  state.images.exact = true
   state.images.startRead()
   state.images.startPass()
   if (state.codeRuns !== null) {
