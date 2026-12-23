@@ -22,6 +22,10 @@ describe('comment-in-reference-label reads open notes and earlier lines', () => 
     ['^[note\n[^a %% b] `foo\n]`', 10],
     // Separate links behind the comment keep their own brackets.
     ['^[note [^a %% b] [x][y][a](url "see ] here")', 10],
+    // An image behind the comment keeps its brackets: its `!` starts no label.
+    ['^[note [^a %% b]![cat](a]b)', 10],
+    // A second atom behind the first may run on to a later line too.
+    ['^[note [^a %% b] {% text\n%} `foo ]\nbar`', 10],
   ])('reports %j', (source, offset) => {
     expect(offsets(source)).toEqual([offset])
   })
@@ -43,7 +47,14 @@ describe('comment-in-reference-label reads open notes and earlier lines', () => 
     '^[note [^a %% b] `a ]\nend` ] `next`',
     // An opener inside a label is text.
     '^[note [^a %% b][a {% hi] ]\n%}',
+    // C2-I-063: an editorial comment holds the opener in it. C2-I-050: an opener before a combining mark is text.
+    '^[note [^a %% b] {# {%\n#} ] %}',
+    '^[note [^a %% b] {%\u0301 ]\n%}',
   ])('does not report %j', (source) => {
     expect(offsets(source)).toEqual([])
+  })
+
+  it('reads a stack of 130,000 open brackets before a comment', () => {
+    expect(() => offsets(`^[note ${'['.repeat(130000)}[^a %% b${']'.repeat(130001)}`)).not.toThrow()
   })
 })

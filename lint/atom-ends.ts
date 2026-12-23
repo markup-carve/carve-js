@@ -1,11 +1,11 @@
 // Where an atom that opens in a comment read as text closes behind the comment (C2-I-077).
 import { backtickRun } from './open-brackets.ts'
 
-/** The closers of atoms in one content. The positions asked for only grow, so each closer is found once. */
+/** The closers of atoms in one content. The positions asked for mostly grow, so a closer is mostly found once. */
 export class AtomEnds {
   private readonly source: string
-  /** The last closer found for each closer text, -1 where none is left. */
-  private readonly found = new Map<string, number>()
+  /** The last search for each closer text: where it started and the closer it found, -1 where none is left. */
+  private readonly found = new Map<string, { from: number, at: number }>()
   /** The starts of the lines that hold only a line comment, ascending. */
   private commentLines: number[] | null = null
 
@@ -16,12 +16,13 @@ export class AtomEnds {
    * atom runs past a line that holds only a line comment.
    */
   close(closer: string, from: number): number {
-    let at = this.found.get(closer)
-    if (at === undefined || (at >= 0 && at < from)) {
-      at = this.search(closer, from)
-      this.found.set(closer, at)
+    let search = this.found.get(closer)
+    // A search from an earlier position holds while its closer is not behind `from`.
+    if (search === undefined || search.from > from || (search.at >= 0 && search.at < from)) {
+      search = { from, at: this.search(closer, from) }
+      this.found.set(closer, search)
     }
-    return at >= 0 && at < this.limit(from) ? at + closer.length : -1
+    return search.at >= 0 && search.at < this.limit(from) ? search.at + closer.length : -1
   }
 
   private search(closer: string, from: number): number {

@@ -4,6 +4,7 @@
 import { childNodes, type Node } from '../src/ast.ts'
 import { parse } from '../src/api.ts'
 import { sourceLines } from '../src/lint-source.ts'
+import { escaped } from '../src/pair-marks.ts'
 import { AtomEnds } from './atom-ends.ts'
 import { barsExtension, type BracketMark, type BracketSource, type CaretReading, LabelEnds, nextClose, OpenBrackets,
   type Unmatched } from './open-brackets.ts'
@@ -148,6 +149,8 @@ class CaretReadings {
   private readonly part: BracketText
   /** The unmatched `]` behind each line comment by its end, for each reading. */
   private readonly closers = new Map<CaretReading, Map<number, number>>()
+  /** The unmatched `]` behind each atom end, for each reading. */
+  private readonly behindAtoms = new Map<CaretReading, Map<number, number>>()
   private readonly atomEnds: AtomEnds
 
   constructor(part: BracketText) {
@@ -190,14 +193,33 @@ class CaretReadings {
     return depth - mark.note <= read.closed + Math.max(0, behind - read.opened)
   }
 
-  /** The unmatched `]` behind an atom that ends at `at`. The rest of its line is parsed again: the atom moves the atoms there. */
+  /**
+   * The unmatched `]` behind an atom that ends at `at`. The rest of its line is parsed again, since the atom moves the
+   * atoms there, and an atom that opens there and closes on a later line is passed the same way.
+   */
   private closersBehindAtom(at: number, reading: CaretReading): number {
-    const feed = this.part.source.indexOf('\n', at)
-    const lineEnd = feed < 0 ? this.part.source.length : feed
-    // The letter keeps the text from starting a block.
-    const line = maskedText(`x${this.part.source.slice(at, lineEnd)}`)
-    const { closed, opened } = new OpenBrackets(line, reading).advance(line.text.length)
-    return closed + Math.max(0, this.closersFrom(lineEnd, reading, false) - opened)
+    let known = this.behindAtoms.get(reading)
+    if (known === undefined) {
+      known = new Map()
+      this.behindAtoms.set(reading, known)
+    }
+    const cached = known.get(at)
+    if (cached !== undefined) return cached
+    let found: Unmatched = { closed: 0, opened: 0 }
+    let from = at
+    let lineEnd = from
+    for (let next = from; next >= 0; from = next) {
+      const feed = this.part.source.indexOf('\n', from)
+      lineEnd = feed < 0 ? this.part.source.length : feed
+      // The letter keeps the text from starting a block.
+      const line = new OpenBrackets(maskedText(`x${this.part.source.slice(from, lineEnd)}`), reading, { atoms: true })
+      const read = readAtoms(line, (closer) => this.atomEnds.close(closer, lineEnd))
+      found = joined(found, read)
+      next = read.atomEnd
+    }
+    const behind = found.closed + Math.max(0, this.closersFrom(lineEnd, reading, false) - found.opened)
+    known.set(at, behind)
+    return behind
   }
 
   /**
@@ -326,7 +348,7 @@ function maskedText(text: string): BracketText {
   const ends = new Set(placed.map(({ end }) => end))
   // A link right behind a bare `]` may be a label in the content around the comment (C2-I-076), so its brackets are read.
   const nodes = placed.filter(({ node, start }) =>
-    !((node.type === 'link' || node.type === 'image') && text[start - 1] === ']' && !ends.has(start)))
+    !(node.type === 'link' && text[start - 1] === ']' && !escaped(text, start - 1) && !ends.has(start)))
   masked = new BracketText(text, chars ?? NO_CHARS, 0, text.length, nodes)
   if (maskedTexts.size >= 256) maskedTexts.clear()
   maskedTexts.set(text, masked)
@@ -346,15 +368,24 @@ function commentBrackets(comment: string, label: boolean, outer: OpenBrackets, d
   // Only as many brackets below as the text has closers can close in it.
   const below = outer.kindsBelow(depth, text.split(']').length - 1)
   const brackets = new OpenBrackets(maskedText(text), outer.reading, { below, atoms: true })
-  let found = brackets.advance(text.length)
-  // An atom that opens here and closes behind the comment hides the rest of it; one that never closes is text.
+  const read = readAtoms(brackets, closeAtom)
+  return { ...read, endsPair: read.atomEnd < 0 && brackets.pairEnd === text.length - 1 }
+}
+
+/**
+ * Reads to the end of the text. An atom that opens there and closes behind the text ends the reading; one that never
+ * closes is text.
+ */
+function readAtoms(brackets: OpenBrackets, closeAtom: (closer: string) => number): Unmatched & { atomEnd: number } {
+  const length = brackets.length
+  let found = brackets.advance(length)
   for (let atom = brackets.atom; atom !== null; atom = brackets.atom) {
     const atomEnd = closeAtom(atom.closer)
-    if (atomEnd >= 0) return { ...found, endsPair: false, atomEnd }
+    if (atomEnd >= 0) return { ...found, atomEnd }
     brackets.skipAtom()
-    found = joined(found, brackets.advance(text.length))
+    found = joined(found, brackets.advance(length))
   }
-  return { ...found, endsPair: brackets.pairEnd === text.length - 1, atomEnd: -1 }
+  return { ...found, atomEnd: -1 }
 }
 
 /** The unmatched brackets of two readings one after the other. */
