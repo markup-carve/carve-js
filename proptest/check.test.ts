@@ -172,6 +172,23 @@ void test('a quadratic cost stays a finding at four times the size', () => {
   assert.equal(found, '1.00, 4.00, 16.00 ms; 16.00, 64.00, 256.00 ms')
 })
 
+void test('a retry budget that fills up between 4 and 8 copies is linear, not superlinear', () => {
+  const steps = new Map([[1, 0.6], [2, 1.6], [4, 6], [8, 32], [16, 72]])
+  assert.equal(growth('x'.repeat(1000), modeled((copies) => steps.get(copies) ?? 0)), null)
+})
+
+void test('a slow case is confirmed at four times the size with the rounds that fit', () => {
+  const calls: number[] = []
+  const slow = (large: number) => (input: string): number => {
+    const copies = input.length / 1000
+    calls.push(copies)
+    return new Map([[1, 5], [2, 18], [4, 60], [8, large / 3]]).get(copies) ?? large
+  }
+  assert.equal(growth('x'.repeat(1000), slow(300)), null)
+  assert.equal(calls.filter((copies) => copies === 16).length, 1)
+  assert.equal(growth('x'.repeat(1000), slow(900)), '5.00, 18.00, 60.00 ms; 60.00, 300.00, 900.00 ms')
+})
+
 void test('a cubic case too slow to confirm within the case timeout repeats the small measurement', () => {
   const lengths: number[] = []
   const found = growth('x'.repeat(1000), (input) => {
