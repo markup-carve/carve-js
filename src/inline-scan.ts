@@ -149,11 +149,11 @@ const MAX_NOTE_PASSES = 8
 /**
  * Keeps the notes of the last pass that closed again, and returns whether that changed the set. One that opened and no
  * longer closes closed only because a caret pair in it opened, so it is text from now on (C2-I-089). One whose `^[` an
- * enclosing note swallowed was not read on its own, so it keeps its place until a pass opens it, unless
- * `settlesSwallowed` decides it already. One that first closes in the last pass joins them. After the first pass a
+ * enclosing note swallowed was not read on its own, so it keeps its place until a pass opens it, unless `settle` holds
+ * and `settlesSwallowed` decides it already. One that first closes in the last pass joins them. After the first pass a
  * note that stayed open is tried with its caret pairs read as brackets: it closes there, or it never closes.
  */
-function narrowsNotes(state: InlineState, notes: Map<number, number>): boolean {
+function narrowsNotes(state: InlineState, notes: Map<number, number>, settle: boolean): boolean {
   const before = state.closedNotes
   if (before === null) {
     state.closedNotes = new Map(notes)
@@ -177,7 +177,7 @@ function narrowsNotes(state: InlineState, notes: Map<number, number>): boolean {
     before.set(start, end)
     changed = true
   }
-  const settled = settlesSwallowed(state, before)
+  const settled = settle && settlesSwallowed(state, before)
   return changed || settled
 }
 
@@ -212,18 +212,6 @@ function settlesSwallowed(state: InlineState, candidates: Map<number, number>): 
   return settled.length > 0
 }
 
-/**
- * Settles the notes for the images the state holds, behind a first pass that read every caret pair (C2-I-089): inside a
- * note that closes, a caret pair opens nothing. The notes that close with every caret pair read are taken first; a pass
- * that reads them as text may leave one unclosed, which is text from then on.
- */
-function settleNotes(state: InlineState): void {
-  for (let pass = 0; state.caretInNote && pass < MAX_NOTE_PASSES; pass++) {
-    if (!narrowsNotes(state, state.passNotes)) return
-    scanPass(state)
-  }
-}
-
 /** The end of the line of the `%%` at `at` when only percent signs and characters that start no token follow it, or NONE. */
 function commentTextEnd({ text, end }: InlineState, at: number): number {
   for (let pos = at; pos < end; pos++) {
@@ -234,13 +222,23 @@ function commentTextEnd({ text, end }: InlineState, at: number): number {
   return end
 }
 
-/** Reads the content for the images the state holds, with the notes settled from the start. */
+/**
+ * Reads the content for the images the state holds and settles the notes from the start (C2-I-089): inside a note that
+ * closes, a caret pair opens nothing. The notes that close with every caret pair read are taken first; a pass that reads
+ * them as text may leave one unclosed, which is text from then on. Past the exact reads the images narrow in the same
+ * passes; a pass whose images narrowed reads differently, so a swallowed note waits for a pass that opens it.
+ */
 function readContent(state: InlineState): void {
   state.closedNotes = null
   state.textNotes = null
   state.caretInNote = false
   scanPass(state)
-  settleNotes(state)
+  for (let pass = 0; pass < MAX_NOTE_PASSES; pass++) {
+    const images = state.images.exhausted && state.images.narrow()
+    const notes = state.caretInNote && narrowsNotes(state, state.passNotes, !images)
+    if (!notes && !images) return
+    scanPass(state)
+  }
 }
 
 /** Reads the atoms and the brackets of a content and leaves them as tokens in the state; `scanInline` takes the rest. */
@@ -260,7 +258,7 @@ export function scanTokens(
   readContent(state)
   // C2-I-074: an image forms when the `%%` in its alt is read as text, so every open image keeps it until it fails.
   const textEnd = (at: number): number => commentTextEnd(state, at)
-  while (state.images.refuses(textEnd)) readContent(state)
+  while (!state.images.exhausted && state.images.refuses(textEnd)) readContent(state)
 }
 
 /** The offset behind the image that the inline scan reads at `pos` on the line that ends at `end`, or -1. */

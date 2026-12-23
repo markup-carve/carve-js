@@ -89,7 +89,6 @@ function labelEnd(state: InlineState, pos: number): number {
     state.labelCommentFrom = pos
     state.labelCommentAt = stop
     state.labelComments.push(stop)
-    state.images.cutsLabel(pos, stop)
     return NONE
   }
   // The place is that of the `[^` or of the `]` before the label: the image that `]` closes rests on this label.
