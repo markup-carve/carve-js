@@ -14,15 +14,6 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
     fix: 'carve#8556: text beside a lost node takes other escapes',
   }],
   ['CC-8656', { fields: ['carve'], fix: 'carve#8556: text beside a lost node takes other escapes' }],
-  ['CC-8661', { fields: ['html'], fix: 'carve#8559: an image behind an unclosed note loses its percent signs' }],
-  ['CC-8662', { fields: ['html'], fix: 'carve#8525: a plus does not end a comment block in a line block' }],
-  ['CC-8663', { fields: ['diagnostics:unclosed-comment-fence'], fix: 'carve#8525: a plus does not end a comment block in a line block' }],
-  ['CC-8696', { fields: ['diagnostics:fence-title-syntax'], fix: 'carve-js#6732: the finding of a line selection is placed elsewhere' }],
-  ['CC-8697', { fields: ['carve'], fix: 'carve-js#6744: the content column counts bytes of a non-ASCII label' }],
-  ['CC-8698', {
-    fields: ['diagnostics:comment-in-reference-label', 'diagnosticsComplete'],
-    fix: 'carve-js#6722: a pipe between backticks in a label ends a part',
-  }],
 ])
 
 /** The field each refused tree is refused at: the field its clauses decide. */
