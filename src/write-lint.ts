@@ -592,6 +592,17 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
   return requests
 }
 
+/** The offsets of the marks that the first round of C2-W-146 escapes in `source`, which reads as `tree`. */
+export function sourceRequests(source: string, tree: DocumentNode, group: readonly Node[], trace: LayoutTrace): number[] {
+  const { chars, lines } = sourceLines(source)
+  const extensions = new ExtensionSources()
+  extensions.scan(source, group, tree)
+  const joined = joinedMarks(source, trace, REPORTABLE_MARKS)
+  const written = new Set(writtenMarks(tree, source, chars, extensions.opaque, REPORTABLE_MARKS, joined))
+  const { starts } = new WriterFindings(source, lines, chars, written, trace).collect(tree, null, true)
+  return [...starts].flatMap(([at, round]) => round === 1 ? [at] : []).sort((a, b) => a - b)
+}
+
 function fragmentRequests(w: Writer, group: readonly Node[], written: readonly number[], opaque: ExtensionSources['opaque'],
   asked: Asked, { limit, settled }: TextLint): TextRequests {
   const requests = new TextRequests(asked)
