@@ -28,10 +28,11 @@ it.each<[string, Inline[], string, number]>([
   expect(written(children, [WIKI])).toEqual([`${source}\n`, [`structure-unspellable /children/0/children/${at}`]])
 })
 
-it('reports a field in the fallback only where the source holds the fallback', () => {
+it('reports a field in the fallback that the source holds, with and without the matcher (carve#8532)', () => {
   const different = { ...text('different'), lang: 'de' } as Inline
   const lost = 'structure-unspellable /children/0/children/1'
   const children = [text('A'), wiki([different]), text('B')]
-  expect(written(children)).toEqual(['A:wiki[a]B\n', [lost]])
-  expect(written(children, [WIKI])).toEqual(['AdifferentB\n', [lost, 'field-unspellable /children/0/children/1/fallback/0/lang']])
+  const both = ['AdifferentB\n', [lost, 'field-unspellable /children/0/children/1/fallback/0/lang']]
+  expect(written(children)).toEqual(both)
+  expect(written(children, [WIKI])).toEqual(both)
 })

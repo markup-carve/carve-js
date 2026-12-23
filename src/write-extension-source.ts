@@ -91,15 +91,6 @@ function isCanonical(source: ExtensionSource, scope: SourceScope): boolean {
     isCanonicalText(`::: ${source.name} "${source.title}"\n\n:::\n`, scope)
 }
 
-/** C2-X-023: a core readback of the source form is allowed only for its canonical content. */
-export function sourceCoreEquivalent(expected: Node, actual: Node | undefined, scope: SourceScope = NO_SCOPE): boolean {
-  if (actual === undefined) return false
-  if (expected.type === 'inline_extension') return inlineSourceEquivalent(expected, actual, scope)
-  if (expected.type !== 'block_extension') return false
-  const core = coreBlock(expected, scope)
-  return core !== undefined && sameCoreNode(core, actual, expected.source!.name) && sameCaption(core, actual)
-}
-
 /** The last values read from source texts: a readback asks for one text many times. */
 class Recent<T> {
   private readonly known = new Map<string, { scope: SourceScope, value: T }>()
@@ -113,6 +104,28 @@ class Recent<T> {
     this.known.set(text, { scope: read, value })
     return value
   }
+}
+
+const INLINE_FORMS = new Recent<boolean>()
+
+/** C2-X-023: whether the inline source `form` reads as one core extension whose content the writer gives back unchanged. */
+export function isCanonicalInline(form: string, scope: SourceScope): boolean {
+  return INLINE_FORMS.read(form, scope, (read) => {
+    try {
+      const [first, ...rest] = readInScope(form, read).children
+      return rest.length === 0 && first?.type === 'paragraph' && first.children.length === 1 &&
+        first.children[0]?.type === 'inline_extension' && isCanonicalText(`${form}\n`, read)
+    } catch { return false }
+  })
+}
+
+/** C2-X-023: a core readback of the source form is allowed only for its canonical content. */
+export function sourceCoreEquivalent(expected: Node, actual: Node | undefined, scope: SourceScope = NO_SCOPE): boolean {
+  if (actual === undefined) return false
+  if (expected.type === 'inline_extension') return inlineSourceEquivalent(expected, actual, scope)
+  if (expected.type !== 'block_extension') return false
+  const core = coreBlock(expected, scope)
+  return core !== undefined && sameCoreNode(core, actual, expected.source!.name) && sameCaption(core, actual)
 }
 
 const BLOCKS = new Recent<Node | undefined>()

@@ -6,6 +6,7 @@ import {
 } from './ast.ts'
 import { type Diagnostic, type Frame, inDocumentOrder, type Place, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { copySlotTree } from './write-slot-copy.ts'
+import { hasInlineSource } from './write-source-places.ts'
 import { holdsFallback } from './write-state.ts'
 
 const FIELDS = ['attrs', 'lang', 'dir'] as const
@@ -18,6 +19,8 @@ export interface Unwritten {
   ids: boolean
   /** A node without an attribute block carries a field that only such a block spells. */
   fields: boolean
+  /** An extension holds an inline source, whose form depends on what stands before it. */
+  sources: boolean
 }
 
 function isUnhosted(node: Node): node is Unhosted {
@@ -30,10 +33,11 @@ function holdsUnhostedField(node: Node): boolean {
 
 /** Reads the tree once for both kinds of fields. */
 export function unwrittenFields(root: Node, declarations: readonly ExtensionDeclaration[] = []): Unwritten {
-  const found: Unwritten = { ids: false, fields: false }
+  const found: Unwritten = { ids: false, fields: false, sources: false }
   const visit = (node: Node): void => {
     if (node.id !== undefined) found.ids = true
     if (holdsUnhostedField(node)) found.fields = true
+    if (hasInlineSource(node)) found.sources = true
     forEachSlot(node, (children) => { for (const child of children) visit(child) }, SPEC_ORDER, declarations)
   }
   visit(root)
@@ -49,6 +53,7 @@ export interface Spellable {
 /**
  * A copy of `document` without the fields of `unwritten`. A `registered` extension with a source record keeps them, as its
  * transform may produce them (C2-X-049), unless the writer already wrote its fallback: `failed` holds the paths of those.
+ * An inline source stays, as `PlacedFallbacks` replaces its node.
  */
 export function withoutUnwritten(document: DocumentNode, unwritten: Unwritten, registered: ReadonlySet<string>,
   failed: ReadonlySet<string>): Spellable {
@@ -64,7 +69,9 @@ export function withoutUnwritten(document: DocumentNode, unwritten: Unwritten, r
       else kept.add(keptBy(frame))
     }
     if (!frame.mark || !isQualifiedExtension(node) || node.source === undefined || !registered.has(node.name)) return
-    if (failed.has(placeOf(frame, 0).pointer)) delete node.source
+    if (failed.has(placeOf(frame, 0).pointer)) {
+      if (!hasInlineSource(node)) delete node.source
+    }
     else frame.mark = false
   })
   return { document: copy, kept: [...kept] }
