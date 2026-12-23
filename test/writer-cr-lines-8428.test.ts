@@ -40,6 +40,8 @@ const CASES: [string, string, string[]][] = [
   ['\r\r\n\\---->\n*x %% c\r\r\ny*', '\r\n\\---->\n*x %% c\r\ny*\n', [FIRST, 'field-unspellable /children/0/children/5/children/1/value']],
   ['\r\r\n\\---->\n:foo[x\r\r\ny]', '\r\n\\---->\n:foo[x\r\ny]\n', [FIRST, 'field-unspellable /children/0/children/5/children/0/value']],
   ['a\n{*\r\r\ny*}', 'a\n{*\r\ny*}\n', ['field-unspellable /children/0/children/2/children/0/value']],
+  ['> x\n^ ^[\\][^[{,]][]\r', '> x\n^ ^[\\][^[{,]][]\r\n', ['field-unspellable /children/0/caption/children/0/children/2/value']],
+  ['> x\r\r\n^ \\---->\r', '> x\r\n^ \\---->\r\n', [QUOTED, 'field-unspellable /children/0/caption/children/0/children/2/value']],
   ['*x\r\r\n\r\r\ny*', '*x\r\n\r\ny*\n', ['structure-unspellable ']],
 ]
 

@@ -1,6 +1,6 @@
 // C2-W-016: a CR at the end of a written line is read as part of the line ending, so no spelling keeps it.
 import { pushAll, pushReversed } from './arrays.ts'
-import { childNodes, type CommentNode, type HeadingNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { captionOf, childNodes, type CommentNode, type HeadingNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
 import { countCrEnds } from './write-trim.ts'
 
@@ -39,6 +39,8 @@ function lineEndCrs(roots: readonly Node[], lost: ReadonlySet<Node>): Node[] {
     const leaf = node.type === 'paragraph' || node.type === 'heading'
     const children = childNodes(node)
     if (leaf || inline) children.forEach((_, at) => { const end = crAtEnd(children, at, leaf); if (end) found.push(end) })
+    const caption = captionOf(node)
+    if (caption) pending.push([caption, false])
     pushReversed(pending, children.map((child): [Node, boolean] => [child, leaf || inline]))
   }
   return found
@@ -107,6 +109,16 @@ function readLeafBlocks(leaf: ParagraphNode | HeadingNode): Node[] {
   return blank ? below : [{ ...leaf, children: first } as Node, ...below]
 }
 
+/** `node` with its children and its caption as they read back. */
+function readSlots(node: Node): Node {
+  const children = childNodes(node)
+  const caption = captionOf(node)
+  const kept = readBlocks(children)
+  const captioned = caption && readBlocks([caption])[0]
+  if (kept === children && captioned === caption) return node
+  return { ...node, ...(kept !== children && { children: kept }), ...(captioned && { caption: captioned }) } as Node
+}
+
 /** `nodes` as they read back where no CR at a line end counts: a paragraph of blank lines is no block. */
 function readBlocks(nodes: readonly Node[]): readonly Node[] {
   let changed = false
@@ -117,11 +129,9 @@ function readBlocks(nodes: readonly Node[]): readonly Node[] {
       if (blocks[0] !== node) changed = true
       return blocks
     }
-    const children = childNodes(node)
-    const kept = readBlocks(children)
-    if (kept === children) return [node]
-    changed = true
-    return [{ ...node, children: kept } as Node]
+    const read = readSlots(node)
+    if (read !== node) changed = true
+    return [read]
   })
   return changed ? read : nodes
 }
