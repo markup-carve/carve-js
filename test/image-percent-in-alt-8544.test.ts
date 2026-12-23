@@ -69,6 +69,15 @@ describe('percent signs in the alt text of an image', () => {
       .toBe(`<p>x <img src="u" alt=" %% ]\nx ">${'\nx !['.repeat(7)}</p>`)
   })
 
+  it('keeps the right images where the reads run out', () => {
+    const first = `x ![ok %% ok](u) tail\n${'x ![a %% hi\n'.repeat(60)}${'x ][k %% ]\n'.repeat(60)}`
+    expect(html(first)).toMatch(/^<p>x <img src="u" alt="ok %% ok"> tail\n/)
+    const label = `${'x ![ %% ]\n'.repeat(60)}x ![ %% {%\nx ![a [^ %% ](u) %}`
+    expect(html(label)).toMatch(/x !\[a \[\^<\/p>$/)
+    const hidden = `${'x ![ %% ]\n'.repeat(60)}x ![ %% ${'['.repeat(180)}\ny ![a %% b](u)`
+    expect(html(hidden)).toMatch(/y <img src="u" alt="a %% b"><\/p>$/)
+  })
+
   it('reads a line of many percent pairs once', () => {
     const lines = (count: number): string => `x ![${' %%'.repeat(count)}`
     const small = lines(4000)

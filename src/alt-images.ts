@@ -5,8 +5,8 @@
 
 // Openers that hide one another take a read each. A content may read this many characters again, or this many times its
 // length, so the cost stays linear in a document of many contents. Past that a `%%` cuts every label but those in the
-// images that formed in the last exact read, so that no other label hides an opener. Only images that form in each read
-// since stay, and after `LATER_READS` of them none does: every `%%` is a comment then, which ends the reads.
+// images that formed in the last exact read, so that no other label hides an opener, and each read refuses every opener
+// that formed no image. After `LATER_READS` of them only the images before the last right place stay.
 const FREE_CHARACTERS = 1 << 14
 const EXACT_READS = 8
 const LATER_READS = 8
@@ -22,17 +22,19 @@ export class AltImages {
   private refused: Set<number> | null = null
   /** Past the exact reads: the images that formed in the last of them, whose labels keep a `%%`. */
   private settled: Set<number> | null = null
-  /**
-   * Past the first read behind the exact ones: the only other openers that may still form an image. They start as those
-   * that formed in some pass of that read, notes settled or not.
-   */
-  private allowed: Set<number> | null = null
+  /** Those of them that stand in the part that is right. */
+  private confirmed = new Set<number>()
+  /** Past the later reads: no other image keeps a `%%`. */
+  private closed = false
   private readonly formedInAnyPass = new Set<number>()
   private reads = 0
   private exactReads = EXACT_READS
   /** The open images that keep a `%%`, and those of them that keep it in a label past the exact reads. */
   private keeping = 0
   private keepingSettled = 0
+  /** The last label a `%%` cut: its start and that `%%`. */
+  private cutFrom = -1
+  private cutAt = -1
   /** What the pass read: its image openers and each `%%` it kept, in source order, and the images in the order of their ends. */
   private readonly openers: number[] = []
   private readonly kept: { at: number, inLabel: boolean }[] = []
@@ -42,14 +44,15 @@ export class AltImages {
     this.exactReads = Math.max(EXACT_READS, Math.floor(FREE_CHARACTERS / length))
     this.refused = null
     this.settled = null
-    this.allowed = null
+    this.closed = false
     this.reads = 0
   }
 
   startPass(): void {
-    if (this.settled !== null && this.allowed === null) this.addFormed(this.formedInAnyPass)
+    if (this.settled !== null) this.addFormed(this.formedInAnyPass)
     this.keeping = 0
     this.keepingSettled = 0
+    this.cutAt = -1
     this.openers.length = 0
     this.kept.length = 0
     this.formed.length = 0
@@ -60,11 +63,18 @@ export class AltImages {
     return this.settled === null ? this.keeping > 0 : this.keepingSettled > 0
   }
 
-  /** Whether the `%%` at `at` is alt text. */
+  /** Whether the `%%` at `at`, or in the label at `at`, is alt text. */
   keeps(at: number, inLabel: boolean): boolean {
     if (this.keeping === 0) return false
+    // The comment that cut a label stays one, unless a later opener may take it as its alt text.
+    if (at === this.cutAt && (this.openers.at(-1) ?? -1) < this.cutFrom) return false
     this.kept.push({ at, inLabel })
     return true
+  }
+
+  cutsLabel(from: number, at: number): void {
+    this.cutFrom = from
+    this.cutAt = at
   }
 
   open(start: number): void {
@@ -90,27 +100,34 @@ export class AltImages {
     const right = this.rightEnd(textEnd)
     if (right < 0) return false
     const formed = this.addFormed(new Set())
-    if (this.settled === null) {
-      const refused = this.refused ??= new Set()
+    const refused = this.refused ??= new Set()
+    this.reads++
+    if (this.settled !== null) this.refuseLater(formed, refused, this.settled)
+    else {
       for (const start of this.openers) if (start < right && !formed.has(start)) refused.add(start)
-      if (++this.reads >= this.exactReads) this.settle(formed, refused)
-      return true
+      if (this.reads >= this.exactReads) this.settle(right, refused)
     }
-    const { allowed, settled } = this
-    this.settled = new Set([...settled].filter((start) => formed.has(start)))
-    if (++this.reads > this.exactReads + LATER_READS) {
-      this.allowed = new Set()
-      this.settled = new Set()
-    }
-    else if (allowed === null) this.allowed = this.addFormed(new Set(this.formedInAnyPass))
-    else this.allowed = new Set([...formed].filter((start) => allowed.has(start)))
+    this.formedInAnyPass.clear()
+    this.formed.length = 0
     return true
   }
 
-  private settle(formed: Set<number>, refused: Set<number>): void {
-    this.settled = new Set([...formed].filter((start) => !refused.has(start)))
-    this.formedInAnyPass.clear()
-    this.formed.length = 0
+  /** An image that formed in some pass of the read, notes settled or not, is tried once more. */
+  private refuseLater(formed: Set<number>, refused: Set<number>, settled: Set<number>): void {
+    const tried = this.reads === this.exactReads + 1 ? this.addFormed(this.formedInAnyPass) : formed
+    for (const start of this.openers) if (!tried.has(start)) refused.add(start)
+    this.settled = new Set([...settled].filter((start) => formed.has(start)))
+    if (this.reads <= this.exactReads + LATER_READS) return
+    this.settled = this.closed ? new Set() : this.confirmed
+    this.closed = true
+  }
+
+  private settle(right: number, refused: Set<number>): void {
+    const images = this.formed.filter((image) => !refused.has(image.start))
+    this.settled = new Set(images.map((image) => image.start))
+    // The image whose own label holds the last right place will not form, so what stands in it is open again.
+    const limit = this.formed.find((image) => image.end === right)?.start ?? right
+    this.confirmed = new Set(images.filter((image) => image.end < limit).map((image) => image.start))
   }
 
   private count(start: number, change: number): void {
@@ -120,7 +137,7 @@ export class AltImages {
   }
 
   private mayForm(start: number): boolean {
-    return this.refused?.has(start) !== true && this.allowed?.has(start) !== false
+    return !this.closed && this.refused?.has(start) !== true
   }
 
   private addFormed(images: Set<number>): Set<number> {
