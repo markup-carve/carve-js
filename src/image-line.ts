@@ -7,7 +7,8 @@ import {
 } from './chars.ts'
 import { emailEnd, urlEnd } from './inline-atoms.ts'
 import { attributeBlocksEnd, BacktickRuns, quotedEnd, runLength, skipSpaces } from './lines.ts'
-import { isBoundarySpace, isWhitespace } from './unicode.ts'
+import { isWhitespace } from './unicode.ts'
+import { imageEnd } from './inline-scan.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
 import { TextNotes } from './text-notes.ts'
 
@@ -19,11 +20,6 @@ interface ImageLine {
   end: number
   runs: BacktickRuns | null
   braced: { mark: number, contentStart: number }[]
-}
-
-/** C2-I-023: a line comment starts at `p`. */
-function isLineComment(src: string, p: number): boolean {
-  return src.charCodeAt(p) === PERCENT && src.charCodeAt(p + 1) === PERCENT && isBoundarySpace(src.charCodeAt(p - 1))
 }
 
 /** C2-I-014, C2-I-119: the offset behind the code span at `p`, or behind its run when no closing run is on the line. */
@@ -63,14 +59,13 @@ function atomEnd(line: ImageLine, p: number): number {
   return p
 }
 
-/** C2-I-076, C2-I-077: the offset of the `]` that ends the label whose `[` is at `p`, or NONE. */
+/** C2-I-076: the offset of the `]` that ends the label whose `[` is at `p`, or NONE. */
 function labelClose(line: ImageLine, p: number): number {
   const src = line.src
   for (let at = p + 1; at < line.end; at++) {
     const code = src.charCodeAt(at)
     if (code === BRACKET_CLOSE) return at
     if (code === BACKSLASH) at++
-    else if (isLineComment(src, at)) return NONE
   }
   return NONE
 }
@@ -304,15 +299,20 @@ function imageLabelEnd(line: ImageLine, altStart: number, close: number): number
   return blank ? -1 : end + 1
 }
 
+/** The offset behind the image form at `pos` on a line without `%%`, or -1. */
+function plainImageEnd(src: string, pos: number, end: number): number {
+  const line: ImageLine = { src, end, runs: null, braced: [] }
+  const close = bracketClose(line, pos + 1)
+  if (close === NONE || close + 1 >= end) return -1
+  const code = src.charCodeAt(close + 1)
+  if (code === PAREN_OPEN) return linkTailEnd(src, close + 1, end)
+  return code === BRACKET_OPEN ? imageLabelEnd(line, pos + 2, close) : -1
+}
+
 /** C2-B-197: exactly one image form, `![alt](destination)` or `![alt][label]`, with optional glued brace blocks. */
 export function isImageOnly(src: string, pos: number, end: number): boolean {
   if (pos + 1 >= end || src.charCodeAt(pos) !== BANG || src.charCodeAt(pos + 1) !== BRACKET_OPEN) return false
-  const line: ImageLine = { src, end, runs: null, braced: [] }
-  const close = bracketClose(line, pos + 1)
-  if (close === NONE || close + 1 >= end) return false
-  const code = src.charCodeAt(close + 1)
-  let p = -1
-  if (code === PAREN_OPEN) p = linkTailEnd(src, close + 1, end)
-  else if (code === BRACKET_OPEN) p = imageLabelEnd(line, pos + 2, close)
+  // Whether a `%%` is a comment or alt text takes the reads of the inline scan (C2-I-074, C2-I-077).
+  const p = src.slice(pos, end).includes('%%') ? imageEnd(src, pos, end) : plainImageEnd(src, pos, end)
   return p >= 0 && skipSpaces(src, attributeBlocksEnd(src, p, end), end) === end
 }

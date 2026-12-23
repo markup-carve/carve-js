@@ -1,5 +1,6 @@
 // The state of one inline pass over one content. Like the block state it is reused: its arrays
 // are kept across contents, and a pass started inside another one takes its own state from the pool.
+import { AltImages } from './alt-images.ts'
 import type { AttributeMemo } from './attributes.ts'
 import { EVENT_WIDTH } from './events.ts'
 import type { TextNotes } from './text-notes.ts'
@@ -106,13 +107,8 @@ export interface InlineState extends AttributeMemo {
   probesOpen: number
   /** The swallowed notes as each reads on its own (C2-I-089 with C2-I-118). */
   ownReads: OwnReads
-  /**
-   * C2-I-074: the starts of the images that formed in the first pass, whose alt keeps a `%%` as source; null in the
-   * first pass, which keeps it inside every open image and only notes whether one stood there.
-   */
-  formedImages: Set<number> | null
-  /** Whether the first pass kept a `%%` inside an open image. */
-  percentInImage: boolean
+  /** C2-I-074: which open images keep a `%%` in their alt as source, and what the last pass read of them. */
+  images: AltImages
   /** The inline footnotes open on the bracket stack. */
   notesOpen: number
   /** C2-I-089: the notes this pass opened, with the offset of their `]`, or NONE while open; an image alt drops no entry. */
@@ -206,8 +202,7 @@ function createState(): InlineState {
     bracketProbes: new Uint8Array(INITIAL_STACK),
     probesOpen: 0,
     ownReads: new OwnReads(),
-    formedImages: null,
-    percentInImage: false,
+    images: new AltImages(),
     notesOpen: 0,
     passNotes: new Map(),
     commentLines: null,
@@ -276,6 +271,9 @@ export function releaseInlineState(state: InlineState): void {
   state.nestedValues = null
   state.text = ''
   state.definitions = null
+  state.images.exact = true
+  state.images.startRead()
+  state.images.startPass()
   if (state.codeRuns !== null) {
     state.codeRuns = null
     state.codeRunCursors.clear()

@@ -680,9 +680,10 @@ function lineCount(src: string, start: number, end: number): number {
  * C2-I-084: `text` read as inline content of its own, in which no reference resolves, as the heading lookup reads a
  * stored key. An opener left unclosed is text (C2-I-119).
  */
-export function inlineContent(text: string): Inline[] {
+export function inlineContent(text: string, exactImages = true): Inline[] {
   const inline = acquireInlineState()
   inline.bidi = false
+  inline.images.exact = exactImages
   inline.definitions = new Set()
   try {
     const ctx: TreeContext = {

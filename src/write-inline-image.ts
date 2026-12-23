@@ -255,8 +255,15 @@ export function mayMisread(alt: string): boolean {
   return (alt.includes(BRACKET_OPEN) || alt.includes(BRACKET_CLOSE)) && ALT_BRACKET_RISK.test(alt)
 }
 
-/** Whether `![spelled]` with `tail` reads as one image whose alt is `alt` (C2-I-074). */
+/**
+ * Whether `![spelled]` with `tail` reads as one image whose alt is `alt` (C2-I-074), wherever it stands: behind many
+ * images that never form, a `%%` cuts a label in the alt.
+ */
 export function readsBackAlt(spelled: string, alt: string, tail: string): boolean {
-  const read = inlineContent(`![${spelled}]${tail}`)
-  return read.length === 1 && read[0]!.type === 'image' && read[0]!.alt === alt
+  const source = `![${spelled}]${tail}`
+  const reads = (exact: boolean): boolean => {
+    const read = inlineContent(source, exact)
+    return read.length === 1 && read[0]!.type === 'image' && read[0]!.alt === alt
+  }
+  return reads(true) && (!spelled.includes('%%') || reads(false))
 }
