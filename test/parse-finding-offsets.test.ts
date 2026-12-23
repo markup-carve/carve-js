@@ -18,13 +18,16 @@ it('counts original bytes before and inside consecutive parse findings (C2-B-218
 })
 
 it.each([
-  ['{table}\n``` csv {#}\na,b\n```\n', 16, 19],
-  ['{table}\n```tsv "T" y\na\tb\n```\n', 19, 20],
-  ['> {table}\n> ``` csv~\n> a,b\n> ```\n', 19, 20],
-])('reports the further words of a csv or tsv fence that is a table in %j (C2-B-122)', (source, startOffset, endOffset) => {
+  ['{table}\n``` csv {#}\na,b\n```\n', 16, 19, 'These further words are not read'],
+  ['{table}\n``` csv {1,3}\na,b\n```\n', 16, 21, 'These further words are not read'],
+  ['{table}\n``` csv x\na,b\n```\n', 16, 17, 'Text after "csv" must be a quoted title'],
+  ['{table}\n```tsv "T" y\na\tb\n```\n', 19, 20, 'These words follow a valid title'],
+  ['> {table}\n> ``` csv~\n> a,b\n> ```\n', 19, 20, 'These further words are not read'],
+])('reports the further words of a csv or tsv fence that is a table in %j (C2-B-122)', (source, startOffset, endOffset, message) => {
   const { tree, diagnostics } = parseWithDiagnostics(source)
   expect(JSON.stringify(tree)).toContain('"type":"table"')
   expect(diagnostics).toMatchObject([{ code: 'fence-title-syntax', range: { startOffset, endOffset } }])
+  expect(diagnostics[0]?.message).toContain(message)
 })
 
 it('reports no further words on a table fence with valid opener parts', () => {

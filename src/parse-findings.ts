@@ -195,7 +195,7 @@ function titleParts(src: string, note: ParseNote): TitleParts {
     if (start >= runEnd && end <= from) parts = parts.slice(0, start - runEnd) + parts.slice(end - runEnd)
   }
   return { run, runEnd, lineEnd, from, before, partTab: parts.includes('\t'), type, wordEnd, rest, label,
-    code: note.node.type === 'code_block' }
+    code: note.block.kind === CODE && note.node.type !== 'raw_block' }
 }
 
 /** C2-B-117: the whitespace messages of a code fence; -1 for any other opener. */
@@ -228,7 +228,8 @@ function titleMessage(src: string, note: ParseNote): string {
   const p = titleParts(src, note)
   const line = src.slice(p.runEnd, p.lineEnd).trim()
   const parts = trimSpaces(p.before)
-  const variant = p.code && fenceLineOptions(src.slice(p.from, p.lineEnd)) !== null ? 7 : titleVariant(src, p)
+  // `lint --fix` moves line options only on a code block, not on a delimited table (C2-B-180).
+  const variant = note.node.type === 'code_block' && fenceLineOptions(src.slice(p.from, p.lineEnd)) !== null ? 7 : titleVariant(src, p)
   const title = variant === 2
     ? p.rest.slice(1, CURLY_QUOTES.includes(p.rest.charAt(p.rest.length - 1)) ? -1 : undefined)
     : p.rest.replace(/^"|"$/g, '')
