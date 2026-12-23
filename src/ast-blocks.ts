@@ -170,7 +170,9 @@ function lineBlockNode(ctx: TreeContext, node: BlockNode): LineBlockNode {
   const spans = node.spans!
   const lines: (LineNode | CommentNode)[] = []
   const lazyComments = node.lazyComments ?? []
+  const plusEnds = node.plusEnds ?? []
   let lazyAt = 0
+  let plusAt = 0
   // C2-B-123: a comment block ends no stanza, so a lazy comment below one goes to the line above it.
   let lastLine: LineNode | undefined
   for (let at = 0; at < spans.length; at += 2) {
@@ -180,7 +182,8 @@ function lineBlockNode(ctx: TreeContext, node: BlockNode): LineBlockNode {
       lazyLineComment(ctx, lastLine, spans[at]!, spans[at + 1]!)
       continue
     }
-    const comment = lineBlockComment(ctx, spans, at)
+    while (plusEnds[plusAt]! <= at) plusAt++
+    const comment = lineBlockComment(ctx, spans, at, plusEnds[plusAt])
     if (comment !== null) {
       lines.push(comment[0])
       at = comment[1]
