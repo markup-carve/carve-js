@@ -71,6 +71,9 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     [':: [x][k\n%% b]\n: d', []],
     ['a. == ![x %% ][\n %% b]', []],
     ['> a\n+\n== ![x %% ][\n> %% b]', []],
+    ['> a\n+\n- > == ![x %% ][\n>  %% b]', []],
+    ['[^ab\tc]: == ![x %% ][\n          %% b]', []],
+    ['> == ^[a [^k\n>  > %% b][a[b]]', []],
     ['- [>] == [x][k\n       %% b]', [22]],
     ['- a\n+\n| a |\n\t^ [x][k\n   %% b]', [24]],
   ])('%j', (source, expected) => {

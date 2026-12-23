@@ -35,7 +35,17 @@ const INDENTED: ReadonlySet<string> = new Set<Node['type']>(['heading', 'caption
  * The quote marks, item markers, task boxes and footnote keys that may stand before the marker of a heading, a caption or a
  * term, and the marker. Behind any other prefix, and behind a tab, its column is not known.
  */
-const MARKER_PREFIX = /^(?: *(?:>|[-*:](?= )|\w+[.)]|\[[ -=?-~]\]|\[\^[^\]\\>\u0080-\uffff]*\]:))* *[=#^:]+[ \t]*$/
+const MARKER_PREFIX = /^(?: *(?:>|[-*:](?= )|\w+[.)]|\[[ -=?-~]\]|\[\^[ -=?-Z^-~]*\]:))* *[=#^:]+[ \t]*$/
+
+/** The marker of a heading, a caption or a term. */
+interface Marker {
+  /** The quotes that are open at the marker. */
+  quotes: number
+  /** Its column behind the last quote mark. */
+  column: number
+  /** Whether an item holds the innermost quote; its indent decides too who owns a line. */
+  quoteInItem: boolean
+}
 
 interface CommentScan {
   /** The numbers of the lines that could hold a finding. */
@@ -52,12 +62,12 @@ interface CommentScan {
   split: boolean
   tableEnd: number
   /**
-   * The last heading, caption or term, where it ends, and what stands before its marker: null where the column is not known,
-   * undefined until a comment on a later line asks.
+   * The last heading, caption or term, where it ends, and its marker: null where the column is not known, undefined until a
+   * comment on a later line asks.
    */
   indented: Node | null
   indentedEnd: number
-  beforeMarker: string | null | undefined
+  marker: Marker | null | undefined
 }
 
 /** Whether a bar inside the node ends no cell. C2-I-072: a shortcut reference is a pair a label behind it would take. */
@@ -77,7 +87,7 @@ function commentScan(context: LintContext): CommentScan {
   let scan = scans.get(context)
   if (scan === undefined) {
     scan = { candidates: new Set(), closed: new Map(), content: null, contentPath: '', contentStart: 0, contentEnd: 0, scan: null, split: false,
-      tableEnd: 0, indented: null, indentedEnd: 0, beforeMarker: undefined }
+      tableEnd: 0, indented: null, indentedEnd: 0, marker: undefined }
     if (context.source.includes('%%') && context.source.includes('[')) {
       for (const line of context.lines) if (mayHoldFinding(line.text)) scan.candidates.add(line.number)
     }
@@ -131,7 +141,7 @@ function enterContent(scan: CommentScan, node: Node, path: string, context: Lint
   if (INDENTED.has(node.type)) {
     scan.indented = node
     scan.indentedEnd = scan.contentEnd
-    scan.beforeMarker = undefined
+    scan.marker = undefined
   }
 }
 
@@ -190,28 +200,30 @@ function endsIndented(scan: CommentScan, context: LintContext, start: number, li
   if (lineStart <= text) return false
   const before = context.source.slice(lineStart, context.source.indexOf('%%', lineStart))
   if (/[^ \t>]/.test(before)) return false
-  if (scan.beforeMarker === undefined) scan.beforeMarker = beforeMarker(context.source, text)
-  return scan.beforeMarker === null || before.includes('\t') ? undefined : endsBlock(scan.beforeMarker, before)
+  if (scan.marker === undefined) scan.marker = markerBefore(context.source, text)
+  return scan.marker === null || before.includes('\t') ? undefined : endsBlock(scan.marker, before)
 }
 
-/** What stands before the marker of the text that starts at `text`. */
-function beforeMarker(source: string, text: number): string | null {
-  const before = source.slice(source.lastIndexOf('\n', text - 1) + 1, text)
-  if (!MARKER_PREFIX.test(before)) return null
-  let end = before.length
-  while (end > 0 && ' \t'.includes(before.charAt(end - 1))) end--
-  while (end > 0 && '=#^:'.includes(before.charAt(end - 1))) end--
-  return before.slice(0, end)
+/** The marker before the text that starts at `text`. */
+function markerBefore(source: string, text: number): Marker | null {
+  const prefix = source.slice(source.lastIndexOf('\n', text - 1) + 1, text)
+  if (!MARKER_PREFIX.test(prefix)) return null
+  let end = prefix.length
+  while (end > 0 && ' \t'.includes(prefix.charAt(end - 1))) end--
+  while (end > 0 && '=#^:'.includes(prefix.charAt(end - 1))) end--
+  const before = prefix.slice(0, end)
+  return { quotes: before.split('>').length - 1, column: widthOf(before),
+    quoteInItem: /[^ >]/.test(before.slice(0, Math.max(0, before.lastIndexOf('>')))) }
 }
 
-/** Whether a line that starts with `before` ends the block whose marker stands behind `marker`. */
-function endsBlock(marker: string, before: string): boolean | undefined {
-  const extra = before.split('>').length - marker.split('>').length
-  if (extra > 0) {
-    // Behind the indent of the block a `>` is text. Elsewhere an attached block may stand in a quote of its host.
-    return !marker.includes('>') && before.indexOf('>') > marker.length ? false : undefined
-  }
-  return extra < 0 || widthOf(before) <= widthOf(marker)
+/** Whether a line that starts with `before` ends the block of the marker. */
+function endsBlock(marker: Marker, before: string): boolean | undefined {
+  const marks = before.split('>')
+  const extra = marks.length - 1 - marker.quotes
+  // Behind the indent of the block a `>` is text. Elsewhere an attached block may stand in a quote of its host.
+  const own = extra > 0 ? marks.slice(0, marker.quotes + 1).join('>') : before
+  if (extra >= 0 && widthOf(own) > marker.column) return marker.quoteInItem ? undefined : false
+  return extra > 0 ? undefined : true
 }
 
 /** The width behind the last quote mark and its space. */
