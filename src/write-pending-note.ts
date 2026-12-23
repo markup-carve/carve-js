@@ -127,14 +127,18 @@ export function keepCaret(w: ReadbackWriter | undefined, link: LinkNode): boolea
  */
 export interface CaretPairs { records: (node: Node) => boolean, holds: (node: Node) => boolean, late: boolean }
 
-/** Pushes the content of `node`, its first node last. */
+/** The nodes whose content belongs to the inline sequence around them. */
+const INSIDE_SEQUENCE: ReadonlySet<Node['type']> = new Set<Node['type']>(['emphasis', 'strong', 'underline', 'strike', 'highlight',
+  'superscript', 'subscript', 'insert', 'delete', 'span', 'link', 'inline_extension', 'small_caps', 'ruby'])
+
+/** Pushes the content of `node`, its first node last. A note ends with its inline sequence: `false` starts another. */
 function pushInside(pending: (Node | boolean)[], node: Node): void {
-  if (node.type === 'paragraph' || node.type === 'link' || node.type === 'span') {
-    pushAll(pending, [...node.children].reverse())
-    return
-  }
-  const inside: Node[] = []
-  forEachSlot(node, (children) => { for (const child of children) inside.push(child) })
+  const inside: (Node | boolean)[] = []
+  const carried = INSIDE_SEQUENCE.has(node.type)
+  forEachSlot(node, (children) => {
+    if (!carried) inside.push(false)
+    for (const child of children) inside.push(child)
+  })
   pushAll(pending, inside.reverse())
 }
 
@@ -166,7 +170,8 @@ function pairsBehindNote(group: readonly Node[]): (LinkNode | SpanNode)[] {
  * C2-W-088, C2-I-089: whether the leading caret of `node` stays bare. The first one Stage B meets in a group looks for
  * the pairs behind a text `^[`, and leaves them bare where all of them form there for certain.
  */
-export function caretStaysBare(w: Pick<Writer, 'noteGroup' | 'notePairs' | 'noteCarets' | 'caretPairs'>, node: LinkNode | SpanNode): boolean {
+export function caretStaysBare(w: Pick<Writer, 'noteGroup' | 'notePairs' | 'noteCarets' | 'caretPairs'>,
+  node: LinkNode | SpanNode): boolean {
   if (w.noteGroup !== null) {
     w.notePairs = pairsBehindNote(w.noteGroup)
     w.noteGroup = null

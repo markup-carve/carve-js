@@ -282,7 +282,9 @@ export function linkNode(w: Writer, node: LinkNode, flags: number): string {
   if (raw !== null) return raw
   // A backslash before the caret would change the key; the check places it only where the link needs it.
   // C2-W-125 case eight: the caret behind a text note whose closers took the backslash stays bare.
-  if (startsWithCaret(node) && !keyIsContent(node) && !w.caseEightLinks.has(node) && !caretStaysBare(w, node)) escapeLeadingCaret(w, node.children, flags)
+  if (startsWithCaret(node) && !keyIsContent(node) && !w.caseEightLinks.has(node) && !caretStaysBare(w, node)) {
+    escapeLeadingCaret(w, node.children, flags)
+  }
   escapeLoneLinkBrackets(w, node)
   if (node.key === undefined && /[\r\n]/u.test(node.tooltip ?? '')) lose(w, node, 'tooltip')
   const content = writeInlines(w, node.children, flags | IN_BRACKET)

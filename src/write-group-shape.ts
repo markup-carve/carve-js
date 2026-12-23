@@ -1,5 +1,5 @@
 // Group blocks and classify repair escapes by their tree shape.
-import { BRACKET_OPEN, NOTE_OPEN, OPEN_BRACE, isOrderedDelimiter } from './write-tables.ts'
+import { BRACKET_CLOSE, BRACKET_OPEN, NOTE_OPEN, OPEN_BRACE, isOrderedDelimiter } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { treesEqual } from './ast-json.ts'
 import { childNodes, type DocumentNode, forEachSlot, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
@@ -449,34 +449,50 @@ export function bareNoteCarets(w: Writer, group: readonly Node[], first: boolean
   const pairs = w.notePairs
   if (pairs.length === w.noteCarets.size) return
   const start = w.work.chars
+  const carets = new Set(pairs)
+  const others = escapesWithout(w, pairs, false)
   // The bare candidate takes no escape at all.
-  if (escapesWithout(w, pairs).size > 0 && writeBare(w, group, first, end, new Set(pairs), new Map())) {
+  if (others.size > 0 && writeBare(w, group, first, end, start, carets, new Map())) {
     finishWriterLint(w, group, first, end)
-  } else if (!writeBare(w, group, first, end, new Set(pairs), escapesWithout(w, pairs))) {
+  } else if (!holdsCloser(others) && !writeBareBeside(w, group, first, end, start, pairs, others)) {
     // The label of the others may read as a footnote key.
     const certain = certainPairs(w)
     const open = pairs.filter((pair) => certain.has(pair))
-    if (open.length > 0 && open.length < pairs.length) writeBare(w, group, first, end, certain, escapesWithout(w, open))
+    if (open.length > 0 && open.length < pairs.length) {
+      writeBare(w, group, first, end, start, certain, escapesWithout(w, open, false))
+    }
   }
   w.work.spent += w.work.chars - start
 }
 
-/** The escapes of the group without those of the leading carets of `pairs`. */
-function escapesWithout(w: Writer, pairs: Writer['notePairs']): Writer['escapes'] {
-  const kept = new Map(w.escapes)
-  for (const pair of pairs) {
-    const text = pair.children[0]
-    if (text?.type !== 'text') continue
-    const others = kept.get(text)?.filter((at) => at !== 0) ?? []
+/** Whether `escapes` hold a closer: beside those of a note, C2-W-125 case eight has decided which carets stay bare. */
+function holdsCloser(escapes: Writer['escapes']): boolean {
+  return [...escapes].some(([text, at]) => at.some((offset) => text.value[offset] === BRACKET_CLOSE))
+}
+
+/** The bare carets beside the other escapes of the group, first without those of the note openers. */
+function writeBareBeside(w: Writer, group: readonly Node[], first: boolean, end: number, start: number, pairs: Writer['notePairs'],
+  others: Writer['escapes']): boolean {
+  const carets = new Set(pairs)
+  const open = escapesWithout(w, pairs, true)
+  const opens = [...others].some(([text, at]) => at.length !== (open.get(text)?.length ?? 0))
+  return (opens && writeBare(w, group, first, end, start, carets, open)) || writeBare(w, group, first, end, start, carets, others)
+}
+
+/** The escapes of the group without those of the leading carets of `pairs`, and with `openers` without any `^\[`. */
+function escapesWithout(w: Writer, pairs: Writer['notePairs'], openers: boolean): Writer['escapes'] {
+  const carets = new Set<Node | undefined>(pairs.map((pair) => pair.children[0]))
+  const kept: Writer['escapes'] = new Map()
+  for (const [text, escapes] of w.escapes) {
+    const others = escapes.filter((at) => at === 0 ? !carets.has(text) : !(openers && text.value.startsWith(NOTE_OPEN, at - 1)))
     if (others.length > 0) kept.set(text, others)
-    else kept.delete(text)
   }
   return kept
 }
 
 /** Writes the group with `escapes` and `carets` bare, and keeps that where it reads back without a loss. */
-function writeBare(w: Writer, group: readonly Node[], first: boolean, end: number, carets: ReadonlySet<Node>,
-  escapes: Writer['escapes']): boolean {
+function writeBare(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
+  carets: ReadonlySet<Node>, escapes: Writer['escapes']): boolean {
   if (exhausted(w)) return false
   const saved = saveGroup(w, end)
   const before = w.noteCarets
@@ -484,7 +500,7 @@ function writeBare(w: Writer, group: readonly Node[], first: boolean, end: numbe
   w.escapes = escapes
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
-  if (w.losses.entries.length === saved.losses.entries && readsBack(w, group, first)) return true
+  if (w.losses.entries.length === saved.losses.entries && withinRepairBudget(w, start) && readsBack(w, group, first)) return true
   w.noteCarets = before
   restoreGroup(w, saved)
   return false

@@ -18,6 +18,9 @@ describe('C2-W-088, C2-I-089: a leading caret behind a text note', () => {
     // No escape is left where the bare text reads back.
     ['*s* ^\\[a [\\^[b] c](u "t") [^[b]](/u)\n', '*s* ^[a [^[b] c](u "t") [^[b]](/u)\n'],
     ['^[/i/ [\\^b]{.x} [^[b]](/u)\n', '^[/i/ [^b]{.x} [^[b]](/u)\n'],
+    // A later inline sequence without a note does not count, and an escaped opener goes with the caret it needed.
+    ['- ^[a [\\^[b]](/u) z\n\n- a [\\^[b]](/u) z\n', '- ^[a [^[b]](/u) z\n\n- a [\\^[b]](/u) z\n'],
+    ['^[a [^[b]](u) [^[b]](u) \\*t*\n', '^[a [^[b]](u) [^[b]](u) \\*t*\n'],
     // Without the note, or with a note that closes before it, the caret needs its backslash.
     ['a [\\^[b]](/u) z\n', 'a [\\^[b]](/u) z\n'],
     ['^[a] [\\^[b]](/u) z\n', '^[a] [\\^[b]](/u) z\n'],

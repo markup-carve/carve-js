@@ -530,7 +530,8 @@ function placeEscapes(w: Writer, nodes: readonly Node[], at: number, end: number
     if (last === BACKSLASH) return trailingBackslash(w, node, after)
   }
   // Behind an unescaped `!` the bracket reads as span text whatever the caret starts.
-  if (node.type === 'span' && !afterBang && startsWithCaret(node) && !w.caseEightLinks.has(node) && !caretStaysBare(w, node)) escapeLeadingCaret(w, node.children, flags)
+  if (node.type === 'span' && !afterBang && startsWithCaret(node) && !w.caseEightLinks.has(node) &&
+    !caretStaysBare(w, node)) escapeLeadingCaret(w, node.children, flags)
   return undefined
 }
 
