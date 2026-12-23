@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import { importDocument, ImportInputError, ImportLimitError, type ImportOptions, type Format } from '../import/src/index.ts'
 import { importDocument as importHtmlDocument, type CoreImportOptions as HtmlImportOptions } from '../public/import.ts'
 import { CarveRenderError, encodeTree } from '../src/index.ts'
-import { writerLintImports } from './support/writer-lint-imports.ts'
 import { type Holds, judgeHolds } from '../scripts/holds.ts'
 
 interface Loss { code: string, path?: string, range?: { startOffset: number, endOffset: number } }
@@ -28,7 +27,7 @@ const manifest = readJson<Manifest>(join(root, 'manifest.json')).formats
 // Engine fixes can precede the next spec pin; omit their stale expected-failure rows until that pin moves.
 const resolvedImportCases = new Set([
   'ticket-carve-7876-strong-closer', 'ticket-carve-7876-emphasis-strong', 'ticket-carve-7876-emphasis-strong-lines',
-  'ticket-carve-7876-tag-brace', 'ticket-carve-7876-tag-brace-lines', 'ticket-carve-7876-content-brace',
+  'ticket-carve-7876-tag-brace', 'ticket-carve-7876-tag-brace-lines',
   'ticket-carve-7876-strong-slash', 'ticket-carve-7876-brace-strong',
   'ticket-carve-7609-existing-class', 'ticket-carve-7609-paragraph',
   'ticket-carve-8233-link-normal', 'ticket-carve-8233-nested-italic', 'ticket-carve-8233-normal-style',
@@ -39,7 +38,7 @@ const supersededImportCases: ReadonlySet<string> = new Set<string>([
   'test-html-c0df670900',
 ])
 // Ruled expectations that correct a pinned fixture, until the spec pin moves past them.
-const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = writerLintImports
+const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map()
 
 // Pinned djot cases whose outer list a later reading makes tight, with the Carve that reading writes.
 const tightOuterList: ReadonlyMap<string, string> = new Map<string, string>()
