@@ -224,14 +224,14 @@ function settleNotes(state: InlineState): void {
   }
 }
 
-/** Whether only characters that start no token follow the `%%` at `at` on its line, but for more percent signs. */
-function isTextToLineEnd({ text, end }: InlineState, at: number): boolean {
+/** The end of the line of the `%%` at `at` when only percent signs and characters that start no token follow it, or NONE. */
+function commentTextEnd({ text, end }: InlineState, at: number): number {
   for (let pos = at; pos < end; pos++) {
     const code = text.charCodeAt(pos)
-    if (code === LF) return true
-    if (code < ASCII && code !== PERCENT && STARTS_TOKEN[code] === 1) return false
+    if (code === LF) return pos
+    if (code < ASCII && code !== PERCENT && STARTS_TOKEN[code] === 1) return NONE
   }
-  return true
+  return end
 }
 
 /** Reads the content for the images the state holds, with the notes settled from the start. */
@@ -256,11 +256,11 @@ export function scanTokens(
   state.lineComments = lineComments
   state.cell = cell
   state.commentLines = null
-  state.images.reset()
+  state.images.reset(end)
   readContent(state)
   // C2-I-074: an image forms when the `%%` in its alt is read as text, so every open image keeps it until it fails.
-  const takesText = (at: number): boolean => isTextToLineEnd(state, at)
-  while (state.images.refuses(takesText)) readContent(state)
+  const textEnd = (at: number): number => commentTextEnd(state, at)
+  while (state.images.refuses(textEnd)) readContent(state)
 }
 
 /** The offset behind the image that the inline scan reads at `pos` on the line that ends at `end`, or -1. */

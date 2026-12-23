@@ -1,6 +1,7 @@
 // C2-I-074 with C2-I-024 and C2-I-077: the alt text of an image that forms is source, so no line comment starts in it
 // and none cuts a label there (carve#8544, carve#8550, carve-js#6754).
 import { describe, expect, it } from 'vitest'
+import { growthRatio } from './support/growth.ts'
 import { lint, parse, render, writeWithDiagnostics } from '../src/index.ts'
 
 const html = (source: string): string => render(parse(source))
@@ -55,12 +56,25 @@ describe('percent signs in the alt text of an image', () => {
 
   it.each(['x ![ %% hi\n', 'x ![ %% a [b\n', 'x ![ %% hidden {%\n'])('writes a label in the alt text beside many of %j', (line) => {
     const image = 'x ![a \\[^ %% b\\] c](u)\n'
-    for (const source of [image + line.repeat(20), ...(line.includes('hi\n') ? [line.repeat(20) + image] : [])]) {
+    for (const source of [image + line.repeat(20), line.repeat(20) + image]) {
       const tree = parse(source)
       const written = writeWithDiagnostics(tree)
       expect(written.diagnostics).toEqual([])
       expect(render(parse(written.source))).toBe(render(tree))
     }
+  })
+
+  it('ends where a refused opener forms an image once its comment is read', () => {
+    expect(html(`x ![ %% ]\nx ](u)\n${'x ![ %% [\n'.repeat(7)}`))
+      .toBe(`<p>x <img src="u" alt=" %% ]\nx ">${'\nx !['.repeat(7)}</p>`)
+  })
+
+  it('reads a line of many percent pairs once', () => {
+    const lines = (count: number): string => `x ![${' %%'.repeat(count)}`
+    const small = lines(4000)
+    const large = lines(32000)
+    const { ratio } = growthRatio(() => parse(small), () => parse(large))
+    expect(ratio).toBeLessThan(24)
   })
 
   it('reads a note as without the opener that forms no image', () => {
