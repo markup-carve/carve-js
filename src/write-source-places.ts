@@ -53,6 +53,15 @@ function closesPlace(node: Node, before: boolean): boolean {
   return node.type === 'symbol'
 }
 
+/** Whether `nodes[at]` writes nothing behind a blank that ends its line. The writer reports that blank where the node stays. */
+function holdsBlank(nodes: readonly Node[], at: number): boolean {
+  const before = nodes[at - 1]
+  const node = nodes[at]
+  if (before?.type !== 'text' || !/[ \t]$/u.test(before.value) || node === undefined || contentInPlace(node)[1].length > 0) return false
+  const next = nodes[at + 1]
+  return next === undefined || next.type === 'soft_break' || next.type === 'hard_break'
+}
+
 /** Slots that Carve source has no place for, so what they hold is lost with them. */
 const UNWRITTEN_SLOTS = new Set(['longDescription', 'short'])
 
@@ -93,13 +102,14 @@ class SourcePlaces {
   private list(nodes: readonly Node[], path: string, before: boolean): boolean {
     let closed = before
     nodes.forEach((node, at) => {
-      closed = this.sibling(node, node.type === 'caption' ? path : `${path}/${at}`, closed)
+      const place = node.type === 'caption' ? path : `${path}/${at}`
+      if (givesWay(node) && !holdsBlank(nodes, at)) this.refused.add(place)
+      closed = this.sibling(node, place, closed)
     })
     return closed
   }
 
   private sibling(node: Node, path: string, before: boolean): boolean {
-    if (givesWay(node)) this.refused.add(path)
     if (node.type === 'small_caps') return this.list(childNodes(node), `${path}/children`, before)
     if (node.type === 'ruby') return this.ruby(node, path, before)
     if (isQualifiedExtension(node)) return this.extension(node, path, before)
@@ -181,7 +191,7 @@ export class PlacedFallbacks {
       const [field, content] = contentInPlace(node)
       const inner = this.steps.get(content)
       content.forEach((_, index) => { steps.push(`${at}/${field}/${inner?.[index] ?? index}`) })
-      return content
+      return [...content]
     })
     // A list without content is a loss of its host, so a node that gives nothing stays as its own loss.
     const [first] = list

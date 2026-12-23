@@ -41,6 +41,7 @@ import { clearGroupChoices } from './write-plan-group.ts'
 import { attributedAtom, resetRewriteCache } from './write-plan-readback.ts'
 import { groupNodes, WORK_FACTOR, WORK_FLOOR, writeShieldedGroup } from './write-repair-state.ts'
 import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
+import { coreReadback } from './write-extension-source.ts'
 import { PlacedFallbacks, refusePlaces } from './write-source-places.ts'
 import { isInlineSourceAt, unreadSources } from './write-source-readback.ts'
 import { addSpanMarks } from './write-spans.ts'
@@ -521,8 +522,9 @@ export function writeTreeWithStats(...[document, options, ...rest]: WriteArgumen
     // C2-X-049: an extension that does not read back is written as its fallback, which is core source.
     const refused = lostPlaces(output.diagnostics).filter((path) => kept.includes(path) && !isInlineSourceAt(document, path))
     if (unwritten.places && round < MAX_SOURCE_ROUNDS) {
-      const judgment = { scope: documentScope(document, rest[2], rest[6]), all: round > SINGLE_SOURCE_ROUNDS }
-      pushAll(refused, unreadSources(document, output, failed, judgment))
+      const scope = documentScope(document, rest[2], rest[6])
+      pushAll(refused, unreadSources(document, output, failed,
+        { readAlone: (node) => coreReadback(node, scope), all: round > SINGLE_SOURCE_ROUNDS }))
     }
     if (refused.length === 0) {
       if (unwritten.fields) output.diagnostics = withUnhostedLosses(document, output.diagnostics)

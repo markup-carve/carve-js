@@ -1,8 +1,8 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
 import {
-  BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE, CELL_PIPE, CLOSE_BRACE, CODE_UNIT, endsWithCodeRun, ESCAPE_MARK, ESCAPED_PIPE, HARD_BREAK_END, IMAGE_CODE, LINK_CLOSE,
-  MARK, NESTED_NOTE, OPEN_BRACE, PADDED_CLOSE, PADDED_OPEN, QUALIFIED_SEPARATOR, REPAIR_MARKS,
+  BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE, CELL_PIPE, CLOSE_BRACE, CODE_UNIT, endsWithCodeRun, ESCAPE_MARK, ESCAPED_PIPE, HARD_BREAK_END,
+  IMAGE_CODE, LINK_CLOSE, MARK, NESTED_NOTE, OPEN_BRACE, PADDED_CLOSE, PADDED_OPEN, QUALIFIED_SEPARATOR, REPAIR_MARKS,
 } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
 import {

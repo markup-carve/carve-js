@@ -2,9 +2,7 @@
 import { type DocumentNode, type InlineExtensionNode, isInlineParent, type Node, nodeAt } from './ast.ts'
 import { readCore } from './core-read.ts'
 import { type Diagnostic, placeOf, walkPlaces } from './diagnostics.ts'
-import type { SourceScope } from './source-scope.ts'
 import { braceBlock } from './write-attributes.ts'
-import { coreReadback } from './write-extension-source.ts'
 import { hasInlineSource, isWrittenBelow } from './write-source-places.ts'
 import { holdsFallback } from './write-state.ts'
 import { sameStructure } from './write-structure.ts'
@@ -40,8 +38,8 @@ function formsIn(text: string): Map<string, Node[]> {
 }
 
 /** How many of `read`, all written like the source of `node`, hold its content. C2-I-089: a note reads a caret pair as text. */
-function intactForms(node: InlineExtensionNode, read: readonly Node[], scope: SourceScope): number {
-  const core = coreReadback(node, scope)
+function intactForms(node: InlineExtensionNode, read: readonly Node[], readAlone: SourceJudgment['readAlone']): number {
+  const core = readAlone(node)
   return core === undefined ? read.length : read.filter((other) => sameStructure([core], [other])).length
 }
 
@@ -52,7 +50,7 @@ class MissingForms {
   private readonly wanted = new Map<string, number>()
   private readonly order: { form: string, path: string }[] = []
 
-  constructor(document: DocumentNode, text: string, refused: ReadonlySet<string>, scope: SourceScope) {
+  constructor(document: DocumentNode, text: string, refused: ReadonlySet<string>, readAlone: SourceJudgment['readAlone']) {
     const forms = formsIn(text)
     walkPlaces(document, (frame, ordinal) => {
       frame.mark = frame.above === null || (frame.above.mark && isWrittenBelow(frame.above.node, frame.step))
@@ -60,7 +58,7 @@ class MissingForms {
       const { pointer } = placeOf(frame, ordinal)
       if (refused.has(pointer)) return
       const form = writtenForm(frame.node)
-      if (!this.wanted.has(form)) this.read.set(form, intactForms(frame.node, forms.get(form) ?? [], scope))
+      if (!this.wanted.has(form)) this.read.set(form, intactForms(frame.node, forms.get(form) ?? [], readAlone))
       count(this.wanted, form)
       this.order.push({ form, path: pointer })
     })
@@ -117,9 +115,11 @@ function firstOfLeaves(document: DocumentNode, paths: readonly string[]): string
   return [...first.values()]
 }
 
-/** How a write is judged: what its document defines, and whether each leaf gives up one source or all that are missing. */
+/** How a write is judged. */
 export interface SourceJudgment {
-  scope: SourceScope
+  /** What the source of an extension reads as on its own, without its matcher. */
+  readAlone: (node: InlineExtensionNode) => Node | undefined
+  /** Whether each leaf gives up all of its missing sources, or one. */
   all: boolean
 }
 
@@ -128,8 +128,8 @@ export interface SourceJudgment {
  * shift the comparison, so a report alone proves nothing.
  */
 function missingSources(document: DocumentNode, text: string, reported: readonly Loss[], refused: ReadonlySet<string>,
-  { scope, all }: SourceJudgment): string[] {
-  const missing = new MissingForms(document, text, refused, scope)
+  { readAlone, all }: SourceJudgment): string[] {
+  const missing = new MissingForms(document, text, refused, readAlone)
   const absent = missing.absent()
   const paths = absent.length > 0 ? absent
     : reported.flatMap(({ path, node }) => hasInlineSource(node) && missing.has(node) ? [path] : [])
