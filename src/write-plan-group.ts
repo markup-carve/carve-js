@@ -15,7 +15,7 @@ import { writeBlocks } from './write-block-sequence.ts'
 import { exhausted } from './write-check.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import { hasTextMark } from './write-lint.ts'
-import { groupEnd } from './write-group-shape.ts'
+import { groupEnd, spellJoinedSigns } from './write-group-shape.ts'
 import { leavesKindBare } from './write-kinds.ts'
 import { addAsked } from './write-layout-sidecar.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
@@ -284,6 +284,9 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
     settleGroup(w, document.children.slice(from, end), first, mark, references.length > 0, end)
   }
   dropKindRescue(w)
+  if (w.losses.entries.length > mark.entries) {
+    spellJoinedSigns(w, document, document.children.slice(from, end), first && !w.blankFirst, end, mark)
+  }
   loseLineEndCrs(w, document.children.slice(from, end), mark.entries)
   if (w.losses.entries.length > mark.entries) {
     finishSettledLint(w, document.children.slice(from, end), first && !w.blankFirst, end, mark)
@@ -382,7 +385,7 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
   // Missing inline positions still allow a verified group trial. A known terminal CR has no spelling (C2-W-016).
   if (!leaves.some((leaf) => isAuthoredBlock(leaf) || authoredContent(w.authored, leaf) !== null)) return false
   // C2-W-088, CC-3478 to CC-3482: only a leaf block takes precedence over a successful kind rescue.
-  if (!leaves.some(isAuthoredBlock) && deferredKindRescue(w, group, first)) {
+  if (!leaves.some(isAuthoredBlock) && deferredKindRescue(w, group, first, true)) {
     acceptReadback(w, group, mark)
     return true
   }

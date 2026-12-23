@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { format, formatWithDiagnostics, lint } from '../src/index.ts'
+import { format, formatWithDiagnostics, lint, parse, writeWithDiagnostics } from '../src/index.ts'
 import { checkWriter } from './support/writer-checks.ts'
 
 function expectFormat(input: string, expected: string): void {
@@ -98,9 +98,18 @@ describe('C2-W-146: leading pipes in text written as authored (carve#8490)', () 
   })
 
   it('keeps the loss of a block beside a pipe that the lint round escaped', () => {
-    expect(checkWriter('| a\n\n\\---->')).toContain('structure-unspellable')
-    expect(checkWriter('| a\n@a\\_\n\n\\---->')).toContain('structure-unspellable')
-    expect(checkWriter('- | a\n- \\---->')).toContain('structure-unspellable')
+    const lost = '![x\r\r\ny](u)'
+    for (const [source, path] of [
+      [`| a\n\n${lost}`, '/children/1/children/0/alt'],
+      [`| a\n@a\\_\n\n${lost}`, '/children/1/children/0/alt'],
+      [`- | a\n- ${lost.replace('\ny', '\n  y')}`, '/children/0/children/1/children/0/children/0/alt'],
+    ] as const) {
+      expect(writeWithDiagnostics(parse(source)).diagnostics).toMatchObject([{ code: 'field-unspellable', path }])
+    }
+    // C2-W-090: an arrow behind a text hyphen has a spelling without its source, so it is no loss (carve#8537).
+    expect(checkWriter('| a\n\n\\---->')).toBeNull()
+    expect(checkWriter('| a\n@a\\_\n\n\\---->')).toBeNull()
+    expect(checkWriter('- | a\n- \\---->')).toBeNull()
     expect(checkWriter('-{.c} | a\n  ^ \\---->')).toBeNull()
   })
 

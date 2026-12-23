@@ -1,5 +1,6 @@
 // What one run of the writer holds (spec/0.2/writer.md): the lines written so far, the escapes
 // and spellings the reparse asked for (C2-W-089), the facts of the sidecar and the losses.
+import { pushAll } from './arrays.ts'
 import { LINE_COMMENT } from './write-tables.ts'
 import type { CodeBlockNode, DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, TextNode } from './ast.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
@@ -497,5 +498,21 @@ export function rollBackLosses(w: RepairWriter, mark: LossMark): void {
     const keys = w.lostKeys.get(node)!.slice(0, -1)
     if (keys.length === 0) w.lostKeys.delete(node)
     else w.lostKeys.set(node, keys)
+  }
+}
+
+/** Copies the losses reported after `mark`; the returned function reports them again once they were rolled back. */
+export function keepLosses(w: RepairWriter, mark: LossMark): () => void {
+  const entries = w.losses.entries.slice(mark.entries)
+  const nodes = w.losses.nodes.slice(mark.entries)
+  const log = w.lossLog.slice(mark.log)
+  return () => {
+    pushAll(w.losses.entries, entries)
+    pushAll(w.losses.nodes, nodes)
+    for (const [node, key] of log) {
+      w.lossLog.push([node, key])
+      if (key === null) w.lost.add(node)
+      else w.lostKeys.set(node, [...w.lostKeys.get(node) ?? [], key])
+    }
   }
 }

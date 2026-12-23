@@ -24,6 +24,7 @@ import { groupEqual } from './write-plan-readback.ts'
 import {
   compareGroup, dropEscapes, finishWriterLint, onlyFieldDifferences, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
 } from './write-repair-group.ts'
+import { signHeadRepairs } from './write-sign-runs.ts'
 import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
 import {
   changesLabelKey, dropLinkFallback, groupNodes, refuseRepair, repairFallbackPartners, resetLines, settlePendingNote,
@@ -299,6 +300,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     repairs: [...verifiedRepairs, ...dashRepairs(groupNodes(group)),
       ...fallback.escapes.filter((escape) => !fallback.constructs.has(escape))],
     forms: [...new Set([...verified.forms, ...fallback.forms])],
+    heads: signHeadRepairs(w.work, groupNodes(group)),
   }
   if (!stageBKindRescueNowOrLater(w, group, first, end, start, rescue)) reportStageBLosses(w, group, bare, verified, lossStart)
 }
@@ -327,22 +329,27 @@ interface KindRescue {
   repairs: readonly [TextNode, number][]
   /** The braced forms (C2-W-069, C2-W-070) those parses asked for (carve#7876). */
   forms: readonly Node[]
+  /** The backslashes before the signs that a run of text joins, which no parse reports. */
+  heads: readonly [TextNode, number][]
 }
 
 const deferredKindRescues = new WeakMap<Writer, KindRescue>()
 
 function emptyRescue(rescue: KindRescue): boolean {
-  return rescue.reported.length === 0 && rescue.repairs.length === 0 && rescue.forms.length === 0
+  return rescue.reported.length === 0 && rescue.repairs.length === 0 && rescue.forms.length === 0 && rescue.heads.length === 0
 }
 
-/** Drop a kind rescue that the authored-block fallback made unnecessary. */
 export function dropKindRescue(w: Writer): void {
   deferredKindRescues.delete(w)
 }
 
-/** C2-W-088: the deferred kind rescue of a group whose authored-block fallback did not read back either. */
-export function deferredKindRescue(w: Writer, group: readonly Node[], first: boolean): boolean {
+/**
+ * C2-W-088: the deferred kind rescue of a group whose authored-block fallback did not read back either. Where a sign
+ * needs a backslash that no parse reports, `beforeAuthored` leaves the group to its authored source first (CC-8484).
+ */
+export function deferredKindRescue(w: Writer, group: readonly Node[], first: boolean, beforeAuthored = false): boolean {
   const rescue = deferredKindRescues.get(w)
+  if (beforeAuthored && rescue !== undefined && rescue.heads.length > 0) return false
   deferredKindRescues.delete(w)
   if (rescue === undefined || rescue.host === undefined || rescue.host !== group[0]) return false
   return stageBKindRescue(w, group, first, rescue.bulk.end, w.work.chars, rescue) === 'kept'
@@ -368,7 +375,7 @@ function stageBKindRescue(w: Writer, group: readonly Node[], first: boolean, end
   const kinds = createCheck(w, true)
   kinds.escapes = [...new Set(rescue.reported)]
   escapeReportedKinds(kinds, rescue.kinds)
-  addEscapes(w, [...kinds.escapes, ...rescue.repairs])
+  addEscapes(w, [...kinds.escapes, ...rescue.repairs, ...rescue.heads])
   for (const node of rescue.forms) setForm(w, node)
   const lead = first && !w.blankFirst
   const capped = new CappedKindRescue(w, group, {
@@ -387,7 +394,7 @@ function stageBKindRescue(w: Writer, group: readonly Node[], first: boolean, end
   return 'failed'
 }
 
-/** Write the group with its current choices and compare it; null where the parse budget is spent. */
+/** Write and compare the group; null where the parse budget is spent. */
 function stageBTrial(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, end: number,
   start: number): Check | null {
   const lead = first && !w.blankFirst
@@ -439,7 +446,7 @@ function kindRescueRound(w: Writer, rescue: KindRescue, group: readonly Node[], 
  * Add the repairs, forms and kinds a failed rescue parse asks for; false where it asks for nothing the candidate
  * lacks. A kind it reports newly is escaped at every potential opener of its leaf block, as in the first round.
  */
-function addRequested(w: Writer, group: readonly Node[], failed: Check): boolean {
+export function addRequested(w: Writer, group: readonly Node[], failed: Check): boolean {
   dropTextBraceRepairs(failed, group)
   const kinds = createCheck(w, true)
   kinds.escapes = [...failed.constructs]
@@ -603,7 +610,7 @@ function depthCapRunOffsets(value: string): number[] {
 }
 
 /** Use the final parse to report every inline sibling that collapsed into text. */
-function reportStageBLosses(w: Writer, group: readonly Node[], bare: Check, verified: Check, lossStart: number): void {
+export function reportStageBLosses(w: Writer, group: readonly Node[], bare: Check, verified: Check, lossStart: number): void {
   checkLeafLines(w, group, w.parsed?.children ?? [])
   const survivingBreaks = firstOfRepeatedBreaks(group)
   reportCollapsedInlines(w, group, w.parsed?.children ?? [], survivingBreaks)
