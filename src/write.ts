@@ -134,12 +134,13 @@ export const spellClaimedNode: ClaimSpeller = (node, scope, authoredSource) => {
   const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [node] }
   const read = scopeOfTree(node, scope)
   if (authoredSource === null) {
-    return { source: read === NO_SCOPE ? write(document) : writeWithLinkKeys(document, read.linkKeys, read.abbreviations), settled: false }
+    return { source: read === NO_SCOPE ? write(document) : writeWithLinkKeys(document, read.linkKeys, read.abbreviations), readBack: null }
   }
   const { output, stats } = writeTreeWithStats(document, undefined, 'plan', true, read === NO_SCOPE ? undefined : read.linkKeys,
     authoredSource.source, undefined, undefined, read === NO_SCOPE ? undefined : read.abbreviations, authoredSource)
   if (writerHasLoss(output.diagnostics)) throw new CarveWriteError(output.diagnostics)
-  return { source: output.source, settled: stats.repaired === 0 && stats.unsettledLint !== true }
+  const { source } = output
+  return { source, readBack: stats.repaired === 0 && stats.unsettledLint !== true ? () => buildSource(source, true).document.children : null }
 }
 
 /** A wrapper whose only written content is one plain line-feed text. */

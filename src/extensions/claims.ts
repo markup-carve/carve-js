@@ -21,8 +21,11 @@ let claimLines = new ClaimLines()
 /** The source of a claimed node. */
 export interface Spelled {
   source: string
-  /** Whether no repair or lint round changed or gave up an escape for the group around it: a block written alone is then the same. */
-  settled: boolean
+  /**
+   * The blocks of `source`, or null where a repair or lint round changed or gave up an escape for the group around it:
+   * a block written alone can then differ.
+   */
+  readBack: (() => readonly Node[]) | null
 }
 
 /** Writer boundary used only while extension claims are being read. */

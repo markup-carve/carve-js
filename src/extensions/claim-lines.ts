@@ -1,5 +1,4 @@
 // The written lines of the divs inside a claimed div, so that a nest of claims is written once and not once per level.
-import { buildSource } from '../ast-blocks.ts'
 import { type DivNode, forEachSlot, isInlineParent, type Node, type Position } from '../ast.ts'
 import { MAX_DEPTH } from '../state.ts'
 import { HARD_BREAKS_CLASS } from '../tree-tables.ts'
@@ -100,15 +99,14 @@ export class ClaimLines {
   of(node: DivNode, write: (node: DivNode) => Spelled): readonly string[] {
     const known = this.known.get(node)
     if (known !== undefined) return known
-    const { source, settled } = write(node)
+    const { source, readBack } = write(node)
     const lines = source.split('\n')
     this.known.set(node, lines)
-    if (settled && givesInnerLines(node)) this.noteInner(node, source, lines)
+    if (readBack !== null && givesInnerLines(node)) this.noteInner(node, readBack(), lines)
     return lines
   }
 
-  private noteInner(node: DivNode, source: string, lines: readonly string[]): void {
-    const written = buildSource(source, true).document.children
+  private noteInner(node: DivNode, written: readonly Node[], lines: readonly string[]): void {
     const [root] = written
     if (written.length !== 1 || root === undefined) return
     const pending: Placed[] = [{ own: node, read: root, prefix: '' }]
