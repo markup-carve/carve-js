@@ -11,9 +11,10 @@ import {
 } from './ast-inline.ts'
 import { CARET, CR, DIGIT_0, DIGIT_9, DOT, GREATER, LESS, PERCENT, TILDE } from './chars.ts'
 import { readDelimitedTable } from './delimited.ts'
-import { DELIMITED_MALFORMED } from './parse-findings.ts'
+import { DELIMITED_MALFORMED, TITLE_SYNTAX } from './parse-findings.ts'
 import { COMMENT, FLAG_CELL_ATTRIBUTES, FLAG_HEADER } from './kinds.ts'
 import { attributeBlocksEnd, countValue, isInnerLineComment, rowClosingPipe, skipSpaces } from './lines.ts'
+import { readOpenerInfo } from './opener.ts'
 import { trimSpaces } from './source.ts'
 import { spansOf, type BlockNode } from './tree.ts'
 import { BODY_KEYS, type BodyPartition, bodyPartition } from './table-bodies.ts'
@@ -505,6 +506,8 @@ export function delimitedTableNode(ctx: TreeContext, node: BlockNode): TableNode
     group.push(delimitedRow(cells, index < head || (header && group === body)))
   })
   const table = tableOf(ctx, groups, attributes)
+  const info = readOpenerInfo(ctx.src, node.start + node.aux)
+  if (info.extra) ctx.notes.push({ what: TITLE_SYNTAX, node: table, block: node, from: info.extraStart })
   // C2-B-181: a quote that never closes is reported, and the block stays a table.
   if (source.malformed) ctx.notes.push({ what: DELIMITED_MALFORMED, node: table, block: node,
     from: source.malformedSourceAt })
