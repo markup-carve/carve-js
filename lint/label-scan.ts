@@ -79,8 +79,9 @@ export class LabelScan {
     this.previous = { start, end }
     if (!this.mayOpenLabel(previous, start)) return false
     if (this.open < previous.end) {
+      if (!stays) return false
       this.leftOver -= this.length
-      return stays && this.leftOver >= 0 && labelHolds(this.content, start, end)
+      return this.leftOver >= 0 && labelHolds(this.content, start, end)
     }
     // C2-B-138: a comment alone on its line ends the atoms before it, which run on once it is text.
     const alone = /[\s>]/.test(this.content.source.charAt(start - 1))
@@ -91,6 +92,12 @@ export class LabelScan {
     }
     this.cut ??= cutComments(this.content)
     return this.cut.has(this.content.source.indexOf('%%', start))
+  }
+
+  /** Passes over a comment that starts in no label. */
+  skip(start: number, end: number): void {
+    this.previous = { start, end }
+    this.open = -1
   }
 
   /**

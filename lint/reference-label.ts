@@ -171,11 +171,12 @@ function startsInLabel(scan: CommentScan, context: LintContext, start: number, e
   const split = scan.split && start < scan.tableEnd
   if (!split && isBehindCell(scan, start, lineStart)) return false
   const ends = endsIndented(scan, context, start, lineStart)
-  if (ends === true) return false
   const { content } = scan
   if (content !== null && !split && scan.contentStart <= start && start < scan.contentEnd) {
     scan.scan ??= new LabelScan(contentLines(scan, content, context, line))
-    return scan.scan.interrupts(start, end, ends === false)
+    if (ends !== true) return scan.scan.interrupts(start, end, ends === false)
+    scan.scan.skip(start, end)
+    return false
   }
   // Content without a node of its own, or one part of a split cell: only what stands on the line.
   const nodes = scan.closed.get(line) ?? []
@@ -206,8 +207,10 @@ function endsIndented(scan: CommentScan, context: LintContext, start: number, li
 
 /** The marker before the text that starts at `text`. */
 function markerBefore(source: string, text: number): Marker | null {
-  const prefix = source.slice(source.lastIndexOf('\n', text - 1) + 1, text)
-  if (!MARKER_PREFIX.test(prefix)) return null
+  const line = source.lastIndexOf('\n', text - 1) + 1
+  const prefix = source.slice(line, text)
+  // Behind a `+` the block stands at the column of its host.
+  if (!MARKER_PREFIX.test(prefix) || /\+[ \t]*\r?\n$/.test(source.slice(Math.max(0, line - 8), line))) return null
   let end = prefix.length
   while (end > 0 && ' \t'.includes(prefix.charAt(end - 1))) end--
   while (end > 0 && '=#^:'.includes(prefix.charAt(end - 1))) end--

@@ -72,6 +72,8 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     ['a. == ![x %% ][\n %% b]', []],
     ['> a\n+\n== ![x %% ][\n> %% b]', []],
     ['> a\n+\n- > == ![x %% ][\n>  %% b]', []],
+    ['- [x] +\n== ![x %% ][\n %% b]', []],
+    ['== ^[a [^k\n\t> %% b][a[b]]', []],
     ['[^ab\tc]: == ![x %% ][\n          %% b]', []],
     ['> == ^[a [^k\n>  > %% b][a[b]]', []],
     ['- [>] == [x][k\n       %% b]', [22]],
@@ -98,6 +100,8 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     expect(offsets(`\\${image}`.repeat(200))).toEqual([])
     expect(offsets(`${notes}\\${image}`)).toEqual([])
     expect(offsets(`${notes}${image}`)).toEqual([1211])
+    expect(offsets(`== x\n${'%% ][\n %% ]\n'.repeat(8)} ^[note [^foo %% b]\n ${'a'.repeat(4100)}]`)).toEqual([])
+    expect(offsets(`== ${'a'.repeat(4100)}\n${' ![x %% ][\n\t%% b]\n'.repeat(8)} ![x %% ][\n %% b]`)).toEqual([4260])
     expect(offsets(`${image.repeat(40)}![x %% ][\n> [a %% b]\n`)).toContain(734)
   })
 
