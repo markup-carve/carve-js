@@ -27,7 +27,7 @@ import {
 import { signHeadRepairs } from './write-sign-runs.ts'
 import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
 import {
-  changesLabelKey, dropLinkFallback, groupNodes, refuseRepair, repairFallbackPartners, resetLines, settlePendingNote,
+  dropLinkFallback, groupNodes, labelKeyChanges, refuseRepair, repairFallbackPartners, resetLines, settlePendingNote,
   withinRepairBudget,
 } from './write-repair-state.ts'
 import { lose, type LossMark, type RepairWriter, type Writer } from './write-state.ts'
@@ -273,8 +273,8 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
   const reported = fallbackOpeners(w, choices, verified)
   const labelTexts = collapsedReferenceTexts(group)
   const verifiedRepairs = verified.escapes.filter((escape) => !verified.constructs.has(escape) && !labelTexts.has(escape[0]))
-  addEscapes(w, [...reported, ...choices.repairs, ...verifiedRepairs].filter(([text, at]) =>
-    !labelTexts.has(text) || !changesLabelKey(w, text, at)))
+  const changesKey = labelKeyChanges(w, labelTexts)
+  addEscapes(w, [...reported, ...choices.repairs, ...verifiedRepairs].filter((escape) => !changesKey(escape)))
   repairFallbackPartners(w, group, reported)
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
