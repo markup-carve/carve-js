@@ -2,7 +2,7 @@
 import { type DocumentNode, forEachSlot, type Node } from './ast.ts'
 import { renderTree, type ResolvedTree } from './api.ts'
 import { FRAGMENT_DEPTHS } from './html.ts'
-import { RAW_WRITTEN } from './html-blocks.ts'
+import { RAW_WRITTEN } from './html-extensions.ts'
 import { indentHtml } from './render-diff-layout.ts'
 import { inert } from './render-diff-inert.ts'
 import { type RenderOptions } from './options.ts'
