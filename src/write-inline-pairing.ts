@@ -231,10 +231,9 @@ export function lastBeforeComments(text: string, before: number): number {
   return end > start ? text.charCodeAt(end - 1) : before
 }
 
-/** C2-I-050, C2-W-117: before a joining character neither form opens, so `node` has no spelling there. */
+/** C2-I-050, C2-W-117: directly before a joining character neither form opens, so `node` has no spelling there. */
 function loseBeforeJoining(w: RepairWriter, node: Node, content: string): void {
-  const [start, end] = edgesOf(content)
-  if (start < end && isJoining(content.codePointAt(start)!)) lose(w, node, null)
+  if (content !== '' && isJoining(content.codePointAt(0)!)) lose(w, node, null)
 }
 
 /** C2-W-069: `edgeSpace` for the content as written, where the edge can stand in a node that is lost or behind a comment. */

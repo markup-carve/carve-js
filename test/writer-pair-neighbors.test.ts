@@ -93,3 +93,21 @@ describe('an image with percent signs in a label (carve-js#6763)', () => {
     expect(format(result)).toBe(result)
   })
 })
+
+it('keeps a braced span with a comment before a joining character (C2-I-050)', () => {
+  for (const source of ['{*{% x %}\u0301b*}\n', '{_{% x %}\u0301b_}\n']) {
+    const { source: result, diagnostics } = writeWithDiagnostics(parse(source))
+    expect([result, diagnostics]).toEqual([source, []])
+  }
+})
+
+it('takes nothing from a ruby without pairs into the next paragraph', () => {
+  expect(written([text('x'), { type: 'ruby', pairs: [] }], [strong(text('b'))])[0]).toBe('x\n\n*b*\n')
+})
+
+it('looks ahead only for a pair, so a run of empty nodes stays linear', () => {
+  const start = performance.now()
+  written([text('x'), ...Array.from({ length: 8000 }, () => caps())])
+  // Quadratic, this took 28 seconds; linear, it takes about one.
+  expect(performance.now() - start).toBeLessThan(12_000)
+}, 60_000)

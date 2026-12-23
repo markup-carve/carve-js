@@ -36,7 +36,6 @@ export class AltImages {
   /** The openers that form no image. */
   private readonly refused = new Set<number>()
   private reads = 0
-  private text = ''
   /** How often the content may be read, or 0 where that is not counted yet. */
   private exactReads = 0
   /** Past the exact reads: the images in the part that was right, and those that formed in each pass since. */
@@ -52,8 +51,7 @@ export class AltImages {
   /** Each `%%` some pass of the read kept, since what an earlier pass read of the notes rests on those it kept. */
   private kept: KeptPercent[] = []
 
-  reset(text: string): void {
-    this.text = text
+  reset(): void {
     this.exactReads = 0
     this.reads = 0
     this.refused.clear()
@@ -105,15 +103,15 @@ export class AltImages {
   }
 
   /**
-   * Refuses the openers the last pass showed to form no image; returns whether the content needs another read. A comment
+   * Refuses the openers the last pass showed to form no image; returns whether the content `text` needs another read. A comment
    * at `at` that takes only text ends at `textEnd(at)`, else -1: what is read behind such a one does not depend on it.
    */
-  refuses(textEnd: (at: number) => number): boolean {
+  refuses(text: string, textEnd: (at: number) => number): boolean {
     if (this.kept.length === 0) return false
     const right = this.rightEnd(textEnd)
     if (right < 0) return false
     for (const start of this.failed()) if (start < right) this.refused.add(start)
-    if (this.exactReads === 0) this.exactReads = exactReads(this.text)
+    if (this.exactReads === 0) this.exactReads = exactReads(text)
     if (++this.reads >= this.exactReads) this.confirmed = this.rightImages(right)
     return true
   }

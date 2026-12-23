@@ -138,7 +138,8 @@ function rubyNode(w: Writer, node: RubyNode, flags: number): string {
   const edge = takeEdge(w)
   lose(w, node, null)
   markLostContent(w, node)
-  if (edge !== null) w.edge = { ...edge, next: -1, following: -1 }
+  const parenthesis = (): number => -1
+  if (node.pairs.length > 0 && edge !== null) w.edge = { ...edge, next: parenthesis, following: parenthesis }
   let out = ''
   for (const pair of node.pairs) out += `${writeInlines(w, pair.base, flags)}(${writeInlines(w, pair.annotation, flags)})`
   return out
@@ -390,13 +391,13 @@ const NOTHING = -2
 
 function nextCode(w: Writer, nodes: readonly Node[], at: number, edge: Edge | null): number {
   const code = firstCode(w, nodes, at, false)
-  return code === NOTHING ? edge?.next ?? -1 : code
+  return code === NOTHING ? edge?.next() ?? -1 : code
 }
 
 /** The same behind braced comments, which count as nothing for a delimiter (C2-I-026). */
 function followingCode(w: Writer, nodes: readonly Node[], at: number, edge: Edge | null): number {
   const code = firstCode(w, nodes, at, true)
-  return code === NOTHING ? edge?.following ?? -1 : code
+  return code === NOTHING ? edge?.following() ?? -1 : code
 }
 
 /** The first character of the text that `nodes` from `start` give, or -1 where a mark of a node starts there. */
@@ -502,7 +503,7 @@ function startsWithBarePair(w: Writer, nodes: readonly Node[], at: number, flags
 
 /** The edge of a node with nothing known before it and `nodes` from `at` behind it. */
 function edgeBehind(w: Writer, nodes: readonly Node[], at: number, edge: Edge | null): Edge {
-  return { last: -1, visible: -1, next: nextCode(w, nodes, at, edge), following: followingCode(w, nodes, at, edge) }
+  return { last: -1, visible: -1, next: () => nextCode(w, nodes, at, edge), following: () => followingCode(w, nodes, at, edge) }
 }
 
 function braceBesidePair(w: Writer, node: TextNode, nodes: readonly Node[], end: number, flags: number, edge: Edge | null): void {

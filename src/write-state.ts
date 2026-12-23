@@ -306,9 +306,9 @@ export interface Edge {
   /** The character directly before the list, and the one before the braced comments there (C2-I-026). */
   last: number
   visible: number
-  /** The character directly behind the list, and the one behind the braced comments there. */
-  next: number
-  following: number
+  /** The character directly behind the list, and the one behind the braced comments there. Only a pair asks for them. */
+  next: () => number
+  following: () => number
 }
 
 export interface Writer extends PlanWriter, RepairChoices, RepairWriter, LayoutWriter, ReadbackState {

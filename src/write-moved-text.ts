@@ -5,6 +5,7 @@ import { alignRuns } from './align-runs.ts'
 import { pushAll } from './arrays.ts'
 import { captionedFence, type CommentNode, forEachSlot, isBreak, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
 import { addFinding, type Diagnostic } from './diagnostics.ts'
+import { isWrittenSlot } from './write-source-places.ts'
 import { parseWritten } from './write-readback.ts'
 import { LINE_HOLDERS } from './write-trim.ts'
 import { lose, trimEnd, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
@@ -163,7 +164,7 @@ class CharacterRun {
     const holder = LINE_HOLDERS.has(node.type)
     const omitted = this.omitted.get(node)
     const addContent = () => forEachSlot(node, (children, step) => {
-      if (step.startsWith('metadata/') || step === 'short' || omitted?.has(`/${step.split('/')[0]}`) === true) return
+      if (!isWrittenSlot(node, step) || step.startsWith('metadata/') || step === 'short' || omitted?.has(`/${step.split('/')[0]}`) === true) return
       this.addAll(children as readonly Node[], holder)
     }, SOURCE_ORDER)
     if (!holder) return this.addWrapped(node, addContent)

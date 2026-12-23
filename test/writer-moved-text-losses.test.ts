@@ -173,3 +173,10 @@ it('reports no comment that reads back behind one that does not', () => {
 it('gives no neighbor to the dropped space of a line comment', () => {
   check(paragraph(text('A'), comment('hi\nz '), caps(text(' b'))), 'A %% hi\nz b\n', ['f children/1/value', 's children/2'])
 })
+
+it('reports nothing inside a long description, which the source does not hold', () => {
+  const image: Inline = { type: 'image', src: 'u', alt: 'a', tooltip: 'bad\nline',
+    longDescription: [{ type: 'paragraph', children: [text('a b')] }] }
+  const { diagnostics } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [paragraph(image)] })
+  expect(diagnostics.map(({ path }) => path)).not.toContain('/children/0/children/0/longDescription/0/children/0/value')
+})
