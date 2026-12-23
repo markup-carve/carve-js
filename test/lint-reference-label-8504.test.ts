@@ -29,6 +29,8 @@ describe('comment-in-reference-label reads open notes and earlier lines', () => 
     // C2-I-043: an attribute block is read before an editorial comment. C2-I-078: `[@` starts no label.
     ['^[note [^a %% b] *word*{#id title="]"}', 10],
     ['^[note [^a %% b][@x](url "see ] here")', 10],
+    // A line comment behind the atom takes its `]` with it.
+    ['^[note [^a %% b] {% hi\n%} a %% ]', 10],
   ])('reports %j', (source, offset) => {
     expect(offsets(source)).toEqual([offset])
   })

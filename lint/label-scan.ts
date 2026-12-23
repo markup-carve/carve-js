@@ -152,6 +152,7 @@ class CaretReadings {
   /** The unmatched `]` behind each atom end, for each reading. */
   private readonly behindAtoms = new Map<CaretReading, Map<number, number>>()
   private readonly atomEnds: AtomEnds
+  private readonly texts = new MaskedTexts()
 
   constructor(part: BracketText) {
     this.part = part
@@ -186,7 +187,8 @@ class CaretReadings {
     if (mark.note === null) return false
     const brackets = this[reading]
     const depth = label ? mark.depth : brackets.depth
-    const read = commentBrackets(comment.text, label, brackets, depth, (closer) => this.atomEnds.close(closer, comment.end))
+    const read = commentBrackets(comment.text, label, brackets, depth, this.texts,
+      (closer) => this.atomEnds.close(closer, comment.end))
     // A `]` that ends the comment and closes an ordinary pair lets a `[` behind the comment open a label (C2-I-076).
     const behind = read.atomEnd < 0 ? this.closersFrom(comment.end, reading, read.endsPair)
       : this.closersBehindAtom(read.atomEnd, reading)
@@ -212,7 +214,7 @@ class CaretReadings {
       const feed = this.part.source.indexOf('\n', from)
       const lineEnd = feed < 0 ? this.part.source.length : feed
       // The letter keeps the text from starting a block.
-      const line = new OpenBrackets(maskedText(`x${this.part.source.slice(from, lineEnd)}`), reading, { atoms: true })
+      const line = new OpenBrackets(this.texts.get(`x${this.part.source.slice(from, lineEnd)}`), reading, { atoms: true })
       const read = readAtoms(line, (closer) => this.atomEnds.close(closer, lineEnd))
       chain.push({ at: from, line: read })
       if (read.atomEnd < 0) behind = this.closersFrom(lineEnd, reading, false)
@@ -341,32 +343,36 @@ interface CommentBrackets extends Unmatched {
   atomEnd: number
 }
 
-/** The masked texts read last: a comment is asked for up to three readings, and lines repeat. */
-const maskedTexts = new Map<string, BracketText>()
+/** Masks texts read as content. One comment is asked for up to three readings and lines repeat, so short texts are kept. */
+class MaskedTexts {
+  private readonly kept = new Map<string, BracketText>()
 
-function maskedText(text: string): BracketText {
-  let masked = maskedTexts.get(text)
-  if (masked !== undefined) return masked
-  // Without a mark that starts a node, no node moves a bracket and no offset needs mapping.
-  const chars = /[`{<(:[]/.test(text) ? sourceLines(text).chars : null
-  const placed = chars === null ? [] : placedBelow(parse(text), chars, text.length)
-  const ends = new Set(placed.map(({ end }) => end))
-  // A link right behind a bare `]` may be a label in the content around the comment (C2-I-076), so its brackets are read.
-  const nodes = placed.filter(({ node, start }) =>
-    !(node.type === 'link' && text[start - 1] === ']' && !escaped(text, start - 1) && !ends.has(start)
-      // C2-I-078: a label that starts with an at-sign or a caret is no reference label.
-      && text[start + 1] !== '@' && text[start + 1] !== '^'))
-  masked = new BracketText(text, chars ?? NO_CHARS, 0, text.length, nodes)
-  if (maskedTexts.size >= 256) maskedTexts.clear()
-  maskedTexts.set(text, masked)
-  return masked
+  get(text: string): BracketText {
+    const kept = this.kept.get(text)
+    if (kept !== undefined) return kept
+    // Without a mark that starts a node, no node moves a bracket and no offset needs mapping.
+    const chars = /[`{<(:[%]/.test(text) ? sourceLines(text).chars : null
+    const placed = chars === null ? [] : placedBelow(parse(text), chars, text.length)
+    const ends = new Set(placed.map(({ end }) => end))
+    // A link right behind a bare `]` may be a label in the content around (C2-I-076), so its brackets are read.
+    const nodes = placed.filter(({ node, start }) =>
+      !(node.type === 'link' && text[start - 1] === ']' && !escaped(text, start - 1) && !ends.has(start)
+        // C2-I-078: a label that starts with an at-sign or a caret is no reference label.
+        && text[start + 1] !== '@' && text[start + 1] !== '^'))
+    const masked = new BracketText(text, chars ?? NO_CHARS, 0, text.length, nodes)
+    if (text.length <= KEPT_LENGTH) this.kept.set(text, masked)
+    return masked
+  }
 }
+
+/** The longest text that a scan keeps masked; longer ones are the rest of a line behind an atom, read once. */
+const KEPT_LENGTH = 4096
 
 /**
  * The unmatched `]` and `[` of a comment when its text is content, read on the stack of `outer` up to `depth`. With
  * `label` the text up to the first `]` is a label.
  */
-function commentBrackets(comment: string, label: boolean, outer: OpenBrackets, depth: number,
+function commentBrackets(comment: string, label: boolean, outer: OpenBrackets, depth: number, texts: MaskedTexts,
   closeAtom: (closer: string) => number): CommentBrackets {
   const close = label ? nextClose(comment, 0) : -1
   const from = label ? Math.max(close, 0) + 1 : 0
@@ -374,7 +380,7 @@ function commentBrackets(comment: string, label: boolean, outer: OpenBrackets, d
   const text = `x${comment.slice(from).replaceAll('%%', 'xx')}`
   // Only as many brackets below as the text has closers can close in it.
   const below = outer.kindsBelow(depth, text.split(']').length - 1)
-  const brackets = new OpenBrackets(maskedText(text), outer.reading, { below, atoms: true })
+  const brackets = new OpenBrackets(texts.get(text), outer.reading, { below, atoms: true })
   const read = readAtoms(brackets, closeAtom)
   return { ...read, endsPair: read.atomEnd < 0 && brackets.pairEnd === text.length - 1 }
 }
