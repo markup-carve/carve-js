@@ -29,6 +29,7 @@ function copyJson(from: string, to: string): number {
 /** Copies the split clause cases. The layout and the files `to` held before go, or its readers would keep them. */
 export function copyClauseCases(from: string, to: string): number {
   const files = clauseCaseFiles(from)
+  if (files.length === 0 || !existsSync(join(from, files[0]!))) throw new Error(`no clause cases in ${from}`)
   const split = files[0] !== 'clause-cases.json'
   rmSync(join(to, 'clause-cases'), { recursive: true, force: true })
   if (!split) return 0

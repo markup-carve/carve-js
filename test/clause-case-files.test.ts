@@ -43,4 +43,13 @@ describe('clause case files', () => {
     expect(copyClauseCases(conformance({ 'clause-cases.json': ['CC-002'] }), copy)).toBe(0)
     expect(ids(copy)).toEqual(['CC-002'])
   })
+
+  it('keeps the copy when the specification has no cases', () => {
+    const copy = conformance({ 'clause-cases.json': ['CC-001'] })
+    const empty = conformance({})
+    expect(() => copyClauseCases(empty, copy)).toThrow('no clause cases')
+    mkdirSync(join(empty, 'clause-cases'))
+    expect(() => copyClauseCases(empty, copy)).toThrow('no clause cases')
+    expect(ids(copy)).toEqual(['CC-001'])
+  })
 })
