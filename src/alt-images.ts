@@ -23,7 +23,7 @@ export class AltImages {
   private readonly openers: number[] = []
   private readonly kept: number[] = []
   /** The images that formed, in the order of their ends: the start of the `![` and the offset of the `]`. */
-  private readonly formed: number[] = []
+  private readonly formed: { start: number, end: number }[] = []
 
   reset(): void {
     this.refused = null
@@ -63,11 +63,12 @@ export class AltImages {
   }
 
   form(start: number, end: number): void {
-    this.formed.push(start, end)
+    this.formed.push({ start, end })
   }
 
   /** Refuses the openers the last pass showed to form no image; returns whether the content needs another read. */
   refuses(): boolean {
+    if (this.kept.length === 0) return false
     const misread = this.firstMisread()
     if (misread < 0) return false
     const formed = this.addFormed(new Set())
@@ -91,7 +92,7 @@ export class AltImages {
   }
 
   private addFormed(images: Set<number>): Set<number> {
-    for (let at = 0; at < this.formed.length; at += 2) images.add(this.formed[at]!)
+    for (const image of this.formed) images.add(image.start)
     return images
   }
 
@@ -103,12 +104,13 @@ export class AltImages {
   /** The first `%%` that was kept where no image formed, or -1. */
   private firstMisread(): number {
     let misread = -1
-    let image = this.formed.length
-    let start = Infinity
-    for (let at = this.kept.length - 1; at >= 0; at--) {
-      const percent = this.kept[at]!
-      for (; image > 0 && this.formed[image - 1]! > percent; image -= 2) start = Math.min(start, this.formed[image - 2]!)
-      if (percent < start) misread = percent
+    let outermost = Infinity
+    let next = this.formed.length - 1
+    for (const percent of this.kept.slice().reverse()) {
+      for (let image = this.formed[next]; image !== undefined && image.end > percent; image = this.formed[--next]) {
+        outermost = Math.min(outermost, image.start)
+      }
+      if (percent < outermost) misread = percent
     }
     return misread
   }
