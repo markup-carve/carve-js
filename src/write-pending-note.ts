@@ -3,6 +3,7 @@
 // spells a `]` before its own closer.
 import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, writtenInlines } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
+import type { CaretPairMemo } from './write-caret-memo.ts'
 import { isBoundarySpace } from './unicode.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
 import { recordedRaw, type ReadbackWriter } from './write-state.ts'
@@ -43,12 +44,21 @@ function closers(value: string): number {
 class LabelScan {
   blank = true
   private depth = 0
+  private readonly memo: CaretPairMemo
+
+  constructor(memo: CaretPairMemo) {
+    this.memo = memo
+  }
 
   /** Whether the written `nodes` end the label early. A text `]` without its `[` takes a backslash, so it does not. */
   ends(nodes: readonly Node[], from = 0): boolean {
     return nodes.some((node, at) => {
       if (node.type === 'text') return this.textEnds(at === 0 ? node.value.slice(from) : node.value)
-      if (isBreak(node)) return false
+      // C2-I-087: the backslash that a hard break is written with is content of the label.
+      if (isBreak(node)) {
+        if (node.type === 'hard_break' && !this.memo.isBareBreak(node)) this.blank = false
+        return false
+      }
       this.blank = false
       return atomStopsLabel(node) || this.ends(writtenInlines(node))
     })
@@ -72,8 +82,8 @@ export function startsWithCaret(node: Node): node is LinkNode | SpanNode {
   return first?.type === 'text' && first.value.startsWith(LABEL_MARK)
 }
 
-function formsBehindNote(pair: LinkNode | SpanNode): boolean {
-  const scan = new LabelScan()
+function formsBehindNote(pair: LinkNode | SpanNode, memo: CaretPairMemo): boolean {
+  const scan = new LabelScan(memo)
   return scan.ends(pair.children, LABEL_MARK.length) || scan.blank
 }
 
@@ -81,15 +91,15 @@ function formsBehindNote(pair: LinkNode | SpanNode): boolean {
  * Whether `node` or a node below it is link or span text starting with a caret that a pending `^[` lets form. One inside
  * an inline footnote opens nothing there (C2-I-089), so it does not count. With no `memo`, every such pair counts.
  */
-export function holdsCaretPair(memo: Map<Node, boolean> | null, node: Node): boolean {
+export function holdsCaretPair(memo: CaretPairMemo | null, node: Node): boolean {
   if (memo === null) {
     return startsWithCaret(node) || (node.type !== 'inline_footnote' && childNodes(node).some((child) => holdsCaretPair(null, child)))
   }
-  let holds = memo.get(node)
+  let holds = memo.found.get(node)
   if (holds === undefined) {
-    holds = (startsWithCaret(node) && formsBehindNote(node)) ||
+    holds = (startsWithCaret(node) && formsBehindNote(node, memo)) ||
       (node.type !== 'inline_footnote' && childNodes(node).some((child) => holdsCaretPair(memo, child)))
-    memo.set(node, holds)
+    memo.found.set(node, holds)
   }
   return holds
 }

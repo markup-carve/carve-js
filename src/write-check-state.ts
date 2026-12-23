@@ -135,8 +135,8 @@ export interface Check {
   /** Prefix of the current inline list already counted for line resynchronization. */
   breakPrefix: { nodes: readonly Node[], end: number, breaks: number,
     escapes: number, forms: number, flags: number } | null
-  /** Whether `source` holds a quoted attribute value, read once when a repair depends on it. */
-  quotedValue: boolean | null
+  /** Per leaf content, whether its texts hold a quoted attribute value, read once when a repair depends on it. */
+  quotedValues: Map<readonly Node[], boolean>
   /** Per inline list and mark, whether its own text before node `end` holds an opener for `openerBefore` (C2-W-010: read once). */
   openersBefore: Map<readonly Node[], Map<string, { end: number, found: boolean }>>
   /** Per inline list and mark, the last node whose text holds the mark for `markBehind` (C2-W-010: read once). */
@@ -161,7 +161,7 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
     earlyCloser: false, notesDone: new Map(), lastCaretPair: new Map(), note: null,
     parsed: [], parsedAt: 0, parsedOffset: 0, attributeText: null,
     formsAround: false, stopNode: null, stopByte: 0, breakPrefix: null, noteScan: null,
-    quotedValue: null, openersBefore: new Map(), lastMarks: new Map(),
+    quotedValues: new Map(), openersBefore: new Map(), lastMarks: new Map(),
   }
 }
 

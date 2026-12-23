@@ -112,9 +112,7 @@ const INLINE_FORMS = new Recent<boolean>()
 export function isCanonicalInline(form: string, scope: SourceScope): boolean {
   return INLINE_FORMS.read(form, scope, (read) => {
     try {
-      const [first, ...rest] = readInScope(form, read).children
-      return rest.length === 0 && first?.type === 'paragraph' && first.children.length === 1 &&
-        first.children[0]?.type === 'inline_extension' && isCanonicalText(`${form}\n`, read)
+      return soleExtension(readInScope(form, read)) !== undefined && isCanonicalText(`${form}\n`, read)
     } catch { return false }
   })
 }
@@ -155,7 +153,7 @@ function inlineSourceEquivalent(expected: InlineExtensionNode, actual: Node, sco
 function coreInline(node: InlineExtensionNode, scope: SourceScope): InlineExtensionNode | undefined {
   const source = node.source
   if (source?.form !== 'inline') return undefined
-  const children = bodyInlines(source.body, scope)
+  const children = formInlines(`:${source.name}[${source.body}]`, scope)
   if (children === undefined) return undefined
   return { type: 'inline_extension', name: source.name, children, ...(node.attrs === undefined ? {} : { attrs: node.attrs }) }
 }
@@ -176,16 +174,22 @@ export function withCoreSources(tree: Node, scope: SourceScope): Node | undefine
   return changed ? result : undefined
 }
 
-const BODIES = new Recent<Inline[] | undefined>()
+const FORMS = new Recent<Inline[] | undefined>()
 
-function bodyInlines(body: string, scope: SourceScope): Inline[] | undefined {
-  return BODIES.read(body, scope, (read) => {
+/** The content of the core inline extension `form`. The body on its own would lose a space at either end. */
+function formInlines(form: string, scope: SourceScope): Inline[] | undefined {
+  return FORMS.read(form, scope, (read) => {
     try {
-      const blocks = readInScope(body, read).children
-      const [first] = blocks
-      return blocks.length === 0 ? [] : blocks.length === 1 && first?.type === 'paragraph' ? first.children : undefined
+      return soleExtension(readInScope(form, read))?.children
     } catch { return undefined }
   })
+}
+
+/** The one inline extension that `document` holds, if it holds nothing else. */
+function soleExtension({ children: [first, ...rest] }: DocumentNode): InlineExtensionNode | undefined {
+  if (rest.length > 0 || first?.type !== 'paragraph' || first.children.length !== 1) return undefined
+  const [node] = first.children
+  return node?.type === 'inline_extension' ? node : undefined
 }
 
 function sameCoreNode(core: Node, actual: Node, name: string): boolean {

@@ -17,7 +17,7 @@ import { holdsCaretPair, startsWithCaret } from './write-pending-note.ts'
 import { protectedPartners } from './write-bracket-run.ts'
 import { repairLoneClosers } from './write-check-stageb.ts'
 import { createCheck } from './write-check-state.ts'
-import { escapeReportedKinds, groupTree, isAsked, keepCodeTrial, readsAsLost } from './write-group-shape.ts'
+import { escapeReportedKinds, groupTree, isAsked, keepCodeTrial, readsAsLost, spellPendingNotes } from './write-group-shape.ts'
 import { addEscapes, applyChanges } from './write-layout-sidecar.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
 import { dropTextBraceRepairs, escapePartnerClosers } from './write-kinds.ts'
@@ -562,13 +562,14 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
     w.noteShields = mode.noteShields
     w.bareCarets = mode.bareCarets
     w.noteRounds = mode.noteRounds
+    const { caretPairs } = w
     if (mode.anyCaret) w.caretPairs = null
     writeGroup(w, mode.rounds ? { ...run, path: 'repair' } : run, document, from, first)
     w.attributeShields = FIRST.attributeShields
     w.noteShields = FIRST.noteShields
     w.bareCarets = FIRST.bareCarets
     w.noteRounds = FIRST.noteRounds
-    w.caretPairs ??= new Map()
+    w.caretPairs ??= caretPairs
     // The rounds read some results back without a charge.
     w.work.spent = Math.max(w.work.spent, charged + w.work.chars - chars)
   }
@@ -581,6 +582,7 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
   // Fewer reported losses can hide one, so only a form that keeps the content replaces the first. The last
   // write counts every caret pair, since no form is known to keep one with fewer escapes.
   write({ ...FIRST, anyCaret: true })
+  spellPendingNotes(w, document, group, first && !w.blankFirst, end, saved.losses, true)
   return end
 }
 

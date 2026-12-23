@@ -41,7 +41,7 @@ function closesPlace(node: Node, before: boolean): boolean {
 /** Slots that Carve source has no place for, so what they hold is lost with them. */
 const UNWRITTEN_SLOTS = new Set(['longDescription', 'short'])
 
-function isWrittenSlot(node: Node, step: string): boolean {
+export function isWrittenSlot(node: Node, step: string): boolean {
   if (node.type === 'citation_group') return false
   // The title of a code block is written as text.
   if (node.type === 'code_block' && step === 'title') return false

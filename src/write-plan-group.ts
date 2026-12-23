@@ -15,7 +15,7 @@ import { writeBlocks } from './write-block-sequence.ts'
 import { exhausted } from './write-check.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import { hasTextMark } from './write-lint.ts'
-import { groupEnd, spellJoinedSigns } from './write-group-shape.ts'
+import { groupEnd, spellJoinedSigns, spellPendingNotes } from './write-group-shape.ts'
 import { leavesKindBare } from './write-kinds.ts'
 import { addAsked } from './write-layout-sidecar.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
@@ -286,6 +286,9 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
   dropKindRescue(w)
   if (w.losses.entries.length > mark.entries) {
     spellJoinedSigns(w, document, document.children.slice(from, end), first && !w.blankFirst, end, mark)
+  }
+  if (w.losses.entries.length > mark.entries) {
+    spellPendingNotes(w, document, document.children.slice(from, end), first && !w.blankFirst, end, mark, false)
   }
   loseLineEndCrs(w, document.children.slice(from, end), mark.entries)
   if (w.losses.entries.length > mark.entries) {

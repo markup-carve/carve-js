@@ -22,13 +22,13 @@ import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { CLASS_KEY_REST } from './inline-tables.ts'
 import { isAttributeLine } from './lines.ts'
 import { isAsciiAlphanumeric } from './unicode.ts'
+import { CaretPairMemo } from './write-caret-memo.ts'
 import { escapeCloserOf } from './write-check-forest.ts'
 import { keepCaret, type CaretPairs, caretText, holdsCaretPair } from './write-pending-note.ts'
 import { tableRepair } from './write-check-stageb.ts'
 import { keyIsContent, leadingCaret } from './write-inline-links.ts'
 import { AT_PAIRED_END, IN_BRACKET, IN_EMPHASIS, IN_NOTE, IN_STRONG, writeInlines } from './write-inline.ts'
 import { type Attempt, isBracedAnyway, recordedRaw, type ReadbackWriter, type Writer } from './write-state.ts'
-
 import { type Check, createCheck } from './write-check-state.ts'
 import { changeForm, escapeAt, firstTextBelow, isEscaped, mark } from './write-compare-values.ts'
 
@@ -676,7 +676,7 @@ export function containsCaretLabel(node: Node): boolean {
 
 export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: readonly Node[], found: [TextNode, number][] | null,
   allPairs: boolean, late = true): void {
-  const memo = w === undefined ? new Map<Node, boolean>() : w.caretPairs
+  const memo = w === undefined ? new CaretPairMemo([], () => false) : w.caretPairs
   const holds = (child: Node): boolean => holdsCaretPair(memo, child)
   const pairs: CaretPairs = { records: (child) => child.type === 'link' && (allPairs ? holds(child) : caretText(child)), holds, late }
   if (!children.some(allPairs ? holds : containsCaretLabel)) return

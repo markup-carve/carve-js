@@ -107,7 +107,7 @@ function bareWithForms(w: Writer, document: DocumentNode, group: readonly Node[]
   bare: Check): Check | null {
   if (bare.readsBack || bare.forms.length === 0) return bare
   const unformed = saveGroup(w, end)
-  for (const node of bare.forms) if (!repairedBracketBelow(bare, node)) setForm(w, node)
+  for (const node of bare.forms) if (!repairedBracketBelow(bare, node) && !repairedLineBelow(bare, node)) setForm(w, node)
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   if (!stageBWithinBudget(w, group, start)) return null

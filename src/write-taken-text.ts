@@ -3,7 +3,8 @@ import type { Node, TextNode } from './ast.ts'
 import type { Check } from './write-check-state.ts'
 import { CLOSING_MARKS } from './write-closing-marks.ts'
 import { escapeAt, isEscaped } from './write-compare-values.ts'
-import { CLOSE_BRACE, OPEN_BRACE } from './write-tables.ts'
+import { codePointBefore } from './unicode.ts'
+import { canOpenBare, CLOSE_BRACE, isBareMark, OPEN_BRACE } from './write-tables.ts'
 import { lastText, textsBelow } from './write-text-nodes.ts'
 
 /** A case-one brace in the node before this text has already repaired the same closer overlap. */
@@ -19,13 +20,14 @@ export function earlierBraceRepair(c: Check, es: readonly Node[], i: number, at:
  * The content of the node before `es[i]` ends with its own mark, and a braced opener in it that this round escapes took
  * its closer. The text `es[i]`, a `}` or that closer again, then opens and closes nothing once the node closes in place
  * (carve#8499). The text still asks where the kind rescue (C2-W-088) could not make up for it: in a repeated round, which
- * is the last one once it asks for nothing new, and beside a quoted attribute value, which no escaped opener leaves intact.
+ * is the last one once it asks for nothing new, and beside a quoted attribute value in the same leaf, which no escaped
+ * opener leaves intact.
  */
 function ownOpenerTookCloser(c: Check, es: readonly Node[], i: number): boolean {
   const node = es[i - 1]
   const mark = node === undefined ? undefined : CLOSING_MARKS.get(node.type)
   if (c.rescueRound || node === undefined || mark === undefined || !endsWithOwnMark(c, node)) return false
-  if (!closesNothing(c, es, i, mark) || holdsQuotedValue(c)) return false
+  if (!closesNothing(c, es, i, mark) || holdsQuotedValue(c, es)) return false
   return escapesBrace(c, node, (next) => (next ?? mark) === mark) && !textsBelow(node).some((text) => holdsOpenBrace(c, text, mark))
 }
 
@@ -41,9 +43,20 @@ function closesNothing(c: Check, es: readonly Node[], i: number, mark: string): 
   return !c.around.some(([nodes, at]) => (closer && startsWithCloser(nodes[at], behind)) || openerBefore(c, nodes, at, taker))
 }
 
-function holdsQuotedValue(c: Check): boolean {
-  c.quotedValue ??= c.source !== null && /=[ \t]*["']/u.test(c.source)
-  return c.quotedValue
+/** Whether a text of the leaf around `es` holds a quoted attribute value. Code and other blocks hold none that could open here. */
+function holdsQuotedValue(c: Check, es: readonly Node[]): boolean {
+  const leaf = c.around[0]?.[0] ?? es
+  let holds = c.quotedValues.get(leaf)
+  if (holds === undefined) {
+    holds = leaf.some((node) => (node.type === 'text' ? [node] : textsBelow(node)).some((text) => opensQuotedValue(c, text)))
+    c.quotedValues.set(leaf, holds)
+  }
+  return holds
+}
+
+function opensQuotedValue(c: Check, text: TextNode): boolean {
+  for (const match of text.value.matchAll(/=[ \t]*["']/gu)) if (!isEscaped(c, text, match.index + match[0].length - 1)) return true
+  return false
 }
 
 /** Whether `mark` stands behind the first character of the text `es[i]` or in the text of a later node, at any depth. */
@@ -66,22 +79,34 @@ function lastTextWith(es: readonly Node[], mark: string): number {
   return -1
 }
 
-/** Whether the text of the list `nodes` itself holds an unescaped `{`, or a `mark` that can open, before `nodes[end]`. */
+/** Whether the text of the list `nodes` itself holds a `{` or a `mark` that can still open, before `nodes[end]`. */
 function openerBefore(c: Check, nodes: readonly Node[], end: number, mark: string): boolean {
   const byMark = c.openersBefore.get(nodes) ?? new Map<string, { end: number, found: boolean }>()
   c.openersBefore.set(nodes, byMark)
   const seen = byMark.get(mark) ?? { end: 0, found: false }
   for (; seen.end < end && !seen.found; seen.end++) {
     const node = nodes[seen.end]
-    seen.found = node?.type === 'text' && (holdsOpenBrace(c, node) || (mark !== '' && holdsOpenMark(c, node, mark)))
+    seen.found = node?.type === 'text' && (leavesBraceOpen(c, node) || (isBareMark(mark) && holdsOpenMark(c, node, mark)))
   }
   byMark.set(mark, seen)
   return seen.found
 }
 
+/** C2-I-047: whether `text` holds an unescaped bare `mark` that can open. A mark at the end of the text can. */
 function holdsOpenMark(c: Check, text: TextNode, mark: string): boolean {
-  for (let at = text.value.indexOf(mark); at >= 0; at = text.value.indexOf(mark, at + 1)) {
-    if (!/^[ \t\n]/u.test(text.value.slice(at + 1, at + 2)) && !isEscaped(c, text, at)) return true
+  const { value } = text
+  for (let at = value.indexOf(mark); at >= 0; at = value.indexOf(mark, at + 1)) {
+    const next = value.codePointAt(at + 1)
+    if ((next === undefined || canOpenBare(codePointBefore(value, at), next)) && !isEscaped(c, text, at)) return true
+  }
+  return false
+}
+
+/** Whether `text` holds an unescaped `{` that opens a braced pair, or an attribute block that the text does not close. */
+function leavesBraceOpen(c: Check, text: TextNode): boolean {
+  const { value } = text
+  for (let at = value.indexOf(OPEN_BRACE); at >= 0; at = value.indexOf(OPEN_BRACE, at + 1)) {
+    if (!/^(?:[ \t\n]|[^/*_~=^,+%"'{}-][^{}"']*\})/u.test(value.slice(at + 1)) && !isEscaped(c, text, at)) return true
   }
   return false
 }
