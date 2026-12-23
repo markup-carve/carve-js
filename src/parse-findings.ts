@@ -55,8 +55,9 @@ class LineCounter {
   private line = 1
   private feed: number
 
-  constructor(src: string) {
+  constructor(src: string, linesAbove: number) {
     this.src = src
+    this.line += linesAbove
     this.feed = src.indexOf('\n')
   }
 
@@ -260,8 +261,9 @@ function addTitleFinding(src: string, note: ParseNote, offsets: Uint32Array, fin
   addFinding(findings, note.node, { code: 'fence-title-syntax', severity: 'warning', channel: 'parse', message, range })
 }
 
-/** Adds the findings of `notes`, in document order, to `findings`. */
-export function addParseFindings(src: string, source: string, notes: readonly ParseNote[], findings: Findings): void {
+/** Adds the findings of `notes`, in document order, to `findings`. The source stands behind `linesAbove` lines of its file. */
+export function addParseFindings(src: string, source: string, notes: readonly ParseNote[], findings: Findings,
+  linesAbove: number): void {
   if (notes.length === 0) return
   // An unclosed fence has no byte range; most such documents need no offset table at all.
   const offsets = notes.some((note) => note.what !== UNCLOSED) ? new Uint32Array(source.length + 1) : null
@@ -269,7 +271,7 @@ export function addParseFindings(src: string, source: string, notes: readonly Pa
   // A block is noted once its children are built, so an inner block may come first.
   const ordered = [...notes].sort((a, b) => a.block.start - b.block.start)
   // Only leaf blocks ask for a line, and those never nest, so their ends are in order too.
-  const lines = new LineCounter(src)
+  const lines = new LineCounter(src, linesAbove)
   for (const note of ordered) {
     if (note.what === UNCLOSED) {
       const [code, message] = unclosedMessage(src, note, lines)

@@ -216,8 +216,22 @@ function parseLines(exp: Expansion, text: string, lines: FileLines, range: LineR
     (startOfFile.startsWith('---') || startOfFile.startsWith('{'))) leadingIncludedFrontmatter.add(first)
   // A slice from line 1 holds the U+FEFF too, and stands where the file starts.
   const from = range.from === 0 ? 0 : start
-  if (exp.positions && from > 0) movePositions(parsed.document.children, range.from, utf8Length(text.slice(0, from)))
-  return parsed
+  if (from === 0) return parsed
+  const bytes = utf8Length(text.slice(0, from))
+  if (exp.positions) movePositions(parsed.document.children, range.from, bytes)
+  return { ...parsed, facts: parsed.facts === null ? null : movedFindings(parsed.facts, range.from, bytes) }
+}
+
+/** C2-N-020: the ranges and the line numbers that the findings of a selection carry count in its file. */
+function movedFindings(facts: ParseFacts, lines: number, bytes: number): ParseFacts {
+  return { ...facts, addFindings: (findings) => {
+    const before = findings.entries.length
+    facts.addFindings(findings, lines)
+    for (const entry of findings.entries.slice(before)) {
+      if (entry.range === undefined) continue
+      entry.range = { startOffset: entry.range.startOffset + bytes, endOffset: entry.range.endOffset + bytes }
+    }
+  } }
 }
 
 /** C2-N-026, C2-N-034, C2-N-037: the lines a directive reads, all of them without a selection, or its failure. */

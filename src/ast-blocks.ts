@@ -639,8 +639,11 @@ export interface ParseFacts {
   resolvableLeaves: ReadonlySet<Node>
   /** C2-H-172: whether the inline content of the source holds a bidirectional control. */
   bidi: boolean
-  /** The findings of the parse channel that the tree builder noted, added to `findings` with their messages. */
-  addFindings: (findings: Findings) => void
+  /**
+   * The findings of the parse channel that the tree builder noted, added to `findings` with their messages. The source
+   * stands behind `linesAbove` lines of its file.
+   */
+  addFindings: (findings: Findings, linesAbove?: number) => void
   /** C2-B-085: the number of source lines of a footnote definition of the tree, or 0 for a node that is none. */
   footnoteLines: (node: Node) => number
   /** C2-H-062: the line of the own markup of a block that took attribute lines, behind them (C2-A-148). */
@@ -712,7 +715,7 @@ function buildDocument(ctx: TreeContext, root: BlockNode, source: string, source
     sourceNames: ctx.sourceNames,
     resolvableLeaves: ctx.resolvableLeaves,
     bidi: ctx.inline.bidi,
-    addFindings: (findings) => addParseFindings(src, source, ctx.notes, findings),
+    addFindings: (findings, linesAbove = 0) => addParseFindings(src, source, ctx.notes, findings, linesAbove),
     footnoteLines: (node) => {
       const block = ctx.footnoteBlocks.get(node)
       return block === undefined ? 0 : lineCount(src, block.start, block.end)
