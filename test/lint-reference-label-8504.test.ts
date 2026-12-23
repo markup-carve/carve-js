@@ -26,6 +26,9 @@ describe('comment-in-reference-label reads open notes and earlier lines', () => 
     ['^[note [^a %% b]![cat](a]b)', 10],
     // A second atom behind the first may run on to a later line too.
     ['^[note [^a %% b] {% text\n%} `foo ]\nbar`', 10],
+    // C2-I-043: an attribute block is read before an editorial comment. C2-I-078: `[@` starts no label.
+    ['^[note [^a %% b] *word*{#id title="]"}', 10],
+    ['^[note [^a %% b][@x](url "see ] here")', 10],
   ])('reports %j', (source, offset) => {
     expect(offsets(source)).toEqual([offset])
   })
@@ -50,6 +53,9 @@ describe('comment-in-reference-label reads open notes and earlier lines', () => 
     // C2-I-063: an editorial comment holds the opener in it. C2-I-050: an opener before a combining mark is text.
     '^[note [^a %% b] {# {%\n#} ] %}',
     '^[note [^a %% b] {%\u0301 ]\n%}',
+    // An escaped percent sign and an empty editorial comment open nothing.
+    '^[note [^a %% b] \\% ]\n%}',
+    '^[note [^a %% b] {##} ]\n#}',
   ])('does not report %j', (source) => {
     expect(offsets(source)).toEqual([])
   })

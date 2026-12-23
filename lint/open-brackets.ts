@@ -231,27 +231,29 @@ export class OpenBrackets {
       if (found.opened > 0) found.opened--
       else found.closed++
       this.at++
-    } else if (this.marks === ATOM_MARKS && this.atomAt(at)) {
-      return
     } else if (mark === '{') {
-      this.memo ??= emptyMemo()
-      this.at = Math.max(at + 1, readAttributeBlock(this.part.source, at, this.lineEndAt(at), this.memo, null))
+      this.brace(at)
+    } else if (mark === '`') {
+      this.atomValue = { at, closer: '`'.repeat(backtickRun(this.text, at)) }
     } else {
       this.at += 2
     }
   }
 
-  /** C2-I-025, C2-I-063: stops at the opener of a code span or of a braced or editorial comment at `at`. */
-  private atomAt(at: number): boolean {
-    if (this.text[at] === '`') {
-      this.atomValue = { at, closer: '`'.repeat(backtickRun(this.text, at)) }
-      return true
+  /** C2-I-043: an attribute block first; with atoms, then the opener of a braced or editorial comment (C2-I-025, C2-I-063). */
+  private brace(at: number): void {
+    this.memo ??= emptyMemo()
+    const block = readAttributeBlock(this.part.source, at, this.lineEndAt(at), this.memo, null)
+    if (block > at) {
+      this.at = block
+      return
     }
     const kind = this.text[at + 1]
-    // C2-I-050: the mark of a comment opener before a combining mark is text.
-    if ((kind !== '%' && kind !== '#') || isJoining(codePointAt(this.text, at + 2, this.text.length))) return false
-    this.atomValue = { at, closer: `${kind}}` }
-    return true
+    // C2-I-050: the mark of a comment opener before a combining mark is text. C2-I-063: `{##}` holds nothing, so it is text.
+    const opener = this.marks === ATOM_MARKS && (kind === '%' || kind === '#')
+      && !isJoining(codePointAt(this.text, at + 2, this.text.length)) && !(kind === '#' && this.text.startsWith('#}', at + 2))
+    if (opener) this.atomValue = { at, closer: `${kind}}` }
+    else this.at = at + 1
   }
 
   private lineEndAt(at: number): number {

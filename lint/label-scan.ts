@@ -203,22 +203,27 @@ class CaretReadings {
       known = new Map()
       this.behindAtoms.set(reading, known)
     }
-    const cached = known.get(at)
-    if (cached !== undefined) return cached
-    let found: Unmatched = { closed: 0, opened: 0 }
-    let from = at
-    let lineEnd = from
-    for (let next = from; next >= 0; from = next) {
+    // The chain of atom ends behind `at` up to one already counted; each end is counted once.
+    const chain: { at: number, line: Unmatched }[] = []
+    let behind: number | undefined
+    for (let from = at; behind === undefined;) {
+      behind = known.get(from)
+      if (behind !== undefined) break
       const feed = this.part.source.indexOf('\n', from)
-      lineEnd = feed < 0 ? this.part.source.length : feed
+      const lineEnd = feed < 0 ? this.part.source.length : feed
       // The letter keeps the text from starting a block.
       const line = new OpenBrackets(maskedText(`x${this.part.source.slice(from, lineEnd)}`), reading, { atoms: true })
       const read = readAtoms(line, (closer) => this.atomEnds.close(closer, lineEnd))
-      found = joined(found, read)
-      next = read.atomEnd
+      chain.push({ at: from, line: read })
+      if (read.atomEnd < 0) behind = this.closersFrom(lineEnd, reading, false)
+      else from = read.atomEnd
     }
-    const behind = found.closed + Math.max(0, this.closersFrom(lineEnd, reading, false) - found.opened)
-    known.set(at, behind)
+    for (let index = chain.length - 1; index >= 0; index--) {
+      const step = chain[index]
+      if (step === undefined) continue
+      behind = step.line.closed + Math.max(0, behind - step.line.opened)
+      known.set(step.at, behind)
+    }
     return behind
   }
 
@@ -348,7 +353,9 @@ function maskedText(text: string): BracketText {
   const ends = new Set(placed.map(({ end }) => end))
   // A link right behind a bare `]` may be a label in the content around the comment (C2-I-076), so its brackets are read.
   const nodes = placed.filter(({ node, start }) =>
-    !(node.type === 'link' && text[start - 1] === ']' && !escaped(text, start - 1) && !ends.has(start)))
+    !(node.type === 'link' && text[start - 1] === ']' && !escaped(text, start - 1) && !ends.has(start)
+      // C2-I-078: a label that starts with an at-sign or a caret is no reference label.
+      && text[start + 1] !== '@' && text[start + 1] !== '^'))
   masked = new BracketText(text, chars ?? NO_CHARS, 0, text.length, nodes)
   if (maskedTexts.size >= 256) maskedTexts.clear()
   maskedTexts.set(text, masked)
