@@ -366,7 +366,7 @@ export function escapeEarlyNoteCloser(c: Check, es: readonly Node[], i: number, 
 
 function caretPairBehind(c: Check, es: readonly Node[], at: number): boolean {
   const { caretPairs } = c.w
-  if (caretPairs === null) return es.slice(at + 1).some((node) => holdsCaretPair(null, node))
+  if (c.w.everyCaret) return es.slice(at + 1).some((node) => holdsCaretPair(null, node))
   let last = c.lastCaretPair.get(es)
   if (last === undefined) {
     last = es.length - 1

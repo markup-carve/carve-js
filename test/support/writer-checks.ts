@@ -454,12 +454,19 @@ function earlyNoteCloser(text: string, toBare: readonly number[], construct: Con
   const notes = [...source.held].filter(([key]) => key.startsWith('inline_footnote@'))
     .map(([key, end]): [number, number] => [Number(key.slice(key.lastIndexOf('@') + 1)), end])
   // A caret pair inside a note of the tree opens nothing there (C2-I-089).
-  const caretPair = [...source.held.keys()].some((key) => {
+  const caretPair = [...source.held].some(([key, end]) => {
     const at = Number(key.slice(key.lastIndexOf('@') + 1))
     return /^(?:link|span)@/.test(key) && at > start && source.bare.startsWith('[^', at) &&
-      !notes.some(([from, to]) => at > from && at < to)
+      !notes.some(([from, to]) => at > from && at < to) &&
+      formsBehindNote(text.slice(toBare.lastIndexOf(at), toBare.includes(end) ? toBare.indexOf(end) : undefined))
   })
   return caretPair ? toBare[construct.end - 1]! : -1
+}
+
+/** Whether the written link or span `pair` forms with its caret bare behind a pending `^[` (C2-I-089, carve#8535). */
+function formsBehindNote(pair: string): boolean {
+  const behind = parse(`^[${pair.replace(/^\[\\\^/, '[^')}`)
+  return childNodes(behind.children[0]!).some((node) => node.type === 'link' || node.type === 'span')
 }
 
 /** The bare offsets this read-back parse asks to escape, one per unexpected construct. */

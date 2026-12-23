@@ -6,6 +6,7 @@ import {
 } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
 import {
+  captionOf, isInlineParent,
   type AutolinkNode, childNodes, type CitationGroupNode, type CommentNode,
   type InlineExtensionNode,
   type InlineParent, isBreak,
@@ -24,6 +25,7 @@ import { containsCaretLabel, scanTextNoteClosers } from './write-check-openers.t
 import { escapeLeadingCaret, labelText, linkNode } from './write-inline-links.ts'
 import { braced, bracedPair, loseAtomAttributes, NO_HOSTS, paired } from './write-inline-pairing.ts'
 import { textNode } from './write-inline-text.ts'
+import { withoutLineEndCrs } from './write-line-end-cr.ts'
 import { lose, loseToFallback, trimEnd, type RepairWriter, type Writer } from './write-state.ts'
 
 
@@ -555,7 +557,7 @@ export function withSpelledEnd(nodes: readonly Node[], flags: number): readonly 
 }
 
 /** `node` with `children` in place of its own, or `node` itself where they are the same nodes. */
-export function withContent(node: Node, children: Node[]): Node {
+function withContent(node: Node, children: Node[]): Node {
   const own = childNodes(node)
   return children.length === own.length && children.every((child, at) => child === own[at]) ? node : { ...node, children } as Node
 }
@@ -571,7 +573,7 @@ function pushSpelledSpace(read: Node[]): void {
  * The inline `nodes` of a leaf as they read back where each no-break space at a line end is U+00A0 and a CR behind it is
  * gone. The end of the content of an inline node, which is not `leaf`, ends no line. Adds the nodes that changed to `lost`.
  */
-export function readLineEnds(nodes: readonly Node[], lost: Set<Node>, leaf = true): Node[] {
+function readLineEnds(nodes: readonly Node[], lost: Set<Node>, leaf = true): Node[] {
   const read: Node[] = []
   for (let at = 0; at < nodes.length; at++) {
     const node = nodes[at]
@@ -587,6 +589,24 @@ export function readLineEnds(nodes: readonly Node[], lost: Set<Node>, leaf = tru
     pushSpelledSpace(read)
   }
   return read
+}
+
+const TEXT_LEAVES: ReadonlySet<Node['type']> = new Set(['paragraph', 'heading', 'line', 'definition_term', 'snippet_definition'])
+
+/** C2-W-022: `node` with the lines of its text leaves as `readLineEnds` gives them. */
+function withReadEnds(node: Node, lost: Set<Node>): Node {
+  const children = childNodes(node)
+  const leaf = TEXT_LEAVES.has(node.type)
+  if (!leaf && isInlineParent(node)) return node
+  const read = withContent(node, leaf ? readLineEnds(children, lost) : children.map((child) => withReadEnds(child, lost)))
+  const caption = captionOf(node)
+  return caption === undefined ? read : { ...read, caption: withReadEnds(caption, lost) } as Node
+}
+
+/** The blocks of the written `group` as their line ends read back. Adds the nodes without a spelling there to `lost`. */
+export function withoutLineEnds(w: Pick<Writer, 'lines'>, group: readonly Node[], lost: Set<Node> = new Set()): readonly Node[] {
+  const spaced = w.lines.some((line) => line.endsWith(UNSPELLED_SPACE.value))
+  return withoutLineEndCrs(w, spaced ? group.map((node) => withReadEnds(node, lost)) : group)
 }
 
 /** The source of the content of a text leaf: no space or tab of text stands at its end (C2-W-022). */

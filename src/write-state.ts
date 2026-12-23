@@ -1,6 +1,7 @@
 // What one run of the writer holds (spec/0.2/writer.md): the lines written so far, the escapes
 // and spellings the reparse asked for (C2-W-089), the facts of the sidecar and the losses.
 import { pushAll } from './arrays.ts'
+import { CaretPairMemo } from './write-caret-memo.ts'
 import { LINE_COMMENT } from './write-tables.ts'
 import type { CodeBlockNode, DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, TextNode } from './ast.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
@@ -174,8 +175,10 @@ export interface RepairChoices {
   reportedStarEscapes: Map<TextNode, Set<number>>
   /** C2-W-125 case eight: the links whose caret stays bare behind the escaped closers of a text note. */
   caseEightLinks: Set<Node>
-  /** What `holdsCaretPair` found, by node; null where the test of a pending note lost a node, so every caret pair counts. */
-  caretPairs: Map<Node, boolean> | null
+  /** Which caret pairs a pending text note lets form. */
+  caretPairs: CaretPairMemo
+  /** Whether every caret pair counts for a pending note, as where the test of `caretPairs` lost a node. */
+  everyCaret: boolean
   /** C2-I-033: whether the bracket repairs skip a quoted attribute value, as only the second write of a group does. */
   attributeShields: boolean
   /** The same for the scan that finds the note a label may keep its caret bare in. */
@@ -331,7 +334,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     reportedBraceKinds: new Set(),
     reportedStarEscapes: new Map(),
     forms: new Map(), glued: new Set(),
-    bracedAnyway: new Set(), caseEightLinks: new Set(), caretPairs: new Map(),
+    bracedAnyway: new Set(), caseEightLinks: new Set(), caretPairs: new CaretPairMemo([], () => false), everyCaret: false,
     attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false,
     openColons: new Set(), starts: new Map(),
     attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),

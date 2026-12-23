@@ -9,6 +9,8 @@ export {
   repairGroup, restoreGroup, saveGroup, writeOrdinaryGroup, writeSimpleSpanForest
 } from './write-repair-group.ts'
 export { refuseRepair, resetLines } from './write-repair-state.ts'
+import { CaretPairMemo } from './write-caret-memo.ts'
+import { usesHardBreakOpener } from './write-blocks.ts'
 import { pushAll } from './arrays.ts'
 import {
   BLANK_IN_CONTAINERS, BRACKET_OPEN, ESCAPED_LABEL, LITERAL_LABEL_DASH, NEXT_LINE_CONTROL, QUOTE_CHAIN,
@@ -455,6 +457,7 @@ export function prepareDocumentWriter(w: Writer, document: DocumentNode, layout:
   w.linkKeys = linkKeys ??
     new Set(document.children.filter((node) => node.type === 'link_reference_definition').map((node) => node.key))
   w.lineFeedValues = holdsLineFeedValue(document)
+  w.caretPairs = new CaretPairMemo(document.children, (node) => usesHardBreakOpener(w, node))
   if (layout !== undefined && w.facts !== null) {
     readLayout(w, w.facts, document, layout.nodes)
     w.sourceTableRows = new SourceTableRows(layout.nodes)
