@@ -185,22 +185,28 @@ function isOutside(scan: CommentScan, context: LintContext, start: number, lineS
 /** The marker before the text that starts at `text`. */
 function markerBefore(source: string, text: number): Marker {
   const line = source.lastIndexOf('\n', text - 1) + 1
-  const before = source.slice(line, text)
+  // A `>` in the key of a footnote is no quote mark.
+  const before = source.slice(line, text).replace(/\[[^\]]*\]:/g, (key) => 'x'.repeat(key.length))
   let end = before.length
   while (end > 0 && ' \t'.includes(before.charAt(end - 1))) end--
   while (end > 0 && '=#^:'.includes(before.charAt(end - 1))) end--
-  const quotes = before.split('>').length - 1
-  return { quotes, column: columnOf(source, line + end, quotes) }
+  return { quotes: before.split('>').length - 1, column: columnBehind(source, line, before.slice(0, end)) }
+}
+
+/** The column behind the start `before` of a line, counted from the content of its last quote mark. */
+function columnBehind(source: string, line: number, before: string): number {
+  const quote = before.lastIndexOf('>')
+  const origin = quote < 0 ? 0 : columnOf(source, line + quote + 1, 0) + 1
+  return columnOf(source, line + before.length, 0) - origin
 }
 
 /** C2-B-234: whether the comment of a comment-only line would, as text, end the block of the marker. */
 function endsBlock(source: string, marker: Marker, lineStart: number): boolean {
-  const comment = source.indexOf('%%', lineStart)
-  const before = source.slice(lineStart, comment)
+  const before = source.slice(lineStart, source.indexOf('%%', lineStart))
   const quotes = before.split('>').length - 1
   // A `>` more than the open quotes have is text.
   if (/[^ \t>]/.test(before) || quotes > marker.quotes) return false
-  return quotes < marker.quotes || columnOf(source, comment, quotes) <= marker.column
+  return quotes < marker.quotes || columnBehind(source, lineStart, before) <= marker.column
 }
 
 /** The lines of the current content, which holds the line `line`. */

@@ -64,6 +64,9 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     ['   {#id}\n== [x][k\n %% b]', [19]],
     [' \t== [x][k\n     %% b]', [16]],
     ['## [x][k\n  %% b]', [11]],
+    ['- > == [x][k\n  >  %% b]', [18]],
+    ['- > == [x][k\n  > %% b]', []],
+    ['[^a>b]: == [x][k\n         %% b]', [26]],
   ])('%j', (source, expected) => {
     expect(offsets(source)).toEqual(expected)
   })
