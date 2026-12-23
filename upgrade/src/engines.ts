@@ -2,6 +2,7 @@
 // (`build/engine-0.1/`); the 0.2 engine is `src/`. Nothing here is imported by either.
 import { carveToHtml, LIB_VERSION, parse } from '../../build/engine-0.1/index.js'
 import { forEachSlot, type Node } from '../../src/ast.ts'
+import { unitBytes } from '../../src/positions.ts'
 import { parse as parse02, render } from '../../src/index.ts'
 
 export interface Pos {
@@ -171,22 +172,24 @@ export function literalRanges02(src: string): [number, number][] {
   const out: [number, number][] = []
   const stack: Node[] = [parse02(src, { positions: true })]
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
-    if (node.pos !== undefined && LITERAL_02.has(node.type)) out.push([node.pos.startOffset, node.pos.endOffset])
-    else forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
+    if (node.pos !== undefined && LITERAL_02.has(node.type)) {
+      // The range of a code block runs on through its caption, which is prose.
+      const caption = node.type === 'code_block' ? node.caption : undefined
+      out.push([node.pos.startOffset, caption?.pos?.startOffset ?? node.pos.endOffset])
+    }
+    forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
   }
   const units = byteTable(src)
   return out.map(([start, end]) => [units[start] ?? src.length, units[end] ?? src.length])
 }
 
 /** The UTF-16 offset of every UTF-8 offset of `src` at which a character starts, one entry past the end. */
-function byteTable(src: string): Uint32Array {
-  const table = new Uint32Array(Buffer.byteLength(src) + 1)
+function byteTable(src: string): number[] {
+  const table: number[] = []
   let byte = 0
-  let unit = 0
-  for (const char of src) {
+  for (let unit = 0; unit < src.length; unit++) {
     table[byte] = unit
-    byte += Buffer.byteLength(char)
-    unit += char.length
+    byte += unitBytes(src, unit)
   }
   table[byte] = src.length
   return table

@@ -79,7 +79,17 @@ export class AltImages {
 
   startRead(): void {
     if (this.kept.length > 0) this.kept = []
+  }
+
+  dropText(): void {
     if (this.text.size > 0) this.text = new OffsetSpans()
+  }
+
+  /** Keeps as text the images of `keepsText` that the last pass formed again. */
+  keepFormedText(): void {
+    const text = new OffsetSpans()
+    for (const { start, end } of this.formed) if (this.text.has(start)) text.add(start, end)
+    this.text = text
   }
 
   /**

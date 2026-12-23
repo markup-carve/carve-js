@@ -7,6 +7,8 @@ describe('percent signs behind an unclosed note in the alt text of an image', ()
   it.each([
     ['^[![[^] %% ](u)', '<p>^[<img src="u" alt="[^] %% "></p>'],
     ['^[[![[^](u) %% hidden ](u)', '<p>^[[<img src="u" alt="[^"></p>'],
+    ['^[![[^] %% ](u)\n^[[![[^](u) %% hidden ](u)',
+      '<p>^[<img src="u" alt="[^] %% ">\n^[[<img src="u" alt="[^"></p>'],
     ['^[![[^] %% ]', '<p>^[![[^]</p>'],
   ])('renders %j', (source, html) => {
     expect(render(source)).toBe(html)

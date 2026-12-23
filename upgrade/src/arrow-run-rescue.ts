@@ -5,6 +5,8 @@ import { html01, html02, literalRanges02 } from './engines.ts'
 import { recordOf, type ReportRecord } from './report.ts'
 
 const RUN = /[<>!=-]+/gu
+const FENCE = /^ {0,3}(`{3,}|~{3,})/u
+const CODE_SPAN = /(`+)(?:[^`]|(?!\1)`+)*?\1(?!`)/gu
 const ENTITIES: Record<string, string> = { '&lt;': '<', '&gt;': '>', '&amp;': '&', '&quot;': '"', '&#39;': "'" }
 
 interface Run {
@@ -60,16 +62,48 @@ function* spellings(text: string): Generator<string> {
   if (ascii.length > 1) yield text.replace(/[<>!=-]/gu, '\\$&')
 }
 
-/** Runs that hold an angle bracket or `!` and a hyphen or equals sign, outside literal text and escapes. */
+/** Offsets inside fenced code or a code span, where a run is not prose. A code span may cross lines, not blank ones. */
+function codeRanges(source: string): [number, number][] {
+  const ranges: [number, number][] = []
+  let fence: string | null = null
+  let offset = 0
+  let chunk = -1
+  const spans = (end: number): void => {
+    if (chunk < 0) return
+    for (const span of source.slice(chunk, end).matchAll(CODE_SPAN)) ranges.push([chunk + span.index, chunk + span.index + span[0].length])
+    chunk = -1
+  }
+  for (const line of source.split('\n')) {
+    const opener = FENCE.exec(line)?.[1]
+    if (fence !== null) {
+      ranges.push([offset, offset + line.length])
+      if (opener !== undefined && opener[0] === fence[0] && opener.length >= fence.length) fence = null
+    } else if (opener !== undefined) {
+      spans(offset)
+      fence = opener
+      ranges.push([offset, offset + line.length])
+    } else if (line.trim() === '') {
+      spans(offset)
+    } else if (chunk < 0) {
+      chunk = offset
+    }
+    offset += line.length + 1
+  }
+  spans(source.length)
+  return ranges
+}
+
+/** Runs that hold an angle bracket or `!` and a hyphen or equals sign, outside code and escapes. */
 function candidateRuns(source: string): Run[] {
-  const literal = literalRanges02(source)
+  // The parse adds what no line shows, such as a fence behind a footnote marker.
+  const code = [...codeRanges(source), ...literalRanges02(source)]
   const runs: Run[] = []
   for (const match of source.matchAll(RUN)) {
     const start = match.index
     const end = start + match[0].length
     if (!/[<>!]/u.test(match[0]) || !/[=-]/u.test(match[0])) continue
     if (start > 0 && source[start - 1] === '\\') continue
-    if (literal.some(([from, to]) => start < to && end > from)) continue
+    if (code.some(([from, to]) => start < to && end > from)) continue
     runs.push({ start, end, text: match[0] })
   }
   return runs

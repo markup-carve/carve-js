@@ -224,8 +224,17 @@ function commentTextEnd({ text, end }: InlineState, at: number): number {
 
 /** Reads the content for the images the state holds. */
 function readContent(state: InlineState): void {
+  const { images } = state
+  images.dropText()
   settleNotes(state, true)
-  if (state.images.keptOutside()) settleNotes(state, false)
+  if (images.keptOutside()) {
+    images.keepFormedText()
+    settleNotes(state, false)
+  }
+  if (images.keptOutside()) {
+    images.dropText()
+    settleNotes(state, false)
+  }
 }
 
 /**
