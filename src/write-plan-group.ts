@@ -284,7 +284,7 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
     settleGroup(w, document.children.slice(from, end), first, mark, references.length > 0, end)
   }
   dropKindRescue(w)
-  loseLineEndCrs(w, document.children.slice(from, end))
+  loseLineEndCrs(w, document.children.slice(from, end), mark.entries)
   if (w.losses.entries.length > mark.entries) {
     finishSettledLint(w, document.children.slice(from, end), first && !w.blankFirst, end, mark)
   }

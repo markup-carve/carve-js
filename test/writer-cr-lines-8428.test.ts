@@ -34,6 +34,13 @@ const CASES: [string, string, string[]][] = [
   ['> \r\r\n> *a*\n> \\---->', '> \r\n> *a*\n> \\---->\n', [QUOTED]],
   ['\r\r\n\r\r\n{.a}\n^ a\r', '\r\n\r\n\\{.a}\n\\^ a\r\n', [FIRST, THIRD, 'field-unspellable /children/0/children/6/value']],
   ['- \r\r\n- z\r', '- \r\n- z\r\n', [MARKER, ITEM]],
+  ['\r\r\n\\---->\n*x\r\r\ny*', '\r\n\\---->\n*x\r\ny*\n', [FIRST, 'field-unspellable /children/0/children/5/children/0/value']],
+  ['\r\r\n\\---->\n*x*\r\r\nx', '\r\n\\---->\n*x*\r\nx\n', [FIRST, 'field-unspellable /children/0/children/6/value']],
+  ['\r\r\n\\---->\n*x*\r\r\n\r\r\nx', '\r\n\\---->\n*x*\r\n\r\nx\n', [FIRST, 'field-unspellable /children/0/children/6/value', 'field-unspellable /children/0/children/8/value']],
+  ['\r\r\n\\---->\n*x %% c\r\r\ny*', '\r\n\\---->\n*x %% c\r\ny*\n', [FIRST, 'field-unspellable /children/0/children/5/children/1/value']],
+  ['\r\r\n\\---->\n:foo[x\r\r\ny]', '\r\n\\---->\n:foo[x\r\ny]\n', [FIRST, 'field-unspellable /children/0/children/5/children/0/value']],
+  ['a\n{*\r\r\ny*}', 'a\n{*\r\ny*}\n', ['field-unspellable /children/0/children/2/children/0/value']],
+  ['*x\r\r\n\r\r\ny*', '*x\r\n\r\ny*\n', ['structure-unspellable ']],
 ]
 
 describe('a line that holds one CR', () => {
