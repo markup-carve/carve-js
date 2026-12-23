@@ -72,9 +72,9 @@ function keptFacts(facts: ParseFacts, kept: ReadonlySet<Node>, includes: readonl
   return {
     ...facts,
     includes,
-    addFindings: (findings) => {
+    addFindings: (findings, linesAbove) => {
       const all: Findings = { entries: [], nodes: [] }
-      facts.addFindings(all)
+      facts.addFindings(all, linesAbove)
       all.entries.forEach((entry, at) => {
         const node = all.nodes[at] ?? null
         if (node !== null && kept.has(node)) addFinding(findings, node, entry)

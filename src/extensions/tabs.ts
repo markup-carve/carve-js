@@ -2,7 +2,7 @@ import { groupId } from './group-id.ts'
 import { type Block, type BlockExtensionNode, type DivNode, type InlineExtensionNode, type Node } from '../ast.ts'
 import { element, type OutputAttribute, type OutputNode, text } from './output.ts'
 import { plainText } from '../ast-text.ts'
-import { claimedSourceName, divSource, remainingAttrs } from './claims.ts'
+import { claimedSourceName, divSource, noteClaimed, remainingAttrs } from './claims.ts'
 import { type ExtensionClaim, type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
 import { append } from '../append.ts'
 import { CarveOptionError } from '../options.ts'
@@ -21,6 +21,7 @@ function tabNode(node: DivNode): BlockExtensionNode {
   const attrs = node.attrs === undefined ? undefined : remainingAttrs(node.attrs)
   if (attrs !== undefined) result.attrs = attrs
   if (node.lang !== undefined) result.lang = node.lang
+  noteClaimed(node, result)
   return result
 }
 

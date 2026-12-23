@@ -25,7 +25,7 @@ import {
   lineCommentText
 } from './write-inline.ts'
 import { backslash } from './write-inline-text.ts'
-import { emit, lose, type RepairWriter, type Writer } from './write-state.ts'
+import { columns, emit, lose, type RepairWriter, type Writer } from './write-state.ts'
 
 type FenceFacts = Pick<Writer, 'facts'>
 type ColonRuns = FenceFacts & Pick<Writer, 'colonRuns' | 'directSpelling'>
@@ -141,19 +141,6 @@ export function fenceInfo(w: RepairWriter, node: CodeBlockNode | RawBlockNode): 
 /** How far the lead of the current line reaches past `prefix`: a task box, a label or attributes on a marker line. */
 export function leadIndent(w: Pick<Writer, 'lead' | 'leadSkip'>, prefix: string): number {
   return w.lead === null ? 0 : Math.max(0, columns(w.lead) - w.leadSkip - prefix.length)
-}
-
-/** C2-B-003: columns count code points, so a surrogate pair in a footnote key is one column. */
-export function columns(text: string): number {
-  let count = text.length
-  for (let at = 1; at < text.length; at++) {
-    const code = text.charCodeAt(at)
-    if (code >= 0xdc00 && code <= 0xdfff) {
-      const high = text.charCodeAt(at - 1)
-      if (high >= 0xd800 && high <= 0xdbff) count--
-    }
-  }
-  return count
 }
 
 /**

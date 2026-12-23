@@ -170,7 +170,9 @@ function lineBlockNode(ctx: TreeContext, node: BlockNode): LineBlockNode {
   const spans = node.spans!
   const lines: (LineNode | CommentNode)[] = []
   const lazyComments = node.lazyComments ?? []
+  const plusEnds = node.plusEnds ?? []
   let lazyAt = 0
+  let plusAt = 0
   // C2-B-123: a comment block ends no stanza, so a lazy comment below one goes to the line above it.
   let lastLine: LineNode | undefined
   for (let at = 0; at < spans.length; at += 2) {
@@ -180,7 +182,8 @@ function lineBlockNode(ctx: TreeContext, node: BlockNode): LineBlockNode {
       lazyLineComment(ctx, lastLine, spans[at]!, spans[at + 1]!)
       continue
     }
-    const comment = lineBlockComment(ctx, spans, at)
+    while (plusEnds[plusAt]! <= at) plusAt++
+    const comment = lineBlockComment(ctx, spans, at, plusEnds[plusAt])
     if (comment !== null) {
       lines.push(comment[0])
       at = comment[1]
@@ -636,8 +639,11 @@ export interface ParseFacts {
   resolvableLeaves: ReadonlySet<Node>
   /** C2-H-172: whether the inline content of the source holds a bidirectional control. */
   bidi: boolean
-  /** The findings of the parse channel that the tree builder noted, added to `findings` with their messages. */
-  addFindings: (findings: Findings) => void
+  /**
+   * The findings of the parse channel that the tree builder noted, added to `findings` with their messages. The source
+   * stands behind `linesAbove` lines of its file.
+   */
+  addFindings: (findings: Findings, linesAbove?: number) => void
   /** C2-B-085: the number of source lines of a footnote definition of the tree, or 0 for a node that is none. */
   footnoteLines: (node: Node) => number
   /** C2-H-062: the line of the own markup of a block that took attribute lines, behind them (C2-A-148). */
@@ -709,7 +715,7 @@ function buildDocument(ctx: TreeContext, root: BlockNode, source: string, source
     sourceNames: ctx.sourceNames,
     resolvableLeaves: ctx.resolvableLeaves,
     bidi: ctx.inline.bidi,
-    addFindings: (findings) => addParseFindings(src, source, ctx.notes, findings),
+    addFindings: (findings, linesAbove = 0) => addParseFindings(src, source, ctx.notes, findings, linesAbove),
     footnoteLines: (node) => {
       const block = ctx.footnoteBlocks.get(node)
       return block === undefined ? 0 : lineCount(src, block.start, block.end)

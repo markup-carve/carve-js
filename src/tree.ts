@@ -1,7 +1,7 @@
 import { type Attributes, readAttributeLines } from './ast-attributes.ts'
 import { ENTER, EventCursor, SPAN } from './events.ts'
 import {
-  ATTRIBUTES, CELL, COMMENT, FLAG_ATTRIBUTES, FLAG_CONTINUATION, FLAG_SPAN_LEFT, FLAG_SPAN_UP,
+  ATTRIBUTES, CELL, COMMENT, COMMENT_BLOCK, FLAG_ATTRIBUTES, FLAG_CONTINUATION, FLAG_SPAN_LEFT, FLAG_SPAN_UP,
   isLeaf, PARAGRAPH, ROW,
   TABLE,
 } from './kinds.ts'
@@ -31,8 +31,17 @@ export interface BlockNode {
   attributes: number[] | null
   /** C2-B-024: the indexes in `spans` of the lazy comment-only lines of a line block. */
   lazyComments?: number[]
+  /** C2-B-256: the indexes in `spans` where a plus ended the comment block open in the body of a line block. */
+  plusEnds?: number[]
   /** C2-L-020: for a cell over several columns, the covered column of each pair in `spans`, its own being 0. */
   spanColumns?: number[]
+}
+
+/** Notes what a span of `kind` marks in the line block `node`. Returns whether it only marks the place and is no line. */
+function isMark(node: BlockNode, kind: number): boolean {
+  if (kind === COMMENT_BLOCK) (node.plusEnds ??= []).push(node.spans!.length)
+  else if (kind === COMMENT) (node.lazyComments ??= []).push(node.spans!.length)
+  return kind === COMMENT_BLOCK
 }
 
 /** Builds the block tree from the first `length` ints of an event array. */
@@ -43,8 +52,7 @@ export function buildTree(events: Int32Array, length: number, src = '', compact 
   for (const event = new EventCursor(events, length); event.more(); event.next()) {
     const type = event.type()
     if (type === SPAN) {
-      if (event.kind() === COMMENT) (top!.lazyComments ??= []).push(top!.spans!.length)
-      appendSpan(top!, event.start(), event.end(), compact)
+      if (!isMark(top!, event.kind())) appendSpan(top!, event.start(), event.end(), compact)
     } else if (type === ENTER) {
       const node = enterNode(event.kind(), event.flags(), event.start(), event.aux(), top, compact)
       if (top === null) root = node

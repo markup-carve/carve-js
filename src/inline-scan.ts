@@ -222,24 +222,46 @@ function commentTextEnd({ text, end }: InlineState, at: number): number {
   return end
 }
 
+/** Reads the content for the images the state holds. */
+function readContent(state: InlineState): void {
+  const { images } = state
+  images.dropText()
+  settleNotes(state, true)
+  if (images.keptOutside()) {
+    images.keepFormedText()
+    settleNotes(state, false)
+  }
+  if (images.keptOutside()) {
+    images.dropText()
+    settleNotes(state, false)
+  }
+}
+
 /**
- * Reads the content for the images the state holds and settles the notes from the start (C2-I-089): inside a note that
+ * Settles the notes from the start (C2-I-089): inside a note that
  * closes, a caret pair opens nothing. The notes that close with every caret pair read are taken first; a pass that reads
  * them as text may leave one unclosed, which is text from then on. Past the exact reads the images narrow in the same
- * passes; a pass whose images narrowed reads differently, so a swallowed note waits for a pass that opens it.
+ * passes; a pass whose images narrowed reads differently, so a swallowed note waits for a pass that opens it. With
+ * `keepText`, the notes settle again where the first pass read alt text as a comment.
  */
-function readContent(state: InlineState): void {
-  state.closedNotes = null
-  state.textNotes = null
-  state.caretInNote = false
+function settleNotes(state: InlineState, keepText: boolean): void {
   state.images.startRead()
-  scanPass(state)
+  readFirstPass(state)
   for (let pass = 0; pass < MAX_NOTE_PASSES; pass++) {
     const images = state.images.exhausted && state.images.narrow()
     const notes = state.caretInNote && narrowsNotes(state, state.passNotes, !images)
     if (!notes && !images) return
     scanPass(state)
+    if (keepText && pass === 0 && state.images.keepsText()) readFirstPass(state)
   }
+}
+
+/** The pass that opens every caret pair, with no note settled. */
+function readFirstPass(state: InlineState): void {
+  state.closedNotes = null
+  state.textNotes = null
+  state.caretInNote = false
+  scanPass(state)
 }
 
 /** Reads the atoms and the brackets of a content and leaves them as tokens in the state; `scanInline` takes the rest. */

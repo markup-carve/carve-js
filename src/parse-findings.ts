@@ -55,8 +55,9 @@ class LineCounter {
   private line = 1
   private feed: number
 
-  constructor(src: string) {
+  constructor(src: string, linesAbove: number) {
     this.src = src
+    this.line += linesAbove
     this.feed = src.indexOf('\n')
   }
 
@@ -84,21 +85,18 @@ function containerMessage(width: number, word: string | null): string {
   return `This ${width}-colon ${word} has no closer; it runs to the end of its container. ${close}`
 }
 
-/** The line a body ends on. The position of an included node counts in its own file, also below a selection of lines. */
-function endLineOf(note: ParseNote, lines: LineCounter): number {
-  return note.node.pos?.endLine ?? lines.lineOf(note.block.end)
-}
-
 function fenceEnding(src: string, note: ParseNote, lines: LineCounter): string {
   if (onlySpaces(src, note.block.end, src.length)) return 'it runs to the end of the document'
-  return `it ends at the end of its container on line ${endLineOf(note, lines)}`
+  return `it ends at the end of its container on line ${lines.lineOf(note.block.end)}`
 }
 
 function unclosedMessage(src: string, note: ParseNote, lines: LineCounter): [DiagnosticCode, string] {
   const block = note.block
   const run = openerRun(src, block)
-  // C2-B-256: the plus stands on the line below the body.
-  const plusEnding = (block.exitFlags & FLAG_PLUS_ENDED) === 0 ? '' : `a continuation marker on line ${endLineOf(note, lines) + 1} ends it`
+  // C2-B-256: the plus stands on the line below the body. Only a leaf asks for a line, so the offsets stay in source order.
+  const leaf = block.kind === CODE || block.kind === COMMENT_BLOCK
+  const plusEnding = !leaf || (block.exitFlags & FLAG_PLUS_ENDED) === 0 ? ''
+    : `a continuation marker on line ${lines.lineOf(block.end) + 1} ends it`
   if (block.kind === CODE) {
     const message = `The ${run} fence opened here has no closing fence; ${plusEnding || fenceEnding(src, note, lines)}. `
     return ['unclosed-code-fence', `${message}Add a closing ${run} where the code should stop.`]
@@ -260,8 +258,9 @@ function addTitleFinding(src: string, note: ParseNote, offsets: Uint32Array, fin
   addFinding(findings, note.node, { code: 'fence-title-syntax', severity: 'warning', channel: 'parse', message, range })
 }
 
-/** Adds the findings of `notes`, in document order, to `findings`. */
-export function addParseFindings(src: string, source: string, notes: readonly ParseNote[], findings: Findings): void {
+/** Adds the findings of `notes`, in document order, to `findings`. The source stands behind `linesAbove` lines of its file. */
+export function addParseFindings(src: string, source: string, notes: readonly ParseNote[], findings: Findings,
+  linesAbove: number): void {
   if (notes.length === 0) return
   // An unclosed fence has no byte range; most such documents need no offset table at all.
   const offsets = notes.some((note) => note.what !== UNCLOSED) ? new Uint32Array(source.length + 1) : null
@@ -269,7 +268,7 @@ export function addParseFindings(src: string, source: string, notes: readonly Pa
   // A block is noted once its children are built, so an inner block may come first.
   const ordered = [...notes].sort((a, b) => a.block.start - b.block.start)
   // Only leaf blocks ask for a line, and those never nest, so their ends are in order too.
-  const lines = new LineCounter(src)
+  const lines = new LineCounter(src, linesAbove)
   for (const note of ordered) {
     if (note.what === UNCLOSED) {
       const [code, message] = unclosedMessage(src, note, lines)

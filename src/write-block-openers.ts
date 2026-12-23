@@ -7,7 +7,7 @@ import {
 } from './ast.ts'
 import { unitBytes } from './positions.ts'
 import { AT_PAIRED_END, withSpelledEnd, writeInline, writeInlines } from './write-inline.ts'
-import { PLACE_COLUMNS } from './write-state.ts'
+import { columnOffset, PLACE_COLUMNS } from './write-state.ts'
 import { isAsciiAlphanumeric } from './unicode.ts'
 import type { Check } from './write-check-state.ts'
 import { escapeAt } from './write-compare-values.ts'
@@ -365,11 +365,12 @@ function escapeOpenerLines(c: Check, e: ParagraphNode, place: number, starts: St
     if (node?.type !== 'text') return
     const written = c.w.lines[line] ?? ''
     // The text stands behind the prefix of its line, which can hold the same characters, as the markers of `- - -`.
-    const from = written.indexOf(node.value, line === firstLine ? place % PLACE_COLUMNS : 0)
+    const from = written.indexOf(node.value, line === firstLine ? columnOffset(written, place % PLACE_COLUMNS) : 0)
     const start = from >= 0 ? from : written.indexOf(node.value)
     if (start < 0) return
     for (const column of columns.get(line) ?? []) {
-      const at = column - start < 0 ? -1 : nestedOpener(node.value, column - start)
+      const offset = columnOffset(written, column) - start
+      const at = offset < 0 ? -1 : nestedOpener(node.value, offset)
       if (at >= 0 && at < node.value.length && escapeAt(c, node, at)) {
         const known = c.ownEscapes.get(node) ?? new Set<number>()
         known.add(at)
@@ -406,7 +407,8 @@ function opensOn(c: Check, starts: Starts, line: number, first: number): boolean
   // Every later colon fence takes its escape in this round, so a line below the first div is a line of that div.
   const belowDiv = starts.firstDiv > first && line > starts.firstDiv
   if (start.container <= first && !belowDiv) return false
-  return c.w.lines[line]?.[start.column] !== BRACKET_OPEN
+  const written = c.w.lines[line] ?? ''
+  return written[columnOffset(written, start.column)] !== BRACKET_OPEN
 }
 
 /**

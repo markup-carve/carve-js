@@ -162,7 +162,11 @@ export function authoredIds(document: DocumentNode): Render['usedIds'] {
 }
 
 /** The state of a render that a failed renderer call puts back (C2-X-050). */
+/** The documents whose render wrote raw HTML, which a diff keeps even where it is blank. */
+export const RAW_WRITTEN = new WeakSet<DocumentNode>()
+
 interface RenderCheckpoint {
+  raw: boolean
   groups: Render['groupIds']
   out: string
   count: number
@@ -186,7 +190,8 @@ interface RenderCheckpoint {
 }
 
 function checkpoint(r: Render): RenderCheckpoint {
-  return { out: r.out, count: r.count, bidi: r.bidi, extensionIds: r.extensionIds, derived: { ...r.derived },
+  return { raw: RAW_WRITTEN.has(r.document),
+    out: r.out, count: r.count, bidi: r.bidi, extensionIds: r.extensionIds, derived: { ...r.derived },
     groups: r.groupIds,
     noteRefs: r.noteRefs.position,
     bodyIds: r.directiveBody?.ids.length ?? 0, bodyOutcomes: r.directiveBody?.outcomes.length ?? 0,
@@ -197,6 +202,7 @@ function checkpoint(r: Render): RenderCheckpoint {
 }
 
 function restore(r: Render, before: RenderCheckpoint): void {
+  if (!before.raw) RAW_WRITTEN.delete(r.document)
   r.out = before.out
   r.count = before.count
   r.bidi = before.bidi

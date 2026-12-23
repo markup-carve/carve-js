@@ -4,7 +4,7 @@ import { ANGLE_CLOSE, ANGLE_OPEN, CLOSE_BRACE, ESCAPE_MARK, IMAGE_PREFIX, MARK, 
 import { forEachSlot, INLINE_PARENTS, titleOf, type Inline, type InlineExtensionNode, type Node,
   type ParagraphNode, type TextNode } from './ast.ts'
 import type { Writer } from './write-state.ts'
-import { pushReversed } from './arrays.ts'
+import { firstAtOrAbove, pushReversed } from './arrays.ts'
 import { quoted } from './write-attributes.ts'
 import { isEdgeSpaceAt, nextPair, pairEnd } from './pair-marks.ts'
 import { doubles } from './write-inline-text.ts'
@@ -199,18 +199,6 @@ function askAt(run: Run, at: number, found: Asked): void {
   const part = firstAtOrAbove(run.starts, plain + 1) - 1
   const node = run.parts[part]
   if (node !== null && node !== undefined) ask(found, node, plain - run.starts[part]!)
-}
-
-/** The index of the first entry of the ascending list `list` that is not below `value`. */
-function firstAtOrAbove(list: readonly number[], value: number): number {
-  let low = 0
-  let high = list.length
-  while (low < high) {
-    const middle = (low + high) >>> 1
-    if (list[middle]! < value) low = middle + 1
-    else high = middle
-  }
-  return low
 }
 
 function ask(found: Asked, node: TextNode, at: number): void {

@@ -1,6 +1,6 @@
 // Column-0 plus attachment (C2-B-240 to C2-B-253): a plus form reads as its plus-free form D'. The block pass reads
 // each line of an attachment region behind the host prefix of C2-B-251 without building that line.
-import { CR, GREATER, PAREN_CLOSE, PLUS, STAR } from './chars.ts'
+import { CR, GREATER, PAREN_CLOSE, PERCENT, PLUS, STAR } from './chars.ts'
 import {
   BULLET_LIST, CODE, COMMENT_BLOCK, DESCRIPTION_LIST, DIV, FLAG_ALPHA, FLAG_PAREN, FLAG_ROMAN, FLAG_STAR, FLAG_UPPER, isIndentContainer,
   isLabel, isList, isOpaqueLeaf, isTextLeaf, ITEM, LINE_BLOCK, ORDERED_LIST, PARAGRAPH, QUOTE, TABLE,
@@ -215,21 +215,25 @@ export function attachesBelow(state: BlockState, lineStart: number, end: number)
   }
   plus.host = host
   plus.opened = false
-  const closer = endsBody(state) ? String.fromCharCode(state.leaf.fenceChar).repeat(state.leaf.fenceLength) : ''
-  plus.records.push({ marker: false, plus: lineStart, regionEnd: -1, reason: -1, prefix: notePrefix(state, host), closer })
+  plus.records.push({ marker: false, plus: lineStart, regionEnd: -1, reason: -1, prefix: notePrefix(state, host),
+    closer: endedBodyCloser(state) })
   return true
 }
 
 /**
- * C2-B-256: a plus ends the open code fence or comment block that opened left of its item's content column. Read on, each
- * line of the body would hold prefix spaces that no source byte holds.
+ * C2-B-256: a plus ends the open code fence or comment block that opened left of its item's content column, also a
+ * comment block in a line block (C2-B-123). Read on, each line of the body would hold prefix spaces that no source byte
+ * holds. Returns the closer of the body the plus ends, or an empty text.
  */
-export function endsBody(state: BlockState): boolean {
-  const { kind, fenceColumn } = state.leaf
-  if (kind !== CODE && kind !== COMMENT_BLOCK) return false
+export function endedBodyCloser(state: BlockState): string {
+  const { kind, fenceColumn, fenceChar, fenceLength, commentRun, commentColumn } = state.leaf
+  const inLineBlock = kind === LINE_BLOCK && commentRun > 0
+  if (!inLineBlock && kind !== CODE && kind !== COMMENT_BLOCK) return ''
   const containers = state.containers
   const host = containers.depth - 1
-  return containers.kind[host] === ITEM && fenceColumn < (containers.content[host] ?? 0)
+  const column = inLineBlock ? commentColumn : fenceColumn
+  if (containers.kind[host] !== ITEM || column >= (containers.content[host] ?? 0)) return ''
+  return String.fromCharCode(inLineBlock ? PERCENT : fenceChar).repeat(inLineBlock ? commentRun : fenceLength)
 }
 
 /** C2-W-163: a nested container can prevent attachment while the plus still stands in an item or quote. */

@@ -4,6 +4,7 @@ import { pushAll } from './arrays.ts'
 import { LINE_COMMENT } from './write-tables.ts'
 import type { CodeBlockNode, DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, TextNode } from './ast.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
+import { isSecondHalf } from './positions.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import type { ClaimSpeller } from './extensions/claims.ts'
 import type { OpenerRuns } from './write-block-departure.ts'
@@ -382,15 +383,34 @@ function trimmedLength(line: string): number {
   return end
 }
 
+/** C2-B-003: columns count code points, so a surrogate pair in a footnote key is one column. */
+export function columns(text: string): number {
+  let count = text.length
+  for (let at = 1; at < text.length; at++) {
+    const code = text.charCodeAt(at)
+    if (code >= 0xdc00 && code <= 0xdfff) {
+      const high = text.charCodeAt(at - 1)
+      if (high >= 0xd800 && high <= 0xdbff) count--
+    }
+  }
+  return count
+}
+
 /** The columns a line can have in a place of `Writer.starts`. */
 export const PLACE_COLUMNS = 8192
 
 /** Notes where the paragraph `node` starts, for the test of its lines after a parse (C2-W-092). */
 export function notePlace(w: PlanWriter, node: ParagraphNode, prefix: string): void {
   const head = w.lead ?? prefix
-  // Columns count code points, so only a prefix of markers and spaces is measured by its length.
-  for (let at = 0; at < head.length; at++) if (head.charCodeAt(at) > 127) return
-  if (head.length < PLACE_COLUMNS) w.starts.set(node, w.lines.length * PLACE_COLUMNS + head.length)
+  const column = columns(head)
+  if (column < PLACE_COLUMNS) w.starts.set(node, w.lines.length * PLACE_COLUMNS + column)
+}
+
+/** The offset in UTF-16 units of the code point `column` of `line`. */
+export function columnOffset(line: string, column: number): number {
+  let at = 0
+  for (let left = column; left > 0 && at < line.length; left--) at += isSecondHalf(line, at + 1) ? 2 : 1
+  return at
 }
 
 /** `text` without the spaces and tabs at its end. */
