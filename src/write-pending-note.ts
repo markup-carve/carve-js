@@ -1,14 +1,16 @@
 // C2-I-087, C2-I-089, C2-W-125 case eight: which links and spans that start with a caret a pending text `^[` lets form.
 // The label behind `[^` runs to the next `]`, so a pair forms there only where it has no label, or where its content
 // spells a `]` before its own closer.
-import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, writtenInlines } from './ast.ts'
+import { childNodes, type LinkNode, type Node, type SpanNode, writtenInlines } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
 import { isBoundarySpace } from './unicode.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
 import { recordedRaw, type ReadbackWriter } from './write-state.ts'
 import { BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK, LABEL_MARK, LABEL_OPEN } from './write-tables.ts'
 
-const NOT_SPELLED: ReadonlySet<string> = new Set(['type', 'pos', 'children', 'pairs', 'attrs'])
+// The content is scanned as nodes and the attributes as their block; the other fields have no spelling (C2-A-193).
+const NOT_SPELLED: ReadonlySet<string> = new Set(['type', 'children', 'pairs', 'attrs',
+  'id', 'data', 'pos', 'segments', 'metadata', 'dir', 'lang', 'origin'])
 const LINE_COMMENT = '%%'
 
 /** Whether `spelling` holds a bare `]`, or the start of a line comment, which leaves the label without a closer (C2-I-077). */
@@ -46,7 +48,8 @@ class LabelScan {
   ends(nodes: readonly Node[], from = 0): boolean {
     return nodes.some((node, at) => {
       if (node.type === 'text') return this.textEnds(at === 0 ? node.value.slice(from) : node.value)
-      if (isBreak(node)) return false
+      // A hard break is spelled with a backslash, which is a label.
+      if (node.type === 'soft_break') return false
       this.blank = false
       return atomStopsLabel(node) || this.ends(writtenInlines(node))
     })

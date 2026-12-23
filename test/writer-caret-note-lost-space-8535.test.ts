@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
 import { format, formatWithDiagnostics, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
-import type { DocumentNode } from '../src/ast.ts'
+import { childNodes, type DocumentNode } from '../src/ast.ts'
 
 const link = (text: string): string => `<a href="u">${text}</a>`
 
@@ -34,6 +34,17 @@ describe('C2-W-125 case eight: a text ^[ stays bare only before a caret pair tha
     expect(result.diagnostics).toEqual([])
     expect(result.source).toBe(source)
     expect(treesEqual(parse(result.source), parse(source))).toBe(true)
+  })
+
+  it('escapes the opener before a lone caret and a hard break', () => {
+    expect(format('^[a\\][\\^b][b][\\^\\\n](u)')).toBe('^\\[a][\\^b][b][\\^\\\n](u)\n')
+  })
+
+  it('reads no closer from a field that has no spelling', () => {
+    const tree = parse('^\\[a][\\^/b/](u)')
+    const link = childNodes(tree.children[0]!).find((node) => node.type === 'link')!
+    childNodes(link)[1]!.id = ']'
+    expect(writeWithDiagnostics(tree).source).toBe('^\\[a][\\^/b/](u)\n')
   })
 
   it.each([
