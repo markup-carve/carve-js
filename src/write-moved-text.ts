@@ -166,7 +166,7 @@ class CharacterRun {
     const addContent = () => forEachSlot(node, (children, step) => {
       if (!isWrittenSlot(node, step) || step.startsWith('metadata/') || step === 'short') return
       if (omitted?.has(`/${step.split('/')[0]}`) === true) return
-      this.addAll(children as readonly Node[], holder)
+      this.addAll(children, holder)
     }, SOURCE_ORDER)
     if (!holder) return this.addWrapped(node, addContent)
     const outer = this.inLostHolder
@@ -276,7 +276,7 @@ function holdsFields(nodes: readonly Node[]): boolean {
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (node.type === 'text' || node.type === 'comment') return true
     if (node.type === 'inline_extension' || node.type === 'block_extension') pushAll(pending, node.fallback ?? [])
-    forEachSlot(node, (children) => pushAll(pending, children as readonly Node[]))
+    forEachSlot(node, (children) => pushAll(pending, children))
   }
   return false
 }
