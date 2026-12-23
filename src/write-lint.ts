@@ -222,16 +222,12 @@ const FRAGMENT = -2
 
 /** CC-8324 preserves ordinary pair requests in continued fragments. */
 function* fragmentMarks(text: TextNode, marks: RegExp, label: boolean, joined?: JoinedMarks): Generator<number> {
-  let cursor = { at: 0, brace: false, quote: 0 }
+  const cursor = { at: 0, brace: false, quote: 0 }
   let index = 0
-  let piece = 0
   for (const mark of text.value.matchAll(marks)) {
-    // Each piece is inline content of its own, so a quote of one piece protects nothing in the next.
-    for (let next = joined?.starts[piece]; next !== undefined && next <= mark.index; next = joined?.starts[++piece]) {
-      cursor = { at: next, brace: false, quote: 0 }
-    }
-    const at = joined?.positions[index++]
-    yield label || inQuotedBrace(text.value, mark.index, cursor) ? PROTECTED : at ?? FRAGMENT
+    const at = joined?.positions[index]
+    const quoted = joined?.quoted[index++] ?? inQuotedBrace(text.value, mark.index, cursor)
+    yield label || quoted ? PROTECTED : at ?? FRAGMENT
   }
 }
 
@@ -253,24 +249,33 @@ function* writtenMarks(tree: DocumentNode, source: string, chars: Uint32Array, o
   }
 }
 
-/** The marks of a joined text: where its pieces start in the value, and the source offset of each mark. */
+/** The marks of a joined text: the source offset of each, and whether it stands in a quoted attribute value there. */
 interface JoinedMarks {
-  starts: number[]
   positions: number[]
+  quoted: boolean[]
 }
 
 /** A join removes the text position. The trace keeps the source of each piece, which holds the marks in the same order. */
 function joinedMarks(source: string, trace: LayoutTrace, marks: RegExp): Map<object, JoinedMarks> {
   const found = new Map<object, JoinedMarks>()
   for (const [text, pieces] of trace.joined) {
-    const positions = pieces.flatMap(({ start, end }) => [...source.slice(start, end).matchAll(marks)].map(mark => start + mark.index))
-    found.set(text, { starts: pieces.map(piece => piece.at), positions })
+    const joined: JoinedMarks = { positions: [], quoted: [] }
+    for (const { start, end } of pieces) {
+      // Each piece is inline content of its own, so a quote of one piece protects nothing in the next.
+      const cursor = { at: 0, brace: false, quote: 0 }
+      const piece = source.slice(start, end)
+      for (const mark of piece.matchAll(marks)) {
+        joined.positions.push(start + mark.index)
+        joined.quoted.push(inQuotedBrace(piece, mark.index, cursor, true))
+      }
+    }
+    found.set(text, joined)
   }
   return found
 }
 
-function scheduledPairs(asked: Asked, source: string): Set<ScheduledMark> | null {
-  const pairs = new Set<ScheduledMark>()
+function scheduledPairs(asked: Asked, source: string, joined: string): Set<ScheduledMark> | null {
+  const pairs = new Set((['=', '~', '_'] as ScheduledMark[]).filter(mark => joined.includes(mark)))
   if (source.includes('=<')) pairs.add('=')
   for (const [node, offsets] of asked) {
     for (const at of offsets) {
@@ -284,6 +289,29 @@ function scheduledPairs(asked: Asked, source: string): Set<ScheduledMark> | null
 }
 
 type PairWriter = Pick<Writer, 'escapes' | 'wrapPoints'>
+
+/** Takes the pair marks of `leaf` out of `asked` and returns them. */
+function dropPairs(asked: Asked, leaf: TextNode): string {
+  const offsets = asked.get(leaf) ?? []
+  const isPair = (at: number): boolean => '_=~*'.includes(leaf.value[at] ?? '_')
+  const kept = offsets.filter(at => !isPair(at))
+  if (kept.length > 0) asked.set(leaf, kept)
+  else asked.delete(leaf)
+  return offsets.filter(isPair).map(at => leaf.value[at]).join('')
+}
+
+/** A pair opens and closes in one piece of a joined text, so what its whole value asks for gives only the kinds to look for. */
+function dropJoinedPairs(asked: Asked, written: readonly number[], supplied: Generator<[TextNode, number]>,
+  joined: ReadonlyMap<object, JoinedMarks>): string {
+  const positions = new Set([...joined.values()].flatMap(marks => marks.positions))
+  const leaves = new Set<TextNode>()
+  for (const at of written) {
+    const next = supplied.next()
+    if (next.done) break
+    if (positions.has(at)) leaves.add(next.value[0])
+  }
+  return [...leaves].map(leaf => dropPairs(asked, leaf)).join('')
+}
 
 class TextRequests {
   depth = 1
@@ -331,14 +359,7 @@ class TextRequests {
     // Leaf boundaries do not split a pair. Only a recorded line break does.
     const writer = { escapes: w.escapes, wrapPoints: w.wrapPoints, escapeTrace: null }
     const spelling = leaves.map(leaf => textNode(writer, leaf, IN_CELL)).join('')
-    for (const leaf of leaves) {
-      const keep = this.asked.get(leaf)?.filter(at => {
-        const mark = leaf.value[at]
-        return mark !== undefined && !'_=~*'.includes(mark)
-      })
-      if (keep?.length) this.asked.set(leaf, keep)
-      else this.asked.delete(leaf)
-    }
+    for (const leaf of leaves) dropPairs(this.asked, leaf)
     const marks = this.pairMarks(leaves)
     const lines = spelling.split('\n')
     for (const [index, line] of lines.entries()) {
@@ -550,15 +571,13 @@ export function askForText(w: Writer, source: string, tree: DocumentNode, group:
   const { chars, lines } = sourceLines(source)
   const extensions = new ExtensionSources()
   extensions.scan(source, group, tree)
-  let written = [...writtenMarks(tree, source, chars, extensions.opaque)]
-  const requests = fragmentRequests(w, group, written, extensions.opaque, asked, { limit, settled })
-  // Pair matching uses fragment boundaries above. Text rules need physical offsets on each restored line.
+  // Without a trace a joined text has no positions, and only its pairs are matched, by the line breaks of the writer.
   const joined = trace ? joinedMarks(source, trace, REPORTABLE_MARKS) : undefined
-  if (joined) {
-    written = [...writtenMarks(tree, source, chars, extensions.opaque, REPORTABLE_MARKS, joined)]
-  }
+  const written = [...writtenMarks(tree, source, chars, extensions.opaque, REPORTABLE_MARKS, joined)]
+  const requests = fragmentRequests(w, group, written, extensions.opaque, asked, { limit, settled })
+  const pairs = joined?.size ? dropJoinedPairs(asked, written, textMarks(group, extensions.opaque, w.plainTitles), joined) : ''
   const findings = new WriterFindings(source, lines, chars, new Set(written), trace ?? null)
-  const { starts, batch, runs } = findings.collect(tree, scheduledPairs(asked, source), settled)
+  const { starts, batch, runs } = findings.collect(tree, scheduledPairs(asked, source, pairs), settled)
   if (batch) requests.includeLaterRounds()
   if (starts.size === 0) return requests
   const boundaries = new SpanBoundaries(source, starts, runs)
