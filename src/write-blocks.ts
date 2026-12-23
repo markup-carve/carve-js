@@ -35,7 +35,7 @@ import { type BlockParts, braceBlock, isName, quoted, titleQuotes, withSpelledVa
 import { emitAuthored, stanzaInlines } from './write-authored-content.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
 import { INDENT_TAKERS, keptByDeparture, leavesNoDirectLine, typedLine } from './write-block-departure.ts'
-import { codeBlock, colonRun, columns, comment, isFenced, leadIndent, openerTail, spelledCodeTitle } from './write-block-fenced.ts'
+import { codeBlock, colonRun, comment, isFenced, leadIndent, openerTail, spelledCodeTitle } from './write-block-fenced.ts'
 import { ENTRIES, hasCaption, isReadIntoContainer, isRegionMarker, writeBlocks, writeSiblings } from './write-block-sequence.ts'
 import { writeCaption as caption } from './write-caption.ts'
 import { parseChunk } from './write-check.ts'
@@ -48,7 +48,7 @@ import { BARE_BREAKS, IN_FIGURE_GROUP, lineCommentText, writeContent, writeInlin
 import { listMarkers } from './write-lists.ts'
 import { AFTER_MARK, AS_CONTENT, AS_INLINES, AS_LINE, IN_TITLE, LINE_START, planLeaf } from './write-plan.ts'
 import {
-  emit, emitLines, lose, loseToFallback, markLosses, notePlace, rollBackLosses,
+  columns, emit, emitLines, lose, loseToFallback, markLosses, notePlace, rollBackLosses,
   type PlanWriter, type RepairWriter, type Writer,
 } from './write-state.ts'
 import { writeTable } from './write-table.ts'
