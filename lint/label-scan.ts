@@ -10,14 +10,18 @@ export interface ContentLines {
   source: string
   spans: readonly number[]
   cell: boolean
+  /** C2-I-072: the keys of the link definitions, which form shortcut references. */
+  definitions: ReadonlySet<string> | null
 }
 
 /**
  * Each comment is read as text in a pass of its own over its content. A content may read this many characters again, or
- * this many times its length. The limit counts per content, so an incremental lint finds what a fresh one does.
+ * this many times its length; past that a comment is read with the text up to `NEAR` characters before and behind it.
+ * The limit counts per content, so an incremental lint finds what a fresh one does.
  */
 const FREE_READS = 1 << 15
 const READS_PER_CONTENT = 8
+const NEAR = 128
 
 /** The marks in a comment that start a comment. */
 const COMMENT_MARKS = /(^|[ \t\n\r\u00a0])%%/g
@@ -32,7 +36,7 @@ export function nextClose(text: string, from: number): number {
 /** Tells for the line comments of one inline content, asked in source order, whether each starts inside a label. */
 export class LabelScan {
   private readonly content: ContentLines
-  /** The characters that may still be read again; without them a comment is reported where the content as it stands cuts a label. */
+  /** The characters that whole contents may still read again. */
   private left: number
   private readonly length: number
   /**
@@ -62,7 +66,8 @@ export class LabelScan {
     if (!mayOpen) return false
     // C2-B-138: a comment alone on its line ends the atoms before it, which run on once it is text.
     const alone = /[\s>]/.test(this.content.source.charAt(start - 1))
-    if ((this.opener < start || alone) && this.left >= this.length) {
+    if (this.opener < start || alone) {
+      if (this.left < this.length) return labelHolds(near(this.content, start - NEAR, end + NEAR), start, end)
       this.left -= this.length
       return labelHolds(this.content, start, end)
     }
@@ -78,10 +83,28 @@ export class LabelScan {
   }
 }
 
+/** The part of the content between `from` and `to`. */
+function near(content: ContentLines, from: number, to: number): ContentLines {
+  const spans: number[] = []
+  // The first line that ends behind `from`.
+  let low = 0
+  let high = content.spans.length >> 1
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if ((content.spans[2 * middle + 1] ?? Infinity) > from) high = middle
+    else low = middle + 1
+  }
+  for (let at = 2 * low; (content.spans[at] ?? Infinity) < to; at += 2) {
+    spans.push(Math.max(content.spans[at] ?? 0, from), Math.min(content.spans[at + 1] ?? 0, to))
+  }
+  return { ...content, spans }
+}
+
 /** The places of the line comments that fail a label in the content as it stands. */
-function cutComments({ source, spans, cell }: ContentLines): Set<number> {
+function cutComments({ source, spans, cell, definitions }: ContentLines): Set<number> {
   const state = acquireInlineState()
   try {
+    state.definitions = definitions
     scanTokens(state, source, spans, 0, spans.length, true, cell)
     return new Set(state.labelComments.map((at) => sourceOffset(state, at)))
   } finally {
@@ -90,7 +113,7 @@ function cutComments({ source, spans, cell }: ContentLines): Set<number> {
 }
 
 /** Whether a label holds the comment from `start` to `end` when the comment is read as text. */
-function labelHolds({ source, spans, cell }: ContentLines, start: number, end: number): boolean {
+function labelHolds({ source, spans, cell, definitions }: ContentLines, start: number, end: number): boolean {
   const from = spans[0] ?? 0
   const text = source.slice(start, end).replace(COMMENT_MARKS, '$1\\%%')
   const read = source.slice(from, start) + text + source.slice(end, spans.at(-1))
@@ -99,6 +122,7 @@ function labelHolds({ source, spans, cell }: ContentLines, start: number, end: n
   const mark = start - from + text.indexOf('\\%%')
   const state = acquireInlineState()
   try {
+    state.definitions = definitions
     scanTokens(state, read, moved, 0, moved.length, true, cell)
     const { tokens, tokenLength } = state
     for (let token = 0; token < tokenLength; token += TOKEN_WIDTH) {

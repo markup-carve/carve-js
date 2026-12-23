@@ -33,6 +33,13 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     ['![k\n[^a %% b] c](u)', []],
     // C2-B-138: as text the comment no longer ends the braced comment that opens before it.
     ['a {% [^x\n%% b]\nc %}', []],
+    // C2-I-072: a definition makes the first pair an image, whose alt holds its `%%` as source.
+    ['![a %% b] [x][k %% c]\n\n[a %% b]: /url', [15]],
+    // The content of a leaf extension, a snippet and a title starts behind the marker.
+    ['::foo[^[see [^x][label %% b]]]', [22]],
+    ['{$x title=" %% "}: [x][a %% b]', [24]],
+    ['::: note "^[see [^x][label %% b]]"\nhi\n:::', [26]],
+    ['::: panel "^[see [^x][label %% b]]"\nhi\n:::', [27]],
     // The lines of nested containers are read without their prefixes.
     ['- > ^[a [^x ^[a\n  > [x]][k %% b]', [26]],
   ])('%j', (source, expected) => {
@@ -44,6 +51,11 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     expect(offsets(`${labels}^[see [^x][label %% b]]`)).toHaveLength(41)
     expect(offsets(`${labels}^[note [^foo %% b]]`)).toHaveLength(40)
     expect(offsets(`^[a\n${labels}`)).toHaveLength(40)
+  })
+
+  it('reads more comments than a content may read whole', () => {
+    expect(offsets('^[see [^x][label %% b]]\n'.repeat(200))).toHaveLength(200)
+    expect(offsets('^[note [^foo %% b]]\n'.repeat(200))).toEqual([])
   })
 
   it('reads the comments of a paragraph of 90,000 characters', () => {
