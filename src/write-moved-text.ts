@@ -288,6 +288,8 @@ export function reportMovedText(w: MovedWriter, group: readonly Node[], first: b
   if (!holdsFields(group)) return 0
   const structural = w.losses.nodes.slice(from).filter((node, at): node is Node =>
     node !== null && w.losses.entries[from + at]?.code === 'structure-unspellable')
+  // The loss of the document stands for all of it.
+  if (structural.some(({ type }) => type === 'document')) return 0
   const written = new CharacterRun(group, readCore, new Set(structural), omittedFields(w, from))
   const parsed = parseWritten(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
   const read = new CharacterRun(parsed.children, readCore)

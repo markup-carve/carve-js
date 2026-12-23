@@ -255,7 +255,7 @@ export function scanTokens(
   state.lineComments = lineComments
   state.cell = cell
   state.commentLines = null
-  state.images.reset(end)
+  state.images.reset(text)
   readContent(state)
   // C2-I-074: an image forms when the `%%` in its alt is read as text, so every open image keeps it until it fails.
   const textEnd = (at: number): number => commentTextEnd(state, at)
