@@ -109,7 +109,7 @@ function asksNothing(check: Check): boolean {
  */
 function reportsConstruct(check: Check, group: readonly Node[]): boolean {
   if (check.constructs.size === 0) return false
-  if (!group.some((node) => holdsCaretPair(check.w.everyCaret ? null : check.w.caretPairs, node))) return true
+  if (!group.some((node) => holdsCaretPair(check.w.caretPairs, node))) return true
   for (const [node, at] of check.constructs) if (node.value[at] === BRACKET_OPEN && node.value[at - 1] !== NOTE_PREFIX) return true
   return false
 }
@@ -525,7 +525,9 @@ export function resetLines(w: PlanWriter & RepairChoices): void {
   w.authoredStarts.clear()
 }
 
-interface Mode extends Pick<Writer, 'attributeShields' | 'noteShields' | 'bareCarets' | 'noteRounds' | 'everyCaret' | 'unruledCarets'> {
+interface Mode extends Pick<Writer, 'attributeShields' | 'noteShields' | 'bareCarets' | 'noteRounds'> {
+  /** Whether every caret pair counts for a pending note, not only one that it lets form. */
+  anyCaret: boolean
   /** Whether the repair rounds write the group, as they do for a document that lost a node (C2-W-088). */
   rounds: boolean
 }
@@ -560,15 +562,13 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
     w.noteShields = mode.noteShields
     w.bareCarets = mode.bareCarets
     w.noteRounds = mode.noteRounds
-    w.everyCaret = mode.everyCaret
-    w.unruledCarets = mode.unruledCarets
+    if (mode.anyCaret) w.caretPairs = null
     writeGroup(w, mode.rounds ? { ...run, path: 'repair' } : run, document, from, first)
     w.attributeShields = FIRST.attributeShields
     w.noteShields = FIRST.noteShields
     w.bareCarets = FIRST.bareCarets
     w.noteRounds = FIRST.noteRounds
-    w.everyCaret = FIRST.everyCaret
-    w.unruledCarets = FIRST.unruledCarets
+    w.caretPairs ??= new Map()
     // The rounds read some results back without a charge.
     w.work.spent = Math.max(w.work.spent, charged + w.work.chars - chars)
   }
@@ -580,12 +580,11 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
   }
   // Fewer reported losses can hide one, so only a form that keeps the content replaces the first. The last
   // write counts every caret pair, since no form is known to keep one with fewer escapes.
-  write({ ...FIRST, everyCaret: true, unruledCarets: true })
+  write({ ...FIRST, anyCaret: true })
   return end
 }
 
-const FIRST: Mode = { attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false, everyCaret: false,
-  unruledCarets: false, rounds: false }
+const FIRST: Mode = { attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false, anyCaret: false, rounds: false }
 
 /** The forms that can differ from the first one for the source written last. */
 function otherModes(w: Pick<Writer, 'lines' | 'lostContent'>, run: WriterRun, group: readonly Node[]): Mode[] {
@@ -605,9 +604,7 @@ function otherModes(w: Pick<Writer, 'lines' | 'lostContent'>, run: WriterRun, gr
   // Last, since these rounds keep escapes that the forms above do without.
   if (carets) modes.push({ ...FIRST, bareCarets: false, noteRounds: true })
   if (!nodes.some(startsWithCaret)) return modes
-  // A caret that no note lets form keeps its backslash where that loses nothing (carve#8535).
-  const wide = [FIRST, ...modes].map((mode): Mode => ({ ...mode, everyCaret: true, unruledCarets: true }))
-  return [{ ...FIRST, everyCaret: true }, ...wide, ...modes]
+  return [FIRST, ...modes].map((mode): Mode => ({ ...mode, anyCaret: true })).concat(modes)
 }
 
 function refused(w: Pick<Writer, 'losses'>): boolean {

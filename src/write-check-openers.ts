@@ -13,7 +13,8 @@ import {
 import { pairChildren, writesFallback } from './write-pairs.ts'
 import {
   bracketChildren, BracketRun, type Closer, crossNoteBoundary, enterNoteChild, lateClosers, passCaretPair, nestNote, noteFragments,
-  reserveCaret, scanTextNote, type TextNoteScan,
+  reserveCaret, scanTextNote,
+  type TextNoteScan,
 } from './write-bracket-run.ts'
 import { pushAll, pushReversed } from './arrays.ts'
 import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, type TextNode, writtenInlines } from './ast.ts'
@@ -27,6 +28,7 @@ import { tableRepair } from './write-check-stageb.ts'
 import { keyIsContent, leadingCaret } from './write-inline-links.ts'
 import { AT_PAIRED_END, IN_BRACKET, IN_EMPHASIS, IN_NOTE, IN_STRONG, writeInlines } from './write-inline.ts'
 import { type Attempt, isBracedAnyway, recordedRaw, type ReadbackWriter, type Writer } from './write-state.ts'
+
 import { type Check, createCheck } from './write-check-state.ts'
 import { changeForm, escapeAt, firstTextBelow, isEscaped, mark } from './write-compare-values.ts'
 
@@ -51,8 +53,7 @@ import {
 } from './write-check.ts'
 import { lastText, textsBelow } from './write-text-nodes.ts'
 import { CLOSING_MARKS } from './write-closing-marks.ts'
-type TextNoteWriter = ReadbackWriter &
-  Pick<Writer, 'caseEightLinks' | 'escapes' | 'noteShields' | 'bareCarets' | 'caretPairs' | 'everyCaret' | 'unruledCarets'>
+type TextNoteWriter = ReadbackWriter & Pick<Writer, 'caseEightLinks' | 'escapes' | 'noteShields' | 'bareCarets' | 'caretPairs'>
 /**
  * The offsets at which a line that reads as a block opener can be made text, best first (C2-W-092).
  * C2-W-099: of a hyphen run the second hyphen. An ordered marker is escaped at its delimiter,
@@ -675,7 +676,7 @@ export function containsCaretLabel(node: Node): boolean {
 
 export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: readonly Node[], found: [TextNode, number][] | null,
   allPairs: boolean, late = true): void {
-  const memo = w === undefined ? new Map<Node, boolean>() : w.everyCaret ? null : w.caretPairs
+  const memo = w === undefined ? new Map<Node, boolean>() : w.caretPairs
   const holds = (child: Node): boolean => holdsCaretPair(memo, child)
   const pairs: CaretPairs = { records: (child) => child.type === 'link' && (allPairs ? holds(child) : caretText(child)), holds, late }
   if (!children.some(allPairs ? holds : containsCaretLabel)) return
@@ -747,8 +748,8 @@ function recordCaret(w: TextNoteWriter | undefined, child: Node, scan: TextNoteS
 
 function takeClosers(w: TextNoteWriter | undefined, link: LinkNode, scan: TextNoteScan, found: [TextNode, number][], late: boolean): void {
   pushAll(found, scan.closers.slice(scan.outside))
-  passCaretPair(scan, late && w?.everyCaret !== true)
-  if (keepCaret(w, link) && (w === undefined || w.unruledCarets || holdsCaretPair(w.caretPairs, link))) w?.caseEightLinks.add(link)
+  passCaretPair(scan, late && w?.caretPairs !== null)
+  if (keepCaret(w, link)) w?.caseEightLinks.add(link)
 }
 
 /** C2-I-089: an unfinished note can let a literal caret label form without a repair. */
