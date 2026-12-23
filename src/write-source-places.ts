@@ -39,9 +39,15 @@ function closesPlace(node: Node, before: boolean): boolean {
 const UNWRITTEN_SLOTS = new Set(['longDescription', 'short'])
 
 function isWrittenSlot(node: Node, step: string): boolean {
+  if (node.type === 'citation_group') return false
   // The title of a code block is written as text.
   if (node.type === 'code_block' && step === 'title') return false
   return !step.startsWith('metadata/') && !UNWRITTEN_SLOTS.has(step) && (node.type !== 'include' || step === 'caption')
+}
+
+/** Whether a node that `step` leads to from `parent` is written. The content of an extension is never settled from here. */
+export function isWrittenBelow(parent: Node, step: string): boolean {
+  return !isQualifiedExtension(parent) && isWrittenSlot(parent, step.replace(/\/\d+$/u, ''))
 }
 
 /** A walk over what the writer writes of a tree, in which `refused` holds the paths of the extensions that give their fallback. */
@@ -60,7 +66,6 @@ class SourcePlaces {
   }
 
   private slots(node: Node, path: string): void {
-    if (node.type === 'citation_group') return
     forEachSlot(node, (children, step) => {
       if (isWrittenSlot(node, step)) this.list(children, `${path}/${step}`, false)
     }, undefined, this.document.extensions)
@@ -113,8 +118,8 @@ export class PlacedFallbacks {
   private readonly refused: ReadonlySet<string>
   /** For each list that holds a fallback, the steps that led to its nodes. */
   private readonly steps = new Map<readonly Node[], string[]>()
-  /** The paths of those lists in `source`. */
-  private readonly slots = new Set<string>()
+  /** By the path of such a list in `source`, the new place of each node that stays. */
+  private readonly moved = new Map<string, Map<string, string>>()
 
   constructor(source: DocumentNode, refused: ReadonlySet<string>, copied: DocumentNode | null) {
     this.source = source
@@ -158,7 +163,7 @@ export class PlacedFallbacks {
     }
     spliceAll(list, 0, list.length, filled)
     this.steps.set(list, steps)
-    this.slots.add(slot)
+    this.moved.set(slot, new Map(steps.map((step, at) => [step, `${at}`])))
   }
 
   /** The path in the source tree of `path` in the written one. */
@@ -193,21 +198,34 @@ export class PlacedFallbacks {
     return inDocumentOrder(this.source, [...lost, ...diagnostics])
   }
 
-  /** `options` without the layout facts of the content around a fallback, whose places they no longer name. */
+  /** The path in the written tree of `path` in the source tree, or null for a node that a fallback replaced. */
+  private writtenPath(path: string): string | null {
+    let read = ''
+    let written = ''
+    for (const token of path.split('/').slice(1)) {
+      const moved = this.moved.get(read)
+      const step = moved === undefined ? token : moved.get(token)
+      if (step === undefined) return null
+      read += `/${token}`
+      written += `/${step}`
+    }
+    return written
+  }
+
+  /** `options` with the layout facts at the paths of the written tree. */
   options(options: WriteOptions | undefined): WriteOptions | undefined {
     const layout = options?.layout
     if (layout === undefined) return options
-    const above = new Set<string>()
-    for (const slot of this.slots) for (const path of pathsAbove(slot)) above.add(path)
-    const nodes = layout.nodes.filter(({ path, wraps }) => (wraps === undefined || !above.has(path)) &&
-      !pathsAbove(path).some((parent) => this.slots.has(parent)))
+    const nodes = layout.nodes.flatMap((entry) => {
+      const path = this.writtenPath(entry.path)
+      if (path === null) return []
+      if (entry.wraps === undefined) return [{ ...entry, path }]
+      const wraps = entry.wraps.flatMap((wrap) => {
+        const place = this.writtenPath(wrap.path)
+        return place === null ? [] : [{ ...wrap, path: place }]
+      })
+      return [{ ...entry, path, wraps }]
+    })
     return { ...options, layout: { ...layout, nodes } }
   }
-}
-
-/** The paths above `path`, without that of the document. */
-function pathsAbove(path: string): string[] {
-  const above: string[] = []
-  for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) above.push(path.slice(0, at))
-  return above
 }

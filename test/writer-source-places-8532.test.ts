@@ -1,5 +1,6 @@
 // C2-X-023, C2-X-049, C2-W-006: an inline source form that does not read back at its place gives way to the fallback.
 import { describe, expect, it } from 'vitest'
+import { nodeAt } from '../src/ast.ts'
 import type { CaptionNode, DocumentNode, IncludeNode, Inline } from '../src/ast.ts'
 import type { ExtensionDefinition } from '../src/extensions/types.ts'
 import { parseWithLayout, type WriteOptions, writeWithDiagnostics } from '../src/index.ts'
@@ -97,6 +98,11 @@ it('takes the fallback in every caption of the code includes in one quote', () =
   expect(source).not.toContain(':wiki')
 })
 
+it('takes the fallback behind a fallback that gives no text', () => {
+  const children = [text('A'), wiki([{ type: 'strong', children: [] }]), wiki([text('f')], 'b'), wiki([text('f')], 'c')]
+  expect(written(children)).toEqual(['Aff\n', [child(1), lost('/children/0/children/1/fallback/0'), child(2), child(3)]])
+})
+
 it('keeps a source that reads back behind a lost space', () => {
   const [source] = written([text(' '), wiki(), { type: 'hard_break' }, text('b')])
   expect(source).toBe(' :wiki[a]\\\nb\n')
@@ -133,6 +139,15 @@ it('keeps the layout of a body below a title with a fallback', () => {
   note.title.push(wiki())
   tree.extensions = [{ name: NAME, version: '1', required: false, slots: [] }]
   expect(writeWithDiagnostics(tree, { layout }).source).toBe('::: note "Af"\n1. hello\n2. there\n:::\n')
+})
+
+it('keeps the wraps of a cell in front of a fallback', () => {
+  const { tree, layout } = parseWithLayout('| a |\n+ b |\n')
+  const cell = nodeAt(tree, '/children/0/children/0/children/0/children/0/children/0')
+  if (cell?.type !== 'cell_paragraph') throw new TypeError('Expected a cell')
+  cell.children.push(wiki())
+  tree.extensions = [{ name: NAME, version: '1', required: false, slots: [] }]
+  expect(writeWithDiagnostics(tree, { layout }).source).toBe('| a |\n+ bf |\n')
 })
 
 it('keeps the layout of the blocks beside a fallback', () => {
