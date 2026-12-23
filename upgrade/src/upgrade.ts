@@ -550,8 +550,9 @@ function rescueMismatch(input: string, output: string, mismatch: ReportRecord, r
   edits: Edit[], context: Context, outputLine = 0): { output: string; record: ReportRecord } | null {
   // U-430, U-431 and U-450 leave a line that only report rows cite to a person (carve#6163).
   const onLine = records.filter((record) => record.line === mismatch.line || record.line === 0)
-  const reported = onLine.some((record) => record.class === 'report' || record.class === 'unverified-explanation')
-    && !onLine.some((record) => record.class === 'rewrite' || record.class === 'escape')
+  const rewritten = onLine.some((record) => record.class === 'rewrite' || record.class === 'escape')
+  const cited = !rewritten && onLine.some((record) => record.class === 'report')
+  const reported = cited || !rewritten && onLine.some((record) => record.class === 'unverified-explanation')
   let site: Site | undefined
   const near = (): Site => site ??= rescueSite(input, output, edits)
   const targeted = (i: string, o: string, m: ReportRecord) => rescueTargeted(i, o, m, near())
@@ -560,7 +561,9 @@ function rescueMismatch(input: string, output: string, mismatch: ReportRecord, r
   const backtick = (i: string, o: string, m: ReportRecord) => rescueBacktick(i, o, m, [], near())
   const rescues = [rescueFence, plus, rescueQuote, rescueEmptyDefinitionItem, rescueDescription, rescuePercent,
     rescueCombinedInline, rescueHeadingBraceTag, targeted, minor, backtick, rescueDirectiveSocial, rescueBraceOpenerTags,
-    rescueBracedBoldItalic, ...(reported ? [] : [rescueEscape, rescueDashRun, rescueArrowRuns])]
+    rescueBracedBoldItalic, ...(reported ? [] : [rescueEscape, rescueDashRun]),
+    // An unverified explanation is a guess from the whole source, and this rescue passes only on the complete HTML.
+    ...(cited ? [] : [rescueArrowRuns])]
   for (const rescue of rescues) {
     const rescued = rescue(input, output, mismatch)
     if (rescued !== null) return rescued

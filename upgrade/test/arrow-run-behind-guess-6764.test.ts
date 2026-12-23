@@ -1,0 +1,23 @@
+// carve-js#6764: a guess that explains nothing keeps no arrow run from the rewrite of U-450.
+import { describe, expect, it } from 'vitest'
+import { upgrade } from '../src/index.ts'
+
+describe('U-450 in a document whose other source matches an unverified explanation', () => {
+  it.each([
+    ['a <=>\n\nb *//*{c_}*/\n', 'a ⇔\n\nb *//*{c_}*/\n'],
+    ['b *//*{c_}*/\n\na <=>\n', 'b *//*{c_}*/\n\na ⇔\n'],
+    ['a <=>\nb *//*{c_}*/\n', 'a ⇔\nb *//*{c_}*/\n'],
+    ['a <=>\n\nx_{y}\n', 'a ⇔\n\nx_{y}\n'],
+    ['a <=>\n\n[x]( y)\n', 'a ⇔\n\n[x]( y)\n'],
+    // `inline-6944c61ff846` of the upgrade replay.
+    ['Canonical: <-- --> <--> and <== ==> <=>\n\nRemoved, now text: <- -> <->\nb *//*{c_}*/\n\n\n'
+      + 'Not an arrow: key => value stays literal, and p <= q is a comparison.\n',
+    'Canonical: <-- --> <--> and <== ==> ⇔\n\nRemoved, now text: <- -> <->\nb *//*{c_}*/\n\n\n'
+      + 'Not an arrow: key => value stays literal, and p <= q is a comparison.\n'],
+  ])('upgrades %j', (source, output) => {
+    const result = upgrade(source)
+    expect(result.output).toBe(output)
+    expect(result.check).toBe('pass')
+    expect(result.records.map((record) => record.entry)).toEqual(['U-450'])
+  })
+})
