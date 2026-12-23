@@ -1,8 +1,6 @@
 // The two engines the tool stands between. The 0.1 engine is the build of `upgrade/engine-0.1/`
 // (`build/engine-0.1/`); the 0.2 engine is `src/`. Nothing here is imported by either.
 import { carveToHtml, LIB_VERSION, parse } from '../../build/engine-0.1/index.js'
-import { forEachSlot, type Node } from '../../src/ast.ts'
-import { unitBytes } from '../../src/positions.ts'
 import { parse as parse02, render } from '../../src/index.ts'
 
 export interface Pos {
@@ -163,32 +161,4 @@ export function abbreviationDefs02(src: string): [number, number][] {
     if (child.type === 'abbreviation_def' && child.pos !== undefined) out.push([child.pos.startLine, child.pos.endLine])
   }
   return out
-}
-
-const PROSE_02 = new Set(['text', 'smart_punctuation'])
-
-/** The ranges of `src`, in UTF-16 offsets and source order, that the 0.2 engine reads as prose. */
-export function proseRanges02(src: string): [number, number][] {
-  const units = byteTable(src)
-  const out: [number, number][] = []
-  const stack: Node[] = [parse02(src, { positions: true })]
-  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
-    if (node.pos !== undefined && PROSE_02.has(node.type)) {
-      out.push([units[node.pos.startOffset] ?? src.length, units[node.pos.endOffset] ?? src.length])
-    }
-    forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
-  }
-  return out.sort(([a], [b]) => a - b)
-}
-
-/** The UTF-16 offset of every UTF-8 offset of `src` at which a character starts, one entry past the end. */
-function byteTable(src: string): number[] {
-  const table: number[] = []
-  let byte = 0
-  for (let unit = 0; unit < src.length; unit++) {
-    table[byte] = unit
-    byte += unitBytes(src, unit)
-  }
-  table[byte] = src.length
-  return table
 }

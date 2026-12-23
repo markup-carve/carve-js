@@ -1,7 +1,8 @@
 // U-450: 0.1 and 0.2 read runs of `<`, `>`, `!`, `-` and `=` differently (C2-I-115, C2-I-117).
 // Each differing run is written as the characters 0.1 wrote; the complete HTML check decides.
 import { compareHtmlExact } from './compare.ts'
-import { html01, html02, proseRanges02 } from './engines.ts'
+import { html01, html02 } from './engines.ts'
+import { proseRanges02 } from './prose-ranges.ts'
 import { recordOf, type ReportRecord } from './report.ts'
 
 const RUN = /[<>!=-]+/gu

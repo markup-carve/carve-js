@@ -18,6 +18,12 @@ describe('U-450 in a document whose other source matches an unverified explanati
     ['a \\` <=> \\` b\n', 'a \\` ⇔ \\` b\n'],
     ['%% `\na <=> `b`\n', '%% `\na ⇔ `b`\n'],
     ['a <=>\n\n![a <=> b](u)\n', 'a ⇔\n\n![a <=> b](u)\n'],
+    ['a <=>\n\n``` js "t <=> u"\nx\n```\n', 'a ⇔\n\n``` js "t <=> u"\nx\n```\n'],
+    ['| a `<=>` | z <=> |\n+ é <=> *q <=>* | y |\n', '| a `<=>` | z ⇔ |\n+ é ⇔ *q ⇔* | y |\n'],
+    // The key of a reference changes with its text.
+    ['[a <=> b][]\n\n[a <=> b]: /x!==y\n', '[a ⇔ b][]\n\n[a ⇔ b]: /x!==y\n'],
+    ['[x][a <=> b] ![y][a <=> b] <=>\n\n[a <=> b]: /u\n', '[x][a ⇔ b] ![y][a ⇔ b] ⇔\n\n[a ⇔ b]: /u\n'],
+    ['a <=>\n\nx_{y}\n\n[^n]: [a <=> b][]\n\n[a <=> b]: /u\n', 'a ⇔\n\nx_{y}\n\n[^n]: [a ⇔ b][]\n\n[a ⇔ b]: /u\n'],
     ['```\nx\n```\n^ a <=> b\n', '```\nx\n```\n^ a ⇔ b\n'],
     // `inline-6944c61ff846` of the upgrade replay.
     ['Canonical: <-- --> <--> and <== ==> <=>\n\nRemoved, now text: <- -> <->\nb *//*{c_}*/\n\n\n'
