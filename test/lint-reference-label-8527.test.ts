@@ -74,6 +74,7 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     ['> a\n+\n- > == ![x %% ][\n>  %% b]', []],
     ['- [x] +         \n== ![x %% ][\n %% b]', []],
     ['. == ![x %% ][\n   %% b]', [18]],
+    ['== ![x\n%% alt](url) [x][k %% b]', [25]],
     ['- [x] +\n== ![x %% ][\n %% b]', []],
     ['== ^[a [^k\n\t> %% b][a[b]]', []],
     ['[^ab\tc]: == ![x %% ][\n          %% b]', []],

@@ -199,7 +199,7 @@ function endsIndented(scan: CommentScan, context: LintContext, start: number, li
   if (first === undefined) return false
   const text = context.chars[first.startOffset] ?? 0
   if (lineStart <= text) return false
-  const before = context.source.slice(lineStart, context.source.indexOf('%%', lineStart))
+  const before = context.source.slice(lineStart, context.source.indexOf('%%', start))
   if (/[^ \t>]/.test(before)) return false
   if (scan.marker === undefined) scan.marker = markerBefore(context.source, text)
   return scan.marker === null || before.includes('\t') ? undefined : endsBlock(scan.marker, before)
