@@ -2,8 +2,9 @@
 // it closed over when every caret pair was read, a caret pair is an ordinary bracket; behind that span reading goes on
 // as usual.
 
-export class TextNotes {
-  private readonly spans = new Map<number, number>()
+/** Ranges of a content by their start, asked whether one of them holds an offset. */
+export class OffsetSpans {
+  protected readonly spans = new Map<number, number>()
   private starts: number[] = []
   /** Per entry of `starts`, the furthest end of the spans up to it. */
   private reach: number[] = []
@@ -12,25 +13,19 @@ export class TextNotes {
     return this.spans.size
   }
 
-  /** Whether the `^[` at `start` opens a note that is text. */
+  /** Whether a span starts at `start`. */
   has(start: number): boolean {
     return this.spans.has(start)
   }
 
-  /** An unclosed note was pushed during an earlier scan, even though its caret pair is now text. */
-  wasUnclosed(start: number): boolean {
-    return this.spans.get(start) === start + 1
-  }
-
-  /** Adds the note at `start` whose `]` stood at `end` in the pass it closed in. */
   add(start: number, end: number): void {
     this.spans.set(start, end)
     this.reach = []
   }
 
-  /** Whether `pos` stands inside the span of a note that is text. */
+  /** Whether `pos` stands inside a span. */
   covers(pos: number): boolean {
-    // The notes are added between passes, so the index is built once per pass that reads it.
+    // The spans are added between passes, so the index is built once per pass that reads it.
     if (this.reach.length !== this.spans.size) {
       this.starts = [...this.spans.keys()].sort((a, b) => a - b)
       let furthest = -1
@@ -44,5 +39,13 @@ export class TextNotes {
       else high = middle
     }
     return low > 0 && this.reach[low - 1]! > pos
+  }
+}
+
+/** The notes that are text, each with the offset its `]` stood at in the pass it closed in. */
+export class TextNotes extends OffsetSpans {
+  /** An unclosed note was pushed during an earlier scan, even though its caret pair is now text. */
+  wasUnclosed(start: number): boolean {
+    return this.spans.get(start) === start + 1
   }
 }

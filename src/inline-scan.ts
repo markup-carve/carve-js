@@ -229,17 +229,23 @@ function commentTextEnd({ text, end }: InlineState, at: number): number {
  * passes; a pass whose images narrowed reads differently, so a swallowed note waits for a pass that opens it.
  */
 function readContent(state: InlineState): void {
-  state.closedNotes = null
-  state.textNotes = null
-  state.caretInNote = false
   state.images.startRead()
-  scanPass(state)
+  readFirstPass(state)
   for (let pass = 0; pass < MAX_NOTE_PASSES; pass++) {
     const images = state.images.exhausted && state.images.narrow()
     const notes = state.caretInNote && narrowsNotes(state, state.passNotes, !images)
     if (!notes && !images) return
     scanPass(state)
+    if (pass === 0 && state.images.keepsText()) readFirstPass(state)
   }
+}
+
+/** The pass that opens every caret pair, with no note settled. */
+function readFirstPass(state: InlineState): void {
+  state.closedNotes = null
+  state.textNotes = null
+  state.caretInNote = false
+  scanPass(state)
 }
 
 /** Reads the atoms and the brackets of a content and leaves them as tokens in the state; `scanInline` takes the rest. */

@@ -8,6 +8,8 @@
 // a bounded number of passes: only those that formed in the pass before keep a `%%`, and it cuts every label but those
 // in the images that were already right. The space behind a `%%` is not counted: the writer adds one (C2-A-074), and what
 // it wrote has to get as many reads as the source had.
+import { OffsetSpans } from './text-notes.ts'
+
 const FREE_CHARACTERS = 1 << 14
 const EXACT_READS = 8
 const SPACED_PERCENT = '%% '
@@ -50,17 +52,25 @@ export class AltImages {
   private readonly formed: FormedImage[] = []
   /** Each `%%` some pass of the read kept, since what an earlier pass read of the notes rests on those it kept. */
   private kept: KeptPercent[] = []
+  /** The length of `kept` where the pass started. */
+  private keptBefore = 0
+  /** The images whose `%%` are text in every pass of the read, whether the pass forms them or not. */
+  private text = new OffsetSpans()
+  /** The places the reads so far showed to be comments. */
+  private readonly comments: number[] = []
 
   reset(): void {
     this.exactReads = 0
     this.reads = 0
     this.refused.clear()
+    this.comments.length = 0
     this.confirmed = this.exact ? null : new Set()
     this.narrowed = null
     this.narrows = false
   }
 
   startPass(): void {
+    this.keptBefore = this.kept.length
     this.keeping = 0
     this.keepingLabels = 0
     this.openers.length = 0
@@ -69,16 +79,34 @@ export class AltImages {
 
   startRead(): void {
     if (this.kept.length > 0) this.kept = []
+    if (this.text.size > 0) this.text = new OffsetSpans()
   }
 
-  /** Whether a label read now stands in the alt text of an image and keeps a `%%`. */
-  get keepsInLabel(): boolean {
-    return this.keepingLabels > 0
+  /**
+   * C2-I-089 with C2-I-074: the first pass opens every caret pair and may so close an image early and read its `%%` as a
+   * comment. Where the pass that reads those pairs as brackets forms the image, its `%%` is text, and the notes settle
+   * again with it. Returns whether the last pass showed such an image.
+   */
+  keepsText(): boolean {
+    if (this.exhausted || this.kept.length === this.keptBefore) return false
+    const before = new Set(this.kept.slice(0, this.keptBefore).map(({ at }) => at))
+    const text = new OffsetSpans()
+    for (const { start, end } of this.formed) {
+      if (!this.refused.has(start) && !this.comments.some((at) => at > start && at < end)) text.add(start, end)
+    }
+    if (!this.kept.slice(this.keptBefore).some(({ at }) => !before.has(at) && text.covers(at))) return false
+    this.text = text
+    return true
+  }
+
+  /** Whether the label at `at` stands in the alt text of an image and keeps a `%%`. */
+  keepsInLabel(at: number): boolean {
+    return this.keepingLabels > 0 || this.text.covers(at)
   }
 
   /** Whether the `%%` at `at`, or in the label at `at`, is alt text. */
   keeps(at: number, inLabel: boolean): boolean {
-    if (this.keeping === 0) return false
+    if (this.keeping === 0 && !this.text.covers(at)) return false
     this.kept.push({ at, inLabel })
     return true
   }
@@ -112,6 +140,7 @@ export class AltImages {
     if (right < 0) return false
     for (const start of this.failed()) if (start < right) this.refused.add(start)
     if (this.exactReads === 0) this.exactReads = exactReads(text)
+    this.comments.push(right)
     if (++this.reads >= this.exactReads) this.confirmed = this.rightImages(right)
     return true
   }

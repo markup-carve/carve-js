@@ -77,7 +77,7 @@ function startsLineComment(state: InlineState, p: number): boolean {
  */
 function labelEnd(state: InlineState, pos: number): number {
   if (closerMissing(state.labelCloserMissingFrom, pos)) return NONE
-  const keeps = state.images.keepsInLabel
+  const keeps = state.images.keepsInLabel(pos)
   if (!keeps && pos >= state.labelCommentFrom && pos <= state.labelCommentAt) return NONE
   const stop = labelStop(state, pos, !keeps)
   if (stop >= state.end) {
