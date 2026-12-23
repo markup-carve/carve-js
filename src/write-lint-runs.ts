@@ -3,7 +3,7 @@
 import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
 import { TAG_OR_PREFIX, BEFORE_ATTRS, FENCE_TEXT, INLINE_OPENER, PATH_WORD } from './write-lint-patterns.ts'
 import { bodyStartOf, type Line, markContent, maskLeaf, maskLine, quotedStart, trimEndAt } from './lint-source.ts'
-import { inQuotedBrace } from './write-quoted-brace.ts'
+import { inQuotedBrace, quotedPairMarks } from './write-quoted-brace.ts'
 import { nextPair, pairEnd, type ScheduledMark } from './pair-marks.ts'
 import { PAIR_RULES } from './write-pairs.ts'
 import { BarePairRounds } from './write-bare-pair-rounds.ts'
@@ -21,6 +21,8 @@ interface Run {
   end: number
   paragraph: boolean
   codeTitle: boolean
+  /** A piece of a joined text, whose pairs nothing else asks for. */
+  joined?: true
   before: string
   after: string
 }
@@ -54,7 +56,6 @@ export class WriterFindings {
   private readonly writable: ReadonlySet<number>
   private readonly leaves: Node[] = []
   private readonly runs: Run[] = []
-  private readonly joinedRuns: Pick<Run, 'start' | 'end'>[] = []
   private readonly starts = new Map<number, number>()
   private readonly openers = new Map<number, number>()
   private readonly tagLines: number[][] = []
@@ -81,9 +82,8 @@ export class WriterFindings {
       if (leaf.type === 'paragraph' || leaf.type === 'heading' || TABLE.has(leaf.type)) this.collectTags(line)
     }
     for (const run of this.runs) this.inlineMarks(run)
-    for (const { start, end } of this.joinedRuns) this.attributeMarks(this.source.slice(start, end), start)
     const batch = this.scheduleRounds(settled && pairs !== null ? new Set(['~~', '~', '_', '=']) : pairs)
-    if (settled) for (const run of this.runs) this.survivingPairs(run, batch)
+    for (const run of this.runs) if (settled || run.joined) this.survivingPairs(run, batch)
     return { starts: this.starts, batch, runs: this.runs }
   }
 
@@ -132,7 +132,7 @@ export class WriterFindings {
       const text = this.source.slice(run.start, run.end)
       if (!text.includes(mark)) continue
       const rounds = new BarePairRounds(mark, text, run, this.starts)
-      for (const [at, round] of rounds.requests()) {
+      for (const [at, round] of rounds.requests(run.joined && quotedPairMarks(text, run.start))) {
         if (this.writable.has(at)) this.starts.set(at, round)
       }
     }
@@ -200,7 +200,8 @@ export class WriterFindings {
       }
       const pos = child.pos
       if (pos === undefined) {
-        for (const piece of this.trace?.joined.get(child) ?? []) this.joinedRuns.push(piece)
+        for (const { start, end } of this.trace?.joined.get(child) ?? []) this.joinedRun(start, end)
+        run = undefined
         continue
       }
       const end = this.chars[pos.endOffset] ?? this.source.length
@@ -217,6 +218,12 @@ export class WriterFindings {
         run.last = pos.endLine
       }
     }
+  }
+
+  /** A piece of a joined text is a run of its own, as in a row without a continuation. */
+  private joinedRun(start: number, end: number): void {
+    this.runs.push({ start, end, first: 0, last: 0, paragraph: false, codeTitle: false, joined: true,
+      before: this.source[start - 1] ?? '', after: this.source[end] ?? '' })
   }
 
   private blockMarks(line: Line, leaf: Node): void {

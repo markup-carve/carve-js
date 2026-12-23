@@ -9,6 +9,7 @@ import {
   type TextNode, writtenCaption, writtenInlines,
 } from './ast.ts'
 import { authoredContent, authoredGroupSource, authoredSlot, isAuthoredBlock, MISSING_POSITION } from './write-authored-content.ts'
+import { escapeAuthoredLines } from './write-authored-lint.ts'
 import { RecoveryLimit } from './write-readback.ts'
 import { cellSpelling } from './write-table.ts'
 import { writeBlocks } from './write-block-sequence.ts'
@@ -412,6 +413,7 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
       return true
     }
     if (authoredGroupReadsBack(w, group, first)) {
+      escapeAuthoredLines(w, group, first, { isExhausted: () => exhausted(w), holds: () => readsBack(w, group, first) })
       alignRecoveredTables(w, group, first)
       acceptReadback(w, group, mark)
       return true

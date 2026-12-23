@@ -608,8 +608,10 @@ function filterNode(filter: Filter, node: Node, depth: number): void {
   forEachSlot(node, (nodes, step, single) => {
     slots[captionFirst && step === 'caption' ? 'unshift' : 'push'](() => {
       if (reached++ > 0) title?.turn()
-      // C2-H-201: metadata is never written, so its cross-references draw nothing on the budget.
-      if (step.startsWith('metadata/')) {
+      // C2-H-201: metadata is never written, so its cross-references draw nothing on the budget. An export leaves out a description.
+      const isUnwritten = step === 'longDescription' && filter.output !== 'html'
+      if (isUnwritten) filter.pending.push(filter.losses.enterUnwritten())
+      if (isUnwritten || step.startsWith('metadata/')) {
         const outer = chargeXref
         filter.pending.push(() => { chargeXref = outer })
         chargeXref = undefined
