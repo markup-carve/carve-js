@@ -236,11 +236,12 @@ function copyNodes(nodes: readonly Node[], authored: Map<Node, Node>, placed: bo
     if (placed) setStandIn(copied, source)
     return copied
   }
-  const cloneList = (list: readonly Node[]): Node[] => list.flatMap((node) => {
-    if (!core || !isExtension(node)) return cloneNode(node)
+  const coreNodes = (node: Node): Node | Node[] => {
+    if (!isExtension(node)) return cloneNode(node)
     const wrapper = coreWrapper(node)
     return wrapper === undefined ? cloneList(node.fallback ?? []) : cloneNode(wrapper, node)
-  })
+  }
+  const cloneList = (list: readonly Node[]): Node[] => core ? list.flatMap(coreNodes) : list.map((node) => cloneNode(node))
   const clone: Cloner = { node: cloneNode, list: cloneList }
   copy.nodes = cloneList(nodes)
   return copy
