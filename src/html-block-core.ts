@@ -2,7 +2,7 @@
 // headings, titles and captions, and the call back into the block dispatcher of html-blocks.ts.
 import {
   type AdmonitionNode, type CaptionNode, DEFINITION_TYPES, type DirectiveNode, type DivNode, type HeadingNode, type IncludeNode,
-  type Inline, isBreak, type Node, type ParagraphNode,
+  isBreak, type Node, type ParagraphNode,
 } from './ast.ts'
 import {
   attributes, type BlockWriter, carriesAttributes, escapeAttribute, escapeText, isDenied, loss, prefixAttribute,
@@ -10,7 +10,8 @@ import {
 } from './html-attributes.ts'
 import { renderDestination, unresolvedFallback } from './resolve-extension.ts'
 import { resumeContent } from './html-extension-output.ts'
-import { inlineHtml, isEmptyDroppedLink, isSkippedBreak } from './html-inline.ts'
+import { isSkippedBreak, onlyComments } from './comment-lines.ts'
+import { inlineHtml, isEmptyDroppedLink } from './html-inline.ts'
 import { includeSource } from './include.ts'
 import { includeMessage } from './expand.ts'
 import { PROFILES } from './render-tables.ts'
@@ -53,27 +54,6 @@ export function tag(r: Render, node: Node | null, parts: TagParts = NO_PARTS): s
   // Most blocks carry no attribute and add none.
   if (parts === NO_PARTS && !r.settings.sourceLines && (node === null || !carriesAttributes(r, node))) return ''
   return attributes(r, node, { ...parts, block: true })
-}
-
-/**
- * C2-H-019: one comment or more, and only breaks that stand between two of them or that a comment line takes
- * (C2-H-069); breaks alone are no comment.
- */
-export function onlyComments(nodes: readonly Node[]): boolean {
-  let first = -1
-  let last = -1
-  for (let at = 0; at < nodes.length; at++) {
-    const child = nodes[at]!
-    if (child.type === 'comment') {
-      if (first < 0) first = at
-      last = at
-    } else if (child.type !== 'soft_break' && child.type !== 'hard_break') return false
-  }
-  if (first < 0) return false
-  for (let at = 0; at < nodes.length; at++) {
-    if ((at < first || at > last) && !isSkippedBreak(nodes as readonly Inline[], at, false)) return false
-  }
-  return true
 }
 
 /** C2-N-075: the blocks of `nodes` with each expanded include read as its children, recursively. */

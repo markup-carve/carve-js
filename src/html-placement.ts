@@ -3,6 +3,7 @@ import type { Findings } from './diagnostics.ts'
 import type { DirectiveNode, Node } from './ast.ts'
 import type { Render } from './html-attributes.ts'
 import type { NoteWriter } from './html-notes.ts'
+import type { RenderedPosition } from './rendered-extensions.ts'
 
 export interface DirectiveContent { html: string, title?: string }
 export interface PendingPart { html: string, losses: SegmentLosses }
@@ -51,6 +52,8 @@ export interface NotePlacement {
   title?: PendingPart
   notes: NoteWriter
   canceled: boolean
+  /** Where what the renderers returned for the body starts and ends. */
+  returned?: [from: RenderedPosition, to: RenderedPosition]
   replay?: DirectiveBody
 }
 

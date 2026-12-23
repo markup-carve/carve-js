@@ -14,13 +14,28 @@ import { isIndexEntry, plainText, sourcePlainText, taskText } from './ast-text.t
 import { NODE_TABLE } from './ast-validate.ts'
 import { addFinding, type Findings, walkPlaces } from './diagnostics.ts'
 import { passesPolicy } from './html-attributes.ts'
+import { onlyComments } from './comment-lines.ts'
 import { includeSource } from './include.ts'
 import { type Settings } from './options.ts'
 import { type ProfileRule, PROFILES } from './render-tables.ts'
 import { type Resolution } from './resolve.ts'
 import { writtenNotes } from './note-references.ts'
-import { type Left, ProfileLosses } from './profile-losses.ts'
+import { type Left, type Place, ProfileLosses } from './profile-losses.ts'
+import type { ExtensionView } from './rendered-extensions.ts'
 import { append } from './append.ts'
+
+interface Descriptions {
+  /** The list of an extension that holds the block. */
+  around: ExtensionView | null
+  /** Each filters one description; `around` is the list that holds its image. */
+  waiting: { around: ExtensionView | null, filterThis: () => void }[]
+}
+
+interface ChangedList {
+  before: Node[]
+  /** What each node outside the profile became, in their order. */
+  degraded: Node[][]
+}
 
 interface Filter {
   pending: (() => void)[]
@@ -31,7 +46,7 @@ interface Filter {
   /** The lists whose nodes the document writes at its top level, where a directive can place the notes (C2-H-093). */
   topLists: Set<readonly Node[]>
   /** Each list the filter changed, with what it held before, in the order of the changes. */
-  undo: Map<Node[], Node[]>
+  undo: Map<Node[], ChangedList>
   /** The footnote references and inline footnotes inside degraded nodes: they write no reference. */
   gone: Set<Node>
   /** C2-H-177: the `#id` targets of the degraded headings, which write no id. */
@@ -43,7 +58,10 @@ interface Filter {
   /** Leaves inline lists alone: only blocks are degraded. */
   blocksOnly?: boolean
   output: ProfileOutput
-  titleLast: (node: Node) => boolean
+  titleLast: TitlePlace
+  /** C2-H-080: the long descriptions met in the block the filter is in, which HTML writes behind that block. */
+  descriptions: Descriptions | null
+  openings: Map<readonly Node[], number>
   /** The panels of the figure groups met. */
   panels: Set<Node>
 }
@@ -54,12 +72,14 @@ interface Filter {
  */
 export type ProfileOutput = 'html' | 'markdown' | 'text'
 
+/** Whether the output writes the title of a node behind its children, asked again after the render, or undefined where it never does. */
+export type TitlePlace = (node: Node) => (() => boolean) | undefined
+
 export interface ProfileOptions {
   captureRootOwners?: boolean
   blocksOnly?: boolean
   output?: ProfileOutput
-  /** Whether the output writes the title of a node behind its children. */
-  titleLast?: (node: Node) => boolean
+  titleLast?: TitlePlace
   /** Makes the charge of derived text, which reports to the losses it is given. */
   charge?: (losses: Findings) => XrefCharge
 }
@@ -368,7 +388,9 @@ function filterUnwritten(filter: Filter, node: Node, block: boolean, depth: numb
   const outside = isOutside(filter, node, block, depth)
   if (node.type === 'footnote' && !outside) filterNote(filter, node, depth + containerLevel(node))
   // C2-H-163, C2-H-165: a definition, comment or frontmatter outside the profile is still reported; C2-H-178 exempts `abbreviation_def`.
-  if (outside && node.type !== 'abbreviation_def') reportDegraded(filter, node, block, { owner: node, nodes: [node] })
+  if (outside && node.type !== 'abbreviation_def') {
+    reportDegraded(filter, node, block, { owner: node, nodes: [node], visit: filter.losses.reached })
+  }
 }
 
 /**
@@ -381,13 +403,14 @@ function filterList<N extends Node>(
   if (!block && filter.blocksOnly === true) return
   const kept: N[] = []
   // Two slots can share a list. The second visit reads what it held and changes nothing.
-  const seen = filter.undo.get(list) as N[] | undefined
-  const nodes = seen ?? list
-  let changed = false
+  const seen = filter.undo.get(list)
+  const nodes = (seen?.before as N[] | undefined) ?? list
+  const degraded: N[][] = []
+  let visit = 0
   let next = 0
   const advance = (): void => {
     if (next === nodes.length) {
-      if (changed && seen === undefined) replaceList(filter, list, kept)
+      if (degraded.length > 0 && seen === undefined) replaceList(filter, list, kept, degraded)
       return
     }
     const index = next++
@@ -397,21 +420,26 @@ function filterList<N extends Node>(
     if (UNWRITTEN.includes(node.type)) filterUnwritten(filter, node, block, depth)
     else if (isOutside(filter, node, block, depth)) {
       // C2-H-165: one report for the degraded node, which stays in the tree; the nodes inside it are not reported again.
-      const out = degrade(node)
-      const dropped = out.length === 0 ? { dropped: { list, at: kept.length } } : {}
-      reportDegraded(filter, node, block, { owner, nodes: out, ...dropped })
+      if (degraded.length === 0) visit = filter.losses.reached
+      // The second visit draws on the budget again, but names the nodes that the first one put in the list.
+      const own = degradedAt(filter, node, degrade)
+      const out = (seen?.degraded[degraded.length] as N[] | undefined) ?? own
+      const left: Left = { owner, nodes: out, visit }
+      if (out.length === 0) left.dropped = { list, at: kept.length }
+      reportDegraded(filter, node, block, left)
       noteGone(filter, node)
       for (const part of out) {
         filter.losses.meet(part)
         kept.push(part)
       }
       rememberRoot(filter, list, index, out.length)
-      changed = true
+      degraded.push(out)
       return
     } else if (filter.writesAsText(node)) {
       keepTextLink(filter, node)
     } else {
       notePlacement(filter, list, node)
+      placeBlockDescriptions(filter, owner, node, index, nodes)
       filterNode(filter, node, depth + containerLevel(node))
     }
     kept.push(node)
@@ -420,12 +448,88 @@ function filterList<N extends Node>(
   advance()
 }
 
+/** What `node` leaves. A renderer can copy it, and in HTML the position of `node` tells the copies of equal texts apart. */
+function degradedAt<N extends Node>(filter: Filter, node: N, degrade: (node: N) => N[]): N[] {
+  const out = degrade(node)
+  if (filter.output !== 'html' || filter.losses.around === null || node.pos === undefined) return out
+  for (const part of out) {
+    const text: Node | undefined = part.type === 'paragraph' ? part.children[0] : part
+    if (text?.type === 'text') text.pos ??= node.pos
+  }
+  return out
+}
+
+function placeBlockDescriptions(filter: Filter, owner: Node, node: Node, at: number, nodes: readonly Node[]): void {
+  if (filter.descriptions !== null && endsBlock(filter, owner, node, at, nodes)) placeDescriptions(filter, node)
+}
+
+/**
+ * Whether HTML writes `node`, at the index `at` of the block list `nodes` of `owner`, as a block of its own. The parts of a list
+ * or a table and the text that opens an item stand inside the lines of the block around them.
+ */
+function endsBlock(filter: Filter, owner: Node, node: Node, at: number, nodes: readonly Node[]): boolean {
+  if (!NODE_TABLE.BLOCKS.includes(node.type)) return false
+  if (owner.type === 'figure_group') return node.type === 'table' || captionedLeaf(node) === undefined
+  if (owner.type !== 'list_item' && owner.type !== 'table_cell' && owner.type !== 'definition_description') return true
+  return openingText(filter, owner, nodes) !== at
+}
+
+/** The index in `nodes` of the paragraph that HTML writes on the line of `owner`, or -1. Found once per list. */
+function openingText(filter: Filter, owner: Node, nodes: readonly Node[]): number {
+  const known = filter.openings.get(nodes)
+  if (known !== undefined) return known
+  const at = nodes.findIndex(isWritten)
+  const first = nodes[at]
+  const alone = owner.type !== 'definition_description' || !nodes.slice(at + 1).some(isWritten)
+  const opening = first?.type === 'paragraph' && first.caption === undefined && first.role !== 'image' && alone ? at : -1
+  filter.openings.set(nodes, opening)
+  return opening
+}
+
+/** C2-H-019: a paragraph of comments writes nothing, one of breaks alone writes them. */
+function isWritten(node: Node): boolean {
+  if (node.type !== 'paragraph') return !UNWRITTEN.includes(node.type)
+  return node.children.length > 0 && !onlyComments(node.children)
+}
+
+/** HTML writes the long descriptions of the images in `block` behind it, those in its inline extensions among them. */
+function placeDescriptions(filter: Filter, block: Node): void {
+  const outer = filter.descriptions
+  if (outer === null) return
+  const { losses, pending } = filter
+  const visit = losses.reached
+  const own: Descriptions = filter.descriptions = { around: losses.around, waiting: [] }
+  pending.push(() => {
+    filter.descriptions = outer
+    if (own.waiting.length === 0) return
+    const behind: Left = { owner: block, nodes: [block], visit }
+    // The renderer of an extension orders the images in it, so its descriptions share one place behind the block.
+    const places = new Map<number, Place>()
+    pushReversed(pending, own.waiting.map(({ around, filterThis }) => () => {
+      if (around !== null && around !== own.around) {
+        const { start } = outermost(around, own.around)
+        const place = places.get(start) ?? losses.place()
+        places.set(start, place)
+        pending.push(losses.enterDescription(around, { place, block: behind }))
+      }
+      filterThis()
+    }))
+  })
+}
+
+/** The list around `view` that stands directly in `outer`. */
+function outermost(view: ExtensionView, outer: ExtensionView | null): ExtensionView {
+  let around = view
+  while (around.above !== null && around.above !== outer) around = around.above
+  return around
+}
+
 function keepTextLink(filter: Filter, node: Node): void {
   // A text-only link writes no nested references, so they cannot keep notes live.
   noteGone(filter, node)
   // C2-H-201: its cross-reference labels draw on the budget here, in output order, and the render reuses the result.
   if (chargeXref !== undefined && isInlineParent(node)) inlinesText(node.children)
-  filter.losses.settle({ owner: node, nodes: [node] })
+  filter.losses.settle({ owner: node, nodes: [node], visit: filter.losses.reached })
 }
 
 /** C2-H-205: the body of a note is reported where the notes stand. */
@@ -434,15 +538,18 @@ function filterNote(filter: Filter, node: Node, depth: number): void {
   filterNode(filter, node, depth)
 }
 
-function replaceList<N extends Node>(filter: Filter, list: N[], kept: readonly N[]): void {
-  filter.undo.set(list, [...list])
+function replaceList<N extends Node>(filter: Filter, list: N[], kept: readonly N[], degraded: N[][]): void {
+  filter.undo.set(list, { before: [...list], degraded })
   list.length = 0
   for (const node of kept) list.push(node)
 }
 
 /** C2-H-093: the first directive at the top level places the notes, behind its own content. HTML writes an inline note with them. */
 function notePlacement(filter: Filter, list: readonly Node[], node: Node): void {
-  if (node.type === 'inline_footnote' && filter.output === 'html') filter.pending.push(filter.losses.enterNote(node))
+  if (node.type === 'inline_footnote' && filter.output === 'html') {
+    filter.pending.push(filter.losses.enterNote(node))
+    placeDescriptions(filter, node)
+  }
   if ((node.type !== 'include' && node.type !== 'directive') || !filter.topLists.has(list)) return
   if (node.type === 'include' && node.children !== undefined) filter.topLists.add(node.children)
   if (node.type === 'directive' && node.kind === 'footnotes') filter.pending.push(() => { filter.losses.placeNotes() })
@@ -492,11 +599,15 @@ function filterNode(filter: Filter, node: Node, depth: number): void {
   const slots: (() => void)[] = []
   const met = new Set<readonly Node[]>()
   const start = filter.losses.reached
+  const titleLast = 'title' in node ? filter.titleLast(node) : undefined
+  const title = titleLast === undefined ? undefined : filter.losses.watchTitle(titleLast)
   const captionFirst = node.type === 'table' ? filter.output === 'html'
     : filter.output === 'text' && (node.type === 'figure_group' || filter.panels.has(node))
+  let reached = 0
   if (node.type === 'figure_group') for (const panel of node.children) filter.panels.add(panel)
   forEachSlot(node, (nodes, step, single) => {
     slots[captionFirst && step === 'caption' ? 'unshift' : 'push'](() => {
+      if (reached++ > 0) title?.turn()
       // C2-H-201: metadata is never written, so its cross-references draw nothing on the budget.
       if (step.startsWith('metadata/')) {
         const outer = chargeXref
@@ -507,14 +618,18 @@ function filterNode(filter: Filter, node: Node, depth: number): void {
         const repeats = met.has(nodes)
         met.add(nodes)
         const outer = chargedBefore
-        filter.pending.push(() => { chargedBefore = outer }, filter.losses.enterSlot(node, step, start, repeats))
+        filter.pending.push(() => { chargedBefore = outer }, filter.losses.enterSlot(node, step, start))
         chargedBefore ||= repeats
       }
       else if (step === 'caption') filter.pending.push(filter.losses.enterCaption(node))
       else if (step === 'title') filter.pending.push(filter.losses.enterTitle())
-      filterSlot(filter, node, depth, nodes as Node[], step, single)
+      const filterThis = (): void => { filterSlot(filter, node, depth, nodes as Node[], step, single) }
+      if (step === 'longDescription' && filter.descriptions !== null) {
+        filter.descriptions.waiting.push({ around: filter.losses.around, filterThis })
+      } else filterThis()
     })
-  }, 'title' in node && !filter.titleLast(node) ? SOURCE_ORDER : undefined, filter.declarations)
+  }, 'title' in node && titleLast?.() !== true ? SOURCE_ORDER : undefined, filter.declarations)
+  if (title !== undefined) filter.pending.push(title.leave)
   pushReversed(filter.pending, slots)
 }
 
@@ -538,16 +653,19 @@ function filterSlot(filter: Filter, node: Node, depth: number, list: Node[], ste
 export function applyProfile(
   document: DocumentNode, name: string, rule: ProfileRule, texts: ReadonlyMap<Node, string>,
   policy: Pick<Settings, 'allowed' | 'denied' | 'smartTypography'>,
-  { captureRootOwners = false, blocksOnly = false, output = 'html', titleLast = () => false, charge }: ProfileOptions = {},
+  { captureRootOwners = false, blocksOnly = false, output = 'html', titleLast = () => undefined, charge }: ProfileOptions = {},
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
+  let describes = false
   walkPlaces(document, ({ node }) => {
+    if (node.type === 'image' && node.longDescription !== undefined) describes = true
     if (node.type === 'list_item' && node.task !== undefined) taskLabels.set(node, taskText(node.children, document.extensions ?? []))
   })
   const filter: Filter = {
     pending: [], name, rule, losses: new ProfileLosses(), topLists: new Set(output === 'html' ? [document.children] : []),
     declarations: document.extensions ?? [], undo: new Map(), gone: new Set(), goneTargets: new Set(),
     writesAsText: (node) => name === 'comment' && isDeniedLink(node, policy), blocksOnly, output, titleLast, panels: new Set(),
+    descriptions: describes && output === 'html' ? { around: null, waiting: [] } : null, openings: new Map(),
     ...(captureRootOwners ? { rootOwners: [], rootList: document.children } : {}),
   }
   const outerTypography = smartTypography
@@ -569,10 +687,10 @@ export function applyProfile(
     gone: filter.gone,
     goneTargets: filter.goneTargets,
     ...(filter.rootOwners === undefined ? {} : { rootOwners: filter.rootOwners }),
-    before: (list) => filter.undo.get(list as Node[]) ?? list,
+    before: (list) => filter.undo.get(list as Node[])?.before ?? list,
     restore: () => {
       // The lists are put back from the last change on, so a list inside a degraded part comes back before its parent.
-      for (const [list, before] of [...filter.undo].reverse()) {
+      for (const [list, { before }] of [...filter.undo].reverse()) {
         list.length = 0
         for (const node of before) list.push(node)
       }

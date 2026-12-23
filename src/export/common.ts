@@ -21,7 +21,7 @@ import {
 import { admitsType, applyProfile, inlinesText, liveResolution, type ProfileRun } from '../profile.ts'
 import type { Written } from '../profile-losses.ts'
 import type { ExtensionView } from '../rendered-extensions.ts'
-import { listTableAsTable, listTableDivAsTable, listTableSource } from './list-table.ts'
+import { isListTableDiv, listTableAsTable, listTableDivAsTable, listTableSource } from './list-table.ts'
 import { COUNT_DEFAULTS } from '../option-tables.ts'
 import { PROFILES } from '../render-tables.ts'
 import { utf8Length } from '../positions.ts'
@@ -284,7 +284,9 @@ export function applyExportProfile(x: Exporter, options: ExportOptions | undefin
   const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.resolution.xrefText, settings,
     {
     output: x.target === 'markdown' ? 'markdown' : 'text',
-    titleLast: (node) => x.target === 'markdown' && node.type === 'div' && listTableDivAsTable(node) !== undefined,
+    // The profile can take out the block that kept the div from being a table.
+    titleLast: (node) => x.target === 'markdown' && node.type === 'div' && isListTableDiv(node)
+      ? () => listTableDivAsTable(node) !== undefined : undefined,
   })
   const before = x.resolution.notes
   x.resolution = liveResolution(x.resolution, run.gone, run.goneTargets)

@@ -7,10 +7,12 @@ import type { Extension, ExtensionView, OutputPlace } from './rendered-extension
 import { rendererOrigin } from './resolve-extension.ts'
 
 /** The document, or the note whose body holds the nodes, and the list there; `at` counts the nodes the filter met. */
-interface Place {
+export interface Place {
   note: Node | null
   view: ExtensionView | null
   at: number
+  /** The block that the output writes the nodes behind, and its place, where the nodes are not written in the list itself. */
+  behind: { place: Place, block: Left } | null
 }
 
 interface FoundLoss {
@@ -24,6 +26,10 @@ interface FoundLoss {
 export interface Left {
   owner: Node
   nodes: readonly Node[]
+  /** The place of the walk where it met them, which tells its visits of a shared node apart. */
+  visit: number
+  /** Whether an entry of the output asks, not a loss of the profile. */
+  asksForEntry?: true
   /** Where nothing stands for the node: its list, and how many nodes the profile kept before it. */
   dropped?: { list: readonly Node[], at: number }
 }
@@ -32,6 +38,17 @@ export interface Left {
 export interface MadePlace {
   extension: Node
   at: number
+}
+
+/** A title that an output writes before or behind the other content of its node, as `isLast` tells after the render. */
+interface MovableTitle {
+  /** Where the walk entered the node, turned from the title to the content or back, and left it. */
+  from: number
+  turn: number
+  to: number
+  /** Whether the walk met the title behind the content. */
+  metLast: boolean
+  isLast: () => boolean
 }
 
 /** What an output wrote, as far as it decides which losses of a profile count and where. */
@@ -62,7 +79,9 @@ export class ProfileLosses {
   private readonly turns: Place[] = []
   private note: Node | null = null
   private view: ExtensionView | null = null
+  private behind: Place['behind'] = null
   private section: number | null = null
+  private readonly titles: MovableTitle[] = []
 
   /** How many nodes the filter met. */
   get reached(): number {
@@ -74,8 +93,24 @@ export class ProfileLosses {
     this.met.push(node)
   }
 
-  private place(): Place {
-    return { note: this.note, view: this.view, at: this.met.length }
+  /** The list of the extension the filter is in. */
+  get around(): ExtensionView | null {
+    return this.view
+  }
+
+  /** The filter enters a node whose title can stand at either end. The returned functions tell the turn and the end. */
+  watchTitle(isLast: () => boolean): { turn: () => void, leave: () => void } {
+    const from = this.met.length
+    const metLast = isLast()
+    let turn = from
+    return {
+      turn: () => { turn = this.met.length },
+      leave: () => { this.titles.push({ from, turn, to: this.met.length, metLast, isLast }) },
+    }
+  }
+
+  place(): Place {
+    return { note: this.note, view: this.view, at: this.met.length, behind: this.behind }
   }
 
   /** Gives the losses reported since the last call the place of the filter and what they left. */
@@ -94,12 +129,12 @@ export class ProfileLosses {
 
   /** Enters the body of `note`. The returned function leaves it. */
   enterNote(note: Node): () => void {
-    return this.enter(note, null)
+    return this.enter(note, null, null)
   }
 
   /** Enters the list at `step` of `extension`, met at `start`. The returned function leaves it. */
-  enterSlot(extension: Extension, step: string, start: number, repeats: boolean): () => void {
-    return this.enter(this.note, { above: this.view, extension, step, start, repeats })
+  enterSlot(extension: Extension, step: string, start: number): () => void {
+    return this.enter(this.note, { above: this.view, extension, step, start })
   }
 
   /** C2-X-082: the host writes the caption of a claimed code block in both views. */
@@ -114,14 +149,20 @@ export class ProfileLosses {
     return this.enter(this.note, this.view)
   }
 
-  private enter(note: Node | null, view: ExtensionView | null): () => void {
-    const outer = { note: this.note, view: this.view }
+  /** Enters the long description of an image in the list of `view`, which stands `behind` a block. */
+  enterDescription(view: ExtensionView | null, behind: Place['behind']): () => void {
+    return this.enter(this.note, view, behind)
+  }
+
+  private enter(note: Node | null, view: ExtensionView | null, behind = this.behind): () => void {
+    const outer = { note: this.note, view: this.view, behind: this.behind }
     const turn = (inside: Omit<Place, 'at'>): void => {
       this.note = inside.note
       this.view = inside.view
+      this.behind = inside.behind
       this.turns.push(this.place())
     }
-    turn({ note, view })
+    turn({ note, view, behind })
     return () => { turn(outer) }
   }
 
@@ -131,19 +172,14 @@ export class ProfileLosses {
    */
   merge(rendered: Findings, from: number, written: Written): Findings {
     if (this.losses.length === 0) return rendered
-    const order = new RenderOrder(written, this.section)
-    const placed = new Map<string, Map<Node | null, ExtensionView | null>>()
+    const shifts = this.titleShifts()
+    const order = new RenderOrder(written, this.section, shifts)
     const losses = this.losses.flatMap(({ entry, node, place, left }) => {
-      // The first visit of a shared list may have placed this loss; a node can also stand twice in one visit.
-      const same = placed.get(entry.code) ?? new Map<Node | null, ExtensionView | null>()
-      const repeated = isRepeated(place.view, same.get(node) ?? null)
-      const at = repeated ? null : order.locate(place, left)
-      if (at === null) return []
-      placed.set(entry.code, same.set(node, place.view))
-      return [{ entry, node, at }]
+      const at = order.locate(place, left)
+      return at === null ? [] : [{ entry, node, at }]
     })
     if (losses.length === 0) return rendered
-    if (this.turns.length > 0) losses.sort((a, b) => order.compare(a.at, b.at))
+    if (this.turns.length > 0 || shifts !== null) losses.sort((a, b) => order.compare(a.at, b.at))
     const merged: Findings = { entries: rendered.entries.slice(0, from), nodes: rendered.nodes.slice(0, from) }
     if (rendered.steps !== undefined || this.found.steps !== undefined) {
       merged.steps = new Map([...rendered.steps ?? [], ...this.found.steps ?? []])
@@ -169,6 +205,21 @@ export class ProfileLosses {
     return withOneBudgetReport(merged, from)
   }
 
+  /** How far each place moves because a title stands at the other end of its node, or null where none does. */
+  private titleShifts(): readonly number[] | null {
+    const moved = this.titles.filter(({ metLast, isLast }) => metLast !== isLast())
+    if (moved.length === 0) return null
+    const steps = new Map<number, number>()
+    const add = (at: number, step: number): void => { steps.set(at, (steps.get(at) ?? 0) + step) }
+    for (const { from, turn, to } of moved) {
+      add(from + 1, to - turn)
+      add(turn + 1, from - to)
+      add(to + 1, turn - from)
+    }
+    let shift = 0
+    return Array.from({ length: this.met.length + 2 }, (_, at) => shift += steps.get(at) ?? 0)
+  }
+
   /** The place of each entry of the output behind the first `from`, where the filter met its node. */
   private places(rendered: Findings, from: number, written: Written, order: RenderOrder): (Located | undefined)[] {
     const { nameOf = standIn, sourceOf, captionOf, placeInside, madeAt } = written
@@ -178,33 +229,89 @@ export class ProfileLosses {
       const names = caption ?? (node === null ? [] : [sourceOf?.(node) ?? node, rendererOrigin(node), nameOf(node)])
       return { names, opens: caption !== undefined, inside: placeInside?.(entry), made: node === null ? undefined : madeAt?.(node) }
     })
-    const places = new Map<Node, Located | undefined>()
-    const openings = new Map<Node, Located | undefined>()
+    const places = new MetPlaces(order)
+    const openings = new MetPlaces(order)
     for (const { names, opens, made } of wanted) {
-      for (const name of names) (opens ? openings : places).set(name, undefined)
-      if (made !== undefined) places.set(made.extension, undefined)
+      for (const name of names) (opens ? openings : places).want(name)
+      if (made !== undefined) places.want(made.extension)
     }
-    if (places.size + openings.size === 0) return []
+    if (places.isEmpty && openings.isEmpty) return []
     let turn = 0
-    let inside: Place = { note: null, view: null, at: 0 }
-    const find = (found: Map<Node, Located | undefined>, node: Node, at: number): void => {
-      if (!found.has(node) || found.get(node) !== undefined) return
-      const { note, view } = inside
-      found.set(node, order.locate({ note, view, at }, { owner: node, nodes: [node] }) ?? { note, path: [at] })
-    }
+    let inside: Place = { note: null, view: null, at: 0, behind: null }
     this.met.forEach((node, at) => {
       for (let next = this.turns[turn]; next !== undefined && next.at <= at; next = this.turns[++turn]) inside = next
-      find(places, node, at + 1)
+      places.meet(node, inside, at + 1)
       // Behind what stands before the caption, and before the first node in it.
-      find(openings, node, inside.at + 0.5)
+      if (!openings.isEmpty) openings.meet(node, inside, inside.at + 0.5)
     })
-    const placed = (place: Located | undefined, at: number | undefined): Located | undefined =>
-      place === undefined || at === undefined ? place : { ...place, path: [...place.path, at] }
-    return wanted.map(({ names, opens, inside: at, made }) => {
-      const place = names.map((name) => (opens ? openings : places).get(name)).find((found) => found !== undefined)
-      return place === undefined && made !== undefined ? placed(places.get(made.extension), made.at) : placed(place, at)
+    const found = wanted.map(({ names, opens, inside: at, made }) => {
+      const node = names.map((name) => (opens ? openings : places).of(name)).find((list) => list !== undefined)
+      return node === undefined && made !== undefined ? { list: places.of(made.extension), at: made.at } : { list: node, at }
+    })
+    return spread(found.map(({ list }) => list)).map((place, index) => {
+      const at = found[index]?.at
+      return place === undefined || at === undefined ? place : { ...place, path: [...place.path, at] }
     })
   }
+}
+
+interface WantedNode {
+  written: Located[]
+  sorted?: true
+  /** Where the filter met a node that the output does not hold there. */
+  other?: Located
+}
+
+/** The places of the nodes that entries of the output are about, in the order of the output. */
+class MetPlaces {
+  private readonly order: RenderOrder
+  private readonly found = new Map<Node, WantedNode>()
+
+  constructor(order: RenderOrder) {
+    this.order = order
+  }
+
+  get isEmpty(): boolean {
+    return this.found.size === 0
+  }
+
+  want(node: Node): void {
+    if (!this.found.has(node)) this.found.set(node, { written: [] })
+  }
+
+  /** The filter met `node` at the place `at` of the list or note of `inside`. */
+  meet(node: Node, inside: Place, at: number): void {
+    const known = this.found.get(node)
+    if (known === undefined) return
+    const { note, view, behind } = inside
+    const place = { note, view, behind, at }
+    const located = this.order.locate(place, { owner: node, nodes: [node], visit: at, asksForEntry: true })
+    if (located === null) known.other ??= { note: place.note, path: [this.order.shifted(place.at)] }
+    else known.written.push(located)
+  }
+
+  of(node: Node): readonly Located[] | undefined {
+    const known = this.found.get(node)
+    if (known === undefined || known.written.length === 0) return known?.other === undefined ? undefined : [known.other]
+    if (known.sorted === undefined) known.written.sort((a, b) => this.order.compare(a, b))
+    known.sorted = true
+    return known.written
+  }
+}
+
+/** One place per entry: a node that stands at several places has its entries spread over them in their order. */
+function spread(lists: readonly (readonly Located[] | undefined)[]): (Located | undefined)[] {
+  if (!lists.some((list) => list !== undefined && list.length > 1)) return lists.map((list) => list?.[0])
+  const totals = new Map<readonly Located[], number>()
+  for (const list of lists) if (list !== undefined && list.length > 1) totals.set(list, (totals.get(list) ?? 0) + 1)
+  const reached = new Map<readonly Located[], number>()
+  return lists.map((list) => {
+    const total = list === undefined ? undefined : totals.get(list)
+    if (list === undefined || total === undefined) return list?.[0]
+    const at = reached.get(list) ?? 0
+    reached.set(list, at + 1)
+    return list[Math.floor(at * list.length / Math.max(total, list.length))]
+  })
 }
 
 /** C2-H-201: only the first construct that overran the budget of derived text is reported. */
@@ -214,17 +321,6 @@ function withOneBudgetReport(findings: Findings, from: number): Findings {
   if (first < 0) return findings
   const kept = findings.entries.map((entry, at) => at <= first || !isReport(entry))
   return { ...findings, entries: findings.entries.filter((_, at) => kept[at]), nodes: findings.nodes.filter((_, at) => kept[at]) }
-}
-
-/** Whether `view` reads a list again that `earlier` read as another slot of the same extension. */
-function isRepeated(view: ExtensionView | null, earlier: ExtensionView | null): boolean {
-  for (let again = view; again !== null; again = again.above) {
-    if (!again.repeats) continue
-    for (let first = earlier; first !== null; first = first.above) {
-      if (first !== again && first.extension === again.extension && first.start === again.start) return true
-    }
-  }
-  return false
 }
 
 interface Located {
@@ -237,19 +333,31 @@ class RenderOrder {
   private readonly ranks = new Map<Node, number>()
   private readonly written: Written
   private readonly section: number
+  private readonly shifts: readonly number[] | null
 
-  constructor(written: Written, section: number | null) {
+  constructor(written: Written, section: number | null, shifts: readonly number[] | null) {
     this.written = written
+    this.shifts = shifts
     this.section = section ?? Infinity
     written.notes.forEach((note, at) => { this.ranks.set(note, at) })
   }
 
   /** The place in the output, or null where it does not hold what is left there. */
-  locate({ note, view, at }: Place, left: Left): Located | null {
+  locate({ note, view, at, behind }: Place, left: Left): Located | null {
     // C2-H-092: a note without a reference is not written.
     if (note !== null && !this.ranks.has(note)) return null
     const path = this.written.locate(view, left, at)
-    return path === null ? null : { note, path }
+    if (path === null) return null
+    if (behind !== null) {
+      const block = this.locate(behind.place, behind.block)
+      return block === null ? null : { note, path: [...block.path, ...path] }
+    }
+    return { note, path: this.shifts === null ? path : [this.shifted(path[0] ?? at), ...path.slice(1)] }
+  }
+
+  /** The place `at` of the walk in the order of the output. */
+  shifted(at: number): number {
+    return at + (this.shifts?.[Math.ceil(at)] ?? 0)
   }
 
   compare(a: Located, b: Located): number {

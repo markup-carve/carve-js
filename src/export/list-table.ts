@@ -135,11 +135,15 @@ export function listTableAsTable(node: BlockExtensionNode): TableNode | undefine
   return gridTable(node.slots?.['rows']?.[0], node.attrs, (node.slots?.['caption'] ?? []) as Inline[])
 }
 
+export function isListTableDiv(node: DivNode): boolean {
+  return node.attrs?.classes?.[0] === 'list-table'
+}
+
 /**
  * A div named `list-table` (C2-W-039) that the extension did not claim, read as 0.1.17 read it: a row may hold
  * several lists, which C2-X-078 leaves a core div.
  */
 export function listTableDivAsTable(node: DivNode): TableNode | undefined {
-  if (node.attrs?.classes?.[0] !== 'list-table' || node.children.length !== 1) return undefined
+  if (!isListTableDiv(node) || node.children.length !== 1) return undefined
   return gridTable(node.children[0], node.attrs, node.title ?? [])
 }

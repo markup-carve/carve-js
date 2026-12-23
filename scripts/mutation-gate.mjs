@@ -33,7 +33,7 @@ const mutations = [
   { id: 'html-comments', file: 'html-block-core.ts', from: "if (INVISIBLE.includes(node.type)) return false", to: "if (INVISIBLE.includes(node.type)) return true" },
   { id: 'html-image', file: 'html-block-core.ts', from: "node.type === 'paragraph' && !isBareImage(node)", to: "node.type === 'paragraph' && isBareImage(node)" },
   { id: 'html-caption', file: 'html-block-core.ts', from: "node.type === 'paragraph' && !isBareImage(node) && node.caption === undefined", to: "node.type === 'paragraph' && !isBareImage(node) && node.caption !== undefined" },
-  { id: 'html-comment-break', file: 'html-block-core.ts', from: "child.type !== 'soft_break' && child.type !== 'hard_break'", to: "child.type !== 'soft_break' || child.type !== 'hard_break'" },
+  { id: 'html-comment-break', file: 'comment-lines.ts', from: "child.type !== 'soft_break' && child.type !== 'hard_break'", to: "child.type !== 'soft_break' || child.type !== 'hard_break'" },
   { id: 'html-text-paragraph', file: 'html-block-core.ts', from: "node.type !== 'paragraph' || !onlyComments(node.children)", to: "node.type === 'paragraph' || !onlyComments(node.children)" },
 ]
 
