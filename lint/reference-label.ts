@@ -4,7 +4,7 @@ import { type Node } from '../src/ast.ts'
 import { quotedStart } from '../src/lint-source.ts'
 import { escaped } from '../src/pair-marks.ts'
 import { ancestorTypes } from './block-path.ts'
-import { type ContentLines, LabelScan, nextClose, ReadBudget } from './label-scan.ts'
+import { type ContentLines, LabelScan, nextClose } from './label-scan.ts'
 import { type LintContext } from './types.ts'
 
 /** The nodes that a bar inside does not end a cell for. */
@@ -38,7 +38,6 @@ interface CommentScan {
   /** Whether the current content is a table cell that continues on another row; such a cell has no position. */
   split: boolean
   tableEnd: number
-  budget: ReadBudget
 }
 
 /** Whether a bar inside the node ends no cell. C2-I-072: a shortcut reference is a pair a label behind it would take. */
@@ -58,7 +57,7 @@ function commentScan(context: LintContext): CommentScan {
   let scan = scans.get(context)
   if (scan === undefined) {
     scan = { candidates: new Set(), closed: new Map(), content: null, contentPath: '', contentStart: 0, contentEnd: 0, scan: null, split: false,
-      tableEnd: 0, budget: new ReadBudget(context.source.length) }
+      tableEnd: 0 }
     if (context.source.includes('%%') && context.source.includes('[')) {
       for (const line of context.lines) if (mayHoldFinding(line.text)) scan.candidates.add(line.number)
     }
@@ -106,13 +105,13 @@ function startsInLabel(scan: CommentScan, context: LintContext, start: number, e
   if (!split && scan.contentEnd > lineStart && start >= scan.contentEnd) return false
   const { content } = scan
   if (content !== null && !split && scan.contentStart <= start && start < scan.contentEnd) {
-    scan.scan ??= new LabelScan(contentLines(scan, content, context, line), scan.budget)
+    scan.scan ??= new LabelScan(contentLines(scan, content, context, line))
     return scan.scan.interrupts(start, end)
   }
   // Content without a node of its own, or one part of a split cell: only what stands on the line.
   const nodes = scan.closed.get(line) ?? []
   const from = split ? partStart(source, lineStart, start, nodes) : lineStart
-  return new LabelScan({ source, spans: [from, end], cell: split }, scan.budget).interrupts(start, end)
+  return new LabelScan({ source, spans: [from, end], cell: split }).interrupts(start, end)
 }
 
 /** The lines of the current content, which holds the line `line`. */

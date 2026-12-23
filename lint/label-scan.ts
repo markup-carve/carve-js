@@ -12,25 +12,12 @@ export interface ContentLines {
   cell: boolean
 }
 
-/** The characters that a document may read again whatever its length, and the times its length that it may at least. */
-const FREE_READS = 1 << 18
-const READS_PER_CHARACTER = 8
-
 /**
- * The characters that the comments of one document may still read again: each is read as text in a pass of its own over
- * its content. Without any left a comment is reported where it cuts a label in the content as it stands.
+ * Each comment is read as text in a pass of its own over its content. A content may read this many characters again, or
+ * this many times its length. The limit counts per content, so an incremental lint finds what a fresh one does.
  */
-export class ReadBudget {
-  private left: number
-
-  constructor(length: number) { this.left = Math.max(FREE_READS, READS_PER_CHARACTER * length) }
-
-  take(length: number): boolean {
-    if (length > this.left) return false
-    this.left -= length
-    return true
-  }
-}
+const FREE_READS = 1 << 15
+const READS_PER_CONTENT = 8
 
 /** The marks in a comment that start a comment. */
 const COMMENT_MARKS = /(^|[ \t\n\r\u00a0])%%/g
@@ -45,7 +32,8 @@ export function nextClose(text: string, from: number): number {
 /** Tells for the line comments of one inline content, asked in source order, whether each starts inside a label. */
 export class LabelScan {
   private readonly content: ContentLines
-  private readonly budget: ReadBudget
+  /** The characters that may still be read again; without them a comment is reported where the content as it stands cuts a label. */
+  private left: number
   private readonly length: number
   /**
    * The first note or image opener. Behind it the text of a comment and what follows decide too, since the note or the
@@ -56,13 +44,13 @@ export class LabelScan {
   private floor: number
   private cut: ReadonlySet<number> | null = null
 
-  constructor(content: ContentLines, budget: ReadBudget) {
+  constructor(content: ContentLines) {
     this.content = content
-    this.budget = budget
     const from = content.spans[0] ?? 0
     const text = content.source.slice(from, content.spans.at(-1))
     this.floor = from
     this.length = text.length
+    this.left = Math.max(FREE_READS, READS_PER_CONTENT * text.length)
     const opener = text.search(/[\^!]\[/)
     this.opener = opener < 0 ? Infinity : from + opener
   }
@@ -74,7 +62,10 @@ export class LabelScan {
     if (!mayOpen) return false
     // C2-B-138: a comment alone on its line ends the atoms before it, which run on once it is text.
     const alone = /[\s>]/.test(this.content.source.charAt(start - 1))
-    if ((this.opener < start || alone) && this.budget.take(this.length)) return labelHolds(this.content, start, end)
+    if ((this.opener < start || alone) && this.left >= this.length) {
+      this.left -= this.length
+      return labelHolds(this.content, start, end)
+    }
     this.cut ??= cutComments(this.content)
     return this.cut.has(this.content.source.indexOf('%%', start))
   }

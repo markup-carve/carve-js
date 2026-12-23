@@ -1,6 +1,7 @@
 // C2-I-077 (carve#8527): the finding stands where the parse of the content with the comment as text has a label that
 // holds the comment.
 import { describe, expect, it } from 'vitest'
+import { createIncrementalLintSession } from '../lint/incremental.ts'
 import { lint } from '../src/index.ts'
 
 const offsets = (source: string): (number | undefined)[] =>
@@ -47,6 +48,14 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
 
   it('reads the comments of a paragraph of 90,000 characters', () => {
     expect(offsets(`${'a'.repeat(90000)}\n${'^[note [^foo %% b]]\n'.repeat(3)}`)).toEqual([])
+  })
+
+  it('reads a block the same way in an incremental lint, whatever the blocks before it hold', () => {
+    const rest = 'one\n\ntwo\n\n^[see [^x][label %% b]]\n'
+    const session = createIncrementalLintSession()
+    session.analyze(`a\n\nb\n\n${rest}`)
+    const source = `a\n\n^[x]\n${'[x][k %% b]\n'.repeat(169)}\n${rest}`
+    expect(session.analyze(source).diagnostics).toEqual(lint(source))
   })
 
   it('looks for the opener of a label behind the last comment only', () => {
