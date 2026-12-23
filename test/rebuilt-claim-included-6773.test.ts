@@ -13,6 +13,12 @@ const panes: ExtensionDefinition = { name: 'x.panes', version: '1', matcher: { f
     const built = claim.body.map((node): BlockExtensionNode => ({ type: 'block_extension', name: 'x.pane', version: '1',
       children: [], slots: { body: node.type === 'div' ? node.children : [] }, fallback: [],
       source: { form: 'div', name: 'pane', body: 'x' }, ...(node.pos === undefined ? {} : { pos: { ...node.pos } }) }))
+    // A pane of its own that names no source takes no finding.
+    const last = built.at(-1)
+    if (last !== undefined) {
+      const { source: _source, ...unsourced } = last
+      built.push({ ...unsourced, slots: { body: [] } })
+    }
     return { type: 'block_extension', name: 'x.panes', version: '1', children: [], slots: { panes: built }, fallback: [] }
   } }
 

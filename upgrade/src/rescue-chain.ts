@@ -5,7 +5,7 @@ import { type Edit, offsetBefore } from './edits.ts'
 import { html01, html02 } from './engines.ts'
 import { recordOf, type ReportRecord } from './report.ts'
 import { lineOf, readLines } from './source.ts'
-import { respellArrowRuns } from './arrow-run-rescue.ts'
+import { keepsUnusedNotes, respellArrowRuns } from './arrow-run-rescue.ts'
 import { rescuePlus } from './plus-rescue.ts'
 import { rescueQuote } from './quote-rescue.ts'
 import { rescueFence } from './fence-rescue.ts'
@@ -88,5 +88,6 @@ function rescueArrowRuns(input: string, output: string, mismatch: ReportRecord, 
   // The runs stand within their lines, so a line of the respelled output is that line of the output.
   const next = line === 0 ? 0 : inputLine(input, source.edits, readLines(output).starts[line - 1] ?? output.length)
   const rescued = rescueMismatch(input, respelled.output, { ...mismatch, line: next }, source)
-  return rescued === null ? null : { ...rescued, also: [...rescued.also ?? [], record] }
+  if (rescued === null || !keepsUnusedNotes(input, respelled.output, rescued.output)) return null
+  return { ...rescued, also: [...rescued.also ?? [], record] }
 }

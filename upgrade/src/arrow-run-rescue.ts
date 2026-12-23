@@ -102,12 +102,15 @@ function notesHtml(notes: readonly UnusedNote[], source: string, render: (source
   return at < 0 ? null : html.slice(at)
 }
 
+type NoteEdits = [UnusedNote, Edit[]]
+
 // Each failed check halves the footnotes it was about. This bounds the renders of a document with many of them.
 const MAX_NOTE_CHECKS = 32
 
 /** The HTML check does not see an unused footnote, so its edits stay only where it reads as in 0.1 once it is referenced. */
 class NoteCheck {
   private checks = 0
+  private kept: Edit[] = []
   private readonly input: string
   private readonly output: string
   private readonly shown: readonly Edit[]
@@ -119,22 +122,49 @@ class NoteCheck {
   }
 
   /** The edits that stay, for the edits of each footnote. */
-  accepted(groups: readonly [UnusedNote, Edit[]][]): Edit[] {
-    if (groups.length === 0 || this.checks++ >= MAX_NOTE_CHECKS) return []
+  accepted(groups: readonly NoteEdits[]): Edit[] {
+    let open = groups.filter(([{ shadowed }]) => !shadowed)
+    // A footnote that references another one reads as in 0.1 only once the edits of that one stay.
+    for (let count = -1; count !== open.length && this.checks < MAX_NOTE_CHECKS;) {
+      count = open.length
+      open = this.rejected(open)
+    }
+    return this.kept
+  }
+
+  private rejected(groups: NoteEdits[]): NoteEdits[] {
+    if (groups.length === 0 || this.checks++ >= MAX_NOTE_CHECKS) return groups
     const edits = groups.flatMap(([, own]) => own)
-    if (this.reads(groups.map(([note]) => note), edits)) return edits
-    if (groups.length === 1) return []
+    if (this.reads(groups.map(([note]) => note), edits)) {
+      this.kept = [...this.kept, ...edits]
+      return []
+    }
+    if (groups.length === 1) return groups
     const half = groups.length >> 1
-    return [...this.accepted(groups.slice(0, half)), ...this.accepted(groups.slice(half))]
+    return [...this.rejected(groups.slice(0, half)), ...this.rejected(groups.slice(half))]
   }
 
   private reads(notes: readonly UnusedNote[], edits: Edit[]): boolean {
     try {
       const old = notesHtml(notes, this.input, html01)
-      const next = notesHtml(notes, applyEdits(this.output, inOrder([...this.shown, ...edits])), (source) => html02(source, false))
+      const candidate = applyEdits(this.output, inOrder([...this.shown, ...this.kept, ...edits]))
+      const next = notesHtml(notes, candidate, (source) => html02(source, false))
       return old !== null && next !== null && compareHtmlExact(old, next).equal
     } catch { return false }
   }
+}
+
+/** Whether a rescue that made `after` of `before` left each unused footnote as it read, or as it reads in 0.1. */
+export function keepsUnusedNotes(input: string, before: string, after: string): boolean {
+  const notes = prose02(before).unusedNotes.filter(({ shadowed }) => !shadowed)
+  if (notes.length === 0) return true
+  const read = (source: string): string | null => notesHtml(notes, source, (text) => html02(text, false))
+  try {
+    const next = read(after)
+    if (next === read(before)) return true
+    const old = notesHtml(notes, input, html01)
+    return old !== null && next !== null && compareHtmlExact(old, next).equal
+  } catch { return false }
 }
 
 /** The edits that the HTML shows, and those in each unused footnote. */

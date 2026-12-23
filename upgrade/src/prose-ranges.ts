@@ -17,6 +17,8 @@ export interface UnusedNote {
   start: number
   end: number
   key: string
+  /** An earlier footnote has the same key, so no reference can show this one. */
+  shadowed: boolean
 }
 
 /** Offsets are UTF-16 and everything stands in source order. */
@@ -108,19 +110,24 @@ class ProseReader {
   private unused(): UnusedNote[] {
     const reached = new Set<string>()
     const pending = [...this.references.get(null) ?? []]
-    const byKey = new Map(this.notes.map((note) => [note.key, note]))
+    const byKey = new Map<string, FootnoteNode>()
+    for (const note of this.notes.sort((a, b) => (a.pos?.startOffset ?? 0) - (b.pos?.startOffset ?? 0))) {
+      if (!byKey.has(note.key)) byKey.set(note.key, note)
+    }
     for (let key = pending.pop(); key !== undefined; key = pending.pop()) {
       if (reached.has(key)) continue
       reached.add(key)
       const note = byKey.get(key)
-      if (note !== undefined) pending.push(...this.references.get(note) ?? [])
+      if (note !== undefined) for (const inner of this.references.get(note) ?? []) pending.push(inner)
     }
     const unused: UnusedNote[] = []
-    for (const { key, pos } of this.notes) {
-      if (pos === undefined || reached.has(key)) continue
-      unused.push({ start: this.unit(pos.startOffset), end: this.unit(pos.endOffset), key })
+    for (const note of this.notes) {
+      const { key, pos } = note
+      const shadowed = byKey.get(key) !== note
+      if (pos === undefined || !shadowed && reached.has(key)) continue
+      unused.push({ start: this.unit(pos.startOffset), end: this.unit(pos.endOffset), key, shadowed })
     }
-    return unused.sort((a, b) => a.start - b.start)
+    return unused
   }
 }
 

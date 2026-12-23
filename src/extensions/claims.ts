@@ -89,7 +89,10 @@ function noteBuilt(transformed: Node, input: ExtensionClaim): void {
     if (step === 'fallback') return
     for (const node of nodes) {
       const { pos } = node
-      if (node.type === 'block_extension' && pos !== undefined) built.set(`${pos.startOffset}:${pos.endOffset}`, node)
+      if (node.type === 'block_extension' && node.source !== undefined && pos !== undefined) {
+        const extent = `${pos.startOffset}:${pos.endOffset}`
+        if (!built.has(extent)) built.set(extent, node)
+      }
       forEachSlot(node, collect)
     }
   }
