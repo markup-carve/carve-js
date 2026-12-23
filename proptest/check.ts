@@ -56,9 +56,9 @@ function median(values: number[]): number { return values.sort((left, right) => 
 // not even one fits, the pass would outlast the runner's 3-second case timeout, so the 1x to 4x measurement repeats.
 const CONFIRM_BUDGET_MS = 1500
 const ROUNDS = 3
-// A retry budget of the engine (AltImages) can fill up between 4x and 8x. The cost is flat behind it, so the step from
-// 8x to 16x is near 2; a quadratic cost takes 4 there.
-const PLATEAU_STEP = 2.5
+// The bound of 9 for two doublings is 3 for one, and the last one has to pass it too: a retry budget of the engine
+// (AltImages) can fill up between 4x and 8x, and the cost is flat behind it. A quadratic cost takes 4 there.
+const LAST_STEP = 3
 
 /** A growth past the bound that a second, larger measurement repeats; one slow sample on a shared runner is noise. */
 export function growth(source: string, average: (input: string) => number): string | null {
@@ -68,7 +68,7 @@ export function growth(source: string, average: (input: string) => number): stri
   const rounds = Math.min(ROUNDS, Math.floor(CONFIRM_BUDGET_MS / (small.four * (1 + Math.sqrt(step) + step))))
   if (rounds < 1) return ratio(source, 1, average, ROUNDS)?.detail ?? null
   const large = ratio(source, 4, average, rounds)
-  return large === null || large.four / large.two <= PLATEAU_STEP ? null : `${small.detail}; ${large.detail}`
+  return large === null || large.four / large.two <= LAST_STEP ? null : `${small.detail}; ${large.detail}`
 }
 
 function ratio(source: string, base: number,
