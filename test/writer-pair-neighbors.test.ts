@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
 import { format, parse, writeWithDiagnostics } from '../src/index.ts'
+import { expectBuiltInputScansLinearly, perfIt } from './helpers/scaling.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
 const strong = (...children: Inline[]): Inline => ({ type: 'strong', children })
@@ -105,9 +106,7 @@ it('takes nothing from a ruby without pairs into the next paragraph', () => {
   expect(written([text('x'), { type: 'ruby', pairs: [] }], [strong(text('b'))])[0]).toBe('x\n\n*b*\n')
 })
 
-it('looks ahead only for a pair, so a run of empty nodes stays linear', () => {
-  const start = performance.now()
-  written([text('x'), ...Array.from({ length: 8000 }, () => caps())])
-  // Quadratic, this took 28 seconds; linear, it takes about one.
-  expect(performance.now() - start).toBeLessThan(12_000)
+perfIt('looks ahead only for a pair, so a run of empty nodes stays linear', () => {
+  expectBuiltInputScansLinearly((run) => { written([text('x'), ...Array.from(run, () => caps())]) }, (count) => '.'.repeat(count),
+    { label: 'empty nodes', smallRepeats: 1000, largeRepeats: 4000 })
 }, 60_000)
