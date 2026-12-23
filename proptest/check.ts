@@ -48,32 +48,35 @@ function averageParse(source: string): number {
   return (cpuMicros() - start) / (runs * 1000)
 }
 
-function median(values: number[]): number { return values.sort((left, right) => left - right)[1] ?? 0 }
+function median(values: number[]): number { return values.sort((left, right) => left - right)[(values.length - 1) >> 1] ?? 0 }
 
 // Copies of a nesting input nest inside each other until a depth cap (MAX_DEPTH) stops them, so the cost per byte of
 // a linear engine rises from 1x to 4x and then stays flat. A superlinear cost keeps its ratio at four times the size.
-// The 4x to 16x pass is projected from the measured 1x to 4x ratio; past this budget it would outlast the runner's
-// 3-second case timeout, so a case that slow repeats the 1x to 4x measurement instead.
+// The 4x to 16x pass is projected from the measured 1x to 4x ratio and takes as many rounds as fit this budget. Where
+// not even one fits, the pass would outlast the runner's 3-second case timeout, so the 1x to 4x measurement repeats.
 const CONFIRM_BUDGET_MS = 1500
 const ROUNDS = 3
+// A retry budget of the engine (AltImages) can fill up between 4x and 8x. The cost is flat behind it, so the step from
+// 8x to 16x is near 2; a quadratic cost takes 4 there.
+const PLATEAU_STEP = 2.5
 
 /** A growth past the bound that a second, larger measurement repeats; one slow sample on a shared runner is noise. */
 export function growth(source: string, average: (input: string) => number): string | null {
-  const small = ratio(source, 1, average)
+  const small = ratio(source, 1, average, ROUNDS)
   if (small === null) return null
   const step = small.four / small.one
-  const projected = ROUNDS * small.four * (1 + Math.sqrt(step) + step)
-  if (projected > CONFIRM_BUDGET_MS) return ratio(source, 1, average)?.detail ?? null
-  const large = ratio(source, 4, average)
-  return large === null ? null : `${small.detail}; ${large.detail}`
+  const rounds = Math.min(ROUNDS, Math.floor(CONFIRM_BUDGET_MS / (small.four * (1 + Math.sqrt(step) + step))))
+  if (rounds < 1) return ratio(source, 1, average, ROUNDS)?.detail ?? null
+  const large = ratio(source, 4, average, rounds)
+  return large === null || large.four / large.two <= PLATEAU_STEP ? null : `${small.detail}; ${large.detail}`
 }
 
 function ratio(source: string, base: number,
-  average: (input: string) => number): { detail: string, one: number, four: number } | null {
+  average: (input: string) => number, rounds: number): { detail: string, one: number, two: number, four: number } | null {
   const one: number[] = []
   const two: number[] = []
   const four: number[] = []
-  for (let at = 0; at < ROUNDS; at++) {
+  for (let at = 0; at < rounds; at++) {
     one.push(average(source.repeat(base)))
     two.push(average(source.repeat(base * 2)))
     four.push(average(source.repeat(base * 4)))
@@ -82,7 +85,7 @@ function ratio(source: string, base: number,
   const [first, second, third] = measured
   if (first === undefined || second === undefined || third === undefined) return null
   if (first <= 0.5 || second <= 0.5 || third / first <= 9) return null
-  return { detail: measured.map((ms) => ms.toFixed(2)).join(', ') + ' ms', one: first, four: third }
+  return { detail: measured.map((ms) => ms.toFixed(2)).join(', ') + ' ms', one: first, two: second, four: third }
 }
 
 function checkParse(source: string, rng: Random): Finding | null {
