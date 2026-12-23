@@ -679,7 +679,8 @@ function assertCounterGroup(w: Writer, group: readonly Node[], parsed: DocumentN
 
 function counterEligible(w: Pick<Writer, 'linkKeys' | 'extensions' | 'lines'>, group: readonly Node[], parsed: DocumentNode,
   first: boolean): boolean {
-  return typeof process !== 'undefined' && process.env.CARVE_COUNTER_CHECK === '1' && first &&
+  // The environment is slow to read, so it comes behind the test that most groups fail.
+  return first && typeof process !== 'undefined' && process.env.CARVE_COUNTER_CHECK === '1' &&
     group.length === 1 && group[0]?.type === 'paragraph' && parsed.children.length === 1 &&
     parsed.children[0]?.type === 'paragraph' && w.linkKeys.size === 0 && w.extensions.length === 0 &&
     w.lines.every((line) => line.length > 0)

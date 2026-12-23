@@ -1,27 +1,27 @@
 // Group blocks and classify repair escapes by their tree shape.
-import { BRACKET_OPEN, NOTE_OPEN, OPEN_BRACE, isOrderedDelimiter } from './write-tables.ts'
+import { BRACKET_CLOSE, BRACKET_OPEN, NOTE_OPEN, OPEN_BRACE, isOrderedDelimiter } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { treesEqual } from './ast-json.ts'
 import { childNodes, type DocumentNode, forEachSlot, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
 import { BRACED_MARKS, BRACED_NODES } from './inline-tables.ts'
 import { followsContainerDirectly, joinsIndentedRun } from './write-block-departure.ts'
 import { blankLinesBetween, commentLinesEnd, followingAttributes, writeBlocks } from './write-block-sequence.ts'
-import { type Check, hasNoSpelling, parseChunk, withLostContentRead } from './write-check.ts'
+import { type Check, exhausted, hasNoSpelling, parseChunk, withLostContentRead } from './write-check.ts'
 import { escapeKindsBeside, escapePartnerClosers, locateTexts, type TextStarts } from './write-kinds.ts'
 import { noteRead, noteWholeTest, READ_CLOSER_KINDS, READ_WHOLE_TRIALS } from './write-passes.ts'
 import { addEscapes } from './write-layout-sidecar.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
-import { holdsCaretPair, startsWithCaret } from './write-pending-note.ts'
+import { certainPairs, holdsCaretPair, startsWithCaret } from './write-pending-note.ts'
 import { pruneGroupEscapes } from './write-prune-rounds.ts'
 import { leafBlocks } from './write-prune-scan.ts'
 import { RecoveryLimit } from './write-readback.ts'
-import { compareGroup, restoreGroup, saveGroup } from './write-repair-group.ts'
+import { compareGroup, finishWriterLint, restoreGroup, saveGroup } from './write-repair-group.ts'
 import { addRequested, reportStageBLosses } from './write-repair-stageb.ts'
 import { groupNodes, resetLines, withinRepairBudget } from './write-repair-state.ts'
 import { lineEndCrs } from './write-line-end-cr.ts'
 import { signHeadRepairs, signTailRepairs } from './write-sign-runs.ts'
-import { keepLosses, lose, type LossMark, type RepairWriter, rollBackLosses, type Writer } from './write-state.ts'
-import { writerEqual } from './write-plan-readback.ts'
+import { keepLosses, lose, type LossMark, markLosses, type RepairWriter, rollBackLosses, type Writer } from './write-state.ts'
+import { readsBack, writerEqual } from './write-plan-readback.ts'
 import { textsBelow } from './write-text-nodes.ts'
 
 const LINE_LEAVES: readonly string[] = ['code', 'literal_inline', 'math', 'raw_inline', 'comment', 'critic_comment']
@@ -416,4 +416,92 @@ function escapedForm(w: Writer, document: DocumentNode, group: readonly Node[], 
     reportStageBLosses(w, group, check, check, mark.entries)
     return true
   }
+}
+
+/**
+ * The first write of the group, with the carets bare where all form behind a text note for certain, and its comparison where
+ * that text reads back. If it does not, the group is written again with every caret escaped.
+ */
+export function writeFirst(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, start: number): Check | null {
+  const losses = markLosses(w)
+  resetLines(w)
+  if (w.notePairs.length > 0) w.notePairs = []
+  w.noteGroup = group
+  writeBlocks(w, group, '', 0, false)
+  w.noteGroup = null
+  if (w.noteCarets.size === 0) return null
+  if (w.losses.entries.length === losses.entries && withinRepairBudget(w, start)) {
+    const check = compareGroup(w, document, group, first, true)
+    if (check.readsBack && w.losses.entries.length === losses.entries) return check
+  }
+  w.noteCarets = new Set()
+  rollBackLosses(w, losses)
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  return null
+}
+
+/**
+ * Stage B places the backslash of a leading caret as it writes, before a parse missed the pair. In a group without a
+ * loss, a caret behind a text `^[` loses it again where the pair forms bare (C2-I-089): there it is a defect (C2-W-088).
+ */
+export function bareNoteCarets(w: Writer, group: readonly Node[], first: boolean, end: number): void {
+  const pairs = w.notePairs
+  if (pairs.length === w.noteCarets.size) return
+  const start = w.work.chars
+  const carets = new Set(pairs)
+  const others = escapesWithout(w, pairs, false)
+  // The bare candidate takes no escape at all.
+  if (others.size > 0 && writeBare(w, group, first, end, start, carets, new Map())) {
+    finishWriterLint(w, group, first, end)
+  } else if (!holdsCloser(others) && !writeBareBeside(w, group, first, end, start, pairs, others)) {
+    // The label of the others may read as a footnote key.
+    const certain = certainPairs(w)
+    const open = pairs.filter((pair) => certain.has(pair))
+    if (open.length > 0 && open.length < pairs.length) {
+      writeBare(w, group, first, end, start, certain, escapesWithout(w, open, false))
+    }
+  }
+  w.work.spent += w.work.chars - start
+}
+
+/** Whether `escapes` hold a closer: beside those of a note, C2-W-125 case eight has decided which carets stay bare. */
+function holdsCloser(escapes: Writer['escapes']): boolean {
+  return [...escapes].some(([text, at]) => at.some((offset) => text.value[offset] === BRACKET_CLOSE))
+}
+
+/** The bare carets beside the other escapes of the group, first without those of the note openers. */
+function writeBareBeside(w: Writer, group: readonly Node[], first: boolean, end: number, start: number, pairs: Writer['notePairs'],
+  others: Writer['escapes']): boolean {
+  const carets = new Set(pairs)
+  const open = escapesWithout(w, pairs, true)
+  const opens = [...others].some(([text, at]) => at.length !== (open.get(text)?.length ?? 0))
+  return (opens && writeBare(w, group, first, end, start, carets, open)) || writeBare(w, group, first, end, start, carets, others)
+}
+
+/** The escapes of the group without those of the leading carets of `pairs`, and with `openers` without any `^\[`. */
+function escapesWithout(w: Writer, pairs: Writer['notePairs'], openers: boolean): Writer['escapes'] {
+  const carets = new Set<Node | undefined>(pairs.map((pair) => pair.children[0]))
+  const kept: Writer['escapes'] = new Map()
+  for (const [text, escapes] of w.escapes) {
+    const others = escapes.filter((at) => at === 0 ? !carets.has(text) : !(openers && text.value.startsWith(NOTE_OPEN, at - 1)))
+    if (others.length > 0) kept.set(text, others)
+  }
+  return kept
+}
+
+/** Writes the group with `escapes` and `carets` bare, and keeps that where it reads back without a loss. */
+function writeBare(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
+  carets: ReadonlySet<Node>, escapes: Writer['escapes']): boolean {
+  if (exhausted(w)) return false
+  const saved = saveGroup(w, end)
+  const before = w.noteCarets
+  w.noteCarets = carets
+  w.escapes = escapes
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  if (w.losses.entries.length === saved.losses.entries && withinRepairBudget(w, start) && readsBack(w, group, first)) return true
+  w.noteCarets = before
+  restoreGroup(w, saved)
+  return false
 }

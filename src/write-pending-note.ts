@@ -1,13 +1,14 @@
 // C2-I-087, C2-I-089, C2-W-125 case eight: which links and spans that start with a caret a pending text `^[` lets form.
 // The label behind `[^` runs to the next `]`, so a pair forms there only where it has no label, or where its content
 // spells a `]` before its own closer.
-import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, writtenInlines } from './ast.ts'
+import { pushAll } from './arrays.ts'
+import { childNodes, forEachSlot, isBreak, type LinkNode, type Node, type SpanNode, writtenInlines } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
 import type { CaretPairMemo } from './write-caret-memo.ts'
 import { isBoundarySpace } from './unicode.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
-import { recordedRaw, type ReadbackWriter } from './write-state.ts'
-import { BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK, LABEL_MARK, LABEL_OPEN } from './write-tables.ts'
+import { recordedRaw, type ReadbackWriter, type Writer } from './write-state.ts'
+import { BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK, LABEL_MARK, LABEL_OPEN, NOTE_OPEN } from './write-tables.ts'
 
 // The content is scanned as nodes and the attributes as their block; the other fields have no spelling (C2-A-193).
 const NOT_SPELLED: ReadonlySet<string> = new Set(['type', 'children', 'pairs', 'attrs',
@@ -125,3 +126,62 @@ export function keepCaret(w: ReadbackWriter | undefined, link: LinkNode): boolea
  * a closer behind such a pair takes a backslash too.
  */
 export interface CaretPairs { records: (node: Node) => boolean, holds: (node: Node) => boolean, late: boolean }
+
+/** The nodes whose content belongs to the inline sequence around them. */
+const INSIDE_SEQUENCE: ReadonlySet<Node['type']> = new Set<Node['type']>(['emphasis', 'strong', 'underline', 'strike', 'highlight',
+  'superscript', 'subscript', 'insert', 'delete', 'span', 'link', 'inline_extension', 'small_caps', 'ruby'])
+
+/** Pushes the content of `node`, its first node last. A note ends with its inline sequence: `false` starts another. */
+function pushInside(pending: (Node | boolean)[], node: Node): void {
+  const inside: (Node | boolean)[] = []
+  const carried = INSIDE_SEQUENCE.has(node.type)
+  forEachSlot(node, (children) => {
+    if (!carried) inside.push(false)
+    for (const child of children) inside.push(child)
+  })
+  pushAll(pending, inside.reverse())
+}
+
+/** The pairs of `group` whose text starts with a caret and that stand behind a text `^[`. */
+function pairsBehindNote(group: readonly Node[]): (LinkNode | SpanNode)[] {
+  const found: (LinkNode | SpanNode)[] = []
+  let noted = false
+  // A boolean stands behind the content of a pair: a `^[` in there is balanced and ends with it.
+  const pending: (Node | boolean)[] = [...group].reverse()
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (typeof node === 'boolean') {
+      noted = node
+      continue
+    }
+    if (node.type === 'text') {
+      noted ||= node.value.includes(NOTE_OPEN)
+      continue
+    }
+    // In an inline footnote the caret is written bare already.
+    if (node.type === 'inline_footnote') continue
+    if (noted && startsWithCaret(node)) found.push(node)
+    if (node.type === 'link' || node.type === 'span') pending.push(noted)
+    pushInside(pending, node)
+  }
+  return found
+}
+
+/**
+ * C2-W-088, C2-I-089: whether the leading caret of `node` stays bare. The first one Stage B meets in a group looks for
+ * the pairs behind a text `^[`, and leaves them bare where all of them form there for certain.
+ */
+export function caretStaysBare(w: Pick<Writer, 'noteGroup' | 'notePairs' | 'noteCarets' | 'caretPairs'>,
+  node: LinkNode | SpanNode): boolean {
+  if (w.noteGroup !== null) {
+    w.notePairs = pairsBehindNote(w.noteGroup)
+    w.noteGroup = null
+    const certain = certainPairs(w)
+    if (certain.size === w.notePairs.length) w.noteCarets = certain
+  }
+  return w.noteCarets.has(node)
+}
+
+export function certainPairs(w: Pick<Writer, 'notePairs' | 'caretPairs'>): Set<Node> {
+  const memo = w.caretPairs
+  return new Set(memo === null ? [] : w.notePairs.filter((pair) => formsBehindNote(pair, memo)))
+}

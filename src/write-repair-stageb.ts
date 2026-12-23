@@ -15,7 +15,7 @@ import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
-import { checkLeafLines, onlyUnspelledLost } from './write-group-shape.ts'
+import { checkLeafLines, onlyUnspelledLost, writeFirst } from './write-group-shape.ts'
 import {
   constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds,
 } from './write-kinds.ts'
@@ -42,11 +42,8 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
   try {
   dropLinkFallback(w)
   w.linkFallback = false
-  resetLines(w)
-  writeBlocks(w, group, '', 0, false)
-  if (w.lines.length === 0) return end
-  if (!stageBWithinBudget(w, group, start)) return end
-  const unformed = initialComparison(w, document, group, first, start)
+  const unformed = writeFirst(w, document, group, first, start) ?? initialComparison(w, document, group, first, start)
+  if (unformed === null) return end
   const lead = first && !w.blankFirst
   const bare = bareWithForms(w, document, group, lead, end, start, unformed)
   if (bare === null) return end
@@ -87,8 +84,9 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
     w.work.spent += w.work.chars - start
   }
 }
-/** C2-W-099: carry the comparison for the selected line position into the remaining rounds. */
-function initialComparison(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, start: number): Check {
+/** C2-W-099: carry the comparison for the selected line position into the remaining rounds. Null when there is none. */
+function initialComparison(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, start: number): Check | null {
+  if (w.lines.length === 0 || !stageBWithinBudget(w, group, start)) return null
   const bare = compareGroup(w, document, group, first, true)
   if (!first || bare.readsBack) return bare
   return tryFirstBlank(w, document, group, () => stageBWithinBudget(w, group, start)) ?? bare

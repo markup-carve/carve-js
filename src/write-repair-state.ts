@@ -476,7 +476,8 @@ export function repairBudget(w: Pick<Writer, 'work'>, size: number): number {
 
 /** C2-W-133: count the pending spelling before each additional group parse. */
 export function withinRepairBudget(w: Pick<Writer, 'lines' | 'work'>, start: number): boolean {
-  const size = w.lines.reduce((total, line) => total + line.length + 1, 0) + 1
+  let size = 1
+  for (const line of w.lines) size += line.length + 1
   return w.work.spent + w.work.chars - start + size <= repairBudget(w, size)
 }
 
@@ -517,8 +518,10 @@ export function repeatedRepair(w: Writer, group: readonly Node[], history: Repai
 }
 
 export function resetLines(w: PlanWriter & RepairChoices): void {
-  for (const node of w.glued) if (w.forms.get(node) === 1) w.forms.delete(node)
-  w.glued.clear()
+  if (w.glued.size > 0) {
+    for (const node of w.glued) if (w.forms.get(node) === 1) w.forms.delete(node)
+    w.glued.clear()
+  }
   w.lines = []
   w.lead = null
   w.bareDotLead = null
