@@ -1,6 +1,6 @@
 // C2-W-146 in a cell that a continuation row joins: its marks are asked for as in the same cell without that row.
 import { expect, it } from 'vitest'
-import { format, lint, render } from '../src/index.ts'
+import { format, formatWithDiagnostics, lint, render } from '../src/index.ts'
 
 function check(source: string, expected: string): void {
   const written = format(source)
@@ -38,7 +38,7 @@ it('asks for no pair across the pieces of a joined text', () => {
 })
 
 it('escapes a tag in a joined cell beside a loss in the caption (carve-js#6738)', () => {
-  const written = format('|z|\n+x|\n|<i>|\n+a|\n|z x|\n^ cap\\ \r')
+  const { source: written } = formatWithDiagnostics('|z|\n+x|\n|<i>|\n+a|\n|z x|\n^ cap\\ \r')
   expect(written).toContain('| \\<i> |\n+ a |\n')
   expect(lint(written).map(({ rule }) => rule)).not.toContain('bare-html-tag')
 })
