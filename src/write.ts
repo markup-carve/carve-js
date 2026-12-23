@@ -46,6 +46,7 @@ import { isInlineSourceAt, unreadSources } from './write-source-readback.ts'
 import { addSpanMarks } from './write-spans.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
+import { loseChangedTexts } from './write-text-losses.ts'
 import { type LineEndLosses, needsCoalescing, trimLineEnds } from './write-trim.ts'
 import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
@@ -542,6 +543,7 @@ function writeSpellableTree(document: DocumentNode, options: WriteOptions | unde
   w.work.source = original?.length ?? 0
   const source = writeTrimmed(w, run, document, original)
   referenceHrefLosses(w, document, source, linkKeys)
+  if (check) loseChangedTexts(w, document)
   const diagnostics = writerDiagnostics(document, w, stats, source, budget, check)
   stats.parses = w.parses
   const first = { output: { source, diagnostics }, stats }
