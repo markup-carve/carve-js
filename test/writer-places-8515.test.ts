@@ -1,6 +1,6 @@
 // C2-W-006, C2-W-075, C2-W-098, C2-W-146: what the writer keeps where a node gives way, beside escapes of its neighbors.
 import { describe, expect, it } from 'vitest'
-import type { DocumentNode, Inline } from '../src/ast.ts'
+import { type DocumentNode, type Inline, nodeAt } from '../src/ast.ts'
 import { formatWithDiagnostics, lint, parse, wikiExtension, writeWithDiagnostics } from '../src/index.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
@@ -73,6 +73,39 @@ describe('a source that reads otherwise at its place', () => {
       wiki([text('f')], '`a'), code('c')]).flat()
     expect(write(children)).toEqual(['f`c`\n'.repeat(9), Array.from({ length: 9 }, (_, at) => lost(at * 3))])
   })
+})
+
+describe('a source beside others', () => {
+  it('stays behind many that fail before it', () => {
+    const failing = Array.from({ length: 4 }, (): Inline[] => [wiki([text('f')], '`a'), code('c'), { type: 'soft_break' }]).flat()
+    const [source, losses] = write([...failing, wiki([text('f')], '`a'), text(' '), wiki([text('lost')], 'good'), code('c')])
+    expect(source).toBe('f`c`\n'.repeat(4) + 'f :wiki[good]`c`\n')
+    expect(losses).toEqual([0, 3, 6, 9, 12].map(lost))
+  })
+
+  it('is not taken for one with a backslash before its pipe', () => {
+    const { source, diagnostics } = writeWithDiagnostics({ type: 'document', astVersion: '3.0',
+      extensions: [{ name: 'carve.wiki', version: '1', required: false, slots: [] }], children: [
+        { type: 'paragraph', children: [wiki([text('f')], 'a|b`a'), code('c')] }, { type: 'paragraph', children: [legacy('a\\|b`a')] }] })
+    expect(source.startsWith('f`c`\n')).toBe(true)
+    expect(diagnostics[0]?.path).toBe('/children/0/children/0')
+  })
+
+  it('gives way in a cell where the backslash of its pipe changes a comment', () => {
+    const document = parse('| x |\n')
+    document.extensions = [{ name: 'carve.wiki', version: '1', required: false, slots: [] }]
+    const paragraph = nodeAt(document, '/children/0/children/0/children/0/children/0/children/0')
+    if (paragraph?.type !== 'cell_paragraph') throw new Error('expected a cell paragraph')
+    paragraph.children = [wiki([text('f')], '{% a|b %}')]
+    expect(writeTree(document)).toEqual(['| f |\n', ['structure-unspellable /children/0/children/0/children/0/children/0/children/0/children/0']])
+  })
+})
+
+it('reports a blank before several nodes that write nothing', () => {
+  const emphasis: Inline = { type: 'emphasis', children: [] }
+  const blank = 'field-unspellable /children/0/children/0/value'
+  expect(write([text('a '), strong, emphasis])).toEqual(['a \n', [blank, lost(1), lost(2)]])
+  expect(write([text('a '), strong, emphasis, { type: 'soft_break' }, text('b')])).toEqual(['a \nb\n', [blank, lost(1), lost(2)]])
 })
 
 describe('an extension behind a lost node', () => {

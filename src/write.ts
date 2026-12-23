@@ -503,11 +503,10 @@ function attachAuthoredSource(w: Pick<Writer, 'authored' | 'authoredLines'>,
   w.authoredLines = shared?.lines ?? null
 }
 
-/** C2-W-006: a fallback can end the place of the source behind it, so a few writes settle the sources of a tree. */
-const MAX_SOURCE_ROUNDS = 8
-
-/** The writes after which each leaf gives up one source, the first that is missing. A later one gives up all of them. */
-const SINGLE_SOURCE_ROUNDS = 4
+// C2-W-006: a fallback can end or open the place of the source behind it, so each write settles one source of a leaf. A
+// tree may be written this often, or until its writes hold this many characters, so the cost stays linear in long text.
+const SOURCE_ROUNDS = 8
+const SOURCE_CHARACTERS = 1 << 15
 
 type WriteArguments = Parameters<typeof writeSpellableTree>
 
@@ -521,10 +520,9 @@ export function writeTreeWithStats(...[document, options, ...rest]: WriteArgumen
     const { output, stats, kept } = writeRound(unwritten, failed, [document, options, ...rest])
     // C2-X-049: an extension that does not read back is written as its fallback, which is core source.
     const refused = lostPlaces(output.diagnostics).filter((path) => kept.includes(path) && !isInlineSourceAt(document, path))
-    if (unwritten.places && round < MAX_SOURCE_ROUNDS) {
+    if (unwritten.places && round < Math.max(SOURCE_ROUNDS, SOURCE_CHARACTERS / output.source.length)) {
       const scope = documentScope(document, rest[2], rest[6])
-      pushAll(refused, unreadSources(document, output, failed,
-        { readAlone: (node) => coreReadback(node, scope), all: round > SINGLE_SOURCE_ROUNDS }))
+      pushAll(refused, unreadSources(document, output, failed, (node) => coreReadback(node, scope)))
     }
     if (refused.length === 0) {
       if (unwritten.fields) output.diagnostics = withUnhostedLosses(document, output.diagnostics)

@@ -9,12 +9,26 @@ import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from '
 import { codePointBefore, isWordCharacter } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
 import { copySlotTree } from './write-slot-copy.ts'
-import { MARK } from './write-tables.ts'
+import { CELL_PIPE, ESCAPED_PIPE, MARK } from './write-tables.ts'
 import { fallbackLoss, lossOf } from './write-state.ts'
 import type { WriteOptions } from './write.ts'
 
 export function hasInlineSource(node: Node): node is InlineExtensionNode {
   return node.type === 'inline_extension' && isQualifiedExtension(node) && node.source?.form === 'inline'
+}
+
+/** The inline source form of an extension. */
+export function sourceForm(source: { name: string, body: string }): string {
+  return `:${source.name}[${source.body}]`
+}
+
+/** An escaped character, a code span, a backtick run without a closing run, or a pipe that a cell would end at. */
+const PIPE_PLACES = /\\[^]|(`+)(?!`)[^]*?[^`]\1(?!`)|`+|\|/gu
+
+/** `form` as it is written. C2-W-098: in a cell each pipe outside a code span takes a backslash. */
+export function placedForm(form: string, inCell: boolean): string {
+  if (!inCell || !form.includes(CELL_PIPE)) return form
+  return form.replace(PIPE_PLACES, (part) => part === CELL_PIPE ? ESCAPED_PIPE : part)
 }
 
 /** C2-A-175: whether an inline extension has no inline source, so its fallback is written. */
@@ -53,13 +67,28 @@ function closesPlace(node: Node, before: boolean): boolean {
   return node.type === 'symbol'
 }
 
-/** Whether `nodes[at]` writes nothing behind a blank that ends its line. The writer reports that blank where the node stays. */
-function holdsBlank(nodes: readonly Node[], at: number): boolean {
-  const before = nodes[at - 1]
-  const node = nodes[at]
-  if (before?.type !== 'text' || !/[ \t]$/u.test(before.value) || node === undefined || contentInPlace(node)[1].length > 0) return false
-  const next = nodes[at + 1]
-  return next === undefined || next.type === 'soft_break' || next.type === 'hard_break'
+/** Whether `node` gives nothing to its place, only its loss. */
+function writesNothing(node: Node): boolean {
+  return givesWay(node) && contentInPlace(node)[1].length === 0
+}
+
+/** The nodes that write nothing between a blank and the end of its line. The writer reports that blank where they stay. */
+function blankHolders(nodes: readonly Node[]): ReadonlySet<Node> {
+  const holders = new Set<Node>()
+  let run: Node[] = []
+  let blank = false
+  const endLine = (): void => { if (blank) for (const node of run) holders.add(node) }
+  for (const node of nodes) {
+    if (writesNothing(node)) {
+      if (blank) run.push(node)
+      continue
+    }
+    if (node.type === 'soft_break' || node.type === 'hard_break') endLine()
+    blank = node.type === 'text' && /[ \t]$/u.test(node.value)
+    run = []
+  }
+  endLine()
+  return holders
 }
 
 /** Slots that Carve source has no place for, so what they hold is lost with them. */
@@ -101,9 +130,10 @@ class SourcePlaces {
   /** Whether no source form starts behind the last of `nodes`. A single slot holds a caption, whose path has no index. */
   private list(nodes: readonly Node[], path: string, before: boolean): boolean {
     let closed = before
+    const holders = blankHolders(nodes)
     nodes.forEach((node, at) => {
       const place = node.type === 'caption' ? path : `${path}/${at}`
-      if (givesWay(node) && !holdsBlank(nodes, at)) this.refused.add(place)
+      if (givesWay(node) && !holders.has(node)) this.refused.add(place)
       closed = this.sibling(node, place, closed)
     })
     return closed
