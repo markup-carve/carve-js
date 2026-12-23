@@ -77,23 +77,25 @@ function startsLineComment(state: InlineState, p: number): boolean {
  */
 function labelEnd(state: InlineState, pos: number): number {
   if (closerMissing(state.labelCloserMissingFrom, pos)) return NONE
-  const keeps = state.images.keepsInLabel(pos - 2)
-  if (!keeps && pos >= state.labelCommentFrom && pos <= state.labelCommentAt) return NONE
-  const stop = labelStop(state, pos, !keeps)
-  if (stop >= state.end) {
-    // No later label can find a closer either.
-    state.labelCloserMissingFrom = pos
-    return NONE
-  }
-  if (state.text.charCodeAt(stop) === PERCENT) {
+  const known = pos >= state.labelCommentFrom && pos <= state.labelCommentAt
+  const cut = known ? state.labelCommentAt : labelStop(state, pos, true)
+  let stop = cut
+  if (cut < state.end && state.text.charCodeAt(cut) === PERCENT) {
     state.labelCommentFrom = pos
-    state.labelCommentAt = stop
-    state.labelComments.push(stop)
-    return NONE
+    state.labelCommentAt = cut
+    // The place is that of the `[^` or of the `]` before the label: the image that `]` closes rests on this label.
+    const place = pos - 2
+    if (!state.images.keepsInLabel(cut, place)) {
+      state.labelComments.push(cut)
+      return NONE
+    }
+    stop = labelStop(state, cut, false)
+    if (stop < state.end) state.images.keepInLabel(cut, place)
   }
-  // The place is that of the `[^` or of the `]` before the label: the image that `]` closes rests on this label.
-  if (keeps && labelStop(state, pos, true) < stop) state.images.keeps(pos - 2, true)
-  return stop
+  if (stop < state.end) return stop
+  // No later label can find a closer either.
+  state.labelCloserMissingFrom = pos
+  return NONE
 }
 
 /** The offset of the `]` that ends the label from `pos` on, of the line comment before it where `comments` holds, or the end. */
