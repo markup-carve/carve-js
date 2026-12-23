@@ -84,6 +84,7 @@ function labelEnd(state: InlineState, pos: number): number {
     else if (code === PERCENT && startsLineComment(state, p)) {
       state.labelCommentFrom = pos
       state.labelCommentAt = p
+      state.labelComments.push(p)
       return NONE
     }
   }
