@@ -258,6 +258,8 @@ export interface TextNoteScan {
   reconsider: boolean
   /** How many text `^[` stand open. */
   notes: number
+  /** How many text `[` stood open where a later `^[` started its own count. */
+  unclosed: number
   /** Whether a link that no note lets form stands behind the closers, which then wait for a later caret pair. */
   waiting: boolean
   /** Behind a caret pair that a note lets form: the open text `[` and the other open `^[`, which a later `]` closes first. */
@@ -276,13 +278,18 @@ function startsTrial(scan: TextNoteScan, value: string, at: number): boolean {
   return value.startsWith(NOTE_OPEN, at) && (scan.masked || canStartNote(scan))
 }
 
+function openTrial(scan: TextNoteScan): void {
+  if (scan.depth > 1) scan.unclosed += scan.depth - 1
+  scan.depth = 1
+  scan.notes++
+}
+
 export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string): void {
-  if (scan.depth === 0) { scan.blanks = 0; scan.crossed = false; scan.notes = 0 }
+  if (scan.depth === 0) { scan.blanks = 0; scan.crossed = false; scan.notes = 0; scan.unclosed = 0 }
   scan.reconsider ||= hasNoteOpener(text.value, scan.caret)
   let at = 0
   if (scan.caret && value[0] === BRACKET_OPEN && canStartNote(scan)) {
-    scan.depth = 1
-    scan.notes++
+    openTrial(scan)
     at = 1
   }
   scan.caret = value.endsWith(NOTE_PREFIX)
@@ -293,8 +300,7 @@ export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string):
     if (startsTrial(scan, value, at)) {
       if (scan.inherited) { scan.closers = []; scan.outside = 0 }
       scan.inherited = false
-      scan.depth = 1
-      scan.notes++
+      openTrial(scan)
       at++
     } else if (scan.depth > 0 && value[at] === BRACKET_OPEN) scan.depth++
     else if (scan.depth === 1 && value[at] === BRACKET_CLOSE) scan.closers.push([text, at])
@@ -331,16 +337,20 @@ function closeNested(scan: TextNoteScan): void {
   scan.depth--
 }
 
-function spellsLabelOpener(node: Node): boolean {
-  return childNodes(node).some((child) => child.type === 'text' ? child.value.includes(LABEL_OPEN) : spellsLabelOpener(child))
+const SCANNED: ReadonlySet<Node['type']> = new Set(['strong', 'emphasis'])
+
+function holdsText(node: Node, part: string): boolean {
+  return childNodes(node).some((child) => child.type === 'text' ? child.value.includes(part) : holdsText(child, part))
 }
 
 export function enterNoteChild(scan: TextNoteScan, child: Node): void {
   // A span opening in a reference key contributes its closer to that key.
   if (child.type === 'span' && scan.label === 'key' && scan.depth > 1) scan.depth--
   scan.label = null
-  // A `[^` in the text of a link leaves its `[` open in the note, which the rounds decide.
-  if ((child.type === 'link' || child.type === 'span') && spellsLabelOpener(child)) scan.behind = null
+  // A `[` in a node that the scan does not enter can stay open in the note, and the rounds decide those. A link or span
+  // holds pairs of brackets, except where a `[^` takes the closer.
+  const opener = child.type === 'link' || child.type === 'span' ? LABEL_OPEN : BRACKET_OPEN
+  if (!SCANNED.has(child.type) && holdsText(child, opener)) scan.behind = null
   if (scan.behind === null || child.type !== 'footnote_ref') return
   // C2-I-089: a note that a later `]` closes would take this reference as text. A `[` in its label leaves a bracket open.
   scan.behind.notes = 0

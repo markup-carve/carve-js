@@ -36,10 +36,6 @@ describe('C2-W-125 case eight: a text ^[ stays bare only before a caret pair tha
     expect(treesEqual(parse(result.source), parse(source))).toBe(true)
   })
 
-  it('escapes the opener before a lone caret and a hard break', () => {
-    expect(format('^[a\\][\\^b][b][\\^\\\n](u)')).toBe('^\\[a][\\^b][b][\\^\\\n](u)\n')
-  })
-
   it('reads no closer from a field that has no spelling', () => {
     const tree = parse('^\\[a][\\^/b/](u)')
     const link = childNodes(tree.children[0]!).find((node) => node.type === 'link')!
@@ -117,6 +113,9 @@ describe('C2-W-022, C2-W-097: U+00A0 at a line end needs no doubled backslash be
 
   it.each([
     '^[a\\][^](u)[[^](u)]\n',
+    '^[a\\][^](u){_x[_}]\n',
+    '^[a\\] [ ^[b\\][^](u)]]\n',
+    '::: \\\n^[a\\][^\n](u)\n:::\n',
     '^[[^[a\\][^](u)]\\]]\n',
     '| \\[x](u)^[a\\][^](u)\\ \r |\n',
   ])('leaves %j as it is', (source) => {

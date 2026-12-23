@@ -1,7 +1,7 @@
 // C2-I-087, C2-I-089, C2-W-125 case eight: which links and spans that start with a caret a pending text `^[` lets form.
 // The label behind `[^` runs to the next `]`, so a pair forms there only where it has no label, or where its content
 // spells a `]` before its own closer.
-import { childNodes, type LinkNode, type Node, type SpanNode, writtenInlines } from './ast.ts'
+import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, writtenInlines } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
 import { isBoundarySpace } from './unicode.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
@@ -48,8 +48,7 @@ class LabelScan {
   ends(nodes: readonly Node[], from = 0): boolean {
     return nodes.some((node, at) => {
       if (node.type === 'text') return this.textEnds(at === 0 ? node.value.slice(from) : node.value)
-      // A hard break is spelled with a backslash, which is a label.
-      if (node.type === 'soft_break') return false
+      if (isBreak(node)) return false
       this.blank = false
       return atomStopsLabel(node) || this.ends(writtenInlines(node))
     })

@@ -682,7 +682,7 @@ export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: rea
   if (!children.some(allPairs ? holds : containsCaretLabel)) return
   const scan: TextNoteScan = { crossed: false, nested: false, label: null, blanks: 0, depth: 0,
     closers: [], inherited: false, outside: 0, caret: false, reconsider: false, masked: false,
-    notes: 0, waiting: false, behind: null }
+    notes: 0, unclosed: 0, waiting: false, behind: null }
   scanNoteSequence(w, children, scan, found, pairs)
 }
 
@@ -748,7 +748,7 @@ function recordCaret(w: TextNoteWriter | undefined, child: Node, scan: TextNoteS
 
 function takeClosers(w: TextNoteWriter | undefined, link: LinkNode, scan: TextNoteScan, found: [TextNode, number][], late: boolean): void {
   pushAll(found, scan.closers.slice(scan.outside))
-  if (late && w?.caretPairs !== null) scan.behind = { brackets: scan.depth - 1, notes: scan.notes - 1 }
+  if (late && w?.caretPairs !== null) scan.behind = { brackets: scan.unclosed + scan.depth - 1, notes: scan.notes - 1 }
   if (keepCaret(w, link)) w?.caseEightLinks.add(link)
 }
 
