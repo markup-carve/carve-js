@@ -88,6 +88,10 @@ test('C2-W-117: a line feed in a line comment ends what the comment takes in', (
   behind.extensions = [{ name: 'ex.e', version: '1', required: false, slots: [] }]
   expect(written(behind)[0]).toBe('a %% cfy\n')
   expect(written(behind)).toContain('/children/0/children/3/value')
+  const body: Inline = { ...unwritten, children: [], source: { form: 'inline', name: 'e', body: 'x\nz' } }
+  behind.children = documentOf([text('a'), { type: 'comment', form: 'line', value: 'c' }, body, strong, text(' y')]).children
+  expect(written(behind)[0]).toBe('a %% c:e[x\nz]*x* y\n')
+  expect(written(behind)).not.toContain('/children/0/children/4/value')
 })
 
 test('C2-W-003: a break or space node that is used twice is read at each place', () => {

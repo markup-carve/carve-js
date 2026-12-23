@@ -86,5 +86,8 @@ function commentedTexts(nodes: readonly Node[], lost: ReadonlySet<Node | null>, 
 function holdsLineEnd(node: Node, slots: Slots): boolean {
   const written = node.type === 'citation_group' ? node.raw : 'value' in node ? node.value : ''
   if (isBreak(node) || (typeof written === 'string' && written.includes('\n'))) return true
-  return slots(node).some((children) => children.some((child) => holdsLineEnd(child, slots)))
+  const inside = slots(node)
+  // An extension without a written slot stands as its source.
+  if (node.type === 'inline_extension' && inside.length === 0) return node.source?.body.includes('\n') === true
+  return inside.some((children) => children.some((child) => holdsLineEnd(child, slots)))
 }
