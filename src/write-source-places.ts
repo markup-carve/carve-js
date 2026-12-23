@@ -2,7 +2,8 @@
 // fallback is put into the list of its parent before the write, so it is escaped as any other content there.
 import { spliceAll } from './arrays.ts'
 import {
-  type BlockExtensionNode, childNodes, type DocumentNode, forEachSlot, type InlineExtensionNode, isQualifiedExtension, type Node, nodeAt,
+  type BlockExtensionNode, childNodes, type DocumentNode, forEachSlot,
+  type InlineExtensionNode, isQualifiedExtension, type Node, type RubyNode,
 } from './ast.ts'
 import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { codePointBefore, isWordCharacter } from './unicode.ts'
@@ -38,6 +39,8 @@ function closesPlace(node: Node, before: boolean): boolean {
 const UNWRITTEN_SLOTS = new Set(['longDescription', 'short'])
 
 function isWrittenSlot(node: Node, step: string): boolean {
+  // The title of a code block is written as text.
+  if (node.type === 'code_block' && step === 'title') return false
   return !step.startsWith('metadata/') && !UNWRITTEN_SLOTS.has(step) && (node.type !== 'include' || step === 'caption')
 }
 
@@ -74,9 +77,19 @@ class SourcePlaces {
 
   private sibling(node: Node, path: string, before: boolean): boolean {
     if (node.type === 'small_caps') return this.list(childNodes(node), `${path}/children`, before)
+    if (node.type === 'ruby') return this.ruby(node, path, before)
     if (isQualifiedExtension(node)) return this.extension(node, path, before)
     this.slots(node, path)
     return closesPlace(node, before)
+  }
+
+  /** A ruby is written as each base with its annotation in parentheses. */
+  private ruby(node: RubyNode, path: string, before: boolean): boolean {
+    node.pairs.forEach(({ base, annotation }, at) => {
+      this.list(base, `${path}/pairs/${at}/base`, at === 0 && before)
+      this.list(annotation, `${path}/pairs/${at}/annotation`, false)
+    })
+    return false
   }
 
   private extension(node: BlockExtensionNode | InlineExtensionNode, path: string, before: boolean): boolean {
@@ -93,35 +106,6 @@ export function refuseClosedPlaces(document: DocumentNode, refused: Set<string>)
   new SourcePlaces(document, refused).refuseClosed()
 }
 
-/** Whether an extension with an inline source stands at `path`. */
-export function isInlineSourceAt(document: DocumentNode, path: string): boolean {
-  const node = nodeAt(document, path)
-  return node !== null && hasInlineSource(node)
-}
-
-/**
- * The places of the inline sources outside `refused` that the written text does not give back. A fallback shifts the
- * comparison of what follows it, so the sources that do not read back alone go first, then the first one of each block.
- */
-export function unreadSources(document: DocumentNode, diagnostics: readonly Diagnostic[], refused: ReadonlySet<string>): string[] {
-  const alone: string[] = []
-  const placed = new Map<string, string>()
-  const blocks: string[] = []
-  for (const entry of diagnostics) {
-    const path = entry.path
-    if (entry.code !== 'structure-unspellable' || path === undefined || refused.has(path)) continue
-    const inline = isInlineSourceAt(document, path)
-    if (inline && holdsFallback(entry)) alone.push(path)
-    else if (inline) {
-      const block = path.split('/', 3).join('/')
-      if (!placed.has(block)) placed.set(block, path)
-    } else if (holdsFallback(entry)) blocks.push(path)
-  }
-  const unread = alone.length > 0 ? alone : [...placed.values()]
-  // A lost block is walked into only when its fallback is written again for an inline source.
-  return unread.length === 0 ? unread : [...unread, ...blocks]
-}
-
 /** A copy of a tree in which each refused inline extension is replaced by its fallback. */
 export class PlacedFallbacks {
   readonly document: DocumentNode
@@ -129,8 +113,8 @@ export class PlacedFallbacks {
   private readonly refused: ReadonlySet<string>
   /** For each list that holds a fallback, the steps that led to its nodes. */
   private readonly steps = new Map<readonly Node[], string[]>()
-  /** The paths of the nodes that hold those lists, in `source`. */
-  private readonly hosts = new Set<string>()
+  /** The paths of those lists in `source`. */
+  private readonly slots = new Set<string>()
 
   constructor(source: DocumentNode, refused: ReadonlySet<string>, copied: DocumentNode | null) {
     this.source = source
@@ -143,7 +127,7 @@ export class PlacedFallbacks {
     forEachSlot(node, (children, step, single) => {
       const slot = `${path}/${step}`
       children.forEach((child, at) => { this.place(child, single ? slot : `${slot}/${at}`) })
-      if (!single && children.some((child, at) => this.isRefused(child, `${slot}/${at}`))) this.fill(children, slot, path)
+      if (!single && children.some((child, at) => this.isRefused(child, `${slot}/${at}`))) this.fill(children, slot)
     }, undefined, this.document.extensions)
   }
 
@@ -151,7 +135,7 @@ export class PlacedFallbacks {
     return hasInlineSource(node) && this.refused.has(path)
   }
 
-  private fill(nodes: readonly Node[], slot: string, host: string): void {
+  private fill(nodes: readonly Node[], slot: string): void {
     const steps: string[] = []
     // The copy owns its lists.
     const list = nodes as Node[]
@@ -174,7 +158,7 @@ export class PlacedFallbacks {
     }
     spliceAll(list, 0, list.length, filled)
     this.steps.set(list, steps)
-    this.hosts.add(host)
+    this.slots.add(slot)
   }
 
   /** The path in the source tree of `path` in the written one. */
@@ -214,9 +198,9 @@ export class PlacedFallbacks {
     const layout = options?.layout
     if (layout === undefined) return options
     const above = new Set<string>()
-    for (const host of this.hosts) for (const path of pathsAbove(host)) above.add(path)
-    const nodes = layout.nodes.filter(({ path, wraps }) => !this.hosts.has(path) && !(wraps !== undefined && above.has(path)) &&
-      !pathsAbove(path).some((parent) => this.hosts.has(parent)))
+    for (const slot of this.slots) for (const path of pathsAbove(slot)) above.add(path)
+    const nodes = layout.nodes.filter(({ path, wraps }) => (wraps === undefined || !above.has(path)) &&
+      !pathsAbove(path).some((parent) => this.slots.has(parent)))
     return { ...options, layout: { ...layout, nodes } }
   }
 }

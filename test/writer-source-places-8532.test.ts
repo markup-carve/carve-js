@@ -97,6 +97,23 @@ it('takes the fallback in every caption of the code includes in one quote', () =
   expect(source).not.toContain(':wiki')
 })
 
+it('keeps a source that reads back behind a lost space', () => {
+  const [source] = written([text(' '), wiki(), { type: 'hard_break' }, text('b')])
+  expect(source).toBe(' :wiki[a]\\\nb\n')
+})
+
+it('takes the fallback behind the text before a ruby in every paragraph of one quote', () => {
+  const [source] = writtenBlocks([{ type: 'block_quote', children: Array.from({ length: 10 }, () => ({ type: 'paragraph' as const,
+    children: [text('A'), { type: 'ruby' as const, pairs: [{ type: 'ruby_pair' as const, base: [wiki()], annotation: [text('n')] }] }] })) }])
+  expect(source.match(/Af\(n\)$/gm)).toHaveLength(10)
+})
+
+it('reads the title of a code block as text', () => {
+  const extension: Inline = { ...wiki(), children: [text('t')] } as Inline
+  const [source] = writtenBlocks([{ type: 'code_block', syntax: 'js', value: 'x\n', title: [text('A'), extension] }])
+  expect(source).toBe('```js "At"\nx\n```\n')
+})
+
 it('replaces an extension in a list larger than a call can spread', () => {
   const [source] = written([...Array.from({ length: 140_000 }, () => text('a ')), text('A'), wiki()], { check: false })
   expect(source.endsWith('Af\n')).toBe(true)
@@ -107,6 +124,15 @@ it('leaves the supplied tree as it was', () => {
   const before = structuredClone(children)
   written(children)
   expect(children).toEqual(before)
+})
+
+it('keeps the layout of a body below a title with a fallback', () => {
+  const { tree, layout } = parseWithLayout('::: note "A"\n1. hello\n2. there\n:::\n')
+  const [note] = tree.children
+  if (note === undefined || !('title' in note) || note.title === undefined) throw new TypeError('Expected a title')
+  note.title.push(wiki())
+  tree.extensions = [{ name: NAME, version: '1', required: false, slots: [] }]
+  expect(writeWithDiagnostics(tree, { layout }).source).toBe('::: note "Af"\n1. hello\n2. there\n:::\n')
 })
 
 it('keeps the layout of the blocks beside a fallback', () => {

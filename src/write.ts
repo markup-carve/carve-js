@@ -39,7 +39,8 @@ import { clearGroupChoices } from './write-plan-group.ts'
 import { attributedAtom, resetRewriteCache } from './write-plan-readback.ts'
 import { groupNodes, WORK_FACTOR, WORK_FLOOR, writeShieldedGroup } from './write-repair-state.ts'
 import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
-import { isInlineSourceAt, PlacedFallbacks, refuseClosedPlaces, unreadSources } from './write-source-places.ts'
+import { PlacedFallbacks, refuseClosedPlaces } from './write-source-places.ts'
+import { isInlineSourceAt, unreadSources } from './write-source-readback.ts'
 import { addSpanMarks } from './write-spans.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
@@ -488,7 +489,7 @@ export function writeTreeWithStats(...[document, options, ...rest]: WriteArgumen
     const { output, stats, kept } = writeRound(unwritten, failed, [document, options, ...rest])
     // C2-X-049: an extension that does not read back is written as its fallback, which is core source.
     const refused = lostPlaces(output.diagnostics).filter((path) => kept.includes(path) && !isInlineSourceAt(document, path))
-    if (unwritten.sources && round < MAX_SOURCE_ROUNDS) pushAll(refused, unreadSources(document, output.diagnostics, failed))
+    if (unwritten.sources && round < MAX_SOURCE_ROUNDS) pushAll(refused, unreadSources(document, output, failed))
     if (refused.length === 0) {
       if (unwritten.fields) output.diagnostics = withUnhostedLosses(document, output.diagnostics)
       return { output, stats }
