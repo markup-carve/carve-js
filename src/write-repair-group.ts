@@ -18,8 +18,6 @@ import {
 } from './write-check.ts'
 import { counterPairs, counterReadsBack, counterReportedKinds, treePairs } from './write-counter-model.ts'
 import { groupEnd, onlyUnspelledLost } from './write-group-shape.ts'
-import { withoutLineEnds } from './write-inline.ts'
-import { holdsCaretPair } from './write-pending-note.ts'
 import { addAsked, addEscapes } from './write-layout-sidecar.ts'
 import { addMissingCaretEscapes, askForText, hasTextMark, lintCandidates } from './write-lint.ts'
 import { EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, pairEscapes, pairReach, type Asked } from './write-pairs.ts'
@@ -623,17 +621,6 @@ export function tryFirstBlank(w: Writer, document: DocumentNode, group: readonly
   return null
 }
 
-/**
- * C2-W-022: whether `parsed` is the group but for line ends without a spelling, each of them reported. Beside a caret
- * pair that a pending note lets form, the bulk write does not know the closers of case eight, so the rounds go on.
- */
-function readsWithoutLineEnds(w: Writer, group: readonly Node[], parsed: readonly Node[]): boolean {
-  if (w.losses.nodes.length === 0 || group.some((node) => holdsCaretPair(w.caretPairs, node))) return false
-  const lost = new Set<Node>()
-  const read = withoutLineEnds(w, group, lost)
-  return lost.size > 0 && [...lost].every((node) => w.lost.has(node)) && groupEqual(w, read, parsed)
-}
-
 /** A form can restore the container even when a field remains unspellable. */
 export function onlyFieldDifferences(check: Check, group: readonly Node[]): boolean {
   return check.losses.length > 0 && check.losses.every(([, field]) => field !== null) &&
@@ -650,7 +637,7 @@ export function compareGroup(w: Writer, document: DocumentNode, group: readonly 
   w.parsed = parsed
   check.readback = parsed.children
   roundSources.set(parsed, source)
-  if (stageB) check.readsBack = groupEqual(w, group, parsed.children) || readsWithoutLineEnds(w, group, parsed.children)
+  if (stageB) check.readsBack = groupEqual(w, group, parsed.children)
   if (check.readsBack) {
     assertCounterGroup(w, group, parsed, first, check)
     return check

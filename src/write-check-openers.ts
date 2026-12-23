@@ -53,7 +53,7 @@ import {
 import { lastText, textsBelow } from './write-text-nodes.ts'
 import { CLOSING_MARKS } from './write-closing-marks.ts'
 type TextNoteWriter = ReadbackWriter &
-  Pick<Writer, 'caseEightLinks' | 'escapes' | 'noteShields' | 'bareCarets' | 'caretPairs' | 'everyCaret'>
+  Pick<Writer, 'caseEightLinks' | 'escapes' | 'noteShields' | 'bareCarets' | 'caretPairs' | 'everyCaret' | 'unruledCarets'>
 /**
  * The offsets at which a line that reads as a block opener can be made text, best first (C2-W-092).
  * C2-W-099: of a hyphen run the second hyphen. An ordered marker is escaped at its delimiter,
@@ -749,7 +749,7 @@ function recordCaret(w: TextNoteWriter | undefined, child: Node, scan: TextNoteS
 function takeClosers(w: TextNoteWriter | undefined, link: LinkNode, scan: TextNoteScan, found: [TextNode, number][], late: boolean): void {
   pushAll(found, scan.closers.slice(scan.outside))
   passCaretPair(scan, late && w?.everyCaret !== true)
-  if (keepCaret(w, link) && (w === undefined || holdsCaretPair(w.caretPairs, link))) w?.caseEightLinks.add(link)
+  if (keepCaret(w, link) && (w === undefined || w.unruledCarets || holdsCaretPair(w.caretPairs, link))) w?.caseEightLinks.add(link)
 }
 
 /** C2-I-089: an unfinished note can let a literal caret label form without a repair. */

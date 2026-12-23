@@ -179,6 +179,8 @@ export interface RepairChoices {
   caretPairs: CaretPairMemo
   /** Whether every caret pair counts for a pending note, as where the test of `caretPairs` lost a node. */
   everyCaret: boolean
+  /** Whether such a pair also keeps its caret bare where no pending note lets it form. */
+  unruledCarets: boolean
   /** C2-I-033: whether the bracket repairs skip a quoted attribute value, as only the second write of a group does. */
   attributeShields: boolean
   /** The same for the scan that finds the note a label may keep its caret bare in. */
@@ -335,6 +337,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     reportedStarEscapes: new Map(),
     forms: new Map(), glued: new Set(),
     bracedAnyway: new Set(), caseEightLinks: new Set(), caretPairs: new CaretPairMemo([], () => false), everyCaret: false,
+    unruledCarets: false,
     attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false,
     openColons: new Set(), starts: new Map(),
     attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),

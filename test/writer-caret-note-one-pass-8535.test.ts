@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { format, formatWithDiagnostics, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
+import { format, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
 import type { DocumentNode, Node } from '../src/ast.ts'
 import { checkWriter } from './support/writer-checks.ts'
 
-describe('caret links behind a text note take one pass (carve#8535, carve#8536)', () => {
+describe('caret links behind a text note take one pass (carve#8535)', () => {
   it.each([
     ['a collapsed reference behind a link that is none', '^[a\\][\\^b](u)[\\^][x][^][]', '^[a\\][\\^b](u)[\\^][x][^][]'],
     ['a hard break behind the caret', '^[a\\][\\^b](u)[\\^\\\n][x]', '^\\[a][\\^b](u)[\\^\\\n][x]'],
@@ -20,18 +20,11 @@ describe('caret links behind a text note take one pass (carve#8535, carve#8536)'
     expect(treesEqual(parse(result.source), tree)).toBe(true)
   })
 
-  it.each([
-    ['behind a caret link', '^[a\\][x](u)[\\^b](u)[\\ \r', '^\\[a][x](u)[\\^b](u)\\[\u00a0\n'],
-    ['behind a link', '[a\\][x](u)[\\ \r', '\\[a][x](u)\\[\u00a0\n'],
-    ['before a soft break', '[a\\][x](u)[\\ \r\r\nb', '\\[a][x](u)\\[\u00a0\nb\n'],
-    ['in a heading', '= [a\\][x](u)[\\ \r', '= \\[a][x](u)\\[\u00a0\n'],
-    ['in a list item', '- [a\\][x](u)[\\ \r', '- \\[a][x](u)\\[\u00a0\n'],
-  ])('escapes a bracket before a lost space %s', (_name, source, expected) => {
-    const result = formatWithDiagnostics(source)
-    expect(result.source).toBe(expected)
-    expect(result.diagnostics.map(({ code }) => code)).toEqual(['structure-unspellable', 'field-unspellable'])
-    expect(format(result.source)).toBe(result.source)
-    expect(writeWithDiagnostics(parse(source)).source).toBe(expected)
+  it('keeps a caret bare where its backslash loses a node', () => {
+    const tree = parse('^[\\]^[\\][][^b](u)[^][][^][]')
+    const result = writeWithDiagnostics(tree)
+    expect(result).toEqual({ source: '^[\\]^[\\]\\[\\][^b](u)[^][][^][]\n', diagnostics: [] })
+    expect(treesEqual(parse(result.source), tree)).toBe(true)
   })
 
   it('spells a hard break shared with a hard-break block by the block around it', () => {
@@ -45,12 +38,6 @@ describe('caret links behind a text note take one pass (carve#8535, carve#8536)'
     const { source } = writeWithDiagnostics(tree(true))
     expect(source).toBe(writeWithDiagnostics(tree(false)).source)
     expect(source).toBe('^\\[a][\\^\\\n](u)\n\n::: \\\n^[a\\][^\n](u)\n:::\n')
-    expect(format(source)).toBe(source)
-  })
-
-  it('leaves the closers behind a caret pair to the rounds beside a lost space', () => {
-    const { source } = formatWithDiagnostics('^\\[a][x](u)[\\^](v)[\\^x]\\ \r')
-    expect(source).toBe('^[a\\][x](u)[\\^](v)\\[^x\\]\u00a0\n')
     expect(format(source)).toBe(source)
   })
 

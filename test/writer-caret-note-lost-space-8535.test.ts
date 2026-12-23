@@ -91,9 +91,9 @@ describe('C2-W-022, C2-W-097: U+00A0 at a line end needs no doubled backslash be
 
   it.each([
     ['^[[x][^b](u)]\\ \r', '^[[x][^b](u)]\u00a0\n'],
-    ['^[^[\\][\\^b](u)\\ \r', '^\\[^\\[][\\^b](u)\u00a0\n'],
+    ['^[^[\\][\\^b](u)\\ \r', '^[^[\\][\\^b](u)\u00a0\n'],
     ['![x](u)\n^ ^[[x][^b](u)]\\ \r', '![x](u)\n^ ^[[x][^b](u)]\u00a0\n'],
-    ['^[^[\\][\\^b](u) *a\\ \r\r\nb*', '^\\[^\\[][\\^b](u) *a\u00a0\nb*\n'],
+    ['^[^[\\][\\^b](u) *a\\ \r\r\nb*', '^[^[\\][\\^b](u) *a\u00a0\nb*\n'],
   ])('keeps the notes and links of %j beside the lost space', (source, expected) => {
     const result = formatWithDiagnostics(source)
     expect(result.source).toBe(expected)

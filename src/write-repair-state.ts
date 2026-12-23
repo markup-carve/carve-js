@@ -1,7 +1,7 @@
 // Settle readback repairs and track repeated group attempts.
 import { ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, MARK, NOTE_PREFIX, OPEN_BRACE } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
-import { childNodes, type DocumentNode, forEachSlot, isBreak, type Node, type TextNode } from './ast.ts'
+import { captionOf, childNodes, type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, type TextNode } from './ast.ts'
 import { addFinding } from './diagnostics.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import type { RoundStep } from './write-chain.ts'
@@ -11,8 +11,8 @@ import {
   openerOffsets,
   parseChunk,
 } from './write-check.ts'
-import { lineEndCrs } from './write-line-end-cr.ts'
-import { withoutLineEnds } from './write-inline.ts'
+import { lineEndCrs, withoutLineEndCrs } from './write-line-end-cr.ts'
+import { readLineEnds, withContent } from './write-inline.ts'
 import { holdsCaretPair, startsWithCaret } from './write-pending-note.ts'
 import { protectedPartners } from './write-bracket-run.ts'
 import { repairLoneClosers } from './write-check-stageb.ts'
@@ -525,7 +525,7 @@ export function resetLines(w: PlanWriter & RepairChoices): void {
   w.authoredStarts.clear()
 }
 
-interface Mode extends Pick<Writer, 'attributeShields' | 'noteShields' | 'bareCarets' | 'noteRounds' | 'everyCaret'> {
+interface Mode extends Pick<Writer, 'attributeShields' | 'noteShields' | 'bareCarets' | 'noteRounds' | 'everyCaret' | 'unruledCarets'> {
   /** Whether the repair rounds write the group, as they do for a document that lost a node (C2-W-088). */
   rounds: boolean
 }
@@ -561,12 +561,14 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
     w.bareCarets = mode.bareCarets
     w.noteRounds = mode.noteRounds
     w.everyCaret = mode.everyCaret
+    w.unruledCarets = mode.unruledCarets
     writeGroup(w, mode.rounds ? { ...run, path: 'repair' } : run, document, from, first)
     w.attributeShields = FIRST.attributeShields
     w.noteShields = FIRST.noteShields
     w.bareCarets = FIRST.bareCarets
     w.noteRounds = FIRST.noteRounds
     w.everyCaret = FIRST.everyCaret
+    w.unruledCarets = FIRST.unruledCarets
     // The rounds read some results back without a charge.
     w.work.spent = Math.max(w.work.spent, charged + w.work.chars - chars)
   }
@@ -578,11 +580,12 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
   }
   // Fewer reported losses can hide one, so only a form that keeps the content replaces the first. The last
   // write counts every caret pair, since no form is known to keep one with fewer escapes.
-  write({ ...FIRST, everyCaret: true })
+  write({ ...FIRST, everyCaret: true, unruledCarets: true })
   return end
 }
 
-const FIRST: Mode = { attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false, everyCaret: false, rounds: false }
+const FIRST: Mode = { attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false, everyCaret: false,
+  unruledCarets: false, rounds: false }
 
 /** The forms that can differ from the first one for the source written last. */
 function otherModes(w: Pick<Writer, 'lines' | 'lostContent'>, run: WriterRun, group: readonly Node[]): Mode[] {
@@ -602,17 +605,31 @@ function otherModes(w: Pick<Writer, 'lines' | 'lostContent'>, run: WriterRun, gr
   // Last, since these rounds keep escapes that the forms above do without.
   if (carets) modes.push({ ...FIRST, bareCarets: false, noteRounds: true })
   if (!nodes.some(startsWithCaret)) return modes
-  return [FIRST, ...modes].map((mode): Mode => ({ ...mode, everyCaret: true })).concat(modes)
+  // A caret that no note lets form keeps its backslash where that loses nothing (carve#8535).
+  const wide = [FIRST, ...modes].map((mode): Mode => ({ ...mode, everyCaret: true, unruledCarets: true }))
+  return [{ ...FIRST, everyCaret: true }, ...wide, ...modes]
 }
 
 function refused(w: Pick<Writer, 'losses'>): boolean {
   return w.losses.entries.at(-1)?.code === 'writer-refused'
 }
 
+const LINE_LEAVES: ReadonlySet<Node['type']> = new Set(['paragraph', 'heading', 'line', 'definition_term', 'snippet_definition'])
+
+/** C2-W-022: `node` with the lines of its text leaves as `readLineEnds` gives them. */
+function withReadEnds(node: Node, lost: Set<Node>): Node {
+  const children = childNodes(node)
+  const leaf = LINE_LEAVES.has(node.type)
+  if (!leaf && isInlineParent(node)) return node
+  const read = withContent(node, leaf ? readLineEnds(children, lost) : children.map((child) => withReadEnds(child, lost)))
+  const caption = captionOf(node)
+  return caption === undefined ? read : { ...read, caption: withReadEnds(caption, lost) } as Node
+}
+
 /** C2-A-175: a node without a spelling is lost in every form, so the content it held decides. */
 function keepsContent(w: Writer, written: readonly Node[], first: boolean, before: number): boolean {
   const ends = new Set(lineEndCrs(written, new Set()))
-  const group = withoutLineEnds(w, written, ends)
+  const group = withoutLineEndCrs(w, written.map((node) => withReadEnds(node, ends)))
   if (!w.losses.nodes.slice(before).every(node => node !== null && (ends.has(node) || hasNoSpelling(w, node)))) return false
   const start = w.work.chars
   // Without room for this parse there is none for another write either.
