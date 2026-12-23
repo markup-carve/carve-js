@@ -17,8 +17,8 @@ export interface ContentLines {
 
 /**
  * Each comment is read as text in a pass of its own over its content. A content may read this many characters again, or
- * this many times its length; past that a comment is read with the text from `NEAR` characters before the previous
- * comment to `NEAR` characters behind it.
+ * this many times its length; past that a comment is read with the text from the start of the previous comment to
+ * `NEAR` characters behind it.
  * The limit counts per content, so an incremental lint finds what a fresh one does.
  */
 const FREE_READS = 1 << 15
@@ -46,15 +46,15 @@ export class LabelScan {
    * image may close there (C2-I-074, C2-I-089).
    */
   private readonly opener: number
-  /** The end of the comment asked for last. */
-  private floor: number
+  /** The place of the comment asked for last. */
+  private previous: { start: number, end: number }
   private cut: ReadonlySet<number> | null = null
 
   constructor(content: ContentLines) {
     this.content = content
     const from = content.spans[0] ?? 0
     const text = content.source.slice(from, content.spans.at(-1))
-    this.floor = from
+    this.previous = { start: from, end: from }
     this.length = text.length
     this.left = Math.max(FREE_READS, READS_PER_CONTENT * text.length)
     const opener = text.search(/[\^!]\[/)
@@ -63,13 +63,13 @@ export class LabelScan {
 
   /** Whether the line comment from `start` to `end` starts inside a label. */
   interrupts(start: number, end: number): boolean {
-    const from = this.floor
-    this.floor = end
-    if (!this.mayOpenLabel(from, start)) return false
+    const { previous } = this
+    this.previous = { start, end }
+    if (!this.mayOpenLabel(previous.end, start)) return false
     // C2-B-138: a comment alone on its line ends the atoms before it, which run on once it is text.
     const alone = /[\s>]/.test(this.content.source.charAt(start - 1))
     if (this.opener < start || alone) {
-      if (this.left < this.length) return labelHolds(near(this.content, from - NEAR, end + NEAR), start, end)
+      if (this.left < this.length) return labelHolds(near(this.content, previous.start, end + NEAR), start, end)
       this.left -= this.length
       return labelHolds(this.content, start, end)
     }
