@@ -35,7 +35,7 @@ const INDENTED: ReadonlySet<string> = new Set<Node['type']>(['heading', 'caption
  * The quote marks, item markers, task boxes and footnote keys that may stand before the marker of a heading, a caption or a
  * term, and the marker. Behind any other prefix, and behind a tab, its column is not known.
  */
-const MARKER_PREFIX = /^(?: *(?:>|[-*:](?= )|\w+[.)]|\[[ -=?-~]\]|\[\^[ -=?-Z^-~]*\]:))* *[=#^:]+[ \t]*$/
+const MARKER_PREFIX = /^(?: *(?:>|[-*:](?= )|\w*[.)]|\[[ -=?-~]\]|\[\^[ -=?-Z^-~]*\]:))* *[=#^:]+[ \t]*$/
 
 /** The marker of a heading, a caption or a term. */
 interface Marker {
@@ -210,7 +210,7 @@ function markerBefore(source: string, text: number): Marker | null {
   const line = source.lastIndexOf('\n', text - 1) + 1
   const prefix = source.slice(line, text)
   // Behind a `+` the block stands at the column of its host.
-  if (!MARKER_PREFIX.test(prefix) || /\+[ \t]*\r?\n$/.test(source.slice(Math.max(0, line - 8), line))) return null
+  if (!MARKER_PREFIX.test(prefix) || source.slice(source.lastIndexOf('\n', line - 2) + 1, line).trimEnd().endsWith('+')) return null
   let end = prefix.length
   while (end > 0 && ' \t'.includes(prefix.charAt(end - 1))) end--
   while (end > 0 && '=#^:'.includes(prefix.charAt(end - 1))) end--
