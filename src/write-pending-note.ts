@@ -2,25 +2,34 @@
 // The label behind `[^` runs to the next `]`, so a pair forms there only where it has no label, or where its content
 // spells a `]` before its own closer.
 import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, writtenInlines } from './ast.ts'
+import { braceBlock } from './write-attributes.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
 import { recordedRaw, type ReadbackWriter } from './write-state.ts'
-import { BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, LABEL_MARK, LABEL_OPEN } from './write-tables.ts'
+import { BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK, LABEL_MARK, LABEL_OPEN } from './write-tables.ts'
 
-/** A `]`, or the start of a line comment, which leaves the label without a closer (C2-I-077). */
-const LABEL_STOP = /\]|[ \t\n]%%/u
-const ESCAPED_CHARACTER = /\\[\s\S]/gu
-const NOT_SPELLED: ReadonlySet<string> = new Set(['type', 'pos', 'children', 'pairs'])
+const NOT_SPELLED: ReadonlySet<string> = new Set(['type', 'pos', 'children', 'pairs', 'attrs'])
+const LINE_COMMENT = '%%'
 
-/** Whether a field of an inline node, or of its attributes, spells the end of a label: a label reads no atom (C2-I-076). */
+/** Whether `spelling` holds a bare `]`, or the start of a line comment, which leaves the label without a closer (C2-I-077). */
+function endsLabel(spelling: string): boolean {
+  for (let at = 0; at < spelling.length; at++) {
+    if (spelling[at] === ESCAPE_MARK) at++
+    else if (spelling[at] === BRACKET_CLOSE) return true
+    else if (spelling.startsWith(LINE_COMMENT, at) && /[ \t\n]/u.test(spelling.charAt(at - 1))) return true
+  }
+  return false
+}
+
+/** Whether a field of an inline node spells the end of a label: a label reads no atom (C2-I-076). */
 function stopsLabel(field: unknown): boolean {
-  if (typeof field === 'string') return LABEL_STOP.test(field.replace(ESCAPED_CHARACTER, ''))
+  if (typeof field === 'string') return endsLabel(field)
   return typeof field === 'object' && field !== null && Object.values(field).some(stopsLabel)
 }
 
 function atomStopsLabel(node: Node): boolean {
   if (BRACKETED.has(node.type) || node.type === 'image' || node.type === 'footnote_ref' || node.type === 'citation_group') return true
   if (node.type === 'comment' && node.form === 'line') return true
-  return Object.entries(node).some(([name, field]) => !NOT_SPELLED.has(name) && stopsLabel(field))
+  return endsLabel(braceBlock(node)) || Object.entries(node).some(([name, field]) => !NOT_SPELLED.has(name) && stopsLabel(field))
 }
 
 function closers(value: string): number {

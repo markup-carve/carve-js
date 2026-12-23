@@ -28,7 +28,7 @@ describe('C2-W-125 case eight: a text ^[ stays bare only before a caret pair tha
     expect(format(result.source)).toBe(result.source)
   })
 
-  it.each(['^b /[a/]', '^\n', '^ %% c ]\nb', '^b `a %% x`', '^b![x](i)', '^b </#a]b>', '^b{k="]"}'])('keeps the opener bare before %j', (text) => {
+  it.each(['^b /[a/]', '^\n', '^ %% c ]\nb', '^b `a %% x`', '^b![x](i)', '^b </#a]b>', '^b{k="]"}', '^/b/{k="\\\\]"}', '^b`x\\ %% x`'])('keeps the opener bare before %j', (text) => {
     const source = `^[a\\][${text}](u)\n`
     const result = writeWithDiagnostics(parse(source))
     expect(result.diagnostics).toEqual([])
@@ -41,6 +41,7 @@ describe('C2-W-125 case eight: a text ^[ stays bare only before a caret pair tha
     ['a lone caret behind a link that is none', '^[a\\] [\\^b](u) [\\^](u)', '^[a\\] [\\^b](u) [^](u)'],
     ['a footnote reference behind two notes', '^[a\\] ^[b] [^][][^n]\\]\\]', '^[a\\] ^[b\\] [^][][^n]\\]\\]'],
     ['a pair that only the wider test keeps with its caret escaped', '^[*[^b]\\]*[\\^][b]\\]^[[^][]', '^\\[*[^b]\\]*[\\^][b]\\]^[[^][]'],
+    ['an ordinary link behind a link that is none', '^[a\\][\\^b](u)[x](u)[^][]', '^[a\\][\\^b](u)[x](u)[^][]'],
     ['a bracket in a footnote label', '^[a\\]\\[^n\\][^[b]][][^[b]](u)', '^[a\\]\\[^n\\][^[b]][][^[b]](u)'],
     ['a pair that only the wider test keeps', '^[a\\][\\]\\]`]`[^][]\\][b](u)[^][]', '^[a\\][\\]\\]`]`[^][]\\][b](u)[^][]'],
   ])('loses no node: %s', (_name, source, expected) => {
@@ -73,6 +74,12 @@ describe('C2-W-022, C2-W-097: U+00A0 at a line end needs no doubled backslash be
     const result = writeWithDiagnostics(tree)
     expect(result.source).toBe('a\\\u00a0\n')
     expect(result.diagnostics.map((entry) => entry.path)).toEqual(['/children/0/children/1'])
+  })
+
+  it('keeps the key of a caret reference beside the lost space', () => {
+    const result = formatWithDiagnostics('^[a\\][\\^b](u)[x](u)[^][]\\ \r')
+    expect(result.source).toBe('^[a\\][\\^b](u)[x](u)[^][]\u00a0\n')
+    expect(result.diagnostics.map((entry) => entry.code)).toEqual(['structure-unspellable', 'field-unspellable'])
   })
 
   it('keeps both backslashes before a space it can spell', () => {

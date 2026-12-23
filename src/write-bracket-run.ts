@@ -258,6 +258,8 @@ export interface TextNoteScan {
   reconsider: boolean
   /** How many text `^[` stand open. */
   notes: number
+  /** Whether a link that no note lets form stands behind the closers, which then wait for a later caret pair. */
+  waiting: boolean
   /** Behind a caret pair that a note lets form: the open text `[` and the other open `^[`, which a later `]` closes first. */
   behind: { brackets: number, notes: number } | null
 }

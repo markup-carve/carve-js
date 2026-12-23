@@ -678,7 +678,7 @@ export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: rea
   if (!children.some(allPairs ? holds : containsCaretLabel)) return
   const scan: TextNoteScan = { crossed: false, nested: false, label: null, blanks: 0, depth: 0,
     closers: [], inherited: false, outside: 0, caret: false, reconsider: false, masked: false,
-    notes: 0, behind: null }
+    notes: 0, waiting: false, behind: null }
   scanNoteSequence(w, children, scan, found, pairs)
 }
 
@@ -716,12 +716,15 @@ function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: Tex
   else if (recorded || !keepsNotePending(scan, child, pairs)) {
     scan.closers = []
     scan.outside = scan.depth = scan.blanks = 0
+    scan.waiting = false
   }
 }
 
 /** Whether a node that took no closers leaves the note pending. A link that no note lets form does: its caret takes a backslash. */
 function keepsNotePending(scan: TextNoteScan, child: Node, pairs: CaretPairs): boolean {
-  return (scan.nested && child.type !== 'inline_footnote') || (scan.closers.length > 0 && leadingCaret(child) && !pairs.holds(child))
+  if (scan.nested && child.type !== 'inline_footnote') return true
+  if (scan.closers.length > 0 && leadingCaret(child) && !pairs.holds(child)) scan.waiting = true
+  return scan.waiting && (child.type === 'link' || child.type === 'span')
 }
 
 function recordCaret(w: TextNoteWriter | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][] | null,
