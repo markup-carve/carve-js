@@ -203,14 +203,25 @@ export function respellArrowRuns(input: string, output: string): Respelled | nul
   return applied(output, inOrder([...shown, ...new NoteCheck(input, output, shown).accepted([...hidden])]))
 }
 
+/** A respelled footnote and how many lines below its start the first run stands. */
+interface RespelledNote {
+  output: string
+  key: string
+  below: number
+}
+
 /** The runs of the unused footnotes alone, for an `output` whose HTML is that of 0.1. */
-export function respellHiddenRuns(input: string, output: string): Respelled | null {
-  if (!output.includes('[^') || !/[<>!][<>!]*[=-]|[=-][=-]*[<>!]/u.test(output)) return null
+export function respellHiddenRuns(input: string, output: string): RespelledNote | null {
+  if (!output.includes('[^') || !/[<>!][=-]|[=-][<>!]/u.test(output)) return null
   try {
     const prose = prose02(output)
     if (prose.unusedNotes.length === 0) return null
     const { hidden } = byNote(withKeys(runEdits(output, prose), prose), prose.unusedNotes)
     const respelled = applied(output, inOrder(new NoteCheck(input, output, []).accepted([...hidden])))
-    return respelled !== null && html02(respelled.output, false) === html02(output, false) ? respelled : null
+    if (respelled === null || html02(respelled.output, false) !== html02(output, false)) return null
+    const { at } = respelled
+    const note = prose.unusedNotes.filter(({ start, end }) => start <= at && at < end).at(-1)
+    return note === undefined ? null
+      : { output: respelled.output, key: note.key, below: output.slice(note.start, at).split('\n').length - 1 }
   } catch { return null }
 }

@@ -2,7 +2,7 @@
 import { compareHtmlExact } from './compare.ts'
 import { type Context } from './context.ts'
 import { type Edit, offsetBefore } from './edits.ts'
-import { html01, html02 } from './engines.ts'
+import { html01, html02, parse01 } from './engines.ts'
 import { recordOf, type ReportRecord } from './report.ts'
 import { lineOf, readLines } from './source.ts'
 import { keepsUnusedNotes, respellArrowRuns, respellHiddenRuns } from './arrow-run-rescue.ts'
@@ -77,21 +77,13 @@ function arrowRecord(line: number): ReportRecord {
   return recordOf('U-450', line, 'an arrow or comparison run that 0.2 reads differently is written as the characters 0.1 wrote')
 }
 
-/** The line of `input` with the text of line `line` of `output`, or the one as far from the end where none has it. */
-function sameLine(input: string, output: string, line: number): number {
-  const before = input.split('\n')
-  const after = output.split('\n')
-  const text = after[line - 1]
-  let nth = after.slice(0, line).filter((other) => other === text).length
-  const at = before.findIndex((other) => other === text && --nth === 0)
-  return at >= 0 ? at + 1 : Math.max(1, line + before.length - after.length)
-}
-
 /** U-450 in the unused footnotes of a result that passed: its check reads HTML, which does not show them. */
 export function rescueHiddenRuns(input: string, output: string): Rescued | null {
   const respelled = respellHiddenRuns(input, output)
-  return respelled === null ? null
-    : { output: respelled.output, record: arrowRecord(sameLine(input, output, lineOf(readLines(output), respelled.at))) }
+  if (respelled === null) return null
+  // Another rewrite can have moved the footnote.
+  const start = parse01(input).footnoteDefPos?.[respelled.key]?.startLine
+  return { output: respelled.output, record: arrowRecord(start === undefined ? 0 : start + respelled.below) }
 }
 
 /** U-450, with another rescue for what still differs then. */

@@ -1,6 +1,7 @@
 // The written lines of the divs inside a claimed div, so that a nest of claims is written once and not once per level.
 import { buildSource } from '../ast-blocks.ts'
-import { type DivNode, forEachSlot, type Node, type Position } from '../ast.ts'
+import { type DivNode, forEachSlot, isInlineParent, type Node, type Position } from '../ast.ts'
+import { MAX_DEPTH } from '../state.ts'
 import { HARD_BREAKS_CLASS } from '../tree-tables.ts'
 import type { Spelled } from './claims.ts'
 
@@ -19,18 +20,26 @@ function childLists(node: Node): (readonly Node[])[] {
   return lists
 }
 
-function holdsDiv(node: DivNode): boolean {
-  const pending: Node[] = [node]
-  for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
-    if (!writesPlain(at)) continue
+/**
+ * Whether the lines of `node` give those of a div inside it. At the depth cap (C2-B-190) nothing opens, so text there
+ * is spelled without the escapes it needs in a div written alone.
+ */
+function givesInnerLines(node: DivNode): boolean {
+  let found = false
+  const pending: [node: Node, level: number, plain: boolean][] = [[node, 1, true]]
+  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
+    const [at, level, outerPlain] = entry
+    if (isInlineParent(at)) continue
+    if (level >= MAX_DEPTH) return false
+    const plain = outerPlain && writesPlain(at)
     for (const nodes of childLists(at)) {
       for (const child of nodes) {
-        if (child.type === 'div') return true
-        pending.push(child)
+        found ||= plain && child.type === 'div'
+        pending.push([child, level + 1, plain])
       }
     }
   }
-  return false
+  return found
 }
 
 /** The lines of `pos` without the prefix of their container, or null when one does not hold it. */
@@ -44,6 +53,12 @@ function withoutPrefix(lines: readonly string[], pos: Position, prefix: string):
     else return null
   }
   return out
+}
+
+/** Whether the last line closes the div. A comment that ends an item leaves the fences in it open. */
+function isClosed(lines: readonly string[]): boolean {
+  const run = /^:+/.exec(lines.find((line) => line.startsWith(':::')) ?? '')?.[0]
+  return run !== undefined && lines.at(-1) === run
 }
 
 /** The prefix of the lines of the block at `pos`, in a container whose lines start with `prefix`. */
@@ -88,7 +103,7 @@ export class ClaimLines {
     const { source, settled } = write(node)
     const lines = source.split('\n')
     this.known.set(node, lines)
-    if (settled && holdsDiv(node)) this.noteInner(node, source, lines)
+    if (settled && givesInnerLines(node)) this.noteInner(node, source, lines)
     return lines
   }
 
@@ -107,6 +122,6 @@ export class ClaimLines {
   private note(own: DivNode, { pos }: Node, prefix: string, lines: readonly string[]): void {
     if (pos === undefined) return
     const inner = withoutPrefix(lines, pos, blockPrefix(prefix, pos))
-    if (inner !== null) this.known.set(own, inner)
+    if (inner !== null && isClosed(inner)) this.known.set(own, inner)
   }
 }

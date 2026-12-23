@@ -53,6 +53,10 @@ describe('the source of nested claims', () => {
     ['::::: details\n{.hardbreaks}\n:::: box\n::: details\na\\\nb\n:::\n::::\n:::::\n', 'a\\\nb\n'],
     // The block that needs the repair stands outside the inner div, whose text needs no escape.
     [':::::: details\n::::: details\n:::: note "t"\n\\:::x\n::::\n+ y\n::::::\n x\n', '::: note "t"\n\\:::x\n:::\n\n+ y\n'],
+    // A comment that ends the item leaves the fences in it open.
+    ['::::: details\n- ::: details\n  ```\n  x\n%% c\n:::::\n', '```\nx\n```\n'],
+    // At the depth cap a list marker opens nothing.
+    [`:::: details\n${'> '.repeat(198)}::: details\n${'> '.repeat(198)}- x\n${'> '.repeat(198)}:::\n::::\n`, '\\- x\n'],
   ])('is written alone where the div around it changes its spelling: %j', (source, body) => {
     const { bodies, writes } = claimed(source)
     expect(writes).toBeGreaterThan(1)
