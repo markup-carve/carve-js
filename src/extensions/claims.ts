@@ -347,11 +347,12 @@ function withoutClaimedAttributes(block: Block, node: Node): Block {
   return name === undefined ? bare : { ...bare, attrs: { classes: [name] } }
 }
 
-/** Whether `node` holds each part of the attribute block of `block`. A transform can have left one out. */
+/** Whether `node` holds each part of the attribute block of `block`. A transform can have left one out, or all but the name of a div. */
 function heldBy(block: Block, node: Node): boolean {
   const attrs = (of: Attrs | undefined): SpanNode => ({ type: 'span', children: [], ...(of === undefined ? {} : { attrs: of }) })
   return (block.lang === undefined || block.lang === node.lang) &&
-    (block.attrs === undefined || treesEqual(attrs(block.attrs), attrs(node.attrs)))
+    (block.attrs === undefined || treesEqual(attrs(block.attrs), attrs(node.attrs)) ||
+      (block.type === 'div' && block.attrs.classes?.[0] === node.attrs?.classes?.[0] && remainingAttrs(block.attrs) === undefined))
 }
 
 function attachClaim(transformed: BlockExtensionNode | InlineExtensionNode,

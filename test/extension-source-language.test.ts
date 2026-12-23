@@ -110,6 +110,14 @@ describe('a transform of its own', () => {
     }
   })
 
+  it('gives the language once when a div keeps only the class of its name', () => {
+    const box: ExtensionDefinition = { ...custom(() => []), name: 'ex.box', matcher: { form: 'div', name: 'box' }, transform: (claim) => {
+      const { attrs: _, ...node } = claim.node as Block
+      return { type: 'block_extension', name: 'ex.box', version: '1', children: [], fallback: [{ ...node, attrs: { classes: ['box'] } } as Block] }
+    } }
+    expect(render('{:fr #foo}\n::: box\nx\n:::\n', { extensions: [box] }).match(/lang="fr"/gu)).toHaveLength(1)
+  })
+
   it('keeps a fallback that the transform gave other attributes', () => {
     const other = (node: Block): Block[] => [{ ...node, attrs: { id: 'b' } } as Block]
     const tree = parse(source, { extensions: [custom(other)], positions: false })
@@ -131,6 +139,19 @@ it('checks the attributes and the language of a block beside an unrelated matche
   expect(codes({ attrs: { id: 'i', classes: ['k'] }, lang: 'fr' })).toEqual([])
   expect(codes({ attrs: { classes: ['foo bar'] } })).toContain('structure-unspellable')
   expect(codes({ lang: 'fr CA' })).toContain('structure-unspellable')
+})
+
+it('refuses an inline source that another matcher takes or that loses its language (C2-X-049)', () => {
+  const written = (name: string, fields: Partial<InlineExtensionNode>, extensions: readonly ExtensionDefinition[]) => {
+    const node: InlineExtensionNode = { type: 'inline_extension', name: 'ex.own', version: '1', children: [],
+      fallback: [{ type: 'text', value: 'q' }], source: { form: 'inline', name, body: 'x' }, ...fields }
+    const { source, diagnostics } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [node] }],
+      extensions: [{ name: 'ex.own', version: '1', required: false, slots: [] }] }, { extensions })
+    return [source, diagnostics.map(({ code }) => code)]
+  }
+  expect(written('wiki', {}, [wikiExtension])).toEqual(['q\n', ['structure-unspellable']])
+  expect(written('wiki', {}, tabsExtensions)).toEqual([':wiki[x]\n', []])
+  expect(written('own', { lang: 'fr CA' }, tabsExtensions)).toEqual(['q\n', ['structure-unspellable']])
 })
 
 it('leaves out the attributes of an inline source that it refuses', () => {

@@ -48,6 +48,10 @@ describe('C2-I-026, C2-I-050: a joining character behind braced comments (carve#
     })
   }
 
+  it('reads no braced comment across a comment-only line (C2-B-138)', () => {
+    expect(render('*x*{%a\n%% z\nb%}\u0301')).toBe('<p><strong>x</strong>{%a\nb%}\u0301</p>')
+  })
+
   it('stops at a comment opener that is text itself', () => {
     expect(render('*x*{%\u0301a%}\u0301')).toBe('<p><strong>x</strong>{%\u0301a%}\u0301</p>')
   })

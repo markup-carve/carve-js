@@ -18,7 +18,7 @@ import { isAsciiPunctuation, isWordCharacter } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
 import { parseChunk } from './write-check.ts'
 import { codeSpan } from './write-code-span.ts'
-import { isCanonicalInline, ownsExtension } from './write-extension-source.ts'
+import { isCanonicalInline, ownsExtension, sameHostFields } from './write-extension-source.ts'
 import { imageNode } from './write-inline-image.ts'
 import { containsCaretLabel, scanTextNoteClosers } from './write-check-openers.ts'
 import { escapeLeadingCaret, labelText, linkNode } from './write-inline-links.ts'
@@ -179,15 +179,27 @@ function sourceReadsBack(w: Writer, node: InlineExtensionNode, form: string): bo
 
 /** C2-X-023: without the matcher of the extension, `form` has to read as one core extension that holds every source field. */
 function readsAsCore(w: Writer, node: InlineExtensionNode, form: string): boolean {
-  return node.source?.title === undefined && node.source?.groupLabel === undefined && isCanonicalInline(form, w)
+  return node.source?.title === undefined && node.source?.groupLabel === undefined && isCanonicalInline(form, w) &&
+    (w.extensions.length === 0 || staysCore(w, node, form))
+}
+
+/** C2-X-049: whether no registered matcher takes `form` with the attribute block of `node`. */
+function staysCore(w: Writer, node: InlineExtensionNode, form: string): boolean {
+  const read = soleInline(w, `${form}${braceBlock(node)}\n`)
+  return read?.type === 'inline_extension' && read.name === node.source?.name && sameHostFields(node, read)
+}
+
+function soleInline(w: Writer, source: string): Node | undefined {
+  try {
+    const parsed = parseChunk(w, source).children[0]
+    return parsed?.type === 'paragraph' && parsed.children.length === 1 ? parsed.children[0] : undefined
+  } catch { return undefined }
 }
 
 /** C2-X-049: whether the matcher gives `node` back for `form`. */
 function claimsBack(w: Writer, node: InlineExtensionNode, form: string): boolean {
-  try {
-    const parsed = parseChunk(w, `${form}${braceBlock(node)}\n`).children[0]
-    return parsed?.type === 'paragraph' && parsed.children.length === 1 && treesEqual(node, parsed.children[0]!)
-  } catch { return false }
+  const read = soleInline(w, `${form}${braceBlock(node)}\n`)
+  return read !== undefined && treesEqual(node, read)
 }
 
 function inlineExtension(w: Writer, node: InlineExtensionNode, flags: number): string {

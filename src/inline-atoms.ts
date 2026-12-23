@@ -60,6 +60,8 @@ export function characterAfter(state: InlineState, pos: number): number {
     if (closerMissing(state.commentCloserMissingFrom, pos)) break
     const close = text.indexOf('%}', pos + 2)
     if (close < 0 || close + 2 > state.end) state.commentCloserMissingFrom = pos
+    // C2-B-138: no braced comment spans a comment-only line.
+    else if (close >= atomLimit(state, pos)) break
     else pos = close + 2
   }
   // C2-I-011: an escaped no-break space is whitespace for the test, like U+00A0 itself.
