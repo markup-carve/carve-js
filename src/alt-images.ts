@@ -87,7 +87,7 @@ export class AltImages {
    */
   settleKept(): boolean {
     if (this.exhausted || this.kept.length === this.keptBefore) return false
-    const inImage = this.imageSweep()
+    const inImage = this.imageSweep(this.formed)
     let last = this.kept.length
     while (last > this.keptBefore && !inImage(this.kept[last - 1]!.at)) last--
     const before = this.text.size
@@ -194,18 +194,19 @@ export class AltImages {
     return right
   }
 
-  /** Each `%%` that was kept and stands in no image, in source order. */
+  /** Each `%%` that was kept and stands in no image, in source order. A refused opener that forms one later keeps none. */
   private misread(): KeptPercent[] {
-    const inImage = this.imageSweep()
+    const { formed, refused } = this
+    const inImage = this.imageSweep(refused.size === 0 ? formed : formed.filter(({ start }) => !refused.has(start)))
     return this.kept.sort((a, b) => b.at - a.at).filter(({ at }) => !inImage(at)).reverse()
   }
 
-  /** A test whether an offset stands in an image of the last pass, for offsets asked from the last to the first. */
-  private imageSweep(): (at: number) => boolean {
+  /** A test whether an offset stands in one of `images` of the last pass, for offsets asked from the last to the first. */
+  private imageSweep(images: readonly FormedImage[]): (at: number) => boolean {
     let outermost = Infinity
-    let next = this.formed.length - 1
+    let next = images.length - 1
     return (at) => {
-      for (let image = this.formed[next]; image !== undefined && image.end > at; image = this.formed[--next]) {
+      for (let image = images[next]; image !== undefined && image.end > at; image = images[--next]) {
         outermost = Math.min(outermost, image.start)
       }
       return at >= outermost
