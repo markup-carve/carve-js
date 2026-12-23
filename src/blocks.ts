@@ -21,7 +21,7 @@ import { addLine, type BlockReads, type BlockState, NO_DEPTH, NO_LEAF, NO_LINE, 
 import {
   closeLeaf, closeTo, contentStart, enterTag, lineBlockStrip, openOpaqueLeaf, openTextLeaf, push, SPAN_TAG, writeComment,
 } from './block-stack.ts'
-import { closeUnowned, matchBehindPrefix, matchContainers, matchLine, openContainer } from './block-containers.ts'
+import { closeUnowned, matchBehindPrefix, matchContainers, matchLine, openContainer, takeMergedTaskBox } from './block-containers.ts'
 import { captionsAfterBlock, captionsAfterParagraph, continuesLabel, interruptsLeaf } from './block-interrupts.ts'
 import { definitionLine, openLeaf } from './block-leaves.ts'
 import { tableLine } from './block-tables.ts'
@@ -223,6 +223,7 @@ function scanRegionLine(state: BlockState, lineStart: number, end: number): void
   if (plus.merge) {
     // C2-B-252: the line continues the marker line of a marker-line plus.
     startMergedLine(state, lineStart)
+    takeMergedTaskBox(state, end)
     scanMatched(state, state.containers.depth, -1, end)
     return noteRegionLine(state, false)
   }

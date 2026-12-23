@@ -1,6 +1,6 @@
 // Container blocks of the block pass: matching the open containers on a line and opening quotes, list items,
 // descriptions and footnotes.
-import { BRACE_OPEN, LOWER_A, LOWER_X, UPPER_A, UPPER_X } from './chars.ts'
+import { BRACE_OPEN, LOWER_A, LOWER_X, SPACE, UPPER_A, UPPER_X } from './chars.ts'
 import { SHAPE_BULLET, SHAPE_DESCRIPTION, SHAPE_FOOTNOTE_DEFINITION, SHAPE_ORDERED, SHAPE_QUOTE } from './dispatch.ts'
 import {
   BULLET_LIST, DESCRIPTION, DESCRIPTION_LIST, FLAG_ALPHA, FLAG_AUTO, FLAG_MARKER_ATTRIBUTES, FLAG_ROMAN,
@@ -154,6 +154,30 @@ function openFootnote(state: BlockState, lineStart: number, end: number): boolea
   return true
 }
 
+/** C2-B-046: the state of the task box at `pos` that ends at `boxEnd`, 0 where there is none; `X` is read as `x`. */
+function taskState(src: string, pos: number, boxEnd: number): number {
+  if (boxEnd < 0) return 0
+  const state = src.charCodeAt(pos + 1)
+  return state === UPPER_X ? LOWER_X : state
+}
+
+/**
+ * C2-B-245, C2-B-252: the task box at the cursor, on the line merged behind a marker-line plus, is the box of the item
+ * where the `+` stood directly behind the one space of the marker and the marker line has no box of its own.
+ */
+export function takeMergedTaskBox(state: BlockState, end: number): void {
+  const { src, cursor, containers } = state
+  const boxEnd = taskBoxEnd(src, cursor.pos, end)
+  if (boxEnd < 0) return
+  const plusAt = state.plus.records.at(-1)?.plus ?? 0
+  // Nothing is written between the marker line and this one, so the last event opened the item.
+  const itemAux = state.eventLength - 1
+  if (src.charCodeAt(plusAt - 2) === SPACE || state.events[itemAux] !== 0) return
+  state.events[itemAux] = taskState(src, cursor.pos, boxEnd)
+  moveTo(state, boxEnd, end)
+  containers.content[containers.depth - 1] = state.plus.column - state.plus.origin
+}
+
 function openBulletItem(state: BlockState, end: number): boolean {
   const src = state.src
   const pos = state.cursor.pos
@@ -162,8 +186,7 @@ function openBulletItem(state: BlockState, end: number): boolean {
   const boxEnd = taskBoxEnd(src, markerEnd, end)
   // C2-B-049: a task box is a fact of the item, not of the list, so boxed and plain items are siblings.
   const style = bulletStyle(src, pos)
-  // C2-B-046: `X` is read as `x`.
-  const box = boxEnd < 0 ? 0 : src.charCodeAt(markerEnd + 1) === UPPER_X ? LOWER_X : src.charCodeAt(markerEnd + 1)
+  const box = taskState(src, markerEnd, boxEnd)
   if (!openItem(state, BULLET_LIST, style, 0, 0, box, pos + 1)) return false
   moveToContent(state, markerEnd, boxEnd, end)
   return true
@@ -183,7 +206,7 @@ function openOrderedItem(state: BlockState, end: number): boolean {
   const markerEnd = orderedMarkerEnd(src, pos, delimiter, end)
   if (markerEnd < 0) return false
   const boxEnd = taskBoxEnd(src, markerEnd, end)
-  const box = boxEnd < 0 ? 0 : src.charCodeAt(markerEnd + 1) === UPPER_X ? LOWER_X : src.charCodeAt(markerEnd + 1)
+  const box = taskState(src, markerEnd, boxEnd)
   const style = orderedStyle(state, state.containers.depth - 1, delimiter)
   let start = -1
   if (delimiter !== pos) {
