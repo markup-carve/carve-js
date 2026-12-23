@@ -1,4 +1,5 @@
 // C2-W-125, case six: signs of smart punctuation whose source the text behind them joins.
+import { pushAll } from './arrays.ts'
 import { forEachSlot, type Node, type NodeOfType, type TextNode } from './ast.ts'
 import { inlineContent } from './ast-blocks.ts'
 import { ARROW_MAX_BARS } from './inline-tables.ts'
@@ -9,9 +10,8 @@ import { EM_DASH, EN_DASH } from './write-tables.ts'
 /** The longest run of characters behind a sign that can change how the sign reads. */
 const SMART_RUN_TAIL = /^[<>=!+-]{1,5}/
 
-/** The end of a text that the run of the sign behind it takes in. One bar more than an arrow has decides (C2-I-115). */
-const SIGN_RUN_HEAD = /(?:<|<?-+|<?=+)$/
-const SIGN_RUN_HEAD_LENGTH = ARROW_MAX_BARS + 1
+/** How many bars of a text decide how the run of the sign behind it reads: one more than an arrow has (C2-I-115). */
+const DECIDING_BARS = ARROW_MAX_BARS + 1
 
 /** One hyphen run, or one other sign, and whether the reader takes the text behind it into it. */
 export interface SignRun { nodes: readonly Node[], first: number, last: number, joins: boolean }
@@ -84,23 +84,56 @@ export function joinedRunEnd(c: Check, es: readonly Node[], i: number): number |
  * which stays text (C2-I-115). Such a run is no construct, so no parse of it reports an opener.
  */
 export function signHeadRepairs(work: Check['w']['work'], nodes: readonly Node[]): [TextNode, number][] {
+  return joinedTexts(nodes, (text, signs) => joinsRun(work, text, signs.source) ? [[text, text.value.length - 1]] : [])
+}
+
+/**
+ * The same where only the text behind the sign makes the run that long, as in `---->`: both texts take a backslash. A group
+ * that keeps a loss needs them, as no other repair asks for the first one.
+ */
+export function signTailRepairs(work: Check['w']['work'], nodes: readonly Node[]): [TextNode, number][] {
+  return joinedTexts(nodes, (text, signs) => {
+    const tail = tailBehind(signs.nodes, signs.end)
+    const behind = signs.nodes[signs.end]
+    if (tail === '' || behind?.type !== 'text') return []
+    if (joinsRun(work, text, signs.source) || !joinsRun(work, text, signs.source + tail)) return []
+    return [[text, text.value.length - 1], [behind, 0]]
+  })
+}
+
+/** The signs behind a text: their source and the place behind the last one in `nodes`. */
+interface SignsBehind { source: string, nodes: readonly Node[], end: number }
+
+function joinedTexts(nodes: readonly Node[], repair: (text: TextNode, signs: SignsBehind) => [TextNode, number][]): [TextNode, number][] {
   const repairs: [TextNode, number][] = []
   for (const node of nodes) {
     forEachSlot(node, (children) => {
       for (const [at, child] of children.entries()) {
-        if (child.type === 'text' && joinsSignBehind(work, child.value, children, at + 1)) repairs.push([child, child.value.length - 1])
+        if (child.type === 'text' && signSource(children[at + 1]) !== '') pushAll(repairs, repair(child, signsBehind(children, at + 1)))
       }
     })
   }
   return repairs
 }
 
-function joinsSignBehind(work: Check['w']['work'], text: string, nodes: readonly Node[], sign: number): boolean {
-  const head = SIGN_RUN_HEAD.exec(text.slice(-SIGN_RUN_HEAD_LENGTH))?.[0]
-  if (head === undefined || signSource(nodes[sign]) === '') return false
-  let end = sign + 1
-  if (isDash(nodes[sign])) while (isDash(nodes[end])) end++
-  const source = nodes.slice(sign, end).map(signSource).join('')
+function signsBehind(nodes: readonly Node[], from: number): SignsBehind {
+  let end = from + 1
+  if (isDash(nodes[from])) while (isDash(nodes[end])) end++
+  return { source: nodes.slice(from, end).map(signSource).join(''), nodes, end }
+}
+
+/** The end of `text` that the run of the sign behind it takes in, without the bars of a long run that decide nothing. */
+function signRunHead(text: string): string {
+  const bar = text.at(-1)
+  let from = text.length
+  if (bar === '-' || bar === '=') while (text[from - 1] === bar) from--
+  const angle = text[from - 1] === '<' ? '<' : ''
+  return angle + text.slice(Math.max(from, text.length - DECIDING_BARS))
+}
+
+function joinsRun(work: Check['w']['work'], text: TextNode, source: string): boolean {
+  const head = signRunHead(text.value)
+  if (head === '') return false
   work.chars += head.length + source.length
   const [start] = inlineContent(head + source)
   return start?.type === 'text' && start.value.length > head.length

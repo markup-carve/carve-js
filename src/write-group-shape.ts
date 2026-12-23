@@ -10,11 +10,13 @@ import { type Check, hasNoSpelling, parseChunk, withLostContentRead } from './wr
 import { escapeKindsBeside, escapePartnerClosers, locateTexts, type TextStarts } from './write-kinds.ts'
 import { noteRead, noteWholeTest, READ_CLOSER_KINDS, READ_WHOLE_TRIALS } from './write-passes.ts'
 import { addEscapes } from './write-layout-sidecar.ts'
+import { pruneGroupEscapes } from './write-prune-rounds.ts'
 import { RecoveryLimit } from './write-readback.ts'
 import { compareGroup, restoreGroup, saveGroup } from './write-repair-group.ts'
 import { addRequested, reportStageBLosses } from './write-repair-stageb.ts'
 import { groupNodes, resetLines, withinRepairBudget } from './write-repair-state.ts'
-import { signHeadRepairs } from './write-sign-runs.ts'
+import { lineEndCrs } from './write-line-end-cr.ts'
+import { signHeadRepairs, signTailRepairs } from './write-sign-runs.ts'
 import { keepLosses, lose, type LossMark, type RepairWriter, rollBackLosses, type Writer } from './write-state.ts'
 import { writerEqual } from './write-plan-readback.ts'
 
@@ -299,21 +301,25 @@ export function spellJoinedSigns(w: Writer, document: DocumentNode, group: reado
   if (w.losses.entries.slice(mark.entries).some((entry) => entry.code === 'writer-refused')) return
   const start = w.work.chars
   try {
-    const heads = signHeadRepairs(w.work, groupNodes(group)).filter(([text, at]) => w.escapes.get(text)?.includes(at) !== true)
+    const heads = [...signHeadRepairs(w.work, groupNodes(group)), ...signTailRepairs(w.work, groupNodes(group))]
+      .filter(([text, at]) => w.escapes.get(text)?.includes(at) !== true)
     if (heads.length > 0) takeFewerLosses(w, document, group, first, end, mark, heads, start)
   } finally {
     w.work.spent += w.work.chars - start
   }
 }
 
+/** The CR of a line end has no spelling in either form and is reported once the form is chosen, so it does not count. */
 function takeFewerLosses(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, end: number,
   mark: LossMark, heads: readonly [TextNode, number][], start: number): void {
-  const before = w.losses.nodes.length
+  const ends = new Set(lineEndCrs(group, new Set()))
+  const count = (): number => w.losses.nodes.slice(mark.entries).filter((node) => node === null || !ends.has(node)).length
+  const before = count()
   const saved = saveGroup(w, end)
   const putBack = keepLosses(w, mark)
   try {
     addEscapes(w, heads)
-    if (escapedForm(w, document, group, first, mark, start) && w.losses.nodes.length < before) return
+    if (escapedForm(w, document, group, first, mark, start) && count() < before) return
   } catch (error) {
     if (!(error instanceof RecoveryLimit)) throw error
   }
@@ -331,7 +337,11 @@ function escapedForm(w: Writer, document: DocumentNode, group: readonly Node[], 
     writeBlocks(w, group, '', 0, false)
     if (!withinRepairBudget(w, start)) return false
     const check = compareGroup(w, document, group, first, true, undefined, true)
-    if (check.readsBack) return true
+    if (check.readsBack) {
+      pruneGroupEscapes(w, group, first)
+      // A prune that spends the budget refuses the group, and this form is optional.
+      return w.losses.entries.at(-1)?.code !== 'writer-refused'
+    }
     if (round < MAX_JOINED_SIGN_ROUNDS && addRequested(w, group, check)) continue
     reportStageBLosses(w, group, check, check, mark.entries)
     return true
