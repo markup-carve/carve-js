@@ -156,6 +156,8 @@ export interface BlockState {
   lineCount: number
   // End of the last line that belongs to a block. Closing blocks end here.
   contentEnd: number
+  /** C2-B-234: offsets of the comments of comment-only lines that would, as text, end the open label. */
+  labelEnds: number[]
 
   containers: Containers
   leaf: OpenLeaf
@@ -184,6 +186,7 @@ function createState(): BlockState {
     lineStarts: new Int32Array(INITIAL_LINES),
     lineCount: 0,
     contentEnd: 0,
+    labelEnds: [],
     containers: {
       kind: new Uint8Array(MAX_DEPTH + 1),
       column: new Int32Array(MAX_DEPTH + 1),

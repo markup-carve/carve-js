@@ -580,6 +580,7 @@ function lintSource(source: string, options: LintOptions, facts?: SourceFacts, p
   context.frontmatterOpens = leading
   context.resolved = parsed.resolved
   context.joined = parsed.joined
+  context.contentLines = parsed.contentLines
   const controls: Control[][] = Array.from({ length: context.lines.length + 1 }, () => [])
   runRules(parsed, context, controls, reuse)
   // C2-T-031: a parse also writes the render losses of a failed claim (C2-X-050); lint returns its parse channel only.

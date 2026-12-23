@@ -1,6 +1,7 @@
 // The public interface of the 0.2 engine: `parse` gives the tree of contract 3.0, `render` gives HTML.
 // Both are compositions of three stages: parse (source to tree), resolve (tree to resolved tree) and render.
-import { cloneExpanded, cloneTree, type DocumentNode, forEachSlot, type ListItemNode, type ReadonlyDocumentNode, sameTree } from './ast.ts'
+import { cloneExpanded, cloneTree, type DocumentNode, forEachSlot, type ListItemNode, type ReadonlyDocumentNode, sameTree,
+  sourceNode } from './ast.ts'
 import { buildSource, type ParseFacts, type ParsedTree } from './ast-blocks.ts'
 import { withTextTypography } from './ast-text.ts'
 import { expandTree, reportNoResolver } from './expand.ts'
@@ -418,6 +419,15 @@ interface LintParse extends LayoutResult {
   includes: boolean
   /** The source pieces of the text that continuation rows joined. */
   joined: JoinedText
+  contentLines: ContentLineFacts
+}
+
+/** Where the block pass read the lines of a content, which the source alone does not tell. */
+export interface ContentLineFacts {
+  /** The start and the end of each line, behind the prefixes of its containers. */
+  spansOf: (node: Node) => readonly number[] | undefined
+  /** C2-B-234: offsets of the comments that would, as text, end the heading, caption or term that holds them. */
+  labelEnds: ReadonlySet<number>
 }
 
 /** The lint caller owns this tree and never exposes or mutates its inert table children. */
@@ -445,6 +455,7 @@ function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | u
   return { tree: resolved.document,
     ...capIncludeDiagnostics(diagnostics, settings.includes?.maxDiagnostics ?? 100),
     layout: sourceLayout(source, resolved.document, trace), resolved, joined: trace.joined,
+    contentLines: { spansOf: (node) => trace.blocks.get(sourceNode(node))?.spans ?? undefined, labelEnds: trace.labelEnds },
     includes: (parsed.facts?.includes.length ?? 0) > 0 }
 }
 /** C2-L-056: the layout of bytes that are not well-formed UTF-8 keeps them in base64, and its ranges count them. */

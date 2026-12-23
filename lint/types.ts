@@ -10,7 +10,7 @@ import { type ExtensionDefinition } from '../src/extensions/types.ts'
 import { type HeadingIds } from '../src/options.ts'
 import { type IncludeConfig, type IncludeResolver } from '../src/include-settings.ts'
 import { type LintPlatform } from '../src/option-tables.ts'
-import { type ResolvedTree } from '../src/api.ts'
+import { type ContentLineFacts, type ResolvedTree } from '../src/api.ts'
 
 /** C2-T-024: the findings of a lint run, and the number of include failures its cap held back. */
 export interface LintResult {
@@ -40,6 +40,8 @@ export interface LintContext {
   layouts: Map<string, NodeLayout>
   /** The source pieces of the text that continuation rows joined, by its node. */
   joined?: JoinedText
+  /** How the block pass read the lines of each content. */
+  contentLines?: ContentLineFacts
   nodeTypes: Map<string, Node['type']>
   nodeRules: Map<Node['type'], Rule[]>
   options: LintOptions

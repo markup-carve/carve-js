@@ -59,6 +59,8 @@ export interface LayoutTrace {
   joined: JoinedText
   /** C2-L-025, C2-L-052: the lines effective plus forms read behind a virtual prefix. */
   virtualLines?: VirtualLines
+  /** C2-B-234: offsets of the comments that would, as text, end the heading, caption or term that holds them. */
+  labelEnds: ReadonlySet<number>
 }
 
 /** What a tree build needs besides the nodes: the source, and whether positions are wanted. */
