@@ -70,7 +70,7 @@ class ProseReader {
       if (pos !== undefined && (node.type === 'text' || node.type === 'smart_punctuation')) {
         this.ranges.push([this.unit(pos.startOffset), this.unit(pos.endOffset)])
       }
-      if (node.type === 'footnote_ref') this.references.set(owner, [...this.references.get(owner) ?? [], node.key])
+      if (node.type === 'footnote_ref') this.refer(owner, node.key)
       if (node.type === 'link' && !this.readsText(node)) continue
       const note = node.type === 'footnote' ? node : owner
       if (node.type === 'footnote') this.notes.push(node)
@@ -80,6 +80,12 @@ class ProseReader {
         if (!literalTitle || step !== 'title') for (const child of nodes) stack.push([child, note])
       })
     }
+  }
+
+  private refer(owner: FootnoteNode | null, key: string): void {
+    const keys = this.references.get(owner)
+    if (keys === undefined) this.references.set(owner, [key])
+    else keys.push(key)
   }
 
   /** Whether the text of `link` may change. Where it is the key of a definition too, that needs a label of its own. */

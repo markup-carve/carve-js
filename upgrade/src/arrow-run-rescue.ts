@@ -148,8 +148,9 @@ function byNote(edits: readonly Edit[], notes: readonly UnusedNote[]): { shown: 
     for (; upcoming !== undefined && upcoming.start <= edit.start; upcoming = pending.next().value) open.push(upcoming)
     open = open.filter(({ end }) => end > edit.start)
     const note = open.at(-1)
-    if (note === undefined) shown.push(edit)
-    else hidden.set(note, [...hidden.get(note) ?? [], edit])
+    const own = note === undefined ? shown : hidden.get(note)
+    if (own !== undefined) own.push(edit)
+    else if (note !== undefined) hidden.set(note, [edit])
   }
   return { shown, hidden }
 }
