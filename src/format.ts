@@ -5,6 +5,7 @@ import { CarveOptionError, checkType, type Options } from './options.ts'
 import { OPTION_KINDS } from './option-tables.ts'
 import { callReads } from './call-stages.ts'
 import type { Diagnostic } from './diagnostics.ts'
+import { sourceOrder } from './entry-order.ts'
 import { CarveWriteError, writeTree, writerHasLoss } from './write.ts'
 
 /** The options of the formatter (C2-H-137): `alignTables` (C2-W-068) and `normalize` (C2-W-127). */
@@ -45,7 +46,7 @@ export function formatWithDiagnostics(source: string, options?: FormatOptions): 
   if (written.diagnostics.length > 0) locateFormatFields(parsed.tree, source, written.diagnostics)
   // C2-N-005: a processor whose output is Carve source expands nothing, so no include is missing a resolver.
   const found = parsed.diagnostics.filter((entry) => entry.code !== 'include-no-resolver')
-  return { source: written.source, diagnostics: [...found, ...written.diagnostics] }
+  return { source: written.source, diagnostics: [...sourceOrder(found), ...written.diagnostics] }
 }
 
 /** The canonical form of `source` (spec/0.2/writer.md). C2-W-002: it parses to the tree of `source`. */
