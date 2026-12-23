@@ -11,6 +11,7 @@ import {
 import {
   clauseCaseMismatches, exampleMismatches, exampleTreeMismatches, layoutMismatches, type Mismatch, refusalPath,
 } from '../scripts/corpus-checks.ts'
+import { clauseCaseFiles } from '../scripts/clause-cases.ts'
 import { HELD, HELD_REFUSED, HELD_SUPPLIED, REFUSED_AT } from '../scripts/corpus-held.ts'
 import { judgeHolds } from '../scripts/holds.ts'
 import { CORPUS_DIRECTORIES } from '../scripts/pin-spec.ts'
@@ -119,7 +120,7 @@ it(
   `data/ holds the corpus and the trees of the specification at ${SPEC_PIN.slice(0, 8)}`,
   () => {
     for (const directory of CORPUS_DIRECTORIES) {
-      const names = ['examples.json', 'clause-cases.json', 'refused-trees.json', 'schema.json']
+      const names = ['examples.json', ...clauseCaseFiles(join(spec, 'conformance')), 'refused-trees.json', 'schema.json']
       const files = directory === 'conformance' ? names : TREE_FILES.map((file) => `${file}.json`).concat(['nodes.json', 'refused.json', 'layouts.json', 'positions.json'])
       for (const name of files) {
         expect(readFileSync(join(DATA, directory, name), 'utf8'), `${directory}/${name}`).toBe(readFileSync(join(spec, directory, name), 'utf8'))

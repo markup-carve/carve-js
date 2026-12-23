@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { readClauseCases } from '../scripts/clause-cases.ts'
 import { importDocument } from '../public/formats.ts'
 import type { ImportFormat } from '../public/formats.ts'
 import { exportTo } from '../src/export/index.ts'
@@ -90,12 +91,12 @@ function* corpusTrees(): Generator<JsonObject> {
     }
   }
   for (const directory of ['trees', 'conformance']) {
-    for (const name of readdirSync(join(DATA, directory))) if (name.endsWith('.json')) collect(read(`${directory}/${name}`))
+    for (const name of readdirSync(join(DATA, directory), { encoding: 'utf8', recursive: true })) if (name.endsWith('.json')) collect(read(`${directory}/${name}`))
   }
+  const cases = readClauseCases<JsonObject & { id: string }>()
   yield* found
-  for (const file of ['conformance/examples.json', 'conformance/clause-cases.json']) {
-    const entries = (read(file) as { examples?: Json[], cases?: Json[] })
-    for (const entry of entries.examples ?? entries.cases ?? []) {
+  for (const entries of [(read('conformance/examples.json') as { examples: Json[] }).examples, cases]) {
+    for (const entry of entries) {
       if (!isObject(entry) || typeof entry['input'] !== 'string') continue
       try { yield asJson(parse(entry['input'], { positions: false })) as JsonObject }
       catch { /* an input the parse refuses has no tree */ }

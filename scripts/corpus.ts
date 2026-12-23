@@ -2,6 +2,7 @@
 // spec/0.2/trees, copied to data/ by pin-spec.ts. Every reader of the examples reads them from here.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { readClauseCases } from './clause-cases.ts'
 import { type IncludeAnswer, type IncludeError, type IncludeRequest } from '../src/include-settings.ts'
 import { type HeadingIds, type RenderOptions } from '../src/options.ts'
 
@@ -37,7 +38,7 @@ export interface CorpusExample {
   note?: string
 }
 
-/** One entry of `conformance/clause-cases.json`. */
+/** One clause case (`readClauseCases`). */
 export interface ClauseCase {
   id: string
   kind?: string
@@ -89,7 +90,7 @@ function read<T>(path: string, list: string): T[] {
 
 export const SPEC_PIN = (JSON.parse(readFileSync(join(DATA, 'spec-pin.json'), 'utf8')) as { commit: string }).commit
 export const CORPUS_EXAMPLES: readonly CorpusExample[] = read('conformance/examples.json', 'examples')
-export const CLAUSE_CASES: readonly ClauseCase[] = read('conformance/clause-cases.json', 'cases')
+export const CLAUSE_CASES: readonly ClauseCase[] = readClauseCases()
 export const REFUSED_TREES: readonly RefusedTree[] = read('conformance/refused-trees.json', 'trees')
 export const TREE_FILES = ['examples-syntax-blocks', 'examples-syntax-inline', 'examples-html', 'examples-writer', 'examples-includes']
 export const EXAMPLE_TREES: ReadonlyMap<string, readonly ExampleTree[]> = new Map(

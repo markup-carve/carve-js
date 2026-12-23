@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { readClauseCases } from '../scripts/clause-cases.ts'
 import { parseWithDiagnostics } from '../src/index.ts'
 
 interface Case {
@@ -22,7 +23,7 @@ for (const rule of rules) {
   if (rule.channel === 'parse' && rest.length === 0 && typeof message === 'string' && !message.includes('${')) fixed.set(rule.id, message)
 }
 
-const cases = (read('../data/conformance/clause-cases.json') as { cases: Case[] }).cases.filter((entry) =>
+const cases = readClauseCases<Case>().filter((entry) =>
   entry.kind === 'parse' && Object.keys(entry.options).length === 0 && typeof entry.input === 'string'
   && (entry.expected.diagnostics ?? []).some((item) => item.channel === 'parse' && fixed.has(item.code)))
 

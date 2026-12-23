@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { readClauseCases } from '../scripts/clause-cases.ts'
 import { createEditorSession, EditorChangeError, parse } from '../public/index.ts'
 
-const cases = (JSON.parse(readFileSync(new URL('../data/conformance/clause-cases.json', import.meta.url), 'utf8')) as {
-  cases: { id: string, input?: string }[]
-}).cases.filter((entry) => entry.input !== undefined && entry.input.length <= 80).slice(0, 60)
+const cases = readClauseCases<{ id: string, input?: string }>()
+  .filter((entry) => entry.input !== undefined && entry.input.length <= 80).slice(0, 60)
 
 describe('editor session', () => {
   it('applies previous-snapshot UTF-16 changes atomically', () => {

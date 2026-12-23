@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { readClauseCases } from '../scripts/clause-cases.ts'
 import { fix } from '../public/index.ts'
 
-interface ClauseCase { kind: string, input?: string }
-const lintCases = (JSON.parse(readFileSync(new URL('../data/conformance/clause-cases.json', import.meta.url), 'utf8')) as
-  { cases: ClauseCase[] }).cases.filter((row) => row.kind === 'lint' && typeof row.input === 'string')
+interface ClauseCase { id: string, kind: string, input?: string }
+const lintCases = readClauseCases<ClauseCase>().filter((row) => row.kind === 'lint' && typeof row.input === 'string')
 
 function document(seeds: readonly string[], size: number): string {
   let source = ''

@@ -1,13 +1,11 @@
-import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
+import { readClauseCases } from '../scripts/clause-cases.ts'
 import { type DocumentNode, formatWithDiagnostics, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
 import { type Inline } from '../src/ast.ts'
 import { parseWithLayout } from '../src/api.ts'
 import { writeTreeWithStats } from '../src/write.ts'
 
-const cases = (JSON.parse(readFileSync(new URL('../data/conformance/clause-cases.json', import.meta.url), 'utf8')) as {
-  cases: { id: string, input: string, expected: { carve?: string } }[]
-}).cases
+const cases = readClauseCases<{ id: string, input: string, expected: { carve?: string } }>()
 
 function caseOf(id: string): { input: string, expected: string } {
   const found = cases.find((entry) => entry.id === id)!

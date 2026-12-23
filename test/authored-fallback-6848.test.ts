@@ -1,11 +1,9 @@
 // carve#6848: the authored-block fallback of C2-W-088 under `normalize` (C2-W-127) and with CR in its slice.
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { readClauseCases } from '../scripts/clause-cases.ts'
 import { formatWithDiagnostics } from '../src/index.ts'
 
-const cases = (JSON.parse(readFileSync(new URL('../data/conformance/clause-cases.json', import.meta.url), 'utf8')) as {
-  cases: { id: string, input: string, expected: { carve?: string } }[]
-}).cases
+const cases = readClauseCases<{ id: string, input: string, expected: { carve?: string } }>()
 
 function caseOf(id: string): { input: string, expected: string } {
   const found = cases.find((entry) => entry.id === id)!
