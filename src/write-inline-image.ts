@@ -11,7 +11,7 @@ import type {
 } from './ast.ts'
 import { emailEnd, urlEnd } from './inline-atoms.ts'
 import { divRunLength, isListMarker, isThematicBreak, orderedDelimiter, rowClosingPipe } from './lines.ts'
-import { isAsciiPunctuation } from './unicode.ts'
+import { isAsciiPunctuation, isBoundarySpace } from './unicode.ts'
 import { escapePipes, isLabelSpace, labelLike, rawReference, target } from './write-inline-links.ts'
 import { IN_CELL, TICKED_CELL } from './write-inline.ts'
 import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
@@ -256,18 +256,21 @@ export function mayMisread(alt: string): boolean {
 }
 
 /**
- * Whether a `%%` stands in a label of the alt text `spelled`. In a note the label is an ordinary bracket (C2-I-089), and
- * behind many images that never form the `%%` cuts it, so such a spelling reads back in some places only.
+ * Whether a `%%` that may start a comment (C2-I-023) stands in a label of the alt text `spelled`. In a note the label is
+ * an ordinary bracket (C2-I-089), and behind many images that never form the `%%` cuts it, so such a spelling reads back
+ * in some places only.
  */
 function cutsLabel(spelled: string): boolean {
   if (!spelled.includes('%%')) return false
   let label = false
   for (let at = 0; at < spelled.length; at++) {
     const pair = spelled.slice(at, at + 2)
-    if (pair === '%%' && label) return true
-    if (pair === '[^' || pair === '][') label = true
+    if (label && pair === '%%' && isBoundarySpace(spelled.charCodeAt(at - 1))) return true
+    const end = label ? 0 : atomEnd(spelled, at)
+    if (end > 0) at = end - 1
+    else if (pair === '[^' || pair === '][') label = true
     else if (pair[0] === BRACKET_CLOSE) label = false
-    if (pair[0] === '\\' || pair === '][') at++
+    if (end <= 0 && (pair[0] === ESCAPE_MARK || pair === '][')) at++
   }
   return false
 }

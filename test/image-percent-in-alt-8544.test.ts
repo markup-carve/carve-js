@@ -97,6 +97,10 @@ describe('percent signs in the alt text of an image', () => {
     expect(html(written.source)).toBe(html(source))
   })
 
+  it.each(['![`[^ %%]` \\[\\]\\[x\\](\\])](u)\n', '![a [x][k%% b] c](u)\n'])('writes %j as it stands', (source) => {
+    expect(writeWithDiagnostics(parse(source))).toMatchObject({ source, diagnostics: [] })
+  })
+
   it('reads a note as without the opener that forms no image', () => {
     const link = '^[<a href="u">^b\n</a></p>'
     expect(html('x a ^[[^b %%\n](u)')).toBe(`<p>x a ${link}`)
