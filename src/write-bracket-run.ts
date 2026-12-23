@@ -310,6 +310,8 @@ export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string):
 
 /** C2-W-125 case eight: adds each `]` of `value` that would end the pending note behind its caret pair to `found`. */
 export function lateClosers(text: TextNode, value: string, scan: TextNoteScan, found: [TextNode, number][]): void {
+  // The rounds decide which bracket a `[^` of text takes its closer from.
+  if (value.includes(LABEL_OPEN)) scan.behind = null
   const open = scan.behind
   if (open === null) return
   for (let at = 0; at < value.length; at++) {

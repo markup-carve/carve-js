@@ -10,7 +10,7 @@ import { BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK, LABEL_MARK, LABEL_
 
 // The content is scanned as nodes and the attributes as their block; the other fields have no spelling (C2-A-193).
 const NOT_SPELLED: ReadonlySet<string> = new Set(['type', 'children', 'pairs', 'attrs',
-  'id', 'data', 'pos', 'segments', 'metadata', 'dir', 'lang', 'origin'])
+  'id', 'data', 'pos', 'segments', 'metadata', 'dir', 'lang', 'origin', 'expansion'])
 const LINE_COMMENT = '%%'
 
 /** Whether `spelling` holds a bare `]`, or the start of a line comment, which leaves the label without a closer (C2-I-077). */
