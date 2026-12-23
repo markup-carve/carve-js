@@ -126,6 +126,7 @@ function resetScan(state: InlineState): void {
 function scanPass(state: InlineState): void {
   const text = state.text
   const end = state.end
+  state.charactersRead += end
   resetScan(state)
   for (let pos = 0; pos < end;) {
     const code = text.charCodeAt(pos)

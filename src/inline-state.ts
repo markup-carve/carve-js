@@ -76,6 +76,8 @@ export interface InlineState extends AttributeMemo {
   bidi: boolean
   /** Definition keys from the completed block pass, including definitions after this content. */
   definitions: ReadonlySet<string> | null
+  /** The characters all passes over the contents read so far. */
+  charactersRead: number
 
   tokens: Int32Array
   tokenLength: number
@@ -194,6 +196,7 @@ function createState(): InlineState {
     codeRunEnd: 0,
     bidi: false,
     definitions: null,
+    charactersRead: 0,
     closedNotes: null,
     textNotes: null,
     caretInNote: false,
@@ -271,6 +274,7 @@ export function releaseInlineState(state: InlineState): void {
   state.nestedValues = null
   state.text = ''
   state.definitions = null
+  state.charactersRead = 0
   state.images.exact = true
   state.images.startRead()
   state.images.startPass()

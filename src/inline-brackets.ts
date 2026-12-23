@@ -320,7 +320,7 @@ function closeConstruct(state: InlineState, open: number, pos: number): number {
 /** C2-I-072: only a defined key turns an otherwise plain pair into a shortcut reference. */
 function closeShortcut(state: InlineState, open: number, pos: number): number {
   const definitions = state.definitions
-  if (definitions === null) return NONE
+  if (definitions === null || definitions.size === 0) return NONE
   const next = state.text.charCodeAt(pos + 1)
   // C2-I-069, C2-I-078: these failed tails have a specified text reading.
   if (next === PAREN_OPEN || (next === BRACKET_OPEN &&
