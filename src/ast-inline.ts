@@ -299,13 +299,17 @@ function addBreak(ctx: TreeContext, list: Inline[], node: InlineFrame, flow: num
   list.push(place(ctx, out, start, node.end))
 }
 
-/** C2-A-151: a line comment ends at the line ending, after the spaces and tabs that end its line. */
-function lineCommentEnd(src: string, node: InlineFrame): number {
+/**
+ * C2-A-151: a line comment ends behind the spaces and tabs that end its line or its content, such as that of a leaf
+ * extension or of a title.
+ */
+function lineCommentEnd(src: string, spans: number[], node: InlineFrame): number {
   if ((node.flags & FLAG_BRACED) !== 0) return node.end
   let end = node.end
   while (end < src.length && isSpaceOrTab(src.charCodeAt(end))) end++
-  // A cell's padding is the cell's (C2-A-149): only spaces up to a line ending are taken.
-  return end === src.length || src.charCodeAt(end) === LF || src.charCodeAt(end) === CR ? end : node.end
+  // A cell's padding is the cell's (C2-A-149) and stands outside its content.
+  if (end === src.length || src.charCodeAt(end) === LF || src.charCodeAt(end) === CR) return end
+  return end === spans[firstPieceAfter(spans, node.start) + 1] ? end : node.end
 }
 
 /** True for a node that resolution reads: it carries an id, or it is a reference, a note or a cross-reference. */
@@ -323,7 +327,7 @@ function addNode(ctx: TreeContext, spans: number[], list: Inline[], node: Inline
   const out = node.children !== null ? parentNode(ctx, node, node.children) : LEAVES.get(node.kind)!(ctx, node)
   setAttributes(out, node.attributes)
   if (ctx.trace !== null) ctx.trace.inlines.set(out, node)
-  const end = node.kind === INLINE_COMMENT ? lineCommentEnd(ctx.src, node) : node.end
+  const end = node.kind === INLINE_COMMENT ? lineCommentEnd(ctx.src, spans, node) : node.end
   list.push(isPlaced(spans, flow, node.start, node.end) ? place(ctx, out, node.start, end) : out)
 }
 
