@@ -466,12 +466,15 @@ function earlyNoteCloser(text: string, toBare: readonly number[], construct: Con
   return caretPair ? toBare[construct.end - 1]! : -1
 }
 
+/** The markers of quotes, list items and footnotes at the start of a line. */
+const CONTAINER_LEAD = /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\w{0,9}[.)](?=[ \t])|\[\^[^\]\n]*\]:))*/u
+
 /** Whether the written link or span at `from` forms with its caret bare behind a pending `^[` (C2-I-089, carve#8535). */
 function formsBehindNote(text: string, from: number, to: number, formed: Map<string, boolean>): boolean {
   const written = text.slice(from, to)
   let forms = formed.get(written)
   if (forms === undefined) {
-    const lead = /^[^\w^[\\]*/u.exec(text.slice(text.lastIndexOf('\n', from - 1) + 1, from))![0]
+    const lead = CONTAINER_LEAD.exec(text.slice(text.lastIndexOf('\n', from - 1) + 1, from))![0]
     const quotes = lead.split('>').length - 1
     const pair = written.replace(/^\[\\\^/, '[^').replace(new RegExp(`\\n(?:[ \\t]*>){0,${quotes}}[ \\t]*`, 'gu'), '\n')
     // A shortcut reference forms only where the document defines its key.
