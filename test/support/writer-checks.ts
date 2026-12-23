@@ -355,6 +355,8 @@ interface BareText {
   inlines: [number, number][][]
   /** The kinds the bare parse reports (C2-W-088); no later parse adds one. */
   kinds: ReadonlySet<string>
+  /** The bare starts of the links and spans of the tree that form behind a pending `^[` (C2-I-089, carve#8535). */
+  caretPairs: ReadonlySet<number>
 }
 
 /** The bare ranges of the text nodes, and of all inline nodes, below each outermost inline parent of `tree`, block by block. */
@@ -399,6 +401,33 @@ function textBlocks(tree: Node, offsets: Map<number, number>, toBare: (at: numbe
   return { blocks, inlines }
 }
 
+/** The bare start of each link or span that forms with its caret bare behind a pending `^[`, by a parse of its written spelling. */
+function caretPairStarts(written: string, placed: readonly Placed[], offsets: Map<number, number>,
+  toBare: (at: number) => number): Set<number> {
+  const range = (node: Node): [number, number] =>
+    [offsets.get(node.pos?.startOffset ?? -1) ?? -1, offsets.get(node.pos?.endOffset ?? -1) ?? -1]
+  const rangesOf = (type: Node['type']): [number, number][] =>
+    placed.filter(({ node }) => node.type === type).map(({ node }) => range(node))
+  const quotes = rangesOf('block_quote')
+  const lineBlocks = rangesOf('line_block')
+  const definitions = rangesOf('link_reference_definition').map(([from, to]) => written.slice(from, to)).join('\n')
+  const starts = new Set<number>()
+  for (const { node } of placed) {
+    const [from, to] = range(node)
+    if ((node.type !== 'link' && node.type !== 'span') || !/^\[\\?\^/u.test(written.slice(from, to))) continue
+    const holds = ([start, end]: [number, number]): boolean => start <= from && to <= end
+    const depth = quotes.filter(holds).length
+    const pair = written.slice(from, to).replace('[\\^', '[^').replace(new RegExp(`\\n(?:[ \\t]*>){0,${depth}}[ \\t]*`, 'gu'), '\n')
+    // A line block reads its lines without comments.
+    const [open, close] = lineBlocks.some(holds) ? ['::: |\n^[', '\n:::'] : ['^[', '']
+    const behind = placedNodes(parse(`${open}${pair}${close}\n\n${definitions}`))
+    if (behind.some(({ node: { type, pos } }) => (type === 'link' || type === 'span') && pos?.startOffset === open.length)) {
+      starts.add(toBare(from))
+    }
+  }
+  return starts
+}
+
 function bareText(written: string): BareText {
   const offsets = stringOffsets(written)
   const placed = placedNodes(parse(written))
@@ -424,7 +453,8 @@ function bareText(written: string): BareText {
   const held = constructEnds(placed, offsets, toBare)
   const startsHeld = new Set([...held.keys()].map((key) => Number(key.slice(key.lastIndexOf('@') + 1))))
   const attributed = new Set(constructEnds(placed.filter(({ node }) => node.attrs !== undefined), offsets, toBare).keys())
-  const source = { bare, held, startsHeld, attributed, ...textBlocks(parse(written), offsets, toBare), kinds: new Set<string>() }
+  const source = { bare, held, startsHeld, attributed, ...textBlocks(parse(written), offsets, toBare), kinds: new Set<string>(),
+    caretPairs: caretPairStarts(written, placed, offsets, toBare) }
   const identity = [...bare, ''].map((_, at) => at)
   return { ...source, kinds: roundEscapes(bare, identity, parse(bare), source, []).kinds }
 }
@@ -453,12 +483,10 @@ function earlyNoteCloser(text: string, toBare: readonly number[], construct: Con
   const start = toBare[construct.start]!
   const notes = [...source.held].filter(([key]) => key.startsWith('inline_footnote@'))
     .map(([key, end]): [number, number] => [Number(key.slice(key.lastIndexOf('@') + 1)), end])
+  const block = source.inlines.find((ranges) => ranges.some(([from, to]) => start >= from && start < to))
   // A caret pair inside a note of the tree opens nothing there (C2-I-089).
-  const caretPair = [...source.held.keys()].some((key) => {
-    const at = Number(key.slice(key.lastIndexOf('@') + 1))
-    return /^(?:link|span)@/.test(key) && at > start && source.bare.startsWith('[^', at) &&
-      !notes.some(([from, to]) => at > from && at < to)
-  })
+  const caretPair = [...source.caretPairs].some((at) => at > start && block?.some(([from, to]) => at >= from && at < to) &&
+    !notes.some(([from, to]) => at > from && at < to))
   return caretPair ? toBare[construct.end - 1]! : -1
 }
 
