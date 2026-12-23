@@ -112,6 +112,7 @@ function resetScan(state: InlineState): void {
   state.labelCloserMissingFrom = NONE
   state.labelCommentFrom = NONE
   state.labelCommentAt = NONE
+  state.labelComments.length = 0
   state.xrefFailEnd = NONE
   state.doubleQuoteFailEnd = NONE
   state.singleQuoteFailEnd = NONE
@@ -237,11 +238,8 @@ function formedImages(state: InlineState): Set<number> {
   return formed
 }
 
-/**
- * Reads the inline content of the source spans `spans[from..to)` (start and end pairs) and
- * leaves its events in the state. A line block reads no line comment (C2-B-135).
- */
-export function scanInline(
+/** Reads the atoms and the brackets of a content and leaves them as tokens in the state; `scanInline` takes the rest. */
+export function scanTokens(
   state: InlineState, src: string, spans: ArrayLike<number>, from: number, to: number, lineComments: boolean,
   cell = false,
 ): void {
@@ -269,6 +267,17 @@ export function scanInline(
     if (!notes && !images) break
     scanPass(state)
   }
+}
+
+/**
+ * Reads the inline content of the source spans `spans[from..to)` (start and end pairs) and
+ * leaves its events in the state. A line block reads no line comment (C2-B-135).
+ */
+export function scanInline(
+  state: InlineState, src: string, spans: ArrayLike<number>, from: number, to: number, lineComments: boolean,
+  cell = false,
+): void {
+  scanTokens(state, src, spans, from, to, lineComments, cell)
   failOpenBrackets(state)
   pairDelimiters(state)
   writeEvents(state)

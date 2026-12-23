@@ -1,15 +1,32 @@
-// C2-I-077: a line comment that starts inside a reference label. The rule reads the whole inline content of the comment
-// with its atoms and complete references, so it must see the nodes in tree order.
-import { type Node } from '../src/ast.ts'
+// C2-I-077: a line comment that starts inside a reference label. The rule finds the inline content of the comment, so it
+// must see the nodes in tree order.
+import { childNodes, type Node, titleOf } from '../src/ast.ts'
+import { quotedStart } from '../src/lint-source.ts'
 import { escaped } from '../src/pair-marks.ts'
-import { CARET_NODES, CLOSED_NODES, isClosed, LabelScan, type PlacedNode, placedBelow } from './label-scan.ts'
-import { nextClose } from './open-brackets.ts'
+import { ancestorTypes } from './block-path.ts'
+import { type ContentLines, LabelScan, nextClose } from './label-scan.ts'
 import { type LintContext } from './types.ts'
+
+/** The nodes that a bar inside does not end a cell for. */
+const CLOSED_NODES: readonly Node['type'][] = ['code', 'math', 'literal_inline', 'raw_inline', 'autolink', 'symbol',
+  'link', 'image', 'span', 'inline_extension', 'critic_comment', 'comment', 'xref']
+const CLOSED: ReadonlySet<string> = new Set(CLOSED_NODES)
+
+/** A node with its place in the source, in UTF-16 units. */
+interface PlacedNode {
+  node: Node
+  start: number
+  end: number
+}
 
 /** The nodes that hold inline content of their own; a table cell starts within its line. */
 const CONTENT_NODES: readonly Node['type'][] = ['paragraph', 'heading', 'caption', 'definition_term', 'line', 'table_cell', 'cell_paragraph', 'table']
-export const LABEL_COMMENT_NODES: readonly Node['type'][] = [...CLOSED_NODES, ...CARET_NODES, ...CONTENT_NODES]
+export const LABEL_COMMENT_NODES: readonly Node['type'][] = [...CLOSED_NODES, ...CONTENT_NODES, 'leaf_extension',
+  'snippet_definition', 'citation_definition', 'admonition', 'directive', 'div']
 const CONTENT: ReadonlySet<string> = new Set(CONTENT_NODES)
+/** The nodes whose title is a content, and those whose children are one behind a marker. */
+const TITLED: ReadonlySet<string> = new Set<Node['type']>(['admonition', 'directive', 'div'])
+const MARKED: ReadonlySet<string> = new Set<Node['type']>(['leaf_extension', 'snippet_definition', 'citation_definition'])
 
 interface CommentScan {
   /** The numbers of the lines that could hold a finding. */
@@ -17,6 +34,7 @@ interface CommentScan {
   /** The nodes of the current content seen so far, by the line they end on. */
   closed: Map<number, PlacedNode[]>
   content: Node | null
+  contentPath: string
   contentStart: number
   contentEnd: number
   /** The scan of the current content, made for its first comment that hides a `]`. */
@@ -24,6 +42,11 @@ interface CommentScan {
   /** Whether the current content is a table cell that continues on another row; such a cell has no position. */
   split: boolean
   tableEnd: number
+}
+
+/** Whether a bar inside the node ends no cell. C2-I-072: a shortcut reference is a pair a label behind it would take. */
+function isClosed(node: Node): boolean {
+  return CLOSED.has(node.type) && !((node.type === 'link' || node.type === 'image') && node.refForm === 'shortcut')
 }
 
 const scans = new WeakMap<LintContext, CommentScan>()
@@ -37,7 +60,7 @@ function mayHoldFinding(line: string): boolean {
 function commentScan(context: LintContext): CommentScan {
   let scan = scans.get(context)
   if (scan === undefined) {
-    scan = { candidates: new Set(), closed: new Map(), content: null, contentStart: 0, contentEnd: 0, scan: null, split: false,
+    scan = { candidates: new Set(), closed: new Map(), content: null, contentPath: '', contentStart: 0, contentEnd: 0, scan: null, split: false,
       tableEnd: 0 }
     if (context.source.includes('%%') && context.source.includes('[')) {
       for (const line of context.lines) if (mayHoldFinding(line.text)) scan.candidates.add(line.number)
@@ -47,10 +70,43 @@ function commentScan(context: LintContext): CommentScan {
   return scan
 }
 
-function enterContent(scan: CommentScan, node: Node, context: LintContext): void {
+/**
+ * The keys of the shortcut references among `inlines`. The definitions of the document are not read: an incremental lint
+ * keeps the findings of a block whose own nodes did not change.
+ */
+function shortcutKeys(inlines: readonly Node[], keys = new Set<string>()): ReadonlySet<string> {
+  for (const node of inlines) {
+    if ((node.type === 'link' || node.type === 'image') && node.refForm === 'shortcut' && node.key !== undefined) keys.add(node.key)
+    shortcutKeys(childNodes(node), keys)
+  }
+  return keys
+}
+
+/** The inline nodes of a content. */
+function inlinesOf(node: Node): readonly Node[] {
+  return TITLED.has(node.type) ? titleOf(node) ?? [] : childNodes(node)
+}
+
+/** Enters the inline content that `node` holds behind a marker of its own. */
+function enterHeld(scan: CommentScan, node: Node, path: string, context: LintContext): void {
+  const inlines = inlinesOf(node)
+  const start = inlines[0]?.pos?.startOffset
+  const end = inlines.at(-1)?.pos?.endOffset
+  if (start === undefined || end === undefined) return
   scan.closed.clear()
   scan.scan = null
   scan.content = node
+  scan.contentPath = path
+  scan.split = false
+  scan.contentStart = context.chars[start] ?? 0
+  scan.contentEnd = context.chars[end] ?? context.source.length
+}
+
+function enterContent(scan: CommentScan, node: Node, path: string, context: LintContext): void {
+  scan.closed.clear()
+  scan.scan = null
+  scan.content = node
+  scan.contentPath = path
   scan.split = node.pos === undefined
   if (node.pos === undefined) return
   scan.contentStart = context.chars[node.pos.startOffset] ?? 0
@@ -61,7 +117,8 @@ function enterContent(scan: CommentScan, node: Node, context: LintContext): void
 export function commentInLabel(node: Node, path: string, context: LintContext): void {
   const scan = commentScan(context)
   if (scan.candidates.size === 0) return
-  if (CONTENT.has(node.type)) return enterContent(scan, node, context)
+  if (CONTENT.has(node.type)) return enterContent(scan, node, path, context)
+  if (TITLED.has(node.type) || MARKED.has(node.type)) return enterHeld(scan, node, path, context)
   const { pos } = node
   if (pos === undefined || !scan.candidates.has(pos.endLine)) return
   const start = context.chars[pos.startOffset] ?? 0
@@ -76,7 +133,7 @@ export function commentInLabel(node: Node, path: string, context: LintContext): 
 }
 
 function startsInLabel(scan: CommentScan, context: LintContext, start: number, end: number, line: number): boolean {
-  const { source, chars } = context
+  const { source } = context
   // Only a comment that takes the label's closer leaves the label unclosed; `[ %%` had none to take.
   if (nextClose(source.slice(start, end), 0) < 0) return false
   const lineStart = context.lines[line - 1]?.start ?? 0
@@ -85,15 +142,32 @@ function startsInLabel(scan: CommentScan, context: LintContext, start: number, e
   if (!split && scan.contentEnd > lineStart && start >= scan.contentEnd) return false
   const { content } = scan
   if (content !== null && !split && scan.contentStart <= start && start < scan.contentEnd) {
-    scan.scan ??= new LabelScan(source, chars, scan.contentStart, scan.contentEnd,
-      () => placedBelow(content, chars, source.length))
+    scan.scan ??= new LabelScan(contentLines(scan, content, context, line))
     return scan.scan.interrupts(start, end)
   }
   // Content without a node of its own, or one part of a split cell: only what stands on the line.
   const nodes = scan.closed.get(line) ?? []
   const from = split ? partStart(source, lineStart, start, nodes) : lineStart
-  const before = nodes.filter((placed) => placed.end <= start)
-  return new LabelScan(source, chars, from, end, () => before).interrupts(start, end)
+  const definitions = shortcutKeys(nodes.map((placed) => placed.node))
+  return new LabelScan({ source, spans: [from, end], cell: split, definitions }).interrupts(start, end)
+}
+
+/** The lines of the current content, which holds the line `line`. */
+function contentLines(scan: CommentScan, content: Node, { source, lines, nodeTypes }: LintContext, line: number): ContentLines {
+  const { contentStart, contentEnd, contentPath } = scan
+  let first = line - 1
+  while (first > 0 && (lines[first]?.start ?? 0) > contentStart) first--
+  const spans: number[] = []
+  let quotes = -1
+  for (let index = first; index < lines.length; index++) {
+    const text = lines[index]
+    if (text === undefined || (index > first && text.start >= contentEnd)) break
+    if (index > first && quotes < 0) quotes = ancestorTypes(contentPath, nodeTypes).filter((type) => type === 'block_quote').length
+    const start = index === first ? contentStart : Math.min(quotedStart(text, quotes), text.end)
+    spans.push(start, Math.max(start, Math.min(text.end, contentEnd)))
+  }
+  return { source, spans, cell: content.type === 'cell_paragraph' || content.type === 'table_cell',
+    definitions: shortcutKeys(inlinesOf(content)) }
 }
 
 /** Where the part of a split cell that holds `at` starts: behind the last bar that no closed node holds. */

@@ -129,6 +129,8 @@ export interface InlineState extends AttributeMemo {
   /** C2-I-077: the range from a failed label's start to the line comment that failed it; no label in it closes. */
   labelCommentFrom: number
   labelCommentAt: number
+  /** C2-I-077: the line comments that failed a label in the last pass, which lint reports. */
+  labelComments: number[]
   xrefFailEnd: number
   // The destination run that was scanned last: its range, the parenthesis depth before each of
   // its characters and the lowest depth from each character on.
@@ -218,7 +220,7 @@ function createState(): InlineState {
     bracketDepth: 0,
     commentCloserMissingFrom: NONE,
     editorialCloserMissingFrom: NONE,
-    labelCloserMissingFrom: NONE, labelCommentFrom: NONE, labelCommentAt: NONE,
+    labelCloserMissingFrom: NONE, labelCommentFrom: NONE, labelCommentAt: NONE, labelComments: [],
     xrefFailEnd: NONE,
     doubleQuoteFailEnd: NONE,
     singleQuoteFailEnd: NONE,
