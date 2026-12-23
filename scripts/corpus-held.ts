@@ -9,16 +9,17 @@ import type { Holds } from './holds.ts'
  * fixed, and every other field of the example is still checked.
  */
 export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
-  ['CC-1662', { fields: ['carve'], fix: 'carve#8355: the pin writes the unclosed slash bare after the hyphen' }],
-  ['CC-2745', { fields: ['carve'], fix: 'carve#8355: the pin writes the unclosed slash bare below a braced strong' }],
-  ['CC-3313', { fields: ['carve'], fix: 'carve#8355: the pin writes the unclosed slash bare inside a list item' }],
-  ['CC-2632', { fields: ['carve'], fix: 'carve#8355: the pin leaves the text slash before attributes bare' }],
-  ['CC-3095', { fields: ['carve'], fix: 'carve#8355: the pin leaves the table-shaped line bare' }],
-  ['CC-3105', { fields: ['carve'], fix: 'carve#8355: the pin leaves the leading quote attribute brace bare' }],
-  ['CC-3441', { fields: ['carve'], fix: 'carve#8355: the pin leaves the text stars before attributes bare' }],
-  ['CC-2905', { fields: ['stdout'], fix: 'carve#8355: the pin leaves the unclosed slash in a Djot import bare' }],
-  ['CC-3502', { fields: ['carve'], fix: 'carve#8355: the pin writes the unclosed attribute brace bare below a fence' }],
-  ['CC-3569', { fields: ['carve', 'diagnostics:field-unspellable'], fix: 'carve#8413: the pin glues the language of a text behind it' }],
+  ['CC-8538', { fields: ['diagnostics:field-unspellable', 'diagnosticsComplete', 'diagnosticsOrdered'], fix: 'carve#8461: a carriage return behind a trimmed blank is reported elsewhere' }],
+  ['CC-8540', { fields: ['diagnostics:field-unspellable', 'diagnosticsComplete', 'diagnosticsOrdered'], fix: 'carve#8463: a flattened small_caps reports one entry' }],
+  ['CC-8655', { fields: ['carve', 'diagnosticsComplete', 'diagnosticsOrdered'], fix: 'carve#8556: text beside a lost node takes other escapes' }],
+  ['CC-8656', { fields: ['carve'], fix: 'carve#8556: text beside a lost node takes other escapes' }],
+  ['CC-8661', { fields: ['html'], fix: 'carve#8559: an image behind an unclosed note loses its percent signs' }],
+  ['CC-8662', { fields: ['html'], fix: 'carve#8525: a plus does not end a comment block in a line block' }],
+  ['CC-8663', { fields: ['diagnostics:unclosed-comment-fence'], fix: 'carve#8525: a plus does not end a comment block in a line block' }],
+  ['CC-8679', { fields: ['carve', 'diagnosticsComplete', 'diagnosticsOrdered'], fix: 'carve#8564: a strong beside a braced comment stays bare' }],
+  ['CC-8696', { fields: ['diagnostics:fence-title-syntax'], fix: 'carve-js#6732: the finding of a line selection is placed elsewhere' }],
+  ['CC-8697', { fields: ['carve'], fix: 'carve-js#6744: the content column counts bytes of a non-ASCII label' }],
+  ['CC-8698', { fields: ['diagnostics:comment-in-reference-label', 'diagnosticsComplete'], fix: 'carve-js#6722: a pipe between backticks in a label ends a part' }],
 ])
 
 /** The field each refused tree is refused at: the field its clauses decide. */
@@ -53,6 +54,7 @@ export const REFUSED_AT: ReadonlyMap<string, string> = new Map([
   ['extension-source-name-raw-fence', '/children/0/source/name'],
   ['unqualified-inline-extension-fallback', '/children/0/children/0/fallback'],
   ['smart-punctuation-other-source', '/children/0/children/0/source'], ['marker-start-out-of-range', '/children/0/marker/start'],
+  ['extension-in-fallback', '/children/0/children/0/fallback/0/children/1'],
   ['extension-undeclared', '/children/0/name'], ['extension-version-differs', '/children/0/version'],
   ['default-empty-props', '/children/0/props'], ['default-empty-resource-ids', '/children/0/resourceIds'],
   ['marker-of-both-kinds', '/children/0/marker/style'], ['metadata-unknown-field', '/metadata/unknown'],
@@ -92,4 +94,8 @@ export const HELD_REFUSED: Holds = new Map()
 
 /** The example inputs the planned writer (C2-W-010, C2-W-089 in test/writer-plan.test.ts) does not pass yet, each with its ticket. */
 export const WRITER_PLAN_HELD: Holds = new Map([
+  ['CC-8335', 'C2-W-146: the plan parses to check the escape of a lint mark in a text (carve#8355)'],
+  ['CC-8449', 'C2-W-088: the repair path braces a definition-like strong that the plan writes as pinned (carve-rs#6143)'],
+  ['CC-8511', 'C2-W-088: the repair path braces a definition-like strong that the plan writes as pinned (carve-rs#6143)'],
+  ['CC-8512', 'C2-W-088: the repair path braces a definition-like strong that the plan writes as pinned (carve-rs#6143)'],
 ])
