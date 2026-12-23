@@ -64,7 +64,7 @@ class LabelScan {
   }
 }
 
-function startsWithCaret(node: Node): node is LinkNode | SpanNode {
+export function startsWithCaret(node: Node): node is LinkNode | SpanNode {
   if (node.type !== 'link' && node.type !== 'span') return false
   const first = node.children[0]
   return first?.type === 'text' && first.value.startsWith(LABEL_MARK)

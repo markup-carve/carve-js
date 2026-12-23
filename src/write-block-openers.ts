@@ -186,7 +186,7 @@ export function reportUnheld(c: Check, e: LeafBlock, a: Node): void {
   const stop = c.stopNode
   if (c.source === null || a.pos === undefined || !c.stageB &&
     (stop === null || !opensFrom(childNodes(a), c.stopByte))) return
-  const children = writtenChildren(e)
+  const children = c.w.mapSpelledEnds ? withSpelledEnd(writtenChildren(e), 0) : writtenChildren(e)
   const content = writeInlines(c.w, children, c.flags)
   const lines = leafContentLines(c, a, content)
   if (lines === null) return
@@ -200,11 +200,10 @@ export function reportUnheld(c: Check, e: LeafBlock, a: Node): void {
 
 /** C2-B-024: the line comments that end a line of a line block are written as lazy lines below its content. */
 function writtenChildren(e: LeafBlock): readonly Node[] {
-  if (e.type === 'paragraph' || e.type === 'heading') return withSpelledEnd(e.children, 0)
   if (e.type !== 'line') return e.children
   let end = e.children.length
   while (end > 1 && isLineComment(e.children[end - 1])) end--
-  return withSpelledEnd(end === e.children.length ? e.children : e.children.slice(0, end), 0)
+  return end === e.children.length ? e.children : e.children.slice(0, end)
 }
 
 function isLineComment(node: Node | undefined): boolean {
