@@ -50,6 +50,8 @@ export class LabelScan {
   private previous: { start: number, end: number }
   /** The last `[` before the previous comment's end that no `]` follows, or -1. */
   private open = -1
+  /** Whether a label may open in the previous comment or before it, which only an image allows. */
+  private runsOver = false
   /** The first image opener. An image that forms takes the comments in its alt as source (C2-I-074). */
   private readonly image: number
   private cut: ReadonlySet<number> | null = null
@@ -89,15 +91,18 @@ export class LabelScan {
    */
   private mayOpenLabel(previous: { start: number, end: number }, at: number): boolean {
     this.open = previous.start < this.image ? -1 : this.lastOpen(previous.start, previous.end)
+    this.runsOver = this.open >= 0
     this.open = this.lastOpen(previous.end, at)
     return this.open >= 0
   }
 
   /** Where the text near a comment starts: at the previous comment, or at the image that would take it as source. */
   private nearStart(previous: { start: number, end: number }): number {
-    if (this.open >= previous.end) return previous.start
+    if (!this.runsOver) return previous.start
     const from = Math.max(this.image, previous.start - NEAR)
-    const image = this.content.source.slice(from, previous.start).lastIndexOf('![')
+    const text = this.content.source.slice(from, previous.start)
+    let image = text.lastIndexOf('![')
+    while (image >= 0 && escaped(text, image)) image = image === 0 ? -1 : text.lastIndexOf('![', image - 1)
     return image < 0 ? previous.start : from + image
   }
 

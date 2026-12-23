@@ -28,6 +28,9 @@ const CONTENT: ReadonlySet<string> = new Set(CONTENT_NODES)
 const TITLED: ReadonlySet<string> = new Set<Node['type']>(['admonition', 'directive', 'div'])
 const MARKED: ReadonlySet<string> = new Set<Node['type']>(['leaf_extension', 'snippet_definition', 'citation_definition'])
 
+/** The nodes that hold only the lines indented past their marker (C2-B-234). */
+const INDENTED: ReadonlySet<string> = new Set<Node['type']>(['heading', 'caption', 'definition_term'])
+
 interface CommentScan {
   /** The numbers of the lines that could hold a finding. */
   candidates: Set<number>
@@ -42,6 +45,9 @@ interface CommentScan {
   /** Whether the current content is a table cell that continues on another row; such a cell has no position. */
   split: boolean
   tableEnd: number
+  /** Where the last heading, caption or term starts, at its marker, and where it ends. */
+  markerStart: number
+  markerEnd: number
 }
 
 /** Whether a bar inside the node ends no cell. C2-I-072: a shortcut reference is a pair a label behind it would take. */
@@ -61,7 +67,7 @@ function commentScan(context: LintContext): CommentScan {
   let scan = scans.get(context)
   if (scan === undefined) {
     scan = { candidates: new Set(), closed: new Map(), content: null, contentPath: '', contentStart: 0, contentEnd: 0, scan: null, split: false,
-      tableEnd: 0 }
+      tableEnd: 0, markerStart: 0, markerEnd: 0 }
     if (context.source.includes('%%') && context.source.includes('[')) {
       for (const line of context.lines) if (mayHoldFinding(line.text)) scan.candidates.add(line.number)
     }
@@ -112,6 +118,10 @@ function enterContent(scan: CommentScan, node: Node, path: string, context: Lint
   scan.contentStart = context.chars[node.pos.startOffset] ?? 0
   scan.contentEnd = context.chars[node.pos.endOffset] ?? context.source.length
   if (node.type === 'table') scan.tableEnd = scan.contentEnd
+  if (INDENTED.has(node.type)) {
+    scan.markerStart = scan.contentStart
+    scan.markerEnd = scan.contentEnd
+  }
 }
 
 export function commentInLabel(node: Node, path: string, context: LintContext): void {
@@ -138,8 +148,7 @@ function startsInLabel(scan: CommentScan, context: LintContext, start: number, e
   if (nextClose(source.slice(start, end), 0) < 0) return false
   const lineStart = context.lines[line - 1]?.start ?? 0
   const split = scan.split && start < scan.tableEnd
-  // A comment behind the last cell of a row is no part of that cell.
-  if (!split && scan.contentEnd > lineStart && start >= scan.contentEnd) return false
+  if (isOutside(scan, source, start, lineStart, split)) return false
   const { content } = scan
   if (content !== null && !split && scan.contentStart <= start && start < scan.contentEnd) {
     scan.scan ??= new LabelScan(contentLines(scan, content, context, line))
@@ -150,6 +159,26 @@ function startsInLabel(scan: CommentScan, context: LintContext, start: number, e
   const from = split ? partStart(source, lineStart, start, nodes) : lineStart
   const definitions = shortcutKeys(nodes.map((placed) => placed.node))
   return new LabelScan({ source, spans: [from, end], cell: split, definitions }).interrupts(start, end)
+}
+
+/** Whether the comment at `start` is no part of the content on its line, or would be none as text. */
+function isOutside(scan: CommentScan, source: string, start: number, lineStart: number, split: boolean): boolean {
+  // A comment behind the last cell of a row is no part of that cell.
+  if (!split && scan.contentEnd > lineStart && start >= scan.contentEnd) return true
+  return start < scan.markerEnd && lineStart > scan.markerStart && endsLabel(source, scan.markerStart, lineStart)
+}
+
+/** C2-B-234: whether the comment of a comment-only line would, as text, end the heading, caption or term before it. */
+function endsLabel(source: string, marker: number, lineStart: number): boolean {
+  const before = source.slice(lineStart, source.indexOf('%%', lineStart))
+  const behind = source.slice(source.lastIndexOf('\n', marker) + 1, marker)
+  // A `>` more than the open quotes have is text.
+  return /^[ \t>]*$/.test(before) && before.split('>').length === behind.split('>').length && columnOf(before) <= columnOf(behind)
+}
+
+/** The column behind `before`, counted behind the marks of the open quotes. */
+function columnOf(before: string): number {
+  return before.replace(/^.*> ?/, '').replace(/\t/g, '    ').length
 }
 
 /** The lines of the current content, which holds the line `line`. */

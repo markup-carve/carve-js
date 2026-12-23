@@ -53,6 +53,13 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     ['| a | ![[^a %% b]{# ][a[b]][x]][k [x][q] |', []],
     ['{% [x][k\n%% b]\n%} ^[hi]', []],
     ['^[a [^k %% b][a[b]] ![x %% ]\n\n[x %%]: u "%%"', []],
+    // C2-B-234: as text a line that is not indented past the marker ends the caption or the heading.
+    ['| a |\n^ ![x %% ][\n%% b]', []],
+    ['> | a |\n>  ^ [x][k\n>  %% b]', []],
+    ['> | a |\n>  ^ [x][k\n>   %% b]', [23]],
+    ['- == [x][k\n  %% b]', []],
+    ['- == [x][k\n   %% b]', [14]],
+    ['| a |\n^ [x][k\n  > %% b]', [17]],
   ])('%j', (source, expected) => {
     expect(offsets(source)).toEqual(expected)
   })
@@ -70,7 +77,10 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
   })
 
   it('reads more images than a content may read whole', () => {
-    expect(offsets('![x %% ][\n> %% b]\n'.repeat(200))).toHaveLength(200)
+    const image = '![x %% ][\n> %% b]\n'
+    expect(offsets(image.repeat(200))).toHaveLength(200)
+    expect(offsets(`\\${image}`.repeat(200))).toEqual([])
+    expect(offsets(`${image.repeat(40)}![x %% ][\n> [a %% b]\n`)).toHaveLength(41)
   })
 
   it('reads the comments of a paragraph of 90,000 characters', () => {
