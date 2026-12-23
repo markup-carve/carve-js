@@ -6,9 +6,13 @@ import { parseWithLayout } from '../src/api.ts'
 import { CLAUSE_CASES } from '../scripts/corpus.ts'
 import { decodeTree, format, lint, parse, render, wikiExtension, write } from '../src/index.ts'
 import { nodeAt, writeTreeWithStats } from '../src/write.ts'
-import { bracketRun } from './support/writer-lint-imports.ts'
 import { checkWriter } from './support/writer-checks.ts'
 import { documentOf } from './support/tree.ts'
+
+function bracketRun(n: number): string {
+  return '\\' + '['.repeat(199) + '\\['.repeat(n + 1) + 'x \\[[t](/v)]|\n\\| x |' +
+    '\\' + '['.repeat(200) + '\\['.repeat(n) + 'a\n'
+}
 
 describe('C2-W-146 escapes reported text starts (carve#8355)', () => {
   it.each([

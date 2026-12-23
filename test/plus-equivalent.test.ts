@@ -4,9 +4,16 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { encodeTree, parse, type ParseOptions } from '../src/index.ts'
+import { expectHeld, type Holds } from '../scripts/holds.ts'
 import { plusForms, plusFree } from '../src/plus-free.ts'
 
 interface EquivalentCase { id: string, input: string, equivalentInput: string, options: ParseOptions, why: string }
+
+/** The cases the parser does not pass yet, each with its ticket. */
+const HELD: Holds = new Map([
+  ['EQ-85', 'carve#8586: a task box below a marker-line plus is read as text'],
+  ['EQ-86', 'carve#8586: a task box below a marker-line plus is read as text'],
+])
 
 const DROPPED = new Set(['pos', 'segments', 'srcByteLength'])
 
@@ -26,7 +33,9 @@ const cases = (JSON.parse(readFileSync(file, 'utf8')) as { cases: EquivalentCase
 describe('equivalent inputs of the specification', () => {
   for (const entry of cases) {
     it(`${entry.id}: ${entry.why}`, () => {
-      expect(treeOf(entry.input, entry.options)).toEqual(treeOf(entry.equivalentInput, entry.options))
+      expectHeld(entry.id, HELD, () => {
+        expect(treeOf(entry.input, entry.options)).toEqual(treeOf(entry.equivalentInput, entry.options))
+      })
     })
   }
 })

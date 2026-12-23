@@ -11,6 +11,7 @@ import { mathBlock } from '../src/extensions/standard/math-block.ts'
 import { codeGroup } from '../src/extensions/standard/code-group.ts'
 import { listTable } from '../extensions/blocks/list-table.ts'
 import { spoiler } from '../extensions/blocks/spoiler.ts'
+import { details } from '../extensions/blocks/details.ts'
 import { semanticSpan } from '../extensions/inline/semantic-span.ts'
 import { citations } from '../src/extensions/citations.ts'
 import { headingNumbers, headingPermalinks } from '../src/extensions/navigation/headings.ts'
@@ -30,7 +31,7 @@ import { writeReadingLayout } from '../src/write.ts'
 const same = (a, b) => isDeepStrictEqual(a, b)
 // C2-X-059: the standard img renderer reports a failed SVG under C2-X-050.
 const citationStandard = citations()
-const standardBundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler(), wikilinks(), colorSwatch()]
+const standardBundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler(), details(), wikilinks(), colorSwatch()]
 const standardRenderers = { ...Object.assign({}, ...standardBundles.map(bundle => bundle.renderers)),
   'carve.term': termRenderer, ...citationStandard.renderers }
 const catalogRows = Object.freeze(JSON.parse(readFileSync(new URL('../data/lint-rules.json', import.meta.url), 'utf8')).rules)

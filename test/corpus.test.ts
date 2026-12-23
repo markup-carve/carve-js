@@ -50,8 +50,8 @@ describe('the examples of the specification', () => {
 })
 
 describe('the clause cases of the specification', () => {
-  it('holds 3500 cases, each with the sentence that decides it', () => {
-    expect(CLAUSE_CASES).toHaveLength(3500)
+  it('holds 3863 cases, each with the sentence that decides it', () => {
+    expect(CLAUSE_CASES).toHaveLength(3863)
     for (const entry of CLAUSE_CASES) expect(entry.why.length).toBeGreaterThan(0)
   })
 
@@ -65,8 +65,8 @@ describe('the clause cases of the specification', () => {
 })
 
 describe('the trees of the specification', () => {
-  it('the reader refuses each of the 92 refused trees at the field its clause decides', () => {
-    expect(REFUSED_TREES).toHaveLength(92)
+  it('the reader refuses each of the 93 refused trees at the field its clause decides', () => {
+    expect(REFUSED_TREES).toHaveLength(93)
     expect(new Set(REFUSED_TREES.map((entry) => entry.id))).toEqual(new Set(REFUSED_AT.keys()))
     const judged = judgeHolds(REFUSED_TREES.map((entry) => {
       const path = refusalPath(entry)

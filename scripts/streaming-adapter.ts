@@ -15,6 +15,7 @@ import { mathBlock } from '../src/extensions/standard/math-block.ts'
 import { codeGroup } from '../src/extensions/standard/code-group.ts'
 import { listTable } from '../extensions/blocks/list-table.ts'
 import { spoiler } from '../extensions/blocks/spoiler.ts'
+import { details } from '../extensions/blocks/details.ts'
 import { colorSwatchExtension, colorSwatchRenderer } from '../extensions/inline/color-swatch.ts'
 import { citations } from '../src/extensions/citations.ts'
 import { termExtension, termRenderer } from '../src/extensions/glossary.ts'
@@ -33,7 +34,7 @@ interface Full extends Digest { blocks: string[] }
 
 const hash = (value: string): string => `sha256:${createHash('sha256').update(value).digest('hex')}`
 const citationStandard = citations()
-const bundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler(), wikilinks()]
+const bundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler(), details(), wikilinks()]
 const standardRenderers = { ...Object.assign({}, ...bundles.map(bundle => bundle.renderers)),
   'carve.term': termRenderer, 'carve.colorSwatch': colorSwatchRenderer, ...citationStandard.renderers } as Record<string, unknown>
 
