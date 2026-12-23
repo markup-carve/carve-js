@@ -18,6 +18,7 @@ import { type DocumentTransform, type NamedDocumentTransform } from './extension
 export type { DocumentTransform, NamedDocumentTransform } from './extensions/types.ts'
 import { type ParseOptions, readOptions, type RenderOptions, type Settings } from './options.ts'
 import type { Node } from './ast.ts'
+import { ContentLines } from './content-lines.ts'
 import { utf8Length } from './positions.ts'
 import { chargeDerived, startDerivedBudget } from './derived-text.ts'
 import { escapeText } from './html-attributes.ts'
@@ -418,6 +419,7 @@ interface LintParse extends LayoutResult {
   includes: boolean
   /** The source pieces of the text that continuation rows joined. */
   joined: JoinedText
+  contentLines: ContentLines
 }
 
 /** The lint caller owns this tree and never exposes or mutates its inert table children. */
@@ -445,6 +447,7 @@ function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | u
   return { tree: resolved.document,
     ...capIncludeDiagnostics(diagnostics, settings.includes?.maxDiagnostics ?? 100),
     layout: sourceLayout(source, resolved.document, trace), resolved, joined: trace.joined,
+    contentLines: new ContentLines(source.text, trace),
     includes: (parsed.facts?.includes.length ?? 0) > 0 }
 }
 /** C2-L-056: the layout of bytes that are not well-formed UTF-8 keeps them in base64, and its ranges count them. */

@@ -33,6 +33,7 @@ export function scanBlocks(state: BlockState, src: string): void {
   state.eventLength = 0
   state.lineCount = 0
   state.contentEnd = 0
+  if (state.labelEnds.length > 0) state.labelEnds = []
   state.containers.depth = 0
   state.leaf.kind = NO_LEAF
   const above = state.above
@@ -156,7 +157,7 @@ function endsBodyAsComment(state: BlockState, matched: number, end: number): boo
   closeTo(state, isList(wrapper) || wrapper === DESCRIPTION_LIST ? index - 1 : index)
   // C2-B-137, C2-B-147: the comment separates no caption from the quote it closed.
   if (quote) state.above.captionDepth = containers.depth
-  commentLine(state, end)
+  commentLine(state, matched, end)
   return true
 }
 
@@ -185,8 +186,10 @@ function lazyLine(state: BlockState, matched: number, lineStart: number, end: nu
  * C2-B-137, C2-B-138: a comment-only line is no line for block structure. It closes, continues and opens
  * nothing; its comment goes into the open leaf, or else into the innermost open container.
  */
-function commentLine(state: BlockState, end: number): void {
-  if (!isTextLeaf(state.leaf.kind)) return writeComment(state, end)
+function commentLine(state: BlockState, matched: number, end: number): void {
+  const kind = state.leaf.kind
+  if (!isTextLeaf(kind)) return writeComment(state, end)
+  if (isLabel(kind) && !continuesLabel(state, matched)) state.labelEnds.push(state.cursor.pos)
   writeEvent(state, SPAN_TAG, state.cursor.pos, end)
   state.contentEnd = end
 }
@@ -210,7 +213,7 @@ function lineOfComment(state: BlockState, matched: number, end: number): boolean
   const pos = state.cursor.pos
   if (isOpaqueLeaf(state.leaf.kind) || !isLineComment(state.src, pos, end)) return false
   if (isRegionMarkerLine(state.src, pos, end)) regionLine(state, matched, end)
-  else commentLine(state, end)
+  else commentLine(state, matched, end)
   return true
 }
 

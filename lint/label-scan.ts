@@ -70,16 +70,12 @@ export class LabelScan {
     this.image = image < 0 ? Infinity : from + image
   }
 
-  /**
-   * Whether the line comment from `start` to `end` starts inside a label. `stays` tells whether its text surely stays in
-   * the content; else no label is looked for in the comment before it.
-   */
-  interrupts(start: number, end: number, stays = true): boolean {
+  /** Whether the line comment from `start` to `end` starts inside a label. Its text stays in the content. */
+  interrupts(start: number, end: number): boolean {
     const { previous } = this
     this.previous = { start, end }
     if (!this.mayOpenLabel(previous, start)) return false
     if (this.open < previous.end) {
-      if (!stays) return false
       this.leftOver -= this.length
       return this.leftOver >= 0 && labelHolds(this.content, start, end)
     }

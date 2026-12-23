@@ -61,7 +61,7 @@ export interface SourceLayout {
 }
 
 export function createLayoutTrace(): LayoutTrace {
-  return { blocks: new Map(), inlines: new Map(), breaks: new Map(), joined: new Map() }
+  return { blocks: new Map(), inlines: new Map(), breaks: new Map(), joined: new Map(), labelEnds: new Set() }
 }
 
 /** What a node hands to the nodes inside it: its source range, the open quotes, the lines of its content and its table. */

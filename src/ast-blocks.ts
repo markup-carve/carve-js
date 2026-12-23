@@ -37,7 +37,7 @@ import { addParseFindings, ATTRIBUTE_FALLBACK, TITLE_SYNTAX, UNCLOSED } from './
 import { finishPositions, utf8Length } from './positions.ts'
 import { DERIVED_TEXT_BYTES, DERIVED_TEXT_FACTOR } from './derived-text.ts'
 import { type Findings } from './diagnostics.ts'
-import { acquireState, releaseState } from './state.ts'
+import { acquireState, type BlockState, releaseState } from './state.ts'
 import { type BlockNode, buildTree } from './tree.ts'
 import { DIV_KINDS, HARD_BREAKS_CLASS } from './tree-tables.ts'
 import { isAsciiNameCharacter, withoutUnpairedSurrogates } from './unicode.ts'
@@ -751,8 +751,7 @@ export function buildSource(
   inline.bidi = false
   try {
     scanBlocks(blocks, text)
-    const virtual = virtualLines(text, blocks.plus.records)
-    if (trace !== null && virtual !== undefined) trace.virtualLines = virtual
+    if (trace !== null) traceLines(trace, text, blocks)
     const root = buildTree(blocks.events, blocks.eventLength, text, compactTrace(trace))
     const keys = linkKeys ?? collectLinkKeys(text, root)
     inline.definitions = outer === null ? keys : withOuterKeys(keys, outer.linkKeys)
@@ -770,6 +769,13 @@ export function buildSource(
     releaseInlineState(inline)
     releaseState(blocks)
   }
+}
+
+/** Keeps what the block pass knows about single lines. */
+function traceLines(trace: LayoutTrace, text: string, blocks: BlockState): void {
+  const virtual = virtualLines(text, blocks.plus.records)
+  if (virtual !== undefined) trace.virtualLines = virtual
+  if (blocks.labelEnds.length > 0) trace.labelEnds = new Set(blocks.labelEnds)
 }
 
 function compactTrace(trace: LayoutTrace | null): boolean {
