@@ -1,7 +1,7 @@
 import { groupId } from '../group-id.ts'
 import { pushAll } from '../../arrays.ts'
-import { type Attrs, type Block, type BlockExtensionNode, type DirectiveNode, type DocumentNode, type HeadingNode, type Inline,
-  type InlineExtensionNode, type ListItemNode, type ListNode, type Node } from '../../ast.ts'
+import { type Attrs, type Block, type BlockExtensionNode, cloneTree, type DirectiveNode, type DocumentNode, type HeadingNode,
+  type Inline, type InlineExtensionNode, type ListItemNode, type ListNode, type Node } from '../../ast.ts'
 import { coreFallback } from '../claims.ts'
 import { element, fragment, type OutputAttribute, type OutputNode, text } from '../output.ts'
 import { bundleOf, type ExtensionBundle } from '../standard/bundle.ts'
@@ -105,7 +105,7 @@ export function tableOfContents(options: TableOfContentsOptions = {}): Extension
       if (list === null) return view
       declare(view, TOC, ['list'])
       const toc: BlockExtensionNode = { type: 'block_extension', name: TOC, version: '1', children: [],
-        attrs: { classes: [options.cssClass ?? 'toc'] }, slots: { list: [list] }, fallback: coreFallback([structuredClone(list)], true) }
+        attrs: { classes: [options.cssClass ?? 'toc'] }, slots: { list: [list] }, fallback: coreFallback([cloneTree(list)], true) }
       if (Object.keys(props).length > 0) toc.props = { ...props }
       if (options.position === 'bottom') view.children.push(toc)
       else view.children.unshift(toc)
@@ -145,18 +145,45 @@ function placementAttrs(attrs: Attrs | undefined): Attrs {
   return result
 }
 
+const NO_FIELDS: ReadonlySet<string> = new Set()
+const POSITION_FIELDS: ReadonlySet<string> = new Set(['pos', 'segments'])
+
+/** The UTF-8 length of `value` as JSON without the fields `without` names, also where it nests too deep for `JSON.stringify`. */
+function jsonLength(value: unknown, without = NO_FIELDS): number {
+  try {
+    return utf8Length(JSON.stringify(value, (key: string, field: unknown) => without.has(key) ? undefined : field))
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error
+  }
+  let length = 0
+  const pending = [value]
+  while (pending.length > 0) {
+    const item = pending.pop()
+    if (typeof item !== 'object' || item === null) {
+      length += utf8Length(JSON.stringify(item ?? null))
+      continue
+    }
+    const fields = Object.entries(item).filter(([key, field]) => Array.isArray(item) || (field !== undefined && !without.has(key)))
+    // The brackets, the commas between the fields, and the keys with their colons.
+    length += 2 + Math.max(0, fields.length - 1)
+    if (!Array.isArray(item)) for (const [key] of fields) length += utf8Length(JSON.stringify(key)) + 1
+    for (const [, field] of fields) pending.push(field)
+  }
+  return length
+}
+
 function placement(directive: DirectiveNode, plan: PlacementPlan, budget: { left: number }, depth: number,
   fallbackBody: Block[]): BlockExtensionNode {
   const list = plan.list
   const body: Block[] = directive.children
   const fallback: Block[] = []
   if (directive.title !== undefined) {
-    fallback.push({ type: 'paragraph', children: [{ type: 'strong', children: coreFallback(structuredClone(directive.title), true) }] })
+    fallback.push({ type: 'paragraph', children: [{ type: 'strong', children: coreFallback(cloneTree(directive.title), true) }] })
   }
   pushAll(fallback, coreFallback(fallbackBody, true))
   // Both the registered renderer and the renderer-free fallback read the same bounded list slot.
   const authoredCost = directive.attrs === undefined && directive.title === undefined && directive.groupLabel === undefined
-    ? 0 : 6 * utf8Length(JSON.stringify([directive.attrs, directive.title, directive.groupLabel]))
+    ? 0 : 6 * jsonLength([directive.attrs, directive.title, directive.groupLabel])
   const cost = plan.cost + 2 * depth * plan.entries + authoredCost
   const includeList = list !== null && cost <= budget.left
   if (includeList) {
@@ -196,8 +223,7 @@ function placementPlan(entries: readonly Entry[], minLevel: number, maxLevel: nu
   const list = entryList(selected, false)
   // Positions do not render in the generated list; callers may have requested them only for diagnostics.
   // The remaining JSON includes every authored byte; six times its length covers HTML entity expansion.
-  const cost = list === null || !repeated ? 0 : simpleListCost(selected, minLevel) ?? 6 * utf8Length(JSON.stringify(list,
-    (key: string, value: unknown) => key === 'pos' || key === 'segments' ? undefined : value)) + 512
+  const cost = list === null || !repeated ? 0 : simpleListCost(selected, minLevel) ?? 6 * jsonLength(list, POSITION_FIELDS) + 512
   return { list, cost, entries: selected.length }
 }
 
@@ -225,7 +251,7 @@ export function tocPlacement(): ExtensionBundle {
       // One placement cannot amplify its headings across the document. Repeated placements need an independent
       // upper bound because a supplied tree may claim any srcByteLength.
       const sourceBytes = directives === 1 ? view.srcByteLength ?? 0 :
-        Math.min(view.srcByteLength ?? 0, utf8Length(JSON.stringify(view)))
+        Math.min(view.srcByteLength ?? 0, jsonLength(view))
       const budget = { left: Math.max(PLACEMENT_BUDGET_BYTES, PLACEMENT_BUDGET_FACTOR * sourceBytes) }
       const openLevels: number[] = []
       const rewritePlacement = (node: Node, ancestors: readonly Node[]): Node[] | undefined => {
@@ -235,7 +261,7 @@ export function tocPlacement(): ExtensionBundle {
         }
         if (node.type !== 'directive' || node.kind !== 'toc') return undefined
         // The authored body renders before this nav. Transform nested placements first, then charge this one.
-        const fallbackBody = structuredClone(node.children)
+        const fallbackBody = cloneTree(node.children)
         rewriteTree(node, rewritePlacement, false, false, [...ancestors])
         const { minLevel, maxLevel } = windowOf(node.attrs)
         const key = minLevel * 10 + maxLevel

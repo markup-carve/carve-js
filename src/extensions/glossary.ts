@@ -1,9 +1,9 @@
 // Glossary: `:term[word]` links a use to its entry in a `::: glossary` description list.
-import { type BlockExtensionNode, type DefinitionTermNode, type DirectiveNode, type DocumentNode, type Inline, type InlineExtensionNode,
-  type Node } from '../ast.ts'
+import { type BlockExtensionNode, cloneTree, type DefinitionTermNode, type DirectiveNode, type DocumentNode, type Inline,
+  type InlineExtensionNode, type Node } from '../ast.ts'
 import { plainText } from '../ast-text.ts'
 import { slugify } from '../slug.ts'
-import { type ExtensionBundle, claimDirective, coreInlines, declare, directiveDefinition, freshId, inlineAttributes,
+import { type ExtensionBundle, claimDirective, coreCopy, declare, directiveDefinition, freshId, inlineAttributes,
   slotRenderer, viewIds, walkView } from './apparatus.ts'
 import { element, type OutputNode } from './output.ts'
 import { type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
@@ -22,7 +22,7 @@ export const termExtension: ExtensionDefinition = {
   transform: (claim) => {
     if (claim.form !== 'inline') return null
     const node: InlineExtensionNode = { type: 'inline_extension', name: TERM, version: '1', children: [],
-      fallback: coreInlines(claim.children) }
+      fallback: coreCopy(claim.children) }
     if (claim.children.length > 0) node.slots = { text: claim.children }
     return node
   },
@@ -75,7 +75,7 @@ function glossaryTransform(view: DocumentNode): DocumentNode {
   walkView(view, (node) => {
     if (!isGlossary(node)) return undefined
     claimed = true
-    const body = structuredClone(node)
+    const body = cloneTree(node)
     for (const [at, list] of node.children.entries()) {
       const copy = body.children[at]
       if (list.type !== 'definition_list' || copy?.type !== 'definition_list') continue

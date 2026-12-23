@@ -134,15 +134,22 @@ export function nodeLevels(type: string, blocks: number, inlines: number): [numb
   return INLINE_LEVELS.has(type) ? [blocks, inlines + 1] : [blocks, inlines]
 }
 
-/** C2-A-171: whether the levels are deeper than the parser makes. */
-export function beyondParserLevels([blocks, inlines]: readonly [number, number]): boolean {
-  return blocks > MAX_DEPTH || inlines > DEPTH_CAP
+/** How many contents snippet copies may nest in the tree of `walk` (C2-N-093), 1 without them. */
+function contentsOf(walk: Walk): number {
+  return walk.tree.copies?.contents ?? 1
+}
+
+/** C2-A-171: whether the levels are deeper than the parser makes, for `contents` contents nested in one another. */
+export function beyondParserLevels([blocks, inlines]: readonly [number, number], contents = 1): boolean {
+  return blocks > MAX_DEPTH || inlines > DEPTH_CAP * contents
 }
 
 /** C2-A-171: refuses a node deeper than the parser makes, by the levels of each kind, counted within its file. */
 function levels(walk: Walk, type: string, path: string): Walk {
   const [blocks, inlines] = nodeLevels(type, walk.blocks ?? 0, walk.inlines ?? 0)
-  if (beyondParserLevels([blocks, inlines])) fail(path, 'the tree is nested deeper than a parser can produce', 'too-deep')
+  if (beyondParserLevels([blocks, inlines], contentsOf(walk))) {
+    fail(path, 'the tree is nested deeper than a parser can produce', 'too-deep')
+  }
   return { depth: walk.depth, fallbacks: walk.fallbacks, qualified: walk.qualified, coreFallback: walk.coreFallback,
     tree: walk.tree, parent: walk.parent, blocks, inlines }
 }
@@ -258,6 +265,15 @@ function checkList(value: Value, path: string, content: Content, walk: Walk, par
   const inner: Walk = { depth: walk.depth + 1, fallbacks: walk.fallbacks, qualified: walk.qualified,
     coreFallback: walk.coreFallback, tree: walk.tree, parent, blocks: walk.blocks ?? 0, inlines: walk.inlines ?? 0 }
   const children = requireArray(value, path)
+  // A view with nested copies is deeper than the call stack.
+  if (walk.tree.copies !== undefined && inner.depth % DEPTH_CAP === 0) {
+    walk.tree.copies.pending.push(() => { checkChildren(children, path, allowed, inner) })
+    return
+  }
+  checkChildren(children, path, allowed, inner)
+}
+
+function checkChildren(children: readonly Value[], path: string, allowed: readonly string[], inner: Walk): void {
   for (let index = 0; index < children.length; index++) {
     const child = children[index]
     if (child === undefined && !(index in children)) continue
@@ -297,11 +313,23 @@ function checkQualifiedDepth(current: Walk, value: Fields, type: string, path: s
   if ((type !== 'block_extension' && type !== 'inline_extension') ||
     typeof value['name'] !== 'string' || !value['name'].includes('.')) return
   current.qualified = (current.qualified ?? 0) + 1
-  if (current.qualified > 32) fail(path, 'qualified extensions are nested deeper than 32 nodes', 'too-deep')
+  if (current.qualified > 32 * contentsOf(current)) {
+    fail(path, 'qualified extensions are nested deeper than 32 nodes', 'too-deep')
+  }
+}
+
+/** C2-X-030: an unqualified inline extension is its own fallback, so its children are the nesting path. */
+function checkFallbackDepth(current: Walk, value: Fields, type: string, path: string): void {
+  if (type !== 'inline_extension' || typeof value['name'] !== 'string' || value['name'].includes('.')) return
+  if (++current.fallbacks > MAX_FALLBACK_DEPTH * contentsOf(current)) {
+    fail(path, 'fallbacks are nested deeper than 32 unqualified inline extension nodes', 'invalid-extension')
+  }
 }
 
 function checkNode(value: Value, path: string, allowed: readonly string[], walk: Walk): void {
-  if (walk.depth > MAX_TREE_DEPTH) fail(path, 'the tree is nested deeper than a parser can produce', 'too-deep')
+  if (walk.depth > MAX_TREE_DEPTH + DEPTH_CAP * (contentsOf(walk) - 1)) {
+    fail(path, 'the tree is nested deeper than a parser can produce', 'too-deep')
+  }
   if (!isRecord(value)) fail(path, 'not a node', 'invalid-value')
   const type = value['type']
   if (typeof type !== 'string') fail(path, 'a node without a type', 'invalid-value')
@@ -315,11 +343,7 @@ function checkNode(value: Value, path: string, allowed: readonly string[], walk:
   }
   const current: Walk = levels(walk, type, path)
   checkQualifiedDepth(current, value, type, path)
-  // C2-X-030: an unqualified inline extension is its own fallback, so its children are the nesting path.
-  if (type === 'inline_extension' && typeof value['name'] === 'string' && !value['name'].includes('.')) {
-    if (++current.fallbacks > MAX_FALLBACK_DEPTH) fail(path, 'fallbacks are nested deeper than 32 unqualified inline extension nodes',
-      'invalid-extension')
-  }
+  checkFallbackDepth(current, value, type, path)
   checkFields(value, type, rule, path, current)
   checkDependencies(value, type, path, current)
   TYPE_CHECKS.get(type)?.(value, type, path, allowed, walk)
@@ -375,12 +399,20 @@ function combinedDeclarations(document: Fields, envelope?: Readonly<Record<strin
   return [...root, ...outside]
 }
 
-/** Refuses `document` unless it is a tree of contract 3.0. */
+function checkRoot(document: Fields, tree: TreeFacts, contents: number): void {
+  const pending: (() => void)[] = []
+  if (contents > 1) tree.copies = { contents, pending }
+  checkFields(document, 'document', RULES.get('document')!, '', { depth: 0, fallbacks: 0, tree })
+  for (let check = pending.pop(); check !== undefined; check = pending.pop()) check()
+}
+
+/** Refuses `document` unless it is a tree of contract 3.0. `contents` above 1 admits a view with snippet copies nested that deep. */
 export function validateTree(
   document: unknown, envelope?: Readonly<Record<string, unknown>>, source?: string,
   extensions: readonly ExtensionDefinition[] = [],
   annotations?: AnnotationRangeSidecar,
   summary?: TreeSummary,
+  contents = 1,
 ): asserts document is DocumentNode {
   // C2-A-168.
   if (!isRecord(document)) fail('', 'not a tree', 'not-a-tree')
@@ -397,7 +429,7 @@ export function validateTree(
   if (source !== undefined && document['srcByteLength'] !== undefined && document['srcByteLength'] !== utf8Length(source)) {
     fail('/srcByteLength', 'the byte count disagrees with the source', 'reader-check')
   }
-  checkFields(document, 'document', RULES.get('document')!, '', { depth: 0, fallbacks: 0, tree })
+  checkRoot(document, tree, contents)
   if (tree.nodeIds === true) {
     checkIdentityDuplicates(document as unknown as DocumentNode,
       [...tree.declarations].map(([name, entry]) => ({ name, version: entry.version,

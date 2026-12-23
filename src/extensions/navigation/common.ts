@@ -1,5 +1,5 @@
-import { spliceAll } from '../../arrays.ts'
-import { type DocumentNode, type HeadingNode, type Inline, type LinkNode, type Node, type XrefNode } from '../../ast.ts'
+import { pushReversed, spliceAll } from '../../arrays.ts'
+import { cloneTree, type DocumentNode, type HeadingNode, type Inline, type LinkNode, type Node, type XrefNode } from '../../ast.ts'
 import { plainText } from '../../ast-text.ts'
 import { COPY_SCOPE } from '../../snippet-marks.ts'
 
@@ -12,41 +12,66 @@ function isNode(value: unknown): value is Node {
 /** What a rewrite returns for one node: `undefined` keeps it and visits its children; a list replaces it. */
 export type Rewrite = (node: Node, ancestors: readonly Node[]) => Node[] | undefined
 
+/** A node being walked: its child lists, a single child node that is entered without a visit, and the place reached. */
+interface RewriteFrame { node: Node, parts: (unknown[] | Node)[] | null, part: number, at: number }
+
+function frameOf(node: Node): RewriteFrame {
+  return { node, parts: null, part: 0, at: 0 }
+}
+
+function childParts(node: Node, fallbacks: boolean): (unknown[] | Node)[] {
+  const parts: (unknown[] | Node)[] = []
+  for (const [key, value] of Object.entries(node)) {
+    if (NOT_CHILDREN.has(key) || (key === 'fallback' && !fallbacks) || value === null || typeof value !== 'object') continue
+    if (Array.isArray(value) || isNode(value)) parts.push(value)
+    else for (const list of Object.values(value as Record<string, unknown>)) if (Array.isArray(list)) parts.push(list)
+  }
+  return parts
+}
+
 /**
  * Visits every node below `root` in document order, slots included, and splices in what `rewrite` returns. Extension
  * fallbacks are visited only with `fallbacks`, since they repeat what the slots hold. Without `intoReplacements` a
  * replacement is not visited again: a rewrite that copies text containing what it rewrites stays linear (carve#6540).
+ * A view with snippet copies is deeper than the call stack (C2-N-093), so the walk keeps its own.
  */
 export function rewriteTree(root: Node, rewrite: Rewrite, fallbacks: boolean, intoReplacements = true,
   ancestors: Node[] = []): void {
-  ancestors.push(root)
-  for (const [key, value] of Object.entries(root)) {
-    if (NOT_CHILDREN.has(key) || (key === 'fallback' && !fallbacks) || value === null || typeof value !== 'object') continue
-    if (Array.isArray(value)) rewriteList(value, rewrite, fallbacks, intoReplacements, ancestors)
-    else if (isNode(value)) rewriteTree(value, rewrite, fallbacks, intoReplacements, ancestors)
-    else for (const list of Object.values(value as Record<string, unknown>)) {
-      if (Array.isArray(list)) rewriteList(list, rewrite, fallbacks, intoReplacements, ancestors)
+  const frames = [frameOf(root)]
+  for (let frame = frames.at(-1); frame !== undefined; frame = frames.at(-1)) {
+    if (frame.parts === null) {
+      frame.parts = childParts(frame.node, fallbacks)
+      ancestors.push(frame.node)
     }
+    const part = frame.parts[frame.part]
+    if (part === undefined) {
+      frames.pop()
+      ancestors.pop()
+    } else if (!Array.isArray(part)) {
+      frame.part++
+      frames.push(frameOf(part))
+    } else if (frame.at >= part.length) {
+      frame.part++
+      frame.at = 0
+    } else rewriteItem(part, frame, rewrite, ancestors, frames, intoReplacements)
   }
-  ancestors.pop()
 }
 
-function rewriteList(list: unknown[], rewrite: Rewrite, fallbacks: boolean, intoReplacements: boolean,
-  ancestors: Node[]): void {
-  for (let at = 0; at < list.length; at++) {
-    const item = list[at]
-    if (!isNode(item)) continue
-    const replaced = rewrite(item, ancestors)
-    if (replaced === undefined) {
-      rewriteTree(item, rewrite, fallbacks, intoReplacements, ancestors)
-      continue
-    }
-    // A one-for-one transform must not copy the whole sibling tail at every node.
-    if (replaced.length === 1) list[at] = replaced[0]
-    else spliceAll(list, at, 1, replaced)
-    if (intoReplacements) for (const node of replaced) rewriteTree(node, rewrite, fallbacks, intoReplacements, ancestors)
-    at += replaced.length - 1
+function rewriteItem(list: unknown[], frame: RewriteFrame, rewrite: Rewrite, ancestors: Node[], frames: RewriteFrame[],
+  intoReplacements: boolean): void {
+  const at = frame.at++
+  const item = list[at]
+  if (!isNode(item)) return
+  const replaced = rewrite(item, ancestors)
+  if (replaced === undefined) {
+    frames.push(frameOf(item))
+    return
   }
+  // A one-for-one transform must not copy the whole sibling tail at every node.
+  if (replaced.length === 1) list[at] = replaced[0]
+  else spliceAll(list, at, 1, replaced)
+  frame.at = at + replaced.length
+  if (intoReplacements) pushReversed(frames, replaced.map(frameOf))
 }
 
 export function visitTree(root: Node, visit: (node: Node, ancestors: readonly Node[]) => void, fallbacks: boolean): void {
@@ -91,7 +116,7 @@ function isChrome(node: Node): boolean {
  * Links in it are unwrapped where it is written inside a link (C2-H-081).
  */
 export function derivedInlines(children: readonly Inline[]): Inline[] {
-  const copy = structuredClone(children.filter((node) => !isChrome(node))) as Inline[]
+  const copy = cloneTree(children.filter((node) => !isChrome(node)))
   const holder = { type: 'span', children: copy } as Node
   rewriteTree(holder, (node) => {
     if (isChrome(node) || node.type === 'footnote_ref' || node.type === 'inline_footnote') return []
@@ -234,7 +259,7 @@ export function crossReferenceLink(xref: XrefNode, children: Inline[], owner: st
  * title. It copies no title again, so the copies stay linear in the input and a title that cites itself ends.
  */
 export function copiedTitle(title: readonly Inline[], texts: ReadonlyMap<string, Inline[]>, owner: string): Inline[] {
-  const holder = { type: 'span', children: structuredClone(title) } as Node & { children: Inline[] }
+  const holder = { type: 'span', children: cloneTree([...title]) } as Node & { children: Inline[] }
   rewriteTree(holder, (node) => {
     const text = titleReferenced(node, texts)
     return text === undefined ? undefined : [crossReferenceLink(node as XrefNode, [{ type: 'text', value: plainText(text) }], owner)]

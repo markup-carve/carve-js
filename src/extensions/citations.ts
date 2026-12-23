@@ -1,9 +1,9 @@
 // Citations: `:cite[key]` resolved against the entries of a `bibliography` or `references` directive (C2-X-058) and
 // an optional CSL-JSON pool, with a generated list of the entries.
-import { type Block, type BlockExtensionNode, type DefinitionListNode, type DefinitionTermNode, type DirectiveNode,
-  type DocumentNode, type Inline, type InlineExtensionNode, type ListNode, type Node } from '../ast.ts'
+import { type Block, type BlockExtensionNode, cloneTree, type DefinitionListNode, type DefinitionTermNode,
+  type DirectiveNode, type DocumentNode, type Inline, type InlineExtensionNode, type ListNode, type Node } from '../ast.ts'
 import { plainText } from '../ast-text.ts'
-import { type ExtensionBundle, attribute, claimDirective, coreBlocks, declare, directiveDefinition, freshId,
+import { type ExtensionBundle, attribute, claimDirective, coreCopy, declare, directiveDefinition, freshId,
   inlineAttributes, slotRenderer, viewIds, walkView } from './apparatus.ts'
 import { element, fragment, type OutputAttribute, type OutputNode, text } from './output.ts'
 import { type ExtensionClaim, type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
@@ -213,7 +213,7 @@ function backlinks(ids: readonly string[]): Inline[] {
 }
 
 function listItem(entry: Entry, id: string, uses: readonly string[]): ListNode['children'][number] {
-  const blocks = coreBlocks(entry.blocks)
+  const blocks = coreCopy(entry.blocks)
   const links = backlinks(uses)
   const first = blocks[0]
   let children: Block[]
@@ -244,7 +244,7 @@ function compare(a: string, b: string): number {
 
 /** The directive's blocks without the description lists the entries came from. */
 function withoutEntries(node: DirectiveNode): DirectiveNode {
-  const body = structuredClone(node)
+  const body = cloneTree(node)
   body.children = body.children.filter((child) => child.type !== 'definition_list' ||
     !(child as DefinitionListNode).children.some((item) => item.type === 'definition_description'))
   return body

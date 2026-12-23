@@ -1,4 +1,6 @@
 import type { BlockExtensionNode, CodeBlockNode, Inline, InlineExtensionNode, Node, ParagraphNode } from '../../ast.ts'
+import { pushAll } from '../../arrays.ts'
+import { cloneTree } from '../../clone.ts'
 import { element, type OutputNode, text } from '../output.ts'
 import type { DocumentTransform, ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost } from '../types.ts'
 import type { ExtensionBundle } from './bundle.ts'
@@ -41,7 +43,7 @@ function codeNode(block: CodeBlockNode): BlockExtensionNode {
 }
 
 function bareParagraph(paragraph: ParagraphNode): ParagraphNode {
-  const copy = structuredClone(paragraph)
+  const copy = cloneTree(paragraph)
   delete copy.attrs
   delete copy.lang
   return copy
@@ -49,7 +51,7 @@ function bareParagraph(paragraph: ParagraphNode): ParagraphNode {
 
 function listNode(paragraph: ParagraphNode): BlockExtensionNode {
   const node: BlockExtensionNode = { type: 'block_extension', name: LIST, version: '1', children: [],
-    slots: { lines: structuredClone(paragraph.children) }, fallback: [bareParagraph(paragraph)] }
+    slots: { lines: cloneTree(paragraph.children) }, fallback: [bareParagraph(paragraph)] }
   if (paragraph.attrs !== undefined) node.attrs = structuredClone(paragraph.attrs)
   if (paragraph.lang !== undefined) node.lang = paragraph.lang
   if (paragraph.pos !== undefined) node.pos = paragraph.pos
@@ -66,20 +68,23 @@ function bind(nodes: Node[]): void {
   }
 }
 
+const NOT_WALKED = new Set(['fallback', 'source', 'payload', 'props', 'pos', 'attrs'])
+
 function isNode(value: unknown): value is Node {
   return typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string'
 }
 
 // A walk over every child list without the core slot table, which would pull the core into this entry.
-function visit(value: unknown): void {
-  if (Array.isArray(value)) {
-    if (value.some(isNode)) bind(value as Node[])
-    for (const item of value) visit(item)
-    return
-  }
-  if (typeof value !== 'object' || value === null) return
-  for (const [key, child] of Object.entries(value)) {
-    if (key !== 'fallback' && key !== 'source' && key !== 'payload' && key !== 'props' && key !== 'pos' && key !== 'attrs') visit(child)
+function visit(root: unknown): void {
+  const pending = [root]
+  while (pending.length > 0) {
+    const value = pending.pop()
+    if (Array.isArray(value)) {
+      if (value.some(isNode)) bind(value as Node[])
+      pushAll(pending, value)
+    } else if (typeof value === 'object' && value !== null) {
+      for (const [key, child] of Object.entries(value)) if (!NOT_WALKED.has(key)) pending.push(child)
+    }
   }
 }
 

@@ -1,10 +1,10 @@
 // Index: invisible `:index[term]` markers, collected into a sorted list by a `::: index` directive.
-import { type Block, type DirectiveNode, type DocumentNode, type Inline, type InlineExtensionNode, type ListNode,
+import { type Block, cloneTree, type DirectiveNode, type DocumentNode, type Inline, type InlineExtensionNode, type ListNode,
   type Node } from '../ast.ts'
 import { plainText, writtenText } from '../ast-text.ts'
 import { DEFAULT_LABELS } from '../option-tables.ts'
 import { slugify } from '../slug.ts'
-import { type ExtensionBundle, claimDirective, coreInlines, declare, directiveDefinition, freshId, slotRenderer, viewIds,
+import { type ExtensionBundle, claimDirective, coreCopy, declare, directiveDefinition, freshId, slotRenderer, viewIds,
   walkView } from './apparatus.ts'
 import { element, type OutputNode } from './output.ts'
 import { type ExtensionDefinition, type ExtensionRenderer } from './types.ts'
@@ -61,7 +61,7 @@ function backref(id: string, label: string, m: number, total: number): Inline {
 /** One line of the index: the term and a back-link per use, drawn from the budget until it runs out. */
 function indexLine(entry: Entry, backrefLabel: string, budget: { left: number }): Inline[] {
   const label = `${backrefLabel} ${writtenText(entry.display)}`
-  const line: Inline[] = [...structuredClone(entry.display), { type: 'text', value: ' ' }]
+  const line: Inline[] = [...cloneTree(entry.display), { type: 'text', value: ' ' }]
   for (const [at, id] of entry.ids.entries()) {
     budget.left -= utf8Length(id) + utf8Length(label) + 80
     if (budget.left < 0) break
@@ -95,7 +95,7 @@ function indexTransform(view: DocumentNode, backrefLabel: string): DocumentNode 
     if (node.type !== 'inline_extension' || node.name !== MARKER) return undefined
     const term = (node.slots?.['term'] ?? []) as Inline[]
     const slug = slugify(plainText(term), 'lower')
-    const entry = entries.get(slug) ?? { display: coreInlines(term), ids: [] }
+    const entry = entries.get(slug) ?? { display: coreCopy(term), ids: [] }
     entries.set(slug, entry)
     const id = freshId(`idx-${slug}-${entry.ids.length + 1}`, taken)
     entry.ids.push(id)
@@ -110,7 +110,7 @@ function indexTransform(view: DocumentNode, backrefLabel: string): DocumentNode 
     const list = indexList(entries, backrefLabel, budget)
     if (list === null) return false
     claimed = true
-    const body: DirectiveNode = structuredClone(node)
+    const body: DirectiveNode = cloneTree(node)
     body.children.push(list as Block)
     return claimDirective(INDEX, node, [body])
   })

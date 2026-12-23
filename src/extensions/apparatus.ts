@@ -1,50 +1,41 @@
 // Shared parts of the reference apparatus extensions (glossary, index, citations): a matcher node, a document
 // transform that resolves it against the whole view, and a renderer that writes the core content the transform built.
 import { pushAll } from '../arrays.ts'
-import { type Block, type BlockExtensionNode, type DirectiveNode, type DocumentNode, forEachSlot, type Inline,
-  type InlineExtensionNode, type Node } from '../ast.ts'
+import { type Block, type BlockExtensionNode, cloneTree, type DirectiveNode, type DocumentNode, forEachSlot,
+  type InlineExtensionNode, type Node, walkLists } from '../ast.ts'
 import { type ContentOutput, type OutputAttribute, type OutputNode } from './output.ts'
 import { type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
 
 export { type ExtensionBundle } from './standard/bundle.ts'
 
-/** C2-X-022: core content of the same role; an extension node gives its fallback, or its children as a span. */
-export function coreInlines(nodes: readonly Inline[]): Inline[] {
-  const out: Inline[] = []
+/** The core form of one list: an extension node gives its fallback, or its children as a span; `open` takes the nodes to go into. */
+function coreList(nodes: readonly Node[], open: Node[]): Node[] {
+  const out: Node[] = []
   for (const node of nodes) {
-    if (node.type === 'inline_extension') {
-      if (node.name.includes('.')) pushAll(out, structuredClone(node.fallback ?? []))
-      else out.push({ type: 'span', attrs: { classes: [`ext-${node.name}`] }, children: coreInlines(node.children) })
+    if (node.type === 'block_extension' || (node.type === 'inline_extension' && node.name.includes('.'))) {
+      pushAll(out, node.fallback ?? [])
       continue
     }
-    const copy = structuredClone(node)
-    if ('children' in copy && Array.isArray(copy.children)) Reflect.set(copy, 'children', coreInlines(copy.children as Inline[]))
-    out.push(copy)
+    const core: Node = node.type === 'inline_extension'
+      ? { type: 'span', attrs: { classes: [`ext-${node.name}`] }, children: node.children } : node
+    out.push(core)
+    open.push(core)
   }
   return out
 }
 
-/** A copy of `nodes` in which every extension node is its fallback, so it can stand in a qualified fallback. */
-export function coreBlocks<T extends Node>(nodes: readonly T[]): T[] {
-  const out: T[] = []
-  for (const node of nodes) {
-    if (node.type === 'block_extension') {
-      pushAll(out, structuredClone(node.fallback) as unknown as T[])
-      continue
-    }
-    if (node.type === 'inline_extension') {
-      pushAll(out, coreInlines([node]) as unknown as T[])
-      continue
-    }
-    const copy = structuredClone(node)
-    forEachSlot(copy, (children) => {
-      const replaced = coreBlocks(children)
-      for (const [at, child] of replaced.entries()) Reflect.set(children, at, child)
-      Reflect.set(children, 'length', replaced.length)
-    })
-    out.push(copy)
+/** C2-X-022: a copy of `nodes` in which every extension node is core content, so it can stand in a qualified fallback. */
+export function coreCopy<T extends Node>(nodes: readonly T[]): T[] {
+  const copy: Node[] = cloneTree([...nodes])
+  const pending = [copy]
+  for (let list = pending.pop(); list !== undefined; list = pending.pop()) {
+    const open: Node[] = []
+    const core = coreList(list, open)
+    list.length = 0
+    pushAll(list, core)
+    for (const node of open) forEachSlot(node, (children) => { pending.push(children as Node[]) })
   }
-  return out
+  return copy as T[]
 }
 
 /**
@@ -52,23 +43,12 @@ export function coreBlocks<T extends Node>(nodes: readonly T[]): T[] {
  * returns a node replaces the visited one in its list; `false` skips its subtree.
  */
 export function walkView(view: DocumentNode, visit: (node: Node, parent: Node) => Node | false | undefined): void {
-  const walk = (node: Node): void => {
-    forEachSlot(node, (nodes, step) => {
-      if (step === 'fallback') return
-      for (let at = 0; at < nodes.length; at++) {
-        const child = nodes[at]
-        if (child === undefined) continue
-        const result = visit(child, node)
-        if (result === false) continue
-        if (result !== undefined) {
-          Reflect.set(nodes, at, result)
-          continue
-        }
-        walk(child)
-      }
-    }, undefined, view.extensions)
-  }
-  walk(view)
+  walkLists(view, (nodes, at, parent) => {
+    const result = visit(nodes[at]!, parent)
+    if (result === undefined) return true
+    if (result !== false) nodes[at] = result
+    return false
+  }, view.extensions)
 }
 
 /** Every authored id of the view, for generated ids that must not take one (C2-X-055). */
@@ -104,7 +84,7 @@ export function declare(view: DocumentNode, definitions: readonly ExtensionDefin
 /** A block node that claims a directive: its body is the rewritten directive, its fallback the authored one. */
 export function claimDirective(name: string, authored: DirectiveNode, body: Block[]): BlockExtensionNode {
   const node: BlockExtensionNode = { type: 'block_extension', name, version: '1', children: [],
-    slots: { body }, fallback: coreBlocks([authored]) }
+    slots: { body }, fallback: coreCopy([authored]) }
   if (authored.pos !== undefined) node.pos = authored.pos
   return node
 }

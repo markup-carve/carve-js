@@ -6,6 +6,7 @@ import { NODE_SLOTS } from './ast-tables.ts'
 import { type ByteRange } from './byte-range.ts'
 
 export type * from './ast-nodes.ts'
+export { cloneTree } from './clone.ts'
 export { FIELD_VALUES, isFieldValue } from './ast-nodes.ts'
 
 export const AST_VERSION = '3.0'
@@ -258,6 +259,35 @@ export function forEachSlot(node: Node, visit: SlotVisitor, order = SPEC_ORDER,
   }
 }
 
+interface ListFrame { parent: Node, lists: Node[][], list: number, at: number }
+
+/**
+ * Calls `visit` for every node below `root` in document order; it may replace the node in its list and says whether the
+ * walk goes into it. A render view with snippet copies is deeper than the call stack (C2-N-093), so no call nests.
+ */
+export function walkLists(root: Node, visit: (nodes: Node[], at: number, parent: Node) => boolean,
+  declarations: readonly ExtensionDeclaration[] = [], fallbacks = false): void {
+  const enter = (parent: Node): ListFrame => {
+    const lists: Node[][] = []
+    forEachSlot(parent, (nodes, step) => { if (fallbacks || step !== 'fallback') lists.push(nodes as Node[]) }, SPEC_ORDER, declarations)
+    return { parent, lists, list: 0, at: 0 }
+  }
+  const frames = [enter(root)]
+  for (let frame = frames.at(-1); frame !== undefined; frame = frames.at(-1)) {
+    const nodes = frame.lists[frame.list]
+    if (nodes === undefined) {
+      frames.pop()
+    } else if (frame.at >= nodes.length) {
+      frame.list++
+      frame.at = 0
+    } else {
+      const at = frame.at++
+      const node = nodes[at]
+      if (node !== undefined && visit(nodes, at, frame.parent)) frames.push(enter(node))
+    }
+  }
+}
+
 /** C2-X-032: a node of a registered name, which carries a fallback. */
 export function isQualifiedExtension(node: Node): node is BlockExtensionNode | InlineExtensionNode {
   return node.type === 'block_extension' || (node.type === 'inline_extension' && node.name.includes('.'))
@@ -395,37 +425,6 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-const NOT_PLAIN = Symbol('not plain')
-
-function clonePlain(value: unknown): unknown {
-  if (typeof value !== 'object' || value === null) return typeof value === 'function' || typeof value === 'symbol' ? NOT_PLAIN : value
-  if (Array.isArray(value)) return Object.getPrototypeOf(value) === Array.prototype ? cloneArray(value) : NOT_PLAIN
-  return Object.getPrototypeOf(value) === Object.prototype ? cloneObject(value as Record<string, unknown>) : NOT_PLAIN
-}
-
-function cloneArray(value: readonly unknown[]): unknown {
-  const copy: unknown[] = new Array<unknown>(value.length)
-  for (let at = 0; at < value.length; at++) {
-    if (!(at in value)) return NOT_PLAIN
-    const item = clonePlain(value[at])
-    if (item === NOT_PLAIN) return NOT_PLAIN
-    copy[at] = item
-  }
-  return copy
-}
-
-function cloneObject(value: Record<string, unknown>): unknown {
-  const copy: Record<string, unknown> = {}
-  for (const key of Object.keys(value)) {
-    // An assignment to `__proto__` sets the prototype instead of copying the key.
-    if (key === '__proto__') return NOT_PLAIN
-    const item = clonePlain(value[key])
-    if (item === NOT_PLAIN) return NOT_PLAIN
-    copy[key] = item
-  }
-  return copy
-}
-
 type ExpandedField = string | number | boolean | null | undefined | ExpandedRecord | ExpandedField[]
 interface ExpandedRecord { [key: string]: ExpandedField }
 
@@ -477,21 +476,6 @@ function copyContainer(field: ExpandedRecord | ExpandedField[]): ExpandedRecord 
 /** Only arrays and plain records occur below the validated roots. */
 function isExpandedContainer(field: object): field is ExpandedRecord | ExpandedField[] {
   return Array.isArray(field) || Object.getPrototypeOf(field) === Object.prototype || Object.getPrototypeOf(field) === null
-}
-
-/**
- * A copy of a tree of plain objects, arrays and primitives, at a fraction of the cost of `structuredClone`. A tree
- * has no shared nodes, so a value that stands twice is copied twice. Anything else, or a nesting too deep to recurse,
- * goes to `structuredClone`.
- */
-export function cloneTree<T>(value: T): T {
-  try {
-    const copy = clonePlain(value)
-    if (copy !== NOT_PLAIN) return copy as T
-  } catch (error) {
-    if (!(error instanceof RangeError)) throw error
-  }
-  return structuredClone(value)
 }
 
 /**

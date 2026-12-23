@@ -1,4 +1,5 @@
-import { type Attrs, type Block, type BlockExtensionNode, cloneExpanded, type CodeBlockNode, type DivNode, type DocumentNode,
+import { pushAll } from '../arrays.ts'
+import { type Attrs, type Block, type BlockExtensionNode, cloneExpanded, cloneTree, type CodeBlockNode, type DivNode, type DocumentNode,
   forEachSlot, type LeafExtensionNode, type InlineExtensionNode, type Node, type SpanNode } from '../ast.ts'
 import { treesEqual } from '../ast-json.ts'
 import { plainText } from '../ast-text.ts'
@@ -216,28 +217,39 @@ function validTransform(node: BlockExtensionNode | InlineExtensionNode, input: E
   }
 }
 
-function holdsCoreExtension(nodes: readonly Node[]): boolean {
-  return nodes.some((node) => {
-    if (node.type === 'inline_extension' && !node.name.includes('.')) return true
-    let found = false
-    forEachSlot(node, (children) => { found ||= holdsCoreExtension(children) })
-    return found
-  })
+/** Whether `nodes` or a node below them passes `test`. Expanded content is deeper than the call stack (C2-N-093). */
+function holds(nodes: readonly Node[], test: (node: Node) => boolean): boolean {
+  const pending = [...nodes]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (test(node)) return true
+    forEachSlot(node, (children) => { pushAll(pending, children) })
+  }
+  return false
 }
 
-/** C2-A-124: an unqualified inline extension stands as the span the renderer writes for it (C2-H-076). */
+function isCoreExtension(node: Node): node is InlineExtensionNode {
+  return node.type === 'inline_extension' && !node.name.includes('.')
+}
+
+/** C2-A-124: the span the renderer writes for an unqualified inline extension (C2-H-076). */
+function extensionSpan(node: InlineExtensionNode): SpanNode {
+  const { id, keyValues, classes = [] } = node.attrs ?? {}
+  const span: SpanNode = { type: 'span', attrs: { ...(id === undefined ? {} : { id }), classes: [`ext-${node.name}`, ...classes],
+    ...(keyValues === undefined ? {} : { keyValues }) }, children: node.children }
+  if (node.pos !== undefined) span.pos = node.pos
+  return span
+}
+
+/** C2-A-124: every unqualified inline extension below `nodes` stands as its span. */
 function lowerCoreExtensions(nodes: readonly Node[]): void {
-  for (const [at, node] of nodes.entries()) {
-    if (node.type === 'inline_extension' && !node.name.includes('.')) {
-      lowerCoreExtensions(node.children)
-      const { id, keyValues, classes = [] } = node.attrs ?? {}
-      const span: SpanNode = { type: 'span', attrs: { ...(id === undefined ? {} : { id }), classes: [`ext-${node.name}`, ...classes],
-        ...(keyValues === undefined ? {} : { keyValues }) }, children: node.children }
-      if (node.pos !== undefined) span.pos = node.pos
-      Reflect.set(nodes, at, span)
-      continue
+  const pending = [nodes]
+  for (let list = pending.pop(); list !== undefined; list = pending.pop()) {
+    for (const [at, node] of list.entries()) {
+      if (isCoreExtension(node)) {
+        Reflect.set(list, at, extensionSpan(node))
+        pending.push(node.children)
+      } else forEachSlot(node, (children) => { pending.push(children) })
     }
-    forEachSlot(node, lowerCoreExtensions)
   }
 }
 
@@ -246,30 +258,22 @@ function lowerCoreExtensions(nodes: readonly Node[]): void {
  * never when the caller passes its own copy as `owned`.
  */
 export function coreFallback<T extends Node>(nodes: readonly T[], owned = false): T[] {
-  if (!holdsExtension(nodes)) return [...nodes]
-  const copy: Node[] = owned ? [...nodes] : structuredClone([...nodes])
+  if (!holds(nodes, (node) => node.type === 'inline_extension' || node.type === 'block_extension')) return [...nodes]
+  const copy: Node[] = owned ? [...nodes] : cloneTree([...nodes])
   replaceQualified(copy)
   lowerCoreExtensions(copy)
   return copy as T[]
 }
 
-function holdsExtension(nodes: readonly Node[]): boolean {
-  return nodes.some((node) => {
-    if (node.type === 'inline_extension' || node.type === 'block_extension') return true
-    let found = false
-    forEachSlot(node, (children) => { found ||= holdsExtension(children) })
-    return found
-  })
-}
-
 function replaceQualified(nodes: Node[]): void {
-  for (let at = nodes.length - 1; at >= 0; at--) {
-    const node = nodes[at]!
-    if ((node.type === 'inline_extension' || node.type === 'block_extension') && node.name.includes('.')) {
-      nodes.splice(at, 1, ...(node.fallback ?? []))
-      continue
+  const pending = [nodes]
+  for (let list = pending.pop(); list !== undefined; list = pending.pop()) {
+    for (let at = list.length - 1; at >= 0; at--) {
+      const node = list[at]!
+      if ((node.type === 'inline_extension' || node.type === 'block_extension') && node.name.includes('.')) {
+        list.splice(at, 1, ...(node.fallback ?? []))
+      } else forEachSlot(node, (children) => { pending.push(children as Node[]) })
     }
-    forEachSlot(node, (children) => { replaceQualified(children as Node[]) })
   }
 }
 
@@ -278,8 +282,8 @@ function replaceQualified(nodes: Node[]): void {
  * extensions as core content. The nodes a transform creates in its slots, as the tabs of a group, are checked too.
  */
 function coreFallbacks(node: BlockExtensionNode | InlineExtensionNode): void {
-  if (node.fallback !== undefined && holdsCoreExtension(node.fallback)) {
-    const fallback = structuredClone(node.fallback)
+  if (node.fallback !== undefined && holds(node.fallback, isCoreExtension)) {
+    const fallback = cloneTree(node.fallback)
     lowerCoreExtensions(fallback)
     Reflect.set(node, 'fallback', fallback)
   }

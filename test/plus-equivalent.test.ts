@@ -10,10 +10,7 @@ import { plusForms, plusFree } from '../src/plus-free.ts'
 interface EquivalentCase { id: string, input: string, equivalentInput: string, options: ParseOptions, why: string }
 
 /** The cases the parser does not pass yet, each with its ticket. */
-const HELD: Holds = new Map([
-  ['EQ-85', 'carve#8586: a task box below a marker-line plus is read as text'],
-  ['EQ-86', 'carve#8586: a task box below a marker-line plus is read as text'],
-])
+const HELD: Holds = new Map()
 
 const DROPPED = new Set(['pos', 'segments', 'srcByteLength'])
 
