@@ -101,7 +101,7 @@ export interface WriterRun {
   check: boolean
   stats: WriterStats
   /** The texts and comments whose changes `reportMovedText` has already named. */
-  compared: Set<Node>
+  compared?: Set<Node>
 }
 
 export interface WriteOutput {
@@ -535,7 +535,8 @@ function writeSpellableTree(document: DocumentNode, options: WriteOptions | unde
   { output: WriteOutput, stats: WriterStats } {
   const inputDocument = document
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
-  const run: WriterRun = { path, check, stats, compared: new Set() }
+  const compared = new Set<Node>()
+  const run: WriterRun = { path, check, stats, compared }
   const layout = options?.layout
   const facts = layout === undefined ? null : new Map<Node, WriterFacts>()
   const w = createWriter(facts, options?.alignTables === true, spellClaimedNode, options?.extensions)
@@ -548,7 +549,7 @@ function writeSpellableTree(document: DocumentNode, options: WriteOptions | unde
   w.work.source = original?.length ?? 0
   const source = writeTrimmed(w, run, document, original)
   referenceHrefLosses(w, document, source, linkKeys)
-  if (check) loseChangedTexts(w, document, run.compared)
+  if (check) loseChangedTexts(w, document, compared)
   const diagnostics = writerDiagnostics(document, w, stats, source, budget, check)
   stats.parses = w.parses
   const first = { output: { source, diagnostics }, stats }

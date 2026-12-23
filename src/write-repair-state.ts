@@ -550,7 +550,7 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
   if (run.check && w.losses.entries.length > before && !refused(w)) {
     run.stats.movedLosses = (run.stats.movedLosses ?? 0) +
       reportMovedText(w, document.children.slice(from, end), first && !w.blankFirst, before,
-        (node) => coreReadback(node, w), run.compared)
+        (node) => coreReadback(node, w), run.compared ?? new Set())
   }
   return end
 }

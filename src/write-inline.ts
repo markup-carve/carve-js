@@ -1,8 +1,8 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
 import {
-  BRACE_OPEN, BRACKET_CLOSE, CLOSE_BRACE, CODE_UNIT, endsWithCodeRun, ESCAPE_MARK, HARD_BREAK_END, IMAGE_CODE, LINK_CLOSE, MARK,
-  NESTED_NOTE, OPEN_BRACE, PADDED_CLOSE, PADDED_OPEN, QUALIFIED_SEPARATOR, REPAIR_MARKS,
+  BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE, CLOSE_BRACE, CODE_UNIT, endsWithCodeRun, ESCAPE_MARK, HARD_BREAK_END, IMAGE_CODE, LINK_CLOSE,
+  MARK, NESTED_NOTE, OPEN_BRACE, PADDED_CLOSE, PADDED_OPEN, QUALIFIED_SEPARATOR, REPAIR_MARKS,
 } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
 import {
@@ -22,9 +22,9 @@ import { isCanonicalInline, ownsExtension, sameHostFields } from './write-extens
 import { imageNode } from './write-inline-image.ts'
 import { containsCaretLabel, scanTextNoteClosers } from './write-check-openers.ts'
 import { escapeLeadingCaret, labelText, linkNode } from './write-inline-links.ts'
-import { braced, bracedPair, loseAtomAttributes, NO_HOSTS, paired } from './write-inline-pairing.ts'
+import { braced, bracedPair, lastBeforeComments, loseAtomAttributes, NO_HOSTS, paired } from './write-inline-pairing.ts'
 import { textNode } from './write-inline-text.ts'
-import { lose, loseToFallback, trimEnd, type RepairWriter, type Writer } from './write-state.ts'
+import { lose, loseToFallback, trimEnd, type Edge, type RepairWriter, type Writer } from './write-state.ts'
 
 
 /** The content stands in a table cell: a pipe in text takes a backslash (C2-W-098). */
@@ -127,9 +127,18 @@ function abbreviationNode(w: RepairWriter & Pick<Writer, 'abbreviations'>, node:
 }
 
 /** C2-A-175: ruby is each base with its annotation in parentheses. */
+/** The edge that `writeInlines` left for the node being written; the content of a node with marks does not see it. */
+function takeEdge(w: Pick<Writer, 'edge'>): Edge | null {
+  const { edge } = w
+  w.edge = null
+  return edge
+}
+
 function rubyNode(w: Writer, node: RubyNode, flags: number): string {
+  const edge = takeEdge(w)
   lose(w, node, null)
   markLostContent(w, node)
+  if (edge !== null) w.edge = { ...edge, next: -1, following: -1 }
   let out = ''
   for (const pair of node.pairs) out += `${writeInlines(w, pair.base, flags)}(${writeInlines(w, pair.annotation, flags)})`
   return out
@@ -142,9 +151,11 @@ function markLostContent(w: Pick<Writer, 'lostContent'>, node: Node): void {
 
 /** C2-A-175: a node with no spelling of its own is its children, or its fallback. */
 function childrenOnly(w: Writer, node: Node, flags: number): string {
+  const edge = takeEdge(w)
   lose(w, node, null)
   if (node.type === 'small_caps') markLostContent(w, node)
   const fallback = 'fallback' in node ? node.fallback : undefined
+  w.edge = edge
   return writeInlines(w, fallback ?? childNodes(node), flags)
 }
 
@@ -205,12 +216,14 @@ function claimsBack(w: Writer, node: InlineExtensionNode, form: string): boolean
 }
 
 function inlineExtension(w: Writer, node: InlineExtensionNode, flags: number): string {
+  const edge = takeEdge(w)
   if (!node.name.includes(QUALIFIED_SEPARATOR)) return `:${node.name}[${writeInlines(w, node.children, flags)}]`
   if (node.source?.form === 'inline') {
     const form = sourceForm(node.source)
     if (sourceReadsBack(w, node, form)) return form
   }
   loseToFallback(w, node)
+  w.edge = edge
   return writeInlines(w, node.fallback ?? node.children, flags)
 }
 
@@ -339,20 +352,26 @@ function lostCr(w: RepairWriter, node: Node): string {
 }
 
 /** C2-W-069: the braced form of an emphasis or strong `node` whose bare mark cannot pair where it stands. */
-function markForm(w: Pick<Writer, 'forms' | 'glued'>, node: Node, mark: string, next: Node | undefined, before: number): void {
+function markForm(w: Writer, nodes: readonly Node[], at: number, mark: string, before: number, edge: Edge | null): void {
+  const node = nodes[at]!
   const nextTouchesCloser = braceBlock(node) === ''
-  if (nextTouchesCloser && next?.type === 'text' && next.value.startsWith(mark)) w.forms.set(node, 1)
+  if (nextTouchesCloser && startsWithMark(w, nodes, at + 1, mark, edge)) w.forms.set(node, 1)
   // C2-I-047, C2-I-048: behind a word character a bare mark cannot open, and before one it cannot close. That depends
   // on the neighbors as written, so each write decides it again, as for a glued mark.
-  else if ((wordCode(before) || (nextTouchesCloser && startsWithWord(next))) && !w.forms.has(node)) {
+  else if ((wordCode(before) || (nextTouchesCloser && startsWithWord(w, nodes, at + 1, edge))) && !w.forms.has(node)) {
     w.glued.add(node)
     w.forms.set(node, 1)
   }
 }
 
-/** C2-W-069, as `markForm` decides it: the text `after` behind a bare pair of `mark` keeps that pair from closing. */
-function bracedBy(after: Node | undefined, mark: string): boolean {
-  return (after?.type === 'text' && after.value.startsWith(mark)) || startsWithWord(after)
+/** C2-W-069, as `markForm` decides it: what stands at `nodes[at]`, behind a bare pair of `mark`, keeps that pair from closing. */
+function bracedBy(w: Writer, nodes: readonly Node[], at: number, mark: string, edge: Edge | null): boolean {
+  return startsWithMark(w, nodes, at, mark, edge) || startsWithWord(w, nodes, at, edge)
+}
+
+/** Whether text that starts with `mark` stands at `nodes[at]`, with no comment before it. */
+function startsWithMark(w: Writer, nodes: readonly Node[], at: number, mark: string, edge: Edge | null): boolean {
+  return nextCode(w, nodes, at, edge) === mark.charCodeAt(0)
 }
 
 /** Whether the UTF-16 unit `code` is a word character; a surrogate half is not tested. */
@@ -360,19 +379,72 @@ function wordCode(code: number): boolean {
   return code >= 0 && (code < 0xd800 || code > 0xdfff) && isWordCharacter(code)
 }
 
-function startsWithWord(node: Node | undefined): boolean {
-  if (node?.type !== 'text' || node.value === '') return false
-  return isWordCharacter(node.value.codePointAt(0)!)
+function startsWithWord(w: Writer, nodes: readonly Node[], at: number, edge: Edge | null): boolean {
+  const code = followingCode(w, nodes, at, edge)
+  return code >= 0 && isWordCharacter(code)
+}
+
+/** The nodes give no character. */
+const NOTHING = -2
+
+function nextCode(w: Writer, nodes: readonly Node[], at: number, edge: Edge | null): number {
+  const code = firstCode(w, nodes, at, false)
+  return code === NOTHING ? edge?.next ?? -1 : code
+}
+
+/** The same behind braced comments, which count as nothing for a delimiter (C2-I-026). */
+function followingCode(w: Writer, nodes: readonly Node[], at: number, edge: Edge | null): number {
+  const code = firstCode(w, nodes, at, true)
+  return code === NOTHING ? edge?.following ?? -1 : code
+}
+
+/** The first character of the text that `nodes` from `start` give, or -1 where a mark of a node starts there. */
+function firstCode(w: Writer, nodes: readonly Node[], start: number, pastComments: boolean): number {
+  for (let at = start; at < nodes.length; at++) {
+    const node = nodes[at]!
+    if (pastComments && node.type === 'comment' && node.form === 'braced') continue
+    const value = node.type === 'text' ? node.value : atomSource(node)
+    if (value === '') continue
+    if (value !== undefined) return value.codePointAt(0)!
+    const inside = unmarkedContent(w, node)
+    const code = inside === undefined ? -1 : firstCode(w, inside, 0, pastComments)
+    if (code !== NOTHING) return code
+  }
+  return NOTHING
+}
+
+function atomSource(node: Node): string | undefined {
+  return node.type === 'abbreviation' ? node.key : node.type === 'citation_group' ? node.raw : undefined
+}
+
+/** The nodes written in the place of `node`, where it has no marks of its own. */
+function unmarkedContent(w: Writer, node: Node): readonly Node[] | undefined {
+  if (node.type === 'small_caps') return node.children
+  if (node.type === 'ruby') return node.pairs[0]?.base ?? []
+  if (node.type !== 'inline_extension' || !node.name.includes(QUALIFIED_SEPARATOR)) return undefined
+  return node.source?.form === 'inline' && sourceReadsBack(w, node, sourceForm(node.source)) ? undefined : node.fallback ?? node.children
+}
+
+const UNMARKED: ReadonlySet<string> = new Set(['small_caps', 'ruby', 'inline_extension'])
+
+/** The character that `part`, the source of `node`, puts before the next delimiter: a braced comment leaves `before` (C2-I-026). */
+function visibleLast(node: Node, part: string, last: number, before: number): number {
+  if (part === '' || (node.type === 'comment' && node.form === 'braced')) return before
+  return last === BRACE_CLOSE && UNMARKED.has(node.type) ? lastBeforeComments(part, before) : last
 }
 
 /**
  * The spelling of `nodes[at, end)` behind the character `before`. C2-W-069: a bare mark glued to the same mark
- * before it makes one run and opens nothing, so the node is braced.
+ * before it makes one run and opens nothing, so the node is braced. `visible` is that character behind braced comments.
  */
-function gluedPart(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number, before: number): string {
+function gluedPart(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number, before: number, visible: number,
+  edge: Edge | null): string {
   const node = nodes[at]!
   const mark = node.type === 'emphasis' || node.type === 'strong' ? MARK[node.type] : null
-  if (mark !== null) markForm(w, node, mark, nodes[end], before)
+  if (mark !== null) markForm(w, nodes, at, mark, visible, edge)
+  else if (UNMARKED.has(node.type)) {
+    w.edge = { ...edgeBehind(w, nodes, end, edge), last: before, visible }
+  }
   if (w.directSpelling && mark !== null && before === mark.charCodeAt(0)) w.forms.set(node, 1)
   const part = writePart(w, nodes, at, end, flags)
   if ((node.type !== 'emphasis' && node.type !== 'strong') || part === '' || part.charCodeAt(0) !== before) return part
@@ -416,20 +488,33 @@ function spanClosingBracket(w: Pick<Writer, 'escapes'>, node: TextNode, before: 
   if (!escapes.includes(closing)) w.escapes.set(node, [...escapes, closing].sort((a, b) => a - b))
 }
 
-function braceBesidePair(w: Pick<Writer, 'kindsBelow' | 'bracedAnyway' | 'forms' | 'escapes'>,
-  node: TextNode, next: Node | undefined, after: Node | undefined, atEnd: boolean,
-  flags: number): void {
+/** Whether a bare emphasis or strong stands at `nodes[at]`, on its own or first in nodes that have no marks. */
+function startsWithBarePair(w: Writer, nodes: readonly Node[], at: number, flags: number, edge: Edge | null): boolean {
+  const next = nodes[at]
+  if (next === undefined) return false
   // C2-W-069: the text behind the pair can brace it (`markForm`), and a brace before a braced pair opens nothing more.
-  const pairedNext = next?.type === 'strong' ? !bracedPair(w, next, flags, 2, IN_STRONG) && !bracedBy(after, MARK.strong)
-    : next?.type === 'emphasis' && !bracedPair(w, next, flags, 1, IN_EMPHASIS) && !bracedBy(after, MARK.emphasis)
-  const pairedEnd = atEnd && (flags & AT_PAIRED_END) !== 0
+  if (next.type === 'strong') return !bracedPair(w, next, flags, 2, IN_STRONG) && !bracedBy(w, nodes, at + 1, MARK.strong, edge)
+  if (next.type === 'emphasis') return !bracedPair(w, next, flags, 1, IN_EMPHASIS) && !bracedBy(w, nodes, at + 1, MARK.emphasis, edge)
+  const inside = unmarkedContent(w, next)
+  return inside !== undefined && startsWithBarePair(w, inside, 0, flags, edgeBehind(w, nodes, at + 1, edge))
+}
+
+/** The edge of a node with nothing known before it and `nodes` from `at` behind it. */
+function edgeBehind(w: Writer, nodes: readonly Node[], at: number, edge: Edge | null): Edge {
+  return { last: -1, visible: -1, next: nextCode(w, nodes, at, edge), following: followingCode(w, nodes, at, edge) }
+}
+
+function braceBesidePair(w: Writer, node: TextNode, nodes: readonly Node[], end: number, flags: number, edge: Edge | null): void {
+  const pairedNext = startsWithBarePair(w, nodes, end, flags, edge)
+  const pairedEnd = end === nodes.length && (flags & AT_PAIRED_END) !== 0
   if (!pairedNext && !pairedEnd) return
   const at = node.value.length - 1
   const escapes = w.escapes.get(node) ?? []
   if (!escapes.includes(at)) w.escapes.set(node, [...escapes, at].sort((a, b) => a - b))
 }
 
-function placeEscapes(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number, afterBang: boolean): TextNode | undefined {
+function placeEscapes(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number, afterBang: boolean,
+  edge: Edge | null): TextNode | undefined {
   const node = nodes[at]!
   if (node.type === 'text') {
     const before = nodes[at - 1]
@@ -438,7 +523,7 @@ function placeEscapes(w: Writer, nodes: readonly Node[], at: number, end: number
     if (after?.type === 'comment') braceBeforeCommentCloser(w, node, after, nodes[end + 1], flags)
     spanClosingBracket(w, node, before)
     const last = node.value.charCodeAt(node.value.length - 1)
-    if (last === BRACE_OPEN) braceBesidePair(w, node, after, nodes[end + 1], end === nodes.length, flags)
+    if (last === BRACE_OPEN) braceBesidePair(w, node, nodes, end, flags, edge)
     if (last === BACKSLASH) return trailingBackslash(w, node, after)
   }
   // Behind an unescaped `!` the bracket reads as span text whatever the caret starts.
@@ -447,7 +532,7 @@ function placeEscapes(w: Writer, nodes: readonly Node[], at: number, end: number
 }
 
 function inlinePart(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number,
-  last: number, lineStart: boolean): string {
+  last: number, visible: number, lineStart: boolean, edge: Edge | null): string {
   const first = lineStartBreak(nodes[at]!, lineStart)
   const spaced = nodes[at]?.type === 'hard_break' && (flags & BARE_BREAKS) !== 0 && (last === SPACE || last === TAB)
   const backslash = first ?? (spaced ? '\\\n' : null)
@@ -455,7 +540,7 @@ function inlinePart(w: Writer, nodes: readonly Node[], at: number, end: number, 
     loseAtomAttributes(w, nodes[at]!)
     return backslash
   }
-  return gluedPart(w, nodes, at, end, flags, last)
+  return gluedPart(w, nodes, at, end, flags, last < 0 ? edge?.last ?? -1 : last, visible, edge)
 }
 
 /** C2-L-021: the joining space before a fragment is the line break; a hard break before it already ended the line. */
@@ -492,12 +577,14 @@ function prepareCaretLabels(w: Writer, nodes: readonly Node[]): void {
 }
 
 export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): string {
+  const edge = takeEdge(w)
   prepareCaretLabels(w, nodes)
   let out = ''
   // Whether `out` is empty or ends a line. Asking the string itself would flatten it once per node.
   let lineStart = true
   // The last character of `out`, kept apart for the same reason.
   let last = -1
+  let visible = edge?.visible ?? -1
   let pending: TextNode | undefined
   for (let at = 0; at < nodes.length;) {
     const node = nodes[at]!
@@ -505,22 +592,23 @@ export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): 
     // C2-I-023: a line comment starts at the start of a line or after whitespace, which it takes with it.
     if (node.type === 'comment' && node.form !== 'braced' && !lineStart) {
       prefix = ' '
-      last = SPACE
+      last = visible = SPACE
     }
     // C2-L-021: a fragment of a continuation row starts at this node; the joining space is the line break.
     if ((flags & IN_CELL) !== 0 && w.wrapStarts?.has(node) === true) {
       prefix += '\n'
       lineStart = true
-      last = 10
+      last = visible = 10
     }
     const end = partEnd(w, nodes, at)
-    const trailing = placeEscapes(w, nodes, at, end, flags, afterImageMark(last, out))
-    const part = afterLineEnd(inlinePart(w, nodes, at, end, flags, last, lineStart), flags, last)
+    const trailing = placeEscapes(w, nodes, at, end, flags, afterImageMark(last, out), edge)
+    const part = afterLineEnd(inlinePart(w, nodes, at, end, flags, last, visible, lineStart, edge), flags, last)
     if (pending !== undefined) out += finishBackslash(w, pending, part)
     if (prefix !== '') out = appendPrefix(out, prefix)
     pending = trailing
     out += part
     if (part !== '') last = partLast(node, part)
+    visible = visibleLast(node, part, last, visible)
     lineStart = last === 10 || (lineStart && part === '')
     at = end
   }

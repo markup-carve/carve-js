@@ -236,6 +236,8 @@ export interface RepairWriter {
   lostContent: Set<Node>
   /** Whether a content line written alone opens a block, by its text (write-check.ts). */
   lineOpens: Map<string, boolean>
+  /** What stands around the node being written, where that node has no marks of its own (`write-inline.ts`). */
+  edge: Edge | null
 }
 
 /** Authored source layout facts used while placing lines. */
@@ -299,6 +301,16 @@ export interface ReadbackState {
   readBacks: Map<string, ReadBack[]>
 }
 
+/** The characters around a list of inline nodes, or a negative number for a mark or for nothing. */
+export interface Edge {
+  /** The character directly before the list, and the one before the braced comments there (C2-I-026). */
+  last: number
+  visible: number
+  /** The character directly behind the list, and the one behind the braced comments there. */
+  next: number
+  following: number
+}
+
 export interface Writer extends PlanWriter, RepairChoices, RepairWriter, LayoutWriter, ReadbackState {
 
 }
@@ -354,7 +366,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     authoredLeaves: new Map(), authoredStarts: new Map(), authoredRanges: new Map(),
     trialSpellings: null, plusRejected: false, collapsedLabels: new Map(),
     labelReads: new Map(), readBacks: new Map(), readTrees: new Map(), readTreeVersion: 0,
-    probes: new Map(), nodeIds: new Map(), standIns: new Map(), lostContent: new Set(), lineOpens: new Map(),
+    probes: new Map(), nodeIds: new Map(), standIns: new Map(), lostContent: new Set(), lineOpens: new Map(), edge: null,
     work: { chars: 0, limit: Infinity, spent: 0, cap: Infinity, source: 0, written: 0, rewritten: 0 },
     leadingFrontmatter: null, pass: null,
   }
