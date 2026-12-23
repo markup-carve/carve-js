@@ -9,14 +9,6 @@ import type { Holds } from './holds.ts'
  * fixed, and every other field of the example is still checked.
  */
 export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
-  ['CC-8538', {
-    fields: ['diagnostics:field-unspellable', 'diagnosticsComplete', 'diagnosticsOrdered'],
-    fix: 'carve#8461: a carriage return behind a trimmed blank is reported elsewhere',
-  }],
-  ['CC-8540', {
-    fields: ['diagnostics:field-unspellable', 'diagnosticsComplete', 'diagnosticsOrdered'],
-    fix: 'carve#8463: a flattened small_caps reports one entry',
-  }],
   ['CC-8655', {
     fields: ['carve', 'diagnosticsComplete', 'diagnosticsOrdered'],
     fix: 'carve#8556: text beside a lost node takes other escapes',
@@ -25,10 +17,6 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
   ['CC-8661', { fields: ['html'], fix: 'carve#8559: an image behind an unclosed note loses its percent signs' }],
   ['CC-8662', { fields: ['html'], fix: 'carve#8525: a plus does not end a comment block in a line block' }],
   ['CC-8663', { fields: ['diagnostics:unclosed-comment-fence'], fix: 'carve#8525: a plus does not end a comment block in a line block' }],
-  ['CC-8679', {
-    fields: ['carve', 'diagnosticsComplete', 'diagnosticsOrdered'],
-    fix: 'carve#8564: a strong beside a braced comment stays bare',
-  }],
   ['CC-8696', { fields: ['diagnostics:fence-title-syntax'], fix: 'carve-js#6732: the finding of a line selection is placed elsewhere' }],
   ['CC-8697', { fields: ['carve'], fix: 'carve-js#6744: the content column counts bytes of a non-ASCII label' }],
   ['CC-8698', {
