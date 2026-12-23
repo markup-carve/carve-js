@@ -124,6 +124,14 @@ describe('a transform of its own', () => {
     expect((tree.children[0] as BlockExtensionNode).fallback[0]).toMatchObject({ attrs: { id: 'b' }, lang: 'fr' })
   })
 
+  it('is refused with a fallback that has invalid attributes', () => {
+    for (const attrs of [null, { classes: ['box'], other: 1 }]) {
+      const tree = parse(`::: box\nx\n:::\n`, { positions: false, extensions: [{ ...custom((node) => [{ ...node, attrs } as unknown as Block]),
+        matcher: { form: 'div', name: 'box' } }] })
+      expect(tree.children[0]?.type).toBe('div')
+    }
+  })
+
   it('is refused without a fallback', () => {
     expect(parse(source, { extensions: [custom(() => undefined)], positions: false }).children[0]?.type).toBe('code_block')
   })
@@ -152,6 +160,8 @@ it('refuses an inline source that another matcher takes or that loses its langua
   expect(written('wiki', {}, [wikiExtension])).toEqual(['q\n', ['structure-unspellable']])
   expect(written('wiki', {}, tabsExtensions)).toEqual([':wiki[x]\n', []])
   expect(written('own', { lang: 'fr CA' }, tabsExtensions)).toEqual(['q\n', ['structure-unspellable']])
+  // C2-W-050: only the field with the line feed is lost.
+  expect(written('own', { attrs: { keyValues: [['k', 'a\nb']] } }, tabsExtensions)).toEqual([':own[x]{k="a b"}\n', ['field-unspellable']])
 })
 
 it('leaves out the attributes of an inline source that it refuses', () => {
