@@ -743,6 +743,7 @@ function tryLintBatches(w: Writer, group: readonly Node[], first: boolean, end: 
     if (kept) continue
     restoreGroup(w, saved)
     w.authoredLeaves = authored
+    w.work.unsettledLint = true
     return kept
   }
   return true

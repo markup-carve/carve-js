@@ -9,26 +9,35 @@ import { addFinding, type Findings } from '../diagnostics.ts'
 import { readOpenerInfo } from '../opener.ts'
 import { NO_SCOPE, type SourceScope } from '../source-scope.ts'
 import type { AuthoredSource } from '../write-state.ts'
+import { ClaimLines } from './claim-lines.ts'
 import type { ExtensionClaim, ExtensionDefinition, ExtensionSource } from './types.ts'
 
 /** What the document whose claims are being read defines for a content: its terms and its link keys. */
 let scope: SourceScope = NO_SCOPE
 let authoredSource: AuthoredSource | null = null
 let spelling: ClaimSpeller | null = null
+let claimLines = new ClaimLines()
+
+/** The source of a claimed node. */
+export interface Spelled {
+  source: string
+  /** Whether no repair or lint round changed or gave up an escape for the group around it: a block written alone is then the same. */
+  settled: boolean
+}
 
 /** Writer boundary used only while extension claims are being read. */
 export type ClaimSpeller = (node: DocumentNode['children'][number], scope: SourceScope,
-  authored: AuthoredSource | null) => string
+  authored: AuthoredSource | null) => Spelled
 
 /** C2-X-026, C2-W-089: a claimed node is written in its context, so what its document defines for it keeps its form. */
-function writeClaimed(node: DocumentNode['children'][number]): string {
+function writeClaimed(node: DocumentNode['children'][number]): Spelled {
   if (spelling === null) throw new Error('Extension claim spelling service is unavailable')
   return spelling(node, scope, authoredSource)
 }
 
 /** C2-X-024, C2-X-026: the title and the body of a claimed div are recorded as the writer spells them. */
 export function divSource(node: DivNode, name: string): ExtensionSource {
-  const lines = writeClaimed(node).split('\n')
+  const lines = claimLines.of(node, writeClaimed)
   const at = lines.findIndex((line) => line.startsWith(':::'))
   const opener = lines[at] ?? ''
   const run = /^:+/.exec(opener)?.[0] ?? ':::'
@@ -131,7 +140,7 @@ function fenceClaim(node: CodeBlockNode, name: string): ExtensionClaim {
 
 function inlineClaim(node: InlineExtensionNode, name: string): ExtensionClaim {
   const core: InlineExtensionNode = { type: 'inline_extension', name, children: node.children }
-  const written = writeClaimed({ type: 'paragraph', children: [core] })
+  const { source: written } = writeClaimed({ type: 'paragraph', children: [core] })
   const source: ExtensionSource = { form: 'inline', name, body: written.slice(name.length + 2, -2) }
   return { form: 'inline', name, node, children: node.children,
     ...(node.attrs === undefined ? {} : { attrs: node.attrs }), source }
@@ -139,7 +148,7 @@ function inlineClaim(node: InlineExtensionNode, name: string): ExtensionClaim {
 
 function leafClaim(node: LeafExtensionNode, name: string): ExtensionClaim {
   const core: LeafExtensionNode = { type: 'leaf_extension', name, children: node.children }
-  const written = writeClaimed(core)
+  const { source: written } = writeClaimed(core)
   const source: ExtensionSource = { form: 'leaf', name, body: written.slice(name.length + 3, -2) }
   return { form: 'leaf', name, node, children: node.children,
     ...(node.attrs === undefined ? {} : { attrs: node.attrs }), source }
@@ -476,7 +485,9 @@ export function applyExtensions(parsed: ParsedTree, definitions: readonly Extens
   const previous = scope
   const previousSource = authoredSource
   const previousSpelling = spelling
+  const previousLines = claimLines
   spelling = spell
+  claimLines = new ClaimLines()
   scope = parsed.facts === null ? NO_SCOPE
     : { abbreviations: parsed.facts.scope.abbreviations, linkKeys: parsed.facts.scope.linkKeys ?? NO_SCOPE.linkKeys }
   authoredSource = typeof parsed.source === 'string' ? {
@@ -490,6 +501,7 @@ export function applyExtensions(parsed: ParsedTree, definitions: readonly Extens
     scope = previous
     authoredSource = previousSource
     spelling = previousSpelling
+    claimLines = previousLines
   }
   declareExtensions(document, definitions)
   if (parsed.facts === null || (findings.entries.length === 0 && pass.captioned.size === 0)) return parsed
