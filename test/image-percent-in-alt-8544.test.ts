@@ -1,7 +1,7 @@
 // C2-I-074 with C2-I-024 and C2-I-077: the alt text of an image that forms is source, so no line comment starts in it
 // and none cuts a label there (carve#8544, carve#8550, carve-js#6754).
 import { describe, expect, it } from 'vitest'
-import { lint, parse, render } from '../src/index.ts'
+import { lint, parse, render, writeWithDiagnostics } from '../src/index.ts'
 
 const html = (source: string): string => render(parse(source))
 const codes = (source: string): string[] => lint(source).map((entry) => entry.code)
@@ -53,6 +53,16 @@ describe('percent signs in the alt text of an image', () => {
     expect(html(`${'x ![ %% hidden {%\n'.repeat(count)}end %}`)).toBe(`<p>${'x ![\n'.repeat(count)}end %}</p>`)
   })
 
+  it.each(['x ![ %% hi\n', 'x ![ %% a [b\n', 'x ![ %% hidden {%\n'])('writes a label in the alt text beside many of %j', (line) => {
+    const image = 'x ![a \\[^ %% b\\] c](u)\n'
+    for (const source of [image + line.repeat(20), ...(line.includes('hi\n') ? [line.repeat(20) + image] : [])]) {
+      const tree = parse(source)
+      const written = writeWithDiagnostics(tree)
+      expect(written.diagnostics).toEqual([])
+      expect(render(parse(written.source))).toBe(render(tree))
+    }
+  })
+
   it('reads a note as without the opener that forms no image', () => {
     const link = '^[<a href="u">^b\n</a></p>'
     expect(html('x a ^[[^b %%\n](u)')).toBe(`<p>x a ${link}`)
@@ -63,5 +73,22 @@ describe('percent signs in the alt text of an image', () => {
     const capped = ` ${'['.repeat(200)}![`
     expect(html(`x ![^[ %%[^]]](u)${capped}`)).toBe(`<p>x <img src="u" alt="^[ %%[^]]">${capped}</p>`)
     expect(html(`x ![a ^[[^b %%\n](u)${capped}`)).toBe(`<p>x ![a ^[<a href="u">^b\n</a>${capped}</p>`)
+  })
+})
+
+// C2-B-197: the block pass takes a line for an image exactly where the inline scan reads one.
+describe('a line of one image with percent signs, above a caption', () => {
+  const figure = (alt: string): string =>
+    `<figure>\n  <img src="u" alt="${alt}">\n  <figcaption>cap</figcaption>\n</figure>`
+
+  it.each(['a [^ %% b] c', '{# [^ %% #}', ':a[b][c[ %% ]]'])('takes the caption for the alt text %j', (alt) => {
+    expect(html(`![${alt}](u)\n^ cap`)).toBe(figure(alt))
+  })
+
+  it.each([
+    ['![:a[b][c[ %% ]](u)', '![<span class="ext-a">b</span>[c['],
+    ['![^[^[[^ %%]](u)', '![^[^[[^'],
+  ])('leaves %j a paragraph', (line, text) => {
+    expect(html(`${line}\n^ cap`)).toBe(`<p>${text}\n^ cap</p>`)
   })
 })

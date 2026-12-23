@@ -93,7 +93,7 @@ function labelEnd(state: InlineState, pos: number): number {
   }
   if (keeps) {
     const comment = labelStop(state, pos, true)
-    if (comment < stop) state.images.keeps(comment)
+    if (comment < stop) state.images.keeps(comment, true)
   }
   return stop
 }

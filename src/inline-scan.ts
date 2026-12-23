@@ -13,7 +13,10 @@ import {
 } from './inline-brackets.ts'
 import { pairDelimiters, scanBareMark, scanBracedMark } from './inline-delimiters.ts'
 import { writeEvents } from './inline-emit.ts'
-import { type InlineState, NONE, setContent, TOKEN_START } from './inline-state.ts'
+import {
+  acquireInlineState, type InlineState, NONE, releaseInlineState, setContent, TOKEN_C, TOKEN_END, TOKEN_START, TOKEN_WIDTH,
+} from './inline-state.ts'
+import { IMAGE } from './inline-kinds.ts'
 import { BARE_MARKS, BRACED_MARKS, CHARACTER_CLASSES, CLASS_SMART_TRIGGER } from './inline-tables.ts'
 import { isSpaceOrTab } from './source.ts'
 import { TextNotes } from './text-notes.ts'
@@ -221,6 +224,16 @@ function settleNotes(state: InlineState): void {
   }
 }
 
+/** Whether only characters that start no token follow the `%%` at `at` on its line, but for more percent signs. */
+function isTextToLineEnd({ text, end }: InlineState, at: number): boolean {
+  for (let pos = at; pos < end; pos++) {
+    const code = text.charCodeAt(pos)
+    if (code === LF) return true
+    if (code < ASCII && code !== PERCENT && STARTS_TOKEN[code] === 1) return false
+  }
+  return true
+}
+
 /** Reads the content for the images the state holds, with the notes settled from the start. */
 function readContent(state: InlineState): void {
   state.closedNotes = null
@@ -246,7 +259,22 @@ export function scanTokens(
   state.images.reset()
   readContent(state)
   // C2-I-074: an image forms when the `%%` in its alt is read as text, so every open image keeps it until it fails.
-  while (state.images.refuses()) readContent(state)
+  const takesText = (at: number): boolean => isTextToLineEnd(state, at)
+  while (state.images.refuses(takesText)) readContent(state)
+}
+
+/** The offset behind the image that the inline scan reads at `pos` on the line that ends at `end`, or -1. */
+export function imageEnd(src: string, pos: number, end: number): number {
+  const state = acquireInlineState()
+  try {
+    scanTokens(state, src, [pos, end], 0, 2, true)
+    const { tokens } = state
+    // An image leaves three tokens: its `![`, its `]` and the link tail or the label.
+    const formed = state.tokenLength >= 3 * TOKEN_WIDTH && tokens[TOKEN_START] === 0 && tokens[TOKEN_C] === IMAGE
+    return formed ? pos + (tokens[2 * TOKEN_WIDTH + TOKEN_END] ?? NONE) : NONE
+  } finally {
+    releaseInlineState(state)
+  }
 }
 
 /**

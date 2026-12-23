@@ -7,7 +7,8 @@ import {
 } from './chars.ts'
 import { emailEnd, urlEnd } from './inline-atoms.ts'
 import { attributeBlocksEnd, BacktickRuns, quotedEnd, runLength, skipSpaces } from './lines.ts'
-import { isBoundarySpace, isWhitespace } from './unicode.ts'
+import { isWhitespace } from './unicode.ts'
+import { imageEnd } from './inline-scan.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
 import { TextNotes } from './text-notes.ts'
 
@@ -19,13 +20,6 @@ interface ImageLine {
   end: number
   runs: BacktickRuns | null
   braced: { mark: number, contentStart: number }[]
-  /** No `]` that ends a label follows a `[` from here on. */
-  labelCloserMissingFrom: number
-}
-
-/** C2-I-023: a line comment starts at `p`. */
-function isLineComment(src: string, p: number): boolean {
-  return src.charCodeAt(p) === PERCENT && src.charCodeAt(p + 1) === PERCENT && isBoundarySpace(src.charCodeAt(p - 1))
 }
 
 /** C2-I-014, C2-I-119: the offset behind the code span at `p`, or behind its run when no closing run is on the line. */
@@ -65,26 +59,15 @@ function atomEnd(line: ImageLine, p: number): number {
   return p
 }
 
-/** C2-I-076: the offset of the `]` that ends the label whose `[` is at `p`, or NONE. In alt text no comment cuts it (C2-I-074). */
+/** C2-I-076: the offset of the `]` that ends the label whose `[` is at `p`, or NONE. */
 function labelClose(line: ImageLine, p: number): number {
   const src = line.src
-  if (p >= line.labelCloserMissingFrom) return NONE
   for (let at = p + 1; at < line.end; at++) {
     const code = src.charCodeAt(at)
     if (code === BRACKET_CLOSE) return at
     if (code === BACKSLASH) at++
   }
-  line.labelCloserMissingFrom = p
   return NONE
-}
-
-/** C2-I-077: whether a line comment starts in the image's own label, between `start` and `end`. */
-function holdsLineComment(src: string, start: number, end: number): boolean {
-  for (let at = start; at < end; at++) {
-    if (src.charCodeAt(at) === BACKSLASH) at++
-    else if (isLineComment(src, at)) return true
-  }
-  return false
 }
 
 /** C2-I-079: a label of only spaces, tabs and line breaks has no key. */
@@ -310,21 +293,26 @@ function imageLabelEnd(line: ImageLine, altStart: number, close: number): number
   // C2-I-078: a label that starts with an at-sign or a caret is no reference label.
   if (first === AT_SIGN || first === CARET) return -1
   const end = labelClose(line, close + 1)
-  if (end === NONE || holdsLineComment(src, close + 2, end)) return -1
+  if (end === NONE) return -1
   // C2-I-072: a collapsed reference takes its key from the alt, which must not fold to nothing.
   const blank = end === close + 2 ? isBlank(src, altStart, close) : isBlank(src, close + 2, end)
   return blank ? -1 : end + 1
 }
 
+/** The offset behind the image form at `pos` on a line without `%%`, or -1. */
+function plainImageEnd(src: string, pos: number, end: number): number {
+  const line: ImageLine = { src, end, runs: null, braced: [] }
+  const close = bracketClose(line, pos + 1)
+  if (close === NONE || close + 1 >= end) return -1
+  const code = src.charCodeAt(close + 1)
+  if (code === PAREN_OPEN) return linkTailEnd(src, close + 1, end)
+  return code === BRACKET_OPEN ? imageLabelEnd(line, pos + 2, close) : -1
+}
+
 /** C2-B-197: exactly one image form, `![alt](destination)` or `![alt][label]`, with optional glued brace blocks. */
 export function isImageOnly(src: string, pos: number, end: number): boolean {
   if (pos + 1 >= end || src.charCodeAt(pos) !== BANG || src.charCodeAt(pos + 1) !== BRACKET_OPEN) return false
-  const line: ImageLine = { src, end, runs: null, braced: [], labelCloserMissingFrom: Infinity }
-  const close = bracketClose(line, pos + 1)
-  if (close === NONE || close + 1 >= end) return false
-  const code = src.charCodeAt(close + 1)
-  let p = -1
-  if (code === PAREN_OPEN) p = linkTailEnd(src, close + 1, end)
-  else if (code === BRACKET_OPEN) p = imageLabelEnd(line, pos + 2, close)
+  // Whether a `%%` is a comment or alt text takes the reads of the inline scan (C2-I-074, C2-I-077).
+  const p = src.slice(pos, end).includes('%%') ? imageEnd(src, pos, end) : plainImageEnd(src, pos, end)
   return p >= 0 && skipSpaces(src, attributeBlocksEnd(src, p, end), end) === end
 }
