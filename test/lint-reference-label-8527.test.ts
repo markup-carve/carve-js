@@ -67,6 +67,10 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     ['- > == [x][k\n  >  %% b]', [18]],
     ['- > == [x][k\n  > %% b]', []],
     ['[^a>b]: == [x][k\n         %% b]', [26]],
+    ['> \t== [x][k\n  > \t%% b]', [17]],
+    [':: [x][k\n%% b]\n: d', []],
+    ['a. == ![x %% ][\n %% b]', []],
+    ['> a\n+\n== ![x %% ][\n> %% b]', []],
     ['- [>] == [x][k\n       %% b]', [22]],
     ['- a\n+\n| a |\n\t^ [x][k\n   %% b]', [24]],
   ])('%j', (source, expected) => {

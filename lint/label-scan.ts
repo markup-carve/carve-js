@@ -70,14 +70,17 @@ export class LabelScan {
     this.image = image < 0 ? Infinity : from + image
   }
 
-  /** Whether the line comment from `start` to `end` starts inside a label. */
-  interrupts(start: number, end: number): boolean {
+  /**
+   * Whether the line comment from `start` to `end` starts inside a label. `stays` tells whether its text surely stays in
+   * the content; else no label is looked for in the comment before it.
+   */
+  interrupts(start: number, end: number, stays = true): boolean {
     const { previous } = this
     this.previous = { start, end }
     if (!this.mayOpenLabel(previous, start)) return false
     if (this.open < previous.end) {
       this.leftOver -= this.length
-      return this.leftOver >= 0 && labelHolds(this.content, start, end)
+      return stays && this.leftOver >= 0 && labelHolds(this.content, start, end)
     }
     // C2-B-138: a comment alone on its line ends the atoms before it, which run on once it is text.
     const alone = /[\s>]/.test(this.content.source.charAt(start - 1))
