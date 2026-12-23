@@ -96,12 +96,11 @@ export function signHeadRepairs(work: Check['w']['work'], nodes: readonly Node[]
 }
 
 function joinsSignBehind(work: Check['w']['work'], text: string, nodes: readonly Node[], sign: number): boolean {
-  let end = sign
-  while (isDash(nodes[end])) end++
-  const source = nodes.slice(sign, Math.max(end, sign + 1)).map(signSource).join('')
-  if (source === '') return false
-  const head = SIGN_RUN_HEAD.exec(text.slice(-SIGN_RUN_HEAD_LENGTH))?.[0] ?? ''
-  if (head === '') return false
+  const head = SIGN_RUN_HEAD.exec(text.slice(-SIGN_RUN_HEAD_LENGTH))?.[0]
+  if (head === undefined || signSource(nodes[sign]) === '') return false
+  let end = sign + 1
+  if (isDash(nodes[sign])) while (isDash(nodes[end])) end++
+  const source = nodes.slice(sign, end).map(signSource).join('')
   work.chars += head.length + source.length
   const [start] = inlineContent(head + source)
   return start?.type === 'text' && start.value.length > head.length

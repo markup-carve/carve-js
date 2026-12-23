@@ -15,7 +15,7 @@ import { writeBlocks } from './write-block-sequence.ts'
 import { exhausted } from './write-check.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import { hasTextMark } from './write-lint.ts'
-import { groupEnd } from './write-group-shape.ts'
+import { groupEnd, spellJoinedSigns } from './write-group-shape.ts'
 import { leavesKindBare } from './write-kinds.ts'
 import { addAsked } from './write-layout-sidecar.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
@@ -40,7 +40,6 @@ import {
   beyondSourceDepth, finishWriterLint, MAX_PAIR_ROUNDS, repairGroup, restoreGroup, saveGroup, writeOrdinaryGroup,
   writeSimpleSpanForest,
 } from './write-repair-group.ts'
-import { spellJoinedSigns } from './write-joined-signs.ts'
 import type { WriterRun } from './write.ts'
 export interface GroupPairs {
   late: boolean
