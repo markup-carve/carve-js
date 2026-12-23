@@ -10,7 +10,7 @@ describe('U-450 in an unused footnote alone', () => {
     ['p\n\n[^n]: x\n\n  > - q <=> r\n', 'p\n\n[^n]: x\n\n  > - q ⇔ r\n', ['U-450:5']],
     ['p\n\n[^n]: [a <=> b][]\n\n[a <=> b]: /u\n', 'p\n\n[^n]: [a ⇔ b][a <=> b]\n\n[a <=> b]: /u\n', ['U-450:3']],
     // The rewrite of the item moves the footnote to the top.
-    ['p\n\n- [^a]: a <=> b\n', '[^a]: a ⇔ b\n\np\n\n- {% %}\n', ['U-450:3']],
+    ['p\n\n- [^a]: a <=> b\n', '[^a]: a ⇔ b\n\np\n\n- {% %}\n', ['U-213:3', 'U-450:3']],
     // Beside a rewrite and beside a rescue of the shown text.
     ['{#i} x\n\n[^n]: a <=> b\n', '\\{#i} x\n\n[^n]: a ⇔ b\n', ['U-256:1', 'U-450:3']],
     ['p a <=> b\n\n[^n]: a <=> b\n', 'p a ⇔ b\n\n[^n]: a ⇔ b\n', ['U-450:1']],
