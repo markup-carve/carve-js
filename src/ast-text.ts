@@ -7,6 +7,7 @@ import {
   type RubyNode, type SmartPunctuationNode,
 } from './ast.ts'
 import { SMART_GLYPHS, SMART_KIND_NAMES } from './inline-tables.ts'
+import { trimWhiteSpace } from './unicode.ts'
 
 const NO_BREAK_SPACE = ' '
 
@@ -172,7 +173,7 @@ export function blockText(nodes: readonly Block[]): string {
 /** C2-H-174: after direct text, read inline text in other descendant blocks in document order. */
 export function taskText(nodes: readonly Block[], declarations: readonly ExtensionDeclaration[] = []): string {
   const direct = blockText(nodes)
-  if (direct.trim() !== '') return direct
+  if (trimWhiteSpace(direct) !== '') return direct
   const parts: string[] = []
   const pending: (Node | string)[] = []
   pushReversed(pending, nodes)
@@ -183,14 +184,14 @@ export function taskText(nodes: readonly Block[], declarations: readonly Extensi
     }
     if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'line' || node.type === 'cell_paragraph' ||
       node.type === 'definition_term' || node.type === 'leaf_extension') {
-      const text = writtenText(node.children).trim()
+      const text = trimWhiteSpace(writtenText(node.children))
       if (text !== '') parts.push(text)
     }
     const parent = node
     const children: (Node | string)[] = []
     forEachSlot(parent, (slot, step) => {
       if (step === 'title') {
-        if ('title' in parent && parent.title !== undefined) children.push(writtenText(parent.title).trim())
+        if ('title' in parent && parent.title !== undefined) children.push(trimWhiteSpace(writtenText(parent.title)))
       } else for (const child of slot) children.push(child)
     }, SOURCE_ORDER, declarations)
     pushReversed(pending, children)

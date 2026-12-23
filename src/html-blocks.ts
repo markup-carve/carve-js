@@ -7,6 +7,7 @@ import { type DocumentNode,
   type TableNode,
 } from './ast.ts'
 import { plainText, taskText } from './ast-text.ts'
+import { trimWhiteSpace } from './unicode.ts'
 import {
   type BlockWriter, carriesAttributes, type ContentWriter, escapeAttribute, escapeText, loss, type Pair, type Render, type TagParts,
 } from './html-attributes.ts'
@@ -155,9 +156,9 @@ function itemOpen(r: Render, node: ListItemNode, bullet: boolean): string {
   const content = beforeProfile ?? taskText(node.children, r.document.extensions ?? [])
   const open = `<li${tag(r, node, { structural: state, base: ['task'],
     ...(bullet ? { style: 'list-style: none', styleFirst: true } : {}) })}>`
-  const empty = content.trim() === ''
+  const empty = trimWhiteSpace(content) === ''
   const fallback = r.settings.labels['task'] ?? 'Task'
-  if (empty && (fallback === 'Task' || fallback.trim() === '')) {
+  if (empty && (fallback === 'Task' || trimWhiteSpace(fallback) === '')) {
     return open + (checked ? '<input type="checkbox" checked disabled aria-label="Task"> '
       : '<input type="checkbox" disabled aria-label="Task"> ')
   }
