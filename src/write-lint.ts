@@ -275,7 +275,8 @@ function joinedMarks(source: string, trace: LayoutTrace, marks: RegExp): Map<obj
 }
 
 function scheduledPairs(asked: Asked, source: string, joined: string): Set<ScheduledMark> | null {
-  const pairs = new Set((['=', '~', '_'] as ScheduledMark[]).filter(mark => joined.includes(mark)))
+  const marks: ScheduledMark[] = ['=', '~', '_']
+  const pairs = new Set(marks.filter(mark => joined.includes(mark)))
   if (source.includes('=<')) pairs.add('=')
   for (const [node, offsets] of asked) {
     for (const at of offsets) {
