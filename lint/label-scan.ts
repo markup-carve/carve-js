@@ -2,6 +2,7 @@
 // with its closed nodes masked, from comment to comment (the ruling on carve#8399: the finding stands where the brackets
 // form a label once the comment is read as text).
 import { childNodes, type Node } from '../src/ast.ts'
+import { escaped } from '../src/pair-marks.ts'
 import { parse } from '../src/api.ts'
 import { sourceLines } from '../src/lint-source.ts'
 import { barsExtension, type BracketMark, type BracketSource, type CaretReading, LabelEnds, nextClose, OpenBrackets,
@@ -168,29 +169,43 @@ class CaretReadings {
    * Whether a caret bracket is an ordinary one: a note holds it, or a note closes only because the label behind the caret
    * takes the brackets in it, and then both are text (C2-I-089).
    */
-  holdsCaret(marks: ReadingMarks, comment: string, end: number): boolean {
-    return this.isHeld('inNote', marks.inNote, false, comment, end) || this.isHeld('labels', marks.labels, true, comment, end)
+  holdsCaret(marks: ReadingMarks, comment: CommentText): boolean {
+    return this.isHeld('inNote', marks.inNote, false, comment) || this.isHeld('labels', marks.labels, true, comment)
   }
 
   /**
    * C2-I-089: whether a note open at a mark closes once the text of the comment is read, also behind it. With `label` a
    * label starts at the mark, and the first `]` of the comment closes it.
    */
-  isHeld(reading: 'inNote' | 'labels', mark: BracketMark, label: boolean, comment: string, end: number): boolean {
+  isHeld(reading: 'inNote' | 'labels', mark: BracketMark, label: boolean, comment: CommentText): boolean {
     if (mark.note === null) return false
-    const depth = label ? mark.depth : this[reading].depth
-    const { closed, opened } = commentBrackets(comment, label, reading)
-    return depth - mark.note <= closed + Math.max(0, this.closersFrom(end, reading) - opened)
+    const brackets = this[reading]
+    const depth = label ? mark.depth : brackets.depth
+    const read = commentBrackets(comment.text, label, brackets, depth)
+    // A `]` that ends the comment and closes an ordinary pair lets a `[` behind the comment open a label (C2-I-076).
+    const behind = this.closersFrom(comment.resume, reading, !comment.atom && read.endsPair)
+    return depth - mark.note <= read.closed + Math.max(0, behind - read.opened)
   }
 
-  /** The unmatched `]` from the end of a line comment to the end of the content. */
-  private closersFrom(end: number, reading: CaretReading): number {
+  /**
+   * The unmatched `]` from `at` to the end of the content; `at` is the end of a line comment or of an atom behind one.
+   * With `pairEnd` the `]` before `at` closed an ordinary pair.
+   */
+  private closersFrom(at: number, reading: CaretReading, pairEnd: boolean): number {
     let closers = this.closers.get(reading)
     if (closers === undefined) {
       closers = closersOf(this.part, reading)
       this.closers.set(reading, closers)
     }
-    return closers.get(end) ?? 0
+    const label = pairEnd && this.part.text[at] === '['
+    const known = label ? undefined : closers.get(at)
+    if (known !== undefined) return known
+    // Read on to the next comment end, which the table knows.
+    const next = firstAfter(this.part.commentEnds, at)
+    const { closed, opened } = new OpenBrackets(this.part, reading, at, label ? at - 1 : -2).advance(next ?? this.part.text.length)
+    const behind = closed + Math.max(0, (next === undefined ? 0 : closers.get(next) ?? 0) - opened)
+    if (!label) closers.set(at, behind)
+    return behind
   }
 }
 
@@ -214,6 +229,7 @@ export class LabelScan {
   private readings: Readings | null = null
   /** The end of the comment asked for last. */
   private floor = 0
+  private readonly atomEnds: AtomEnds
 
   /** `nodes` gives the nodes of the part in tree order; it is asked only once a comment may start in a label. */
   constructor(document: string, chars: Uint32Array, from: number, to: number, nodes: () => readonly PlacedNode[]) {
@@ -224,6 +240,7 @@ export class LabelScan {
     this.nodes = nodes
     this.source = document.slice(from, to)
     this.ends = new LabelEnds(this.source)
+    this.atomEnds = new AtomEnds(this.source)
   }
 
   /** Whether the line comment from `start` to `end` (offsets in the document) starts inside a label. */
@@ -244,9 +261,20 @@ export class LabelScan {
     const marks = carets?.marks(last + 1) ?? null
     const caretMarks = caret === undefined ? null : carets?.marks(caret) ?? null
     carets?.advance(start)
-    const comment = this.source.slice(start, end)
-    if (inReferenceLabel(readings, last, marks, comment, end)) return true
-    return caret !== undefined && !(caretMarks !== null && carets?.holdsCaret(caretMarks, comment, end) === true)
+    const comment = this.commentText(start, end)
+    if (inReferenceLabel(readings, last, marks, comment)) return true
+    return caret !== undefined && !(caretMarks !== null && carets?.holdsCaret(caretMarks, comment) === true)
+  }
+
+  /**
+   * The comment from `start` to `end` as text. An atom that opens in it and closes behind it hides the rest of the
+   * comment, and the content is read on behind the atom.
+   */
+  private commentText(start: number, end: number): CommentText {
+    const text = this.source.slice(start, end)
+    const opener = unclosedAtom(text)
+    const close = opener === null ? -1 : this.atomEnds.close(opener.mark, end)
+    return opener === null || close < 0 ? { text, resume: end, atom: false } : { text: text.slice(0, opener.at), resume: close, atom: true }
   }
 
   private read(): Readings {
@@ -256,30 +284,128 @@ export class LabelScan {
 }
 
 /** Whether the `[` behind `last` opens the label of a full reference that the comment cuts. */
-function inReferenceLabel({ part, parsed, carets }: Readings, last: number, marks: ReadingMarks | null, comment: string,
-  end: number): boolean {
+function inReferenceLabel({ part, parsed, carets }: Readings, last: number, marks: ReadingMarks | null,
+  comment: CommentText): boolean {
   // C2-I-078: a label that starts with an at-sign or a caret is no reference label.
   const after = part.text[last + 2] ?? ''
   if (part.text[last + 1] !== '[' || after === '@' || after === '^') return false
   const pairInNote = carets?.inNote.pairEnd === last
-  if (marks !== null && carets?.isHeld('inNote', marks.inNote, pairInNote, comment, end) === true) return pairInNote
+  if (marks !== null && carets?.isHeld('inNote', marks.inNote, pairInNote, comment) === true) return pairInNote
   if (parsed.pairEnd === last) return true
   if (!pairInNote || carets === null) return false
   // C2-I-089: a note that closes only because a caret pair in it opens is text, and the caret pairs are ordinary.
   return (parsed.lastNoteEnd === last && carets.inNote.lastNoteEnd !== last)
-    || (marks !== null && carets.isHeld('labels', marks.labels, false, comment, end))
+    || (marks !== null && carets.isHeld('labels', marks.labels, false, comment))
+}
+
+/** A line comment read as text, and where the content is read on behind it: behind the comment, or behind an atom. */
+interface CommentText {
+  text: string
+  resume: number
+  atom: boolean
+}
+
+/** The brackets of a comment read as text, and whether its last character is a `]` that closes an ordinary pair. */
+interface CommentBrackets extends Unmatched {
+  endsPair: boolean
+}
+
+/** The opener of a braced comment or a code span that a comment's text leaves open, at `at` in the text. */
+interface AtomOpener {
+  at: number
+  mark: string
+}
+
+/** The first braced comment or code span opener that the text of a comment leaves open, or null. */
+function unclosedAtom(comment: string): AtomOpener | null {
+  if (!comment.includes('{%') && !comment.includes('`')) return null
+  const text = `x${comment.replaceAll('%%', 'xx')}`
+  const { chars } = sourceLines(text)
+  const masked = new BracketText(text, chars, 0, text.length, placedBelow(parse(text), chars, text.length)).text
+  for (let at = 1; at < masked.length; at++) {
+    if (escaped(masked, at)) continue
+    if (masked.startsWith('{%', at)) return { at: at - 1, mark: '%}' }
+    if (masked[at] === '`') return { at: at - 1, mark: '`'.repeat(backtickRun(masked, at)) }
+  }
+  return null
+}
+
+function backtickRun(text: string, at: number): number {
+  let end = at
+  while (text[end] === '`') end++
+  return end - at
+}
+
+/** Where an atom opened before `from` closes. The positions asked for only grow, so each closer is found once. */
+class AtomEnds {
+  private readonly source: string
+  /** The last closer found for each mark, -1 where none is left. */
+  private readonly found = new Map<string, number>()
+
+  constructor(source: string) { this.source = source }
+
+  /** The end of the first closer `mark` from `from` on, or -1. A backtick closer is a run of exactly that length. */
+  close(mark: string, from: number): number {
+    const known = this.found.get(mark)
+    if (known === -1 || (known !== undefined && known >= from)) return known < 0 ? -1 : known + mark.length
+    const at = this.search(mark, from)
+    this.found.set(mark, at)
+    return at < 0 ? -1 : at + mark.length
+  }
+
+  private search(mark: string, from: number): number {
+    let at = this.source.indexOf(mark, from)
+    if (mark[0] !== '`') return at
+    while (at >= 0 && (this.source[at - 1] === '`' || this.source[at + mark.length] === '`')) {
+      at = this.source.indexOf(mark, at + backtickRun(this.source, at))
+    }
+    return at
+  }
 }
 
 /** The unmatched `]` and `[` of a comment when its text is content. With `label` the text up to the first `]` is a label. */
-function commentBrackets(comment: string, label: boolean, reading: CaretReading): Unmatched {
+/** The masked texts of comments read last; a comment is asked for up to three readings, and lines repeat. */
+const maskedComments = new Map<string, BracketText>()
+
+function maskedComment(text: string): BracketText {
+  let masked = maskedComments.get(text)
+  if (masked !== undefined) return masked
+  // Without a mark that starts a node, no node moves a bracket and no offset needs mapping.
+  const chars = /[`{<(:[]/.test(text) ? sourceLines(text).chars : null
+  // A link right behind a `]` may be a label in the content around the comment (C2-I-076), so its brackets are read.
+  const nodes = chars === null ? [] : placedBelow(parse(text), chars, text.length)
+    .filter(({ node, start }) => !((node.type === 'link' || node.type === 'image') && text[start - 1] === ']'))
+  masked = new BracketText(text, chars ?? NO_CHARS, 0, text.length, nodes)
+  if (maskedComments.size >= 256) maskedComments.clear()
+  maskedComments.set(text, masked)
+  return masked
+}
+
+/**
+ * The unmatched `]` and `[` of a comment when its text is content, read on the stack of `outer` up to `depth`. With
+ * `label` the text up to the first `]` is a label.
+ */
+function commentBrackets(comment: string, label: boolean, outer: OpenBrackets, depth: number): CommentBrackets {
   const close = label ? nextClose(comment, 0) : -1
   const from = label ? Math.max(close, 0) + 1 : 0
   // The letter keeps the text from starting a block; with the percent signs changed no comment starts in it.
   const text = `x${comment.slice(from).replaceAll('%%', 'xx')}`
-  // Without a mark that starts a node, no node moves a bracket and no offset needs mapping.
-  const chars = /[`{<(:[]/.test(text) ? sourceLines(text).chars : null
-  const nodes = chars === null ? [] : placedBelow(parse(text), chars, text.length)
-  return new OpenBrackets(new BracketText(text, chars ?? NO_CHARS, 0, text.length, nodes), reading).advance(text.length)
+  // Only as many brackets below as the text has closers can close in it.
+  const below = outer.kindsBelow(depth, text.split(']').length - 1)
+  const brackets = new OpenBrackets(maskedComment(text), outer.reading, 0, -2, below)
+  return { ...brackets.advance(text.length), endsPair: brackets.pairEnd === text.length - 1 }
+}
+
+/** The first of the ascending `values` above `at`. */
+function firstAfter(values: readonly number[], at: number): number | undefined {
+  let low = 0
+  let high = values.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if ((values[middle] ?? Infinity) > at) high = middle
+    else low = middle + 1
+  }
+  return values[low]
 }
 
 /** The unmatched `]` behind the end of each line comment of `part`, read backward from the end of the content. */

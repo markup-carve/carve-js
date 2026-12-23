@@ -16,6 +16,10 @@ describe('comment-in-reference-label reads open notes and earlier lines', () => 
     // C2-I-080: the pair and the label may open on an earlier line.
     ['[x\ny][k %% b]', 7],
     ['[x][k\nfoo %% b]', 9],
+    // An atom that opens in the comment text and closes behind it hides the `]` in it, so the note stays open.
+    ['^[note\n[^a %% b] {% ]\nc %}', 10],
+    ['^[note\n[^a %% b] {% more\n] %}', 10],
+    ['^[note\n[^a %% b] `foo\n]`', 10],
   ])('reports %j', (source, offset) => {
     expect(offsets(source)).toEqual([offset])
   })
@@ -27,6 +31,10 @@ describe('comment-in-reference-label reads open notes and earlier lines', () => 
     '^[note\n[^foo %% b]\n]',
     // The outer opener is text, so `^[inner]` is a note, and a note takes no label.
     '^[see ^[inner][a %% b]',
+    // The `]` that ends the caret pair lets the next bracket open a label, and the note closes behind it (C2-I-076).
+    '^[note [^a %% b][part [1]]',
+    '^[a [^k %% b][a[b]]',
+    '^[see [^a %% b][a[b]](u)',
   ])('does not report %j', (source) => {
     expect(offsets(source)).toEqual([])
   })

@@ -108,7 +108,7 @@ function lastComment(text: string): number {
 /** The bracket stack of a content, read on from comment to comment. */
 export class OpenBrackets {
   private readonly part: BracketSource
-  private readonly reading: CaretReading
+  readonly reading: CaretReading
   private readonly text: string
   private readonly ends: LabelEnds
   private memo: AttributeMemo | null = null
@@ -129,9 +129,17 @@ export class OpenBrackets {
   /** The end of the footnote reference read last; a `^[` in its label opens no note (C2-I-076). */
   private labelEnd = 0
 
-  constructor(part: BracketSource, reading: CaretReading) {
+  /**
+   * `from` is where the reading starts, `pairEnd` a `]` before it that closed an ordinary pair, and `below` the kinds
+   * that stay open below it, the innermost last.
+   */
+  constructor(part: BracketSource, reading: CaretReading, from = 0, pairEnd = -2, below: readonly BracketKind[] = []) {
     this.part = part
     this.reading = reading
+    this.at = from
+    this.pairEndValue = pairEnd
+    this.open.push(...below)
+    this.depthValue = below.length
     this.text = part.text
     this.ends = new LabelEnds(part.source)
   }
@@ -151,6 +159,16 @@ export class OpenBrackets {
       if (this.at >= to) return found
       this.step(found)
     }
+  }
+
+  /** The kinds of the `count` open brackets below `depth`, the innermost last. */
+  kindsBelow(depth: number, count: number): BracketKind[] {
+    return this.open.slice(Math.max(0, Math.min(depth, this.depthValue) - count), Math.min(depth, this.depthValue))
+  }
+
+  /** Whether closing a bracket of `kind` ends an ordinary pair, which a label may follow. */
+  private closesPair(kind: BracketKind | undefined): boolean {
+    return kind === 'pair' || ((kind === 'note' || kind === 'held') && this.reading === 'inNote')
   }
 
   /** Reads on to `at` and marks the stack there. */
@@ -201,8 +219,7 @@ export class OpenBrackets {
       this.openNotes.pop()
       this.lastNoteEndValue = at
     }
-    const caret = kind === 'note' || kind === 'held'
-    if (kind === 'pair' || (caret && this.reading === 'inNote')) this.pairEndValue = at
+    if (this.closesPair(kind)) this.pairEndValue = at
   }
 
   /** Opens the `[` at `at` and returns where to read on: a complete label is passed whole (C2-I-076). */
