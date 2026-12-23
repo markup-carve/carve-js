@@ -45,6 +45,42 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     ['::: panel "^[see [^x][label %% b]]"\nhi\n:::', [27]],
     // The lines of nested containers are read without their prefixes.
     ['- > ^[a [^x ^[a\n  > [x]][k %% b]', [26]],
+    // C2-I-074: the comment read as text completes an image, whose alt takes the comment before it as source.
+    ['![x %% ][\n> %% b]', [11]],
+    ['> ![x %% ][\n> > %% b]', [15]],
+    ['![x %% ] [\n> %% b]', []],
+    ['![(u)[^a %% b] > %% b][a[b]]', []],
+    ['| a | ![[^a %% b]{# ][a[b]][x]][k [x][q] |', []],
+    ['{% [x][k\n%% b]\n%} ^[hi]', []],
+    ['^[a [^k %% b][a[b]] ![x %% ]\n\n[x %%]: u "%%"', []],
+    // C2-B-234: as text a line that is not indented past the marker ends the caption or the heading.
+    ['| a |\n^ ![x %% ][\n%% b]', []],
+    ['> | a |\n>  ^ [x][k\n>  %% b]', []],
+    ['> | a |\n>  ^ [x][k\n>   %% b]', [23]],
+    ['- == [x][k\n  %% b]', []],
+    ['- == [x][k\n   %% b]', [14]],
+    ['| a |\n^ [x][k\n  > %% b]', [17]],
+    ['> == ![x %% ][\n%% b]', []],
+    ['   {#id}\n== [x][k\n %% b]', [19]],
+    [' \t== [x][k\n     %% b]', [16]],
+    ['## [x][k\n  %% b]', [11]],
+    ['- > == [x][k\n  >  %% b]', [18]],
+    ['- > == [x][k\n  > %% b]', []],
+    ['[^a>b]: == [x][k\n         %% b]', [26]],
+    ['> \t== [x][k\n  > \t%% b]', [17]],
+    [':: [x][k\n%% b]\n: d', []],
+    ['a. == ![x %% ][\n %% b]', []],
+    ['> a\n+\n== ![x %% ][\n> %% b]', []],
+    ['> a\n+\n- > == ![x %% ][\n>  %% b]', []],
+    ['- [x] +         \n== ![x %% ][\n %% b]', []],
+    ['. == ![x %% ][\n   %% b]', [18]],
+    ['== ![x\n%% alt](url) [x][k %% b]', [25]],
+    ['- [x] +\n== ![x %% ][\n %% b]', []],
+    ['== ^[a [^k\n\t> %% b][a[b]]', []],
+    ['[^ab\tc]: == ![x %% ][\n          %% b]', []],
+    ['> == ^[a [^k\n>  > %% b][a[b]]', []],
+    ['- [>] == [x][k\n       %% b]', [22]],
+    ['- a\n+\n| a |\n\t^ [x][k\n   %% b]', [24]],
   ])('%j', (source, expected) => {
     expect(offsets(source)).toEqual(expected)
   })
@@ -59,6 +95,17 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
   it('reads more comments than a content may read whole', () => {
     expect(offsets('^[see [^x][label %% b]]\n'.repeat(200))).toHaveLength(200)
     expect(offsets('^[note [^foo %% b]]\n'.repeat(200))).toEqual([])
+  })
+
+  it('keeps the other findings where a content holds more images than it may read again', () => {
+    const image = '![x %% ][\n> %% b]\n'
+    const notes = '^[note [^foo %% b]]\n'.repeat(60)
+    expect(offsets(`\\${image}`.repeat(200))).toEqual([])
+    expect(offsets(`${notes}\\${image}`)).toEqual([])
+    expect(offsets(`${notes}${image}`)).toEqual([1211])
+    expect(offsets(`== x\n${'%% ][\n %% ]\n'.repeat(8)} ^[note [^foo %% b]\n ${'a'.repeat(4100)}]`)).toEqual([])
+    expect(offsets(`== ${'a'.repeat(4100)}\n${' ![x %% ][\n\t%% b]\n'.repeat(8)} ![x %% ][\n %% b]`)).toEqual([4260])
+    expect(offsets(`${image.repeat(40)}![x %% ][\n> [a %% b]\n`)).toContain(734)
   })
 
   it('reads the comments of a paragraph of 90,000 characters', () => {
@@ -78,6 +125,14 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     expect(offsets(long.repeat(24))).toHaveLength(48)
     expect(offsets(`[${'a'.repeat(140)}][k\n%% b]\n`.repeat(200))).toHaveLength(200)
     expect(offsets(`^[a\n${`[x][${'a'.repeat(500)}\n%% b]\n`.repeat(12)}`)).toHaveLength(12)
+  })
+
+  it('finds the same in an incremental lint when only the indent of a heading changes', () => {
+    const session = createIncrementalLintSession()
+    session.analyze('foo\n\n == [x][k\n %% b]')
+    const source = 'foo\n \n== [x][k\n %% b]'
+    expect(offsets(source)).toEqual([16])
+    expect(session.analyze(source).diagnostics).toEqual(lint(source))
   })
 
   it('finds the same in an incremental lint when only a definition changes', () => {

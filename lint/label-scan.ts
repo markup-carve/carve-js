@@ -40,6 +40,8 @@ export class LabelScan {
   private readonly content: ContentLines
   /** The characters that whole contents may still read again. */
   private left: number
+  /** The same for the comments whose label may open in an earlier one only; past it they are not reported. */
+  private leftOver: number
   private readonly length: number
   /**
    * The first note or image opener. Behind it the text of a comment and what follows decide too, since the note or the
@@ -48,6 +50,10 @@ export class LabelScan {
   private readonly opener: number
   /** The place of the comment asked for last. */
   private previous: { start: number, end: number }
+  /** The last `[` before the previous comment's end that no `]` follows, or -1. */
+  private open = -1
+  /** The first image opener. An image that forms takes the comments in its alt as source (C2-I-074). */
+  private readonly image: number
   private cut: ReadonlySet<number> | null = null
 
   constructor(content: ContentLines) {
@@ -57,15 +63,26 @@ export class LabelScan {
     this.previous = { start: from, end: from }
     this.length = text.length
     this.left = Math.max(FREE_READS, READS_PER_CONTENT * text.length)
+    this.leftOver = this.left
     const opener = text.search(/[\^!]\[/)
     this.opener = opener < 0 ? Infinity : from + opener
+    const image = opener < 0 ? -1 : text.indexOf('![', opener)
+    this.image = image < 0 ? Infinity : from + image
   }
 
-  /** Whether the line comment from `start` to `end` starts inside a label. */
-  interrupts(start: number, end: number): boolean {
+  /**
+   * Whether the line comment from `start` to `end` starts inside a label. `stays` tells whether its text surely stays in
+   * the content; else no label is looked for in the comment before it.
+   */
+  interrupts(start: number, end: number, stays = true): boolean {
     const { previous } = this
     this.previous = { start, end }
-    if (!this.mayOpenLabel(previous.end, start)) return false
+    if (!this.mayOpenLabel(previous, start)) return false
+    if (this.open < previous.end) {
+      if (!stays) return false
+      this.leftOver -= this.length
+      return this.leftOver >= 0 && labelHolds(this.content, start, end)
+    }
     // C2-B-138: a comment alone on its line ends the atoms before it, which run on once it is text.
     const alone = /[\s>]/.test(this.content.source.charAt(start - 1))
     if (this.opener < start || alone) {
@@ -77,11 +94,28 @@ export class LabelScan {
     return this.cut.has(this.content.source.indexOf('%%', start))
   }
 
-  /** A label ends at the first `]`, so one that runs on to `at` opens behind the last, and behind the last comment. */
-  private mayOpenLabel(from: number, at: number): boolean {
-    const before = this.content.source.slice(from, at)
-    const open = before.lastIndexOf('[')
-    return open >= 0 && nextClose(before, open) < 0
+  /** Passes over a comment that starts in no label. */
+  skip(start: number, end: number): void {
+    this.previous = { start, end }
+    this.open = -1
+  }
+
+  /**
+   * A label ends at the first `]`, so one that runs on to `at` opens behind the last. It opens behind the last comment
+   * too, unless an image takes that comment as source.
+   */
+  private mayOpenLabel(previous: { start: number, end: number }, at: number): boolean {
+    this.open = previous.start < this.image ? -1 : this.lastOpen(previous.start, previous.end)
+    this.open = this.lastOpen(previous.end, at)
+    return this.open >= 0
+  }
+
+  /** The last `[` before `to` that no `]` follows, where `open` is the one before `from`. */
+  private lastOpen(from: number, to: number): number {
+    const text = this.content.source.slice(from, to)
+    const open = text.lastIndexOf('[')
+    if (nextClose(text, Math.max(open, 0)) >= 0) return -1
+    return open < 0 ? this.open : from + open
   }
 }
 

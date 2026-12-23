@@ -28,6 +28,25 @@ const CONTENT: ReadonlySet<string> = new Set(CONTENT_NODES)
 const TITLED: ReadonlySet<string> = new Set<Node['type']>(['admonition', 'directive', 'div'])
 const MARKED: ReadonlySet<string> = new Set<Node['type']>(['leaf_extension', 'snippet_definition', 'citation_definition'])
 
+/** The nodes that hold only the lines indented past their marker (C2-B-234). */
+const INDENTED: ReadonlySet<string> = new Set<Node['type']>(['heading', 'caption', 'definition_term'])
+
+/**
+ * The quote marks, item markers, task boxes and footnote keys that may stand before the marker of a heading, a caption or a
+ * term, and the marker. Behind any other prefix, and behind a tab, its column is not known.
+ */
+const MARKER_PREFIX = /^(?: *(?:>|[-*:](?= )|\w*[.)]|\[[ -=?-~]\]|\[\^[ -=?-Z^-~]*\]:))* *[=#^:]+[ \t]*$/
+
+/** The marker of a heading, a caption or a term. */
+interface Marker {
+  /** The quotes that are open at the marker. */
+  quotes: number
+  /** Its column behind the last quote mark. */
+  column: number
+  /** Whether an item holds the innermost quote; its indent decides too who owns a line. */
+  quoteInItem: boolean
+}
+
 interface CommentScan {
   /** The numbers of the lines that could hold a finding. */
   candidates: Set<number>
@@ -42,6 +61,13 @@ interface CommentScan {
   /** Whether the current content is a table cell that continues on another row; such a cell has no position. */
   split: boolean
   tableEnd: number
+  /**
+   * The last heading, caption or term, where it ends, and its marker: null where the column is not known, undefined until a
+   * comment on a later line asks.
+   */
+  indented: Node | null
+  indentedEnd: number
+  marker: Marker | null | undefined
 }
 
 /** Whether a bar inside the node ends no cell. C2-I-072: a shortcut reference is a pair a label behind it would take. */
@@ -61,7 +87,7 @@ function commentScan(context: LintContext): CommentScan {
   let scan = scans.get(context)
   if (scan === undefined) {
     scan = { candidates: new Set(), closed: new Map(), content: null, contentPath: '', contentStart: 0, contentEnd: 0, scan: null, split: false,
-      tableEnd: 0 }
+      tableEnd: 0, indented: null, indentedEnd: 0, marker: undefined }
     if (context.source.includes('%%') && context.source.includes('[')) {
       for (const line of context.lines) if (mayHoldFinding(line.text)) scan.candidates.add(line.number)
     }
@@ -112,6 +138,11 @@ function enterContent(scan: CommentScan, node: Node, path: string, context: Lint
   scan.contentStart = context.chars[node.pos.startOffset] ?? 0
   scan.contentEnd = context.chars[node.pos.endOffset] ?? context.source.length
   if (node.type === 'table') scan.tableEnd = scan.contentEnd
+  if (INDENTED.has(node.type)) {
+    scan.indented = node
+    scan.indentedEnd = scan.contentEnd
+    scan.marker = undefined
+  }
 }
 
 export function commentInLabel(node: Node, path: string, context: LintContext): void {
@@ -138,18 +169,70 @@ function startsInLabel(scan: CommentScan, context: LintContext, start: number, e
   if (nextClose(source.slice(start, end), 0) < 0) return false
   const lineStart = context.lines[line - 1]?.start ?? 0
   const split = scan.split && start < scan.tableEnd
-  // A comment behind the last cell of a row is no part of that cell.
-  if (!split && scan.contentEnd > lineStart && start >= scan.contentEnd) return false
+  if (!split && isBehindCell(scan, start, lineStart)) return false
+  const ends = endsIndented(scan, context, start, lineStart)
   const { content } = scan
   if (content !== null && !split && scan.contentStart <= start && start < scan.contentEnd) {
     scan.scan ??= new LabelScan(contentLines(scan, content, context, line))
-    return scan.scan.interrupts(start, end)
+    if (ends !== true) return scan.scan.interrupts(start, end, ends === false)
+    scan.scan.skip(start, end)
+    return false
   }
   // Content without a node of its own, or one part of a split cell: only what stands on the line.
   const nodes = scan.closed.get(line) ?? []
   const from = split ? partStart(source, lineStart, start, nodes) : lineStart
   const definitions = shortcutKeys(nodes.map((placed) => placed.node))
   return new LabelScan({ source, spans: [from, end], cell: split, definitions }).interrupts(start, end)
+}
+
+/** Whether a comment stands behind the last cell of its row; it is no part of that cell. */
+function isBehindCell(scan: CommentScan, start: number, lineStart: number): boolean {
+  return scan.contentEnd > lineStart && start >= scan.contentEnd
+}
+
+/**
+ * C2-B-234: whether the comment of a comment-only line would, as text, end the heading, caption or term before it, or
+ * undefined where that is not known.
+ */
+function endsIndented(scan: CommentScan, context: LintContext, start: number, lineStart: number): boolean | undefined {
+  const first = scan.indented === null || start >= scan.indentedEnd ? undefined : childNodes(scan.indented)[0]?.pos
+  if (first === undefined) return false
+  const text = context.chars[first.startOffset] ?? 0
+  if (lineStart <= text) return false
+  const before = context.source.slice(lineStart, context.source.indexOf('%%', start))
+  if (/[^ \t>]/.test(before)) return false
+  if (scan.marker === undefined) scan.marker = markerBefore(context.source, text)
+  return scan.marker === null || before.includes('\t') ? undefined : endsBlock(scan.marker, before)
+}
+
+/** The marker before the text that starts at `text`. */
+function markerBefore(source: string, text: number): Marker | null {
+  const line = source.lastIndexOf('\n', text - 1) + 1
+  const prefix = source.slice(line, text)
+  // Behind a `+` the block stands at the column of its host.
+  if (!MARKER_PREFIX.test(prefix) || source.slice(source.lastIndexOf('\n', line - 2) + 1, line).trimEnd().endsWith('+')) return null
+  let end = prefix.length
+  while (end > 0 && ' \t'.includes(prefix.charAt(end - 1))) end--
+  while (end > 0 && '=#^:'.includes(prefix.charAt(end - 1))) end--
+  const before = prefix.slice(0, end)
+  return { quotes: before.split('>').length - 1, column: widthOf(before),
+    quoteInItem: /[^ >]/.test(before.slice(0, Math.max(0, before.lastIndexOf('>')))) }
+}
+
+/** Whether a line that starts with `before` ends the block of the marker. */
+function endsBlock(marker: Marker, before: string): boolean | undefined {
+  const marks = before.split('>')
+  const extra = marks.length - 1 - marker.quotes
+  // Behind the indent of the block a `>` is text. Elsewhere an attached block may stand in a quote of its host.
+  const own = extra > 0 ? marks.slice(0, marker.quotes + 1).join('>') : before
+  if (extra >= 0 && widthOf(own) > marker.column) return marker.quoteInItem ? undefined : false
+  return extra > 0 ? undefined : true
+}
+
+/** The width behind the last quote mark and its space. */
+function widthOf(before: string): number {
+  const quote = before.lastIndexOf('>')
+  return quote < 0 ? before.length : Math.max(0, before.length - quote - 2)
 }
 
 /** The lines of the current content, which holds the line `line`. */
