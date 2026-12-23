@@ -17,8 +17,8 @@ export interface ContentLines {
 
 /**
  * Each comment is read as text in a pass of its own over its content. A content may read this many characters again, or
- * this many times its length; past that a comment is read with the text from the start of the previous comment to
- * `NEAR` characters behind it.
+ * this many times its length; past that a comment is read with the text from the start of the previous comment, or
+ * of an image at most `NEAR` characters before it, to `NEAR` characters behind it.
  * The limit counts per content, so an incremental lint finds what a fresh one does.
  */
 const FREE_READS = 1 << 15
@@ -48,6 +48,10 @@ export class LabelScan {
   private readonly opener: number
   /** The place of the comment asked for last. */
   private previous: { start: number, end: number }
+  /** The last `[` before the previous comment's end that no `]` follows, or -1. */
+  private open = -1
+  /** The first image opener. An image that forms takes the comments in its alt as source (C2-I-074). */
+  private readonly image: number
   private cut: ReadonlySet<number> | null = null
 
   constructor(content: ContentLines) {
@@ -59,17 +63,19 @@ export class LabelScan {
     this.left = Math.max(FREE_READS, READS_PER_CONTENT * text.length)
     const opener = text.search(/[\^!]\[/)
     this.opener = opener < 0 ? Infinity : from + opener
+    const image = opener < 0 ? -1 : text.indexOf('![', opener)
+    this.image = image < 0 ? Infinity : from + image
   }
 
   /** Whether the line comment from `start` to `end` starts inside a label. */
   interrupts(start: number, end: number): boolean {
     const { previous } = this
     this.previous = { start, end }
-    if (!this.mayOpenLabel(previous.end, start)) return false
+    if (!this.mayOpenLabel(previous, start)) return false
     // C2-B-138: a comment alone on its line ends the atoms before it, which run on once it is text.
     const alone = /[\s>]/.test(this.content.source.charAt(start - 1))
     if (this.opener < start || alone) {
-      if (this.left < this.length) return labelHolds(near(this.content, previous.start, end + NEAR), start, end)
+      if (this.left < this.length) return labelHolds(near(this.content, this.nearStart(previous), end + NEAR), start, end)
       this.left -= this.length
       return labelHolds(this.content, start, end)
     }
@@ -77,11 +83,30 @@ export class LabelScan {
     return this.cut.has(this.content.source.indexOf('%%', start))
   }
 
-  /** A label ends at the first `]`, so one that runs on to `at` opens behind the last, and behind the last comment. */
-  private mayOpenLabel(from: number, at: number): boolean {
-    const before = this.content.source.slice(from, at)
-    const open = before.lastIndexOf('[')
-    return open >= 0 && nextClose(before, open) < 0
+  /**
+   * A label ends at the first `]`, so one that runs on to `at` opens behind the last. It opens behind the last comment
+   * too, unless an image takes that comment as source.
+   */
+  private mayOpenLabel(previous: { start: number, end: number }, at: number): boolean {
+    this.open = previous.start < this.image ? -1 : this.lastOpen(previous.start, previous.end)
+    this.open = this.lastOpen(previous.end, at)
+    return this.open >= 0
+  }
+
+  /** Where the text near a comment starts: at the previous comment, or at the image that would take it as source. */
+  private nearStart(previous: { start: number, end: number }): number {
+    if (this.open >= previous.end) return previous.start
+    const from = Math.max(this.image, previous.start - NEAR)
+    const image = this.content.source.slice(from, previous.start).lastIndexOf('![')
+    return image < 0 ? previous.start : from + image
+  }
+
+  /** The last `[` before `to` that no `]` follows, where `open` is the one before `from`. */
+  private lastOpen(from: number, to: number): number {
+    const text = this.content.source.slice(from, to)
+    const open = text.lastIndexOf('[')
+    if (nextClose(text, Math.max(open, 0)) >= 0) return -1
+    return open < 0 ? this.open : from + open
   }
 }
 

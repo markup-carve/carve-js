@@ -45,6 +45,14 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     ['::: panel "^[see [^x][label %% b]]"\nhi\n:::', [27]],
     // The lines of nested containers are read without their prefixes.
     ['- > ^[a [^x ^[a\n  > [x]][k %% b]', [26]],
+    // C2-I-074: the comment read as text completes an image, whose alt takes the comment before it as source.
+    ['![x %% ][\n> %% b]', [11]],
+    ['> ![x %% ][\n> > %% b]', [15]],
+    ['![x %% ] [\n> %% b]', []],
+    ['![(u)[^a %% b] > %% b][a[b]]', []],
+    ['| a | ![[^a %% b]{# ][a[b]][x]][k [x][q] |', []],
+    ['{% [x][k\n%% b]\n%} ^[hi]', []],
+    ['^[a [^k %% b][a[b]] ![x %% ]\n\n[x %%]: u "%%"', []],
   ])('%j', (source, expected) => {
     expect(offsets(source)).toEqual(expected)
   })
@@ -59,6 +67,10 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
   it('reads more comments than a content may read whole', () => {
     expect(offsets('^[see [^x][label %% b]]\n'.repeat(200))).toHaveLength(200)
     expect(offsets('^[note [^foo %% b]]\n'.repeat(200))).toEqual([])
+  })
+
+  it('reads more images than a content may read whole', () => {
+    expect(offsets('![x %% ][\n> %% b]\n'.repeat(200))).toHaveLength(200)
   })
 
   it('reads the comments of a paragraph of 90,000 characters', () => {
