@@ -1,7 +1,7 @@
 // The bracket stack behind `comment-in-reference-label` (C2-I-076, C2-I-077, C2-I-089).
 import { emptyMemo, type AttributeMemo, readAttributeBlock } from '../src/attributes.ts'
 import { escaped } from '../src/pair-marks.ts'
-import { codePointBefore, isWordCharacter } from '../src/unicode.ts'
+import { codePointAt, codePointBefore, isJoining, isWordCharacter } from '../src/unicode.ts'
 
 /** What an opening bracket starts. `held` is a caret bracket that is an ordinary one only while a note holds it. */
 export type BracketKind = 'label' | 'note' | 'extension' | 'pair' | 'held' | 'text'
@@ -24,6 +24,28 @@ export interface Unmatched {
   opened: number
 }
 
+/** Where a reading starts: `from`, behind a `]` at `pairEnd` that closed an ordinary pair, with the kinds `below` open. */
+export interface ReadingStart {
+  from?: number
+  pairEnd?: number
+  /** The innermost last. */
+  below?: readonly BracketKind[]
+  /** Whether the reading stops at the opener of a braced comment or a code span. */
+  atoms?: boolean
+}
+
+/** The opener of a braced comment or a code span at `at`, and the closer it waits for. */
+export interface AtomOpener {
+  at: number
+  closer: string
+}
+
+export function backtickRun(text: string, at: number): number {
+  let end = at
+  while (text[end] === '`') end++
+  return end - at
+}
+
 /** The text a scan reads: the source with its closed nodes masked, and the footnote references and notes of the parse. */
 export interface BracketSource {
   readonly source: string
@@ -41,6 +63,8 @@ const NAME_CHAR = /[\w-]/
 const OPENS_OTHER = /^[\w^\]-]$/
 const COMMENT_MARK = /[ \t\n\u00a0]%%/g
 const MARKS = /[[\]{\\]/g
+/** The marks with the openers of the atoms that may run on behind a comment read as text. */
+const ATOM_MARKS = /[[\]{\\`]/g
 
 /** The first `]` from `from` on that no backslash escapes, or -1. */
 export function nextClose(text: string, from: number): number {
@@ -108,12 +132,12 @@ function lastComment(text: string): number {
 /** The bracket stack of a content, read on from comment to comment. */
 export class OpenBrackets {
   private readonly part: BracketSource
-  private readonly reading: CaretReading
+  readonly reading: CaretReading
   private readonly text: string
   private readonly ends: LabelEnds
   private memo: AttributeMemo | null = null
   /** The open kinds; only the first `depth` count. */
-  private readonly open: BracketKind[] = []
+  private readonly open: BracketKind[]
   private depthValue = 0
   /** The places of the open notes in the stack; the parsed reading keeps none. */
   private readonly openNotes: number[] = []
@@ -128,29 +152,58 @@ export class OpenBrackets {
   private noteEnd = 0
   /** The end of the footnote reference read last; a `^[` in its label opens no note (C2-I-076). */
   private labelEnd = 0
+  private readonly marks: RegExp
+  /** The atom opener the reading stopped at. */
+  private atomValue: AtomOpener | null = null
 
-  constructor(part: BracketSource, reading: CaretReading) {
+  constructor(part: BracketSource, reading: CaretReading, start: ReadingStart = {}) {
     this.part = part
     this.reading = reading
+    this.at = start.from ?? 0
+    this.pairEndValue = start.pairEnd ?? -2
+    // A copy, not a spread into a call: the stack may hold hundreds of thousands of kinds.
+    this.open = start.below === undefined ? [] : start.below.slice()
+    this.depthValue = this.open.length
+    this.marks = start.atoms === true ? ATOM_MARKS : MARKS
     this.text = part.text
     this.ends = new LabelEnds(part.source)
   }
 
   get depth(): number { return this.depthValue }
+  get length(): number { return this.text.length }
   get pairEnd(): number { return this.pairEndValue }
   get lastNoteEnd(): number { return this.lastNoteEndValue }
+  get atom(): AtomOpener | null { return this.atomValue }
+
+  /** Reads the atom opener the reading stopped at as text. */
+  skipAtom(): void {
+    if (this.atomValue === null) return
+    this.at = this.atomValue.at + (this.atomValue.closer[0] === '`' ? this.atomValue.closer.length : 2)
+    this.atomValue = null
+  }
 
   /** Reads on to `to` and returns the unmatched brackets on the way. */
   advance(to: number): Unmatched {
     const found: Unmatched = { closed: 0, opened: 0 }
     for (;;) {
       if (this.at < to) {
-        MARKS.lastIndex = this.at
-        this.at = MARKS.exec(this.text)?.index ?? this.text.length
+        this.marks.lastIndex = this.at
+        this.at = this.marks.exec(this.text)?.index ?? this.text.length
       }
       if (this.at >= to) return found
       this.step(found)
+      if (this.atomValue !== null) return found
     }
+  }
+
+  /** The kinds of the `count` open brackets below `depth`, the innermost last. */
+  kindsBelow(depth: number, count: number): BracketKind[] {
+    return this.open.slice(Math.max(0, Math.min(depth, this.depthValue) - count), Math.min(depth, this.depthValue))
+  }
+
+  /** Whether closing a bracket of `kind` ends an ordinary pair, which a label may follow. */
+  private closesPair(kind: BracketKind | undefined): boolean {
+    return kind === 'pair' || ((kind === 'note' || kind === 'held') && this.reading === 'inNote')
   }
 
   /** Reads on to `at` and marks the stack there. */
@@ -179,11 +232,28 @@ export class OpenBrackets {
       else found.closed++
       this.at++
     } else if (mark === '{') {
-      this.memo ??= emptyMemo()
-      this.at = Math.max(at + 1, readAttributeBlock(this.part.source, at, this.lineEndAt(at), this.memo, null))
+      this.brace(at)
+    } else if (mark === '`') {
+      this.atomValue = { at, closer: '`'.repeat(backtickRun(this.text, at)) }
     } else {
       this.at += 2
     }
+  }
+
+  /** C2-I-043: an attribute block first; with atoms, then the opener of a braced or editorial comment (C2-I-025, C2-I-063). */
+  private brace(at: number): void {
+    this.memo ??= emptyMemo()
+    const block = readAttributeBlock(this.part.source, at, this.lineEndAt(at), this.memo, null)
+    if (block > at) {
+      this.at = block
+      return
+    }
+    const kind = this.text[at + 1]
+    // C2-I-050: the mark of a comment opener before a combining mark is text. C2-I-063: `{##}` holds nothing, so it is text.
+    const opener = this.marks === ATOM_MARKS && (kind === '%' || kind === '#')
+      && !isJoining(codePointAt(this.text, at + 2, this.text.length)) && !(kind === '#' && this.text.startsWith('#}', at + 2))
+    if (opener) this.atomValue = { at, closer: `${kind}}` }
+    else this.at = at + 1
   }
 
   private lineEndAt(at: number): number {
@@ -201,8 +271,7 @@ export class OpenBrackets {
       this.openNotes.pop()
       this.lastNoteEndValue = at
     }
-    const caret = kind === 'note' || kind === 'held'
-    if (kind === 'pair' || (caret && this.reading === 'inNote')) this.pairEndValue = at
+    if (this.closesPair(kind)) this.pairEndValue = at
   }
 
   /** Opens the `[` at `at` and returns where to read on: a complete label is passed whole (C2-I-076). */
