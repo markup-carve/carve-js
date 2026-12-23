@@ -264,6 +264,8 @@ export interface TextNoteScan {
   waiting: boolean
   /** Behind a caret pair that a note lets form: the open text `[` and the other open `^[`, which a later `]` closes first. */
   behind: { brackets: number, notes: number } | null
+  /** Whether the rounds decide the text behind the next caret pair: one stands before it, or its brackets are not known. */
+  deferred: boolean
 }
 
 function canStartNote(scan: TextNoteScan): boolean {
@@ -306,6 +308,12 @@ export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string):
     else if (scan.depth === 1 && value[at] === BRACKET_CLOSE) scan.closers.push([text, at])
     else if (scan.depth > 1 && value[at] === BRACKET_CLOSE) closeNested(scan)
   }
+}
+
+/** The first caret pair of a sequence places the closers behind it. The rounds decide those behind a later one. */
+export function passCaretPair(scan: TextNoteScan, late: boolean): void {
+  scan.behind = late && !scan.deferred ? { brackets: scan.unclosed + scan.depth - 1, notes: scan.notes - 1 } : null
+  scan.deferred = true
 }
 
 /** C2-W-125 case eight: adds each `]` of `value` that would end the pending note behind its caret pair to `found`. */
@@ -358,7 +366,10 @@ export function enterNoteChild(scan: TextNoteScan, child: Node): void {
   // A `[` in a node that the scan does not enter can stay open in the note, and the rounds decide those. A link or span
   // holds pairs of brackets, except where a `[^` takes the closer.
   const opener = child.type === 'link' || child.type === 'span' ? LABEL_OPEN : BRACKET_OPEN
-  if (!SCANNED.has(child.type) && holdsText(child, opener)) scan.behind = null
+  if (!SCANNED.has(child.type) && holdsText(child, opener)) {
+    scan.behind = null
+    scan.deferred = true
+  }
   if (scan.behind === null || child.type !== 'footnote_ref') return
   // C2-I-089: a note that a later `]` closes would take this reference as text. A `[` in its label leaves a bracket open.
   scan.behind.notes = 0
