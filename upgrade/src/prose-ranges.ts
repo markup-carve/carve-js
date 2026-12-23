@@ -5,16 +5,7 @@ import { unitBytes } from '../../src/positions.ts'
 
 type Range = [start: number, end: number]
 
-/** The range of `node` that is prose or a reference key, in the UTF-16 offsets `start` and `end` of its source. */
-function proseRange(src: string, node: Node, start: number, end: number): Range | null {
-  if (node.type === 'text' || node.type === 'smart_punctuation') return [start, end]
-  // A key changes together with the text that names it, or the reference is lost.
-  if (node.type === 'link_reference_definition') return [start, src.indexOf(']:', start)]
-  if ((node.type === 'link' || node.type === 'image') && node.refForm === 'full') return [src.lastIndexOf('][', end), end]
-  return node.type === 'image' && node.refForm !== undefined ? [start, end] : null
-}
-
-/** The ranges of `src`, in UTF-16 offsets and source order, that hold prose and the keys of link references. */
+/** The ranges of `src`, in UTF-16 offsets and source order, that hold prose. */
 export function proseRanges02(src: string): Range[] {
   const units = byteTable(src)
   const { tree, joined } = parseWithLayoutForLint(src, undefined, false, false)
@@ -22,9 +13,11 @@ export function proseRanges02(src: string): Range[] {
   const stack: Node[] = [tree]
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
     const { pos } = node
-    const range = pos === undefined ? null
-      : proseRange(src, node, units[pos.startOffset] ?? src.length, units[pos.endOffset] ?? src.length)
-    if (range !== null) out.push(range)
+    if (pos !== undefined && (node.type === 'text' || node.type === 'smart_punctuation')) {
+      out.push([units[pos.startOffset] ?? src.length, units[pos.endOffset] ?? src.length])
+    }
+    // The text of such a link is the key of its definition too.
+    if (node.type === 'link' && (node.refForm === 'collapsed' || node.refForm === 'shortcut')) continue
     // The title of a code fence is literal.
     const literalTitle = node.type === 'code_block'
     forEachSlot(node, (nodes, step) => {
