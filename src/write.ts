@@ -140,7 +140,8 @@ export const spellClaimedNode: ClaimSpeller = (node, scope, authoredSource) => {
     authoredSource.source, undefined, undefined, read === NO_SCOPE ? undefined : read.abbreviations, authoredSource)
   if (writerHasLoss(output.diagnostics)) throw new CarveWriteError(output.diagnostics)
   const { source } = output
-  return { source, readBack: stats.repaired === 0 && stats.unsettledLint !== true ? () => buildSource(source, true).document.children : null }
+  const settled = stats.repaired === 0 && stats.unsettledLint !== true
+  return { source, readBack: settled ? () => buildSource(source, true).document.children : null }
 }
 
 /** A wrapper whose only written content is one plain line-feed text. */
