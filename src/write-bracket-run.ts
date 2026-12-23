@@ -256,6 +256,10 @@ export interface TextNoteScan {
   outside: number
   caret: boolean
   reconsider: boolean
+  /** How many text `^[` stand open. */
+  notes: number
+  /** Behind a caret pair that a note lets form: the open text brackets that a later `]` closes before that note. */
+  spare: number | null
 }
 
 function canStartNote(scan: TextNoteScan): boolean {
@@ -271,11 +275,12 @@ function startsTrial(scan: TextNoteScan, value: string, at: number): boolean {
 }
 
 export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string): void {
-  if (scan.depth === 0) { scan.blanks = 0; scan.crossed = false }
+  if (scan.depth === 0) { scan.blanks = 0; scan.crossed = false; scan.notes = 0 }
   scan.reconsider ||= hasNoteOpener(text.value, scan.caret)
   let at = 0
   if (scan.caret && value[0] === BRACKET_OPEN && canStartNote(scan)) {
     scan.depth = 1
+    scan.notes++
     at = 1
   }
   scan.caret = value.endsWith(NOTE_PREFIX)
@@ -287,10 +292,22 @@ export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string):
       if (scan.inherited) { scan.closers = []; scan.outside = 0 }
       scan.inherited = false
       scan.depth = 1
+      scan.notes++
       at++
     } else if (scan.depth > 0 && value[at] === BRACKET_OPEN) scan.depth++
     else if (scan.depth === 1 && value[at] === BRACKET_CLOSE) scan.closers.push([text, at])
     else if (scan.depth > 1 && value[at] === BRACKET_CLOSE) closeNested(scan)
+  }
+}
+
+/** C2-W-125 case eight: adds each `]` of `value` that would end the pending note behind its caret pair to `found`. */
+export function lateClosers(text: TextNode, value: string, scan: TextNoteScan, found: [TextNode, number][]): void {
+  if (scan.spare === null) return
+  for (let at = 0; at < value.length; at++) {
+    if (value[at] === BRACKET_OPEN) scan.spare++
+    else if (value[at] !== BRACKET_CLOSE) continue
+    else if (scan.spare > 0) scan.spare--
+    else found.push([text, at])
   }
 }
 

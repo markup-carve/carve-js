@@ -8,10 +8,10 @@ import type { RoundStep } from './write-chain.ts'
 import {
   type Check, earlyTextNoteClosers, escapeAt, escapeCappedRun, exhausted, extendChains,
   hasNoSpelling,
-  holdsCaretPair,
   openerOffsets,
   parseChunk,
 } from './write-check.ts'
+import { holdsCaretPair } from './write-pending-note.ts'
 import { protectedPartners } from './write-bracket-run.ts'
 import { repairLoneClosers } from './write-check-stageb.ts'
 import { createCheck } from './write-check-state.ts'
@@ -107,7 +107,7 @@ function asksNothing(check: Check): boolean {
  */
 function reportsConstruct(check: Check, group: readonly Node[]): boolean {
   if (check.constructs.size === 0) return false
-  if (!group.some(holdsCaretPair)) return true
+  if (!group.some((node) => holdsCaretPair(check.w.caretPairs, node))) return true
   for (const [node, at] of check.constructs) if (node.value[at] === BRACKET_OPEN && node.value[at - 1] !== NOTE_PREFIX) return true
   return false
 }

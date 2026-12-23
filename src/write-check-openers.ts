@@ -12,7 +12,8 @@ import {
 } from './write-tables.ts'
 import { pairChildren, writesFallback } from './write-pairs.ts'
 import {
-  bracketChildren, BracketRun, type Closer, crossNoteBoundary, enterNoteChild, nestNote, noteFragments, reserveCaret, scanTextNote,
+  bracketChildren, BracketRun, type Closer, crossNoteBoundary, enterNoteChild, lateClosers, nestNote, noteFragments,
+  reserveCaret, scanTextNote,
   type TextNoteScan,
 } from './write-bracket-run.ts'
 import { pushAll, pushReversed } from './arrays.ts'
@@ -21,7 +22,8 @@ import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { CLASS_KEY_REST } from './inline-tables.ts'
 import { isAttributeLine } from './lines.ts'
 import { isAsciiAlphanumeric } from './unicode.ts'
-import { escapeCloserOf, holdsCaretPair } from './write-check-forest.ts'
+import { escapeCloserOf } from './write-check-forest.ts'
+import { holdsCaretPair } from './write-pending-note.ts'
 import { tableRepair } from './write-check-stageb.ts'
 import { keyIsContent, leadingCaret } from './write-inline-links.ts'
 import { AT_PAIRED_END, IN_BRACKET, IN_EMPHASIS, IN_NOTE, IN_STRONG, writeInlines } from './write-inline.ts'
@@ -51,7 +53,7 @@ import {
 } from './write-check.ts'
 import { lastText, textsBelow } from './write-text-nodes.ts'
 import { CLOSING_MARKS } from './write-closing-marks.ts'
-type TextNoteWriter = ReadbackWriter & Pick<Writer, 'caseEightLinks' | 'escapes' | 'noteShields' | 'bareCarets'>
+type TextNoteWriter = ReadbackWriter & Pick<Writer, 'caseEightLinks' | 'escapes' | 'noteShields' | 'bareCarets' | 'caretPairs'>
 /**
  * The offsets at which a line that reads as a block opener can be made text, best first (C2-W-092).
  * C2-W-099: of a hyphen run the second hyphen. An ordered marker is escaped at its delimiter,
@@ -670,10 +672,13 @@ export function containsCaretLabel(node: Node): boolean {
 
 export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: readonly Node[], found: [TextNode, number][] | null,
   allPairs: boolean): void {
-  const pair = (child: Node): boolean => child.type === 'link' && (allPairs ? holdsCaretPair(child) : caretText(child))
-  if (!children.some(allPairs ? holdsCaretPair : containsCaretLabel)) return
+  const memo = w?.caretPairs ?? new Map<Node, boolean>()
+  const holds = (child: Node): boolean => holdsCaretPair(memo, child)
+  const pair = (child: Node): boolean => child.type === 'link' && (allPairs ? holds(child) : caretText(child))
+  if (!children.some(allPairs ? holds : containsCaretLabel)) return
   const scan: TextNoteScan = { crossed: false, nested: false, label: null, blanks: 0, depth: 0,
-    closers: [], inherited: false, outside: 0, caret: false, reconsider: false, masked: false }
+    closers: [], inherited: false, outside: 0, caret: false, reconsider: false, masked: false,
+    notes: 0, spare: null }
   scanNoteSequence(w, children, scan, found, pair)
 }
 
@@ -683,8 +688,10 @@ function scanNoteSequence(w: TextNoteWriter | undefined, nodes: readonly Node[],
   scan.caret = false
   scan.label = null
   for (const [child, value] of noteFragments(children, scan, w)) {
-    if (child.type === 'text') scanTextNote(child, scan, value)
-    else scanTextNoteChild(w, child, scan, found, pair)
+    if (child.type === 'text') {
+      if (found !== null) lateClosers(child, value, scan, found)
+      scanTextNote(child, scan, value)
+    } else scanTextNoteChild(w, child, scan, found, pair)
   }
   scan.caret = false
 }
@@ -723,6 +730,7 @@ function recordCaret(w: TextNoteWriter | undefined, child: Node, scan: TextNoteS
   } else if (child.type === 'link' && pair(child) && scan.closers.length > scan.outside) {
     if (found === null) return true
     pushAll(found, scan.closers.slice(scan.outside))
+    scan.spare = scan.notes + scan.depth - 2
     if (keepCaret(w, child)) w?.caseEightLinks.add(child)
   } else return false
   return true

@@ -6,7 +6,7 @@ import {
   type DefinitionTermNode, type DocumentNode, type HeadingNode, type LineNode, type Node, type ParagraphNode, type TextNode,
 } from './ast.ts'
 import { unitBytes } from './positions.ts'
-import { AT_PAIRED_END, writeInline, writeInlines } from './write-inline.ts'
+import { AT_PAIRED_END, withSpelledEnd, writeInline, writeInlines } from './write-inline.ts'
 import { PLACE_COLUMNS } from './write-state.ts'
 import { isAsciiAlphanumeric } from './unicode.ts'
 import type { Check } from './write-check-state.ts'
@@ -200,10 +200,11 @@ export function reportUnheld(c: Check, e: LeafBlock, a: Node): void {
 
 /** C2-B-024: the line comments that end a line of a line block are written as lazy lines below its content. */
 function writtenChildren(e: LeafBlock): readonly Node[] {
+  if (e.type === 'paragraph' || e.type === 'heading') return withSpelledEnd(e.children, 0)
   if (e.type !== 'line') return e.children
   let end = e.children.length
   while (end > 1 && isLineComment(e.children[end - 1])) end--
-  return end === e.children.length ? e.children : e.children.slice(0, end)
+  return withSpelledEnd(end === e.children.length ? e.children : e.children.slice(0, end), 0)
 }
 
 function isLineComment(node: Node | undefined): boolean {

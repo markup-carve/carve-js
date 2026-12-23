@@ -20,5 +20,5 @@ test('carve#6730: a footnote reference between the closer and a caret link leave
 })
 
 test('carve#6730: a link whose text is a caret and a space is no case eight', () => {
-  clean('^[\\] [\\^ b](u)\n', '^[\\] [\\^ b](u)\n')
+  clean('^[\\] [\\^ b](u)\n', '^\\[] [\\^ b](u)\n')
 })

@@ -18,7 +18,7 @@ import {
 import { isSecondHalf, unitBytes } from './positions.ts'
 import { BRACED_NODES } from './inline-tables.ts'
 import { braceBlock, isKey } from './write-attributes.ts'
-import { leadingCaret } from './write-inline-links.ts'
+import { holdsCaretPair } from './write-pending-note.ts'
 import { escapeOffsets } from './write-inline-text.ts'
 import { AT_PAIRED_END, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_STRONG, writeInlines } from './write-inline.ts'
 import { exhausted, parseChunk } from './write-readback.ts'
@@ -355,13 +355,17 @@ export function escapeEarlyNoteCloser(c: Check, es: readonly Node[], i: number, 
   // The `[` of the opener can start the next text node of a supplied tree.
   const split = start + 1 === value.length
   const bracket = split ? es[i + 1]?.type === 'text' && (es[i + 1] as TextNode).value[0] : value[start + 1]
-  if (value[start] !== NOTE_PREFIX || bracket !== BRACKET_OPEN || !es.slice(i + 1).some(holdsCaretPair)) return false
+  if (value[start] !== NOTE_PREFIX || bracket !== BRACKET_OPEN || !caretPairBehind(c, es, i)) return false
   if (c.notesDone.get(es[i] as TextNode)?.has(start) === true) return true
   const closer = split ? earlyNoteCloser(c, es, i + 1, 1) : earlyNoteCloser(c, es, i, start + 2)
   if (closer === null || !escapeCloserOf(c, closer)) return false
   c.earlyCloser = true
   laterNoteClosers(c, es, i, start + 2)
   return true
+}
+
+function caretPairBehind(c: Check, es: readonly Node[], at: number): boolean {
+  return es.slice(at + 1).some((node) => holdsCaretPair(c.w.caretPairs, node))
 }
 
 export function escapeCloserOf(c: Check, [text, at]: [TextNode, number]): boolean {
@@ -377,7 +381,7 @@ export function escapeCloserOf(c: Check, [text, at]: [TextNode, number]): boolea
 export function laterNoteClosers(c: Check, es: readonly Node[], i: number, from: number): void {
   for (let k = i; k < es.length; k++) {
     const text = es[k]!
-    if (text.type !== 'text' || !es.slice(k + 1).some(holdsCaretPair)) continue
+    if (text.type !== 'text' || !caretPairBehind(c, es, k)) continue
     for (let at = text.value.indexOf(NOTE_OPEN, k === i ? from : 0); at >= 0; at = text.value.indexOf(NOTE_OPEN, at + 2)) {
       if (isEscaped(c, text, at) || isEscaped(c, text, at + 1)) continue
       const closer = earlyNoteCloser(c, es, k, at + 2)
@@ -408,14 +412,6 @@ export function unpairedCloser(c: Check, text: TextNode, from: number, open: { d
     else if (open.depth-- === 0) return at
   }
   return -1
-}
-
-/**
- * Whether `node` or a node below it is link or span text starting with a caret, the bracket of which forms `[^`. One
- * inside an inline footnote opens nothing there (C2-I-089), so it does not count.
- */
-export function holdsCaretPair(node: Node): boolean {
-  return leadingCaret(node) || (node.type !== 'inline_footnote' && childNodes(node).some(holdsCaretPair))
 }
 
 /**

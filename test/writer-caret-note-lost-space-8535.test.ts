@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest'
+import { importDocument } from '../import/src/index.ts'
+import { format, formatWithDiagnostics, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
+import type { DocumentNode } from '../src/ast.ts'
+
+const link = (text: string): string => `<a href="u">${text}</a>`
+
+describe('C2-W-125 case eight: a text ^[ stays bare only before a caret pair that it lets form (carve#8535)', () => {
+  it.each([
+    ['CC-8582', `^[a]${link('^b')}`, '^\\[a][\\^b](u)'],
+    ['CC-8583', `^[a]${link('^')}]`, '^[a\\][^](u)\\]'],
+    ['CC-8584', `^[a]${link('^b')} [`, '^\\[a][\\^b](u) \\['],
+    ['CC-8585', `^[a]${link('^b')}[`, '^\\[a][\\^b](u)\\['],
+    ['CC-8586', `^[a]${link('^b')}[a](u)`, '^\\[a][\\^b](u)\\[a](u)'],
+    ['CC-8587', `^[a]${link('^')}]]`, '^[a\\][^](u)\\]\\]'],
+    ['CC-8620', `^[${link('^')} [[^[b]`, '^\\[[\\^](u) \\[\\[^\\[b]'],
+    ['an emphasis behind the caret', `^[a]${link('^<em>b</em>')}`, '^\\[a][\\^/b/](u)'],
+    ['a lone closer in the link text', `^[a]${link('^b]')}`, '^\\[a][\\^b\\]](u)'],
+    ['a bracket pair in the link text', `^[a]${link('^[b]')}`, '^[a\\][^[b]](u)'],
+    ['a closer in a code span of the link text', `^[a]${link('^<code>c]</code>')}`, '^[a\\][^`c]`](u)'],
+    ['a link in an emphasis', `^[a]<em>${link('^b')}</em>`, '^\\[a]/[\\^b](u)/'],
+    ['a span', '^[a]<span class="c">^b</span>', '^\\[a][\\^b]{.c}'],
+    ['a closer that a later note opener takes', `^[a] ^[n ${link('^')}]]`, '^[a\\] ^[n [^](u)]\\]'],
+  ])('%s', (_name, html, expected) => {
+    const result = importDocument(`<p>${html}</p>`, { from: 'html' })
+    expect(result.source).toBe(`${expected}\n`)
+    expect(format(result.source)).toBe(result.source)
+  })
+
+  it.each(['^b /[a/]', '^\n', '^ %% c ]\nb', '^b `a %% x`', '^b![x](i)', '^b </#a]b>'])('keeps the opener bare before %j', (text) => {
+    const source = `^[a\\][${text}](u)\n`
+    const result = writeWithDiagnostics(parse(source))
+    expect(result.diagnostics).toEqual([])
+    expect(result.source).toBe(source)
+    expect(treesEqual(parse(result.source), parse(source))).toBe(true)
+  })
+})
+
+describe('C2-W-022, C2-W-097: U+00A0 at a line end needs no doubled backslash before it (carve#8536)', () => {
+  it.each([
+    ['CC-8588', 'a\\\\\\ \r', 'a\\\u00a0\n'],
+    ['two text backslashes', 'a\\\\\\\\\\ \r', 'a\\\\\\\u00a0\n'],
+    ['a heading', '= a\\\\\\ \r', '= a\\\u00a0\n'],
+    ['a list item', '- a\\\\\\ \r', '- a\\\u00a0\n'],
+    ['a line of a line block', '::: |\n\\[x](u) a\\\\\\ \r\r\n:::', '::: |\n\\[x](u) a\\\u00a0\n:::\n'],
+    ['behind a repaired bracket', '\\[x](u) a\\\\\\ \r', '\\[x](u) a\\\u00a0\n'],
+  ])('%s', (_name, source, expected) => {
+    const result = formatWithDiagnostics(source)
+    expect(result.source).toBe(expected)
+    expect(result.diagnostics.map((entry) => entry.code)).toEqual(['structure-unspellable', 'field-unspellable'])
+    expect(format(expected)).toBe(expected)
+  })
+
+  it('writes a supplied tree that ends in a no-break space', () => {
+    const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [
+      { type: 'text', value: 'a\\' }, { type: 'non_breaking_space' }] }] }
+    const result = writeWithDiagnostics(tree)
+    expect(result.source).toBe('a\\\u00a0\n')
+    expect(result.diagnostics.map((entry) => entry.path)).toEqual(['/children/0/children/1'])
+  })
+
+  it('keeps both backslashes before a space it can spell', () => {
+    expect(format('a\\\\\\ b')).toBe('a\\\\\\ b\n')
+    expect(format('*a\\\\\\ \r*')).toBe('*a\\\\\\ \r*\n')
+  })
+})
