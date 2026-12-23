@@ -29,6 +29,10 @@ const CASES: [string, string, string[]][] = [
   ['\r\r\n^ ^[\\][^[{,]][]\r', '\r\n\\^ ^[\\][^[{,]][]\r\n', [FIRST, 'field-unspellable /children/0/children/4/value']],
   ['\r\r\na\r\r\n\\{#a}*x*\nb', '\r\na\r\n\\{#a}*x*\nb\n', [FIRST, THIRD]],
   ['\r\r\n> x\n> x', '\r\n\\> x\n\\> x\n', [FIRST]],
+  ['\r\r\n\\---->\na', '\r\n\\---->\na\n', [FIRST]],
+  ['\\---->\na\r', '\\---->\na\r\n', ['field-unspellable /children/0/children/3/value']],
+  ['> \r\r\n> *a*\n> \\---->', '> \r\n> *a*\n> \\---->\n', [QUOTED]],
+  ['\r\r\n\r\r\n{.a}\n^ a\r', '\r\n\r\n\\{.a}\n\\^ a\r\n', [FIRST, THIRD, 'field-unspellable /children/0/children/6/value']],
   ['- \r\r\n- z\r', '- \r\n- z\r\n', [MARKER, ITEM]],
 ]
 

@@ -23,8 +23,8 @@ function readEnd(children: readonly Node[], at: number): number {
   return child?.type === 'text' && (next === undefined || next.type === 'soft_break') ? lineEndCr(child.value) : -1
 }
 
-/** The texts of the paragraphs and headings below `roots` that lose a CR. A lost node has its one report (C2-A-175). */
-function lineEndCrs(roots: readonly Node[], lost: ReadonlySet<Node>): TextNode[] {
+/** The texts of the paragraphs and headings below `roots` that lose a CR. A `lost` structure has its one report (C2-A-175). */
+function lineEndCrs(roots: readonly Node[], lost: ReadonlySet<unknown>): TextNode[] {
   const texts: TextNode[] = []
   const pending = [...roots].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
@@ -76,5 +76,7 @@ export function withoutLineEndCrs(w: Pick<Writer, 'lines'>, group: readonly Node
 
 /** C2-W-117: reports each CR at a line end of the written `group`, whatever its block reads as. */
 export function loseLineEndCrs(w: RepairWriter & Pick<Writer, 'lines'>, group: readonly Node[]): void {
-  if (countCrEnds(w.lines) > 0) for (const text of lineEndCrs(group, w.lost)) lose(w, text, 'value')
+  if (countCrEnds(w.lines) === 0) return
+  const structures = w.losses.nodes.filter((_, at) => w.losses.entries[at]?.code === 'structure-unspellable')
+  for (const text of lineEndCrs(group, new Set(structures))) lose(w, text, 'value')
 }

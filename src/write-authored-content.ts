@@ -59,17 +59,9 @@ function multilineComments(nodes: readonly Node[]): Node[] {
   return found
 }
 
-/** A closing delimiter after the last inline keeps its carriage return inside the line. */
-function atLineEnd({ source, to }: SourcePrefix): boolean {
-  let at = to
-  while (source[at] === 0x20 || source[at] === 0x09) at++
-  return at === source.length || source[at] === 0x0a || (source[at] === 0x0d && source[at + 1] === 0x0a)
-}
-
 /** C2-W-022, C2-W-024, C2-W-059: trim line ends and remove only container indentation after a comment's break. */
 function normalizeAuthoredContent(text: string, children: readonly Node[], leaf: Node,
   context: SourcePrefix): string | null {
-  if (/\r[ \t]*\n/u.test(text) || (/\r[ \t]*$/u.test(text) && atLineEnd(context))) return null
   const last = children.at(-1)
   const content = last?.type === 'comment' && last.form === 'line' ? trimEnd(text) : text
   const trimmed = content.replace(/(\\*)[ \t]+\n/gu, (_, slashes: string) =>

@@ -3,6 +3,7 @@
 // and compared with the tree they were written from. Where the parse reads a construct that the
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
+import { firstReadLine } from './write-check-cr-lines.ts'
 import {
   ATTR_EQUALS, BRACED_PAIR, BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, CLOSE_BRACE, CODE_MARK, DASH_OFFSET,
   DASH_START, EXTENSION_MARK, JOINING, LABEL_MARK, LABEL_OPEN, NON_BRACE_OR_CARET, NOTE_OPEN, NOTE_PREFIX, OPEN_BRACE,
@@ -150,7 +151,8 @@ function escapeNestedLineStart(c: Check, root: Node): boolean {
  */
 export function escapeAttributeLinesAbove(c: Check, nodes: readonly Node[], from: number, owner: Node): boolean {
   const first = nodes[0]
-  if (first?.type !== 'text' || from === 0 || !isBreak(nodes[from - 1]) || childNodes(owner)[0] !== first) return false
+  if (first?.type !== 'text' || from === 0 || !isBreak(nodes[from - 1]) ||
+    childNodes(owner)[firstReadLine(childNodes(owner))] !== first) return false
   let line = ''
   for (let at = 0; at < from; at++) {
     const node = nodes[at]!

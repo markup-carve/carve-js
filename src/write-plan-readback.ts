@@ -711,8 +711,6 @@ function sourceReadsBack(w: Writer, group: readonly Node[], first: boolean): boo
   const range = authoredGroupSource(w, group)
   if (range === null) return false
   const authored = range.source.replaceAll('\r\n', '\n')
-  // C2-W-016: a CR at a line end has no writer spelling, even in an authored fallback.
-  if (/\r[ \t]*(?:\n|$)/u.test(authored)) return false
   const lines = authored.replace(/\n$/u, '').split('\n')
   const previous = w.lines
   w.lines = lines.map((line, at) => {

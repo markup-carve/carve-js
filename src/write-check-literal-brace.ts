@@ -25,11 +25,12 @@ export function attributeTextAround(c: Check): AttributeText | null {
   return c.parsedOffset < read.end ? read : null
 }
 
-/** The name of the tag or mention `es[i]` reads on through a smart dash, so the text behind it takes the backslash (row six). */
+/** `es[i]` is a tag or mention whose name reads on through a smart dash, or that dash, so the text behind takes the backslash (row six). */
 export function nameReadsOnPastDash(es: readonly Node[], i: number): boolean {
-  const name = es[i]
-  const dash = es[i + 1]
-  const text = es[i + 2]
+  const at = es[i]?.type === 'smart_punctuation' ? i - 1 : i
+  const name = es[at]
+  const dash = es[at + 1]
+  const text = es[at + 2]
   return (name?.type === 'tag' || name?.type === 'mention') && dash?.type === 'smart_punctuation' &&
     dash.source.startsWith(DASH_MARK) && text?.type === 'text' && NAME_GOES_ON.test(text.value)
 }
