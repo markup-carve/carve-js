@@ -104,6 +104,14 @@ describe('C2-W-022, C2-W-097: U+00A0 at a line end needs no doubled backslash be
     expect(formatWithDiagnostics('^[[^b](u)]\\ \r').source).toBe('^[[^b](u)]\u00a0\n')
   })
 
+  it.each([
+    '^[a\\][^](u)[[^](u)]\n',
+    '^[[^[a\\][^](u)]\\]]\n',
+    '| \\[x](u)^[a\\][^](u)\\ \r |\n',
+  ])('leaves %j as it is', (source) => {
+    expect(format(source)).toBe(source)
+  })
+
   it('keeps both backslashes before a space it can spell', () => {
     expect(format('a\\\\\\ b')).toBe('a\\\\\\ b\n')
     expect(format('*a\\\\\\ \r*')).toBe('*a\\\\\\ \r*\n')

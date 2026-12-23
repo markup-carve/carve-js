@@ -365,7 +365,15 @@ export function escapeEarlyNoteCloser(c: Check, es: readonly Node[], i: number, 
 }
 
 function caretPairBehind(c: Check, es: readonly Node[], at: number): boolean {
-  return es.slice(at + 1).some((node) => holdsCaretPair(c.w.caretPairs, node))
+  const { caretPairs } = c.w
+  if (caretPairs === null) return es.slice(at + 1).some((node) => holdsCaretPair(null, node))
+  let last = c.lastCaretPair.get(es)
+  if (last === undefined) {
+    last = es.length - 1
+    while (last >= 0 && !holdsCaretPair(caretPairs, es[last]!)) last--
+    c.lastCaretPair.set(es, last)
+  }
+  return last > at
 }
 
 export function escapeCloserOf(c: Check, [text, at]: [TextNode, number]): boolean {

@@ -187,7 +187,7 @@ export function reportUnheld(c: Check, e: LeafBlock, a: Node): void {
   if (c.source === null || a.pos === undefined || !c.stageB &&
     (stop === null || !opensFrom(childNodes(a), c.stopByte))) return
   const own = writtenChildren(e)
-  const children = withSpelledEnd(own, 0)
+  const children = e.type === 'cell_paragraph' ? own : withSpelledEnd(own, c.flags)
   const content = writeInlines(c.w, children, c.flags)
   // C2-W-022: no parse gives the lost space back, so its leaf is written for its escapes only.
   if (children !== own) return

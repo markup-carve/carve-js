@@ -3,7 +3,7 @@ import { pushAll } from './arrays.ts'
 import { HOSTS } from './write-attribute-hosts.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
 import type { Writer } from './write-state.ts'
-import { BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, NOTE_OPEN, NOTE_PREFIX, isBracketCode, MARK } from './write-tables.ts'
+import { BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, LABEL_OPEN, NOTE_OPEN, NOTE_PREFIX, isBracketCode, MARK } from './write-tables.ts'
 
 // Ruby punctuation separates attribute fragments while leaving label pairing continuous.
 export function bracketChildren(node: Node): readonly Node[] {
@@ -331,10 +331,16 @@ function closeNested(scan: TextNoteScan): void {
   scan.depth--
 }
 
+function spellsLabelOpener(node: Node): boolean {
+  return childNodes(node).some((child) => child.type === 'text' ? child.value.includes(LABEL_OPEN) : spellsLabelOpener(child))
+}
+
 export function enterNoteChild(scan: TextNoteScan, child: Node): void {
   // A span opening in a reference key contributes its closer to that key.
   if (child.type === 'span' && scan.label === 'key' && scan.depth > 1) scan.depth--
   scan.label = null
+  // A `[^` in the text of a link leaves its `[` open in the note, which the rounds decide.
+  if ((child.type === 'link' || child.type === 'span') && spellsLabelOpener(child)) scan.behind = null
   if (scan.behind === null || child.type !== 'footnote_ref') return
   // C2-I-089: a note that a later `]` closes would take this reference as text. A `[` in its label leaves a bracket open.
   scan.behind.notes = 0
