@@ -35,12 +35,13 @@ function lineEndCrs(roots: readonly Node[], lost: ReadonlySet<Node>): Node[] {
   const pending: [Node, boolean][] = roots.map((root): [Node, boolean] => [root, false]).reverse()
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
     const [node, inline] = entry
-    if (writesSource(node) || lost.has(node)) continue
+    if (lost.has(node)) continue
+    const caption = captionOf(node)
+    if (caption) pending.push([caption, false])
+    if (writesSource(node)) continue
     const leaf = node.type === 'paragraph' || node.type === 'heading'
     const children = childNodes(node)
     if (leaf || inline) children.forEach((_, at) => { const end = crAtEnd(children, at, leaf); if (end) found.push(end) })
-    const caption = captionOf(node)
-    if (caption) pending.push([caption, false])
     pushReversed(pending, children.map((child): [Node, boolean] => [child, leaf || inline]))
   }
   return found
@@ -109,29 +110,25 @@ function readLeafBlocks(leaf: ParagraphNode | HeadingNode): Node[] {
   return blank ? below : [{ ...leaf, children: first } as Node, ...below]
 }
 
-/** `node` with its children and its caption as they read back. */
-function readSlots(node: Node): Node {
+/** The blocks `node` reads back as, before its caption. */
+function readHost(node: Node): Node[] {
+  if (writesSource(node)) return [node]
+  if (node.type === 'paragraph' || node.type === 'heading') return readLeafBlocks(node)
   const children = childNodes(node)
-  const caption = captionOf(node)
   const kept = readBlocks(children)
-  const captioned = caption && readBlocks([caption])[0]
-  if (kept === children && captioned === caption) return node
-  return { ...node, ...(kept !== children && { children: kept }), ...(captioned && { caption: captioned }) } as Node
+  return kept === children ? [node] : [{ ...node, children: kept } as Node]
 }
 
 /** `nodes` as they read back where no CR at a line end counts: a paragraph of blank lines is no block. */
 function readBlocks(nodes: readonly Node[]): readonly Node[] {
   let changed = false
   const read = nodes.flatMap((node): Node[] => {
-    if (writesSource(node)) return [node]
-    if (node.type === 'paragraph' || node.type === 'heading') {
-      const blocks = readLeafBlocks(node)
-      if (blocks[0] !== node) changed = true
-      return blocks
-    }
-    const read = readSlots(node)
-    if (read !== node) changed = true
-    return [read]
+    const blocks = readHost(node)
+    const caption = captionOf(node)
+    const captioned = caption && readBlocks([caption])[0]
+    if (blocks[0] === node && captioned === caption) return blocks
+    changed = true
+    return captioned === caption ? blocks : blocks.map((block, at) => at === 0 ? { ...block, caption: captioned } as Node : block)
   })
   return changed ? read : nodes
 }

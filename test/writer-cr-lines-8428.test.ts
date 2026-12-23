@@ -42,6 +42,8 @@ const CASES: [string, string, string[]][] = [
   ['a\n{*\r\r\ny*}', 'a\n{*\r\ny*}\n', ['field-unspellable /children/0/children/2/children/0/value']],
   ['> x\n^ ^[\\][^[{,]][]\r', '> x\n^ ^[\\][^[{,]][]\r\n', ['field-unspellable /children/0/caption/children/0/children/2/value']],
   ['> x\r\r\n^ \\---->\r', '> x\r\n^ \\---->\r\n', [QUOTED, 'field-unspellable /children/0/caption/children/0/children/2/value']],
+  ['![x](i)\n^ \\---->\r', '![x](i)\n^ \\---->\r\n', ['field-unspellable /children/0/caption/children/0/children/2/value']],
+  ['{{ a.txt @code }}\n^ \\---->\r', '{{ a.txt @code }}\n^ \\---->\r\n', ['field-unspellable /children/0/caption/children/0/children/2/value']],
   ['*x\r\r\n\r\r\ny*', '*x\r\n\r\ny*\n', ['structure-unspellable ']],
 ]
 
