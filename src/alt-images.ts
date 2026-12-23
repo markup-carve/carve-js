@@ -99,6 +99,14 @@ export class AltImages {
     return true
   }
 
+  /** Whether a `%%` was kept for an image of `keepsText` that did not form again around it. */
+  keptOutside(): boolean {
+    if (this.text.size === 0) return false
+    const formed = new OffsetSpans()
+    for (const { start, end } of this.formed) formed.add(start, end)
+    return this.kept.some(({ at }) => this.text.covers(at) && !formed.covers(at))
+  }
+
   /** Whether the label at `at` stands in the alt text of an image and keeps a `%%`. */
   keepsInLabel(at: number): boolean {
     return this.keepingLabels > 0 || this.text.covers(at)

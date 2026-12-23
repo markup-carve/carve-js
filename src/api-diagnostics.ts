@@ -124,32 +124,43 @@ function footnoteMarkerRange(source: Uint8Array, start: number, limit: number): 
 
 /**
  * C2-W-138: a claim replaces its original div or code block, so a finding of the tree builder on that block is in no
- * tree. It is about the claimed node. A range that names a part of the opener stays.
+ * tree. It is about the claimed node, or for a node that a transform of the host built itself, about the one with the
+ * same source extent. A range that names a part of the opener stays.
  */
 function locateOnClaims(document: DocumentNode, entries: readonly Diagnostic[], nodes: readonly (Node | null)[]): void {
-  const orphaned = new Map<Node, Diagnostic[]>()
+  // One block can have several findings, and one file included twice gives two blocks with one extent.
+  const orphaned = new Map<Node | string, Map<Node, Diagnostic[]>>()
   entries.forEach((entry, index) => {
     const node = nodes[index]
-    const claim = entry.path === '' && node ? claimedBy(node) : undefined
-    if (claim === undefined) return
-    const found = orphaned.get(claim)
-    if (found === undefined) orphaned.set(claim, [entry])
-    else found.push(entry)
+    if (entry.path !== '' || !node) return
+    const key = claimedBy(node) ?? extentKey(node.pos?.file, node.pos)
+    if (key === undefined) return
+    const blocks = orphaned.get(key) ?? new Map<Node, Diagnostic[]>()
+    blocks.set(node, [...(blocks.get(node) ?? []), entry])
+    orphaned.set(key, blocks)
   })
   if (orphaned.size > 0) walkPlaces(document, (frame, ordinal) => {
-    const node = orphaned.has(frame.node) ? frame.node : sourceNode(frame.node)
-    const found = orphaned.get(node)
-    if (found === undefined) return
-    orphaned.delete(node)
-    const { pos } = frame.node
-    const place = placeOf(frame, ordinal)
-    for (const entry of found) {
-      entry.path = place.pointer
-      if (pos !== undefined) entry.range ??= { startOffset: pos.startOffset, endOffset: pos.endOffset }
-      if (place.file !== undefined) entry.file = place.file
-      if (place.includedBy.length > 0) entry.includedBy = place.includedBy
-    }
+    const { node } = frame
+    if (node.type !== 'block_extension' || node.source === undefined) return
+    const blocks = orphaned.get(node) ?? orphaned.get(sourceNode(node)) ?? orphaned.get(extentKey(frame.file, node.pos) ?? '')
+    const [block, found] = blocks?.entries().next().value ?? []
+    if (blocks === undefined || block === undefined || found === undefined) return
+    blocks.delete(block)
+    placeEntries(found, placeOf(frame, ordinal), node)
   })
+}
+
+function placeEntries(entries: readonly Diagnostic[], place: ReturnType<typeof placeOf>, { pos }: Node): void {
+  for (const entry of entries) {
+    entry.path = place.pointer
+    if (pos !== undefined) entry.range ??= { startOffset: pos.startOffset, endOffset: pos.endOffset }
+    if (place.file !== undefined) entry.file = place.file
+    if (place.includedBy.length > 0) entry.includedBy = place.includedBy
+  }
+}
+
+function extentKey(file: string | undefined, pos: { startOffset: number, endOffset: number } | undefined): string | undefined {
+  return pos === undefined ? undefined : `${file ?? ''}:${pos.startOffset}:${pos.endOffset}`
 }
 
 /**

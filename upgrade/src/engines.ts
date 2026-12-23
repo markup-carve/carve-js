@@ -1,6 +1,7 @@
 // The two engines the tool stands between. The 0.1 engine is the build of `upgrade/engine-0.1/`
 // (`build/engine-0.1/`); the 0.2 engine is `src/`. Nothing here is imported by either.
 import { carveToHtml, LIB_VERSION, parse } from '../../build/engine-0.1/index.js'
+import { forEachSlot, type Node } from '../../src/ast.ts'
 import { parse as parse02, render } from '../../src/index.ts'
 
 export interface Pos {
@@ -161,4 +162,32 @@ export function abbreviationDefs02(src: string): [number, number][] {
     if (child.type === 'abbreviation_def' && child.pos !== undefined) out.push([child.pos.startLine, child.pos.endLine])
   }
   return out
+}
+
+const LITERAL_02 = new Set(['code', 'code_block', 'raw_block', 'raw_inline', 'math', 'literal_inline', 'comment', 'frontmatter'])
+
+/** The ranges of `src`, in UTF-16 offsets, that the 0.2 engine reads as code, comment or other literal text. */
+export function literalRanges02(src: string): [number, number][] {
+  const out: [number, number][] = []
+  const stack: Node[] = [parse02(src, { positions: true })]
+  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+    if (node.pos !== undefined && LITERAL_02.has(node.type)) out.push([node.pos.startOffset, node.pos.endOffset])
+    else forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
+  }
+  const units = byteTable(src)
+  return out.map(([start, end]) => [units[start] ?? src.length, units[end] ?? src.length])
+}
+
+/** The UTF-16 offset of every UTF-8 offset of `src` at which a character starts, one entry past the end. */
+function byteTable(src: string): Uint32Array {
+  const table = new Uint32Array(Buffer.byteLength(src) + 1)
+  let byte = 0
+  let unit = 0
+  for (const char of src) {
+    table[byte] = unit
+    byte += Buffer.byteLength(char)
+    unit += char.length
+  }
+  table[byte] = src.length
+  return table
 }

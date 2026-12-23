@@ -73,6 +73,10 @@ export function claimedBy(node: Node): Node | undefined {
   return CLAIMED_BY.get(node)
 }
 
+export function noteClaimed(node: Node, extension: Node): void {
+  CLAIMED_BY.set(node, extension)
+}
+
 function divClaim(node: DivNode, name: string, sourceNames: ReadonlyMap<Node, string>): ExtensionClaim {
   const claim: ExtensionClaim = { form: 'div', name, node, body: node.children,
     ...(node.attrs === undefined ? {} : { attrs: node.attrs }),
@@ -331,7 +335,7 @@ function replace(node: Node, pass: Pass, parent?: ParentSlot): Node {
       break
     }
     if (node.type === 'code_block' && node.caption !== undefined) pass.captioned.set(transformed, node)
-    CLAIMED_BY.set(node, transformed)
+    noteClaimed(node, transformed)
     replaceChildren(transformed, pass)
     return transformed
   }

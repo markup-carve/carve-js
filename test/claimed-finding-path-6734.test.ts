@@ -3,9 +3,10 @@
 import { describe, expect, it } from 'vitest'
 import { parseWithDiagnostics } from '../src/index.ts'
 import { detailsExtension } from '../src/extensions/standard/details.ts'
+import { tabsExtensions } from '../src/extensions/tabs.ts'
 
 const places = (source: string, positions: boolean) =>
-  parseWithDiagnostics(source, { positions, extensions: [detailsExtension] }).diagnostics.map(({ code, path, range }) =>
+  parseWithDiagnostics(source, { positions, extensions: [detailsExtension, ...tabsExtensions] }).diagnostics.map(({ code, path, range }) =>
     ({ code, path, range }))
 
 describe.each([true, false])('findings on claimed blocks with positions: %s', (positions) => {
@@ -13,6 +14,7 @@ describe.each([true, false])('findings on claimed blocks with positions: %s', (p
     [':::details!\n:::', [['fence-title-syntax', '/children/0']]],
     ['> :::details!\n> :::\n\n:::details!\n:::\n',
       [['fence-title-syntax', '/children/0/children/0'], ['fence-title-syntax', '/children/1']]],
+    ['::::tabs\n:::tab "one"!\nx\n:::\n::::\n', [['fence-title-syntax', '/children/0/slots/tabs/0']]],
     [':::details!\nx\n', [['fence-title-syntax', '/children/0'], ['unclosed-container-fence', '/children/0']]],
   ])('locates those of %j', (source, expected) => {
     expect(places(source, positions).map(({ code, path }) => [code, path]).sort()).toEqual(expected)

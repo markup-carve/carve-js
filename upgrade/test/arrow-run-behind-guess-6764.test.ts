@@ -9,6 +9,9 @@ describe('U-450 in a document whose other source matches an unverified explanati
     ['a <=>\nb *//*{c_}*/\n', 'a ⇔\nb *//*{c_}*/\n'],
     ['a <=>\n\nx_{y}\n', 'a ⇔\n\nx_{y}\n'],
     ['a <=>\n\n[x]( y)\n', 'a ⇔\n\n[x]( y)\n'],
+    // Literal text that the HTML does not show keeps its characters.
+    ['a <=>\n\nx_{y}\n\n[^n]: ```txt\n  a <=> b\n  ```\n', 'a ⇔\n\nx_{y}\n\n[^n]: ```txt\n  a <=> b\n  ```\n'],
+    ['é a <=>\n\nx_{y}\n\n%% a <=> b\n', 'é a ⇔\n\nx_{y}\n\n%% a <=> b\n'],
     // `inline-6944c61ff846` of the upgrade replay.
     ['Canonical: <-- --> <--> and <== ==> <=>\n\nRemoved, now text: <- -> <->\nb *//*{c_}*/\n\n\n'
       + 'Not an arrow: key => value stays literal, and p <= q is a comparison.\n',

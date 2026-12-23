@@ -222,13 +222,20 @@ function commentTextEnd({ text, end }: InlineState, at: number): number {
   return end
 }
 
+/** Reads the content for the images the state holds. */
+function readContent(state: InlineState): void {
+  settleNotes(state, true)
+  if (state.images.keptOutside()) settleNotes(state, false)
+}
+
 /**
- * Reads the content for the images the state holds and settles the notes from the start (C2-I-089): inside a note that
+ * Settles the notes from the start (C2-I-089): inside a note that
  * closes, a caret pair opens nothing. The notes that close with every caret pair read are taken first; a pass that reads
  * them as text may leave one unclosed, which is text from then on. Past the exact reads the images narrow in the same
- * passes; a pass whose images narrowed reads differently, so a swallowed note waits for a pass that opens it.
+ * passes; a pass whose images narrowed reads differently, so a swallowed note waits for a pass that opens it. With
+ * `keepText`, the notes settle again where the first pass read alt text as a comment.
  */
-function readContent(state: InlineState): void {
+function settleNotes(state: InlineState, keepText: boolean): void {
   state.images.startRead()
   readFirstPass(state)
   for (let pass = 0; pass < MAX_NOTE_PASSES; pass++) {
@@ -236,7 +243,7 @@ function readContent(state: InlineState): void {
     const notes = state.caretInNote && narrowsNotes(state, state.passNotes, !images)
     if (!notes && !images) return
     scanPass(state)
-    if (pass === 0 && state.images.keepsText()) readFirstPass(state)
+    if (keepText && pass === 0 && state.images.keepsText()) readFirstPass(state)
   }
 }
 
