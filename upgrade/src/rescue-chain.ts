@@ -5,7 +5,7 @@ import { type Edit, offsetBefore } from './edits.ts'
 import { html01, html02 } from './engines.ts'
 import { recordOf, type ReportRecord } from './report.ts'
 import { lineOf, readLines } from './source.ts'
-import { keepsUnusedNotes, respellArrowRuns } from './arrow-run-rescue.ts'
+import { keepsUnusedNotes, respellArrowRuns, respellHiddenRuns } from './arrow-run-rescue.ts'
 import { rescuePlus } from './plus-rescue.ts'
 import { rescueQuote } from './quote-rescue.ts'
 import { rescueFence } from './fence-rescue.ts'
@@ -73,12 +73,32 @@ export function rescueMismatch(input: string, output: string, mismatch: ReportRe
   return outputLine > 0 && outputLine !== mismatch.line && !reported ? rescueEscape(input, output, mismatch, outputLine) : null
 }
 
+function arrowRecord(line: number): ReportRecord {
+  return recordOf('U-450', line, 'an arrow or comparison run that 0.2 reads differently is written as the characters 0.1 wrote')
+}
+
+/** The line of `input` with the text of line `line` of `output`, or the one as far from the end where none has it. */
+function sameLine(input: string, output: string, line: number): number {
+  const before = input.split('\n')
+  const after = output.split('\n')
+  const text = after[line - 1]
+  let nth = after.slice(0, line).filter((other) => other === text).length
+  const at = before.findIndex((other) => other === text && --nth === 0)
+  return at >= 0 ? at + 1 : Math.max(1, line + before.length - after.length)
+}
+
+/** U-450 in the unused footnotes of a result that passed: its check reads HTML, which does not show them. */
+export function rescueHiddenRuns(input: string, output: string): Rescued | null {
+  const respelled = respellHiddenRuns(input, output)
+  return respelled === null ? null
+    : { output: respelled.output, record: arrowRecord(sameLine(input, output, lineOf(readLines(output), respelled.at))) }
+}
+
 /** U-450, with another rescue for what still differs then. */
 function rescueArrowRuns(input: string, output: string, mismatch: ReportRecord, source: RescueSource): Rescued | null {
   const respelled = respellArrowRuns(input, output)
   if (respelled === null) return null
-  const record = recordOf('U-450', inputLine(input, source.edits, respelled.at),
-    'an arrow or comparison run that 0.2 reads differently is written as the characters 0.1 wrote')
+  const record = arrowRecord(inputLine(input, source.edits, respelled.at))
   let line: number
   try {
     const { difference } = compareHtmlExact(html01(input), html02(respelled.output, false))

@@ -185,11 +185,32 @@ function byNote(edits: readonly Edit[], notes: readonly UnusedNote[]): { shown: 
   return { shown, hidden }
 }
 
-/** `output` with its arrow runs as 0.1 wrote them and the offset of the first one, or null when none differs. */
-export function respellArrowRuns(input: string, output: string): { output: string; at: number } | null {
+interface Respelled {
+  output: string
+  /** The offset of the first run. */
+  at: number
+}
+
+function applied(output: string, edits: Edit[]): Respelled | null {
+  const [first] = edits
+  return first === undefined ? null : { output: applyEdits(output, edits), at: first.start }
+}
+
+/** `output` with its arrow runs as 0.1 wrote them, or null when none differs. */
+export function respellArrowRuns(input: string, output: string): Respelled | null {
   const prose = prose02(output)
   const { shown, hidden } = byNote(withKeys(runEdits(output, prose), prose), prose.unusedNotes)
-  const kept = inOrder([...shown, ...new NoteCheck(input, output, shown).accepted([...hidden])])
-  const [first] = kept
-  return first === undefined ? null : { output: applyEdits(output, kept), at: first.start }
+  return applied(output, inOrder([...shown, ...new NoteCheck(input, output, shown).accepted([...hidden])]))
+}
+
+/** The runs of the unused footnotes alone, for an `output` whose HTML is that of 0.1. */
+export function respellHiddenRuns(input: string, output: string): Respelled | null {
+  if (!output.includes('[^') || !/[<>!][<>!]*[=-]|[=-][=-]*[<>!]/u.test(output)) return null
+  try {
+    const prose = prose02(output)
+    if (prose.unusedNotes.length === 0) return null
+    const { hidden } = byNote(withKeys(runEdits(output, prose), prose), prose.unusedNotes)
+    const respelled = applied(output, inOrder(new NoteCheck(input, output, []).accepted([...hidden])))
+    return respelled !== null && html02(respelled.output, false) === html02(output, false) ? respelled : null
+  } catch { return null }
 }
