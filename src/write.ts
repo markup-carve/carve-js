@@ -629,8 +629,9 @@ export function copyOccurrences(document: DocumentNode, copyText = false): Docum
   return copySlotTree(document, copyText)
 }
 
-/** Attribute warnings must be resolved independently at every written position. */
+/** Attribute warnings must be resolved independently at every written position, and so must what ends a line. */
 function occurrenceSensitive(node: Node): boolean {
+  if (node.type === 'hard_break' || node.type === 'non_breaking_space') return true
   if (node.type === 'text') return positionSensitive(node.value)
   if (node.type === 'code') return node.value.includes('\n')
   return attributedAtom(node)
@@ -651,11 +652,10 @@ function isFixedSlot(children: readonly Node[]): boolean {
 }
 
 /** `spellLineEnds` does the same to a slot with a no-break space, which may end a line at one of two uses only. */
-function needsLineEndCopy(children: readonly Node[], seen: Set<Node | readonly Node[]>): boolean {
-  const spaces = children.filter((child) => child.type === 'non_breaking_space')
-  if (spaces.length === 0) return false
-  if ([children, ...spaces].some((part) => seen.has(part)) || hasFixedElement(children)) return true
-  for (const part of [children, ...spaces]) seen.add(part)
+function needsLineEndCopy(children: readonly Node[], seen: Set<readonly Node[]>): boolean {
+  if (!children.some((child) => child.type === 'non_breaking_space')) return false
+  if (seen.has(children) || hasFixedElement(children)) return true
+  seen.add(children)
   return Object.getOwnPropertyDescriptor(children, 'length')?.writable === false
 }
 
@@ -669,7 +669,7 @@ function hasFixedElement(children: readonly Node[]): boolean {
 /** Escape maps use node identity. A caller can reuse text at positions with different line rules. */
 function writableTree(document: DocumentNode): DocumentNode {
   const seen = new Set<Node>()
-  const spaced = new Set<Node | readonly Node[]>()
+  const spaced = new Set<readonly Node[]>()
   const pending: Node[] = [document]
   let fixedSlot = false
   while (pending.length > 0) {

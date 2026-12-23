@@ -83,4 +83,20 @@ test('C2-W-117: a line feed in a line comment ends what the comment takes in', (
   const beside = documentOf([text('a'), { type: 'comment', form: 'line', value: 'c' }, citation, text('y')])
   expect(written(beside)[0]).toBe('a %% cb\ny\n')
   expect(written(beside)).not.toContain('/children/0/children/3/value')
+  const unwritten: Inline = { type: 'inline_extension', name: 'ex.e', version: '1', children: [citation], fallback: [text('f')] }
+  const behind = documentOf([text('a'), { type: 'comment', form: 'line', value: 'c' }, unwritten, text('y')])
+  behind.extensions = [{ name: 'ex.e', version: '1', required: false, slots: [] }]
+  expect(written(behind)[0]).toBe('a %% cfy\n')
+  expect(written(behind)).toContain('/children/0/children/3/value')
+})
+
+test('C2-W-003: a break or space node that is used twice is read at each place', () => {
+  const again = documentOf([text('a'), space, text('b'), space])
+  expect(written(again)).toEqual(['a\\ b\u00a0\n', '/children/0/children/3'])
+  const hard: Inline = { type: 'hard_break' }
+  const shared = documentOf([text('^[a]'), { type: 'link', href: 'u', children: [text('^'), hard] }])
+  shared.children.unshift({ type: 'div', attrs: { classes: ['hardbreaks'] },
+    children: [{ type: 'paragraph', children: [text('a'), hard, text('b')] }] })
+  const { source } = writeWithDiagnostics(shared)
+  expect(formatWithDiagnostics(source).source).toBe(source)
 })

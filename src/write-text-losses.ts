@@ -1,7 +1,6 @@
 // C2-W-117, C2-W-124: losses that no comparison names on its own: texts that read back changed beside another loss, and
 // what a line end takes. Only nodes that stand in the source are reported.
-import { type DocumentNode, forEachSlot, isBreak, isQualifiedExtension, type Node, type TextNode, writtenCaption,
-  writtenInlines } from './ast.ts'
+import { type DocumentNode, forEachSlot, isBreak, isQualifiedExtension, type Node, type TextNode, writtenCaption } from './ast.ts'
 import { pushAll } from './arrays.ts'
 import { standIn } from './diagnostics.ts'
 import { isWrittenSlot } from './write-source-places.ts'
@@ -62,28 +61,30 @@ export function loseChangedTexts(w: RepairWriter, document: DocumentNode): void 
     if (lost.has(node) && !FLATTENED.has(node.type) && !fallbacks.has(node)) continue
     if (node.type === 'text' && node.value.includes('\n')) changed.push(node)
     for (const children of writtenSlots(node, fallbacks, document)) {
-      pushAll(changed, commentedTexts(children, lost))
+      pushAll(changed, commentedTexts(children, lost, (child) => writtenSlots(child, fallbacks, document)))
       pushAll(pending, children)
     }
   }
   for (const text of changed) if (!lost.has(text)) lose(w, text, 'value')
 }
 
+type Slots = (node: Node) => (readonly Node[])[]
+
 /** The texts behind each line comment of `nodes` whose value is lost, up to the end of its line. */
-function commentedTexts(nodes: readonly Node[], lost: ReadonlySet<Node | null>): TextNode[] {
+function commentedTexts(nodes: readonly Node[], lost: ReadonlySet<Node | null>, slots: Slots): TextNode[] {
   const texts: TextNode[] = []
   let open = false
   for (const node of nodes) {
     if (open && node.type === 'text' && node.value !== '') texts.push(node)
     if (node.type === 'comment' && node.form === 'line') open = lost.has(node)
-    if (open && holdsLineEnd(node)) open = false
+    if (open && holdsLineEnd(node, slots)) open = false
   }
   return texts
 }
 
 /** Whether a line can end inside `node`. */
-function holdsLineEnd(node: Node): boolean {
+function holdsLineEnd(node: Node, slots: Slots): boolean {
   const written = node.type === 'citation_group' ? node.raw : 'value' in node ? node.value : ''
   if (isBreak(node) || (typeof written === 'string' && written.includes('\n'))) return true
-  return writtenInlines(node).some(holdsLineEnd)
+  return slots(node).some((children) => children.some((child) => holdsLineEnd(child, slots)))
 }
