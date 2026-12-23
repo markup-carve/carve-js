@@ -232,6 +232,7 @@ function readContent(state: InlineState): void {
   state.closedNotes = null
   state.textNotes = null
   state.caretInNote = false
+  state.images.startRead()
   scanPass(state)
   for (let pass = 0; pass < MAX_NOTE_PASSES; pass++) {
     const images = state.images.exhausted && state.images.narrow()

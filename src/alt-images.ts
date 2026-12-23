@@ -16,6 +16,12 @@ interface FormedImage {
   end: number
 }
 
+/** A `%%` read as alt text, or the place of a label that holds one. */
+interface KeptPercent {
+  at: number
+  inLabel: boolean
+}
+
 export class AltImages {
   /** The openers that form no image. */
   private readonly refused = new Set<number>()
@@ -28,10 +34,11 @@ export class AltImages {
   /** The open images that keep a `%%`, and those of them that keep it in a label too. */
   private keeping = 0
   private keepingLabels = 0
-  /** What the pass read: its openers and each `%%` it kept, in source order, and the images in the order of their ends. */
+  /** What the pass read: its openers in source order, and the images in the order of their ends. */
   private readonly openers: number[] = []
-  private readonly kept: { at: number, inLabel: boolean }[] = []
   private readonly formed: FormedImage[] = []
+  /** Each `%%` some pass of the read kept, since what an earlier pass read of the notes rests on those it kept. */
+  private kept: KeptPercent[] = []
 
   reset(length: number): void {
     this.exactReads = Math.max(EXACT_READS, Math.floor(FREE_CHARACTERS / length))
@@ -46,8 +53,11 @@ export class AltImages {
     this.keeping = 0
     this.keepingLabels = 0
     this.openers.length = 0
-    this.kept.length = 0
     this.formed.length = 0
+  }
+
+  startRead(): void {
+    if (this.kept.length > 0) this.kept = []
   }
 
   /** Whether a label read now stands in the alt text of an image and keeps a `%%`. */
@@ -89,8 +99,7 @@ export class AltImages {
     if (this.kept.length === 0) return false
     const right = this.rightEnd(textEnd)
     if (right < 0) return false
-    const formed = new Set(this.formed.map((image) => image.start))
-    for (const start of this.openers) if (start < right && !formed.has(start)) this.refused.add(start)
+    for (const start of this.failed()) if (start < right) this.refused.add(start)
     if (++this.reads >= this.exactReads) this.confirmed = this.rightImages(right)
     return true
   }
@@ -103,6 +112,12 @@ export class AltImages {
     const formed = this.formed.map((image) => image.start)
     this.narrowed = new Set(narrowed === null ? formed : formed.filter((start) => narrowed.has(start)))
     return this.narrowed.size !== narrowed?.size
+  }
+
+  /** The openers that formed no image in the last pass and are not refused yet. */
+  private failed(): number[] {
+    const formed = new Set(this.formed.map((image) => image.start))
+    return this.openers.filter((start) => !formed.has(start) && !this.refused.has(start))
   }
 
   private rightImages(right: number): Set<number> {
@@ -136,15 +151,16 @@ export class AltImages {
     return right
   }
 
-  /** Each `%%` that was kept where no image formed, in source order. */
-  private misread(): { at: number, inLabel: boolean }[] {
+  /** Each `%%` that was kept behind an opener that failed and where no image formed, in source order. */
+  private misread(): KeptPercent[] {
+    const failed = this.failed()[0] ?? Infinity
     let outermost = Infinity
     let next = this.formed.length - 1
-    const misread = this.kept.slice().reverse().filter(({ at }) => {
+    const misread = this.kept.sort((a, b) => b.at - a.at).filter(({ at }) => {
       for (let image = this.formed[next]; image !== undefined && image.end > at; image = this.formed[--next]) {
         outermost = Math.min(outermost, image.start)
       }
-      return at < outermost
+      return at < outermost && at > failed
     })
     return misread.reverse()
   }

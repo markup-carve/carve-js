@@ -33,6 +33,11 @@ describe('percent signs in the alt text of an image', () => {
     expect(codes(`![${alt}](u)`)).toEqual([])
   })
 
+  it('keeps a note in a note that rests on a label of an image that fails', () => {
+    const source = 'x ![ ^[outer ^[note] [^a {% %%]] %}'
+    expect(html(source)).toBe(html(source.replace('![', '\\!\\[')))
+  })
+
   it('lets a label take the bracket that would close the image', () => {
     expect(html('![a [^ %% ](u)')).toBe('<p>![a [^</p>')
   })
