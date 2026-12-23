@@ -9,6 +9,7 @@ import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from '
 import { codePointBefore, isWordCharacter } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
 import { copySlotTree } from './write-slot-copy.ts'
+import { MARK } from './write-tables.ts'
 import { fallbackLoss, holdsFallback } from './write-state.ts'
 import type { WriteOptions } from './write.ts'
 
@@ -29,6 +30,8 @@ function closesPlace(node: Node, before: boolean): boolean {
   if (node.type === 'comment') return node.form === 'braced' && before
   // An attribute block behind any other node ends with a brace.
   if (braceBlock(node) !== '') return false
+  // C2-W-116: a pair without content is not written.
+  if (Object.hasOwn(MARK, node.type) && childNodes(node).length === 0) return before
   if (node.type === 'citation_group') return endsInWord(node.raw, before)
   if (node.type === 'abbreviation') return endsInWord(node.key, before)
   // The colon of a text can take a backslash, the one of a symbol cannot.

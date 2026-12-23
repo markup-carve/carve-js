@@ -103,6 +103,11 @@ it('takes the fallback behind a fallback that gives no text', () => {
   expect(written(children)).toEqual(['Aff\n', [child(1), lost('/children/0/children/1/fallback/0'), child(2), child(3)]])
 })
 
+it('takes the fallback behind an empty pair, beside an equal source that reads back', () => {
+  const children = [text('A'), wiki([{ type: 'strong', children: [] }]), wiki(), text(' '), wiki()]
+  expect(written(children)).toEqual(['Af :wiki[a]\n', [child(1), lost('/children/0/children/1/fallback/0'), child(2)]])
+})
+
 it('keeps a source that reads back behind a lost space', () => {
   const [source] = written([text(' '), wiki(), { type: 'hard_break' }, text('b')])
   expect(source).toBe(' :wiki[a]\\\nb\n')
