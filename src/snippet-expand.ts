@@ -3,8 +3,8 @@
 import { pushReversed } from './arrays.ts'
 import { AST_RESULTS } from './ast-tables.ts'
 import {
-  type Attrs, captionOf, cloneExpanded, cloneTree, type DocumentNode, forEachSlot, type IncludeNode, type Node, type SnippetDefinitionNode,
-  type SnippetOrigin, type SnippetUseNode, walkLists,
+  type Attrs, captionOf, cloneExpanded, cloneTree, type DocumentNode, forEachSlot, type IncludeNode,
+  isRecord, type Node, type SnippetDefinitionNode, type SnippetOrigin, type SnippetUseNode, walkLists,
 } from './ast.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
 import { derivedTextBudget } from './derived-text.ts'
@@ -16,6 +16,7 @@ import {
   AUTHORED_DEFINITIONS, carryNodeMarks, COPY_SCOPE, DEEP_VIEWS, MARKED_VIEWS, SNIPPET_BUDGETS, type SnippetBudget, SNIPPET_CARRIERS,
   SNIPPET_MARKS, type SnippetCarrier, TRANSFORM_DEFINITIONS,
 } from './snippet-marks.ts'
+import { coreWrapper, detachFallback, extensionSnippets, isExtension } from './snippet-core.ts'
 import { snippetUseSpelling } from './snippets.ts'
 
 /** C2-N-093: `snippet_depth` and `snippet_nodes` of data/limits.json. */
@@ -166,8 +167,9 @@ function copyData(copy: Copy, value: Record<string, unknown>): Record<string, un
  * C2-N-094: metadata is opaque, its keys counted, except that a node it holds, as a title, is a node of the copy
  * (C2-N-092): copied as one, without its position, and counted.
  */
-function copyMetadata(copy: Copy, value: unknown, clone: (node: Node) => Node): unknown {
-  if (isNode(value)) return clone(value)
+function copyMetadata(copy: Copy, value: unknown, clone: Cloner): unknown {
+  if (isNode(value)) return clone.node(value)
+  if (holdsNodes(value)) return clone.list(value)
   if (Array.isArray(value)) return value.map((item) => copyMetadata(copy, item, clone))
   if (typeof value === 'string') copy.bytes += utf8Length(value)
   if (value === null || typeof value !== 'object') return value
@@ -179,22 +181,36 @@ function copyMetadata(copy: Copy, value: unknown, clone: (node: Node) => Node): 
   return out
 }
 
+/** Copies one node, or a list whose copy can hold more or fewer nodes than it. */
+interface Cloner {
+  node: (node: Node) => Node
+  list: (nodes: readonly Node[]) => Node[]
+}
+
+function holdsNodes(value: unknown): value is Node[] {
+  return Array.isArray(value) && value.every(isNode)
+}
+
 function isNode(value: unknown): value is Node {
   return typeof value === 'object' && value !== null && 'type' in value
 }
 
 /** The copy of one field of a node, or undefined where the copy leaves the field out. */
-function copyField(copy: Copy, field: string, value: unknown, clone: (node: Node) => Node): unknown {
+function copyField(copy: Copy, field: string, value: unknown, clone: Cloner): unknown {
   if (field === 'data') return copyData(copy, value as Record<string, unknown>)
   if (field === 'metadata') return copyMetadata(copy, value, clone)
   // The slots of an extension node hold nodes of the copy; the names of the slots are no string of the tree.
   if (field === 'slots') {
     const slots = value as Record<string, Node[]>
-    return Object.fromEntries(Object.entries(slots).map(([name, nodes]) => [name, nodes.map(clone)]))
+    return Object.fromEntries(Object.entries(slots).map(([name, nodes]) => [name, clone.list(nodes)]))
+  }
+  if (field === 'locator' && isRecord(value) && holdsNodes(value['children'])) {
+    copy.bytes += opaqueBytes(value['label'], false)
+    return { ...value, children: clone.list(value['children']) }
   }
   if (!OPAQUE.has(field)) {
-    if (Array.isArray(value) && value.every(isNode)) return value.map(clone)
-    if (isNode(value)) return clone(value)
+    if (holdsNodes(value)) return clone.list(value)
+    if (isNode(value)) return clone.node(value)
   }
   copy.bytes += opaqueBytes(value, OPAQUE.has(field))
   return value !== null && typeof value === 'object' ? structuredClone(value) : value
@@ -203,11 +219,11 @@ function copyField(copy: Copy, field: string, value: unknown, clone: (node: Node
 /**
  * C2-N-092: a copy of `nodes` with no positions, no authored ids, no annotation ids and no resolution fields, with
  * its node count and the bytes of its strings (C2-N-094). `authored` maps each copied use to the use it came from; a
- * `placed` copy stands for the nodes it came from (C2-A-173).
+ * `placed` copy stands for the nodes it came from (C2-A-173). A `core` copy goes into a fallback (C2-X-022).
  */
-function copyNodes(nodes: readonly Node[], authored: Map<Node, Node>, placed: boolean): Copy {
+function copyNodes(nodes: readonly Node[], authored: Map<Node, Node>, placed: boolean, core = false): Copy {
   const copy: Copy = { nodes: [], count: 0, bytes: 0 }
-  const clone = (node: Node): Node => {
+  const cloneNode = (node: Node, source = node): Node => {
     copy.count++
     const out: Record<string, unknown> = {}
     for (const [field, value] of Object.entries(node)) {
@@ -217,10 +233,17 @@ function copyNodes(nodes: readonly Node[], authored: Map<Node, Node>, placed: bo
     }
     const copied = out as unknown as Node
     if (node.type === 'snippet_use') authored.set(copied, authored.get(node) ?? node)
-    if (placed) setStandIn(copied, node)
+    if (placed) setStandIn(copied, source)
     return copied
   }
-  for (const node of nodes) copy.nodes.push(clone(node))
+  const coreNodes = (node: Node): Node | Node[] => {
+    if (!isExtension(node)) return cloneNode(node)
+    const wrapper = coreWrapper(node)
+    return wrapper === undefined ? cloneList(node.fallback ?? []) : cloneNode(wrapper, node)
+  }
+  const cloneList = (list: readonly Node[]): Node[] => core ? list.flatMap(coreNodes) : list.map((node) => cloneNode(node))
+  const clone: Cloner = { node: cloneNode, list: cloneList }
+  copy.nodes = cloneList(nodes)
   return copy
 }
 
@@ -260,6 +283,9 @@ interface Pass {
   pending: Work[]
   ancestors: Node[]
   extensions: DocumentNode['extensions']
+  /** The snippets whose copy holds an extension node, and the nodes whose fallback has its own lists for them. */
+  extended: ReadonlySet<string>
+  detached: Set<Node>
 }
 
 const MESSAGES: Record<string, (name: string) => string> = {
@@ -387,11 +413,13 @@ interface Cursor {
   list: Node[]
   remaining: number
   trailing: number
+  /** Whether the list stands in the fallback of an extension, which holds core content only (C2-X-022). */
+  core: boolean
 }
 
 type Work = Cursor | (() => void)
 
-function expandUse(pass: Pass, list: Node[], at: number, use: SnippetUseNode): void {
+function expandUse(pass: Pass, { list, core }: Cursor, at: number, use: SnippetUseNode): void {
   const entry = pass.registry.get(use.name)
   const code = refusal(pass, entry)
   if (code !== null) {
@@ -400,7 +428,7 @@ function expandUse(pass: Pass, list: Node[], at: number, use: SnippetUseNode): v
   }
   const accepted = entry!
   const definition = accepted.definition
-  const copy = copyNodes(definition.children, pass.authored, pass.settings.origins !== true)
+  const copy = copyNodes(definition.children, pass.authored, pass.settings.origins !== true, core && pass.extended.has(use.name))
   const shape = shapeOf(pass, use, definition, copy)
   if (!admits(pass, list, at, use, shape)) return
   const n = ++pass.admitted
@@ -424,7 +452,7 @@ function expandUse(pass: Pass, list: Node[], at: number, use: SnippetUseNode): v
     pass.stack.pop()
   })
   // Visit the actual replacement in its slot, including any wrapper. Nested uses can splice it again.
-  pass.pending.push({ list, remaining: placed.length, trailing: list.length - at - placed.length })
+  pass.pending.push({ list, remaining: placed.length, trailing: list.length - at - placed.length, core })
 }
 
 /** A transform may remove the child. Keep the matched fallback use expanded without charging it twice. */
@@ -466,7 +494,15 @@ function matchCaptionUses(pass: Pass, source: Node, copy: Node): void {
   }, undefined, pass.extensions)
 }
 
-function enterNode(pass: Pass, node: Node): void {
+/** C2-X-022: no copy shares lists, so only a node the view held before the pass needs this. */
+function detach(pass: Pass, node: Node | undefined): void {
+  if (node === undefined || pass.extended.size === 0 || pass.current !== 0 || !isExtension(node) || pass.detached.has(node)) return
+  pass.detached.add(node)
+  detachFallback(node, pass.extended)
+}
+
+function enterNode(pass: Pass, node: Node, core: boolean): void {
+  detach(pass, node)
   // A link's note moves out of a use only where the link stands outside that copy (C2-H-215).
   if (pass.current !== 0 && (node.type === 'footnote_ref' || node.type === 'inline_footnote' || node.type === 'link')) {
     SNIPPET_MARKS.set(node, pass.current)
@@ -475,13 +511,15 @@ function enterNode(pass: Pass, node: Node): void {
   const mirrored = node.type === 'include' && node.caption !== undefined && node.children !== undefined
   if (mirrored) {
     const child = node.children?.[0]
+    detach(pass, child)
     const copy = child === undefined ? undefined : captionOf(child)
     if (copy !== undefined && node.caption !== undefined) matchCaptionUses(pass, node.caption, copy)
   }
   const slots: Cursor[] = []
   forEachSlot(node, (nodes, step) => {
     if (mirrored && step === 'caption') return
-    if (nodes.length > 0) slots.push({ list: nodes as Node[], remaining: nodes.length, trailing: 0 })
+    if (nodes.length > 0) slots.push({ list: nodes as Node[], remaining: nodes.length, trailing: 0,
+      core: core || step === 'fallback' })
   }, undefined, pass.extensions)
   if (slots.length === 0) return
   pass.ancestors.push(node)
@@ -492,7 +530,7 @@ function enterNode(pass: Pass, node: Node): void {
 
 /** C2-N-091: finish each admitted copy before resuming the surrounding slot. */
 function walkView(pass: Pass, document: DocumentNode): void {
-  enterNode(pass, document)
+  enterNode(pass, document, false)
   for (let work = pass.pending.pop(); work !== undefined; work = pass.pending.pop()) {
     if (typeof work === 'function') { work(); continue }
     const { list, remaining, trailing } = work
@@ -505,8 +543,8 @@ function walkView(pass: Pass, document: DocumentNode): void {
         const after = list.length - at - 1
         pass.pending.push(() => mirrorCaptionUse(pass, list, at, node, list.length - at - after))
       }
-      expandUse(pass, list, at, node)
-    } else if (node.type !== 'snippet_definition') enterNode(pass, node)
+      expandUse(pass, work, at, node)
+    } else if (node.type !== 'snippet_definition') enterNode(pass, node, work.core)
   }
 }
 
@@ -523,6 +561,7 @@ export function expandSnippets(document: DocumentNode, findings: Findings, setti
     depth: harnessLimits()?.snippetDepth ?? SNIPPET_DEPTH, limit: harnessLimits()?.snippetNodes ?? SNIPPET_NODES,
     total: 0, budget: { budget, left: budget, reported: false }, admitted: 0, findings, authored: new Map(), settings, current: 0,
     extensions: document.extensions, touched: new Set(), ancestors: [], pending: [], origin: undefined,
+    extended: extensionSnippets([...registry.values()].map((entry) => entry.definition)), detached: new Set(),
   }
   walkView(pass, document)
   if (pass.deep) DEEP_VIEWS.add(document)
