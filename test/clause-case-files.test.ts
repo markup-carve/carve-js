@@ -1,12 +1,16 @@
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 import { clauseCaseFiles, readClauseCases } from '../scripts/clause-cases.ts'
 import { copyClauseCases } from '../scripts/pin-spec.ts'
 
+const created: string[] = []
+afterAll(() => { for (const directory of created) rmSync(directory, { recursive: true, force: true }) })
+
 function conformance(files: Record<string, string[]>): string {
   const directory = mkdtempSync(join(tmpdir(), 'carve-clause-cases-'))
+  created.push(directory)
   for (const [file, ids] of Object.entries(files)) {
     mkdirSync(join(directory, file, '..'), { recursive: true })
     writeFileSync(join(directory, file), JSON.stringify({ cases: ids.map((id) => ({ id })) }))

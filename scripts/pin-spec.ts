@@ -44,9 +44,9 @@ if (process.argv[1] === import.meta.filename) {
   if (checkout === undefined) throw new Error('usage: pin-spec.ts <path to a checkout of markup-carve/carve>')
   const spec = join(checkout, 'spec/0.2')
   const data = join(import.meta.dirname, '../data')
-  let count = 0
+  // First, because it refuses a checkout without cases before anything is written.
+  let count = copyClauseCases(join(spec, 'conformance'), join(data, 'conformance'))
   for (const directory of CORPUS_DIRECTORIES) count += copyJson(join(spec, directory), join(data, directory))
-  count += copyClauseCases(join(spec, 'conformance'), join(data, 'conformance'))
   // The generated tables in src/ are written from these copies; run the generate scripts after a copy changes.
   const copies = [...new Set([...readdirSync(data), ...NEW_DATA])]
     .filter((name) => name.endsWith('.json') && existsSync(join(spec, 'data', name)))
