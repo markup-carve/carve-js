@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { fixSource } from '../lint/fix.ts'
+import { fixEditsFor, fixSource } from '../lint/fix.ts'
+import { lint } from '../lint/lint.ts'
 
 it('preserves attached keys and continues the same item (carve#8344)', () => {
   expect(fixSource('{data-highlight=2}\n{.x}\n```js {1} showLineNumbers\na\nb\n```\n', {}).output)
@@ -27,4 +28,16 @@ it('keeps the first opener independent of a later attribute stack', () => {
 it('locates the closing brace in the original bytes across a comment', () => {
   const input = '\uFEFF{title="Hello"}\n%% note\n```js showLineNumbers\na\n```\n'
   expect(fixSource(input, {}).output).toBe('{title="Hello" .line-numbers}\n%% note\n```js\na\n```\n')
+})
+
+it.each([
+  '{table}\n``` csv {1,3}\na,b\n```\n',
+  '{table}\n%% note\n```csv {1,3}\na,b\n```\n',
+  '> . {table .x}\n>   ```tsv showLineNumbers\n>   a\tb\n>   ```\n',
+])('offers no line-option fix on a fence that is a table in %j (carve-js#6765)', (source) => {
+  const options = { rules: { 'unattached-block-attribute': 'off' as const } }
+  const finding = lint(source).find((entry) => entry.code === 'fence-title-syntax')
+  expect(finding).toBeDefined()
+  expect(finding && fixEditsFor(source, finding)).toBeNull()
+  expect(fixSource(source, options)).toEqual({ output: source, applied: {} })
 })

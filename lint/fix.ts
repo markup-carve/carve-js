@@ -87,16 +87,16 @@ const plusAttach: Fixer = (bytes, start) => {
 
 const thematicBreak: Fixer = (_bytes, start, end) => ({ edits: [{ start, end, text: '***' }], at: start, node: 'thematic_break', starts: true })
 
-interface FenceSpan { start: number, end: number, keys: Set<string> }
+interface FenceSpan { start: number, end: number, keys: Set<string>, table: boolean }
 
 function fenceSpans(bytes: Uint8Array): FenceSpan[] {
   const result: FenceSpan[] = []
   const pending: Node[] = [parse(bytes, { positions: true })]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (node.type === 'code_block' && node.pos !== undefined) {
+    if ((node.type === 'code_block' || node.type === 'table') && node.pos !== undefined) {
       const keys = new Set(node.attrs?.classes?.map(name => `class:${name}`))
       for (const [key] of node.attrs?.keyValues ?? []) keys.add(key.toLowerCase())
-      result.push({ start: node.pos.startOffset, end: node.pos.endOffset, keys })
+      result.push({ start: node.pos.startOffset, end: node.pos.endOffset, keys, table: node.type === 'table' })
     }
     forEachSlot(node, children => { for (const child of children) pending.push(child) })
   }
@@ -357,9 +357,15 @@ function fixableEntry(entry: Diagnostic): boolean {
     (entry.code === 'snippet-in-heading-id' || FIXES_BY_CODE.has(entry.code))
 }
 
+/** C2-B-180: line options on the opener of a delimited table would become attributes of the table. */
+function onDelimitedTable(entry: Diagnostic, spans: readonly FenceSpan[]): boolean {
+  const at = entry.range?.startOffset ?? -1
+  return entry.code === 'fence-title-syntax' && spans.some((span) => span.table && span.start < at && span.end > at)
+}
+
 function planForEntry(bytes: Uint8Array, entry: Diagnostic, headingPlans: ReadonlyMap<number, Plan>,
   semanticPlans: SemanticFixContext, codeBlocks: readonly FenceSpan[]): Plan | null {
-  if (!fixableEntry(entry) || entry.range === undefined) return null
+  if (!fixableEntry(entry) || entry.range === undefined || onDelimitedTable(entry, codeBlocks)) return null
   if (entry.code === 'deprecated-semantic-name-form' && semanticPlans.withheld.has(entry.range.startOffset)) return null
   const plan = entry.code === 'snippet-in-heading-id' ? headingPlans.get(entry.range.startOffset) ?? null
     : FIXES_BY_CODE.get(entry.code)?.(bytes, entry.range.startOffset, entry.range.endOffset, codeBlocks) ?? null
