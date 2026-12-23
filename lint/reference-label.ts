@@ -1,7 +1,6 @@
 // C2-I-077: a line comment that starts inside a reference label. The rule finds the inline content of the comment, so it
 // must see the nodes in tree order.
 import { childNodes, type Node, titleOf } from '../src/ast.ts'
-import { columnOf } from '../src/layout-lines.ts'
 import { quotedStart } from '../src/lint-source.ts'
 import { escaped } from '../src/pair-marks.ts'
 import { ancestorTypes } from './block-path.ts'
@@ -32,11 +31,17 @@ const MARKED: ReadonlySet<string> = new Set<Node['type']>(['leaf_extension', 'sn
 /** The nodes that hold only the lines indented past their marker (C2-B-234). */
 const INDENTED: ReadonlySet<string> = new Set<Node['type']>(['heading', 'caption', 'definition_term'])
 
-/** C2-B-234: how many quotes are open at the marker of a heading, a caption or a term, and its column in them. */
+/**
+ * C2-B-234: how many quotes are open at the marker of a heading, a caption or a term, or -1 where its column is not known,
+ * and what stands between the last quote mark and the marker.
+ */
 interface Marker {
   quotes: number
-  column: number
+  indent: string
 }
+
+/** The quote marks, item markers, task boxes and footnote keys that may stand before a marker, and the marker. */
+const MARKER_PREFIX = /^(?:[ \t]*(?:>|[-*:]|[0-9]+[.)]|\[[ -~]\]|\[\^[^\]\\\u0080-\uffff]*\]:))*[ \t]*[=#^:]+[ \t]*$/
 
 interface CommentScan {
   /** The numbers of the lines that could hold a finding. */
@@ -184,20 +189,19 @@ function isOutside(scan: CommentScan, context: LintContext, start: number, lineS
 
 /** The marker before the text that starts at `text`. */
 function markerBefore(source: string, text: number): Marker {
-  const line = source.lastIndexOf('\n', text - 1) + 1
-  // A `>` in the key of a footnote is no quote mark.
-  const before = source.slice(line, text).replace(/\[[^\]]*\]:/g, (key) => 'x'.repeat(key.length))
-  let end = before.length
-  while (end > 0 && ' \t'.includes(before.charAt(end - 1))) end--
-  while (end > 0 && '=#^:'.includes(before.charAt(end - 1))) end--
-  return { quotes: before.split('>').length - 1, column: columnBehind(source, line, before.slice(0, end)) }
+  const before = source.slice(source.lastIndexOf('\n', text - 1) + 1, text)
+  if (!MARKER_PREFIX.test(before)) return { quotes: -1, indent: '' }
+  // A `>` in a task box or a key is no quote mark.
+  const marks = before.replace(/\[[^\]]*\]/g, (box) => 'x'.repeat(box.length))
+  let end = marks.length
+  while (end > 0 && ' \t'.includes(marks.charAt(end - 1))) end--
+  while (end > 0 && '=#^:'.includes(marks.charAt(end - 1))) end--
+  return { quotes: marks.split('>').length - 1, indent: behindQuotes(marks.slice(0, end)) }
 }
 
-/** The column behind the start `before` of a line, counted from the content of its last quote mark. */
-function columnBehind(source: string, line: number, before: string): number {
-  const quote = before.lastIndexOf('>')
-  const origin = quote < 0 ? 0 : columnOf(source, line + quote + 1, 0) + 1
-  return columnOf(source, line + before.length, 0) - origin
+/** What stands behind the last quote mark and its space. */
+function behindQuotes(before: string): string {
+  return before.slice(before.lastIndexOf('>') + 1).replace(before.includes('>') ? /^ / : '', '')
 }
 
 /** C2-B-234: whether the comment of a comment-only line would, as text, end the block of the marker. */
@@ -206,7 +210,10 @@ function endsBlock(source: string, marker: Marker, lineStart: number): boolean {
   const quotes = before.split('>').length - 1
   // A `>` more than the open quotes have is text.
   if (/[^ \t>]/.test(before) || quotes > marker.quotes) return false
-  return quotes < marker.quotes || columnBehind(source, lineStart, before) <= marker.column
+  const indent = behindQuotes(before)
+  if (quotes < marker.quotes || marker.indent.startsWith(indent)) return true
+  // A tab is one to four columns wide.
+  return indent.replace(/\t/g, '    ').length <= marker.indent.length
 }
 
 /** The lines of the current content, which holds the line `line`. */
