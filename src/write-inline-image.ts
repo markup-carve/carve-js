@@ -255,8 +255,26 @@ export function mayMisread(alt: string): boolean {
   return (alt.includes(BRACKET_OPEN) || alt.includes(BRACKET_CLOSE)) && ALT_BRACKET_RISK.test(alt)
 }
 
-/** Whether `![spelled]` with `tail` reads as one image whose alt is `alt` (C2-I-074). */
+/**
+ * Whether a `%%` stands in a label of the alt text `spelled`. In a note the label is an ordinary bracket (C2-I-089), and
+ * behind many images that never form the `%%` cuts it, so such a spelling reads back in some places only.
+ */
+function cutsLabel(spelled: string): boolean {
+  if (!spelled.includes('%%')) return false
+  let label = false
+  for (let at = 0; at < spelled.length; at++) {
+    const pair = spelled.slice(at, at + 2)
+    if (pair === '%%' && label) return true
+    if (pair === '[^' || pair === '][') label = true
+    else if (pair[0] === BRACKET_CLOSE) label = false
+    if (pair[0] === '\\' || pair === '][') at++
+  }
+  return false
+}
+
+/** Whether `![spelled]` with `tail` reads as one image whose alt is `alt` (C2-I-074), wherever it stands. */
 export function readsBackAlt(spelled: string, alt: string, tail: string): boolean {
+  if (cutsLabel(spelled)) return false
   const read = inlineContent(`![${spelled}]${tail}`)
   return read.length === 1 && read[0]!.type === 'image' && read[0]!.alt === alt
 }

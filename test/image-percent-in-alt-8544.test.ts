@@ -85,10 +85,16 @@ describe('percent signs in the alt text of an image', () => {
 
   it('reads a line of many percent pairs once', () => {
     const lines = (count: number): string => `x ![${' %%'.repeat(count)}`
-    const small = lines(4000)
-    const large = lines(32000)
+    const small = lines(16000)
+    const large = lines(64000)
     const { ratio } = growthRatio(() => parse(small), () => parse(large))
-    expect(ratio).toBeLessThan(24)
+    expect(ratio).toBeLessThan(10)
+  })
+
+  it.each(['^[![\\[^ %% \\][a[b]]](u)]\n', `${'x ![ %% ]\n'.repeat(60)}x ![a \\[^ %% b\\] c](u)\n`])('writes the escapes of a label in the alt text', (source) => {
+    const written = writeWithDiagnostics(parse(source))
+    expect(written.diagnostics).toEqual([])
+    expect(html(written.source)).toBe(html(source))
   })
 
   it('reads a note as without the opener that forms no image', () => {
