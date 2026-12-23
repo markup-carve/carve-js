@@ -6,7 +6,7 @@ import {
   type DefinitionTermNode, type DocumentNode, type HeadingNode, type LineNode, type Node, type ParagraphNode, type TextNode,
 } from './ast.ts'
 import { unitBytes } from './positions.ts'
-import { AT_PAIRED_END, writeInline, writeInlines } from './write-inline.ts'
+import { AT_PAIRED_END, withSpelledEnd, writeInline, writeInlines } from './write-inline.ts'
 import { PLACE_COLUMNS } from './write-state.ts'
 import { isAsciiAlphanumeric } from './unicode.ts'
 import type { Check } from './write-check-state.ts'
@@ -186,8 +186,11 @@ export function reportUnheld(c: Check, e: LeafBlock, a: Node): void {
   const stop = c.stopNode
   if (c.source === null || a.pos === undefined || !c.stageB &&
     (stop === null || !opensFrom(childNodes(a), c.stopByte))) return
-  const children = writtenChildren(e)
+  const own = writtenChildren(e)
+  const children = e.type === 'cell_paragraph' ? own : withSpelledEnd(own, c.flags)
   const content = writeInlines(c.w, children, c.flags)
+  // C2-W-022: no parse gives the lost space back, so its leaf is written for its escapes only.
+  if (children !== own) return
   const lines = leafContentLines(c, a, content)
   if (lines === null) return
   const map: WrittenMap = { texts: [], held: new Set(), spans: new Map() }

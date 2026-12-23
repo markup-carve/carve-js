@@ -1,0 +1,117 @@
+// C2-I-087, C2-I-089, C2-W-125 case eight: which links and spans that start with a caret a pending text `^[` lets form.
+// The label behind `[^` runs to the next `]`, so a pair forms there only where it has no label, or where its content
+// spells a `]` before its own closer.
+import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, writtenInlines } from './ast.ts'
+import { braceBlock } from './write-attributes.ts'
+import { isBoundarySpace } from './unicode.ts'
+import { maskQuotedBrackets } from './write-quoted-brace.ts'
+import { recordedRaw, type ReadbackWriter } from './write-state.ts'
+import { BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK, LABEL_MARK, LABEL_OPEN } from './write-tables.ts'
+
+// The content is scanned as nodes and the attributes as their block; the other fields have no spelling (C2-A-193).
+const NOT_SPELLED: ReadonlySet<string> = new Set(['type', 'children', 'pairs', 'attrs',
+  'id', 'data', 'pos', 'segments', 'metadata', 'dir', 'lang', 'origin', 'expansion'])
+const LINE_COMMENT = '%%'
+
+/** Whether `spelling` holds a bare `]`, or the start of a line comment, which leaves the label without a closer (C2-I-077). */
+function endsLabel(spelling: string): boolean {
+  for (let at = 0; at < spelling.length; at++) {
+    if (spelling[at] === ESCAPE_MARK) at++
+    else if (spelling[at] === BRACKET_CLOSE) return true
+    else if (spelling.startsWith(LINE_COMMENT, at) && isBoundarySpace(spelling.charCodeAt(at - 1))) return true
+  }
+  return false
+}
+
+/** Whether a field of an inline node spells the end of a label: a label reads no atom (C2-I-076). */
+function stopsLabel(field: unknown): boolean {
+  if (typeof field === 'string') return endsLabel(field)
+  return typeof field === 'object' && field !== null && Object.values(field).some(stopsLabel)
+}
+
+function atomStopsLabel(node: Node): boolean {
+  if (BRACKETED.has(node.type) || node.type === 'image' || node.type === 'footnote_ref' || node.type === 'citation_group') return true
+  // C2-W-059: a braced comment is written with a space before its value.
+  if (node.type === 'comment') return node.form === 'line' || endsLabel(` ${node.value}`)
+  return endsLabel(braceBlock(node)) || Object.entries(node).some(([name, field]) => !NOT_SPELLED.has(name) && stopsLabel(field))
+}
+
+function closers(value: string): number {
+  return value.split(BRACKET_CLOSE).length - 1
+}
+
+class LabelScan {
+  blank = true
+  private depth = 0
+
+  /** Whether the written `nodes` end the label early. A text `]` without its `[` takes a backslash, so it does not. */
+  ends(nodes: readonly Node[], from = 0): boolean {
+    return nodes.some((node, at) => {
+      if (node.type === 'text') return this.textEnds(at === 0 ? node.value.slice(from) : node.value)
+      if (isBreak(node)) return false
+      this.blank = false
+      return atomStopsLabel(node) || this.ends(writtenInlines(node))
+    })
+  }
+
+  private textEnds(value: string): boolean {
+    if (/[^ \t\n]/u.test(value)) this.blank = false
+    // C2-I-033: a bracket in a quoted attribute value takes no backslash.
+    if (closers(maskQuotedBrackets(value)) < closers(value)) return true
+    for (const [mark] of value.matchAll(/[[\]]/gu)) {
+      if (mark === BRACKET_OPEN) this.depth++
+      else if (mark === BRACKET_CLOSE && this.depth > 0) return true
+    }
+    return false
+  }
+}
+
+export function startsWithCaret(node: Node): node is LinkNode | SpanNode {
+  if (node.type !== 'link' && node.type !== 'span') return false
+  const first = node.children[0]
+  return first?.type === 'text' && first.value.startsWith(LABEL_MARK)
+}
+
+function formsBehindNote(pair: LinkNode | SpanNode): boolean {
+  const scan = new LabelScan()
+  return scan.ends(pair.children, LABEL_MARK.length) || scan.blank
+}
+
+/**
+ * Whether `node` or a node below it is link or span text starting with a caret that a pending `^[` lets form. One inside
+ * an inline footnote opens nothing there (C2-I-089), so it does not count. With no `memo`, every such pair counts.
+ */
+export function holdsCaretPair(memo: Map<Node, boolean> | null, node: Node): boolean {
+  if (memo === null) {
+    return startsWithCaret(node) || (node.type !== 'inline_footnote' && childNodes(node).some((child) => holdsCaretPair(null, child)))
+  }
+  let holds = memo.get(node)
+  if (holds === undefined) {
+    holds = (startsWithCaret(node) && formsBehindNote(node)) ||
+      (node.type !== 'inline_footnote' && childNodes(node).some((child) => holdsCaretPair(memo, child)))
+    memo.set(node, holds)
+  }
+  return holds
+}
+
+/** Link text that is a lone caret: `^a` or `^ a` would read as a footnote key, and the rounds decide those. */
+export function caretText(link: LinkNode | SpanNode): boolean {
+  const first = link.children[0]
+  return link.children.length === 1 && first?.type === 'text' && first.value === LABEL_MARK
+}
+
+/**
+ * Whether a link behind the escaped closers of a note keeps its caret bare: not a reference that spells it through its key,
+ * nor one written as authored whose caret has a backslash (C2-W-075).
+ */
+export function keepCaret(w: ReadbackWriter | undefined, link: LinkNode): boolean {
+  if (link.refForm === 'collapsed' || link.refForm === 'shortcut') return false
+  const raw = w === undefined ? undefined : recordedRaw(w, link)
+  return raw === undefined || raw.startsWith(LABEL_OPEN)
+}
+
+/**
+ * Which caret pairs of a scan take the closers of a pending note, and which a pending note lets form at all; and whether
+ * a closer behind such a pair takes a backslash too.
+ */
+export interface CaretPairs { records: (node: Node) => boolean, holds: (node: Node) => boolean, late: boolean }

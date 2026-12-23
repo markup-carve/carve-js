@@ -6,7 +6,7 @@ describe('C2-W-125: the trials of a note are tested again once the closer escape
     ['^[ [^[b][[^b]\\[]]', "^[ \\[^[b][[^b][]]\n"],
     ['^[^[^[b][^b][[^b]\\[]]', "^[^\\[^\\[b\\][^b][[^b][]]\n", "^[^\\[^\\[b\\][\\^b][[^b][]]\n"],
     ['^[\\[^[a\\^[b][[b]\\]]', "^[\\[^[a^[b][[b]\\]]\n"],
-    ['^[[[^[b][^b][[^b]]\\[]]', '^[\\[\\[^\\[b\\][^b][[^b]\\]\\[\\]]\n'],
+    ['^[[[^[b][^b][[^b]]\\[]]', '^[\\[\\[^\\[b\\][^b][[^b]\\]\\[\\]]\n', '^[\\[\\[^\\[b\\][\\^b][[^b]\\]\\[\\]]\n'],
   ])('writes the tree of %j with no loss', (source, canonical, supplied = canonical) => {
     const tree = parse(source)
     const written = writeWithDiagnostics(tree)

@@ -112,6 +112,8 @@ export interface Check {
   earlyCloser: boolean
   /** C2-W-125, case eight: the text `^[` whose early closer this round already escaped, by text node. */
   notesDone: Map<TextNode, Set<number>>
+  /** The index of the last node of a sequence that holds a caret pair a pending note lets form, or -1. */
+  lastCaretPair: Map<readonly Node[], number>
   /**
    * In a probe of the content of an inline footnote whose parse in its context holds no caret pair, that note: a caret
    * pair the probe reads opens nothing there (C2-I-089).
@@ -156,7 +158,7 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
     readOn: new Set(), ownerOpeners: new Set(), earlyClosers: [], around: [],
     reported: new Set(), bareRows: new Set(), inTitle: false,
     constructs: new Set(), behind: new Map(), lengthening: new Set(), pairedLengthening: new Set(), capped: [],
-    earlyCloser: false, notesDone: new Map(), note: null,
+    earlyCloser: false, notesDone: new Map(), lastCaretPair: new Map(), note: null,
     parsed: [], parsedAt: 0, parsedOffset: 0, attributeText: null,
     formsAround: false, stopNode: null, stopByte: 0, breakPrefix: null, noteScan: null,
     quotedValue: null, openersBefore: new Map(), lastMarks: new Map(),

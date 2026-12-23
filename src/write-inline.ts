@@ -282,10 +282,12 @@ function writePart(w: Writer, nodes: readonly Node[], at: number, end: number, f
   return node.type === 'text' && nodes[at + 1]?.type === 'soft_break' ? trimEnd(part) : part
 }
 
+const UNSPELLED_SPACE: TextNode = { type: 'text', value: '\u00a0' }
+
 /** C2-W-022: a no-break space before a soft break or at the end of the content is written as U+00A0, and reported. */
 function unspelledSpace(w: RepairWriter, node: Node): string {
   lose(w, node, null)
-  return '\u00a0'
+  return UNSPELLED_SPACE.value
 }
 
 /**
@@ -540,18 +542,65 @@ function escapeGluedBacktick(w: Pick<Writer, 'escapes'>, node: TextNode, before:
   if (escapes[0] !== 0) w.escapes.set(node, [0, ...escapes])
 }
 
-/** The source of content that the text `last` ends. */
-function writeTextEnd(w: Writer, nodes: readonly Node[], last: Node, flags: number): string {
-  const space = nodes[nodes.length - 2]
-  if (space === undefined || !losesLastCr(nodes, nodes.length - 2, flags)) return trimEnd(writeInlines(w, nodes, flags))
-  return writeInlines(w, nodes.slice(0, -2), flags) + unspelledSpace(w, space) + lostCr(w, last)
+/** C2-W-016, C2-W-022: how many of the last `nodes` of a leaf are the no-break space that ends its line and a CR behind it. */
+function unspelledTail(nodes: readonly Node[], flags: number): number {
+  if (nodes[nodes.length - 1]?.type === 'non_breaking_space') return 1
+  return losesLastCr(nodes, nodes.length - 2, flags) ? 2 : 0
+}
+
+/** The content of a leaf with the U+00A0 that is written for a no-break space at its end. C2-W-097 doubles no backslash before it. */
+export function withSpelledEnd(nodes: readonly Node[], flags: number): readonly Node[] {
+  const tail = unspelledTail(nodes, flags)
+  return tail === 0 ? nodes : [...nodes.slice(0, -tail), UNSPELLED_SPACE]
+}
+
+/** `node` with `children` in place of its own, or `node` itself where they are the same nodes. */
+export function withContent(node: Node, children: Node[]): Node {
+  const own = childNodes(node)
+  return children.length === own.length && children.every((child, at) => child === own[at]) ? node : { ...node, children } as Node
+}
+
+/** Adds the U+00A0 of a line end to `read`: it joins the text before it. */
+function pushSpelledSpace(read: Node[]): void {
+  const before = read.at(-1)
+  if (before?.type !== 'text' || braceBlock(before) !== '') read.push(UNSPELLED_SPACE)
+  else read[read.length - 1] = { ...before, value: before.value + UNSPELLED_SPACE.value }
+}
+
+/**
+ * The inline `nodes` of a leaf as they read back where each no-break space at a line end is U+00A0 and a CR behind it is
+ * gone. The end of the content of an inline node, which is not `leaf`, ends no line. Adds the nodes that changed to `lost`.
+ */
+export function readLineEnds(nodes: readonly Node[], lost: Set<Node>, leaf = true): Node[] {
+  const read: Node[] = []
+  for (let at = 0; at < nodes.length; at++) {
+    const node = nodes[at]
+    if (node === undefined) break
+    const cr = losesLastCr(nodes, at, 0) ? nodes[at + 1] : undefined
+    const next = nodes[cr === undefined ? at + 1 : at + 2]
+    if (node.type !== 'non_breaking_space' || (next === undefined ? !leaf : next.type !== 'soft_break')) {
+      read.push(withContent(node, readLineEnds(childNodes(node), lost, false)))
+      continue
+    }
+    lost.add(node)
+    if (cr !== undefined) { lost.add(cr); at++ }
+    pushSpelledSpace(read)
+  }
+  return read
 }
 
 /** The source of the content of a text leaf: no space or tab of text stands at its end (C2-W-022). */
 export function writeContent(w: Writer, nodes: readonly Node[], flags: number): string {
   const last = nodes[nodes.length - 1]
-  if (last?.type === 'non_breaking_space') return writeInlines(w, nodes.slice(0, -1), flags) + unspelledSpace(w, last)
-  if (last?.type === 'text') return writeTextEnd(w, nodes, last, flags)
+  const tail = unspelledTail(nodes, flags)
+  if (tail > 0) {
+    const out = writeInlines(w, withSpelledEnd(nodes, flags), flags)
+    const [space, cr] = nodes.slice(-tail)
+    if (space !== undefined) lose(w, space, null)
+    if (cr !== undefined) lose(w, cr, 'value')
+    return out
+  }
+  if (last?.type === 'text') return trimEnd(writeInlines(w, nodes, flags))
   const out = writeInlines(w, nodes, flags)
   // The line ending of a hard break at the end of the content is the line ending of the leaf (C2-W-022). In a hard-break
   // block that line ending alone is no break at the end of the content, so the backslash stays (C2-I-102).
