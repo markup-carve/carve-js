@@ -24,7 +24,7 @@ describe('U-450 in a document whose other source matches an unverified explanati
     ['<=> [x][a <=> b] ![y][a <=> b]\n\n[a <=> b]: /u\n', '⇔ [x][a <=> b] ![y][a <=> b]\n\n[a <=> b]: /u\n'],
     ['a <=>\n\n![`x <=> y`][]\n\n[`x <=> y`]: /u\n', 'a ⇔\n\n![`x <=> y`][]\n\n[`x <=> y`]: /u\n'],
     ['a <=>\n\nx_{y}\n\n[^n]: [a `x <=> y` b <=>][]\n\n[a `x <=> y` b <=>]: /u\n',
-      'a ⇔\n\nx_{y}\n\n[^n]: [a `x <=> y` b <=>][]\n\n[a `x <=> y` b <=>]: /u\n'],
+      'a ⇔\n\nx_{y}\n\n[^n]: [a `x <=> y` b ⇔][a `x <=> y` b <=>]\n\n[a `x <=> y` b <=>]: /u\n'],
     ['a <=>\n\n[^n]: [x][k]{data-x="a ` <=> ` b"}\n\n[k]: /u\n', 'a ⇔\n\n[^n]: [x][k]{data-x="a ` <=> ` b"}\n\n[k]: /u\n'],
     ['```\nx\n```\n^ a <=> b\n', '```\nx\n```\n^ a ⇔ b\n'],
     // `inline-6944c61ff846` of the upgrade replay.

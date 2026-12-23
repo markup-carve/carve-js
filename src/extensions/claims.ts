@@ -78,6 +78,39 @@ export function noteClaimed(node: Node, extension: Node): void {
   CLAIMED_BY.set(node, extension)
 }
 
+/**
+ * C2-W-138: a node that a transform built itself with the position of a block it was given stands for that block. The
+ * link is made here, since an expanded include later moves the positions of the blocks still in the tree.
+ */
+function noteBuilt(transformed: Node, input: ExtensionClaim): void {
+  if (input.form !== 'div') return
+  const built = new Map<string, Node>()
+  const collect = (nodes: readonly Node[], step: string): void => {
+    if (step === 'fallback') return
+    for (const node of nodes) {
+      const { pos } = node
+      if (node.type === 'block_extension' && node.source !== undefined && pos !== undefined) {
+        const extent = `${pos.startOffset}:${pos.endOffset}`
+        if (!built.has(extent)) built.set(extent, node)
+      }
+      forEachSlot(node, collect)
+    }
+  }
+  forEachSlot(transformed, collect)
+  if (built.size === 0) return
+  const link = (nodes: readonly Node[]): void => {
+    for (const node of nodes) {
+      const { pos } = node
+      if (pos !== undefined && (node.type === 'div' || node.type === 'code_block') && claimedBy(node) === undefined) {
+        const replacement = built.get(`${pos.startOffset}:${pos.endOffset}`)
+        if (replacement !== undefined) noteClaimed(node, replacement)
+      }
+      forEachSlot(node, link)
+    }
+  }
+  link(input.body)
+}
+
 function divClaim(node: DivNode, name: string, sourceNames: ReadonlyMap<Node, string>): ExtensionClaim {
   const claim: ExtensionClaim = { form: 'div', name, node, body: node.children,
     ...(node.attrs === undefined ? {} : { attrs: node.attrs }),
@@ -342,6 +375,7 @@ function replace(node: Node, pass: Pass, parent?: ParentSlot): Node {
     }
     if (node.type === 'code_block' && node.caption !== undefined) pass.captioned.set(transformed, node)
     noteClaimed(node, transformed)
+    noteBuilt(transformed, input)
     replaceChildren(transformed, pass)
     return transformed
   }
