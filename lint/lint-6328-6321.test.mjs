@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import cases from '../data/conformance/clause-cases.json' with { type: 'json' }
+import { readClauseCases } from '../scripts/clause-cases.ts'
 import { lint } from './lint.ts'
 import { attributeScanText } from './inline-source-facts.ts'
 
@@ -20,7 +20,7 @@ function location(source, offset) {
 }
 
 describe('carve#6328 and carve#6321 pinned lint cases', () => {
-  for (const entry of cases.cases.filter((item) => selected.has(item.id))) {
+  for (const entry of readClauseCases().filter((item) => selected.has(item.id))) {
     it(entry.id, () => {
       const actual = lint(entry.input, entry.options).filter((finding) => rules.has(finding.code)).map((finding) => {
         const [line, column] = location(entry.input, finding.range.startOffset)

@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { readClauseCases } from '../scripts/clause-cases.ts'
 import { newCaseMismatches } from '../scripts/corpus-new.mjs'
 
-const clauses = JSON.parse(readFileSync('data/conformance/clause-cases.json', 'utf8')) as { cases: { id: string }[] }
+const clauses = { cases: readClauseCases() }
 const extensions = JSON.parse(readFileSync('data/conformance/extensions.json', 'utf8')) as { cases: { id: string }[] }
 
 describe('carve#7781 pinned semantic name cases', () => {

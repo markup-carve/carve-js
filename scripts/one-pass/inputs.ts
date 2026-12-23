@@ -8,6 +8,7 @@ import { sourceText } from '../../src/byte-source.ts'
 import { type LayoutErrorReason, validateTree } from '../../public/index.ts'
 import { extensionsValue } from '../../src/options.ts'
 import * as standard from '../../public/extensions.ts'
+import { readClauseCases } from '../clause-cases.ts'
 import { DATA, hexBytes } from '../corpus.ts'
 
 interface Settings {
@@ -264,7 +265,7 @@ function* fuzz(rows: Entry[]): Generator<Sample> {
 
 export function* samples(): Generator<Sample> {
   const read = (file: string): string => readFileSync(join(DATA, 'conformance', file), 'utf8')
-  const cases = conformanceRows(read('clause-cases.json'), 'cases')
+  const cases = conformanceRows(JSON.stringify({ cases: readClauseCases() }), 'cases')
   const examples = conformanceRows(read('examples.json'), 'examples')
   yield* conformance('Clauses', cases)
   yield* conformance('Examples', examples)

@@ -2,8 +2,9 @@
 // checkout of the specification, and records the commit they come from in data/spec-pin.json.
 //   node scripts/pin-spec.ts <path to a checkout of markup-carve/carve>
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { clauseCaseFiles } from './clause-cases.ts'
 import { writePackageInfo } from './generate-package-info.ts'
 
 const NEW_DATA = [
@@ -25,6 +26,17 @@ function copyJson(from: string, to: string): number {
   return names.length
 }
 
+/** Copies the split clause cases, and drops the copies of files the specification no longer holds. */
+export function copyClauseCases(from: string, to: string): number {
+  const kept = new Set(clauseCaseFiles(from))
+  if (kept.has('clause-cases.json')) return 0
+  const stale = clauseCaseFiles(to).filter((file) => !kept.has(file))
+  mkdirSync(join(to, 'clause-cases'), { recursive: true })
+  for (const file of kept) copyFileSync(join(from, file), join(to, file))
+  for (const file of stale) rmSync(join(to, file), { force: true })
+  return kept.size
+}
+
 if (process.argv[1] === import.meta.filename) {
   const checkout = process.argv[2]
   if (checkout === undefined) throw new Error('usage: pin-spec.ts <path to a checkout of markup-carve/carve>')
@@ -32,6 +44,7 @@ if (process.argv[1] === import.meta.filename) {
   const data = join(import.meta.dirname, '../data')
   let count = 0
   for (const directory of CORPUS_DIRECTORIES) count += copyJson(join(spec, directory), join(data, directory))
+  count += copyClauseCases(join(spec, 'conformance'), join(data, 'conformance'))
   // The generated tables in src/ are written from these copies; run the generate scripts after a copy changes.
   const copies = [...new Set([...readdirSync(data), ...NEW_DATA])]
     .filter((name) => name.endsWith('.json') && existsSync(join(spec, 'data', name)))

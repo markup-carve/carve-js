@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { readClauseCases } from '../scripts/clause-cases.ts'
 import { lint } from './lint.ts'
 
-const rows = JSON.parse(readFileSync(new URL('../data/conformance/clause-cases.json', import.meta.url), 'utf8')).cases
+const rows = readClauseCases()
   .filter((row) => /^CC-155[0-9]$/.test(row.id) || row.id === 'CC-1560')
 
 describe('corrected lint clause rows', () => {
