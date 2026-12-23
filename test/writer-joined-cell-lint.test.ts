@@ -7,7 +7,7 @@ function check(source: string, expected: string): void {
   expect(written).toBe(expected)
   expect(format(written)).toBe(written)
   expect(render(written)).toBe(render(source))
-  expect(lint(written).filter(({ rule }) => rule === 'bare-html-tag')).toEqual([])
+  expect(lint(written).filter(({ code }) => code === 'bare-html-tag')).toEqual([])
 }
 
 it('escapes a tag in a row that is kept as authored (carve-js#6733)', () => {
@@ -40,5 +40,9 @@ it('asks for no pair across the pieces of a joined text', () => {
 it('escapes a tag in a joined cell beside a loss in the caption (carve-js#6738)', () => {
   const { source: written } = formatWithDiagnostics('|z|\n+x|\n|<i>|\n+a|\n|z x|\n^ cap\\ \r')
   expect(written).toContain('| \\<i> |\n+ a |\n')
-  expect(lint(written).map(({ rule }) => rule)).not.toContain('bare-html-tag')
+  expect(lint(written).map(({ code }) => code)).not.toContain('bare-html-tag')
+})
+
+it('lets a mark in a quoted attribute value take the closer behind it', () => {
+  check('| {k="_a"} _b_ |\n+ more |\n| _y_ |\n', '| {k="_a"} _b_ |\n+ more |\n| \\_y_ |\n')
 })

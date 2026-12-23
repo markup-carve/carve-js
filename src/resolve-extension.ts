@@ -5,7 +5,7 @@ import {
   type ImageNode, type InlineExtensionNode, type Node, type NodeOfType, sourceNode, SOURCE_ORDER,
 } from './ast.ts'
 import { carryAuthoredList, setStandIn, standIn } from './diagnostics.ts'
-import { carryNodeMarks, carrySnippetMarks, DEEP_VIEWS, includeOrigin } from './snippet-marks.ts'
+import { carryNodeMarks, carrySnippetBudget, carrySnippetMarks, DEEP_VIEWS, includeOrigin } from './snippet-marks.ts'
 import { headingId, headingTextKey, type Target } from './resolve-targets.ts'
 import type { Reference, Resolution, Walk } from './resolve.ts'
 import type { NoteReference } from './note-references.ts'
@@ -304,6 +304,23 @@ export function transformView({ document, resolution }: Pick<Walk, 'document' | 
   const copy = cloneExpanded(document)
   carryTransformMarks(document, copy, resolution)
   if (DEEP_VIEWS.has(document)) DEEP_VIEWS.add(copy)
+  return copy
+}
+
+/** The view a transform gave, with a copy of its own at each place where the transform put one node several times. */
+export function unsharedView(view: DocumentNode): DocumentNode {
+  const met = new Set<Node>()
+  const pending: Node[] = [view]
+  let isShared = false
+  for (let node = pending.pop(); node !== undefined && !isShared; node = pending.pop()) {
+    isShared = met.has(node)
+    met.add(node)
+    forEachSlot(node, (nodes) => { pushAll(pending, nodes) }, undefined, view.extensions)
+  }
+  if (!isShared) return view
+  const copy = cloneExpanded(view)
+  carryTransformMarks(view, copy)
+  carrySnippetBudget(view, copy)
   return copy
 }
 

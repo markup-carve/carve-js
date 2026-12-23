@@ -3,7 +3,7 @@
 import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
 import { TAG_OR_PREFIX, BEFORE_ATTRS, FENCE_TEXT, INLINE_OPENER, PATH_WORD } from './write-lint-patterns.ts'
 import { bodyStartOf, type Line, markContent, maskLeaf, maskLine, quotedStart, trimEndAt } from './lint-source.ts'
-import { inQuotedBrace } from './write-quoted-brace.ts'
+import { inQuotedBrace, quotedPairMarks } from './write-quoted-brace.ts'
 import { nextPair, pairEnd, type ScheduledMark } from './pair-marks.ts'
 import { PAIR_RULES } from './write-pairs.ts'
 import { BarePairRounds } from './write-bare-pair-rounds.ts'
@@ -132,7 +132,7 @@ export class WriterFindings {
       const text = this.source.slice(run.start, run.end)
       if (!text.includes(mark)) continue
       const rounds = new BarePairRounds(mark, text, run, this.starts)
-      for (const [at, round] of rounds.requests()) {
+      for (const [at, round] of rounds.requests(run.joined && quotedPairMarks(text, run.start))) {
         if (this.writable.has(at)) this.starts.set(at, round)
       }
     }

@@ -13,6 +13,8 @@ export interface Place {
   at: number
   /** The block that the output writes the nodes behind, and its place, where the nodes are not written in the list itself. */
   behind: { place: Place, block: Left } | null
+  /** Whether no list there reaches the output. */
+  isUnwritten?: boolean
 }
 
 interface FoundLoss {
@@ -80,6 +82,7 @@ export class ProfileLosses {
   private note: Node | null = null
   private view: ExtensionView | null = null
   private behind: Place['behind'] = null
+  private isUnwritten = false
   private section: number | null = null
   private readonly titles: MovableTitle[] = []
 
@@ -110,7 +113,7 @@ export class ProfileLosses {
   }
 
   place(): Place {
-    return { note: this.note, view: this.view, at: this.met.length, behind: this.behind }
+    return { note: this.note, view: this.view, at: this.met.length, behind: this.behind, isUnwritten: this.isUnwritten }
   }
 
   /** Gives the losses reported since the last call the place of the filter and what they left. */
@@ -154,15 +157,21 @@ export class ProfileLosses {
     return this.enter(this.note, view, behind)
   }
 
-  private enter(note: Node | null, view: ExtensionView | null, behind = this.behind): () => void {
-    const outer = { note: this.note, view: this.view, behind: this.behind }
+  /** Enters a list that the output leaves out, as an export does with a long description. */
+  enterUnwritten(): () => void {
+    return this.enter(this.note, this.view, this.behind, true)
+  }
+
+  private enter(note: Node | null, view: ExtensionView | null, behind = this.behind, isUnwritten = this.isUnwritten): () => void {
+    const outer = { note: this.note, view: this.view, behind: this.behind, isUnwritten: this.isUnwritten }
     const turn = (inside: Omit<Place, 'at'>): void => {
       this.note = inside.note
       this.view = inside.view
       this.behind = inside.behind
+      this.isUnwritten = inside.isUnwritten === true
       this.turns.push(this.place())
     }
-    turn({ note, view, behind })
+    turn({ note, view, behind, isUnwritten })
     return () => { turn(outer) }
   }
 
@@ -283,8 +292,7 @@ class MetPlaces {
   meet(node: Node, inside: Place, at: number): void {
     const known = this.found.get(node)
     if (known === undefined) return
-    const { note, view, behind } = inside
-    const place = { note, view, behind, at }
+    const place = { ...inside, at }
     const located = this.order.locate(place, { owner: node, nodes: [node], visit: at, asksForEntry: true })
     if (located === null) known.other ??= { note: place.note, path: [this.order.shifted(place.at)] }
     else known.written.push(located)
@@ -343,7 +351,8 @@ class RenderOrder {
   }
 
   /** The place in the output, or null where it does not hold what is left there. */
-  locate({ note, view, at, behind }: Place, left: Left): Located | null {
+  locate({ note, view, at, behind, isUnwritten }: Place, left: Left): Located | null {
+    if (isUnwritten === true) return null
     // C2-H-092: a note without a reference is not written.
     if (note !== null && !this.ranks.has(note)) return null
     const path = this.written.locate(view, left, at)

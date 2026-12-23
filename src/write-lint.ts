@@ -11,7 +11,7 @@ import { IN_CELL } from './write-inline-flags.ts'
 import { createCheck } from './write-check-state.ts'
 import { locateTexts, TextContexts } from './write-text-locations.ts'
 import { textNode } from './write-inline-text.ts'
-import { inQuotedBrace } from './write-quoted-brace.ts'
+import { inQuotedBrace, visitQuotedMarks } from './write-quoted-brace.ts'
 import { matchingFence } from './write-fences.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { isAttributeLine } from './lines.ts'
@@ -449,10 +449,7 @@ class SpanBoundaries {
   // mark in ordinary text must not hide a later pair in the fragment.
   private quotedMarks(start: number, end: number): void {
     this.fragments.push([start + 1, end])
-    const cursor = { at: start, brace: false, quote: 0 }
-    for (let i = start + 1; i < end; i++) {
-      if (/[_=~*]/.test(this.source.charAt(i)) && inQuotedBrace(this.source, i, cursor)) this.quoted.add(i)
-    }
+    visitQuotedMarks(this.source, start, end, (at) => { this.quoted.add(at) })
   }
 
   fragmentTriggers(starts: ReadonlyMap<number, number>): void {

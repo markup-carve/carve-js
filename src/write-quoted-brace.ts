@@ -1,5 +1,6 @@
 // Opaque quoted attribute values keep their authored backslashes.
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
+import { escaped } from './pair-marks.ts'
 import { BRACE_CLOSE, BRACE_OPEN, ESCAPE_CODE, ESCAPE_MARK, isAttributeQuote } from './write-tables.ts'
 
 export interface BraceQuoteCursor {
@@ -28,6 +29,27 @@ export function inQuotedBrace(value: string, at: number, cursor: BraceQuoteCurso
     cursor.at++
   }
   return cursor.quote !== 0
+}
+
+/** Visits the pair marks in the quoted values of the intact attribute block from `start` to `end`. */
+export function visitQuotedMarks(source: string, start: number, end: number, visit: (at: number) => void): void {
+  const cursor = { at: start, brace: false, quote: 0 }
+  for (let at = start + 1; at < end; at++) {
+    if (/[_=~*]/.test(source.charAt(at)) && inQuotedBrace(source, at, cursor)) visit(at)
+  }
+}
+
+/** The pair marks of `text`, which stands at `base`, in the quoted values of its intact attribute blocks. */
+export function quotedPairMarks(text: string, base: number): Set<number> {
+  const quoted = new Set<number>()
+  const memo = emptyMemo()
+  for (let at = text.indexOf('{'); at >= 0; at = text.indexOf('{', at + 1)) {
+    const end = escaped(text, at) ? -1 : readAttributeBlock(text, at, text.length, memo, null)
+    if (end < 0) continue
+    visitQuotedMarks(text, at, end, (mark) => { quoted.add(base + mark) })
+    at = end - 1
+  }
+  return quoted
 }
 
 /** An opaque quoted value keeps its authored backslash, which also shields the pipe in a table cell. */
