@@ -9,8 +9,6 @@ export {
   repairGroup, restoreGroup, saveGroup, writeOrdinaryGroup, writeSimpleSpanForest
 } from './write-repair-group.ts'
 export { refuseRepair, resetLines } from './write-repair-state.ts'
-import { CaretPairMemo } from './write-caret-memo.ts'
-import { usesHardBreakOpener } from './write-blocks.ts'
 import { pushAll } from './arrays.ts'
 import {
   BLANK_IN_CONTAINERS, BRACKET_OPEN, ESCAPED_LABEL, LITERAL_LABEL_DASH, NEXT_LINE_CONTROL, QUOTE_CHAIN,
@@ -457,7 +455,6 @@ export function prepareDocumentWriter(w: Writer, document: DocumentNode, layout:
   w.linkKeys = linkKeys ??
     new Set(document.children.filter((node) => node.type === 'link_reference_definition').map((node) => node.key))
   w.lineFeedValues = holdsLineFeedValue(document)
-  w.caretPairs = new CaretPairMemo(document.children, (node) => usesHardBreakOpener(w, node))
   if (layout !== undefined && w.facts !== null) {
     readLayout(w, w.facts, document, layout.nodes)
     w.sourceTableRows = new SourceTableRows(layout.nodes)
@@ -626,8 +623,7 @@ export function copyOccurrences(document: DocumentNode, copyText = false): Docum
 function occurrenceSensitive(node: Node): boolean {
   if (node.type === 'text') return positionSensitive(node.value)
   if (node.type === 'code') return node.value.includes('\n')
-  // C2-W-080: the block around a hard break decides its spelling.
-  return node.type === 'hard_break' || attributedAtom(node)
+  return attributedAtom(node)
 }
 
 function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {

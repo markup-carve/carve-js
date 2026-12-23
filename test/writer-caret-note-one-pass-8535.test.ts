@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { format, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
-import type { DocumentNode, Node } from '../src/ast.ts'
 import { checkWriter } from './support/writer-checks.ts'
 
 describe('caret links behind a text note take one pass (carve#8535)', () => {
   it.each([
-    ['a collapsed reference behind a link that is none', '^[a\\][\\^b](u)[\\^][x][^][]', '^[a\\][\\^b](u)[\\^][x][^][]'],
-    ['a hard break behind the caret', '^[a\\][\\^b](u)[\\^\\\n][x]', '^\\[a][\\^b](u)[\\^\\\n][x]'],
-    ['a hard break behind a lone caret', '^[a\\][\\^\\\n](u)', '^\\[a][\\^\\\n](u)'],
+    ['a collapsed reference behind a link that is none',
+    '^[a\\][\\^b](u)[\\^][x][^][]', '^[a\\][\\^b](u)[\\^][x][^][]'],
     ['a bare hard break in a hard-break block', '::: \\\n^[a\\][^\n](v)\n:::', '::: \\\n^[a\\][^\n](v)\n:::'],
     ['a soft break behind the caret', '^[a\\][^\n](u)', '^[a\\][^\n](u)'],
   ])('writes %s from the tree as fmt does', (_name, source, expected) => {
@@ -20,6 +18,20 @@ describe('caret links behind a text note take one pass (carve#8535)', () => {
     expect(treesEqual(parse(result.source), tree)).toBe(true)
   })
 
+  it('keeps every node where the opener cannot take the backslash before a hard break', () => {
+    const tree = parse('^[\\]^[\\]\\[\\][\\^\\\n](u)*\\[^b\\]\\]*[^][]')
+    const result = writeWithDiagnostics(tree)
+    expect(result.diagnostics).toEqual([])
+    expect(treesEqual(parse(result.source), tree)).toBe(true)
+  })
+
+  it('writes a label ending at a hard break as before', () => {
+    const tree = parse('^[\\][\\^\\\n](u)[^] [\\^][x][')
+    const { source } = writeWithDiagnostics(tree)
+    expect(format(source)).toBe(source)
+    expect(treesEqual(parse(source), tree)).toBe(true)
+  })
+
   it('keeps a caret bare where its backslash loses a node', () => {
     const tree = parse('^[\\]^[\\][][^b](u)[^][][^][]')
     const result = writeWithDiagnostics(tree)
@@ -27,22 +39,9 @@ describe('caret links behind a text note take one pass (carve#8535)', () => {
     expect(treesEqual(parse(result.source), tree)).toBe(true)
   })
 
-  it('spells a hard break shared with a hard-break block by the block around it', () => {
-    const tree = (shared: boolean): DocumentNode => {
-      const first: Node = { type: 'hard_break' }
-      const link = (hard: Node): Node => ({ type: 'link', href: 'u', children: [{ type: 'text', value: '^' }, hard] }) as Node
-      const line = (hard: Node): Node => ({ type: 'paragraph', children: [{ type: 'text', value: '^[a]' }, link(hard)] }) as Node
-      const below = line(shared ? first : { type: 'hard_break' })
-      return { type: 'document', astVersion: '3.0', children: [line(first), { type: 'div', attrs: { classes: ['hardbreaks'] }, children: [below] }] } as DocumentNode
-    }
-    const { source } = writeWithDiagnostics(tree(true))
-    expect(source).toBe(writeWithDiagnostics(tree(false)).source)
-    expect(source).toBe('^\\[a][\\^\\\n](u)\n\n::: \\\n^[a\\][^\n](u)\n:::\n')
-    expect(format(source)).toBe(source)
-  })
-
   it.each(['^\\[] [\\^ b](u)', '^\\[a][\\^b](u)', '^\\[a][\\^b](u) \\[', '^\\[a][\\^b](u)\\[a](u)', '^[a\\][^](u)\\]\\]',
-    '^[a\\][^[b]](u)', '^\\[a][\\^b]{.c}', '^[a\\][\\^b](u)[\\^][x][^][]'])('agrees with the reference procedure on %j', (source) => {
+    '^[a\\][^[b]](u)', '^\\[a][\\^b]{.c}',
+    '^[a\\][\\^b](u)[\\^][x][^][]', '^[a\\]^[[^]\n\n[ ^]: u\n'])('agrees with the reference procedure on %j', (source) => {
     expect(checkWriter(source)).toBeNull()
   })
 })

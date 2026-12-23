@@ -458,14 +458,16 @@ function earlyNoteCloser(text: string, toBare: readonly number[], construct: Con
     const at = Number(key.slice(key.lastIndexOf('@') + 1))
     return /^(?:link|span)@/.test(key) && at > start && source.bare.startsWith('[^', at) &&
       !notes.some(([from, to]) => at > from && at < to) &&
-      formsBehindNote(text.slice(toBare.lastIndexOf(at), toBare.includes(end) ? toBare.indexOf(end) : undefined))
+      formsBehindNote(text.slice(toBare.lastIndexOf(at), toBare.includes(end) ? toBare.indexOf(end) : undefined), text)
   })
   return caretPair ? toBare[construct.end - 1]! : -1
 }
 
 /** Whether the written link or span `pair` forms with its caret bare behind a pending `^[` (C2-I-089, carve#8535). */
-function formsBehindNote(pair: string): boolean {
-  const behind = parse(`^[${pair.replace(/^\[\\\^/, '[^')}`)
+function formsBehindNote(pair: string, text: string): boolean {
+  // A shortcut reference forms only where the document defines its key.
+  const definitions = (text.match(/^\[[^\]\n]*\]: .*$/gmu) ?? []).join('\n')
+  const behind = parse(`^[${pair.replace(/^\[\\\^/, '[^')}\n\n${definitions}`)
   return childNodes(behind.children[0]!).some((node) => node.type === 'link' || node.type === 'span')
 }
 
