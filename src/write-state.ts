@@ -184,8 +184,6 @@ export interface RepairChoices {
   bareCarets: boolean
   /** C2-I-089: whether a failed fallback goes on beside a bare `^[`, after every other form lost a node. */
   noteRounds: boolean
-  /** C2-W-022: whether the repairs read a leaf that ends in a no-break space with its U+00A0; else they add nothing to it. */
-  mapSpelledEnds: boolean
   /** C2-W-123: the colon containers written without their closer, which a comment line ends with their last fence. */
   openColons: Set<Node>
   /** C2-I-118: the escapes the comparison placed at once behind capped openers, in the order the rounds would place them. */
@@ -334,7 +332,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     reportedStarEscapes: new Map(),
     forms: new Map(), glued: new Set(),
     bracedAnyway: new Set(), caseEightLinks: new Set(), caretPairs: new Map(),
-    attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false, mapSpelledEnds: true,
+    attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false,
     openColons: new Set(), starts: new Map(),
     attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),
     referenceHrefSample: new Map(), wrapPoints: null,

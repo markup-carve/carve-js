@@ -100,6 +100,10 @@ describe('C2-W-022, C2-W-097: U+00A0 at a line end needs no doubled backslash be
     expect(formatWithDiagnostics(source).source).toBe(expected)
   })
 
+  it('adds no backslash to a caret link inside a note beside the lost space', () => {
+    expect(formatWithDiagnostics('^[[^b](u)]\\ \r').source).toBe('^[[^b](u)]\u00a0\n')
+  })
+
   it('keeps both backslashes before a space it can spell', () => {
     expect(format('a\\\\\\ b')).toBe('a\\\\\\ b\n')
     expect(format('*a\\\\\\ \r*')).toBe('*a\\\\\\ \r*\n')

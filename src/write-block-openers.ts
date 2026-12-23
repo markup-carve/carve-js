@@ -186,8 +186,11 @@ export function reportUnheld(c: Check, e: LeafBlock, a: Node): void {
   const stop = c.stopNode
   if (c.source === null || a.pos === undefined || !c.stageB &&
     (stop === null || !opensFrom(childNodes(a), c.stopByte))) return
-  const children = c.w.mapSpelledEnds ? withSpelledEnd(writtenChildren(e), 0) : writtenChildren(e)
+  const own = writtenChildren(e)
+  const children = withSpelledEnd(own, 0)
   const content = writeInlines(c.w, children, c.flags)
+  // C2-W-022: no parse gives the lost space back, so its leaf is written for its escapes only.
+  if (children !== own) return
   const lines = leafContentLines(c, a, content)
   if (lines === null) return
   const map: WrittenMap = { texts: [], held: new Set(), spans: new Map() }

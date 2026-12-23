@@ -26,7 +26,7 @@ const FIELDS: Record<keyof Writer, 'state' | 'loss' | 'added' | 'mode' | 'cache'
   escapeTrace: 'cache', prunedFrom: 'cache',
   reportedBraceKinds: 'state', reportedStarEscapes: 'state', forms: 'state', glued: 'state', bracedAnyway: 'state',
   caseEightLinks: 'state', caretPairs: 'mode',
-  attributeShields: 'mode', noteShields: 'mode', bareCarets: 'mode', noteRounds: 'mode', mapSpelledEnds: 'mode',
+  attributeShields: 'mode', noteShields: 'mode', bareCarets: 'mode', noteRounds: 'mode',
   openColons: 'state', starts: 'state', attempts: 'state', facts: 'fixed', verbatimRefs: 'state',
   treeReferences: 'state', rawReferences: 'fixed', keyedLinkHrefs: 'cache', referenceHrefSample: 'cache',
   wrapPoints: 'state', wrapStarts: 'state',

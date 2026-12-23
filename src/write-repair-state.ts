@@ -524,7 +524,7 @@ export function resetLines(w: PlanWriter & RepairChoices): void {
   w.authoredStarts.clear()
 }
 
-interface Mode extends Pick<Writer, 'attributeShields' | 'noteShields' | 'bareCarets' | 'noteRounds' | 'mapSpelledEnds'> {
+interface Mode extends Pick<Writer, 'attributeShields' | 'noteShields' | 'bareCarets' | 'noteRounds'> {
   /** Whether every caret pair counts for a pending note, not only one that it lets form. */
   anyCaret: boolean
   /** Whether the repair rounds write the group, as they do for a document that lost a node (C2-W-088). */
@@ -561,14 +561,12 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
     w.noteShields = mode.noteShields
     w.bareCarets = mode.bareCarets
     w.noteRounds = mode.noteRounds
-    w.mapSpelledEnds = mode.mapSpelledEnds
     if (mode.anyCaret) w.caretPairs = null
     writeGroup(w, mode.rounds ? { ...run, path: 'repair' } : run, document, from, first)
     w.attributeShields = FIRST.attributeShields
     w.noteShields = FIRST.noteShields
     w.bareCarets = FIRST.bareCarets
     w.noteRounds = FIRST.noteRounds
-    w.mapSpelledEnds = FIRST.mapSpelledEnds
     w.caretPairs ??= new Map()
     // The rounds read some results back without a charge.
     w.work.spent = Math.max(w.work.spent, charged + w.work.chars - chars)
@@ -580,15 +578,12 @@ export function writeShieldedGroup(w: Writer, run: WriterRun, document: Document
     if (!refused(w) && (w.losses.entries.length === before || keepsContent(w, group, first, before))) return end
   }
   // Fewer reported losses can hide one, so only a form that keeps the content replaces the first. The last
-  // write takes the fewest assumptions: every caret pair counts, and a leaf with a lost space gets no more escapes.
-  write(LAST)
+  // write counts every caret pair, since no form is known to keep one with fewer escapes.
+  write({ ...FIRST, anyCaret: true })
   return end
 }
 
-const FIRST: Mode = {
-  attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false, mapSpelledEnds: true, anyCaret: false, rounds: false,
-}
-const LAST: Mode = { ...FIRST, anyCaret: true, mapSpelledEnds: false }
+const FIRST: Mode = { attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false, anyCaret: false, rounds: false }
 
 /** The forms that can differ from the first one for the source written last. */
 function otherModes(w: Pick<Writer, 'lines' | 'lostContent'>, run: WriterRun, group: readonly Node[]): Mode[] {

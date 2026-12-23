@@ -23,7 +23,7 @@ import { CLASS_KEY_REST } from './inline-tables.ts'
 import { isAttributeLine } from './lines.ts'
 import { isAsciiAlphanumeric } from './unicode.ts'
 import { escapeCloserOf } from './write-check-forest.ts'
-import { bareAuthoredCaret, type CaretPairs, caretText, holdsCaretPair } from './write-pending-note.ts'
+import { keepCaret, type CaretPairs, caretText, holdsCaretPair } from './write-pending-note.ts'
 import { tableRepair } from './write-check-stageb.ts'
 import { keyIsContent, leadingCaret } from './write-inline-links.ts'
 import { AT_PAIRED_END, IN_BRACKET, IN_EMPHASIS, IN_NOTE, IN_STRONG, writeInlines } from './write-inline.ts'
@@ -654,9 +654,13 @@ export function earlyTextNoteClosers(roots: readonly Node[], w?: TextNoteWriter,
   allPairs = false): [TextNode, number][] {
   const found: [TextNode, number][] = []
   const pending = [...roots]
+  const inNote = new Set<Node>()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     const children = childNodes(node)
-    scanTextNoteClosers(w, children, found, allPairs)
+    // C2-I-089: a caret bracket inside an inline footnote is text, so no note is pending there.
+    const note = node.type === 'inline_footnote' || inNote.has(node)
+    if (note) for (const child of children) inNote.add(child)
+    scanTextNoteClosers(w, children, found, allPairs, !note)
     pushAll(pending, children)
   }
   return found
@@ -671,10 +675,10 @@ export function containsCaretLabel(node: Node): boolean {
 }
 
 export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: readonly Node[], found: [TextNode, number][] | null,
-  allPairs: boolean): void {
+  allPairs: boolean, late = true): void {
   const memo = w === undefined ? new Map<Node, boolean>() : w.caretPairs
   const holds = (child: Node): boolean => holdsCaretPair(memo, child)
-  const pairs: CaretPairs = { records: (child) => child.type === 'link' && (allPairs ? holds(child) : caretText(child)), holds }
+  const pairs: CaretPairs = { records: (child) => child.type === 'link' && (allPairs ? holds(child) : caretText(child)), holds, late }
   if (!children.some(allPairs ? holds : containsCaretLabel)) return
   const scan: TextNoteScan = { crossed: false, nested: false, label: null, blanks: 0, depth: 0,
     closers: [], inherited: false, outside: 0, caret: false, reconsider: false, masked: false,
@@ -738,18 +742,14 @@ function recordCaret(w: TextNoteWriter | undefined, child: Node, scan: TextNoteS
     return true
   }
   if (child.type !== 'link' || !pairs.records(child) || scan.closers.length <= scan.outside) return false
-  if (found !== null) takeClosers(w, child, scan, found)
+  if (found !== null) takeClosers(w, child, scan, found, pairs.late)
   return true
 }
 
-function takeClosers(w: TextNoteWriter | undefined, link: LinkNode, scan: TextNoteScan, found: [TextNode, number][]): void {
+function takeClosers(w: TextNoteWriter | undefined, link: LinkNode, scan: TextNoteScan, found: [TextNode, number][], late: boolean): void {
   pushAll(found, scan.closers.slice(scan.outside))
-  if (w?.caretPairs !== null) scan.behind = { brackets: scan.depth - 1, notes: scan.notes - 1 }
+  if (late && w?.caretPairs !== null) scan.behind = { brackets: scan.depth - 1, notes: scan.notes - 1 }
   if (keepCaret(w, link)) w?.caseEightLinks.add(link)
-}
-
-function keepCaret(w: TextNoteWriter | undefined, child: LinkNode): boolean {
-  return child.refForm !== 'collapsed' && child.refForm !== 'shortcut' && bareAuthoredCaret(w, child)
 }
 
 /** C2-I-089: an unfinished note can let a literal caret label form without a repair. */

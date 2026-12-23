@@ -98,11 +98,18 @@ export function caretText(link: LinkNode | SpanNode): boolean {
   return link.children.length === 1 && first?.type === 'text' && first.value === LABEL_MARK
 }
 
-/** C2-W-075: a reference written as authored keeps its caret as spelled, so only a bare one keeps it bare here. */
-export function bareAuthoredCaret(w: ReadbackWriter | undefined, link: LinkNode): boolean {
+/**
+ * Whether a link behind the escaped closers of a note keeps its caret bare: not a reference that spells it through its key,
+ * nor one written as authored whose caret has a backslash (C2-W-075).
+ */
+export function keepCaret(w: ReadbackWriter | undefined, link: LinkNode): boolean {
+  if (link.refForm === 'collapsed' || link.refForm === 'shortcut') return false
   const raw = w === undefined ? undefined : recordedRaw(w, link)
   return raw === undefined || raw.startsWith(LABEL_OPEN)
 }
 
-/** Which caret pairs of a scan take the closers of a pending note, and which a pending note lets form at all. */
-export interface CaretPairs { records: (node: Node) => boolean, holds: (node: Node) => boolean }
+/**
+ * Which caret pairs of a scan take the closers of a pending note, and which a pending note lets form at all; and whether
+ * a closer behind such a pair takes a backslash too.
+ */
+export interface CaretPairs { records: (node: Node) => boolean, holds: (node: Node) => boolean, late: boolean }
