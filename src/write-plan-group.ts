@@ -413,7 +413,7 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
       return true
     }
     if (authoredGroupReadsBack(w, group, first)) {
-      escapeAuthoredLines(w, group, first)
+      escapeAuthoredLines(w, group, first, { isExhausted: () => exhausted(w), holds: () => readsBack(w, group, first) })
       alignRecoveredTables(w, group, first)
       acceptReadback(w, group, mark)
       return true

@@ -2,9 +2,7 @@
 // go into them directly, and each round has to read back.
 import { createLayoutTrace } from './layout.ts'
 import type { Node } from './ast.ts'
-import { exhausted } from './write-check.ts'
 import { lintCandidates, sourceRequests } from './write-lint.ts'
-import { readsBack } from './write-plan-readback.ts'
 import { parseRecovery } from './write-readback.ts'
 import type { Writer } from './write-state.ts'
 import { ESCAPE_MARK } from './write-tables.ts'
@@ -12,9 +10,15 @@ import { ESCAPE_MARK } from './write-tables.ts'
 /** Each round can expose another mark; more than this many leave the rest as authored. */
 const MAX_ROUNDS = 8
 
-export function escapeAuthoredLines(w: Writer, group: readonly Node[], first: boolean): void {
+/** Handed in, since the modules of these checks import the caller. */
+interface Readback {
+  isExhausted: () => boolean
+  holds: () => boolean
+}
+
+export function escapeAuthoredLines(w: Writer, group: readonly Node[], first: boolean, { isExhausted, holds }: Readback): void {
   const lead = first ? '' : '\n'
-  for (let round = 0; round < MAX_ROUNDS && !exhausted(w); round++) {
+  for (let round = 0; round < MAX_ROUNDS && !isExhausted(); round++) {
     const source = `${lead}${w.lines.join('\n')}\n`
     const { pairs, text } = lintCandidates(source, group, w.escapes)
     if (!pairs && !text) return
@@ -23,7 +27,7 @@ export function escapeAuthoredLines(w: Writer, group: readonly Node[], first: bo
     if (asked.length === 0) return
     const { lines } = w
     w.lines = withEscapes(source, asked).slice(lead.length, -1).split('\n')
-    if (readsBack(w, group, first)) continue
+    if (holds()) continue
     w.lines = lines
     return
   }
