@@ -230,7 +230,8 @@ export function everyBracket(alt: string, raw: Uint8Array, lone: Set<number>): v
  * C2-W-089, C2-W-097: the alt text of an image as C2-W-097 spells it. The clause's bracket count cannot see every atom
  * (a reference label after `[^` is taken whole, C2-I-076), so where that spelling does not read back as the image with
  * its alt, the alt is written with its brackets bare, then with each bracket without a partner escaped itself rather
- * than the `]` of a `[^` pair, then with every bracket escaped; the first of these forms that reads back is taken.
+ * than the `]` of a `[^` pair, then with every bracket escaped; the first of these forms that reads back is taken, or
+ * the first that reads back where no `%%` cuts a label.
  */
 export function imageAlt(node: ImageNode, bare: boolean): string {
   const alt = node.alt ?? ''
@@ -240,10 +241,8 @@ export function imageAlt(node: ImageNode, bare: boolean): string {
   if (bare || keyed || !mayMisread(alt)) return spelled
   const tail = node.key === undefined ? '()' : '[k]'
   if (readsBackAlt(spelled, alt, tail)) return spelled
-  for (const form of [altSource(alt, true), altSource(alt, false, false), altSource(alt, false, true, true)]) {
-    if (form !== spelled && readsBackAlt(form, alt, tail)) return form
-  }
-  return spelled
+  const forms = [...new Set([spelled, altSource(alt, true), altSource(alt, false, false), altSource(alt, false, true, true)])]
+  return forms.find((form) => readsBackAlt(form, alt, tail)) ?? forms.find((form) => readsAsAlt(form, alt, tail, true)) ?? spelled
 }
 
 /**
@@ -260,10 +259,10 @@ export function mayMisread(alt: string): boolean {
  * images that never form, a `%%` cuts a label in the alt.
  */
 export function readsBackAlt(spelled: string, alt: string, tail: string): boolean {
-  const source = `![${spelled}]${tail}`
-  const reads = (exact: boolean): boolean => {
-    const read = inlineContent(source, exact)
-    return read.length === 1 && read[0]!.type === 'image' && read[0]!.alt === alt
-  }
-  return reads(true) && (!spelled.includes('%%') || reads(false))
+  return readsAsAlt(spelled, alt, tail, true) && (!spelled.includes('%%') || readsAsAlt(spelled, alt, tail, false))
+}
+
+function readsAsAlt(spelled: string, alt: string, tail: string, exact: boolean): boolean {
+  const [image, ...rest] = inlineContent(`![${spelled}]${tail}`, exact)
+  return rest.length === 0 && image?.type === 'image' && image.alt === alt
 }

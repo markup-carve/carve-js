@@ -43,7 +43,7 @@ const FIELDS: Record<keyof Writer, 'state' | 'loss' | 'added' | 'mode' | 'cache'
   sourceTableRows: 'cache', originalSlotContent: 'cache', trialSpellings: 'state',
   plusRejected: 'state', authoredStarts: 'state', authoredRanges: 'state', collapsedLabels: 'cache',
   labelReads: 'cache', readBacks: 'cache', readTrees: 'cache', readTreeVersion: 'cache',
-  probes: 'cache', nodeIds: 'cache', standIns: 'cache', lostContent: 'cache', lineOpens: 'cache', work: 'work',
+  probes: 'cache', nodeIds: 'cache', standIns: 'cache', lostContent: 'cache', lineOpens: 'cache', edge: 'cache', work: 'work',
   leadingFrontmatter: 'fixed', pass: 'work',
 }
 

@@ -84,7 +84,7 @@ describe('C2-A-175, C2-W-125: the link or span around a ruby reads back (carve#7
     const asText = doc(link(text('x'), { type: 'emphasis', children: [text('a[b')] } as Inline, text('(])'), text(']')),
       text('x]'))
     const written = writeWithDiagnostics(withRuby)
-    expect(written.source).toBe('[x/a[b/(])\\]](/u)x]\n')
+    expect(written.source).toBe('[x{/a[b/}(])\\]](/u)x]\n')
     expect(written.diagnostics.map((entry) => [entry.code, entry.path])).toEqual([
       ['structure-unspellable', '/children/0/children/0/children/1'],
     ])

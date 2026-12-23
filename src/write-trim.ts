@@ -10,7 +10,7 @@ const NO_BREAK_SPACE = '\u00a0'
 const ONLY_CR = /^[ \t]*\r[ \t]*$/
 
 /** The block nodes whose inline content ends at a line end. */
-const LINE_HOLDERS: ReadonlySet<string> = new Set([
+export const LINE_HOLDERS: ReadonlySet<string> = new Set([
   'paragraph', 'heading', 'definition_term', 'cell_paragraph', 'line', 'citation_definition',
 ])
 

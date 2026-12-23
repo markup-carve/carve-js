@@ -6,9 +6,11 @@
 // Openers that hide one another take a read each. A content may read this many characters again, or this many times its
 // length, so the cost stays linear in a document of many contents. Past that the images narrow along with the notes, in
 // a bounded number of passes: only those that formed in the pass before keep a `%%`, and it cuts every label but those
-// in the images that were already right.
+// in the images that were already right. The space behind a `%%` is not counted: the writer adds one (C2-A-074), and what
+// it wrote has to get as many reads as the source had.
 const FREE_CHARACTERS = 1 << 14
 const EXACT_READS = 8
+const SPACED_PERCENT = '%% '
 
 /** An image that formed: the start of its `![` and the offset of its `]`. */
 interface FormedImage {
@@ -22,13 +24,20 @@ interface KeptPercent {
   inLabel: boolean
 }
 
+function exactReads(text: string): number {
+  let { length } = text
+  for (let at = text.indexOf(SPACED_PERCENT); at >= 0; at = text.indexOf(SPACED_PERCENT, at + SPACED_PERCENT.length)) length--
+  return Math.max(EXACT_READS, Math.floor(FREE_CHARACTERS / length))
+}
+
 export class AltImages {
   /** Whether contents are read exactly; if not, each is read as one past its exact reads. */
   exact = true
   /** The openers that form no image. */
   private readonly refused = new Set<number>()
   private reads = 0
-  private exactReads = EXACT_READS
+  /** How often the content may be read, or 0 where that is not counted yet. */
+  private exactReads = 0
   /** Past the exact reads: the images in the part that was right, and those that formed in each pass since. */
   private confirmed: Set<number> | null = null
   private narrowed: Set<number> | null = null
@@ -42,8 +51,8 @@ export class AltImages {
   /** Each `%%` some pass of the read kept, since what an earlier pass read of the notes rests on those it kept. */
   private kept: KeptPercent[] = []
 
-  reset(length: number): void {
-    this.exactReads = Math.max(EXACT_READS, Math.floor(FREE_CHARACTERS / length))
+  reset(): void {
+    this.exactReads = 0
     this.reads = 0
     this.refused.clear()
     this.confirmed = this.exact ? null : new Set()
@@ -94,14 +103,15 @@ export class AltImages {
   }
 
   /**
-   * Refuses the openers the last pass showed to form no image; returns whether the content needs another read. A comment
+   * Refuses the openers the last pass showed to form no image; returns whether the content `text` needs another read. A comment
    * at `at` that takes only text ends at `textEnd(at)`, else -1: what is read behind such a one does not depend on it.
    */
-  refuses(textEnd: (at: number) => number): boolean {
+  refuses(text: string, textEnd: (at: number) => number): boolean {
     if (this.kept.length === 0) return false
     const right = this.rightEnd(textEnd)
     if (right < 0) return false
     for (const start of this.failed()) if (start < right) this.refused.add(start)
+    if (this.exactReads === 0) this.exactReads = exactReads(text)
     if (++this.reads >= this.exactReads) this.confirmed = this.rightImages(right)
     return true
   }

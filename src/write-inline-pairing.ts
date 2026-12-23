@@ -1,7 +1,9 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
 import { pushAll } from './arrays.ts'
-import { BRACE_OPEN, BRACKETED, CLOSE_BRACE, OPEN_BRACE, QUALIFIED_SEPARATOR, SLASH, STAR, canOpenBare } from './write-tables.ts'
+import {
+  BRACE_OPEN, BRACKETED, CLOSE_BRACE, COMMENT_OPEN, ESCAPE_MARK, OPEN_BRACE, QUALIFIED_SEPARATOR, SLASH, STAR, canOpenBare,
+} from './write-tables.ts'
 import {
   childNodes,
   type InlineParent,
@@ -15,6 +17,10 @@ import { AT_PAIRED_END, IN_EMPHASIS, IN_STRONG, writeInlines } from './write-inl
 import { parseChunk } from './write-readback.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
 
+
+const COMMENT_CLOSE = '%}'
+/** C2-I-011: an escaped no-break space is white space for a delimiter. */
+const ESCAPED_SPACE = '\\ '
 
 /**
  * C2-I-023, C2-I-024: a line comment that starts the content of a span or ends before its closer does so only in the
@@ -193,9 +199,50 @@ export function paired(mark: string, bit: number, inside: number): InlineWriter 
   return (w, node, flags) => {
     const content = contentOf(w, node, flags | inside | AT_PAIRED_END)
     if (content === null) return ''
-    const braced = bracedPair(w, node, flags, bit, inside) || bracedAroundUnescaped(w, node, mark, content)
+    loseBeforeJoining(w, node, content)
+    const braced = bracedPair(w, node, flags, bit, inside) || bracedAtSpace(w, node, content) ||
+      bracedAroundUnescaped(w, node, mark, content)
     return braced ? `${OPEN_BRACE}${mark}${content}${mark}${CLOSE_BRACE}` : `${mark}${content}${mark}`
   }
+}
+
+/** The edges of `text` without the braced comments there, which count as nothing for a delimiter (C2-I-026). */
+function edgesOf(text: string): [start: number, end: number] {
+  let start = 0
+  while (text.startsWith(COMMENT_OPEN, start)) {
+    const close = text.indexOf(COMMENT_CLOSE, start + 2)
+    if (close < 0) break
+    start = close + 2
+  }
+  let end = text.length
+  while (end > start && text.endsWith(COMMENT_CLOSE, end)) {
+    // A comment holds no closer, so its opener is the first one behind the closer before it.
+    const open = text.indexOf(COMMENT_OPEN, Math.max(start, text.lastIndexOf(COMMENT_CLOSE, end - 3) + 2))
+    if (open < 0 || open > end - 4 || text[open - 1] === ESCAPE_MARK) break
+    end = open
+  }
+  return [start, end]
+}
+
+/** The last character of `text` before the braced comments at its end, or `before` where it holds nothing else. */
+export function lastBeforeComments(text: string, before: number): number {
+  if (!text.endsWith(COMMENT_CLOSE)) return text === '' ? before : text.charCodeAt(text.length - 1)
+  const [start, end] = edgesOf(text)
+  return end > start ? text.charCodeAt(end - 1) : before
+}
+
+/** C2-I-050, C2-W-117: directly before a joining character neither form opens, so `node` has no spelling there. */
+function loseBeforeJoining(w: RepairWriter, node: Node, content: string): void {
+  if (content !== '' && isJoining(content.codePointAt(0)!)) lose(w, node, null)
+}
+
+/** C2-W-069: `edgeSpace` for the content as written, where the edge can stand in a node that is lost or behind a comment. */
+function bracedAtSpace(w: Pick<Writer, 'bracedAnyway'>, node: InlineParent, content: string): boolean {
+  const [start, end] = edgesOf(content)
+  if (start === end || (!startsWithSpace(content.slice(start, start + 2)) && !content.startsWith(ESCAPED_SPACE, start) &&
+    !isBoundarySpace(content.charCodeAt(end - 1)))) return false
+  w.bracedAnyway.add(node)
+  return true
 }
 
 /**
@@ -311,6 +358,7 @@ export function wordJoinedMark(node: InlineParent, mark: number): boolean {
 export function braced(mark: string): InlineWriter {
   return (w, node, flags) => {
     const content = contentOf(w, node, flags)
+    if (content !== null) loseBeforeJoining(w, node, content)
     return content === null ? '' : `${OPEN_BRACE}${mark}${content}${mark}${CLOSE_BRACE}`
   }
 }
