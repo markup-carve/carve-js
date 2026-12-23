@@ -30,14 +30,29 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     // C2-I-074: the text of the comment closes an image, whose alt holds no label.
     ['![k [^a %% b] c](u)', []],
     ['![k\n[^a %% b] c](u)', []],
+    // C2-B-138: as text the comment no longer ends the braced comment that opens before it.
+    ['a {% [^x\n%% b]\nc %}', []],
     // The lines of nested containers are read without their prefixes.
     ['- > ^[a [^x ^[a\n  > [x]][k %% b]', [26]],
   ])('%j', (source, expected) => {
     expect(offsets(source)).toEqual(expected)
   })
 
-  it('reports every comment of a content that holds more of them than it reads as text', () => {
-    const lines = Array.from({ length: 200 }, () => '[x][k %% b]')
-    expect(offsets(`^[a\n${lines.join('\n')}`)).toEqual(lines.map((line, index) => 4 + index * (line.length + 1) + 5))
+  it('reads a note behind many commented labels the same way', () => {
+    const labels = '[x][k %% b]\n'.repeat(40)
+    expect(offsets(`${labels}^[see [^x][label %% b]]`)).toHaveLength(41)
+    expect(offsets(`${labels}^[note [^foo %% b]]`)).toHaveLength(40)
+    expect(offsets(`^[a\n${labels}`)).toHaveLength(40)
+  })
+
+  it('looks for the opener of a label behind the last comment only', () => {
+    const time = (count: number): number => {
+      const source = `^[x]\n${'a %% b]\n'.repeat(count)}`
+      const start = performance.now()
+      expect(offsets(source)).toEqual([])
+      return performance.now() - start
+    }
+    time(4000)
+    expect(time(64000) / Math.max(time(8000), 1)).toBeLessThan(24)
   })
 })

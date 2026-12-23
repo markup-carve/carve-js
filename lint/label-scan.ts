@@ -12,11 +12,26 @@ export interface ContentLines {
   cell: boolean
 }
 
+/** The characters that a document may read again whatever its length, and the times its length that it may at least. */
+const FREE_READS = 1 << 18
+const READS_PER_CHARACTER = 2
+
 /**
- * Each comment is read as text in a pass of its own, so a content takes only this many of them. Past that a comment is
- * reported where it cuts a label in the content as it stands.
+ * The characters that the comments of one document may still read again: each is read as text in a pass of its own over
+ * its content. Without any left a comment is reported where it cuts a label in the content as it stands.
  */
-const MAX_TEXT_READS = 8
+export class ReadBudget {
+  private left: number
+
+  constructor(length: number) { this.left = Math.max(FREE_READS, READS_PER_CHARACTER * length) }
+
+  take(length: number): boolean {
+    if (length > this.left) return false
+    this.left -= length
+    return true
+  }
+}
+
 /** The marks in a comment that start a comment. */
 const COMMENT_MARKS = /(^|[ \t\n\r\u00a0])%%/g
 
@@ -27,37 +42,48 @@ export function nextClose(text: string, from: number): number {
   return at
 }
 
-/** Tells for the line comments of one inline content whether each starts inside a label. */
+/** Tells for the line comments of one inline content, asked in source order, whether each starts inside a label. */
 export class LabelScan {
   private readonly content: ContentLines
-  /** Whether the text of a comment and what follows it may decide: a note or an image that closes there (C2-I-074, C2-I-089). */
-  private readonly readsOn: boolean
-  private reads = 0
+  private readonly budget: ReadBudget
+  private readonly length: number
+  /**
+   * The first note or image opener. Behind it the text of a comment and what follows decide too, since the note or the
+   * image may close there (C2-I-074, C2-I-089).
+   */
+  private readonly opener: number
+  /** The end of the comment asked for last. */
+  private floor: number
   private cut: ReadonlySet<number> | null = null
 
-  constructor(content: ContentLines) {
+  constructor(content: ContentLines, budget: ReadBudget) {
     this.content = content
-    const { source, spans } = content
-    this.readsOn = /[\^!]\[/.test(source.slice(spans[0], spans.at(-1)))
+    this.budget = budget
+    const from = content.spans[0] ?? 0
+    const text = content.source.slice(from, content.spans.at(-1))
+    this.floor = from
+    this.length = text.length
+    const opener = text.search(/[\^!]\[/)
+    this.opener = opener < 0 ? Infinity : from + opener
   }
 
   /** Whether the line comment from `start` to `end` starts inside a label. */
   interrupts(start: number, end: number): boolean {
-    if (this.readsOn) {
-      if (!this.mayOpenLabel(start)) return false
-      if (this.reads++ < MAX_TEXT_READS) return labelHolds(this.content, start, end)
-    }
+    const mayOpen = this.mayOpenLabel(start)
+    this.floor = end
+    if (!mayOpen) return false
+    // C2-B-138: a comment alone on its line ends the atoms before it, which run on once it is text.
+    const alone = /[\s>]/.test(this.content.source.charAt(start - 1))
+    if ((this.opener < start || alone) && this.budget.take(this.length)) return labelHolds(this.content, start, end)
     this.cut ??= cutComments(this.content)
     return this.cut.has(this.content.source.indexOf('%%', start))
   }
 
-  /** A label ends at the first `]`, so one that runs on to `at` opens behind the last. */
+  /** A label ends at the first `]`, so one that runs on to `at` opens behind the last, and behind the last comment. */
   private mayOpenLabel(at: number): boolean {
-    const { source, spans } = this.content
-    const open = source.lastIndexOf('[', at - 1)
-    if (open < (spans[0] ?? 0)) return false
-    const close = nextClose(source, open)
-    return close < 0 || close >= at
+    const before = this.content.source.slice(this.floor, at)
+    const open = before.lastIndexOf('[')
+    return open >= 0 && nextClose(before, open) < 0
   }
 }
 
