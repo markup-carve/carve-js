@@ -11,6 +11,7 @@ import {
   openerOffsets,
   parseChunk,
 } from './write-check.ts'
+import { lineEndCrs, withoutLineEndCrs } from './write-line-end-cr.ts'
 import { readLineEnds, withContent } from './write-inline.ts'
 import { holdsCaretPair, startsWithCaret } from './write-pending-note.ts'
 import { protectedPartners } from './write-bracket-run.ts'
@@ -610,7 +611,7 @@ function refused(w: Pick<Writer, 'losses'>): boolean {
   return w.losses.entries.at(-1)?.code === 'writer-refused'
 }
 
-const LINE_LEAVES: ReadonlySet<Node['type']> = new Set(['paragraph', 'heading', 'line', 'definition_term'])
+const LINE_LEAVES: ReadonlySet<Node['type']> = new Set(['paragraph', 'heading', 'line', 'definition_term', 'snippet_definition'])
 
 /** C2-W-022: `node` with the lines of its text leaves as `readLineEnds` gives them. */
 function withReadEnds(node: Node, lost: Set<Node>): Node {
@@ -624,8 +625,8 @@ function withReadEnds(node: Node, lost: Set<Node>): Node {
 
 /** C2-A-175: a node without a spelling is lost in every form, so the content it held decides. */
 function keepsContent(w: Writer, written: readonly Node[], first: boolean, before: number): boolean {
-  const ends = new Set<Node>()
-  const group = written.map((node) => withReadEnds(node, ends))
+  const ends = new Set(lineEndCrs(written, new Set()))
+  const group = withoutLineEndCrs(w, written.map((node) => withReadEnds(node, ends)))
   if (!w.losses.nodes.slice(before).every(node => node !== null && (ends.has(node) || hasNoSpelling(w, node)))) return false
   const start = w.work.chars
   // Without room for this parse there is none for another write either.

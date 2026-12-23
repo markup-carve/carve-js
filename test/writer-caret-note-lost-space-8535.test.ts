@@ -114,6 +114,7 @@ describe('C2-W-022, C2-W-097: U+00A0 at a line end needs no doubled backslash be
   it.each([
     '^[a\\][^](u)[[^](u)]\n',
     '^[a\\][^](u){_x[_}]\n',
+    '^[a\\][^](u)[[^[b]](u)]\n',
     '^[a\\]^[b\\][^](u)[^][^n]]\n\n[^n]: n\n',
     '*[ABC]: ]\n\n^\\[a][\\^ ABC](u)\n',
     '^[a\\] [ ^[b\\][^](u)]]\n',

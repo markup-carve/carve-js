@@ -30,7 +30,7 @@ function crAtEnd(children: readonly Node[], at: number, leaf: boolean): TextNode
 }
 
 /** The texts and comments below `roots` that lose a CR. A `lost` structure has its one report (C2-A-175). */
-function lineEndCrs(roots: readonly Node[], lost: ReadonlySet<Node>): Node[] {
+export function lineEndCrs(roots: readonly Node[], lost: ReadonlySet<Node>): Node[] {
   const found: Node[] = []
   const pending: [Node, boolean][] = roots.map((root): [Node, boolean] => [root, false]).reverse()
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {

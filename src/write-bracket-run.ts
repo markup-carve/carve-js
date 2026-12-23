@@ -310,11 +310,14 @@ export function scanTextNote(text: TextNode, scan: TextNoteScan, value: string):
 
 /** C2-W-125 case eight: adds each `]` of `value` that would end the pending note behind its caret pair to `found`. */
 export function lateClosers(text: TextNode, value: string, scan: TextNoteScan, found: [TextNode, number][]): void {
-  // The rounds decide which bracket a `[^` of text takes its closer from.
-  if (value.includes(LABEL_OPEN)) scan.behind = null
   const open = scan.behind
   if (open === null) return
   for (let at = 0; at < value.length; at++) {
+    if (value.startsWith(LABEL_OPEN, at)) {
+      // The rounds decide which bracket the closer behind a `[^` of text ends.
+      scan.behind = null
+      return
+    }
     if (value[at] === BRACKET_OPEN) open.brackets++
     else if (value[at] !== BRACKET_CLOSE) continue
     else if (open.brackets > 0) open.brackets--
@@ -342,7 +345,10 @@ function closeNested(scan: TextNoteScan): void {
 const SCANNED: ReadonlySet<Node['type']> = new Set(['strong', 'emphasis'])
 
 function holdsText(node: Node, part: string): boolean {
-  return childNodes(node).some((child) => child.type === 'text' ? child.value.includes(part) : holdsText(child, part))
+  return childNodes(node).some((child) => {
+    if (child.type === 'footnote_ref') return child.key.includes(BRACKET_OPEN)
+    return child.type === 'text' ? child.value.includes(part) : holdsText(child, part)
+  })
 }
 
 export function enterNoteChild(scan: TextNoteScan, child: Node): void {
