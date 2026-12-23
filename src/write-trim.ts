@@ -180,22 +180,24 @@ function dropTexts(nodes: Node[], dropped: ReadonlySet<Node>, run: Trimming): vo
 function spellLineEnds(nodes: Node[], atLineEnd: boolean, run: Trimming): void {
   const { lost } = run
   if (lost === null || !nodes.some((node) => node.type === 'non_breaking_space')) return
-  const original = [...nodes]
+  const spelled: Node[] = []
   const before = lost.length
-  nodes.length = 0
-  for (let at = 0; at < original.length; at++) {
-    const node = original[at]
+  for (let at = 0; at < nodes.length; at++) {
+    const node = nodes[at]
     if (node === undefined) break
-    const end = node.type === 'non_breaking_space' ? spaceAtLineEnd(original, at, atLineEnd) : null
+    const end = node.type === 'non_breaking_space' ? spaceAtLineEnd(nodes, at, atLineEnd) : null
     if (end === null) {
-      nodes.push(node)
+      spelled.push(node)
       continue
     }
     lost.push(...end)
     at += end.length - 1
-    addSpace(nodes)
+    addSpace(spelled)
   }
-  if (lost.length > before) run.removed.push([nodes, original])
+  if (lost.length === before) return
+  run.removed.push([nodes, [...nodes]])
+  nodes.length = spelled.length
+  for (const [at, node] of spelled.entries()) nodes[at] = node
 }
 
 /** The space `nodes[at]` and the CR behind it, as a line end takes them, or null where the space ends no line. */

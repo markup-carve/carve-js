@@ -46,7 +46,7 @@ import { isInlineSourceAt, unreadSources } from './write-source-readback.ts'
 import { addSpanMarks } from './write-spans.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
-import { loseChangedTexts } from './write-text-losses.ts'
+import { loseChangedTexts, loseLineEnds } from './write-text-losses.ts'
 import { type LineEndLosses, needsCoalescing, trimLineEnds } from './write-trim.ts'
 import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
@@ -437,13 +437,14 @@ function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, origina
   resetRewriteCache()
   const lost: LineEndLosses = []
   const restore = trimLineEnds(document, (table) => tableFormat(w, table) !== 'pipe', w.wrapPoints, lost)
+  let source: string
   try {
-    const source = writeFlattened(w, run, document, original)
-    for (const [node, field] of lost) lose(w, node, field)
-    return source
+    source = writeFlattened(w, run, document, original)
   } finally {
     restore?.()
   }
+  loseLineEnds(w, document, lost)
+  return source
 }
 
 /** C2-W-012: the document written with the text of the blocks in captions and cells in their place, then restored. */
@@ -642,11 +643,12 @@ function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {
   return false
 }
 
-/** Coalescing writes and truncates the slot in place, so one it cannot change is copied first (C2-A-161). */
+/** Coalescing and `spellLineEnds` write and truncate the slot in place, so one they cannot change is copied first (C2-A-161). */
 function isFixedSlot(children: readonly Node[]): boolean {
   if (!Object.isExtensible(children)) return true
   if (children.length > 1 && Object.getOwnPropertyDescriptor(children, 'length')?.writable === false) return true
-  return needsCoalescing(children) && children.some((_, at) => {
+  const edited = needsCoalescing(children) || children.some((child) => child.type === 'non_breaking_space')
+  return edited && children.some((_, at) => {
     const element = Object.getOwnPropertyDescriptor(children, at)
     return element?.writable !== true || element.configurable !== true
   })

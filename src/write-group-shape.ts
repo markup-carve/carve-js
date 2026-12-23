@@ -307,8 +307,8 @@ export function spellJoinedSigns(w: Writer, document: DocumentNode, group: reado
   try {
     const heads = [...signHeadRepairs(w.work, groupNodes(group)), ...signTailRepairs(w.work, groupNodes(group))]
       .filter(([text, at]) => w.escapes.get(text)?.includes(at) !== true)
-    if (heads.length > 0) takeFewerLosses(w, document, group, first, end, mark, { start, rounds: MAX_JOINED_SIGN_ROUNDS, prune: true },
-      () => { addEscapes(w, heads) })
+    const trial: OptionalForm = { start, rounds: MAX_JOINED_SIGN_ROUNDS, prune: true, keepsShape: false }
+    if (heads.length > 0) takeFewerLosses(w, document, group, first, end, mark, trial, () => { addEscapes(w, heads) })
   } finally {
     w.work.spent += w.work.chars - start
   }
@@ -333,9 +333,9 @@ export function spellPendingNotes(w: Writer, document: DocumentNode, group: read
   const carets = [...w.caseEightLinks]
   w.caseEightLinks.clear()
   try {
-    return takeFewerLosses(w, document, group, first, end, mark, { start, rounds: 1, prune: false }, () => {
+    return takeFewerLosses(w, document, group, first, end, mark, { start, rounds: 1, prune: false, keepsShape: true }, () => {
       for (const texts of brackets ? leaves : []) {
-        for (const text of texts) w.escapes.delete(text)
+        for (const text of texts) dropLabelEscapes(w, text)
         addEscapes(w, bracketsAroundNote(texts))
       }
     })
@@ -343,6 +343,16 @@ export function spellPendingNotes(w: Writer, document: DocumentNode, group: read
     for (const link of carets) w.caseEightLinks.add(link)
     w.work.spent += w.work.chars - start
   }
+}
+
+const LABEL_CHARS = '[]^'
+
+/** Only the escapes of brackets and carets give way: one of a block marker or another kind keeps the shape of the leaf. */
+function dropLabelEscapes(w: Writer, text: TextNode): void {
+  const kept = w.escapes.get(text)?.filter((at) => !LABEL_CHARS.includes(text.value[at] ?? ' '))
+  if (kept === undefined) return
+  if (kept.length > 0) w.escapes.set(text, kept)
+  else w.escapes.delete(text)
 }
 
 /** Each `[` that opens no note, and each `]` behind the first note opener. */
@@ -358,19 +368,27 @@ function bracketsAroundNote(texts: readonly TextNode[]): [TextNode, number][] {
   return found
 }
 
-interface OptionalForm { readonly start: number, readonly rounds: number, readonly prune: boolean }
+interface OptionalForm {
+  readonly start: number
+  readonly rounds: number
+  readonly prune: boolean
+  /** Whether the form may not lose more nodes than the first one, however few fields it loses. */
+  readonly keepsShape: boolean
+}
 
 /** The CR of a line end has no spelling in either form and is reported once the form is chosen, so it does not count. */
 function takeFewerLosses(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, end: number,
   mark: LossMark, trial: OptionalForm, change: () => void): boolean {
   const ends = new Set(lineEndCrs(group, new Set()))
   const count = (): number => w.losses.nodes.slice(mark.entries).filter((node) => node === null || !ends.has(node)).length
+  const structures = (): number => w.losses.entries.slice(mark.entries).filter((entry) => entry.code === 'structure-unspellable').length
   const before = count()
+  const shape = trial.keepsShape ? structures() : Infinity
   const saved = saveGroup(w, end)
   const putBack = keepLosses(w, mark)
   try {
     change()
-    if (escapedForm(w, document, group, first, mark, trial) && count() < before) return true
+    if (escapedForm(w, document, group, first, mark, trial) && count() < before && structures() <= shape) return true
   } catch (error) {
     if (!(error instanceof RecoveryLimit)) throw error
   }

@@ -1,0 +1,55 @@
+import { expect, test } from 'vitest'
+import { formatWithDiagnostics, writeWithDiagnostics } from '../src/index.ts'
+import type { DocumentNode, InlineExtensionNode, Inline } from '../src/ast.ts'
+
+const text = (value: string): Inline => ({ type: 'text', value })
+const space: Inline = { type: 'non_breaking_space' }
+const documentOf = (...children: Inline[][]): DocumentNode => ({
+  type: 'document', astVersion: '3.0', children: children.map((inlines) => ({ type: 'paragraph', children: inlines })),
+})
+const written = (document: DocumentNode): string[] => {
+  const { source, diagnostics } = writeWithDiagnostics(document)
+  return [source, ...diagnostics.map((entry) => entry.path ?? '')]
+}
+
+test('C2-W-117: a bracket form of a pending note keeps the escape of a block marker', () => {
+  const { source } = formatWithDiagnostics('\\- ^[\\][\\]][][^][]![x\r\r\ny](u)')
+  expect(source.startsWith('\\- ^[')).toBe(true)
+})
+
+test('C2-W-022: an include reports no line end of its expansion', () => {
+  const document = documentOf()
+  document.children.push({ type: 'include', path: 'a.crv', file: 'a.crv', children: documentOf([text('a'), space]).children })
+  expect(written(document)).toEqual(['{{ a.crv }}\n'])
+})
+
+test('C2-W-022: a slot with a fixed element is not written in place', () => {
+  const inner = [text('a'), space, text('b')]
+  Object.defineProperty(inner, 0, { configurable: false })
+  expect(written(documentOf(inner))).toEqual(['a\\ b\n'])
+  const atEnd = [text('a'), space]
+  Object.defineProperty(atEnd, 1, { writable: false })
+  expect(written(documentOf(atEnd))).toEqual(['a\u00a0\n', '/children/0/children/1'])
+  expect([inner.length, atEnd.length]).toEqual([3, 2])
+})
+
+test('C2-W-116: an extension reports the texts of the form that is written', () => {
+  const extension = (body: string): InlineExtensionNode => ({
+    type: 'inline_extension', name: 'ex.e', version: '1', children: [], fallback: [text('x\ny'), space],
+    source: { form: 'inline', name: 'e', body },
+  })
+  const of = (body: string): DocumentNode => ({
+    ...documentOf([extension(body)], [{ type: 'small_caps', children: [text('a')] }]),
+    extensions: [{ name: 'ex.e', version: '1', required: false, slots: [] }],
+  })
+  expect(written(of('a'))).toEqual([':e[a]\n\na\n', '/children/1/children/0'])
+  expect(written(of('a]'))).toEqual(['x\ny\u00a0\n\na\n', '/children/0/children/0', '/children/0/children/0/fallback/0/value',
+    '/children/0/children/0/fallback/1', '/children/1/children/0'])
+})
+
+test('C2-W-117: a line feed in a line comment ends what the comment takes in', () => {
+  const strong: Inline = { type: 'strong', children: [text('x')] }
+  const of = (value: string): DocumentNode => documentOf([text('a'), { type: 'comment', form: 'line', value }, strong, text(' y')])
+  expect(written(of('c\n'))).toEqual(['a %% c\n*x* y\n', '/children/0/children/1/value'])
+  expect(written(of('c'))).toContain('/children/0/children/3/value')
+})
