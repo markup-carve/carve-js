@@ -14,7 +14,7 @@ import { coveredSiblings, RecoveredRows, wrappedParagraphs } from './write-recov
 import { RecoveredTables } from './write-table.ts'
 import { addAsked, addEscapes, readLayout } from './write-layout-sidecar.ts'
 import { buildLayout, createLayoutTrace } from './layout.ts'
-import { parseRecovery } from './write-readback.ts'
+import { joinedTrace, parseRecovery } from './write-readback.ts'
 import { authoredGroupSource, authoredSlot, cellFragments, restoreLazyPrefixes } from './write-authored-content.ts'
 import type { Asked } from './write-pairs.ts'
 import { QUALIFIED_SEPARATOR } from './write-tables.ts'
@@ -419,13 +419,20 @@ function* writableText(w: Writer, leaf: Node): Generator<TextNode> {
   }
 }
 
-/** A recovered grid needs the trace of its fragments, which a cached tree cannot supply. */
+/** A recovered grid needs the trace of its fragments, which the parse of the last round kept. */
 export function recoveredRead(w: Writer, first: boolean, text: boolean) {
   const source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
   // With only the grid restored, lint asks what an ordinary write of that grid would ask. The text rules need the
   // source pieces of the joined cells there as well.
   const asked = (text && source.includes('|')) || (w.trialSpellings !== null && w.authoredLeaves.size > 0)
   if (!asked || !/(?:^|\n)[ \t>]*\+/.test(source)) return null
+  const last = w.parsed
+  const known = last !== null && roundSources.get(last) === source ? joinedTrace(last, source) : undefined
+  if (last !== null && known !== undefined) {
+    // C2-W-133: the read is charged as a parse, so the allowance ends at the same round.
+    chargeReadback(w, source)
+    return { source, tree: last, trace: known }
+  }
   const trace = createLayoutTrace()
   return { source, tree: parseRecovery(w, source, trace), trace }
 }

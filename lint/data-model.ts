@@ -276,7 +276,7 @@ class LineRecord {
 
   get ancestors(): Node['type'][] { return (this.ancestorsCache ??= ancestorTypes(this.path, this.context.nodeTypes)) }
   /** The identities of the blocks of `ancestors`, item by item. */
-  get ancestor_ids(): string[] { return (this.idsCache ??= this.path === '' ? [] : ancestorPaths(this.path)) }
+  get ancestor_ids(): string[] { return (this.idsCache ??= this.path === '' ? [] : ancestorPaths(this.path, this.context.nodeTypes)) }
   get open_colon(): ColonContainer[] { return (this.colonCache ??= openColon(this, this.context)) }
   get own_closer(): boolean { return ownCloser(this.body_start, this.context) }
   get quote_marks(): number {
@@ -549,7 +549,7 @@ class BlockRecord {
 
   get attributed(): boolean { return this.node.attrs !== undefined }
   get ancestors(): Node['type'][] { return (this.ancestorsCache ??= ancestorTypes(this.path, this.context.nodeTypes)) }
-  get ancestor_ids(): string[] { return (this.ancestorIdsCache ??= ancestorPaths(this.path)) }
+  get ancestor_ids(): string[] { return (this.ancestorIdsCache ??= ancestorPaths(this.path, this.context.nodeTypes)) }
   /** The identity of the block, as ancestor_ids gives the identities of the blocks that hold it. */
   get identity(): string { return this.path }
   /** C2-L-009: the layout entry of the block, absent where the layout has none. */

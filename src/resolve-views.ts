@@ -1,5 +1,5 @@
 // The view of a tree that resolution visits (C2-X-032): which nodes hold anchors, and their document order.
-import { pushReversed } from './arrays.ts'
+import { firstAtOrAbove, pushReversed } from './arrays.ts'
 import {
   type BlockExtensionNode, captionedFence, childNodes, forEachSlot, type InlineExtensionNode, type Node, SOURCE_ORDER,
 } from './ast.ts'
@@ -9,7 +9,7 @@ import type { Walk } from './resolve.ts'
 export interface Viewed { node: Node, rendered: boolean, active: boolean }
 
 type Views = Pick<Walk, 'declarations' | 'renderers' | 'admitted'>
-type OrderedViews = Views & Pick<Walk, 'document' | 'resolution'>
+type OrderedViews = Views & Pick<Walk, 'document' | 'resolution' | 'supplied' | 'snippets'>
 /** `written` is false in a footnote definition that no reference uses, whose nodes are no targets. */
 export interface Place { node: Node, selected: boolean, written: boolean }
 
@@ -59,9 +59,9 @@ export function viewedSlots(walk: Views, viewed: Viewed): Viewed[] {
 
 /**
  * The places of `nodes` in document order. `selected` is false in a view that resolution does not visit, where only a note
- * counts that a snippet copy refers to, since the note is then written.
+ * counts that a snippet copy refers to, since the note is then written. The walk goes into the nodes that `enters` admits.
  */
-function placesOf(walk: OrderedViews, nodes: ReadonlyMap<Node, number>): Place[] {
+function placesOf(walk: OrderedViews, nodes: ReadonlyMap<Node, number>, enters: (node: Node) => boolean): Place[] {
   const places: Place[] = []
   const pending: (Viewed & Place)[] = [{ node: walk.document, rendered: false, active: true, selected: true, written: true }]
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
@@ -72,9 +72,28 @@ function placesOf(walk: OrderedViews, nodes: ReadonlyMap<Node, number>): Place[]
     const selected = next.selected && next.active
     const written = note || next.written && node.type !== 'footnote'
     if (active && nodes.has(node)) places.push({ node, selected, written })
-    pushReversed(pending, viewedSlots(walk, { ...next, active }).map((below) => ({ ...below, selected, written })))
+    const below = viewedSlots(walk, { ...next, active }).filter((child) => enters(child.node))
+    pushReversed(pending, below.map((child) => ({ ...child, selected, written })))
   }
   return places
+}
+
+/**
+ * `placesOf` in a walk of the source ranges that hold the nodes. It is null where that walk does not find each node once in
+ * the visited view: one without a position, one outside the range of its host, or a node object at several places.
+ */
+function placesInRanges(walk: OrderedViews, nodes: ReadonlyMap<Node, number>, count: number): Place[] | null {
+  if (walk.supplied || walk.snippets || nodes.size < count) return null
+  const starts: number[] = []
+  for (const { pos } of nodes.keys()) {
+    if (pos === undefined || pos.file !== undefined) return null
+    starts.push(pos.startOffset)
+  }
+  starts.sort((a, b) => a - b)
+  const places = placesOf(walk, nodes, ({ pos }) =>
+    pos === undefined || (starts[firstAtOrAbove(starts, pos.startOffset)] ?? Infinity) <= pos.endOffset)
+  const found = new Set(places.flatMap((place) => place.selected ? [place.node] : []))
+  return places.length === count && found.size === count ? places : null
 }
 
 /** C2-L-011: `nodes` in document order. The walk reaches a footnote body behind the text that refers to it. */
@@ -82,7 +101,7 @@ export function inDocumentOrder(walk: OrderedViews, nodes: readonly Node[]): Pla
   // A supplied tree may hold one node object at several places.
   const missing = new Map<Node, number>()
   for (const node of nodes) missing.set(node, (missing.get(node) ?? 0) + 1)
-  const places = placesOf(walk, missing)
+  const places = placesInRanges(walk, missing, nodes.length) ?? placesOf(walk, missing, () => true)
   const selected = new Set(places.flatMap((place) => place.selected ? [place.node] : []))
   const ordered: Place[] = []
   for (const place of places) {

@@ -2,6 +2,7 @@
 import type { DocumentNode } from './ast.ts'
 import type { LayoutTrace } from './ast-inline.ts'
 import { buildSource } from './ast-blocks.ts'
+import { createLayoutTrace } from './layout.ts'
 import { applyExtensions } from './extensions/claims.ts'
 import type { KeptTrees, ParseCache, ReadbackWriter } from './write-state.ts'
 
@@ -118,6 +119,26 @@ function rememberRecent(cache: ParseCache, src: string, parsed: DocumentNode): v
   cache.recent.length = keep
 }
 
+/** A line that can be a continuation row (C2-B-184), behind any container prefix. The anchor keeps a run of `+` linear. */
+const CONTINUATION_ROW = /(?:^|\n)[^+\n]*\+[^\n]*\|/
+
+const joinedTraces = new WeakMap<DocumentNode, LayoutTrace>()
+
+/**
+ * What the trace of a parse of `source` holds about its joined rows, for the tree that such a parse gave: the pieces of
+ * their text and the ranges of the rows. It is undefined where that parse kept none.
+ */
+export function joinedTrace(tree: DocumentNode, source: string): LayoutTrace | undefined {
+  return joinedTraces.get(tree) ?? (CONTINUATION_ROW.test(source) ? undefined : createLayoutTrace())
+}
+
+/** The rest of the trace would hold the block tree of the parse as long as its tree. */
+function keepJoined(tree: DocumentNode, { joined, blocks }: LayoutTrace): void {
+  const kept: LayoutTrace = { ...createLayoutTrace(), joined }
+  for (const [node, block] of blocks) if (node.type === 'table_row' && node.pos === undefined) kept.blocks.set(node, block)
+  joinedTraces.set(tree, kept)
+}
+
 // A source whose tree `trees` or `readTrees` gave up is counted as `parseChunk` counts it, but its tree is reused.
 function parsedTree(w: ReadbackWriter, src: string, linkKeys: ReadonlySet<string> | null, positions: boolean,
   cacheable: boolean, trace: LayoutTrace | null = null): DocumentNode {
@@ -127,9 +148,11 @@ function parsedTree(w: ReadbackWriter, src: string, linkKeys: ReadonlySet<string
   const known = trees?.get(src)
   if (known !== undefined) return known
   const extensions = w.extensions
-  const source = { ...buildSource(src, positions || extensions.length > 0, w.abbreviations, trace,
+  const own = trace === null && positions && CONTINUATION_ROW.test(src) ? createLayoutTrace() : null
+  const source = { ...buildSource(src, positions || extensions.length > 0, w.abbreviations, trace ?? own,
     extensions.length > 0, linkKeys), source: src }
   const parsed = applyExtensions(source, extensions, w.spellClaimed).document
+  if (own !== null) keepJoined(parsed, own)
   if (trees !== null) keepTree(store, trees, src, parsed)
   return parsed
 }
