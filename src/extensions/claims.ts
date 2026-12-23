@@ -66,6 +66,13 @@ export function claimedSourceName(claim: ExtensionClaim, node: Block): string | 
   return SOURCE_NAMES.get(claim)?.get(node)
 }
 
+/** The extension node that replaced each claimed node. */
+const CLAIMED_BY = new WeakMap<Node, Node>()
+
+export function claimedBy(node: Node): Node | undefined {
+  return CLAIMED_BY.get(node)
+}
+
 function divClaim(node: DivNode, name: string, sourceNames: ReadonlyMap<Node, string>): ExtensionClaim {
   const claim: ExtensionClaim = { form: 'div', name, node, body: node.children,
     ...(node.attrs === undefined ? {} : { attrs: node.attrs }),
@@ -324,6 +331,7 @@ function replace(node: Node, pass: Pass, parent?: ParentSlot): Node {
       break
     }
     if (node.type === 'code_block' && node.caption !== undefined) pass.captioned.set(transformed, node)
+    CLAIMED_BY.set(node, transformed)
     replaceChildren(transformed, pass)
     return transformed
   }
@@ -443,8 +451,8 @@ export function applyExtensions(parsed: ParsedTree, definitions: readonly Extens
   if (parsed.facts === null || (findings.entries.length === 0 && pass.captioned.size === 0)) return parsed
   const { addFindings: original, markupLine } = parsed.facts
   return { document, facts: { ...parsed.facts, markupLine: (node) => markupLine(pass.captioned.get(node) ?? node),
-    addFindings(target) {
-    original(target)
+    addFindings(target, linesAbove) {
+    original(target, linesAbove)
     for (let at = 0; at < findings.entries.length; at++) {
       const entry = findings.entries[at]
       if (entry !== undefined) addFinding(target, findings.nodes[at] ?? null, entry)
