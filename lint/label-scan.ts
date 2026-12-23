@@ -360,13 +360,17 @@ class MaskedTexts {
         // C2-I-078: a label that starts with an at-sign or a caret is no reference label.
         && text[start + 1] !== '@' && text[start + 1] !== '^'))
     const masked = new BracketText(text, chars ?? NO_CHARS, 0, text.length, nodes)
-    if (text.length <= KEPT_LENGTH) this.kept.set(text, masked)
+    if (text.length > KEPT_LENGTH) return masked
+    if (this.kept.size >= KEPT_COUNT) this.kept.clear()
+    this.kept.set(text, masked)
     return masked
   }
 }
 
 /** The longest text that a scan keeps masked; longer ones are the rest of a line behind an atom, read once. */
 const KEPT_LENGTH = 4096
+/** The most texts a scan keeps at once. */
+const KEPT_COUNT = 256
 
 /**
  * The unmatched `]` and `[` of a comment when its text is content, read on the stack of `outer` up to `depth`. With
