@@ -2,9 +2,12 @@
 // supplied tree while the writer runs, so neither the write nor its comparison sees them, and put back after it.
 // Nodes keep their identity, so a loss is still located in the tree as supplied. An empty text that coalesces into
 // a nonempty neighbor is taken out the same way (C2-A-040, C2-A-161).
-import { setStandIn } from './diagnostics.ts'
+import { setStandIn, standIn } from './diagnostics.ts'
 import { pushAll } from './arrays.ts'
 import { forEachSlot, type Node, type TableNode, type TextNode } from './ast.ts'
+
+const NO_BREAK_SPACE = '\u00a0'
+const ONLY_CR = /^[ \t]*\r[ \t]*$/
 
 /** The block nodes whose inline content ends at a line end. */
 const LINE_HOLDERS: ReadonlySet<string> = new Set([
@@ -28,7 +31,12 @@ interface Trimming {
   /** The same for empty texts that coalesce away, shared with the cells of a table, which a table form never restores. */
   readonly coalesced: [Node[], Node[]][]
   readonly wraps: WrapPoints
+  /** What a line end takes from the tree, or null in a cell, whose end is no line end. */
+  readonly lost: LineEndLosses | null
 }
+
+/** The nodes that have no spelling at the end of their line, each with the field its loss names. */
+export type LineEndLosses = [Node, 'value' | null][]
 
 // The attribute block of a text follows it, so a field dropped with the node is a loss.
 function isPlainText(node: Node): node is TextNode {
@@ -165,6 +173,53 @@ function dropTexts(nodes: Node[], dropped: ReadonlySet<Node>, run: Trimming): vo
   nodes.length = kept
 }
 
+/**
+ * C2-W-016, C2-W-022: a no-break space at a line end is written as U+00A0, and a CR behind it is not written. Both are
+ * lost, so the leaf takes the text that its line reads back as, and the repair rounds compare that.
+ */
+function spellLineEnds(nodes: Node[], atLineEnd: boolean, run: Trimming): void {
+  const { lost } = run
+  if (lost === null || !nodes.some((node) => node.type === 'non_breaking_space')) return
+  const original = [...nodes]
+  const before = lost.length
+  nodes.length = 0
+  for (let at = 0; at < original.length; at++) {
+    const node = original[at]
+    if (node === undefined) break
+    const end = node.type === 'non_breaking_space' ? spaceAtLineEnd(original, at, atLineEnd) : null
+    if (end === null) {
+      nodes.push(node)
+      continue
+    }
+    lost.push(...end)
+    at += end.length - 1
+    addSpace(nodes)
+  }
+  if (lost.length > before) run.removed.push([nodes, original])
+}
+
+/** The space `nodes[at]` and the CR behind it, as a line end takes them, or null where the space ends no line. */
+function spaceAtLineEnd(nodes: readonly Node[], at: number, atLineEnd: boolean): LineEndLosses | null {
+  const [space, behind, last] = nodes.slice(at, at + 3)
+  if (space === undefined) return null
+  const cr = behind?.type === 'text' && ONLY_CR.test(behind.value) ? behind : undefined
+  const next = cr === undefined ? behind : last
+  if (next === undefined ? !atLineEnd : next.type !== 'soft_break') return null
+  return cr === undefined ? [[space, null]] : [[space, null], [cr, 'value']]
+}
+
+/** Adds U+00A0 to `nodes`, joined to the text at the end. A copy takes it, as a tree may hold one node at two places. */
+function addSpace(nodes: Node[]): void {
+  const last = nodes.at(-1)
+  if (last === undefined || !isPlainText(last)) {
+    nodes.push({ type: 'text', value: NO_BREAK_SPACE })
+    return
+  }
+  const joined: TextNode = { ...last, value: last.value + NO_BREAK_SPACE }
+  setStandIn(joined, standIn(last))
+  nodes[nodes.length - 1] = joined
+}
+
 function drain(run: Trimming, delimited: (table: TableNode) => boolean): void {
   for (;;) {
     const node = run.pending.pop()
@@ -174,7 +229,11 @@ function drain(run: Trimming, delimited: (table: TableNode) => boolean): void {
     forEachSlot(node, (list, step, single) => {
       if (!single) dropEmptyTexts(list as Node[], run)
       if (node.type === 'table' && step === 'children') trimCells(node, list as Node[], run, delimited)
-      else trimList(list as Node[], holder && step === 'children', single, run)
+      else {
+        const atLineEnd = holder && step === 'children'
+        trimList(list as Node[], atLineEnd, single, run)
+        if (!single) spellLineEnds(list as Node[], atLineEnd, run)
+      }
     })
   }
 }
@@ -184,7 +243,7 @@ function trimCells(table: TableNode, groups: Node[], run: Trimming, delimited: (
   // Before the form is chosen: the cells of a tree and of its coalesced tree pick the same form.
   dropCellEmptyTexts(groups, run)
   if (delimited(table)) return
-  const cells: Trimming = { pending: [...groups].reverse(), values: [], removed: [], coalesced: run.coalesced, wraps: run.wraps }
+  const cells: Trimming = { ...run, pending: [...groups].reverse(), values: [], removed: [], lost: null }
   drain(cells, delimited)
   if (delimited(table)) {
     restore(cells)
@@ -211,12 +270,12 @@ function restore({ values, removed }: Trimming): void {
  * Drops the spaces and tabs at the end of each text node that stands before a soft break or at the end of the
  * content of a line holder, the text nodes that hold nothing else, and the empty texts that coalesce away.
  * `delimited` says whether a table is written in a delimited form, where a cell keeps them as data (C2-W-066) while
- * its caption is still trimmed. `wraps` gains the places of joined texts. Returns the function that restores
- * the tree, or null where nothing changed.
+ * its caption is still trimmed. `wraps` gains the places of joined texts, and `lost` the nodes that a line end takes.
+ * Returns the function that restores the tree, or null where nothing changed.
  */
 export function trimLineEnds(document: Node, delimited: (table: TableNode) => boolean,
-  wraps: WrapPoints = null): (() => void) | null {
-  const run: Trimming = { pending: [document], values: [], removed: [], coalesced: [], wraps }
+  wraps: WrapPoints = null, lost: LineEndLosses | null = null): (() => void) | null {
+  const run: Trimming = { pending: [document], values: [], removed: [], coalesced: [], wraps, lost }
   drain(run, delimited)
   if (run.values.length === 0 && run.removed.length === 0 && run.coalesced.length === 0) return null
   return () => {

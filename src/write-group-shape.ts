@@ -1,5 +1,5 @@
 // Group blocks and classify repair escapes by their tree shape.
-import { OPEN_BRACE, isOrderedDelimiter } from './write-tables.ts'
+import { BRACKET_OPEN, NOTE_OPEN, OPEN_BRACE, isOrderedDelimiter } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { treesEqual } from './ast-json.ts'
 import { childNodes, type DocumentNode, forEachSlot, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
@@ -10,7 +10,10 @@ import { type Check, hasNoSpelling, parseChunk, withLostContentRead } from './wr
 import { escapeKindsBeside, escapePartnerClosers, locateTexts, type TextStarts } from './write-kinds.ts'
 import { noteRead, noteWholeTest, READ_CLOSER_KINDS, READ_WHOLE_TRIALS } from './write-passes.ts'
 import { addEscapes } from './write-layout-sidecar.ts'
+import { collapsedReferenceTexts } from './write-lint.ts'
+import { holdsCaretPair, startsWithCaret } from './write-pending-note.ts'
 import { pruneGroupEscapes } from './write-prune-rounds.ts'
+import { leafBlocks } from './write-prune-scan.ts'
 import { RecoveryLimit } from './write-readback.ts'
 import { compareGroup, restoreGroup, saveGroup } from './write-repair-group.ts'
 import { addRequested, reportStageBLosses } from './write-repair-stageb.ts'
@@ -19,6 +22,7 @@ import { lineEndCrs } from './write-line-end-cr.ts'
 import { signHeadRepairs, signTailRepairs } from './write-sign-runs.ts'
 import { keepLosses, lose, type LossMark, type RepairWriter, rollBackLosses, type Writer } from './write-state.ts'
 import { writerEqual } from './write-plan-readback.ts'
+import { textsBelow } from './write-text-nodes.ts'
 
 const LINE_LEAVES: readonly string[] = ['code', 'literal_inline', 'math', 'raw_inline', 'comment', 'critic_comment']
 
@@ -303,34 +307,82 @@ export function spellJoinedSigns(w: Writer, document: DocumentNode, group: reado
   try {
     const heads = [...signHeadRepairs(w.work, groupNodes(group)), ...signTailRepairs(w.work, groupNodes(group))]
       .filter(([text, at]) => w.escapes.get(text)?.includes(at) !== true)
-    if (heads.length > 0) takeFewerLosses(w, document, group, first, end, mark, heads, start)
+    if (heads.length > 0) takeFewerLosses(w, document, group, first, end, mark, { start, rounds: MAX_JOINED_SIGN_ROUNDS, prune: true },
+      () => { addEscapes(w, heads) })
   } finally {
     w.work.spent += w.work.chars - start
   }
 }
 
+/**
+ * C2-I-089, C2-W-125 case eight: the group did not read back and keeps a loss. The first form that reads back replaces it:
+ * the escapes as they are with every caret of a link escaped, or, once every other form failed (`brackets`), with every
+ * bracket of the text around a text `^[` escaped too, but no note opener. The first is for a caret pair that no note lets
+ * form, whose caret the later forms can leave bare.
+ */
+export function spellPendingNotes(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, end: number,
+  mark: LossMark, brackets: boolean): boolean {
+  if (w.losses.entries.slice(mark.entries).some((entry) => entry.code === 'writer-refused')) return false
+  const labels = collapsedReferenceTexts(group)
+  const leaves = leafBlocks(group).filter((leaf) => groupNodes([leaf]).some((node) =>
+    startsWithCaret(node) && (brackets || !holdsCaretPair(w.caretPairs, node))))
+    .map((leaf) => textsBelow(leaf).filter((text) => !labels.has(text)))
+    .filter((texts) => texts.some((text) => text.value.includes(NOTE_OPEN)))
+  if (leaves.length === 0) return false
+  const start = w.work.chars
+  const carets = [...w.caseEightLinks]
+  w.caseEightLinks.clear()
+  try {
+    return takeFewerLosses(w, document, group, first, end, mark, { start, rounds: 1, prune: false }, () => {
+      for (const texts of brackets ? leaves : []) {
+        for (const text of texts) w.escapes.delete(text)
+        addEscapes(w, bracketsAroundNote(texts))
+      }
+    })
+  } finally {
+    for (const link of carets) w.caseEightLinks.add(link)
+    w.work.spent += w.work.chars - start
+  }
+}
+
+/** Each `[` that opens no note, and each `]` behind the first note opener. */
+function bracketsAroundNote(texts: readonly TextNode[]): [TextNode, number][] {
+  const found: [TextNode, number][] = []
+  let pending = false
+  for (const text of texts) {
+    for (const { 0: bracket, index } of text.value.matchAll(/\^\[|[[\]]/gu)) {
+      if (bracket === NOTE_OPEN) pending = true
+      else if (bracket === BRACKET_OPEN || pending) found.push([text, index])
+    }
+  }
+  return found
+}
+
+interface OptionalForm { readonly start: number, readonly rounds: number, readonly prune: boolean }
+
 /** The CR of a line end has no spelling in either form and is reported once the form is chosen, so it does not count. */
 function takeFewerLosses(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, end: number,
-  mark: LossMark, heads: readonly [TextNode, number][], start: number): void {
+  mark: LossMark, trial: OptionalForm, change: () => void): boolean {
   const ends = new Set(lineEndCrs(group, new Set()))
   const count = (): number => w.losses.nodes.slice(mark.entries).filter((node) => node === null || !ends.has(node)).length
   const before = count()
   const saved = saveGroup(w, end)
   const putBack = keepLosses(w, mark)
   try {
-    addEscapes(w, heads)
-    if (escapedForm(w, document, group, first, mark, start) && count() < before) return
+    change()
+    if (escapedForm(w, document, group, first, mark, trial) && count() < before) return true
   } catch (error) {
     if (!(error instanceof RecoveryLimit)) throw error
   }
   rollBackLosses(w, mark)
   putBack()
   restoreGroup(w, saved)
+  return false
 }
 
 /** Writes the group and reports its losses; false where the budget is spent. */
 function escapedForm(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, mark: LossMark,
-  start: number): boolean {
+  { start, rounds, prune }: OptionalForm): boolean {
   for (let round = 1; ; round++) {
     rollBackLosses(w, mark)
     resetLines(w)
@@ -338,11 +390,11 @@ function escapedForm(w: Writer, document: DocumentNode, group: readonly Node[], 
     if (!withinRepairBudget(w, start)) return false
     const check = compareGroup(w, document, group, first, true, undefined, true)
     if (check.readsBack) {
-      pruneGroupEscapes(w, group, first)
+      if (prune) pruneGroupEscapes(w, group, first)
       // A prune that spends the budget refuses the group, and this form is optional.
       return w.losses.entries.at(-1)?.code !== 'writer-refused'
     }
-    if (round < MAX_JOINED_SIGN_ROUNDS && addRequested(w, group, check)) continue
+    if (round < rounds && addRequested(w, group, check)) continue
     reportStageBLosses(w, group, check, check, mark.entries)
     return true
   }

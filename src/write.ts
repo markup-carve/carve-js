@@ -28,6 +28,8 @@ import type { ClaimSpeller } from './extensions/claims.ts'
 import { NO_SCOPE, scopeOfTree } from './source-scope.ts'
 import { holdsLineFeedValue } from './write-attributes.ts'
 import { blankLinesBetween, topPredecessors } from './write-block-sequence.ts'
+import { usesHardBreakOpener } from './write-blocks.ts'
+import { CaretPairMemo } from './write-caret-memo.ts'
 import { parseWritten } from './write-check.ts'
 import { writerDiagnostics } from './write-diagnostics.ts'
 import { combineStats, repairCodeLineFeeds } from './write-code-line-feed.ts'
@@ -44,7 +46,7 @@ import { isInlineSourceAt, unreadSources } from './write-source-readback.ts'
 import { addSpanMarks } from './write-spans.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
-import { needsCoalescing, trimLineEnds } from './write-trim.ts'
+import { type LineEndLosses, needsCoalescing, trimLineEnds } from './write-trim.ts'
 import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
 export interface LayoutEntry extends WriterFacts {
@@ -432,9 +434,12 @@ function writeWithSpanMarks(w: Writer, run: WriterRun, document: DocumentNode, o
 /** C2-W-151: the document written without the spaces and tabs that would end a line of text, then restored. */
 function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, original: string | null): string {
   resetRewriteCache()
-  const restore = trimLineEnds(document, (table) => tableFormat(w, table) !== 'pipe', w.wrapPoints)
+  const lost: LineEndLosses = []
+  const restore = trimLineEnds(document, (table) => tableFormat(w, table) !== 'pipe', w.wrapPoints, lost)
   try {
-    return writeFlattened(w, run, document, original)
+    const source = writeFlattened(w, run, document, original)
+    for (const [node, field] of lost) lose(w, node, field)
+    return source
   } finally {
     restore?.()
   }
@@ -463,6 +468,8 @@ export function prepareDocumentWriter(w: Writer, document: DocumentNode, layout:
   const lead = document.children[0]
   w.leadingFrontmatter = lead?.type === 'frontmatter' && lead.attrs === undefined && lead.lang === undefined ? lead : null
   w.topBlocks = topPredecessors(w, document.children)
+  w.caretPairs = new CaretPairMemo(document.children,
+    (node) => node.type === 'line_block' || (node.type === 'div' && usesHardBreakOpener(w, node)))
   w.openerRuns = null
 }
 

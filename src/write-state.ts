@@ -7,6 +7,7 @@ import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import type { ClaimSpeller } from './extensions/claims.ts'
 import type { OpenerRuns } from './write-block-departure.ts'
+import { CaretPairMemo } from './write-caret-memo.ts'
 import type { Snapshot } from './write-passes.ts'
 import type { SourceTableRows } from './write-layout-sidecar.ts'
 import type { Plan } from './write-plan.ts'
@@ -175,7 +176,7 @@ export interface RepairChoices {
   /** C2-W-125 case eight: the links whose caret stays bare behind the escaped closers of a text note. */
   caseEightLinks: Set<Node>
   /** What `holdsCaretPair` found, by node; null where the test of a pending note lost a node, so every caret pair counts. */
-  caretPairs: Map<Node, boolean> | null
+  caretPairs: CaretPairMemo | null
   /** C2-I-033: whether the bracket repairs skip a quoted attribute value, as only the second write of a group does. */
   attributeShields: boolean
   /** The same for the scan that finds the note a label may keep its caret bare in. */
@@ -331,7 +332,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     reportedBraceKinds: new Set(),
     reportedStarEscapes: new Map(),
     forms: new Map(), glued: new Set(),
-    bracedAnyway: new Set(), caseEightLinks: new Set(), caretPairs: new Map(),
+    bracedAnyway: new Set(), caseEightLinks: new Set(), caretPairs: new CaretPairMemo([], () => false),
     attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false,
     openColons: new Set(), starts: new Map(),
     attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),
