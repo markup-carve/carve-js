@@ -355,6 +355,8 @@ interface BareText {
   inlines: [number, number][][]
   /** The kinds the bare parse reports (C2-W-088); no later parse adds one. */
   kinds: ReadonlySet<string>
+  /** What `formsBehindNote` found, by the written link or span. */
+  formed: Map<string, boolean>
 }
 
 /** The bare ranges of the text nodes, and of all inline nodes, below each outermost inline parent of `tree`, block by block. */
@@ -424,7 +426,8 @@ function bareText(written: string): BareText {
   const held = constructEnds(placed, offsets, toBare)
   const startsHeld = new Set([...held.keys()].map((key) => Number(key.slice(key.lastIndexOf('@') + 1))))
   const attributed = new Set(constructEnds(placed.filter(({ node }) => node.attrs !== undefined), offsets, toBare).keys())
-  const source = { bare, held, startsHeld, attributed, ...textBlocks(parse(written), offsets, toBare), kinds: new Set<string>() }
+  const source = { bare, held, startsHeld, attributed, ...textBlocks(parse(written), offsets, toBare), kinds: new Set<string>(),
+    formed: new Map<string, boolean>() }
   const identity = [...bare, ''].map((_, at) => at)
   return { ...source, kinds: roundEscapes(bare, identity, parse(bare), source, []).kinds }
 }
@@ -458,17 +461,25 @@ function earlyNoteCloser(text: string, toBare: readonly number[], construct: Con
     const at = Number(key.slice(key.lastIndexOf('@') + 1))
     return /^(?:link|span)@/.test(key) && at > start && source.bare.startsWith('[^', at) &&
       !notes.some(([from, to]) => at > from && at < to) &&
-      formsBehindNote(text.slice(toBare.lastIndexOf(at), toBare.includes(end) ? toBare.indexOf(end) : undefined), text)
+      formsBehindNote(text, toBare.lastIndexOf(at), toBare.includes(end) ? toBare.indexOf(end) : text.length, source.formed)
   })
   return caretPair ? toBare[construct.end - 1]! : -1
 }
 
-/** Whether the written link or span `pair` forms with its caret bare behind a pending `^[` (C2-I-089, carve#8535). */
-function formsBehindNote(pair: string, text: string): boolean {
-  // A shortcut reference forms only where the document defines its key.
-  const definitions = (text.match(/^\[[^\]\n]*\]: .*$/gmu) ?? []).join('\n')
-  const behind = parse(`^[${pair.replace(/^\[\\\^/, '[^')}\n\n${definitions}`)
-  return childNodes(behind.children[0]!).some((node) => node.type === 'link' || node.type === 'span')
+/** Whether the written link or span at `from` forms with its caret bare behind a pending `^[` (C2-I-089, carve#8535). */
+function formsBehindNote(text: string, from: number, to: number, formed: Map<string, boolean>): boolean {
+  const written = text.slice(from, to)
+  let forms = formed.get(written)
+  if (forms === undefined) {
+    const lead = /^[^\w^[\\]*/u.exec(text.slice(text.lastIndexOf('\n', from - 1) + 1, from))![0]
+    const quotes = lead.split('>').length - 1
+    const pair = written.replace(/^\[\\\^/, '[^').replace(new RegExp(`\\n(?:[ \\t]*>){0,${quotes}}[ \\t]*`, 'gu'), '\n')
+    // A shortcut reference forms only where the document defines its key.
+    const definitions = [...text.matchAll(/^[ \t>]*(\[[^\]\n]*\]: .*)$/gmu)].map((match) => match[1]).join('\n')
+    forms = childNodes(parse(`^[${pair}\n\n${definitions}`).children[0]!).some((node) => node.type === 'link' || node.type === 'span')
+    formed.set(written, forms)
+  }
+  return forms
 }
 
 /** The bare offsets this read-back parse asks to escape, one per unexpected construct. */
