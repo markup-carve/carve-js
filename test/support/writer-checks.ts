@@ -409,15 +409,21 @@ function caretPairStarts(written: string, placed: readonly Placed[], offsets: Ma
   const rangesOf = (type: Node['type']): [number, number][] =>
     placed.filter(({ node }) => node.type === type).map(({ node }) => range(node))
   const quotes = rangesOf('block_quote')
+  const lineBlocks = rangesOf('line_block')
   const definitions = rangesOf('link_reference_definition').map(([from, to]) => written.slice(from, to)).join('\n')
   const starts = new Set<number>()
   for (const { node } of placed) {
     const [from, to] = range(node)
     if ((node.type !== 'link' && node.type !== 'span') || !/^\[\\?\^/u.test(written.slice(from, to))) continue
-    const depth = quotes.filter(([start, end]) => start <= from && to <= end).length
+    const holds = ([start, end]: [number, number]): boolean => start <= from && to <= end
+    const depth = quotes.filter(holds).length
     const pair = written.slice(from, to).replace('[\\^', '[^').replace(new RegExp(`\\n(?:[ \\t]*>){0,${depth}}[ \\t]*`, 'gu'), '\n')
-    const behind = parse(`^[${pair}\n\n${definitions}`).children[0]!
-    if (childNodes(behind).some((child) => child.type === 'link' || child.type === 'span')) starts.add(toBare(from))
+    // A line block reads its lines without comments.
+    const [open, close] = lineBlocks.some(holds) ? ['::: |\n^[', '\n:::'] : ['^[', '']
+    const behind = placedNodes(parse(`${open}${pair}${close}\n\n${definitions}`))
+    if (behind.some(({ node: { type, pos } }) => (type === 'link' || type === 'span') && pos?.startOffset === open.length)) {
+      starts.add(toBare(from))
+    }
   }
   return starts
 }
@@ -477,8 +483,10 @@ function earlyNoteCloser(text: string, toBare: readonly number[], construct: Con
   const start = toBare[construct.start]!
   const notes = [...source.held].filter(([key]) => key.startsWith('inline_footnote@'))
     .map(([key, end]): [number, number] => [Number(key.slice(key.lastIndexOf('@') + 1)), end])
+  const block = source.inlines.find((ranges) => ranges.some(([from, to]) => start >= from && start < to))
   // A caret pair inside a note of the tree opens nothing there (C2-I-089).
-  const caretPair = [...source.caretPairs].some((at) => at > start && !notes.some(([from, to]) => at > from && at < to))
+  const caretPair = [...source.caretPairs].some((at) => at > start && block?.some(([from, to]) => at >= from && at < to) &&
+    !notes.some(([from, to]) => at > from && at < to))
   return caretPair ? toBare[construct.end - 1]! : -1
 }
 
