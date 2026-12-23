@@ -164,7 +164,8 @@ class CharacterRun {
     const holder = LINE_HOLDERS.has(node.type)
     const omitted = this.omitted.get(node)
     const addContent = () => forEachSlot(node, (children, step) => {
-      if (!isWrittenSlot(node, step) || step.startsWith('metadata/') || step === 'short' || omitted?.has(`/${step.split('/')[0]}`) === true) return
+      if (!isWrittenSlot(node, step) || step.startsWith('metadata/') || step === 'short') return
+      if (omitted?.has(`/${step.split('/')[0]}`) === true) return
       this.addAll(children as readonly Node[], holder)
     }, SOURCE_ORDER)
     if (!holder) return this.addWrapped(node, addContent)
