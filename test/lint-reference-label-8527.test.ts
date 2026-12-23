@@ -60,6 +60,10 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     ['- == [x][k\n  %% b]', []],
     ['- == [x][k\n   %% b]', [14]],
     ['| a |\n^ [x][k\n  > %% b]', [17]],
+    ['> == ![x %% ][\n%% b]', []],
+    ['   {#id}\n== [x][k\n %% b]', [19]],
+    [' \t== [x][k\n     %% b]', [16]],
+    ['## [x][k\n  %% b]', [11]],
   ])('%j', (source, expected) => {
     expect(offsets(source)).toEqual(expected)
   })
@@ -76,11 +80,13 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
     expect(offsets('^[note [^foo %% b]]\n'.repeat(200))).toEqual([])
   })
 
-  it('reads more images than a content may read whole', () => {
+  it('keeps the other findings where a content holds more images than it may read again', () => {
     const image = '![x %% ][\n> %% b]\n'
-    expect(offsets(image.repeat(200))).toHaveLength(200)
+    const notes = '^[note [^foo %% b]]\n'.repeat(60)
     expect(offsets(`\\${image}`.repeat(200))).toEqual([])
-    expect(offsets(`${image.repeat(40)}![x %% ][\n> [a %% b]\n`)).toHaveLength(41)
+    expect(offsets(`${notes}\\${image}`)).toEqual([])
+    expect(offsets(`${notes}${image}`)).toEqual([1211])
+    expect(offsets(`${image.repeat(40)}![x %% ][\n> [a %% b]\n`)).toContain(734)
   })
 
   it('reads the comments of a paragraph of 90,000 characters', () => {

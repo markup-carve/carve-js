@@ -17,8 +17,8 @@ export interface ContentLines {
 
 /**
  * Each comment is read as text in a pass of its own over its content. A content may read this many characters again, or
- * this many times its length; past that a comment is read with the text from the start of the previous comment, or
- * of an image at most `NEAR` characters before it, to `NEAR` characters behind it.
+ * this many times its length; past that a comment is read with the text from the start of the previous comment to
+ * `NEAR` characters behind it.
  * The limit counts per content, so an incremental lint finds what a fresh one does.
  */
 const FREE_READS = 1 << 15
@@ -40,6 +40,8 @@ export class LabelScan {
   private readonly content: ContentLines
   /** The characters that whole contents may still read again. */
   private left: number
+  /** The same for the comments whose label may open in an earlier one only; past it they are not reported. */
+  private leftOver: number
   private readonly length: number
   /**
    * The first note or image opener. Behind it the text of a comment and what follows decide too, since the note or the
@@ -50,8 +52,6 @@ export class LabelScan {
   private previous: { start: number, end: number }
   /** The last `[` before the previous comment's end that no `]` follows, or -1. */
   private open = -1
-  /** Whether a label may open in the previous comment or before it, which only an image allows. */
-  private runsOver = false
   /** The first image opener. An image that forms takes the comments in its alt as source (C2-I-074). */
   private readonly image: number
   private cut: ReadonlySet<number> | null = null
@@ -63,6 +63,7 @@ export class LabelScan {
     this.previous = { start: from, end: from }
     this.length = text.length
     this.left = Math.max(FREE_READS, READS_PER_CONTENT * text.length)
+    this.leftOver = this.left
     const opener = text.search(/[\^!]\[/)
     this.opener = opener < 0 ? Infinity : from + opener
     const image = opener < 0 ? -1 : text.indexOf('![', opener)
@@ -74,10 +75,14 @@ export class LabelScan {
     const { previous } = this
     this.previous = { start, end }
     if (!this.mayOpenLabel(previous, start)) return false
+    if (this.open < previous.end) {
+      this.leftOver -= this.length
+      return this.leftOver >= 0 && labelHolds(this.content, start, end)
+    }
     // C2-B-138: a comment alone on its line ends the atoms before it, which run on once it is text.
     const alone = /[\s>]/.test(this.content.source.charAt(start - 1))
     if (this.opener < start || alone) {
-      if (this.left < this.length) return labelHolds(near(this.content, this.nearStart(previous), end + NEAR), start, end)
+      if (this.left < this.length) return labelHolds(near(this.content, previous.start, end + NEAR), start, end)
       this.left -= this.length
       return labelHolds(this.content, start, end)
     }
@@ -91,19 +96,8 @@ export class LabelScan {
    */
   private mayOpenLabel(previous: { start: number, end: number }, at: number): boolean {
     this.open = previous.start < this.image ? -1 : this.lastOpen(previous.start, previous.end)
-    this.runsOver = this.open >= 0
     this.open = this.lastOpen(previous.end, at)
     return this.open >= 0
-  }
-
-  /** Where the text near a comment starts: at the previous comment, or at the image that would take it as source. */
-  private nearStart(previous: { start: number, end: number }): number {
-    if (!this.runsOver) return previous.start
-    const from = Math.max(this.image, previous.start - NEAR)
-    const text = this.content.source.slice(from, previous.start)
-    let image = text.lastIndexOf('![')
-    while (image >= 0 && escaped(text, image)) image = image === 0 ? -1 : text.lastIndexOf('![', image - 1)
-    return image < 0 ? previous.start : from + image
   }
 
   /** The last `[` before `to` that no `]` follows, where `open` is the one before `from`. */
