@@ -16,7 +16,7 @@ import { writeBlocks } from './write-block-sequence.ts'
 import { exhausted } from './write-check.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import { hasTextMark } from './write-lint.ts'
-import { groupEnd, spellJoinedSigns, spellPendingNotes } from './write-group-shape.ts'
+import { bareNoteCarets, groupEnd, spellJoinedSigns, spellPendingNotes } from './write-group-shape.ts'
 import { leavesKindBare } from './write-kinds.ts'
 import { addAsked } from './write-layout-sidecar.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
@@ -213,6 +213,7 @@ export function compareWithRepair(
 export function clearGroupChoices(w: GroupChoices): void {
   if (w.escapes.size > 0) w.escapes = new Map()
   w.caseEightLinks.clear()
+  if (w.noteCarets.size > 0) w.noteCarets = new Set()
   w.prunedFrom.clear()
   w.reportedBraceKinds.clear()
   w.reportedStarEscapes.clear()
@@ -547,7 +548,10 @@ function writeGroupEscapes(w: Writer, run: WriterRun, document: DocumentNode, fr
   group: readonly Node[]): number {
   // A failed text round has to restore the caret as well, even on unchecked writes.
   if ((run.path === 'plan' && run.check) || (group.some(hasTextMark) && caretLineEscapes(group).size > 0)) {
-    return repairGroupStageB(w, run, document, from, first, group)
+    const lost = w.losses.entries.length
+    const end = repairGroupStageB(w, run, document, from, first, group)
+    if (w.losses.entries.length === lost) bareNoteCarets(w, group, first && !w.blankFirst, end)
+    return end
   }
   const end = writeSimpleSpanForest(w, run, group) ? from + group.length : writeOrdinaryGroup(w, run, document, from, first, group)
   const parses = w.parses

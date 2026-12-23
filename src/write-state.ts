@@ -2,7 +2,7 @@
 // and spellings the reparse asked for (C2-W-089), the facts of the sidecar and the losses.
 import { pushAll } from './arrays.ts'
 import { LINE_COMMENT } from './write-tables.ts'
-import type { CodeBlockNode, DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, TextNode } from './ast.ts'
+import type { CodeBlockNode, DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, SpanNode, TextNode } from './ast.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
 import { isSecondHalf } from './positions.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
@@ -176,6 +176,12 @@ export interface RepairChoices {
   reportedStarEscapes: Map<TextNode, Set<number>>
   /** C2-W-125 case eight: the links whose caret stays bare behind the escaped closers of a text note. */
   caseEightLinks: Set<Node>
+  /** C2-W-088: the pairs behind a text `^[` whose leading caret this group writes bare. */
+  noteCarets: ReadonlySet<Node>
+  /** The group Stage B writes for the first time, until its first leading caret. */
+  noteGroup: readonly Node[] | null
+  /** The pairs of that group whose text starts with a caret behind a text `^[`. */
+  notePairs: readonly (LinkNode | SpanNode)[]
   /** What `holdsCaretPair` found, by node; null where the test of a pending note lost a node, so every caret pair counts. */
   caretPairs: CaretPairMemo | null
   /** C2-I-033: whether the bracket repairs skip a quoted attribute value, as only the second write of a group does. */
@@ -347,7 +353,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     reportedBraceKinds: new Set(),
     reportedStarEscapes: new Map(),
     forms: new Map(), glued: new Set(),
-    bracedAnyway: new Set(), caseEightLinks: new Set(), caretPairs: new CaretPairMemo([], () => false),
+    bracedAnyway: new Set(), caseEightLinks: new Set(), noteCarets: new Set(), noteGroup: null, notePairs: [], caretPairs: new CaretPairMemo([], () => false),
     attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false,
     openColons: new Set(), starts: new Map(),
     attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),

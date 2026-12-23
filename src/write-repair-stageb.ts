@@ -15,7 +15,7 @@ import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
-import { checkLeafLines, onlyUnspelledLost } from './write-group-shape.ts'
+import { checkLeafLines, onlyUnspelledLost, writeFirst } from './write-group-shape.ts'
 import {
   constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds,
 } from './write-kinds.ts'
@@ -42,11 +42,10 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
   try {
   dropLinkFallback(w)
   w.linkFallback = false
-  resetLines(w)
-  writeBlocks(w, group, '', 0, false)
+  const noted = writeFirst(w, document, group, first, start)
   if (w.lines.length === 0) return end
-  if (!stageBWithinBudget(w, group, start)) return end
-  const unformed = initialComparison(w, document, group, first, start)
+  if (noted === null && !stageBWithinBudget(w, group, start)) return end
+  const unformed = noted ?? initialComparison(w, document, group, first, start)
   const lead = first && !w.blankFirst
   const bare = bareWithForms(w, document, group, lead, end, start, unformed)
   if (bare === null) return end

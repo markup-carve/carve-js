@@ -22,6 +22,7 @@ import { isCanonicalInline, ownsExtension, sameHostFields } from './write-extens
 import { imageNode } from './write-inline-image.ts'
 import { containsCaretLabel, scanTextNoteClosers } from './write-check-openers.ts'
 import { escapeLeadingCaret, labelText, linkNode } from './write-inline-links.ts'
+import { caretStaysBare, startsWithCaret } from './write-pending-note.ts'
 import { braced, bracedPair, lastBeforeComments, loseAtomAttributes, NO_HOSTS, paired } from './write-inline-pairing.ts'
 import { textNode } from './write-inline-text.ts'
 import { lose, loseToFallback, trimEnd, type Edge, type RepairWriter, type Writer } from './write-state.ts'
@@ -529,7 +530,7 @@ function placeEscapes(w: Writer, nodes: readonly Node[], at: number, end: number
     if (last === BACKSLASH) return trailingBackslash(w, node, after)
   }
   // Behind an unescaped `!` the bracket reads as span text whatever the caret starts.
-  if (node.type === 'span' && !afterBang && !w.caseEightLinks.has(node)) escapeLeadingCaret(w, node.children, flags)
+  if (node.type === 'span' && !afterBang && startsWithCaret(node) && !w.caseEightLinks.has(node) && !caretStaysBare(w, node)) escapeLeadingCaret(w, node.children, flags)
   return undefined
 }
 
