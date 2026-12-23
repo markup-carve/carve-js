@@ -1,7 +1,7 @@
 // Settle readback repairs and track repeated group attempts.
 import { ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, MARK, NOTE_PREFIX, OPEN_BRACE } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
-import { childNodes, type DocumentNode, forEachSlot, isBreak, type Node, type TextNode } from './ast.ts'
+import { childNodes, type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, type TextNode } from './ast.ts'
 import { addFinding } from './diagnostics.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import type { RoundStep } from './write-chain.ts'
@@ -11,11 +11,12 @@ import {
   openerOffsets,
   parseChunk,
 } from './write-check.ts'
+import { readLineEnds } from './write-inline.ts'
 import { holdsCaretPair } from './write-pending-note.ts'
 import { protectedPartners } from './write-bracket-run.ts'
 import { repairLoneClosers } from './write-check-stageb.ts'
 import { createCheck } from './write-check-state.ts'
-import { escapeReportedKinds, groupTree, isAsked, keepCodeTrial, onlyUnspelledLost } from './write-group-shape.ts'
+import { escapeReportedKinds, groupTree, isAsked, keepCodeTrial, readsAsLost } from './write-group-shape.ts'
 import { addEscapes, applyChanges } from './write-layout-sidecar.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
 import { dropTextBraceRepairs, escapePartnerClosers } from './write-kinds.ts'
@@ -607,14 +608,27 @@ function refused(w: Pick<Writer, 'losses'>): boolean {
   return w.losses.entries.at(-1)?.code === 'writer-refused'
 }
 
+const LINE_LEAVES: ReadonlySet<Node['type']> = new Set(['paragraph', 'heading', 'line'])
+
+/** C2-W-022: `node` with the lines of its text leaves as `readLineEnds` gives them. */
+function withReadEnds(node: Node, lost: Set<Node>): Node {
+  const children = childNodes(node)
+  const leaf = LINE_LEAVES.has(node.type)
+  if (children.length === 0 || (!leaf && isInlineParent(node))) return node
+  const read = leaf ? readLineEnds(children, lost) : children.map((child) => withReadEnds(child, lost))
+  return read.length === children.length && read.every((child, at) => child === children[at]) ? node : { ...node, children: read } as Node
+}
+
 /** C2-A-175: a node without a spelling is lost in every form, so the content it held decides. */
-function keepsContent(w: Writer, group: readonly Node[], first: boolean, before: number): boolean {
-  if (!w.losses.nodes.slice(before).every(node => node !== null && hasNoSpelling(w, node))) return false
+function keepsContent(w: Writer, written: readonly Node[], first: boolean, before: number): boolean {
+  const ends = new Set<Node>()
+  const group = written.map((node) => withReadEnds(node, ends))
+  if (!w.losses.nodes.slice(before).every(node => node !== null && (ends.has(node) || hasNoSpelling(w, node)))) return false
   const start = w.work.chars
   // Without room for this parse there is none for another write either.
   if (!withinRepairBudget(w, start)) return true
   const lead = first && !w.blankFirst
-  const kept = onlyUnspelledLost(w, group, lead, before, parseChunk(w, `${lead ? '' : '\n'}${w.lines.join('\n')}\n`))
+  const kept = readsAsLost(w, group, parseChunk(w, `${lead ? '' : '\n'}${w.lines.join('\n')}\n`).children)
   w.work.spent += w.work.chars - start
   return kept
 }

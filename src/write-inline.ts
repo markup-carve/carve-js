@@ -554,6 +554,35 @@ export function withSpelledEnd(nodes: readonly Node[], flags: number): readonly 
   return tail === 0 ? nodes : [...nodes.slice(0, -tail), UNSPELLED_SPACE]
 }
 
+/** Adds the U+00A0 of a line end to `read`: it joins the text before it. */
+function pushSpelledSpace(read: Node[]): void {
+  const before = read.at(-1)
+  if (before?.type !== 'text' || braceBlock(before) !== '') read.push(UNSPELLED_SPACE)
+  else read[read.length - 1] = { ...before, value: before.value + UNSPELLED_SPACE.value }
+}
+
+/**
+ * The inline `nodes` of a leaf as they read back where each no-break space at a line end is U+00A0 and a CR behind it is
+ * gone. Adds the nodes that changed to `lost`.
+ */
+export function readLineEnds(nodes: readonly Node[], lost: Set<Node>): Node[] {
+  const read: Node[] = []
+  for (let at = 0; at < nodes.length; at++) {
+    const node = nodes[at]
+    if (node === undefined) break
+    const cr = losesLastCr(nodes, at, 0) ? nodes[at + 1] : undefined
+    const next = nodes[cr === undefined ? at + 1 : at + 2]
+    if (node.type !== 'non_breaking_space' || (next !== undefined && next.type !== 'soft_break')) {
+      read.push(node)
+      continue
+    }
+    lost.add(node)
+    if (cr !== undefined) { lost.add(cr); at++ }
+    pushSpelledSpace(read)
+  }
+  return read
+}
+
 /** The source of the content of a text leaf: no space or tab of text stands at its end (C2-W-022). */
 export function writeContent(w: Writer, nodes: readonly Node[], flags: number): string {
   const last = nodes[nodes.length - 1]

@@ -82,6 +82,15 @@ describe('C2-W-022, C2-W-097: U+00A0 at a line end needs no doubled backslash be
     expect(result.diagnostics.map((entry) => entry.code)).toEqual(['structure-unspellable', 'field-unspellable'])
   })
 
+  it.each([
+    ['^[[x][^b](u)]\\ \r', '^[[x][^b](u)]\u00a0\n'],
+    ['^[^[\\][\\^b](u)\\ \r', '^[^[\\][\\^b](u)\u00a0\n'],
+  ])('keeps the notes and links of %j beside the lost space', (source, expected) => {
+    const result = formatWithDiagnostics(source)
+    expect(result.source).toBe(expected)
+    expect(result.diagnostics.map((entry) => entry.code)).toEqual(['structure-unspellable', 'field-unspellable'])
+  })
+
   it('keeps both backslashes before a space it can spell', () => {
     expect(format('a\\\\\\ b')).toBe('a\\\\\\ b\n')
     expect(format('*a\\\\\\ \r*')).toBe('*a\\\\\\ \r*\n')
