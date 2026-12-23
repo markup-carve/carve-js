@@ -3,8 +3,6 @@ import { OPEN_BRACE, isOrderedDelimiter } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { treesEqual } from './ast-json.ts'
 import { childNodes, type DocumentNode, forEachSlot, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
-import { lineEndCrs } from './write-line-end-cr.ts'
-import { withoutLineEnds } from './write-inline.ts'
 import { BRACED_MARKS, BRACED_NODES } from './inline-tables.ts'
 import { followsContainerDirectly, joinsIndentedRun } from './write-block-departure.ts'
 import { blankLinesBetween, commentLinesEnd, followingAttributes, writeBlocks } from './write-block-sequence.ts'
@@ -163,24 +161,14 @@ function givesTree(
 }
 
 /**
- * The written `group` as it reads back where each loss since `reported` is one that no form avoids, or null: a line end
- * without a spelling (C2-W-016, C2-W-022) or a node without one (C2-A-175).
+ * C2-A-175: a ruby or small caps has no spelling, so its loss alone is no sign of a pass that failed, where the group
+ * reads back as its tree with each such node read as its content.
  */
-export function withoutUnspelled(w: Writer, group: readonly Node[], reported: number): readonly Node[] | null {
-  const lost = w.losses.nodes.slice(reported)
-  if (lost.every((node) => node !== null && hasNoSpelling(w, node))) return group
-  const ends = new Set(lineEndCrs(group, new Set()))
-  const read = withoutLineEnds(w, group, ends)
-  return lost.every((node) => node !== null && (ends.has(node) || hasNoSpelling(w, node))) ? read : null
-}
-
-/** Losses that no form avoids are no sign of a pass that failed, where the group else reads back as its tree. */
 export function onlyUnspelledLost(w: Writer, group: readonly Node[], first: boolean, reported: number,
   read?: DocumentNode): boolean {
-  const expected = withoutUnspelled(w, group, reported)
-  if (expected === null) return false
+  if (!w.losses.nodes.slice(reported).every((node) => node !== null && hasNoSpelling(w, node))) return false
   const parsed = read?.children ?? parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`).children
-  return readsAsLost(w, expected, parsed, read !== undefined)
+  return readsAsLost(w, group, parsed, read !== undefined)
 }
 
 /** Whether `parsed` is `group` with each lost node of it read as its content. */

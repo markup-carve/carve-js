@@ -626,7 +626,8 @@ export function copyOccurrences(document: DocumentNode, copyText = false): Docum
 function occurrenceSensitive(node: Node): boolean {
   if (node.type === 'text') return positionSensitive(node.value)
   if (node.type === 'code') return node.value.includes('\n')
-  return attributedAtom(node)
+  // C2-W-080: the block around a hard break decides its spelling.
+  return node.type === 'hard_break' || attributedAtom(node)
 }
 
 function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {

@@ -19,6 +19,7 @@ import {
 import { counterPairs, counterReadsBack, counterReportedKinds, treePairs } from './write-counter-model.ts'
 import { groupEnd, onlyUnspelledLost } from './write-group-shape.ts'
 import { withoutLineEnds } from './write-inline.ts'
+import { holdsCaretPair } from './write-pending-note.ts'
 import { addAsked, addEscapes } from './write-layout-sidecar.ts'
 import { addMissingCaretEscapes, askForText, hasTextMark, lintCandidates } from './write-lint.ts'
 import { EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, pairEscapes, pairReach, type Asked } from './write-pairs.ts'
@@ -622,14 +623,15 @@ export function tryFirstBlank(w: Writer, document: DocumentNode, group: readonly
   return null
 }
 
-/** C2-W-022: whether `parsed` is the group but for line ends without a spelling, each of them reported. */
+/**
+ * C2-W-022: whether `parsed` is the group but for line ends without a spelling, each of them reported. Beside a caret
+ * pair that a pending note lets form, the bulk write does not know the closers of case eight, so the rounds go on.
+ */
 function readsWithoutLineEnds(w: Writer, group: readonly Node[], parsed: readonly Node[]): boolean {
-  if (w.losses.nodes.length === 0) return false
+  if (w.losses.nodes.length === 0 || group.some((node) => holdsCaretPair(w.caretPairs, node))) return false
   const lost = new Set<Node>()
   const read = withoutLineEnds(w, group, lost)
-  if (lost.size === 0) return false
-  const reported = new Set(w.losses.nodes)
-  return [...lost].every((node) => reported.has(node)) && groupEqual(w, read, parsed)
+  return lost.size > 0 && [...lost].every((node) => w.lost.has(node)) && groupEqual(w, read, parsed)
 }
 
 /** A form can restore the container even when a field remains unspellable. */

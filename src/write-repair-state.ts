@@ -7,14 +7,17 @@ import { writeBlocks } from './write-block-sequence.ts'
 import type { RoundStep } from './write-chain.ts'
 import {
   type Check, earlyTextNoteClosers, escapeAt, escapeCappedRun, exhausted, extendChains,
+  hasNoSpelling,
   openerOffsets,
   parseChunk,
 } from './write-check.ts'
+import { lineEndCrs } from './write-line-end-cr.ts'
+import { withoutLineEnds } from './write-inline.ts'
 import { holdsCaretPair, startsWithCaret } from './write-pending-note.ts'
 import { protectedPartners } from './write-bracket-run.ts'
 import { repairLoneClosers } from './write-check-stageb.ts'
 import { createCheck } from './write-check-state.ts'
-import { escapeReportedKinds, groupTree, isAsked, keepCodeTrial, readsAsLost, withoutUnspelled } from './write-group-shape.ts'
+import { escapeReportedKinds, groupTree, isAsked, keepCodeTrial, readsAsLost } from './write-group-shape.ts'
 import { addEscapes, applyChanges } from './write-layout-sidecar.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
 import { dropTextBraceRepairs, escapePartnerClosers } from './write-kinds.ts'
@@ -608,8 +611,9 @@ function refused(w: Pick<Writer, 'losses'>): boolean {
 
 /** C2-A-175: a node without a spelling is lost in every form, so the content it held decides. */
 function keepsContent(w: Writer, written: readonly Node[], first: boolean, before: number): boolean {
-  const group = withoutUnspelled(w, written, before)
-  if (group === null) return false
+  const ends = new Set(lineEndCrs(written, new Set()))
+  const group = withoutLineEnds(w, written, ends)
+  if (!w.losses.nodes.slice(before).every(node => node !== null && (ends.has(node) || hasNoSpelling(w, node)))) return false
   const start = w.work.chars
   // Without room for this parse there is none for another write either.
   if (!withinRepairBudget(w, start)) return true

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { format, formatWithDiagnostics, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
+import type { DocumentNode, Node } from '../src/ast.ts'
 import { checkWriter } from './support/writer-checks.ts'
 
 describe('caret links behind a text note take one pass (carve#8535, carve#8536)', () => {
@@ -31,6 +32,26 @@ describe('caret links behind a text note take one pass (carve#8535, carve#8536)'
     expect(result.diagnostics.map(({ code }) => code)).toEqual(['structure-unspellable', 'field-unspellable'])
     expect(format(result.source)).toBe(result.source)
     expect(writeWithDiagnostics(parse(source)).source).toBe(expected)
+  })
+
+  it('spells a hard break shared with a hard-break block by the block around it', () => {
+    const tree = (shared: boolean): DocumentNode => {
+      const first: Node = { type: 'hard_break' }
+      const link = (hard: Node): Node => ({ type: 'link', href: 'u', children: [{ type: 'text', value: '^' }, hard] }) as Node
+      const line = (hard: Node): Node => ({ type: 'paragraph', children: [{ type: 'text', value: '^[a]' }, link(hard)] }) as Node
+      const below = line(shared ? first : { type: 'hard_break' })
+      return { type: 'document', astVersion: '3.0', children: [line(first), { type: 'div', attrs: { classes: ['hardbreaks'] }, children: [below] }] } as DocumentNode
+    }
+    const { source } = writeWithDiagnostics(tree(true))
+    expect(source).toBe(writeWithDiagnostics(tree(false)).source)
+    expect(source).toBe('^\\[a][\\^\\\n](u)\n\n::: \\\n^[a\\][^\n](u)\n:::\n')
+    expect(format(source)).toBe(source)
+  })
+
+  it('leaves the closers behind a caret pair to the rounds beside a lost space', () => {
+    const { source } = formatWithDiagnostics('^\\[a][x](u)[\\^](v)[\\^x]\\ \r')
+    expect(source).toBe('^[a\\][x](u)[\\^](v)\\[^x\\]\u00a0\n')
+    expect(format(source)).toBe(source)
   })
 
   it.each(['^\\[] [\\^ b](u)', '^\\[a][\\^b](u)', '^\\[a][\\^b](u) \\[', '^\\[a][\\^b](u)\\[a](u)', '^[a\\][^](u)\\]\\]',
