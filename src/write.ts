@@ -643,12 +643,24 @@ function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {
   return false
 }
 
-/** Coalescing and `spellLineEnds` write and truncate the slot in place, so one they cannot change is copied first (C2-A-161). */
+/** Coalescing writes and truncates the slot in place, so one it cannot change is copied first (C2-A-161). */
 function isFixedSlot(children: readonly Node[]): boolean {
   if (!Object.isExtensible(children)) return true
   if (children.length > 1 && Object.getOwnPropertyDescriptor(children, 'length')?.writable === false) return true
-  const edited = needsCoalescing(children) || children.some((child) => child.type === 'non_breaking_space')
-  return edited && children.some((_, at) => {
+  return needsCoalescing(children) && hasFixedElement(children)
+}
+
+/** `spellLineEnds` does the same to a slot with a no-break space, which may end a line at one of two uses only. */
+function needsLineEndCopy(children: readonly Node[], seen: Set<Node | readonly Node[]>): boolean {
+  const spaces = children.filter((child) => child.type === 'non_breaking_space')
+  if (spaces.length === 0) return false
+  if ([children, ...spaces].some((part) => seen.has(part)) || hasFixedElement(children)) return true
+  for (const part of [children, ...spaces]) seen.add(part)
+  return Object.getOwnPropertyDescriptor(children, 'length')?.writable === false
+}
+
+function hasFixedElement(children: readonly Node[]): boolean {
+  return children.some((_, at) => {
     const element = Object.getOwnPropertyDescriptor(children, at)
     return element?.writable !== true || element.configurable !== true
   })
@@ -657,6 +669,7 @@ function isFixedSlot(children: readonly Node[]): boolean {
 /** Escape maps use node identity. A caller can reuse text at positions with different line rules. */
 function writableTree(document: DocumentNode): DocumentNode {
   const seen = new Set<Node>()
+  const spaced = new Set<Node | readonly Node[]>()
   const pending: Node[] = [document]
   let fixedSlot = false
   while (pending.length > 0) {
@@ -665,7 +678,7 @@ function writableTree(document: DocumentNode): DocumentNode {
     if (needsOccurrenceCopy(node, seen)) return copyOccurrences(document)
     if (node.type === 'text' && node.metadata === undefined) continue
     forEachSlot(node, children => {
-      fixedSlot ||= isFixedSlot(children)
+      fixedSlot ||= isFixedSlot(children) || needsLineEndCopy(children, spaced)
       for (const child of children) pending.push(child)
     }, undefined, document.extensions)
     if (fixedSlot) return copyOccurrences(document)

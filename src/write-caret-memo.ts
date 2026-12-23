@@ -1,5 +1,5 @@
 // C2-I-087, C2-I-089: what the test for the caret pairs behind a pending text note keeps for one write.
-import { childNodes, type Node } from './ast.ts'
+import { forEachSlot, type Node } from './ast.ts'
 
 /** What `holdsCaretPair` found, by node, and the hard breaks that are written as a bare line ending (C2-W-080). */
 export class CaretPairMemo {
@@ -25,7 +25,7 @@ export class CaretPairMemo {
       const [node, inside] = entry
       if (inside && node.type === 'hard_break') breaks.add(node)
       const bare = inside || this.breaksBare(node)
-      for (const child of childNodes(node)) pending.push([child, bare])
+      forEachSlot(node, (children) => { for (const child of children) pending.push([child, bare]) })
     }
     return breaks
   }

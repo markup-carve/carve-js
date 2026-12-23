@@ -217,7 +217,7 @@ function addSpace(nodes: Node[]): void {
     nodes.push({ type: 'text', value: NO_BREAK_SPACE })
     return
   }
-  const joined: TextNode = { ...last, value: last.value + NO_BREAK_SPACE }
+  const joined: TextNode = { ...last, type: 'text', value: last.value + NO_BREAK_SPACE }
   setStandIn(joined, standIn(last))
   nodes[nodes.length - 1] = joined
 }

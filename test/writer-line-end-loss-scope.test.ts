@@ -31,6 +31,33 @@ test('C2-W-022: a slot with a fixed element is not written in place', () => {
   Object.defineProperty(atEnd, 1, { writable: false })
   expect(written(documentOf(atEnd))).toEqual(['a\u00a0\n', '/children/0/children/1'])
   expect([inner.length, atEnd.length]).toEqual([3, 2])
+  const alone = [space]
+  Object.defineProperty(alone, 'length', { writable: false })
+  expect(written(documentOf(alone))[0]).toBe('\u00a0\n')
+})
+
+test('C2-W-022: a slot that is used twice keeps the space that ends no line', () => {
+  const shared = [text('x'), space]
+  expect(written(documentOf(shared, [{ type: 'strong', children: shared }])))
+    .toEqual(['x\u00a0\n\n{*x\\ *}\n', '/children/0/children/1'])
+})
+
+test('C2-W-022: only written slots report a line end', () => {
+  const caption = formatWithDiagnostics('{{ a.js @code:js }}\n^ x\\ \r')
+  expect(caption.diagnostics.map((entry) => entry.code)).toEqual(['structure-unspellable', 'field-unspellable'])
+  const image: Inline = { type: 'image', src: 'u', alt: 'a',
+    longDescription: [{ type: 'paragraph', children: [text('b'), space] }] }
+  expect(written(documentOf([image])).filter((path) => path.includes('longDescription/'))).toEqual([])
+})
+
+test('C2-A-040: a text with an inherited type joins the space of a line end', () => {
+  const inherited = Object.assign(Object.create({ type: 'text' }) as Inline, { value: 'a' })
+  expect(written(documentOf([inherited, space]))).toEqual(['a\u00a0\n', '/children/0/children/1'])
+})
+
+test('C2-I-087: a bare hard break in a caption is no label content', () => {
+  const { source } = formatWithDiagnostics('::: \\\n![x](y)\n^ ^[a\\][^\n  ](u)\n:::\n')
+  expect(source).toContain('^ ^[a\\][')
 })
 
 test('C2-W-116: an extension reports the texts of the form that is written', () => {
@@ -52,4 +79,8 @@ test('C2-W-117: a line feed in a line comment ends what the comment takes in', (
   const of = (value: string): DocumentNode => documentOf([text('a'), { type: 'comment', form: 'line', value }, strong, text(' y')])
   expect(written(of('c\n'))).toEqual(['a %% c\n*x* y\n', '/children/0/children/1/value'])
   expect(written(of('c'))).toContain('/children/0/children/3/value')
+  const citation: Inline = { type: 'citation_group', raw: 'b\n', children: [] }
+  const beside = documentOf([text('a'), { type: 'comment', form: 'line', value: 'c' }, citation, text('y')])
+  expect(written(beside)[0]).toBe('a %% cb\ny\n')
+  expect(written(beside)).not.toContain('/children/0/children/3/value')
 })

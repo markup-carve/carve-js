@@ -4,6 +4,7 @@ import { type DocumentNode, forEachSlot, isBreak, isQualifiedExtension, type Nod
   writtenInlines } from './ast.ts'
 import { pushAll } from './arrays.ts'
 import { standIn } from './diagnostics.ts'
+import { isWrittenSlot } from './write-source-places.ts'
 import { holdsFallback, lose, type RepairWriter } from './write-state.ts'
 import type { LineEndLosses } from './write-trim.ts'
 
@@ -13,12 +14,11 @@ const FLATTENED: ReadonlySet<Node['type']> = new Set(['small_caps', 'ruby', 'rub
 /** The slots of `node` that the writer wrote; an extension writes its source or its fallback (C2-W-116). */
 function writtenSlots(node: Node, fallbacks: ReadonlySet<Node | null>, document: DocumentNode): (readonly Node[])[] {
   const slots: (readonly Node[])[] = []
-  if (node.type === 'include') return slots
   const extension = isQualifiedExtension(node)
   const usesFallback = fallbacks.has(node)
   const only = usesFallback && 'fallback' in node && node.fallback !== undefined ? 'fallback' : 'children'
   forEachSlot(node, (children, step) => {
-    if (step.startsWith('metadata/') || (extension && !(usesFallback && step === only))) return
+    if (!isWrittenSlot(node, step) || (extension && !(usesFallback && step === only))) return
     slots.push(children)
   }, undefined, document.extensions ?? [])
   // The caption of a code block that an extension stands for follows the source of the extension.
@@ -83,6 +83,7 @@ function commentedTexts(nodes: readonly Node[], lost: ReadonlySet<Node | null>):
 
 /** Whether a line can end inside `node`. */
 function holdsLineEnd(node: Node): boolean {
-  if (isBreak(node) || ('value' in node && typeof node.value === 'string' && node.value.includes('\n'))) return true
+  const written = node.type === 'citation_group' ? node.raw : 'value' in node ? node.value : ''
+  if (isBreak(node) || (typeof written === 'string' && written.includes('\n'))) return true
   return writtenInlines(node).some(holdsLineEnd)
 }
