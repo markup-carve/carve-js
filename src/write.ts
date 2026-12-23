@@ -1,6 +1,7 @@
 // The canonical writer (spec/0.2/writer.md): a tree, and optionally the sidecar that was returned
 // with it, as Carve source (C2-W-001). Blocks that a blank line separates are written and tested
 // on their own (C2-W-089), so one block is written again only for its own escapes.
+export { nodeAt } from './ast.ts'
 export { sameLines } from './write-plan-group.ts'
 export { readsBack, writerEqual } from './write-plan-readback.ts'
 export {
@@ -19,7 +20,7 @@ import { copySlotTree, positionSensitive } from './write-slot-copy.ts'
 import { validateTree } from './ast-validate.ts'
 import {
   childNodes, type CommentNode, forEachSlot, type DocumentNode,
-  isRecord, type Node, pointerToken, type TextNode,
+  isRecord, type Node, type TextNode,
 } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
@@ -128,21 +129,6 @@ export const spellClaimedNode: ClaimSpeller = (node, scope, authoredSource) => {
     authoredSource.source, undefined, undefined, read === NO_SCOPE ? undefined : read.abbreviations, authoredSource).output
   if (writerHasLoss(result.diagnostics)) throw new CarveWriteError(result.diagnostics)
   return result.source
-}
-
-/** Whether `value`, read at a pointer into a valid tree, is a node. */
-function isNode(value: unknown): value is Node {
-  return isRecord(value) && typeof value['type'] === 'string'
-}
-
-/** The node at the RFC 6901 pointer `path`, or null (C2-L-010). Each token is decoded: `~1` is `/`, `~0` is `~`. */
-export function nodeAt(document: DocumentNode, path: string): Node | null {
-  let at: unknown = document
-  for (const part of path.split('/').slice(1)) {
-    if (typeof at !== 'object' || at === null) return null
-    at = Reflect.get(at, pointerToken(part))
-  }
-  return isNode(at) ? at : null
 }
 
 /** A wrapper whose only written content is one plain line-feed text. */
@@ -502,7 +488,7 @@ export function writeTreeWithStats(...[document, options, ...rest]: WriteArgumen
     const { output, stats, kept } = writeRound(unwritten, failed, [document, options, ...rest])
     // C2-X-049: an extension that does not read back is written as its fallback, which is core source.
     const refused = lostPlaces(output.diagnostics).filter((path) => kept.includes(path) && !isInlineSourceAt(document, path))
-    if (unwritten.sources && round < MAX_SOURCE_ROUNDS) refused.push(...unreadSources(document, output.diagnostics, failed))
+    if (unwritten.sources && round < MAX_SOURCE_ROUNDS) pushAll(refused, unreadSources(document, output.diagnostics, failed))
     if (refused.length === 0) {
       if (unwritten.fields) output.diagnostics = withUnhostedLosses(document, output.diagnostics)
       return { output, stats }

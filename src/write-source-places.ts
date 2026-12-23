@@ -1,13 +1,15 @@
 // C2-X-023, C2-X-049, C2-W-006: an inline source form that does not read back at its place gives way to the fallback. The
 // fallback is put into the list of its parent before the write, so it is escaped as any other content there.
+import { spliceAll } from './arrays.ts'
 import {
-  type BlockExtensionNode, childNodes, type DocumentNode, forEachSlot, type InlineExtensionNode, isQualifiedExtension, type Node,
+  type BlockExtensionNode, childNodes, type DocumentNode, forEachSlot, type InlineExtensionNode, isQualifiedExtension, type Node, nodeAt,
 } from './ast.ts'
 import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { codePointBefore, isWordCharacter } from './unicode.ts'
+import { braceBlock } from './write-attributes.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { fallbackLoss, holdsFallback } from './write-state.ts'
-import { nodeAt, type WriteOptions } from './write.ts'
+import type { WriteOptions } from './write.ts'
 
 export function hasInlineSource(node: Node): node is InlineExtensionNode {
   return node.type === 'inline_extension' && isQualifiedExtension(node) && node.source?.form === 'inline'
@@ -22,11 +24,21 @@ function closesPlace(node: Node, before: boolean): boolean {
   if (node.type === 'text') return endsInWord(node.value, before)
   if (node.type === 'mention') return endsInWord(node.target, before)
   if (node.type === 'tag') return endsInWord(node.name, before)
-  if (node.type === 'abbreviation') return endsInWord(node.key, before)
   // C2-I-026: a braced comment counts as nothing.
   if (node.type === 'comment') return node.form === 'braced' && before
+  // An attribute block behind any other node ends with a brace.
+  if (braceBlock(node) !== '') return false
+  if (node.type === 'citation_group') return endsInWord(node.raw, before)
+  if (node.type === 'abbreviation') return endsInWord(node.key, before)
   // The colon of a text can take a backslash, the one of a symbol cannot.
   return node.type === 'symbol'
+}
+
+/** Slots that Carve source has no place for, so what they hold is lost with them. */
+const UNWRITTEN_SLOTS = new Set(['longDescription', 'short'])
+
+function isWrittenSlot(node: Node, step: string): boolean {
+  return !step.startsWith('metadata/') && !UNWRITTEN_SLOTS.has(step) && (node.type !== 'include' || step === 'caption')
 }
 
 /** A walk over what the writer writes of a tree, in which `refused` holds the paths of the extensions that give their fallback. */
@@ -45,9 +57,9 @@ class SourcePlaces {
   }
 
   private slots(node: Node, path: string): void {
-    if (node.type === 'include') return
+    if (node.type === 'citation_group') return
     forEachSlot(node, (children, step) => {
-      if (!step.startsWith('metadata/')) this.list(children, `${path}/${step}`, false)
+      if (isWrittenSlot(node, step)) this.list(children, `${path}/${step}`, false)
     }, undefined, this.document.extensions)
   }
 
@@ -118,7 +130,7 @@ export class PlacedFallbacks {
   /** For each list that holds a fallback, the steps that led to its nodes. */
   private readonly steps = new Map<readonly Node[], string[]>()
   /** The paths of the nodes that hold those lists, in `source`. */
-  private readonly hosts: string[] = []
+  private readonly hosts = new Set<string>()
 
   constructor(source: DocumentNode, refused: ReadonlySet<string>, copied: DocumentNode | null) {
     this.source = source
@@ -156,13 +168,13 @@ export class PlacedFallbacks {
     // A list without content is a loss of its host, so an extension that gives nothing stays as its own loss.
     const [first] = list
     if (filled.length === 0 && first !== undefined && isQualifiedExtension(first)) {
-      const { source: _source, attrs: _attrs, ...rest } = first
+      const { source: _source, attrs: _attrs, lang: _lang, dir: _dir, ...rest } = first
       filled.push(rest)
       steps.push('0')
     }
-    list.splice(0, list.length, ...filled)
+    spliceAll(list, 0, list.length, filled)
     this.steps.set(list, steps)
-    this.hosts.push(host)
+    this.hosts.add(host)
   }
 
   /** The path in the source tree of `path` in the written one. */
@@ -201,8 +213,17 @@ export class PlacedFallbacks {
   options(options: WriteOptions | undefined): WriteOptions | undefined {
     const layout = options?.layout
     if (layout === undefined) return options
-    const nodes = layout.nodes.filter(({ path, wraps }) => !this.hosts.some((host) =>
-      path === host || path.startsWith(`${host}/`) || (wraps !== undefined && host.startsWith(`${path}/`))))
+    const above = new Set<string>()
+    for (const host of this.hosts) for (const path of pathsAbove(host)) above.add(path)
+    const nodes = layout.nodes.filter(({ path, wraps }) => !this.hosts.has(path) && !(wraps !== undefined && above.has(path)) &&
+      !pathsAbove(path).some((parent) => this.hosts.has(parent)))
     return { ...options, layout: { ...layout, nodes } }
   }
+}
+
+/** The paths above `path`, without that of the document. */
+function pathsAbove(path: string): string[] {
+  const above: string[] = []
+  for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) above.push(path.slice(0, at))
+  return above
 }

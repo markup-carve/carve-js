@@ -1,6 +1,6 @@
 // C2-X-023, C2-X-049, C2-W-006: an inline source form that does not read back at its place gives way to the fallback.
 import { describe, expect, it } from 'vitest'
-import type { DocumentNode, Inline } from '../src/ast.ts'
+import type { CaptionNode, DocumentNode, IncludeNode, Inline } from '../src/ast.ts'
 import type { ExtensionDefinition } from '../src/extensions/types.ts'
 import { parseWithLayout, type WriteOptions, writeWithDiagnostics } from '../src/index.ts'
 
@@ -45,6 +45,7 @@ describe.each<[string, WriteOptions]>([['without the matcher', {}], ['with the m
     ['behind a colon', [text('A:'), wiki()], 'A\\::wiki[a]'],
     ['behind an underscore', [text('_'), wiki()], '_:wiki[a]'],
     ['behind strong text', [{ type: 'strong', children: [text('q')] }, wiki()], '*q*:wiki[a]'],
+    ['behind a symbol with attributes', [{ type: 'symbol', name: 's', attrs: { classes: ['k'] } }, wiki()], ':s:{.k}:wiki[a]'],
     ['behind another source', [wiki(), wiki()], ':wiki[a]:wiki[a]'],
   ])('keeps the source %s', (_name, children, source) => {
     expect(written(children, options)).toEqual([`${source}\n`, []])
@@ -64,6 +65,7 @@ describe.each<[string, WriteOptions]>([['without the matcher', {}], ['with the m
 
   it('reports only the extension where its fallback is empty and nothing else stands beside it', () => {
     expect(written([wiki([], 'a]b')], options)).toEqual(['\n', [child(0)]])
+    expect(written([{ ...wiki([], 'a]b'), attrs: { classes: ['k'] }, lang: 'de' } as Inline], options)).toEqual(['\n', [child(0)]])
     expect(written([wiki([], 'a]b'), wiki([], '\\!')], options)).toEqual(['\n', [child(0), child(1)]])
   })
 
@@ -76,6 +78,28 @@ describe.each<[string, WriteOptions]>([['without the matcher', {}], ['with the m
       { type: 'heading', level: 1, children: [{ type: 'link', href: 'u', children: [text('A'), wiki()] }] },
     ], options)).toEqual(['> Af\n\n= [Af](u)\n', [lost('/children/0/children/0/children/1'), lost('/children/1/children/0/children/1')]])
   })
+})
+
+it('reports no source in a slot that is not written', () => {
+  const inner = [text('A'), wiki()]
+  expect(written([{ type: 'image', src: 'x', alt: 'q', longDescription: [{ type: 'paragraph', children: inner }] }]))
+    .toEqual(['![q](x)\n', ['field-unspellable /children/0', 'field-unspellable /children/0/children/0/longDescription']])
+  expect(written([{ type: 'citation_group', raw: '[@r]', children: [{ type: 'citation', key: 'r', namespace: 'citation', prefix: inner }] }]))
+    .toEqual(['[@r]\n', [child(0)]])
+})
+
+it('takes the fallback in every caption of the code includes in one quote', () => {
+  const caption: CaptionNode = { type: 'caption', children: [] }
+  const include = (): IncludeNode => ({ type: 'include', path: 'a.js', options: { code: 'js' },
+    caption: { ...caption, children: [{ type: 'paragraph', children: [text('A'), wiki()] }] } })
+  const [source] = writtenBlocks([{ type: 'block_quote', children: Array.from({ length: 10 }, include) }])
+  expect(source.match(/Af$/gm)).toHaveLength(10)
+  expect(source).not.toContain(':wiki')
+})
+
+it('replaces an extension in a list larger than a call can spread', () => {
+  const [source] = written([...Array.from({ length: 140_000 }, () => text('a ')), text('A'), wiki()], { check: false })
+  expect(source.endsWith('Af\n')).toBe(true)
 })
 
 it('leaves the supplied tree as it was', () => {

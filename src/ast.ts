@@ -531,3 +531,13 @@ function sameObject(a: Record<string, unknown>, b: Record<string, unknown>): boo
 export function treeForReader(document: ReadonlyDocumentNode): DocumentNode {
   return document as DocumentNode
 }
+
+/** The node at the RFC 6901 pointer `path`, or null (C2-L-010). Each token is decoded: `~1` is `/`, `~0` is `~`. */
+export function nodeAt(document: DocumentNode, path: string): Node | null {
+  let at: unknown = document
+  for (const part of path.split('/').slice(1)) {
+    if (typeof at !== 'object' || at === null) return null
+    at = Reflect.get(at, pointerToken(part))
+  }
+  return isNode(at) ? at : null
+}
