@@ -24,6 +24,28 @@ export interface Unmatched {
   opened: number
 }
 
+/** Where a reading starts: `from`, behind a `]` at `pairEnd` that closed an ordinary pair, with the kinds `below` open. */
+export interface ReadingStart {
+  from?: number
+  pairEnd?: number
+  /** The innermost last. */
+  below?: readonly BracketKind[]
+  /** Whether the reading stops at the opener of a braced comment or a code span. */
+  atoms?: boolean
+}
+
+/** The opener of a braced comment or a code span at `at`, and the closer it waits for. */
+export interface AtomOpener {
+  at: number
+  closer: string
+}
+
+export function backtickRun(text: string, at: number): number {
+  let end = at
+  while (text[end] === '`') end++
+  return end - at
+}
+
 /** The text a scan reads: the source with its closed nodes masked, and the footnote references and notes of the parse. */
 export interface BracketSource {
   readonly source: string
@@ -41,6 +63,8 @@ const NAME_CHAR = /[\w-]/
 const OPENS_OTHER = /^[\w^\]-]$/
 const COMMENT_MARK = /[ \t\n\u00a0]%%/g
 const MARKS = /[[\]{\\]/g
+/** The marks with the openers of the atoms that may run on behind a comment read as text. */
+const ATOM_MARKS = /[[\]{\\`]/g
 
 /** The first `]` from `from` on that no backslash escapes, or -1. */
 export function nextClose(text: string, from: number): number {
@@ -128,18 +152,18 @@ export class OpenBrackets {
   private noteEnd = 0
   /** The end of the footnote reference read last; a `^[` in its label opens no note (C2-I-076). */
   private labelEnd = 0
+  private readonly marks: RegExp
+  /** The atom opener the reading stopped at. */
+  private atomValue: AtomOpener | null = null
 
-  /**
-   * `from` is where the reading starts, `pairEnd` a `]` before it that closed an ordinary pair, and `below` the kinds
-   * that stay open below it, the innermost last.
-   */
-  constructor(part: BracketSource, reading: CaretReading, from = 0, pairEnd = -2, below: readonly BracketKind[] = []) {
+  constructor(part: BracketSource, reading: CaretReading, start: ReadingStart = {}) {
     this.part = part
     this.reading = reading
-    this.at = from
-    this.pairEndValue = pairEnd
-    this.open.push(...below)
-    this.depthValue = below.length
+    this.at = start.from ?? 0
+    this.pairEndValue = start.pairEnd ?? -2
+    this.open.push(...start.below ?? [])
+    this.depthValue = this.open.length
+    this.marks = start.atoms === true ? ATOM_MARKS : MARKS
     this.text = part.text
     this.ends = new LabelEnds(part.source)
   }
@@ -147,17 +171,26 @@ export class OpenBrackets {
   get depth(): number { return this.depthValue }
   get pairEnd(): number { return this.pairEndValue }
   get lastNoteEnd(): number { return this.lastNoteEndValue }
+  get atom(): AtomOpener | null { return this.atomValue }
+
+  /** Reads the atom opener the reading stopped at as text. */
+  skipAtom(): void {
+    if (this.atomValue === null) return
+    this.at = this.atomValue.at + (this.atomValue.closer === '%}' ? 2 : this.atomValue.closer.length)
+    this.atomValue = null
+  }
 
   /** Reads on to `to` and returns the unmatched brackets on the way. */
   advance(to: number): Unmatched {
     const found: Unmatched = { closed: 0, opened: 0 }
     for (;;) {
       if (this.at < to) {
-        MARKS.lastIndex = this.at
-        this.at = MARKS.exec(this.text)?.index ?? this.text.length
+        this.marks.lastIndex = this.at
+        this.at = this.marks.exec(this.text)?.index ?? this.text.length
       }
       if (this.at >= to) return found
       this.step(found)
+      if (this.atomValue !== null) return found
     }
   }
 
@@ -196,6 +229,8 @@ export class OpenBrackets {
       if (found.opened > 0) found.opened--
       else found.closed++
       this.at++
+    } else if (this.marks === ATOM_MARKS && (mark === '`' || this.text.startsWith('{%', at))) {
+      this.atomValue = { at, closer: mark === '`' ? '`'.repeat(backtickRun(this.text, at)) : '%}' }
     } else if (mark === '{') {
       this.memo ??= emptyMemo()
       this.at = Math.max(at + 1, readAttributeBlock(this.part.source, at, this.lineEndAt(at), this.memo, null))

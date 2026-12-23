@@ -20,6 +20,8 @@ describe('comment-in-reference-label reads open notes and earlier lines', () => 
     ['^[note\n[^a %% b] {% ]\nc %}', 10],
     ['^[note\n[^a %% b] {% more\n] %}', 10],
     ['^[note\n[^a %% b] `foo\n]`', 10],
+    // Separate links behind the comment keep their own brackets.
+    ['^[note [^a %% b] [x][y][a](url "see ] here")', 10],
   ])('reports %j', (source, offset) => {
     expect(offsets(source)).toEqual([offset])
   })
@@ -35,6 +37,12 @@ describe('comment-in-reference-label reads open notes and earlier lines', () => 
     '^[note [^a %% b][part [1]]',
     '^[a [^k %% b][a[b]]',
     '^[see [^a %% b][a[b]](u)',
+    // C2-B-138: no atom runs past a line that holds only a comment, so the `]` behind the atom opener closes the note.
+    '^[note [^a %% b] {% ]\n%% remark\nc %}',
+    // The code span behind the comment ends on the next line, so the `]` behind it closes the note.
+    '^[note [^a %% b] `a ]\nend` ] `next`',
+    // An opener inside a label is text.
+    '^[note [^a %% b][a {% hi] ]\n%}',
   ])('does not report %j', (source) => {
     expect(offsets(source)).toEqual([])
   })
