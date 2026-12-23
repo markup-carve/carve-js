@@ -365,10 +365,11 @@ function onDelimitedTable(entry: Diagnostic, spans: readonly FenceSpan[]): boole
 
 function planForEntry(bytes: Uint8Array, entry: Diagnostic, headingPlans: ReadonlyMap<number, Plan>,
   semanticPlans: SemanticFixContext, codeBlocks: readonly FenceSpan[]): Plan | null {
-  if (!fixableEntry(entry) || entry.range === undefined || onDelimitedTable(entry, codeBlocks)) return null
+  if (!fixableEntry(entry) || entry.range === undefined) return null
   if (entry.code === 'deprecated-semantic-name-form' && semanticPlans.withheld.has(entry.range.startOffset)) return null
   const plan = entry.code === 'snippet-in-heading-id' ? headingPlans.get(entry.range.startOffset) ?? null
     : FIXES_BY_CODE.get(entry.code)?.(bytes, entry.range.startOffset, entry.range.endOffset, codeBlocks) ?? null
+  if (plan !== null && onDelimitedTable(entry, codeBlocks)) return null
   if (plan !== null && entry.code === 'deprecated-semantic-name-form') {
     plan.edits.push(...(semanticPlans.brackets.get(entry.range.startOffset) ?? []))
   }
