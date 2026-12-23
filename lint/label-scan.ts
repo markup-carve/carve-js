@@ -17,8 +17,8 @@ export interface ContentLines {
 
 /**
  * Each comment is read as text in a pass of its own over its content. A content may read this many characters again, or
- * this many times its length; past that a comment is read with the text from `NEAR` characters before the label that may
- * hold it to `NEAR` characters behind it.
+ * this many times its length; past that a comment is read with the text from `NEAR` characters before the previous
+ * comment to `NEAR` characters behind it.
  * The limit counts per content, so an incremental lint finds what a fresh one does.
  */
 const FREE_READS = 1 << 15
@@ -63,13 +63,13 @@ export class LabelScan {
 
   /** Whether the line comment from `start` to `end` starts inside a label. */
   interrupts(start: number, end: number): boolean {
-    const open = this.labelOpener(start)
+    const from = this.floor
     this.floor = end
-    if (open < 0) return false
+    if (!this.mayOpenLabel(from, start)) return false
     // C2-B-138: a comment alone on its line ends the atoms before it, which run on once it is text.
     const alone = /[\s>]/.test(this.content.source.charAt(start - 1))
     if (this.opener < start || alone) {
-      if (this.left < this.length) return labelHolds(near(this.content, open - NEAR, end + NEAR), start, end)
+      if (this.left < this.length) return labelHolds(near(this.content, from - NEAR, end + NEAR), start, end)
       this.left -= this.length
       return labelHolds(this.content, start, end)
     }
@@ -77,14 +77,11 @@ export class LabelScan {
     return this.cut.has(this.content.source.indexOf('%%', start))
   }
 
-  /**
-   * The last `[` that may open a label that runs on to `at`, or -1. A label ends at the first `]`, so it opens behind the
-   * last, and behind the last comment.
-   */
-  private labelOpener(at: number): number {
-    const before = this.content.source.slice(this.floor, at)
+  /** A label ends at the first `]`, so one that runs on to `at` opens behind the last, and behind the last comment. */
+  private mayOpenLabel(from: number, at: number): boolean {
+    const before = this.content.source.slice(from, at)
     const open = before.lastIndexOf('[')
-    return open >= 0 && nextClose(before, open) < 0 ? this.floor + open : -1
+    return open >= 0 && nextClose(before, open) < 0
   }
 }
 

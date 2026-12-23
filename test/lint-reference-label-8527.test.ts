@@ -74,6 +74,7 @@ describe('comment-in-reference-label reads the comment as the parser would', () 
   })
 
   it('reads a label that opens far before its comment behind many others', () => {
+    expect(offsets(`[${'a'.repeat(140)}][k\n%% b]\n`.repeat(200))).toHaveLength(200)
     expect(offsets(`^[a\n${`[x][${'a'.repeat(500)}\n%% b]\n`.repeat(12)}`)).toHaveLength(12)
   })
 
