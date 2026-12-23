@@ -54,6 +54,7 @@ export function openBracket(state: InlineState, start: number, end: number, form
     state.passNotes.set(start, NONE)
     if (state.closedNotes?.has(start) === true && state.closedNotesOpen++ === 0) state.ownReads.start(open)
   }
+  if (form === OPEN_IMAGE) state.images.open(start)
   enterBracket(state)
   return end
 }
@@ -71,26 +72,42 @@ function startsLineComment(state: InlineState, p: number): boolean {
 
 /**
  * C2-I-076: the offset of the next `]` that no backslash escapes, from `pos` on, or NONE.
- * C2-I-077: a line comment that starts inside the label takes its closer.
+ * C2-I-077: a line comment that starts inside the label takes its closer. None starts in the alt text of an image, a
+ * label there included (C2-I-074).
  */
 function labelEnd(state: InlineState, pos: number): number {
   if (closerMissing(state.labelCloserMissingFrom, pos)) return NONE
-  if (pos >= state.labelCommentFrom && pos <= state.labelCommentAt) return NONE
+  const keeps = state.images.keepsInLabel
+  if (!keeps && pos >= state.labelCommentFrom && pos <= state.labelCommentAt) return NONE
+  const stop = labelStop(state, pos, !keeps)
+  if (stop >= state.end) {
+    // No later label can find a closer either.
+    state.labelCloserMissingFrom = pos
+    return NONE
+  }
+  if (state.text.charCodeAt(stop) === PERCENT) {
+    state.labelCommentFrom = pos
+    state.labelCommentAt = stop
+    state.labelComments.push(stop)
+    return NONE
+  }
+  if (keeps) {
+    const comment = labelStop(state, pos, true)
+    if (comment < stop) state.images.keeps(comment)
+  }
+  return stop
+}
+
+/** The offset of the `]` that ends the label from `pos` on, of the line comment before it where `comments` holds, or the end. */
+function labelStop(state: InlineState, pos: number, comments: boolean): number {
   const text = state.text
   for (let p = pos; p < state.end; p++) {
     const code = text.charCodeAt(p)
     if (code === BRACKET_CLOSE) return p
     if (code === BACKSLASH) p++
-    else if (code === PERCENT && startsLineComment(state, p)) {
-      state.labelCommentFrom = pos
-      state.labelCommentAt = p
-      state.labelComments.push(p)
-      return NONE
-    }
+    else if (comments && code === PERCENT && startsLineComment(state, p)) return p
   }
-  // No later label can find a closer either.
-  state.labelCloserMissingFrom = pos
-  return NONE
+  return state.end
 }
 
 /** C2-I-087: a footnote reference. With no label the bracket is text. */
@@ -244,7 +261,10 @@ function attributeRun(state: InlineState, pos: number): number {
 /** Pushes the closing bracket at `pos` of the pair that `open` starts and that forms a node of `kind`. */
 function closePair(state: InlineState, open: number, pos: number, kind: number): void {
   // C2-I-074: the alt text of an image is source, so the tokens inside it are dropped.
-  if (kind === IMAGE) state.tokenLength = open + TOKEN_WIDTH
+  if (kind === IMAGE) {
+    state.tokenLength = open + TOKEN_WIDTH
+    state.images.form(state.tokens[open + TOKEN_START]!, pos)
+  }
   const close = pushToken(state, TOKEN_CLOSE, pos, pos + 1, open, NONE, 0, NONE)
   // Read the array behind the push, which may have replaced it.
   state.tokens[open + TOKEN_B] = close
@@ -356,6 +376,8 @@ export function scanBracketClose(state: InlineState, pos: number): number {
     leaveBracket(state, true)
     return form === OPEN_FOOTNOTE ? pos + 1 : attributeRun(state, pos + 1)
   }
+  // C2-I-077: the image's own label stands behind its alt text.
+  if (form === OPEN_IMAGE) state.images.close(state.tokens[open + TOKEN_START]!)
   const end = closeConstruct(state, open, pos)
   const formed = end !== NONE || (state.definitions !== null && closeShortcut(state, open, pos) !== NONE)
   leaveBracket(state, formed)
