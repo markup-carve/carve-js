@@ -793,6 +793,7 @@ export function attributeBlockText(node: Node): string {
 
 function keyText(key: string, value: string): string {
   if (value === '') return key
-  const plain = !/[\s"'\\|}]/.test(value)
+  // Whitespace is a space, a tab or a line break; a lone CR is content (C2-B-010).
+  const plain = !/[ \t\n"'\\|}]/.test(value)
   return plain ? `${key}=${value}` : `${key}="${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
 }

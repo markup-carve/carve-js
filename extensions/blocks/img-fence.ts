@@ -68,7 +68,7 @@ export function createImgFence(options: ImgFenceOptions = {}, reportFailure = fa
     if (!sanitized.ok) return failure(node, host, reportFailure, 'the SVG is not a single well-formed safe image')
     if (options.allowInline === true && attrValue(node.attrs, 'inline') !== undefined) {
       // Inline SVG is an opt-in host renderer output (C2-X-086). Its references keep the ids of its sanitized payload.
-      const attrs = attributeText(authorAttrs(node.attrs, ['inline', 'alt', 'sandbox', 'src', 'srcset']))
+      const attrs = attributeText(authorAttrs(node.attrs, ['inline', 'alt', 'sandbox', 'src', 'srcset'], node.lang))
       const merged = sanitizeSvg(mergeRoot(sanitized.svg, attrs), { ...options, urlPolicy: host.urlPolicy })
       if (!merged.ok) return failure(node, host, reportFailure, 'the SVG attributes cannot be sanitized')
       return raw(merged.svg)

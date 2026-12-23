@@ -35,6 +35,7 @@ function codeNode(block: CodeBlockNode): BlockExtensionNode {
     payload: [{ format: 'text/plain', value: block.value }], fallback: [bareFallback(block)] }
   if (block.syntax !== undefined) node.props = { language: block.syntax }
   if (block.attrs !== undefined) node.attrs = structuredClone(block.attrs)
+  if (block.lang !== undefined) node.lang = block.lang
   if (block.pos !== undefined) node.pos = block.pos
   return node
 }
@@ -42,6 +43,7 @@ function codeNode(block: CodeBlockNode): BlockExtensionNode {
 function bareParagraph(paragraph: ParagraphNode): ParagraphNode {
   const copy = structuredClone(paragraph)
   delete copy.attrs
+  delete copy.lang
   return copy
 }
 
@@ -49,6 +51,7 @@ function listNode(paragraph: ParagraphNode): BlockExtensionNode {
   const node: BlockExtensionNode = { type: 'block_extension', name: LIST, version: '1', children: [],
     slots: { lines: structuredClone(paragraph.children) }, fallback: [bareParagraph(paragraph)] }
   if (paragraph.attrs !== undefined) node.attrs = structuredClone(paragraph.attrs)
+  if (paragraph.lang !== undefined) node.lang = paragraph.lang
   if (paragraph.pos !== undefined) node.pos = paragraph.pos
   return node
 }

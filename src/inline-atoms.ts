@@ -55,9 +55,13 @@ export function characterBefore(state: InlineState, pos: number): number {
 export function characterAfter(state: InlineState, pos: number): number {
   const text = state.text
   while (text.charCodeAt(pos) === BRACE_OPEN && text.charCodeAt(pos + 1) === PERCENT) {
+    // C2-I-050: a comment opener before a joining character is text.
+    if (isJoining(codePointAt(text, pos + 2, state.end))) break
     if (closerMissing(state.commentCloserMissingFrom, pos)) break
     const close = text.indexOf('%}', pos + 2)
     if (close < 0 || close + 2 > state.end) state.commentCloserMissingFrom = pos
+    // C2-B-138: no braced comment spans a comment-only line.
+    else if (close >= atomLimit(state, pos)) break
     else pos = close + 2
   }
   // C2-I-011: an escaped no-break space is whitespace for the test, like U+00A0 itself.

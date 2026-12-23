@@ -1,16 +1,18 @@
 import { CODE_FENCE_MARK, CODE_MIN, COLON_MARK, DIV_FENCE, DIV_MIN } from './write-tables.ts'
-import { type BlockExtensionNode, captionedFence, captionOf, childNodes,
+import { type Attrs, type BlockExtensionNode, captionedFence, captionOf, childNodes,
   type DocumentNode, type Inline, type InlineExtensionNode, type Node } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
 import { isClaimableName } from './ast-validate.ts'
 import { readCore, readCoreWithLayout } from './core-read.ts'
 import { buildSource } from './ast-blocks.ts'
+import { remainingAttrs } from './extensions/claims.ts'
 import { readOpenerInfo } from './opener.ts'
 import { NO_SCOPE, scopeOfText, type SourceScope } from './source-scope.ts'
 import { quoted } from './write-attributes.ts'
 import { longestBareRun } from './write-fences.ts'
 import { writeTree, writeWithLinkKeys, writerHasLoss } from './write.ts'
 import type { ExtensionSource } from './extensions/types.ts'
+import type { Writer } from './write-state.ts'
 
 function sourceLines(body: string): string[] {
   const lines = body.split('\n')
@@ -91,6 +93,20 @@ function isCanonical(source: ExtensionSource, scope: SourceScope): boolean {
     isCanonicalText(`::: ${source.name} "${source.title}"\n\n:::\n`, scope)
 }
 
+/** C2-X-049: only a writer with the matcher of the extension `node` can test its source by the transform. */
+export function ownsExtension(w: Pick<Writer, 'extensions'>, node: BlockExtensionNode | InlineExtensionNode): boolean {
+  return w.extensions.some((extension) => extension.name === node.name && extension.matcher !== undefined)
+}
+
+/** Whether the read core node has the attributes, language and direction of `expected`; the class of a div is its name. */
+export function sameHostFields(expected: Node, actual: Node | undefined): boolean {
+  const host = (attrs: Attrs | undefined, node: Node | undefined): Node => ({ type: 'span', children: [],
+    ...(attrs === undefined ? {} : { attrs }),
+    ...(node?.lang === undefined ? {} : { lang: node.lang }), ...(node?.dir === undefined ? {} : { dir: node.dir }) })
+  const attrs = actual?.type === 'div' && actual.attrs !== undefined ? remainingAttrs(actual.attrs) : actual?.attrs
+  return treesEqual(host(expected.attrs, expected), host(attrs, actual))
+}
+
 /** The last values read from source texts: a readback asks for one text many times. */
 class Recent<T> {
   private readonly known = new Map<string, { scope: SourceScope, value: T }>()
@@ -138,10 +154,23 @@ function coreBlock(node: BlockExtensionNode, scope: SourceScope): Node | undefin
     const [first, ...rest] = readInScope(spelling, read).children
     return rest.length === 0 ? first : undefined
   })
-  if (core === undefined) return undefined
+  if (core === undefined || !holdsOpener(core, source)) return undefined
   const attrs = core.type === 'div' ? { ...node.attrs, classes: [source.name, ...node.attrs?.classes ?? []] } : node.attrs
   const caption = captionedFence(node)?.caption
-  return { ...core, ...(attrs === undefined ? {} : { attrs }), ...(caption === undefined ? {} : { caption }) } as Node
+  return { ...core, ...(attrs === undefined ? {} : { attrs }), ...langOf(node), ...(caption === undefined ? {} : { caption }) } as Node
+}
+
+/** Whether the read `core` has the fields of `source`: a title or label with a line feed, for one, ends the opener. */
+function holdsOpener(core: Node, source: ExtensionSource): boolean {
+  if (core.type === 'div') return (source.body === '' || source.body.endsWith('\n')) &&
+    (core.title === undefined) === (source.title === undefined) && core.groupLabel === source.groupLabel
+  if (core.type !== 'code_block') return source.form !== 'fence' && source.title === undefined && source.groupLabel === undefined
+  const title = core.title?.map((node) => node.type === 'text' ? node.value : '').join('')
+  return core.syntax === source.name && core.value === source.body && title === source.title && core.groupLabel === source.groupLabel
+}
+
+function langOf(node: BlockExtensionNode | InlineExtensionNode): { lang?: string } {
+  return node.lang === undefined ? {} : { lang: node.lang }
 }
 
 function inlineSourceEquivalent(expected: InlineExtensionNode, actual: Node, scope: SourceScope): boolean {
@@ -155,7 +184,8 @@ function coreInline(node: InlineExtensionNode, scope: SourceScope): InlineExtens
   if (source?.form !== 'inline') return undefined
   const children = formInlines(`:${source.name}[${source.body}]`, scope)
   if (children === undefined) return undefined
-  return { type: 'inline_extension', name: source.name, children, ...(node.attrs === undefined ? {} : { attrs: node.attrs }) }
+  return { type: 'inline_extension', name: source.name, children, ...(node.attrs === undefined ? {} : { attrs: node.attrs }),
+    ...langOf(node) }
 }
 
 /** `tree` with each extension that has a source form replaced by its core readback, if there is one. */

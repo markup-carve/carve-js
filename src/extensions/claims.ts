@@ -1,5 +1,6 @@
 import { type Attrs, type Block, type BlockExtensionNode, cloneExpanded, type CodeBlockNode, type DivNode, type DocumentNode,
   forEachSlot, type LeafExtensionNode, type InlineExtensionNode, type Node, type SpanNode } from '../ast.ts'
+import { treesEqual } from '../ast-json.ts'
 import { plainText } from '../ast-text.ts'
 import type { ParsedTree } from '../ast-blocks.ts'
 import { CarveTreeError, fragmentValidator } from '../ast-validate.ts'
@@ -330,12 +331,43 @@ function replace(node: Node, pass: Pass, parent?: ParentSlot): Node {
   return node
 }
 
+/** C2-X-024: `block` without its attribute block if it is the claimed `node` or a copy of it; a div keeps the class of its name. */
+function withoutClaimedAttributes(block: Block, node: Node): Block {
+  if (block.attrs === undefined && block.lang === undefined) return block
+  const bare = { ...block }
+  delete bare.attrs
+  delete bare.lang
+  if (block !== node) {
+    const claimed = { ...node }
+    delete claimed.attrs
+    delete claimed.lang
+    if (!heldBy(block, node) || !treesEqual(bare, claimed)) return block
+  }
+  const name = block.type === 'div' ? block.attrs?.classes?.[0] : undefined
+  return name === undefined ? bare : { ...bare, attrs: { classes: [name] } }
+}
+
+/** Whether `node` holds each part of the attribute block of `block`. A transform can have left one out, or all but the name of a div. */
+function heldBy(block: Block, node: Node): boolean {
+  const attrs = (of: Attrs | undefined): SpanNode => ({ type: 'span', children: [], ...(of === undefined ? {} : { attrs: of }) })
+  const name = block.type === 'div' ? node.attrs?.classes?.[0] : undefined
+  return (block.lang === undefined || block.lang === node.lang) &&
+    (block.attrs === undefined || treesEqual(attrs(block.attrs), attrs(node.attrs)) ||
+      (name !== undefined && treesEqual(attrs(block.attrs), attrs({ classes: [name] }))))
+}
+
 function attachClaim(transformed: BlockExtensionNode | InlineExtensionNode,
   input: ExtensionClaim, node: Node): void {
   transformed.source = input.source
   if (input.attrs !== undefined) {
     const attrs = input.form === 'div' ? remainingAttrs(input.attrs) : input.attrs
     if (attrs !== undefined) transformed.attrs = attrs
+  }
+  // C2-I-029, C2-X-024: the language is a part of the attribute block too.
+  if (node.lang !== undefined) transformed.lang = node.lang
+  // `validTransform` refuses a node without its fallback later.
+  if (transformed.type === 'block_extension' && Array.isArray(transformed.fallback)) {
+    transformed.fallback = transformed.fallback.map((block) => withoutClaimedAttributes(block, node))
   }
   if (node.pos !== undefined) transformed.pos = node.pos
 }
