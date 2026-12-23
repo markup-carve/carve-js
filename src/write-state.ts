@@ -431,16 +431,20 @@ export function isBracedAnyway(w: RepairWriter, node: Node): boolean {
   return false
 }
 
-export function lose(w: RepairWriter, node: Node, field: string | null): void {
-  if (w.lost.has(node)) return
-  w.lost.add(node)
-  w.lossLog.push([node, null])
+function lossOf(node: Node, field: string | null): Diagnostic {
   const message = field === null
     ? `Carve source cannot spell a ${node.type} node here`
     : field === '' ? `Carve source cannot spell the fields of a ${node.type} node here`
       : `Carve source cannot spell the field ${field} of a ${node.type} node here`
   const code = field === null ? 'structure-unspellable' : 'field-unspellable'
-  const entry: Diagnostic = { code, severity: 'warning', channel: 'render-loss', message }
+  return { code, severity: 'warning', channel: 'render-loss', message }
+}
+
+export function lose(w: RepairWriter, node: Node, field: string | null): void {
+  if (w.lost.has(node)) return
+  w.lost.add(node)
+  w.lossLog.push([node, null])
+  const entry = lossOf(node, field)
   addFinding(w.losses, node, entry)
   if (field !== null && Object.hasOwn(node, field)) {
     w.losses.steps ??= new Map()
@@ -457,6 +461,13 @@ export function loseToFallback(w: RepairWriter, node: Node): void {
   lose(w, node, null)
   const entry = w.losses.entries[before]
   if (entry !== undefined) FALLBACK_LOSSES.add(entry)
+}
+
+/** The loss of an extension whose fallback was placed before the write. */
+export function fallbackLoss(node: Node): Diagnostic {
+  const entry = lossOf(node, null)
+  FALLBACK_LOSSES.add(entry)
+  return entry
 }
 
 export function holdsFallback(entry: Diagnostic): boolean {

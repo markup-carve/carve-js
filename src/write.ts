@@ -38,11 +38,12 @@ import { clearGroupChoices } from './write-plan-group.ts'
 import { attributedAtom, resetRewriteCache } from './write-plan-readback.ts'
 import { groupNodes, WORK_FACTOR, WORK_FLOOR, writeShieldedGroup } from './write-repair-state.ts'
 import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
+import { isInlineSourceAt, PlacedFallbacks, refuseClosedPlaces, unreadSources } from './write-source-places.ts'
 import { addSpanMarks } from './write-spans.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
 import { needsCoalescing, trimLineEnds } from './write-trim.ts'
-import { unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
+import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
 export interface LayoutEntry extends WriterFacts {
   path: string
@@ -486,24 +487,45 @@ function attachAuthoredSource(w: Pick<Writer, 'authored' | 'authoredLines'>,
   w.authoredLines = shared?.lines ?? null
 }
 
+/** C2-W-006: a fallback can end the place of the source behind it, so a few writes settle the sources of a tree. */
+const MAX_SOURCE_ROUNDS = 8
+
+type WriteArguments = Parameters<typeof writeSpellableTree>
+
 /** Writes a tree that is known to be valid. A field of a text that source has no place for never reaches the writer. */
-export function writeTreeWithStats(...[document, options, ...rest]: Parameters<typeof writeSpellableTree>):
-  { output: WriteOutput, stats: WriterStats } {
+export function writeTreeWithStats(...[document, options, ...rest]: WriteArguments): { output: WriteOutput, stats: WriterStats } {
   const unwritten = unwrittenFields(document, document.extensions)
-  if (!unwritten.ids && !unwritten.fields) return writeSpellableTree(document, options, ...rest)
-  // C2-A-228: host node ids are not written and are no loss.
-  const registered = new Set(options?.extensions?.map(({ name }) => name))
+  if (!unwritten.ids && !unwritten.fields && !unwritten.sources) return writeSpellableTree(document, options, ...rest)
   const failed = new Set<string>()
-  for (;;) {
-    const { document: spellable, kept } = withoutUnwritten(document, unwritten, registered, failed)
-    const { output, stats } = writeSpellableTree(spellable, options, ...rest)
-    if (!unwritten.fields) return { output, stats }
+  for (let round = 1; ; round++) {
+    if (unwritten.sources) refuseClosedPlaces(document, failed)
+    const { output, stats, kept } = writeRound(unwritten, failed, [document, options, ...rest])
     // C2-X-049: an extension that does not read back is written as its fallback, which is core source.
-    const refused = output.diagnostics.flatMap(({ code, path }) =>
-      code === 'structure-unspellable' && path !== undefined && kept.includes(path) ? [path] : [])
-    if (refused.length === 0) return { output: { ...output, diagnostics: withUnhostedLosses(document, output.diagnostics) }, stats }
+    const refused = lostPlaces(output.diagnostics).filter((path) => kept.includes(path) && !isInlineSourceAt(document, path))
+    if (unwritten.sources && round < MAX_SOURCE_ROUNDS) refused.push(...unreadSources(document, output.diagnostics, failed))
+    if (refused.length === 0) {
+      if (unwritten.fields) output.diagnostics = withUnhostedLosses(document, output.diagnostics)
+      return { output, stats }
+    }
     for (const path of refused) failed.add(path)
   }
+}
+
+/** Writes the tree once, with the fallbacks of the extensions at the paths `failed`. */
+function writeRound(unwritten: Unwritten, failed: ReadonlySet<string>, [document, options, ...rest]: WriteArguments):
+  { output: WriteOutput, stats: WriterStats, kept: readonly string[] } {
+  // C2-A-228: host node ids are not written and are no loss.
+  const registered = new Set(options?.extensions?.map(({ name }) => name))
+  const { document: spellable, kept } = unwritten.ids || unwritten.fields
+    ? withoutUnwritten(document, unwritten, registered, failed) : { document, kept: [] }
+  if (!unwritten.sources || failed.size === 0) return { ...writeSpellableTree(spellable, options, ...rest), kept }
+  const placed = new PlacedFallbacks(document, failed, spellable === document ? null : spellable)
+  const { output, stats } = writeSpellableTree(placed.document, placed.options(options), ...rest)
+  return { output: { ...output, diagnostics: placed.losses(output.diagnostics) }, stats, kept }
+}
+
+function lostPlaces(diagnostics: readonly Diagnostic[]): string[] {
+  return diagnostics.flatMap(({ code, path }) => code === 'structure-unspellable' && path !== undefined ? [path] : [])
 }
 
 function writeSpellableTree(document: DocumentNode, options: WriteOptions | undefined, path: WriterPath = 'plan',

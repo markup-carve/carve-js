@@ -18,6 +18,7 @@ import { isAsciiPunctuation, isWordCharacter } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
 import { parseChunk } from './write-check.ts'
 import { codeSpan } from './write-code-span.ts'
+import { isCanonicalInline } from './write-extension-source.ts'
 import { imageNode } from './write-inline-image.ts'
 import { containsCaretLabel, scanTextNoteClosers } from './write-check-openers.ts'
 import { escapeLeadingCaret, labelText, linkNode } from './write-inline-links.ts'
@@ -165,19 +166,30 @@ function sourceForm(source: { name: string, body: string }): string {
   return `:${source.name}[${source.body}]`
 }
 
+/** Whether the source form of `node` reads back on its own. Its place in the output is tested with the output (C2-W-006). */
+function sourceReadsBack(w: Writer, node: InlineExtensionNode, form: string): boolean {
+  if (w.directSpelling) return true
+  let known = w.extensionSources.get(node)
+  if (known === undefined) {
+    const same = w.extensions.length === 0 ? isCanonicalInline(form, w) : claimsBack(w, node, form)
+    w.extensionSources.set(node, known = { canonical: same, readsBack: same })
+  }
+  return known.canonical
+}
+
+/** C2-X-049: whether the matcher gives `node` back for `form`. */
+function claimsBack(w: Writer, node: InlineExtensionNode, form: string): boolean {
+  try {
+    const parsed = parseChunk(w, `${form}${braceBlock(node)}\n`).children[0]
+    return parsed?.type === 'paragraph' && parsed.children.length === 1 && treesEqual(node, parsed.children[0]!)
+  } catch { return false }
+}
+
 function inlineExtension(w: Writer, node: InlineExtensionNode, flags: number): string {
   if (!node.name.includes(QUALIFIED_SEPARATOR)) return `:${node.name}[${writeInlines(w, node.children, flags)}]`
-  const source = node.source
-  if (source?.form === 'inline') {
-    const form = sourceForm(source)
-    let same = w.directSpelling || w.extensions.length === 0
-    if (!same) {
-      try {
-        const parsed = parseChunk(w, `${form}${braceBlock(node)}\n`).children[0]
-        same = parsed?.type === 'paragraph' && parsed.children.length === 1 && treesEqual(node, parsed.children[0]!)
-      } catch { same = false }
-    }
-    if (same) return form
+  if (node.source?.form === 'inline') {
+    const form = sourceForm(node.source)
+    if (sourceReadsBack(w, node, form)) return form
   }
   loseToFallback(w, node)
   return writeInlines(w, node.fallback ?? node.children, flags)
