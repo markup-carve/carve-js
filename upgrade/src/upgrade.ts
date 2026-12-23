@@ -3,16 +3,8 @@ import { type Context, type Finding, makeContext, type Rule } from './context.ts
 import { applyEdits, type Edit, offsetAfter, offsetBefore, selectEdits } from './edits.ts'
 import { ENGINE_01_VERSION, html01, html02, withUpgradeSession, type Node01 } from './engines.ts'
 import { ENTRIES, needsPerson, recordOf, type ReportRecord } from './report.ts'
-import { rescuePlus } from './plus-rescue.ts'
 import { readWithoutPlusForms } from '../../src/plus.ts'
 import { escapePlusForms } from '../../src/plus-free.ts'
-import { rescueQuote } from './quote-rescue.ts'
-import { rescueFence } from './fence-rescue.ts'
-import { rescueDescription } from './description-rescue.ts'
-import { rescueEmptyDefinitionItem } from './definition-rescue.ts'
-import { rescueCombinedInline } from './combined-inline-rescue.ts'
-import { rescueBraceOpenerTags, rescueHeadingBraceTag } from './heading-brace-rescue.ts'
-import { rescuePercent } from './percent-rescue.ts'
 import { measuredReport, TASK_PRESENTATION_MESSAGE } from './measured-reports.ts'
 import { addShortTableColumns, addTaskPresentation, followTaskLabels, applyHtmlTransformations, dropEmptyClasses, explainEmptyRuns,
   hasTaskPresentationDifference, trimCellTabPadding,
@@ -21,22 +13,13 @@ import { addShortTableColumns, addTaskPresentation, followTaskLabels, applyHtmlT
 import { explainDescriptionPlusFenceEof } from './html-plus-eof.ts'
 import { removeListMarkerTab } from './html-list-tab.ts'
 import { removeTrailingLineBlockSpaces } from './html-line-block.ts'
-import { rescueMinor } from './minor-rescues.ts'
-import { rescueTargeted } from './targeted-rescues.ts'
-import { rescueSite, type Site } from './rescue-site.ts'
-import { rescueBacktick } from './backtick-rescue.ts'
-import { rescueDirectiveSocial } from './directive-social-rescue.ts'
-import { rescueBracedBoldItalic } from './bold-italic-rescue.ts'
-import { rescueEscape } from './escape-rescue.ts'
-import { rescueArrowRuns } from './arrow-run-rescue.ts'
-import { rescueDashRun } from './dash-run-rescue.ts'
-import { rescueIgnoredLine } from './ignored-line-rescue.ts'
 import { nameFiringLints } from './record-lint.ts'
 import { LATE_VARIANTS, REPAIRS_VARIANT, RULES } from './rules/index.ts'
 import { itemColumns, itemParagraphBreaks, nestedOrderedBreaks } from './rules/late.ts'
 import { lineEnd, lineOf, lineStart, lineText, readLines } from './source.ts'
 import { mappedRemainderReport, mappedReport, mappedRewrite, mathClassReport } from './mapped-rows.ts'
 import { applyTabs, planTabs, sameHost } from './tabs.ts'
+import { inputLine, rescueMismatch } from './rescue-chain.ts'
 import { respellExtensions, sameExtensionHosts, type RegisteredExtension } from './extension-respell.ts'
 import { includeExplainsMismatch, withoutIncludeEdits } from './include-preservation.ts'
 
@@ -132,11 +115,6 @@ function runRule(ctx: Context, rule: Rule, failures: ReportRecord[]): void {
 function conflict(finding: Finding): ReportRecord {
   const message = `the change of ${finding.record.entry} gave way to a change of an earlier entry at the same place`
   return { entry: 'upgrade-conflict', class: 'mismatch', line: finding.record.line, message }
-}
-
-/** The line of the input that holds what stands at `offset` of the output. */
-function inputLine(input: string, edits: Edit[], offset: number): number {
-  return lineOf(readLines(input), offsetBefore(edits, offset))
 }
 
 function hasEntry(records: ReportRecord[], entry: string): boolean {
@@ -545,35 +523,6 @@ function recordsAfterRescue(input: string, rescued: { output: string; record: Re
   return records
 }
 
-/** The first rescue whose spelling keeps the 0.1 HTML, in the order of the rescues. */
-function rescueMismatch(input: string, output: string, mismatch: ReportRecord, records: readonly ReportRecord[],
-  edits: Edit[], context: Context, outputLine = 0): { output: string; record: ReportRecord } | null {
-  // U-430, U-431 and U-450 leave a line that only report rows cite to a person (carve#6163).
-  const onLine = records.filter((record) => record.line === mismatch.line || record.line === 0)
-  const rewritten = onLine.some((record) => record.class === 'rewrite' || record.class === 'escape')
-  const cited = !rewritten && onLine.some((record) => record.class === 'report')
-  const reported = cited || !rewritten && onLine.some((record) => record.class === 'unverified-explanation')
-  let site: Site | undefined
-  const near = (): Site => site ??= rescueSite(input, output, edits)
-  const targeted = (i: string, o: string, m: ReportRecord) => rescueTargeted(i, o, m, near())
-  const minor = (i: string, o: string, m: ReportRecord) => rescueMinor(i, o, m, near())
-  const plus = (i: string, o: string, m: ReportRecord) => rescuePlus(i, o, m, near())
-  const backtick = (i: string, o: string, m: ReportRecord) => rescueBacktick(i, o, m, [], near())
-  const rescues = [rescueFence, plus, rescueQuote, rescueEmptyDefinitionItem, rescueDescription, rescuePercent,
-    rescueCombinedInline, rescueHeadingBraceTag, targeted, minor, backtick, rescueDirectiveSocial, rescueBraceOpenerTags,
-    rescueBracedBoldItalic, ...(reported ? [] : [rescueEscape, rescueDashRun]),
-    // An unverified explanation is a guess from the whole source, and this rescue passes only on the complete HTML.
-    ...(cited ? [] : [rescueArrowRuns])]
-  for (const rescue of rescues) {
-    const rescued = rescue(input, output, mismatch)
-    if (rescued !== null) return rescued
-  }
-  const ignored = rescueIgnoredLine(input, output, mismatch, edits, context)
-  if (ignored !== null) return ignored
-  // The repairs also read the line of the output that holds the mismatch line of the input.
-  return outputLine > 0 && outputLine !== mismatch.line && !reported ? rescueEscape(input, output, mismatch, outputLine) : null
-}
-
 function preservingMappedResult(input: string, mapped: { output: string; record: ReportRecord }): UpgradeResult {
   // A preserving spelling still needs every independent report found in the original source.
   const done = rewrite(input)
@@ -639,11 +588,10 @@ function checkedLateVariant(input: string, rules: readonly Rule[], parsed: Conte
   let check = selfCheck(input, done)
   const mismatch = [...done.records].reverse().find((record) => record.entry === 'upgrade-mismatch')
   if (check === 'mismatch' && mismatch !== undefined) {
-    const rescued = rescueMismatch(input, done.output, mismatch, done.records, done.edits, done.context,
-      repairsLine(input, done, mismatch))
+    const rescued = rescueMismatch(input, done.output, mismatch, done, repairsLine(input, done, mismatch))
     if (rescued !== null && !tried.has(rescued.output)) {
       tried.add(rescued.output)
-      done.records = [...recordsAfterRescue(input, rescued, rewritten), rescued.record]
+      done.records = [...recordsAfterRescue(input, rescued, rewritten), rescued.record, ...rescued.also ?? []]
       done.output = rescued.output
       check = selfCheck(input, done)
     }
@@ -709,12 +657,12 @@ function firstPass(input: string): { done: Rewritten; check: UpgradeResult['chec
   const mismatch = [...done.records].reverse().find((record) => record.entry === 'upgrade-mismatch')
   if (check !== 'mismatch' || mismatch === undefined) return { done, check }
   const rescued = hasFusedCommentBlockOpener(input, done.context)
-    ? null : rescueMismatch(input, done.output, mismatch, done.records, done.edits, done.context)
+    ? null : rescueMismatch(input, done.output, mismatch, done)
   const checked = done.records
   done.records = rescued === null ? rewrittenRecords : recordsAfterRescue(input, rescued, rewrittenRecords)
   if (rescued !== null) {
     keepIncludeReview(rescued.record, checked, done.records)
-    done.records.push(rescued.record)
+    done.records.push(rescued.record, ...rescued.also ?? [])
     done.output = rescued.output
   }
   return { done, check: selfCheck(input, done) }
