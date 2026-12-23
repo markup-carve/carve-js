@@ -29,6 +29,7 @@ describe('comment-in-reference-label reads the lines of a content as the block p
     ['> a\n+\n{#id}\n   == ![x %% ][\n >     %% b]', [35]],
     // The `>` of a lazy line is text.
     ['- > {% ![x\n> %% foo\n%} %% ][\n%% b]', []],
+    ['> a\n+\n| a |\n^ {% ![x\n > %% foo\n %} %% ][\n\t%% b]', []],
     ['- > {% ![x\n  > %% foo\n%} %% ][\n%% b]', [31]],
   ])('%j', (source, expected) => {
     expect(offsets(source)).toEqual(expected)

@@ -141,10 +141,8 @@ function startsInLabel(scan: CommentScan, context: LintContext, start: number, e
   if (!split && isBehindCell(scan, start, lineStart)) return false
   const { content } = scan
   if (content !== null && !split && scan.contentStart <= start && start < scan.contentEnd) {
-    scan.scan ??= new LabelScan(contentLines(scan, content, context, line))
-    if (!endsLabel(context, start)) return scan.scan.interrupts(start, end)
-    scan.scan.skip(start, end)
-    return false
+    scan.scan ??= new LabelScan(contentLines(scan, content, context, start, line))
+    return interruptsIn(scan.scan, context, start, end)
   }
   // Content without a node of its own, or one part of a split cell: only what stands on the line.
   const nodes = scan.closed.get(line) ?? []
@@ -153,9 +151,11 @@ function startsInLabel(scan: CommentScan, context: LintContext, start: number, e
   return new LabelScan({ source, spans: [from, end], cell: split, definitions }).interrupts(start, end)
 }
 
-/** C2-B-234: whether the comment at `start` would, as text, end the heading, caption or term that holds it. */
-function endsLabel({ contentLines, source }: LintContext, start: number): boolean {
-  return contentLines !== undefined && contentLines.labelEnds.size > 0 && contentLines.labelEnds.has(source.indexOf('%%', start))
+/** C2-B-234: a comment that would, as text, end the heading, caption or term that holds it stands in no label there. */
+function interruptsIn(scan: LabelScan, { source, contentLines: lines }: LintContext, start: number, end: number): boolean {
+  if (lines?.endsLabel(source.indexOf('%%', start)) !== true) return scan.interrupts(start, end)
+  scan.skip(start, end)
+  return false
 }
 
 /** Whether a comment stands behind the last cell of its row; it is no part of that cell. */
@@ -163,14 +163,13 @@ function isBehindCell(scan: CommentScan, start: number, lineStart: number): bool
   return scan.contentEnd > lineStart && start >= scan.contentEnd
 }
 
-/** The lines of the current content, which holds the line `line`. */
-function contentLines(scan: CommentScan, content: Node, context: LintContext, line: number): ContentLines {
-  const spans = CONTENT.has(content.type) ? context.contentLines?.spansOf(content) : undefined
-  return { source: context.source, spans: spans ?? sourceSpans(scan, context, line),
+/** The lines of the current content, which holds the comment at `start` on the line `line`. */
+function contentLines(scan: CommentScan, content: Node, context: LintContext, start: number, line: number): ContentLines {
+  return { source: context.source, spans: context.contentLines?.around(start) ?? sourceSpans(scan, context, line),
     cell: content.type === 'cell_paragraph' || content.type === 'table_cell', definitions: shortcutKeys(inlinesOf(content)) }
 }
 
-/** The lines of a content that is no block of its own, read from the source. */
+/** The lines of a content of one line or of a verse line, read from the source. */
 function sourceSpans(scan: CommentScan, { lines, nodeTypes }: LintContext, line: number): readonly number[] {
   const { contentStart, contentEnd, contentPath } = scan
   let first = line - 1
