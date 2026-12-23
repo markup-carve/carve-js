@@ -38,9 +38,9 @@ describe('clause case files', () => {
     }
   })
 
-  it('leaves the single file of an older specification to the plain copy', () => {
-    const copy = conformance({ 'clause-cases.json': ['CC-001'] })
+  it('leaves the single file of an older specification to the plain copy, and drops a split copy', () => {
+    const copy = conformance({ 'clause-cases.json': ['CC-002'], 'clause-cases/C2-B-001.json': ['CC-001'] })
     expect(copyClauseCases(conformance({ 'clause-cases.json': ['CC-002'] }), copy)).toBe(0)
-    expect(ids(copy)).toEqual(['CC-001'])
+    expect(ids(copy)).toEqual(['CC-002'])
   })
 })

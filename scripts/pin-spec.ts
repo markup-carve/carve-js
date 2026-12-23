@@ -26,15 +26,16 @@ function copyJson(from: string, to: string): number {
   return names.length
 }
 
-/** Copies the split clause cases, and drops the copies of files the specification no longer holds. */
+/** Copies the split clause cases. The layout and the files `to` held before go, or its readers would keep them. */
 export function copyClauseCases(from: string, to: string): number {
-  const kept = new Set(clauseCaseFiles(from))
-  if (kept.has('clause-cases.json')) return 0
-  const stale = clauseCaseFiles(to).filter((file) => !kept.has(file))
+  const files = clauseCaseFiles(from)
+  const split = files[0] !== 'clause-cases.json'
+  rmSync(join(to, 'clause-cases'), { recursive: true, force: true })
+  if (!split) return 0
+  rmSync(join(to, 'clause-cases.json'), { force: true })
   mkdirSync(join(to, 'clause-cases'), { recursive: true })
-  for (const file of kept) copyFileSync(join(from, file), join(to, file))
-  for (const file of stale) rmSync(join(to, file), { force: true })
-  return kept.size
+  for (const file of files) copyFileSync(join(from, file), join(to, file))
+  return files.length
 }
 
 if (process.argv[1] === import.meta.filename) {
