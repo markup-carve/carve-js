@@ -254,6 +254,16 @@ export interface TreeFacts {
   sourcePositions: ReadonlyMap<number, readonly [number, number]> | undefined
   /** Each resource id a node names, and the path of the field that names it. */
   references: [string, string][]
+  /** Set for a render view that holds snippet copies. */
+  copies?: CopyLevels
+}
+
+/** C2-N-093: each content of a view may hold copies nested in it, and every copy brings the levels of its own content. */
+export interface CopyLevels {
+  /** How many contents may be nested in one another, the outermost included. */
+  contents: number
+  /** The checks below a depth the stack can hold, run after the walk that found them. */
+  pending: (() => void)[]
 }
 
 export function validSegment(value: string): boolean {

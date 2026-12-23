@@ -28,6 +28,7 @@ export { CarveInputError, checkLength } from './render-input.ts'
 import { carryTransformMarks, transformView, withFallbacks } from './resolve-extension.ts'
 import { type Resolution, resolve, xrefDisplayText } from './resolve.ts'
 import { applyExtensions, declareExtensions, holdsClaimable } from './extensions/claims.ts'
+import { validateView } from './view-validate.ts'
 import { base64, mapPositions, type SourceText, sourceText } from './byte-source.ts'
 import { append } from './append.ts'
 import { denseListHtml } from './fast-dense-list.ts'
@@ -193,7 +194,7 @@ function inputStage(input: string | Uint8Array | DocumentNode, settings: Setting
     // C2-H-016: only the source lines need positions.
     return parseInput(source, settings, settings.sourceLines || diagnostics)
   }
-  if (!validated && !RENDER_COPIES.has(input)) validateTree(input, undefined, undefined, settings.extensions)
+  if (!validated && !RENDER_COPIES.has(input)) validateView(input, settings.extensions)
   return { document: input, facts: null }
 }
 
@@ -618,12 +619,12 @@ function applyDocumentTransforms(view: DocumentNode, transforms: readonly NamedD
       const { next, nextOwners } = runTransform(entry, view, rootOwners)
       // A view the transform left as it was is checked once; its ids are those of its input.
       if (unchanged(next, view)) {
-        if (!validated) validateTree(next, undefined, undefined, extensions)
+        if (!validated) validateView(next, extensions)
         validated = true
         view = next
         continue
       }
-      validateTree(next, undefined, undefined, extensions)
+      validateView(next, extensions)
       const after = viewIdCounts(next)
       const added = addedDuplicate(counts ?? viewIdCounts(view), after)
       if (added !== undefined) throw new Error(`duplicate authored id ${added}`)

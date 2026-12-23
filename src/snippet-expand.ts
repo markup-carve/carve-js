@@ -4,7 +4,7 @@ import { pushReversed } from './arrays.ts'
 import { AST_RESULTS } from './ast-tables.ts'
 import {
   type Attrs, captionOf, cloneExpanded, cloneTree, type DocumentNode, forEachSlot, type IncludeNode, type Node, type SnippetDefinitionNode,
-  type SnippetOrigin, type SnippetUseNode,
+  type SnippetOrigin, type SnippetUseNode, walkLists,
 } from './ast.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
 import { derivedTextBudget } from './derived-text.ts'
@@ -544,26 +544,22 @@ export function markDefinitions(document: DocumentNode): void {
  */
 export function refuseTransformSnippets(view: DocumentNode, findings: Findings): void {
   const message = 'A document transform inserted a snippet node, which is not expanded'
-  const visitList = (list: Node[], top: boolean): void => {
-    for (let at = 0; at < list.length; at++) {
-      const node = list[at]!
-      if (node.type === 'snippet_use') {
-        const out = spelled(node)
-        list[at] = out
-        addFinding(findings, out, { code: 'snippet-unexpanded-transform', severity: 'warning', channel: 'render-loss', message })
-        continue
-      }
-      if (node.type === 'snippet_definition') {
-        if (!top || !AUTHORED_DEFINITIONS.has(node)) {
-          TRANSFORM_DEFINITIONS.add(node)
-          addFinding(findings, node, { code: 'snippet-unexpanded-transform', severity: 'warning', channel: 'render-loss', message })
-        }
-        continue
-      }
-      forEachSlot(node, (nodes) => { visitList(nodes as Node[], node.type === 'include') }, undefined, view.extensions)
+  walkLists({ type: 'document', astVersion: view.astVersion, children: view.children }, (list, at, parent) => {
+    const node = list[at]!
+    if (node.type === 'snippet_use') {
+      const out = spelled(node)
+      list[at] = out
+      addFinding(findings, out, { code: 'snippet-unexpanded-transform', severity: 'warning', channel: 'render-loss', message })
+      return false
     }
-  }
-  visitList(view.children, true)
+    if (node.type !== 'snippet_definition') return true
+    const top = list === view.children || parent.type === 'include'
+    if (!top || !AUTHORED_DEFINITIONS.has(node)) {
+      TRANSFORM_DEFINITIONS.add(node)
+      addFinding(findings, node, { code: 'snippet-unexpanded-transform', severity: 'warning', channel: 'render-loss', message })
+    }
+    return false
+  }, view.extensions, true)
 }
 
 /** Whether `document` holds a snippet use or a snippet definition. */
