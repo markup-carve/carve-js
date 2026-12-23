@@ -165,22 +165,20 @@ export function abbreviationDefs02(src: string): [number, number][] {
   return out
 }
 
-const LITERAL_02 = new Set(['code', 'code_block', 'raw_block', 'raw_inline', 'math', 'literal_inline', 'comment', 'frontmatter'])
+const PROSE_02 = new Set(['text', 'smart_punctuation'])
 
-/** The ranges of `src`, in UTF-16 offsets, that the 0.2 engine reads as code, comment or other literal text. */
-export function literalRanges02(src: string): [number, number][] {
+/** The ranges of `src`, in UTF-16 offsets and source order, that the 0.2 engine reads as prose. */
+export function proseRanges02(src: string): [number, number][] {
+  const units = byteTable(src)
   const out: [number, number][] = []
   const stack: Node[] = [parse02(src, { positions: true })]
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
-    if (node.pos !== undefined && LITERAL_02.has(node.type)) {
-      // The range of a code block runs on through its caption, which is prose.
-      const caption = node.type === 'code_block' ? node.caption : undefined
-      out.push([node.pos.startOffset, caption?.pos?.startOffset ?? node.pos.endOffset])
+    if (node.pos !== undefined && PROSE_02.has(node.type)) {
+      out.push([units[node.pos.startOffset] ?? src.length, units[node.pos.endOffset] ?? src.length])
     }
     forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
   }
-  const units = byteTable(src)
-  return out.map(([start, end]) => [units[start] ?? src.length, units[end] ?? src.length])
+  return out.sort(([a], [b]) => a - b)
 }
 
 /** The UTF-16 offset of every UTF-8 offset of `src` at which a character starts, one entry past the end. */

@@ -13,6 +13,11 @@ describe('U-450 in a document whose other source matches an unverified explanati
     ['a <=>\n\nx_{y}\n\n[^n]: ```txt\n  a <=> b\n  ```\n', 'a ⇔\n\nx_{y}\n\n[^n]: ```txt\n  a <=> b\n  ```\n'],
     ['é a <=>\n\nx_{y}\n\n%% a <=> b\n', 'é a ⇔\n\nx_{y}\n\n%% a <=> b\n'],
     ['a <=>\n\n[link]: /u "a ` <=> ` b"\n', 'a ⇔\n\n[link]: /u "a ` <=> ` b"\n'],
+    ['a <=>\n\nx_{y}\n\n[l]: /foo!==bar\n', 'a ⇔\n\nx_{y}\n\n[l]: /foo!==bar\n'],
+    ['- ```\n  x\n  ```\n\na <=>\n', '- ```\n  x\n  ```\n\na ⇔\n'],
+    ['a \\` <=> \\` b\n', 'a \\` ⇔ \\` b\n'],
+    ['%% `\na <=> `b`\n', '%% `\na ⇔ `b`\n'],
+    ['a <=>\n\n![a <=> b](u)\n', 'a ⇔\n\n![a <=> b](u)\n'],
     ['```\nx\n```\n^ a <=> b\n', '```\nx\n```\n^ a ⇔ b\n'],
     // `inline-6944c61ff846` of the upgrade replay.
     ['Canonical: <-- --> <--> and <== ==> <=>\n\nRemoved, now text: <- -> <->\nb *//*{c_}*/\n\n\n'

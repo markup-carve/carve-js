@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseWithDiagnostics } from '../src/index.ts'
 import { detailsExtension } from '../src/extensions/standard/details.ts'
+import { mathBlock } from '../src/extensions/standard/math-block.ts'
 
 const report = (text: string, options: string, positions: boolean) =>
   parseWithDiagnostics(`{{ a.crv ${options} }}\n`, { positions, extensions: [detailsExtension],
@@ -28,5 +29,10 @@ describe.each([true, false])('findings of a selection with positions: %s', (posi
   ])('names the line of the file for %j', (text, options, ending) => {
     const [first] = report(text, options, positions)
     expect(first?.message).toContain(ending)
+  })
+  it('names the line of the file for a claimed fence', () => {
+    const { diagnostics } = parseWithDiagnostics('{{ a.crv @lines:2-5 }}\n', { positions, extensions: [...mathBlock().extensions],
+      includes: { resolver: () => ({ id: 'a.crv', text: 'intro\n> ```math\n> y\n\nx\n' }) } })
+    expect(diagnostics[0]?.message).toContain('on line 3.')
   })
 })
