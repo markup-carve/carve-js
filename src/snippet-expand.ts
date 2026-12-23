@@ -428,7 +428,7 @@ function expandUse(pass: Pass, { list, core }: Cursor, at: number, use: SnippetU
   }
   const accepted = entry!
   const definition = accepted.definition
-  const copy = copyNodes(definition.children, pass.authored, pass.settings.origins !== true, core)
+  const copy = copyNodes(definition.children, pass.authored, pass.settings.origins !== true, core && pass.extended.has(use.name))
   const shape = shapeOf(pass, use, definition, copy)
   if (!admits(pass, list, at, use, shape)) return
   const n = ++pass.admitted
