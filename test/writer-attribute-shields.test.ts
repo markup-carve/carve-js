@@ -85,9 +85,9 @@ describe('brackets of a quoted attribute that a later escape breaks up (carve#84
     expect(written.slice(length + 1)).toBe('^[{k="^["}\\[^\\]()[\\^]()\n')
   })
 
-  it('reports every lost node of a group whose retries all lose one', () => {
+  it('reports only the empty node of a group with one (carve#8556)', () => {
     const tree = paragraph({ type: 'emphasis', children: [] }, { type: 'link', href: 'u', children: [text('[]()[^]')] })
-    expect(writeWithDiagnostics(tree).diagnostics.map(entry => entry.path)).toEqual(['/children/0/children/0', '/children/0/children/1'])
+    expect(writeWithDiagnostics(tree).diagnostics.map(entry => entry.path)).toEqual(['/children/0/children/0'])
   })
 
   it('writes a lossy paragraph the same behind another lossy one', () => {

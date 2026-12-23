@@ -694,16 +694,20 @@ export function labelKeyChanges(w: Pick<Writer, 'noteRounds'>, labels: ReadonlyM
   }
 }
 
-/** Whether each closer of `key` is bare behind an opener, so that a label can hold them bare. */
+/** Whether `key` holds closers, each bare behind an opener, so that a label can hold them bare. */
 function pairsClosers(key: string): boolean {
   let open = 0
+  let closers = 0
   for (let at = 0; at < key.length; at++) {
     if (key[at] === ESCAPE_MARK) {
       if (key[++at] === BRACKET_CLOSE) return false
     } else if (key[at] === BRACKET_OPEN) open++
-    else if (key[at] === BRACKET_CLOSE && --open < 0) return false
+    else if (key[at] === BRACKET_CLOSE) {
+      if (--open < 0) return false
+      closers++
+    }
   }
-  return true
+  return closers > 0
 }
 
 /** Rounds that can each expose one more opener of the label before the reference. */
