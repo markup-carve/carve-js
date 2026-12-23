@@ -1,18 +1,12 @@
 // U-450: 0.1 and 0.2 read runs of `<`, `>`, `!`, `-` and `=` differently (C2-I-115, C2-I-117).
-// Each differing run is written as the characters 0.1 wrote; the complete HTML check decides.
+// Each differing run is written as the characters 0.1 wrote; the caller checks the complete HTML.
 import { compareHtmlExact } from './compare.ts'
+import { applyEdits, type Edit } from './edits.ts'
 import { html01, html02 } from './engines.ts'
-import { proseRanges02 } from './prose-ranges.ts'
-import { recordOf, type ReportRecord } from './report.ts'
+import { type Prose, prose02, type UnusedNote } from './prose-ranges.ts'
 
 const RUN = /[<>!=-]+/gu
 const ENTITIES: Record<string, string> = { '&lt;': '<', '&gt;': '>', '&amp;': '&', '&quot;': '"', '&#39;': "'" }
-
-interface Run {
-  start: number
-  end: number
-  text: string
-}
 
 /** The text of a one-paragraph render, tags removed and entities decoded. */
 function paragraphText(html: string): string {
@@ -61,47 +55,110 @@ function* spellings(text: string): Generator<string> {
   if (ascii.length > 1) yield text.replace(/[<>!=-]/gu, '\\$&')
 }
 
-/** Runs of prose that hold an angle bracket or `!` and a hyphen or equals sign, outside escapes. */
-function candidateRuns(source: string): Run[] {
-  // The HTML check does not see a change in source that writes no HTML, such as an unused reference definition.
-  const prose = proseRanges02(source)
-  const runs: Run[] = []
-  let next = 0
-  let from = 0
-  let to = 0
-  for (const match of source.matchAll(RUN)) {
-    const start = match.index
-    const end = start + match[0].length
-    if (!/[<>!]/u.test(match[0]) || !/[=-]/u.test(match[0])) continue
-    if (start > 0 && source[start - 1] === '\\') continue
-    while (to <= start && next < prose.length) [from, to] = prose[next++] ?? [0, 0]
-    if (from < end && to > start) runs.push({ start, end, text: match[0] })
-  }
-  return runs
-}
-
 function neighbor(source: string, at: number): string {
   const char = source[at]
   return char === undefined || char === '\n' || char === '\r' ? ' ' : char
 }
 
-export function rescueArrowRuns(input: string, output: string, mismatch: ReportRecord): { output: string; record: ReportRecord } | null {
+/** The edits for the runs of prose that hold an angle bracket or `!` and a hyphen or equals sign, outside escapes. */
+function runEdits(source: string, prose: Prose): Edit[] {
   const runs = new ArrowRuns()
-  let candidate = ''
-  let last = 0
-  let changed = false
-  for (const run of candidateRuns(output)) {
-    const spelling = runs.respell(neighbor(output, run.start - 1), run.text, neighbor(output, run.end))
-    if (spelling === null) continue
-    candidate += output.slice(last, run.start) + spelling
-    last = run.end
-    changed = true
+  const edits: Edit[] = []
+  for (const [from, to] of prose.ranges) {
+    for (const match of source.slice(from, to).matchAll(RUN)) {
+      const [run] = match
+      const start = from + match.index
+      const end = start + run.length
+      if (!/[<>!]/u.test(run) || !/[=-]/u.test(run) || source[start - 1] === '\\') continue
+      const text = runs.respell(neighbor(source, start - 1), run, neighbor(source, end))
+      if (text !== null) edits.push({ start, end, text, entry: 'U-450', sequence: edits.length })
+    }
   }
-  if (!changed) return null
-  candidate += output.slice(last)
-  try {
-    if (!compareHtmlExact(html01(input), html02(candidate, false)).equal) return null
-  } catch { return null }
-  return { output: candidate, record: recordOf('U-450', mismatch.line,
-    'an arrow or comparison run that 0.2 reads differently is written as the characters 0.1 wrote') }
+  return edits
+}
+
+/** `edits` with the key of its definition as a label of its own for each link whose text they change. */
+function withKeys(edits: readonly Edit[], prose: Prose): Edit[] {
+  const out = [...edits]
+  const pending = edits.values()
+  let edit = pending.next().value
+  for (const { start, labelEnd, key } of prose.keyed) {
+    while (edit !== undefined && edit.start < start) edit = pending.next().value
+    if (edit !== undefined && edit.start < labelEnd) {
+      out.push({ start: labelEnd, end: labelEnd, text: key, entry: 'U-450', sequence: out.length })
+    }
+  }
+  return inOrder(out)
+}
+
+function inOrder(edits: Edit[]): Edit[] {
+  return edits.sort((a, b) => a.start - b.start)
+}
+
+/** What a document writes for its footnotes when `notes` are referenced at its start, or null when it writes none. */
+function notesHtml(notes: readonly UnusedNote[], source: string, render: (source: string) => string): string | null {
+  const html = render(`${notes.map(({ key }) => `[^${key}]`).join(' ')}\n\n${source}`)
+  const at = html.indexOf('<section role="doc-endnotes"')
+  return at < 0 ? null : html.slice(at)
+}
+
+// Each failed check halves the footnotes it was about. This bounds the renders of a document with many of them.
+const MAX_NOTE_CHECKS = 32
+
+/** The HTML check does not see an unused footnote, so its edits stay only where it reads as in 0.1 once it is referenced. */
+class NoteCheck {
+  private checks = 0
+  private readonly input: string
+  private readonly output: string
+  private readonly shown: readonly Edit[]
+
+  constructor(input: string, output: string, shown: readonly Edit[]) {
+    this.input = input
+    this.output = output
+    this.shown = shown
+  }
+
+  /** The edits that stay, for the edits of each footnote. */
+  accepted(groups: readonly [UnusedNote, Edit[]][]): Edit[] {
+    if (groups.length === 0 || this.checks++ >= MAX_NOTE_CHECKS) return []
+    const edits = groups.flatMap(([, own]) => own)
+    if (this.reads(groups.map(([note]) => note), edits)) return edits
+    if (groups.length === 1) return []
+    const half = groups.length >> 1
+    return [...this.accepted(groups.slice(0, half)), ...this.accepted(groups.slice(half))]
+  }
+
+  private reads(notes: readonly UnusedNote[], edits: Edit[]): boolean {
+    try {
+      const old = notesHtml(notes, this.input, html01)
+      const next = notesHtml(notes, applyEdits(this.output, inOrder([...this.shown, ...edits])), (source) => html02(source, false))
+      return old !== null && next !== null && compareHtmlExact(old, next).equal
+    } catch { return false }
+  }
+}
+
+/** The edits that the HTML shows, and those in each unused footnote. */
+function byNote(edits: readonly Edit[], notes: readonly UnusedNote[]): { shown: Edit[], hidden: Map<UnusedNote, Edit[]> } {
+  const shown: Edit[] = []
+  const hidden = new Map<UnusedNote, Edit[]>()
+  const pending = notes.values()
+  let upcoming = pending.next().value
+  let open: UnusedNote[] = []
+  for (const edit of edits) {
+    for (; upcoming !== undefined && upcoming.start <= edit.start; upcoming = pending.next().value) open.push(upcoming)
+    open = open.filter(({ end }) => end > edit.start)
+    const note = open.at(-1)
+    if (note === undefined) shown.push(edit)
+    else hidden.set(note, [...hidden.get(note) ?? [], edit])
+  }
+  return { shown, hidden }
+}
+
+/** `output` with its arrow runs as 0.1 wrote them and the offset of the first one, or null when none differs. */
+export function respellArrowRuns(input: string, output: string): { output: string; at: number } | null {
+  const prose = prose02(output)
+  const { shown, hidden } = byNote(withKeys(runEdits(output, prose), prose), prose.unusedNotes)
+  const kept = inOrder([...shown, ...new NoteCheck(input, output, shown).accepted([...hidden])])
+  const [first] = kept
+  return first === undefined ? null : { output: applyEdits(output, kept), at: first.start }
 }
