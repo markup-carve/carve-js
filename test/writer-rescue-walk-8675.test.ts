@@ -72,7 +72,23 @@ it('leaves a star bare that no round asks for, between items that a walk escapes
 it('ends a jump where an extra or a missing brace shifts the walk', () => {
   const words = 'a a a a ', closer = '<b>*}</b> ', opener = `${words}{=x ${words}`, item = opener + closer
   const { source } = written(`<p>${item.repeat(8)}${opener}${item}${words}${closer}${item}</p>`)
-  expect(source).not.toContain('\\{=x')
+  const strong = '{*\\*}*}', bare = `${opener}${strong} `, taken = `${words}\\{=x ${words}${strong}`
+  expect(source).toBe(`${bare.repeat(3)}${`${taken} `.repeat(5)}${opener}${taken} ${words}${strong} ${taken}\n`)
+})
+
+// carve-js#6846: two closers in a row look like a walk of their own, which would pass the braces between the items.
+it('stops at a brace between two closers in a row', () => {
+  const item = 'a a a a {~x <b>*}</b> ', strong = '{*\\*}*}', taken = `a a a a \\{~x ${strong}`
+  const { source } = written(`<p>${item.repeat(9)}<b>*}</b> ${item}<b>*}</b> ${item.repeat(2)}</p>`)
+  const bare = `a a a a {~x ${strong} `.repeat(3)
+  expect(source).toBe(`${bare}${`${taken} `.repeat(6)}${strong} ${taken} ${strong} ${taken} ${taken}\n`)
+})
+
+it('takes a brace and two closers per item several rounds at once', () => {
+  const input = (count: number): string => `<p>${'{=x <b>*}</b> <b>*}</b> '.repeat(count)}</p>`
+  const few = written(input(25)), many = written(input(200))
+  expect(few.parses).toBeLessThan(30)
+  expect(many.parses).toBeLessThanOrEqual(few.parses + 12)
 })
 
 // The single rounds stop asking at an item without its brace. A jump that lands behind it has placed escapes of its own.
