@@ -1,6 +1,6 @@
 // C2-I-024, C2-W-059, C2-W-117, C2-X-023: what a line comment, a last line end and an unread extension source lose.
 import { describe, expect, it } from 'vitest'
-import type { Block, DocumentNode, Inline } from '../src/ast.ts'
+import type { Block, DocumentNode, Inline, ListItemNode } from '../src/ast.ts'
 import { writeWithDiagnostics } from '../src/index.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
@@ -102,6 +102,16 @@ describe('C2-W-124: only the nodes that a comment took are reported, each at its
     const twice = code('x')
     expect(written([paragraph(twice), paragraph(strong(text('q'), comment('hi')), twice)])[1])
       .toEqual(['s /children/1/children/0', 'f /children/1/children/0/children/1/value', 's /children/1/children/1'])
+  })
+
+  it('leaves the content behind a comment that a caption leaves out', () => {
+    const item = (block: Block): ListItemNode => ({ type: 'list_item', children: [block] })
+    const items = [item({ type: 'comment', form: 'line', value: '' }), item(paragraph(text('B'))), item(paragraph(text('C')))]
+    const image = paragraph({ type: 'image', src: 'i', alt: 'x' })
+    const [source, losses] = written([{ ...image, role: 'image', caption: { type: 'caption',
+      children: [{ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: items }] } } as Block])
+    expect(source).toBe('![x](i)\n^ B C\n')
+    expect(losses.filter((loss) => loss.startsWith('f ') || loss.endsWith('/caption'))).toEqual([])
   })
 
   it('reads the title of a div', () => {

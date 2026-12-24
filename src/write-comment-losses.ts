@@ -15,14 +15,16 @@ export class CommentedNodes {
   private readonly slots: Slots
   /** Whether `node` is written as its content alone. */
   private readonly flattened: (node: Node) => boolean
+  /** The comments that the source leaves out. */
+  private readonly unwritten: ReadonlySet<Node>
   private readonly taken: Loss[] = []
   /** A lost line comment is open on the line. */
   private open = false
   private depth = 0
 
-  constructor(w: RepairWriter, slots: Slots,
-    flattened: (node: Node) => boolean) {
+  constructor(w: RepairWriter, slots: Slots, flattened: (node: Node) => boolean, unwritten: ReadonlySet<Node>) {
     this.w = w
+    this.unwritten = unwritten
     this.slots = slots
     this.flattened = flattened
   }
@@ -55,6 +57,7 @@ export class CommentedNodes {
 
   /** A line comment is written on one line, whatever its value holds. */
   private comment(node: Node): void {
+    if (this.unwritten.has(node)) return
     if (this.open) this.taken.push([node, null])
     else this.open = this.w.lost.has(node)
   }

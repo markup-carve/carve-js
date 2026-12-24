@@ -76,10 +76,12 @@ export function loseChangedTexts(w: ReadbackLosses, document: DocumentNode, sour
   const fallbacks = writtenFallbacks(w)
   const slots = (node: Node) => writtenSlots(node, fallbacks, document)
   const flattened = (node: Node) => FLATTENED.has(node.type) || fallbacks.has(node)
+  const unwritten = unwrittenComments(w)
+  const commented = (children: readonly Node[]) => new CommentedNodes(w, slots, flattened, unwritten).read(children)
   const changed: Loss[] = []
   for (const [node, depth] of writtenNodes(document, slots, (each) => lost.has(each) && !flattened(each))) {
     if (node.type === 'text' && node.value.includes('\n')) changed.push([node, 'value'])
-    if (depth === 0) pushAll(changed, leafLosses(w, node, slots, flattened))
+    if (depth === 0) pushAll(changed, leafLosses(node, slots, commented))
   }
   const found = changed.filter(([node]) => !lost.has(node) && !compared.has(node))
   const intact = intactNodes(found, () => writtenNodes(document, slots, () => false), lost,
@@ -87,13 +89,22 @@ export function loseChangedTexts(w: ReadbackLosses, document: DocumentNode, sour
   for (const [node, field] of found) if (!intact.has(node)) lose(w, node, field)
 }
 
+/** The comments that are lost as nodes, which have no source. One that only loses its value is written. */
+function unwrittenComments(w: RepairWriter): Set<Node> {
+  const { entries, nodes, steps } = w.losses
+  return new Set(nodes.flatMap((node, at) => {
+    const entry = entries[at]
+    return node?.type === 'comment' && entry !== undefined && steps?.has(entry) !== true ? [standIn(node)] : []
+  }))
+}
+
 /** What the inline content that the block `node` holds itself loses to its line comments and at its end. */
-function leafLosses(w: RepairWriter, node: Node, slots: Slots, flattened: (node: Node) => boolean): Loss[] {
+function leafLosses(node: Node, slots: Slots, commented: (children: readonly Node[]) => readonly Loss[]): Loss[] {
   // C2-B-135: in a line of a line block the percent signs are text, so they take nothing.
   if (node.type === 'line') return []
   const losses = endingBreak(node)
   for (const children of slots(node)) {
-    if (isInlineParent(node) || children === inlineTitleOf(node)) pushAll(losses, new CommentedNodes(w, slots, flattened).read(children))
+    if (isInlineParent(node) || children === inlineTitleOf(node)) pushAll(losses, commented(children))
   }
   return losses
 }
