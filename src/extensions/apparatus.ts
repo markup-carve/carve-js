@@ -1,42 +1,13 @@
 // Shared parts of the reference apparatus extensions (glossary, index, citations): a matcher node, a document
 // transform that resolves it against the whole view, and a renderer that writes the core content the transform built.
-import { pushAll } from '../arrays.ts'
-import { type Block, type BlockExtensionNode, cloneTree, type DirectiveNode, type DocumentNode, forEachSlot,
-  type InlineExtensionNode, type Node, walkLists } from '../ast.ts'
+import { type Block, type BlockExtensionNode, cloneTree, type DirectiveNode, type DocumentNode,
+  forEachSlot, type InlineExtensionNode, type Node, walkLists } from '../ast.ts'
+import { coreFallback } from './core-fallback.ts'
 import { type ContentOutput, type OutputAttribute, type OutputNode } from './output.ts'
 import { type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
+import { restyled } from './restyled.ts'
 
 export { type ExtensionBundle } from './standard/bundle.ts'
-
-/** The core form of one list: an extension node gives its fallback, or its children as a span; `open` takes the nodes to go into. */
-function coreList(nodes: readonly Node[], open: Node[]): Node[] {
-  const out: Node[] = []
-  for (const node of nodes) {
-    if (node.type === 'block_extension' || (node.type === 'inline_extension' && node.name.includes('.'))) {
-      pushAll(out, node.fallback ?? [])
-      continue
-    }
-    const core: Node = node.type === 'inline_extension'
-      ? { type: 'span', attrs: { classes: [`ext-${node.name}`] }, children: node.children } : node
-    out.push(core)
-    open.push(core)
-  }
-  return out
-}
-
-/** C2-X-022: a copy of `nodes` in which every extension node is core content, so it can stand in a qualified fallback. */
-export function coreCopy<T extends Node>(nodes: readonly T[]): T[] {
-  const copy: Node[] = cloneTree([...nodes])
-  const pending = [copy]
-  for (let list = pending.pop(); list !== undefined; list = pending.pop()) {
-    const open: Node[] = []
-    const core = coreList(list, open)
-    list.length = 0
-    pushAll(list, core)
-    for (const node of open) forEachSlot(node, (children) => { pending.push(children as Node[]) })
-  }
-  return copy as T[]
-}
 
 /**
  * Visits every node of the view below `node` in document order, skipping the fallback of an extension node. A visit that
@@ -62,6 +33,19 @@ export function viewIds(view: DocumentNode): Set<string> {
   return ids
 }
 
+/** Removes the authored ids below `nodes`, an own copy of content that keeps them where it was written. */
+export function dropIds<T extends Node>(nodes: T[]): T[] {
+  const pending: Node[] = [...nodes]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.attrs?.id !== undefined) {
+      delete node.attrs.id
+      if (Object.keys(node.attrs).length === 0) delete node.attrs
+    }
+    forEachSlot(node, (children) => { for (const child of children) pending.push(child) })
+  }
+  return nodes
+}
+
 /** `base`, or `base-2`, `base-3` and so on: the first that `taken` does not hold. Takes it. */
 export function freshId(base: string, taken: Set<string>): string {
   let id = base
@@ -84,7 +68,7 @@ export function declare(view: DocumentNode, definitions: readonly ExtensionDefin
 /** A block node that claims a directive: its body is the rewritten directive, its fallback the authored one. */
 export function claimDirective(name: string, authored: DirectiveNode, body: Block[]): BlockExtensionNode {
   const node: BlockExtensionNode = { type: 'block_extension', name, version: '1', children: [],
-    slots: { body }, fallback: coreCopy([authored]) }
+    slots: { body }, fallback: coreFallback(cloneTree([authored]), true) }
   if (authored.pos !== undefined) node.pos = authored.pos
   return node
 }
@@ -99,7 +83,7 @@ export function inlineAttributes(node: InlineExtensionNode, host: ExtensionRende
   drop: (key: string) => boolean): OutputAttribute[] {
   const attrs = node.attrs ?? {}
   const keyValues = attrs.keyValues?.filter(([key]) => !drop(key))
-  const copy: InlineExtensionNode = { ...node, attrs: { ...attrs, classes: [base, ...attrs.classes ?? []] } }
+  const copy = restyled(node, { ...attrs, classes: [base, ...attrs.classes ?? []] })
   if (keyValues === undefined || keyValues.length === 0) delete copy.attrs?.keyValues
   else if (copy.attrs !== undefined) copy.attrs.keyValues = keyValues
   return host.attributes(copy)

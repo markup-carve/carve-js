@@ -16,13 +16,17 @@ import { addFinding, type Diagnostic, type Findings, markTopLevelRange, standIn 
 import { DEFAULT_DENIED_SCHEMES } from './option-tables.ts'
 import { ByteCursor, utf8Length } from './positions.ts'
 import { type Settings, type UrlPolicy } from './options.ts'
-import { DROPPED_NAMES, DROPPED_PREFIXES, PROBE_REMOVED, STYLE_PATTERNS, URL_LIST_ATTRIBUTES } from './render-tables.ts'
+import { CARRIERS, isDroppedAttribute } from './carrier-names.ts'
+import { PROBE_REMOVED, STYLE_PATTERNS, URL_LIST_ATTRIBUTES } from './render-tables.ts'
 import type { ReferenceLog } from './note-references.ts'
 import { type Resolution } from './resolve.ts'
 import { BIDI_FIRST, isAsciiLetter, isBidiControl } from './unicode.ts'
 
-/** An extension's content is a fresh inline list, including its own comment and verse boundaries. */
-export interface ExtensionContent { content: readonly Inline[] }
+/**
+ * An extension's content is a fresh inline list with its own comment boundaries. `inner`: a renderer placed it, so its
+ * text never leads a line of a line block (C2-H-043), as the content of an element or a fallback does not.
+ */
+export interface ExtensionContent { content: readonly Inline[], inner?: true }
 export type ExtensionWriter = Generator<ExtensionContent, string | null, string>
 export type ContentRequest = ExtensionContent | { blocks: readonly Node[], depth: number, relative: boolean }
 export type ContentWriter<T> = Generator<ContentRequest, T, string>
@@ -128,15 +132,6 @@ export interface TagParts {
   withheld?: readonly string[]
 }
 
-// C2-H-115: the reserved names of the carriers; C2-H-116 drops an authored one on every render.
-const CARRIERS = new Set([
-  'data-marker', 'data-carve-explicit-id', 'data-carve-generated-id', 'data-carve-ref', 'data-carve-ref-collapsed',
-  'data-carve-autolink', 'data-carve-footnote-label', 'data-carve-inline-footnote', 'data-carve-raw',
-  'data-carve-abbreviations', 'data-carve-frontmatter', 'data-carve-label', 'data-carve-tight', 'data-carve-xref',
-  'data-carve-caption-number',
-  'data-carve-div', 'data-carve-line-block', 'data-carve-src', 'data-carve-ref-shortcut', 'data-carve-ref-attrs', 'data-carve-source-level',
-  'data-carve-snippet', 'data-carve-snippet-mark', 'data-carve-snippet-scope', 'data-carve-snippets', 'data-carve-loose',
-])
 const DENIED_BY_DEFAULT: ReadonlySet<string> = new Set(DEFAULT_DENIED_SCHEMES)
 const ALIGN_VALUES = ['left', 'right', 'center']
 const SPACE_CODE = 32
@@ -524,17 +519,6 @@ export function isAuthoredAttributeValueFiltered(name: string, value: string, po
   return commas !== undefined && listHas(value, commas, (start, end) => !isUrlAllowed(value.slice(start, end), policy))
 }
 
-/** C2-H-161: event handlers and the injection sinks are not written, whatever their value. */
-export function isDroppedAttribute(name: string): boolean {
-  return DROPPED_NAMES.includes(name) || DROPPED_PREFIXES.some((prefix) => name.startsWith(prefix))
-}
-
-/** Whether the HTML writer always drops this authored attribute name. */
-export function isAuthoredAttributeOmitted(name: string): boolean {
-  const folded = name.toLowerCase()
-  return isDroppedAttribute(folded) || CARRIERS.has(folded)
-}
-
 function withDeclaration(style: string, declaration: string): string {
   const authored = style.trim()
   if (authored === '') return declaration
@@ -676,7 +660,7 @@ function sourceLine(r: Render, node: Node | null, parts: TagParts): string | nul
   return String(node.pos.startLine)
 }
 
-/** C2-H-018: a node whose element carries attributes, a language or a direction (C2-A-031). */
+/** C2-H-018: a node whose element carries attributes, a language or a direction (C2-A-031), dropped ones too (C2-H-017). */
 export function carriesAttributes(r: Render, node: Node): boolean {
   return node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined || hasCarriers(r, node)
 }

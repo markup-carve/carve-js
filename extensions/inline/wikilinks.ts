@@ -3,6 +3,7 @@ import { isUrlAllowed } from '../../src/html-attributes.ts'
 import { wikiExtension } from '../../src/extensions/wiki-cite.ts'
 import type { ExtensionRenderer } from '../../src/index.ts'
 import { authorAttrs } from '../common/attrs.ts'
+import { nodeFallback } from '../../src/extensions/node-fallback.ts'
 import { element, text } from '../../src/extensions/output.ts'
 
 export interface WikilinksOptions {
@@ -50,13 +51,13 @@ export function wikilinks(options: WikilinksOptions = {}): ExtensionBundle {
     const { page, anchor } = target(source)
     const href = generate(page) + anchor
     // C2-X-057: the target becomes a link only through the URL policy (C2-H-159).
-    if ((page === '' && anchor === '') || !isUrlAllowed(href, host.urlPolicy)) return host.inlines(node.fallback ?? [])
+    if ((page === '' && anchor === '') || !isUrlAllowed(href, host.urlPolicy)) return nodeFallback(node, host)
     // The generated href and pairs replace authored ones, so `{rel=opener}` cannot undo `noopener`.
     const generated: [string, string][] = [['data-wikilink', page], ...(options.newWindow === true ? [['target', '_blank'], ['rel', 'noopener']] as [string, string][] : [])]
     const names = new Set(['href', ...generated.map(([name]) => name)])
     const authored = (node.attrs?.keyValues ?? []).filter(([name]) => !names.has(name.toLowerCase()))
     const keyValues: [string, string][] = [generated[0]!, ...authored, ...generated.slice(1)]
-    const attrs = authorAttrs({ ...node.attrs, classes: [...classes, ...(node.attrs?.classes ?? [])], keyValues }, ['href'], node.lang)
+    const attrs = authorAttrs({ ...node.attrs, classes: [...classes, ...(node.attrs?.classes ?? [])], keyValues }, ['href'], node, host)
     return element('a', [['href', href], ...attrs], [text(linkText(node, host, page, anchor))])
   }
   return { extensions: [wikiExtension], renderers: { 'carve.wiki': { version: '1', render: link, buildTime: link } } }

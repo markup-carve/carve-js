@@ -30,12 +30,13 @@ describe('fields of joined text', () => {
   })
 
   it('reports each blank behind a comment with a line feed', () => {
-    check(paragraph(text('A'), comment('hi\n'), text(' '), text(' '), text(' b')), 'A %% hi\n   b\n',
+    check(paragraph(text('A'), comment('hi\n'), text(' '), text(' '), text(' b')), 'A %% hi    b\n',
       ['f children/1/value', 'f children/2/value', 'f children/3/value', 'f children/4/value'])
   })
 
-  it('reports no text that reads back as it was', () => {
-    check(paragraph(text('A'), comment('hi\nz'), text('\t'), text(' '), text(' b')), 'A %% hi\nz\t  b\n', ['f children/1/value'])
+  it('reports each text behind a comment with a line feed inside', () => {
+    check(paragraph(text('A'), comment('hi\nz'), text('\t'), text(' '), text(' b')), 'A %% hi z\t  b\n',
+      ['f children/1/value', 'f children/2/value', 'f children/3/value', 'f children/4/value'])
   })
 
   const all = ['f children/1/value', 'f children/2/value', 'f children/3/value', 'f children/4/value']
@@ -48,24 +49,24 @@ describe('fields of joined text', () => {
     check(quote(...content), '> afoo %% hix y\n> z\n', inQuote(wrapped))
   })
 
-  it('reads the comment on the last line of a comment value', () => {
+  it('writes a space for each line feed of a comment value', () => {
     const content = [text('a'), comment('hi\n%% next'), text('x'), text(' y'), soft, text('z')]
-    check(paragraph(...content), 'a %% hi\n%% nextx y\nz\n', all.slice(0, 3))
-    check(quote(...content), '> a %% hi\n> %% nextx y\n> z\n', inQuote(all.slice(0, 3)))
+    check(paragraph(...content), 'a %% hi %% nextx y\nz\n', all.slice(0, 3))
+    check(quote(...content), '> a %% hi %% nextx y\n> z\n', inQuote(all.slice(0, 3)))
     check({ type: 'heading', level: 1, children: [comment('`a\nb %% c`'), text('x'), text(' y')] },
-      '= %% `a\n  b %% c`x y\n', ['f children/0/value', 'f children/1/value', 'f children/2/value'])
+      '= %% `a b %% c`x y\n', ['f children/0/value', 'f children/1/value', 'f children/2/value'])
   })
 
-  it('reports a comment that reads back as text', () => {
+  it('reports a comment that the one before it takes', () => {
     check(paragraph({ type: 'strong', children: [comment('hi'), comment('hi'), text('x'), text(' y'), soft, text('z')] }),
-      '{*%% hi %% hix y\nz*}\n',
-      ['s children/0/children/0', 'f children/0/children/1/value', 'f children/0/children/2/value', 'f children/0/children/3/value'])
+      '{* %% hi %% hix y\nz*}\n',
+      ['f children/0/children/0/value', 's children/0/children/1', 'f children/0/children/2/value', 'f children/0/children/3/value'])
   })
 
-  it('reports a blank before a wrapper that writes nothing', () => {
-    check(paragraph(text(' a'), text(' b '), caps()), ' a b \n', ['f children/0/value', 'f children/1/value', 's children/2'])
-    check(lines(text('a\r\nb'), text(' c '), caps(soft), text('z')), '::: |\na\r\nb c \nz\n:::\n',
-      ['f children/0/children/0/value', 'f children/0/children/1/value', 's children/0/children/2'])
+  it('drops a blank before a wrapper that writes nothing (carve#8641)', () => {
+    check(paragraph(text(' a'), text(' b '), caps()), ' a b\n', ['f children/0/value', 's children/2'])
+    check(lines(text('a\r\nb'), text(' c '), caps(soft), text('z')), '::: |\na\r\nb c\nz\n:::\n',
+      ['f children/0/children/0/value', 's children/0/children/2', 's children/0/children/2/children/0'])
   })
 })
 
@@ -116,7 +117,7 @@ it('reports nothing outside a claimed extension whose source holds a comment', (
 })
 
 it('reports each of several texts behind a long blank', () => {
-  check(paragraph(text('A'), comment('hi\n'), text(' '.repeat(200)), text(' '), text(' b')), `A %% hi\n${' '.repeat(202)}b\n`,
+  check(paragraph(text('A'), comment('hi\n'), text(' '.repeat(200)), text(' '), text(' b')), `A %% hi${' '.repeat(203)}b\n`,
     ['f children/1/value', 'f children/2/value', 'f children/3/value', 'f children/4/value'])
 })
 
@@ -165,13 +166,14 @@ it('counts no unwritten fallback toward its bound', () => {
     .toEqual(['children/1/value', 'children/2/value', 'children/3/value'])
 })
 
-it('reports no comment that reads back behind one that does not', () => {
-  check(paragraph({ type: 'strong', children: [comment(''), comment('note'), soft, text('z')] }), '{*%% %% note\nz*}\n',
-    ['s children/0/children/0'])
+it('reports an empty comment that takes the one behind it', () => {
+  check(paragraph({ type: 'strong', children: [comment(''), comment('note'), soft, text('z')] }), '{* %% %% note\nz*}\n',
+    ['f children/0/children/0/value', 's children/0/children/1'])
 })
 
 it('gives no neighbor to the dropped space of a line comment', () => {
-  check(paragraph(text('A'), comment('hi\nz '), caps(text(' b'))), 'A %% hi\nz b\n', ['f children/1/value', 's children/2'])
+  check(paragraph(text('A'), comment('hi\nz '), caps(text(' b'))), 'A %% hi z b\n',
+    ['f children/1/value', 's children/2', 'f children/2/children/0/value'])
 })
 
 it('reports nothing inside a long description, which the source does not hold', () => {

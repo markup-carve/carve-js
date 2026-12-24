@@ -1,9 +1,10 @@
-// The editor adapters of the importer (C2-M-102 to C2-M-106).
+// The editor adapters of the importer (C2-M-102 to C2-M-110, C2-M-122).
 import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { attr, classList, content, elements, has, isBlank, isComment, isElement, isText } from './html-dom.ts'
 import { isBacklink, isFootnoteSection } from './html-notes.ts'
 import { CarveOptionError } from '../../src/options.ts'
-import { googleDocsPaste, wordPaste } from './html-paste.ts'
+import { pageBreaks } from './html-page-breaks.ts'
+import { googleDocsPaste, isWordClipboard, isWordItem, wordPaste } from './html-paste.ts'
 
 export const ADAPTERS = ['generic', 'tiptap', 'prosemirror', 'ckeditor', 'tinymce', 'word', 'google-docs'] as const
 export type Adapter = typeof ADAPTERS[number]
@@ -25,11 +26,21 @@ export function readAdapter(value: unknown): Adapter {
   throw new CarveOptionError('adapter', `unknown value ${JSON.stringify(value)}`)
 }
 
-/** C2-M-102: `word` and `google-docs` run the note pass; every other adapter leaves the tree as it is. */
+/**
+ * C2-M-102: `word` and `google-docs` run the note pass and the page pass; every other adapter leaves the tree as it is.
+ * C2-M-122: a page break ends a run of Word list paragraphs, and Google Docs wraps its blocks in a `<b>`.
+ */
 export function applyAdapter(roots: Parent, adapter: Adapter, rawHtml = false): void {
   if (NOTE_PASS.has(adapter)) notePass(roots)
-  if (adapter === 'word') wordPaste(roots, rawHtml)
-  if (adapter === 'google-docs') googleDocsPaste(roots)
+  if (adapter === 'word') {
+    const clipboard = isWordClipboard(roots)
+    pageBreaks(roots, isWordItem)
+    if (clipboard) wordPaste(roots, rawHtml)
+  }
+  if (adapter === 'google-docs') {
+    googleDocsPaste(roots)
+    pageBreaks(roots)
+  }
 }
 
 function hrefFragment(node: Html.Element): string | undefined {

@@ -1,11 +1,14 @@
 // Index: invisible `:index[term]` markers, collected into a sorted list by a `::: index` directive.
-import { type Block, cloneTree, type DirectiveNode, type DocumentNode, type Inline, type InlineExtensionNode, type ListNode,
+import { type Block, cloneTree, type DirectiveNode, type DocumentNode, forEachSlot, type Inline, type InlineExtensionNode, type ListNode,
   type Node } from '../ast.ts'
 import { plainText, writtenText } from '../ast-text.ts'
+import { isAuthoredAttributeOmitted } from '../carrier-names.ts'
+import { escapeAttribute } from '../html-attributes.ts'
 import { DEFAULT_LABELS } from '../option-tables.ts'
 import { slugify } from '../slug.ts'
-import { type ExtensionBundle, claimDirective, coreCopy, declare, directiveDefinition, freshId, slotRenderer, viewIds,
-  walkView } from './apparatus.ts'
+import { type ExtensionBundle, claimDirective, declare, directiveDefinition, dropIds, freshId, slotRenderer,
+  viewIds, walkView } from './apparatus.ts'
+import { coreFallback } from './core-fallback.ts'
 import { element, type OutputNode } from './output.ts'
 import { type ExtensionDefinition, type ExtensionRenderer } from './types.ts'
 
@@ -34,7 +37,8 @@ export const indexTermExtension: ExtensionDefinition = {
 
 export const indexExtension: ExtensionDefinition = directiveDefinition(INDEX)
 
-interface Entry { display: Inline[], ids: string[] }
+/** `attributeBytes`: what the attributes of the display add to each index that shows it. */
+interface Entry { display: Inline[], attributeBytes: number, ids: string[] }
 
 /** Ascending code point order, independent of the locale, so every implementation sorts alike. */
 function byCodePoint(a: string, b: string): number {
@@ -49,6 +53,19 @@ function byCodePoint(a: string, b: string): number {
 
 function utf8Length(text: string): number {
   return new TextEncoder().encode(text).length
+}
+
+function attributeBytes(display: readonly Inline[]): number {
+  let bytes = 0
+  const pending: Node[] = [...display]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    for (const name of node.attrs?.classes ?? []) bytes += utf8Length(escapeAttribute(name)) + 1
+    for (const [key, value] of node.attrs?.keyValues ?? []) {
+      if (!isAuthoredAttributeOmitted(key)) bytes += utf8Length(key) + utf8Length(escapeAttribute(value)) + 4
+    }
+    forEachSlot(node, (children) => { for (const child of children) pending.push(child) })
+  }
+  return bytes
 }
 
 function backref(id: string, label: string, m: number, total: number): Inline {
@@ -77,7 +94,7 @@ function indexList(entries: Map<string, Entry>, backrefLabel: string, budget: { 
   for (const slug of [...entries.keys()].sort(byCodePoint)) {
     const entry = entries.get(slug)
     if (entry === undefined) continue
-    budget.left -= utf8Length(plainText(entry.display)) + 10
+    budget.left -= utf8Length(plainText(entry.display)) + entry.attributeBytes + 10
     if (budget.left < 0) break
     items.push({ type: 'list_item', children: [{ type: 'paragraph', children: indexLine(entry, backrefLabel, budget) }] })
     if (budget.left < 0) break
@@ -95,8 +112,12 @@ function indexTransform(view: DocumentNode, backrefLabel: string): DocumentNode 
     if (node.type !== 'inline_extension' || node.name !== MARKER) return undefined
     const term = (node.slots?.['term'] ?? []) as Inline[]
     const slug = slugify(plainText(term), 'lower')
-    const entry = entries.get(slug) ?? { display: coreCopy(term), ids: [] }
-    entries.set(slug, entry)
+    let entry = entries.get(slug)
+    if (entry === undefined) {
+      const display = dropIds(coreFallback(cloneTree(term), true))
+      entry = { display, attributeBytes: attributeBytes(display), ids: [] }
+      entries.set(slug, entry)
+    }
     const id = freshId(`idx-${slug}-${entry.ids.length + 1}`, taken)
     entry.ids.push(id)
     node.props = { id }

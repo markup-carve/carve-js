@@ -1,16 +1,47 @@
-// C2-I-074 with C2-I-024: the alt text of an image is source, so no line comment starts in it, but an opener that forms
-// no image leaves a `%%` behind it a comment. Whether an image forms is known only behind its alt. Each read of the
-// content therefore keeps a `%%` as text in every open image not refused so far, and the first one it kept where no
-// image formed shows which openers to refuse: up to there the read is right.
+// C2-I-074 with C2-I-024: the alt text of an image is source, so no line comment starts in it, but a `%%` that stands in
+// no image once it is read as text is a comment. The leftmost such `%%` is settled first, since it takes the brackets
+// behind it, and the content is read again. Each read here therefore keeps every `%%` that may stand in an image, and
+// what it kept where no image formed is settled up to the first one whose comment changes what follows.
 
-// Openers that hide one another take a read each. A content may read this many characters again, or this many times its
-// length, so the cost stays linear in a document of many contents. Past that the images narrow along with the notes, in
-// a bounded number of passes: only those that formed in the pass before keep a `%%`, and it cuts every label but those
-// in the images that were already right. The space behind a `%%` is not counted: the writer adds one (C2-A-074), and what
-// it wrote has to get as many reads as the source had.
+import { ClosedLines, type Line } from './closed-lines.ts'
+
+// A part of a content may read this many characters again, or this many times its length, so the cost stays linear. Past
+// that a few reads settle every `%%` they show outside an image at once. The space behind a `%%` is not counted: the
+// writer adds one (C2-A-074), and what it wrote has to get as many reads as the source had.
 const FREE_CHARACTERS = 1 << 14
 const EXACT_READS = 8
+/** The reads past the exact ones. After the last of them every `%%` that is left is a comment. */
+export const HASTY_READS = 8
+// The attempts of a content may read this many characters, and this many times its length.
+const FREE_ASIDE = 1 << 14
+const READS_ASIDE = 8
 const SPACED_PERCENT = '%% '
+/** Up to the line end: a closing bracket, or the start of an atom that may cross the line end. */
+const REACHES_OUT = /[^\n\]{`<]*[\]{`<]/y
+
+/** Up to the line end: the start of a footnote label, which may cross the line end. */
+const OPENS_LABEL = /[^\n]*?\[\^/y
+
+/** What the end of a read shows of its content. */
+export interface ReadEnd {
+  /** The part of the content that was read. */
+  from: number
+  to: number
+  /** The end of the line of a `%%` when it takes only text, or -1. */
+  textEnd: (at: number) => number
+  /** How many more entries may be open before an opener is text (C2-I-118), and the first bracket that was. */
+  room: number
+  refused: number
+  /** How many characters the passes of the read took. */
+  read: number
+}
+
+/** Where the part stood before the run that ended at a line in doubt. */
+interface Attempt {
+  /** How many comments were settled in the part, and the last one of them. */
+  settled: number
+  settledTo: number
+}
 
 /** An image that formed: the start of its `![` and the offset of its `]`. */
 interface FormedImage {
@@ -18,198 +49,427 @@ interface FormedImage {
   end: number
 }
 
-/** A `%%` read as alt text, or the place of a label that holds one. */
-interface KeptPercent {
-  at: number
-  inLabel: boolean
-}
-
-/** How often a content may be read exactly for its images. */
-export function exactReads(text: string): number {
+/** The characters that a read of `text` counts. */
+function charge(text: string): number {
   let { length } = text
   for (let at = text.indexOf(SPACED_PERCENT); at >= 0; at = text.indexOf(SPACED_PERCENT, at + SPACED_PERCENT.length)) length--
-  return Math.max(EXACT_READS, Math.floor(FREE_CHARACTERS / length))
+  return length
+}
+
+/** How often a content that is one part may be read exactly for its images. */
+export function exactReads(text: string): number {
+  return Math.max(EXACT_READS, Math.floor(FREE_CHARACTERS / charge(text)))
+}
+
+/** The reads of a part that count towards one bound, and their characters. */
+class ReadBound {
+  private reads = 0
+  private spent = 0
+
+  start(): void {
+    this.reads = 0
+    this.spent = 0
+  }
+
+  add(characters: number): void {
+    this.reads++
+    this.spent += characters
+  }
+
+  /** Whether no read of as many characters may follow the next one. */
+  isLast(characters: number): boolean {
+    return this.reads + 1 >= EXACT_READS && this.spent + 2 * characters > FREE_CHARACTERS
+  }
 }
 
 export class AltImages {
-  /** Whether contents are read exactly; if not, each is read as one past its exact reads. */
-  exact = true
-  /** The openers that form no image. */
-  private readonly refused = new Set<number>()
-  private reads = 0
-  /** How often the content may be read, or 0 where that is not counted yet. */
-  private exactReads = 0
-  /** Past the exact reads: the images in the part that was right, and those that formed in each pass since. */
-  private confirmed: Set<number> | null = null
-  private narrowed: Set<number> | null = null
-  private narrows = false
-  /** The open images that keep a `%%`, and those of them that keep it in a label too. */
-  private keeping = 0
-  private keepingLabels = 0
-  /** What the pass read: its openers in source order, and the images in the order of their ends. */
-  private readonly openers: number[] = []
-  private readonly formed: FormedImage[] = []
-  /** Each `%%` some pass of the read kept, since what an earlier pass read of the notes rests on those it kept. */
-  private kept: KeptPercent[] = []
-  /** The length of `kept` where the pass started. */
-  private keptBefore = 0
-  /** The places that are text in every pass of an exact read, whichever images the pass has open there (C2-I-074). */
-  private readonly text = new Set<number>()
-  /** The places the reads so far showed to be comments. */
-  private readonly comments = new Set<number>()
-
-  reset(): void {
-    this.exactReads = 0
-    this.reads = 0
-    this.refused.clear()
-    this.comments.clear()
-    this.confirmed = this.exact ? null : new Set()
-    this.narrowed = null
-    this.narrows = false
-  }
-
-  startPass(): void {
-    this.keptBefore = this.kept.length
-    this.keeping = 0
-    this.keepingLabels = 0
-    this.openers.length = 0
-    this.formed.length = 0
-  }
-
-  startRead(): void {
-    if (this.kept.length > 0) this.kept = []
-    if (this.text.size > 0) this.text.clear()
-  }
-
   /**
-   * Whether an image that the last pass formed rests on a `%%` that no pass of an exact read kept before: each up to the
-   * last one in an image is text from here on.
+   * Whether a `%%` in the alt text of an image cuts a label there. The writer reads its spelling of an alt text this way
+   * too, since behind many images that never form a `%%` may end as a comment.
    */
-  settleKept(): boolean {
-    if (this.exhausted || this.kept.length === this.keptBefore) return false
-    const inImage = this.imageSweep(this.formed)
-    let last = this.kept.length
-    while (last > this.keptBefore && !inImage(this.kept[last - 1]!.at)) last--
-    const before = this.text.size
-    for (let index = this.keptBefore; index < last; index++) this.text.add(this.kept[index]!.at)
-    return this.text.size > before
+  cutsLabels = false
+  /** The `%%` the reads so far showed to be comments. */
+  private comments = new Set<number>()
+  /** After the last read: the `%%` that are text, all in front of the first one not settled. The rest are comments. */
+  private texts: Set<number> | null = null
+  private readonly exact = new ReadBound()
+  /**
+   * The first line in doubt starts an attempt: each run ends at such a line. Where the attempt takes too many reads, what
+   * it settled is taken back, and the rest of the part is read as if no line were in doubt.
+   */
+  private attempt: Attempt | null = null
+  private mayAttempt = true
+  private readonly careful = new ReadBound()
+  /** The characters that attempts read in all parts. */
+  aside = 0
+  /** The comments settled in the part. */
+  private readonly settledHere: number[] = []
+  /** The reads past the bound. */
+  private hasty = 0
+  /** The last comment settled in the part, or -1, and whether the pass read a settled comment of any part. */
+  private settledTo = -1
+  private passedComment = false
+  /** The open images that keep a `%%`. */
+  private keeping = 0
+  /** The first `%%` the pass kept that no image covers so far, or -1, and the last one that a part in front kept, or -1. */
+  private loose = -1
+  private keptInFront = -1
+  /** Where the read first met a caret pair whose brackets pair in a way that the notes still decide (C2-I-089). */
+  private caretFrom = Infinity
+  private text = ''
+  /** The first `![` and the last `]` of the content, or null before they are asked for. */
+  private bounds: readonly [number, number] | null = null
+  /** What the pass read: the images in the order of their ends, the `%%` it kept, and those it cut a label at. */
+  private readonly formed: FormedImage[] = []
+  private readonly kept: number[] = []
+  private readonly cut = new Set<number>()
+  readonly lines = new ClosedLines()
+  /** The `%%` that the earlier passes of the read kept, and those that some pass kept in a label. */
+  private readonly earlier = new Set<number>()
+  private readonly inLabels = new Set<number>()
+  /** Whether the bracket that closes now is an image opener with a kept `%%` behind it: the image rests on its label. */
+  private closing = false
+  /** For a note read on its own ahead of the pass: what that pass cut a label at. */
+  private cutBefore: ReadonlySet<number> | null = null
+  /** The last `%%` that `hides` looked behind, since many labels may be cut at the same one. */
+  private hidden: { at: number, reaches: boolean, label: boolean } | null = null
+
+  reset(text: string): void {
+    this.text = text
+    this.bounds = null
+    this.hidden = null
+    this.keptInFront = -1
+    this.aside = 0
+    if (this.comments.size > 0) this.comments.clear()
+    this.startPart()
   }
 
-  /** Whether the label with the place `at` stands in the alt text of an image and keeps a `%%`. */
-  keepsInLabel(at: number): boolean {
-    return (this.keepingLabels > 0 || this.text.has(at)) && !this.isComment(at)
-  }
-
-  /** Whether the `%%` at `at`, or in the label with the place `at`, is alt text. */
-  keeps(at: number, inLabel: boolean): boolean {
-    if ((this.keeping === 0 && !this.text.has(at)) || this.isComment(at)) return false
-    this.kept.push({ at, inLabel })
+  /** Starts a part of the content with a bound of its own. Returns whether the content may be read in parts. */
+  startPart(): boolean {
+    this.exact.start()
+    this.attempt = null
+    this.mayAttempt = this.aside <= FREE_ASIDE + READS_ASIDE * this.text.length
+    this.settledHere.length = 0
+    this.hasty = 0
+    this.settledTo = -1
+    this.texts = null
     return true
   }
 
-  /** Past the exact reads the first pass keeps every `%%`, so that no comment hides an opener from it. */
-  private isComment(at: number): boolean {
-    return !this.exhausted && this.comments.has(at)
+  /** The part ends at `end`. A `%%` behind it that cut a label in front of it is a comment there too. */
+  endPart(end: number): void {
+    for (const at of this.cut) if (at >= end) this.comments.add(at)
+    this.keptInFront = this.kept.at(-1) ?? this.keptInFront
+    this.startPart()
   }
 
-  open(start: number): void {
-    this.openers.push(start)
-    this.count(start, 1)
+  /** Reads `%%` as this does, for a note read on its own ahead of the pass, which learns nothing from it. */
+  ahead(into: AltImages): AltImages {
+    into.text = this.text
+    into.comments = this.comments
+    into.texts = this.texts
+    into.bounds = this.bounds
+    into.cutsLabels = this.cutsLabels
+    into.startRead()
+    into.startPass(this.keeping)
+    into.caretFrom = this.caretFrom
+    into.keptInFront = this.keptInFront
+    into.cutBefore = this.cut
+    return into
+  }
+
+  /** Lets go of what `ahead` shared. */
+  leave(): void {
+    this.text = ''
+    this.comments = new Set()
+    this.texts = null
+    this.cutBefore = null
+  }
+
+  startRead(): void {
+    this.caretFrom = Infinity
+    this.kept.length = 0
+    if (this.earlier.size > 0) this.earlier.clear()
+    if (this.inLabels.size > 0) this.inLabels.clear()
+  }
+
+  /** Starts a pass where `openers` images are open. */
+  startPass(openers: number): void {
+    this.passedComment = false
+    this.keeping = openers
+    this.loose = -1
+    this.formed.length = 0
+    for (const at of this.kept) this.earlier.add(at)
+    this.kept.length = 0
+    this.lines.start()
+    if (this.cut.size > 0) this.cut.clear()
+  }
+
+  /** A caret pair at `at` stands in an open note, and its brackets pair in another way where the caret is text. */
+  caretInNote(at: number): void {
+    this.caretFrom = Math.min(this.caretFrom, at)
+  }
+
+  /**
+   * The `%%` at `at` is a comment since no image is open. One that is open once a line above is settled may keep it, and
+   * then a closing bracket or an atom behind it changes what follows.
+   */
+  private hides(at: number): void {
+    if (this.lines.empty || this.comments.has(at)) return
+    if (this.hidden?.at !== at) this.hidden = { at, reaches: this.reachesOut(at), label: this.opensLabel(at) }
+    if (this.hidden.reaches) this.lines.forget()
+    else if (this.hidden.label) this.lines.doubt()
+  }
+
+  /** Whether a footnote label starts behind the `%%` at `at` on its line. */
+  private opensLabel(at: number): boolean {
+    OPENS_LABEL.lastIndex = at
+    return OPENS_LABEL.test(this.text)
+  }
+
+  private reachesOut(at: number): boolean {
+    REACHES_OUT.lastIndex = at
+    return REACHES_OUT.test(this.text)
+  }
+
+  /** Whether the `%%` at `at`, inside `brackets` open brackets and `delimiters` open delimiters, is text for now. */
+  keeps(at: number, brackets: number, delimiters: number): boolean {
+    if (!this.mayKeep(at)) {
+      this.hides(at)
+      return false
+    }
+    this.lines.keep(brackets, delimiters)
+    this.keep(at)
+    return true
+  }
+
+  private keep(at: number): void {
+    this.kept.push(at)
+    if (this.loose < 0) this.loose = at
+  }
+
+  /** Whether the `%%` at `at` is text for now and does not cut the label it stands in. A comment in a label is one behind it. */
+  keepsInLabel(at: number): boolean {
+    if (this.cutsLabels) return false
+    if (this.mayKeep(at) || (this.closing && this.texts === null && !this.comments.has(at))) return true
+    this.cut.add(at)
+    this.hides(at)
+    // As text the label may end on a later line.
+    if (!this.comments.has(at)) this.lines.doubt()
+    return false
+  }
+
+  /** Keeps the `%%` at `at` in a label that closes. */
+  keepInLabel(at: number): void {
+    this.lines.keep(0, 0)
+    this.keep(at)
+    this.inLabels.add(at)
+  }
+
+  /**
+   * Where no image is open, none can close over the `%%`, unless the notes turn a caret pair in front of it into a
+   * bracket: an opener that stood in its label is open then.
+   */
+  private mayKeep(at: number): boolean {
+    if (this.texts !== null) return this.texts.has(at)
+    if (this.comments.has(at)) {
+      this.passedComment = true
+      return false
+    }
+    if (this.cut.has(at) || this.cutBefore?.has(at) === true) return false
+    return this.keeping > 0 || (at > this.caretFrom && this.inBounds(at))
+  }
+
+  private inBounds(at: number): boolean {
+    this.bounds ??= [this.text.indexOf('!['), this.text.lastIndexOf(']')]
+    const [first, last] = this.bounds
+    return first >= 0 && first < at && at < last
+  }
+
+  /** How many openers are open that may form an image. */
+  get openers(): number {
+    return this.keeping
+  }
+
+  /** Whether an open image may still cover a `%%` that no image covers so far. */
+  get undecided(): boolean {
+    return this.keeping > 0 && this.loose >= 0
+  }
+
+  enter(): void {
+    this.keeping++
   }
 
   /** The bracket of the opener at `start` closes, whether an image forms or not. */
   close(start: number): void {
-    this.count(start, -1)
+    this.keeping--
+    this.closing = (this.kept.at(-1) ?? this.keptInFront) > start
+  }
+
+  /** The bracket of the note at `start` closes. */
+  closeNote(start: number): void {
+    if ((this.kept.at(-1) ?? -1) > start) this.lines.closeNote()
+  }
+
+  /** What is glued to the closed bracket was read. */
+  closed(): void {
+    this.closing = false
   }
 
   form(start: number, end: number): void {
     this.formed.push({ start, end })
+    if (this.loose < start) return
+    // One in the label behind the alt text is not covered.
+    const last = this.kept.at(-1) ?? -1
+    this.loose = last > end ? last : -1
   }
 
-  /** Whether the exact reads are used up; `narrow` takes over then. */
-  get exhausted(): boolean {
-    return this.confirmed !== null
+  /** Whether a settled comment stands in the part, in front of `pos`. */
+  settledBefore(pos: number): boolean {
+    return this.passedComment || (this.settledTo >= 0 && this.settledTo < pos)
+  }
+
+  private settle(at: number): void {
+    if (!this.comments.has(at)) this.settledHere.push(at)
+    this.comments.add(at)
+    this.settledTo = Math.max(this.settledTo, at)
+  }
+
+  /** Whether the read kept a `%%`, so that `settles` has to look at it. */
+  get unsettled(): boolean {
+    return this.kept.length > 0 || this.earlier.size > 0
   }
 
   /**
-   * Refuses the openers the last pass showed to form no image; returns whether the content `text` needs another read. A comment
-   * at `at` that takes only text ends at `textEnd(at)`, else -1: what is read behind such a one does not depend on it.
+   * Settles the leftmost `%%` the last pass kept outside an image as a comment; returns whether the content needs
+   * another read. The next one is settled along with it where what follows does not depend on the comment.
    */
-  refuses(text: string, textEnd: (at: number) => number): boolean {
-    if (this.kept.length === 0) return false
+  settles(end: ReadEnd): boolean {
     const misread = this.misread()
-    const right = this.rightEnd(misread, textEnd)
-    if (right < 0) return false
-    for (const { at } of misread) if (at <= right) this.comments.add(at)
-    for (const start of this.failed()) if (start < right) this.refused.add(start)
-    if (this.exactReads === 0) this.exactReads = exactReads(text)
-    if (++this.reads >= this.exactReads) this.confirmed = this.rightImages(right)
+    if (misread.length === 0) return false
+    if (this.texts !== null) {
+      if (this.texts.size === 0) return false
+      this.texts.clear()
+      return true
+    }
+    if (this.attempt !== null) this.goOn(this.attempt, misread, end)
+    else if (this.hasty === 0 && !this.isLastRead(end)) this.settleExactly(misread, end)
+    else {
+      this.hasty++
+      this.settleAll(misread, end.refused)
+    }
+    if (this.hasty > HASTY_READS) this.texts = new Set(this.kept.filter((at) => at < misread[0]!))
     return true
   }
 
-  /** Past the exact reads: keeps the images of the last pass that formed again, and returns whether that changed them. */
-  narrow(): boolean {
-    this.narrows ||= this.kept.length > 0
-    if (!this.narrows) return false
-    const { narrowed } = this
-    const formed = this.formed.map((image) => image.start)
-    this.narrowed = new Set(narrowed === null ? formed : formed.filter((start) => narrowed.has(start)))
-    return this.narrowed.size !== narrowed?.size
+  private settleExactly(misread: readonly number[], end: ReadEnd): void {
+    const before = { settled: this.settledHere.length, settledTo: this.settledTo }
+    if (this.settleRun(misread, end, this.mayAttempt)) {
+      this.attempt = before
+      this.careful.start()
+      this.countAside(end)
+    } else this.exact.add(this.charged(end))
   }
 
-  /** The openers that formed no image in the last pass and are not refused yet. */
-  private failed(): number[] {
-    const formed = new Set(this.formed.map((image) => image.start))
-    return this.openers.filter((start) => !formed.has(start) && !this.refused.has(start))
+  /** Settles the next run of the attempt, or takes the attempt back. */
+  private goOn(attempt: Attempt, misread: readonly number[], end: ReadEnd): void {
+    const last = this.careful.isLast(this.charged(end))
+    this.countAside(end)
+    if (!last) {
+      this.settleRun(misread, end, true)
+      return
+    }
+    for (const at of this.settledHere.splice(attempt.settled)) this.comments.delete(at)
+    this.settledTo = attempt.settledTo
+    this.attempt = null
+    this.mayAttempt = false
   }
 
-  private rightImages(right: number): Set<number> {
-    // The image whose own label holds the last right place will not form, so what stands in it is open again.
-    const limit = this.formed.find((image) => image.end === right)?.start ?? right
-    const images = this.formed.filter((image) => image.end < limit && !this.refused.has(image.start))
-    return new Set(images.map((image) => image.start))
+  private countAside(end: ReadEnd): void {
+    this.careful.add(this.charged(end))
+    this.aside += end.read
   }
 
-  private count(start: number, change: number): void {
-    const { confirmed } = this
-    const exact = confirmed === null ? !this.refused.has(start) : confirmed.has(start)
-    if (exact) this.keepingLabels += change
-    if (exact || (confirmed !== null && this.narrowed?.has(start) !== false)) this.keeping += change
+  /** Whether the part may not be read once more within its bound after the read that ended so. */
+  isLastRead(end: ReadEnd): boolean {
+    return this.attempt === null && this.exact.isLast(this.charged(end))
+  }
+
+  private charged({ from, to }: ReadEnd): number {
+    return charge(this.text.slice(from, to))
   }
 
   /**
-   * The offset up to which the last pass is right, or -1 when all of it is: the first `%%` that was kept where no image
-   * formed and is a comment that takes more than text, or else the last one kept so.
+   * Makes the leading `%%` of `misread` comments, up to the first one that what follows depends on. A `careful` run ends
+   * at a line in doubt too. Returns whether that is where it ended.
    */
-  private rightEnd(misread: readonly KeptPercent[], textEnd: (at: number) => number): number {
-    let right = -1
+  private settleRun(misread: readonly number[], end: ReadEnd, careful: boolean): boolean {
+    const lineOf = this.lineTest(end)
     let lineEnd = -1
-    for (const { at, inLabel } of misread) {
-      right = at
-      if (inLabel) break
+    for (const at of misread) {
+      this.settle(at)
       if (at < lineEnd) continue
-      lineEnd = textEnd(at)
-      if (lineEnd < 0) break
+      if (this.inLabels.has(at)) return false
+      lineEnd = end.textEnd(at)
+      if (lineEnd >= 0) continue
+      lineEnd = this.text.indexOf('\n', at)
+      const line = lineEnd < 0 ? null : lineOf(at, lineEnd)
+      if (line === null) return false
+      if (careful && this.lines.doubts(line)) return true
     }
-    return right
+    return false
   }
 
-  /** Each `%%` that was kept and stands in no image, in source order. A refused opener that forms one later keeps none. */
-  private misread(): KeptPercent[] {
-    const { formed, refused } = this
-    const inImage = this.imageSweep(refused.size === 0 ? formed : formed.filter(({ start }) => !refused.has(start)))
-    return this.kept.sort((a, b) => b.at - a.at).filter(({ at }) => !inImage(at)).reverse()
+  /**
+   * Makes each `%%` of `misread` a comment, but those that a comment in front of them may bring into an image: behind the
+   * opener `refused`, or in a label that such a comment takes the opener of.
+   */
+  private settleAll(misread: readonly number[], refused: number): void {
+    const before = misread.filter((at) => at < refused)
+    const settled = before.length > 0 ? before : misread
+    const free = settled.filter((at) => !this.inLabels.has(at))
+    this.settle(settled[0]!)
+    for (const at of free.length > 0 ? free : settled) this.settle(at)
   }
 
-  /** A test whether an offset stands in one of `images` of the last pass, for offsets asked from the last to the first. */
-  private imageSweep(images: readonly FormedImage[]): (at: number) => boolean {
+  /**
+   * Gives the line of the `%%` at `at` where the text behind it reads the same once that is a comment, or null, asked in
+   * source order.
+   */
+  private lineTest({ room }: ReadEnd): (at: number, lineEnd: number) => Line | null {
+    if (this.caretFrom !== Infinity) return () => null
+    const lineOf = this.lines.sweep()
+    let number = 0
+    let left = room
+    return (at, lineEnd) => {
+      number = this.kept.indexOf(at, number)
+      // One that only an earlier pass kept stands on no line of this one.
+      if (number < 0) return null
+      const line = lineOf(number)
+      // Where openers were text for want of room, one entry less lets another in.
+      if (line?.end !== lineEnd || (room < 0 && line.opens)) return null
+      left -= line.reopened
+      return line.reopened === 0 || left > 0 ? line : null
+    }
+  }
+
+  /**
+   * Each `%%` that some pass of the read kept and that stands in no image, in source order. One that the last pass read
+   * in another atom still cuts a label in an earlier pass.
+   */
+  private misread(): number[] {
+    const { formed, earlier } = this
+    const kept = earlier.size === 0 ? this.kept : [...new Set([...earlier, ...this.kept])].sort((a, b) => a - b)
+    const outside: number[] = []
     let outermost = Infinity
-    let next = images.length - 1
-    return (at) => {
-      for (let image = images[next]; image !== undefined && image.end > at; image = images[--next]) {
+    let next = formed.length - 1
+    for (let index = kept.length - 1; index >= 0; index--) {
+      const at = kept[index]!
+      for (let image = formed[next]; image !== undefined && image.end > at; image = formed[--next]) {
         outermost = Math.min(outermost, image.start)
       }
-      return at >= outermost
+      if (at < outermost) outside.push(at)
     }
+    return outside.reverse()
   }
 }

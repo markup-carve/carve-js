@@ -2,7 +2,7 @@
 // restoration as raw nodes after the HTML import.
 import { type CompileContext, type Event, type Handle, type HtmlExtension, type Token } from 'micromark-util-types'
 import { isBlockParent, type Node } from '../../src/ast.ts'
-import { type RawEntry, type RawPlaceholders } from './raw-placeholders.ts'
+import { RAW_LINE_END_SPACE, type RawEntry, type RawPlaceholders } from './raw-placeholders.ts'
 import { escapeHtml, type HubFormat, type Sink } from './hub-sink.ts'
 
 const GFM_COMMENT = /^[ \t]*<!--[ \t]*([\s\S]*?)[ \t]*-->[ \t]*(?:\r?\n|\r)?$/u
@@ -122,8 +122,6 @@ export function rawHtmlCarrier(sink: Sink, format: 'markdown' | 'gfm'): HtmlExte
     },
   }
 }
-
-const RAW_LINE_END_SPACE = /[ \t]+(?=\r\n?|\n)/gu
 
 /** carve#2804: a raw span cannot end a content line in whitespace, so the span keeps its text without it. */
 function trimmedRawSpan(sink: Sink, value: string, line: number): string {

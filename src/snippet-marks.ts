@@ -1,6 +1,5 @@
 // What the snippet pass leaves beside the render view for resolution and the renderer (C2-N-092, C2-N-094, C2-H-215).
 import { type DocumentNode, type IncludeNode, cloneTree, forEachSlot, type Node, sourceNode } from './ast.ts'
-import { setStandIn, standIn } from './diagnostics.ts'
 
 /** C2-H-215: what the carriers of one expanded use say. */
 export interface SnippetCarrier {
@@ -98,26 +97,6 @@ export function carryNodeMarks(view: DocumentNode | Node[], copy: DocumentNode |
     })
   }
   return includes
-}
-
-const ORIGINAL_LISTS = new WeakMap<readonly Node[], readonly Node[]>()
-
-/** The list that `nodes`, a list in a `locatedClone`, is copied from, or `nodes`. */
-export function originalList(nodes: readonly Node[]): readonly Node[] {
-  return ORIGINAL_LISTS.get(nodes) ?? nodes
-}
-
-/** A copy that a renderer may change; a finding on it is located at `node` or the node inside it. */
-export function locatedClone<T extends Node>(node: T): T {
-  const copy = structuredClone(node)
-  carryNodeMarks([node], [copy], (from, to) => {
-    ORIGINAL_LISTS.set(to, from)
-    from.forEach((origin, at) => {
-      const target = to[at]
-      if (target !== undefined) setStandIn(target, standIn(origin))
-    })
-  })
-  return copy
 }
 
 function remapOrigins(copy: DocumentNode, includes: ReadonlyMap<IncludeNode, IncludeNode>): void {

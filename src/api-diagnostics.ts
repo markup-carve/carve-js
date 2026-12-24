@@ -248,6 +248,11 @@ export function capDiagnostics(diagnostics: Diagnostic[], settings: Settings): {
   return { diagnostics: losses.diagnostics, suppressedDiagnostics: included.suppressedDiagnostics + losses.suppressedDiagnostics }
 }
 
+/** A text without an id and without nodes in its metadata. */
+function isPlainText(node: Node): boolean {
+  return node.type === 'text' && node.attrs === undefined && node.metadata === undefined
+}
+
 /** C2-X-055: how often each authored id occurs in one render view. */
 export function viewIdCounts(document: DocumentNode): Map<string, number> {
   const counts = new Map<string, number>()
@@ -257,7 +262,7 @@ export function viewIdCounts(document: DocumentNode): Map<string, number> {
     if (id !== undefined) counts.set(id, (counts.get(id) ?? 0) + 1)
     const children: Node[] = []
     forEachSlot(node, (nodes, step) => {
-      if (step !== 'fallback') for (const child of nodes) children.push(child)
+      if (step !== 'fallback') for (const child of nodes) if (!isPlainText(child)) children.push(child)
     }, undefined, document.extensions)
     pushReversed(pending, children)
   }
@@ -270,15 +275,28 @@ export function addedDuplicate(before: ReadonlyMap<string, number>, after: Reado
   return undefined
 }
 
+function findingKey({ code, channel, message, path }: Diagnostic): string {
+  return JSON.stringify([code, channel, message, path])
+}
+
+/**
+ * Whether `entry`, a duplicate id of the render view, is about a node that `source` reports: C2-A-039 reports a node
+ * once, also where a transform copies it to another place. A copy keeps the position of its node, which holds the id.
+ */
+function isCopiedDuplicate(entry: Diagnostic, source: readonly Diagnostic[]): boolean {
+  if (entry.code !== 'duplicate-id') return false
+  const { message, file, range } = entry
+  return source.some((found) => found.code === entry.code && found.message === message && found.file === file &&
+    (range === undefined || found.range === undefined ||
+      (range.startOffset <= found.range.startOffset && found.range.endOffset <= range.endOffset)))
+}
+
 /** Preserve the source view's diagnostics when reporting a transformed render or diff. */
 export function transformedDiagnostics(settings: Settings, sourceDiagnostics: Diagnostic[], failures: Diagnostic[],
   shiftDiagnostics: Diagnostic[], view: Diagnostic[]): Diagnostic[] {
-  const sourceKeys = new Set(sourceDiagnostics.map((entry) => JSON.stringify([
-    entry.code, entry.channel, entry.message, entry.path,
-  ])))
-  const viewDiagnostics = view.filter((entry) => !sourceKeys.has(JSON.stringify([
-    entry.code, entry.channel, entry.message, entry.path,
-  ])))
+  const sourceKeys = new Set(sourceDiagnostics.map(findingKey))
+  const viewDiagnostics = view.filter((entry) => !sourceKeys.has(findingKey(entry)) &&
+    !isCopiedDuplicate(entry, sourceDiagnostics))
   const diagnostics = [...sourceDiagnostics, ...failures, ...shiftDiagnostics, ...viewDiagnostics]
   if (settings.strictLosses) for (const entry of diagnostics) {
     if (entry.channel === 'render-loss') entry.severity = 'error'

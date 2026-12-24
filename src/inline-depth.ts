@@ -17,7 +17,14 @@ const NOTE_FLOOR = DEAD + 1
 
 /** Whether an opener read now is text: 200 entries are open. */
 export function atDepthCap(state: InlineState): boolean {
-  return state.bracketDepth + state.depthLive + state.depthTextNotes >= DEPTH_CAP
+  const open = state.bracketDepth + state.depthLive + state.depthTextNotes
+  if (open > state.depthPeak) state.depthPeak = open
+  return open >= DEPTH_CAP
+}
+
+/** How many more entries may be open. */
+export function roomLeft(state: InlineState): number {
+  return DEPTH_CAP - state.bracketDepth - state.depthLive - state.depthTextNotes
 }
 
 function grow(state: InlineState): void {
@@ -44,6 +51,24 @@ function push(state: InlineState, entryClass: number, token: number): void {
 
 function trim(state: InlineState): void {
   while (state.depthLength > 0 && state.depthClass[state.depthLength - 1] === DEAD) state.depthLength--
+}
+
+/** Removes the entries that left below others. The open brackets are linked by their places, so the links move with them. */
+export function dropDeadEntries(state: InlineState): void {
+  const { depthClass, depthToken, depthSlash, depthStar } = state
+  let length = 0
+  let floor = NONE
+  for (let at = 0; at < state.depthLength; at++) {
+    if (depthClass[at] === DEAD) continue
+    for (const entries of [depthClass, depthToken, depthSlash, depthStar]) entries.copyWithin(length, at, at + 1)
+    if (depthClass[length] === FLOOR) {
+      depthToken[length] = floor
+      floor = length
+    }
+    length++
+  }
+  state.depthLength = length
+  state.depthFloor = floor
 }
 
 /** The nearest open entry of `entryClass` above the innermost open bracket, or NONE. */
@@ -129,14 +154,14 @@ function openBare(state: InlineState, token: number, entryClass: number): void {
   const tokens = state.tokens
   const flags = tokens[token + TOKEN_C]!
   if (atDepthCap(state)) {
+    state.noteRecord.refuse()
     tokens[token + TOKEN_C] = flags & ~CAN_OPEN
     if ((flags & CAN_CLOSE) === 0) tokens[token] = TOKEN_TEXT
     return
   }
   push(state, entryClass, token)
   state.depthLive++
-  // An open delimiter takes depth the own readings of swallowed notes do not count.
-  state.ownReads.drop()
+  if (state.noteRecord.on) state.noteRecord.delimiter(state.depthLive)
 }
 
 /** C2-I-024: the token of the innermost braced opener open above the innermost open bracket, or NONE. */
@@ -148,7 +173,7 @@ export function innermostBracedOpener(state: InlineState): number {
 export function countBracedOpen(state: InlineState, token: number): void {
   push(state, state.tokens[token + TOKEN_A]!, token)
   state.depthLive++
-  state.ownReads.drop()
+  if (state.noteRecord.on) state.noteRecord.delimiter(state.depthLive)
 }
 
 /** C2-I-057, C2-I-061: a braced closer `token`. With no opener of its mark it is read as a bare delimiter. */

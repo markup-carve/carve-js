@@ -42,7 +42,7 @@ const FIELDS: Record<keyof Writer, 'state' | 'loss' | 'added' | 'mode' | 'cache'
   lazyPrefixes: 'state',
   sourceTableRows: 'cache', originalSlotContent: 'cache', trialSpellings: 'state',
   plusRejected: 'state', authoredStarts: 'state', authoredRanges: 'state', collapsedLabels: 'cache',
-  labelReads: 'cache', readBacks: 'cache', readTrees: 'cache', readTreeVersion: 'cache',
+  labelReads: 'cache', linkSpellings: 'cache', readBacks: 'cache', readTrees: 'cache', readTreeVersion: 'cache',
   probes: 'cache', nodeIds: 'cache', standIns: 'cache', lostContent: 'cache', lineOpens: 'cache', edge: 'cache', work: 'work',
   leadingFrontmatter: 'fixed', pass: 'work',
 }

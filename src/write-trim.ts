@@ -5,6 +5,9 @@
 import { setStandIn, standIn } from './diagnostics.ts'
 import { pushAll } from './arrays.ts'
 import { forEachSlot, type Node, type TableNode, type TextNode } from './ast.ts'
+import { braceBlock } from './write-attributes.ts'
+import { omittedPair, writesFallback } from './write-pairs.ts'
+import { holdsLineBreak } from './write-split-lines.ts'
 
 const NO_BREAK_SPACE = '\u00a0'
 const ONLY_CR = /^[ \t]*\r[ \t]*$/
@@ -33,6 +36,8 @@ interface Trimming {
   readonly wraps: WrapPoints
   /** What a line end takes from the tree, or null in a cell, whose end is no line end. */
   readonly lost: LineEndLosses | null
+  /** The line blocks with a break inside a line. */
+  readonly broken: Set<Node>
 }
 
 /** The nodes that have no spelling at the end of their line, each with the field its loss names. */
@@ -137,33 +142,85 @@ function dropCellEmptyTexts(groups: Node[], run: Trimming): void {
   }
 }
 
-/** Right to left, so a text before a dropped text sees what follows it then. The list is compacted once. */
-function trimList(nodes: Node[], atLineEnd: boolean, single: boolean, run: Trimming): void {
-  let next: Node | undefined
+/** `value` without the spaces and tabs before each line feed in it. The line feed itself stays a loss of the text. */
+function trimInnerLines(value: string): string {
+  const lines = value.split('\n')
+  const last = lines.pop() ?? ''
+  const trimmed = lines.map((line) => {
+    const cr = line.endsWith('\r') ? '\r' : ''
+    const text = line.slice(0, line.length - cr.length)
+    return text.slice(0, trimmedEnd(text)) + cr
+  })
+  return [...trimmed, last].join('\n')
+}
+
+/**
+ * Trims `nodes` right to left, so a text before a dropped text sees what follows it then. `atLineEnd` says whether a line
+ * ends behind the list. Returns whether one ends where the list starts, with nothing of the list written before it.
+ */
+function trimList(nodes: Node[], atLineEnd: boolean, run: Trimming): boolean {
+  let ends = atLineEnd
   let dropped: Set<Node> | undefined
-  for (let i = nodes.length - 1; i >= 0; i--) {
-    const child = nodes[i]!
-    const after = next
-    next = child
-    if (child.type !== 'text') {
-      run.pending.push(child)
-      continue
-    }
-    // The attribute block of a text follows it, so its spaces end no line.
-    if (!isPlainText(child)) continue
-    if (single || (after === undefined ? !atLineEnd : after.type !== 'soft_break')) continue
-    const end = trimmedEnd(child.value)
-    if (end === child.value.length) continue
-    if (end > 0) {
-      run.values.push([child, child.value])
-      child.value = child.value.slice(0, end)
-      continue
-    }
-    next = after
-    dropped ??= new Set()
-    dropped.add(child)
+  for (let at = nodes.length - 1; at >= 0; at--) {
+    const child = nodes[at]!
+    if (child.type === 'soft_break') ends = true
+    else if (child.type === 'text') {
+      const starts = trimText(child, ends, run)
+      ends = starts ?? true
+      if (starts === null) (dropped ??= new Set()).add(child)
+    } else ends = trimUnwritten(child, ends, run)
   }
   if (dropped !== undefined) dropTexts(nodes, dropped, run)
+  return ends
+}
+
+/** Trims one text. Returns whether a line ends before it, or null where nothing of it is left and the caller drops it. */
+function trimText(text: TextNode, ends: boolean, run: Trimming): boolean | null {
+  // The attribute block of a text follows it, so its spaces end no line.
+  if (!isPlainText(text)) return false
+  const supplied = text.value
+  if (supplied === '') return ends
+  // In a cell a line feed is written as a space, so it ends no line there.
+  const holdsLines = run.lost !== null && supplied.includes('\n')
+  if (!ends && !holdsLines) return false
+  const inner = holdsLines ? trimInnerLines(supplied) : supplied
+  const value = ends ? inner.slice(0, trimmedEnd(inner)) : inner
+  if (value === '') return null
+  if (value !== supplied) {
+    run.values.push([text, supplied])
+    text.value = value
+  }
+  return holdsLines && /^\r?\n/u.test(value)
+}
+
+/**
+ * C2-W-151: a node that is not written does not count as something behind a blank, so its content is trimmed as part of
+ * the list around it. Any other node waits in `pending`.
+ */
+function trimUnwritten(node: Node, ends: boolean, run: Trimming): boolean {
+  if (omittedPair(node)) return ends
+  if (node.type === 'small_caps') return trimContent(node.children, ends, run)
+  if (node.type === 'inline_extension' && writesFallback(node) && braceBlock(node) === '') {
+    return trimContent(node.fallback ?? node.children, ends, run)
+  }
+  if (node.type !== 'ruby') {
+    run.pending.push(node)
+    return false
+  }
+  let before = ends
+  // C2-A-175: the parentheses around an annotation are written, so no line ends behind either list.
+  for (const pair of [...node.pairs].reverse()) {
+    trimContent(pair.annotation, false, run)
+    before = trimContent(pair.base, false, run)
+  }
+  return before
+}
+
+function trimContent(nodes: Node[], atLineEnd: boolean, run: Trimming): boolean {
+  dropEmptyTexts(nodes, run)
+  const ends = trimList(nodes, atLineEnd, run)
+  spellLineEnds(nodes, atLineEnd, run)
+  return ends
 }
 
 function dropTexts(nodes: Node[], dropped: ReadonlySet<Node>, run: Trimming): void {
@@ -229,13 +286,12 @@ function drain(run: Trimming, delimited: (table: TableNode) => boolean): void {
     if (node.type === 'text') continue
     const holder = LINE_HOLDERS.has(node.type)
     forEachSlot(node, (list, step, single) => {
-      if (!single) dropEmptyTexts(list as Node[], run)
-      if (node.type === 'table' && step === 'children') trimCells(node, list as Node[], run, delimited)
-      else {
-        const atLineEnd = holder && step === 'children'
-        trimList(list as Node[], atLineEnd, single, run)
-        if (!single) spellLineEnds(list as Node[], atLineEnd, run)
-      }
+      if (node.type === 'line_block' && holdsLineBreak(list)) run.broken.add(node)
+      if (single) for (const child of list) run.pending.push(child as Node)
+      else if (node.type === 'table' && step === 'children') {
+        dropEmptyTexts(list as Node[], run)
+        trimCells(node, list as Node[], run, delimited)
+      } else trimContent(list as Node[], holder && step === 'children', run)
     })
   }
 }
@@ -269,15 +325,16 @@ function restore({ values, removed }: Trimming): void {
 }
 
 /**
- * Drops the spaces and tabs at the end of each text node that stands before a soft break or at the end of the
- * content of a line holder, the text nodes that hold nothing else, and the empty texts that coalesce away.
+ * Drops the spaces and tabs of the text nodes that would end a line, before a soft break, a line feed or at the end of
+ * the content of a line holder, the text nodes that hold nothing else, and the empty texts that coalesce away.
  * `delimited` says whether a table is written in a delimited form, where a cell keeps them as data (C2-W-066) while
- * its caption is still trimmed. `wraps` gains the places of joined texts, and `lost` the nodes that a line end takes.
+ * its caption is still trimmed. `wraps` gains the places of joined texts, `lost` the nodes that a line end takes, and
+ * `broken` the line blocks with a break inside a line.
  * Returns the function that restores the tree, or null where nothing changed.
  */
 export function trimLineEnds(document: Node, delimited: (table: TableNode) => boolean,
-  wraps: WrapPoints = null, lost: LineEndLosses | null = null): (() => void) | null {
-  const run: Trimming = { pending: [document], values: [], removed: [], coalesced: [], wraps, lost }
+  wraps: WrapPoints = null, lost: LineEndLosses | null = null, broken: Set<Node> = new Set()): (() => void) | null {
+  const run: Trimming = { pending: [document], values: [], removed: [], coalesced: [], wraps, lost, broken }
   drain(run, delimited)
   if (run.values.length === 0 && run.removed.length === 0 && run.coalesced.length === 0) return null
   return () => {

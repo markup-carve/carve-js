@@ -15,6 +15,7 @@ import { lineEndCrs, withoutLineEndCrs } from './write-line-end-cr.ts'
 import { readLineEnds, withContent } from './write-inline.ts'
 import { holdsCaretPair, startsWithCaret } from './write-pending-note.ts'
 import { protectedPartners } from './write-bracket-run.ts'
+import { contentClosers } from './write-check-openers.ts'
 import { repairLoneClosers } from './write-check-stageb.ts'
 import { createCheck } from './write-check-state.ts'
 import { escapeReportedKinds, groupTree, isAsked, keepCodeTrial, readsAsLost, spellPendingNotes } from './write-group-shape.ts'
@@ -660,7 +661,25 @@ export function repairFallbackPartners(w: Writer, group: readonly Node[], report
   if (!reported.some(([text, at]) => text.value[at] === BRACKET_OPEN)) return
   if (w.attributeShields) repairShieldedPartners(w, group)
   // An escaped opener leaves its closer to a pending text note. The first write keeps the escapes of an authored form.
-  if (!w.bareCarets) addEscapes(w, earlyTextNoteClosers(group, w, true))
+  if (!w.bareCarets) {
+    const closers = earlyTextNoteClosers(group, w, true)
+    dropEscapes(w, openersOfNotes(group, closers))
+    addEscapes(w, closers)
+  }
+}
+
+/** C2-W-125 case eight: the text `^[` openers that `closers` close. The closer takes the backslash, not the opener. */
+function openersOfNotes(group: readonly Node[], closers: readonly [TextNode, number][]): [TextNode, number][] {
+  const found = new Map<TextNode, Set<number>>()
+  for (const [text, at] of closers) found.set(text, (found.get(text) ?? new Set<number>()).add(at))
+  const openers: [TextNode, number][] = []
+  for (const leaf of closers.length === 0 ? [] : leafBlocks(group)) {
+    for (const [text, at, opener] of contentClosers(leaf, () => true, true, null)) {
+      if (opener === null || found.get(text)?.has(at) !== true) continue
+      if (opener[0].value[opener[1] - 1] === NOTE_PREFIX) openers.push(opener)
+    }
+  }
+  return openers
 }
 
 function repairShieldedPartners(w: Writer, group: readonly Node[]): void {

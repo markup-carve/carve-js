@@ -9,6 +9,7 @@ import { addFinding, type Findings } from '../diagnostics.ts'
 import { readOpenerInfo } from '../opener.ts'
 import { NO_SCOPE, type SourceScope } from '../source-scope.ts'
 import type { AuthoredSource } from '../write-state.ts'
+import { extensionSpan } from './core-fallback.ts'
 import { ClaimLines } from './claim-lines.ts'
 import type { ExtensionClaim, ExtensionDefinition, ExtensionSource } from './types.ts'
 
@@ -276,17 +277,6 @@ function isCoreExtension(node: Node): node is InlineExtensionNode {
   return node.type === 'inline_extension' && !node.name.includes('.')
 }
 
-/** C2-A-124: the span the renderer writes for an unqualified inline extension (C2-H-076). */
-export function extensionSpan(node: InlineExtensionNode): SpanNode {
-  const { id, keyValues, classes = [] } = node.attrs ?? {}
-  const span: SpanNode = { type: 'span', attrs: { ...(id === undefined ? {} : { id }), classes: [`ext-${node.name}`, ...classes],
-    ...(keyValues === undefined ? {} : { keyValues }) }, children: node.children }
-  if (node.pos !== undefined) span.pos = node.pos
-  if (node.lang !== undefined) span.lang = node.lang
-  if (node.dir !== undefined) span.dir = node.dir
-  return span
-}
-
 /** C2-A-124: every unqualified inline extension below `nodes` stands as its span. */
 function lowerCoreExtensions(nodes: readonly Node[]): void {
   const pending = [nodes]
@@ -296,30 +286,6 @@ function lowerCoreExtensions(nodes: readonly Node[]): void {
         Reflect.set(list, at, extensionSpan(node))
         pending.push(node.children)
       } else forEachSlot(node, (children) => { pending.push(children) })
-    }
-  }
-}
-
-/**
- * C2-X-022: content for a fallback, each extension node in its core form. A copy is made only when one is found, and
- * never when the caller passes its own copy as `owned`.
- */
-export function coreFallback<T extends Node>(nodes: readonly T[], owned = false): T[] {
-  if (!holds(nodes, (node) => node.type === 'inline_extension' || node.type === 'block_extension')) return [...nodes]
-  const copy: Node[] = owned ? [...nodes] : cloneTree([...nodes])
-  replaceQualified(copy)
-  lowerCoreExtensions(copy)
-  return copy as T[]
-}
-
-function replaceQualified(nodes: Node[]): void {
-  const pending = [nodes]
-  for (let list = pending.pop(); list !== undefined; list = pending.pop()) {
-    for (let at = list.length - 1; at >= 0; at--) {
-      const node = list[at]!
-      if ((node.type === 'inline_extension' || node.type === 'block_extension') && node.name.includes('.')) {
-        list.splice(at, 1, ...(node.fallback ?? []))
-      } else forEachSlot(node, (children) => { pending.push(children as Node[]) })
     }
   }
 }

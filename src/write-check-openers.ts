@@ -13,8 +13,7 @@ import {
 import { pairChildren, writesFallback } from './write-pairs.ts'
 import {
   bracketChildren, BracketRun, type Closer, crossNoteBoundary, enterNoteChild, lateClosers, passCaretPair, nestNote, noteFragments,
-  reserveCaret, scanTextNote,
-  type TextNoteScan,
+  reserveCaret, scanTextNote, type TextNoteScan,
 } from './write-bracket-run.ts'
 import { pushAll, pushReversed } from './arrays.ts'
 import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, type TextNode, writtenInlines } from './ast.ts'
@@ -47,7 +46,7 @@ import {
   isPaired,
   markAtContentEdge,
   noneForms,
-  readsBracketConstruct,
+  endsOnReadBlankLabel, readsBracketConstruct,
   readsOtherBracketConstruct,
   textAt,
 } from './write-check.ts'
@@ -213,7 +212,8 @@ export function escapeInContent(c: Check, e: Node): boolean {
   if (mark === undefined || !('children' in e)) return false
   if (mark === BRACKET_CLOSE && (escapeLoneClosers(c, e) || (!readsBracketConstruct(c, e) && escapeUnclosedBrackets(c, e)))) return true
   if (mark !== BRACKET_CLOSE) return escapeCloser(c, e.children, 0, 0, mark)
-  return escapeVisibleBracket(c, e)
+  // C2-W-088: a bare blank label read as a link behind the content reports its own bracket, so no balanced pair asks.
+  return !endsOnReadBlankLabel(c, e) && escapeVisibleBracket(c, e)
 }
 
 function escapeVisibleBracket(c: Check, owner: Node): boolean {

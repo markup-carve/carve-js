@@ -66,3 +66,19 @@ it.each([
 ])('locates the original value between matching delimiters in %j', (source, startOffset, endOffset) => {
   expect(formatWithDiagnostics(source).diagnostics.at(-1)?.range).toEqual({ startOffset, endOffset })
 })
+
+// carve#8634
+it.each([
+  ['- ', '[ ]'],
+  ['1. ', '[x]'],
+  ['> - ', '[-]'],
+  ['é\n\n-{k="[ ]"} ', '[X]'],
+  ['- - ', '[?]'],
+])('locates the lost task behind %j', (prefix, box) => {
+  const { diagnostics } = formatWithDiagnostics(`${prefix}${box} \r`)
+  const startOffset = Buffer.byteLength(prefix)
+  expect(diagnostics.map(({ path, range }) => [path?.split('/').at(-1), range])).toEqual([
+    ['task', { startOffset, endOffset: startOffset + 3 }],
+    ['value', { startOffset: startOffset + 4, endOffset: startOffset + 5 }],
+  ])
+})

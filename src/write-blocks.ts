@@ -178,14 +178,22 @@ function spacedBreaks(nodes: readonly Inline[]): Inline[] | null {
   return copy
 }
 
+/** The snippet value as it is written on one line: `spacedBreaks`, but a hard break at the end is a backslash (C2-W-159). */
+function onOneLine(nodes: readonly Inline[]): Inline[] | null {
+  const last = nodes.at(-1)
+  if (last?.type !== 'hard_break') return spacedBreaks(nodes)
+  const spaced = spacedBreaks(nodes.slice(0, -1))
+  return spaced === null ? null : [...spaced, last]
+}
+
 /**
  * C2-W-159: `{$`, the name, the attributes as the parts of one block, `}: ` and the value on one line. A line break
- * of a supplied value is written as one space and reported.
+ * of a supplied value with content behind it is written as one space and reported.
  */
 function snippetDefinition(w: Writer, node: SnippetDefinitionNode, prefix: string, flags: number): void {
   const block = braceBlock(node)
   const marker = '{$' + node.name + (block === '' ? '' : ` ${block.slice(1, -1)}`) + '}: '
-  const spaced = spacedBreaks(node.children)
+  const spaced = onOneLine(node.children)
   if (spaced !== null) lose(w, node, null)
   const children = spaced ?? node.children
   w.lead = (w.lead ?? prefix) + marker
@@ -478,13 +486,21 @@ function blockQuote(w: Writer, node: BlockQuoteNode, prefix: string, flags: numb
   caption(w, node.caption, prefix, flags)
 }
 
+/** C2-I-102, C2-W-040: a hard break that ends a title has no line ending behind it, so it is a backslash and one space. */
+function onOpenerLine(inlines: readonly Node[], title: string): string {
+  return inlines.at(-1)?.type === 'hard_break' && title.endsWith('\\\n') ? `${title.slice(0, -1)} ` : title
+}
+
 function titleTail(w: Writer, node: DivNode | AdmonitionNode | DirectiveNode, flags: number): string {
   const inlines = node.title
   const authored = w.authoredLeaves.get(node)
   if (authored !== undefined) return openerTail(w, node, authored, beforeDelimiter(inlines ?? [], authored))
   // C2-B-119: the quoted title is one line of inline content behind the opener.
   if (inlines !== undefined) escapeBacktickKind(w, inlines)
-  const title = inlines === undefined ? null : planLeaf(w, inlines, flags, writeInlines(w, inlines, flags), AS_INLINES, IN_TITLE)
+  // C2-W-080: the bare line ending of a hard-break block is no spelling on an opener line.
+  const own = flags & ~BARE_BREAKS
+  const title = inlines === undefined ? null :
+    onOpenerLine(inlines, planLeaf(w, inlines, own, writeInlines(w, inlines, own), AS_INLINES, IN_TITLE))
   const quoted = title === null ? '' : beforeDelimiter(inlines ?? [], titleQuotes(title))
   w.trialSpellings?.set(node, quoted)
   return openerTail(w, node, title, quoted)
@@ -582,7 +598,10 @@ function lineBlock(w: Writer, node: LineBlockNode, prefix: string, flags: number
       const content = w.authoredLeaves.get(line) ?? lineContent(w, children, flags | BARE_BREAKS)
       w.trialSpellings?.set(line, content)
       emitLines(w, prefix, '', content)
-      for (const lazy of line.children.slice(children.length)) lazyComment(w, lazy as CommentNode, prefix)
+      // An empty line ends the stanza, so nothing stands above a comment that a lazy line could join.
+      for (const late of line.children.slice(children.length)) {
+        if (late.type === 'comment') lazyComment(w, late, content === '' ? '' : prefix)
+      }
     }
   })
 }
@@ -606,8 +625,7 @@ function closerFreeComment(w: RepairWriter, node: CommentNode): CommentNode {
  */
 function lazyComment(w: PlanWriter & RepairWriter, node: CommentNode, prefix: string): void {
   if (prefix === '') return lose(w, node, null)
-  if (node.value.includes('\n')) lose(w, node, 'value')
-  emit(w, '', lineCommentText(w, node, node.value.replaceAll('\n', ' ')))
+  emit(w, '', lineCommentText(w, node, node.value))
 }
 
 /** A line of a line block. A hard break at its end is the backslash that ends its source line, behind the text as it is. */

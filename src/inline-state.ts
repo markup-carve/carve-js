@@ -4,7 +4,8 @@ import { AltImages } from './alt-images.ts'
 import type { AttributeMemo } from './attributes.ts'
 import { EVENT_WIDTH } from './events.ts'
 import type { TextNotes } from './text-notes.ts'
-import { OwnReads } from './inline-own-reads.ts'
+import { NoteRecord } from './note-record.ts'
+import type { ScanMark } from './scan-mark.ts'
 import { NO_CHARACTER } from './unicode.ts'
 
 // A token is seven ints: kind, start, end and four fields whose meaning depends on the kind.
@@ -67,9 +68,8 @@ export interface InlineState extends AttributeMemo {
   /** C2-B-135: a line block reads `%%` as text. */
   lineComments: boolean
   cell: boolean
-  /** C2-I-015: backtick runs indexed by length for repeated cell scans. */
+  /** C2-I-015: backtick runs indexed by length, once a run found no closer. */
   codeRuns: Map<number, number[]> | null
-  codeRunCursors: Map<number, number>
   /** End of the last backtick run tried inside a cell (C2-I-015). */
   codeRunEnd: number
   /** C2-H-172: whether the text the scan has read so far holds a bidirectional control. */
@@ -100,17 +100,14 @@ export interface InlineState extends AttributeMemo {
   textNotes: TextNotes | null
   /** Whether the first pass read a caret pair inside an open note. */
   caretInNote: boolean
-  /** The starts of the notes of `closedNotes` whose `^[` an enclosing note demoted in this pass. */
-  swallowedNotes: number[]
-  /** How many notes of `closedNotes` are open at the scan. */
-  closedNotesOpen: number
-  /** Per open bracket, whether it is the `[` of a swallowed note; and how many of them are open. */
-  bracketProbes: Uint8Array
-  probesOpen: number
-  /** The swallowed notes as each reads on its own (C2-I-089 with C2-I-118). */
-  ownReads: OwnReads
+  /** The brackets behind the note of `closedNotes` that is open at the scan (C2-I-089 with C2-I-118). */
+  noteRecord: NoteRecord
+  /** The characters that notes may still read on their own. */
+  ownReadsLeft: number
   /** C2-I-074: which open images keep a `%%` in their alt as source, and what the last pass read of them. */
   images: AltImages
+  /** Where the part that is read starts. */
+  mark: ScanMark | null
   /** The inline footnotes open on the bracket stack. */
   notesOpen: number
   /** C2-I-089: the notes this pass opened, with the offset of their `]`, or NONE while open; an image alt drops no entry. */
@@ -162,6 +159,10 @@ export interface InlineState extends AttributeMemo {
   depthStar: Int32Array
   depthLength: number
   depthLive: number
+  /** The most entries that were open when an opener was read. */
+  depthPeak: number
+  /** The first bracket that was text for want of room, or Infinity. */
+  refusedFrom: number
   /** Unclosed notes that became text still count as pushed openers for later depth decisions (C2-I-118). */
   depthTextNotes: number
   depthFloor: number
@@ -192,7 +193,6 @@ function createState(): InlineState {
     lineComments: true,
     cell: false,
     codeRuns: null,
-    codeRunCursors: new Map(),
     codeRunEnd: 0,
     bidi: false,
     definitions: null,
@@ -200,12 +200,10 @@ function createState(): InlineState {
     closedNotes: null,
     textNotes: null,
     caretInNote: false,
-    swallowedNotes: [],
-    closedNotesOpen: 0,
-    bracketProbes: new Uint8Array(INITIAL_STACK),
-    probesOpen: 0,
-    ownReads: new OwnReads(),
+    noteRecord: new NoteRecord(),
+    ownReadsLeft: 0,
     images: new AltImages(),
+    mark: null,
     notesOpen: 0,
     passNotes: new Map(),
     commentLines: null,
@@ -248,6 +246,8 @@ function createState(): InlineState {
     depthStar: new Int32Array(INITIAL_STACK),
     depthLength: 0,
     depthLive: 0,
+    depthPeak: 0,
+    refusedFrom: Infinity,
     depthTextNotes: 0,
     depthFloor: NONE,
     depthLastSlash: NONE,
@@ -271,17 +271,17 @@ export function acquireInlineState(): InlineState {
 /** Gives a state back. Its events must not be read after this. */
 export function releaseInlineState(state: InlineState): void {
   state.src = ''
+  state.mark = null
+  state.noteRecord.release()
   state.nestedValues = null
   state.text = ''
   state.definitions = null
   state.charactersRead = 0
-  state.images.exact = true
+  state.images.cutsLabels = false
+  state.images.reset('')
   state.images.startRead()
-  state.images.startPass()
-  if (state.codeRuns !== null) {
-    state.codeRuns = null
-    state.codeRunCursors.clear()
-  }
+  state.images.startPass(0)
+  state.codeRuns = null
   if (pool.length < POOL_SIZE) pool.push(state)
 }
 

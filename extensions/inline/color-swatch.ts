@@ -1,6 +1,7 @@
 import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
-import type { ExtensionClaim, ExtensionDefinition, ExtensionRenderer, Inline, InlineExtensionNode, Attrs } from '../../src/index.ts'
+import type { ExtensionClaim, ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost, Inline, Node, Attrs } from '../../src/index.ts'
 import { attrValue, authorAttrs, withClass } from '../common/attrs.ts'
+import { nodeFallback } from '../../src/extensions/node-fallback.ts'
 import { element, type OutputNode, text } from '../../src/extensions/output.ts'
 import { CarveOptionError } from '../../src/options.ts'
 
@@ -80,7 +81,7 @@ export const colorSwatchExtension: ExtensionDefinition = {
   props: { value: 'string' }, slots: { value: { kind: 'inline' } }, children: 'none', transform,
 }
 
-function renderSwatch(value: string, { attrs, lang }: Pick<InlineExtensionNode, 'attrs' | 'lang'>, options: ColorSwatchOptions): OutputNode {
+function renderSwatch(value: string, node: Node, options: ColorSwatchOptions, host: ExtensionRenderHost): OutputNode {
   const position = options.position ?? 'before'
   const shape = options.shape ?? 'square'
   const reveal = options.reveal === true && position !== 'none'
@@ -90,7 +91,7 @@ function renderSwatch(value: string, { attrs, lang }: Pick<InlineExtensionNode, 
   const chip = element('span', [['class', chipClass], ['style', style]])
   const visible = reveal ? element('span', [['class', 'swatch-val']], [text(value)]) : text(value)
   const inner = position === 'none' ? [chip] : position === 'after' ? [visible, text(' '), chip] : [chip, text(' '), visible]
-  return element('span', authorAttrs(swatchAttrs(value, attrs, position, tint, reveal), ['contrast'], lang), inner)
+  return element('span', authorAttrs(swatchAttrs(value, node.attrs, position, tint, reveal), ['contrast'], node, host), inner)
 }
 
 function withDefault(attrs: Attrs, name: string, value: string): Attrs {
@@ -124,19 +125,14 @@ export function createColorSwatch(options: ColorSwatchOptions = {}): { definitio
   if (options.reveal !== undefined && typeof options.reveal !== 'boolean') throw new CarveOptionError('reveal', 'not a boolean')
   const renderer: ExtensionRenderer = { version: '1', render(node, host) {
     const value = String(node.props?.['value'] ?? '')
-    if (safeColor(value) === null) {
-      // C2-X-035: the fallback of a node with attributes stands in a span that carries them.
-      const fallback = host.inlines(node.type === 'inline_extension' ? node.fallback ?? [] : [])
-      return node.attrs === undefined && node.lang === undefined ? fallback
-        : element('span', authorAttrs(node.attrs, [], node.lang), [fallback])
-    }
+    if (safeColor(value) === null) return nodeFallback(node, host)
     const contrast = attrValue(node.attrs, 'contrast') !== undefined
     const contrastColor = contrast ? contrastText(value) : null
     if (contrastColor !== null) {
       const attrs = withDefault(withClass(node.attrs, 'swatch-label'), 'style', `background:${value};color:${contrastColor}`)
-      return element('span', authorAttrs(attrs, ['contrast'], node.lang), [text(value)])
+      return element('span', authorAttrs(attrs, ['contrast'], node, host), [text(value)])
     }
-    return renderSwatch(value, node, options)
+    return renderSwatch(value, node, options, host)
   } }
   return { definition: colorSwatchExtension, renderer }
 }

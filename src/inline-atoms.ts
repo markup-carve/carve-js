@@ -96,6 +96,7 @@ export function scanBackslash(state: InlineState, pos: number): number {
 
 /** C2-I-103: a soft break, with the spaces and tabs before it. */
 export function scanLineBreak(state: InlineState, pos: number): number {
+  state.images.lines.end(pos, state.bracketDepth, state.depthLive + state.depthTextNotes)
   let start = pos
   while (start > state.tokenEnd && isSpaceOrTab(state.text.charCodeAt(start - 1))) start--
   return pushBreak(state, SOFT_BREAK, start, pos)
@@ -124,7 +125,7 @@ function closingRun(text: string, pos: number, end: number, length: number): num
 function indexedClosingRun(state: InlineState, pos: number, length: number): number {
   if (state.codeRuns === null) {
     const runs = new Map<number, number[]>()
-    for (let at = pos; at < state.end;) {
+    for (let at = 0; at < state.end;) {
       if (state.text.charCodeAt(at) !== BACKTICK) {
         at++
         continue
@@ -140,10 +141,15 @@ function indexedClosingRun(state: InlineState, pos: number, length: number): num
   }
   const matches = state.codeRuns.get(length)
   if (matches === undefined) return NONE
-  let cursor = state.codeRunCursors.get(length) ?? 0
-  while (cursor < matches.length && matches[cursor]! < pos) cursor++
-  state.codeRunCursors.set(length, cursor)
-  return matches[cursor] ?? NONE
+  // A pass that starts over asks for earlier places again.
+  let low = 0
+  let high = matches.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (matches[middle]! < pos) low = middle + 1
+    else high = middle
+  }
+  return matches[low] ?? NONE
 }
 
 /** C2-I-016: a space directly after the opening run is removed when a backtick follows it. */
@@ -266,7 +272,7 @@ export function scanPercent(state: InlineState, pos: number): number {
   const text = state.text
   if (!state.lineComments || text.charCodeAt(pos + 1) !== PERCENT) return pos + 1
   if (!isBoundarySpace(pos > 0 ? text.charCodeAt(pos - 1) : NO_CHARACTER)) return pos + 1
-  if (state.images.keeps(pos, false)) return pos + 1
+  if (state.images.keeps(pos, state.bracketDepth, state.depthLive + state.depthTextNotes)) return pos + 1
   let start = pos
   while (start > state.tokenEnd && isSpaceOrTab(text.charCodeAt(start - 1))) start--
   let lineEnd = text.indexOf('\n', pos)
@@ -316,7 +322,10 @@ export function scanBrace(state: InlineState, pos: number): number {
   // C2-I-050: a mark before a combining mark is text, and so the brace is (C2-I-119).
   if (!inClass(next, CLASS_BRACED_MARK) || isJoining(codePointAt(text, pos + 2, state.end))) return pos + 1
   // C2-I-118: an opener read at the cap is text and is not pushed.
-  if (atDepthCap(state)) return pos + 2
+  if (atDepthCap(state)) {
+    state.noteRecord.refuse()
+    return pos + 2
+  }
   countBracedOpen(state, pushToken(state, TOKEN_BRACED_OPEN, pos, pos + 2, BRACED_MARKS.indexOf(String.fromCharCode(next)), NONE, 0, NONE))
   return pos + 2
 }

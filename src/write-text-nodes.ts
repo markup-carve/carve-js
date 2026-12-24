@@ -3,7 +3,17 @@ import { childNodes, type Node, type TextNode } from './ast.ts'
 
 /** The text nodes below `node`; `content` gives ruby pair text too, which only brackets reach (C2-A-175). */
 export function textsBelow(node: Node, content: (node: Node) => readonly Node[] = childNodes): TextNode[] {
-  return content(node).flatMap((child) => (child.type === 'text' ? [child] : textsBelow(child, content)))
+  const texts: TextNode[] = []
+  collectTexts(node, content, texts)
+  return texts
+}
+
+/** Adds to one list for the whole subtree: a list per level copies the texts of a deep nest once per level. */
+function collectTexts(node: Node, content: (node: Node) => readonly Node[], texts: TextNode[]): void {
+  for (const child of content(node)) {
+    if (child.type === 'text') texts.push(child)
+    else collectTexts(child, content, texts)
+  }
 }
 
 /** The last text node below `node`, or `node` itself where it is one. */

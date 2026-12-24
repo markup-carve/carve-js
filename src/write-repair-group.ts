@@ -18,6 +18,7 @@ import {
 } from './write-check.ts'
 import { counterPairs, counterReadsBack, counterReportedKinds, treePairs } from './write-counter-model.ts'
 import { groupEnd, onlyUnspelledLost } from './write-group-shape.ts'
+import { withLinkSpellings } from './write-link-spellings.ts'
 import { addAsked, addEscapes } from './write-layout-sidecar.ts'
 import { addMissingCaretEscapes, askForText, hasTextMark, lintCandidates } from './write-lint.ts'
 import { EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, pairEscapes, pairReach, type Asked } from './write-pairs.ts'
@@ -643,9 +644,11 @@ export function compareGroup(w: Writer, document: DocumentNode, group: readonly 
     return check
   }
   if (escapeTableCloser(w, check, group, parsed)) return check
-  compareBlocks(check, group, parsed.children, document)
-  escapeOpeners(check, parsed, first ? 1 : 2)
-  placeOpenedLineEscapes(check)
+  withLinkSpellings(w, null, () => {
+    compareBlocks(check, group, parsed.children, document)
+    escapeOpeners(check, parsed, first ? 1 : 2)
+    placeOpenedLineEscapes(check)
+  })
   assertCounterGroup(w, group, parsed, first, check)
   return check
 }

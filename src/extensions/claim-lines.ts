@@ -54,10 +54,19 @@ function withoutPrefix(lines: readonly string[], pos: Position, prefix: string):
   return out
 }
 
-/** Whether the last line closes the div. A comment that ends an item leaves the fences in it open. */
-function isClosed(lines: readonly string[]): boolean {
+/**
+ * Whether the last line closes the div `read`. A comment that ends an item leaves the fences in it open, and a colon run
+ * on that line then belongs to the block that is still open.
+ */
+function isClosed(read: Node, end: number, lines: readonly string[]): boolean {
   const run = /^:+/.exec(lines.find((line) => line.startsWith(':::')) ?? '')?.[0]
-  return run !== undefined && lines.at(-1) === run
+  if (run === undefined || lines.at(-1) !== run) return false
+  return childLists(read).every((nodes) => (nodes.at(-1)?.pos?.endLine ?? 0) < end)
+}
+
+/** Whether a line ends in a plus of its own: whether that attaches a block rests on its column in the whole source (C2-W-161). */
+function holdsPlus(lines: readonly string[]): boolean {
+  return lines.some((line) => /(?:^|[ \t])\+[ \t]*$/.test(line))
 }
 
 /** The prefix of the lines of the block at `pos`, in a container whose lines start with `prefix`. */
@@ -117,9 +126,10 @@ export class ClaimLines {
     }
   }
 
-  private note(own: DivNode, { pos }: Node, prefix: string, lines: readonly string[]): void {
+  private note(own: DivNode, read: Node, prefix: string, lines: readonly string[]): void {
+    const { pos } = read
     if (pos === undefined) return
     const inner = withoutPrefix(lines, pos, blockPrefix(prefix, pos))
-    if (inner !== null && isClosed(inner)) this.known.set(own, inner)
+    if (inner !== null && isClosed(read, pos.endLine, inner) && !holdsPlus(inner)) this.known.set(own, inner)
   }
 }

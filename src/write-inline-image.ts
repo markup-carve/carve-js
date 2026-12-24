@@ -74,7 +74,7 @@ export function tailEnd(alt: string, at: number): number {
   let level = 0
   let p = at + 1
   // The writer doubles every backslash before punctuation (C2-W-097), so no backslash of the alt escapes a parenthesis.
-  for (; p < alt.length && !isLabelSpace(alt[p]!); p++) {
+  for (; p < alt.length && !isLabelSpace(alt.charCodeAt(p)); p++) {
     if (alt[p] === TAIL_OPEN) level++
     else if (alt[p] === TAIL_CLOSE && level-- === 0) return p + 1
   }
@@ -242,7 +242,7 @@ export function imageAlt(node: ImageNode, bare: boolean): string {
   const tail = node.key === undefined ? '()' : '[k]'
   if (readsBackAlt(spelled, alt, tail)) return spelled
   const forms = [...new Set([spelled, altSource(alt, true), altSource(alt, false, false), altSource(alt, false, true, true)])]
-  return forms.find((form) => readsBackAlt(form, alt, tail)) ?? forms.find((form) => readsAsAlt(form, alt, tail, true)) ?? spelled
+  return forms.find((form) => readsBackAlt(form, alt, tail)) ?? forms.find((form) => readsAsAlt(form, alt, tail, false)) ?? spelled
 }
 
 /**
@@ -259,10 +259,10 @@ export function mayMisread(alt: string): boolean {
  * images that never form, a `%%` cuts a label in the alt.
  */
 export function readsBackAlt(spelled: string, alt: string, tail: string): boolean {
-  return readsAsAlt(spelled, alt, tail, true) && (!spelled.includes('%%') || readsAsAlt(spelled, alt, tail, false))
+  return readsAsAlt(spelled, alt, tail, false) && (!spelled.includes('%%') || readsAsAlt(spelled, alt, tail, true))
 }
 
-function readsAsAlt(spelled: string, alt: string, tail: string, exact: boolean): boolean {
-  const [image, ...rest] = inlineContent(`![${spelled}]${tail}`, exact)
+function readsAsAlt(spelled: string, alt: string, tail: string, cutsLabels: boolean): boolean {
+  const [image, ...rest] = inlineContent(`![${spelled}]${tail}`, cutsLabels)
   return rest.length === 0 && image?.type === 'image' && image.alt === alt
 }

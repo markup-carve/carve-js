@@ -11,6 +11,7 @@ import type { OpenerRuns } from './write-block-departure.ts'
 import { CaretPairMemo } from './write-caret-memo.ts'
 import type { Snapshot } from './write-passes.ts'
 import type { SourceTableRows } from './write-layout-sidecar.ts'
+import type { LinkSpellings } from './write-link-spellings.ts'
 import type { Plan } from './write-plan.ts'
 
 /**
@@ -306,6 +307,8 @@ export interface ReadbackState {
   collapsedLabels: Map<Node, Map<string, string>>
   /** C2-W-075: the inline read of each collapsed label candidate inside its brackets, by the candidate. */
   labelReads: Map<string, Inline[]>
+  /** The spellings of links the comparison being made asked for; null outside one (write-link-spellings.ts). */
+  linkSpellings: LinkSpellings | null
   /** C2-W-002: the read-back results of the last sources a group wrote (write.ts `readsBack`), by source. */
   readBacks: Map<string, ReadBack[]>
 }
@@ -318,7 +321,12 @@ export interface Edge {
   /** The character directly behind the list, and the one behind the braced comments there. Only a pair asks for them. */
   next: () => number
   following: () => number
+  /** The list stands behind an opener or behind other content of its line, so it does not start a line (C2-I-023). */
+  inLine: boolean
 }
+
+/** The edge of the content of a pair or a bracket, whose marks end what stands around it. */
+export const BEHIND_OPENER: Edge = { last: -1, visible: -1, next: () => -1, following: () => -1, inLine: true }
 
 export interface Writer extends PlanWriter, RepairChoices, RepairWriter, LayoutWriter, ReadbackState {
 
@@ -375,7 +383,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     extensionSources: new Map(), verifiedSourceBytes: undefined, authored: null, authoredLines: null,
     authoredLeaves: new Map(), authoredStarts: new Map(), authoredRanges: new Map(),
     trialSpellings: null, plusRejected: false, collapsedLabels: new Map(),
-    labelReads: new Map(), readBacks: new Map(), readTrees: new Map(), readTreeVersion: 0,
+    labelReads: new Map(), linkSpellings: null, readBacks: new Map(), readTrees: new Map(), readTreeVersion: 0,
     probes: new Map(), nodeIds: new Map(), standIns: new Map(), lostContent: new Set(), lineOpens: new Map(), edge: null,
     work: { chars: 0, limit: Infinity, spent: 0, cap: Infinity, source: 0, written: 0, rewritten: 0 },
     leadingFrontmatter: null, pass: null,

@@ -1,10 +1,12 @@
 import type { BlockExtensionNode, CodeBlockNode, Inline, InlineExtensionNode, Node, ParagraphNode } from '../../ast.ts'
 import { pushAll } from '../../arrays.ts'
 import { cloneTree } from '../../clone.ts'
+import { coreFallback } from '../core-fallback.ts'
 import { element, type OutputNode, text } from '../output.ts'
 import type { DocumentTransform, ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost } from '../types.ts'
 import type { ExtensionBundle } from './bundle.ts'
 import { bareFallback } from './fenced-render.ts'
+import { restyled } from '../restyled.ts'
 
 const CODE = 'carve.codeCallouts.code'
 const LIST = 'carve.codeCallouts.list'
@@ -38,6 +40,7 @@ function codeNode(block: CodeBlockNode): BlockExtensionNode {
   if (block.syntax !== undefined) node.props = { language: block.syntax }
   if (block.attrs !== undefined) node.attrs = structuredClone(block.attrs)
   if (block.lang !== undefined) node.lang = block.lang
+  if (block.dir !== undefined) node.dir = block.dir
   if (block.pos !== undefined) node.pos = block.pos
   return node
 }
@@ -46,7 +49,8 @@ function bareParagraph(paragraph: ParagraphNode): ParagraphNode {
   const copy = cloneTree(paragraph)
   delete copy.attrs
   delete copy.lang
-  return copy
+  delete copy.dir
+  return coreFallback([copy], true)[0] ?? copy
 }
 
 function listNode(paragraph: ParagraphNode): BlockExtensionNode {
@@ -54,6 +58,7 @@ function listNode(paragraph: ParagraphNode): BlockExtensionNode {
     slots: { lines: cloneTree(paragraph.children) }, fallback: [bareParagraph(paragraph)] }
   if (paragraph.attrs !== undefined) node.attrs = structuredClone(paragraph.attrs)
   if (paragraph.lang !== undefined) node.lang = paragraph.lang
+  if (paragraph.dir !== undefined) node.dir = paragraph.dir
   if (paragraph.pos !== undefined) node.pos = paragraph.pos
   return node
 }
@@ -131,7 +136,7 @@ function renderList(node: BlockExtensionNode | InlineExtensionNode, host: Extens
     items.push(element('li', [['value', n]], [host.inlines([{ ...head, value: head.value.replace(ITEM, '') }, ...rest])]))
   }
   const attrs = { ...node.attrs, classes: ['callouts', ...(node.attrs?.classes ?? [])] }
-  return element('ol', host.attributes({ ...node, attrs } as Node, { block: true }), items)
+  return element('ol', host.attributes(restyled(node, attrs), { block: true }), items)
 }
 
 /** Both channels write the same self-contained HTML (C2-X-052). */

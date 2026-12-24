@@ -36,10 +36,10 @@ it('does not compact a nonextensible text slot in place', () => {
   expect(children).toEqual([text('^'), text('[a')])
 })
 
-it('tracks adjacent fragments of a single code span through flattened wrappers', () => {
+it('escapes both delimiters of a code shape whose fragments join through flattened wrappers', () => {
   const parts = ['`', ...Array.from({ length: 400 }, (_, i) => 'word' + i + ' '), '` ']
   const wrappers: Inline[] = parts.map(value => ({ type: 'small_caps', children: [text(value)] }))
-  expect(writeWithDiagnostics(paragraph(...wrappers, text('<b>'))).source).toBe(parts.join('') + '\\<b>\n')
+  expect(writeWithDiagnostics(paragraph(...wrappers, text('<b>'))).source).toBe(parts.join('').replaceAll('`', '\\`') + '\\<b>\n')
 })
 
 it('respects blank references and repeated note openers beside quoted values', () => {

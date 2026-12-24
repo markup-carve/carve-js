@@ -1,8 +1,9 @@
-import type { Attrs, BlockExtensionNode, CodeBlockNode, InlineExtensionNode, Node } from '../../ast.ts'
+import type { Attrs, BlockExtensionNode, CodeBlockNode, InlineExtensionNode } from '../../ast.ts'
 import type { ExtensionClaim, ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost } from '../types.ts'
 import { type ExtensionBundle, withExtensions } from './bundle.ts'
 import { element, type OutputAttribute, type OutputNode, raw } from '../output.ts'
 import { CarveOptionError } from '../../options.ts'
+import { restyled } from '../restyled.ts'
 
 /** How a {@link fencedRender} instance places the fence body. */
 export type FencedRenderContentMode = 'text' | 'json'
@@ -46,6 +47,7 @@ export function bareFallback(node: CodeBlockNode): CodeBlockNode {
   const copy = { ...node }
   delete copy.attrs
   delete copy.lang
+  delete copy.dir
   if (node.pos !== undefined) copy.pos = { ...node.pos }
   return copy
 }
@@ -144,11 +146,11 @@ export function fencedRender(options: FencedRenderOptions): ExtensionBundle {
     const attrs = namedAttrs(node.attrs, cssClass, label)
     const title = node.source?.title
     if (title === undefined || authored(node.attrs, 'title')) {
-      return host.attributes({ ...node, attrs } as Node, { block: true })
+      return host.attributes(restyled(node, attrs), { block: true })
     }
     // The title is plain text, not an authored key for URL filtering. Let the host place it, then give its value.
     attrs.keyValues = [['title', ''], ...(attrs.keyValues ?? [])]
-    return host.attributes({ ...node, attrs } as Node, { block: true })
+    return host.attributes(restyled(node, attrs), { block: true })
       .map((pair) => pair[0] === 'title' && pair[1] === '' ? ['title', title] : pair)
   }
 

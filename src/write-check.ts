@@ -4,7 +4,7 @@
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import { afterBlankCrLines, firstReadLine, isBlankCrParagraph, loseBlankCrLines, withoutBlankCrParagraphs } from './write-check-cr-lines.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, CODE_LIKE, MARK, NOTE_PREFIX, OPEN_BRACE, REPAIR_MARKS } from './write-tables.ts'
-import { bracketChildren } from './write-bracket-run.ts'
+import { bracketChildren, endsInBlankLabel } from './write-bracket-run.ts'
 import { pushAll } from './arrays.ts'
 import {
   captionedFence, captionOf, childNodes, withoutCaption, writtenCaption, type CommentNode,
@@ -54,7 +54,7 @@ import {
 } from './write-inline-compare.ts'
 export {
   isPaired, escapeCloser, escapeMark, markAtContentEdge, escapeOpeningBrace, escapeCappedRun,
-  readsBracketConstruct, readsOtherBracketConstruct,
+  endsOnReadBlankLabel, readsBracketConstruct, readsOtherBracketConstruct,
 } from './write-inline-compare.ts'
 export { textAt } from './write-inline-compare.ts'
 
@@ -355,7 +355,7 @@ function resyncNextConstructLine(c: Check, es: readonly Node[], as: readonly Nod
   const actual = as[j]?.pos
   // The line is read from the written spelling: the positions of the tree are those of its source, which may differ.
   if (first === undefined || actual === undefined || actual.startLine - first.startLine !== writtenBreaks(c, es, i)) return false
-  if (changes(c) === 0) for (let k = at.i; k < i; k++) c.losses.push([es[k]!, null])
+  if (changes(c) === 0) loseTaken(c, es, { ...at }, i)
   return resumeAt(at, i + 1, j + 1)
 }
 
@@ -508,7 +508,11 @@ function compareWritten(c: Check, es: readonly Node[], as: readonly Node[], owne
 /** A C2-W-125 bracket repair: its backslash gives no kind (C2-W-088), as that of a closer. */
 export function escapeBracket(c: Check, text: TextNode, at: number): boolean {
   if (!escapeAt(c, text, at)) return false
-  c.closers.add(c.escapes[c.escapes.length - 1]!)
+  const place = c.escapes[c.escapes.length - 1]!
+  c.closers.add(place)
+  const known = c.labelBrackets.get(text) ?? new Map<number, [TextNode, number]>()
+  known.set(at, place)
+  c.labelBrackets.set(text, known)
   return true
 }
 
@@ -521,7 +525,7 @@ export function escapeUnclosedBrackets(c: Check, owner: Node): boolean {
   const open: [TextNode, number][] = []
   contentClosers(owner, (node, offset) => !isEscaped(c, node, offset), c.w.attributeShields, null, open)
   let asked = false
-  for (const [text, at] of open) asked = escapeBracket(c, text, at) || asked
+  for (const [text, at] of open) asked = (!endsInBlankLabel(owner, text, at) && escapeBracket(c, text, at)) || asked
   // What the node took from behind its end is read again once it closes in place, so nothing behind it asks this round.
   if (asked) c.cut = true
   return asked

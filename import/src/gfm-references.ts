@@ -1,9 +1,11 @@
 // GFM reference syntax is absent from micromark's HTML; carry it beside the compiled events.
+import { compile } from 'micromark'
 import type { CompileContext, Event, Extension, HtmlExtension, Token } from 'micromark-util-types'
 import { gfm } from 'micromark-extension-gfm'
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 import { sanitizeUri } from 'micromark-util-sanitize-uri'
-import { micromarkLinear } from './micromark-linear.ts'
+import { parsedEvents } from './hub-markdown-patches.ts'
+import { RAW_LINE_END_SPACE } from './raw-placeholders.ts'
 import { defaultTreeAdapter, parseFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { childNodes, type DocumentNode, type ImageNode, type Inline, type LinkNode, type LinkReferenceDefinitionNode,
   type Node } from '../../src/ast.ts'
@@ -129,28 +131,38 @@ function labelMathHtml(): HtmlExtension {
     } } }
 }
 
-const SEMANTIC_LABEL_TAG = /^(?:abbr|b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)$/iu
+// An `abbr` keeps its meaning with an angle bracket in an attribute; the hub leaves any other such tag raw.
+const SEMANTIC_LABEL_TAG = /^<(\/?)(?:(b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)(?:\s[^<>]*)?|(abbr)(?:\s[\s\S]*)?)>$/iu
 
-function pairedLabelTagOffsets(source: string): Set<number> {
+/** The hub reads a paired semantic tag of GFM as an element and keeps every other tag raw. */
+function pairedLabelTags(events: readonly Event[], source: string): Set<number> {
   const paired = new Set<number>()
   const open: { name: string, at: number }[] = []
-  for (const match of source.matchAll(/<(\/?)([a-z][a-z0-9-]*)(?:\s[^<>]*)?\s*>/giu)) {
-    const name = match[2]!.toLowerCase()
-    if (!SEMANTIC_LABEL_TAG.test(name)) continue
-    if (match[1] === '') { open.push({ name, at: match.index }); continue }
+  for (const [action, token] of events) {
+    if (action !== 'exit' || token.type !== 'htmlText') continue
+    const tag = SEMANTIC_LABEL_TAG.exec(source.slice(token.start.offset, token.end.offset))
+    if (tag === null) continue
+    const name = (tag[2] ?? tag[3]!).toLowerCase()
+    const at = token.start.offset
+    if (tag[1] === '') { open.push({ name, at }); continue }
     const last = open.at(-1)
     if (last?.name !== name) { open.length = 0; continue }
-    paired.add(last.at)
-    paired.add(match.index)
+    paired.add(last.at).add(at)
     open.pop()
   }
   return paired
 }
 
-function preserveRawLabelTags(source: string): string {
-  const paired = pairedLabelTagOffsets(source)
-  return source.replace(/<\/?([a-z][a-z0-9-]*)(?:\s[^<>]*)?\s*>/giu, (tag, name: string, at: number) =>
-    SEMANTIC_LABEL_TAG.test(name) && paired.has(at) ? tag : tag.replaceAll('<', '&lt;').replaceAll('>', '&gt;'))
+/** Raw HTML is a raw span in link text, so it counts as text there; alt text drops it. The tags at `elements` stay markup. */
+function labelRawHtml(elements: ReadonlySet<number>, kind: PendingMedia['kind']): HtmlExtension {
+  return { enter: { htmlText(this: CompileContext) { this.buffer(); this.setData('ignoreEncode', true) } },
+    exit: { htmlText(this: CompileContext, token: Token) {
+      this.setData('ignoreEncode')
+      const value = this.resume()
+      if (elements.has(token.start.offset)) this.tag(value)
+      // `tag` writes nothing inside a nested image, as in the hub.
+      else if (kind === 'link') this.tag(this.encode(value.replace(RAW_LINE_END_SPACE, '')))
+    } } }
 }
 
 function wrappedLabelText(nodes: readonly Html.ChildNode[]): string | undefined {
@@ -166,20 +178,16 @@ function labelExtensions(enableMath: boolean, gfmLabel: boolean): Extension[] {
 }
 
 /** Match the imported link by what its label renders, including emphasis, entities, and image alt text. */
-function renderedLabel(source: string, enableMath: boolean, gfmLabel: boolean): string {
+function renderedLabel(source: string, kind: PendingMedia['kind'], enableMath: boolean, gfmLabel: boolean): string {
   if (!/[*_`!&\\<~\n\[]/u.test(source) && (!enableMath || !source.includes('$'))) return decoded(source)
-  const label = preserveRawLabelTags(source)
-  const inline = source.includes('\n') || source.includes('[')
-  const html = micromarkLinear(inline ? `<span>${label}</span>` : label, {
-    extensions: labelExtensions(enableMath, gfmLabel),
-    htmlExtensions: enableMath ? [labelMathHtml()] : [], allowDangerousHtml: true })
-  const nodes = parseFragment(html).childNodes
-  const wrapped = inline ? wrappedLabelText(nodes) : undefined
-  if (wrapped !== undefined) return wrapped
-  const paragraph = nodes.find(node => defaultTreeAdapter.isElementNode(node) && node.tagName === 'p')
-  const content = htmlLabelText(paragraph !== undefined && defaultTreeAdapter.isElementNode(paragraph)
-    ? paragraph.childNodes : nodes).replace(/\n\n/gu, '\n')
-  return `${/^[ \t]*/u.exec(source)?.[0] ?? ''}${content}${/[ \t]*$/u.exec(source)?.[0] ?? ''}`
+  // The wrapper keeps the label inline: a leading marker or tag opens no block, and its edge spaces stay.
+  const label = `<span>${source}</span>`
+  const options = { extensions: labelExtensions(enableMath, gfmLabel), allowDangerousHtml: true }
+  const events = parsedEvents(label, options)
+  const elements = gfmLabel ? pairedLabelTags(events, label) : new Set<number>()
+  elements.add(0).add(label.length - '</span>'.length)
+  const html = compile({ ...options, htmlExtensions: [labelRawHtml(elements, kind), ...(enableMath ? [labelMathHtml()] : [])] })(events)
+  return wrappedLabelText(parseFragment(html).childNodes) ?? decoded(source)
 }
 
 function spellableKey(key: string): string {
@@ -250,7 +258,7 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
 function exitMedia(scan: Scan, type: string, source: string): void {
   const media = scan.media.at(-1)
   if (media === undefined) return
-  if (type === 'labelText') { media.rawLabel = source; media.label = renderedLabel(source, scan.enableMath, scan.gfm) }
+  if (type === 'labelText') { media.rawLabel = source; media.label = renderedLabel(source, media.kind, scan.enableMath, scan.gfm) }
   else if (type === 'resourceDestinationString') media.href = authoredDestination(source)
   else if (type === 'referenceString') { media.reference = source; media.form = 'full' }
   else if (type === 'resourceTitle') media.emptyTitle = source.length === 2

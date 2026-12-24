@@ -34,14 +34,14 @@ it('leaves quoted attribute brackets intact during bulk escapes', () => {
 
 it('keeps the first mark of a split autolink separate from a later tag', () => {
   const result = writeWithDiagnostics(paragraph({ type: 'small_caps', children: [text('<'), text('x:y> <b>')] }))
-  expect(result.source).toBe('<x:y> \\<b>\n')
+  expect(result.source).toBe('\\<x:y> \\<b>\n')
   expect(format(result.source)).toBe(result.source)
 })
 
 it('advances across repeated flattened markup before a surviving tag', () => {
   const children = Array.from({ length: 400 }, () => text('*a* '))
   const result = writeWithDiagnostics(paragraph({ type: 'small_caps', children: [...children, text('<b>')] }))
-  expect(result.source).toBe('*a* '.repeat(children.length) + '\\<b>\n')
+  expect(result.source).toBe('\\*a* '.repeat(children.length) + '\\<b>\n')
 })
 
 it('locates marks using quoted title rules after a backslash before whitespace', () => {

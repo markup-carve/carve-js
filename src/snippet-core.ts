@@ -1,7 +1,7 @@
 // C2-X-022: a fallback holds core content only, so a snippet copy in one holds the core form of each extension.
-import { type BlockExtensionNode, captionedFence, cloneExpanded, forEachSlot, type InlineExtensionNode, isQualifiedExtension, type Node,
-  type SnippetDefinitionNode } from './ast.ts'
-import { extensionSpan } from './extensions/claims.ts'
+import { type BlockExtensionNode, captionedFence, cloneExpanded, forEachSlot, type Inline, type InlineExtensionNode, isQualifiedExtension,
+  type Node, type SnippetDefinitionNode } from './ast.ts'
+import { extensionSpan } from './extensions/core-fallback.ts'
 
 export type ExtensionNode = BlockExtensionNode | InlineExtensionNode
 
@@ -28,11 +28,16 @@ function isBare({ attrs, lang, dir }: CommonFields): boolean {
 export function coreWrapper(node: ExtensionNode): Node | undefined {
   const fields = commonFields(node)
   if (node.type === 'block_extension') {
-    return isBare(fields) || captionedFence(node) !== undefined ? undefined : { type: 'div', children: node.fallback, ...fields }
+    if (isBare(fields)) return undefined
+    // C2-X-082: the figure of a claimed fence takes the attributes of the node.
+    const fence = captionedFence(node)
+    return fence === undefined ? { type: 'div', children: node.fallback, ...fields } : { ...fence, ...fields }
   }
   if (!isQualifiedExtension(node)) return extensionSpan(node)
-  const { source, fallback: children = [] } = node
-  if (source?.form === 'inline' && children.length > 0) {
+  const { source, fallback = [] } = node
+  // An index marker has an empty fallback and keeps the text of its source in its slot (C2-H-143).
+  const children = node.name === 'carve.indexTerm' ? (node.slots?.['term'] ?? []) as Inline[] : fallback
+  if (source?.form === 'inline' && (children.length > 0 || source.body === '')) {
     return extensionSpan({ type: 'inline_extension', name: source.name, children, ...fields })
   }
   return isBare(fields) ? undefined : { type: 'span', children, ...fields }

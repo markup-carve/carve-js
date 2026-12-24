@@ -3,8 +3,10 @@
 import { type Block, type BlockExtensionNode, cloneTree, type DefinitionListNode, type DefinitionTermNode,
   type DirectiveNode, type DocumentNode, type Inline, type InlineExtensionNode, type ListNode, type Node } from '../ast.ts'
 import { plainText } from '../ast-text.ts'
-import { type ExtensionBundle, attribute, claimDirective, coreCopy, declare, directiveDefinition, freshId,
+import { type ExtensionBundle, attribute, claimDirective, declare, directiveDefinition, dropIds, freshId,
   inlineAttributes, slotRenderer, viewIds, walkView } from './apparatus.ts'
+import { coreFallback } from './core-fallback.ts'
+import { nodeFallback } from './node-fallback.ts'
 import { element, fragment, type OutputAttribute, type OutputNode, text } from './output.ts'
 import { type ExtensionClaim, type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
 import { CarveOptionError } from '../options.ts'
@@ -212,8 +214,9 @@ function backlinks(ids: readonly string[]): Inline[] {
   return out
 }
 
-function listItem(entry: Entry, id: string, uses: readonly string[]): ListNode['children'][number] {
-  const blocks = coreCopy(entry.blocks)
+function listItem(entry: Entry, id: string, uses: readonly string[], repeated: boolean): ListNode['children'][number] {
+  const copy = coreFallback(cloneTree(entry.blocks), true)
+  const blocks = repeated ? dropIds(copy) : copy
   const links = backlinks(uses)
   const first = blocks[0]
   let children: Block[]
@@ -231,7 +234,14 @@ function referenceList(order: readonly string[], entries: Map<string, Entry>, re
   useIds: Map<string, string[]>, mode: CitationsOptions['mode'], sourceOrder = false, start = 1): ListNode {
   const keys = [...order]
   if (mode === 'author-date' && !sourceOrder) keys.sort((a, b) => compare(entries.get(a)?.author ?? a, entries.get(b)?.author ?? b))
-  const items = keys.map((key) => listItem(entries.get(key) ?? { blocks: [] }, refIds.get(key) ?? key, useIds.get(key) ?? []))
+  // Terms that share a description each write it, and its ids stay on the first one.
+  const written = new Set<readonly Block[]>()
+  const items = keys.map((key) => {
+    const entry = entries.get(key) ?? { blocks: [] }
+    const repeated = written.has(entry.blocks)
+    written.add(entry.blocks)
+    return listItem(entry, refIds.get(key) ?? key, useIds.get(key) ?? [], repeated)
+  })
   const marker: ListNode['marker'] = mode === 'author-date'
     ? { kind: 'bullet', char: '-' } : { kind: 'ordered', style: '1', delimiter: '.', ...(start === 1 ? {} : { start }) }
   return { type: 'list', marker, spacing: 'tight', attrs: { classes: ['references'] }, children: items }
@@ -335,11 +345,12 @@ function renderCitation(node: BlockExtensionNode | InlineExtensionNode, host: Ex
   mode: CitationsOptions['mode']): OutputNode {
   if (node.type !== 'inline_extension') throw new TypeError('carve.cite is an inline extension')
   const refs = node.props?.['refs']
-  if (!Array.isArray(refs)) return host.inlines(node.fallback ?? [])
+  if (!Array.isArray(refs)) return nodeFallback(node, host)
   const cited = citationText(node, refs as Record<string, string>[], mode)
   const integral = attribute(node, 'mode') === 'author-in-text'
   const attrs = node.attrs
-  const own = attrs !== undefined && (attrs.id !== undefined || (attrs.classes?.length ?? 0) > 0 ||
+  const own = node.lang !== undefined || node.dir !== undefined || attrs !== undefined &&
+    (attrs.id !== undefined || (attrs.classes?.length ?? 0) > 0 ||
     (attrs.keyValues ?? []).some(([key]) => !OWN.includes(key)))
   // As in 0.1 the citation stands bare unless it is integral or carries attributes of its own.
   if (!integral && !own) return fragment(cited)

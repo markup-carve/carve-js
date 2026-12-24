@@ -60,8 +60,8 @@ class InlineSequence {
     this.list = this.content(r, nodes)
   }
 
-  private content(r: Render, nodes: readonly Inline[]): InlineList {
-    return { nodes, at: 0, out: '', nested: false, lead: r.verse ? verseLeadTextIndex(nodes) : -1 }
+  private content(r: Render, nodes: readonly Inline[], inner = false): InlineList {
+    return { nodes, at: 0, out: '', nested: false, lead: r.verse && !inner ? verseLeadTextIndex(nodes) : -1 }
   }
 
   private accept(r: Render, writer: ParentWriter, result: IteratorResult<Slot, string>): void {
@@ -70,7 +70,7 @@ class InlineSequence {
     const slot = result.value
     if ('content' in slot) {
       r.bidi = true
-      this.list = this.content(r, slot.content)
+      this.list = this.content(r, slot.content, slot.inner)
     } else this.list = { nodes: slot, at: 0, out: '', nested: true, lead: -1 }
   }
 
@@ -522,15 +522,13 @@ function symbol(node: SymbolNode, r: Render): string {
   const name = node.name
   const symbols = r.settings.symbols
   const value = (Object.hasOwn(symbols, name) ? symbols[name] : undefined) ?? escapeText(`:${name}:`)
-  const tag = attributes(r, node, {})
-  return tag === '' ? value : `<span${tag}>${value}</span>`
+  return carriesAttributes(r, node) ? `<span${attributes(r, node, {})}>${value}</span>` : value
 }
 
 /** C2-H-049: a literal-text span is its escaped content, or a span when it carries attributes. */
 function literal(node: LiteralInlineNode, r: Render): string {
-  const tag = attributes(r, node, {})
   const value = escapeText(node.value)
-  return tag === '' ? value : `<span${tag}>${value}</span>`
+  return carriesAttributes(r, node) ? `<span${attributes(r, node, {})}>${value}</span>` : value
 }
 
 /** C2-H-098, C2-H-099. */
@@ -581,8 +579,7 @@ function* inlineExtension(node: InlineExtensionNode, r: Render): ParentWriter {
   let fallback: string
   try { fallback = yield node.fallback ?? node.children } finally { restoreRefs?.() }
   // C2-X-035: the attributes of the node go on a span around its fallback.
-  const tag = attributes(r, node, {})
-  return tag === '' ? fallback : `<span${tag}>${fallback}</span>`
+  return carriesAttributes(r, node) ? `<span${attributes(r, node, {})}>${fallback}</span>` : fallback
 }
 
 const SOFT_BREAKS = { newline: '\n', space: ' ', br: '<br>\n' } as const

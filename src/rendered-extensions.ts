@@ -4,7 +4,6 @@ import { type BlockExtensionNode, forEachSlot, type InlineExtensionNode, isQuali
 import { type Diagnostic, standIn } from './diagnostics.ts'
 import type { Left, MadePlace } from './profile-losses.ts'
 import { rendererOrigin } from './resolve-extension.ts'
-import { originalList } from './snippet-marks.ts'
 
 export type Extension = BlockExtensionNode | InlineExtensionNode
 
@@ -450,9 +449,8 @@ class RenderedExtension {
   readLists(visit: (starts: readonly number[], holder: Node, name: string) => void): void {
     const handed = new Map<readonly Node[], number[]>()
     for (const { nodes, start } of this.handed) {
-      const list = originalList(nodes)
-      const starts = handed.get(list)
-      if (starts === undefined) handed.set(list, [start])
+      const starts = handed.get(nodes)
+      if (starts === undefined) handed.set(nodes, [start])
       else starts.push(start)
     }
     if (handed.size === 0) return

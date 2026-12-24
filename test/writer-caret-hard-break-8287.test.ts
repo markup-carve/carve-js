@@ -42,7 +42,7 @@ it.each(['plain', 'proxy', 'null', 'extension'])('escapes only reused continuati
   const record = { type: 'text', value: '^ x' } as const
   const text = kind === 'proxy' ? new Proxy(record, {}) : record
   if (kind === 'null') Object.setPrototypeOf(text, null)
-  const source = write({
+  const { source, diagnostics } = writeWithDiagnostics({
     type: 'document', astVersion: '3.0', children: [
       { type: 'heading', level: 1, children: [text, { type: 'soft_break' }, text] },
     ],
@@ -52,6 +52,7 @@ it.each(['plain', 'proxy', 'null', 'extension'])('escapes only reused continuati
     } : {}),
   })
   expect(source).toBe('= ^ x\n  \\^ x\n')
+  expect(diagnostics.map((entry) => entry.path)).toEqual(kind === 'extension' ? ['/data/x.y'] : [])
   expect(format(source)).toBe(source)
 })
 

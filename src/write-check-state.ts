@@ -78,6 +78,8 @@ export interface Check {
   codeTrials: Set<[TextNode, number]>
   /** Escapes of a closer that ended a node early (C2-W-125, case five); in a probe round they give no kind (C2-W-088). */
   closers: Set<[TextNode, number]>
+  /** The escapes among `closers` on a bracket of the label of a node (`escapeBracket`), by text node and offset. */
+  labelBrackets: Map<TextNode, Map<number, [TextNode, number]>>
   /**
    * C2-W-125, case one: a brace in the content of a tree node that the parse read on past its closer. A span on the
    * tree node's own opener is that node (C2-W-088), so the backslash gives no kind.
@@ -154,7 +156,7 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
     spanMarks: false, owner: null, chains: [], source: null, bytes: null, ascii: null,
     lineEscapes: new Map(), ownEscapes: new Map(),
     boxed: null, openedLines: [],
-    cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), textStarts: new Map(),
+    cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), labelBrackets: new Map(), textStarts: new Map(),
     readOn: new Set(), ownerOpeners: new Set(), earlyClosers: [], around: [],
     reported: new Set(), bareRows: new Set(), inTitle: false,
     constructs: new Set(), behind: new Map(), lengthening: new Set(), pairedLengthening: new Set(), capped: [],
