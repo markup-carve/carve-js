@@ -12,5 +12,6 @@ export default defineConfig({
     exclude: process.env['CARVE_STRESS'] === undefined ? [...configDefaults.exclude, '**/*.stress.test.ts'] : configDefaults.exclude,
     // File-level mocks must not share a module graph with other test files.
     isolate: true,
+    coverage: { provider: 'v8', include: ['src/**/*.ts'], reporter: ['text-summary', 'lcovonly'] },
   },
 })
