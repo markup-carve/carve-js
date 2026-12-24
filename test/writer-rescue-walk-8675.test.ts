@@ -40,6 +40,28 @@ it('takes literal braces at uneven distances and of several kinds at once', () =
   expect(many.parses).toBeLessThanOrEqual(few.parses + 12)
 })
 
+// carve#8683
+it('takes alternating braces and closers several rounds at once', () => {
+  const item = '{=x <b>*}</b>', taken = '\\{=x {*\\*}*}'
+  const inLabel = (count: number): string => label(repeated(count, (index) => item + gap(index)))
+  expect(written(inLabel(3)).source).toBe(labelSource(`${taken}\n${taken} ${taken}`))
+  const few = written(inLabel(50)), many = written(inLabel(400))
+  expect(few.parses).toBeLessThan(40)
+  expect(many.parses).toBeLessThanOrEqual(few.parses + 12)
+  const onLine = (count: number): string => `<p>${repeated(count, () => `${item} `)}</p>`
+  const short = written(onLine(50)), long = written(onLine(400))
+  expect(long.source).toBe(`${repeated(400, (index) => `${index < 3 ? '' : '\\'}{=x {*\\*}*} `).trimEnd()}\n`)
+  expect(short.parses).toBeLessThan(25)
+  expect(long.parses).toBeLessThanOrEqual(short.parses + 12)
+})
+
+it('leaves a star bare that no round asks for, between items that a walk escapes', () => {
+  const items = repeated(6, () => '{=x <b>*}</b> ')
+  const bare = '{=x {*\\*}*} ', taken = `\\${bare}`
+  const { source } = written(`<p>${items}a * b ${items}</p>`)
+  expect(source).toBe(`${bare.repeat(3)}${taken.repeat(3)}a * b ${taken.repeat(6).trimEnd()}\n`)
+})
+
 const nest = (depth: number, text: string): string => '['.repeat(depth) + text + ']'.repeat(depth)
 const nests = (depth: number): string =>
   `${nest(depth, '*/}^[x]')}\n|=<a|\nSee </#fig-x-a>.\n${nest(depth, '*a*')}\n|= A |= B |\n|={>^} A |\n\n> ![a](a.png)`
