@@ -92,7 +92,7 @@ const MAX_KEY_DEPTH = 8
 function keyCounts(nodes: Iterable<Placed>, types: ReadonlySet<string>, lost: ReadonlySet<Node | null>): Map<string, number> {
   const counts = new Map<string, number>()
   for (const [node, depth] of nodes) {
-    if (!types.has(node.type) || depth > MAX_KEY_DEPTH || lost.has(node)) continue
+    if (!types.has(node.type) || (depth > MAX_KEY_DEPTH && node.type !== 'text') || lost.has(node)) continue
     const key = treeKey(node)
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
@@ -100,12 +100,11 @@ function keyCounts(nodes: Iterable<Placed>, types: ReadonlySet<string>, lost: Re
 }
 
 /**
- * The nodes of `losses` that read back after all, as where a construct before the comment took its percent signs: the
+ * The nodes of `suspects` that read back after all, as where a construct before the comment took its percent signs: the
  * source gives as many equal nodes as the tree holds. `lost` nodes are reported already.
  */
-export function intactNodes(losses: readonly Loss[], written: () => Iterable<Placed>, lost: ReadonlySet<Node | null>,
+export function intactNodes(suspects: readonly Node[], written: () => Iterable<Placed>, lost: ReadonlySet<Node | null>,
   read: () => Iterable<Placed>): ReadonlySet<Node> {
-  const suspects = losses.flatMap(([node, field]) => field === null ? [node] : [])
   if (suspects.length === 0) return new Set()
   const types = new Set(suspects.map((node) => node.type))
   const wanted = keyCounts(written(), types, lost)

@@ -139,6 +139,50 @@ describe('a line comment in the row of a break', () => {
   })
 })
 
+describe('the row that ends a line comment in a cell', () => {
+  const comment = (value: string): Inline => ({ type: 'comment', form: 'line', value })
+  const ruby = (...base: Inline[]): Inline => ({ type: 'ruby', pairs: [{ type: 'ruby_pair', base, annotation: [text('r')] }] })
+  const paths = (content: Inline[], wraps?: [line: number, child: number, offset: number][]): string[] => {
+    const row = '/children/0/children/0/children/0'
+    const layout = wraps && { version: 1 as const, nodes: [{ path: row, continuationLines: wraps.length },
+      { path: `${row}/children/0`, wraps: wraps.map(([line, child, offset]) => ({ line, path: `${PARAGRAPH}/children/${child}`, offset })) }] }
+    const document = JSON.parse(JSON.stringify(table(content))) as DocumentNode
+    return writeWithDiagnostics(document, layout ? { layout } : {}).diagnostics
+      .map(({ path }) => path?.replace(`${PARAGRAPH}/children/`, '') ?? '')
+  }
+
+  it('reports the text in front of a recorded offset', () => {
+    const pipes = '|'.repeat(605)
+    expect(paths([comment('x'), soft, text(`${pipes} b`)], [[1, 2, 606]])).toEqual(['0/value', '1', '2/value'])
+    expect(paths([comment('x'), soft, text(' b')], [[1, 2, 1]])).toEqual(['1'])
+    expect(paths([comment('x'), soft, text('a b'), hard, c], [[1, 2, 2], [2, 4, 0]])).toEqual(['0/value', '1', '2/value'])
+  })
+
+  it.each<[string, Inline[], string[]]>([
+    ['in a ruby base', [comment('x\\'), hard, ruby(a, hard, b), hard, c],
+      ['0/value', '1', '2', '2/pairs/0/base/0/value', '2/pairs/0/base/1']],
+    ['in a nested ruby base', [comment('x\\'), hard, ruby(ruby(a, hard, b)), hard, c],
+      ['0/value', '1', '2', '2/pairs/0/base/0', '2/pairs/0/base/0/pairs/0/base/0/value', '2/pairs/0/base/0/pairs/0/base/1']],
+  ])('ends the comment at a hard break %s', (_, content, losses) => {
+    expect(paths(content)).toEqual(losses)
+  })
+
+  it('ends the comment at a recorded row that starts at a form written without a mark', () => {
+    const small: Inline = { type: 'small_caps', children: [b] }
+    expect(paths([comment('x'), text('a '), small, hard, c], [[1, 2, 0], [2, 4, 0]])).not.toContain('3')
+  })
+
+  it.each([['`', 'hi`'], ['{%', 'hi%}']])('reports no break behind %j, which takes the comment of a small caps', (raw, value) => {
+    const cited: Inline = { type: 'citation_group', raw, children: [] }
+    expect(paths([cited, { type: 'small_caps', children: [comment(value)] }, hard, a])).not.toContain('2')
+  })
+
+  it('keeps the comment open behind a hard break in an annotation, which ends no row', () => {
+    const annotated: Inline = { type: 'ruby', pairs: [{ type: 'ruby_pair', base: [a], annotation: [b, hard, c] }] }
+    expect(paths([comment('x\\'), hard, annotated, hard, c])).toContain('3')
+  })
+})
+
 it('writes an edit in a recorded row behind a line comment', () => {
   const { tree, layout } = parseWithLayout('| %% x |\n+ a\\ |\n+ b |\n')
   const edited = JSON.parse(JSON.stringify(tree).replace('"value":"b"', '"value":"c"')) as DocumentNode
