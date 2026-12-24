@@ -5,6 +5,7 @@
 import { afterBlankCrLines, firstReadLine, isBlankCrParagraph, loseBlankCrLines, withoutBlankCrParagraphs } from './write-check-cr-lines.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, CODE_LIKE, MARK, NOTE_PREFIX, OPEN_BRACE, REPAIR_MARKS } from './write-tables.ts'
 import { bracketChildren } from './write-bracket-run.ts'
+export { contentClosers } from './write-bracket-run.ts'
 import { escapeUnclosedBrackets } from './write-check-brackets.ts'
 import { pushAll } from './arrays.ts'
 import {
@@ -25,19 +26,18 @@ import { type Check, changes, createCheck } from './write-check-state.ts'
 import { readBlocks } from './write-check-unopened.ts'
 export { type Check, createCheck } from './write-check-state.ts'
 
-import { differingField, changeForm, isEscaped, escapeAt } from './write-compare-values.ts'
+import { differingField, changeForm, escapeAt } from './write-compare-values.ts'
 export { isEscaped, escapeAt } from './write-compare-values.ts'
 import {
   alignedBlockEnd, interruptedInline, repairOpenedLine, escapeAttributeLines, resumeEndedLeaf, resumeLeafLine,
 } from './write-check-stageb.ts'
 export { repairBracketContent, repairNestedClosers } from './write-check-stageb.ts'
 
-import { contentClosers, BRACKETED } from './write-check-openers.ts'
 import {
   contentFlag, hasOtherForm, endsLineWithCr, escapeLineStart,
 } from './write-check-openers.ts'
 export {
-  openerOffsets, CLOSING_MARKS, BRACKETED, contentClosers, earlyLoneNoteBrackets, earlyTextNoteClosers,
+  openerOffsets, CLOSING_MARKS, BRACKETED, earlyLoneNoteBrackets, earlyTextNoteClosers,
 } from './write-check-openers.ts'
 
 import { standIn } from './write-probes.ts'

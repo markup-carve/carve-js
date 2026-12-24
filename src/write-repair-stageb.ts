@@ -11,7 +11,7 @@ import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
 import { dashRepairs, repairedBracketBelow, repairedLineBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
-import { addPastCap, escapeCaretLabels } from './write-check-brackets.ts'
+import { escapeCaretLabels } from './write-check-brackets.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { createCheck } from './write-check-state.ts'
@@ -24,7 +24,7 @@ import {
   compareGroup, dropEscapes, finishWriterLint, onlyFieldDifferences, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
 } from './write-repair-group.ts'
 import { dropCaseEightCaret, settleNoteForm } from './write-note-form.ts'
-import { leafBlocks } from './write-prune-scan.ts'
+import { leafBlocks } from './write-text-nodes.ts'
 import { signHeadRepairs } from './write-sign-runs.ts'
 import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
 import {
@@ -447,7 +447,7 @@ function kindRescueRound(w: Writer, rescue: KindRescue, group: readonly Node[], 
     finishWriterLint(w, group, lead, end)
     return 'kept'
   }
-  if (jumped === 'moved' || addRequested(w, group, failed) || addPastCap(w, group)) return 'next'
+  if (jumped === 'moved' || addRequested(w, group, failed) || capped.passCap()) return 'next'
   return 'failed'
 }
 

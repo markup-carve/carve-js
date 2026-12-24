@@ -51,6 +51,8 @@ it.each([
 
 it.each([
   '[x[^](u) [y[^](u)\n',
+  // The bare text opens nothing on the bracket of a note, so it reports no kind.
+  '^[\\[x] [y[^](u)\n',
   // A pair or a closer of the content: only the reported openers take a backslash (CC-8869).
   '[\\]\\[[^](u)\n',
   '\\![\\][^](u)\n',
@@ -61,8 +63,16 @@ it.each([
 
 // C2-I-118: the brackets that the rounds pass over can reach the depth cap of the reader, which then opens no emphasis.
 it.each(['[ ', '[[[^'])('keeps the emphasis behind more bare %j than the depth cap', (run) => {
-  const imported = importDocument(`<p>${`<b>q</b>${run}`.repeat(215)}[*/}^[x]</p>`, { from: 'html' })
+  const imported = importDocument(`<p>${`<b>q</b>${run}`.repeat(205)}[*/}^[x]</p>`, { from: 'html' })
   expect(imported.diagnostics).toEqual([])
   expect(imported.source).not.toMatch(/(?<!\\)\[/)
   expect(writeTreeWithStats(imported.tree, undefined).stats.parses).toBeLessThan(30)
+})
+
+it('leaves brackets bare that do not nest, next to a block past the depth cap', () => {
+  const pairs = '[a] '.repeat(220).trimEnd()
+  const { source, diagnostics } = importDocument(
+    `<blockquote><p>${pairs}</p><p>${'<b>q</b>[ '.repeat(215)}z</p></blockquote>`, { from: 'html' })
+  expect(diagnostics).toEqual([])
+  expect(source.split('\n')[0]).toBe(`> ${pairs}`)
 })

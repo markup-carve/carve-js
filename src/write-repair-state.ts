@@ -15,7 +15,7 @@ import { lineEndCrs, withoutLineEndCrs } from './write-line-end-cr.ts'
 import { readLineEnds, withContent } from './write-inline.ts'
 import { holdsCaretPair, startsWithCaret } from './write-pending-note.ts'
 import { protectedPartners } from './write-bracket-run.ts'
-import { contentClosers } from './write-check-openers.ts'
+import { contentClosers } from './write-bracket-run.ts'
 import { repairLoneClosers } from './write-check-stageb.ts'
 import { createCheck } from './write-check-state.ts'
 import { escapeReportedKinds, groupTree, isAsked, keepCodeTrial, readsAsLost, spellPendingNotes } from './write-group-shape.ts'
@@ -23,7 +23,7 @@ import { addEscapes, applyChanges } from './write-layout-sidecar.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
 import { dropTextBraceRepairs, escapePartnerClosers } from './write-kinds.ts'
 import { logTrials, MAX_RETESTED_TRIALS } from './write-passes.ts'
-import { leafBlocks } from './write-prune-scan.ts'
+import { leafBlocks } from './write-text-nodes.ts'
 import {
   isBracedAnyway, recordedRaw, type PlanWriter, type ReadbackWriter, type RepairChoices, type RepairWriter,
   type Writer,

@@ -1,6 +1,7 @@
 // C2-I-118, C2-W-088: take several kind rescue rounds per parse where the coming rounds are known.
 import { maxOf, pushAll } from './arrays.ts'
 import { forEachSlot, type Node } from './ast.ts'
+import { pastCapBrackets } from './write-check-brackets.ts'
 import type { Check } from './write-check.ts'
 import type { SavedGroup } from './write-repair-group.ts'
 import { LEAST_ROUNDS, Places, RoundHistory, type Escape, type Phase } from './write-stageb-walk.ts'
@@ -146,6 +147,13 @@ export class CappedKindRescue {
     const walk = mayWalk ? PredictedRounds.walk(this.history) : null
     if (walk?.asksRound(this.w, this.group, failed, 0, this.ops) !== true) return 'stayed'
     return this.taken(walk, this.walkTurns)
+  }
+
+  /** The last resort where the rounds ask for nothing more: false where no brackets nest past the cap. */
+  passCap(): boolean {
+    const brackets = pastCapBrackets(this.w, this.group)
+    this.ops.add(brackets)
+    return brackets.length > 0
   }
 
   private taken(rounds: PredictedRounds, turns: Turns): Jump {

@@ -1,7 +1,7 @@
 // C2-W-088, C2-W-091: whether the bare text of a written leaf block reports a bracket whose backslash then stays.
 import { childNodes, type DocumentNode, type Node, type TextNode } from './ast.ts'
-import { parseChunk } from './write-check.ts'
-import { leafBlocks } from './write-prune-scan.ts'
+import { parseChunk } from './write-readback.ts'
+import { leafBlocks } from './write-text-nodes.ts'
 import type { ReadbackWriter, Writer } from './write-state.ts'
 import { BRACKET_OPEN_CODE, ESCAPE_CODE, isBracketPrefixCode } from './write-tables.ts'
 import { isAsciiPunctuation } from './unicode.ts'

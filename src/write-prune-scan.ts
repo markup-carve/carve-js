@@ -1,11 +1,11 @@
 // Classify authored escapes and readback positions before pruning.
 import {
-  BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, CLOSE_BRACE, DASH_MARK, DOUBLE_DASH_RUN, EDITORIAL_MARK, EMPTY_LABEL_END,
+  BRACKET_CLOSE, BRACKET_OPEN, CLOSE_BRACE, DASH_MARK, DOUBLE_DASH_RUN, EDITORIAL_MARK, EMPTY_LABEL_END,
   ESCAPED_DASH, ESCAPE_CODE, ESCAPE_MARK, LABEL_MARK, MARK, MENTION_MARK, NAME_CHARACTER, NOTE_PREFIX, OPEN_BRACE, TAG_MARK,
-  isBareMark, isBracketPrefixCode, isNameEndPunctuation,
+  isBareMark, isNameEndPunctuation,
 } from './write-tables.ts'
-import { pushAll, pushReversed } from './arrays.ts'
-import { childNodes, type DocumentNode, isInlineParent, type Node } from './ast.ts'
+import { pushAll } from './arrays.ts'
+import { childNodes, type DocumentNode, type Node } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
 import { parseChunk } from './write-check.ts'
 import { reportsBracket } from './write-prune-brackets.ts'
@@ -257,17 +257,6 @@ function noteSpans(source: string, lineStart: number): Set<number> {
 /** Whether the bracket at `at` follows a caret, with or without a backslash between them. */
 function isNoteBracket(source: string, at: number): boolean {
   return source[at - 1] === NOTE_PREFIX || (source[at - 1] === ESCAPE_MARK && source[at - 2] === NOTE_PREFIX)
-}
-
-/** The leaf blocks below `nodes`, in document order. */
-export function leafBlocks(nodes: readonly Node[]): Node[] {
-  const leaves: Node[] = []
-  const pending = [...nodes].reverse()
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (isInlineParent(node)) leaves.push(node)
-    else pushReversed(pending, childNodes(node))
-  }
-  return leaves
 }
 
 /** Whether `parsed` reads back as the blocks of `group`. */

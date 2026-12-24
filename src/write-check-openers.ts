@@ -12,10 +12,10 @@ import {
 } from './write-tables.ts'
 import { pairChildren, writesFallback } from './write-pairs.ts'
 import {
-  bracketChildren, BracketRun, type Closer, crossNoteBoundary, enterNoteChild, lateClosers, passCaretPair, nestNote, noteFragments,
+  contentClosers, crossNoteBoundary, enterNoteChild, lateClosers, passCaretPair, nestNote, noteFragments,
   reserveCaret, scanTextNote, type TextNoteScan,
 } from './write-bracket-run.ts'
-import { pushAll, pushReversed } from './arrays.ts'
+import { pushAll } from './arrays.ts'
 import { childNodes, isBreak, type LinkNode, type Node, type SpanNode, type TextNode, writtenInlines } from './ast.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { CLASS_KEY_REST } from './inline-tables.ts'
@@ -232,29 +232,6 @@ export function escapeLoneClosers(c: Check, e: Node): boolean {
   return asked
 }
 
-/**
- * The bare `]` in the content of `owner`, a bracketed node, each with the bare `[` of that content it closes, or
- * null. A bracketed node inside has its own content: it is skipped, or pushed to `inner` where that is given.
- */
-export function contentClosers(owner: Node, bare: (node: TextNode, at: number) => boolean, shields: boolean,
-  inner: Node[] | null, open: [TextNode, number][] = []): Closer[] {
-  const run = new BracketRun(bare, open, owner, shields)
-  const pending: (Node | null)[] = [...run.sequence(pairChildren(childNodes(owner)))].reverse()
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (node === null) run.finish()
-    else if (node.type === 'text') run.add(node)
-    else {
-      run.finish()
-      if (BRACKETED.has(node.type)) inner?.push(node)
-      else {
-        const children = run.sequence(pairChildren(bracketChildren(node)))
-        if (children.length) pending.push(null)
-        pushReversed(pending, children)
-      }
-    }
-  }
-  return run.finish()
-}
 /** Whether the text before `es[i]` ends in a character that reads on into the markup of `es[i]` (C2-W-125). */
 export function joinsNext(es: readonly Node[], i: number): boolean {
   const value = i > 0 ? lastText(es[i - 1])?.value ?? '' : ''

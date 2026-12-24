@@ -271,10 +271,11 @@ export class RoundHistory {
   }
 
   private addPassed(earlier: readonly Escape[], asked: Places): void {
+    const stops = new Places(earlier)
     for (const escape of earlier) {
       const between: Escape[] = []
       let reached = false
-      for (const place of this.lines.behind(this.w, escape, new Places(earlier))) {
+      for (const place of this.lines.behind(this.w, escape, stops)) {
         reached = asked.has(place)
         if (reached) break
         between.push(place)

@@ -1,5 +1,6 @@
 // The text nodes below a node; a leaf module, so the writer's repair modules can share it.
-import { childNodes, type Node, type TextNode } from './ast.ts'
+import { pushReversed } from './arrays.ts'
+import { childNodes, isInlineParent, type Node, type TextNode } from './ast.ts'
 
 /** The text nodes below `node`; `content` gives ruby pair text too, which only brackets reach (C2-A-175). */
 export function textsBelow(node: Node, content: (node: Node) => readonly Node[] = childNodes): TextNode[] {
@@ -25,4 +26,15 @@ export function lastText(node: Node | undefined): TextNode | null {
     const children = childNodes(at)
     at = children[children.length - 1]
   }
+}
+
+/** The leaf blocks below `nodes`, in document order. */
+export function leafBlocks(nodes: readonly Node[]): Node[] {
+  const leaves: Node[] = []
+  const pending = [...nodes].reverse()
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (isInlineParent(node)) leaves.push(node)
+    else pushReversed(pending, childNodes(node))
+  }
+  return leaves
 }
