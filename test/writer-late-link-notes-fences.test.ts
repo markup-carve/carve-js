@@ -55,6 +55,9 @@ describe('C2-W-033: a restored lazy line that leaves out a quote mark keeps the 
     ['- ::: foo\n  > - [\n  - ][]\n- b\n', '- ::: foo\n  > - [\n  - ][]\n  :::\n- b\n'],
     ['> ::: foo\n> > - [\n> - ][]\n', '> ::: foo\n> > - [\n> - ][]\n> :::\n'],
     ['> > - [a\n> - b][]\n', '> > - [a\n> - b][]\n'],
+    // A line that keeps its quote marks keeps the content column of the item (C2-W-024).
+    ['::: foo\n> - [\n- ][]\n> x\n', '::: foo\n> - [\n- ][]\n>   x\n:::\n'],
+    ['> > - [\n> - ][]\n> > x\n', '> > - [\n> - ][]\n> >   x\n'],
   ])('closes the fences of %j on the first pass', (source, expected) => {
     keeps(source, expected)
     const codes = lint(expected).map((found) => found.code)
