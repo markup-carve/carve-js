@@ -84,7 +84,7 @@ export function endsLine(nodes: readonly Node[], at: number): boolean {
   return before?.type === 'code' || (before?.type === 'text' && /[^ \t]$/u.test(before.value))
 }
 
-function holdsBreak(node: Node): boolean {
+export function holdsBreak(node: Node): boolean {
   if (node.type === 'text' || node.type === 'comment' || node.type === 'code') return false
   return isBreak(node) || writtenInlines(node).some(holdsBreak)
 }

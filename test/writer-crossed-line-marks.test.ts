@@ -32,6 +32,26 @@ describe('a mark over two lines of a line block', () => {
     })
   }
 
+  it('is reported where the break ends the mark', () => {
+    const [mark, end] = ['s /children/0/children/0/children/0', 's /children/0/children/0/children/0/children/1']
+    expect(write(stanza([strong(text('x'), hard), text('y')]))).toEqual(['::: |\n{*x\n*}y\n:::\n', [mark, end]])
+    expect(write(stanza([strong(strong(text('x')), hard), text('y')]))[1]).toEqual([mark, end])
+    expect(write(stanza([strong(text('x'), soft), text('y')]))[1]).toEqual([mark, end])
+  })
+
+  it('is reported alone where its hard break keeps the backslash', () => {
+    for (const content of [[text('x '), hard], [hard, text('x')], [text('x'), { type: 'non_breaking_space' }, hard]] as Inline[][]) {
+      expect(write(stanza([strong(...content), text('y')]))[1]).toEqual(['s /children/0/children/0/children/0'])
+    }
+  })
+
+  it('does not hide the loss of an equal node in another line or block', () => {
+    const comment: Inline = { type: 'comment', form: 'line', value: 'c' }
+    const places = write(stanza([strong(text('a'), soft, text('b'))], [comment, text('q')]), paragraph(text('z'), text(' '), comment))[1]
+    expect(places).toContain('s /children/0/children/1/children/0')
+    expect(places.filter((place) => place.includes('/children/1/children/2'))).toEqual([])
+  })
+
   it('does not hide another loss of the block', () => {
     expect(write(stanza([strong(text('a'), soft, text('b'))], [text('c\u0007 ')]))[1])
       .toEqual(expect.arrayContaining(['s /children/0/children/0/children/0', 'f /children/0/children/1/children/0/value']))
