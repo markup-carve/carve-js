@@ -30,16 +30,16 @@ const STRUCTURAL = new Set(['src', 'alt'])
 
 export const imgFenceExtensions: readonly ExtensionDefinition[] = [definition('img'), definition('image')]
 
-function mergeRoot(svg: string, attrs: string): string {
-  if (attrs === '') return svg
-  const names = [...attrs.matchAll(/\s([a-z_:][\w:.-]*)\s*=/gi)].map((match) => match[1]?.toLowerCase() ?? '')
+// Each match takes a whole attribute, so the text of a quoted value is never read as a name.
+const ROOT_ATTRIBUTE = /\s+([^\s=>/"']+)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/g
+
+/** The authored attributes merged into the root of an inline SVG, in place of its own of the same names. */
+function mergeRoot(svg: string, attrs: readonly OutputAttribute[]): string {
+  if (attrs.length === 0) return svg
+  const names = new Set(attrs.map(([name]) => name.toLowerCase()))
   return svg.replace(/^<svg((?:"[^"]*"|'[^']*'|[^>])*?)(\/?)>/i, (_whole, root: string, slash: string) => {
-    let cleaned = root
-    for (const name of names) {
-      const safeName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      cleaned = cleaned.replace(new RegExp(`\\s${safeName}\\s*=\\s*("[^"]*"|'[^']*'|[^\\s>]+)`, 'i'), '')
-    }
-    return `<svg${attrs}${cleaned}${slash}>`
+    const kept = root.replace(ROOT_ATTRIBUTE, (attribute, name: string) => names.has(name.toLowerCase()) ? '' : attribute)
+    return `<svg${attributeText(attrs)}${kept}${slash}>`
   })
 }
 
@@ -56,7 +56,6 @@ function failure(node: ExtensionNode, host: ExtensionHost, reportFailure: boolea
   return nodeFallback(node, host)
 }
 
-/** The authored attributes merged into the root of an inline SVG, as attribute text. */
 function attributeText(pairs: readonly OutputAttribute[]): string {
   return pairs.map(([name, value]) => value === true ? ` ${name}` : ` ${name}="${escapeAttribute(value)}"`).join('')
 }
@@ -70,10 +69,10 @@ export function createImgFence(options: ImgFenceOptions = {}, reportFailure = fa
     if (options.allowInline === true && attrValue(node.attrs, 'inline') !== undefined) {
       // Inline SVG is an opt-in host renderer output (C2-X-086). Its references keep the ids of its sanitized payload.
       const attrs = authorAttrs(node.attrs, ['inline', 'alt', 'sandbox', 'src', 'srcset'], node)
-      const merged = sanitizeSvg(mergeRoot(sanitized.svg, attributeText(attrs)), { ...options, urlPolicy: host.urlPolicy })
+      const merged = sanitizeSvg(mergeRoot(sanitized.svg, attrs), { ...options, urlPolicy: host.urlPolicy })
       if (!merged.ok) return failure(node, host, reportFailure, 'the SVG attributes cannot be sanitized')
       // The sanitizer removes `lang` and `dir`, so both go on the sanitized root.
-      return raw(mergeRoot(merged.svg, attributeText(attrs.filter(([name]) => name === 'lang' || name === 'dir'))))
+      return raw(mergeRoot(merged.svg, attrs.filter(([name]) => name === 'lang' || name === 'dir')))
     }
     const src = `data:image/svg+xml,${encodeURIComponent(sanitized.svg)}`
     if (src.length > 8 * 1024 * 1024) return failure(node, host, reportFailure, 'the sanitized SVG URL is above 8 MiB')

@@ -73,6 +73,15 @@ describe('the direction of a supplied extension node (carve-js#6801)', () => {
     expect(directed(source, bundle, named(name))).toContain(tag)
   })
 
+  it.each([
+    ['{inline dir=rtl aria-label="Set dir=rtl"}', '<svg dir="rtl" xmlns="http://www.w3.org/2000/svg" aria-label="Set dir=rtl" width="4"/>'],
+    ['{inline aria-label="Set width=9"}', '<svg xmlns="http://www.w3.org/2000/svg" aria-label="Set width=9" width="4"/>'],
+    ['{inline width=9}', '<svg xmlns="http://www.w3.org/2000/svg" width="9"/>'],
+  ])('does not read a quoted value of an inline image as attributes: %s', (block, html) => {
+    const source = `${block}\n${FENCE}img\n<svg xmlns="http://www.w3.org/2000/svg" width="4"></svg>\n${FENCE}\n`
+    expect(renderWithDiagnostics(source, options(imgFence({ allowInline: true }))).html).toBe(html)
+  })
+
   it('is written on a cell of a list-table', () => {
     const cell = (node: { type: string }): boolean => {
       const children: unknown = Reflect.get(node, 'children')
