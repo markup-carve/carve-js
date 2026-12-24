@@ -1,5 +1,5 @@
 import { keyValue } from '../../src/html-attributes.ts'
-import type { Attrs } from '../../src/index.ts'
+import type { Attrs, Node } from '../../src/index.ts'
 import type { OutputAttribute } from '../../src/extensions/output.ts'
 import { styleIsDangerous } from '../blocks/svg-sanitize.ts'
 
@@ -11,12 +11,13 @@ export function attrValue(attrs: Attrs | undefined, name: string): string | unde
 }
 
 /**
- * The authored attributes of `attrs` and the language of its block (C2-H-009) as output pairs. Names that are no HTML
- * attribute names or that `consumed` lists are left out, and every value passes the filter of C2-H-161; the host applies
- * its own filters and the `idPrefix` mapping.
+ * The authored attributes of `attrs` and the language and direction of its block (C2-H-009) as output pairs. Names that
+ * are no HTML attribute names or that `consumed` lists are left out, and every value passes the filter of C2-H-161; the
+ * host applies its own filters and the `idPrefix` mapping.
  */
-export function authorAttrs(attrs: Attrs | undefined, consumed: readonly string[] = [], lang?: string): OutputAttribute[] {
-  if (attrs === undefined && lang === undefined) return []
+export function authorAttrs(attrs: Attrs | undefined, consumed: readonly string[],
+  { lang, dir }: Pick<Node, 'lang' | 'dir'>): OutputAttribute[] {
+  if (attrs === undefined && lang === undefined && dir === undefined) return []
   const pairs: OutputAttribute[] = []
   const used = new Set<string>()
   const add = (name: string, value: string): void => {
@@ -29,6 +30,7 @@ export function authorAttrs(attrs: Attrs | undefined, consumed: readonly string[
   // C2-H-012: a repeated class is written once, at its first place.
   if (attrs?.classes?.length) add('class', [...new Set(attrs.classes)].join(' '))
   if (lang !== undefined) add('lang', lang)
+  if (dir !== undefined) add('dir', dir)
   for (const [name, value] of attrs?.keyValues ?? []) add(name, value)
   return pairs
 }

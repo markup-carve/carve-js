@@ -39,6 +39,7 @@ function codeNode(block: CodeBlockNode): BlockExtensionNode {
   if (block.syntax !== undefined) node.props = { language: block.syntax }
   if (block.attrs !== undefined) node.attrs = structuredClone(block.attrs)
   if (block.lang !== undefined) node.lang = block.lang
+  if (block.dir !== undefined) node.dir = block.dir
   if (block.pos !== undefined) node.pos = block.pos
   return node
 }
@@ -47,6 +48,7 @@ function bareParagraph(paragraph: ParagraphNode): ParagraphNode {
   const copy = cloneTree(paragraph)
   delete copy.attrs
   delete copy.lang
+  delete copy.dir
   return coreFallback([copy], true)[0] ?? copy
 }
 
@@ -55,6 +57,7 @@ function listNode(paragraph: ParagraphNode): BlockExtensionNode {
     slots: { lines: cloneTree(paragraph.children) }, fallback: [bareParagraph(paragraph)] }
   if (paragraph.attrs !== undefined) node.attrs = structuredClone(paragraph.attrs)
   if (paragraph.lang !== undefined) node.lang = paragraph.lang
+  if (paragraph.dir !== undefined) node.dir = paragraph.dir
   if (paragraph.pos !== undefined) node.pos = paragraph.pos
   return node
 }

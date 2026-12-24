@@ -6,6 +6,7 @@ import { plainText } from '../ast-text.ts'
 import { type ExtensionBundle, attribute, claimDirective, declare, directiveDefinition, dropIds, freshId,
   inlineAttributes, slotRenderer, viewIds, walkView } from './apparatus.ts'
 import { coreFallback } from './core-fallback.ts'
+import { nodeFallback } from './node-fallback.ts'
 import { element, fragment, type OutputAttribute, type OutputNode, text } from './output.ts'
 import { type ExtensionClaim, type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
 import { CarveOptionError } from '../options.ts'
@@ -344,11 +345,12 @@ function renderCitation(node: BlockExtensionNode | InlineExtensionNode, host: Ex
   mode: CitationsOptions['mode']): OutputNode {
   if (node.type !== 'inline_extension') throw new TypeError('carve.cite is an inline extension')
   const refs = node.props?.['refs']
-  if (!Array.isArray(refs)) return host.inlines(node.fallback ?? [])
+  if (!Array.isArray(refs)) return nodeFallback(node, host)
   const cited = citationText(node, refs as Record<string, string>[], mode)
   const integral = attribute(node, 'mode') === 'author-in-text'
   const attrs = node.attrs
-  const own = attrs !== undefined && (attrs.id !== undefined || (attrs.classes?.length ?? 0) > 0 ||
+  const own = node.lang !== undefined || node.dir !== undefined || attrs !== undefined &&
+    (attrs.id !== undefined || (attrs.classes?.length ?? 0) > 0 ||
     (attrs.keyValues ?? []).some(([key]) => !OWN.includes(key)))
   // As in 0.1 the citation stands bare unless it is integral or carries attributes of its own.
   if (!integral && !own) return fragment(cited)
