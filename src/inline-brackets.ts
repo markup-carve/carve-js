@@ -22,6 +22,7 @@ export function openBracket(state: InlineState, start: number, end: number, form
   if (state.noteRecord.on) state.noteRecord.open(start, state.bracketDepth)
   if (atDepthCap(state)) {
     state.refusedFrom = Math.min(state.refusedFrom, start)
+    if (form === OPEN_EXTENSION) state.noteRecord.refuseExtension()
     return end
   }
   if (state.bracketDepth === state.brackets.length) {
@@ -256,12 +257,19 @@ function closePair(state: InlineState, open: number, pos: number, kind: number):
   // Read the array behind the push, which may have replaced it.
   state.tokens[open + TOKEN_B] = close
   state.tokens[open + TOKEN_C] = kind
-  if (kind === INLINE_FOOTNOTE) referencesToText(state.tokens, open, close)
+  if (kind === INLINE_FOOTNOTE) caretPairsToText(state.tokens, open, close)
 }
 
-/** C2-I-089: in the content of an inline footnote, at any depth, a footnote reference is text, as an escape keeps it. */
-function referencesToText(tokens: Int32Array, open: number, close: number): void {
+/**
+ * C2-I-089: in the content of an inline footnote, at any depth, a footnote reference is text, as an escape keeps it. So is
+ * a note, which only one that first forms in the last pass holds.
+ */
+function caretPairsToText(tokens: Int32Array, open: number, close: number): void {
   for (let at = open + TOKEN_WIDTH; at < close; at += TOKEN_WIDTH) {
+    if (tokens[at] === TOKEN_OPEN && tokens[at + TOKEN_C] === INLINE_FOOTNOTE) {
+      tokens[tokens[at + TOKEN_B]!] = TOKEN_TEXT
+      tokens[at] = TOKEN_TEXT
+    }
     if (tokens[at] !== FOOTNOTE_REF) continue
     tokens[at] = ESCAPE
     tokens[at + TOKEN_A] = tokens[at + TOKEN_START]!
