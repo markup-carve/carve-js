@@ -195,6 +195,8 @@ function placement(directive: DirectiveNode, plan: PlacementPlan, budget: { left
   const node: BlockExtensionNode = { type: 'block_extension', name: PLACEMENT, version: '1', children: [],
     attrs: placementAttrs(directive.attrs), slots, fallback }
   if (directive.groupLabel !== undefined) node.props = { label: directive.groupLabel }
+  if (directive.lang !== undefined) node.lang = directive.lang
+  if (directive.dir !== undefined) node.dir = directive.dir
   if (directive.pos !== undefined) node.pos = directive.pos
   return node
 }

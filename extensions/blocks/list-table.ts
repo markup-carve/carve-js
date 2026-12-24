@@ -5,6 +5,7 @@ import { type ColumnLists, readColumnLists } from '../../src/ast-table.ts'
 import { percentageText } from '../../src/decimal.ts'
 import { attrValue, authorAttrs, withStyle } from '../common/attrs.ts'
 import { locatedClone } from '../../src/snippet-marks.ts'
+import { nodeFallback } from '../../src/extensions/node-fallback.ts'
 import { element, fragment, type OutputAttribute, type OutputNode, text } from '../../src/extensions/output.ts'
 
 interface Cell {
@@ -192,7 +193,7 @@ function cellOutput(cell: Cell, col: number, row: number, head: number, headCols
   if (cell.rowspan > 1) attributes.push(['rowspan', String(cell.rowspan)])
   if (cell.colspan > 1) attributes.push(['colspan', String(cell.colspan)])
   attributes.push(...authorAttrs(withStyle(cell.item.attrs, cellStyle(cell, col, columns)),
-    ['rowspan', 'colspan', 'scope', 'header', 'header-row', 'align', 'valign'], cell.item.lang))
+    ['rowspan', 'colspan', 'scope', 'header', 'header-row', 'align', 'valign'], cell.item))
   return [element(heading ? 'th' : 'td', attributes, cellContent(cell.item, host))]
 }
 
@@ -235,7 +236,7 @@ function columnsOutput(lines: Lines, widths: number[] | null, count: number): vo
 
 export const listTableRenderer: ExtensionRenderer = { version: '1', render(node, host) {
   const table = extract(node)
-  if (table === null) return host.blocks(node.fallback ?? [])
+  if (table === null) return nodeFallback(node, host)
   const head = Math.min(headerCount(table.attrs, 'header-rows'), table.rows.length)
   const foot = Math.min(headerCount(table.attrs, 'footer-rows'), table.rows.length - head)
   const headCols = headerCount(table.attrs, 'header-cols')
@@ -261,7 +262,7 @@ export const listTableRenderer: ExtensionRenderer = { version: '1', render(node,
   }
   groupOutput(lines, table, bodyEnd, table.rows.length, 'tfoot', head, headCols, width, columns, host)
   lines.break()
-  const output = element('table', [...authorAttrs(table.attrs, consumed, node.lang), ...host.attributes(node, { block: true, bare: true })],
+  const output = element('table', [...authorAttrs(table.attrs, consumed, node), ...host.attributes(node, { block: true, bare: true })],
     lines.nodes)
   return label === null ? output : fragment([...label, output])
 } }

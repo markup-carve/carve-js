@@ -46,6 +46,7 @@ export function bareFallback(node: CodeBlockNode): CodeBlockNode {
   const copy = { ...node }
   delete copy.attrs
   delete copy.lang
+  delete copy.dir
   if (node.pos !== undefined) copy.pos = { ...node.pos }
   return copy
 }

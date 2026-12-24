@@ -1,5 +1,6 @@
 import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
 import type { ExtensionClaim, ExtensionDefinition, ExtensionRenderer, RenderFunction } from '../../src/index.ts'
+import { nodeFallback } from '../../src/extensions/node-fallback.ts'
 import { element, type OutputAttribute, type OutputNode, raw } from '../../src/extensions/output.ts'
 import { escapeAttribute } from '../../src/html-attributes.ts'
 import { admitSvgDataSource } from '../../src/html-extension-output.ts'
@@ -52,7 +53,7 @@ function imageAttrs(node: ExtensionNode, host: ExtensionHost): OutputAttribute[]
 
 function failure(node: ExtensionNode, host: ExtensionHost, reportFailure: boolean, message: string): OutputNode {
   if (reportFailure) throw new Error(message)
-  return host.blocks(node.fallback ?? [])
+  return nodeFallback(node, host)
 }
 
 /** The authored attributes merged into the root of an inline SVG, as attribute text. */
@@ -68,11 +69,11 @@ export function createImgFence(options: ImgFenceOptions = {}, reportFailure = fa
     if (!sanitized.ok) return failure(node, host, reportFailure, 'the SVG is not a single well-formed safe image')
     if (options.allowInline === true && attrValue(node.attrs, 'inline') !== undefined) {
       // Inline SVG is an opt-in host renderer output (C2-X-086). Its references keep the ids of its sanitized payload.
-      const attrs = authorAttrs(node.attrs, ['inline', 'alt', 'sandbox', 'src', 'srcset'], node.lang)
+      const attrs = authorAttrs(node.attrs, ['inline', 'alt', 'sandbox', 'src', 'srcset'], node)
       const merged = sanitizeSvg(mergeRoot(sanitized.svg, attributeText(attrs)), { ...options, urlPolicy: host.urlPolicy })
       if (!merged.ok) return failure(node, host, reportFailure, 'the SVG attributes cannot be sanitized')
-      // The sanitizer removes `lang`, so the language goes on the sanitized root.
-      return raw(mergeRoot(merged.svg, attributeText(attrs.filter(([name]) => name === 'lang'))))
+      // The sanitizer removes `lang` and `dir`, so both go on the sanitized root.
+      return raw(mergeRoot(merged.svg, attributeText(attrs.filter(([name]) => name === 'lang' || name === 'dir'))))
     }
     const src = `data:image/svg+xml,${encodeURIComponent(sanitized.svg)}`
     if (src.length > 8 * 1024 * 1024) return failure(node, host, reportFailure, 'the sanitized SVG URL is above 8 MiB')

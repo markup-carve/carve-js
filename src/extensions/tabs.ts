@@ -21,6 +21,7 @@ function tabNode(node: DivNode): BlockExtensionNode {
   const attrs = node.attrs === undefined ? undefined : remainingAttrs(node.attrs)
   if (attrs !== undefined) result.attrs = attrs
   if (node.lang !== undefined) result.lang = node.lang
+  if (node.dir !== undefined) result.dir = node.dir
   noteClaimed(node, result)
   return result
 }
@@ -90,9 +91,9 @@ function wrapper(node: BlockExtensionNode, host: ExtensionRenderHost, role: stri
   }, { block: true })
 }
 
-/** The language of a tab, for each element that writes a part of it. */
-function language(tab: Node): OutputAttribute[] {
-  return tab.lang === undefined ? [] : [['lang', tab.lang]]
+/** The language and the direction of a tab, for each element that writes a part of it. */
+function locale(tab: Node): OutputAttribute[] {
+  return [...(tab.lang === undefined ? [] : [['lang', tab.lang] as const]), ...(tab.dir === undefined ? [] : [['dir', tab.dir] as const])]
 }
 
 function renderTab(tab: Node, at: number, selected: number, group: string, mode: 'css' | 'aria', host: ExtensionRenderHost): {
@@ -106,9 +107,9 @@ function renderTab(tab: Node, at: number, selected: number, group: string, mode:
   const id = `${group}-${at}`
   if (mode === 'aria') {
     const button: OutputAttribute[] = [['type', 'button'], ['role', 'tab'], ['id', id], ['aria-selected', String(at === selected)],
-      ['aria-controls', `${id}-panel`], ...language(tab)]
+      ['aria-controls', `${id}-panel`], ...locale(tab)]
     const panel: OutputAttribute[] = [['class', 'tab-panel'], ['role', 'tabpanel'], ['id', `${id}-panel`], ['aria-labelledby', id],
-      ...language(tab)]
+      ...locale(tab)]
     if (at !== selected) {
       button.push(['tabindex', '-1'])
       panel.push(['hidden', true])
@@ -119,8 +120,8 @@ function renderTab(tab: Node, at: number, selected: number, group: string, mode:
   const input: OutputAttribute[] = [['type', 'radio'], ['name', group], ['id', id]]
   if (at === selected) input.push(['checked', true])
   return {
-    control: [element('input', input), element('label', [['for', id], ...language(tab)], [shownTitle])],
-    panel: [element('div', [['class', 'tab-panel'], ['role', 'group'], ['aria-label', label], ...language(tab)],
+    control: [element('input', input), element('label', [['for', id], ...locale(tab)], [shownTitle])],
+    panel: [element('div', [['class', 'tab-panel'], ['role', 'group'], ['aria-label', label], ...locale(tab)],
       [host.blocks(body)])],
   }
 }
@@ -147,7 +148,7 @@ function renderStaticTabs(node: BlockExtensionNode | InlineExtensionNode, host: 
   const sections: OutputNode[] = []
   for (const tab of node.slots?.['tabs'] ?? []) {
     if (tab.type !== 'block_extension') continue
-    sections.push(element('section', [['class', 'tabs-panel'], ...language(tab)], [
+    sections.push(element('section', [['class', 'tabs-panel'], ...locale(tab)], [
       element('h3', [['class', 'tabs-label']], [host.inlines(tab.slots?.['title'] ?? [])]),
       host.blocks(tab.slots?.['body'] ?? []),
     ]))

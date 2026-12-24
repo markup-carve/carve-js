@@ -38,7 +38,7 @@ function codeOf(node: Node): CodeBlockNode | null {
   if (node.type === 'code_block') return node
   const code = node.type === 'block_extension' && node.fallback.length === 1 ? node.fallback[0] : undefined
   return code?.type === 'code_block' ? { ...code, ...(node.attrs === undefined ? {} : { attrs: node.attrs }),
-    ...(node.lang === undefined ? {} : { lang: node.lang }) } : null
+    ...(node.lang === undefined ? {} : { lang: node.lang }), ...(node.dir === undefined ? {} : { dir: node.dir }) } : null
 }
 
 function panelsOf(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): Panel[] {
