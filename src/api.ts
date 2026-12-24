@@ -757,7 +757,11 @@ function transformedRender(
     const direct = unchangedViewRender(resolved, sourceDiagnostics, failures, settings)
     if (direct !== undefined) return direct
   }
-  const rendered = plainRender(validated ? separatePlaces(view) : resolved.document, settings, validated, 0, false, true)
+  const final = validated ? separatePlaces(view) : resolved.document
+  // A node that the transforms left as written keeps its position, so its losses are still found in the source.
+  const stage = expandStage(final, { ...inputStage(final, settings, true, validated),
+    ...(parsed.source === undefined ? {} : { source: parsed.source }) }, settings, true)
+  const rendered = plainRender(final, settings, validated, 0, false, true, stage)
   const diagnostics = transformedDiagnostics(settings, sourceDiagnostics, failures, shiftDiagnostics, rendered.diagnostics)
   const capped = capDiagnostics(diagnostics, settings)
   const lost = diagnostics.some((entry) => entry.channel === 'render-loss' && !settings.allowLosses.has(entry.code))

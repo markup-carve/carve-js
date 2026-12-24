@@ -3,7 +3,7 @@ import type { RenderedExtensions } from './rendered-extensions.ts'
 import { generatedValue } from './html-diff-values.ts'
 import { rendererOrigin } from './resolve-extension.ts'
 import { destinationRange, destinationSearchStart } from './destination-range.ts'
-import { deniedAttributeRange, definitionRange } from './html-denied-attribute.ts'
+import { definitionRange, deniedAttributeRange, droppedAttributeRange } from './html-denied-attribute.ts'
 import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
   type Block, type BlockExtensionNode, type DocumentNode, type FootnoteNode, type Inline,
@@ -622,7 +622,7 @@ function styleValue(value: string, declarations: string, first: boolean): string
 function carrierDropped(r: Render, key: string, value: string, origin: Node | null): void {
   loss(r, origin, 'carrier-attribute-dropped',
     `Dropped the authored attribute ${key}: the name is reserved for roundtrip import`)
-  if (origin === null) return
+  if (origin === null || droppedAttributeRange(r, standIn(origin), key.toLowerCase(), value)) return
   nodeRange(r, r.losses.entries.at(-1)!, origin, key, key.length + (value === '' ? 0 : value.length + 1))
 }
 
