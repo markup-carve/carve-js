@@ -232,11 +232,17 @@ let bundle
 // Loading the command from its sources takes about a second per start, so the cases share one bundle of them.
 function cliBundle() {
   if (bundle !== undefined) return bundle
-  const dir = mkdtempSync(join(tmpdir(), 'carve-cli-'))
-  process.once('exit', () => rmSync(dir, { recursive: true, force: true }))
-  bundle = join(dir, 'cli.mjs')
+  bundle = join(mkdtempSync(join(tmpdir(), 'carve-cli-')), 'cli.mjs')
+  process.once('exit', removeCliBundle)
   bundleCli(bundle)
   return bundle
+}
+
+// Vitest ends its workers with a signal, so the exit listener does not run there. Call this in `afterAll`.
+export function removeCliBundle() {
+  if (bundle === undefined) return
+  rmSync(dirname(bundle), { recursive: true, force: true })
+  bundle = undefined
 }
 
 function cliFields(entry) {
