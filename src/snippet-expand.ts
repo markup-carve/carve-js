@@ -16,8 +16,9 @@ import {
   AUTHORED_DEFINITIONS, carryNodeMarks, COPY_SCOPE, DEEP_VIEWS, MARKED_VIEWS, SNIPPET_BUDGETS, type SnippetBudget, SNIPPET_CARRIERS,
   SNIPPET_MARKS, type SnippetCarrier, TRANSFORM_DEFINITIONS,
 } from './snippet-marks.ts'
-import { type CoreReader, coreWrapper, detachFallback, extensionSnippets, isExtension, sourceScope } from './snippet-core.ts'
+import { type CoreReader, coreWrapper, detachFallback, extensionSnippets, isExtension } from './snippet-core.ts'
 import { snippetUseSpelling } from './snippets.ts'
+import { FileScopes } from './source-scope.ts'
 import type { ReadInline } from './written-content.ts'
 
 /** C2-N-093: `snippet_depth` and `snippet_nodes` of data/limits.json. */
@@ -32,8 +33,12 @@ export interface SnippetEntry {
 
 export { COPY_SCOPE, SNIPPET_BUDGETS, SNIPPET_CARRIERS, SNIPPET_MARKS } from './snippet-marks.ts'
 
-/** C2-N-090: the registry of the expanded tree, in document order; each later definition of a name is passed to `duplicate`. */
-export function snippetRegistry(document: DocumentNode, duplicate?: (node: SnippetDefinitionNode) => void): Map<string, SnippetEntry> {
+/**
+ * C2-N-090: the registry of the expanded tree, in document order; each later definition of a name is passed to `duplicate`.
+ * `around` takes each include with the one around it.
+ */
+export function snippetRegistry(document: DocumentNode, duplicate?: (node: SnippetDefinitionNode) => void,
+  around?: Map<IncludeNode, IncludeNode | null>): Map<string, SnippetEntry> {
   const registry = new Map<string, SnippetEntry>()
   const pending: { node: Node, include: IncludeNode | null }[] = [{ node: document, include: null }]
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
@@ -44,9 +49,10 @@ export function snippetRegistry(document: DocumentNode, duplicate?: (node: Snipp
       else registry.set(node.name, { definition: node, include })
       continue
     }
+    if (node.type === 'include') around?.set(node, include)
     const below = registryChildren(node, document.extensions)
     const file = node.type === 'include' ? node : include
-    for (let i = below.length - 1; i >= 0; i--) pending.push({ node: below[i]!, include: file })
+    pushReversed(pending, below.map((child) => ({ node: child, include: file })))
   }
   return registry
 }
@@ -290,7 +296,7 @@ interface Pass {
   extensions: DocumentNode['extensions']
   /** The snippets whose copy holds an extension node, and the nodes whose fallback has its own lists for them. */
   extended: ReadonlySet<string>
-  reader: CoreReader
+  scopes: FileScopes
   /** The size of each copy that a budget refused. No budget grows, so the next use needs no copy to be refused. */
   refused: Map<SnippetDefinitionNode, Partial<Record<`${'core ' | ''}${SnippetUseNode['mode']}`, CopySize>>>
   detached: Set<Node>
@@ -440,7 +446,7 @@ function expandUse(pass: Pass, { list, core }: Cursor, at: number, use: SnippetU
   const known = pass.refused.get(definition)?.[kind]
   if (known !== undefined && !admits(pass, list, at, use, known)) return
   const copy = copyNodes(definition.children, pass.authored, pass.settings.origins !== true,
-    core && pass.extended.has(use.name) ? pass.reader : null)
+    core && pass.extended.has(use.name) ? { scope: pass.scopes.of(accepted.include), read: pass.settings.read } : null)
   const shape = shapeOf(pass, use, definition, copy)
   if (!admits(pass, list, at, use, shape)) {
     pass.refused.set(definition, { ...pass.refused.get(definition), [kind]: shape })
@@ -569,7 +575,8 @@ function walkView(pass: Pass, document: DocumentNode): void {
  */
 export function expandSnippets(document: DocumentNode, findings: Findings, settings: ExpandSettings,
   budgetOf: DocumentNode = document): Set<Node> {
-  const registry = snippetRegistry(document)
+  const around = new Map<IncludeNode, IncludeNode | null>()
+  const registry = snippetRegistry(document, undefined, around)
   const budget = derivedTextBudget(budgetOf, settings.source)
   const pass: Pass = {
     registry, deep: false, stack: [],
@@ -577,7 +584,7 @@ export function expandSnippets(document: DocumentNode, findings: Findings, setti
     total: 0, budget: { budget, left: budget, reported: false }, admitted: 0, findings, authored: new Map(), settings, current: 0,
     extensions: document.extensions, touched: new Set(), ancestors: [], pending: [], origin: undefined,
     extended: extensionSnippets([...registry.values()].map((entry) => entry.definition)),
-    reader: { scope: sourceScope(document), read: settings.read },
+    scopes: new FileScopes(document, around),
     refused: new Map(),
     detached: new Set(),
   }

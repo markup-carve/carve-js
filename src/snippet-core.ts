@@ -1,5 +1,5 @@
 // C2-X-022: a fallback holds core content only, so a snippet copy in one holds the core form of each extension.
-import { type BlockExtensionNode, captionedFence, cloneExpanded, type DocumentNode, forEachSlot, type Inline, type InlineExtensionNode,
+import { type BlockExtensionNode, captionedFence, cloneExpanded, forEachSlot, type Inline, type InlineExtensionNode,
   isQualifiedExtension, type Node, type SnippetDefinitionNode } from './ast.ts'
 import { setStandIn } from './diagnostics.ts'
 import { extensionSpan } from './extensions/core-fallback.ts'
@@ -21,18 +21,6 @@ function commonFields({ attrs, lang, dir }: ExtensionNode): CommonFields {
 /** Whether an element with `fields` would carry nothing. A copy drops the id (C2-N-092). */
 function isBare({ attrs, lang, dir }: CommonFields): boolean {
   return attrs?.classes === undefined && attrs?.keyValues === undefined && lang === undefined && dir === undefined
-}
-
-/** What the source of an extension in `document` is read with. */
-export function sourceScope(document: DocumentNode): SourceScope {
-  const linkKeys = new Set<string>()
-  const abbreviations = new Map<string, string>()
-  for (const node of document.children) {
-    if (node.type === 'link_reference_definition') linkKeys.add(node.key)
-    // C2-B-085: the first definition of a term wins.
-    else if (node.type === 'abbreviation_def' && !abbreviations.has(node.key)) abbreviations.set(node.key, node.expansion)
-  }
-  return { linkKeys, abbreviations }
 }
 
 /** What a copy for a fallback reads the source of an extension with. */

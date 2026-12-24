@@ -1,5 +1,5 @@
 // What a document defines for the content of one of its nodes, where that content is written or read on its own.
-import { forEachSlot, type Node } from './ast.ts'
+import { type DocumentNode, forEachSlot, type IncludeNode, type Node } from './ast.ts'
 
 export interface SourceScope {
   /** C2-I-098: the expansion of each term. */
@@ -8,6 +8,44 @@ export interface SourceScope {
 }
 
 export const NO_SCOPE: SourceScope = { abbreviations: new Map(), linkKeys: new Set() }
+
+/** The definitions the source of a copied extension is read with, for each file of an expanded tree. */
+export class FileScopes {
+  readonly #document: DocumentNode
+  /** Each expanded include with the one around it, or null for one that the top-level document holds. */
+  readonly #around: ReadonlyMap<IncludeNode, IncludeNode | null>
+  readonly #scopes = new Map<IncludeNode | null, SourceScope>()
+
+  constructor(document: DocumentNode, around: ReadonlyMap<IncludeNode, IncludeNode | null>) {
+    this.#document = document
+    this.#around = around
+  }
+
+  /** C2-N-054, C2-N-055: the definitions of the file of `include`, then those of each file further out. Null is the document. */
+  of(include: IncludeNode | null): SourceScope {
+    let scope = this.#scopes.get(include)
+    if (scope === undefined) {
+      scope = include === null ? this.#within(this.#document, NO_SCOPE) : this.#within(include, this.of(this.#around.get(include) ?? null))
+      this.#scopes.set(include, scope)
+    }
+    return scope
+  }
+
+  /** The definitions of `file` over `outer`, or `outer` itself for a file without any. */
+  #within(file: DocumentNode | IncludeNode, outer: SourceScope): SourceScope {
+    const linkKeys = new Set<string>()
+    const abbreviations = new Map<string, string>()
+    for (const node of file.children ?? []) {
+      if (node.type === 'link_reference_definition') linkKeys.add(node.key)
+      // C2-B-085: the first definition of a term wins.
+      else if (node.type === 'abbreviation_def' && !abbreviations.has(node.key)) abbreviations.set(node.key, node.expansion)
+    }
+    return {
+      linkKeys: linkKeys.size === 0 ? outer.linkKeys : new Set([...outer.linkKeys, ...linkKeys]),
+      abbreviations: abbreviations.size === 0 ? outer.abbreviations : new Map([...outer.abbreviations, ...abbreviations]),
+    }
+  }
+}
 
 /** `scope` without what nothing reads, or NO_SCOPE itself, which the writer and the parser handle fastest. */
 function narrowed(scope: SourceScope, terms: boolean, keys: boolean): SourceScope {
