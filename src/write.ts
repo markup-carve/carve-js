@@ -20,8 +20,9 @@ import { copySlotTree, positionSensitive } from './write-slot-copy.ts'
 import { validateTree } from './ast-validate.ts'
 import {
   childNodes, type CommentNode, forEachSlot, type DocumentNode,
-  isRecord, type Node, type TextNode,
+  isRecord, type Node, pointerToken, type TextNode,
 } from './ast.ts'
+import { ownData } from './write-compare-values.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import type { ClaimSpeller } from './extensions/claims.ts'
@@ -47,7 +48,7 @@ import { isInlineSourceAt, unreadSources } from './write-source-readback.ts'
 import { addSpanMarks } from './write-spans.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
-import { loseChangedTexts, loseLineEnds } from './write-text-losses.ts'
+import { loseChangedTexts, loseLineEnds, losePartsAsOne } from './write-text-losses.ts'
 import { type LineEndLosses, needsCoalescing, trimLineEnds } from './write-trim.ts'
 import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
@@ -299,21 +300,21 @@ function writeDocument(w: Writer, run: WriterRun, document: DocumentNode): strin
   return out.length === 0 ? '\n' : `${out.join('\n')}\n`
 }
 
-const ROOT_METADATA_LOSSES: ReadonlySet<string> = new Set(['headers', 'footers', 'abstract', 'keywords', 'fields'])
+function rootLoss(field: string, path: string): Diagnostic {
+  return { code: 'field-unspellable', severity: 'warning', channel: 'render-loss', message: `Carve source cannot spell ${field}`, path }
+}
 
+/** C2-W-011: the fields of the document node, which no source spells, also beside a frontmatter node. */
 export function rootMetadataLosses(document: DocumentNode, diagnostics: Diagnostic[]): void {
   // C2-W-158 leaves two fields of one node unordered; they stand in the key order of the tree, as in carve-php.
-  const metadata = (document.metadata ?? {}) as Readonly<Record<string, unknown>>
-  for (const name of Object.keys(metadata)) {
-    if (!ROOT_METADATA_LOSSES.has(name) || metadata[name] === undefined) continue
-    diagnostics.push({ code: 'field-unspellable', severity: 'warning', channel: 'render-loss',
-      message: `Carve source cannot spell root metadata.${name}`, path: `/metadata/${name}` })
+  for (const [name, value] of Object.entries(document.metadata ?? {})) {
+    if (value !== undefined) diagnostics.push(rootLoss(`root metadata.${name}`, `/metadata/${pointerToken(name)}`))
   }
   // C2-W-011, C2-M-074: no source gives the document node a language or a direction (C2-M-004 imports them).
-  for (const name of ['lang', 'dir'] as const) if (document[name] !== undefined) diagnostics.push({
-    code: 'field-unspellable', severity: 'warning', channel: 'render-loss',
-    message: `Carve source cannot spell the document ${name}`, path: `/${name}`,
-  })
+  for (const name of ['lang', 'dir'] as const) {
+    if (document[name] !== undefined) diagnostics.push(rootLoss(`the document ${name}`, `/${name}`))
+  }
+  for (const name of ownData(document).sort()) diagnostics.push(rootLoss(`root data.${name}`, `/data/${pointerToken(name)}`))
 }
 
 /** C2-B-215: the keyword starts the comment, and the comment ends or a space or a comma follows it. */
@@ -447,13 +448,15 @@ function writeWithSpanMarks(w: Writer, run: WriterRun, document: DocumentNode, o
 function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, original: string | null): string {
   resetRewriteCache()
   const lost: LineEndLosses = []
-  const restore = trimLineEnds(document, (table) => tableFormat(w, table) !== 'pipe', w.wrapPoints, lost)
+  const parts = new Set<Node>()
+  const restore = trimLineEnds(document, (table) => tableFormat(w, table) !== 'pipe', w.wrapPoints, lost, parts)
   let source: string
   try {
     source = writeFlattened(w, run, document, original)
   } finally {
     restore?.()
   }
+  losePartsAsOne(w, parts)
   loseLineEnds(w, document, lost)
   return source
 }
@@ -661,7 +664,7 @@ export function copyOccurrences(document: DocumentNode, copyText = false): Docum
 
 /** Attribute warnings must be resolved independently at every written position, and so must what ends a line. */
 function occurrenceSensitive(node: Node): boolean {
-  if (node.type === 'hard_break' || node.type === 'non_breaking_space') return true
+  if (node.type === 'hard_break' || node.type === 'soft_break' || node.type === 'non_breaking_space') return true
   if (node.type === 'text') return positionSensitive(node.value)
   if (node.type === 'code') return node.value.includes('\n')
   return attributedAtom(node)

@@ -1,5 +1,6 @@
 // C2-W-117: `text` and `non_breaking_space` host no attribute block (C2-I-036), so their `attrs`, `lang` and `dir`
-// are left out before the writer runs and each one is reported at its own path.
+// are left out before the writer runs and each one is reported at its own path, as are `data` and `metadata`.
+// Adjacent texts read back as one node, so the comparison would name the paragraph (carve#8565).
 import {
   captionedFence, type DocumentNode, type ExtensionDeclaration, forEachSlot, isQualifiedExtension, type Node, type NonBreakingSpaceNode,
   SPEC_ORDER, type TextNode,
@@ -7,9 +8,10 @@ import {
 import { type Diagnostic, type Frame, inDocumentOrder, type Place, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { givesWay, hasInlineSource } from './write-source-places.ts'
+import { ownData } from './write-compare-values.ts'
 import { holdsFallback } from './write-state.ts'
 
-const FIELDS = ['attrs', 'lang', 'dir'] as const
+const FIELDS = ['attrs', 'lang', 'dir', 'data', 'metadata'] as const
 
 type Unhosted = TextNode | NonBreakingSpaceNode
 
@@ -28,7 +30,12 @@ function isUnhosted(node: Node): node is Unhosted {
 }
 
 function holdsUnhostedField(node: Node): boolean {
-  return isUnhosted(node) && (node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined)
+  return isUnhosted(node) && FIELDS.some((field) => node[field] !== undefined)
+}
+
+/** C2-A-193: `data` with standard namespaces alone is no loss. */
+function isLoss(node: Unhosted, field: typeof FIELDS[number]): boolean {
+  return field === 'data' ? ownData(node).length > 0 : node[field] !== undefined
 }
 
 /** Reads the tree once for both kinds of fields. */
@@ -121,7 +128,7 @@ export function withUnhostedLosses(document: DocumentNode, diagnostics: readonly
       (above.above?.mark === true && isClaimedCaption(frame))
     if (!frame.mark || !isUnhosted(node) || !holdsUnhostedField(node)) return
     const place = placeOf(frame, ordinal)
-    for (const field of FIELDS) if (node[field] !== undefined) losses.push(fieldLoss(node, field, place))
+    for (const field of FIELDS) if (isLoss(node, field)) losses.push(fieldLoss(node, field, place))
   })
   return inDocumentOrder(document, [...losses, ...diagnostics])
 }

@@ -11,6 +11,11 @@ import { firstFrom } from './write-inline-text.ts'
 const NODE_SLOTS: readonly string[] = ['children', 'caption']
 const IGNORED_DATA = new Set(['carve.source', 'carve.style', 'carve.annotation'])
 
+/** C2-A-193: the names of the `data` of `node` that the writer does not ignore. */
+export function ownData(node: Node): string[] {
+  return Object.keys(node.data ?? {}).filter((key) => !IGNORED_DATA.has(key))
+}
+
 type Fields = Record<string, unknown>
 type ComparedValue = string | number | boolean | object | null | undefined
 
@@ -46,7 +51,7 @@ function skipped(node: Fields, name: string, spanMarks: boolean): boolean {
 
 function isCompared(c: Check, node: Node, name: string): boolean {
   if (NODE_SLOTS.includes(name)) return false
-  if (name === 'data' && node.data !== undefined && Object.keys(node.data).every((key) => IGNORED_DATA.has(key))) return false
+  if (name === 'data' && node.data !== undefined && ownData(node).length === 0) return false
   if (name === 'title') return titleOf(node) === undefined
   return !isRecord(node) || !skipped(node, name, c.spanMarks)
 }
