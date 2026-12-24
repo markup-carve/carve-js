@@ -4,6 +4,7 @@ import { type Block, cloneTree, type DirectiveNode, type DocumentNode, forEachSl
 import { plainText, writtenText } from '../ast-text.ts'
 import { isAuthoredAttributeOmitted } from '../carrier-names.ts'
 import { escapeAttribute, escapeText, keyValue } from '../html-attributes.ts'
+import { mergedLang } from '../html-inline.ts'
 import { DEFAULT_LABELS } from '../option-tables.ts'
 import { slugify } from '../slug.ts'
 import { type ExtensionBundle, claimDirective, declare, directiveDefinition, dropIds, freshId, slotRenderer,
@@ -66,7 +67,7 @@ function structuralPairs(node: Node, definition: Definition | undefined): Map<st
   // C2-H-082: a denied destination is written empty.
   const addUrl = (name: string, value: string | undefined): void => { if (value !== undefined) add(name, keyValue(name, value)) }
   // C2-I-029: the shorthand `{:xx}` is a field of the node and is written as `lang`.
-  add('lang', node.lang ?? definition?.lang)
+  add('lang', mergedLang(node, definition))
   add('dir', node.dir)
   if (node.type === 'link' || node.type === 'autolink' || node.type === 'xref') addUrl('href', node.href)
   if (node.type === 'image') addUrl('src', node.src)
