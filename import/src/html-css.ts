@@ -18,17 +18,19 @@ function commentEnd(style: string, start: number): number {
   return end < 0 ? style.length : end + 2
 }
 
+const SPECIAL = /["'();]|\/\*/g
+
 function pieces(style: string, comments: boolean): StylePiece[] {
-  const next = /["'();]|\/\*/g
+  SPECIAL.lastIndex = 0
   const result: StylePiece[] = []
   let start = 0
   let from = 0
   let bare = ''
   let depth = 0
-  while (next.test(style)) {
-    const at = next.lastIndex - 1
+  while (SPECIAL.test(style)) {
+    const at = SPECIAL.lastIndex - 1
     const char = style[at]
-    if (char === '"' || char === "'") next.lastIndex = quoteEnd(style, at)
+    if (char === '"' || char === "'") SPECIAL.lastIndex = quoteEnd(style, at)
     else if (char === '(') depth++
     else if (char === ')') depth = Math.max(0, depth - 1)
     else if (depth > 0) continue
@@ -38,7 +40,7 @@ function pieces(style: string, comments: boolean): StylePiece[] {
       bare = ''
     } else if (comments) {
       bare += style.slice(from, at - 1)
-      from = next.lastIndex = commentEnd(style, at - 1)
+      from = SPECIAL.lastIndex = commentEnd(style, at - 1)
     }
   }
   result.push({ text: style.slice(start), bare: bare + style.slice(from) })

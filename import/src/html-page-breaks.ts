@@ -54,7 +54,7 @@ function declaration({ text: written, bare }: StylePiece): Declaration | string 
 /** C2-M-122: the breaks an element's `style` gives, and the declarations left; undefined when it gives none. */
 function breaksOf(node: Html.Element): Breaks | undefined {
   const style = attr(node, 'style')
-  if (style === undefined || !/break-|\/\*/i.test(style)) return undefined
+  if (style === undefined || !/break-/i.test(style) && !style.includes('/*')) return undefined
   const all = commentedParts(style).map(declaration).filter(item => item !== '')
   const gives = (side: Side): boolean => {
     const own = all.filter((item): item is Declaration => typeof item !== 'string' && item.side === side)
@@ -107,9 +107,15 @@ class PagePass {
   /** The `<hr>` elements that became page breaks. */
   private readonly rules = new Map<Html.ChildNode, Breaks>()
 
-  private readonly snippets: ReadonlySet<Html.Element>
+  private readonly readUses: () => ReadonlySet<Html.Element>
+  private uses: ReadonlySet<Html.Element> | undefined
 
-  constructor(snippets: ReadonlySet<Html.Element>) { this.snippets = snippets }
+  constructor(readUses: () => ReadonlySet<Html.Element>) { this.readUses = readUses }
+
+  /** Read at the first carrier: the pass drops only elements that stand for no use, so the walk then finds the same ones. */
+  private isSnippetUse(node: Html.Element): boolean {
+    return has(node, 'data-carve-snippet') && (this.uses ??= this.readUses()).has(node)
+  }
 
   private contentOf(node: Html.Element): Content {
     const known = this.contents.get(node)
@@ -120,9 +126,9 @@ class PagePass {
   }
 
   private readContent(node: Html.Element): Content {
-    if (has(node, 'id') || has(node, 'name') || this.snippets.has(node)) return 'filled'
+    if (has(node, 'id') || has(node, 'name')) return 'filled'
     if (node.tagName === 'br') return breaksOf(node) === undefined ? 'filled' : 'breaks'
-    if (!isLayout(node)) return 'filled'
+    if (!isLayout(node) || this.isSnippetUse(node)) return 'filled'
     const held = this.heldBy(node)
     return held === 'empty' && breaksOf(node) !== undefined ? 'breaks' : held
   }
@@ -144,7 +150,7 @@ class PagePass {
     return node
   }
 
-  private around(breaks: Pick<Breaks, Side> | undefined, inner: Html.ChildNode[]): Html.ChildNode[] {
+  private around(breaks: Breaks | undefined, inner: Html.ChildNode[]): Html.ChildNode[] {
     return [...(breaks?.before ? [this.pageBreak('before')] : []), ...inner, ...(breaks?.after ? [this.pageBreak('after')] : [])]
   }
 
@@ -167,11 +173,11 @@ class PagePass {
   private place(node: Html.Element): Html.ChildNode[] {
     const held = this.contentOf(node)
     if (held === 'breaks') return this.leavings(node)
-    const opening = node.tagName === 'section' && !isFootnoteSection(node) ? sectionHeading(node)?.first : undefined
+    const opening = node.tagName === 'section' ? content(node).find(child => !isBlank(child)) : undefined
     if (held === 'filled') this.enter(node)
     const lifted = opening !== undefined && this.liftBreak(node, opening)
     const breaks = PARTS.has(node.tagName) || treatment(node) === 'drop' ? undefined : breaksOf(node)
-    if (breaks === undefined) return this.around({ before: lifted, after: false }, [node])
+    if (breaks === undefined) return lifted ? [this.pageBreak('before'), node] : [node]
     takeOut(node, breaks.rest)
     if (lifted) breaks.before = true
     if (node.tagName !== 'hr') return this.around(breaks, [node])
@@ -180,13 +186,15 @@ class PagePass {
     return [node]
   }
 
-  /** C2-M-123: takes the break in front of the heading that opens a section out of it; it stands in front of the section. */
-  private liftBreak(section: Html.Element, heading: Html.Element): boolean {
+  /** C2-M-123: takes the break in front of the first node out of a section that opens at a heading; it stands in front of the section. */
+  private liftBreak(section: Html.Element, opening: Html.ChildNode): boolean {
     const nodes = content(section)
-    const rule = nodes[nodes.indexOf(heading) - 1]
+    const rule = nodes[nodes.indexOf(opening) - 1]
     if (rule === undefined || this.sides.get(rule) !== 'before') return false
     replaceChildren(section, nodes.filter(node => node !== rule))
-    return true
+    if (sectionHeading(section) !== undefined && !isFootnoteSection(section)) return true
+    replaceChildren(section, nodes)
+    return false
   }
 
   /** C2-M-123: the flows below a child of a flow. */
@@ -221,5 +229,5 @@ function declaresBreak(roots: Html.ParentNode): boolean {
 
 /** `leaves` names the paragraphs that become list items after this pass, where no snippet carrier is read. */
 export function pageBreaks(roots: Html.ParentNode, leaves: (node: Html.Element) => boolean = () => false): void {
-  if (declaresBreak(roots)) new PagePass(snippetUses(roots, leaves)).flow(roots)
+  if (declaresBreak(roots)) new PagePass(() => snippetUses(roots, leaves)).flow(roots)
 }
