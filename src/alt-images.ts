@@ -18,10 +18,15 @@ interface FormedImage {
   end: number
 }
 
-/** A `%%` read as alt text, or the place of a label that holds one. */
+/**
+ * A `%%` read as alt text. Its place is its offset, or two characters before the label it would cut, where no `%%` can
+ * stand: one that is a comment in a label may still be alt text outside it.
+ */
 interface KeptPercent {
   at: number
-  inLabel: boolean
+  place: number
+  /** The start of the outermost open image that kept it. */
+  image: number
 }
 
 /** How often a content may be read exactly for its images. */
@@ -46,6 +51,8 @@ export class AltImages {
   /** The open images that keep a `%%`, and those of them that keep it in a label too. */
   private keeping = 0
   private keepingLabels = 0
+  /** The start of the outermost of them. */
+  private outermost = Infinity
   /** What the pass read: its openers in source order, and the images in the order of their ends. */
   private readonly openers: number[] = []
   private readonly formed: FormedImage[] = []
@@ -53,8 +60,15 @@ export class AltImages {
   private kept: KeptPercent[] = []
   /** The length of `kept` where the pass started. */
   private keptBefore = 0
-  /** The places that are text in every pass of an exact read, whichever images the pass has open there (C2-I-074). */
-  private readonly text = new Set<number>()
+  /**
+   * The `%%` that are text in every pass of an exact read, whichever images are open there (C2-I-074), with the start of
+   * the outermost image that kept each: a label in front of that image is still cut.
+   */
+  private readonly text = new Map<number, number>()
+  /** The passes of the read so far, the offsets of the `%%` that each of them kept, and the labels one of them cut. */
+  private passes = 0
+  private readonly alwaysKept = new Set<number>()
+  private readonly cutLabels = new Set<number>()
   /** The places the reads so far showed to be comments. */
   private readonly comments = new Set<number>()
 
@@ -72,6 +86,7 @@ export class AltImages {
     this.keptBefore = this.kept.length
     this.keeping = 0
     this.keepingLabels = 0
+    this.outermost = Infinity
     this.openers.length = 0
     this.formed.length = 0
   }
@@ -79,37 +94,69 @@ export class AltImages {
   startRead(): void {
     if (this.kept.length > 0) this.kept = []
     if (this.text.size > 0) this.text.clear()
+    if (this.alwaysKept.size > 0) this.alwaysKept.clear()
+    if (this.cutLabels.size > 0) this.cutLabels.clear()
+    this.passes = 0
   }
 
   /**
-   * Whether an image that the last pass formed rests on a `%%` that no pass of an exact read kept before: each up to the
-   * last one in an image is text from here on.
+   * Makes text each `%%` the last pass kept, up to the last one in an image, for the rest of an exact read. Returns
+   * whether an earlier pass took one of them as a comment, also in a label.
    */
   settleKept(): boolean {
-    if (this.exhausted || this.kept.length === this.keptBefore) return false
+    if (this.exhausted) return false
+    const first = this.passes++ === 0
+    if (this.kept.length === this.keptBefore) {
+      if (this.alwaysKept.size > 0) this.alwaysKept.clear()
+      return false
+    }
     const inImage = this.imageSweep(this.formed)
     let last = this.kept.length
-    while (last > this.keptBefore && !inImage(this.kept[last - 1]!.at)) last--
-    const before = this.text.size
-    for (let index = this.keptBefore; index < last; index++) this.text.add(this.kept[index]!.at)
-    return this.text.size > before
+    while (last > this.keptBefore && !inImage(this.kept[last - 1]!.place)) last--
+    let misread = false
+    for (const { at, place, image } of this.kept.slice(this.keptBefore, last)) {
+      const before = this.text.get(at)
+      if (before === undefined || image < before) this.text.set(at, image)
+      const comment = !first && before === undefined && !this.alwaysKept.has(at)
+      if (comment || (place !== at && this.cutLabels.has(place))) misread = true
+    }
+    this.narrowAlwaysKept(first)
+    return misread
   }
 
-  /** Whether the label with the place `at` stands in the alt text of an image and keeps a `%%`. */
-  keepsInLabel(at: number): boolean {
-    return (this.keepingLabels > 0 || this.text.has(at)) && !this.isComment(at)
+  private narrowAlwaysKept(first: boolean): void {
+    const { alwaysKept, kept, keptBefore } = this
+    if (first) {
+      for (const { at } of kept) alwaysKept.add(at)
+    } else if (alwaysKept.size > 0) {
+      const now = new Set(kept.slice(keptBefore).map(({ at }) => at))
+      for (const at of alwaysKept) if (!now.has(at)) alwaysKept.delete(at)
+    }
   }
 
-  /** Whether the `%%` at `at`, or in the label with the place `at`, is alt text. */
-  keeps(at: number, inLabel: boolean): boolean {
+  /** Whether the `%%` at `at` is alt text. */
+  keeps(at: number): boolean {
     if ((this.keeping === 0 && !this.text.has(at)) || this.isComment(at)) return false
-    this.kept.push({ at, inLabel })
+    this.keep(at, at)
     return true
   }
 
+  /** Whether the `%%` at `at` is alt text and does not cut the label with the place `place`. */
+  keepsInLabel(at: number, place: number): boolean {
+    if (this.isComment(place)) return false
+    if (this.keepingLabels > 0 || (this.text.get(at) ?? Infinity) < place) return true
+    this.cutLabels.add(place)
+    return false
+  }
+
+  /** Keeps the `%%` at `at`, or the label with the place `place` that holds it. */
+  keep(at: number, place: number): void {
+    this.kept.push({ at, place, image: Math.min(this.outermost, this.text.get(at) ?? Infinity) })
+  }
+
   /** Past the exact reads the first pass keeps every `%%`, so that no comment hides an opener from it. */
-  private isComment(at: number): boolean {
-    return !this.exhausted && this.comments.has(at)
+  private isComment(place: number): boolean {
+    return !this.exhausted && this.comments.has(place)
   }
 
   open(start: number): void {
@@ -140,7 +187,7 @@ export class AltImages {
     const misread = this.misread()
     const right = this.rightEnd(misread, textEnd)
     if (right < 0) return false
-    for (const { at } of misread) if (at <= right) this.comments.add(at)
+    for (const { place } of misread) if (place <= right) this.comments.add(place)
     for (const start of this.failed()) if (start < right) this.refused.add(start)
     if (this.exactReads === 0) this.exactReads = exactReads(text)
     if (++this.reads >= this.exactReads) this.confirmed = this.rightImages(right)
@@ -175,6 +222,8 @@ export class AltImages {
     const exact = confirmed === null ? !this.refused.has(start) : confirmed.has(start)
     if (exact) this.keepingLabels += change
     if (exact || (confirmed !== null && this.narrowed?.has(start) !== false)) this.keeping += change
+    if (this.keeping === 0) this.outermost = Infinity
+    else if (this.outermost === Infinity) this.outermost = start
   }
 
   /**
@@ -184,9 +233,9 @@ export class AltImages {
   private rightEnd(misread: readonly KeptPercent[], textEnd: (at: number) => number): number {
     let right = -1
     let lineEnd = -1
-    for (const { at, inLabel } of misread) {
-      right = at
-      if (inLabel) break
+    for (const { at, place } of misread) {
+      right = place
+      if (place !== at) break
       if (at < lineEnd) continue
       lineEnd = textEnd(at)
       if (lineEnd < 0) break
@@ -198,7 +247,7 @@ export class AltImages {
   private misread(): KeptPercent[] {
     const { formed, refused } = this
     const inImage = this.imageSweep(refused.size === 0 ? formed : formed.filter(({ start }) => !refused.has(start)))
-    return this.kept.sort((a, b) => b.at - a.at).filter(({ at }) => !inImage(at)).reverse()
+    return this.kept.sort((a, b) => b.place - a.place).filter(({ place }) => !inImage(place)).reverse()
   }
 
   /** A test whether an offset stands in one of `images` of the last pass, for offsets asked from the last to the first. */
