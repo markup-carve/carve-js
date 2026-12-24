@@ -1,6 +1,6 @@
 // Index: invisible `:index[term]` markers, collected into a sorted list by a `::: index` directive.
-import { type Block, cloneTree, type DirectiveNode, type DocumentNode, forEachSlot, type Inline, type InlineExtensionNode, type ListNode,
-  type Node } from '../ast.ts'
+import { type Block, cloneTree, type DirectiveNode, type DocumentNode, forEachSlot, type Inline, type InlineExtensionNode,
+  type LinkReferenceDefinitionNode, type ListNode, type Node } from '../ast.ts'
 import { plainText, writtenText } from '../ast-text.ts'
 import { isAuthoredAttributeOmitted } from '../carrier-names.ts'
 import { escapeAttribute, keyValue } from '../html-attributes.ts'
@@ -55,31 +55,69 @@ function utf8Length(text: string): number {
   return new TextEncoder().encode(text).length
 }
 
-const STRUCTURAL: ReadonlySet<string> = new Set(['href', 'src', 'title', 'alt', 'lang', 'dir'])
+type Definition = LinkReferenceDefinitionNode
+/** The first link definition of each key. */
+type Definitions = ReadonlyMap<string, Definition>
 
-/** The names an element writes from the fields of its node, which replace an authored pair (C2-H-010). */
-function structuralNames(node: Node): Set<string> {
-  const names = new Set(Object.entries(node).filter(([name, value]) => STRUCTURAL.has(name) && value !== undefined).map(([name]) => name))
-  if (node.type === 'abbreviation') names.add('title')
-  return names
+/** The attributes an element writes from the fields of its node, which replace an authored pair (C2-H-010). */
+function structuralPairs(node: Node, definition: Definition | undefined): Map<string, string> {
+  const pairs = new Map<string, string>()
+  const add = (name: string, value: string | undefined): void => { if (value !== undefined) pairs.set(name, value) }
+  // C2-I-029: the shorthand `{:xx}` is a field of the node and is written as `lang`.
+  add('lang', node.lang ?? definition?.lang)
+  add('dir', node.dir)
+  if (node.type === 'link' || node.type === 'autolink' || node.type === 'xref') add('href', node.href)
+  if (node.type === 'image') add('src', node.src)
+  if ((node.type === 'link' && node.href !== undefined) || (node.type === 'image' && node.src !== undefined)) add('title', node.tooltip)
+  return pairs
 }
 
-function attributeBytes(display: readonly Inline[]): number {
-  let bytes = 0
-  const add = (name: string, value: string): void => {
-    bytes += utf8Length(name) + utf8Length(escapeAttribute(keyValue(name.toLowerCase(), value))) + 4
+/** The names of `node` that an authored pair does not write, and whose bytes are counted elsewhere: as text or as derived text. */
+function countedElsewhere(node: Node, name: string): boolean {
+  return (node.type === 'image' && name === 'alt' && node.alt !== undefined) || (node.type === 'abbreviation' && name === 'title')
+}
+
+/** The definition of a resolved reference, whose attributes the element takes too (C2-I-085). */
+function definitionOf(node: Node, definitions: Definitions): Definition | undefined {
+  if (node.type !== 'link' && node.type !== 'image') return undefined
+  const resolved = node.type === 'link' ? node.href : node.src
+  return node.key === undefined || resolved === undefined ? undefined : definitions.get(node.key)
+}
+
+/** C2-H-085, C2-H-086: an unresolved reference writes its key as text. */
+function unresolvedBytes(node: Node): number {
+  const unresolved = ((node.type === 'link' || node.type === 'xref') && node.href === undefined) ||
+    (node.type === 'image' && node.src === undefined)
+  return unresolved && node.key !== undefined ? utf8Length(escapeAttribute(node.key)) + 4 : 0
+}
+
+function writtenBytes(node: Node, definitions: Definitions): number {
+  const definition = definitionOf(node, definitions)
+  const attrs = [node.attrs, definition?.attrs].filter((own) => own !== undefined)
+  let bytes = unresolvedBytes(node)
+  const add = (name: string, value: string): void => { bytes += utf8Length(name) + utf8Length(escapeAttribute(value)) + 4 }
+  for (const name of attrs.flatMap(({ classes = [] }) => classes)) bytes += utf8Length(escapeAttribute(name)) + 1
+  const written = structuralPairs(node, definition)
+  for (const [name, value] of written) add(name, value)
+  for (const [key, value] of attrs.flatMap(({ keyValues = [] }) => keyValues)) {
+    const name = key.toLowerCase()
+    if (isAuthoredAttributeOmitted(key) || written.has(name) || countedElsewhere(node, name)) continue
+    written.set(name, value)
+    add(key, keyValue(name, value))
   }
-  const pending: Node[] = [...display]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    for (const name of node.attrs?.classes ?? []) bytes += utf8Length(escapeAttribute(name)) + 1
-    // C2-I-029: the shorthand `{:xx}` is a field of the node and is written as `lang`.
-    if (node.lang !== undefined) add('lang', node.lang)
-    if (node.dir !== undefined) add('dir', node.dir)
-    const structural = structuralNames(node)
-    for (const [key, value] of node.attrs?.keyValues ?? []) {
-      if (!isAuthoredAttributeOmitted(key) && !structural.has(key.toLowerCase())) add(key, value)
-    }
-    forEachSlot(node, (children) => { for (const child of children) pending.push(child) })
+  return bytes
+}
+
+function attributeBytes(display: readonly Inline[], definitions: Definitions): number {
+  let bytes = 0
+  const pending: { node: Node, inLink: boolean }[] = display.map((node) => ({ node, inLink: false }))
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { node, inLink } = next
+    const link = node.type === 'link' || node.type === 'autolink' || node.type === 'xref'
+    // C2-H-081: a link inside link text writes no element.
+    if (!link || !inLink) bytes += writtenBytes(node, definitions)
+    const below = inLink || (node.type === 'link' && node.href !== undefined)
+    forEachSlot(node, (children) => { for (const child of children) pending.push({ node: child, inLink: below }) })
   }
   return bytes
 }
@@ -122,16 +160,18 @@ function indexList(entries: Map<string, Entry>, backrefLabel: string, budget: { 
 function indexTransform(view: DocumentNode, backrefLabel: string): DocumentNode {
   const taken = viewIds(view)
   const entries = new Map<string, Entry>()
+  const definitions = new Map<string, Definition>()
   walkView(view, (node) => {
     // A marker in a note is not counted: the note may render elsewhere or not at all.
     if (node.type === 'footnote' || node.type === 'inline_footnote') return false
+    if (node.type === 'link_reference_definition' && !definitions.has(node.key)) definitions.set(node.key, node)
     if (node.type !== 'inline_extension' || node.name !== MARKER) return undefined
     const term = (node.slots?.['term'] ?? []) as Inline[]
     const slug = slugify(plainText(term), 'lower')
     let entry = entries.get(slug)
     if (entry === undefined) {
       const display = dropIds(coreFallback(cloneTree(term), true))
-      entry = { display, attributeBytes: attributeBytes(display), ids: [] }
+      entry = { display, attributeBytes: 0, ids: [] }
       entries.set(slug, entry)
     }
     const id = freshId(`idx-${slug}-${entry.ids.length + 1}`, taken)
@@ -140,6 +180,7 @@ function indexTransform(view: DocumentNode, backrefLabel: string): DocumentNode 
     return false
   })
   if (entries.size === 0) return view
+  for (const entry of entries.values()) entry.attributeBytes = attributeBytes(entry.display, definitions)
   const budget = { left: Math.max(BUDGET_BYTES, BUDGET_FACTOR * (view.srcByteLength ?? 0)) }
   let claimed = false
   walkView(view, (node) => {
