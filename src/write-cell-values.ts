@@ -1,7 +1,7 @@
 // The verbatim values of the inline nodes in a pipe table cell, which the lines and pipes of the row end (C2-B-169).
 import type { CommentNode, CriticCommentNode, Node } from './ast.ts'
 import { separatorPipes } from './lines.ts'
-import { IN_CELL } from './write-inline-flags.ts'
+import { ALL_PIPES, IN_CELL, PIPED_CELL } from './write-inline-flags.ts'
 import { lose, type RepairWriter } from './write-state.ts'
 import { CELL_PIPE, ESCAPE_MARK } from './write-tables.ts'
 
@@ -17,10 +17,11 @@ export function cellValue(w: RepairWriter, node: Node, value: string, flags: num
 
 /**
  * C2-B-169, C2-W-117: the cells of a row are split before their content is read, so a pipe in a verbatim value that would
- * end its cell takes a backslash, which the value `field` then holds too.
+ * end its cell takes a backslash, which the value `field` then holds too. `writtenRow` asks for it where the row splits.
  */
 export function cellPipes(w: RepairWriter, node: Node, written: string, flags: number, field: string): string {
-  const pipes = (flags & IN_CELL) !== 0 && written.includes(CELL_PIPE) ? separatorPipes(written, 0, written.length) : []
+  if ((flags & IN_CELL) === 0 || (flags & (PIPED_CELL | ALL_PIPES)) === 0 || !written.includes(CELL_PIPE)) return written
+  const pipes = (flags & ALL_PIPES) === 0 ? separatorPipes(written, 0, written.length) : barePipes(written)
   if (pipes.length === 0) return written
   lose(w, node, field)
   let from = 0
@@ -30,6 +31,10 @@ export function cellPipes(w: RepairWriter, node: Node, written: string, flags: n
     from = pipe
   }
   return out + written.slice(from)
+}
+
+function barePipes(value: string): number[] {
+  return [...value.matchAll(/(\\*)\|/gu)].flatMap((run) => run[1]!.length % 2 === 0 ? [run.index + run[1]!.length] : [])
 }
 
 export function commentValue(w: RepairWriter, node: CommentNode | CriticCommentNode, flags: number): string {
