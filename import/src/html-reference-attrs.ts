@@ -161,18 +161,19 @@ function ownAttrs(mapped: MappedAttrs, read: DefinitionAttrs | undefined): Mappe
   if (read === undefined) return mapped
   const result: MappedAttrs = { ...mapped }
   if ((read.lang !== undefined && mapped.lang === read.lang) || heldLanguageKey(read, mapped.lang)) delete result.lang
-  const attrs = mapped.attrs === undefined ? undefined : ownAttributes(mapped.attrs, read.attrs)
+  const attrs = mapped.attrs === undefined ? undefined : ownAttributes(mapped.attrs, read)
   if (attrs === undefined) delete result.attrs
   else result.attrs = attrs
   return result
 }
 
-function ownAttributes(element: Attrs, definition: Attrs): Attrs | undefined {
+function ownAttributes(element: Attrs, { attrs: definition, lang }: DefinitionAttrs): Attrs | undefined {
   const own: Attrs = {}
   if (element.id !== undefined && element.id !== definition.id) own.id = element.id
   const classes = (element.classes ?? []).slice(uniqueClasses(definition.classes).length)
   if (classes.length > 0) own.classes = classes
-  const given = definition.keyValues ?? []
+  // C2-H-013: the language part of a definition hides its own `lang` key, so an equal key of the element is the reference's.
+  const given = (definition.keyValues ?? []).filter(([name]) => lang === undefined || name.toLowerCase() !== 'lang')
   const keyValues = (element.keyValues ?? []).filter(([name, value]) =>
     !given.some(([key, keyValue]) => key.toLowerCase() === name.toLowerCase() && keyValue === value))
   if (keyValues.length > 0) own.keyValues = keyValues

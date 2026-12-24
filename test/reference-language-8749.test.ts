@@ -31,6 +31,12 @@ it.each(['[a][l]{lang=fr}', '[a][l]{lang}', '[a][l]{lang=en_US}'])('reads the de
   expect(read.source).toContain('{:en}\n[l]: /u')
 })
 
+it('keeps a key of the reference that equals the hidden key of its definition', () => {
+  const html = render('[a][l]{lang=en_US}\n\n[l]: /u {:en lang=en_US}', { roundtrip: true })
+  const { source } = importDocument(html, { from: 'html', rawHtml: true })
+  expect(render(source, { roundtrip: true })).toBe(html)
+})
+
 it('counts the language that is written in the index budget', () => {
   const value = 'a'.repeat(12_000)
   const { extensions, renderers } = index()
