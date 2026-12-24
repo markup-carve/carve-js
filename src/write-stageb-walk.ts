@@ -25,11 +25,7 @@ const MAX_PERIOD = 4
 const BRACE_ROUNDS = 3
 /** Room for the brackets of the nodes around a nest, which take entries of the reader's stack too. */
 const CAP_MARGIN = 4
-/** Characters read on each side of a place, and those kept once each word is one character. */
-const LOOK_READ = 64
-const LOOK_BEHIND = 6
-const LOOK_AHEAD = 12
-const WORD = /[\p{L}\p{N}]+/gu
+const WORDS = /[\p{L}\p{N}]+(?: +[\p{L}\p{N}]+)*/gu
 const INLINE_TYPES: ReadonlySet<string> = new Set(INLINES)
 /** The marks of nodes in the text of a line come from the private use area. */
 const FIRST_MARK = 0xE000
@@ -150,14 +146,19 @@ class Lines {
     return place === undefined ? at : place.line * LINE_ROOM + place.start + at
   }
 
-  /** What stands around a character, with every word as one letter. */
+  /**
+   * What stands between a character and its nearest likes on the line, with words as one letter. The whole stretch
+   * counts: a part missing far from the character decides what the rounds ask for too.
+   */
   look([node, at]: Escape): string {
     const place = this.places.get(node)
     const value = place === undefined ? undefined : this.lines[place.line]?.value
     if (place === undefined || value === undefined) return ''
     const here = place.start + at
-    const before = value.slice(Math.max(0, here - LOOK_READ), here).replace(WORD, 'a').slice(-LOOK_BEHIND)
-    return `${before}\n${value.slice(here, here + LOOK_READ).replace(WORD, 'a').slice(0, LOOK_AHEAD)}`
+    const mark = value.charAt(here)
+    const next = value.indexOf(mark, here + 1)
+    const from = here === 0 ? 0 : value.lastIndexOf(mark, here - 1) + 1
+    return `${value.slice(from, here)}\n${value.slice(here, next < 0 ? value.length : next)}`.replace(WORDS, 'a')
   }
 
   /** The bare places of the character at `at` behind it on its line, up to one of `stops`. */
@@ -275,7 +276,7 @@ export class RoundHistory {
     if (asked === undefined) return null
     for (let period = 1; period < this.rounds.length; period++) {
       const earlier = this.rounds.at(-1 - period)
-      if (earlier === undefined || !this.follows(earlier, asked)) continue
+      if (earlier === undefined || !this.steady(period) || !this.follows(earlier, asked)) continue
       const starts = [asked, ...this.rounds.slice(this.rounds.length - period, -1)]
       const phases = this.phases(starts.map((escapes) => this.inOrder(escapes)))
       const rounds = Math.min(shortest(phases), this.roundsToCap(phases))
@@ -311,6 +312,14 @@ export class RoundHistory {
 
   private isBehind(before: Escape | undefined, place: Escape | undefined): boolean {
     return before !== undefined && place !== undefined && this.lines.position(before) < this.lines.position(place)
+  }
+
+  /**
+   * Whether the last rounds ask for as many places as those `period` before them. Where one asks for fewer, the
+   * missing place may only pause, and a jump would skip what the rounds ask for there later.
+   */
+  private steady(period: number): boolean {
+    return this.rounds.slice(period).every((escapes, at) => escapes.length === this.rounds[at]?.length)
   }
 
   /** Whether each of `asked` is the next bare place of its character behind one of `earlier`. */

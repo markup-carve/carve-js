@@ -75,6 +75,15 @@ it('ends a jump where an extra or a missing brace shifts the walk', () => {
   expect(source).not.toContain('\\{=x')
 })
 
+// The single rounds stop asking at an item without its brace. A jump that lands behind it has placed escapes of its own.
+it('takes no jump past an item that lacks its brace', () => {
+  const words = 'a b c d e f g h ', item = `${words}{*x ${words}<em>/}</em> `
+  const input = (count: number): string => label(`${item.repeat(count)}${words}<em>/}</em> ${item.repeat(2)}`)
+  const lossesOf = (count: number): number =>
+    importDocument(input(count), { from: 'html' }).diagnostics.filter(({ code }) => code === 'structure-unspellable').length
+  expect(lossesOf(8)).toBe(lossesOf(1))
+})
+
 const nest = (depth: number, text: string): string => '['.repeat(depth) + text + ']'.repeat(depth)
 const nests = (depth: number): string =>
   `${nest(depth, '*/}^[x]')}\n|=<a|\nSee </#fig-x-a>.\n${nest(depth, '*a*')}\n|= A |= B |\n|={>^} A |\n\n> ![a](a.png)`
