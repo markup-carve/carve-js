@@ -38,6 +38,8 @@ interface Trimming {
   readonly lost: LineEndLosses | null
   /** The line blocks with a break inside a line. */
   readonly broken: Set<Node>
+  /** Called where a run of texts is joined, or null where only a run that holds a text note is. */
+  readonly onJoin: ((parts: readonly Node[]) => void) | null
 }
 
 /** The nodes that have no spelling at the end of their line, each with the field its loss names. */
@@ -84,31 +86,28 @@ function joinedWraps(parts: readonly TextNode[], value: string, wraps: NonNullab
   return points
 }
 
-// A text note can report openers on both sides of a leaf boundary. All rounds
-// must see the same plain run (C2-A-161), including repairs after the initial scan.
-function noteRun(nodes: readonly Node[], start: number, end: number, wraps: WrapPoints): TextNode | undefined {
-  const first = nodes[start]
-  if (end - start < 2 || first?.type !== 'text') return undefined
-  let value = ''
-  const parts: TextNode[] = []
-  for (let at = start; at < end; at++) {
-    const node = nodes[at]
-    if (node?.type !== 'text') return undefined
-    parts.push(node)
-    value += node.value
-  }
+/**
+ * The texts from `start` to `end` as the one text they equal (C2-A-161), so that all rounds see the same plain run. A
+ * text note can report openers on both sides of a leaf boundary, so its run is joined in every write.
+ */
+function joinedRun(nodes: readonly Node[], start: number, end: number, { wraps, onJoin }: Trimming): TextNode | undefined {
+  const parts = nodes.slice(start, end) as TextNode[]
+  const first = parts[0]
+  if (first === undefined || parts.length < 2) return undefined
+  const value = parts.map((part) => part.value).join('')
   // A control character or lone surrogate is a field loss. Keep its original leaf for the diagnostic.
-  if (!value.includes('^[') || /[\p{Cc}\p{Cs}]/u.test(value)) return undefined
+  if ((onJoin === null && !value.includes('^[')) || /[\p{Cc}\p{Cs}]/u.test(value)) return undefined
   const points = wraps?.size ? joinedWraps(parts, value, wraps) : []
   if (points === undefined) return undefined
   const joined: TextNode = { ...first, type: 'text', value }
   if (points.length > 0) wraps?.set(joined, points)
   setStandIn(joined, first)
+  onJoin?.(parts)
   return joined
 }
 
 /** Drops each empty text of a run of plain texts that holds a nonempty one: coalescing leaves nothing of it. */
-function dropEmptyTexts(nodes: Node[], { coalesced, wraps }: Trimming): void {
+function dropEmptyTexts(nodes: Node[], run: Trimming): void {
   if (!needsCoalescing(nodes)) return
   // By position, not by node: a supplied tree may hold one node object at two places.
   const original = [...nodes]
@@ -119,14 +118,14 @@ function dropEmptyTexts(nodes: Node[], { coalesced, wraps }: Trimming): void {
       nodes[kept++] = original[start++]!
       continue
     }
-    const note = noteRun(original, start, end, wraps)
-    if (note !== undefined) nodes[kept++] = note
+    const joined = joinedRun(original, start, end, run)
+    if (joined !== undefined) nodes[kept++] = joined
     else for (let at = start; at < end; at++) if (!mixed || (original[at] as TextNode).value !== '') nodes[kept++] = original[at]!
     start = end
   }
   if (kept === nodes.length) return
   nodes.length = kept
-  coalesced.push([nodes, original])
+  run.coalesced.push([nodes, original])
 }
 
 /** Every list below the groups of a table. */
@@ -330,11 +329,13 @@ function restore({ values, removed }: Trimming): void {
  * `delimited` says whether a table is written in a delimited form, where a cell keeps them as data (C2-W-066) while
  * its caption is still trimmed. `wraps` gains the places of joined texts, `lost` the nodes that a line end takes, and
  * `broken` the line blocks with a break inside a line.
+ * `onJoin` gets the adjacent texts that are joined; without it only the runs with a text note are.
  * Returns the function that restores the tree, or null where nothing changed.
  */
 export function trimLineEnds(document: Node, delimited: (table: TableNode) => boolean,
-  wraps: WrapPoints = null, lost: LineEndLosses | null = null, broken: Set<Node> = new Set()): (() => void) | null {
-  const run: Trimming = { pending: [document], values: [], removed: [], coalesced: [], wraps, lost, broken }
+  wraps: WrapPoints = null, lost: LineEndLosses | null = null, broken: Set<Node> = new Set(),
+  onJoin: Trimming['onJoin'] = null): (() => void) | null {
+  const run: Trimming = { pending: [document], values: [], removed: [], coalesced: [], wraps, lost, broken, onJoin }
   drain(run, delimited)
   if (run.values.length === 0 && run.removed.length === 0 && run.coalesced.length === 0) return null
   return () => {

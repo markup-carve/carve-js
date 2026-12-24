@@ -20,9 +20,8 @@ import { copySlotTree, positionSensitive } from './write-slot-copy.ts'
 import { validateTree } from './ast-validate.ts'
 import {
   childNodes, type CommentNode, forEachSlot, type DocumentNode,
-  type InlineExtensionNode, isRecord, type Node, pointerToken, type TextNode,
+  type InlineExtensionNode, isRecord, type Node, type TextNode,
 } from './ast.ts'
-import { ownData } from './write-compare-values.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import type { ClaimSpeller } from './extensions/claims.ts'
@@ -50,7 +49,7 @@ import { addSpanMarks } from './write-spans.ts'
 import { splitLineBlocks } from './write-split-lines.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
-import { loseChangedTexts, loseLineEnds, losePartsAsOne } from './write-text-losses.ts'
+import { loseChangedTexts, loseLineEnds, losePartsAsOne, namesOneOf } from './write-text-losses.ts'
 import { type LineEndLosses, trimLineEnds } from './write-trim.ts'
 import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
@@ -93,6 +92,8 @@ export interface WriterStats {
   unsettledLint?: boolean
   /** The losses that only `reportMovedText` found. */
   movedLosses?: number
+  /** Whether a loss names a text that was written as one with the texts beside it. */
+  joinedTexts?: boolean
 }
 
 /** What an import keeps of the writer's losses (C2-H-204, C2-H-205): the codes it leaves out, and how many it keeps. */
@@ -108,6 +109,7 @@ export interface WriterRun {
   stats: WriterStats
   /** The texts and comments whose changes `reportMovedText` has already named. */
   compared?: Set<Node>
+  joined?: Set<Node> // the texts that are written as one with the texts beside them
 }
 
 export interface WriteOutput {
@@ -302,23 +304,6 @@ function writeDocument(w: Writer, run: WriterRun, document: DocumentNode): strin
   return out.length === 0 ? '\n' : `${out.join('\n')}\n`
 }
 
-function rootLoss(field: string, path: string): Diagnostic {
-  return { code: 'field-unspellable', severity: 'warning', channel: 'render-loss', message: `Carve source cannot spell ${field}`, path }
-}
-
-/** C2-W-011: the fields of the document node, which no source spells, also beside a frontmatter node. */
-export function rootMetadataLosses(document: DocumentNode, diagnostics: Diagnostic[]): void {
-  // C2-W-158 leaves two fields of one node unordered; they stand in the key order of the tree, as in carve-php.
-  for (const [name, value] of Object.entries(document.metadata ?? {})) {
-    if (value !== undefined) diagnostics.push(rootLoss(`root metadata.${name}`, `/metadata/${pointerToken(name)}`))
-  }
-  // C2-W-011, C2-M-074: no source gives the document node a language or a direction (C2-M-004 imports them).
-  for (const name of ['lang', 'dir'] as const) {
-    if (document[name] !== undefined) diagnostics.push(rootLoss(`the document ${name}`, `/${name}`))
-  }
-  for (const name of ownData(document).sort()) diagnostics.push(rootLoss(`root data.${name}`, `/data/${pointerToken(name)}`))
-}
-
 /** C2-B-215: the keyword starts the comment, and the comment ends or a space or a comma follows it. */
 const CONTROL_VALUE = /^carve-lint-disable-next-line(?![^ ,])/
 /** The parse work of the C2-W-144 check, as a multiple of the document length, so that it stays linear. */
@@ -447,12 +432,13 @@ function writeWithSpanMarks(w: Writer, run: WriterRun, document: DocumentNode, o
 }
 
 /** C2-W-151: the document written without the spaces and tabs that would end a line of text, then restored. */
-function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, original: string | null): string {
+function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, original: string | null, joinTexts: boolean): string {
   resetRewriteCache()
   const lost: LineEndLosses = []
   const broken = new Set<Node>()
   const parts = new Set<Node>()
-  const restore = trimLineEnds(document, (table) => tableFormat(w, table) !== 'pipe', w.wrapPoints, lost, broken)
+  const restore = trimLineEnds(document, (table) => tableFormat(w, table) !== 'pipe', w.wrapPoints, lost, broken,
+    joinTexts ? (texts) => { for (const text of texts) (run.joined ??= new Set()).add(text) } : null)
   let source: string
   try {
     source = writeFlattened(w, document, () => {
@@ -522,7 +508,10 @@ function attachAuthoredSource(w: Pick<Writer, 'authored' | 'authoredLines'>,
 const SOURCE_ROUNDS = 8
 const SOURCE_CHARACTERS = 1 << 15
 
-type WriteArguments = Parameters<typeof writeSpellableTree>
+type Written = { output: WriteOutput, stats: WriterStats }
+type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined, path?: WriterPath, check?: boolean, linkKeys?:
+  ReadonlySet<string>, original?: string | null, verifiedSourceBytes?: Uint8Array, budget?: LossBudget,
+  abbreviations?: ReadonlyMap<string, string>, authoredSource?: AuthoredSource, repairCode?: boolean]
 
 /** Writes a tree that is known to be valid. A field of a text that source has no place for never reaches the writer. */
 export function writeTreeWithStats(...[document, options, ...rest]: WriteArguments): { output: WriteOutput, stats: WriterStats } {
@@ -560,7 +549,7 @@ function writeInlineAlone(node: InlineExtensionNode): string {
 
 /** Writes the tree once, with the fallbacks of the extensions at the paths `failed`. */
 function writeRound(unwritten: Unwritten, failed: ReadonlySet<string>, [document, options, ...rest]: WriteArguments):
-  { output: WriteOutput, stats: WriterStats, kept: readonly string[] } {
+  Written & { kept: readonly string[] } {
   // C2-A-228: host node ids are not written and are no loss.
   const registered = new Set(options?.extensions?.map(({ name }) => name))
   const { document: spellable, kept } = unwritten.ids || unwritten.fields
@@ -575,15 +564,27 @@ function lostPlaces(diagnostics: readonly Diagnostic[]): string[] {
   return diagnostics.flatMap(({ code, path }) => code === 'structure-unspellable' && path !== undefined ? [path] : [])
 }
 
-function writeSpellableTree(document: DocumentNode, options: WriteOptions | undefined, path: WriterPath = 'plan',
-  check = options?.check !== false, linkKeys?: ReadonlySet<string>, original: string | null = layoutSource(options?.layout),
-  verifiedSourceBytes?: Uint8Array, budget?: LossBudget, abbreviations?: ReadonlyMap<string, string>,
-  authoredSource?: AuthoredSource, repairCode = true):
-  { output: WriteOutput, stats: WriterStats } {
+/**
+ * C2-A-161, C2-W-091: adjacent texts are written as the one text they equal. Its loss stands at the first of them, so
+ * where the texts on their own give the same source, the losses of that write name the text that changed (C2-W-124).
+ */
+function writeSpellableTree(...[document, options, path = 'plan', check = options?.check !== false, linkKeys,
+  original = layoutSource(options?.layout), bytes, budget, abbreviations, authored, repairCode = true]: WriteArguments): Written {
+  const write = (joinTexts: boolean) =>
+    writeOnce(document, options, path, check, linkKeys, original, bytes, budget, abbreviations, authored, repairCode, joinTexts)
+  const joined = write(true)
+  if (joined.stats.joinedTexts !== true) return joined
+  const apart = write(false)
+  return apart.output.source === joined.output.source ? { ...apart, stats: combineStats([joined.stats, apart.stats]) } : joined
+}
+
+function writeOnce(document: DocumentNode, options: WriteOptions | undefined, path: WriterPath, check: boolean,
+  linkKeys: ReadonlySet<string> | undefined, original: string | null, verifiedSourceBytes: Uint8Array | undefined,
+  budget: LossBudget | undefined, abbreviations: ReadonlyMap<string, string> | undefined,
+  authoredSource: AuthoredSource | undefined, repairCode: boolean, joinTexts: boolean): Written {
   const inputDocument = document
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
-  const compared = new Set<Node>()
-  const run: WriterRun = { path, check, stats, compared }
+  const run: WriterRun & { compared: Set<Node> } = { path, check, stats, compared: new Set() }
   const layout = options?.layout
   const facts = layout === undefined ? null : new Map<Node, WriterFacts>()
   const w = createWriter(facts, options?.alignTables === true, spellClaimedNode, options?.extensions)
@@ -594,19 +595,20 @@ function writeSpellableTree(document: DocumentNode, options: WriteOptions | unde
   document = withSourceAlts(w, document)
   prepareDocumentWriter(w, document, layout, linkKeys, abbreviations)
   w.work.source = original?.length ?? 0
-  const source = writeTrimmed(w, run, document, original)
+  const source = writeTrimmed(w, run, document, original, joinTexts)
   referenceHrefLosses(w, document, source, linkKeys)
-  if (check) loseChangedTexts(w, document, source, compared)
+  if (check) loseChangedTexts(w, document, source, run.compared)
   const diagnostics = writerDiagnostics(document, w, stats, source, budget, check)
+  stats.joinedTexts = namesOneOf(document, diagnostics, run.joined)
   stats.parses = w.parses
   stats.unsettledLint = w.work.unsettledLint === true
   const first = { output: { source, diagnostics }, stats }
-  const retryCode = (tree: DocumentNode) => writeSpellableTree(tree, options, path, check, linkKeys, original,
-    verifiedSourceBytes, budget, abbreviations, authoredSource, false)
+  const retryCode = (tree: DocumentNode) => writeOnce(tree, options, path, check, linkKeys, original,
+    verifiedSourceBytes, budget, abbreviations, authoredSource, false, joinTexts)
   const result = repairCodeLineFeeds(document, first, repairCode, check, retryCode)
   return recoverStructuralLoss(result, {
     document: inputDocument, options, path, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations,
-    authoredSource, repairCode,
+    authoredSource, repairCode, joinTexts,
   })
 }
 
@@ -622,20 +624,21 @@ interface RecoveryRequest {
   abbreviations: ReadonlyMap<string, string> | undefined
   authoredSource: AuthoredSource | undefined
   repairCode: boolean
+  joinTexts: boolean
 }
 
 /**
  * C2-W-088: try the existing repair path when Stage B leaves only a structural loss. A field that `reportMovedText`
  * added follows from that loss.
  */
-function recoverStructuralLoss(result: { output: WriteOutput, stats: WriterStats }, request: RecoveryRequest):
-  { output: WriteOutput, stats: WriterStats } {
+function recoverStructuralLoss(result: Written, request: RecoveryRequest): Written {
   if (request.path !== 'plan' || !request.check || !result.output.diagnostics.some((entry) =>
     entry.code === 'structure-unspellable') || result.output.diagnostics.filter((entry) =>
     entry.code !== 'structure-unspellable' && writerHasLoss([entry])).length > (result.stats.movedLosses ?? 0)) return result
-  const { document, options, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode } = request
-  const repaired = writeSpellableTree(document, options, 'repair', check, linkKeys, original,
-    verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode)
+  const { document, options, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode,
+    joinTexts } = request
+  const repaired = writeOnce(document, options, 'repair', check, linkKeys, original,
+    verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode, joinTexts)
   const stats = combineStats([result.stats, repaired.stats])
   return writerHasLoss(repaired.output.diagnostics) ? { ...result, stats } : { ...repaired, stats }
 }

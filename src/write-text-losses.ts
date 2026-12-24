@@ -1,9 +1,12 @@
 // C2-W-117, C2-W-124: losses that no comparison names on its own: texts that read back changed beside another loss, and
 // what a line end takes. Only nodes that stand in the source are reported.
-import { type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, isQualifiedExtension, type Node, writtenCaption } from './ast.ts'
+import { type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, isQualifiedExtension, type Node, pointerToken,
+  writtenCaption } from './ast.ts'
+import { nodeAtPointer } from './annotation-text.ts'
 import { pushAll } from './arrays.ts'
-import { addFinding, standIn } from './diagnostics.ts'
+import { addFinding, type Diagnostic, standIn } from './diagnostics.ts'
 import { CommentedNodes, intactNodes, type Loss, type Placed, type Slots } from './write-comment-losses.ts'
+import { ownData } from './write-compare-values.ts'
 import { contentLength } from './write-leaf-end.ts'
 import { parseWritten } from './write-readback.ts'
 import { isWrittenSlot } from './write-source-places.ts'
@@ -134,4 +137,31 @@ function* writtenNodes(document: DocumentNode, slots: Slots, skipped: (node: Nod
 function endingBreaks(node: Node): Loss[] {
   if (node.type !== 'paragraph' && node.type !== 'heading' && node.type !== 'definition_term') return []
   return node.children.slice(contentLength(node.children)).flatMap((child): Loss[] => child.type === 'soft_break' ? [[child, null]] : [])
+}
+
+function rootLoss(field: string, path: string): Diagnostic {
+  return { code: 'field-unspellable', severity: 'warning', channel: 'render-loss', message: `Carve source cannot spell ${field}`, path }
+}
+
+/** C2-W-011: the fields of the document node, which no source spells, also beside a frontmatter node. */
+export function rootMetadataLosses(document: DocumentNode, diagnostics: Diagnostic[]): void {
+  // C2-W-158 leaves two fields of one node unordered; they stand in the key order of the tree, as in carve-php.
+  for (const [name, value] of Object.entries(document.metadata ?? {})) {
+    if (value !== undefined) diagnostics.push(rootLoss(`root metadata.${name}`, `/metadata/${pointerToken(name)}`))
+  }
+  // C2-W-011, C2-M-074: no source gives the document node a language or a direction (C2-M-004 imports them).
+  for (const name of ['lang', 'dir'] as const) {
+    if (document[name] !== undefined) diagnostics.push(rootLoss(`the document ${name}`, `/${name}`))
+  }
+  for (const name of ownData(document).sort()) diagnostics.push(rootLoss(`root data.${name}`, `/data/${pointerToken(name)}`))
+}
+
+/** Whether a loss stands at one of `nodes` or at a field of it. */
+export function namesOneOf(document: DocumentNode, diagnostics: readonly Diagnostic[], nodes: ReadonlySet<Node> | undefined): boolean {
+  if (nodes === undefined) return false
+  return diagnostics.some(({ channel, path = '' }) => channel === 'render-loss' &&
+    [path, path.slice(0, Math.max(0, path.lastIndexOf('/')))].some((place) => {
+      const node = nodeAtPointer(document, place)
+      return node !== null && nodes.has(node)
+    }))
 }

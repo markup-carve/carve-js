@@ -136,6 +136,6 @@ it('keeps shared hyphen positions when a heading also reuses caret text', () => 
       { type: 'heading', level: 1, children: [caret, { type: 'soft_break' }, caret] },
     ],
   })
-  expect(source).toContain('-\\-\\-\\-\n')
+  expect(source).toContain('-\\--\\-\n')
   expect(source).toContain('= ^ x\n  \\^ x\n')
 })
