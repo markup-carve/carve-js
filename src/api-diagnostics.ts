@@ -275,15 +275,19 @@ export function addedDuplicate(before: ReadonlyMap<string, number>, after: Reado
   return undefined
 }
 
+/**
+ * What makes a finding of the render view the one the source already gave. A transform can copy a node with a duplicate
+ * id to another place, and C2-A-039 reports that node once.
+ */
+function findingKey({ code, channel, message, path }: Diagnostic): string {
+  return JSON.stringify(code === 'duplicate-id' ? [code, channel, message] : [code, channel, message, path])
+}
+
 /** Preserve the source view's diagnostics when reporting a transformed render or diff. */
 export function transformedDiagnostics(settings: Settings, sourceDiagnostics: Diagnostic[], failures: Diagnostic[],
   shiftDiagnostics: Diagnostic[], view: Diagnostic[]): Diagnostic[] {
-  const sourceKeys = new Set(sourceDiagnostics.map((entry) => JSON.stringify([
-    entry.code, entry.channel, entry.message, entry.path,
-  ])))
-  const viewDiagnostics = view.filter((entry) => !sourceKeys.has(JSON.stringify([
-    entry.code, entry.channel, entry.message, entry.path,
-  ])))
+  const sourceKeys = new Set(sourceDiagnostics.map(findingKey))
+  const viewDiagnostics = view.filter((entry) => !sourceKeys.has(findingKey(entry)))
   const diagnostics = [...sourceDiagnostics, ...failures, ...shiftDiagnostics, ...viewDiagnostics]
   if (settings.strictLosses) for (const entry of diagnostics) {
     if (entry.channel === 'render-loss') entry.severity = 'error'
