@@ -99,6 +99,8 @@ export interface Check {
   constructs: Set<[TextNode, number]>
   /** Escapes C2-W-125 rows one and five place in the bare round (carve#7900): a construct reported there keeps its kind. */
   bareRows: Set<[TextNode, number]>
+  /** C2-W-125, row one: the last content brace of a missing node, asked for in a rescue round, with that node. */
+  contentBraces: Map<[TextNode, number], Node>
   /**
    * Escapes of a closing mark at the start of the text behind a node that took that text into its content (C2-W-093),
    * each with the node or text where a reported opener would repair it instead.
@@ -158,7 +160,7 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
     boxed: null, openedLines: [],
     cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), labelBrackets: new Map(), textStarts: new Map(),
     readOn: new Set(), ownerOpeners: new Set(), earlyClosers: [], around: [],
-    reported: new Set(), bareRows: new Set(), inTitle: false,
+    reported: new Set(), bareRows: new Set(), contentBraces: new Map(), inTitle: false,
     constructs: new Set(), behind: new Map(), lengthening: new Set(), pairedLengthening: new Set(), capped: [],
     earlyCloser: false, notesDone: new Map(), lastCaretPair: new Map(), note: null,
     parsed: [], parsedAt: 0, parsedOffset: 0, attributeText: null,

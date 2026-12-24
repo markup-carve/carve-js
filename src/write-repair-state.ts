@@ -134,7 +134,7 @@ function caretLinkRepair(check: Check, group: readonly Node[]): boolean {
   return false
 }
 
-function copyAttempts(attempts: Writer['attempts']): Writer['attempts'] {
+export function copyAttempts(attempts: Writer['attempts']): Writer['attempts'] {
   const copy: Writer['attempts'] = new Map()
   for (const [node, attempt] of attempts) copy.set(node, { step: attempt.step, escapes: [...attempt.escapes] })
   return copy
