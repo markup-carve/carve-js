@@ -177,6 +177,24 @@ void test('a retry budget that fills up between 4 and 8 copies is linear, not su
   assert.equal(growth('x'.repeat(1000), modeled((copies) => steps.get(copies) ?? 0)), null)
 })
 
+// The case of carve-js#5716, whose instructions per byte are the same at 64 KB and 128 KB.
+void test('a retry budget that fills up between 8 and 16 copies is linear, not superlinear', () => {
+  const steps = new Map([[1, 0.63], [2, 2.2], [4, 8.5], [8, 33], [16, 105], [32, 215]])
+  assert.equal(growth('x'.repeat(1000), modeled((copies) => steps.get(copies) ?? 0)), null)
+})
+
+void test('the doubling behind 16 copies stays within the time for a confirmation', () => {
+  let spent = 0
+  const found = growth('x'.repeat(1000), (input) => {
+    const copies = input.length / 1000
+    const ms = 1.9 * copies ** 2
+    if (copies > 4) spent += ms
+    return ms
+  })
+  assert.notEqual(found, null)
+  assert.ok(spent <= 1500, `${spent} ms`)
+})
+
 void test('a slow case is confirmed at four times the size with the rounds that fit', () => {
   const calls: number[] = []
   const slow = (large: number) => (input: string): number => {

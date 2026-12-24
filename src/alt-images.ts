@@ -92,7 +92,7 @@ export class AltImages {
   private comments = new Set<number>()
   /** After the last read: the `%%` that are text, all in front of the first one not settled. The rest are comments. */
   private texts: Set<number> | null = null
-  private readonly exact = new ReadBound()
+  private exact = new ReadBound()
   /**
    * The first line in doubt starts an attempt: each run ends at such a line. Where the attempt takes too many reads, what
    * it settled is taken back, and the rest of the part is read as if no line were in doubt.
@@ -102,6 +102,13 @@ export class AltImages {
   private readonly careful = new ReadBound()
   /** The characters that attempts read in all parts. */
   aside = 0
+  /** Both bounds before the careful parts, and how many comments were settled before the last attempt and before that of the content. */
+  private exactBefore = this.exact
+  private asideBefore = 0
+  private commentsBefore = 0
+  private contentBefore = 0
+  /** Whether a careful part passed its bound. */
+  gaveUp = false
   /** The comments settled in the part. */
   private readonly settledHere: number[] = []
   /** The reads past the bound. */
@@ -142,6 +149,35 @@ export class AltImages {
     this.aside = 0
     if (this.comments.size > 0) this.comments.clear()
     this.startPart()
+  }
+
+  /** Whether an attempt is open. */
+  get attempts(): boolean {
+    return this.attempt !== null
+  }
+
+  /** The attempt of the content goes on in parts, each with an attempt of its own. */
+  startCarefulParts(): void {
+    this.contentBefore = this.commentsBefore
+    this.exactBefore = this.exact
+    this.exact = new ReadBound()
+    this.asideBefore = this.aside + this.text.length
+    this.aside = 0
+    this.gaveUp = false
+    this.startPart()
+  }
+
+  /**
+   * The careful parts take too many reads: from `pos` on, where one of them ended, the content is read as if the attempt
+   * had been taken back.
+   */
+  endCarefulParts(pos: number): void {
+    for (const at of [...this.comments].slice(this.contentBefore)) if (at >= pos) this.comments.delete(at)
+    this.keptInFront = -1
+    this.startPart()
+    this.exact = this.exactBefore
+    this.aside = this.asideBefore
+    this.mayAttempt = false
   }
 
   /** Starts a part of the content with a bound of its own. Returns whether the content may be read in parts. */
@@ -353,8 +389,9 @@ export class AltImages {
       return true
     }
     if (this.attempt !== null) this.goOn(this.attempt, misread, end)
-    else if (this.hasty === 0 && !this.isLastRead(end)) this.settleExactly(misread, end)
+    else if (this.hasty === 0 && !this.exact.isLast(this.charged(end))) this.settleExactly(misread, end)
     else {
+      this.gaveUp = true
       this.hasty++
       this.settleAll(misread, end.refused)
     }
@@ -364,8 +401,10 @@ export class AltImages {
 
   private settleExactly(misread: readonly number[], end: ReadEnd): void {
     const before = { settled: this.settledHere.length, settledTo: this.settledTo }
+    const comments = this.comments.size
     if (this.settleRun(misread, end, this.mayAttempt)) {
       this.attempt = before
+      this.commentsBefore = comments
       this.careful.start()
       this.countAside(end)
     } else this.exact.add(this.charged(end))
@@ -383,6 +422,7 @@ export class AltImages {
     this.settledTo = attempt.settledTo
     this.attempt = null
     this.mayAttempt = false
+    this.gaveUp = true
   }
 
   private countAside(end: ReadEnd): void {
@@ -392,7 +432,7 @@ export class AltImages {
 
   /** Whether the part may not be read once more within its bound after the read that ended so. */
   isLastRead(end: ReadEnd): boolean {
-    return this.attempt === null && this.exact.isLast(this.charged(end))
+    return (this.attempt === null ? this.exact : this.careful).isLast(this.charged(end))
   }
 
   private charged({ from, to }: ReadEnd): number {
