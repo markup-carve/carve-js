@@ -21,6 +21,8 @@ export interface Walk {
 
 /** The most rounds after which a walk may ask for the next character of the same list. */
 const MAX_PERIOD = 4
+/** The fewest rounds a jump takes: two to place and the one its parse has to ask for. */
+export const LEAST_ROUNDS = 3
 /** The rounds in a row that have to ask for content braces of the same nodes. */
 const BRACE_ROUNDS = 3
 /** Room for the brackets of the nodes around a nest, which take entries of the reader's stack too. */
@@ -161,18 +163,25 @@ class Lines {
     return `${value.slice(from, here)}\n${value.slice(here, next < 0 ? value.length : next)}`.replace(WORDS, 'a')
   }
 
-  /** The bare places of the character at `at` behind it on its line, up to one of `stops`. */
-  *behind(w: Writer, [node, at]: Escape, stops: Places): Generator<Escape> {
-    const mark = node.value.charAt(at)
+  /** The bare places of the character at `at` behind it on its line, up to one of `stops` or a bare one of `hurdles`. */
+  *behind(w: Writer, start: Escape, stops: Places, hurdles = ''): Generator<Escape> {
+    const mark = markOf(start)
+    for (const place of this.marked(start, mark + hurdles)) {
+      const wanted = markOf(place) === mark
+      if (wanted && stops.has(place)) return
+      if (!isBare(w, ...place)) continue
+      if (!wanted) return
+      yield place
+    }
+  }
+
+  /** The places behind `start` on its line that hold one of `marks`. */
+  private *marked([node, at]: Escape, marks: string): Generator<Escape> {
     const place = this.places.get(node)
     const texts = place === undefined ? [] : this.lines[place.line]?.texts ?? []
-    let from = at + 1
-    for (let index = place?.index ?? 0; index < texts.length; index++, from = 0) {
-      const text = texts[index]
-      if (text === undefined) return
-      for (let next = text.value.indexOf(mark, from); next >= 0; next = text.value.indexOf(mark, next + 1)) {
-        if (stops.has([text, next])) return
-        if (isBare(w, text, next)) yield [text, next]
+    for (const [index, text] of texts.slice(place?.index ?? 0).entries()) {
+      for (let next = index === 0 ? at + 1 : 0; next < text.value.length; next++) {
+        if (marks.includes(text.value.charAt(next))) yield [text, next]
       }
     }
   }
@@ -215,6 +224,8 @@ export class RoundHistory {
   /** The characters behind the content braces that the rounds asked for, by the node that holds them. */
   private readonly sorts = new Map<Node, Set<string>>()
   private readonly looks = new Set<string>()
+  /** Every character the rounds have asked for. */
+  private readonly marks = new Set<string>()
   private readonly w: Writer
   private readonly group: readonly Node[]
   private read: Lines | null = null
@@ -238,7 +249,10 @@ export class RoundHistory {
       this.clear()
       return
     }
-    for (const escape of failed.escapes) this.looks.add(this.lines.look(escape))
+    for (const escape of failed.escapes) {
+      this.looks.add(this.lines.look(escape))
+      this.marks.add(markOf(escape))
+    }
     this.rounds = [...this.rounds.slice(-MAX_PERIOD), [...failed.escapes]]
     const roots = braceRoots(failed)
     for (const [escape, root] of failed.contentBraces) this.sorts.set(root, (this.sorts.get(root) ?? new Set()).add(sortOf(escape)))
@@ -281,7 +295,9 @@ export class RoundHistory {
       const phases = this.phases(starts.map((escapes) => this.inOrder(escapes)))
       const rounds = Math.min(shortest(phases), this.roundsToCap(phases))
       const cycle = [earlier, ...starts.slice(1), asked].map((escapes) => this.inOrder(escapes))
-      return { phases, rounds: this.roundsInStep(phases, cycle, rounds) }
+      const walk = { phases, rounds: this.roundsInStep(phases, cycle, rounds) }
+      // Two closers in a row look like a walk of their own, which ends at the brace of the longer cycle.
+      if (walk.rounds >= LEAST_ROUNDS) return walk
     }
     return null
   }
@@ -336,14 +352,32 @@ export class RoundHistory {
   /** One phase per round of `starts`: the first is still bare, the others are escaped and give their next places. */
   private phases(starts: readonly (readonly Escape[])[]): Phase[] {
     const stops = new Places(starts.flat())
-    return starts.map((escapes, phase) => escapes.map((start) => {
-      const list = phase === 0 ? [start] : []
-      for (const place of this.lines.behind(this.w, start, stops)) {
-        if (!this.looks.has(this.lines.look(place))) break
-        list.push(place)
+    const phases: Escape[][][] = starts.map((escapes) => escapes.map(() => []))
+    for (let list = 0; list < (starts[0]?.length ?? 0); list++) {
+      const cycle = starts.map((escapes) => escapes[list])
+      const marks = new Set(cycle.flatMap((start) => start === undefined ? [] : [markOf(start)]))
+      const hurdles = [...this.marks].filter((mark) => !marks.has(mark)).join('')
+      for (const mark of marks) {
+        const turns = [...cycle.keys()].filter((phase) => cycle[phase] !== undefined && markOf(cycle[phase]) === mark)
+        this.coming(cycle, turns, stops, hurdles).forEach((place, at) => {
+          phases[turns[at % turns.length] ?? 0]?.[list]?.push(place)
+        })
       }
-      return list
-    }))
+    }
+    return phases
+  }
+
+  /** The places of one character that the rounds in `turns` take by turns, from the one asked for last. */
+  private coming(cycle: readonly (Escape | undefined)[], turns: readonly number[], stops: Places, hurdles: string): Escape[] {
+    const bare = turns[0] === 0
+    const last = cycle[bare ? 0 : turns.at(-1) ?? 0]
+    if (last === undefined) return []
+    const places = bare ? [last] : []
+    for (const place of this.lines.behind(this.w, last, stops, hurdles)) {
+      if (!this.looks.has(this.lines.look(place))) break
+      places.push(place)
+    }
+    return places
   }
 
   /**
@@ -372,6 +406,10 @@ function braceRoots(failed: Check): readonly Node[] | null {
     roots.add(root)
   }
   return [...roots]
+}
+
+function markOf([text, at]: Escape): string {
+  return text.value.charAt(at)
 }
 
 /** The character behind a brace, which decides what it opens. */

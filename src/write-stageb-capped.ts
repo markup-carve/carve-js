@@ -4,7 +4,7 @@ import { BRACKET_OPEN } from './write-tables.ts'
 import { forEachSlot, type Node } from './ast.ts'
 import type { Check } from './write-check.ts'
 import type { SavedGroup } from './write-repair-group.ts'
-import { Places, RoundHistory, type Escape, type Phase } from './write-stageb-walk.ts'
+import { LEAST_ROUNDS, Places, RoundHistory, type Escape, type Phase } from './write-stageb-walk.ts'
 import type { Writer } from './write-state.ts'
 
 type Settled = 'kept' | 'stayed' | 'refused'
@@ -57,7 +57,7 @@ class PredictedRounds {
   /** The rounds of a walk. Its last one is left to the jump's own trial, which has to see the group ask for it. */
   static walk(history: RoundHistory): PredictedRounds | null {
     const walk = history.walk()
-    return walk === null || walk.rounds < 3 ? null : new PredictedRounds(walk.phases, walk.rounds - 1, true)
+    return walk === null || walk.rounds < LEAST_ROUNDS ? null : new PredictedRounds(walk.phases, walk.rounds - 1, true)
   }
 
   get period(): number {
