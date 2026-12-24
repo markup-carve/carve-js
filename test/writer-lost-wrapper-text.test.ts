@@ -112,3 +112,15 @@ describe('C2-W-125: a closing bracket behind a backslash in a span inside a pair
     expect(parse(source).children).toHaveLength(1)
   })
 })
+
+describe('C2-W-088: a balanced pair before a blank caret label', () => {
+  it.each([
+    ['\\^[[x] [^](/u) [^b](/u)\n', '\\^[[x] \\[^](/u) [^b](/u)\n'],
+    ['\\^[[][^](/u)\n', '\\^[[]\\[^](/u)\n'],
+    ['\\^[[x]\\][^][*](/u)\n', '\\^[[x]\\][^][*](/u)\n'],
+    ['\\^[\\][^][{.c}](/u)\n', '\\^[\\][^][{.c}](/u)\n'],
+  ])('stays bare where only the bulk step asks for it: %j', (source, expected) => {
+    expect(formatWithDiagnostics(source)).toMatchObject({ source: expected, diagnostics: [] })
+    expect(formatWithDiagnostics(expected).source).toBe(expected)
+  })
+})

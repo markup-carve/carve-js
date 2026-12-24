@@ -12,8 +12,8 @@ import {
 } from './write-tables.ts'
 import { pairChildren, writesFallback } from './write-pairs.ts'
 import {
-  bracketChildren, BracketRun, type Closer, crossNoteBoundary, enterNoteChild, lateClosers, passCaretPair, nestNote, noteFragments,
-  reserveCaret, scanTextNote,
+  bracketChildren, BracketRun, type Closer, crossNoteBoundary, endsInBlankLabel, enterNoteChild, lateClosers, passCaretPair,
+  nestNote, noteFragments, reserveCaret, scanTextNote,
   type TextNoteScan,
 } from './write-bracket-run.ts'
 import { pushAll, pushReversed } from './arrays.ts'
@@ -213,7 +213,16 @@ export function escapeInContent(c: Check, e: Node): boolean {
   if (mark === undefined || !('children' in e)) return false
   if (mark === BRACKET_CLOSE && (escapeLoneClosers(c, e) || (!readsBracketConstruct(c, e) && escapeUnclosedBrackets(c, e)))) return true
   if (mark !== BRACKET_CLOSE) return escapeCloser(c, e.children, 0, 0, mark)
-  return escapeVisibleBracket(c, e)
+  // C2-W-088: a bare blank label read as a link behind the content reports its own bracket, so no balanced pair asks.
+  return !endsOnReadBlankLabel(c, e) && escapeVisibleBracket(c, e)
+}
+
+/** Whether `owner` holds only balanced brackets before the blank caret label at its end, and the parse reads a construct there. */
+function endsOnReadBlankLabel(c: Check, owner: Node): boolean {
+  if (!readsBracketConstruct(c, owner)) return false
+  const open: [TextNode, number][] = []
+  const closers = contentClosers(owner, () => true, c.w.attributeShields, null, open)
+  return closers.every(([, , partner]) => partner !== null) && open.some(([text, at]) => endsInBlankLabel(owner, text, at))
 }
 
 function escapeVisibleBracket(c: Check, owner: Node): boolean {
