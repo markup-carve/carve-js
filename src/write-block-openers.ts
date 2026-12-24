@@ -66,11 +66,16 @@ function mapWritten(c: Check, owner: Node, nodes: readonly Node[], content: stri
       map.held.add(`${node.type} ${start}`)
       if (depth < MAP_DEPTH && isInlineParent(node)) {
         mapWritten(c, node, node.children, content, start + labelStart(node, spelled), end, depth + 1, map, pairFlags(node, flags),
-          BRACKETED.has(node.type) ? node.type === 'link' && before?.type === 'text' : behindText)
+          inLateLabel(node, before, behindText))
       }
     }
     before = node
   }
+}
+
+/** Whether the content of `node` stands in the label of a link directly behind a text; `outer` answers for `node` itself. */
+function inLateLabel(node: Node, before: Node | undefined, outer: boolean): boolean {
+  return BRACKETED.has(node.type) ? node.type === 'link' && before?.type === 'text' : outer
 }
 
 /** Where the label of a bracketed node starts in its spelling, so that a label starting with `[` is not found on the opener. */
