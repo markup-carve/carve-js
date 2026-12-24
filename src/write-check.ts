@@ -20,8 +20,8 @@ import { titleQuotes } from './write-attributes.ts'
 import { isAttributeLine } from './lines.ts'
 import { parseChunk } from './write-readback.ts'
 export { parseChunk, readbackParse, chargeReadback, chargeParse, parseWritten, exhausted } from './write-readback.ts'
-
 import { type Check, changes, createCheck } from './write-check-state.ts'
+import { readBlocks } from './write-check-unopened.ts'
 export { type Check, createCheck } from './write-check-state.ts'
 
 import { differingField, changeForm, isEscaped, escapeAt } from './write-compare-values.ts'
@@ -779,7 +779,7 @@ export function holdsLostBreak(c: Check, e: Node): boolean {
 
 /** Compares the blocks `es` of `owner`, as they were written, with their parse `as`. */
 export function compareBlocks(c: Check, es: readonly Node[], as: readonly Node[], owner: Node, absorbed = false): void {
-  es = withoutBlankCrParagraphs(c, es, as)
+  es = withoutBlankCrParagraphs(c, readBlocks(c, es), as)
   const end = alignedBlockEnd(c, es, as)
   if (end < es.length) {
     as = as.slice(0, as.length - es.length + end)

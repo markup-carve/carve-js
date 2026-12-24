@@ -24,6 +24,8 @@ import { groupEqual } from './write-plan-readback.ts'
 import {
   compareGroup, dropEscapes, finishWriterLint, onlyFieldDifferences, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
 } from './write-repair-group.ts'
+import { dropCaseEightCaret, settleNoteForm } from './write-note-form.ts'
+import { leafBlocks } from './write-prune-scan.ts'
 import { signHeadRepairs } from './write-sign-runs.ts'
 import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
 import {
@@ -265,6 +267,14 @@ function fallbackOpeners(w: Pick<Writer, 'bareCarets'>, choices: StageBChoices, 
 function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
   first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number,
   capOpeners: readonly [TextNode, number][]): void {
+  if (settleNoteForm(w, leafBlocks(group), (clear, escapes) => {
+    const saved = saveGroup(w, 0)
+    clear()
+    addEscapes(w, escapes)
+    const check = stageBTrial(w, document, group, first, end, start)
+    if (check !== null && !check.readsBack) restoreGroup(w, saved)
+    return check === null || check.readsBack
+  })) return
   const capRuns = depthCapRuns(group)
   dropTextBraceRepairs(verified, group)
   const verifiedKinds = constructKinds(verified, group)
@@ -770,17 +780,6 @@ function reportCollapsedSlot(w: RepairWriter, owner: Node,
 function hasTextFields(node: Node): boolean {
   return node.type === 'text' && Object.keys(node).some((key) =>
     key !== 'type' && key !== 'value' && key !== 'pos' && key !== 'segments')
-}
-
-/** Case eight moves the escape from a link's leading caret to the early closer of the text note. */
-function dropCaseEightCaret(w: Pick<Writer, 'caseEightLinks' | 'escapes'>): void {
-  for (const link of w.caseEightLinks) {
-    if (link.type !== 'link') continue
-    const text = link.children[0]
-    if (text?.type !== 'text') continue
-    const placed = w.escapes.get(text)
-    if (placed?.includes(0)) w.escapes.set(text, placed.filter((at) => at !== 0))
-  }
 }
 
 // Compare lint rounds against the representable tree and charge those reparses to the document budget.
