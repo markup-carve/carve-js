@@ -3,7 +3,7 @@
 // sidecar. The HTML import examples run in import/test/corpus.test.ts.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 import {
   CLAUSE_CASES, CORPUS_EXAMPLES, DATA, EXAMPLE_TREES, LAYOUT_FIXTURES, POSITION_TREES, REFUSED_TREES, SPEC_PIN, SUPPLIED_TREES,
   TREE_FILES,
@@ -16,7 +16,9 @@ import { HELD, HELD_REFUSED, HELD_SUPPLIED, REFUSED_AT } from '../scripts/corpus
 import { judgeHolds } from '../scripts/holds.ts'
 import { CORPUS_DIRECTORIES } from '../scripts/pin-spec.ts'
 import { decodeTree } from '../src/index.ts'
-import { newCaseMismatches } from '../scripts/corpus-new.mjs'
+import { newCaseMismatches, removeCliBundle } from '../scripts/corpus-new.mjs'
+
+afterAll(removeCliBundle)
 
 function fields(mismatches: readonly Mismatch[]): string[] {
   return mismatches.map((entry) => entry.field)
