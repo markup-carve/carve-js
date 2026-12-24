@@ -22,8 +22,11 @@ import type { ReferenceLog } from './note-references.ts'
 import { type Resolution } from './resolve.ts'
 import { BIDI_FIRST, isAsciiLetter, isBidiControl } from './unicode.ts'
 
-/** An extension's content is a fresh inline list, including its own comment and verse boundaries. */
-export interface ExtensionContent { content: readonly Inline[] }
+/**
+ * An extension's content is a fresh inline list with its own comment boundaries. `inner`: a renderer placed it, so its
+ * text never leads a line of a line block (C2-H-043), as the content of an element or a fallback does not.
+ */
+export interface ExtensionContent { content: readonly Inline[], inner?: true }
 export type ExtensionWriter = Generator<ExtensionContent, string | null, string>
 export type ContentRequest = ExtensionContent | { blocks: readonly Node[], depth: number, relative: boolean }
 export type ContentWriter<T> = Generator<ContentRequest, T, string>

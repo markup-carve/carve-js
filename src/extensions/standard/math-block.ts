@@ -3,6 +3,7 @@ import { element, type OutputNode, raw, text } from '../output.ts'
 import type { ExtensionClaim, ExtensionRenderer, ExtensionRenderHost } from '../types.ts'
 import type { ExtensionBundle } from './bundle.ts'
 import { bareFallback, fenceSource } from './fenced-render.ts'
+import { restyled } from '../restyled.ts'
 
 export interface MathBlockOptions {
   /** Fence language that marks a display-math block. Default `math`. */
@@ -27,7 +28,7 @@ function mathElement(node: Node, host: ExtensionRenderHost, content: OutputNode)
     ...(node.attrs?.keyValues ?? []).filter(([name]) => name.toLowerCase() !== 'role'), ['role', 'math'],
   ]
   const attrs = { ...node.attrs, classes: ['math', 'display', ...(node.attrs?.classes ?? [])], keyValues }
-  return element('div', host.attributes({ ...node, attrs } as Node, { block: true }), [content])
+  return element('div', host.attributes(restyled(node, attrs), { block: true }), [content])
 }
 
 /** A `math` fence as `<div class="math display">\[…\]</div>`, the delimiters KaTeX and MathJax read for `$$` math. */

@@ -6,6 +6,7 @@ import { element, type OutputNode, text } from '../output.ts'
 import type { DocumentTransform, ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost } from '../types.ts'
 import type { ExtensionBundle } from './bundle.ts'
 import { bareFallback } from './fenced-render.ts'
+import { restyled } from '../restyled.ts'
 
 const CODE = 'carve.codeCallouts.code'
 const LIST = 'carve.codeCallouts.list'
@@ -135,7 +136,7 @@ function renderList(node: BlockExtensionNode | InlineExtensionNode, host: Extens
     items.push(element('li', [['value', n]], [host.inlines([{ ...head, value: head.value.replace(ITEM, '') }, ...rest])]))
   }
   const attrs = { ...node.attrs, classes: ['callouts', ...(node.attrs?.classes ?? [])] }
-  return element('ol', host.attributes({ ...node, attrs } as Node, { block: true }), items)
+  return element('ol', host.attributes(restyled(node, attrs), { block: true }), items)
 }
 
 /** Both channels write the same self-contained HTML (C2-X-052). */
