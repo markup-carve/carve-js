@@ -167,6 +167,16 @@ describe('the row that ends a line comment in a cell', () => {
     expect(paths(content)).toEqual(losses)
   })
 
+  it('ends the comment at a recorded row that starts at a form written without a mark', () => {
+    const small: Inline = { type: 'small_caps', children: [b] }
+    expect(paths([comment('x'), text('a '), small, hard, c], [[1, 2, 0], [2, 4, 0]])).not.toContain('3')
+  })
+
+  it.each([['`', 'hi`'], ['{%', 'hi%}']])('reports no break behind %j, which takes the comment of a small caps', (raw, value) => {
+    const cited: Inline = { type: 'citation_group', raw, children: [] }
+    expect(paths([cited, { type: 'small_caps', children: [comment(value)] }, hard, a])).not.toContain('2')
+  })
+
   it('keeps the comment open behind a hard break in an annotation, which ends no row', () => {
     const annotated: Inline = { type: 'ruby', pairs: [{ type: 'ruby_pair', base: [a], annotation: [b, hard, c] }] }
     expect(paths([comment('x\\'), hard, annotated, hard, c])).toContain('3')

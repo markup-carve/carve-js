@@ -2,7 +2,6 @@
 import { pushAll } from './arrays.ts'
 import { type Inline, forEachSlot, isBreak, isQualifiedExtension, type Node, type TableCellNode } from './ast.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
-import { CODE_MARK } from './write-tables.ts'
 
 type Wraps = Pick<Writer, 'wrapStarts' | 'wrapPoints'>
 
@@ -44,17 +43,22 @@ function isUnmarked(node: Node): boolean {
  */
 type Written = { readonly node: Node; readonly nested: boolean; readonly held: boolean } | null
 
-/** `nodes` in written order, with the content in place of each form that is written without a mark. */
-function writtenOrder(w: RepairWriter, nodes: readonly Node[], nested = false, held = false): Written[] {
+/**
+ * `nodes` in written order, with the content in place of each form that is written without a mark. Such a form stands
+ * before its content where a recorded row starts at it.
+ */
+function writtenOrder(w: RepairWriter, nodes: readonly Node[], wraps: Wraps | null, nested = false, held = false): Written[] {
   const out: Written[] = []
   for (const node of nodes) {
+    const flat = node.type === 'ruby' || isUnmarked(node)
+    if (flat && rowStart(wraps, node) !== undefined) out.push({ node, nested, held })
     if (node.type === 'ruby') {
       for (const pair of node.pairs) {
-        pushAll(out, writtenOrder(w, pair.base, true, held))
-        pushAll(out, writtenOrder(w, pair.annotation, true, true))
+        pushAll(out, writtenOrder(w, pair.base, wraps, true, held))
+        pushAll(out, writtenOrder(w, pair.annotation, wraps, true, true))
         out.push(null)
       }
-    } else if (isUnmarked(node)) pushAll(out, writtenOrder(w, writtenInlines(w, node), true, held))
+    } else if (flat) pushAll(out, writtenOrder(w, writtenInlines(w, node), wraps, true, held))
     else out.push({ node, nested, held })
   }
   return out
@@ -77,10 +81,14 @@ function commentTakes(value: string, start: number | undefined): boolean {
   return start === undefined ? value !== '' : start > 1
 }
 
-/** Whether a raw source with a backtick, which takes no escape, stands in `node`. */
-function holdsRawBacktick(w: RepairWriter, node: Node): boolean {
-  if (node.type === 'citation_group') return node.raw.includes(CODE_MARK)
-  return writtenInlines(w, node).some((child) => holdsRawBacktick(w, child))
+/**
+ * Whether `node` writes a character without an escape that may open a form, which then takes the percent signs behind
+ * it: a raw source, or a text that is `nested` in a form written without a mark.
+ */
+function mayOpenForm(w: RepairWriter, node: Node, nested: boolean): boolean {
+  if (node.type === 'citation_group') return true
+  if (node.type === 'text') return nested && /[^\p{L}\p{N}\s]/u.test(node.value)
+  return writtenInlines(w, node).some((child) => mayOpenForm(w, child, nested))
 }
 
 /**
@@ -91,7 +99,7 @@ class CommentedRow {
   private readonly w: RepairWriter
   private reportsTexts: boolean
   private commented = false
-  /** A raw source with a backtick stands before: a code span may take the percent signs, so nested nodes are left out. */
+  /** A form that takes the percent signs may be open, so nested nodes are left out. */
   private unsure = false
 
   constructor(w: RepairWriter, joined: boolean) {
@@ -103,7 +111,7 @@ class CommentedRow {
   add(written: NonNullable<Written>, previous: Node | undefined, start: number | undefined): void {
     const { node, nested } = written
     if (start === 0) this.commented = false
-    this.unsure ||= holdsRawBacktick(this.w, node)
+    this.unsure ||= mayOpenForm(this.w, node, nested)
     if (node.type === 'comment') this.commented ||= node.form === 'line' && !(nested && this.unsure)
     else if (this.commented) this.take(written, previous, start)
     if (start !== undefined && start > 0) this.commented = false
@@ -124,7 +132,7 @@ class CommentedRow {
 function loseCommentedNodes(w: RepairWriter, nodes: readonly Node[], joined: boolean, wraps: Wraps | null): void {
   const row = new CommentedRow(w, joined)
   let previous: Node | undefined
-  for (const written of writtenOrder(w, nodes)) {
+  for (const written of writtenOrder(w, nodes, wraps)) {
     if (written !== null) row.add(written, previous, rowStart(wraps, written.node))
     previous = written?.node
   }

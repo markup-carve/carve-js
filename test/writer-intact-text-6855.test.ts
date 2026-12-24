@@ -53,12 +53,14 @@ describe('a data table cell with a line feed beside another loss', () => {
   })
 })
 
-it('reports a text behind a line comment only where the comment takes it', () => {
-  const children: Inline[] = [{ type: 'citation_group', raw: '`', children: [] }, { type: 'comment', form: 'line', value: 'hi`' },
-    { type: 'text', value: 'x' }]
-  const paragraph = (nodes: Inline[]): DocumentNode => ({ type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: nodes }] })
-  expect(writeWithDiagnostics(paragraph(children)).source).toBe('` %% hi`x\n')
-  expect(losses(paragraph(children))).toEqual(['/children/0/children/0', '/children/0/children/1'])
-  const taken = writeWithDiagnostics(paragraph([{ type: 'comment', form: 'line', value: 'n' }, { type: 'text', value: 'x' }]))
-  expect(taken.diagnostics.map(({ path }) => path)).toContain('/children/0/children/1/value')
+it('reports a text that a line comment takes, where another loss gives an equal text', () => {
+  const text = (value: string): Inline => ({ type: 'text', value })
+  const document = broken('`a`\n\n| c |\n')
+  document.children[0] = { type: 'paragraph', children: [text('x\ny')] }
+  const table = document.children[1]
+  const row = table?.type === 'table' && table.children[0]?.type === 'table_body' ? table.children[0].children[0] : undefined
+  const cell = row?.type === 'table_row' ? row.children[0]?.children[0] : undefined
+  if (cell?.type !== 'cell_paragraph') throw new Error('no cell')
+  cell.children = [text('a'), { type: 'comment', form: 'line', value: 'n' }, text('x'), text('|'.repeat(605))]
+  expect(losses(document)).toContain('/children/1/children/0/children/0/children/0/children/0/children/2/value')
 })

@@ -92,13 +92,9 @@ export function loseChangedTexts(w: ReadbackLosses, document: DocumentNode, sour
   }
   const found = changed.filter(([node]) => !lost.has(node) && !compared.has(node))
   const quoted = found.some(([node]) => holdsLineFeed(node)) ? quotedTexts(document, slots, isDelimited) : new Set<Node>()
-  const readable = (node: Node): boolean => !holdsLineFeed(node) || quoted.has(node)
-  const all = () => writtenNodes(document, slots, () => false)
-  const intact = intactNodes(found.flatMap(([node]) => readable(node) ? [node] : []), lost, {
-    written: all,
-    texts: () => [...all()].filter(([node]) => readable(node)),
-    read: () => writtenNodes(parseWritten(w, source), (node) => childSlots(node), () => false),
-  })
+  const suspects = found.flatMap(([node, field]) => field === null || quoted.has(node) ? [node] : [])
+  const intact = intactNodes(suspects, () => readableNodes(document, slots, quoted), lost,
+    () => writtenNodes(parseWritten(w, source), (node) => childSlots(node), () => false))
   for (const [node, field] of found) if (!intact.has(node)) lose(w, node, field)
   loseCrossedMarks(w, document, source)
 }
@@ -115,6 +111,13 @@ function quotedTexts(document: DocumentNode, slots: Slots, isDelimited: (table: 
     for (const [node] of writtenNodes(table, slots, () => false)) if (holdsLineFeed(node)) quoted.add(node)
   }
   return quoted
+}
+
+/** The written nodes but the texts with a line feed that are not `quoted`, which never read back. */
+function* readableNodes(document: DocumentNode, slots: Slots, quoted: ReadonlySet<Node>): Generator<Placed> {
+  for (const placed of writtenNodes(document, slots, () => false)) {
+    if (!holdsLineFeed(placed[0]) || quoted.has(placed[0])) yield placed
+  }
 }
 
 /** The comments that are lost as nodes, which have no source. One that only loses its value is written. */
