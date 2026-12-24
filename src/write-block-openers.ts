@@ -28,7 +28,15 @@ export function isLeafBlock(node: Node): node is LeafBlock {
 }
 
 /** A text of the tree as written in a paragraph: the node holding it and its range in the written content. */
-interface WrittenText { node: TextNode, owner: Node, start: number, end: number, offsets?: Int32Array }
+interface WrittenText {
+  node: TextNode
+  owner: Node
+  start: number
+  end: number
+  /** The text stands in the label of a link directly behind another text. */
+  behindText: boolean
+  offsets?: Int32Array
+}
 
 /** Where the inline nodes of the tree stand in the written content of a paragraph. */
 interface WrittenMap {
@@ -42,8 +50,9 @@ interface WrittenMap {
 const MAP_DEPTH = 64
 
 function mapWritten(c: Check, owner: Node, nodes: readonly Node[], content: string, from: number, to: number, depth: number,
-  map: WrittenMap, flags = c.flags): void {
+  map: WrittenMap, flags = c.flags, behindText = false): void {
   let at = from
+  let before: Node | undefined
   for (const node of nodes) {
     const spelled = writeInline(c.w, node, flags)
     if (spelled === '') continue
@@ -52,14 +61,27 @@ function mapWritten(c: Check, owner: Node, nodes: readonly Node[], content: stri
     const end = start + spelled.length
     at = end
     map.spans.set(node, [start, end])
-    if (node.type === 'text') map.texts.push({ node, owner, start, end })
+    if (node.type === 'text') map.texts.push({ node, owner, start, end, behindText })
     else if (!isBreak(node)) {
       map.held.add(`${node.type} ${start}`)
       if (depth < MAP_DEPTH && isInlineParent(node)) {
-        mapWritten(c, node, node.children, content, start, end, depth + 1, map, pairFlags(node, flags))
+        mapWritten(c, node, node.children, content, start + labelStart(node, spelled), end, depth + 1, map, pairFlags(node, flags),
+          inLateLabel(node, before, behindText))
       }
     }
+    before = node
   }
+}
+
+/** Whether the content of `node` stands in the label of a link directly behind a text; `outer` answers for `node` itself. */
+function inLateLabel(node: Node, before: Node | undefined, outer: boolean): boolean {
+  return BRACKETED.has(node.type) ? node.type === 'link' && before?.type === 'text' : outer
+}
+
+/** Where the label of a bracketed node starts in its spelling, so that a label starting with `[` is not found on the opener. */
+function labelStart(node: Node, spelled: string): number {
+  if (!BRACKETED.has(node.type) || (node.type === 'link' && !spelled.startsWith(BRACKET_OPEN))) return 0
+  return spelled.indexOf(BRACKET_OPEN) + BRACKET_OPEN.length
 }
 
 /** C2-W-069, C2-W-070: an emphasis or strong inside a pair of its kind is braced, so its content is written with that pair's flags. */
@@ -227,15 +249,26 @@ function reportUnheldNodes(c: Check, map: WrittenMap, lines: readonly [number, n
     const [text, offset] = opener
     // In Stage B, a nested construct on literal bracket content reports its kind; a case-five repair alone does not.
     if (!c.stageB && text.node.value[offset] === BRACKET_OPEN && BRACKETED.has(text.owner.type)) continue
-    const place = constructEscape(c, text.owner, text.node, offset)
+    const place = constructEscape(c, text, offset, node.type === 'link' && text.behindText)
     if (place !== undefined) c.constructs.add(place)
   }
 }
 
 /** The escape that reports the construct opening at `offset`, if that opener takes or already holds one. */
-function constructEscape(c: Check, owner: Node, node: TextNode, offset: number): [TextNode, number] | undefined {
+function constructEscape(c: Check, { node, owner }: WrittenText, offset: number, late: boolean): [TextNode, number] | undefined {
   if (readsIntoCloser(owner, [node, offset])) return undefined
-  return escapeAt(c, node, offset) ? c.escapes.at(-1) : rowEscape(c, node, offset)
+  if (escapeAt(c, node, offset)) return c.escapes.at(-1)
+  return rowEscape(c, node, offset) ?? (late ? lateLinkEscape(c, node, offset) : undefined)
+}
+
+/**
+ * C2-W-088: the parse opened a link on a bracket in the label of a tree link, whose own bracket then reads as text behind
+ * the text before it. The case-five backslash on the inner bracket does not cancel the kind of that late link.
+ */
+function lateLinkEscape(c: Check, node: TextNode, at: number): [TextNode, number] | undefined {
+  const place = c.stageB ? c.labelBrackets.get(node)?.get(at) : undefined
+  if (place !== undefined) c.closers.delete(place)
+  return place
 }
 
 /** C2-W-088: a row backslash of the bare round (carve#7900) does not cancel the kind of the construct reported there. */
@@ -292,14 +325,22 @@ interface Starts {
   lineBlockLines: Set<number>
 }
 
+/** C2-B-091: a paragraph below attribute lines starts where its content does, which is the place the writer notes. */
+function contentStart(block: Node): Node['pos'] {
+  const attributed = block.type === 'paragraph' && (block.attrs !== undefined || block.lang !== undefined)
+  return (attributed ? block.children[0]?.pos : undefined) ?? block.pos
+}
+
 /** Records the start of `block`, in a container that starts on the line `container`. */
 function readStart(block: Node, offset: number, container: number, starts: Starts): void {
   const pos = block.pos
   if (pos === undefined) return
   const line = pos.startLine - offset
   if (block.type === 'paragraph') {
+    // The block starts on its first attribute line, which is the line that opens it below a paragraph.
     starts.containers.set(line, { container, column: pos.startColumn - 1 })
-    starts.paragraphs.add(line * PLACE_COLUMNS + pos.startColumn - 1)
+    const content = contentStart(block) ?? pos
+    starts.paragraphs.add((content.startLine - offset) * PLACE_COLUMNS + content.startColumn - 1)
     return
   }
   if (block.type === 'line') {
@@ -351,6 +392,15 @@ export function isPending(c: Check, node: Node | undefined): boolean {
   return node?.type === 'text' && c.marks.has(node)
 }
 
+/** The line feeds a node without children is written with: a code or math span can cross lines (C2-W-092). */
+function lineFeedsIn(c: Check, node: Node): number {
+  if (node.type === 'text' || 'children' in node) return 0
+  const spelled = writeInline(c.w, node, c.flags)
+  let count = 0
+  for (let at = spelled.indexOf('\n'); at >= 0; at = spelled.indexOf('\n', at + 1)) count++
+  return count
+}
+
 /**
  * Escapes the opener of each line of the paragraph `e`, written at `place`, at which the parse has a
  * block. A line can start inside an inline node, such as emphasis or an inline footnote over two lines.
@@ -383,7 +433,10 @@ function escapeOpenerLines(c: Check, e: ParagraphNode, place: number, starts: St
     for (let at = 0; at < nodes.length; at++) {
       const node = nodes[at]!
       if ('children' in node) visit(node.children)
-      if (!isBreak(node)) continue
+      if (!isBreak(node)) {
+        line += lineFeedsIn(c, node)
+        continue
+      }
       line++
       const opens = (opensOn(c, starts, line, firstLine) || laterDivFence(starts, line, nodes[at + 1]) ||
         interruptsAsLine(c, starts, line, nodes, at + 1)) && hasOpenerShape(nodes, at + 1)
@@ -440,6 +493,6 @@ export function escapeOpeners(c: Check, parsed: DocumentNode, offset: number): v
   }
   readStarts(parsed, offset, starts)
   for (const [node, place] of c.w.starts) {
-    if (node.attrs === undefined && node.lang === undefined) escapeOpenerLines(c, node, place, starts)
+    escapeOpenerLines(c, node, place, starts)
   }
 }

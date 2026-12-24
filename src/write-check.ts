@@ -508,7 +508,11 @@ function compareWritten(c: Check, es: readonly Node[], as: readonly Node[], owne
 /** A C2-W-125 bracket repair: its backslash gives no kind (C2-W-088), as that of a closer. */
 export function escapeBracket(c: Check, text: TextNode, at: number): boolean {
   if (!escapeAt(c, text, at)) return false
-  c.closers.add(c.escapes[c.escapes.length - 1]!)
+  const place = c.escapes[c.escapes.length - 1]!
+  c.closers.add(place)
+  const known = c.labelBrackets.get(text) ?? new Map<number, [TextNode, number]>()
+  known.set(at, place)
+  c.labelBrackets.set(text, known)
   return true
 }
 
