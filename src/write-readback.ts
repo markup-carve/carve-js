@@ -40,14 +40,21 @@ export function parseChunk(w: ReadbackWriter, src: string, linkKeys: ReadonlySet
     w.parses++
   }
   // A longer source that one of the last rounds wrote again is counted as a parse, but its tree is reused.
-  const recent = plain && !cacheable ? cache.recent.find((entry) => entry[0] === src)?.[1] : undefined
+  const recent = plain && !cacheable ? recentTree(cache, src) : undefined
   if (recent !== undefined) return recent
-  const ahead = plain && cache.ahead?.[0] === src ? cache.ahead[1] : undefined
-  const parsed = ahead ?? parsedTree(w, src, linkKeys, positions, cacheable)
+  const parsed = aheadTree(cache, src, plain) ?? parsedTree(w, src, linkKeys, positions, cacheable)
   if (cacheable) remember(cache, src, parsed, cached === null)
   else if (plain) rememberRecent(cache, src, parsed)
   keepCharged(charge, cacheable, parsed)
   return parsed
+}
+
+function recentTree(cache: ParseCache, src: string): DocumentNode | undefined {
+  return cache.recent.find((entry) => entry[0] === src)?.[1]
+}
+
+function aheadTree(cache: ParseCache, src: string, plain: boolean): DocumentNode | undefined {
+  return plain && cache.ahead?.[0] === src ? cache.ahead[1] : undefined
 }
 
 // The readback trees kept across groups, and the longest source kept.

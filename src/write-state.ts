@@ -425,8 +425,11 @@ export function notePlace(w: PlanWriter, node: ParagraphNode, prefix: string): v
   if (column < PLACE_COLUMNS) w.starts.set(node, w.lines.length * PLACE_COLUMNS + column)
 }
 
+const SURROGATE = /[\uD800-\uDFFF]/
+
 /** The offset in UTF-16 units of the code point `column` of `line`. */
 export function columnOffset(line: string, column: number): number {
+  if (!SURROGATE.test(line)) return Math.max(0, Math.min(column, line.length))
   let at = 0
   for (let left = column; left > 0 && at < line.length; left--) at += isSecondHalf(line, at + 1) ? 2 : 1
   return at

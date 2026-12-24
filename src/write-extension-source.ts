@@ -197,17 +197,25 @@ function coreInline(node: InlineExtensionNode, scope: SourceScope): InlineExtens
 
 /** `tree` with each extension that has a source form replaced by its core readback, if there is one. */
 export function withCoreSources(tree: Node, scope: SourceScope): Node | undefined {
-  let changed = false
+  // Only the lists and records around a replaced node are copied.
   const walk = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(walk)
     if (value === null || typeof value !== 'object') return value
+    if (Array.isArray(value)) {
+      const items = value.map(walk)
+      return items.some((item, at) => item !== value[at]) ? items : value
+    }
     const node = value as Node
     const core = node.type === 'inline_extension' || node.type === 'block_extension' ? coreReadback(node, scope) : undefined
-    if (core !== undefined) { changed = true; return core }
-    return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, walk(field)]))
+    if (core !== undefined) return core
+    let copy: object = value
+    for (const [key, field] of Object.entries(value)) {
+      const read = walk(field)
+      if (read !== field) copy = { ...copy, [key]: read }
+    }
+    return copy
   }
   const result = walk(tree) as Node
-  return changed ? result : undefined
+  return result === tree ? undefined : result
 }
 
 const FORMS = new Recent<Inline[] | undefined>()

@@ -3,7 +3,7 @@ import { withoutLineEndCrs } from './write-line-end-cr.ts'
 import { countCrEnds } from './write-trim.ts'
 import { treeKey, treesEqual } from './ast-json.ts'
 import {
-  childNodes, type DocumentNode, forEachSlot, type Inline, inlineTitleOf, isInlineParent, isRecord,
+  childNodes, type DocumentNode, forEachSlot, type Inline, inlineTitleOf, isInlineParent,
   type Node, type TableNode, type TextNode,
   writtenCaption, writtenInlines,
 } from './ast.ts'
@@ -29,6 +29,8 @@ import { loseAtomAttributes, NO_HOSTS } from './write-inline-pairing.ts'
 import { plainParagraph } from './write-plain.ts'
 import { createPlan, notePlaces, type Plan } from './write-plan.ts'
 import { groupNodes, resetLines } from './write-repair-state.ts'
+import { holdsRewrites, knownCores, knownPlain } from './write-rewrites.ts'
+export { resetRewriteCache } from './write-rewrites.ts'
 import { type LossMark, recordedRaw, rollBackLosses, type Writer } from './write-state.ts'
 import type { WriterRun } from './write.ts'
 
@@ -510,50 +512,6 @@ export function planReason(w: Pick<Writer, 'losses' | 'lines'>, group: readonly 
   return uncovered(group, plan) ? 'coverage' : null
 }
 
-/** A copy of `node`, which `writerEqual` keeps for one write, so nothing may edit it. */
-function withoutStandardData(node: Node): Node {
-  const copy = copySlotTree(node)
-  const visit = (item: Node): void => {
-    if (isRecord(item.data)) {
-      const kept = Object.entries(item.data).filter(([key]) =>
-        key !== 'carve.source' && key !== 'carve.style' && key !== 'carve.annotation')
-      if (kept.length === 0) delete item.data
-      else item.data = Object.fromEntries(kept)
-    }
-    forEachSlot(item, (children) => { for (const child of children) visit(child) })
-  }
-  visit(copy)
-  return copy
-}
-
-// `writerEqual` asks this of the same blocks once per readback. Kept for one write, as the trim before it changes the tree.
-let rewritesKnown = new WeakMap<Node, boolean>()
-let plainKnown = new WeakMap<Node, Node>()
-
-export function resetRewriteCache(): void {
-  rewritesKnown = new WeakMap()
-  plainKnown = new WeakMap()
-}
-
-/** Whether `withoutStandardData` or `withCoreSources` can change `tree`: a data record or an extension in it. */
-function holdsRewrites(tree: Node): boolean {
-  let known = rewritesKnown.get(tree)
-  if (known === undefined) rewritesKnown.set(tree, known = scanRewrites(tree))
-  return known
-}
-
-function scanRewrites(tree: Node): boolean {
-  const pending: object[] = [tree]
-  for (let value = pending.pop(); value !== undefined; value = pending.pop()) {
-    if (!Array.isArray(value)) {
-      const record = value as Record<string, unknown>
-      if (record['type'] === 'inline_extension' || record['type'] === 'block_extension' || isRecord(record['data'])) return true
-    }
-    for (const item of Object.values(value) as unknown[]) if (typeof item === 'object' && item !== null) pending.push(item)
-  }
-  return false
-}
-
 /** C2-W-002, C2-A-193: the writer disregards standard data namespaces in its readback check. */
 export function writerEqual(w: WriterEquality, expected: Node, actual: Node): boolean {
   if (treesEqual(expected, actual) || sourceCoreEquivalent(expected, actual, w)) return true
@@ -562,10 +520,9 @@ export function writerEqual(w: WriterEquality, expected: Node, actual: Node): bo
   const spelled = w.lineFeedValues ? withSpelledValues(expected) : undefined
   if (spelled !== undefined) return writerEqual(w, spelled, actual)
   if (!holdsRewrites(expected)) return false
-  let plain = plainKnown.get(expected)
-  if (plain === undefined) plainKnown.set(expected, plain = withoutStandardData(expected))
+  const plain = knownPlain(expected)
   if (treesEqual(plain, actual)) return true
-  const cores = withCoreSources(plain, w)
+  const cores = knownCores(plain, w, withCoreSources)
   return cores !== undefined && treesEqual(cores, actual)
 }
 

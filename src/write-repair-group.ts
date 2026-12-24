@@ -10,8 +10,7 @@ import { caretLineEscapes } from './write-carets.ts'
 import { advanceChain, type Chain, createChain, startRound, watchRound } from './write-chain.ts'
 import {
   chargeReadback, type Check, compareBlocks, createCheck,
-  earlyLoneNoteBrackets,
-  earlyTextNoteClosers,
+  earlyLoneNoteBrackets, earlyTextNoteClosers,
   escapeOpeners, exhausted,
   parseChunk,
   simpleSpanForest,
@@ -775,9 +774,13 @@ function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], firs
   asked: Asked, { checks, expected, fits }: LintPass): boolean | undefined {
   const before = new Map(w.escapes)
   addAsked(w, asked)
-  const broken = breaksAlone(w, group, asked, before, saved.lines)
-  resetLines(w)
-  writeBlocks(w, group, '', 0, false)
+  const write = (blocks: readonly Node[]): void => {
+    resetLines(w)
+    writeBlocks(w, blocks, '', 0, false)
+  }
+  const equal = (blocks: readonly Node[], read: readonly Node[]): boolean => groupEqual(w, blocks, read)
+  const broken = breaksAlone(w, group, asked, { escapes: before, lines: saved.lines }, { write, equal })
+  write(group)
   if (saved.lines.length === w.lines.length && saved.lines.every((line, i) => line === w.lines[i])) return false
   if (!fits()) return undefined
   if (!broken) return readsBack(w, expected, first, checks.text || checks.continued)

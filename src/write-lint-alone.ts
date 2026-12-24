@@ -1,16 +1,28 @@
 // A lint round whose escapes break one paragraph fails for the whole group. That paragraph alone can show it.
+// The usual cause is a run of openers near the depth cap, where each escape shifts what the cap still lets in.
 import { forEachSlot, type Node, type ParagraphNode } from './ast.ts'
-import { writeBlocks } from './write-block-sequence.ts'
+import { DEPTH_CAP } from './inline-tables.ts'
 import { type Asked } from './write-pairs.ts'
-import { groupEqual } from './write-plan-readback.ts'
 import { readUncharged } from './write-readback.ts'
-import { resetLines } from './write-repair-state.ts'
 import { markLosses, rollBackLosses, type Writer } from './write-state.ts'
 
 /** The trial pays only where the paragraphs are a small part of the group. */
 const MAX_SHARE = 1 / 4
 
-/** The paragraphs that hold the texts of `asked`, or null where the group is a paragraph itself. */
+/** Fewer marks than this in a paragraph cannot bring it near the cap. */
+const MIN_MARKS = DEPTH_CAP / 2
+
+function nearsCap(paragraph: ParagraphNode): boolean {
+  let marks = 0
+  const pending: Node[] = [paragraph]
+  for (let node = pending.pop(); node !== undefined && marks < MIN_MARKS; node = pending.pop()) {
+    if (node.type === 'text') marks += node.value.match(/[*/_~=[]/g)?.length ?? 0
+    else forEachSlot(node, children => { for (const child of children) pending.push(child) })
+  }
+  return marks >= MIN_MARKS
+}
+
+/** The paragraphs near the depth cap that hold texts of `asked`, or null where the group is a paragraph itself. */
 function askedParagraphs(group: readonly Node[], asked: Asked): Set<ParagraphNode> | null {
   if (group.length === 1 && group[0]?.type === 'paragraph') return null
   const found = new Set<ParagraphNode>()
@@ -27,25 +39,30 @@ function askedParagraphs(group: readonly Node[], asked: Asked): Set<ParagraphNod
     forEachSlot(node, children => { for (const child of children) visit(child, host) })
   }
   for (const node of group) visit(node, null)
-  return found
+  return new Set([...found].filter(nearsCap))
+}
+
+/** How the caller writes blocks into the emptied lines of `w`, and tells whether they read back. */
+interface Trial {
+  write: (blocks: readonly Node[]) => void
+  equal: (blocks: readonly Node[], read: readonly Node[]) => boolean
 }
 
 /** Which of `paragraphs` read back beside each other alone, or null where they do not read as one block each. */
-function readAlone(w: Writer, paragraphs: readonly ParagraphNode[], limit: number): boolean[] | null {
-  resetLines(w)
-  writeBlocks(w, paragraphs, '', 0, false)
+function readAlone(w: Writer, { write, equal }: Trial, paragraphs: readonly ParagraphNode[], limit: number): boolean[] | null {
+  write(paragraphs)
   const source = `\n${w.lines.join('\n')}\n`
   if (source.length > limit) return null
   const read = readUncharged(w, source).children
-  return read.length === paragraphs.length ? paragraphs.map((node, at) => groupEqual(w, [node], read.slice(at, at + 1))) : null
+  return read.length === paragraphs.length ? paragraphs.map((node, at) => equal([node], read.slice(at, at + 1))) : null
 }
 
 /**
  * Whether the escapes of `asked`, which `w` already holds, break a paragraph that read back with `before`. The group then
  * does not read back either. False leaves the question open. The caller writes the group anew.
  */
-export function breaksAlone(w: Writer, group: readonly Node[], asked: Asked, before: Writer['escapes'],
-  lines: readonly string[]): boolean {
+export function breaksAlone(w: Writer, group: readonly Node[], asked: Asked,
+  { escapes: before, lines }: { escapes: Writer['escapes'], lines: readonly string[] }, trial: Trial): boolean {
   if (w.extensions.length > 0 || w.abbreviations.size > 0 || w.trialSpellings !== null || w.pass !== null) return false
   const paragraphs = askedParagraphs(group, asked)
   if (paragraphs === null || paragraphs.size === 0) return false
@@ -58,7 +75,7 @@ export function breaksAlone(w: Writer, group: readonly Node[], asked: Asked, bef
     w.attempts = new Map(attempts)
     w.forms = new Map(forms)
     w.glued = new Set(glued)
-    return readAlone(w, [...paragraphs], limit)
+    return readAlone(w, trial, [...paragraphs], limit)
   }
   const after = alone(escapes)
   const kept = after?.includes(false) ? alone(before) : null
