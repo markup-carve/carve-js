@@ -298,8 +298,9 @@ function readPart(state: InlineState, mark: ScanMark, goal: number): number {
 /** Reads the part from `mark` on until its percent signs are settled (C2-I-074), and returns its end. */
 function settlePart(state: InlineState, mark: ScanMark, goal: number): number {
   for (;;) {
+    const before = state.charactersRead
     const end = readPart(state, mark, goal)
-    if (!state.images.unsettled || !state.images.settles(readEnd(state, mark.pos, end))) return end
+    if (!state.images.unsettled || !state.images.settles(readEnd(state, mark.pos, end, before))) return end
   }
 }
 
@@ -314,8 +315,9 @@ const READS_AHEAD = 8
 function exceedsReads(state: InlineState): boolean {
   const { images, end } = state
   for (;;) {
+    const before = state.charactersRead
     readPart(state, START, end)
-    const read = readEnd(state, 0, end)
+    const read = readEnd(state, 0, end, before)
     // A comment takes the rest of a cell, so nothing behind it is left to settle.
     if (images.unsettled && !state.cell && images.isLastRead(read) && images.startPart()) return true
     if (!images.unsettled || !images.settles(read)) return false
@@ -334,19 +336,20 @@ function readContent(state: InlineState): void {
   const mark = new ScanMark()
   while (mark.pos < end) {
     const { pos } = mark
-    const before = state.charactersRead
+    const before = state.charactersRead - images.aside
     mark.save(state, settlePart(state, mark, goal))
     images.endPart(mark.pos)
-    ahead -= Math.max(0, state.charactersRead - before - READS_OF_PART * (mark.pos - pos))
+    ahead -= Math.max(0, state.charactersRead - images.aside - before - READS_OF_PART * (mark.pos - pos))
     if (ahead < 0) goal = end
   }
 }
 
-function readEnd(state: InlineState, from: number, to: number): ReadEnd {
+/** The end of a read of `[from, to)` that started when the scan had read `before` characters. */
+function readEnd(state: InlineState, from: number, to: number, before: number): ReadEnd {
   return {
     from, to,
     textEnd: (at) => commentTextEnd(state, at), room: DEPTH_CAP - state.depthPeak - 1,
-    refused: state.refusedFrom,
+    refused: state.refusedFrom, read: state.charactersRead - before,
   }
 }
 

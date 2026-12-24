@@ -56,6 +56,14 @@ describe('images behind many comment lines', () => {
     expect(render(`![ %% ]\n]\n${'[^![ %%\n](u)![ %%]\n'.repeat(count)}${tail}`)).toContain('x <img src="u" alt="a %% [\ny %% "></p>')
   })
 
+  // Lines in doubt take reads of their own, so they use up none of what the image behind them needs (carve#8672).
+  it.each(['![\n@x %% ^[x]\n', '@![ %% ]\nx %% [^\n', '@![ %% ]\ny [k][ %%\n', '@![ ^[ %% ]\n'])('keeps the image behind many of %j', (lines) => {
+    const [front, line] = lines.split('@') as [string, string]
+    for (const count of [5, 40, 95]) {
+      expect(render(`${front}${line.repeat(count)}x ![a %% [\ny %% ](u)\n`)).toContain('x <img src="u" alt="a %% [\ny %% ">')
+    }
+  })
+
   it.each([FRONT, 'x ![a %% ]\ny ![b %% ]\n](u)\n', '^[a ![ %% ] [^b]\n]\n]\n', '![ %% ` ]\ny ]\n'])('reads %j a bounded number of times', (line) => {
     expect(readsPerCharacter(line.repeat(8000))).toBeLessThan(20)
   })
