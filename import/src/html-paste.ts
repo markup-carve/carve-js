@@ -1,6 +1,6 @@
 // Producer-specific HTML cleanup before the generic importer reads semantic elements.
 import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from 'parse5'
-import { declarationParts } from './html-css.ts'
+import { stylePieces, type StylePiece } from './html-css.ts'
 import { attr, content, isBlank, isComment, isElement, isText } from './html-dom.ts'
 import { isBlockElement } from './html-elements.ts'
 
@@ -38,15 +38,47 @@ export function replaceChildren(parent: Parent, children: Html.ChildNode[]): voi
   for (const child of children) child.parentNode = parent
 }
 
-function declarations(style: string): Array<[string, string]> {
-  return declarationParts(style).flatMap(part => {
-    const colon = part.indexOf(':')
-    return colon < 0 ? [] : [[part.slice(0, colon).trim().toLowerCase(), part.slice(colon + 1).trim()]]
-  })
+/** A declaration compared by `name` and `value`, without comments, and written as `text`; both are empty for a lone comment. */
+interface Declaration { name: string, value: string, text: string }
+
+/** `name: value` of a piece with comments, which stay as written; `colon` is its offset in the bare text. */
+function commentedText({ text, runs }: StylePiece, colon: number): string {
+  let name = ''
+  let from = 0
+  let left = colon
+  for (const [at, run] of runs.entries()) {
+    const comment = at % 2 === 1
+    if (!comment && run.length > left) {
+      return `${(name + run.slice(0, left).toLowerCase()).trim()}: ${text.slice(from + left + 1).trim()}`
+    }
+    name += comment ? run : run.toLowerCase()
+    from += run.length
+    if (!comment) left -= run.length
+  }
+  return text.trim()
+}
+
+function declaration(piece: StylePiece): Declaration[] {
+  const { text, bare, runs } = piece
+  const colon = bare.indexOf(':')
+  if (colon < 0) return runs.length > 1 ? [{ name: '', value: '', text: text.trim() }] : []
+  const name = bare.slice(0, colon).trim().toLowerCase()
+  const value = bare.slice(colon + 1).trim()
+  return [{ name, value, text: runs.length > 1 ? commentedText(piece, colon) : `${name}: ${value}` }]
+}
+
+function declarations(style: string): Declaration[] { return stylePieces(style).flatMap(declaration) }
+
+/** The `style` attribute of the declarations kept, or none when none is left. */
+function styleAttr(kept: Declaration[]): Html.Element['attrs'] {
+  return kept.length === 0 ? [] : [{ name: 'style', value: kept.map(({ text }) => text).join('; ') }]
 }
 
 function styleOf(node: Html.Element, key: string): string | undefined {
-  return declarations(attr(node, 'style') ?? '').filter(([name]) => name === key).at(-1)?.[1]
+  const style = attr(node, 'style')
+  // A comment can stand inside the name.
+  if (style === undefined || !style.toLowerCase().includes(key) && !style.includes('/*')) return undefined
+  return declarations(style).filter(({ name }) => name === key).at(-1)?.value
 }
 
 function textOf(node: Html.ChildNode): string {
@@ -158,8 +190,7 @@ function cleanWordAttrs(node: Html.Element): void {
       return names.length ? [{ name: 'class', value: names.join(' ') }] : []
     }
     if (entry.name === 'style') {
-      const kept = declarations(entry.value).filter(([name]) => !name.startsWith('mso-'))
-      return kept.length ? [{ name: 'style', value: kept.map(([name, value]) => `${name}: ${value}`).join('; ') }] : []
+      return styleAttr(declarations(entry.value).filter(({ name }) => !name.startsWith('mso-')))
     }
     return [entry]
   })
@@ -320,6 +351,11 @@ interface DocsRun {
 const PLAIN_DOCS: DocsState = { bold: false, italic: false, unmappedWeight: false, unmappedStyle: false }
 const DOCS_TABLE_BOUNDARIES: ReadonlySet<string> = new Set(['tbody', 'thead', 'tfoot', 'tr', 'td', 'th', 'colgroup', 'col'])
 
+/** The effective value of a property, in lower case. */
+function lastValue(style: Declaration[], key: string): string | undefined {
+  return style.filter(({ name }) => name === key).at(-1)?.value.toLowerCase()
+}
+
 function normalWeight(weight: string | undefined): boolean {
   return weight === 'normal' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) < 600
 }
@@ -328,9 +364,9 @@ function boldWeight(weight: string | undefined): boolean {
   return weight === 'bold' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) >= 600
 }
 
-function unmappedDocsStyle(inherited: DocsState, style: Array<[string, string]>,
+function unmappedDocsStyle(inherited: DocsState, style: Declaration[],
   weight: string | undefined, fontStyle: string | undefined): Pick<DocsState, 'unmappedWeight' | 'unmappedStyle'> {
-  const fontShorthand = style.some(([key]) => key === 'font')
+  const fontShorthand = style.some(({ name }) => name === 'font')
   return {
     unmappedWeight: inherited.unmappedWeight || fontShorthand
       || weight !== undefined && !boldWeight(weight) && !normalWeight(weight),
@@ -339,25 +375,23 @@ function unmappedDocsStyle(inherited: DocsState, style: Array<[string, string]>,
   }
 }
 
-function spanDocsStyle(node: Html.Element, inherited: DocsState, style: Array<[string, string]>,
+function spanDocsStyle(node: Html.Element, inherited: DocsState, style: Declaration[],
   weight: string | undefined, fontStyle: string | undefined): DocsState {
   const { unmappedWeight, unmappedStyle } = unmappedDocsStyle(inherited, style, weight, fontStyle)
   const bold = boldWeight(weight) ? true : normalWeight(weight) ? false : inherited.bold
   const italic = fontStyle === 'italic' ? true : fontStyle === 'normal' ? false : inherited.italic
   const consumeWeight = !unmappedWeight && (boldWeight(weight) || normalWeight(weight))
   const consumeStyle = !unmappedStyle && (fontStyle === 'italic' || fontStyle === 'normal')
-  const kept = style.filter(([key]) => !(key === 'font-weight' && consumeWeight)
-    && !(key === 'font-style' && consumeStyle))
-  node.attrs = node.attrs.flatMap(entry => entry.name !== 'style' ? [entry] : kept.length === 0 ? []
-    : [{ name: 'style', value: kept.map(([key, value]) => `${key}: ${value}`).join('; ') }])
+  const kept = style.filter(({ name }) => !(name === 'font-weight' && consumeWeight)
+    && !(name === 'font-style' && consumeStyle))
+  node.attrs = node.attrs.flatMap(entry => entry.name !== 'style' ? [entry] : styleAttr(kept))
   return { bold, italic, unmappedWeight, unmappedStyle }
 }
 
-function docsStyle(node: Html.Element, inherited: DocsState): DocsState {
-  const style = declarations(attr(node, 'style') ?? '')
-  const weight = style.filter(([key]) => key === 'font-weight').at(-1)?.[1].toLowerCase()
-  const fontStyle = style.filter(([key]) => key === 'font-style').at(-1)?.[1].toLowerCase()
-  const fontShorthand = style.some(([key]) => key === 'font')
+function docsStyle(node: Html.Element, inherited: DocsState, style: Declaration[]): DocsState {
+  const weight = lastValue(style, 'font-weight')
+  const fontStyle = lastValue(style, 'font-style')
+  const fontShorthand = style.some(({ name }) => name === 'font')
   if (node.tagName !== 'span') return {
     ...inherited,
     unmappedWeight: inherited.unmappedWeight || weight !== undefined || fontShorthand,
@@ -441,15 +475,14 @@ function docsInline(node: Html.Element, state: DocsState, inherited: DocsState, 
   return [{ node, bold: false, italic: false }]
 }
 
-function semanticDocsFlags(node: Html.Element, inherited: DocsState): {
+function semanticDocsFlags(node: Html.Element, inherited: DocsState, style: Declaration[]): {
   bold: boolean; italic: boolean; span: boolean
 } {
   return {
     bold: node.tagName === 'strong' || node.tagName === 'b',
     italic: node.tagName === 'em' || node.tagName === 'i',
     span: node.tagName === 'span' && !inherited.bold && !inherited.italic
-      && (boldWeight(styleOf(node, 'font-weight')?.toLowerCase())
-        || styleOf(node, 'font-style')?.toLowerCase() === 'italic'),
+      && (boldWeight(lastValue(style, 'font-weight')) || lastValue(style, 'font-style') === 'italic'),
   }
 }
 
@@ -467,9 +500,10 @@ function docsNode(node: Html.ChildNode, inherited: DocsState): DocsRun[] {
   if (!isElement(node)) return [{ node, bold: inherited.bold, italic: inherited.italic }]
   const docsCarrier = node.tagName === 'b' && attr(node, 'id')?.startsWith('docs-internal-guid-')
   if (docsCarrier) return docsChildren(node, inherited)
-  const semantic = semanticDocsFlags(node, inherited)
+  const style = declarations(attr(node, 'style') ?? '')
+  const semantic = semanticDocsFlags(node, inherited, style)
   const state = docsStyle(node, { ...inherited, bold: inherited.bold || semantic.bold,
-    italic: inherited.italic || semantic.italic })
+    italic: inherited.italic || semantic.italic }, style)
   if (isBlockElement(node) || DOCS_TABLE_BOUNDARIES.has(node.tagName)) {
     replaceChildren(node, finalizeDocsRuns(docsChildren(node, state)))
     return [{ node, bold: false, italic: false }]

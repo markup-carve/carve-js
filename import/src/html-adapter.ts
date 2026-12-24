@@ -31,9 +31,9 @@ export function readAdapter(value: unknown): Adapter {
  * C2-M-122: a page break ends a run of Word list paragraphs, and Google Docs wraps its blocks in a `<b>`.
  */
 export function applyAdapter(roots: Parent, adapter: Adapter, rawHtml = false): void {
+  const clipboard = adapter === 'word' && isWordClipboard(roots)
   if (NOTE_PASS.has(adapter)) notePass(roots)
   if (adapter === 'word') {
-    const clipboard = isWordClipboard(roots)
     pageBreaks(roots, isWordItem)
     if (clipboard) wordPaste(roots, rawHtml)
   }
