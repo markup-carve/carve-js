@@ -85,7 +85,7 @@ class CrossedLines {
     block.children.forEach((line, index) => {
       if (line.type !== 'line') return
       this.kept.add(line)
-      if (crossed[index]!.length > 0) this.keepTexts(line)
+      if ((crossed[index] ?? []).length > 0) this.keepTexts(line)
     })
     const others = nodesBelow(block).filter((node) => !this.nodes.has(node))
     if (others.some((node) => this.reported.has(node) && !this.kept.has(node))) this.keepRead(others, this.read(at))
@@ -100,7 +100,7 @@ class CrossedLines {
     if (block === null) return
     const read = nodeCounts(nodesBelow(block))
     const written = nodeCounts(nodes)
-    for (const node of nodes) if ((read.get(nodeKey(node)) ?? 0) >= written.get(nodeKey(node))!) this.kept.add(node)
+    for (const node of nodes) if ((read.get(nodeKey(node)) ?? 0) >= (written.get(nodeKey(node)) ?? 0)) this.kept.add(node)
   }
 }
 
@@ -111,13 +111,13 @@ export function loseCrossedMarks(w: LossWriter, document: DocumentNode, source: 
   const { entries, nodes } = w.losses
   const crossed = new CrossedLines(new Set(nodes.map((node) => node === null ? null : standIn(node))), (at) => {
     read ??= lineBlocks(parseWritten(w, source))
-    return read.length === blocks.length ? read[at]! : null
+    return read.length === blocks.length ? read[at] ?? null : null
   })
   blocks.forEach((block, at) => { crossed.add(block, at) })
   if (crossed.nodes.size === 0) return
-  const kept = nodes.flatMap((node, at) => (node !== null && crossed.kept.has(standIn(node)) ? [] : [at]))
-  w.losses.entries = kept.map((at) => entries[at]!)
-  w.losses.nodes = kept.map((at) => nodes[at]!)
+  const stays = nodes.map((node) => node === null || !crossed.kept.has(standIn(node)))
+  w.losses.entries = entries.filter((_, at) => stays[at])
+  w.losses.nodes = nodes.filter((_, at) => stays[at])
   for (const node of crossed.nodes) lose(w, node, null)
 }
 

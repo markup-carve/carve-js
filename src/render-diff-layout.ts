@@ -103,10 +103,10 @@ class OpenElements {
       let next = this.lines.length
       for (let line = this.lines.length - 1; line >= 0; line--) {
         this.nextIndented[line] = next
-        if (this.lines[line]!.startsWith(' ')) next = line
+        if (this.lines[line]?.startsWith(' ')) next = line
       }
     }
-    return this.nextIndented[at]! < end
+    return (this.nextIndented[at] ?? end) < end
   }
 
   /** Whether block layout can follow line `at`: text of a heading behind a raw `div` starts at column 0. */
