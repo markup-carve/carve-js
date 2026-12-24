@@ -136,8 +136,8 @@ export class AltImages {
   private readonly inLabels = new Set<number>()
   /** Whether the bracket that closes now is an image opener with a kept `%%` behind it: the image rests on its label. */
   private closing = false
-  /** For a note read on its own ahead of the pass: what that pass cut a label at. */
-  private cutBefore: ReadonlySet<number> | null = null
+  /** For a note read on its own ahead of the pass: what that pass reads by. */
+  private pass: AltImages | null = null
   /** The last `%%` that `hides` looked behind, since many labels may be cut at the same one. */
   private hidden: { at: number, reaches: boolean, label: boolean } | null = null
 
@@ -210,7 +210,7 @@ export class AltImages {
     into.startPass(this.keeping)
     into.caretFrom = this.caretFrom
     into.keptInFront = this.keptInFront
-    into.cutBefore = this.cut
+    into.pass = this
     return into
   }
 
@@ -219,7 +219,7 @@ export class AltImages {
     this.text = ''
     this.comments = new Set()
     this.texts = null
-    this.cutBefore = null
+    this.pass = null
   }
 
   startRead(): void {
@@ -312,8 +312,13 @@ export class AltImages {
       this.passedComment = true
       return false
     }
-    if (this.cut.has(at) || this.cutBefore?.has(at) === true) return false
+    if (this.hasCut(at)) return false
     return this.keeping > 0 || (at > this.caretFrom && this.inBounds(at))
+  }
+
+  /** Whether the pass, or the one it reads ahead of, cut a label at `at`. */
+  private hasCut(at: number): boolean {
+    return this.cut.has(at) || this.pass?.hasCut(at) === true
   }
 
   private inBounds(at: number): boolean {

@@ -201,10 +201,11 @@ const OWN_READS = 8
 /** Makes the note at `pos` text when it does not close, where the record of a note in front of it can tell. */
 function settleNote(state: InlineState, pos: number): void {
   const { noteRecord, textNotes } = state
-  const end = state.closedNotes?.get(pos)
-  if (end === undefined || noteRecord.on || noteRecord.empty) return
   const room = roomLeft(state)
-  if (room <= 0 || textNotes?.has(pos) === true || textNotes?.covers(pos) === true) return
+  if (noteRecord.on || room <= 0 || textNotes?.has(pos) === true || textNotes?.covers(pos) === true) return
+  if (state.notesOpen === 0) findHiddenNote(state, pos)
+  const end = state.closedNotes?.get(pos)
+  if (end === undefined || noteRecord.empty) return
   if (settledClosing(state, pos, room) === false) addTextNote(state, pos, end)
 }
 
@@ -221,42 +222,81 @@ function settledClosing(state: InlineState, pos: number, room: number): boolean 
 }
 
 const IMAGES_AHEAD = new AltImages()
+const HIDDEN_AHEAD = new AltImages()
+
+/** Reads the token or the character at `pos` and returns the offset behind it. */
+function step(state: InlineState, pos: number): number {
+  const code = state.text.charCodeAt(pos)
+  return code < ASCII && STARTS_TOKEN[code] === 1 ? SCANNERS[code]!(state, pos) : pos + 1
+}
+
+/** Runs `read` ahead of the pass from `pos` on, and sets the scan back. `read` returns the offset where it stopped. */
+function readAhead(state: InlineState, pos: number, into: AltImages, read: () => number): void {
+  const { images } = state
+  const {
+    tokenLength, tokenEnd, bracketDepth, notesOpen, noteInNote, depthLength, depthLive, depthFloor, depthLastSlash,
+    depthLastStar, depthPeak, depthTextNotes, refusedFrom, codeRunEnd, xrefFailEnd, doubleQuoteFailEnd,
+    singleQuoteFailEnd, valueFailEnd,
+  } = state
+  const labelComments = state.labelComments.length
+  state.images = images.ahead(into)
+  const at = read()
+  state.images = images
+  into.leave()
+  state.labelComments.length = labelComments
+  Object.assign(state, {
+    tokenLength, tokenEnd, bracketDepth, notesOpen, noteInNote, depthLength, depthLive, depthFloor, depthLastSlash,
+    depthLastStar, depthPeak, depthTextNotes, refusedFrom, codeRunEnd, xrefFailEnd, doubleQuoteFailEnd,
+    singleQuoteFailEnd, valueFailEnd,
+  })
+  state.charactersRead += at - pos
+  state.ownReadsLeft -= at - pos
+}
+
+/**
+ * A note that an atom or the depth cap hid from the passes in front may close too, where it closes as this pass reads it
+ * with its caret pairs open. Found ahead of the pass, it does not cost a pass of its own. Asked where no note is open.
+ */
+function findHiddenNote(state: InlineState, pos: number): void {
+  const { closedNotes, textNotes, passNotes, noteRecord, end } = state
+  if (state.ownReadsLeft <= 0 || closedNotes === null || closedNotes.has(pos)) return
+  const notes = new Map<number, number>()
+  state.passNotes = notes
+  state.textNotes = new TextNotes(textNotes)
+  readAhead(state, pos, HIDDEN_AHEAD, () => {
+    let at = scanFootnoteOpen(state, pos)
+    while (at < end && notes.get(pos) === NONE) at = step(state, at)
+    return at
+  })
+  noteRecord.on = false
+  state.passNotes = passNotes
+  state.textNotes = textNotes
+  const close = notes.get(pos) ?? NONE
+  if (close !== NONE) closedNotes.set(pos, close)
+}
 
 /**
  * Reads the note at `pos` ahead of the pass and returns whether it closes. Unless it has to be read `whole`, it is read
  * only up to where the record reads the same, and that tells the rest or null.
  */
 function closesOnItsOwn(state: InlineState, pos: number, whole: boolean): boolean | null {
-  const { noteRecord, images, text, end } = state
+  const { noteRecord, end, bracketDepth } = state
   if (state.ownReadsLeft <= 0) return null
   const room = roomLeft(state)
-  const {
-    tokenLength, tokenEnd, bracketDepth, notesOpen, depthLength, depthLive, depthFloor, depthLastSlash, depthLastStar,
-    depthPeak, refusedFrom, codeRunEnd, xrefFailEnd, doubleQuoteFailEnd, singleQuoteFailEnd, valueFailEnd,
-  } = state
-  const labelComments = state.labelComments.length
-  state.images = images.ahead(IMAGES_AHEAD)
-  let at = scanFootnoteOpen(state, pos)
-  let rest = null
-  while (at < end && noteRecord.on && (whole || (rest = noteRecord.meeting(at, state.bracketDepth - bracketDepth - 1)) === null)) {
-    const code = text.charCodeAt(at)
-    at = code < ASCII && STARTS_TOKEN[code] === 1 ? SCANNERS[code]!(state, at) : at + 1
-  }
-  const closed = !noteRecord.on
-  if (rest !== null) noteRecord.join(at, rest)
-  else if (!closed) noteRecord.finish(end)
-  state.images = images
-  IMAGES_AHEAD.leave()
-  state.labelComments.length = labelComments
-  state.passNotes.delete(pos)
-  Object.assign(state, {
-    tokenLength, tokenEnd, bracketDepth, notesOpen, depthLength, depthLive, depthFloor, depthLastSlash, depthLastStar,
-    depthPeak, refusedFrom, codeRunEnd, xrefFailEnd, doubleQuoteFailEnd, singleQuoteFailEnd, valueFailEnd,
+  let closed = false
+  let rest: ReturnType<typeof noteRecord.meeting> = null
+  readAhead(state, pos, IMAGES_AHEAD, () => {
+    let at = scanFootnoteOpen(state, pos)
+    while (at < end && noteRecord.on && (whole || (rest = noteRecord.meeting(at, state.bracketDepth - bracketDepth - 1)) === null)) {
+      at = step(state, at)
+    }
+    closed = !noteRecord.on
+    if (rest !== null) noteRecord.join(at, rest)
+    else if (!closed) noteRecord.finish(end)
+    return at
   })
-  state.charactersRead += at - pos
-  state.ownReadsLeft -= at - pos
-  if (rest === null) return closed
-  return noteRecord.closes(pos, room)
+  state.passNotes.delete(pos)
+  return rest === null ? closed : noteRecord.closes(pos, room)
 }
 
 /** The end of the line of the `%%` at `at` when only percent signs and characters that start no token follow it, or NONE. */

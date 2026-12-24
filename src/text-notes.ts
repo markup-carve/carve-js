@@ -48,8 +48,24 @@ export class OffsetSpans {
 
 /** The notes that are text, each with the offset its `]` stood at in the pass it closed in. */
 export class TextNotes extends OffsetSpans {
+  /** The notes that are text for the pass which this one reads ahead of. */
+  private readonly around: TextNotes | null
+
+  constructor(around: TextNotes | null = null) {
+    super()
+    this.around = around
+  }
+
+  override has(start: number): boolean {
+    return super.has(start) || this.around?.has(start) === true
+  }
+
+  override covers(pos: number): boolean {
+    return super.covers(pos) || this.around?.covers(pos) === true
+  }
+
   /** An unclosed note was pushed during an earlier scan, even though its caret pair is now text. */
   wasUnclosed(start: number): boolean {
-    return this.spans.get(start) === start + 1
+    return (this.spans.get(start) ?? this.around?.spans.get(start)) === start + 1
   }
 }
