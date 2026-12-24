@@ -1,5 +1,6 @@
 // The inline pass over one content (C2-I-004): the scan with its atoms and the bracket stack,
 // then the delimiter stack, then the events with the attached attribute blocks.
+import type { ReadEnd } from './alt-images.ts'
 import {
   AT_SIGN, BACKSLASH, BACKTICK, BANG, BRACE_OPEN, BRACKET_CLOSE, BRACKET_OPEN, CARET, COLON, DOLLAR, HASH, LESS, LF,
   PERCENT,
@@ -17,7 +18,7 @@ import {
   acquireInlineState, type InlineState, NONE, releaseInlineState, setContent, TOKEN_C, TOKEN_END, TOKEN_START, TOKEN_WIDTH,
 } from './inline-state.ts'
 import { IMAGE } from './inline-kinds.ts'
-import { BARE_MARKS, BRACED_MARKS, CHARACTER_CLASSES, CLASS_SMART_TRIGGER } from './inline-tables.ts'
+import { BARE_MARKS, BRACED_MARKS, CHARACTER_CLASSES, CLASS_SMART_TRIGGER, DEPTH_CAP } from './inline-tables.ts'
 import { isSpaceOrTab } from './source.ts'
 import { TextNotes } from './text-notes.ts'
 import { BIDI_FIRST, BIDI_LAST, holdsBidiControl, isBidiControl } from './unicode.ts'
@@ -104,6 +105,8 @@ function resetScan(state: InlineState): void {
   state.ownReads.stop()
   state.depthLength = 0
   state.depthLive = 0
+  state.depthPeak = 0
+  state.refusedFrom = Infinity
   state.depthTextNotes = 0
   state.depthFloor = NONE
   state.depthLastSlash = NONE
@@ -150,11 +153,11 @@ const MAX_NOTE_PASSES = 8
 /**
  * Keeps the notes of the last pass that closed again, and returns whether that changed the set. One that opened and no
  * longer closes closed only because a caret pair in it opened, so it is text from now on (C2-I-089). One whose `^[` an
- * enclosing note swallowed was not read on its own, so it keeps its place until a pass opens it, unless `settle` holds
- * and `settlesSwallowed` decides it already. One that first closes in the last pass joins them. After the first pass a
+ * enclosing note swallowed was not read on its own, so it keeps its place until a pass opens it, unless
+ * `settlesSwallowed` decides it already. One that first closes in the last pass joins them. After the first pass a
  * note that stayed open is tried with its caret pairs read as brackets: it closes there, or it never closes.
  */
-function narrowsNotes(state: InlineState, notes: Map<number, number>, settle: boolean): boolean {
+function narrowsNotes(state: InlineState, notes: Map<number, number>): boolean {
   const before = state.closedNotes
   if (before === null) {
     state.closedNotes = new Map(notes)
@@ -178,7 +181,7 @@ function narrowsNotes(state: InlineState, notes: Map<number, number>, settle: bo
     before.set(start, end)
     changed = true
   }
-  const settled = settle && settlesSwallowed(state, before)
+  const settled = settlesSwallowed(state, before)
   return changed || settled
 }
 
@@ -223,34 +226,28 @@ function commentTextEnd({ text, end }: InlineState, at: number): number {
   return end
 }
 
-/** Reads the content for the images the state holds. One restart bounds the passes where every pass shows another `%%`. */
+/**
+ * Reads the content and settles its notes (C2-I-089): inside a note that closes, a caret pair opens nothing. The notes
+ * that close with every caret pair read are taken first; a pass that reads them as text may leave one unclosed, which is
+ * text from then on.
+ */
 function readContent(state: InlineState): void {
   state.images.startRead()
-  if (!settlesNotes(state, true)) settlesNotes(state, false)
-}
-
-/**
- * Settles the notes from the start (C2-I-089): inside a note that closes, a caret pair opens nothing. The notes that
- * close with every caret pair read are taken first; a pass that reads them as text may leave one unclosed, which is
- * text from then on. Past the exact reads the images narrow in the same passes; a pass whose images narrowed reads
- * differently, so a swallowed note waits for a pass that opens it. Returns false where `restarts` holds and a pass
- * shows a `%%` in an image that an earlier pass read as a comment: what that one read of the notes is wrong then.
- */
-function settlesNotes(state: InlineState, restarts: boolean): boolean {
-  const { images } = state
   state.closedNotes = null
   state.textNotes = null
   state.caretInNote = false
   scanPass(state)
-  images.settleKept()
   for (let pass = 0; pass < MAX_NOTE_PASSES; pass++) {
-    const narrowed = images.exhausted && images.narrow()
-    const notes = state.caretInNote && narrowsNotes(state, state.passNotes, !narrowed)
-    if (!notes && !narrowed) return true
+    if (!state.caretInNote || !narrowsNotes(state, state.passNotes)) return
     scanPass(state)
-    if (images.settleKept() && restarts) return false
   }
-  return true
+}
+
+function readEnd(state: InlineState): ReadEnd {
+  return {
+    textEnd: (at) => commentTextEnd(state, at), room: DEPTH_CAP - state.depthPeak - 1,
+    refused: state.refusedFrom,
+  }
 }
 
 /** Reads the atoms and the brackets of a content and leaves them as tokens in the state; `scanInline` takes the rest. */
@@ -266,11 +263,9 @@ export function scanTokens(
   state.lineComments = lineComments
   state.cell = cell
   state.commentLines = null
-  state.images.reset()
+  state.images.reset(text)
   readContent(state)
-  // C2-I-074: an image forms when the `%%` in its alt is read as text, so every open image keeps it until it fails.
-  const textEnd = (at: number): number => commentTextEnd(state, at)
-  while (!state.images.exhausted && state.images.refuses(text, textEnd)) readContent(state)
+  while (state.images.unsettled && state.images.settles(readEnd(state))) readContent(state)
 }
 
 /** The offset behind the image that the inline scan reads at `pos` on the line that ends at `end`, or -1. */

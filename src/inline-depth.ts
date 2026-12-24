@@ -17,7 +17,9 @@ const NOTE_FLOOR = DEAD + 1
 
 /** Whether an opener read now is text: 200 entries are open. */
 export function atDepthCap(state: InlineState): boolean {
-  return state.bracketDepth + state.depthLive + state.depthTextNotes >= DEPTH_CAP
+  const open = state.bracketDepth + state.depthLive + state.depthTextNotes
+  if (open > state.depthPeak) state.depthPeak = open
+  return open >= DEPTH_CAP
 }
 
 function grow(state: InlineState): void {

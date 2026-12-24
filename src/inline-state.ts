@@ -162,6 +162,10 @@ export interface InlineState extends AttributeMemo {
   depthStar: Int32Array
   depthLength: number
   depthLive: number
+  /** The most entries that were open when an opener was read. */
+  depthPeak: number
+  /** The first bracket that was text for want of room, or Infinity. */
+  refusedFrom: number
   /** Unclosed notes that became text still count as pushed openers for later depth decisions (C2-I-118). */
   depthTextNotes: number
   depthFloor: number
@@ -248,6 +252,8 @@ function createState(): InlineState {
     depthStar: new Int32Array(INITIAL_STACK),
     depthLength: 0,
     depthLive: 0,
+    depthPeak: 0,
+    refusedFrom: Infinity,
     depthTextNotes: 0,
     depthFloor: NONE,
     depthLastSlash: NONE,
@@ -275,7 +281,7 @@ export function releaseInlineState(state: InlineState): void {
   state.text = ''
   state.definitions = null
   state.charactersRead = 0
-  state.images.exact = true
+  state.images.cutsLabels = false
   state.images.startRead()
   state.images.startPass()
   if (state.codeRuns !== null) {
