@@ -1135,7 +1135,6 @@ export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
   ['CC-3482', 'carve-js#6427: with the record the gate reference does not escape the brace the repeated round escapes; fmt matches it'],
   ['CC-3508', 'carve#7935: with the record the gate reference drops the escape of the brace line the next line claims; fmt matches it'],
   ['CC-3538', 'carve#7983: with the record the gate reference escapes the list marker behind the line-block line; fmt matches it'],
-  ['CC-8348', 'carve-js#6778: the writer drops the backslash of an unclosed star in a caption'],
   ['CC-8371', 'C2-W-016: the terminal CR has no canonical spelling (carve#8398)'],
   ['CC-8374', 'carve#8406: with the record the gate reference skips the bulk bracket repair; fmt matches the pin'],
   ['CC-8407', 'C2-W-016: the terminal CR has no canonical spelling (carve-js#6694)'],

@@ -478,13 +478,21 @@ function blockQuote(w: Writer, node: BlockQuoteNode, prefix: string, flags: numb
   caption(w, node.caption, prefix, flags)
 }
 
+/** C2-I-102, C2-W-040: a hard break that ends a title has no line ending behind it, so it is a backslash and one space. */
+function onOpenerLine(inlines: readonly Node[], title: string): string {
+  return inlines.at(-1)?.type === 'hard_break' && title.endsWith('\\\n') ? `${title.slice(0, -1)} ` : title
+}
+
 function titleTail(w: Writer, node: DivNode | AdmonitionNode | DirectiveNode, flags: number): string {
   const inlines = node.title
   const authored = w.authoredLeaves.get(node)
   if (authored !== undefined) return openerTail(w, node, authored, beforeDelimiter(inlines ?? [], authored))
   // C2-B-119: the quoted title is one line of inline content behind the opener.
   if (inlines !== undefined) escapeBacktickKind(w, inlines)
-  const title = inlines === undefined ? null : planLeaf(w, inlines, flags, writeInlines(w, inlines, flags), AS_INLINES, IN_TITLE)
+  // C2-W-080: the bare line ending of a hard-break block is no spelling on an opener line.
+  const own = flags & ~BARE_BREAKS
+  const title = inlines === undefined ? null :
+    onOpenerLine(inlines, planLeaf(w, inlines, own, writeInlines(w, inlines, own), AS_INLINES, IN_TITLE))
   const quoted = title === null ? '' : beforeDelimiter(inlines ?? [], titleQuotes(title))
   w.trialSpellings?.set(node, quoted)
   return openerTail(w, node, title, quoted)

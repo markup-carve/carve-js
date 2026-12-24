@@ -705,6 +705,35 @@ export function authoredGroupReadsBack(w: Writer, group: readonly Node[], first:
   return sourceReadsBack(w, group, first)
 }
 
+const CLOSING_FENCE = /^[ \t>]*:{3,}$/u
+
+/** The number of closing colon fences that end `lines`. */
+function closingFences(lines: readonly string[]): number {
+  let count = 0
+  while (count < lines.length && CLOSING_FENCE.test(lines[lines.length - 1 - count] ?? '')) count++
+  return count
+}
+
+/**
+ * C2-W-033: a fence the source left open still takes its closer. The authored lines end where the source does, so these
+ * are the closers the writer placed below them.
+ */
+function missingClosers(written: readonly string[], authored: readonly string[]): readonly string[] {
+  const missing = closingFences(written) - closingFences(authored)
+  return missing > 0 ? written.slice(written.length - missing) : []
+}
+
+/** Whether the authored lines read back with `closers` below them, or else as they are. */
+function readsBackClosed(w: Writer, group: readonly Node[], first: boolean, closers: readonly string[]): boolean {
+  const authored = w.lines
+  if (closers.length > 0) {
+    w.lines = [...authored, ...closers]
+    if (readsBack(w, group, first)) return true
+    w.lines = authored
+  }
+  return readsBack(w, group, first)
+}
+
 /** A source-backed group can keep its full authored layout when leaf content cannot preserve lazy prefixes. */
 function sourceReadsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
   if (readsBackLazily(w, group, first)) return true
@@ -713,8 +742,10 @@ function sourceReadsBack(w: Writer, group: readonly Node[], first: boolean): boo
   const authored = range.source.replaceAll('\r\n', '\n')
   const lines = authored.replace(/\n$/u, '').split('\n')
   const previous = w.lines
+  const closers = missingClosers(previous, lines)
+  const aligned = lines.length + closers.length === previous.length
   w.lines = lines.map((line, at) => {
-    const written = lines.length === previous.length ? previous[at] : undefined
+    const written = aligned ? previous[at] : undefined
     const core = written?.replace(/[ \t]+$/u, '')
     // The writer's earlier line keeps meaningful verbatim spaces; match its content before preserving them here.
     if (written !== undefined && /[ \t]$/u.test(written) && core !== undefined &&
@@ -730,7 +761,7 @@ function sourceReadsBack(w: Writer, group: readonly Node[], first: boolean): boo
     const writtenTail = written.slice(mismatch).replace(/^[ \t]+/u, '')
     return trimmedTail === writtenTail ? written : trimmed
   })
-  if (!readsBack(w, group, first)) return false
+  if (!readsBackClosed(w, group, first, closers)) return false
   // Only the whole group verified. The failed slot choices cannot reproduce it.
   w.authoredLeaves.clear()
   return true
