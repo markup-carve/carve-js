@@ -1,5 +1,5 @@
 // The view of a tree that resolution visits (C2-X-032): which nodes hold anchors, and their document order.
-import { firstAtOrAbove, pushReversed } from './arrays.ts'
+import { pushAll, pushReversed } from './arrays.ts'
 import {
   type BlockExtensionNode, captionedFence, childNodes, forEachSlot, type InlineExtensionNode, type Node, SOURCE_ORDER,
 } from './ast.ts'
@@ -9,7 +9,7 @@ import type { Walk } from './resolve.ts'
 export interface Viewed { node: Node, rendered: boolean, active: boolean }
 
 type Views = Pick<Walk, 'declarations' | 'renderers' | 'admitted'>
-type OrderedViews = Views & Pick<Walk, 'document' | 'resolution' | 'supplied' | 'snippets'>
+type OrderedViews = Views & Pick<Walk, 'document' | 'resolution' | 'idLog' | 'noteLogs' | 'unwrittenIds'>
 /** `written` is false in a footnote definition that no reference uses, whose nodes are no targets. */
 export interface Place { node: Node, selected: boolean, written: boolean }
 
@@ -21,6 +21,11 @@ export function rendersSlots(node: BlockExtensionNode | InlineExtensionNode, wal
 
 function isExtension(node: Node): node is BlockExtensionNode | InlineExtensionNode {
   return node.type === 'block_extension' || node.type === 'inline_extension'
+}
+
+/** A note, whose body the walk visits behind the document. */
+export function isNote(node: Node): boolean {
+  return node.type === 'footnote' || node.type === 'inline_footnote'
 }
 
 function extensionSlots(walk: Views, viewed: Viewed, node: BlockExtensionNode | InlineExtensionNode): Viewed[] {
@@ -43,7 +48,7 @@ export function viewedSlots(walk: Views, viewed: Viewed): Viewed[] {
   const { node } = viewed
   if (isExtension(node)) return extensionSlots(walk, viewed, node)
   // Resolution reads the body of a note and not its metadata. The host writes it, even when its reference came from a renderer.
-  if (node.type === 'footnote' || node.type === 'inline_footnote') {
+  if (isNote(node)) {
     return childNodes(node).map((child) => ({ node: child, rendered: false, active: viewed.active }))
   }
   // C2-N-074: an expanded include hands its caption to its content. C2-N-090: a snippet definition renders nothing.
@@ -58,12 +63,13 @@ export function viewedSlots(walk: Views, viewed: Viewed): Viewed[] {
 }
 
 /**
- * The places of `nodes` in document order. `selected` is false in a view that resolution does not visit, where only a note
- * counts that a snippet copy refers to, since the note is then written. The walk goes into the nodes that `enters` admits.
+ * The places of `nodes` in `roots`, in document order. `selected` is false in a view that resolution does not visit, where
+ * only a note counts that a snippet copy refers to, since the note is then written.
  */
-function placesOf(walk: OrderedViews, nodes: ReadonlyMap<Node, number>, enters: (node: Node) => boolean): Place[] {
+function placesOf(walk: OrderedViews, nodes: ReadonlyMap<Node, number>, roots: readonly Node[], inWritten: boolean): Place[] {
   const places: Place[] = []
-  const pending: (Viewed & Place)[] = [{ node: walk.document, rendered: false, active: true, selected: true, written: true }]
+  const pending: (Viewed & Place)[] = []
+  pushReversed(pending, roots.map((node) => ({ node, rendered: false, active: true, selected: true, written: inWritten })))
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const { node } = next
     // The body of such a note selects its own views again.
@@ -72,28 +78,40 @@ function placesOf(walk: OrderedViews, nodes: ReadonlyMap<Node, number>, enters: 
     const selected = next.selected && next.active
     const written = note || next.written && node.type !== 'footnote'
     if (active && nodes.has(node)) places.push({ node, selected, written })
-    const below = viewedSlots(walk, { ...next, active }).filter((child) => enters(child.node))
-    pushReversed(pending, below.map((child) => ({ ...child, selected, written })))
+    pushReversed(pending, viewedSlots(walk, { ...next, active }).map((below) => ({ ...below, selected, written })))
   }
   return places
 }
 
 /**
- * `placesOf` in a walk of the source ranges that hold the nodes. It is null where that walk does not find each node once in
- * the visited view: one without a position, one outside the range of its host, or a node object at several places.
+ * The places of `nodes` by the log of the walk, which met them in document order, but the body of each note behind the
+ * document. It is null where the log does not give each node once: only the whole tree shows the first place of a node that
+ * stands at several, or a note that a snippet copy takes from a view outside the walk.
  */
-function placesInRanges(walk: OrderedViews, nodes: ReadonlyMap<Node, number>, count: number): Place[] | null {
-  if (walk.supplied || walk.snippets || nodes.size < count) return null
-  const starts: number[] = []
-  for (const { pos } of nodes.keys()) {
-    if (pos === undefined || pos.file !== undefined) return null
-    starts.push(pos.startOffset)
+function loggedPlaces(walk: OrderedViews, nodes: ReadonlyMap<Node, number>): Place[] | null {
+  const { idLog, noteLogs, unwrittenIds, resolution } = walk
+  const places: Place[] = []
+  const notes = new Set<Node>()
+  const pending = [{ at: 0, end: noteLogs.get(null)?.end ?? idLog.length }]
+  for (let range = pending.at(-1); range !== undefined; range = pending.at(-1)) {
+    const node = range.at < range.end ? idLog[range.at++] : undefined
+    if (node === undefined) {
+      pending.pop()
+      continue
+    }
+    if (nodes.has(node)) places.push({ node, selected: true, written: node.type !== 'footnote' || resolution.noteOf.has(node) })
+    if (!isNote(node)) continue
+    if (notes.has(node)) return null
+    notes.add(node)
+    const body = noteLogs.get(node)
+    if (body !== undefined) pending.push({ ...body })
+    else if (unwrittenIds.has(node)) pushAll(places, placesOf(walk, nodes, childNodes(node), false))
   }
-  starts.sort((a, b) => a - b)
-  const places = placesOf(walk, nodes, ({ pos }) =>
-    pos === undefined || (starts[firstAtOrAbove(starts, pos.startOffset)] ?? Infinity) <= pos.endOffset)
-  const found = new Set(places.flatMap((place) => place.selected ? [place.node] : []))
-  return places.length === count && found.size === count ? places : null
+  return eachOnce(places, nodes.size) ? places : null
+}
+
+function eachOnce(places: readonly Place[], count: number): boolean {
+  return places.length === count && new Set(places.flatMap(({ node, selected }) => selected ? [node] : [])).size === count
 }
 
 /** C2-L-011: `nodes` in document order. The walk reaches a footnote body behind the text that refers to it. */
@@ -101,7 +119,8 @@ export function inDocumentOrder(walk: OrderedViews, nodes: readonly Node[]): Pla
   // A supplied tree may hold one node object at several places.
   const missing = new Map<Node, number>()
   for (const node of nodes) missing.set(node, (missing.get(node) ?? 0) + 1)
-  const places = placesInRanges(walk, missing, nodes.length) ?? placesOf(walk, missing, () => true)
+  const logged = missing.size === nodes.length ? loggedPlaces(walk, missing) : null
+  const places = logged ?? placesOf(walk, missing, [walk.document], true)
   const selected = new Set(places.flatMap((place) => place.selected ? [place.node] : []))
   const ordered: Place[] = []
   for (const place of places) {

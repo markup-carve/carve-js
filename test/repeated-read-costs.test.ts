@@ -40,12 +40,22 @@ describe('C2-L-011: ordering two nodes with one id leaves the rest of the tree a
     return spy.mock.calls.length
   }
 
-  it('visits a few nodes more than a parse without a shared id', () => {
-    const rest = 'x *y* z\n\n'.repeat(500)
-    const source = (id: string): string => `[a]{#a}\n\n${rest}> [b]{#${id}}\n`
-    const { diagnostics } = parseWithDiagnostics(source('a'))
-    expect(diagnostics.map((entry) => entry.code)).toEqual(['duplicate-id'])
+  const rest = 'x *y* z\n\n'.repeat(500)
+
+  it.each([
+    ['in blocks', (id: string) => `[a]{#a}\n\n${rest}> [b]{#${id}}\n`],
+    ['in one container', (id: string) => `::: x\n[a]{#a}\n\n${rest}[b]{#${id}}\n:::\n`],
+    ['in a note and an unused definition', (id: string) => `^[[a]{#a}]\n\n${rest}[^n]: [b]{#${id}}\n`],
+  ])('visits a few nodes more than a parse without a shared id: %s', (_name, source) => {
+    expect(parseWithDiagnostics(source('a')).diagnostics.map((entry) => entry.code)).toContain('duplicate-id')
     expect(visits(source('a')) - visits(source('b'))).toBeLessThan(20)
+  })
+
+  it('orders the notes of a note where their references stand', () => {
+    const source = '[a]{#a}^[[b]{#b}^[[c]{#c}] [d]{#c}] [e]{#b}\n\n[^n]: [f]{#a}\n\n[^m]: [g]{#a}\n\nx[^m]\n'
+    const ids = parseWithDiagnostics(source).diagnostics.filter((entry) => entry.code === 'duplicate-id')
+    const reported = ids.map((entry) => source[(entry.range?.startOffset ?? 0) - 3])
+    expect(reported).toEqual(['d', 'e', 'f', 'g'])
   })
 })
 

@@ -52,10 +52,12 @@ export function snippetRegistry(document: DocumentNode, duplicate?: (node: Snipp
 
 /** An include may stand in a container. Its definitions count where it stands. */
 function registryChildren(node: Node, extensions: DocumentNode['extensions']): readonly Node[] {
-  if (node.type === 'include' || node.type === 'document') return node.children ?? []
-  if (HOLDS_NO_INCLUDE.has(node.type)) return []
   const below: Node[] = []
-  forEachSlot(node, (nodes) => { for (const child of nodes) below.push(child) }, undefined, extensions)
+  const enter = (nodes: readonly Node[]): void => {
+    for (const child of nodes) if (!HOLDS_NO_INCLUDE.has(child.type)) below.push(child)
+  }
+  if (node.type === 'include' || node.type === 'document') enter(node.children ?? [])
+  else forEachSlot(node, enter, undefined, extensions)
   return below
 }
 
@@ -569,11 +571,15 @@ export function expandSnippets(document: DocumentNode, findings: Findings, setti
   return pass.touched
 }
 
-/** C2-N-095: marks the definitions of the view the transforms receive, so a definition a transform adds is told apart. */
-export function markDefinitions(document: DocumentNode): void {
+/**
+ * C2-N-095: marks the definitions of the view the transforms receive, so a definition a transform adds is told apart.
+ * `snippets` is false for a parsed tree that holds no snippet node.
+ */
+export function markDefinitions(document: DocumentNode, snippets = true): void {
   MARKED_VIEWS.add(document)
-  snippetRegistry(document, (node) => AUTHORED_DEFINITIONS.add(node))
-  for (const entry of snippetRegistry(document).values()) AUTHORED_DEFINITIONS.add(entry.definition)
+  if (!snippets) return
+  const registry = snippetRegistry(document, (node) => AUTHORED_DEFINITIONS.add(node))
+  for (const entry of registry.values()) AUTHORED_DEFINITIONS.add(entry.definition)
 }
 
 /**

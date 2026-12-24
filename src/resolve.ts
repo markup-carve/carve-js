@@ -25,7 +25,7 @@ import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
 import { type HeadingIds } from './options.ts'
 import { attributesAct } from './include.ts'
 import { alignColumns } from './resolve-columns.ts'
-import { rendersSlots } from './resolve-views.ts'
+import { isNote, rendersSlots } from './resolve-views.ts'
 import { visitReference, visitSnippetDefinition, visitUnwritten } from './resolve-unwritten.ts'
 import {
   captionMark, findTargets, generateIds, generateLabelIds, generateNoteIds, headingId, lookUp, report, reserveIds,
@@ -135,6 +135,12 @@ export interface Walk {
   xrefs: XrefNode[]
   captions: CaptionUse[]
   identified: Node[]
+  /** The nodes of `identified` and every note, in the order of the walk. */
+  idLog: Node[]
+  /** The range of `idLog` that the body of each note took, and under null that of the document before them. */
+  noteLogs: Map<Node | null, { at: number, end: number }>
+  /** The footnote definitions that no reference uses and that hold a node of `identified`. */
+  unwrittenIds: Set<Node>
   /** The document order of the nodes with an authored id, when two of them share one. */
   idOrder: ReadonlyMap<Node, number> | null
   noteRefs: { node: FootnoteRefNode | InlineFootnoteNode, note: Note, ordinal: number, authored: boolean }[]
@@ -517,7 +523,11 @@ function copyScope(walk: Walk, include: IncludeNode, top: Scope, reportDuplicate
 
 function visitNode(walk: Walk, node: Node, parent: Node | null): void {
   if (node.type === 'snippet_definition') return visitSnippetDefinition(walk, node)
-  if (node.attrs?.id !== undefined && attributesAct(node)) walk.identified.push(node)
+  if (node.attrs?.id !== undefined && attributesAct(node)) {
+    walk.identified.push(node)
+    // A note enters the log for its body as well.
+    if (!isNote(node)) walk.idLog.push(node)
+  }
   if (node.type === 'caption_number') { delete node.n; return }
   if (isCaptionedBlock(node)) {
     walk.parent = parent
@@ -589,13 +599,15 @@ export function resolvePublishedIds(document: DocumentNode, published: ReadonlyM
 }
 
 function rememberNoteView(node: FootnoteNode | InlineFootnoteNode, walk: Walk): void {
+  walk.idLog.push(node)
   if (walk.extensionDepth === 0) return
   walk.noteDepths ??= new Map()
   walk.noteDepths.set(node, walk.extensionDepth)
 }
 
 function visitNoteBodies(walk: Walk, top: Scope): void {
-  const { resolution } = walk
+  const { resolution, idLog } = walk
+  walk.noteLogs.set(null, { at: 0, end: idLog.length })
   // C2-H-025: the content of the notes follows the document body, in the order of the footnote numbers.
   for (let at = 0; at < resolution.notes.length; at++) {
     const note = resolution.notes[at]!
@@ -606,7 +618,9 @@ function visitNoteBodies(walk: Walk, top: Scope): void {
     walk.extensionDepth = walk.noteDepths?.get(body) ?? 0
     walk.rendered = false
     walk.scope = walk.scopes.get(body) ?? top
+    const start = idLog.length
     for (const child of body.children) visit(walk, child, body)
+    walk.noteLogs.set(body, { at: start, end: idLog.length })
   }
   walk.noteOwner = 0
   walk.extensionDepth = 0
@@ -668,7 +682,8 @@ function newWalk(
     declarations: document.extensions ?? [], resolution, footnotes, supplied: facts === null,
     scope: { outer: null, definitions: resolution.definitions, footnotes, abbreviations: new Map() }, scopes: new Map(),
     document, includeParents: null,
-    headings: [], references: [], xrefs: [], captions: [], identified: [], idOrder: null, noteRefs: [], titled: [],
+    headings: [], references: [], xrefs: [], captions: [], idOrder: null, noteRefs: [], titled: [],
+    identified: [], idLog: [], noteLogs: new Map(), unwrittenIds: new Set(),
     notesDirective: null, numberedFigures: 0, symbols, resolvableLeaves: facts?.resolvableLeaves ?? null, parent: null,
     markupLine: facts?.markupLine ?? null, renderers, admitted, rendered: false, extensionDepth: 0, noteOwner: 0,
     snippets: facts?.snippets ?? true,
