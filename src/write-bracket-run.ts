@@ -18,9 +18,14 @@ const BLANK_LABEL = /^\[\^[ \t\n]*$/u
 
 /** C2-I-079: where a node pairs no blank label, a `[^` with only blanks up to its closer is text, and the closer stays its own. */
 export function endsInBlankLabel(owner: Node, text: TextNode, at: number): boolean {
-  if (pairsBlankLabels(owner) || !BLANK_LABEL.test(text.value.slice(at))) return false
+  if (pairsBlankLabels(owner)) return false
   const children = childNodes(owner)
-  return children[children.length - 1] === text
+  let label = text.value.slice(at)
+  for (const next of children.slice(children.indexOf(text) + 1)) {
+    if (next.type !== 'text') return false
+    label += next.value
+  }
+  return BLANK_LABEL.test(label)
 }
 
 function pairsBlankLabels(owner: Node): boolean {

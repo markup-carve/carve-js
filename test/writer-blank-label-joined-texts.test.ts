@@ -22,6 +22,16 @@ describe('C2-W-125 case five: a blank caret label that ends a link keeps its bra
     expect(write(parse(source))).toBe(expected)
     expect(treesEqual(parse(expected), parse(source))).toBe(true)
   })
+
+  it.each([
+    [[']a[', '^'], '[\\]a[^](u)\n'],
+    [[']a[^', ''], '[\\]a[^](u)\n'],
+    [[']a[', '^', ' '], '[\\]a[^ ](u)\n'],
+  ])('reads the label across the texts %j', (values, expected) => {
+    const tree = doc({ type: 'link', href: 'u', children: values.map(text) })
+    expect(writeWithDiagnostics(tree)).toEqual({ source: expected, diagnostics: [] })
+    expect(format(expected)).toBe(expected)
+  })
 })
 
 describe('C2-A-040, C2-W-069: a pair is braced by its content, however its texts are split (carve#8416)', () => {

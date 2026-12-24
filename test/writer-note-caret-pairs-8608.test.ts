@@ -18,8 +18,17 @@ describe('C2-W-088: a caret pair does not keep the backslash another pair needs 
     '^[a\\] [\\^b](u) [^](u)\n',
     '^[a [\\^b](u) z\n',
     '^[a [\\^b](u) [\\^c](t) [\\^d](v)\n',
+    '^[a\\] *[\\^b](u) [^[b]][]*\n',
+    '^[a\\] */[\\^b](u)/ [^[b]][]*\n',
   ])('keeps %j, where case eight or the pair itself decides', (source) => {
     expect(format(source)).toBe(source)
     expect(write(parse(source))).toBe(source)
+  })
+
+  it('tries a fixed number of pairs, however long the line is (C2-W-133)', () => {
+    const source = `^[a ${'[\\^b](u) '.repeat(40)}z\n`
+    expect(format(source)).toBe(source)
+    const mixed = `^[a [\\^b](u) [\\^[b]](/u) ${'[\\^c](t) '.repeat(40)}z\n`
+    expect(format(mixed)).toBe(`^[a [^b](u) [^[b]](/u) ${'[\\^c](t) '.repeat(40)}z\n`)
   })
 })

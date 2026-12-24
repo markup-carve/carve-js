@@ -466,25 +466,36 @@ export function bareNoteCarets(w: Writer, group: readonly Node[], first: boolean
   w.work.spent += w.work.chars - start
 }
 
+// Each turn writes and reads the whole group, so their number does not grow with the group (C2-W-133).
+const BARE_TURNS = 4
+
 /**
- * C2-W-088: a pair that needs its backslash does not keep that of the others. Each remaining pair in turn loses its
- * backslash where the group still reads back, within the budget of C2-W-133.
+ * C2-W-088: a pair that needs its backslash does not keep that of the others. The first remaining pairs in turn lose
+ * their backslash where the group still reads back, within the budget of C2-W-133.
  */
 function writeBareInTurn(w: Writer, group: readonly Node[], first: boolean, end: number, start: number, pairs: Writer['notePairs']): void {
-  for (const pair of pairs) {
-    if (w.noteCarets.has(pair)) continue
-    if (exhausted(w)) return
+  const escaped = pairs.filter((pair) => !w.noteCarets.has(pair)).slice(0, BARE_TURNS)
+  for (const pair of escaped) {
+    if (exhausted(w) || !withinRepairBudget(w, start)) return
     writeBare(w, group, first, end, start, new Set([...w.noteCarets, pair]), escapesWithout(w, [pair], false))
   }
 }
 
-/** The texts that stand beside a pair of `carets`: an escaped closer among them is one of the note (C2-W-125 case eight). */
+/**
+ * The texts beside a pair of `carets` or beside a node that holds one: an escaped closer among them is one of the note
+ * (C2-W-125 case eight), which stays pending through the nodes it stands before.
+ */
 function noteTexts(group: readonly Node[], carets: ReadonlySet<Node>): Set<Node> {
   const texts = new Set<Node>()
-  for (const node of groupNodes(group)) {
+  const holds = (node: Node): boolean => {
+    if (carets.has(node)) return true
     const children = childNodes(node)
-    if (children.some((child) => carets.has(child))) for (const child of children) if (child.type === 'text') texts.add(child)
+    // Every child is visited: a second pair further down adds its own texts.
+    const found = children.map(holds).some(Boolean)
+    if (found) for (const child of children) if (child.type === 'text') texts.add(child)
+    return found
   }
+  for (const node of group) holds(node)
   return texts
 }
 
