@@ -1,7 +1,10 @@
 import type { DocumentNode, Node } from './ast.ts'
 import type { ByteRange } from './byte-range.ts'
 import { type Diagnostic, walkPlaces } from './diagnostics.ts'
-import { definitionDestinationEnd, isLinkDefinition, skipSpaceRun, trimEnd } from './lines.ts'
+import {
+  bulletMarkerEnd, definitionDestinationEnd, isLinkDefinition, orderedDelimiter, orderedMarkerEnd, skipSpaceRun, taskBoxEnd,
+  trimEnd,
+} from './lines.ts'
 import { definitionLabel } from './opener.ts'
 import { ByteCursor, utf8Length } from './positions.ts'
 import { withoutUnpairedSurrogates } from './unicode.ts'
@@ -31,6 +34,16 @@ function expansion(raw: string, base: number): ByteRange | undefined {
   const start = match.index + match[0].length
   const end = trimEnd(raw, start, raw.length)
   return { startOffset: base + utf8Length(raw.slice(0, start)), endOffset: base + utf8Length(raw.slice(0, end)) }
+}
+
+/** C2-B-046: the brackets of the task box behind the marker that starts `raw`. */
+function taskBox(raw: string, base: number): ByteRange | undefined {
+  const end = lineEnd(raw, 0)
+  const delimiter = orderedDelimiter(raw, 0, end)
+  const start = delimiter < 0 ? bulletMarkerEnd(raw, 0, end) : orderedMarkerEnd(raw, 0, delimiter, end)
+  if (start < 0 || taskBoxEnd(raw, start, end) < 0) return undefined
+  const startOffset = base + utf8Length(raw.slice(0, start))
+  return { startOffset, endOffset: startOffset + '[x]'.length }
 }
 
 function bodyStart(text: string): number {
@@ -98,6 +111,7 @@ function fieldRange(node: Node, field: string, cursor: ByteCursor): ByteRange | 
   const raw = cursor.src.slice(cursor.stringOffset(startOffset), cursor.stringOffset(endOffset))
   if (node.type === 'link_reference_definition' && field === 'href') return destination(raw, startOffset)
   if (node.type === 'abbreviation_def' && field === 'expansion') return expansion(raw, startOffset)
+  if (node.type === 'list_item' && field === 'task') return taskBox(raw, startOffset)
   if (field !== 'value') return undefined
   return valueRange(node, raw, startOffset)
 }
