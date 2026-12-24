@@ -214,7 +214,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
         id: install
       - name: Lint suite
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -222,8 +222,12 @@ jobs:
       - name: Migration suite
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:migrate
-      - name: Parser and HTML mutation gate
+      - name: Build
+        id: build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run build
+      - name: Parser and HTML mutation gate
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node scripts/mutation-gate.mjs --base=origin/main
       - uses: actions/setup-node@v7
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

@@ -20,17 +20,22 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm ci --prefix import --ignore-scripts
+        id: install
       # Every gate runs, also behind a failed one.
       - name: Run bounded gates
         run: |
           failed=
-          for gate in extension-migration conformance enumerate enumerate-inline enumerate-tree stress-inline stress-tree fuzz-tree benchmark writer-gates writer-gates-tokens proptest; do
+          for gate in extension-migration conformance enumerate enumerate-inline enumerate-tree stress-inline stress-tree fuzz-tree benchmark writer-gates writer-gates-tokens; do
             echo "::group::$gate"
             node scripts/engine-gate.mjs smoke "$gate" || failed="$failed $gate"
             echo "::endgroup::"
           done
           test -z "$failed" || { echo "::error::failed:$failed"; exit 1; }
+      - name: Property tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          npm ci --prefix import --ignore-scripts
+          node scripts/engine-gate.mjs smoke proptest
       - name: Pinned specification commit
         if: ${{ !cancelled() }}
         id: pin
