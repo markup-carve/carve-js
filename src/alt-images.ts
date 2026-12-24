@@ -77,7 +77,7 @@ export class AltImages {
     this.reads = 0
     this.bounds = null
     this.hidden = null
-    this.comments.clear()
+    if (this.comments.size > 0) this.comments.clear()
     this.texts = null
   }
 
