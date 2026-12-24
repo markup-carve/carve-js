@@ -319,18 +319,22 @@ function exceedsReads(state: InlineState): boolean {
     readPart(state, START, end)
     const read = readEnd(state, 0, end, before)
     // A comment takes the rest of a cell, so nothing behind it is left to settle.
-    if (images.unsettled && !state.cell && images.isLastRead(read) && images.startPart()) return true
+    if (images.unsettled && !state.cell && images.isLastRead(read)) return images.attempts || images.startPart()
     if (!images.unsettled || !images.settles(read)) return false
   }
 }
 
+// The careful parts may read each character this often, so that taking them back stays cheap.
+const READS_OF_CAREFUL_PART = 16
+
 /**
- * Reads the content. Where its percent signs take too many reads, it goes on in parts, so that the bound on the reads of
- * one part does not depend on what stands in front of it. What is settled by then stays.
+ * Reads the content in parts, so that the bound on the reads of one part does not depend on what stands in front of it.
+ * What is settled by then stays. Returns whether it came to the end: `careful` parts stop where one passes its bound or
+ * all of them the allowance.
  */
-function readContent(state: InlineState): void {
-  if (!exceedsReads(state)) return
+function readInParts(state: InlineState, careful: boolean): boolean {
   const { images, end } = state
+  const readsOfPart = careful ? READS_OF_CAREFUL_PART : READS_OF_PART
   let goal = 0
   let ahead = FREE_AHEAD + READS_AHEAD * end
   const mark = new ScanMark()
@@ -338,10 +342,31 @@ function readContent(state: InlineState): void {
     const { pos } = mark
     const before = state.charactersRead - images.aside
     mark.save(state, settlePart(state, mark, goal))
+    if (careful && images.gaveUp) return false
     images.endPart(mark.pos)
-    ahead -= Math.max(0, state.charactersRead - images.aside - before - READS_OF_PART * (mark.pos - pos))
-    if (ahead < 0) goal = end
+    ahead -= Math.max(0, state.charactersRead - images.aside - before - readsOfPart * (mark.pos - pos))
+    if (ahead < 0) {
+      if (careful) return false
+      goal = end
+    }
   }
+  return true
+}
+
+/**
+ * Reads the content. Where its percent signs take too many reads, it goes on in parts: first as carefully as the attempt
+ * that was open then, and where that takes too many reads too, all over again.
+ */
+function readContent(state: InlineState): void {
+  if (!exceedsReads(state)) return
+  const { images } = state
+  if (images.attempts) {
+    images.startCarefulParts()
+    if (readInParts(state, true)) return
+    images.endCarefulParts()
+    if (!exceedsReads(state)) return
+  }
+  readInParts(state, false)
 }
 
 /** The end of a read of `[from, to)` that started when the scan had read `before` characters. */
