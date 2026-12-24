@@ -68,11 +68,46 @@ describe('C2-X-023: a source that does not read back gives way to its fallback (
       .toEqual(['!:wiki[d]`c`\n\n:wiki[`a]\n', [`s ${p}/0`]])
   })
 
+  it('tests each occurrence of an extension that stands twice', () => {
+    const twice = wiki('`a', 'f')
+    expect(written([paragraph(twice, code('c')), paragraph(twice)])).toEqual(['f`c`\n\n:wiki[`a]\n', [`s ${p}/0`]])
+  })
+
+  it('keeps a source that reads back behind many that do not, beside long text', () => {
+    const lines = Array.from({ length: 7 }, () => [wiki('`a', 'f'), code('c'), soft]).flat()
+    const long = `${'word '.repeat(1000)}x`
+    expect(written([paragraph(...lines, wiki('`a', '!'), wiki('d', 'f'), code('c')), paragraph(text(long))])[0])
+      .toBe(`${'f`c`\n'.repeat(7)}!:wiki[d]\`c\`\n\n${long}\n`)
+  })
+
   it.each([9, 12])('replaces each of %d sources beside long text', (count) => {
     const lines = Array.from({ length: count }, (_, at) => [...(at === 0 ? [] : [soft]), wiki('`a', 'f'), code('c')]).flat()
     const long = 'word '.repeat(840)
     expect(written([paragraph(...lines), paragraph(text(`${long}x`))])).toEqual([
       `${'f`c`\n'.repeat(count)}\n${long}x\n`, Array.from({ length: count }, (_, at) => `s ${p}/${at * 3}`)])
+  })
+})
+
+describe('C2-W-124: only the nodes that a comment took are reported, each at its own place', () => {
+  it.each<[string, Inline[], string, string[]]>([
+    ['behind a line feed in an image', [text('hello'), comment('hi'), { type: 'image', src: 'x', alt: 'a\nb' }, code('x')],
+      'hello %% hi![a\nb](x)`x`', [`f ${p}/1/value`, `s ${p}/2`]],
+    ['behind percent signs that a code span took', [{ type: 'citation_group', raw: '`', children: [] }, comment('hi`'), strong(text('x'))],
+      '` %% hi`*x*', [`s ${p}/0`, `s ${p}/1`]],
+  ])('reports no node %s', (_name, children, source, losses) => {
+    expect(written([paragraph(...children)])).toEqual([`${source}\n`, losses])
+  })
+
+  it('names the taken occurrence of a node that stands twice', () => {
+    const twice = code('x')
+    expect(written([paragraph(twice), paragraph(strong(text('q'), comment('hi')), twice)])[1])
+      .toEqual(['s /children/1/children/0', 'f /children/1/children/0/children/1/value', 's /children/1/children/1'])
+  })
+
+  it('reads the title of a div', () => {
+    const [, losses] = written([{ type: 'div', attrs: { classes: ['note'] }, title: [text('q'), comment('hi\n'), code('x'), text('y')],
+      children: [paragraph(text('b'))] }])
+    expect(losses).toContain('s /children/0/title/2')
   })
 })
 

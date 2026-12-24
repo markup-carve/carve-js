@@ -1,15 +1,18 @@
 // C2-I-024, C2-W-117, C2-W-124: a written line comment takes what stands behind it on its line, so each node there is lost.
+import { treeKey } from './ast-json.ts'
 import { isBreak, type Node } from './ast.ts'
-import type { RepairWriter, Writer } from './write-state.ts'
+import type { RepairWriter } from './write-state.ts'
 
-export type CommentedWriter = RepairWriter & Pick<Writer, 'caretPairs'>
 /** A lost node, with the field it loses or null for the node itself. */
 export type Loss = readonly [node: Node, field: string | null]
+export type Slots = (node: Node) => (readonly Node[])[]
+/** A node with the number of inline lists around it. */
+export type Placed = readonly [node: Node, depth: number]
 
 /** What one written leaf loses to its line comments. */
 export class CommentedNodes {
-  private readonly w: CommentedWriter
-  private readonly slots: (node: Node) => (readonly Node[])[]
+  private readonly w: RepairWriter
+  private readonly slots: Slots
   /** Whether `node` is written as its content alone. */
   private readonly flattened: (node: Node) => boolean
   private readonly taken: Loss[] = []
@@ -17,7 +20,7 @@ export class CommentedNodes {
   private open = false
   private depth = 0
 
-  constructor(w: CommentedWriter, slots: (node: Node) => (readonly Node[])[],
+  constructor(w: RepairWriter, slots: Slots,
     flattened: (node: Node) => boolean) {
     this.w = w
     this.slots = slots
@@ -44,9 +47,9 @@ export class CommentedNodes {
     if (node.value.includes('\n')) this.open = false
   }
 
-  /** The comment takes the backslash of a hard break, which then reads back as a soft break. */
+  /** The comment takes the backslash of a hard break, which then reads back as a soft break where it needs one. */
   private lineEnd(node: Node): void {
-    if (this.open && node.type === 'hard_break' && this.w.caretPairs?.isBareBreak(node) !== true) this.taken.push([node, null])
+    if (this.open && node.type === 'hard_break') this.taken.push([node, null])
     this.open = false
   }
 
@@ -70,8 +73,40 @@ export class CommentedNodes {
 
   /** Whether the source of `node` itself, without its slots, holds a line ending. */
   private endsLine(node: Node): boolean {
-    if (node.type === 'citation_group') return node.raw.includes('\n')
-    if (node.type === 'inline_extension' && this.slots(node).length === 0) return node.source?.body.includes('\n') === true
-    return 'value' in node && typeof node.value === 'string' && node.value.includes('\n')
+    if (node.type === 'inline_extension') return this.slots(node).length === 0 && node.source?.body.includes('\n') === true
+    return Object.values(node).some((field) => typeof field === 'string' && field.includes('\n'))
   }
+}
+
+/** Wrappers nested deeper than this are not compared, so that the keys stay linear in the size of the tree. */
+const MAX_KEY_DEPTH = 8
+
+function keyCounts(nodes: Iterable<Placed>, types: ReadonlySet<string>, lost: ReadonlySet<Node | null>): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const [node, depth] of nodes) {
+    if (!types.has(node.type) || depth > MAX_KEY_DEPTH || lost.has(node)) continue
+    const key = treeKey(node)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return counts
+}
+
+/**
+ * The nodes of `losses` that read back after all, as where a construct before the comment took its percent signs: the
+ * source gives as many equal nodes as the tree holds. `lost` nodes are reported already.
+ */
+export function intactNodes(losses: readonly Loss[], written: () => Iterable<Placed>, lost: ReadonlySet<Node | null>,
+  read: () => Iterable<Placed>): ReadonlySet<Node> {
+  const suspects = losses.flatMap(([node, field]) => field === null ? [node] : [])
+  if (suspects.length === 0) return new Set()
+  const types = new Set(suspects.map((node) => node.type))
+  const wanted = keyCounts(written(), types, lost)
+  const given = keyCounts(read(), types, new Set())
+  return new Set(suspects.filter((node) => {
+    const key = treeKey(node)
+    const want = wanted.get(key) ?? 0
+    if (want > 0 && (given.get(key) ?? 0) >= want) return true
+    wanted.set(key, want - 1)
+    return false
+  }))
 }

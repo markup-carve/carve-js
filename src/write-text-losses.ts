@@ -1,12 +1,15 @@
 // C2-W-117, C2-W-124: losses that no comparison names on its own: texts that read back changed beside another loss, and
 // what a line end takes. Only nodes that stand in the source are reported.
-import { type DocumentNode, forEachSlot, isInlineParent, isQualifiedExtension, type Node, writtenCaption } from './ast.ts'
+import { type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, isQualifiedExtension, type Node, writtenCaption } from './ast.ts'
 import { pushAll } from './arrays.ts'
 import { addFinding, standIn } from './diagnostics.ts'
-import { CommentedNodes, type CommentedWriter, type Loss } from './write-comment-losses.ts'
+import { CommentedNodes, intactNodes, type Loss, type Placed, type Slots } from './write-comment-losses.ts'
+import { parseWritten } from './write-readback.ts'
 import { isWrittenSlot } from './write-source-places.ts'
-import { holdsFallback, lose, type RepairWriter } from './write-state.ts'
+import { holdsFallback, lose, type ReadbackWriter, type RepairWriter } from './write-state.ts'
 import type { LineEndLosses } from './write-trim.ts'
+
+type ReadbackLosses = RepairWriter & ReadbackWriter
 
 /** C2-A-175: the wrappers that are written as their content alone, so a lost one still writes its texts. */
 const FLATTENED: ReadonlySet<Node['type']> = new Set(['small_caps', 'ruby', 'ruby_pair'])
@@ -67,34 +70,51 @@ export function loseLineEnds(w: RepairWriter, document: DocumentNode, lost: Line
  * Reports each written text that holds a line feed, which reads back as two nodes, each node that a line comment takes
  * in, and each soft break that ends its block, except the nodes in `compared`. A write without a loss holds none.
  */
-export function loseChangedTexts(w: CommentedWriter, document: DocumentNode, compared: ReadonlySet<Node>): void {
+export function loseChangedTexts(w: ReadbackLosses, document: DocumentNode, source: string, compared: ReadonlySet<Node>): void {
   if (w.losses.entries.length === 0 || w.losses.entries.some((entry) => entry.code === 'writer-refused')) return
   const lost = new Set(w.losses.nodes.map((node) => node === null ? null : standIn(node)))
   const fallbacks = writtenFallbacks(w)
   const slots = (node: Node) => writtenSlots(node, fallbacks, document)
   const flattened = (node: Node) => FLATTENED.has(node.type) || fallbacks.has(node)
   const changed: Loss[] = []
-  const skipped = (node: Node) => lost.has(node) && !flattened(node)
-  for (const [node, leaf] of writtenNodes(document, slots, skipped)) {
+  for (const [node, depth] of writtenNodes(document, slots, (each) => lost.has(each) && !flattened(each))) {
     if (node.type === 'text' && node.value.includes('\n')) changed.push([node, 'value'])
-    // C2-B-135: in a line of a line block the percent signs are text, so they take nothing.
-    if (!leaf || node.type === 'line') continue
-    pushAll(changed, endingBreak(node))
-    for (const children of slots(node)) pushAll(changed, new CommentedNodes(w, slots, flattened).read(children))
+    if (depth === 0) pushAll(changed, leafLosses(w, node, slots, flattened))
   }
-  for (const [node, field] of changed) if (!lost.has(node) && !compared.has(node)) lose(w, node, field)
+  const found = changed.filter(([node]) => !lost.has(node) && !compared.has(node))
+  const intact = intactNodes(found, () => writtenNodes(document, slots, () => false), lost,
+    () => writtenNodes(parseWritten(w, source), (node) => childSlots(node), () => false))
+  for (const [node, field] of found) if (!intact.has(node)) lose(w, node, field)
 }
 
-/** Each written node outside those that are `skipped`, and whether it is a block that holds inline content. */
-function* writtenNodes(document: DocumentNode, slots: (node: Node) => (readonly Node[])[], skipped: (node: Node) => boolean):
-  Generator<readonly [node: Node, leaf: boolean]> {
-  const pending: [node: Node, inline: boolean][] = [[document, false]]
+/** What the inline content that the block `node` holds itself loses to its line comments and at its end. */
+function leafLosses(w: RepairWriter, node: Node, slots: Slots, flattened: (node: Node) => boolean): Loss[] {
+  // C2-B-135: in a line of a line block the percent signs are text, so they take nothing.
+  if (node.type === 'line') return []
+  const losses = endingBreak(node)
+  for (const children of slots(node)) {
+    if (isInlineParent(node) || children === inlineTitleOf(node)) pushAll(losses, new CommentedNodes(w, slots, flattened).read(children))
+  }
+  return losses
+}
+
+function childSlots(node: Node): (readonly Node[])[] {
+  const slots: (readonly Node[])[] = []
+  forEachSlot(node, (children) => { slots.push(children) })
+  return slots
+}
+
+/** Each written node outside those that are `skipped`, with the number of inline lists around it. */
+function* writtenNodes(document: DocumentNode, slots: Slots, skipped: (node: Node) => boolean): Generator<Placed> {
+  const pending: Placed[] = [[document, 0]]
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
-    const [node, inline] = entry
+    const [node, depth] = entry
     if (skipped(node)) continue
-    const leaf = !inline && isInlineParent(node)
-    yield [node, leaf]
-    for (const children of slots(node)) for (const child of children) pending.push([child, inline || leaf])
+    yield entry
+    for (const children of slots(node)) {
+      const inside = depth > 0 || isInlineParent(node) || children === inlineTitleOf(node) ? depth + 1 : 0
+      for (const child of children) pending.push([child, inside])
+    }
   }
 }
 
