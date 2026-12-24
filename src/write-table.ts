@@ -463,8 +463,8 @@ function rowLines(w: Pick<Writer, 'facts'>, row: TableRowNode, cells: readonly W
   return result
 }
 
-/** What a row escapes besides its text, from the least to the most. */
-const ROW_FORMS = [0, TICKED_CELL, TICKED_CELL | PIPED_CELL, TICKED_CELL | ALL_PIPES]
+/** What a row escapes besides its text where its bare form splits otherwise, from the least to the most. */
+const ROW_FORMS = [TICKED_CELL, TICKED_CELL | PIPED_CELL, TICKED_CELL | ALL_PIPES]
 
 function writtenRow(grid: RowGrid, row: TableRowNode, flags: number, head: boolean, bare = false): WrittenRow {
   const w = grid.writer
@@ -476,11 +476,17 @@ function writtenRow(grid: RowGrid, row: TableRowNode, flags: number, head: boole
   }
   // The direct experiment always protects title backticks before writing the first cell, and tests no row.
   if (w.directSpelling) return write(TICKED_CELL | PIPED_CELL)
+  let result = write(0)
   for (const form of ROW_FORMS) {
-    const result = write(form)
     if (!splitsOtherwise(result.lines)) return result
+    // `TICKED_CELL` alone changes link and image targets only, so any other row would be written as before.
+    if (form !== TICKED_CELL || holdsTarget(result.lines)) result = write(form)
   }
-  return write(TICKED_CELL | PIPED_CELL)
+  return splitsOtherwise(result.lines) ? write(TICKED_CELL | PIPED_CELL) : result
+}
+
+function holdsTarget(lines: readonly (readonly string[])[]): boolean {
+  return lines.some((cells) => cells.some((cell) => cell.includes('](')))
 }
 
 /** C2-W-118: pads the segments of each column to its widest. */
