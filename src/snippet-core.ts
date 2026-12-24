@@ -35,8 +35,8 @@ export function coreWrapper(node: ExtensionNode): Node | undefined {
   }
   if (!isQualifiedExtension(node)) return extensionSpan(node)
   const { source, fallback = [] } = node
-  // An index marker has an empty fallback and keeps the text of its source in a slot.
-  const children = fallback.length > 0 ? fallback : Object.values(node.slots ?? {}).flat() as Inline[]
+  // An index marker has an empty fallback and keeps the text of its source in its slot (C2-H-143).
+  const children = node.name === 'carve.indexTerm' ? (node.slots?.['term'] ?? []) as Inline[] : fallback
   if (source?.form === 'inline' && (children.length > 0 || source.body === '')) {
     return extensionSpan({ type: 'inline_extension', name: source.name, children, ...fields })
   }

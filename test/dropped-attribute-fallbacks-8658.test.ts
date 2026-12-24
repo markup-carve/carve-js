@@ -71,3 +71,16 @@ it.each([
   expect(written).toContain('class="ext-index')
   expect(caption(`{$s}: ${entry}\n\n${fence}{{ $s }} z\n`)).toBe(written)
 })
+
+it('C2-X-022: leaves out the slot of another extension with an empty fallback', () => {
+  const box: InlineExtensionNode = { type: 'inline_extension', ...BASE, attrs: { classes: ['c'] }, fallback: [],
+    slots: { hidden: [{ type: 'text', value: 'x' }] }, source: { form: 'inline', name: 'box', body: 'x' } }
+  const document: DocumentNode = { type: 'document', astVersion: '3.0',
+    extensions: [{ name: 'acme.box', version: '1', required: false, slots: ['hidden'] }],
+    children: [
+      { type: 'snippet_definition', name: 's', children: [box] },
+      { type: 'block_extension', ...BASE,
+        fallback: [{ type: 'paragraph', children: [{ type: 'snippet_use', name: 's', mode: 'inline' }] }] },
+    ] }
+  expect(renderWithDiagnostics(document).html.trimEnd()).toBe('<p><span class="c"></span></p>')
+})
