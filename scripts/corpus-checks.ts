@@ -1,11 +1,12 @@
 // Runs each entry of the conformance corpus through this engine and names every field whose result
-// differs from the corpus (conformance/README.md, "Reading it"). HTML and written source compare byte for
-// byte; a tree compares with its positions, as this engine claims C2-A-165.
+// differs from the corpus (conformance/README.md, "Reading it"). HTML compares byte for byte, and
+// written source as `written-source.ts` says; a tree compares with its positions, as this engine claims C2-A-165.
 import { treesEqual } from '../src/ast-json.ts'
 import { CarveTreeError } from '../src/ast-validate.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import {
-  decodeTree, encodeTree, format, lint, parse, type ParseOptions, parseTree, parseWithLayout, render, renderWithDiagnostics, resolveTree,
+  decodeTree, encodeTree, format, formatWithDiagnostics, lint, parse, type ParseOptions, parseTree, parseWithLayout, render,
+  renderWithDiagnostics, resolveTree,
   type RenderOptions,
 } from '../src/index.ts'
 import { writeReadingLayout } from '../src/write.ts'
@@ -13,6 +14,7 @@ import { isRecord } from '../src/ast.ts'
 import {
   type ClauseCase, type CorpusExample, corpusOptions, corpusResolver, type ExampleTree, hexBytes, type LayoutFixture, type RefusedTree,
 } from './corpus.ts'
+import { isWriterLoss, reportsExactly, sourceConforms } from './written-source.ts'
 
 export interface Mismatch {
   field: string
@@ -91,7 +93,9 @@ function writeMismatches(example: CorpusExample, input: string, out: Mismatch[])
   const carve = example.expected.carve
   if (carve === undefined) return
   const written = outcome(() => format(input, example.options))
-  if (written !== carve) out.push({ field: 'carve', actual: written, expected: carve })
+  const losses = () => reportsExactly(codes(formatWithDiagnostics(input, example.options).diagnostics).filter(isWriterLoss),
+    (example.expected.diagnostics ?? []).filter(isWriterLoss), (code, wanted) => code === wanted)
+  if (!sourceConforms(carve, written, losses, example.options)) out.push({ field: 'carve', actual: written, expected: carve })
   // C2-W-002: the written source reads back as the tree of the input.
   if (!treesEqual(parse(carve), parse(input))) out.push({ field: 'carve reads back', actual: carve, expected: input })
 }
