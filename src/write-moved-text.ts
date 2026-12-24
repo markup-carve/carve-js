@@ -67,10 +67,15 @@ class CharacterRun {
   full = false
   private readonly readCore: CoreReader
   private readonly omitted: OmittedFields
+  /** The names of the snippet definitions in this run, and of those that read back. */
+  readonly snippets = new Set<string>()
+  private readonly readSnippets: ReadonlySet<string>
 
-  constructor(nodes: readonly Node[], readCore: CoreReader, lost: ReadonlySet<Node> = new Set(), omitted: OmittedFields = new Map()) {
+  constructor(nodes: readonly Node[], readCore: CoreReader, lost: ReadonlySet<Node> = new Set(), omitted: OmittedFields = new Map(),
+    readSnippets: ReadonlySet<string> = new Set()) {
     this.readCore = readCore
     this.lost = lost
+    this.readSnippets = readSnippets
     this.omitted = omitted
     this.addAll(nodes)
   }
@@ -169,7 +174,12 @@ class CharacterRun {
       this.addAll(children, holder)
     }, SOURCE_ORDER)
     const outer = this.inLostHolder
-    if (holder || node.type === 'snippet_definition') this.inLostHolder = this.lost.has(node)
+    if (holder) this.inLostHolder = this.lost.has(node)
+    else if (node.type === 'snippet_definition') {
+      this.snippets.add(node.name)
+      // A definition with a break written as a space is reported too, but reads back (C2-W-159).
+      this.inLostHolder = this.lost.has(node) && !this.readSnippets.has(node.name)
+    }
     if (holder) addContent()
     else this.addWrapped(node, addContent)
     this.inLostHolder = outer
@@ -293,9 +303,9 @@ export function reportMovedText(w: MovedWriter, group: readonly Node[], first: b
     node !== null && w.losses.entries[from + at]?.code === 'structure-unspellable')
   // The loss of the document stands for all of it.
   if (structural.some(({ type }) => type === 'document')) return 0
-  const written = new CharacterRun(group, readCore, new Set(structural), omittedFields(w, from))
   const parsed = parseWritten(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
   const read = new CharacterRun(parsed.children, readCore)
+  const written = new CharacterRun(group, readCore, new Set(structural), omittedFields(w, from), read.snippets)
   if (written.full || read.full) return 0
   const targets = alignRuns(written.codes, read.codes)
   if (targets === null) return 0

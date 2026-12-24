@@ -30,3 +30,7 @@ it('indents the blocks of a div with an authored heading role', () => {
     <p><strong>b</strong></p>
   </div>`)
 })
+
+it('ends the heading behind a raw heading div in it', () => {
+  expect(diff('p\n', '====== `<div role="heading">y</div>`{=html}\n')).toMatch(/^ {2}<\/ins>$/m)
+})

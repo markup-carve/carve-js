@@ -8,8 +8,6 @@ const BLOCK_PARENTS = new Set(['blockquote', 'colgroup', 'details', 'div', 'dl',
 const MIXED_PARENTS = new Set(['caption', 'dd', 'dt', 'figcaption', 'li', 'td', 'th'])
 const VOID_ELEMENTS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source',
   'track', 'wbr'])
-/** Stands for the `div` of a heading below level six (C2-H-021), which holds inline text. */
-const HEADING_DIV = 'div heading'
 const TAG = /<(\/?)([A-Za-z][\w-]*)\b[^>]*?(\/?)>/g
 
 /** Whether `line`, opened inside `parent`, is a line of block layout and not inline text or the content of a `<pre>`. */
@@ -19,28 +17,39 @@ function isBlockLine(line: string, parent: string | undefined): boolean {
   return /^\s+</.test(line) || line.startsWith(`</${parent}>`)
 }
 
-/** The entry of the element that the tag `source` opens, which `ends` its line or not. */
-function opened(name: string, source: string, ends: boolean): string {
-  // An authored `role` gives a block container the same name, but its content starts on the next line.
-  return name === 'div' && !ends && source.includes(' role="heading"') ? HEADING_DIV : name
-}
+/** The elements open at a line; the generated `<ins>` and `<del>` markers belong to their parent. */
+class OpenElements {
+  private readonly names: string[] = []
+  /** Where the `div` of a heading below level six stands (C2-H-021), which holds inline text, or -1. */
+  private heading = -1
 
-/** Where `open` ends once `name` is closed. */
-function closedAt(open: readonly string[], name: string, ends: boolean): number {
-  // The heading ends its line, and raw HTML in it can leave a div of its own open.
-  const heading = name === 'div' && ends ? open.lastIndexOf(HEADING_DIV) : -1
-  return heading >= 0 ? heading : open.lastIndexOf(name)
-}
+  isBlockLine(line: string): boolean {
+    const top = this.names.length - 1
+    return (top < 0 || top !== this.heading) && isBlockLine(line, this.names[top])
+  }
 
-/** Follows the open elements through `line`; the generated `<ins>` and `<del>` markers belong to their parent. */
-function trackElements(line: string, open: string[]): void {
-  for (const { 0: source, 1: closing, 2: tag, 3: selfClosing, index } of line.matchAll(TAG)) {
-    const name = (tag ?? '').toLowerCase()
-    if (name === 'ins' || name === 'del' || VOID_ELEMENTS.has(name) || selfClosing === '/') continue
-    const ends = index + source.length === line.length
-    if (closing === '') { open.push(opened(name, source, ends)); continue }
-    const at = closedAt(open, name, ends)
-    if (at >= 0) open.length = at
+  follow(line: string): void {
+    for (const { 0: source, 1: closing, 2: tag, 3: selfClosing, index } of line.matchAll(TAG)) {
+      const name = (tag ?? '').toLowerCase()
+      if (name === 'ins' || name === 'del' || VOID_ELEMENTS.has(name) || selfClosing === '/') continue
+      const endsLine = index + source.length === line.length
+      if (closing === '') this.open(name, source, endsLine)
+      else this.close(name, endsLine)
+    }
+  }
+
+  private open(name: string, source: string, endsLine: boolean): void {
+    // An authored `role` gives a block container the same name, but its content starts on the next line.
+    if (this.heading < 0 && name === 'div' && !endsLine && source.includes(' role="heading"')) this.heading = this.names.length
+    this.names.push(name)
+  }
+
+  private close(name: string, endsLine: boolean): void {
+    // The heading ends its line, and raw HTML in it can leave a div of its own open.
+    const at = this.heading >= 0 && name === 'div' && endsLine ? this.heading : this.names.lastIndexOf(name)
+    if (at < 0) return
+    this.names.length = at
+    if (at <= this.heading) this.heading = -1
   }
 }
 
@@ -50,10 +59,10 @@ function trackElements(line: string, open: string[]): void {
  */
 export function indentHtml(html: string, level: number): string {
   if (level === 0) return html
-  const open: string[] = []
+  const open = new OpenElements()
   return html.split('\n').map((line) => {
-    const block = isBlockLine(line, open.at(-1))
-    trackElements(line, open)
+    const block = open.isBlockLine(line)
+    open.follow(line)
     if (!block) return line
     return level > 0 ? '  '.repeat(level) + line : line.slice(Math.min(-2 * level, /^ */.exec(line)![0].length))
   }).join('\n')
