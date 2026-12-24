@@ -1156,7 +1156,6 @@ export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
   ['CC-8676', 'C2-W-078: a CR at a line end of an alt text has no canonical spelling (carve#8542)'],
   ['CC-8685', 'carve#8573: with the record the gate reference escapes the lazy lines; fmt matches the pin'],
   ['CC-8686', 'carve#8573: with the record the gate reference escapes the lazy lines; fmt matches the pin'],
-  ['CC-8687', 'carve-js#6779: without the record the writer escapes one bracket too many'],
   ['CC-8690', 'carve-rs#6189: with the record the gate reference escapes the caret of the text note; fmt matches the pin'],
   ['CC-8691', 'carve-rs#6191: with the record the gate reference escapes the lazy lines; fmt matches the pin'],
   ['CC-8692', 'C2-W-016: the terminal CR has no canonical spelling (carve-rs#6190)'],

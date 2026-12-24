@@ -290,8 +290,12 @@ export function emitAuthored(w: Writer, leaf: Node, prefix: string, indent: stri
 
 function lessIndented(raw: string, written: string | undefined, content: string): boolean {
   if (!content || !written || raw.length >= written.length) return false
-  return raw.endsWith(content) && written.endsWith(content) && raw.trimStart() === written.trimStart()
+  return raw.endsWith(content) && written.endsWith(content) &&
+    [raw, written].every((line) => CONTAINER_PREFIX.test(line.slice(0, line.length - content.length)))
 }
+
+/** A lazy line can leave out quote marks as well as indentation (C2-B-024). */
+const CONTAINER_PREFIX = /^[ \t>]*$/u
 
 /** C2-W-088: the leaf blocks whose authored source can stand in for their spelling. */
 export function isAuthoredBlock(leaf: Node): boolean {
