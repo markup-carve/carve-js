@@ -15,7 +15,7 @@ import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
-import { checkLeafLines, onlyUnspelledLost, writeFirst } from './write-group-shape.ts'
+import { checkLeafLines, lostWrapperOnly, writeFirst } from './write-group-shape.ts'
 import {
   constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds,
 } from './write-kinds.ts'
@@ -83,11 +83,6 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
   } finally {
     w.work.spent += w.work.chars - start
   }
-}
-
-/** C2-A-175: whether the group parsed last reads back but for the nodes that have no spelling, which are reported. */
-function lostWrapperOnly(w: Writer, group: readonly Node[], first: boolean, lossStart: number): boolean {
-  return w.parsed !== null && w.losses.entries.length > lossStart && onlyUnspelledLost(w, group, first, lossStart, w.parsed)
 }
 
 /** C2-W-099: carry the comparison for the selected line position into the remaining rounds. Null when there is none. */
