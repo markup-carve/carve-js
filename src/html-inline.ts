@@ -60,8 +60,8 @@ class InlineSequence {
     this.list = this.content(r, nodes)
   }
 
-  private content(r: Render, nodes: readonly Inline[]): InlineList {
-    return { nodes, at: 0, out: '', nested: false, lead: r.verse ? verseLeadTextIndex(nodes) : -1 }
+  private content(r: Render, nodes: readonly Inline[], inner = false): InlineList {
+    return { nodes, at: 0, out: '', nested: false, lead: r.verse && !inner ? verseLeadTextIndex(nodes) : -1 }
   }
 
   private accept(r: Render, writer: ParentWriter, result: IteratorResult<Slot, string>): void {
@@ -70,7 +70,7 @@ class InlineSequence {
     const slot = result.value
     if ('content' in slot) {
       r.bidi = true
-      this.list = this.content(r, slot.content)
+      this.list = this.content(r, slot.content, slot.inner)
     } else this.list = { nodes: slot, at: 0, out: '', nested: true, lead: -1 }
   }
 

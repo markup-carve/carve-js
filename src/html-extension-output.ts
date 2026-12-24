@@ -293,7 +293,7 @@ function* writeContent(r: Render, item: ContentOutput): ContentWriter<string> {
   if (item.block) return yield { blocks: item.nodes, depth: item.depth ?? 0, relative: followsHostDepth(item) }
   const bidi = r.bidi
   r.bidi = true
-  try { return yield { content: item.nodes.filter(isInline) } }
+  try { return yield { content: item.nodes.filter(isInline), inner: true } }
   finally { r.bidi = bidi }
 }
 
