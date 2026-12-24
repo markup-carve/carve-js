@@ -343,7 +343,7 @@ export function escapeOpeningBrace(c: Check, owner: Node): boolean {
 /** Whether the text `a` holds the spelling of `e` from `offset` on: `e` did not form, and the content around it did not end there. */
 export function holdsSpelling(c: Check, e: Node, a: Node, offset: number): boolean {
   if (a.type !== 'text') return false
-  const spelled = writeInlines(c.w, [e], c.flags).replace(/\\([\s\S])/g, '$1')
+  const spelled = writeInlines(c.w, [e], c.flags).replace(/\\([!-/:-@[-`{-~])/g, '$1')
   return a.value.startsWith(spelled, offset)
 }
 
