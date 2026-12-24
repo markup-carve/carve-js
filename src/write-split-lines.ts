@@ -1,6 +1,8 @@
 // C2-A-069, C2-W-124: a break inside a line of a line block ends that line, so the break is lost and what stands behind it
 // is not (carve#8621). The repair rounds compare the lines as they are written.
-import { forEachSlot, type Inline, isBreak, type LineNode, type Node, type SmallCapsNode, type TextNode, writtenInlines } from './ast.ts'
+import {
+  forEachSlot, type Inline, isBreak, type LineBlockNode, type LineNode, type Node, type SmallCapsNode, type TextNode, writtenInlines
+} from './ast.ts'
 import { pushAll } from './arrays.ts'
 import { setStandIn, standIn } from './diagnostics.ts'
 import type { LineEndLosses } from './write-trim.ts'
@@ -109,9 +111,9 @@ function loseBreaks(nodes: readonly Node[], lost: LineEndLosses): void {
 }
 
 /** The lines that `lines` are written as, or null where each stays one line. */
-function splitLines(lines: readonly Node[], lost: LineEndLosses, made: Set<Node>): Node[] | null {
+function splitLines(lines: LineBlockNode['children'], lost: LineEndLosses, made: Set<Node>): LineBlockNode['children'] | null {
   let changed = false
-  const written = lines.flatMap((line): Node[] => {
+  const written = lines.flatMap((line): LineBlockNode['children'] => {
     if (line.type !== 'line' || !breaksInside(line.children)) return [line]
     if (!breaksCleanly(line.children, true)) {
       loseBreaks(line.children, lost)
@@ -141,21 +143,17 @@ export function holdsLineBreak(lines: readonly Node[]): boolean {
  * for the parts to `made`. Returns the function that restores the tree.
  */
 export function splitLineBlocks(document: Node, lost: LineEndLosses, made: Set<Node>): () => void {
-  const undo: [Node[], Node[]][] = []
+  const undo: [LineBlockNode, LineBlockNode['children']][] = []
   const pending: Node[] = [document]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    const block = node.type === 'line_block' ? node.children as Node[] : null
-    const lines = block === null ? null : splitLines(block, lost, made)
-    if (block !== null && lines !== null) {
-      undo.push([block, [...block]])
-      replaceAll(block, lines)
+    if (node.type !== 'line_block') {
+      forEachSlot(node, (children) => pushAll(pending, children))
+      continue
     }
-    if (block === null) forEachSlot(node, (children) => pushAll(pending, children))
+    const lines = splitLines(node.children, lost, made)
+    if (lines === null) continue
+    undo.push([node, node.children])
+    node.children = lines
   }
-  return () => { for (const [block, lines] of undo.reverse()) replaceAll(block, lines) }
-}
-
-function replaceAll(list: Node[], nodes: readonly Node[]): void {
-  list.length = 0
-  pushAll(list, nodes)
+  return () => { for (const [block, lines] of undo) block.children = lines }
 }

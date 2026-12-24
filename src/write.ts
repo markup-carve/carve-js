@@ -34,7 +34,7 @@ import { CaretPairMemo } from './write-caret-memo.ts'
 import { parseWritten } from './write-check.ts'
 import { writerDiagnostics } from './write-diagnostics.ts'
 import { combineStats, repairCodeLineFeeds } from './write-code-line-feed.ts'
-import { isFixedLineBlock, isFixedSlot, needsLineEndCopy } from './write-fixed-slots.ts'
+import { isFixedSlot, needsLineEndCopy } from './write-fixed-slots.ts'
 import { flattenSlots } from './write-flatten.ts'
 import { groupEnd } from './write-group-shape.ts'
 import { validateLayout } from './layout-validate.ts'
@@ -698,7 +698,6 @@ function writableTree(document: DocumentNode): DocumentNode {
     if (node === undefined) break
     if (needsOccurrenceCopy(node, seen)) return copyOccurrences(document)
     if (node.type === 'text' && node.metadata === undefined) continue
-    fixedSlot ||= isFixedLineBlock(node)
     forEachSlot(node, children => {
       fixedSlot ||= isFixedSlot(children) || needsLineEndCopy(children, spaced)
       for (const child of children) pending.push(child)
