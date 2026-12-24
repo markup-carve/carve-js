@@ -57,7 +57,7 @@ export function wikilinks(options: WikilinksOptions = {}): ExtensionBundle {
     const names = new Set(['href', ...generated.map(([name]) => name)])
     const authored = (node.attrs?.keyValues ?? []).filter(([name]) => !names.has(name.toLowerCase()))
     const keyValues: [string, string][] = [generated[0]!, ...authored, ...generated.slice(1)]
-    const attrs = authorAttrs({ ...node.attrs, classes: [...classes, ...(node.attrs?.classes ?? [])], keyValues }, ['href'], node)
+    const attrs = authorAttrs({ ...node.attrs, classes: [...classes, ...(node.attrs?.classes ?? [])], keyValues }, ['href'], node, host)
     return element('a', [['href', href], ...attrs], [text(linkText(node, host, page, anchor))])
   }
   return { extensions: [wikiExtension], renderers: { 'carve.wiki': { version: '1', render: link, buildTime: link } } }

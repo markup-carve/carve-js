@@ -4,9 +4,10 @@ import { nodeFallback } from '../../src/extensions/node-fallback.ts'
 import { element, type OutputAttribute, type OutputNode, raw } from '../../src/extensions/output.ts'
 import { escapeAttribute } from '../../src/html-attributes.ts'
 import { admitSvgDataSource } from '../../src/html-extension-output.ts'
-import { attrValue, authorAttrs } from '../common/attrs.ts'
+import { attrValue, attributeOutput, reportReserved } from '../common/attrs.ts'
 import { sanitizeSvg, type SanitizeSvgOptions } from './svg-sanitize.ts'
 import { bareFallback } from '../../src/extensions/standard/fenced-render.ts'
+import { restyled } from '../../src/extensions/restyled.ts'
 
 export interface ImgFenceOptions extends SanitizeSvgOptions {
   allowInline?: boolean
@@ -48,7 +49,7 @@ function imageAttrs(node: ExtensionNode, host: ExtensionHost): OutputAttribute[]
   const keyValues = node.attrs?.keyValues
   if (keyValues === undefined) return host.attributes(node)
   const kept = keyValues.filter(([key]) => !STRUCTURAL.has(key.toLowerCase()))
-  return host.attributes(kept.length === keyValues.length ? node : { ...node, attrs: { ...node.attrs, keyValues: kept } })
+  return host.attributes(kept.length === keyValues.length ? node : restyled(node, { ...node.attrs, keyValues: kept }))
 }
 
 function failure(node: ExtensionNode, host: ExtensionHost, reportFailure: boolean, message: string): OutputNode {
@@ -68,9 +69,10 @@ export function createImgFence(options: ImgFenceOptions = {}, reportFailure = fa
     if (!sanitized.ok) return failure(node, host, reportFailure, 'the SVG is not a single well-formed safe image')
     if (options.allowInline === true && attrValue(node.attrs, 'inline') !== undefined) {
       // Inline SVG is an opt-in host renderer output (C2-X-086). Its references keep the ids of its sanitized payload.
-      const attrs = authorAttrs(node.attrs, ['inline', 'alt', 'sandbox', 'src', 'srcset'], node)
+      const attrs = attributeOutput(node.attrs, ['inline', 'alt', 'sandbox', 'src', 'srcset'], node)
       const merged = sanitizeSvg(mergeRoot(sanitized.svg, attrs), { ...options, urlPolicy: host.urlPolicy })
       if (!merged.ok) return failure(node, host, reportFailure, 'the SVG attributes cannot be sanitized')
+      reportReserved(node, host)
       // The sanitizer removes `lang` and `dir`, so both go on the sanitized root.
       return raw(mergeRoot(merged.svg, attrs.filter(([name]) => name === 'lang' || name === 'dir')))
     }

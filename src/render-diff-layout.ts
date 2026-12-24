@@ -17,37 +17,79 @@ function isBlockLine(line: string, parent: string | undefined): boolean {
   return /^\s+</.test(line) || line.startsWith(`</${parent}>`)
 }
 
+const LOW_HEADING = / role="heading" aria-level="(?:[7-9]|[1-9]\d+)"/
+const DIV_TAG = /<(\/?)div\b[^>]*>/gi
+
+/** For each line that a `div` tag ends, the line that holds its balanced closing tag. */
+function closingLines(lines: readonly string[]): Map<number, number> {
+  const open: number[] = []
+  const closing = new Map<number, number>()
+  for (const [at, line] of lines.entries()) {
+    for (const { 0: source, 1: slash, index } of line.matchAll(DIV_TAG)) {
+      if (slash === '') open.push(index + source.length === line.length ? at : -1)
+      else closing.set(open.pop() ?? -1, at)
+    }
+  }
+  return closing
+}
+
 /** The elements open at a line; the generated `<ins>` and `<del>` markers belong to their parent. */
 class OpenElements {
+  private readonly lines: readonly string[]
   private readonly names: string[] = []
   /** Where the `div` of a heading below level six stands (C2-H-021), which holds inline text, or -1. */
   private heading = -1
+  private closing: Map<number, number> | undefined
+
+  constructor(lines: readonly string[]) {
+    this.lines = lines
+  }
 
   isBlockLine(line: string): boolean {
     const top = this.names.length - 1
     return (top < 0 || top !== this.heading) && isBlockLine(line, this.names[top])
   }
 
-  follow(line: string): void {
+  follow(line: string, at: number): void {
     for (const { 0: source, 1: closing, 2: tag, 3: selfClosing, index } of line.matchAll(TAG)) {
       const name = (tag ?? '').toLowerCase()
       if (name === 'ins' || name === 'del' || VOID_ELEMENTS.has(name) || selfClosing === '/') continue
       const endsLine = index + source.length === line.length
-      if (closing === '') this.open(name, source, endsLine)
-      else this.close(name, endsLine)
+      if (closing !== '') this.close(name, endsLine && this.endsBlock(at))
+      else {
+        if (this.heading < 0 && name === 'div' && this.opensHeading(source, at, endsLine)) this.heading = this.names.length
+        this.names.push(name)
+      }
     }
   }
 
-  private open(name: string, source: string, endsLine: boolean): void {
-    // An authored `role` gives a block container the same name, but its content starts on the next line.
-    if (this.heading < 0 && name === 'div' && !endsLine && source.includes(' role="heading"')) this.heading = this.names.length
-    this.names.push(name)
+  /** An authored `role` gives a block container the same name, but its content starts on the next line. */
+  private opensHeading(source: string, at: number, endsLine: boolean): boolean {
+    if (!source.includes(' role="heading"')) return false
+    return !endsLine || (LOW_HEADING.test(source) && this.holdsText(at))
   }
 
-  private close(name: string, endsLine: boolean): void {
+  /**
+   * Whether the `div` that ends line `at` is a heading whose first line writes nothing. The blocks of a container are
+   * indented, except raw HTML, and its closing tag stands alone at the indent of the opening one.
+   */
+  private holdsText(at: number): boolean {
+    if (/^\s/.test(this.lines[at + 1] ?? ' ')) return false
+    this.closing ??= closingLines(this.lines)
+    const end = this.closing.get(at)
+    const indent = /^ */.exec(this.lines[at] ?? '')![0]
+    return end === undefined || end === at + 1 || this.lines[end] !== `${indent}</div>`
+  }
+
+  /** Whether block layout can follow line `at`: text of a heading behind a raw `div` starts at column 0. */
+  private endsBlock(at: number): boolean {
+    return /^(?:\s|<\/)/.test(this.lines[at + 1] ?? ' ')
+  }
+
+  private close(name: string, endsBlock: boolean): void {
     // The heading ends its line, and raw HTML in it can leave a div of its own open.
-    const at = this.heading >= 0 && name === 'div' && endsLine ? this.heading : this.names.lastIndexOf(name)
-    if (at < 0) return
+    const at = this.heading >= 0 && name === 'div' && endsBlock ? this.heading : this.names.lastIndexOf(name)
+    if (at < 0 || (at === this.heading && !endsBlock)) return
     this.names.length = at
     if (at <= this.heading) this.heading = -1
   }
@@ -59,10 +101,11 @@ class OpenElements {
  */
 export function indentHtml(html: string, level: number): string {
   if (level === 0) return html
-  const open = new OpenElements()
-  return html.split('\n').map((line) => {
+  const lines = html.split('\n')
+  const open = new OpenElements(lines)
+  return lines.map((line, at) => {
     const block = open.isBlockLine(line)
-    open.follow(line)
+    open.follow(line, at)
     if (!block) return line
     return level > 0 ? '  '.repeat(level) + line : line.slice(Math.min(-2 * level, /^ */.exec(line)![0].length))
   }).join('\n')

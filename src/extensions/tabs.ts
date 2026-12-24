@@ -7,6 +7,7 @@ import { type ExtensionClaim, type ExtensionDefinition, type ExtensionRenderer, 
 import { append } from '../append.ts'
 import { CarveOptionError } from '../options.ts'
 import { type ExtensionBundle } from './standard/bundle.ts'
+import { restyled } from './restyled.ts'
 
 function tabNode(node: DivNode): BlockExtensionNode {
   const title = node.title ?? []
@@ -86,9 +87,8 @@ function wrapper(node: BlockExtensionNode, host: ExtensionRenderHost, role: stri
     const label = host.labels['tabsGroup'] ?? 'Tabs'
     if (label !== '') keyValues.push(['aria-label', label])
   }
-  return host.attributes({
-    ...node, attrs: { ...(node.attrs ?? {}), classes: ['tabs', ...(node.attrs?.classes ?? [])], keyValues },
-  }, { block: true })
+  return host.attributes(restyled(node, { ...(node.attrs ?? {}), classes: ['tabs', ...(node.attrs?.classes ?? [])], keyValues }),
+    { block: true })
 }
 
 /** The language and the direction of a tab, for each element that writes a part of it. */

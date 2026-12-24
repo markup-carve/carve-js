@@ -193,7 +193,7 @@ function cellOutput(cell: Cell, col: number, row: number, head: number, headCols
   if (cell.rowspan > 1) attributes.push(['rowspan', String(cell.rowspan)])
   if (cell.colspan > 1) attributes.push(['colspan', String(cell.colspan)])
   attributes.push(...authorAttrs(withStyle(cell.item.attrs, cellStyle(cell, col, columns)),
-    ['rowspan', 'colspan', 'scope', 'header', 'header-row', 'align', 'valign'], cell.item))
+    ['rowspan', 'colspan', 'scope', 'header', 'header-row', 'align', 'valign'], cell.item, host))
   return [element(heading ? 'th' : 'td', attributes, cellContent(cell.item, host))]
 }
 
@@ -262,7 +262,7 @@ export const listTableRenderer: ExtensionRenderer = { version: '1', render(node,
   }
   groupOutput(lines, table, bodyEnd, table.rows.length, 'tfoot', head, headCols, width, columns, host)
   lines.break()
-  const output = element('table', [...authorAttrs(table.attrs, consumed, node), ...host.attributes(node, { block: true, bare: true })],
+  const output = element('table', [...authorAttrs(table.attrs, consumed, node, host), ...host.attributes(node, { block: true, bare: true })],
     lines.nodes)
   return label === null ? output : fragment([...label, output])
 } }

@@ -51,7 +51,7 @@ export function titleOutput(node: BlockExtensionNode, host: ExtensionRenderHost,
 }
 
 export function nodeAttrs(node: BlockExtensionNode, host: ExtensionRenderHost, base?: string): OutputAttribute[] {
-  return [...authorAttrs(base === undefined ? node.attrs : withClass(node.attrs, base), [], node),
+  return [...authorAttrs(base === undefined ? node.attrs : withClass(node.attrs, base), [], node, host),
     ...host.attributes(node, { block: true, bare: true })]
 }
 
