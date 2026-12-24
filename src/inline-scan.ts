@@ -124,32 +124,38 @@ function forgetContent(state: InlineState): void {
   state.shortReadsLeft = state.end
 }
 
-function startsLine(state: InlineState, pos: number): boolean {
-  return state.text.charCodeAt(pos - 1) === LF
-}
-
-function imagesStayOpen(state: InlineState, pos: number): boolean {
-  return startsLine(state, pos) && state.images.inParts && state.images.staysOpen(pos, roomLeft(state), openDelimiters(state))
-}
-
 /**
  * Whether a part ends at `pos`: nothing behind it changes how the text in front reads, and the part holds something that
  * took or may take another read.
  */
 function endsPart(state: InlineState, pos: number): boolean {
-  if (state.notesOpen > 0 || state.textNotes !== null) return false
-  // An earlier read may tell that no open image closes behind a line start.
-  if (state.images.undecided && !imagesStayOpen(state, pos)) return false
+  if (state.images.undecided || state.notesOpen > 0 || state.textNotes !== null) return false
   return state.images.unsettled || state.images.settledBefore(pos) || state.caretInNote || state.closedNotes !== null
 }
 
+/** Whether a part ends at the line start `pos` with images open that an earlier read tells to stay open. */
+function endsInImages(state: InlineState, pos: number): boolean {
+  const { images } = state
+  return images.undecided && state.notesOpen === 0 && state.textNotes === null &&
+    images.staysOpen(pos, roomLeft(state), openDelimiters(state))
+}
+
 /**
- * Whether the first pass may stop at the line start `pos` in an open note that holds a caret pair: the next pass reads that
- * note anew, and where it closes there, it does not matter what the first pass would have found behind.
+ * Whether the first pass may stop at a line start in an open note that holds a caret pair: the next pass reads that note
+ * anew, and where it closes there, it does not matter what the first pass would have found behind.
  */
-function stopsShort(state: InlineState, pos: number): boolean {
-  return state.closedNotes === null && state.caretInNote && state.notesOpen > 0 && state.shortReadsLeft > 0 &&
-    startsLine(state, pos)
+function stopsShort(state: InlineState): boolean {
+  return state.closedNotes === null && state.caretInNote && state.notesOpen > 0 && state.shortReadsLeft > 0
+}
+
+/** C2-H-172: what a scanner stepped over can still end up as text. */
+function findBidi(state: InlineState, from: number, to: number): void {
+  if (!state.bidi) state.bidi = holdsBidiControl(state.text, from, to)
+}
+
+/** Whether the pass may stop at the line start `pos`. */
+function stopsAtLine(state: InlineState, pos: number): boolean {
+  return endsInImages(state, pos) || stopsShort(state)
 }
 
 /** Reads on from `mark` to the first end of a part at `goal` or behind it, or to the end, and returns the offset there. */
@@ -158,16 +164,16 @@ function scanPass(state: InlineState, mark: ScanMark, goal: number): number {
   const end = state.end
   resetScan(state, mark)
   let pos = mark.pos
-  while (pos < end && !(pos >= goal && (endsPart(state, pos) || stopsShort(state, pos)))) {
+  while (pos < end && !(pos >= goal && endsPart(state, pos))) {
     const code = text.charCodeAt(pos)
     if (code >= ASCII) {
-      if (code >= BIDI_FIRST && code <= BIDI_LAST && isBidiControl(code)) state.bidi = true
+      state.bidi ||= code >= BIDI_FIRST && code <= BIDI_LAST && isBidiControl(code)
       pos++
     } else if (STARTS_TOKEN[code] === 1) {
       const next = SCANNERS[code]!(state, pos)
-      // C2-H-172: what a scanner stepped over can still end up as text.
-      if (next > pos + 1 && !state.bidi) state.bidi = holdsBidiControl(text, pos + 1, next)
+      if (next > pos + 1) findBidi(state, pos + 1, next)
       pos = next
+      if (code === LF && pos >= goal && stopsAtLine(state, pos)) break
     } else {
       pos++
     }

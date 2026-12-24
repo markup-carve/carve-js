@@ -24,7 +24,7 @@ export class OpenLines {
 
   /** A closing bracket leaves `depth` brackets open, or -1 where none was. */
   close(depth: number): void {
-    while (this.starts.length > 0 && this.starts.at(-1)!.brackets > depth) this.starts.pop()
+    while ((this.starts.at(-1)?.brackets ?? -1) > depth) this.starts.pop()
   }
 
   forget(): void {
@@ -52,7 +52,7 @@ export class OpenLines {
     let high = this.starts.length
     while (low < high) {
       const middle = (low + high) >> 1
-      if (this.starts[middle]!.at < at) low = middle + 1
+      if ((this.starts[middle]?.at ?? Infinity) < at) low = middle + 1
       else high = middle
     }
     return this.starts[low]
