@@ -211,6 +211,8 @@ export class Places {
 export class RoundHistory {
   private rounds: (readonly Escape[])[] = []
   private roots: (readonly Node[])[] = []
+  /** The characters behind the content braces that the rounds asked for, by the node that holds them. */
+  private readonly sorts = new Map<Node, Set<string>>()
   private readonly looks = new Set<string>()
   private readonly w: Writer
   private readonly group: readonly Node[]
@@ -238,6 +240,7 @@ export class RoundHistory {
     for (const escape of failed.escapes) this.looks.add(this.lines.look(escape))
     this.rounds = [...this.rounds.slice(-MAX_PERIOD), [...failed.escapes]]
     const roots = braceRoots(failed)
+    for (const [escape, root] of failed.contentBraces) this.sorts.set(root, (this.sorts.get(root) ?? new Set()).add(sortOf(escape)))
     this.roots = roots === null ? [] : [...this.roots.slice(1 - BRACE_ROUNDS), roots]
   }
 
@@ -247,15 +250,24 @@ export class RoundHistory {
     return this.braces() ?? this.alongLines()
   }
 
-  /** The bare braces in the content of the same missing nodes, the last one first. */
+  /**
+   * The bare braces in the content of the same missing nodes, the last one first. A round that comes to a new sort of
+   * brace can also ask for braces far in front, which no later round repeats, so the walk ends before one (carve#8709).
+   */
   private braces(): Walk | null {
     const [first, ...others] = this.roots
     if (first === undefined || this.roots.length < BRACE_ROUNDS) return null
     if (!others.every((roots) => roots.length === first.length && roots.every((root, at) => root === first[at]))) return null
-    const lists = first.map((root) => contentBraces(this.w, root))
+    const lists = first.map((root) => this.knownSorts(root, contentBraces(this.w, root)))
     const seen = new Places([])
     for (const list of lists) for (const brace of list) if (!seen.add(brace)) return null
     return { phases: [lists], rounds: shortest([lists]) }
+  }
+
+  private knownSorts(root: Node, braces: readonly Escape[]): readonly Escape[] {
+    const sorts = this.sorts.get(root)
+    const end = braces.findIndex((brace) => sorts?.has(sortOf(brace)) !== true)
+    return end < 0 ? braces : braces.slice(0, end)
   }
 
   private alongLines(): Walk | null {
@@ -351,6 +363,11 @@ function braceRoots(failed: Check): readonly Node[] | null {
     roots.add(root)
   }
   return [...roots]
+}
+
+/** The character behind a brace, which decides what it opens. */
+function sortOf([text, at]: Escape): string {
+  return text.value.charAt(at + 1)
 }
 
 /** The bare braces in the content of `root` in the order its repair row asks for them, the last one first. */

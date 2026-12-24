@@ -40,6 +40,13 @@ it('takes literal braces at uneven distances and of several kinds at once', () =
   expect(many.parses).toBeLessThanOrEqual(few.parses + 12)
 })
 
+// carve#8709: the round that comes to the first `{t` also asks for the brace in front of all others.
+it('leaves a brace of a sort no round has asked for to a single round', () => {
+  const run = (count: number, brace: string): string => repeated(count, () => `${brace} `)
+  const { source } = written(`<mark>{=x {t {t ${run(6, '{=x')}<b>a</b> ${run(3, '{=x')}z</mark>`)
+  expect(source).toBe(`{=\\{=x {t \\{t ${run(6, '\\{=x')}*a* ${run(3, '\\{=x')}z=}\n`)
+})
+
 // carve#8683
 it('takes alternating braces and closers several rounds at once', () => {
   const item = '{=x <b>*}</b>', taken = '\\{=x {*\\*}*}'
