@@ -74,7 +74,7 @@ function isUnmarked(node: Node): node is Unmarked {
 }
 
 /** Whether the hard break `nodes[at]` is surely written as a bare line ending: a blank or a line start before it keeps its backslash. */
-function endsLine(nodes: readonly Inline[], at: number): boolean {
+function endsLine(nodes: readonly Node[], at: number): boolean {
   if (nodes[at]?.type !== 'hard_break') return false
   const before = nodes[at - 1]
   const after = nodes[at + 1]
@@ -90,7 +90,7 @@ function holdsBreak(node: Node): boolean {
  * Whether each break in `nodes`, the content of a line or of an unmarked node in it, ends a line there. A break in marks
  * does not end them, and a hard break may keep its backslash, so such a line is compared as one.
  */
-function breaksCleanly(nodes: readonly Inline[], top: boolean): boolean {
+function breaksCleanly(nodes: readonly Node[], top: boolean): boolean {
   return nodes.every((node, at) => {
     if (node.type === 'soft_break') return true
     if (node.type === 'hard_break') return top && (at === nodes.length - 1 || endsLine(nodes, at))
