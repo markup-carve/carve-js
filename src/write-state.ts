@@ -117,6 +117,8 @@ export interface PlanWriter {
   prewrittenAttributes: Node | null
   /** C2-I-118: images write the brackets of their alt text bare, for a group past the depth cap where they are text. */
   bareAlts: boolean
+  /** C2-W-005: whether an alt text got another form than C2-W-097 names, which `nameAltForms` tests again in its group. */
+  otherAltForm: boolean
   /** The blocks of the document root, each with the one before it: only there does a typed opener open a metadata block (C2-B-232). */
   topBlocks: ReadonlyMap<Node, Node | undefined>
   /** C2-W-155: the departures of every run of top-level lists, built once on first use (write-blocks.ts). */
@@ -372,9 +374,11 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     wrapStarts: null,    alignTables, blankFirst: false, losses: { entries: [], nodes: [] }, lost: new Set(),
     captionParts: new Map(), readComments: new Set(),
     lostKeys: new Map(), lineFeedValues: false,
-    lossLog: [], colonRuns: new Map(), kindsBelow: new Map(), softBreakDivs: new Map(), contentKeys: new Map(), abbreviations: new Map(), linkKeys: new Set(),
+    lossLog: [], colonRuns: new Map(), kindsBelow: new Map(), softBreakDivs: new Map(),
+    contentKeys: new Map(), abbreviations: new Map(), linkKeys: new Set(),
     parsed: null,
-    prewrittenAttributes: null, bareAlts: false, cappedRuns: [], capOpeners: null, kindRounds: true, closerKinds: false,
+    prewrittenAttributes: null, bareAlts: false, otherAltForm: false,
+    cappedRuns: [], capOpeners: null, kindRounds: true, closerKinds: false,
     linkFallback: true, sawLink: false, linkPlaced: new Map(), wholeTrials: false,
     trialLog: null, trialsRetested: false,
     topBlocks: new Map(),
