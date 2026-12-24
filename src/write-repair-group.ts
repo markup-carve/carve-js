@@ -16,6 +16,7 @@ import {
   parseChunk,
   simpleSpanForest,
 } from './write-check.ts'
+import { dropStandIns } from './write-check-unopened.ts'
 import { counterPairs, counterReadsBack, counterReportedKinds, treePairs } from './write-counter-model.ts'
 import { groupEnd, onlyUnspelledLost } from './write-group-shape.ts'
 import { withLinkSpellings } from './write-link-spellings.ts'
@@ -648,6 +649,7 @@ export function compareGroup(w: Writer, document: DocumentNode, group: readonly 
     compareBlocks(check, group, parsed.children, document)
     escapeOpeners(check, parsed, first ? 1 : 2)
     placeOpenedLineEscapes(check)
+    dropStandIns(check)
   })
   assertCounterGroup(w, group, parsed, first, check)
   return check
