@@ -59,6 +59,9 @@ const ROUNDS = 3
 // The bound of 9 for two doublings is 3 for one, and the last one has to pass it too: a retry budget of the engine
 // (AltImages) can fill up between 4x and 8x, and the cost is flat behind it. A quadratic cost takes 4 there.
 const LAST_STEP = 3
+// Such a budget can also fill up between 8x and 16x. A last doubling past the bound therefore has to repeat from 16x to
+// 32x, where that fits the budget of the confirmation.
+const PLATEAU = 32
 
 /** A growth past the bound that a second, larger measurement repeats; one slow sample on a shared runner is noise. */
 export function growth(source: string, average: (input: string) => number): string | null {
@@ -68,7 +71,13 @@ export function growth(source: string, average: (input: string) => number): stri
   const rounds = Math.min(ROUNDS, Math.floor(CONFIRM_BUDGET_MS / (small.four * (1 + Math.sqrt(step) + step))))
   if (rounds < 1) return ratio(source, 1, average, ROUNDS)?.detail ?? null
   const large = ratio(source, 4, average, rounds)
-  return large === null || large.four / large.two <= LAST_STEP ? null : `${small.detail}; ${large.detail}`
+  if (large === null || large.four / large.two <= LAST_STEP || flattens(source, large.four, average)) return null
+  return `${small.detail}; ${large.detail}`
+}
+
+/** Whether the cost per byte stops rising behind 16 copies, which took `ms`. */
+function flattens(source: string, ms: number, average: (input: string) => number): boolean {
+  return ms * LAST_STEP <= CONFIRM_BUDGET_MS && average(source.repeat(PLATEAU)) / ms <= LAST_STEP
 }
 
 function ratio(source: string, base: number,
