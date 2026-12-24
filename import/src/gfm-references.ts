@@ -1,9 +1,10 @@
 // GFM reference syntax is absent from micromark's HTML; carry it beside the compiled events.
+import { compile } from 'micromark'
 import type { CompileContext, Event, Extension, HtmlExtension, Token } from 'micromark-util-types'
 import { gfm } from 'micromark-extension-gfm'
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 import { sanitizeUri } from 'micromark-util-sanitize-uri'
-import { micromarkLinear } from './micromark-linear.ts'
+import { parsedEvents } from './hub-markdown-patches.ts'
 import { defaultTreeAdapter, parseFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { childNodes, type DocumentNode, type ImageNode, type Inline, type LinkNode, type LinkReferenceDefinitionNode,
   type Node } from '../../src/ast.ts'
@@ -129,28 +130,37 @@ function labelMathHtml(): HtmlExtension {
     } } }
 }
 
+const LABEL_TAG = /^<(\/?)([a-z][a-z0-9-]*)(?:\s[^<>]*)?\s*>$/iu
 const SEMANTIC_LABEL_TAG = /^(?:abbr|b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)$/iu
 
-function pairedLabelTagOffsets(source: string): Set<number> {
+/** The hub reads a paired semantic tag of GFM as an element and keeps every other tag raw. */
+function pairedLabelTags(events: readonly Event[], source: string): Set<number> {
   const paired = new Set<number>()
   const open: { name: string, at: number }[] = []
-  for (const match of source.matchAll(/<(\/?)([a-z][a-z0-9-]*)(?:\s[^<>]*)?\s*>/giu)) {
-    const name = match[2]!.toLowerCase()
-    if (!SEMANTIC_LABEL_TAG.test(name)) continue
-    if (match[1] === '') { open.push({ name, at: match.index }); continue }
+  for (const [action, token] of events) {
+    if (action !== 'exit' || token.type !== 'htmlText') continue
+    const tag = LABEL_TAG.exec(source.slice(token.start.offset, token.end.offset))
+    if (tag === null || !SEMANTIC_LABEL_TAG.test(tag[2]!)) continue
+    const name = tag[2]!.toLowerCase()
+    const at = token.start.offset
+    if (tag[1] === '') { open.push({ name, at }); continue }
     const last = open.at(-1)
     if (last?.name !== name) { open.length = 0; continue }
-    paired.add(last.at)
-    paired.add(match.index)
+    paired.add(last.at).add(at)
     open.pop()
   }
   return paired
 }
 
-function preserveRawLabelTags(source: string): string {
-  const paired = pairedLabelTagOffsets(source)
-  return source.replace(/<\/?([a-z][a-z0-9-]*)(?:\s[^<>]*)?\s*>/giu, (tag, name: string, at: number) =>
-    SEMANTIC_LABEL_TAG.test(name) && paired.has(at) ? tag : tag.replaceAll('<', '&lt;').replaceAll('>', '&gt;'))
+/** Raw HTML reaches the tree as a raw span, so a label shows it as text; the tags at `elements` stay markup. */
+function labelRawHtml(elements: ReadonlySet<number>): HtmlExtension {
+  return { enter: { htmlText(this: CompileContext) { this.buffer(); this.setData('ignoreEncode', true) } },
+    exit: { htmlText(this: CompileContext, token: Token) {
+      this.setData('ignoreEncode')
+      const value = this.resume()
+      if (elements.has(token.start.offset)) this.tag(value)
+      else this.raw(this.encode(value))
+    } } }
 }
 
 function wrappedLabelText(nodes: readonly Html.ChildNode[]): string | undefined {
@@ -168,18 +178,14 @@ function labelExtensions(enableMath: boolean, gfmLabel: boolean): Extension[] {
 /** Match the imported link by what its label renders, including emphasis, entities, and image alt text. */
 function renderedLabel(source: string, enableMath: boolean, gfmLabel: boolean): string {
   if (!/[*_`!&\\<~\n\[]/u.test(source) && (!enableMath || !source.includes('$'))) return decoded(source)
-  const label = preserveRawLabelTags(source)
-  const inline = source.includes('\n') || source.includes('[')
-  const html = micromarkLinear(inline ? `<span>${label}</span>` : label, {
-    extensions: labelExtensions(enableMath, gfmLabel),
-    htmlExtensions: enableMath ? [labelMathHtml()] : [], allowDangerousHtml: true })
-  const nodes = parseFragment(html).childNodes
-  const wrapped = inline ? wrappedLabelText(nodes) : undefined
-  if (wrapped !== undefined) return wrapped
-  const paragraph = nodes.find(node => defaultTreeAdapter.isElementNode(node) && node.tagName === 'p')
-  const content = htmlLabelText(paragraph !== undefined && defaultTreeAdapter.isElementNode(paragraph)
-    ? paragraph.childNodes : nodes).replace(/\n\n/gu, '\n')
-  return `${/^[ \t]*/u.exec(source)?.[0] ?? ''}${content}${/[ \t]*$/u.exec(source)?.[0] ?? ''}`
+  // The wrapper keeps the label inline: a leading marker or tag opens no block, and its edge spaces stay.
+  const label = `<span>${source}</span>`
+  const options = { extensions: labelExtensions(enableMath, gfmLabel), allowDangerousHtml: true }
+  const events = parsedEvents(label, options)
+  const elements = gfmLabel ? pairedLabelTags(events, label) : new Set<number>()
+  elements.add(0).add(label.length - '</span>'.length)
+  const html = compile({ ...options, htmlExtensions: [labelRawHtml(elements), ...(enableMath ? [labelMathHtml()] : [])] })(events)
+  return wrappedLabelText(parseFragment(html).childNodes) ?? decoded(source)
 }
 
 function spellableKey(key: string): string {

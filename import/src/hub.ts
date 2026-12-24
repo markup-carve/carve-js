@@ -80,7 +80,7 @@ function finishImportedChildren(
     restoreGfmReferences(all, sink.references)
     sink.noteLabels = restoreNoteLabels(all, sink.references, sink.tableFootnotes)
   }
-  separateMathFromCode(all, enableMath)
+  separateMathFromCode(all, enableMath || input.includes('`'))
   restoreDjotHeadingRefs(all, sink.djotHeadingRefs)
   appendHeadingFragmentFixups(format, fragmentCase, input, all, fixups)
   return all
