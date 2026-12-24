@@ -31,7 +31,9 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Run corpus tests with coverage
-        run: npx vitest run --coverage --maxWorkers=4 --minWorkers=4
+        run: |
+          npx vitest run --coverage --maxWorkers=4 --minWorkers=4
+          test -s coverage/lcov.info
       - name: Upload to Codecov
         if: github.event_name != 'pull_request'
         uses: codecov/codecov-action@v7
