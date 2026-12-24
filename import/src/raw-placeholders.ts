@@ -1,5 +1,8 @@
 import { unusedMark } from './unused-mark.ts'
 
+/** carve#2804: a raw span cannot end a content line in this whitespace. */
+export const RAW_LINE_END_SPACE = /[ \t]+(?=\r\n?|\n)/gu
+
 export interface RawEntry { format: string, value: string }
 
 /**
