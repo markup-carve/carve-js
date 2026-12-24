@@ -28,7 +28,15 @@ export function isLeafBlock(node: Node): node is LeafBlock {
 }
 
 /** A text of the tree as written in a paragraph: the node holding it and its range in the written content. */
-interface WrittenText { node: TextNode, owner: Node, start: number, end: number, offsets?: Int32Array }
+interface WrittenText {
+  node: TextNode
+  owner: Node
+  start: number
+  end: number
+  /** The text stands in the label of a link directly behind another text. */
+  behindText: boolean
+  offsets?: Int32Array
+}
 
 /** Where the inline nodes of the tree stand in the written content of a paragraph. */
 interface WrittenMap {
@@ -42,8 +50,9 @@ interface WrittenMap {
 const MAP_DEPTH = 64
 
 function mapWritten(c: Check, owner: Node, nodes: readonly Node[], content: string, from: number, to: number, depth: number,
-  map: WrittenMap, flags = c.flags): void {
+  map: WrittenMap, flags = c.flags, behindText = false): void {
   let at = from
+  let before: Node | undefined
   for (const node of nodes) {
     const spelled = writeInline(c.w, node, flags)
     if (spelled === '') continue
@@ -52,14 +61,22 @@ function mapWritten(c: Check, owner: Node, nodes: readonly Node[], content: stri
     const end = start + spelled.length
     at = end
     map.spans.set(node, [start, end])
-    if (node.type === 'text') map.texts.push({ node, owner, start, end })
+    if (node.type === 'text') map.texts.push({ node, owner, start, end, behindText })
     else if (!isBreak(node)) {
       map.held.add(`${node.type} ${start}`)
       if (depth < MAP_DEPTH && isInlineParent(node)) {
-        mapWritten(c, node, node.children, content, start, end, depth + 1, map, pairFlags(node, flags))
+        mapWritten(c, node, node.children, content, start + labelStart(node, spelled), end, depth + 1, map, pairFlags(node, flags),
+          BRACKETED.has(node.type) ? node.type === 'link' && before?.type === 'text' : behindText)
       }
     }
+    before = node
   }
+}
+
+/** Where the label of a bracketed node starts in its spelling, so that a label starting with `[` is not found on the opener. */
+function labelStart(node: Node, spelled: string): number {
+  if (!BRACKETED.has(node.type) || (node.type === 'link' && !spelled.startsWith(BRACKET_OPEN))) return 0
+  return spelled.indexOf(BRACKET_OPEN) + BRACKET_OPEN.length
 }
 
 /** C2-W-069, C2-W-070: an emphasis or strong inside a pair of its kind is braced, so its content is written with that pair's flags. */
@@ -227,15 +244,26 @@ function reportUnheldNodes(c: Check, map: WrittenMap, lines: readonly [number, n
     const [text, offset] = opener
     // In Stage B, a nested construct on literal bracket content reports its kind; a case-five repair alone does not.
     if (!c.stageB && text.node.value[offset] === BRACKET_OPEN && BRACKETED.has(text.owner.type)) continue
-    const place = constructEscape(c, text.owner, text.node, offset)
+    const place = constructEscape(c, text, offset, node.type === 'link' && text.behindText)
     if (place !== undefined) c.constructs.add(place)
   }
 }
 
 /** The escape that reports the construct opening at `offset`, if that opener takes or already holds one. */
-function constructEscape(c: Check, owner: Node, node: TextNode, offset: number): [TextNode, number] | undefined {
+function constructEscape(c: Check, { node, owner }: WrittenText, offset: number, late: boolean): [TextNode, number] | undefined {
   if (readsIntoCloser(owner, [node, offset])) return undefined
-  return escapeAt(c, node, offset) ? c.escapes.at(-1) : rowEscape(c, node, offset)
+  if (escapeAt(c, node, offset)) return c.escapes.at(-1)
+  return rowEscape(c, node, offset) ?? (late ? lateLinkEscape(c, node, offset) : undefined)
+}
+
+/**
+ * C2-W-088: the parse opened a link on a bracket in the label of a tree link, whose own bracket then reads as text behind
+ * the text before it. The case-five backslash on the inner bracket does not cancel the kind of that late link.
+ */
+function lateLinkEscape(c: Check, node: TextNode, at: number): [TextNode, number] | undefined {
+  const place = c.stageB ? c.labelBrackets.get(node)?.get(at) : undefined
+  if (place !== undefined) c.closers.delete(place)
+  return place
 }
 
 /** C2-W-088: a row backslash of the bare round (carve#7900) does not cancel the kind of the construct reported there. */
