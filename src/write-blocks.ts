@@ -154,7 +154,7 @@ function isLineBreak(node: Node): boolean {
   return node.type === 'soft_break' || node.type === 'hard_break'
 }
 
-function holdsBreak(nodes: readonly Node[]): boolean {
+export function holdsBreak(nodes: readonly Node[]): boolean {
   return nodes.some((node) => isLineBreak(node) || holdsInSlot(node))
 }
 

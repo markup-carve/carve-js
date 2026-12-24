@@ -17,7 +17,7 @@ import {
 } from './ast.ts'
 import { isFenceWord } from './opener.ts'
 import { quoted } from './write-attributes.ts'
-import { attributeLine } from './write-blocks.ts'
+import { attributeLine, holdsBreak } from './write-blocks.ts'
 import { sourceSpelling } from './write-extension-source.ts'
 import { longestBareRun } from './write-fences.ts'
 import {
@@ -104,11 +104,15 @@ export function openerTail(
   return out
 }
 
-/** C2-B-120: a title of the opener is text. Other inline nodes, which a supplied tree may hold, are written as their plain text. */
+/**
+ * C2-B-120: a title of the opener is text. Other inline nodes, which a supplied tree may hold, are written as their plain
+ * text. C2-W-040: a title that holds a break is left out.
+ */
 export function codeTitle(w: RepairWriter, node: CodeBlockNode): string | null {
   const title = node.title
   if (title === undefined) return null
   if (title.some((part) => part.type !== 'text')) lose(w, node, 'title')
+  if (holdsBreak(title)) return null
   return plainText(title)
 }
 
