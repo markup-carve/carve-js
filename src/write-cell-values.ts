@@ -34,7 +34,7 @@ export function cellPipes(w: RepairWriter, node: Node, written: string, flags: n
 }
 
 function barePipes(value: string): number[] {
-  return [...value.matchAll(/(\\*)\|/gu)].flatMap((run) => run[1]!.length % 2 === 0 ? [run.index + run[1]!.length] : [])
+  return [...value.matchAll(/(\\*)\|/gu)].flatMap(({ index, 1: slashes = '' }) => slashes.length % 2 === 0 ? [index + slashes.length] : [])
 }
 
 export function commentValue(w: RepairWriter, node: CommentNode | CriticCommentNode, flags: number): string {
