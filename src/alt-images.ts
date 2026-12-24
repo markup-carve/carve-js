@@ -129,6 +129,14 @@ export class AltImages {
     return into
   }
 
+  /** Lets go of what `ahead` shared. */
+  leave(): void {
+    this.text = ''
+    this.comments = new Set()
+    this.texts = null
+    this.cutBefore = null
+  }
+
   startRead(): void {
     this.caretFrom = Infinity
     this.kept.length = 0
@@ -247,7 +255,10 @@ export class AltImages {
 
   form(start: number, end: number): void {
     this.formed.push({ start, end })
-    if (this.loose > start) this.loose = -1
+    if (this.loose < start) return
+    // One in the label behind the alt text is not covered.
+    const last = this.kept.at(-1) ?? -1
+    this.loose = last > end ? last : -1
   }
 
   /** Whether a settled comment stands in the part, in front of `pos`. */

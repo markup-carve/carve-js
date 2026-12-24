@@ -12,14 +12,14 @@ import {
 } from './inline-kinds.ts'
 import { atDepthCap, enterBracket, enterTextNote, leaveBracket } from './inline-depth.ts'
 import {
-  closerMissing, type InlineState, NONE, OPEN_FOOTNOTE, OPEN_IMAGE, OPEN_PLAIN, pushToken, TOKEN_A, TOKEN_B, TOKEN_C,
-  TOKEN_CLOSE, TOKEN_END, TOKEN_OPEN, TOKEN_START, TOKEN_TAIL, TOKEN_TEXT, TOKEN_WIDTH,
+  closerMissing, type InlineState, NONE, OPEN_EXTENSION, OPEN_FOOTNOTE, OPEN_IMAGE, OPEN_PLAIN, pushToken, TOKEN_B, TOKEN_C,
+  TOKEN_A, TOKEN_CLOSE, TOKEN_END, TOKEN_OPEN, TOKEN_START, TOKEN_TAIL, TOKEN_TEXT, TOKEN_WIDTH,
 } from './inline-state.ts'
 import { isBoundarySpace, isWhitespace } from './unicode.ts'
 
 /** Pushes a bracket opener that spans `[start, end)`. C2-I-118: past the cap it is text, and the scan goes on behind it. */
 export function openBracket(state: InlineState, start: number, end: number, form: number): number {
-  if (state.noteRecord.on) state.noteRecord.open(start)
+  if (state.noteRecord.on) state.noteRecord.open(start, state.bracketDepth)
   if (atDepthCap(state)) {
     state.refusedFrom = Math.min(state.refusedFrom, start)
     return end
@@ -36,6 +36,7 @@ export function openBracket(state: InlineState, start: number, end: number, form
     if (state.closedNotes?.has(start) === true) state.noteRecord.start(start, state.end)
   }
   if (form === OPEN_IMAGE) state.images.enter()
+  if (form === OPEN_EXTENSION && state.noteRecord.on) state.noteRecord.openExtension(state.bracketDepth - 1)
   enterBracket(state)
   return end
 }
@@ -348,7 +349,7 @@ export function scanBracketClose(state: InlineState, pos: number): number {
   if (state.bracketDepth === 0) return pos + 1
   const open = state.brackets[--state.bracketDepth]!
   const form = state.tokens[open + TOKEN_A]!
-  if (state.noteRecord.on) state.noteRecord.close(pos)
+  if (state.noteRecord.on) state.noteRecord.close(pos, state.bracketDepth)
   if (form === OPEN_FOOTNOTE) {
     state.notesOpen--
     state.passNotes.set(state.tokens[open + TOKEN_START]!, pos)

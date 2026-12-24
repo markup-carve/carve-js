@@ -154,6 +154,7 @@ function openBare(state: InlineState, token: number, entryClass: number): void {
   const tokens = state.tokens
   const flags = tokens[token + TOKEN_C]!
   if (atDepthCap(state)) {
+    state.noteRecord.refuse()
     tokens[token + TOKEN_C] = flags & ~CAN_OPEN
     if ((flags & CAN_CLOSE) === 0) tokens[token] = TOKEN_TEXT
     return

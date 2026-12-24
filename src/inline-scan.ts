@@ -204,8 +204,19 @@ function settleNote(state: InlineState, pos: number): void {
   if (end === undefined || noteRecord.on || noteRecord.empty) return
   const room = roomLeft(state)
   if (room <= 0 || textNotes?.has(pos) === true || textNotes?.covers(pos) === true) return
-  const closes = noteRecord.closes(pos, room) ?? closesOnItsOwn(state, pos, false) ?? closesOnItsOwn(state, pos, true)
-  if (closes === false) addTextNote(state, pos, end)
+  if (settledClosing(state, pos, room) === false) addTextNote(state, pos, end)
+}
+
+/** Whether the note at `pos` closes, or null where the reads of notes on their own are used up. */
+function settledClosing(state: InlineState, pos: number, room: number): boolean | null {
+  const { noteRecord } = state
+  const known = noteRecord.closes(pos, room)
+  if (known !== null) return known
+  // Half of the reads are kept for the notes whose answer is open even without the delimiters that found no room.
+  const likely = noteRecord.closes(pos, room, true)
+  const kept = likely === null ? 0 : (FREE_OWN_READS + OWN_READS * state.end) / 2
+  if (state.ownReadsLeft <= kept) return likely
+  return closesOnItsOwn(state, pos, false) ?? closesOnItsOwn(state, pos, true)
 }
 
 const IMAGES_AHEAD = new AltImages()
@@ -226,7 +237,7 @@ function closesOnItsOwn(state: InlineState, pos: number, whole: boolean): boolea
   state.images = images.ahead(IMAGES_AHEAD)
   let at = scanFootnoteOpen(state, pos)
   let rest = null
-  while (at < end && noteRecord.on && (whole || (rest = noteRecord.meeting(at)) === null)) {
+  while (at < end && noteRecord.on && (whole || (rest = noteRecord.meeting(at, state.bracketDepth - bracketDepth - 1)) === null)) {
     const code = text.charCodeAt(at)
     at = code < ASCII && STARTS_TOKEN[code] === 1 ? SCANNERS[code]!(state, at) : at + 1
   }
@@ -234,6 +245,7 @@ function closesOnItsOwn(state: InlineState, pos: number, whole: boolean): boolea
   if (rest !== null) noteRecord.join(at, rest)
   else if (!closed) noteRecord.finish(end)
   state.images = images
+  IMAGES_AHEAD.leave()
   state.labelComments.length = labelComments
   state.passNotes.delete(pos)
   Object.assign(state, {

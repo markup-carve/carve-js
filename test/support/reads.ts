@@ -6,7 +6,8 @@ import { scanTokens } from '../../src/inline-scan.ts'
 export function readsPerCharacter(source: string): number {
   const spans: number[] = []
   for (let start = 0; start < source.length;) {
-    const end = source.indexOf('\n', start)
+    const next = source.indexOf('\n', start)
+    const end = next < 0 ? source.length : next
     spans.push(start, end)
     start = end + 1
   }

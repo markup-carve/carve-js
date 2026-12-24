@@ -322,7 +322,10 @@ export function scanBrace(state: InlineState, pos: number): number {
   // C2-I-050: a mark before a combining mark is text, and so the brace is (C2-I-119).
   if (!inClass(next, CLASS_BRACED_MARK) || isJoining(codePointAt(text, pos + 2, state.end))) return pos + 1
   // C2-I-118: an opener read at the cap is text and is not pushed.
-  if (atDepthCap(state)) return pos + 2
+  if (atDepthCap(state)) {
+    state.noteRecord.refuse()
+    return pos + 2
+  }
   countBracedOpen(state, pushToken(state, TOKEN_BRACED_OPEN, pos, pos + 2, BRACED_MARKS.indexOf(String.fromCharCode(next)), NONE, 0, NONE))
   return pos + 2
 }

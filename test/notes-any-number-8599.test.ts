@@ -34,6 +34,15 @@ describe('notes behind any number of notes that never close', () => {
     expect(html).toContain('<p>[^a`<a')
   })
 
+  // In the note in front, the code span hides the extension, so the shared `]` takes a link tail there.
+  it('does not take the reading of another note over where a bracket closes something else', () => {
+    expect(render('x ^[[^`] ^[:n[`](])\n')).toContain('x ^[[^`] <a id="fnref1"')
+  })
+
+  it('counts the delimiters that found no room in a note in front', () => {
+    expect(render(`x ${'['.repeat(197)} ^[[^[] ^[*a[x]\n`)).toContain('<p>*a[x<a')
+  })
+
   it.each([PAIR, `x ![\n${PAIR}`, ':n[^[[^a`]\n', '*}[^c]^[\n a \n', '^[[^`]] a `x\n'])('reads %j a bounded number of times', (line) => {
     const [small, large] = [readsPerCharacter(line.repeat(500)), readsPerCharacter(line.repeat(8000))]
     expect(large).toBeLessThan(Math.max(4, small * 1.1))
@@ -50,6 +59,11 @@ describe('images behind an opener that never closes', () => {
   it('lets the open image take what stands behind the comments', () => {
     const source = `x ![\n${COMMENTS.repeat(300)}*a* {*b*} ](u) c\n`
     expect(render(source)).toBe(`<p>x <img src="u" alt="\n${COMMENTS.repeat(300)}*a* {*b*} "> c</p>`)
+  })
+
+  it('keeps the percent sign in the label of an image that an open one may cover', () => {
+    expect(render(`${COMMENTS.repeat(40)}x ![ ![a][k %% ] b ](u)\n`))
+      .toBe(`<p>${'x ![\ny ]\n'.repeat(40)}x <img src="u" alt=" ![a][k %% ] b "></p>`)
   })
 
   it('reads the comment lines a bounded number of times', () => {

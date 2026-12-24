@@ -272,6 +272,7 @@ export function acquireInlineState(): InlineState {
 export function releaseInlineState(state: InlineState): void {
   state.src = ''
   state.mark = null
+  state.noteRecord.release()
   state.nestedValues = null
   state.text = ''
   state.definitions = null
