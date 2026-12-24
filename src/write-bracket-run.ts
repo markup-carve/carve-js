@@ -14,6 +14,27 @@ export function bracketChildren(node: Node): readonly Node[] {
 
 export type Closer = [TextNode, number, [TextNode, number] | null]
 
+const BLANK_LABEL = /^\[\^[ \t\n]*$/u
+
+/**
+ * C2-I-079: in a link that pairs no blank label, a `[^` with only blanks up to the closer is text, and the closer stays
+ * its own. Before the braces of a span the same label can still take them, so a span keeps its escape.
+ */
+export function endsInBlankLabel(owner: Node, text: TextNode, at: number): boolean {
+  if (owner.type !== 'link' || pairsBlankLabels(owner)) return false
+  const children = childNodes(owner)
+  let label = text.value.slice(at)
+  for (const next of children.slice(children.indexOf(text) + 1)) {
+    if (next.type !== 'text') return false
+    label += next.value
+  }
+  return BLANK_LABEL.test(label)
+}
+
+function pairsBlankLabels(owner: Node): boolean {
+  return owner.type === 'inline_footnote' || (owner.type === 'link' && (owner.refForm === 'collapsed' || owner.refForm === 'shortcut'))
+}
+
 /** C2-I-033: a quoted value can span adjacent text leaves after a wrapper is lost. */
 export class BracketRun {
   private readonly bare: (node: TextNode, at: number) => boolean
@@ -26,8 +47,7 @@ export class BracketRun {
 
   constructor(bare: (node: TextNode, at: number) => boolean, open: [TextNode, number][], owner: Node, shields: boolean) {
     this.shields = shields
-    this.pairBlanks = owner.type === 'inline_footnote' ||
-      (owner.type === 'link' && (owner.refForm === 'collapsed' || owner.refForm === 'shortcut'))
+    this.pairBlanks = pairsBlankLabels(owner)
     this.bare = bare
     this.open = open
   }

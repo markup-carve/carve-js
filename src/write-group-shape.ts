@@ -454,20 +454,54 @@ export function bareNoteCarets(w: Writer, group: readonly Node[], first: boolean
   // The bare candidate takes no escape at all.
   if (others.size > 0 && writeBare(w, group, first, end, start, carets, new Map())) {
     finishWriterLint(w, group, first, end)
-  } else if (!holdsCloser(others) && !writeBareBeside(w, group, first, end, start, pairs, others)) {
+  } else if (!holdsCloser(others, noteTexts(group, carets)) && !writeBareBeside(w, group, first, end, start, pairs, others)) {
     // The label of the others may read as a footnote key.
     const certain = certainPairs(w)
     const open = pairs.filter((pair) => certain.has(pair))
     if (open.length > 0 && open.length < pairs.length) {
       writeBare(w, group, first, end, start, certain, escapesWithout(w, open, false))
     }
+    writeBareInTurn(w, group, first, end, start, pairs)
   }
   w.work.spent += w.work.chars - start
 }
 
-/** Whether `escapes` hold a closer: beside those of a note, C2-W-125 case eight has decided which carets stay bare. */
-function holdsCloser(escapes: Writer['escapes']): boolean {
-  return [...escapes].some(([text, at]) => at.some((offset) => text.value[offset] === BRACKET_CLOSE))
+// Each turn writes and reads the whole group, so their number does not grow with the group (C2-W-133).
+const BARE_TURNS = 4
+
+/**
+ * C2-W-088: a pair that needs its backslash does not keep that of the others. The first remaining pairs in turn lose
+ * their backslash where the group still reads back, within the budget of C2-W-133.
+ */
+function writeBareInTurn(w: Writer, group: readonly Node[], first: boolean, end: number, start: number, pairs: Writer['notePairs']): void {
+  const escaped = pairs.filter((pair) => !w.noteCarets.has(pair)).slice(0, BARE_TURNS)
+  for (const pair of escaped) {
+    if (exhausted(w) || !withinRepairBudget(w, start)) return
+    writeBare(w, group, first, end, start, new Set([...w.noteCarets, pair]), escapesWithout(w, [pair], false))
+  }
+}
+
+/**
+ * The texts beside a pair of `carets` or beside a node that holds one: an escaped closer among them is one of the note
+ * (C2-W-125 case eight), which stays pending through the nodes it stands before.
+ */
+function noteTexts(group: readonly Node[], carets: ReadonlySet<Node>): Set<Node> {
+  const texts = new Set<Node>()
+  const holds = (node: Node): boolean => {
+    if (carets.has(node)) return true
+    const children = childNodes(node)
+    // Every child is visited: a second pair further down adds its own texts.
+    const found = children.map(holds).some(Boolean)
+    if (found) for (const child of children) if (child.type === 'text') texts.add(child)
+    return found
+  }
+  for (const node of group) holds(node)
+  return texts
+}
+
+/** Whether `escapes` hold a closer of the note: beside those, C2-W-125 case eight has decided which carets stay bare. */
+function holdsCloser(escapes: Writer['escapes'], beside: ReadonlySet<Node>): boolean {
+  return [...escapes].some(([text, at]) => beside.has(text) && at.some((offset) => text.value[offset] === BRACKET_CLOSE))
 }
 
 /** The bare carets beside the other escapes of the group, first without those of the note openers. */
