@@ -207,12 +207,10 @@ export function withCoreSources(tree: Node, scope: SourceScope): Node | undefine
     const node = value as Node
     const core = node.type === 'inline_extension' || node.type === 'block_extension' ? coreReadback(node, scope) : undefined
     if (core !== undefined) return core
-    let copy: object = value
-    for (const [key, field] of Object.entries(value)) {
-      const read = walk(field)
-      if (read !== field) copy = { ...copy, [key]: read }
-    }
-    return copy
+    const fields = Object.entries(value)
+    const read = fields.map(([, field]) => walk(field))
+    return read.some((field, at) => field !== fields[at]?.[1])
+      ? Object.fromEntries(fields.map(([key], at) => [key, read[at]])) : value
   }
   const result = walk(tree) as Node
   return result === tree ? undefined : result

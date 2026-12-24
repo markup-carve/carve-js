@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { formatWithDiagnostics, type Node } from '../src/index.ts'
+import { formatWithDiagnostics, type Inline, type Node, type ParagraphNode } from '../src/index.ts'
 import { chargeReadback, parseChunk, readbackAhead } from '../src/write-readback.ts'
 import { withCoreSources } from '../src/write-extension-source.ts'
 import { columnOffset, createWriter } from '../src/write-state.ts'
@@ -48,4 +48,15 @@ it('counts a column in code points and stops at the end of the line', () => {
 it('copies nothing for a tree without an extension source', () => {
   const tree: Node = { type: 'paragraph', children: [{ type: 'text', value: 'a' }] }
   expect(withCoreSources(tree, { abbreviations: new Map(), linkKeys: new Set() })).toBeUndefined()
+})
+
+it('copies only what is around a replaced extension', () => {
+  const extension = (body: string): Inline => ({ type: 'inline_extension', name: 'x.y', version: '1', children: [],
+    source: { form: 'inline', name: 'y', body } })
+  const plain: ParagraphNode = { type: 'paragraph', children: [{ type: 'text', value: 'a' }] }
+  const tree: Node = { type: 'block_quote', children: [plain, { type: 'paragraph', children: [extension('b'), extension('c')] }] }
+  const cores = withCoreSources(tree, { abbreviations: new Map(), linkKeys: new Set() })
+  const core = (value: string): object => ({ type: 'inline_extension', name: 'y', children: [{ type: 'text', value }] })
+  expect(cores).toMatchObject({ children: [plain, { type: 'paragraph', children: [core('b'), core('c')] }] })
+  expect(cores?.type === 'block_quote' && cores.children[0]).toBe(plain)
 })
