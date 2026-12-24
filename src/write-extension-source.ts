@@ -73,7 +73,9 @@ function isCanonicalText(text: string, scope: SourceScope): boolean {
 
 function canonicalCoreText(text: string): boolean {
   const parsed = readCoreWithLayout(text)
-  const written = writeTree(parsed.tree, { layout: parsed.layout }, true, text)
+  // C2-X-026: a body is recorded from the tree, so a reference label counts as the tree spells it, not as it was typed.
+  const nodes = parsed.layout.nodes.map(({ rawRef: _rawRef, ...entry }) => entry)
+  const written = writeTree(parsed.tree, { layout: { ...parsed.layout, nodes } }, true, text)
   return !writerHasLoss(written.diagnostics) && written.source === text
 }
 

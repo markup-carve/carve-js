@@ -477,7 +477,8 @@ export function isBracedAnyway(w: RepairWriter, node: Node): boolean {
   return false
 }
 
-function lossOf(node: Node, field: string | null): Diagnostic {
+/** The loss of `node` as a whole, or of its `field`. */
+export function lossOf(node: Node, field: string | null): Diagnostic {
   const message = field === null
     ? `Carve source cannot spell a ${node.type} node here`
     : field === '' ? `Carve source cannot spell the fields of a ${node.type} node here`

@@ -1,5 +1,5 @@
 // Settle readback repairs and track repeated group attempts.
-import { ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, MARK, NOTE_PREFIX, OPEN_BRACE } from './write-tables.ts'
+import { ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK, MARK, NOTE_PREFIX, OPEN_BRACE } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
 import { captionOf, childNodes, type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, type TextNode } from './ast.ts'
 import { addFinding } from './diagnostics.ts'
@@ -673,9 +673,41 @@ function repairShieldedPartners(w: Writer, group: readonly Node[]): void {
   addEscapes(w, exposed.escapes)
 }
 
-/** An escape in the text of a collapsed reference changes its key. A pending note reads the caret of the label bare. */
-export function changesLabelKey(w: Pick<Writer, 'noteRounds'>, text: TextNode, at: number): boolean {
-  return text.value[at] === BRACKET_OPEN || (w.noteRounds && at === 0 && text.value[at] === NOTE_PREFIX)
+/**
+ * Tells whether an escape changes the key of the label in `labels` that holds its text. That of a closer does only where
+ * the key holds it bare behind its opener (C2-W-075). A pending note reads the caret of the label bare.
+ */
+export function labelKeyChanges(w: Pick<Writer, 'noteRounds'>, labels: ReadonlyMap<TextNode, string>):
+  (escape: [TextNode, number]) => boolean {
+  const paired = new Map<string, boolean>()
+  const pairs = (key: string): boolean => {
+    const known = paired.get(key) ?? pairsClosers(key)
+    paired.set(key, known)
+    return known
+  }
+  return ([text, at]) => {
+    const key = labels.get(text)
+    if (key === undefined) return false
+    const char = text.value[at]
+    return char === BRACKET_OPEN || (char === BRACKET_CLOSE && pairs(key)) ||
+      (w.noteRounds && at === 0 && char === NOTE_PREFIX)
+  }
+}
+
+/** Whether `key` holds closers, each bare behind an opener, so that a label can hold them bare. */
+function pairsClosers(key: string): boolean {
+  let open = 0
+  let closers = 0
+  for (let at = 0; at < key.length; at++) {
+    if (key[at] === ESCAPE_MARK) {
+      if (key[++at] === BRACKET_CLOSE) return false
+    } else if (key[at] === BRACKET_OPEN) open++
+    else if (key[at] === BRACKET_CLOSE) {
+      if (--open < 0) return false
+      closers++
+    }
+  }
+  return closers > 0
 }
 
 /** Rounds that can each expose one more opener of the label before the reference. */
@@ -688,7 +720,7 @@ const MAX_NOTE_ROUNDS = 4
  */
 export function settlePendingNote(w: Writer, group: readonly Node[], failed: Check, trial: () => Check | null): boolean {
   const labels = collapsedReferenceTexts(group)
-  if (![...labels].some(text => text.value.startsWith(NOTE_PREFIX))) return false
+  if (![...labels.keys()].some(text => text.value.startsWith(NOTE_PREFIX))) return false
   const saved = saveGroup(w, 0)
   let check = failed
   for (let round = 0; round < MAX_NOTE_ROUNDS; round++) {

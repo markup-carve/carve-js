@@ -198,18 +198,18 @@ function* textMarks(nodes: readonly Node[], opaque: ExtensionSources['opaque'],
   }
 }
 
-/** Escapes inside a collapsed label would also change its reference key. */
-export function collapsedReferenceTexts(group: readonly Node[]): Set<TextNode> {
-  const texts = new Set<TextNode>()
-  const pending = group.map((node) => ({ node, label: false }))
+/** The texts of collapsed and shortcut labels with the key of their reference, which an escape in the label would change. */
+export function collapsedReferenceTexts(group: readonly Node[]): Map<TextNode, string> {
+  const texts = new Map<TextNode, string>()
+  const pending: { node: Node, label: string | null }[] = group.map((node) => ({ node, label: null }))
   for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
     const { node, label } = item
     if (node.type === 'text') {
-      if (label) texts.add(node)
+      if (label !== null) texts.set(node, label)
       continue
     }
-    const inside = label || (node.type === 'link' || node.type === 'image') &&
-      (node.refForm === 'collapsed' || node.refForm === 'shortcut')
+    const inside = label ?? ((node.type === 'link' || node.type === 'image') &&
+      (node.refForm === 'collapsed' || node.refForm === 'shortcut') ? node.key ?? '' : null)
     forEachSlot(node, children => {
       for (const child of children) pending.push({ node: child, label: inside })
     })

@@ -31,6 +31,7 @@ import { lose, loseToFallback, trimEnd, type Edge, type RepairWriter, type Write
 /** The content stands in a table cell: a pipe in text takes a backslash (C2-W-098). */
 import { BACKSLASH, IN_CELL, SPACE } from './write-inline-flags.ts'
 export { BACKSLASH, IN_CELL, PIPE, SPACE } from './write-inline-flags.ts'
+import { placedForm, sourceForm } from './write-source-places.ts'
 export const IN_EMPHASIS = 2
 export const IN_STRONG = 4
 /** C2-W-080: a hard break is the bare line ending. */
@@ -175,10 +176,6 @@ function citationGroup(w: RepairWriter, node: CitationGroupNode): string {
   return node.raw
 }
 
-function sourceForm(source: { name: string, body: string }): string {
-  return `:${source.name}[${source.body}]`
-}
-
 /** Whether the source form of `node` reads back on its own. Its place in the output is tested with the output (C2-W-006). */
 function sourceReadsBack(w: Writer, node: InlineExtensionNode, form: string): boolean {
   if (w.directSpelling) return true
@@ -222,7 +219,7 @@ function inlineExtension(w: Writer, node: InlineExtensionNode, flags: number): s
   if (!node.name.includes(QUALIFIED_SEPARATOR)) return `:${node.name}[${writeInlines(w, node.children, flags)}]`
   if (node.source?.form === 'inline') {
     const form = sourceForm(node.source)
-    if (sourceReadsBack(w, node, form)) return form
+    if (sourceReadsBack(w, node, form)) return placedForm(form, (flags & IN_CELL) !== 0)
   }
   loseToFallback(w, node)
   w.edge = edge
@@ -283,7 +280,7 @@ export function writeInline(w: Writer, node: Node, flags: number): string {
   if (node.type === 'small_caps' || node.type === 'ruby') return out
   // C2-X-049: the loss of an extension covers its attributes, which the fallback of a refused source does not take.
   if (node.type === 'inline_extension' && node.name.includes(QUALIFIED_SEPARATOR) &&
-    (node.source?.form !== 'inline' || out !== sourceForm(node.source))) return out
+    (node.source?.form !== 'inline' || out !== placedForm(sourceForm(node.source), (flags & IN_CELL) !== 0))) return out
   if (NO_HOSTS.has(node.type)) {
     loseAtomAttributes(w, node)
     return out

@@ -1,59 +1,97 @@
 // C2-W-006: which inline source forms the written text of the whole output does not give back.
 import { type DocumentNode, type InlineExtensionNode, isInlineParent, type Node, nodeAt } from './ast.ts'
+import { treesEqual } from './ast-json.ts'
 import { readCore } from './core-read.ts'
-import { type Diagnostic, placeOf, walkPlaces } from './diagnostics.ts'
+import { type Diagnostic, type Frame, placeOf, walkPlaces } from './diagnostics.ts'
 import { braceBlock } from './write-attributes.ts'
-import { hasInlineSource, isWrittenBelow } from './write-source-places.ts'
+import { hasInlineSource, isWrittenBelow, placedForm, sourceForm } from './write-source-places.ts'
 import { holdsFallback } from './write-state.ts'
+import { sameStructure } from './write-structure.ts'
+import { ESCAPED_PIPE } from './write-tables.ts'
 import type { WriteOutput } from './write.ts'
+
+/** What the source of an extension reads as on its own, without its matcher. */
+export type ReadAlone = (node: InlineExtensionNode) => Node | undefined
 
 function count(counts: Map<string, number>, key: string): void {
   counts.set(key, (counts.get(key) ?? 0) + 1)
 }
 
-function writtenForm(node: InlineExtensionNode): string {
-  return `:${node.source?.name ?? ''}[${node.source?.body ?? ''}]${braceBlock(node)}`
+const CELL_FORM = 'cell '
+
+/** A cell reads the backslash before a pipe itself (C2-W-098), so its forms count apart from the same bytes elsewhere. */
+function formKey(form: string, inCell: boolean): string {
+  return inCell ? CELL_FORM + form : form
 }
 
-/** The inline extensions that `text` holds, as they are written there, with their number. */
-function formsIn(text: string): Map<string, number> {
-  const forms = new Map<string, number>()
+function isInCell(frame: Frame): boolean {
+  for (let above = frame.above; above !== null; above = above.above) if (above.node.type === 'table_cell') return true
+  return false
+}
+
+function writtenForm(node: InlineExtensionNode, inCell: boolean): string {
+  const form = node.source === undefined ? '' : placedForm(sourceForm({ name: node.source.name, body: node.source.body ?? '' }), inCell)
+  return formKey(form + braceBlock(node, inCell ? { pipes: true } : undefined), inCell)
+}
+
+/** The inline extensions that `text` holds, by the form they are written in there. */
+function formsIn(text: string): Map<string, Node[]> {
+  const forms = new Map<string, Node[]>()
   const bytes = new TextEncoder().encode(text)
   const decoder = new TextDecoder()
-  walkPlaces(readCore(text), ({ node }) => {
+  walkPlaces(readCore(text), (frame) => {
+    const { node } = frame
     if (node.type === 'inline_extension' && node.pos !== undefined) {
-      count(forms, decoder.decode(bytes.subarray(node.pos.startOffset, node.pos.endOffset)))
+      const form = formKey(decoder.decode(bytes.subarray(node.pos.startOffset, node.pos.endOffset)), isInCell(frame))
+      const nodes = forms.get(form)
+      if (nodes === undefined) forms.set(form, [node])
+      else nodes.push(node)
     }
   })
   return forms
 }
 
+/**
+ * How many of `read`, all written like the source of `node`, hold its content. C2-I-089: a note reads a caret pair as text.
+ * A pipe that took a backslash can stand where a cell keeps that backslash, as in a comment, so there the values count too.
+ */
+function intactForms(node: InlineExtensionNode, form: string, read: readonly Node[], readAlone: ReadAlone): number {
+  const core = readAlone(node)
+  if (core === undefined) return read.length
+  const escaped = form.startsWith(CELL_FORM) && form.includes(ESCAPED_PIPE)
+  return read.filter((other) => escaped ? treesEqual(core, other) : sameStructure([core], [other])).length
+}
+
 /** The source forms that the text of a write gives back fewer times than its tree holds them. */
 class MissingForms {
-  private readonly read: Map<string, number>
+  /** How often each form stands in the text with the content that its source reads as on its own. */
+  private readonly read = new Map<string, number>()
   private readonly wanted = new Map<string, number>()
+  private readonly forms = new Map<InlineExtensionNode, string>()
   private readonly order: { form: string, path: string }[] = []
 
-  constructor(document: DocumentNode, text: string, refused: ReadonlySet<string>) {
-    this.read = formsIn(text)
+  constructor(document: DocumentNode, text: string, refused: ReadonlySet<string>, readAlone: ReadAlone) {
+    const forms = formsIn(text)
     walkPlaces(document, (frame, ordinal) => {
       frame.mark = frame.above === null || (frame.above.mark && isWrittenBelow(frame.above.node, frame.step))
       if (!frame.mark || !hasInlineSource(frame.node)) return
       const { pointer } = placeOf(frame, ordinal)
       if (refused.has(pointer)) return
-      const form = writtenForm(frame.node)
+      const form = writtenForm(frame.node, isInCell(frame))
+      this.forms.set(frame.node, form)
+      if (!this.wanted.has(form)) this.read.set(form, intactForms(frame.node, form, forms.get(form) ?? [], readAlone))
       count(this.wanted, form)
       this.order.push({ form, path: pointer })
     })
   }
 
-  /** The places of the forms on one line that the text does not hold at all. A cell or a container can change any other form. */
+  /** The places of the forms on one line that the text does not hold at all. A container can change any other form. */
   absent(): string[] {
-    return this.order.filter(({ form }) => !/[\n|]/.test(form) && !this.read.has(form)).map(({ path }) => path)
+    return this.order.filter(({ form }) => !form.includes('\n') && this.read.get(form) === 0).map(({ path }) => path)
   }
 
   has(node: InlineExtensionNode): boolean {
-    const form = writtenForm(node)
+    const form = this.forms.get(node) ?? ''
     return (this.read.get(form) ?? 0) < (this.wanted.get(form) ?? 0)
   }
 }
@@ -102,23 +140,26 @@ function firstOfLeaves(document: DocumentNode, paths: readonly string[]): string
  * The sources that the text does not hold, or else the reported ones that stand there too few times. A lost sibling can
  * shift the comparison, so a report alone proves nothing.
  */
-function missingSources(document: DocumentNode, text: string, reported: readonly Loss[], refused: ReadonlySet<string>): string[] {
-  const missing = new MissingForms(document, text, refused)
+function missingSources(document: DocumentNode, text: string, reported: readonly Loss[], refused: ReadonlySet<string>,
+  readAlone: ReadAlone): string[] {
+  const missing = new MissingForms(document, text, refused, readAlone)
   const absent = missing.absent()
-  return firstOfLeaves(document, absent.length > 0 ? absent
-    : reported.flatMap(({ path, node }) => hasInlineSource(node) && missing.has(node) ? [path] : []))
+  const paths = absent.length > 0 ? absent
+    : reported.flatMap(({ path, node }) => hasInlineSource(node) && missing.has(node) ? [path] : [])
+  return firstOfLeaves(document, paths)
 }
 
 /**
  * The places of the inline sources outside `refused` that the written text does not give back. A fallback shifts the
  * comparison of what follows it, so the sources that do not read back alone go before those that fail at their place.
  */
-export function unreadSources(document: DocumentNode, { source, diagnostics }: WriteOutput, refused: ReadonlySet<string>): string[] {
+export function unreadSources(document: DocumentNode, { source, diagnostics }: WriteOutput, refused: ReadonlySet<string>,
+  readAlone: ReadAlone): string[] {
+  if (diagnostics.every(({ path }) => path !== undefined && refused.has(path))) return []
   const lost = losses(document, diagnostics, refused)
   const inline = lost.filter(({ node }) => hasInlineSource(node))
   const alone = inline.filter(({ fallback }) => fallback).map(({ path }) => path)
-  if (diagnostics.length === 0) return []
-  const unread = alone.length > 0 ? alone : missingSources(document, source, inline, refused)
+  const unread = alone.length > 0 ? alone : missingSources(document, source, inline, refused, readAlone)
   // A lost block is walked into only when its fallback is written again for an inline source.
   return unread.length === 0 ? unread
     : [...unread, ...lost.flatMap(({ path, node, fallback }) => fallback && !hasInlineSource(node) ? [path] : [])]

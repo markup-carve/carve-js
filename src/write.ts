@@ -25,7 +25,7 @@ import {
 import type { Diagnostic } from './diagnostics.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import type { ClaimSpeller } from './extensions/claims.ts'
-import { NO_SCOPE, scopeOfTree } from './source-scope.ts'
+import { NO_SCOPE, scopeOfTree, type SourceScope } from './source-scope.ts'
 import { holdsLineFeedValue } from './write-attributes.ts'
 import { blankLinesBetween, topPredecessors } from './write-block-sequence.ts'
 import { usesHardBreakOpener } from './write-blocks.ts'
@@ -41,7 +41,8 @@ import { clearGroupChoices } from './write-plan-group.ts'
 import { attributedAtom, resetRewriteCache } from './write-plan-readback.ts'
 import { groupNodes, WORK_FACTOR, WORK_FLOOR, writeShieldedGroup } from './write-repair-state.ts'
 import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
-import { PlacedFallbacks, refuseClosedPlaces } from './write-source-places.ts'
+import { coreReadback } from './write-extension-source.ts'
+import { PlacedFallbacks, refusePlaces } from './write-source-places.ts'
 import { isInlineSourceAt, unreadSources } from './write-source-readback.ts'
 import { addSpanMarks } from './write-spans.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
@@ -467,16 +468,25 @@ function writeFlattened(w: Writer, run: WriterRun, document: DocumentNode, origi
   }
 }
 
+/** What `document` defines, or the keys and terms given in its place. */
+function documentScope(document: DocumentNode, linkKeys?: ReadonlySet<string>, abbreviations?: ReadonlyMap<string, string>): SourceScope {
+  return {
+    linkKeys: linkKeys ??
+      new Set(document.children.filter((node) => node.type === 'link_reference_definition').map((node) => node.key)),
+    abbreviations: abbreviations ?? readAbbreviations(document),
+  }
+}
+
 export function prepareDocumentWriter(w: Writer, document: DocumentNode, layout: WriteOptions['layout'],
   linkKeys?: ReadonlySet<string>, abbreviations?: ReadonlyMap<string, string>): void {
-  w.linkKeys = linkKeys ??
-    new Set(document.children.filter((node) => node.type === 'link_reference_definition').map((node) => node.key))
+  const scope = documentScope(document, linkKeys, abbreviations)
+  w.linkKeys = scope.linkKeys
+  w.abbreviations = scope.abbreviations
   w.lineFeedValues = holdsLineFeedValue(document)
   if (layout !== undefined && w.facts !== null) {
     readLayout(w, w.facts, document, layout.nodes)
     w.sourceTableRows = new SourceTableRows(layout.nodes)
   }
-  w.abbreviations = abbreviations ?? readAbbreviations(document)
   const lead = document.children[0]
   w.leadingFrontmatter = lead?.type === 'frontmatter' && lead.attrs === undefined && lead.lang === undefined ? lead : null
   w.topBlocks = topPredecessors(w, document.children)
@@ -493,22 +503,27 @@ function attachAuthoredSource(w: Pick<Writer, 'authored' | 'authoredLines'>,
   w.authoredLines = shared?.lines ?? null
 }
 
-/** C2-W-006: a fallback can end the place of the source behind it, so a few writes settle the sources of a tree. */
-const MAX_SOURCE_ROUNDS = 8
+// C2-W-006: a fallback can end or open the place of the source behind it, so each write settles one source of a leaf. A
+// tree may be written this often, or until its writes hold this many characters, so the cost stays linear in long text.
+const SOURCE_ROUNDS = 8
+const SOURCE_CHARACTERS = 1 << 15
 
 type WriteArguments = Parameters<typeof writeSpellableTree>
 
 /** Writes a tree that is known to be valid. A field of a text that source has no place for never reaches the writer. */
 export function writeTreeWithStats(...[document, options, ...rest]: WriteArguments): { output: WriteOutput, stats: WriterStats } {
   const unwritten = unwrittenFields(document, document.extensions)
-  if (!unwritten.ids && !unwritten.fields && !unwritten.sources) return writeSpellableTree(document, options, ...rest)
+  if (!unwritten.ids && !unwritten.fields && !unwritten.places) return writeSpellableTree(document, options, ...rest)
   const failed = new Set<string>()
   for (let round = 1; ; round++) {
-    if (unwritten.sources) refuseClosedPlaces(document, failed)
+    if (unwritten.places) refusePlaces(document, failed)
     const { output, stats, kept } = writeRound(unwritten, failed, [document, options, ...rest])
     // C2-X-049: an extension that does not read back is written as its fallback, which is core source.
     const refused = lostPlaces(output.diagnostics).filter((path) => kept.includes(path) && !isInlineSourceAt(document, path))
-    if (unwritten.sources && round < MAX_SOURCE_ROUNDS) pushAll(refused, unreadSources(document, output, failed))
+    if (unwritten.places && round < Math.max(SOURCE_ROUNDS, SOURCE_CHARACTERS / output.source.length)) {
+      const scope = documentScope(document, rest[2], rest[6])
+      pushAll(refused, unreadSources(document, output, failed, (node) => coreReadback(node, scope)))
+    }
     if (refused.length === 0) {
       if (unwritten.fields) output.diagnostics = withUnhostedLosses(document, output.diagnostics)
       return { output, stats }
@@ -524,7 +539,7 @@ function writeRound(unwritten: Unwritten, failed: ReadonlySet<string>, [document
   const registered = new Set(options?.extensions?.map(({ name }) => name))
   const { document: spellable, kept } = unwritten.ids || unwritten.fields
     ? withoutUnwritten(document, unwritten, registered, failed) : { document, kept: [] }
-  if (!unwritten.sources || failed.size === 0) return { ...writeSpellableTree(spellable, options, ...rest), kept }
+  if (!unwritten.places || failed.size === 0) return { ...writeSpellableTree(spellable, options, ...rest), kept }
   const placed = new PlacedFallbacks(document, failed, spellable === document ? null : spellable)
   const { output, stats } = writeSpellableTree(placed.document, placed.options(options), ...rest)
   return { output: { ...output, diagnostics: placed.losses(output.diagnostics) }, stats, kept }

@@ -37,7 +37,7 @@ describe('C2-W-146: lint escapes of a lossy tree stand in the text (#6703)', () 
       fallback: [text(value)] })
     settles({ ...parse(''), extensions: [{ name: 'org.example.x', version: '1', required: false, slots: [] }], children: [
       { type: 'paragraph', children: [extension('`'), extension('_x_'), extension('` '), text('_x_ <b>')] }] },
-    '`_x_` \\_x_ \\<b>\n')
+    '\\`\\_x_\\` \\_x_ \\<b>\n')
   })
 })
 
