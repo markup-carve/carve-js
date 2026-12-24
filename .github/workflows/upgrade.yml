@@ -1,7 +1,7 @@
 name: upgrade tool
 
 # The 0.1 to 0.2 upgrade tool in `upgrade/`. It reads the 0.1 reader in `upgrade/engine-0.1/` and the
-# engine in `src/`, so a change to either runs it too.
+# engine in `src/`. A change to either runs it on main; a pull request runs it for the tool itself.
 on:
   push:
     branches: [main]
@@ -9,11 +9,11 @@ on:
       - 'upgrade/**'
       - 'src/**'
       - '.github/workflows/upgrade.yml'
+  # A change of `src/` outside the tool runs this after the merge.
   pull_request:
     branches: [main]
     paths:
       - 'upgrade/**'
-      - 'src/**'
       - '.github/workflows/upgrade.yml'
 
 # A newer push to a pull request or branch cancels the older run; schedules and
