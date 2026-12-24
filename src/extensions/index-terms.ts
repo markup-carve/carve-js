@@ -1,9 +1,9 @@
 // Index: invisible `:index[term]` markers, collected into a sorted list by a `::: index` directive.
 import { type Block, cloneTree, type DirectiveNode, type DocumentNode, forEachSlot, type Inline, type InlineExtensionNode,
-  type LinkReferenceDefinitionNode, type ListNode, type Node } from '../ast.ts'
+  type ImageNode, type LinkNode, type LinkReferenceDefinitionNode, type ListNode, type Node, type XrefNode } from '../ast.ts'
 import { plainText, writtenText } from '../ast-text.ts'
 import { isAuthoredAttributeOmitted } from '../carrier-names.ts'
-import { escapeAttribute, keyValue } from '../html-attributes.ts'
+import { escapeAttribute, escapeText, keyValue } from '../html-attributes.ts'
 import { DEFAULT_LABELS } from '../option-tables.ts'
 import { slugify } from '../slug.ts'
 import { type ExtensionBundle, claimDirective, declare, directiveDefinition, dropIds, freshId, slotRenderer,
@@ -38,7 +38,7 @@ export const indexTermExtension: ExtensionDefinition = {
 export const indexExtension: ExtensionDefinition = directiveDefinition(INDEX)
 
 /** `attributeBytes`: what the attributes of the display add to each index that shows it. */
-interface Entry { display: Inline[], attributeBytes: number, ids: string[] }
+interface Entry { display: Inline[], attributeBytes: number | null, ids: string[] }
 
 /** Ascending code point order, independent of the locale, so every implementation sorts alike. */
 function byCodePoint(a: string, b: string): number {
@@ -63,11 +63,13 @@ type Definitions = ReadonlyMap<string, Definition>
 function structuralPairs(node: Node, definition: Definition | undefined): Map<string, string> {
   const pairs = new Map<string, string>()
   const add = (name: string, value: string | undefined): void => { if (value !== undefined) pairs.set(name, value) }
+  // C2-H-082: a denied destination is written empty.
+  const addUrl = (name: string, value: string | undefined): void => { if (value !== undefined) add(name, keyValue(name, value)) }
   // C2-I-029: the shorthand `{:xx}` is a field of the node and is written as `lang`.
   add('lang', node.lang ?? definition?.lang)
   add('dir', node.dir)
-  if (node.type === 'link' || node.type === 'autolink' || node.type === 'xref') add('href', node.href)
-  if (node.type === 'image') add('src', node.src)
+  if (node.type === 'link' || node.type === 'autolink' || node.type === 'xref') addUrl('href', node.href)
+  if (node.type === 'image') addUrl('src', node.src)
   if ((node.type === 'link' && node.href !== undefined) || (node.type === 'image' && node.src !== undefined)) add('title', node.tooltip)
   return pairs
 }
@@ -84,21 +86,29 @@ function definitionOf(node: Node, definitions: Definitions): Definition | undefi
   return node.key === undefined || resolved === undefined ? undefined : definitions.get(node.key)
 }
 
-/** C2-H-085, C2-H-086: an unresolved reference writes its key as text. */
-function unresolvedBytes(node: Node): number {
-  const unresolved = ((node.type === 'link' || node.type === 'xref') && node.href === undefined) ||
-    (node.type === 'image' && node.src === undefined)
-  return unresolved && node.key !== undefined ? utf8Length(escapeAttribute(node.key)) + 4 : 0
+function isUnresolved(node: Node): node is LinkNode | ImageNode | XrefNode {
+  return ((node.type === 'link' || node.type === 'xref') && node.href === undefined) || (node.type === 'image' && node.src === undefined)
+}
+
+/** C2-H-085, C2-H-086: an unresolved reference writes its attribute block as text, and its key unless it is collapsed. */
+function literalBytes(node: LinkNode | ImageNode | XrefNode): number {
+  let bytes = (node.lang?.length ?? 0) + 4
+  for (const name of node.attrs?.classes ?? []) bytes += utf8Length(escapeText(name)) + 2
+  for (const [key, value] of node.attrs?.keyValues ?? []) bytes += utf8Length(key) + utf8Length(escapeText(value)) + 4
+  return node.type === 'xref' || node.refForm === 'full' ? bytes + utf8Length(escapeText(node.key ?? '')) : bytes
 }
 
 function writtenBytes(node: Node, definitions: Definitions): number {
+  if (isUnresolved(node)) return literalBytes(node)
   const definition = definitionOf(node, definitions)
   const attrs = [node.attrs, definition?.attrs].filter((own) => own !== undefined)
-  let bytes = unresolvedBytes(node)
+  let bytes = 0
   const add = (name: string, value: string): void => { bytes += utf8Length(name) + utf8Length(escapeAttribute(value)) + 4 }
-  for (const name of attrs.flatMap(({ classes = [] }) => classes)) bytes += utf8Length(escapeAttribute(name)) + 1
+  for (const name of new Set(attrs.flatMap(({ classes = [] }) => classes))) bytes += utf8Length(escapeAttribute(name)) + 1
   const written = structuralPairs(node, definition)
   for (const [name, value] of written) add(name, value)
+  // A copy of the term drops its own id, never that of the definition.
+  if (definition?.attrs?.id !== undefined) add('id', definition.attrs.id)
   for (const [key, value] of attrs.flatMap(({ keyValues = [] }) => keyValues)) {
     const name = key.toLowerCase()
     if (isAuthoredAttributeOmitted(key) || written.has(name) || countedElsewhere(node, name)) continue
@@ -113,9 +123,9 @@ function attributeBytes(display: readonly Inline[], definitions: Definitions): n
   const pending: { node: Node, inLink: boolean }[] = display.map((node) => ({ node, inLink: false }))
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const { node, inLink } = next
-    const link = node.type === 'link' || node.type === 'autolink' || node.type === 'xref'
-    // C2-H-081: a link inside link text writes no element.
-    if (!link || !inLink) bytes += writtenBytes(node, definitions)
+    const anchor = (node.type === 'link' || node.type === 'autolink' || node.type === 'xref') && node.href !== undefined
+    // C2-H-081: a link inside link text writes no element. An unresolved reference is written there too.
+    if (!anchor || !inLink) bytes += writtenBytes(node, definitions)
     const below = inLink || (node.type === 'link' && node.href !== undefined)
     forEachSlot(node, (children) => { for (const child of children) pending.push({ node: child, inLink: below }) })
   }
@@ -143,11 +153,13 @@ function indexLine(entry: Entry, backrefLabel: string, budget: { left: number })
   return line
 }
 
-function indexList(entries: Map<string, Entry>, backrefLabel: string, budget: { left: number }): ListNode | null {
+function indexList(entries: Map<string, Entry>, definitions: Definitions, backrefLabel: string, budget: { left: number }): ListNode | null {
   const items: ListNode['children'] = []
   for (const slug of [...entries.keys()].sort(byCodePoint)) {
     const entry = entries.get(slug)
     if (entry === undefined) continue
+    // Measured only for an entry the budget still reaches: many entries may share one long definition.
+    entry.attributeBytes ??= attributeBytes(entry.display, definitions)
     budget.left -= utf8Length(plainText(entry.display)) + entry.attributeBytes + 10
     if (budget.left < 0) break
     items.push({ type: 'list_item', children: [{ type: 'paragraph', children: indexLine(entry, backrefLabel, budget) }] })
@@ -171,7 +183,7 @@ function indexTransform(view: DocumentNode, backrefLabel: string): DocumentNode 
     let entry = entries.get(slug)
     if (entry === undefined) {
       const display = dropIds(coreFallback(cloneTree(term), true))
-      entry = { display, attributeBytes: 0, ids: [] }
+      entry = { display, attributeBytes: null, ids: [] }
       entries.set(slug, entry)
     }
     const id = freshId(`idx-${slug}-${entry.ids.length + 1}`, taken)
@@ -180,12 +192,11 @@ function indexTransform(view: DocumentNode, backrefLabel: string): DocumentNode 
     return false
   })
   if (entries.size === 0) return view
-  for (const entry of entries.values()) entry.attributeBytes = attributeBytes(entry.display, definitions)
   const budget = { left: Math.max(BUDGET_BYTES, BUDGET_FACTOR * (view.srcByteLength ?? 0)) }
   let claimed = false
   walkView(view, (node) => {
     if (node.type !== 'directive' || node.kind !== 'index') return undefined
-    const list = indexList(entries, backrefLabel, budget)
+    const list = indexList(entries, definitions, backrefLabel, budget)
     if (list === null) return false
     claimed = true
     const body: DirectiveNode = cloneTree(node)

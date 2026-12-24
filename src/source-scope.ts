@@ -23,23 +23,27 @@ export class FileScopes {
 
   /** C2-N-054, C2-N-055: the definitions of the file of `include`, then those of each file further out. Null is the document. */
   of(include: IncludeNode | null): SourceScope {
-    const known = this.#scopes.get(include)
-    if (known !== undefined) return known
-    const files: (IncludeNode | null)[] = []
-    for (let file = include; file !== null; file = this.#around.get(file) ?? null) files.push(file)
-    files.push(null)
+    let scope = this.#scopes.get(include)
+    if (scope === undefined) {
+      scope = include === null ? this.#within(this.#document, NO_SCOPE) : this.#within(include, this.of(this.#around.get(include) ?? null))
+      this.#scopes.set(include, scope)
+    }
+    return scope
+  }
+
+  /** The definitions of `file` over `outer`, or `outer` itself for a file without any. */
+  #within(file: DocumentNode | IncludeNode, outer: SourceScope): SourceScope {
     const linkKeys = new Set<string>()
     const abbreviations = new Map<string, string>()
-    for (const file of files) {
-      for (const node of (file ?? this.#document).children ?? []) {
-        if (node.type === 'link_reference_definition') linkKeys.add(node.key)
-        // C2-B-085: the first definition of a term wins.
-        else if (node.type === 'abbreviation_def' && !abbreviations.has(node.key)) abbreviations.set(node.key, node.expansion)
-      }
+    for (const node of file.children ?? []) {
+      if (node.type === 'link_reference_definition') linkKeys.add(node.key)
+      // C2-B-085: the first definition of a term wins.
+      else if (node.type === 'abbreviation_def' && !abbreviations.has(node.key)) abbreviations.set(node.key, node.expansion)
     }
-    const scope = { linkKeys, abbreviations }
-    this.#scopes.set(include, scope)
-    return scope
+    return {
+      linkKeys: linkKeys.size === 0 ? outer.linkKeys : new Set([...outer.linkKeys, ...linkKeys]),
+      abbreviations: abbreviations.size === 0 ? outer.abbreviations : new Map([...outer.abbreviations, ...abbreviations]),
+    }
   }
 }
 
