@@ -695,7 +695,7 @@ function occurrenceSensitive(node: Node): boolean {
 
 function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {
   if (!occurrenceSensitive(node)) return false
-  if (seen.has(node)) return true
+  if (seen.has(node) || (node.type === 'text' && Object.isFrozen(node))) return true
   seen.add(node)
   return false
 }

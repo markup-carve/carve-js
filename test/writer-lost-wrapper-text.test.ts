@@ -124,3 +124,22 @@ describe('C2-W-088: a balanced pair before a blank caret label', () => {
     expect(formatWithDiagnostics(expected).source).toBe(expected)
   })
 })
+
+describe('a text node at two places, or a frozen one', () => {
+  it('drops the blank only where a line ends behind it', () => {
+    const shared = text('x ')
+    expect(paragraph(shared, caps(shared))).toEqual(['x x\n', [lost('1')]])
+    const lines = text('a \nb ')
+    expect(paragraph(lines, soft, lines)[0]).toBe('a\nb\na\nb\n')
+  })
+
+  it('writes a frozen text', () => {
+    expect(paragraph(Object.freeze(text('a \nb')))).toEqual(['a\nb\n', [field('0')]])
+    expect(paragraph(text('a'), caps(Object.freeze(text('b '))))).toEqual(['ab\n', [lost('1')]])
+  })
+})
+
+it('C2-A-175: no run of hyphens crosses the parentheses of a lost ruby', () => {
+  const ruby: Inline = { type: 'ruby', pairs: [{ type: 'ruby_pair', base: [text('b-')], annotation: [text('-a')] }] }
+  expect(paragraph(text('x -- '), ruby)).toEqual(['x -\\- b-(-a)\n', [lost('1')]])
+})

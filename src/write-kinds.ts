@@ -9,7 +9,7 @@ import { locateTexts, writtenNodes, type TextStarts } from './write-text-locatio
 export { locateTexts, writtenTextStarts } from './write-text-locations.ts'
 export type { TextStarts } from './write-text-locations.ts'
 import type { Node, TextNode } from './ast-nodes.ts'
-import { childNodes, inlineTitleOf, isBreak, isInlineParent, writtenCaption, writtenInlines } from './ast.ts'
+import { childNodes, inlineTitleOf, isBreak, isInlineParent, type RubyNode, writtenCaption } from './ast.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
 import { isAsciiAlphanumeric } from './unicode.ts'
 import { usesHardBreakOpener } from './write-blocks.ts'
@@ -96,14 +96,27 @@ function flatten(nodes: readonly Node[], out: Leaf[], bareBreaks: boolean): void
       out.push({ text: node, lineStart: before === undefined || (before.text === null && before.kind === 'break') })
     } else if (isBreak(node)) out.push(breakLeaf(node, bareBreaks))
     else if (node.type === 'non_breaking_space') out.push({ text: null, kind: 'space' })
-    else {
-      // The source of a smart dash is hyphens that the written text joins (C2-W-099).
-      const dash = node.type === 'smart_punctuation' && ONLY_HYPHENS.test(node.source)
-      out.push({ text: null, kind: 'markup', dash })
-      flatten(writtenInlines(node), out, bareBreaks)
-      // The closer of a paired node starts with its mark in either form, so a text brace before it reads as `{` and that mark.
-      const mark = BRACKETED.has(node.type) ? undefined : CLOSING_MARKS.get(node.type)
-      out.push(mark === undefined ? { text: null, kind: 'markup', dash } : { text: null, kind: 'markup', dash, mark })
+    else flattenMarkup(node, out, bareBreaks)
+  }
+}
+
+function flattenMarkup(node: Node, out: Leaf[], bareBreaks: boolean): void {
+  // The source of a smart dash is hyphens that the written text joins (C2-W-099).
+  const dash = node.type === 'smart_punctuation' && ONLY_HYPHENS.test(node.source)
+  out.push({ text: null, kind: 'markup', dash })
+  if (node.type === 'ruby') flattenPairs(node, out, bareBreaks)
+  else flatten(childNodes(node), out, bareBreaks)
+  // The closer of a paired node starts with its mark in either form, so a text brace before it reads as `{` and that mark.
+  const mark = BRACKETED.has(node.type) ? undefined : CLOSING_MARKS.get(node.type)
+  out.push(mark === undefined ? { text: null, kind: 'markup', dash } : { text: null, kind: 'markup', dash, mark })
+}
+
+/** The parentheses around an annotation are written, so no run crosses them (C2-A-175). */
+function flattenPairs({ pairs }: RubyNode, out: Leaf[], bareBreaks: boolean): void {
+  for (const { base, annotation } of pairs) {
+    for (const list of [base, annotation]) {
+      flatten(list, out, bareBreaks)
+      out.push({ text: null, kind: 'markup' })
     }
   }
 }
