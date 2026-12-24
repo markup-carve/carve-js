@@ -28,12 +28,12 @@ describe('renderDiff keeps the target of each construct in a changed link (carve
 
   it('writes the reference to the note and the term to its entry', () => {
     expect(paragraph('[l x[^1] :term[API]](/v)', '[l n x[^1] :term[API]](/v)')).toBe(
-      `<p><a href="/v">l ${added}x${note(1)} ${term}</a></p>`)
+      `<p><a href="/v">l ${added}x ${term}</a>${note(1)}</p>`)
   })
 
   it('does so for several of each', () => {
     expect(paragraph('[l x[^1] :term[API] y[^2] :term[API]](/v)', '[l n x[^1] :term[API] y[^2] :term[API]](/v)')).toBe(
-      `<p><a href="/v">l ${added}x${note(1)} ${term} y${note(2)} ${term}</a></p>`)
+      `<p><a href="/v">l ${added}x ${term} y ${term}</a>${note(1)}${note(2)}</p>`)
   })
 })
 
@@ -61,7 +61,7 @@ describe('the language of an attribute block (carve-js#6771)', () => {
     expect(renderWithDiagnostics(source('fr'), options(tabs())).html).toBe(
       '<div class="tabs" lang="en" role="group" aria-label="Tabs"><input type="radio" name="tabs-1" id="tabs-1-0" checked>' +
       '<label for="tabs-1-0" lang="fr">Titre</label>' +
-      '<div class="tab-panel" role="group" aria-label="Titre" lang="fr"><p>corps</p></div></div>')
+      '<div class="tab-panel" lang="fr" role="group" aria-label="Titre"><p>corps</p></div></div>')
   })
 
   it('is written on the button and the panel of an aria tab', () => {
@@ -103,7 +103,7 @@ describe('a transform fallback keeps the attributes of what it copies (carve-js#
     'a paragraph that keeps a line break': ['{#p}\n:index[Z]\n:index[Y]', index(), '  <p id="p">\n</p>\n'],
     'a block with a class': ['{.c}\n::: details\nd\n:::', details(), '  <div class="c">\n    <p>d</p>\n  </div>\n'],
     'a block with a language': ['{:de}\n::: details\nd\n:::', details(), '  <div lang="de">\n    <p>d</p>\n  </div>\n'],
-    'a block with an event handler': ['{onclick=x}\n::: details\nd\n:::', details(), '<div class="toc">\n  <p>d</p>\n'],
+    'a block with an event handler': ['{onclick=x}\n::: details\nd\n:::', details(), '<div class="toc">\n  <div>\n    <p>d</p>\n  </div>\n'],
   }
   for (const [name, [body, bundle, html]] of Object.entries(rows)) {
     it(`of ${name}`, () => {
@@ -113,23 +113,23 @@ describe('a transform fallback keeps the attributes of what it copies (carve-js#
     })
   }
 
-  it('reports a reserved attribute and adds no element for it', () => {
+  it('reports a reserved attribute and keeps the element for it (C2-X-035)', () => {
     const result = placed('{data-marker=x}\n::: details\nd\n:::', details())
-    expect(result.html).toContain('<div class="toc">\n  <p>d</p>\n')
+    expect(result.html).toContain('<div class="toc">\n  <div>\n    <p>d</p>\n  </div>\n')
     expect(result.codes).toEqual(['extension-fallback-rendered', 'carrier-attribute-dropped'])
   })
 
-  it('reports a reserved attribute of inline content, and adds no element for one that is always dropped', () => {
+  it('keeps the element of inline content for a reserved attribute and for one that is always dropped (C2-X-035)', () => {
     const reserved = placed('q :spoiler[*b*]{data-marker=x}', spoiler())
     expect(reserved.html).toContain('  <p>q <span><strong>b</strong></span></p>\n')
     expect(reserved.codes).toEqual(['extension-fallback-rendered', 'carrier-attribute-dropped'])
-    expect(placed('q :spoiler[*b*]{onclick=x}', spoiler()).html).toContain('  <p>q <strong>b</strong></p>\n')
+    expect(placed('q :spoiler[*b*]{onclick=x}', spoiler()).html).toContain('  <p>q <span><strong>b</strong></span></p>\n')
   })
 
-  it('takes a reserved key once where the first block spells it in another case', () => {
+  it('reports a reserved key of the element and of its first block, each at its own place (C2-H-116)', () => {
     const result = placed('{data-marker=x}\n::: details\n{DATA-MARKER=y}\nd\n:::', details())
-    expect(result.html).toContain('<div class="toc">\n  <p>d</p>\n')
-    expect(result.codes).toEqual(['extension-fallback-rendered', 'carrier-attribute-dropped'])
+    expect(result.html).toContain('<div class="toc">\n  <div>\n    <p>d</p>\n  </div>\n')
+    expect(result.codes).toEqual(['extension-fallback-rendered', 'carrier-attribute-dropped', 'carrier-attribute-dropped'])
   })
 
   it('leaves an id at the place it was written', () => {

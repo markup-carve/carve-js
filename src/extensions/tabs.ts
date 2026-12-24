@@ -8,6 +8,7 @@ import { append } from '../append.ts'
 import { CarveOptionError } from '../options.ts'
 import { type ExtensionBundle } from './standard/bundle.ts'
 import { restyled } from './restyled.ts'
+import { tabSchema, tabsSchema } from './tabs-schema.ts'
 
 function tabNode(node: DivNode): BlockExtensionNode {
   const title = node.title ?? []
@@ -43,15 +44,11 @@ function tabsTransform(claim: ExtensionClaim): BlockExtensionNode | null {
 
 /** C2-X-039 to C2-X-042: the standard extension uses the same registration shape as a host extension. */
 export const tabExtension: ExtensionDefinition = {
-  name: 'carve.tab', version: '1', parent: { name: 'carve.tabs', slot: 'tabs' }, props: {},
-  children: 'none',
-  slots: { title: { kind: 'inline', optional: true }, body: { kind: 'block' } },
+  ...tabSchema(), parent: { name: 'carve.tabs', slot: 'tabs' },
 }
 
 export const tabsExtension: ExtensionDefinition = {
-  name: 'carve.tabs', version: '1', matcher: { form: 'div', name: 'tabs' }, props: {},
-  children: 'none',
-  slots: { tabs: { kind: 'block_extension', name: 'carve.tab', minItems: 1 } }, transform: tabsTransform,
+  ...tabsSchema(), matcher: { form: 'div', name: 'tabs' }, transform: tabsTransform,
 }
 
 export const tabsExtensions: readonly ExtensionDefinition[] = [tabExtension, tabsExtension]
@@ -121,7 +118,7 @@ function renderTab(tab: Node, at: number, selected: number, group: string, mode:
   if (at === selected) input.push(['checked', true])
   return {
     control: [element('input', input), element('label', [['for', id], ...locale(tab)], [shownTitle])],
-    panel: [element('div', [['class', 'tab-panel'], ['role', 'group'], ['aria-label', label], ...locale(tab)],
+    panel: [element('div', [['class', 'tab-panel'], ...locale(tab), ['role', 'group'], ['aria-label', label]],
       [host.blocks(body)])],
   }
 }

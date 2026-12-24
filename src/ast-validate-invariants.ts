@@ -6,6 +6,7 @@ import { DIV_KINDS } from './tree-tables.ts'
 import { CLASS_EXTENSION_FIRST, CLASS_EXTENSION_REST, SMART_GLYPHS, SMART_KIND_NAMES, SMART_SOURCES } from './inline-tables.ts'
 import { isClassWord } from './attributes.ts'
 import { isAsciiNameCharacter } from './unicode.ts'
+import { SCHEMA_EXTENSIONS } from './extensions/tabs-schema.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
 import { fail, type Fields, validName, validSegment, type Walk } from './ast-validate-values.ts'
 import { COMMON } from './ast-validate-schema.ts'
@@ -120,7 +121,8 @@ function checkExtensionName(node: Fields, type: string, path: string, walk: Walk
   checkExtensionIdentity(node, type, path, walk, name)
   if (type === 'leaf_extension') return
   checkExtensionSource(node, type, path)
-  checkExtensionDefinition(node, path, walk, name)
+  if (type === 'block_extension') checkSchemaConstants(node, path, name)
+  checkExtensionDefinition(node, path, walk)
 }
 
 function checkExtensionIdentity(node: Fields, type: string, path: string, walk: Walk, name: string): void {
@@ -174,6 +176,24 @@ function checkExtensionSource(node: Fields, type: string, path: string): void {
   }
 }
 
+/** C2-A-170: the AST schema fixes the version and the source of `carve.tabs` and `carve.tab`, registered or not. */
+function checkSchemaConstants(node: Fields, path: string, name: string): void {
+  const schema = SCHEMA_EXTENSIONS.get(name)
+  if (schema === undefined) return
+  const source = isRecord(node['source']) ? node['source'] : { form: 'div', name: name.slice('carve.'.length) }
+  if (node['version'] !== schema.version) fail(`${path}/version`, 'not the version of the schema', 'invalid-value')
+  if (source['form'] !== 'div') fail(`${path}/source/form`, 'not the source form of the schema', 'invalid-value')
+  if (source['name'] !== name.slice('carve.'.length)) fail(`${path}/source/name`, 'not the source name of the schema', 'invalid-value')
+}
+
+/** C2-X-038: the registered definition of an extension; it cannot weaken what the AST schema holds for every reader. */
+export function readerDefinition(walk: Walk, node: Fields): ExtensionDefinition | undefined {
+  const name = String(node['name'])
+  const registered = walk.tree.registry.get(name)
+  const schema = node['type'] === 'block_extension' ? SCHEMA_EXTENSIONS.get(name) : undefined
+  return schema === undefined ? registered : { ...registered, ...schema }
+}
+
 /** C2-X-025: a div name makes a plain div (C2-B-127), a fence name opens a code block, an inline name is C2-I-094's. */
 export function isClaimableName(form: unknown, name: string, titled: boolean): boolean {
   if (form === 'inline' || form === 'leaf') return isClassWord(name, CLASS_EXTENSION_FIRST, CLASS_EXTENSION_REST) &&
@@ -185,8 +205,8 @@ export function isClaimableName(form: unknown, name: string, titled: boolean): b
   return name !== '' && (kind === undefined || (kind === 'figure_group' && titled))
 }
 
-function checkExtensionDefinition(node: Fields, path: string, walk: Walk, name: string): void {
-  const definition = walk.tree.registry.get(name)
+function checkExtensionDefinition(node: Fields, path: string, walk: Walk): void {
+  const definition = readerDefinition(walk, node)
   if (definition?.children === 'none' && Array.isArray(node['children']) && node['children'].length > 0) {
     fail(`${path}/children`, 'extension children must be empty', 'invalid-extension')
   }

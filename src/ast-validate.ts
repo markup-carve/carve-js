@@ -23,7 +23,7 @@ import {
   addReference, type AnnotationRangeSidecar, checkAnnotations, checkCellReferences, checkIdentityDuplicates, checkRangeOffsets,
   checkReferences, checkSnippet,
 } from './ast-validate-references.ts'
-import { checkDependencies } from './ast-validate-invariants.ts'
+import { checkDependencies, readerDefinition } from './ast-validate-invariants.ts'
 export { CarveTreeError, type TreeErrorReason } from './tree-error.ts'
 export { type Content, MAX_TREE_DEPTH, NODE_TABLE, type Rule } from './ast-validate-schema.ts'
 export { isClaimableName } from './ast-validate-invariants.ts'
@@ -167,7 +167,7 @@ function checkTitle(value: Value, path: string, walk: Walk): void {
 function checkSlots(value: Value, path: string, walk: Walk, node: Fields): void {
   if (!isRecord(value)) fail(path, 'slots is not an object', 'invalid-extension')
   const name = String(node['name'])
-  const definition = walk.tree.registry.get(name)
+  const definition = readerDefinition(walk, node)
   const declaration = walk.tree.declarations.get(name)
   for (const slotName of Object.keys(value)) if (validSlotName(slotName) && declaration !== undefined &&
     !declaration.slots.includes(slotName)) {

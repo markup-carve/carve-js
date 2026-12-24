@@ -1,16 +1,13 @@
 // C2-X-022: the core content a transform puts in a fallback. Each extension node becomes the core nodes that render as it
 // does without a renderer (C2-X-035). Free of the core, so an extension entry can import it.
 import { pushReversed } from '../arrays.ts'
-import { type Attrs, type Block, type BlockExtensionNode, captionedFence, cloneTree, DEFINITION_TYPES, type DivNode,
+import { type Block, type BlockExtensionNode, captionedFence, cloneTree, type DivNode,
   forEachSlot, type Inline, type InlineExtensionNode, type Node, type SpanNode } from '../ast.ts'
-import { CARRIERS, isAuthoredAttributeOmitted } from '../carrier-names.ts'
 
 type Extension = BlockExtensionNode | InlineExtensionNode
 
 // C2-H-075, C2-X-066: the keys a span can write as an element.
 const SEMANTIC_KEYS: ReadonlySet<string> = new Set(['abbr', 'time', 'samp', 'var', 'kbd', 'cite', 'dfn', 'q'])
-/** Blocks that write no attributes of their own. */
-const ATTRIBUTELESS: ReadonlySet<string> = new Set(['comment', 'raw_block', 'frontmatter', ...DEFINITION_TYPES])
 
 function isExtension(node: Node): node is Extension {
   return node.type === 'inline_extension' || node.type === 'block_extension'
@@ -58,42 +55,23 @@ function plainKeys(span: SpanNode): SpanNode {
     keyValues: keyValues.map(([key, value]) => [SEMANTIC_KEYS.has(key) ? key.toUpperCase() : key, value]) } }
 }
 
-function writesAttribute(attrs: Attrs | undefined): boolean {
-  return attrs !== undefined && (attrs.id !== undefined || (attrs.classes?.length ?? 0) > 0 ||
-    attrs.keyValues?.some(([key]) => !isAuthoredAttributeOmitted(key)) === true)
-}
-
-function reservedPairs(attrs: Attrs | undefined): NonNullable<Attrs['keyValues']> {
-  return attrs?.keyValues?.filter(([key]) => CARRIERS.has(key.toLowerCase())) ?? []
+/** C2-X-035: an attribute the renderer drops counts, as does an empty `lang`. */
+function carriesAttributes({ attrs, lang, dir }: Extension): boolean {
+  return attrs?.id !== undefined || (attrs?.classes?.length ?? 0) > 0 || (attrs?.keyValues?.length ?? 0) > 0 ||
+    lang !== undefined || dir !== undefined
 }
 
 function coreInline(node: InlineExtensionNode): readonly Node[] {
   if (!node.name.includes('.')) return [plainKeys(extensionSpan(node))]
   const children = node.fallback ?? node.children
-  // A span that carries only reserved keys stays, since the renderer reports them there (C2-H-116).
-  const carries = writesAttribute(node.attrs) || reservedPairs(node.attrs).length > 0
-  if (!carries && node.lang === undefined && node.dir === undefined) return children
-  return [plainKeys(withBlockOf<SpanNode>({ type: 'span', children }, node))]
-}
-
-/** C2-H-116: the renderer reports a reserved key where it drops it, so the first block takes those of a node without an element. */
-function withReserved(blocks: readonly Block[], attrs: Attrs | undefined): readonly Block[] {
-  const reserved = reservedPairs(attrs)
-  const at = reserved.length === 0 ? -1 : blocks.findIndex((block) => !ATTRIBUTELESS.has(block.type))
-  return blocks.map((block, index) => {
-    if (index !== at) return block
-    const own = block.attrs?.keyValues ?? []
-    const added = reserved.filter(([key]) => !own.some(([name]) => name.toLowerCase() === key.toLowerCase()))
-    return { ...block, attrs: { ...block.attrs, keyValues: [...own, ...added] } }
-  })
+  return carriesAttributes(node) ? [plainKeys(withBlockOf<SpanNode>({ type: 'span', children }, node))] : children
 }
 
 function coreBlock(node: BlockExtensionNode): readonly Node[] {
   // C2-X-082: the figure of a claimed fence takes the attributes of the node.
   const fence = captionedFence(node)
   if (fence !== undefined) return [withBlockOf(fence, node)]
-  if (!writesAttribute(node.attrs) && node.lang === undefined && node.dir === undefined) return withReserved(node.fallback, node.attrs)
-  return [withBlockOf<DivNode>({ type: 'div', children: node.fallback }, node)]
+  return carriesAttributes(node) ? [withBlockOf<DivNode>({ type: 'div', children: node.fallback }, node)] : node.fallback
 }
 
 function isUnseen(node: Node): boolean {
