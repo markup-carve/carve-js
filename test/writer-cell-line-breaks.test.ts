@@ -73,6 +73,15 @@ describe('a hard break that is a child of the cell', () => {
   })
 })
 
+it.each([
+  '::: \\\n| a\\ |\n+ b |\n:::\n',
+  '> | a\\ |\n> + b |\n',
+  '- | a\\ | x |\n  + b | |\n',
+])('keeps the break of a cell in a container: %j', (source) => {
+  expect(format(source)).toBe(source)
+  expect(write(parse(source))).toBe(source)
+})
+
 describe('the record of a fragment behind a hard break', () => {
   it.each([
     ['| a\\ |\n+ b |\n', [[1, 2, 0]]],

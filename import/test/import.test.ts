@@ -80,8 +80,7 @@ describe('Carve 0.2 importers', () => {
   it.each(['<table><tr><td>a\nb</td></tr></table>',
     '<table><tr><td>a <b>x</b>\n b</td></tr></table>',
     '<table><tr><td><b>a\nb</b></td></tr></table>',
-    '<table><tr><td><a href="http://x.y">a\nb</a></td></tr></table>',
-    '<table><tr><td>a<br>t</td><td>b</td></tr></table>'])(
+    '<table><tr><td><a href="http://x.y">a\nb</a></td></tr></table>'])(
     'C2-W-007 spells an HTML table cell line ending: %s', (input) => {
       const result = importDocument(input, { from: 'html' })
       expect(result.diagnostics.some((entry) => ['field-unspellable', 'structure-unspellable', 'writer-refused']

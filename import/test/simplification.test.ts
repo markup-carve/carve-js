@@ -20,11 +20,13 @@ describe('C2-H-197: no document-wide round-trip mode', () => {
     expect(blocks(`<p>a\n<br>\nb</p>${CARRIER}`)[0]).toEqual(paragraph)
   })
 
-  it('C2-H-195 row 6: a line break in a cell reads as a space in every document', () => {
+  it('C2-H-195 row 6: a line feed in a cell reads as a space and a <br> stays a hard break, in every document', () => {
     const cell = (html: string): unknown => (blocks(html)[0] as { children: { children: { children: { children: unknown[] }[] }[] }[] })
       .children[0]!.children[0]!.children[0]!.children
     const spaced = [{ type: 'cell_paragraph', children: [{ type: 'text', value: 'a b' }] }]
-    expect(cell('<table><tr><td>a<br>b</td></tr></table>')).toEqual(spaced)
+    expect(cell('<table><tr><td>a\nb</td></tr></table>')).toEqual(spaced)
+    expect(cell('<table><tr><td>a<br>b</td></tr></table>')).toEqual([{ type: 'cell_paragraph',
+      children: [{ type: 'text', value: 'a' }, { type: 'hard_break' }, { type: 'text', value: 'b' }] }])
     expect(cell(`<table><tr><td>a<br>b</td></tr></table>${CARRIER}`)).toEqual(cell('<table><tr><td>a<br>b</td></tr></table>'))
   })
 

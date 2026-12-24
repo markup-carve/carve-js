@@ -12,7 +12,7 @@ import {
 } from './ast.ts'
 import { type BlockParts, braceBlock } from './write-attributes.ts'
 import { IN_CELL, lineCommentText, TICKED_CELL, writeInlines } from './write-inline.ts'
-import { ALL_PIPES, PIPED_CELL } from './write-inline-flags.ts'
+import { ALL_PIPES, BARE_BREAKS, PIPED_CELL } from './write-inline-flags.ts'
 import { AFTER_MARK, AS_INLINES, planLeaf } from './write-plan.ts'
 import {
   emit, lose, loseKey, markLosses, rollBackLosses, trimEnd, type PlanWriter, type RepairWriter, type Writer,
@@ -212,7 +212,7 @@ function headEndsAboveFoot(table: TableNode): boolean {
   const head = rowsOf(table, 'table_head')
   const foot = rowsOf(table, 'table_foot')
   // C2-B-187: with no head too, where the count of all the rows makes every row a footer row.
-  return head.every(isHeadRow) && foot.length > 0 && isHeaderRow(foot[0]!)
+  return head.every(isHeadRow) && foot[0] !== undefined && isHeaderRow(foot[0])
 }
 
 /** C2-W-136, C2-B-230: `body-rows`, and `body-header-rows` and `body-header-cols` where a body needs them. */
@@ -236,7 +236,8 @@ function cellContent(w: Writer, cell: TableCellNode, flags: number): string {
   if (block === undefined) return ''
   const children = childNodes(block)
   escapeBacktickKind(w, children)
-  const inCell = flags | IN_CELL
+  // C2-B-184: a hard-break block turns no row of a table into a break, so its cells write the backslash.
+  const inCell = (flags & ~BARE_BREAKS) | IN_CELL
   const content = (w.authoredLeaves.size === 0 ? undefined : w.authoredLeaves.get(block)) ??
     planLeaf(w, children, inCell, writeInlines(w, children, inCell), AS_INLINES, AFTER_MARK)
   const spelling = cellSpelling(children, content)
@@ -444,16 +445,18 @@ function splitsOtherwise(lines: readonly (readonly string[])[]): boolean {
 function rowLines(w: Pick<Writer, 'facts'>, row: TableRowNode, cells: readonly WrittenCell[]): WrittenRow {
   let below = w.facts?.get(row)?.continuationLines ?? 0
   for (const cell of cells) for (const place of cell.places) if (!place.row) below = Math.max(below, place.line)
-  const lines: string[][] = []
-  for (let line = 0; line <= below; line++) lines.push(new Array<string>(cells.length).fill(' '))
+  const first = new Array<string>(cells.length).fill(' ')
+  const lines = [first]
+  for (let line = 1; line <= below; line++) lines.push(new Array<string>(cells.length).fill(' '))
   const result: WrittenRow = { lines, attribute: braceBlock(row) }
   cells.forEach((cell, column) => {
-    lines[0]![column] = segment(cell.prefix, cell.parts[0]!)
+    const [own = '', ...rest] = cell.parts
+    first[column] = segment(cell.prefix, own)
     // C2-W-067: the covered columns of a wide cell are the span cells written behind it.
     cell.places.forEach((place, at) => {
-      const part = segment('', cell.parts[at + 1]!)
+      const part = segment('', rest[at] ?? '')
       const col = column + place.col
-      if (place.row === 0) lines[place.line]![col] = part
+      if (place.row === 0) lines[place.line]?.splice(col, 1, part)
       else (result.covered ??= []).push({ ...place, col, part })
     })
   })

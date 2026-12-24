@@ -123,7 +123,11 @@ function noteFragmentStarts({ ctx, node, parts }: Split): void {
   for (const part of parts) {
     const end = at + (part.type === 'text' ? part.value.length : part.type === 'abbreviation' ? part.key.length : 0)
     const own: number[] = []
-    for (; next < breaks.length && breaks[next]! <= end; next += 2) own.push(breaks[next]! - at, breaks[next + 1]!)
+    // The record holds pairs: the offset in the text and the start of the fragment in the source.
+    for (; (breaks[next] ?? Infinity) <= end; next += 2) {
+      const [offset = 0, fragment = 0] = breaks.slice(next, next + 2)
+      own.push(offset - at, fragment)
+    }
     if (own.length > 0) ctx.trace?.breaks.set(part, own)
     at = end
   }
