@@ -355,7 +355,7 @@ function resyncNextConstructLine(c: Check, es: readonly Node[], as: readonly Nod
   const actual = as[j]?.pos
   // The line is read from the written spelling: the positions of the tree are those of its source, which may differ.
   if (first === undefined || actual === undefined || actual.startLine - first.startLine !== writtenBreaks(c, es, i)) return false
-  if (changes(c) === 0) for (let k = at.i; k < i; k++) c.losses.push([es[k]!, null])
+  if (changes(c) === 0) loseTaken(c, es, { ...at }, i)
   return resumeAt(at, i + 1, j + 1)
 }
 

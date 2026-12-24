@@ -318,7 +318,12 @@ export interface Edge {
   /** The character directly behind the list, and the one behind the braced comments there. Only a pair asks for them. */
   next: () => number
   following: () => number
+  /** The list stands behind an opener or behind other content of its line, so it does not start a line (C2-I-023). */
+  inLine: boolean
 }
+
+/** The edge of the content of a pair or a bracket, whose marks end what stands around it. */
+export const BEHIND_OPENER: Edge = { last: -1, visible: -1, next: () => -1, following: () => -1, inLine: true }
 
 export interface Writer extends PlanWriter, RepairChoices, RepairWriter, LayoutWriter, ReadbackState {
 

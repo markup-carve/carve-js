@@ -20,7 +20,7 @@ import { BRACED_NODES } from './inline-tables.ts'
 import { braceBlock, isKey } from './write-attributes.ts'
 import { holdsCaretPair } from './write-pending-note.ts'
 import { escapeOffsets } from './write-inline-text.ts'
-import { AT_PAIRED_END, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_STRONG, writeInlines } from './write-inline.ts'
+import { AT_PAIRED_END, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_STRONG, writeEnclosed, writeInlines } from './write-inline.ts'
 import { exhausted, parseChunk } from './write-readback.ts'
 import type { Writer } from './write-state.ts'
 
@@ -186,7 +186,7 @@ export function closerOf(w: Writer, node: Node, flags: number): string | null {
   const type = node.type
   if ((!PAIRED_MARKS.includes(type) && !BRACKETED.has(type)) || !('children' in node)) return null
   const spelled = writeInlines(w, [node], flags)
-  const content = writeInlines(w, node.children as Node[], (flags & ~AT_PAIRED_END) | contentFlag(type))
+  const content = writeEnclosed(w, node.children as Node[], (flags & ~AT_PAIRED_END) | contentFlag(type))
   if (type === 'link') return spelled.slice(1 + content.length)
   if (PAIRED_MARKS.includes(type)) return spelled.slice(spelled.length - (spelled.length - content.length) / 2)
   const start = type === 'inline_footnote' ? 2 : spelled.indexOf(BRACKET_OPEN) + 1

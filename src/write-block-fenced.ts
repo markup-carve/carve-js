@@ -202,7 +202,7 @@ export function comment(w: Writer, node: CommentNode, prefix: string): void {
   const value = node.value
   attributeLine(w, node, prefix)
   if (node.form !== 'block') {
-    if (value.includes('\n')) lose(w, node, 'value')
+    if (node.form === 'braced' && value.includes('\n')) lose(w, node, 'value')
     emit(w, prefix, node.form === 'braced' ? bracedComment(value) : lineCommentText(w, node, value))
     return
   }

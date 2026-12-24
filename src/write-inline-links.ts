@@ -20,7 +20,7 @@ import { escaped as isEscapedAt } from './pair-marks.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import { quoted } from './write-attributes.ts'
 import { parseChunk } from './write-check.ts'
-import { IN_BRACKET, IN_CELL, IN_NOTE, TICKED_CELL, writeInlines } from './write-inline.ts'
+import { IN_BRACKET, IN_CELL, IN_NOTE, TICKED_CELL, writeEnclosed } from './write-inline.ts'
 import { lose, recordedRaw, type ReadbackWriter, type Writer } from './write-state.ts'
 
 
@@ -287,7 +287,7 @@ export function linkNode(w: Writer, node: LinkNode, flags: number): string {
   }
   escapeLoneLinkBrackets(w, node)
   if (node.key === undefined && /[\r\n]/u.test(node.tooltip ?? '')) lose(w, node, 'tooltip')
-  const content = writeInlines(w, node.children, flags | IN_BRACKET)
+  const content = writeEnclosed(w, node.children, flags | IN_BRACKET)
   return `[${collapsedContent(w, node, content, flags)}]${target(node, node.href, (flags & IN_CELL) !== 0,
     (flags & TICKED_CELL) !== 0)}`
 }

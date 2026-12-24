@@ -25,7 +25,7 @@ import { escapeLeadingCaret, labelText, linkNode } from './write-inline-links.ts
 import { caretStaysBare, startsWithCaret } from './write-pending-note.ts'
 import { braced, bracedPair, lastBeforeComments, loseAtomAttributes, NO_HOSTS, paired } from './write-inline-pairing.ts'
 import { textNode } from './write-inline-text.ts'
-import { lose, loseToFallback, trimEnd, type Edge, type RepairWriter, type Writer } from './write-state.ts'
+import { BEHIND_OPENER, lose, loseToFallback, trimEnd, type Edge, type RepairWriter, type Writer } from './write-state.ts'
 
 
 /** The content stands in a table cell: a pipe in text takes a backslash (C2-W-098). */
@@ -47,6 +47,7 @@ export const AT_PAIRED_END = 128
 export const TICKED_CELL = 256
 
 const TAB = 9
+const LINE_FEED = 10
 /** A text that holds one CR, which spaces and tabs may surround. */
 const LAST_CR = /^[ \t]*\r[ \t]*$/u
 
@@ -104,11 +105,30 @@ function mentionNode(w: RepairWriter, node: MentionNode): string {
   return `@${node.target}`
 }
 
-/** C2-W-022, C2-W-117: a line comment; a value that ends with a space or a tab loses it, and the loss is reported. */
+/** A value whose last line feed has only blanks behind it. */
+const FOLDED_END = /\n[ \t\n]*$/u
+
+/**
+ * C2-W-022, C2-W-117: a line comment. A space stands in place of each line feed (carve#8620), a value that ends with a
+ * space or a tab loses it, and either loss is reported.
+ */
 export function lineCommentText(w: RepairWriter, node: CommentNode, value: string): string {
+  return trimEnd(openLineComment(w, node, value))
+}
+
+/** The same before other content of its line, where the space that stands for a line feed at the end stays. */
+function openLineComment(w: RepairWriter, node: CommentNode, value: string): string {
   const kept = trimEnd(value)
-  if (kept.length !== value.length) lose(w, node, 'value')
-  return kept === '' ? '%%' : `%% ${kept}`
+  if (kept.length !== value.length || value.includes('\n')) lose(w, node, 'value')
+  const written = (FOLDED_END.test(node.value) ? value : kept).replaceAll('\n', ' ')
+  return written === '' ? '%%' : `%% ${written}`
+}
+
+/** Whether the source of `node` ends with the space that stands for a line feed of a line comment. */
+function endsWithFold(node: Node | undefined): boolean {
+  if (node?.type === 'comment') return node.form !== 'braced' && FOLDED_END.test(node.value)
+  if (node?.type === 'small_caps') return endsWithFold(node.children.at(-1))
+  return node?.type === 'inline_extension' && endsWithFold((node.fallback ?? node.children).at(-1))
 }
 
 /** C2-W-059: the comment forms that inline content holds. */
@@ -118,7 +138,7 @@ function commentNode(w: RepairWriter & Pick<Writer, 'forms'>, node: CommentNode,
   // which read the same value where it does not start or end with a space.
   const glued = (w.forms.get(node) ?? 0) > 0 && !value.startsWith(' ') && !value.endsWith(' ')
   if (node.form === 'braced') return glued ? `{%${value}%}` : bracedComment(value)
-  return lineCommentText(w, node, value)
+  return openLineComment(w, node, value)
 }
 
 function abbreviationNode(w: RepairWriter & Pick<Writer, 'abbreviations'>, node: NodeOfType['abbreviation']): string {
@@ -143,7 +163,10 @@ function rubyNode(w: Writer, node: RubyNode, flags: number): string {
   const parenthesis = (): number => -1
   if (node.pairs.length > 0 && edge !== null) w.edge = { ...edge, next: parenthesis, following: parenthesis }
   let out = ''
-  for (const pair of node.pairs) out += `${writeInlines(w, pair.base, flags)}(${writeInlines(w, pair.annotation, flags)})`
+  for (const pair of node.pairs) {
+    if (out !== '') w.edge = BEHIND_OPENER
+    out += `${writeInlines(w, pair.base, flags)}(${writeEnclosed(w, pair.annotation, flags)})`
+  }
   return out
 }
 
@@ -216,7 +239,7 @@ function claimsBack(w: Writer, node: InlineExtensionNode, form: string): boolean
 
 function inlineExtension(w: Writer, node: InlineExtensionNode, flags: number): string {
   const edge = takeEdge(w)
-  if (!node.name.includes(QUALIFIED_SEPARATOR)) return `:${node.name}[${writeInlines(w, node.children, flags)}]`
+  if (!node.name.includes(QUALIFIED_SEPARATOR)) return `:${node.name}[${writeEnclosed(w, node.children, flags)}]`
   if (node.source?.form === 'inline') {
     const form = sourceForm(node.source)
     if (sourceReadsBack(w, node, form)) return placedForm(form, (flags & IN_CELL) !== 0)
@@ -240,10 +263,10 @@ const WRITERS: InlineWriters = {
   insert: braced(MARK.insert),
   delete: braced(MARK.delete),
   critic_comment: (w, node, flags) => `{#${cellValue(w, node, node.value, flags)}#}`,
-  span: (w, node, flags) => `[${writeInlines(w, node.children, flags)}]`,
+  span: (w, node, flags) => `[${writeEnclosed(w, node.children, flags)}]`,
   link: linkNode,
   image: imageNode,
-  inline_footnote: (w, node, flags) => `^[${writeInlines(w, node.children, flags | IN_NOTE)}]`,
+  inline_footnote: (w, node, flags) => `^[${writeEnclosed(w, node.children, flags | IN_NOTE)}]`,
   inline_extension: inlineExtension,
   footnote_ref: (_w, node) => `[^${labelText(node.key)}]`,
   code: (w, node, flags) => spanValue(w, node, node.value, flags),
@@ -311,7 +334,7 @@ function writePart(w: Writer, nodes: readonly Node[], at: number, end: number, f
   if (node.type === 'soft_break' && isBreak(nodes[at - 1])) lose(w, node, null)
   const part = end > at + 1 ? codeRun(nodes, at, end) : writeInline(w, node, flags)
   // C2-W-022: no space or tab of text stands at the end of a line. Before the backslash of a hard break it is text.
-  return node.type === 'text' && nodes[at + 1]?.type === 'soft_break' ? trimEnd(part) : part
+  return nodes[at + 1]?.type === 'soft_break' && (node.type === 'text' || endsWithFold(node)) ? trimEnd(part) : part
 }
 
 const UNSPELLED_SPACE: TextNode = { type: 'text', value: '\u00a0' }
@@ -443,7 +466,7 @@ function gluedPart(w: Writer, nodes: readonly Node[], at: number, end: number, f
   const mark = node.type === 'emphasis' || node.type === 'strong' ? MARK[node.type] : null
   if (mark !== null) markForm(w, nodes, at, mark, visible, edge)
   else if (UNMARKED.has(node.type)) {
-    w.edge = { ...edgeBehind(w, nodes, end, edge), last: before, visible }
+    w.edge = { ...edgeBehind(w, nodes, end, edge), last: before, visible, inLine: before < 0 ? edge?.inLine === true : before !== LINE_FEED }
   }
   if (w.directSpelling && mark !== null && before === mark.charCodeAt(0)) w.forms.set(node, 1)
   const part = writePart(w, nodes, at, end, flags)
@@ -501,7 +524,7 @@ function startsWithBarePair(w: Writer, nodes: readonly Node[], at: number, flags
 
 /** The edge of a node with nothing known before it and `nodes` from `at` behind it. */
 function edgeBehind(w: Writer, nodes: readonly Node[], at: number, edge: Edge | null): Edge {
-  return { last: -1, visible: -1, next: () => nextCode(w, nodes, at, edge), following: () => followingCode(w, nodes, at, edge) }
+  return { ...BEHIND_OPENER, next: () => nextCode(w, nodes, at, edge), following: () => followingCode(w, nodes, at, edge) }
 }
 
 function braceBesidePair(w: Writer, node: TextNode, nodes: readonly Node[], end: number, flags: number, edge: Edge | null): void {
@@ -577,6 +600,17 @@ function prepareCaretLabels(w: Writer, nodes: readonly Node[]): void {
   if (w.bareCarets && nodes.length > 1 && nodes.some(containsCaretLabel)) scanTextNoteClosers(w, nodes, null, false)
 }
 
+/** The source of the content of a pair or a bracket. */
+export function writeEnclosed(w: Writer, nodes: readonly Node[], flags: number): string {
+  w.edge = BEHIND_OPENER
+  return writeInlines(w, nodes, flags)
+}
+
+/** C2-I-023: whether a line comment that `nodes` start with, so far without output, needs a space before it. */
+function needsCommentSpace(edge: Edge | null): boolean {
+  return edge?.inLine === true && edge.last !== SPACE && edge.last !== TAB
+}
+
 export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): string {
   const edge = takeEdge(w)
   prepareCaretLabels(w, nodes)
@@ -591,7 +625,7 @@ export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): 
     const node = nodes[at]!
     let prefix = ''
     // C2-I-023: a line comment starts at the start of a line or after whitespace, which it takes with it.
-    if (node.type === 'comment' && node.form !== 'braced' && !lineStart) {
+    if (node.type === 'comment' && node.form !== 'braced' && (!lineStart || (last < 0 && needsCommentSpace(edge)))) {
       prefix = ' '
       last = visible = SPACE
     }
@@ -708,7 +742,7 @@ export function writeContent(w: Writer, nodes: readonly Node[], flags: number): 
     if (cr !== undefined) lose(w, cr, 'value')
     return out
   }
-  if (last?.type === 'text') return trimEnd(writeInlines(w, nodes, flags))
+  if (last?.type === 'text' || endsWithFold(last)) return trimEnd(writeInlines(w, nodes, flags))
   const out = writeInlines(w, nodes, flags)
   // The line ending of a hard break at the end of the content is the line ending of the leaf (C2-W-022). In a hard-break
   // block that line ending alone is no break at the end of the content, so the backslash stays (C2-I-102).
