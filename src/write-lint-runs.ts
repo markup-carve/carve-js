@@ -171,12 +171,12 @@ export class WriterFindings {
     if (pos === undefined && node.type === 'table_row') this.joinedRow(node)
     markContent(node, this)
     maskLeaf(node, undefined, this, quotes)
-    this.unmaskCaption(node)
     if (node.type === 'block_quote') quotes++
     forEachSlot(node, children => this.children(children, paragraph, quotes, node.type === 'code_block'))
+    this.unmaskCaption(node)
   }
 
-  /** C2-W-107: lint reads the caption of a block whose own lines are opaque, as that of a code block. */
+  /** C2-W-107: lint reads the caption of a block whose own lines are opaque as it stands, spans included. */
   private unmaskCaption(node: Node): void {
     const pos = OPAQUE_LEAF_TYPES.has(node.type) ? captionOf(node)?.pos : undefined
     if (pos === undefined) return

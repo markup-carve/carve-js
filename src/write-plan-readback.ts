@@ -715,14 +715,19 @@ function closingFences(lines: readonly string[]): number {
 }
 
 /**
- * C2-W-033: a fence the source left open still takes its closer. The authored lines end where the source does, so the
- * closers the writer placed below them are added, where the group reads back with them.
+ * C2-W-033: a fence the source left open still takes its closer. The authored lines end where the source does, so these
+ * are the closers the writer placed below them.
  */
-function readsBackClosed(w: Writer, group: readonly Node[], first: boolean, written: readonly string[]): boolean {
-  const authored = w.lines
+function missingClosers(written: readonly string[], authored: readonly string[]): readonly string[] {
   const missing = closingFences(written) - closingFences(authored)
-  if (missing > 0) {
-    w.lines = [...authored, ...written.slice(written.length - missing)]
+  return missing > 0 ? written.slice(written.length - missing) : []
+}
+
+/** Whether the authored lines read back with `closers` below them, or else as they are. */
+function readsBackClosed(w: Writer, group: readonly Node[], first: boolean, closers: readonly string[]): boolean {
+  const authored = w.lines
+  if (closers.length > 0) {
+    w.lines = [...authored, ...closers]
     if (readsBack(w, group, first)) return true
     w.lines = authored
   }
@@ -737,8 +742,10 @@ function sourceReadsBack(w: Writer, group: readonly Node[], first: boolean): boo
   const authored = range.source.replaceAll('\r\n', '\n')
   const lines = authored.replace(/\n$/u, '').split('\n')
   const previous = w.lines
+  const closers = missingClosers(previous, lines)
+  const aligned = lines.length + closers.length === previous.length
   w.lines = lines.map((line, at) => {
-    const written = lines.length === previous.length ? previous[at] : undefined
+    const written = aligned ? previous[at] : undefined
     const core = written?.replace(/[ \t]+$/u, '')
     // The writer's earlier line keeps meaningful verbatim spaces; match its content before preserving them here.
     if (written !== undefined && /[ \t]$/u.test(written) && core !== undefined &&
@@ -754,7 +761,7 @@ function sourceReadsBack(w: Writer, group: readonly Node[], first: boolean): boo
     const writtenTail = written.slice(mismatch).replace(/^[ \t]+/u, '')
     return trimmedTail === writtenTail ? written : trimmed
   })
-  if (!readsBackClosed(w, group, first, previous)) return false
+  if (!readsBackClosed(w, group, first, closers)) return false
   // Only the whole group verified. The failed slot choices cannot reproduce it.
   w.authoredLeaves.clear()
   return true

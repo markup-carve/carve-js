@@ -72,3 +72,34 @@ describe('C2-W-033: a restored group below an open fence takes the closer (carve
     expect(formatWithDiagnostics(expected)).toEqual({ source: expected, diagnostics: [] })
   })
 })
+
+describe('the same three repairs in their neighbor shapes', () => {
+  it('normalizes the opener of a restored group in the pass that closes it (C2-W-003)', () => {
+    const first = format(':::   foo\n> - [\n- ][]')
+    expect(first).toBe('::: foo\n> - [\n- ][]\n:::\n')
+    expect(format(first)).toBe(first)
+  })
+
+  it.each([
+    [':::: \\\n::: "x\\ "\na\n:::\n::::\n'],
+    [':::: \\\n::: "x\\\\\\ "\na\n:::\n::::\n'],
+  ])('keeps the break of a title inside a hard-break block in %j', (source) => {
+    expect(writeWithDiagnostics(parse(source))).toEqual({ source, diagnostics: [] })
+    expect(format(source)).toBe(source)
+  })
+
+  it('reads the caption of a code block as lint does, code spans included', () => {
+    const source = '```\nx\n```\n^ g *d `*a`\n'
+    expect(lint(source)).toEqual([])
+    expect(format(source)).toBe(source)
+    expect(format('> q\n^ g *d `*a`\n')).toBe('> q\n^ g \\*d `*a`\n')
+  })
+})
+
+describe('C2-W-088, C2-W-125: one backslash per mark that would open (carve#8444)', () => {
+  it('escapes the opener and the attribute brace and leaves the closing star', () => {
+    const expected = '\\*--\\{k="v"}*\n'
+    expect(format('*--{k="v"\\}\\*')).toBe(expected)
+    expect(format(expected)).toBe(expected)
+  })
+})
