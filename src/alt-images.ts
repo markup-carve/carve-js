@@ -3,7 +3,7 @@
 // behind it, and the content is read again. Each read here therefore keeps every `%%` that may stand in an image, and
 // what it kept where no image formed is settled up to the first one whose comment changes what follows.
 
-import { ClosedLines } from './closed-lines.ts'
+import { ClosedLines, type Line } from './closed-lines.ts'
 
 // A part of a content may read this many characters again, or this many times its length, so the cost stays linear. Past
 // that a few reads settle every `%%` they show outside an image at once. The space behind a `%%` is not counted: the
@@ -12,9 +12,15 @@ const FREE_CHARACTERS = 1 << 14
 const EXACT_READS = 8
 /** The reads past the exact ones. After the last of them every `%%` that is left is a comment. */
 export const HASTY_READS = 8
+// The attempts of a content may read this many characters, and this many times its length.
+const FREE_ASIDE = 1 << 14
+const READS_ASIDE = 8
 const SPACED_PERCENT = '%% '
 /** Up to the line end: a closing bracket, or the start of an atom that may cross the line end. */
 const REACHES_OUT = /[^\n\]{`<]*[\]{`<]/y
+
+/** Up to the line end: the start of a footnote label, which may cross the line end. */
+const OPENS_LABEL = /[^\n]*?\[\^/y
 
 /** What the end of a read shows of its content. */
 export interface ReadEnd {
@@ -26,6 +32,15 @@ export interface ReadEnd {
   /** How many more entries may be open before an opener is text (C2-I-118), and the first bracket that was. */
   room: number
   refused: number
+  /** How many characters the passes of the read took. */
+  read: number
+}
+
+/** Where the part stood before the run that ended at a line in doubt. */
+interface Attempt {
+  /** How many comments were settled in the part, and the last one of them. */
+  settled: number
+  settledTo: number
 }
 
 /** An image that formed: the start of its `![` and the offset of its `]`. */
@@ -46,6 +61,27 @@ export function exactReads(text: string): number {
   return Math.max(EXACT_READS, Math.floor(FREE_CHARACTERS / charge(text)))
 }
 
+/** The reads of a part that count towards one bound, and their characters. */
+class ReadBound {
+  private reads = 0
+  private spent = 0
+
+  start(): void {
+    this.reads = 0
+    this.spent = 0
+  }
+
+  add(characters: number): void {
+    this.reads++
+    this.spent += characters
+  }
+
+  /** Whether no read of as many characters may follow the next one. */
+  isLast(characters: number): boolean {
+    return this.reads + 1 >= EXACT_READS && this.spent + 2 * characters > FREE_CHARACTERS
+  }
+}
+
 export class AltImages {
   /**
    * Whether a `%%` in the alt text of an image cuts a label there. The writer reads its spelling of an alt text this way
@@ -56,9 +92,19 @@ export class AltImages {
   private comments = new Set<number>()
   /** After the last read: the `%%` that are text, all in front of the first one not settled. The rest are comments. */
   private texts: Set<number> | null = null
-  /** The reads of the part so far, the characters they count, and those of them past the bound. */
-  private reads = 0
-  private spent = 0
+  private readonly exact = new ReadBound()
+  /**
+   * The first line in doubt starts an attempt: each run ends at such a line. Where the attempt takes too many reads, what
+   * it settled is taken back, and the rest of the part is read as if no line were in doubt.
+   */
+  private attempt: Attempt | null = null
+  private mayAttempt = true
+  private readonly careful = new ReadBound()
+  /** The characters that attempts read in all parts. */
+  aside = 0
+  /** The comments settled in the part. */
+  private readonly settledHere: number[] = []
+  /** The reads past the bound. */
   private hasty = 0
   /** The last comment settled in the part, or -1, and whether the pass read a settled comment of any part. */
   private settledTo = -1
@@ -86,21 +132,24 @@ export class AltImages {
   /** For a note read on its own ahead of the pass: what that pass cut a label at. */
   private cutBefore: ReadonlySet<number> | null = null
   /** The last `%%` that `hides` looked behind, since many labels may be cut at the same one. */
-  private hidden: { at: number, reaches: boolean } | null = null
+  private hidden: { at: number, reaches: boolean, label: boolean } | null = null
 
   reset(text: string): void {
     this.text = text
     this.bounds = null
     this.hidden = null
     this.keptInFront = -1
+    this.aside = 0
     if (this.comments.size > 0) this.comments.clear()
     this.startPart()
   }
 
   /** Starts a part of the content with a bound of its own. Returns whether the content may be read in parts. */
   startPart(): boolean {
-    this.reads = 0
-    this.spent = 0
+    this.exact.start()
+    this.attempt = null
+    this.mayAttempt = this.aside <= FREE_ASIDE + READS_ASIDE * this.text.length
+    this.settledHere.length = 0
     this.hasty = 0
     this.settledTo = -1
     this.texts = null
@@ -167,8 +216,15 @@ export class AltImages {
    */
   private hides(at: number): void {
     if (this.lines.empty || this.comments.has(at)) return
-    if (this.hidden?.at !== at) this.hidden = { at, reaches: this.reachesOut(at) }
+    if (this.hidden?.at !== at) this.hidden = { at, reaches: this.reachesOut(at), label: this.opensLabel(at) }
     if (this.hidden.reaches) this.lines.forget()
+    else if (this.hidden.label) this.lines.doubt()
+  }
+
+  /** Whether a footnote label starts behind the `%%` at `at` on its line. */
+  private opensLabel(at: number): boolean {
+    OPENS_LABEL.lastIndex = at
+    return OPENS_LABEL.test(this.text)
   }
 
   private reachesOut(at: number): boolean {
@@ -198,6 +254,8 @@ export class AltImages {
     if (this.mayKeep(at) || (this.closing && this.texts === null && !this.comments.has(at))) return true
     this.cut.add(at)
     this.hides(at)
+    // As text the label may end on a later line.
+    if (!this.comments.has(at)) this.lines.doubt()
     return false
   }
 
@@ -248,6 +306,11 @@ export class AltImages {
     this.closing = (this.kept.at(-1) ?? this.keptInFront) > start
   }
 
+  /** The bracket of the note at `start` closes. */
+  closeNote(start: number): void {
+    if ((this.kept.at(-1) ?? -1) > start) this.lines.closeNote()
+  }
+
   /** What is glued to the closed bracket was read. */
   closed(): void {
     this.closing = false
@@ -267,6 +330,7 @@ export class AltImages {
   }
 
   private settle(at: number): void {
+    if (!this.comments.has(at)) this.settledHere.push(at)
     this.comments.add(at)
     this.settledTo = Math.max(this.settledTo, at)
   }
@@ -288,7 +352,8 @@ export class AltImages {
       this.texts.clear()
       return true
     }
-    if (this.readsExactly(end)) this.settleRun(misread, end)
+    if (this.attempt !== null) this.goOn(this.attempt, misread, end)
+    else if (this.hasty === 0 && !this.isLastRead(end)) this.settleExactly(misread, end)
     else {
       this.hasty++
       this.settleAll(misread, end.refused)
@@ -297,32 +362,62 @@ export class AltImages {
     return true
   }
 
+  private settleExactly(misread: readonly number[], end: ReadEnd): void {
+    const before = { settled: this.settledHere.length, settledTo: this.settledTo }
+    if (this.settleRun(misread, end, this.mayAttempt)) {
+      this.attempt = before
+      this.careful.start()
+      this.countAside(end)
+    } else this.exact.add(this.charged(end))
+  }
+
+  /** Settles the next run of the attempt, or takes the attempt back. */
+  private goOn(attempt: Attempt, misread: readonly number[], end: ReadEnd): void {
+    const last = this.careful.isLast(this.charged(end))
+    this.countAside(end)
+    if (!last) {
+      this.settleRun(misread, end, true)
+      return
+    }
+    for (const at of this.settledHere.splice(attempt.settled)) this.comments.delete(at)
+    this.settledTo = attempt.settledTo
+    this.attempt = null
+    this.mayAttempt = false
+  }
+
+  private countAside(end: ReadEnd): void {
+    this.careful.add(this.charged(end))
+    this.aside += end.read
+  }
+
   /** Whether the part may not be read once more within its bound after the read that ended so. */
-  isLastRead({ from, to }: ReadEnd): boolean {
-    return this.reads + 1 >= EXACT_READS && this.spent + 2 * charge(this.text.slice(from, to)) > FREE_CHARACTERS
+  isLastRead(end: ReadEnd): boolean {
+    return this.attempt === null && this.exact.isLast(this.charged(end))
   }
 
-  /** Counts a read, and returns whether the part may be read once more within its bound. */
-  private readsExactly(end: ReadEnd): boolean {
-    const last = this.isLastRead(end)
-    this.reads++
-    this.spent += charge(this.text.slice(end.from, end.to))
-    return this.hasty === 0 && !last
+  private charged({ from, to }: ReadEnd): number {
+    return charge(this.text.slice(from, to))
   }
 
-  /** Makes the leading `%%` of `misread` comments, up to the first one that what follows depends on. */
-  private settleRun(misread: readonly number[], end: ReadEnd): void {
-    const followsAlone = this.lineTest(end)
+  /**
+   * Makes the leading `%%` of `misread` comments, up to the first one that what follows depends on. A `careful` run ends
+   * at a line in doubt too. Returns whether that is where it ended.
+   */
+  private settleRun(misread: readonly number[], end: ReadEnd, careful: boolean): boolean {
+    const lineOf = this.lineTest(end)
     let lineEnd = -1
     for (const at of misread) {
       this.settle(at)
       if (at < lineEnd) continue
-      if (this.inLabels.has(at)) return
+      if (this.inLabels.has(at)) return false
       lineEnd = end.textEnd(at)
       if (lineEnd >= 0) continue
       lineEnd = this.text.indexOf('\n', at)
-      if (lineEnd < 0 || !followsAlone(at, lineEnd)) return
+      const line = lineEnd < 0 ? null : lineOf(at, lineEnd)
+      if (line === null) return false
+      if (careful && this.lines.doubts(line)) return true
     }
+    return false
   }
 
   /**
@@ -337,21 +432,24 @@ export class AltImages {
     for (const at of free.length > 0 ? free : settled) this.settle(at)
   }
 
-  /** A test whether the text behind the line of the `%%` at `at` reads the same once that is a comment, asked in source order. */
-  private lineTest({ room }: ReadEnd): (at: number, lineEnd: number) => boolean {
-    if (this.caretFrom !== Infinity) return () => false
+  /**
+   * Gives the line of the `%%` at `at` where the text behind it reads the same once that is a comment, or null, asked in
+   * source order.
+   */
+  private lineTest({ room }: ReadEnd): (at: number, lineEnd: number) => Line | null {
+    if (this.caretFrom !== Infinity) return () => null
     const lineOf = this.lines.sweep()
     let number = 0
     let left = room
     return (at, lineEnd) => {
       number = this.kept.indexOf(at, number)
       // One that only an earlier pass kept stands on no line of this one.
-      if (number < 0) return false
+      if (number < 0) return null
       const line = lineOf(number)
       // Where openers were text for want of room, one entry less lets another in.
-      if (line?.end !== lineEnd || (room < 0 && line.opens)) return false
+      if (line?.end !== lineEnd || (room < 0 && line.opens)) return null
       left -= line.reopened
-      return line.reopened === 0 || left > 0
+      return line.reopened === 0 || left > 0 ? line : null
     }
   }
 

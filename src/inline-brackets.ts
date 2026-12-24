@@ -352,6 +352,7 @@ export function scanBracketClose(state: InlineState, pos: number): number {
   if (state.noteRecord.on) state.noteRecord.close(pos, state.bracketDepth)
   if (form === OPEN_FOOTNOTE) {
     state.notesOpen--
+    state.images.closeNote(state.tokens[open + TOKEN_START]!)
     state.passNotes.set(state.tokens[open + TOKEN_START]!, pos)
     if (state.closedNotes?.has(state.tokens[open + TOKEN_START]!) === true) state.noteRecord.on = false
   }

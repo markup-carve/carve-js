@@ -20,8 +20,18 @@ it.each([
   ['![a %% ]\nb %% {%\n[ %}\n![c %% ]\n](u)', '<img src="u" alt="a %% ]\nb %% {%\n[ %}\n![c %% ]\n">'],
   // The first comment changes the label in front of the second.
   ['^[![[^][^ %%\n%%][^](v)][^](u)', '^[<img src="v" alt="[^][^ %%\n%%][^">][^](u)'],
+  // The first comment makes the `%%` of the second line text, and the label behind it takes a bracket of the third.
+  ['![a %% ]\nx %% [^\n![b %% [[]](u)', '<img src="u" alt="a %% ]\nx %% [^\n![b %% [[]">'],
+  // The label cut at its `%%` ends on the next line once that is text.
+  ['![a %% ]\nx [k][ %%\n[]![b %% ]](u)', '<img src="u" alt="a %% ]\nx [k][ %%\n[]![b %% ]">'],
 ])('reads the percent signs of %j', (source, html) => {
   expect(render(`${source}\n`)).toBe(`<p>${html}</p>`)
+})
+
+it('reads the line behind a note that a comment reopens again', () => {
+  const html = render('![^[ %% ]\n![[^x][[ %% ]](u)]\n')
+  expect(html).toContain('<p>![<a id="fnref1"')
+  expect(html).toContain('<p><img src="u" alt="[^x][[ %% ]"><a href="#fnref1"')
 })
 
 // A fixed sequence, so a failure repeats.
@@ -48,6 +58,22 @@ it('reads generated mixes as the rule applied word for word does', () => {
     const parts = Array.from({ length: 3 + random(lines ? 8 : 14) },
       () => lines ? `${LINES[random(LINES.length)]!}\n` : PIECES[random(PIECES.length)]!)
     const source = `${count % 30 === 0 ? '['.repeat(190) : ''}${parts.join('')}\n`
+    if (render(source) !== readLiterally(() => render(source))) different.push(source)
+  }
+  expect(different).toEqual([])
+})
+
+it('reads mutations of lines that depend on the comment above as the rule applied word for word does', () => {
+  const random = sequence(8672)
+  const lines = ['![^[ %% ]\n![[^x][[ %% ]](u)]', '![a %% ]\nx %% [^\n![b %% [[]](u)', '![a %% ]\nx [k][ %%\n[]![b %% ]](u)']
+  const different: string[] = []
+  for (let count = 0; count < 1500; count++) {
+    let source = lines[count % lines.length]!
+    for (let edits = 1 + random(4); edits > 0; edits--) {
+      const at = random(source.length + 1)
+      source = `${source.slice(0, at)}${PIECES[random(PIECES.length)]!}${source.slice(at + random(3))}`
+    }
+    source += '\n'
     if (render(source) !== readLiterally(() => render(source))) different.push(source)
   }
   expect(different).toEqual([])
