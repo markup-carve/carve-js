@@ -5,6 +5,7 @@ import type { ExtensionClaim, ExtensionRenderer, ExtensionRenderHost } from '../
 import type { ExtensionBundle } from './bundle.ts'
 import { type TabsMode } from '../tabs.ts'
 import { CarveOptionError } from '../../options.ts'
+import { restyled } from '../restyled.ts'
 
 export interface CodeGroupOptions {
   /** `css` (default): radio inputs, no script. `aria`: tab roles, needs a script to switch panels. */
@@ -63,7 +64,7 @@ function withoutSelected(node: Block): Block {
   const attrs: Attrs = { ...node.attrs }
   if (rest.length === 0) delete attrs.keyValues
   else attrs.keyValues = rest
-  return { ...node, attrs }
+  return restyled(node, attrs)
 }
 
 function authored(attrs: Attrs | undefined, name: string): boolean {
@@ -97,8 +98,8 @@ class CodeGroupRendering {
     if (!authored(attrs, 'role')) keyValues.push(['role', role])
     if (name !== '' && !authored(attrs, 'aria-label') && !authored(attrs, 'aria-labelledby')) keyValues.push(['aria-label', name])
     const classes = [this.wrapperClass, ...(attrs?.classes ?? []).filter((name) => name !== this.wrapperClass)]
-    return element('div', host.attributes({ ...node, attrs: { ...(attrs?.id === undefined ? {} : { id: attrs.id }), classes,
-      keyValues } } as Node, { block: true }), children)
+    return element('div', host.attributes(restyled(node, { ...(attrs?.id === undefined ? {} : { id: attrs.id }), classes,
+      keyValues }), { block: true }), children)
   }
 
   private code(panel: Panel, host: ExtensionRenderHost): OutputNode {

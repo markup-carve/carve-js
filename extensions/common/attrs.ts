@@ -1,5 +1,7 @@
+import { CARRIERS } from '../../src/carrier-names.ts'
 import { keyValue } from '../../src/html-attributes.ts'
-import type { Attrs, Node } from '../../src/index.ts'
+import { restyled } from '../../src/extensions/restyled.ts'
+import type { Attrs, ExtensionRenderHost, Node } from '../../src/index.ts'
 import type { OutputAttribute } from '../../src/extensions/output.ts'
 import { styleIsDangerous } from '../blocks/svg-sanitize.ts'
 
@@ -12,17 +14,17 @@ export function attrValue(attrs: Attrs | undefined, name: string): string | unde
 
 /**
  * The authored attributes of `attrs` and the language and direction of its block (C2-H-009) as output pairs. Names that
- * are no HTML attribute names or that `consumed` lists are left out, and every value passes the filter of C2-H-161; the
- * host applies its own filters and the `idPrefix` mapping.
+ * are no HTML attribute names, that are reserved (C2-H-116) or that `consumed` lists are left out, and every value passes
+ * the filter of C2-H-161; the host applies its own filters and the `idPrefix` mapping.
  */
-export function authorAttrs(attrs: Attrs | undefined, consumed: readonly string[],
+export function attributeOutput(attrs: Attrs | undefined, consumed: readonly string[],
   { lang, dir }: Pick<Node, 'lang' | 'dir'>): OutputAttribute[] {
   if (attrs === undefined && lang === undefined && dir === undefined) return []
   const pairs: OutputAttribute[] = []
   const used = new Set<string>()
   const add = (name: string, value: string): void => {
     const lower = name.toLowerCase()
-    if (!SAFE_NAME.test(name) || used.has(lower) || consumed.includes(lower)) return
+    if (!SAFE_NAME.test(name) || CARRIERS.has(lower) || used.has(lower) || consumed.includes(lower)) return
     used.add(lower)
     pairs.push([name, keyValue(lower, value)])
   }
@@ -33,6 +35,19 @@ export function authorAttrs(attrs: Attrs | undefined, consumed: readonly string[
   if (dir !== undefined) add('dir', dir)
   for (const [name, value] of attrs?.keyValues ?? []) add(name, value)
   return pairs
+}
+
+/** C2-H-116: the host reports each reserved name on `node` that `attributeOutput` leaves out. */
+export function reportReserved(node: Node, host: ExtensionRenderHost): void {
+  const keyValues = node.attrs?.keyValues?.filter(([key]) => CARRIERS.has(key.toLowerCase())) ?? []
+  if (keyValues.length > 0) host.attributes(restyled(node, { keyValues }))
+}
+
+/** `attributeOutput` for the element of `node`, with a report for each reserved name it carries. */
+export function authorAttrs(attrs: Attrs | undefined, consumed: readonly string[], node: Node,
+  host: ExtensionRenderHost): OutputAttribute[] {
+  reportReserved(node, host)
+  return attributeOutput(attrs, consumed, node)
 }
 
 /** C2-H-009: generated declarations join the authored `style` at its place, or follow the authored keys as a new one. */

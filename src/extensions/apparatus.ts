@@ -5,6 +5,7 @@ import { type Block, type BlockExtensionNode, cloneTree, type DirectiveNode, typ
 import { coreFallback } from './core-fallback.ts'
 import { type ContentOutput, type OutputAttribute, type OutputNode } from './output.ts'
 import { type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
+import { restyled } from './restyled.ts'
 
 export { type ExtensionBundle } from './standard/bundle.ts'
 
@@ -82,7 +83,7 @@ export function inlineAttributes(node: InlineExtensionNode, host: ExtensionRende
   drop: (key: string) => boolean): OutputAttribute[] {
   const attrs = node.attrs ?? {}
   const keyValues = attrs.keyValues?.filter(([key]) => !drop(key))
-  const copy: InlineExtensionNode = { ...node, attrs: { ...attrs, classes: [base, ...attrs.classes ?? []] } }
+  const copy = restyled(node, { ...attrs, classes: [base, ...attrs.classes ?? []] })
   if (keyValues === undefined || keyValues.length === 0) delete copy.attrs?.keyValues
   else if (copy.attrs !== undefined) copy.attrs.keyValues = keyValues
   return host.attributes(copy)
