@@ -118,7 +118,7 @@ function renderTab(tab: Node, at: number, selected: number, group: string, mode:
   if (at === selected) input.push(['checked', true])
   return {
     control: [element('input', input), element('label', [['for', id], ...locale(tab)], [shownTitle])],
-    panel: [element('div', [['class', 'tab-panel'], ['role', 'group'], ['aria-label', label], ...locale(tab)],
+    panel: [element('div', [['class', 'tab-panel'], ...locale(tab), ['role', 'group'], ['aria-label', label]],
       [host.blocks(body)])],
   }
 }

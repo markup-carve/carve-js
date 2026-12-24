@@ -67,7 +67,7 @@ describe('the direction of a supplied extension node (carve-js#6801)', () => {
     ['spoiler', '::: spoiler\na\n:::', spoiler(), 'carve.spoilerBlock', '<details class="spoiler" dir="rtl">'],
     ['details', '::: details\na\n:::', details(), 'carve.details', '<details dir="rtl">'],
     ['list-table', '::: list-table\n- - a\n:::', listTable(), 'carve.listTable', '<table dir="rtl">'],
-    ['tab', ':::: tabs\n::: tab "T"\na\n:::\n::::', tabs(), 'carve.tab', '<div class="tab-panel" role="group" aria-label="T" dir="rtl">'],
+    ['tab', ':::: tabs\n::: tab "T"\na\n:::\n::::', tabs(), 'carve.tab', '<div class="tab-panel" dir="rtl" role="group" aria-label="T">'],
     ['inline image', `{inline}\n${FENCE}img\n<svg xmlns="http://www.w3.org/2000/svg"></svg>\n${FENCE}`, imgFence({ allowInline: true }),
       'carve.imgFence.img', '<svg dir="rtl"'],
   ])('is written by the renderer of %s', (_label, source, bundle, name, tag) => {
