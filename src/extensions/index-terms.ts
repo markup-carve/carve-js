@@ -2,6 +2,8 @@
 import { type Block, cloneTree, type DirectiveNode, type DocumentNode, forEachSlot, type Inline, type InlineExtensionNode, type ListNode,
   type Node } from '../ast.ts'
 import { plainText, writtenText } from '../ast-text.ts'
+import { isAuthoredAttributeOmitted } from '../carrier-names.ts'
+import { escapeAttribute } from '../html-attributes.ts'
 import { DEFAULT_LABELS } from '../option-tables.ts'
 import { slugify } from '../slug.ts'
 import { type ExtensionBundle, claimDirective, declare, directiveDefinition, dropIds, freshId, slotRenderer,
@@ -57,8 +59,10 @@ function attributeBytes(display: readonly Inline[]): number {
   let bytes = 0
   const pending: Node[] = [...display]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    for (const name of node.attrs?.classes ?? []) bytes += utf8Length(name) + 1
-    for (const [key, value] of node.attrs?.keyValues ?? []) bytes += utf8Length(key) + utf8Length(value) + 4
+    for (const name of node.attrs?.classes ?? []) bytes += utf8Length(escapeAttribute(name)) + 1
+    for (const [key, value] of node.attrs?.keyValues ?? []) {
+      if (!isAuthoredAttributeOmitted(key)) bytes += utf8Length(key) + utf8Length(escapeAttribute(value)) + 4
+    }
     forEachSlot(node, (children) => { for (const child of children) pending.push(child) })
   }
   return bytes

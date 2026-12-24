@@ -1,6 +1,6 @@
 // markup-carve/carve#8656, and a duplicate id that a document transform copies.
 import { describe, expect, it } from 'vitest'
-import { parse, render, renderDiff, renderWithDiagnostics } from '../public/index.ts'
+import { type ExtensionDefinition, type ParagraphNode, parse, render, renderDiff, renderWithDiagnostics } from '../public/index.ts'
 import { citations, colorSwatch, glossary, index, spoiler, wikilinks, withExtensions } from '../public/extensions.ts'
 
 const bundle = withExtensions(colorSwatch(), spoiler(), wikilinks(), citations())
@@ -49,6 +49,12 @@ describe('renderDiff and a heading below level six whose first line writes nothi
     expect(inserted('====== a `</div>`{=html} c\n       *b*\n')).toContain('\n<strong>b</strong></div>\n  </ins>')
   })
 
+  it('tells text behind a balanced raw div from a div that starts with raw HTML', () => {
+    expect(inserted('====== a `<div>y</div>`{=html}\n       *b*\n')).toContain('</div>\n<strong>b</strong></div>\n  </ins>')
+    expect(inserted('{role=heading aria-level=7}\n:::\n``` =html\nabc\n```\n\n*b*\n:::\n'))
+      .toContain('\nabc\n    <p><strong>b</strong></p>\n  </div>\n</ins>')
+  })
+
   it.each([['*b*\n', '    <p><strong>b</strong></p>'], ['', '']])('indents a div with the same attributes that holds %j', (body, html) => {
     expect(inserted(`{role=heading aria-level=7}\n:::\n${body}:::\n`))
       .toContain(`  <div role="heading" aria-level="7">\n${html}\n  </div>\n</ins>`)
@@ -63,6 +69,13 @@ describe('the output budget of an index', () => {
   })
 })
 
+it('counts an attribute of an index term as it is written', () => {
+  const indexes = '\n::: index\n:::\n'.repeat(200)
+  expect(render(`:index[[a]{data-v="${'&'.repeat(12000)}"}]\n${indexes}`, index()).length).toBeLessThan(1_100_000)
+  const dropped = render(`:index[[a]{data-marker=${'v'.repeat(12000)}}]\n${indexes}`, index())
+  expect(dropped.match(/class="index-backref"/g)).toHaveLength(200)
+})
+
 describe('a duplicate id in a node that a transform copies (C2-A-039)', () => {
   it.each([
     ['references', citations()],
@@ -74,5 +87,16 @@ describe('a duplicate id in a node that a transform copies (C2-A-039)', () => {
       ['duplicate-id', '/children/0/children/0/children/3/children/0/children/0'],
       ['duplicate-id', '/children/0/children/0/children/5/children/0/children/0'],
     ])
+  })
+
+  it('is still reported for another node that a transform gives the id', () => {
+    const swap: ExtensionDefinition = { name: 'test.swap', version: '1', props: {}, slots: {}, documentTransform: { transform(view) {
+      const spans = (view.children[0] as ParagraphNode).children.filter((node) => node.type === 'span')
+      spans[0]!.attrs = { id: 'x' }
+      spans[2]!.attrs = { id: 'a' }
+      return view
+    } } }
+    const { diagnostics } = renderWithDiagnostics('[a]{#a} [b]{#x} [c]{#x}\n', { extensions: [swap] })
+    expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/4', '/children/0/children/2'])
   })
 })

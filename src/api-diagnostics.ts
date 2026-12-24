@@ -275,19 +275,28 @@ export function addedDuplicate(before: ReadonlyMap<string, number>, after: Reado
   return undefined
 }
 
-/**
- * What makes a finding of the render view the one the source already gave. A transform can copy a node with a duplicate
- * id to another place, and C2-A-039 reports that node once.
- */
 function findingKey({ code, channel, message, path }: Diagnostic): string {
-  return JSON.stringify(code === 'duplicate-id' ? [code, channel, message] : [code, channel, message, path])
+  return JSON.stringify([code, channel, message, path])
+}
+
+/**
+ * Whether `entry`, a duplicate id of the render view, is about a node that `source` reports: C2-A-039 reports a node
+ * once, also where a transform copies it to another place. A copy keeps the position of its node, which holds the id.
+ */
+function isCopiedDuplicate(entry: Diagnostic, source: readonly Diagnostic[]): boolean {
+  if (entry.code !== 'duplicate-id') return false
+  const { message, file, range } = entry
+  return source.some((found) => found.code === entry.code && found.message === message && found.file === file &&
+    (range === undefined || found.range === undefined ||
+      (range.startOffset <= found.range.startOffset && found.range.endOffset <= range.endOffset)))
 }
 
 /** Preserve the source view's diagnostics when reporting a transformed render or diff. */
 export function transformedDiagnostics(settings: Settings, sourceDiagnostics: Diagnostic[], failures: Diagnostic[],
   shiftDiagnostics: Diagnostic[], view: Diagnostic[]): Diagnostic[] {
   const sourceKeys = new Set(sourceDiagnostics.map(findingKey))
-  const viewDiagnostics = view.filter((entry) => !sourceKeys.has(findingKey(entry)))
+  const viewDiagnostics = view.filter((entry) => !sourceKeys.has(findingKey(entry)) &&
+    !isCopiedDuplicate(entry, sourceDiagnostics))
   const diagnostics = [...sourceDiagnostics, ...failures, ...shiftDiagnostics, ...viewDiagnostics]
   if (settings.strictLosses) for (const entry of diagnostics) {
     if (entry.channel === 'render-loss') entry.severity = 'error'
