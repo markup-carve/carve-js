@@ -448,8 +448,9 @@ function writtenRow(grid: RowGrid, row: TableRowNode, flags: number, head: boole
     rollBackLosses(w, mark)
     return rowLines(w, row, row.children.map((cell) => writtenCell(grid, row, cell, flags | form, head, bare, split)))
   }
-  // The direct experiment always protects title backticks before writing the first cell.
-  for (const form of w.directSpelling ? ROW_FORMS.slice(1) : ROW_FORMS) {
+  // The direct experiment always protects title backticks before writing the first cell, and tests no row.
+  if (w.directSpelling) return write(TICKED_CELL | PIPED_CELL)
+  for (const form of ROW_FORMS) {
     const result = write(form)
     if (!splitsOtherwise(result.lines)) return result
   }
