@@ -28,6 +28,7 @@ import {
   writtenCaption
 } from './ast.ts'
 import { includeSource, unreadField } from './include.ts'
+import { setStandIn, standIn } from './diagnostics.ts'
 import { isUnclaimedDivName } from './extensions/claims.ts'
 import { leafExtensionParts } from './lines.ts'
 import { snippetUseSpelling } from './snippets.ts'
@@ -50,7 +51,7 @@ import { isEmptyLeaf } from './write-leaf-end.ts'
 import { listMarkers } from './write-lists.ts'
 import { AFTER_MARK, AS_CONTENT, AS_INLINES, AS_LINE, IN_TITLE, LINE_START, planLeaf } from './write-plan.ts'
 import {
-  columns, emit, emitLines, lose, loseToFallback, markLosses, notePlace, rollBackLosses,
+  columns, emit, emitLines, lose, loseToFallback, markLosses, notePlace, rollBackLosses, spellsInPlaceOf,
   type PlanWriter, type RepairWriter, type Writer,
 } from './write-state.ts'
 import { writeTable } from './write-table.ts'
@@ -165,26 +166,72 @@ function holdsInSlot(node: Node): boolean {
   return found
 }
 
-function spaceBreaks(nodes: Node[]): void {
-  for (let at = 0; at < nodes.length; at++) {
-    if (isLineBreak(nodes[at]!)) nodes[at] = { type: 'text', value: ' ' } satisfies TextNode
-    else forEachSlot(nodes[at]!, (inner) => { spaceBreaks(inner as Node[]) })
+/**
+ * Puts one space in `copy` for each line break of `original`, the list it was cloned from, and collects those spaces.
+ * Each copied node stands for its original, so a loss on it is located in the tree (C2-W-159).
+ */
+function spaceBreaks(copy: Node[], original: readonly Node[], spaces: Set<Node>): void {
+  for (let at = 0; at < copy.length; at++) {
+    const source = original[at]!
+    if (isLineBreak(source)) {
+      const space: TextNode = { type: 'text', value: ' ' }
+      spaces.add(space)
+      copy[at] = space
+    } else {
+      const slots: (readonly Node[])[] = []
+      forEachSlot(source, (nodes) => { slots.push(nodes) })
+      let slot = 0
+      forEachSlot(copy[at]!, (nodes) => { spaceBreaks(nodes as Node[], slots[slot++]!, spaces) })
+    }
+    setStandIn(copy[at]!, standIn(source))
+    spellsInPlaceOf(copy[at]!, source)
   }
 }
 
 /** A copy of the inline nodes with every line break, in any slot, as one space, or null where there is none. */
-function spacedBreaks(nodes: readonly Inline[]): Inline[] | null {
+function spacedBreaks(nodes: readonly Inline[], endsLine = true): Inline[] | null {
   if (!holdsBreak(nodes)) return null
   const copy = cloneTree(nodes as Inline[])
-  spaceBreaks(copy)
+  const spaces = new Set<Node>()
+  spaceBreaks(copy, nodes, spaces)
+  if (endsLine) dropEndSpaces(copy, spaces)
   return copy
 }
 
+/**
+ * C2-W-151: the space of a break that ends the line, also inside small caps, which are not written, is no source.
+ * Whether only such spaces, or nothing, were left: then the nodes before them end the line too.
+ */
+function dropEndSpaces(nodes: Node[], spaces: ReadonlySet<Node>): boolean {
+  for (let at = nodes.length - 1; at >= 0; at--) {
+    const node = nodes[at]!
+    if (node.type === 'small_caps') {
+      if (!dropEndSpaces(node.children, spaces)) return false
+    } else if (spaces.has(node)) {
+      nodes.splice(at, 1)
+    } else {
+      return false
+    }
+  }
+  return true
+}
+
+/** One copy per value and write, so each round of the writer reports on the same nodes and a loss is found once. */
+const ONE_LINE = new WeakMap<Writer, Map<readonly Inline[], Inline[] | null>>()
+
 /** The snippet value as it is written on one line: `spacedBreaks`, but a hard break at the end is a backslash (C2-W-159). */
-function onOneLine(nodes: readonly Inline[]): Inline[] | null {
+function onOneLine(w: Writer, nodes: readonly Inline[]): Inline[] | null {
+  let copies = ONE_LINE.get(w)
+  if (copies === undefined) ONE_LINE.set(w, copies = new Map<readonly Inline[], Inline[] | null>())
+  let spaced = copies.get(nodes)
+  if (spaced === undefined) copies.set(nodes, spaced = spacedValue(nodes))
+  return spaced
+}
+
+function spacedValue(nodes: readonly Inline[]): Inline[] | null {
   const last = nodes.at(-1)
   if (last?.type !== 'hard_break') return spacedBreaks(nodes)
-  const spaced = spacedBreaks(nodes.slice(0, -1))
+  const spaced = spacedBreaks(nodes.slice(0, -1), false)
   return spaced === null ? null : [...spaced, last]
 }
 
@@ -195,7 +242,7 @@ function onOneLine(nodes: readonly Inline[]): Inline[] | null {
 function snippetDefinition(w: Writer, node: SnippetDefinitionNode, prefix: string, flags: number): void {
   const block = braceBlock(node)
   const marker = '{$' + node.name + (block === '' ? '' : ` ${block.slice(1, -1)}`) + '}: '
-  const spaced = onOneLine(node.children)
+  const spaced = onOneLine(w, node.children)
   if (spaced !== null) lose(w, node, null)
   const children = spaced ?? node.children
   w.lead = (w.lead ?? prefix) + marker
