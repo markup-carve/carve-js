@@ -45,6 +45,8 @@ describe('C2-L-011: ordering two nodes with one id leaves the rest of the tree a
   it.each([
     ['in blocks', (id: string) => `[a]{#a}\n\n${rest}> [b]{#${id}}\n`],
     ['in one container', (id: string) => `::: x\n[a]{#a}\n\n${rest}[b]{#${id}}\n:::\n`],
+    ['in a long unused definition', (id: string) => `[a]{#a}\n\n[^n]: [b]{#${id}}\n\n${rest.replaceAll('x *', '  x *')}`],
+    ['beside a long definition without an id', (id: string) => `[a]{#a}\n\n[^n]: z\n\n${rest.replaceAll('x *', '  x *')}[b]{#${id}}\n`],
     ['in a note and an unused definition', (id: string) => `^[[a]{#a}]\n\n${rest}[^n]: [b]{#${id}}\n`],
   ])('visits a few nodes more than a parse without a shared id: %s', (_name, source) => {
     expect(parseWithDiagnostics(source('a')).diagnostics.map((entry) => entry.code)).toContain('duplicate-id')

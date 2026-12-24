@@ -9,7 +9,7 @@ import type { Walk } from './resolve.ts'
 export interface Viewed { node: Node, rendered: boolean, active: boolean }
 
 type Views = Pick<Walk, 'declarations' | 'renderers' | 'admitted'>
-type OrderedViews = Views & Pick<Walk, 'document' | 'resolution' | 'idLog' | 'noteLogs' | 'unwrittenIds'>
+type OrderedViews = Views & Pick<Walk, 'document' | 'resolution' | 'idLog' | 'noteLogs' | 'unwrittenIds' | 'passedOver'>
 /** `written` is false in a footnote definition that no reference uses, whose nodes are no targets. */
 export interface Place { node: Node, selected: boolean, written: boolean }
 
@@ -89,7 +89,7 @@ function placesOf(walk: OrderedViews, nodes: ReadonlyMap<Node, number>, roots: r
  * stands at several, or a note that a snippet copy takes from a view outside the walk.
  */
 function loggedPlaces(walk: OrderedViews, nodes: ReadonlyMap<Node, number>): Place[] | null {
-  const { idLog, noteLogs, unwrittenIds, resolution } = walk
+  const { idLog, noteLogs, resolution } = walk
   const places: Place[] = []
   const notes = new Set<Node>()
   const pending = [{ at: 0, end: noteLogs.get(null)?.end ?? idLog.length }]
@@ -105,9 +105,16 @@ function loggedPlaces(walk: OrderedViews, nodes: ReadonlyMap<Node, number>): Pla
     notes.add(node)
     const body = noteLogs.get(node)
     if (body !== undefined) pending.push({ ...body })
-    else if (unwrittenIds.has(node)) pushAll(places, placesOf(walk, nodes, childNodes(node), false))
+    else pushAll(places, unwrittenPlaces(walk, nodes, node))
   }
   return eachOnce(places, nodes.size) ? places : null
+}
+
+/** The places in a definition that no reference uses. The walk met its ids out of order, which matters from two on. */
+function unwrittenPlaces(walk: OrderedViews, nodes: ReadonlyMap<Node, number>, definition: Node): Place[] {
+  const ids = walk.unwrittenIds.get(definition)
+  return ids !== undefined && ids.length < 2 ? ids.map((node) => ({ node, selected: true, written: false }))
+    : placesOf(walk, nodes, childNodes(definition), false)
 }
 
 function eachOnce(places: readonly Place[], count: number): boolean {
@@ -119,7 +126,7 @@ export function inDocumentOrder(walk: OrderedViews, nodes: readonly Node[]): Pla
   // A supplied tree may hold one node object at several places.
   const missing = new Map<Node, number>()
   for (const node of nodes) missing.set(node, (missing.get(node) ?? 0) + 1)
-  const logged = missing.size === nodes.length ? loggedPlaces(walk, missing) : null
+  const logged = missing.size === nodes.length && !walk.passedOver ? loggedPlaces(walk, missing) : null
   const places = logged ?? placesOf(walk, missing, [walk.document], true)
   const selected = new Set(places.flatMap((place) => place.selected ? [place.node] : []))
   const ordered: Place[] = []

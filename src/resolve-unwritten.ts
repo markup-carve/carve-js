@@ -32,7 +32,7 @@ function resolveUnwrittenFootnote(walk: Walk, footnote: FootnoteNode, scope: Sco
     if (next.node.type === 'footnote' && walk.resolution.noteOf.has(next.node)) continue
     for (const below of viewedSlots(walk, next)) pending.push(below)
   }
-  if (walk.identified.length > known) walk.unwrittenIds.add(footnote)
+  walk.unwrittenIds.set(footnote, walk.identified.slice(known))
 }
 
 /** C2-N-090: a snippet definition renders nothing; its references resolve, and its notes take no number. */

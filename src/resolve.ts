@@ -139,8 +139,10 @@ export interface Walk {
   idLog: Node[]
   /** The range of `idLog` that the body of each note took, and under null that of the document before them. */
   noteLogs: Map<Node | null, { at: number, end: number }>
-  /** The footnote definitions that no reference uses and that hold a node of `identified`. */
-  unwrittenIds: Set<Node>
+  /** The nodes of `identified` in each footnote definition that no reference uses. */
+  unwrittenIds: Map<Node, readonly Node[]>
+  /** The walk passed over a slot or a text that can hold an id, so `idLog` does not show every place of a node. */
+  passedOver: boolean
   /** The document order of the nodes with an authored id, when two of them share one. */
   idOrder: ReadonlyMap<Node, number> | null
   noteRefs: { node: FootnoteRefNode | InlineFootnoteNode, note: Note, ordinal: number, authored: boolean }[]
@@ -194,6 +196,7 @@ const ABBREVIATIONS = (scope: Scope): Map<string, AbbreviationDefNode> => scope.
 
 /** C2-A-135: the expansion of an abbreviation is its definition's, never the one the tree holds. */
 function visitAbbreviation(node: AbbreviationNode, walk: Walk): void {
+  passOver(node, walk)
   const expansion = lookUp(walk.scope, node.key, ABBREVIATIONS)?.expansion
   if (expansion === undefined) delete node.expansion
   else {
@@ -202,7 +205,20 @@ function visitAbbreviation(node: AbbreviationNode, walk: Walk): void {
   }
 }
 
+/** Resolution reads nothing in the slots of `node`. */
+function passOver(node: Node, walk: Walk): void {
+  if (walk.passedOver || slotShape(node) === NO_SLOTS) return
+  forEachSlot(node, (nodes) => { if (nodes.length > 0) walk.passedOver = true }, SOURCE_ORDER, walk.declarations)
+}
+
+function isPassedText(node: Node, walk: Walk): boolean {
+  if (node.type !== 'text') return false
+  if (node.attrs !== undefined || node.metadata !== undefined) walk.passedOver = true
+  return true
+}
+
 function visitFootnoteRef(node: FootnoteRefNode, walk: Walk): void {
+  passOver(node, walk)
   const scope = walk.scope
   const definition = scope.outer === null ? scope.footnotes.get(node.key) : lookUp(scope, node.key, FOOTNOTES)
   if (definition === undefined) {
@@ -225,6 +241,7 @@ function visitHost(node: CaptionHost, walk: Walk): void {
 
 /** C2-H-151: a display equation with a prefix takes a number, unless the caption of a figure around it owns the number. */
 function visitMath(node: MathNode, walk: Walk): void {
+  passOver(node, walk)
   delete node.number
   if (node.display && node.numberPrefix !== undefined && walk.numberedFigures === 0) {
     walk.captions.push({ caption: null, host: node, prefix: node.numberPrefix })
@@ -280,6 +297,7 @@ function fileScope(walk: Walk, node: IncludeNode, outer: Scope, reportDuplicates
 
 /** C2-N-053, C2-N-072: the children of an expanded include are read in the scope of their file; its own attributes are inert. */
 function visitInclude(node: IncludeNode, walk: Walk): void {
+  if (node.metadata !== undefined) walk.passedOver = true
   const children = node.children
   // C2-N-074: the caption of an unexpanded include is numbered where it stands; that of an expanded one is not.
   if (children === undefined) {
@@ -334,8 +352,14 @@ const STEPS = new Map<string, Step>([
   on('cell_paragraph', LEAF, null),
   on('line', LEAF, null),
   on('link', CHILDREN, visitReference),
-  on('image', NOTHING, visitReference),
-  on('xref', NOTHING, (node, walk) => void walk.xrefs.push(node)),
+  on('image', NOTHING, (node, walk) => {
+    passOver(node, walk)
+    visitReference(node, walk)
+  }),
+  on('xref', NOTHING, (node, walk) => {
+    passOver(node, walk)
+    walk.xrefs.push(node)
+  }),
   on('abbreviation', NOTHING, visitAbbreviation),
   on('figure_group', NOTHING, visitHost),
   on('table', NOTHING, visitHost),
@@ -380,7 +404,7 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
       return
     }
     walk.rendered = rendered
-    for (const child of nodes) if (child.type !== 'text') visit(walk, child, node)
+    for (const child of nodes) if (!isPassedText(child, walk)) visit(walk, child, node)
     walk.rendered = outer
   }, SOURCE_ORDER, walk.declarations)
   if (fence !== undefined) visitClaimedCaption(node as BlockExtensionNode, fence.caption, panel, walk)
@@ -443,7 +467,7 @@ function visitChildren(walk: Walk, node: Node): void {
 // forEach, not for-of: under an interpreter a for-of allocates an iterator and one result per node.
 function visitAll(walk: Walk, nodes: readonly Node[], parent: Node): void {
   nodes.forEach((child) => {
-    if (child.type !== 'text') visit(walk, child, parent)
+    if (!isPassedText(child, walk)) visit(walk, child, parent)
   })
 }
 
@@ -453,7 +477,7 @@ function visitSlots(walk: Walk, node: CaptionHost | AdmonitionNode | DirectiveNo
   const owns = caption !== undefined && ownsNumber(node, caption)
   forEachSlot(node, (nodes, step) => {
     if (owns && step === 'children') walk.numberedFigures++
-    for (const child of nodes) if (child.type !== 'text') visit(walk, child, node)
+    for (const child of nodes) if (!isPassedText(child, walk)) visit(walk, child, node)
     if (owns && step === 'children') walk.numberedFigures--
   }, SOURCE_ORDER, walk.declarations)
 }
@@ -528,7 +552,7 @@ function visitNode(walk: Walk, node: Node, parent: Node | null): void {
     // A note enters the log for its body as well.
     if (!isNote(node)) walk.idLog.push(node)
   }
-  if (node.type === 'caption_number') { delete node.n; return }
+  if (node.type === 'caption_number') { delete node.n; return passOver(node, walk) }
   if (isCaptionedBlock(node)) {
     walk.parent = parent
     return visitHost(node, walk)
@@ -683,7 +707,7 @@ function newWalk(
     scope: { outer: null, definitions: resolution.definitions, footnotes, abbreviations: new Map() }, scopes: new Map(),
     document, includeParents: null,
     headings: [], references: [], xrefs: [], captions: [], idOrder: null, noteRefs: [], titled: [],
-    identified: [], idLog: [], noteLogs: new Map(), unwrittenIds: new Set(),
+    identified: [], idLog: [], noteLogs: new Map(), unwrittenIds: new Map(), passedOver: false,
     notesDirective: null, numberedFigures: 0, symbols, resolvableLeaves: facts?.resolvableLeaves ?? null, parent: null,
     markupLine: facts?.markupLine ?? null, renderers, admitted, rendered: false, extensionDepth: 0, noteOwner: 0,
     snippets: facts?.snippets ?? true,

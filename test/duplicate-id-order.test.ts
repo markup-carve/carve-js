@@ -148,6 +148,17 @@ describe('duplicate-id in document order (#6696)', () => {
     expect(renderWithDiagnostics(shared).html).toContain('<a href="#a">First</a>')
   })
 
+  it('takes the first place of a heading that also stands in the long description of an image', () => {
+    const tree = parse('![i](/i)\n\n{#a}\n# Second\n\n{#a}\n# First\n\n</#a>', { positions: false })
+    const [host, , first] = tree.children
+    const image = host?.type === 'paragraph' ? host.children[0] : undefined
+    if (image?.type !== 'image' || first?.type !== 'heading') throw new Error('no image or heading')
+    image.longDescription = [first]
+    const shared = { ...tree }
+    Object.setPrototypeOf(shared, null)
+    expect(renderWithDiagnostics(shared).html).toContain('<a href="#a">First</a>')
+  })
+
   it('reads a wide unused definition', () => {
     expect(parse(`[^n]: ${'*x* '.repeat(70000)}`, { positions: false }).children).toHaveLength(1)
   })
