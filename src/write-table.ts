@@ -396,8 +396,8 @@ function writtenCell(grid: RowGrid, row: TableRowNode, cell: TableCellNode, flag
   // C2-W-063, C2-B-174: in the head the mark carries the header mark, so that a row of marks stays a head row.
   if (span !== undefined) return { prefix: head ? HEADER_SUFFIX : '', parts: [span], places: [] }
   const parts = authoredParts(w, cell, flags, split)
-  loseCellBreaks(w, cell)
   const recorded = fragmentPlaces(grid, row, cell, parts.length - 1)
+  loseCellBreaks(w, cell, recorded === null ? null : w)
   if (recorded !== null) {
     // C2-W-063, C2-B-184: span marks are read from the row line, so a first line that is only a mark takes the escape.
     if (parts.length > 1 && isSpanMark(parts[0])) parts[0] = `\\${parts[0]}`

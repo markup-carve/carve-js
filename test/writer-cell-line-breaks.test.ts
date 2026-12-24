@@ -131,11 +131,18 @@ describe('a line comment in the row of a break', () => {
     ['| a\\ |\n+ %% x\\ |\n+ b |\n', ['2/value', '3'], [a, hard, comment('x'), hard, b]],
     ['| %% x a\\ |\n+ b |\n', ['0/value', '1', '2/value', '3'], [comment('x'), soft, a, hard, b]],
     ['| %% x\\ b |\n', ['0/value', '1', '2/value'], [comment('x\\'), soft, b]],
+    ['| %% x\\\\ a b |\n', ['0/value', '1', '2/value', '3', '4/value'], [comment('x\\'), hard, a, soft, b]],
   ])('writes %j and reports %j', (source, losses, content) => {
     const written = writeWithDiagnostics(JSON.parse(JSON.stringify(table(content))) as DocumentNode)
     expect(written.source).toBe(source)
     expect(written.diagnostics.map(({ path }) => path?.replace(`${PARAGRAPH}/children/`, ''))).toEqual(losses)
   })
+})
+
+it('writes an edit in a recorded row behind a line comment', () => {
+  const { tree, layout } = parseWithLayout('| %% x |\n+ a\\ |\n+ b |\n')
+  const edited = JSON.parse(JSON.stringify(tree).replace('"value":"b"', '"value":"c"')) as DocumentNode
+  expect(write(edited, { layout })).toBe('| %% x |\n+ a\\ |\n+ c |\n')
 })
 
 it('splits a mark in a frozen cell paragraph', () => {
