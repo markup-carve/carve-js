@@ -11,7 +11,7 @@ const reports = (document: DocumentNode): string[] =>
   writeWithDiagnostics(document).diagnostics.map((entry) => `${entry.code} ${entry.path ?? ''}`)
 const FIELDS: [name: string, field: unknown, report: string][] = [
   ['lang', 'de', 'field-unspellable /children/0/children/1/lang'], ['dir', 'rtl', 'field-unspellable /children/0/children/1/dir'],
-  ['metadata', { title: [text('t')] }, 'structure-unspellable /children/0'],
+  ['metadata', { title: [text('t')] }, 'field-unspellable /children/0/children/1/metadata'],
 ]
 
 describe('carve#6343: text fields the writer cannot spell are reported', () => {

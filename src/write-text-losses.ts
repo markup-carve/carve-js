@@ -2,7 +2,7 @@
 // what a line end takes. Only nodes that stand in the source are reported.
 import { type DocumentNode, forEachSlot, isBreak, isQualifiedExtension, type Node, type TextNode, writtenCaption } from './ast.ts'
 import { pushAll } from './arrays.ts'
-import { standIn } from './diagnostics.ts'
+import { addFinding, standIn } from './diagnostics.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { holdsFallback, lose, type RepairWriter } from './write-state.ts'
 import type { LineEndLosses } from './write-trim.ts'
@@ -32,6 +32,21 @@ function writtenFallbacks(w: RepairWriter): Set<Node | null> {
     const entry = w.losses.entries[at]
     return entry !== undefined && holdsFallback(entry)
   }))
+}
+
+/** Reports the loss of each node of `parts` at the node it is a part of, once for all its parts. */
+export function losePartsAsOne(w: RepairWriter, parts: ReadonlySet<Node>): void {
+  const { entries, nodes, steps } = w.losses
+  if (parts.size === 0 || !nodes.some((node) => node !== null && parts.has(node))) return
+  w.losses.entries = []
+  w.losses.nodes = []
+  const lost: [Node, string | null][] = []
+  entries.forEach((entry, at) => {
+    const node = nodes[at] ?? null
+    if (node === null || !parts.has(node)) addFinding(w.losses, node, entry)
+    else lost.push([standIn(node), steps?.get(entry)?.slice(1) ?? null])
+  })
+  for (const [node, field] of lost) lose(w, node, field)
 }
 
 /** Reports what the line ends of the written nodes took from the tree. */

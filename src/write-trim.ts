@@ -5,6 +5,7 @@
 import { setStandIn, standIn } from './diagnostics.ts'
 import { pushAll } from './arrays.ts'
 import { forEachSlot, type Node, type TableNode, type TextNode } from './ast.ts'
+import { holdsLineBreak } from './write-split-lines.ts'
 
 const NO_BREAK_SPACE = '\u00a0'
 const ONLY_CR = /^[ \t]*\r[ \t]*$/
@@ -33,6 +34,8 @@ interface Trimming {
   readonly wraps: WrapPoints
   /** What a line end takes from the tree, or null in a cell, whose end is no line end. */
   readonly lost: LineEndLosses | null
+  /** The line blocks with a break inside a line. */
+  readonly broken: Set<Node>
 }
 
 /** The nodes that have no spelling at the end of their line, each with the field its loss names. */
@@ -230,6 +233,7 @@ function drain(run: Trimming, delimited: (table: TableNode) => boolean): void {
     const holder = LINE_HOLDERS.has(node.type)
     forEachSlot(node, (list, step, single) => {
       if (!single) dropEmptyTexts(list as Node[], run)
+      if (node.type === 'line_block' && holdsLineBreak(list)) run.broken.add(node)
       if (node.type === 'table' && step === 'children') trimCells(node, list as Node[], run, delimited)
       else {
         const atLineEnd = holder && step === 'children'
@@ -272,12 +276,13 @@ function restore({ values, removed }: Trimming): void {
  * Drops the spaces and tabs at the end of each text node that stands before a soft break or at the end of the
  * content of a line holder, the text nodes that hold nothing else, and the empty texts that coalesce away.
  * `delimited` says whether a table is written in a delimited form, where a cell keeps them as data (C2-W-066) while
- * its caption is still trimmed. `wraps` gains the places of joined texts, and `lost` the nodes that a line end takes.
+ * its caption is still trimmed. `wraps` gains the places of joined texts, `lost` the nodes that a line end takes, and
+ * `broken` the line blocks with a break inside a line.
  * Returns the function that restores the tree, or null where nothing changed.
  */
 export function trimLineEnds(document: Node, delimited: (table: TableNode) => boolean,
-  wraps: WrapPoints = null, lost: LineEndLosses | null = null): (() => void) | null {
-  const run: Trimming = { pending: [document], values: [], removed: [], coalesced: [], wraps, lost }
+  wraps: WrapPoints = null, lost: LineEndLosses | null = null, broken: Set<Node> = new Set()): (() => void) | null {
+  const run: Trimming = { pending: [document], values: [], removed: [], coalesced: [], wraps, lost, broken }
   drain(run, delimited)
   if (run.values.length === 0 && run.removed.length === 0 && run.coalesced.length === 0) return null
   return () => {
