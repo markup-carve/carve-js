@@ -26,6 +26,7 @@ import { admitsType, applyProfile, liveResolution } from './profile.ts'
 import { checkLength, NO_PROFILE, plainParagraph, profileRule } from './render-input.ts'
 export { CarveInputError, checkLength } from './render-input.ts'
 import { carryTransformMarks, transformView, withFallbacks } from './resolve-extension.ts'
+import { separatePlaces } from './separate-places.ts'
 import { type Resolution, resolve, xrefDisplayText } from './resolve.ts'
 import { applyExtensions, declareExtensions, holdsClaimable } from './extensions/claims.ts'
 import { validateView } from './view-validate.ts'
@@ -681,12 +682,13 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
   if (settings.strictLosses && transformed.failures.length > 0) throw new CarveRenderError(transformed.failures)
   if (sourceOwners !== undefined && owners !== undefined) sourceOwners.push(...owners)
   if (!transformed.changed) return rememberDiffSource(resolved, resolved)
-  const expanded = expandStage(transformed.view, inputStage(transformed.view, settings, true, transformed.validated),
+  const view = separatePlaces(transformed.view)
+  const expanded = expandStage(view, inputStage(view, settings, true, transformed.validated),
     settings, true)
-  const final = shiftedResolve(expanded.parsed, settings, expanded.parsed.document === transformed.view, 0)
+  const final = shiftedResolve(expanded.parsed, settings, expanded.parsed.document === view, 0)
   appendFindings(final.losses, expanded.findings)
-  if (sourceOwners !== undefined && final.document.children.length !== transformed.view.children.length) {
-    const expandedOwners = transformedRootOwners(transformed.view, final.document)
+  if (sourceOwners !== undefined && final.document.children.length !== view.children.length) {
+    const expandedOwners = transformedRootOwners(view, final.document)
     sourceOwners.splice(0, sourceOwners.length, ...expandedOwners.map((index) => owners?.[index] ?? -1))
   }
   return rememberDiffSource(resolved, final)
@@ -755,7 +757,7 @@ function transformedRender(
     const direct = unchangedViewRender(resolved, sourceDiagnostics, failures, settings)
     if (direct !== undefined) return direct
   }
-  const rendered = plainRender(validated ? view : resolved.document, settings, validated, 0, false, true)
+  const rendered = plainRender(validated ? separatePlaces(view) : resolved.document, settings, validated, 0, false, true)
   const diagnostics = transformedDiagnostics(settings, sourceDiagnostics, failures, shiftDiagnostics, rendered.diagnostics)
   const capped = capDiagnostics(diagnostics, settings)
   const lost = diagnostics.some((entry) => entry.channel === 'render-loss' && !settings.allowLosses.has(entry.code))

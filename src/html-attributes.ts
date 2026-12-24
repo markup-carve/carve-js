@@ -16,7 +16,8 @@ import { addFinding, type Diagnostic, type Findings, markTopLevelRange, standIn 
 import { DEFAULT_DENIED_SCHEMES } from './option-tables.ts'
 import { ByteCursor, utf8Length } from './positions.ts'
 import { type Settings, type UrlPolicy } from './options.ts'
-import { DROPPED_NAMES, DROPPED_PREFIXES, PROBE_REMOVED, STYLE_PATTERNS, URL_LIST_ATTRIBUTES } from './render-tables.ts'
+import { CARRIERS, isDroppedAttribute } from './carrier-names.ts'
+import { PROBE_REMOVED, STYLE_PATTERNS, URL_LIST_ATTRIBUTES } from './render-tables.ts'
 import type { ReferenceLog } from './note-references.ts'
 import { type Resolution } from './resolve.ts'
 import { BIDI_FIRST, isAsciiLetter, isBidiControl } from './unicode.ts'
@@ -128,15 +129,6 @@ export interface TagParts {
   withheld?: readonly string[]
 }
 
-// C2-H-115: the reserved names of the carriers; C2-H-116 drops an authored one on every render.
-const CARRIERS = new Set([
-  'data-marker', 'data-carve-explicit-id', 'data-carve-generated-id', 'data-carve-ref', 'data-carve-ref-collapsed',
-  'data-carve-autolink', 'data-carve-footnote-label', 'data-carve-inline-footnote', 'data-carve-raw',
-  'data-carve-abbreviations', 'data-carve-frontmatter', 'data-carve-label', 'data-carve-tight', 'data-carve-xref',
-  'data-carve-caption-number',
-  'data-carve-div', 'data-carve-line-block', 'data-carve-src', 'data-carve-ref-shortcut', 'data-carve-ref-attrs', 'data-carve-source-level',
-  'data-carve-snippet', 'data-carve-snippet-mark', 'data-carve-snippet-scope', 'data-carve-snippets', 'data-carve-loose',
-])
 const DENIED_BY_DEFAULT: ReadonlySet<string> = new Set(DEFAULT_DENIED_SCHEMES)
 const ALIGN_VALUES = ['left', 'right', 'center']
 const SPACE_CODE = 32
@@ -522,17 +514,6 @@ export function isAuthoredAttributeValueFiltered(name: string, value: string, po
   if (keyValue(folded, value) !== value) return true
   const commas = URL_LIST_ATTRIBUTES.get(folded)
   return commas !== undefined && listHas(value, commas, (start, end) => !isUrlAllowed(value.slice(start, end), policy))
-}
-
-/** C2-H-161: event handlers and the injection sinks are not written, whatever their value. */
-export function isDroppedAttribute(name: string): boolean {
-  return DROPPED_NAMES.includes(name) || DROPPED_PREFIXES.some((prefix) => name.startsWith(prefix))
-}
-
-/** Whether the HTML writer always drops this authored attribute name. */
-export function isAuthoredAttributeOmitted(name: string): boolean {
-  const folded = name.toLowerCase()
-  return isDroppedAttribute(folded) || CARRIERS.has(folded)
 }
 
 function withDeclaration(style: string, declaration: string): string {

@@ -335,6 +335,16 @@ export function carryTransformMarks(view: DocumentNode, copy: DocumentNode, proj
   }
 }
 
+/** The slot node that `node`, in the fallback of `claim`, stands for. */
+export function fallbackCounterpart(node: Node, claim: Node): Node | undefined {
+  const active = COUNTERPART.get(node)
+  return active?.claim === claim ? active.original : undefined
+}
+
+export function connectFallback(node: Node, claim: Extension, original: Node): void {
+  COUNTERPART.set(node, { claim, original })
+}
+
 /** A block image can acquire its paragraph attributes on a fresh object. */
 export function copyDestination(from: ImageNode, to: ImageNode): void {
   ORIGINAL.set(to, rendererOrigin(from))

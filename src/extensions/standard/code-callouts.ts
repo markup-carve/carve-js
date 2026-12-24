@@ -1,6 +1,7 @@
 import type { BlockExtensionNode, CodeBlockNode, Inline, InlineExtensionNode, Node, ParagraphNode } from '../../ast.ts'
 import { pushAll } from '../../arrays.ts'
 import { cloneTree } from '../../clone.ts'
+import { coreFallback } from '../core-fallback.ts'
 import { element, type OutputNode, text } from '../output.ts'
 import type { DocumentTransform, ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost } from '../types.ts'
 import type { ExtensionBundle } from './bundle.ts'
@@ -46,7 +47,7 @@ function bareParagraph(paragraph: ParagraphNode): ParagraphNode {
   const copy = cloneTree(paragraph)
   delete copy.attrs
   delete copy.lang
-  return copy
+  return coreFallback([copy], true)[0] ?? copy
 }
 
 function listNode(paragraph: ParagraphNode): BlockExtensionNode {

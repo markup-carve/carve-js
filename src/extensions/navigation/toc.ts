@@ -2,7 +2,7 @@ import { groupId } from '../group-id.ts'
 import { pushAll } from '../../arrays.ts'
 import { type Attrs, type Block, type BlockExtensionNode, cloneTree, type DirectiveNode, type DocumentNode, type HeadingNode,
   type Inline, type InlineExtensionNode, type ListItemNode, type ListNode, type Node } from '../../ast.ts'
-import { coreFallback } from '../claims.ts'
+import { coreFallback } from '../core-fallback.ts'
 import { element, fragment, type OutputAttribute, type OutputNode, text } from '../output.ts'
 import { bundleOf, type ExtensionBundle } from '../standard/bundle.ts'
 import { type ExtensionRenderer, type ExtensionRenderHost } from '../types.ts'

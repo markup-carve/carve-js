@@ -6,10 +6,11 @@ import type { ExtensionRenderer } from './extensions/types.ts'
 import { followsHostDepth } from './extensions/block-indent.ts'
 import {
   deniesUrl, escapeAttribute, escapeText, type ContentRequest, type ContentWriter, type ExtensionContent,
-  type ExtensionWriter, isDroppedAttribute, keyValue, loss,
+  type ExtensionWriter, keyValue, loss,
   prefixAttribute, type Render, urlListValue,
 } from './html-attributes.ts'
 import { pushReversed } from './arrays.ts'
+import { isDroppedAttribute } from './carrier-names.ts'
 import { URL_LIST_ATTRIBUTES } from './render-tables.ts'
 
 /** C2-X-084: output nested deeper than this, the nodes of a `content` node not counted, fails the check. */
