@@ -1,8 +1,8 @@
 // The text cases of C2-W-146. C2-W-108 uses the spelling before lint controls or options.
 // Source positions are byte offsets. The writer and the rule patterns use string offsets.
-import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
+import { captionOf, forEachSlot, type DocumentNode, type Node } from './ast.ts'
 import { TAG_OR_PREFIX, BEFORE_ATTRS, FENCE_TEXT, INLINE_OPENER, PATH_WORD } from './write-lint-patterns.ts'
-import { bodyStartOf, type Line, markContent, maskLeaf, maskLine, quotedStart, trimEndAt } from './lint-source.ts'
+import { bodyStartOf, type Line, markContent, maskLeaf, maskLine, OPAQUE_LEAF_TYPES, quotedStart, trimEndAt } from './lint-source.ts'
 import { inQuotedBrace, quotedPairMarks } from './write-quoted-brace.ts'
 import { nextPair, pairEnd, type ScheduledMark } from './pair-marks.ts'
 import { PAIR_RULES } from './write-pairs.ts'
@@ -167,12 +167,20 @@ export class WriterFindings {
     if (pos !== undefined && this.leaves[pos.startLine - 1]?.type !== 'caption' && (TEXT_BLOCKS.has(node.type) || TABLE.has(node.type))) {
       for (let n = pos.startLine; n <= pos.endLine; n++) this.leaves[n - 1] = node
       paragraph = node.type === 'paragraph'
-    }
+    } else if (node.type === 'paragraph') paragraph = true
     if (pos === undefined && node.type === 'table_row') this.joinedRow(node)
     markContent(node, this)
     maskLeaf(node, undefined, this, quotes)
+    this.unmaskCaption(node)
     if (node.type === 'block_quote') quotes++
     forEachSlot(node, children => this.children(children, paragraph, quotes, node.type === 'code_block'))
+  }
+
+  /** C2-W-107: lint reads the caption of a block whose own lines are opaque, as that of a code block. */
+  private unmaskCaption(node: Node): void {
+    const pos = OPAQUE_LEAF_TYPES.has(node.type) ? captionOf(node)?.pos : undefined
+    if (pos === undefined) return
+    this.leafMask.fill(0, this.chars[pos.startOffset] ?? 0, this.chars[pos.endOffset] ?? this.source.length)
   }
 
   /** C2-W-157: every line of a row that a continuation row joined is a line of that row. */
