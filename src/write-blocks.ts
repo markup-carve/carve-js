@@ -606,8 +606,7 @@ function closerFreeComment(w: RepairWriter, node: CommentNode): CommentNode {
  */
 function lazyComment(w: PlanWriter & RepairWriter, node: CommentNode, prefix: string): void {
   if (prefix === '') return lose(w, node, null)
-  if (node.value.includes('\n')) lose(w, node, 'value')
-  emit(w, '', lineCommentText(w, node, node.value.replaceAll('\n', ' ')))
+  emit(w, '', lineCommentText(w, node, node.value))
 }
 
 /** A line of a line block. A hard break at its end is the backslash that ends its source line, behind the text as it is. */

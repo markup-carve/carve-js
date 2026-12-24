@@ -13,7 +13,7 @@ import { braceBlock } from './write-attributes.ts'
 import { omittedPair, pairChildren } from './write-pairs.ts'
 import { isBoundarySpace, isJoining, isWordCharacter } from './unicode.ts'
 import type { InlineWriter } from './write-inline.ts'
-import { AT_PAIRED_END, IN_EMPHASIS, IN_STRONG, writeInlines } from './write-inline.ts'
+import { AT_PAIRED_END, IN_EMPHASIS, IN_STRONG, writeEnclosed } from './write-inline.ts'
 import { parseChunk } from './write-readback.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
 
@@ -189,7 +189,7 @@ export function kindsBelow(w: Pick<Writer, 'kindsBelow'>, node: Node): number {
 
 /** C2-W-116: a node that needs content and has none is left out. */
 export function contentOf(w: Writer, node: InlineParent, flags: number): string | null {
-  if (node.children.length > 0) return writeInlines(w, node.children, flags)
+  if (node.children.length > 0) return writeEnclosed(w, node.children, flags)
   lose(w, node, null)
   return null
 }
