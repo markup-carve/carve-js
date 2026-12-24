@@ -77,7 +77,8 @@ export function loseChangedTexts(w: CommentedWriter, document: DocumentNode, com
   const skipped = (node: Node) => lost.has(node) && !flattened(node)
   for (const [node, leaf] of writtenNodes(document, slots, skipped)) {
     if (node.type === 'text' && node.value.includes('\n')) changed.push([node, 'value'])
-    if (!leaf) continue
+    // C2-B-135: in a line of a line block the percent signs are text, so they take nothing.
+    if (!leaf || node.type === 'line') continue
     pushAll(changed, endingBreak(node))
     for (const children of slots(node)) pushAll(changed, new CommentedNodes(w, slots, flattened).read(children))
   }

@@ -15,6 +15,7 @@ export class CommentedNodes {
   private readonly taken: Loss[] = []
   /** A lost line comment is open on the line. */
   private open = false
+  private depth = 0
 
   constructor(w: CommentedWriter, slots: (node: Node) => (readonly Node[])[],
     flattened: (node: Node) => boolean) {
@@ -58,10 +59,13 @@ export class CommentedNodes {
   private wrapper(node: Node): void {
     const before = this.open
     const at = this.taken.length
+    this.depth++
     for (const children of this.slots(node)) this.list(children)
+    this.depth--
     if (this.endsLine(node)) this.open = false
-    // A comment inside takes the closer of the node.
-    if (!this.flattened(node) && (before || this.open)) this.taken.splice(at, 0, [node, null])
+    // A comment inside takes the closer of the node. A nested node can take over the closer of the one around it.
+    const unclosed = this.open && this.depth === 0
+    if (!this.flattened(node) && (before || unclosed)) this.taken.splice(at, 0, [node, null])
   }
 
   /** Whether the source of `node` itself, without its slots, holds a line ending. */

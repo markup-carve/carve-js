@@ -1,4 +1,4 @@
-// C2-I-024, C2-W-117, C2-X-023: what a line comment, a last line end and an unread extension source take from a tree.
+// C2-I-024, C2-W-059, C2-W-117, C2-X-023: what a line comment, a last line end and an unread extension source lose.
 import { describe, expect, it } from 'vitest'
 import type { DocumentNode, Inline } from '../src/ast.ts'
 import { writeWithDiagnostics } from '../src/index.ts'
@@ -73,5 +73,27 @@ describe('C2-X-023: a source that does not read back gives way to its fallback (
     const long = 'word '.repeat(840)
     expect(written([paragraph(...lines), paragraph(text(`${long}x`))])).toEqual([
       `${'f`c`\n'.repeat(count)}\n${long}x\n`, Array.from({ length: count }, (_, at) => `s ${p}/${at * 3}`)])
+  })
+})
+
+describe.each(['hi', 'hi\nz'])('C2-W-059: a line comment alone in a line of a line block has no spelling (carve#8649): %j', (value) => {
+  const stanza = (...lines: Inline[][]): DocumentNode['children'][number] =>
+    ({ type: 'line_block', children: lines.map((children) => ({ type: 'line', children })) })
+  const item = (block: DocumentNode['children'][number]): DocumentNode['children'][number] =>
+    ({ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [{ type: 'list_item', children: [block] }] })
+  const three = stanza([text('a')], [comment(value)], [text('b')])
+
+  it('writes the line empty and reports the comment', () => {
+    expect(written([stanza([comment(value)])])).toEqual(['::: |\n\n:::\n', [`s ${p}/0/children/0`]])
+    expect(written([three])).toEqual(['::: |\na\n\nb\n:::\n', [`s ${p}/1/children/0`]])
+    expect(written([item(three)])).toEqual(['- ::: |\n  a\n\n  b\n  :::\n', [`s ${p}/0/children/0/children/1/children/0`]])
+  })
+
+  it('leaves out each comment of a line of comments, and keeps the one behind text', () => {
+    const line = `${p}/0/children/0/children/0/children`
+    expect(written([item(stanza([comment(value), comment('y')], [text('b')]))]))
+      .toEqual(['- ::: |\n\n  b\n  :::\n', [`s ${line}/0`, `s ${line}/1`]])
+    expect(written([item(stanza([text('a'), comment(value)], [text('b')]))])).toEqual([
+      `- ::: |\n  a\n%% ${value.replace('\n', ' ')}\n  b\n  :::\n`, value === 'hi' ? [] : [`f ${line}/1/value`]])
   })
 })
