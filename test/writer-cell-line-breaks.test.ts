@@ -124,6 +124,30 @@ describe('a hard break inside a form of the cell', () => {
   })
 })
 
+describe('a line comment in the row of a break', () => {
+  const comment = (value: string): Inline => ({ type: 'comment', form: 'line', value })
+  it.each<[string, string[], Inline[]]>([
+    ['| %% x\\ |\n+ b |\n', ['0/value', '1'], [comment('x'), hard, b]],
+    ['| a\\ |\n+ %% x\\ |\n+ b |\n', ['2/value', '3'], [a, hard, comment('x'), hard, b]],
+    ['| %% x a\\ |\n+ b |\n', ['0/value', '1', '2/value', '3'], [comment('x'), soft, a, hard, b]],
+    ['| %% x\\ b |\n', ['0/value', '1', '2/value'], [comment('x\\'), soft, b]],
+  ])('writes %j and reports %j', (source, losses, content) => {
+    const written = writeWithDiagnostics(JSON.parse(JSON.stringify(table(content))) as DocumentNode)
+    expect(written.source).toBe(source)
+    expect(written.diagnostics.map(({ path }) => path?.replace(`${PARAGRAPH}/children/`, ''))).toEqual(losses)
+  })
+})
+
+it('splits a mark in a frozen cell paragraph', () => {
+  const document = table([strong(a, hard, b)])
+  const [grid] = document.children
+  const group = grid?.type === 'table' ? grid.children[0] : undefined
+  const row = group?.type === 'table_body' ? group.children[0] : undefined
+  if (row?.type !== 'table_row') throw new Error('no row')
+  for (const { children } of row.children) for (const block of children) Object.freeze(block)
+  expect(writeWithDiagnostics(document).source).toBe('| *a*\\ |\n+ *b* |\n')
+})
+
 it('C2-B-184: every mix of up to four nodes reads back', () => {
   const parts: Inline[] = [a, hard, code('x'), strong(b), text('*'), text('_ ')]
   const failures: string[] = []

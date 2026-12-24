@@ -11,7 +11,7 @@ export function loseCellBreaks(w: RepairWriter, cell: TableCellNode): void {
   const block = cell.children[0]
   if (block?.type !== 'cell_paragraph' || block.children.every((node) => node.type === 'text')) return
   const lost = unspelledBreaks(w, block.children, false)
-  if (lost.some((node) => node.type === 'soft_break')) loseCommentedTexts(w, block.children)
+  loseCommentedNodes(w, block.children, lost.some((node) => node.type === 'soft_break'))
   for (const node of lost) lose(w, node, null)
 }
 
@@ -35,11 +35,20 @@ function isUnmarked(node: Node): boolean {
   return node.type === 'small_caps' || isQualifiedExtension(node)
 }
 
-/** C2-W-059: a line comment takes the rest of the row, so each text behind it is reported at its own value. */
-function loseCommentedTexts(w: RepairWriter, nodes: readonly Node[]): void {
-  const comment = nodes.findIndex((node) => node.type === 'comment' && node.form === 'line')
-  if (comment < 0) return
-  for (const node of nodes.slice(comment + 1)) if (node.type === 'text' && node.value !== '') lose(w, node, 'value')
+/**
+ * C2-W-059: a line comment takes the rest of its row. The hard break that ends the row is reported, and with `joined`,
+ * a soft break written as a space, each text between the two at its own value.
+ */
+function loseCommentedNodes(w: RepairWriter, nodes: readonly Node[], joined: boolean): void {
+  let commented = false
+  for (const node of nodes) {
+    if (node.type === 'comment') commented ||= node.form === 'line'
+    else if (!commented) continue
+    else if (node.type === 'hard_break') {
+      lose(w, node, null)
+      commented = false
+    } else if (joined && node.type === 'text' && node.value !== '') lose(w, node, 'value')
+  }
 }
 
 /** The inline nodes below `node` that are written: an extension with a source writes that in place of its content. */

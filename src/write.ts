@@ -704,6 +704,11 @@ function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {
   return false
 }
 
+/** C2-W-067: the split of the marks around a hard break replaces the children of the paragraph of a cell. */
+function isFixedCell(node: Node): boolean {
+  return node.type === 'cell_paragraph' && Object.isFrozen(node)
+}
+
 /** Escape maps use node identity. A caller can reuse text at positions with different line rules. */
 function writableTree(document: DocumentNode): DocumentNode {
   const seen = new Set<Node>()
@@ -719,7 +724,7 @@ function writableTree(document: DocumentNode): DocumentNode {
     // A line comment takes what stands behind it at one place only (C2-I-024).
     reused ||= met.size === met.add(node).size
     commented ||= node.type === 'comment' && node.form === 'line'
-    if (reused && commented) return copyOccurrences(document)
+    if ((reused && commented) || isFixedCell(node)) return copyOccurrences(document)
     if (needsOccurrenceCopy(node, seen)) return copyOccurrences(document)
     if (node.type === 'text' && node.metadata === undefined) continue
     forEachSlot(node, children => {

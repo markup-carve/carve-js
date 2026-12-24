@@ -567,8 +567,15 @@ function placeEscapes(w: Writer, nodes: readonly Node[], at: number, end: number
   return undefined
 }
 
+/** Whether a soft break stands behind a line comment. The comment may end in a backslash, which is no hard break. */
+function endsCellComment(nodes: readonly Node[], at: number): boolean {
+  const before = nodes[at - 1]
+  return nodes[at]?.type === 'soft_break' && before?.type === 'comment' && before.form === 'line'
+}
+
 function inlinePart(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number,
   last: number, visible: number, lineStart: boolean, edge: Edge | null): string {
+  if ((flags & IN_CELL) !== 0 && endsCellComment(nodes, at)) return ' '
   const first = (flags & HELD_BREAKS) !== 0 ? null : lineStartBreak(nodes[at]!, lineStart)
   const spaced = nodes[at]?.type === 'hard_break' && (flags & (BARE_BREAKS | HELD_BREAKS)) === BARE_BREAKS
     && (last === SPACE || last === TAB)
