@@ -3,7 +3,6 @@
 // behind it, and the content is read again. Each read here therefore keeps every `%%` that may stand in an image, and
 // what it kept where no image formed is settled up to the first one whose comment changes what follows.
 
-import { BRACKET_CLOSE, LF } from './chars.ts'
 import { ClosedLines } from './closed-lines.ts'
 
 // A content may read this many characters again, or this many times its length, so the cost stays linear in a document
@@ -14,6 +13,8 @@ const EXACT_READS = 8
 /** The reads past the exact ones. After the last of them every `%%` that is left is a comment. */
 export const HASTY_READS = 8
 const SPACED_PERCENT = '%% '
+/** Up to the line end: a closing bracket, or the start of an atom that may cross the line end. */
+const REACHES_OUT = /[^\n\]{`<]*[\]{`<]/y
 
 /** What the end of a read shows of its content. */
 export interface ReadEnd {
@@ -67,12 +68,15 @@ export class AltImages {
   private readonly inLabels = new Set<number>()
   /** Whether the bracket that closes now is an image opener with a kept `%%` behind it: the image rests on its label. */
   private closing = false
+  /** The last `%%` that `hides` looked behind, since many labels may be cut at the same one. */
+  private hidden: { at: number, reaches: boolean } | null = null
 
   reset(text: string): void {
     this.text = text
     this.exactReads = 0
     this.reads = 0
     this.bounds = null
+    this.hidden = null
     this.comments.clear()
     this.texts = null
   }
@@ -98,13 +102,19 @@ export class AltImages {
     this.caretFrom = Math.min(this.caretFrom, at)
   }
 
-  /** The `%%` at `at` is a comment since no image is open. One that is open once a line above is settled may keep it. */
+  /**
+   * The `%%` at `at` is a comment since no image is open. One that is open once a line above is settled may keep it, and
+   * then a closing bracket or an atom behind it changes what follows.
+   */
   private hides(at: number): void {
     if (this.lines.empty || this.comments.has(at)) return
-    const { text } = this
-    for (let pos = at; pos < text.length && text.charCodeAt(pos) !== LF; pos++) {
-      if (text.charCodeAt(pos) === BRACKET_CLOSE) return this.lines.forget()
-    }
+    if (this.hidden?.at !== at) this.hidden = { at, reaches: this.reachesOut(at) }
+    if (this.hidden.reaches) this.lines.forget()
+  }
+
+  private reachesOut(at: number): boolean {
+    REACHES_OUT.lastIndex = at
+    return REACHES_OUT.test(this.text)
   }
 
   /** Whether the `%%` at `at`, inside `brackets` open brackets and `delimiters` open delimiters, is text for now. */
@@ -209,10 +219,16 @@ export class AltImages {
     }
   }
 
-  /** Makes each `%%` of `misread` a comment, but those behind the opener `refused`, which a comment may let in. */
+  /**
+   * Makes each `%%` of `misread` a comment, but those that a comment in front of them may bring into an image: behind the
+   * opener `refused`, or in a label that such a comment takes the opener of.
+   */
   private settleAll(misread: readonly number[], refused: number): void {
     const before = misread.filter((at) => at < refused)
-    for (const at of before.length > 0 ? before : misread) this.comments.add(at)
+    const settled = before.length > 0 ? before : misread
+    const free = settled.filter((at) => !this.inLabels.has(at))
+    this.comments.add(settled[0]!)
+    for (const at of free.length > 0 ? free : settled) this.comments.add(at)
   }
 
   /** A test whether the text behind the line of the `%%` at `at` reads the same once that is a comment, asked in source order. */
@@ -222,7 +238,9 @@ export class AltImages {
     let number = 0
     let left = room
     return (at, lineEnd) => {
-      while (this.kept[number] !== at) number++
+      number = this.kept.indexOf(at, number)
+      // One that only an earlier pass kept stands on no line of this one.
+      if (number < 0) return false
       const line = lineOf(number)
       // Where openers were text for want of room, one entry less lets another in.
       if (line?.end !== lineEnd || (room < 0 && line.opens)) return false

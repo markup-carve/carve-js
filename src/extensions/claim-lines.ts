@@ -64,9 +64,9 @@ function isClosed(read: Node, end: number, lines: readonly string[]): boolean {
   return childLists(read).every((nodes) => (nodes.at(-1)?.pos?.endLine ?? 0) < end)
 }
 
-/** Whether a line ends in a plus: whether that plus attaches a block rests on its column in the whole source (C2-W-161). */
+/** Whether a line ends in a plus of its own: whether that attaches a block rests on its column in the whole source (C2-W-161). */
 function holdsPlus(lines: readonly string[]): boolean {
-  return lines.some((line) => /\+[ \t]*$/.test(line))
+  return lines.some((line) => /(?:^|[ \t])\+[ \t]*$/.test(line))
 }
 
 /** The prefix of the lines of the block at `pos`, in a container whose lines start with `prefix`. */

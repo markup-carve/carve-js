@@ -33,6 +33,10 @@ const prefixed = (first: string, rest: string) => (block: string): string =>
   block.split('\n').map((line, at) => at === 0 ? first + line : line === '' ? rest.trimEnd() : rest + line).join('\n')
 
 describe('the source of nested claims', () => {
+  it('is written once around a word that ends in a plus', () => {
+    expect(claimed(nest(12).replace('x', 'C++')).writes).toBe(1)
+  })
+
   it.each([
     ['directly', undefined],
     ['in list items', prefixed('- ', '  ')],

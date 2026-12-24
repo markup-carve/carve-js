@@ -1,7 +1,7 @@
 // C2-I-024, C2-I-074: the leftmost `%%` that stands in no image once each is read as text is a comment, and the content
 // is read again, so an opener may form an image that a later `%%` stands in (the ruling on carve#8616).
 import { expect, it } from 'vitest'
-import { render } from '../src/index.ts'
+import { acquireInlineState, releaseInlineState, render } from '../src/index.ts'
 import { readLiterally } from './support/literal-percent.ts'
 
 it.each([
@@ -16,6 +16,8 @@ it.each([
   ['x^[[![[^![ %%](u)\n[! %](u)', 'x^[[![[^![\n<a href="u">! %</a>'],
   // The label of the image itself is cut first, and that comment stays.
   ['![ %%][\n![ %%]](u)', '![\n!['],
+  // Behind the settled comment, the braced comment takes the bracket on the next line.
+  ['![a %% ]\nb %% {%\n[ %}\n![c %% ]\n](u)', '<img src="u" alt="a %% ]\nb %% {%\n[ %}\n![c %% ]\n">'],
   // The first comment changes the label in front of the second.
   ['^[![[^][^ %%\n%%][^](v)][^](u)', '^[<img src="v" alt="[^][^ %%\n%%][^">][^](u)'],
 ])('reads the percent signs of %j', (source, html) => {
@@ -49,4 +51,34 @@ it('reads generated mixes as the rule applied word for word does', () => {
     if (render(source) !== readLiterally(() => render(source))) different.push(source)
   }
   expect(different).toEqual([])
+})
+
+it('ends where only an earlier pass kept the percent signs', () => {
+  const source = `${'['.repeat(198)} ^[![[^x] %% ]\n]\n`
+  expect(render(source)).toBe(readLiterally(() => render(source)))
+})
+
+it.each([40, 4000])('forms %i images where the comment above frees each opener from a label', (count) => {
+  expect(render('![a %% [^\n![b %% ](u)\n'.repeat(count)).split('<img')).toHaveLength(count + 1)
+})
+
+it('looks once behind percent signs that cut many labels', () => {
+  const time = (count: number): number => {
+    const source = `![a %% b](u)\n${'[^x'.repeat(count)} %% ${'x'.repeat(count)}\n`
+    return Math.min(...[0, 1, 2].map(() => {
+      const start = performance.now()
+      render(source)
+      return performance.now() - start
+    }))
+  }
+  time(16000)
+  // Four times the length: about 4 when linear, 16 when each label looks again.
+  expect(time(64000) / time(16000)).toBeLessThan(10)
+})
+
+it('holds no source once the state is released', () => {
+  render('![a %% b](u)\n')
+  const state = acquireInlineState()
+  expect(Object.values(state.images).filter((value) => typeof value === 'string' && value !== '')).toEqual([])
+  releaseInlineState(state)
 })

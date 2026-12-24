@@ -282,6 +282,7 @@ export function releaseInlineState(state: InlineState): void {
   state.definitions = null
   state.charactersRead = 0
   state.images.cutsLabels = false
+  state.images.reset('')
   state.images.startRead()
   state.images.startPass()
   if (state.codeRuns !== null) {
