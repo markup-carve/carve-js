@@ -3,6 +3,7 @@
 import {
   CELL_PIPE, CODE_FENCE_CODE, CODE_FENCE_MARK, CODE_MARK, CODE_MIN, HARD_BREAK_END, HEADER_SUFFIX, SPAN_MARKS, isSpanMark,
 } from './write-tables.ts'
+import { loseCellBreaks } from './write-cell-breaks.ts'
 import { hasSplitCells } from './write-recovered-rows.ts'
 import { pushAll } from './arrays.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
@@ -400,6 +401,7 @@ function writtenCell(grid: RowGrid, row: TableRowNode, cell: TableCellNode, flag
   // C2-L-035: without a record that fits, the row is one line. C2-L-021: a fragment that starts an empty cell came
   // without a joining space, so it is joined without one.
   const wraps = w.facts?.get(cell)?.wraps?.length ?? 0
+  if (parts.length > 1) loseCellBreaks(w, cell)
   const joined = (wraps === parts.length - 1 && parts[0] === '' ? parts.slice(1) : parts).join(' ')
   return { prefix: cellPrefix(w, cell, bare), parts: [joined], places: [] }
 }
