@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
 import { format } from '../src/index.ts'
+import { writeTreeWithStats } from '../src/write.ts'
 
 const lines = (html: string): string[] => importDocument(html, { from: 'html' }).source.split('\n')
 
@@ -16,6 +17,21 @@ it('ends a chain of openers at a brace of a sort that no round asked for', () =>
   const html = `<blockquote><p><mark>{=x {_u {=x {^a {^a ${'{=x '.repeat(9)}z</mark></p>`
     + `<p><sup>${'{^a '.repeat(7)}{=x ${'{^a '.repeat(6)}z</sup></p></blockquote>`
   expect(lines(html)[0]).toBe(`> {=\\{=x {_u \\{=x {^a \\{^a ${'\\{=x '.repeat(9)}z=}`)
+})
+
+// carve#8702: the capped jump passes over the brackets that the single rounds pass over.
+it.each([
+  ['[[^[[[^[[[^[[[^[[[^[*/}^[x]', '\\[\\[^\\[[\\[^\\[[\\[^\\[[\\[^\\[[\\[^\\[*/}^\\[x]'],
+  [`${'[^['.repeat(8)}[[^${'[[^'.repeat(4)}[*/}^[x]`,
+    `${'\\[^\\['.repeat(8)}[\\[^${'\\[\\[^'.repeat(4)}\\[*/}^\\[x]`],
+])('leaves a bracket bare that no round asks for in %j', (input, expected) => {
+  expect(lines(input)[0]).toBe(expected)
+})
+
+it('takes the rounds of uneven bracket runs several at once', () => {
+  const parses = (count: number): number =>
+    writeTreeWithStats(importDocument(`${'[[[^'.repeat(count)}[*/}^[x]`, { from: 'html' }).tree, undefined).stats.parses
+  expect(parses(400)).toBeLessThanOrEqual(parses(50) + 12)
 })
 
 // carve-js#6839
@@ -41,4 +57,12 @@ it.each([
   '[\\[x[y]z[^](u)\n',
 ])('leaves the caret label bare in %j', (source) => {
   expect(format(source)).toBe(source)
+})
+
+// C2-I-118: the brackets that the rounds pass over can reach the depth cap of the reader, which then opens no emphasis.
+it.each(['[ ', '[[[^'])('keeps the emphasis behind more bare %j than the depth cap', (run) => {
+  const imported = importDocument(`<p>${`<b>q</b>${run}`.repeat(215)}[*/}^[x]</p>`, { from: 'html' })
+  expect(imported.diagnostics).toEqual([])
+  expect(imported.source).not.toMatch(/(?<!\\)\[/)
+  expect(writeTreeWithStats(imported.tree, undefined).stats.parses).toBeLessThan(30)
 })

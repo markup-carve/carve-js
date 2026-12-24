@@ -11,7 +11,7 @@ import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
 import { dashRepairs, repairedBracketBelow, repairedLineBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
-import { escapeCaretLabels } from './write-check-brackets.ts'
+import { addPastCap, escapeCaretLabels } from './write-check-brackets.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { createCheck } from './write-check-state.ts'
@@ -447,7 +447,7 @@ function kindRescueRound(w: Writer, rescue: KindRescue, group: readonly Node[], 
     finishWriterLint(w, group, lead, end)
     return 'kept'
   }
-  if (jumped === 'moved' || addRequested(w, group, failed)) return 'next'
+  if (jumped === 'moved' || addRequested(w, group, failed) || addPastCap(w, group)) return 'next'
   return 'failed'
 }
 

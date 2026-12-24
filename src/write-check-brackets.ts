@@ -1,11 +1,14 @@
 // C2-W-125, case five, and C2-W-088: the backslashes of the brackets in the content of a bracketed node.
 import { pushAll } from './arrays.ts'
 import { childNodes, type Node, type TextNode } from './ast.ts'
+import { DEPTH_CAP } from './inline-tables.ts'
 import { type Closer, endsInBlankLabel } from './write-bracket-run.ts'
 import { BRACKETED, contentClosers } from './write-check-openers.ts'
 import type { Check } from './write-check-state.ts'
 import { escapeAt, isEscaped } from './write-compare-values.ts'
+import { addEscapes } from './write-layout-sidecar.ts'
 import { leafBlocks } from './write-prune-scan.ts'
+import type { Writer } from './write-state.ts'
 import { BRACKET_OPEN, IMAGE_PREFIX } from './write-tables.ts'
 import { textsBelow } from './write-text-nodes.ts'
 
@@ -77,4 +80,23 @@ function escapeLabelsBelow(c: Check, leaf: Node): void {
     if (holdsCloser(node)) continue
     for (const [text, at] of open) if (endsInBlankLabel(node, text, at)) escapeBracket(c, text, at)
   }
+}
+
+/**
+ * C2-I-118, C2-W-088: past the depth cap the reader opens nothing, and the parse names no bracket for what it lost.
+ * Every bare `[` of a leaf block that holds as many takes the backslash. False where no leaf does.
+ */
+export function addPastCap(w: Writer, group: readonly Node[]): boolean {
+  const added: Place[] = []
+  for (const leaf of leafBlocks(group)) {
+    const bare = textsBelow(leaf).flatMap((text) => bareBrackets(w, text))
+    if (bare.length >= DEPTH_CAP) pushAll(added, bare)
+  }
+  addEscapes(w, added)
+  return added.length > 0
+}
+
+function bareBrackets(w: Writer, text: TextNode): Place[] {
+  const held = new Set(w.escapes.get(text))
+  return [...text.value.matchAll(/\[/g)].flatMap(({ index }): Place[] => held.has(index) ? [] : [[text, index]])
 }
