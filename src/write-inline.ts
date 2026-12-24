@@ -17,6 +17,7 @@ import { snippetUseSpelling } from './snippets.ts'
 import { isAsciiPunctuation, isWordCharacter } from './unicode.ts'
 import { braceBlock, withSpelledValues } from './write-attributes.ts'
 import { parseChunk } from './write-check.ts'
+import { cellPipes, cellValue, commentValue } from './write-cell-values.ts'
 import { codeSpan } from './write-code-span.ts'
 import { isCanonicalInline, ownsExtension, sameHostFields } from './write-extension-source.ts'
 import { imageNode } from './write-inline-image.ts'
@@ -77,22 +78,12 @@ function spanValue(w: RepairWriter, node: Node, value: string, flags: number): s
   return codeSpan(spelled)
 }
 
-/**
- * C2-W-067, C2-I-120: no form crosses a row of a pipe table, so a value with a line feed has no spelling in a cell;
- * a space stands in place of each line feed, and the loss is reported (C2-W-117).
- */
-function cellValue(w: RepairWriter, node: Node, value: string, flags: number): string {
-  if ((flags & IN_CELL) === 0 || !value.includes('\n')) return value
-  lose(w, node, 'value')
-  return value.replaceAll('\n', ' ')
-}
-
 /** C2-W-116: an autolink is its target in angle brackets; the text of an email address is the address. */
-function autolinkNode(w: RepairWriter, node: AutolinkNode): string {
-  const href = node.href
+function autolinkNode(w: RepairWriter, node: AutolinkNode, flags: number): string {
+  const href = cellPipes(w, node, node.href, flags, 'href')
   const text = node.text
   if (text === undefined) return `<${href}>`
-  if (href !== `mailto:${text}`) lose(w, node, 'text')
+  if (node.href !== `mailto:${text}`) lose(w, node, 'text')
   return href.startsWith('mailto:') ? `<${href.slice(7)}>` : `<${href}>`
 }
 
@@ -134,7 +125,7 @@ function endsWithFold(node: Node | undefined): boolean {
 
 /** C2-W-059: the comment forms that inline content holds. */
 function commentNode(w: RepairWriter & Pick<Writer, 'forms'>, node: CommentNode, flags: number): string {
-  const value = cellValue(w, node, node.value, flags)
+  const value = commentValue(w, node, flags)
   // C2-W-005, C2-A-074: where a padded line reads as a block opener, the value stands glued to the marks,
   // which read the same value where it does not start or end with a space.
   const glued = (w.forms.get(node) ?? 0) > 0 && !value.startsWith(' ') && !value.endsWith(' ')
@@ -263,7 +254,7 @@ const WRITERS: InlineWriters = {
   subscript: braced(MARK.subscript),
   insert: braced(MARK.insert),
   delete: braced(MARK.delete),
-  critic_comment: (w, node, flags) => `{#${cellValue(w, node, node.value, flags)}#}`,
+  critic_comment: (w, node, flags) => `{#${commentValue(w, node, flags)}#}`,
   span: (w, node, flags) => `[${writeEnclosed(w, node.children, flags)}]`,
   link: linkNode,
   image: imageNode,
