@@ -1,0 +1,45 @@
+name: coverage
+
+on:
+  schedule:
+    - cron: '20 1 * * *'
+  workflow_dispatch:
+  # A change of the measuring itself is tried on its pull request, without an upload.
+  pull_request:
+    paths: ['.github/workflows/coverage.yml', 'vitest.config.ts']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # CI gates the tests; a timing test may fail here because the instrumentation slows it down.
+      - name: Run corpus tests with coverage
+        run: |
+          npx vitest run --coverage --maxWorkers=4 --minWorkers=4 || echo "::warning::tests failed under coverage"
+          test -s coverage/lcov.info
+      - name: Upload to Codecov
+        if: github.event_name != 'pull_request'
+        uses: codecov/codecov-action@v7
+        with:
+          use_oidc: true
+          files: coverage/lcov.info
+          disable_search: true
+          fail_ci_if_error: true
