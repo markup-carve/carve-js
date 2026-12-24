@@ -28,4 +28,16 @@ describe('C2-W-088: opener lines of a paragraph below an attribute line', () => 
   ])('carve#8456: escapes the opener behind the quote mark in %j', (source, expected) => {
     expectStable(source, expected)
   })
+
+  it.each([
+    ['{a}\n [x]: u\n- >', '{a}\n\\[x]: u\n\\- \\>\n'],
+    ['{:fr}\n [x]: u\n# x', '{:fr}\n\\[x]: u\n\\# x\n'],
+  ])('keeps the lines of %j in the paragraph', (source, expected) => {
+    expectStable(source, expected)
+  })
+
+  it.each(['{a}\n1.5\n\\***\n', '{a}\n`foo`!a\n\\***\n', '> {a}\n> 1.5\n> \\***\n'])(
+    'leaves the first content line of %j as it is, since the paragraph starts there', (source) => {
+      expectStable(source, source)
+    })
 })

@@ -292,9 +292,15 @@ interface Starts {
   lineBlockLines: Set<number>
 }
 
+/** C2-B-091: a paragraph below attribute lines starts where its content does, which is the place the writer notes. */
+function contentStart(block: Node): Node['pos'] {
+  const attributed = block.type === 'paragraph' && (block.attrs !== undefined || block.lang !== undefined)
+  return (attributed ? block.children[0]?.pos : undefined) ?? block.pos
+}
+
 /** Records the start of `block`, in a container that starts on the line `container`. */
 function readStart(block: Node, offset: number, container: number, starts: Starts): void {
-  const pos = block.pos
+  const pos = contentStart(block)
   if (pos === undefined) return
   const line = pos.startLine - offset
   if (block.type === 'paragraph') {
