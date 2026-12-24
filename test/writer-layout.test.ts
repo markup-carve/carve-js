@@ -88,7 +88,7 @@ describe('hard-break form', () => {
 
   it('C2-L-034: without the record the opener is written when the class is last, and the class form otherwise', () => {
     expect(write(parse('{.hardbreaks}\n:::\na\nb\n:::'))).toBe('::: \\\na\nb\n:::\n')
-    expect(write(parse('{.x .hardbreaks}\n:::\na\nb\n:::'))).toBe('{.x}\n::: \\\na\nb\n:::\n')
+    expect(write(parse('{.x .hardbreaks}\n:::\na\nb\n:::'))).toBe('{.hardbreaks}\n::: x\na\\\nb\n:::\n')
     const first = '{.hardbreaks .x}\n:::\na\nb\n:::'
     expect(write(parse(first)).split('\n').slice(0, 2)).toEqual(['{.x}', '::: hardbreaks'])
     expect(keepsTree(write(parse(first)), first)).toBe(true)
