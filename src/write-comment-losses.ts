@@ -92,24 +92,32 @@ const MAX_KEY_DEPTH = 8
 function keyCounts(nodes: Iterable<Placed>, types: ReadonlySet<string>, lost: ReadonlySet<Node | null>): Map<string, number> {
   const counts = new Map<string, number>()
   for (const [node, depth] of nodes) {
-    if (!types.has(node.type) || depth > MAX_KEY_DEPTH || lost.has(node)) continue
+    if (!types.has(node.type) || (depth > MAX_KEY_DEPTH && node.type !== 'text') || lost.has(node)) continue
     const key = treeKey(node)
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
   return counts
 }
 
+/** The trees that `intactNodes` compares, each as its placed nodes. */
+export interface ComparedTrees {
+  /** The written nodes outside the lost ones. */
+  readonly written: () => Iterable<Placed>
+  /** Every written text that can read back, also inside a lost node, whose text may still stand in the source. */
+  readonly texts: () => Iterable<Placed>
+  readonly read: () => Iterable<Placed>
+}
+
 /**
- * The nodes of `losses` that read back after all, as where a construct before the comment took its percent signs: the
+ * The nodes of `suspects` that read back after all, as where a construct before the comment took its percent signs: the
  * source gives as many equal nodes as the tree holds. `lost` nodes are reported already.
  */
-export function intactNodes(losses: readonly Loss[], written: () => Iterable<Placed>, lost: ReadonlySet<Node | null>,
-  read: () => Iterable<Placed>): ReadonlySet<Node> {
-  const suspects = losses.flatMap(([node, field]) => field === null ? [node] : [])
+export function intactNodes(suspects: readonly Node[], lost: ReadonlySet<Node | null>, trees: ComparedTrees): ReadonlySet<Node> {
   if (suspects.length === 0) return new Set()
   const types = new Set(suspects.map((node) => node.type))
-  const wanted = keyCounts(written(), types, lost)
-  const given = keyCounts(read(), types, new Set())
+  const wanted = keyCounts(trees.written(), new Set([...types].filter((type) => type !== 'text')), lost)
+  if (types.has('text')) for (const [key, count] of keyCounts(trees.texts(), new Set(['text']), new Set())) wanted.set(key, count)
+  const given = keyCounts(trees.read(), types, new Set())
   return new Set(suspects.filter((node) => {
     const key = treeKey(node)
     const want = wanted.get(key) ?? 0

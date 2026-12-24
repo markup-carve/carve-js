@@ -1,7 +1,7 @@
 // C2-W-117, C2-W-124: losses that no comparison names on its own: texts that read back changed beside another loss, and
 // what a line end takes. Only nodes that stand in the source are reported.
 import { type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, isQualifiedExtension, type Node, pointerToken,
-  writtenCaption } from './ast.ts'
+  type TableNode, writtenCaption } from './ast.ts'
 import { nodeAtPointer } from './annotation-text.ts'
 import { pushAll } from './arrays.ts'
 import { addFinding, type Diagnostic, standIn } from './diagnostics.ts'
@@ -73,9 +73,11 @@ export function loseLineEnds(w: RepairWriter, document: DocumentNode, lost: Line
 
 /**
  * Reports each written text that holds a line feed, which reads back as two nodes, each node that a line comment takes
- * in, and each soft break that ends its block, except the nodes in `compared`. A write without a loss holds none.
+ * in, and each soft break that ends its block, except the nodes in `compared` and those that read back unchanged. A
+ * write without a loss holds none.
  */
-export function loseChangedTexts(w: ReadbackLosses, document: DocumentNode, source: string, compared: ReadonlySet<Node>): void {
+export function loseChangedTexts(w: ReadbackLosses, document: DocumentNode, source: string, compared: ReadonlySet<Node>,
+  isDelimited: (table: TableNode) => boolean): void {
   if (w.losses.entries.length === 0 || w.losses.entries.some((entry) => entry.code === 'writer-refused')) return
   const lost = new Set(w.losses.nodes.map((node) => node === null ? null : standIn(node)))
   const fallbacks = writtenFallbacks(w)
@@ -85,14 +87,34 @@ export function loseChangedTexts(w: ReadbackLosses, document: DocumentNode, sour
   const commented = (children: readonly Node[]) => new CommentedNodes(w, slots, flattened, unwritten).read(children)
   const changed: Loss[] = []
   for (const [node, depth] of writtenNodes(document, slots, (each) => lost.has(each) && !flattened(each))) {
-    if (node.type === 'text' && node.value.includes('\n')) changed.push([node, 'value'])
+    if (holdsLineFeed(node)) changed.push([node, 'value'])
     if (depth === 0) pushAll(changed, leafLosses(node, slots, commented))
   }
   const found = changed.filter(([node]) => !lost.has(node) && !compared.has(node))
-  const intact = intactNodes(found, () => writtenNodes(document, slots, () => false), lost,
-    () => writtenNodes(parseWritten(w, source), (node) => childSlots(node), () => false))
+  const quoted = found.some(([node]) => holdsLineFeed(node)) ? quotedTexts(document, slots, isDelimited) : new Set<Node>()
+  const readable = (node: Node): boolean => !holdsLineFeed(node) || quoted.has(node)
+  const all = () => writtenNodes(document, slots, () => false)
+  const intact = intactNodes(found.flatMap(([node]) => readable(node) ? [node] : []), lost, {
+    written: all,
+    texts: () => [...all()].filter(([node]) => readable(node)),
+    read: () => writtenNodes(parseWritten(w, source), (node) => childSlots(node), () => false),
+  })
   for (const [node, field] of found) if (!intact.has(node)) lose(w, node, field)
   loseCrossedMarks(w, document, source)
+}
+
+function holdsLineFeed(node: Node): boolean {
+  return node.type === 'text' && node.value.includes('\n')
+}
+
+/** C2-W-066: the texts with a line feed in the cells of delimited tables. No other text keeps one in its value. */
+function quotedTexts(document: DocumentNode, slots: Slots, isDelimited: (table: TableNode) => boolean): ReadonlySet<Node> {
+  const quoted = new Set<Node>()
+  for (const [table] of writtenNodes(document, slots, () => false)) {
+    if (table.type !== 'table' || !isDelimited(table)) continue
+    for (const [node] of writtenNodes(table, slots, () => false)) if (holdsLineFeed(node)) quoted.add(node)
+  }
+  return quoted
 }
 
 /** The comments that are lost as nodes, which have no source. One that only loses its value is written. */
@@ -121,9 +143,9 @@ function childSlots(node: Node): (readonly Node[])[] {
   return slots
 }
 
-/** Each written node outside those that are `skipped`, with the number of inline lists around it. */
-function* writtenNodes(document: DocumentNode, slots: Slots, skipped: (node: Node) => boolean): Generator<Placed> {
-  const pending: Placed[] = [[document, 0]]
+/** Each written node from `root` down outside those that are `skipped`, with the number of inline lists around it. */
+function* writtenNodes(root: Node, slots: Slots, skipped: (node: Node) => boolean): Generator<Placed> {
+  const pending: Placed[] = [[root, 0]]
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
     const [node, depth] = entry
     if (skipped(node)) continue
