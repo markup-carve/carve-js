@@ -300,12 +300,14 @@ function contentStart(block: Node): Node['pos'] {
 
 /** Records the start of `block`, in a container that starts on the line `container`. */
 function readStart(block: Node, offset: number, container: number, starts: Starts): void {
-  const pos = contentStart(block)
+  const pos = block.pos
   if (pos === undefined) return
   const line = pos.startLine - offset
   if (block.type === 'paragraph') {
+    // The block starts on its first attribute line, which is the line that opens it below a paragraph.
     starts.containers.set(line, { container, column: pos.startColumn - 1 })
-    starts.paragraphs.add(line * PLACE_COLUMNS + pos.startColumn - 1)
+    const content = contentStart(block) ?? pos
+    starts.paragraphs.add((content.startLine - offset) * PLACE_COLUMNS + content.startColumn - 1)
     return
   }
   if (block.type === 'line') {
