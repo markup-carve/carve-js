@@ -13,6 +13,11 @@ function chargeWork(w: ReadbackWriter, size: number): void {
   w.work.chars += size
 }
 
+/** A link spelling that asked for a parse is not kept: its next writing has to charge the parse again. */
+function noteParse(w: ReadbackWriter): void {
+  w.linkSpellings?.noteParse()
+}
+
 /** A cached AST alone cannot supply the source fragments of a continued cell. */
 export function parseRecovery(w: ReadbackWriter, source: string, trace: LayoutTrace): DocumentNode {
   chargeReadback(w, source)
@@ -22,7 +27,7 @@ export function parseRecovery(w: ReadbackWriter, source: string, trace: LayoutTr
 /** The tree of `src`, one block of the document that `w` writes. Each call is counted in `w.parses`. */
 export function parseChunk(w: ReadbackWriter, src: string, linkKeys: ReadonlySet<string> | null = w.linkKeys,
   positions = true): DocumentNode {
-  w.linkSpellings?.noteParse()
+  noteParse(w)
   const plain = positions && plainParse(w, linkKeys)
   const cacheable = plain && src.length <= 8192
   const cache = w.parseCache
@@ -67,7 +72,7 @@ export function readbackParse(w: ReadbackWriter, src: string): DocumentNode {
 
 /** What `parseChunk` charges for a parse without positions, where a kept result of the same source stands in. */
 export function chargeReadback(w: ReadbackWriter, src: string): void {
-  w.linkSpellings?.noteParse()
+  noteParse(w)
   noteCharge(w, src, false)
   chargeWork(w, src.length)
   w.parses++

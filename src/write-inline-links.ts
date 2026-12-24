@@ -383,6 +383,12 @@ export function readsAsCollapsed(w: Pick<Writer, 'labelReads'>,
   return link?.type === 'link' && link.key === key && treesEqual({ type: 'paragraph', children: link.children }, children)
 }
 
+/** The character as the key holds it at `k`, with its backslash or bare; null where the key holds another one. */
+function spelledInKey(key: string, k: number, char: string): string | null {
+  if (keyEscapes(key, k, char)) return '\\' + char
+  return key[k] === char ? char : null
+}
+
 /**
  * C2-I-001, C2-I-079: the content with a backslash before each ASCII punctuation character that the key escapes and
  * none before one it holds bare, where the two differ in nothing else than those and the whitespace the fold
@@ -414,10 +420,10 @@ export function escapedLike(content: string, key: string): string | null {
       at += 2
       continue
     }
-    const escape = keyEscapes(key, k, char)
-    if (!escape && key[k] !== char) return null
-    out += escape ? '\\' + char : char
-    k += escape ? 2 : 1
+    const spelled = spelledInKey(key, k, char)
+    if (spelled === null) return null
+    out += spelled
+    k += spelled.length
     at++
   }
   return k === key.length && foldsTo(out, key) ? out : null
