@@ -12,6 +12,9 @@ const MARKS: ReadonlySet<string> = new Set([
   'emphasis', 'strong', 'underline', 'strike', 'highlight', 'superscript', 'subscript', 'insert', 'delete', 'span', 'link', 'small_caps',
 ])
 
+/** A pipe behind an odd run of backslashes. */
+const ESCAPED_PIPE = /(?<!\\)(?:\\\\)*\\\|/u
+
 /** What the split of the marks gives to the report: the split marks and the nodes made for their parts. */
 export interface SplitMarks {
   readonly lost: LineEndLosses
@@ -31,8 +34,9 @@ function isBlank(nodes: readonly Inline[]): boolean {
 function partOf(run: SplitMarks, mark: Mark, children: Inline[], first: boolean): Inline {
   const part = { ...mark, children } as Mark
   delete part.pos
-  // The text of a part is not the label of a collapsed or shortcut reference.
-  if (part.type === 'link' && part.key !== undefined) part.refForm = 'full'
+  // The text of a part is not the label of a collapsed or shortcut reference. A key with an escaped pipe has no full
+  // form in a cell, since the cell takes that backslash (C2-B-169), so such a link keeps its form and the loss report.
+  if (part.type === 'link' && part.key !== undefined && !ESCAPED_PIPE.test(part.key)) part.refForm = 'full'
   if (!first && part.attrs?.id !== undefined) {
     const { id: _, ...attrs } = part.attrs
     if (Object.keys(attrs).length > 0) part.attrs = attrs

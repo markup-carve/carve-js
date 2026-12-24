@@ -154,10 +154,15 @@ function endsInBreak(part: string): boolean {
   return /(?<!\\)(?:\\\\)*\\$/u.test(part)
 }
 
-/** C2-W-059: whether an edit only added hard breaks to a cell whose recorded rows end its line comments. */
-export function keepsCommentRows(w: Pick<Writer, 'facts'>, cell: TableCellNode, parts: readonly string[]): boolean {
+/**
+ * C2-W-059: whether an edit only added hard breaks to a cell whose recorded rows end its line comments. A record that
+ * contradicts its row, with `below` continuation rows, holds no row (C2-L-006).
+ */
+export function keepsCommentRows(w: Pick<Writer, 'facts'>, cell: TableCellNode, parts: readonly string[], below: number): boolean {
   const wraps = w.facts?.get(cell)?.wraps
-  if (!wraps?.length || wraps.some((wrap) => (wrap.row ?? 0) !== 0 || (wrap.col ?? 0) !== 0)) return false
+  if (!wraps?.length) return false
+  if (wraps.some((wrap, at) => (wrap.row ?? 0) !== 0 || (wrap.col ?? 0) !== 0 || wrap.line > below ||
+    wrap.line <= (at === 0 ? 0 : wraps[at - 1]!.line))) return false
   if (parts.slice(0, -1).filter((part) => !endsInBreak(part)).length !== wraps.length) return false
   const block = cell.children[0]
   return block?.type === 'cell_paragraph' && block.children.some((node) => node.type === 'comment' && node.form === 'line')

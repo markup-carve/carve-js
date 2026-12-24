@@ -253,9 +253,20 @@ describe('carve#8751', () => {
     expect(writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [grid!, ...rest] }).source).toMatch(/^\| \[a\]\[a\\ b\]\\ \|\n\+ \[b\]\[a\\ b\] \|\n/u)
   })
 
+  it('keeps the form of a split reference whose key has no full form in a cell', () => {
+    const [paragraph, ...rest] = parse('[a\\|b\\\nc][]\n\n[a|b c]: /x\n').children
+    if (paragraph?.type !== 'paragraph') throw new Error('no paragraph')
+    const [grid] = table(paragraph.children).children
+    const { source } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [grid!, ...rest] })
+    expect(source).toMatch(/^\| \[a\\\|b\]\[\]\\ \|\n\+ \[c\]\[\] \|\n/u)
+    const [read] = parse(source).children
+    expect(read?.type === 'table' && read.columns.length).toBe(1)
+  })
+
   const ruby = (base: Inline[], annotation: Inline[] = [c]): Inline => ({ type: 'ruby', pairs: [{ type: 'ruby_pair', base, annotation }] })
   it.each<[string, Inline[], string, string[]]>([
     ['in a ruby base', [ruby([strong(a, hard, b)])], '| *a*\\ |\n+ *b*(c) |\n', ['0', '0/pairs/0/base/0']],
+    ['in a ruby base behind a word', [text('p'), ruby([strong(a, hard, b)])], '| p{*a*}\\ |\n+ *b*(c) |\n', ['1', '1/pairs/0/base/0']],
     ['between text in a ruby base', [text('x '), ruby([text('p'), strong(a, hard, b), text('q')]), text(' y')],
       '| x p{*a*}\\ |\n+ {*b*}q(c) y |\n', ['1', '1/pairs/0/base/1']],
     ['in a nested ruby base', [ruby([ruby([emphasis(a, hard, b)])])], '| /a/\\ |\n+ /b/(c)(c) |\n',
@@ -280,5 +291,11 @@ describe('carve#8751', () => {
     if (paragraph?.type !== 'cell_paragraph') throw new Error('no cell paragraph')
     paragraph.children.push(hard, b)
     expect(writeWithDiagnostics(edited, { layout })).toMatchObject({ source: '| %% x |\n+ a\\ |\n+ b |\n', diagnostics: [] })
+  })
+
+  it('keeps no row of a comment cell whose record contradicts its row', () => {
+    const { tree, layout } = parseWithLayout('| a |\n+ b %% x |\n')
+    const nodes = layout.nodes.map((entry) => entry.continuationLines === undefined ? entry : { ...entry, continuationLines: 0 })
+    expect(writeWithDiagnostics(tree, { layout: { ...layout, nodes } }).source).toBe('| a b %% x |\n')
   })
 })

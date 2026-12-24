@@ -370,7 +370,7 @@ function fragmentPlaces(grid: RowGrid, row: TableRowNode, cell: TableCellNode, c
 /** The places of the parts of `cell` behind the first that the record keeps, or null where it does not fit. */
 function recordedPlaces(grid: RowGrid, row: TableRowNode, cell: TableCellNode, parts: readonly string[]): Place[] | null {
   const places = fragmentPlaces(grid, row, cell, parts.length - 1)
-  if (places !== null || !keepsCommentRows(grid.writer, cell, parts)) return places
+  if (places !== null || !keepsCommentRows(grid.writer, cell, parts, grid.continuationCount(row, 0))) return places
   return parts.slice(1).map((_, at) => ({ row: 0, line: at + 1, col: 0 }))
 }
 
