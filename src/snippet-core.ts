@@ -28,11 +28,15 @@ function isBare({ attrs, lang, dir }: CommonFields): boolean {
 export function coreWrapper(node: ExtensionNode): Node | undefined {
   const fields = commonFields(node)
   if (node.type === 'block_extension') {
-    return isBare(fields) || captionedFence(node) !== undefined ? undefined : { type: 'div', children: node.fallback, ...fields }
+    if (isBare(fields)) return undefined
+    // C2-X-082: the figure of a claimed fence takes the attributes of the node.
+    const fence = captionedFence(node)
+    return fence === undefined ? { type: 'div', children: node.fallback, ...fields } : { ...fence, ...fields }
   }
   if (!isQualifiedExtension(node)) return extensionSpan(node)
   const { source, fallback: children = [] } = node
-  if (source?.form === 'inline' && children.length > 0) {
+  // An index marker has text in its source and nothing in its fallback: it stands bare.
+  if (source?.form === 'inline' && (children.length > 0 || source.body === '')) {
     return extensionSpan({ type: 'inline_extension', name: source.name, children, ...fields })
   }
   return isBare(fields) ? undefined : { type: 'span', children, ...fields }
