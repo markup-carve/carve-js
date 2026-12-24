@@ -74,10 +74,11 @@ test('C2-W-116: an extension reports the texts of the form that is written', () 
     '/children/0/children/0/fallback/1', '/children/1/children/0'])
 })
 
-test('C2-W-117: a line feed in a line comment ends what the comment takes in', () => {
+test('C2-W-117: a line comment takes in what follows it up to the next line end written', () => {
   const strong: Inline = { type: 'strong', children: [text('x')] }
   const of = (value: string): DocumentNode => documentOf([text('a'), { type: 'comment', form: 'line', value }, strong, text(' y')])
-  expect(written(of('c\n'))).toEqual(['a %% c\n*x* y\n', '/children/0/children/1/value'])
+  expect(written(of('c\n'))).toEqual(['a %% c *x* y\n', '/children/0/children/1/value', '/children/0/children/2',
+    '/children/0/children/2/children/0/value', '/children/0/children/3/value'])
   expect(written(of('c'))).toContain('/children/0/children/3/value')
   const citation: Inline = { type: 'citation_group', raw: 'b\n', children: [] }
   const beside = documentOf([text('a'), { type: 'comment', form: 'line', value: 'c' }, citation, text('y')])

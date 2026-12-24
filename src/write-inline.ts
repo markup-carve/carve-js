@@ -456,6 +456,12 @@ function visibleLast(node: Node, part: string, last: number, before: number): nu
   return last === BRACE_CLOSE && UNMARKED.has(node.type) ? lastBeforeComments(part, before) : last
 }
 
+/** What stands around the content of an unmarked node that ends before `nodes[end]`. */
+function edgeAround(w: Writer, nodes: readonly Node[], end: number, before: number, visible: number, edge: Edge | null): Edge {
+  const inLine = before < 0 ? edge?.inLine === true : before !== LINE_FEED
+  return { ...edgeBehind(w, nodes, end, edge), last: before, visible, inLine }
+}
+
 /**
  * The spelling of `nodes[at, end)` behind the character `before`. C2-W-069: a bare mark glued to the same mark
  * before it makes one run and opens nothing, so the node is braced. `visible` is that character behind braced comments.
@@ -465,9 +471,7 @@ function gluedPart(w: Writer, nodes: readonly Node[], at: number, end: number, f
   const node = nodes[at]!
   const mark = node.type === 'emphasis' || node.type === 'strong' ? MARK[node.type] : null
   if (mark !== null) markForm(w, nodes, at, mark, visible, edge)
-  else if (UNMARKED.has(node.type)) {
-    w.edge = { ...edgeBehind(w, nodes, end, edge), last: before, visible, inLine: before < 0 ? edge?.inLine === true : before !== LINE_FEED }
-  }
+  else if (UNMARKED.has(node.type)) w.edge = edgeAround(w, nodes, end, before, visible, edge)
   if (w.directSpelling && mark !== null && before === mark.charCodeAt(0)) w.forms.set(node, 1)
   const part = writePart(w, nodes, at, end, flags)
   if ((node.type !== 'emphasis' && node.type !== 'strong') || part === '' || part.charCodeAt(0) !== before) return part
@@ -606,9 +610,10 @@ export function writeEnclosed(w: Writer, nodes: readonly Node[], flags: number):
   return writeInlines(w, nodes, flags)
 }
 
-/** C2-I-023: whether a line comment that `nodes` start with, so far without output, needs a space before it. */
-function needsCommentSpace(edge: Edge | null): boolean {
-  return edge?.inLine === true && edge.last !== SPACE && edge.last !== TAB
+/** C2-I-023: a line comment starts at the start of a line or after whitespace, which it takes with it. */
+function needsCommentSpace(node: Node, lineStart: boolean, last: number, edge: Edge | null): boolean {
+  if (node.type !== 'comment' || node.form === 'braced') return false
+  return !lineStart || (last < 0 && edge?.inLine === true && edge.last !== SPACE && edge.last !== TAB)
 }
 
 export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): string {
@@ -624,8 +629,7 @@ export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): 
   for (let at = 0; at < nodes.length;) {
     const node = nodes[at]!
     let prefix = ''
-    // C2-I-023: a line comment starts at the start of a line or after whitespace, which it takes with it.
-    if (node.type === 'comment' && node.form !== 'braced' && (!lineStart || (last < 0 && needsCommentSpace(edge)))) {
+    if (needsCommentSpace(node, lineStart, last, edge)) {
       prefix = ' '
       last = visible = SPACE
     }
@@ -744,9 +748,13 @@ export function writeContent(w: Writer, nodes: readonly Node[], flags: number): 
   }
   if (last?.type === 'text' || endsWithFold(last)) return trimEnd(writeInlines(w, nodes, flags))
   const out = writeInlines(w, nodes, flags)
+  return last?.type === 'hard_break' && out.endsWith('\n') ? withoutLastBreak(out, flags) : out
+}
+
+/** `out` without the line ending of the hard break that ends it. */
+function withoutLastBreak(out: string, flags: number): string {
   // The line ending of a hard break at the end of the content is the line ending of the leaf (C2-W-022). In a hard-break
   // block that line ending alone is no break at the end of the content, so the backslash stays (C2-I-102).
-  if (last?.type !== 'hard_break' || !out.endsWith('\n')) return out
   // A break that starts a line was written with its backslash (lineStartBreak).
   const before = out.charCodeAt(out.length - 3)
   const spelled = out.endsWith(HARD_BREAK_END) && (out.length === 2 || before === 10 || before === SPACE || before === TAB)
