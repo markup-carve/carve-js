@@ -42,7 +42,8 @@ export function parseChunk(w: ReadbackWriter, src: string, linkKeys: ReadonlySet
   // A longer source that one of the last rounds wrote again is counted as a parse, but its tree is reused.
   const recent = plain && !cacheable ? cache.recent.find((entry) => entry[0] === src)?.[1] : undefined
   if (recent !== undefined) return recent
-  const parsed = parsedTree(w, src, linkKeys, positions, cacheable)
+  const ahead = plain && cache.ahead?.[0] === src ? cache.ahead[1] : undefined
+  const parsed = ahead ?? parsedTree(w, src, linkKeys, positions, cacheable)
   if (cacheable) remember(cache, src, parsed, cached === null)
   else if (plain) rememberRecent(cache, src, parsed)
   keepCharged(charge, cacheable, parsed)
@@ -64,11 +65,29 @@ export function readbackParse(w: ReadbackWriter, src: string): DocumentNode {
     chargeReadback(w, src)
     return kept
   }
-  const tree = parseChunk(w, src, w.linkKeys, false)
+  return keepReadTree(w, src, parseChunk(w, src, w.linkKeys, false))
+}
+
+/** `readbackParse` for a source that `parseChunk` reads next: its tree has the positions and stands in for that parse. */
+export function readbackAhead(w: ReadbackWriter, src: string): DocumentNode {
+  const short = src.length <= MAX_READ_TREE_CHARS
+  if (!plainParse(w, w.linkKeys) || (short && w.readTrees.has(src))) return readbackParse(w, src)
+  chargeReadback(w, src)
+  const tree = parsedTree(w, src, w.linkKeys, true, false)
+  w.parseCache.ahead = [src, tree]
+  return short ? keepReadTree(w, src, tree) : tree
+}
+
+function keepReadTree(w: ReadbackWriter, src: string, tree: DocumentNode): DocumentNode {
   if (w.readTrees.size >= MAX_READ_TREES) w.readTrees.clear()
   w.readTrees.set(src, tree)
   w.readTreeVersion++
   return tree
+}
+
+/** The tree of `src` without positions, for a shortcut whose caller charges the parse it saves. */
+export function readUncharged(w: ReadbackWriter, src: string): DocumentNode {
+  return parsedTree(w, src, w.linkKeys, false, false)
 }
 
 /** What `parseChunk` charges for a parse without positions, where a kept result of the same source stands in. */

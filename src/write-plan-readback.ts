@@ -22,7 +22,7 @@ import { withSpelledValues } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { IN_CELL } from './write-inline.ts'
 import { escapeKinds } from './write-kinds.ts'
-import { chargeReadback, compareInlines, createCheck, parseChunk, readbackParse } from './write-check.ts'
+import { chargeReadback, compareInlines, createCheck, parseChunk, readbackAhead, readbackParse } from './write-check.ts'
 import { counterReadsBack } from './write-counter-model.ts'
 import { sourceCoreEquivalent, withCoreSources } from './write-extension-source.ts'
 import { loseAtomAttributes, NO_HOSTS } from './write-inline-pairing.ts'
@@ -510,6 +510,7 @@ export function planReason(w: Pick<Writer, 'losses' | 'lines'>, group: readonly 
   return uncovered(group, plan) ? 'coverage' : null
 }
 
+/** A copy of `node`, which `writerEqual` keeps for one write, so nothing may edit it. */
 function withoutStandardData(node: Node): Node {
   const copy = copySlotTree(node)
   const visit = (item: Node): void => {
@@ -527,8 +528,12 @@ function withoutStandardData(node: Node): Node {
 
 // `writerEqual` asks this of the same blocks once per readback. Kept for one write, as the trim before it changes the tree.
 let rewritesKnown = new WeakMap<Node, boolean>()
+let plainKnown = new WeakMap<Node, Node>()
 
-export function resetRewriteCache(): void { rewritesKnown = new WeakMap() }
+export function resetRewriteCache(): void {
+  rewritesKnown = new WeakMap()
+  plainKnown = new WeakMap()
+}
 
 /** Whether `withoutStandardData` or `withCoreSources` can change `tree`: a data record or an extension in it. */
 function holdsRewrites(tree: Node): boolean {
@@ -557,7 +562,8 @@ export function writerEqual(w: WriterEquality, expected: Node, actual: Node): bo
   const spelled = w.lineFeedValues ? withSpelledValues(expected) : undefined
   if (spelled !== undefined) return writerEqual(w, spelled, actual)
   if (!holdsRewrites(expected)) return false
-  const plain = withoutStandardData(expected)
+  let plain = plainKnown.get(expected)
+  if (plain === undefined) plainKnown.set(expected, plain = withoutStandardData(expected))
   if (treesEqual(plain, actual)) return true
   const cores = withCoreSources(plain, w)
   return cores !== undefined && treesEqual(cores, actual)
@@ -589,8 +595,8 @@ function hasAttributedInline(node: Node): boolean {
 /** The source each round parsed (`compareGroup`), kept with its tree so a restored `w.parsed` keeps its own. */
 export const roundSources = new WeakMap<DocumentNode, string>()
 
-/** C2-W-002: whether the written group reads back as its blocks. */
-export function readsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
+/** C2-W-002: whether the written group reads back as its blocks. With `readNext` a positioned parse of it follows. */
+export function readsBack(w: Writer, group: readonly Node[], first: boolean, readNext = false): boolean {
   if (group.length === 1 && w.extensions.length === 0 && w.abbreviations.size === 0) {
     const plain = plainParagraph(w.lines)
     if (plain !== null && writerEqual(w, group[0]!, plain)) return true
@@ -604,10 +610,11 @@ export function readsBack(w: Writer, group: readonly Node[], first: boolean): bo
     if (equal && trace.virtualLines) w.plusRejected = true
     return equal && !trace.virtualLines
   }
-  return cachedReadback(w, group, first, source)
+  return cachedReadback(w, group, first, source, readNext ? readbackAhead : readbackParse)
 }
 
-function cachedReadback(w: Writer, group: readonly Node[], first: boolean, source: string): boolean {
+function cachedReadback(w: Writer, group: readonly Node[], first: boolean, source: string,
+  parse: typeof readbackParse): boolean {
   // Equality disregards positions (C2-A-161), so the readback builds none, and the last round's parse of the same source stands in.
   const last = w.parsed
   if (last !== null && roundSources.get(last) === source) {
@@ -620,7 +627,7 @@ function cachedReadback(w: Writer, group: readonly Node[], first: boolean, sourc
     chargeReadback(w, source)
     return checkedReadback(w, group, first, kept.result)
   }
-  const result = groupEqual(w, group, readbackParse(w, source).children)
+  const result = groupEqual(w, group, parse(w, source).children)
   if (w.readBacks.size >= MAX_READ_BACKS) w.readBacks.clear()
   const entries = w.readBacks.get(source) ?? []
   // Groups of the same source each add one, so the list keeps the last few and its scan stays short.

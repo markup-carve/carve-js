@@ -26,6 +26,8 @@ export interface ParseCache {
   treeChars: number
   /** The last sources too long for `trees`, with their trees, newest first. */
   recent: [string, DocumentNode][]
+  /** The source of the last lint round with its positioned tree, which the next round charges as its own parse. */
+  ahead: [string, DocumentNode] | null
   /** Trees for the parses of sources `trees` no longer holds. */
   kept: KeptTrees
 }
@@ -378,7 +380,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     topBlocks: new Map(),
     openerRuns: null, planKinds: false, planWhy: null, plan: null,
     parses: 0,
-    parseCache: { trees: new Map(), version: 0, treeChars: 0, recent: [],
+    parseCache: { trees: new Map(), version: 0, treeChars: 0, recent: [], ahead: null,
       kept: { parsed: new Map(), bare: new Map(), chars: 0 } },
     extensionSources: new Map(), verifiedSourceBytes: undefined, authored: null, authoredLines: null,
     authoredLeaves: new Map(), authoredStarts: new Map(), authoredRanges: new Map(),
