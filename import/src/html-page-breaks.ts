@@ -2,7 +2,11 @@
 import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { asciiLower, attr, classList, content, has, isBlank, isComment, isElement } from './html-dom.ts'
 import { treatment } from './html-elements.ts'
-import { declarationParts, replaceChildren } from './html-paste.ts'
+import { commentedParts, type StylePiece } from './html-css.ts'
+import { isFootnoteSection } from './html-notes.ts'
+import { replaceChildren } from './html-paste.ts'
+import { sectionHeading } from './html-sections.ts'
+import { snippetUses } from './html-snippets.ts'
 
 type Side = 'before' | 'after'
 interface Declaration { text: string, side: Side, breaks: boolean, important: boolean }
@@ -37,12 +41,12 @@ function withoutImportant(value: string): string {
   return mark.endsWith('!') ? trim(mark.slice(0, -1)) : value
 }
 
-function declaration(part: string): Declaration | string {
-  const text = trim(part)
-  const colon = text.indexOf(':')
-  const property = colon < 0 ? undefined : PROPERTIES.get(asciiLower(trim(text.slice(0, colon))))
+function declaration({ text: written, bare }: StylePiece): Declaration | string {
+  const text = trim(written)
+  const colon = bare.indexOf(':')
+  const property = colon < 0 ? undefined : PROPERTIES.get(asciiLower(trim(bare.slice(0, colon))))
   if (property === undefined) return text
-  const raw = asciiLower(trim(text.slice(colon + 1)))
+  const raw = asciiLower(trim(bare.slice(colon + 1)))
   const value = withoutImportant(raw)
   return { text, side: property[0], breaks: value === property[1], important: value !== raw }
 }
@@ -50,8 +54,8 @@ function declaration(part: string): Declaration | string {
 /** C2-M-122: the breaks an element's `style` gives, and the declarations left; undefined when it gives none. */
 function breaksOf(node: Html.Element): Breaks | undefined {
   const style = attr(node, 'style')
-  if (style === undefined || !/break-/i.test(style)) return undefined
-  const all = declarationParts(style).map(declaration).filter(item => item !== '')
+  if (style === undefined || !/break-|\/\*/i.test(style)) return undefined
+  const all = commentedParts(style).map(declaration).filter(item => item !== '')
   const gives = (side: Side): boolean => {
     const own = all.filter((item): item is Declaration => typeof item !== 'string' && item.side === side)
     return (own.filter(item => item.important).at(-1) ?? own.at(-1))?.breaks === true
@@ -103,6 +107,10 @@ class PagePass {
   /** The `<hr>` elements that became page breaks. */
   private readonly rules = new Map<Html.ChildNode, Breaks>()
 
+  private readonly snippets: ReadonlySet<Html.Element>
+
+  constructor(snippets: ReadonlySet<Html.Element>) { this.snippets = snippets }
+
   private contentOf(node: Html.Element): Content {
     const known = this.contents.get(node)
     if (known !== undefined) return known
@@ -112,7 +120,7 @@ class PagePass {
   }
 
   private readContent(node: Html.Element): Content {
-    if (has(node, 'id') || has(node, 'name')) return 'filled'
+    if (has(node, 'id') || has(node, 'name') || this.snippets.has(node)) return 'filled'
     if (node.tagName === 'br') return breaksOf(node) === undefined ? 'filled' : 'breaks'
     if (!isLayout(node)) return 'filled'
     const held = this.heldBy(node)
@@ -136,7 +144,7 @@ class PagePass {
     return node
   }
 
-  private around(breaks: Breaks | undefined, inner: Html.ChildNode[]): Html.ChildNode[] {
+  private around(breaks: Pick<Breaks, Side> | undefined, inner: Html.ChildNode[]): Html.ChildNode[] {
     return [...(breaks?.before ? [this.pageBreak('before')] : []), ...inner, ...(breaks?.after ? [this.pageBreak('after')] : [])]
   }
 
@@ -159,14 +167,26 @@ class PagePass {
   private place(node: Html.Element): Html.ChildNode[] {
     const held = this.contentOf(node)
     if (held === 'breaks') return this.leavings(node)
+    const opening = node.tagName === 'section' && !isFootnoteSection(node) ? sectionHeading(node)?.first : undefined
     if (held === 'filled') this.enter(node)
+    const lifted = opening !== undefined && this.liftBreak(node, opening)
     const breaks = PARTS.has(node.tagName) || treatment(node) === 'drop' ? undefined : breaksOf(node)
-    if (breaks === undefined) return [node]
+    if (breaks === undefined) return this.around({ before: lifted, after: false }, [node])
     takeOut(node, breaks.rest)
+    if (lifted) breaks.before = true
     if (node.tagName !== 'hr') return this.around(breaks, [node])
     markRule(node)
     this.rules.set(node, breaks)
     return [node]
+  }
+
+  /** C2-M-123: takes the break in front of the heading that opens a section out of it; it stands in front of the section. */
+  private liftBreak(section: Html.Element, heading: Html.Element): boolean {
+    const nodes = content(section)
+    const rule = nodes[nodes.indexOf(heading) - 1]
+    if (rule === undefined || this.sides.get(rule) !== 'before') return false
+    replaceChildren(section, nodes.filter(node => node !== rule))
+    return true
   }
 
   /** C2-M-123: the flows below a child of a flow. */
@@ -200,5 +220,5 @@ function declaresBreak(roots: Html.ParentNode): boolean {
 }
 
 export function pageBreaks(roots: Html.ParentNode): void {
-  if (declaresBreak(roots)) new PagePass().flow(roots)
+  if (declaresBreak(roots)) new PagePass(snippetUses(roots)).flow(roots)
 }

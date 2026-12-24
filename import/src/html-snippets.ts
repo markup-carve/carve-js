@@ -2,7 +2,8 @@
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { type Block, type Inline } from '../../src/index.ts'
 import { isSnippetName } from '../../src/snippets.ts'
-import { attr, has, ignoredCarrier, report, type HtmlContext } from './html-dom.ts'
+import { attr, content, has, ignoredCarrier, isElement, report, type HtmlContext } from './html-dom.ts'
+import { isPhrasing } from './html-shared.ts'
 
 const VALUE = /^([1-9][0-9]*):(inline|block):\$(.+)$/u
 
@@ -50,6 +51,26 @@ function accepted(node: Html.Element, context: HtmlContext, mode: 'inline' | 'bl
 export function carrierOrdinal(node: Html.Element): { n: string, mode: 'inline' | 'block' } | undefined {
   const value = attr(node, 'data-carve-snippet')
   return value === undefined ? undefined : parse(value)
+}
+
+/** The elements an import reads as a snippet use where they stand; of two with one ordinal, the first in the document. */
+export function snippetUses(roots: Html.ParentNode): Set<Html.Element> {
+  const uses = new Set<Html.Element>()
+  const ordinals = new Set<string>()
+  const pending = [...roots.childNodes].reverse()
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (!isElement(node)) continue
+    const carrier = carrierOrdinal(node)
+    const isRead = carrier !== undefined && !ordinals.has(carrier.n)
+      && (carrier.mode === 'block' ? node.tagName === 'p' : isPhrasing(node))
+    if (isRead) {
+      ordinals.add(carrier.n)
+      uses.add(node)
+    } else {
+      for (const child of [...content(node)].reverse()) pending.push(child)
+    }
+  }
+  return uses
 }
 
 export function inlineSnippet(node: Html.Element, context: HtmlContext): Inline[] | undefined {

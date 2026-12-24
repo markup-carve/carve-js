@@ -1,5 +1,6 @@
 // Producer-specific HTML cleanup before the generic importer reads semantic elements.
 import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from 'parse5'
+import { declarationParts } from './html-css.ts'
 import { attr, content, isBlank, isComment, isElement, isText } from './html-dom.ts'
 import { isBlockElement } from './html-elements.ts'
 
@@ -35,39 +36,6 @@ function element(tag: string, children: Html.ChildNode[], start?: number): Html.
 export function replaceChildren(parent: Parent, children: Html.ChildNode[]): void {
   parent.childNodes = children
   for (const child of children) child.parentNode = parent
-}
-
-class CssSeparator {
-  private depth = 0
-  private quote: string | undefined
-  private escaped = false
-
-  endsAt(char: string): boolean {
-    if (this.quote !== undefined) return this.insideQuote(char)
-    if (char === '"' || char === "'") { this.quote = char; return false }
-    if (char === '(') { this.depth++; return false }
-    if (char === ')') { this.depth = Math.max(0, this.depth - 1); return false }
-    return char === ';' && this.depth === 0
-  }
-
-  private insideQuote(char: string): boolean {
-    if (this.escaped) { this.escaped = false; return false }
-    if (char === '\\') { this.escaped = true; return false }
-    if (char === this.quote) this.quote = undefined
-    return false
-  }
-}
-
-export function declarationParts(style: string): string[] {
-  const separator = new CssSeparator()
-  const parts: string[] = []
-  let start = 0
-  for (let at = 0; at < style.length; at++) if (separator.endsAt(style[at] ?? '')) {
-    parts.push(style.slice(start, at))
-    start = at + 1
-  }
-  parts.push(style.slice(start))
-  return parts
 }
 
 function declarations(style: string): Array<[string, string]> {
