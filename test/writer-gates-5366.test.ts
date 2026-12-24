@@ -65,10 +65,10 @@ it.each([
   expect(bothPaths(input)).toEqual([expected, expected])
 })
 
-// C2-W-125, case seven: where the text before the quote changes in the same round, a sigil opener behind it takes the
-// backslash at its bracket; with nothing behind the quote, its left neighbor takes none.
+// C2-W-125, case seven: where the text before the quote changes in the same round, its left neighbor takes no backslash.
 it.each([
-  ['x<\\=":n[', 'x\\<=":n\\[\n'],
+  // C2-I-104: a colon behind the quote closes it on either side of the change, so the bracket needs none either.
+  ['x<\\=":n[', 'x\\<=":n[\n'],
   // carve#8098: `<=` behind `<` is text, so neither `<` takes a backslash.
   ['x<<\\="', 'x<<="\n'],
 ])('C2-W-125: the neighbors of a quote behind a changing text %j', (input, expected) => {

@@ -8,10 +8,7 @@ import type { Holds } from './holds.ts'
  * clause, or a ruling of the pin not yet implemented here, each with its ticket. The field must keep failing until it is
  * fixed, and every other field of the example is still checked.
  */
-export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
-  ['CC-8382', { fields: ['carve'], fix: 'markup-carve/carve#8612: the ruling gives the slash before the code span its backslash; '
-    + 'the case says so from 17d95b70 on, behind this pin' }],
-])
+export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map()
 
 /** The field each refused tree is refused at: the field its clauses decide. */
 export const REFUSED_AT: ReadonlyMap<string, string> = new Map([

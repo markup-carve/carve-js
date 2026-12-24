@@ -13,7 +13,7 @@ import { emailEnd, urlEnd } from './inline-atoms.ts'
 import { divRunLength, isListMarker, isThematicBreak, orderedDelimiter, rowClosingPipe } from './lines.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import { escapePipes, isLabelSpace, labelLike, rawReference, target } from './write-inline-links.ts'
-import { IN_CELL, TICKED_CELL } from './write-inline.ts'
+import { IN_BRACKET, IN_CELL, IN_NOTE, TICKED_CELL } from './write-inline.ts'
 import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
 
 
@@ -23,7 +23,8 @@ export function imageNode(w: ReadbackWriter & RepairWriter & Pick<Writer, 'forms
   if (raw !== null) return `!${raw}`
   const pipes = (flags & IN_CELL) !== 0
   if (node.key === undefined && /[\r\n]/u.test(node.tooltip ?? '')) lose(w, node, 'tooltip')
-  const alt = w.directSpelling ? directAlt(node.alt ?? '') : collapsedAlt(node, imageAlt(node, w.bareAlts))
+  const bracketed = (flags & (IN_NOTE | IN_BRACKET)) !== 0
+  const alt = w.directSpelling ? directAlt(node.alt ?? '') : collapsedAlt(node, imageAlt(node, w.bareAlts, bracketed))
   return `![${pipes ? escapePipes(alt) : protectAltLines(alt)}]${target(node, node.src, pipes, (flags & TICKED_CELL) !== 0)}`
 }
 
@@ -233,14 +234,15 @@ export function everyBracket(alt: string, raw: Uint8Array, lone: Set<number>): v
  * than the `]` of a `[^` pair, then with every bracket escaped; the first of these forms that reads back is taken, or
  * the first that reads back where no `%%` cuts a label.
  */
-export function imageAlt(node: ImageNode, bare: boolean): string {
+export function imageAlt(node: ImageNode, bare: boolean, bracketed = false): string {
   const alt = node.alt ?? ''
   const spelled = altSource(alt, bare)
   // C2-W-075: a collapsed or shortcut alt is checked against its key by `collapsedAlt`.
   const keyed = node.refForm === 'collapsed' || node.refForm === 'shortcut'
   if (bare || keyed || !mayMisread(alt)) return spelled
   const tail = node.key === undefined ? '()' : '[k]'
-  if (readsBackAlt(spelled, alt, tail)) return spelled
+  // C2-W-005: another form only where this one does not read back. In brackets a `%%` in the alt can cut a label.
+  if (bracketed ? readsBackAlt(spelled, alt, tail) : readsAsAlt(spelled, alt, tail, false)) return spelled
   const forms = [...new Set([spelled, altSource(alt, true), altSource(alt, false, false), altSource(alt, false, true, true)])]
   return forms.find((form) => readsBackAlt(form, alt, tail)) ?? forms.find((form) => readsAsAlt(form, alt, tail, false)) ?? spelled
 }

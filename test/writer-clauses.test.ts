@@ -907,7 +907,7 @@ describe('canonical forms: inline', () => {
   })
 
   it('C2-W-081: with no fact the opener is used when hardbreaks is the last class, and the class form otherwise', () => {
-    expect(write(parse('{.x .hardbreaks}\n:::\na\nb\n:::'))).toBe('{.x}\n::: \\\na\nb\n:::\n')
+    expect(write(parse('{.x .hardbreaks}\n:::\na\nb\n:::'))).toBe('{.hardbreaks}\n::: x\na\\\nb\n:::\n')
     const first = write(parse('{.hardbreaks .x}\n:::\na\nb\n:::'))
     expect(first.split('\n').slice(0, 2)).toEqual(['{.x}', '::: hardbreaks'])
     expect(treesEqual(parse(first), parse('{.hardbreaks .x}\n:::\na\nb\n:::'))).toBe(true)

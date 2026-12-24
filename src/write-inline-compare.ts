@@ -19,7 +19,7 @@ import { BRACED_MARKS, CHARACTER_CLASSES, CLASS_MENTION } from './inline-tables.
 import { codePointAt, isMark, isWordCharacter } from './unicode.ts'
 import { utf8Length } from './positions.ts'
 import { braceBlock } from './write-attributes.ts'
-import { endsInBlankLabel } from './write-bracket-run.ts'
+import { contentClosers, endsInBlankLabel } from './write-bracket-run.ts'
 import { spelledEnd } from './write-inline-text.ts'
 import { writeInline, writeInlines } from './write-inline.ts'
 import { textQuoteKind } from './write-plan-smart.ts'
@@ -27,7 +27,7 @@ import { intactStructure } from './write-structure.ts'
 import { changes, type Check } from './write-check-state.ts'
 import { changeForm, differingField, escapeAt, isEscaped, mark, sameValue } from './write-compare-values.ts'
 import {
-  BRACKETED, CLOSING_MARKS, contentClosers, endsLineWithCr, escapeEnd, escapeInContent, escapeLineStart, hasOtherForm,
+  BRACKETED, CLOSING_MARKS, endsLineWithCr, escapeEnd, escapeInContent, escapeLineStart, hasOtherForm,
   joinsNext, respell,
 } from './write-check-openers.ts'
 import { escapeOpener, openerShift } from './write-check-forest.ts'
@@ -333,7 +333,7 @@ export function escapeOpeningBrace(c: Check, owner: Node): boolean {
     if (next !== '' && BRACED_MARKS.includes(next) && !isEscaped(c, text, at)) {
       const placed = escapeAt(c, text, at)
       const escape = c.escapes.at(-1)
-      if (placed && escape !== undefined) c.ownerOpeners.add(escape)
+      if (placed && next === closer && escape !== undefined) c.ownerOpeners.add(escape)
       return placed
     }
     if (at === 0) break

@@ -4,7 +4,9 @@
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import { afterBlankCrLines, firstReadLine, isBlankCrParagraph, loseBlankCrLines, withoutBlankCrParagraphs } from './write-check-cr-lines.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, CODE_LIKE, MARK, NOTE_PREFIX, OPEN_BRACE, REPAIR_MARKS } from './write-tables.ts'
-import { bracketChildren, endsInBlankLabel } from './write-bracket-run.ts'
+import { bracketChildren } from './write-bracket-run.ts'
+export { contentClosers } from './write-bracket-run.ts'
+import { escapeUnclosedBrackets } from './write-check-brackets.ts'
 import { pushAll } from './arrays.ts'
 import {
   captionedFence, captionOf, childNodes, withoutCaption, writtenCaption, type CommentNode,
@@ -24,19 +26,18 @@ import { type Check, changes, createCheck } from './write-check-state.ts'
 import { readBlocks } from './write-check-unopened.ts'
 export { type Check, createCheck } from './write-check-state.ts'
 
-import { differingField, changeForm, isEscaped, escapeAt } from './write-compare-values.ts'
+import { differingField, changeForm, escapeAt } from './write-compare-values.ts'
 export { isEscaped, escapeAt } from './write-compare-values.ts'
 import {
   alignedBlockEnd, interruptedInline, repairOpenedLine, escapeAttributeLines, resumeEndedLeaf, resumeLeafLine,
 } from './write-check-stageb.ts'
 export { repairBracketContent, repairNestedClosers } from './write-check-stageb.ts'
 
-import { contentClosers, BRACKETED } from './write-check-openers.ts'
 import {
   contentFlag, hasOtherForm, endsLineWithCr, escapeLineStart,
 } from './write-check-openers.ts'
 export {
-  openerOffsets, CLOSING_MARKS, BRACKETED, contentClosers, earlyLoneNoteBrackets, earlyTextNoteClosers,
+  openerOffsets, CLOSING_MARKS, BRACKETED, earlyLoneNoteBrackets, earlyTextNoteClosers,
 } from './write-check-openers.ts'
 
 import { standIn } from './write-probes.ts'
@@ -503,32 +504,6 @@ function compareWritten(c: Check, es: readonly Node[], as: readonly Node[], owne
   // in every round, the kind rounds included (carve#6482).
   if (isPaired(owner) && hasOtherForm(c, owner)) changeForm(c, owner)
   else if (!escapeUnclosedBrackets(c, owner)) c.losses.push([owner, null])
-}
-
-/** A C2-W-125 bracket repair: its backslash gives no kind (C2-W-088), as that of a closer. */
-export function escapeBracket(c: Check, text: TextNode, at: number): boolean {
-  if (!escapeAt(c, text, at)) return false
-  const place = c.escapes[c.escapes.length - 1]!
-  c.closers.add(place)
-  const known = c.labelBrackets.get(text) ?? new Map<number, [TextNode, number]>()
-  known.set(at, place)
-  c.labelBrackets.set(text, known)
-  return true
-}
-
-/**
- * C2-W-125, case five: a bare `[` of the content of a bracketed node that no bare `]` of that content closes pairs
- * with the closer of the node, so the node reads on past its end. Each such `[` takes the backslash.
- */
-export function escapeUnclosedBrackets(c: Check, owner: Node): boolean {
-  if (!BRACKETED.has(owner.type)) return false
-  const open: [TextNode, number][] = []
-  contentClosers(owner, (node, offset) => !isEscaped(c, node, offset), c.w.attributeShields, null, open)
-  let asked = false
-  for (const [text, at] of open) asked = (!endsInBlankLabel(owner, text, at) && escapeBracket(c, text, at)) || asked
-  // What the node took from behind its end is read again once it closes in place, so nothing behind it asks this round.
-  if (asked) c.cut = true
-  return asked
 }
 
 /** Compares a node that the writer took from the sidecar as it was typed: any difference sends it back to the tree form. */

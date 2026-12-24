@@ -273,8 +273,9 @@ export function isPairedMark(node: Node): node is Node & { children: Node[] } {
 
 /**
  * C2-W-026, C2-W-092: a line inside the content of `e` that has the shape of a block opener may
- * have opened a block and so ended `e`. The first such line takes the escape of its opener; the
- * test of C2-W-088 then decides whether it was asked for.
+ * have opened a block and so ended `e`. It stands behind a line of content, so the first such line
+ * that interrupts a paragraph takes the escape of its opener; the test of C2-W-088 then decides
+ * whether it was asked for.
  */
 export function escapeContentLine(c: Check, e: Node): boolean {
   if (!('children' in e)) return false
@@ -283,15 +284,10 @@ export function escapeContentLine(c: Check, e: Node): boolean {
     const node = nodes[at]!
     if ('children' in node && escapeContentLine(c, node)) return true
     const next = nodes[at + 1]
-    if (!isBreak(node) || next?.type !== 'text' || !hasOpenerShape(nodes, at + 1) || !opensBlockAlone(c, nodes, at + 1)) continue
+    if (!isBreak(node) || next?.type !== 'text' || !hasOpenerShape(nodes, at + 1) || !interruptsParagraph(c, nodes, at + 1)) continue
     if (escapeLeadingOpener(c, leadingTexts(nodes, at + 1))) return true
   }
   return false
-}
-
-/** Whether the line that starts at `nodes[from]`, written alone, opens a block: its parse is no single paragraph. */
-export function opensBlockAlone(c: Check, nodes: readonly Node[], from: number): boolean {
-  return opensBehind(c, nodes, from, '')
 }
 
 /** C2-W-092: whether the line that starts at `nodes[from]`, as a later line of a paragraph, interrupts it. */

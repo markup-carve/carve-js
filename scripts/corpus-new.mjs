@@ -23,6 +23,7 @@ import { CATALOG } from '../lint/catalog.ts'
 import { bundleCli } from '../cli/bundle.mjs'
 import { corpusResolver, hexBytes } from './corpus.ts'
 import { withoutPositions } from './corpus-checks.ts'
+import { isWriterLoss, reportsExactly, sourceConforms } from './written-source.ts'
 import { applyPatch, diffTree, sourceFingerprint, treeFingerprint } from '../src/tree-patch.ts'
 import { exportTo } from '../src/export/index.ts'
 import { applyReversibleTreePatch } from '../src/reversible-tree-patch.ts'
@@ -200,6 +201,15 @@ function diagnosticFields(actual, expected, source, files) {
   return out
 }
 
+/** The written source of `result`; C2-W-166 lets other backslashes pass only beside exactly the stated losses. */
+function carveFields(kind, result, expected, options, source) {
+  const stated = (expected.diagnostics ?? []).map(item => typeof item === 'string' ? { code: item } : item)
+  // What an import reports are its losses; `fmt` and `write` report parse warnings too.
+  const lossesOf = entries => kind === 'import' ? entries : entries.filter(({ code }) => isWriterLoss(code))
+  const losses = () => reportsExactly(lossesOf(result.diagnostics), lossesOf(stated), (found, item) => diagnosticMatches(found, item, source))
+  return expected.carve === undefined || sourceConforms(expected.carve, result.source, losses, options) ? [] : ['carve']
+}
+
 function childrenFields(document, expected) {
   if (expected.children === undefined) return []
   const actual = plain(document).children
@@ -345,9 +355,8 @@ function run(entry) {
   }
   if (kind === 'import') {
     const result = withSnippetLimits(entry.host?.limits, () => importDocument(entry.html, { from: 'html', ...options }))
-    const carve = expected.carve !== undefined && result.source !== expected.carve ? ['carve'] : []
     const suppressed = expected.suppressed !== undefined && result.suppressedDiagnostics !== expected.suppressed ? ['suppressed'] : []
-    return [...childrenFields(result.tree, expected), ...carve, ...suppressed,
+    return [...childrenFields(result.tree, expected), ...carveFields(kind, result, expected, {}, entry.html), ...suppressed,
       ...diagnosticFields(result.diagnostics, expected, entry.html)]
   }
   if (kind === 'layout') {
@@ -386,15 +395,13 @@ function run(entry) {
   if (kind === 'format') {
     const result = engine.formatWithDiagnostics(decoded(input), options)
     if (expected.refusal !== undefined) engine.format(decoded(input), options)
-    return [...(expected.carve !== undefined && result.source !== expected.carve ? ['carve'] : []),
-      ...diagnosticFields(result.diagnostics, expected, input)]
+    return [...carveFields(kind, result, expected, options, input), ...diagnosticFields(result.diagnostics, expected, input)]
   }
   if (kind === 'write') {
     // C2-W-001: the public write reads the sidecar first.
     const result = writeReadingLayout(entry.tree, { ...options, ...(entry.layout ? { layout: entry.layout } : {}) })
     if (expected.refusal !== undefined) engine.write(entry.tree, options)
-    return [...(expected.carve !== undefined && result.source !== expected.carve ? ['carve'] : []),
-      ...diagnosticFields(result.diagnostics, expected)]
+    return [...carveFields(kind, result, expected, options), ...diagnosticFields(result.diagnostics, expected)]
   }
   return ['kind']
 }

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { encodeTree } from '../../src/index.ts'
+import { reportsExactly, sourceConforms } from '../../scripts/written-source.ts'
 import { importDocument } from '../src/index.ts'
 
 interface ImportExample {
@@ -35,7 +36,8 @@ function mismatches(example: ImportExample): string[] {
   const expected = example.expected
   const out: string[] = []
   if (!isDeepStrictEqual(tree.children, expected.children)) out.push('children')
-  if (expected.carve !== undefined && result.source !== expected.carve) out.push('carve')
+  const losses = () => reportsExactly(result.diagnostics, expected.diagnostics ?? [], (entry, code) => entry.code === code)
+  if (expected.carve !== undefined && !sourceConforms(expected.carve, result.source, losses)) out.push('carve')
   const reported: ReadonlySet<string> = new Set(result.diagnostics.map(entry => entry.code))
   // The codes the text says are reported; the list need not be complete.
   if ((expected.diagnostics ?? []).some(code => !reported.has(code))) out.push('diagnostics')

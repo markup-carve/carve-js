@@ -495,10 +495,22 @@ export function lossOf(node: Node, field: string | null): Diagnostic {
   return { code, severity: 'warning', channel: 'render-loss', message }
 }
 
+/** The supplied node of each copy the writer spells in its place: the two have one loss. */
+const COPIED = new WeakMap<Node, Node>()
+
+export function spellsInPlaceOf(copy: Node, original: Node): void {
+  COPIED.set(copy, original)
+}
+
 export function lose(w: RepairWriter, node: Node, field: string | null): void {
-  if (w.lost.has(node)) return
+  const original = COPIED.get(node) ?? node
+  if (w.lost.has(node) || w.lost.has(original)) return
   w.lost.add(node)
   w.lossLog.push([node, null])
+  if (original !== node) {
+    w.lost.add(original)
+    w.lossLog.push([original, null])
+  }
   const entry = lossOf(node, field)
   addFinding(w.losses, node, entry)
   if (field !== null && Object.hasOwn(node, field)) {

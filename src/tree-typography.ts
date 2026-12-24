@@ -1,9 +1,9 @@
 import { cloneTree, forEachSlot, type DocumentNode, type Node } from './ast.ts'
 import { CarveOptionError } from './options.ts'
 import { validateTree } from './ast-validate.ts'
-import { codePointBefore, isAsciiDigit, isBoundarySpace, isWordCharacter, NO_CHARACTER } from './unicode.ts'
+import { codePointBefore, isAsciiDigit, isWordCharacter, NO_CHARACTER } from './unicode.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
-import { CHARACTER_CLASSES, CLASS_QUOTE_OPENS_AFTER } from './inline-tables.ts'
+import { quoteOpens } from './quote-rule.ts'
 import { quoteGlyphsForLocale, type QuoteCharacters } from './typography-locales.ts'
 
 /** @experimental Staged (C2-T-061): the shape may change in a 0.2.x minor. */
@@ -15,11 +15,8 @@ export interface TreeTypographyOptions {
 type Quotes = QuoteCharacters
 interface QuoteContext { previous: string, convertedOpener: boolean }
 
-function quoteOpens(context: QuoteContext): boolean {
-  const code = context.previous.codePointAt(0) ?? NO_CHARACTER
-  return isBoundarySpace(code) || (code >= 0 && code < 128 && (CHARACTER_CLASSES[code]! & CLASS_QUOTE_OPENS_AFTER) !== 0) ||
-    context.previous === '“' || context.previous === '‘' || context.convertedOpener
-}
+/** What a quote sees beside it where a node stands: no word character, no opening punctuation and not the end. */
+const NODE = '⟂'
 
 function dashGlyphs(length: number): string {
   if (length % 3 === 0) return '—'.repeat(length / 3)
@@ -31,7 +28,7 @@ function quoteGlyph(mark: string, context: QuoteContext, next: string, quotes: Q
   const before = context.previous.codePointAt(0) ?? NO_CHARACTER
   const after = next.codePointAt(0) ?? NO_CHARACTER
   if (mark === "'" && (isAsciiDigit(after) || (isWordCharacter(before) && isWordCharacter(after)))) return ['’', false]
-  const opens = quoteOpens(context)
+  const opens = context.convertedOpener || quoteOpens(before, after)
   return [mark === '"' ? quotes[opens ? 0 : 1]! : quotes[opens ? 2 : 3]!, opens]
 }
 
@@ -121,6 +118,16 @@ function prosePunctuation(value: string, quotes: Quotes, context: QuoteContext, 
   return output + tail
 }
 
+/** The character a quote sees at the start of `node`, as the parser reads the source of the node (C2-I-104). */
+function firstCharacter(node: Node): string {
+  if (node.type === 'text') return String.fromCodePoint(node.value.codePointAt(0)!)
+  if (node.type === 'non_breaking_space' || node.type === 'soft_break' || node.type === 'hard_break') return ' '
+  // Only a line comment gets here: it takes the whitespace before it and runs to the end of its line.
+  if (node.type === 'comment') return ' '
+  return node.type === 'smart_punctuation' ? node.source.slice(0, 1) : NODE
+}
+
+/** What stands behind each child, '' at the end of the slot. A braced comment is transparent (C2-I-026). */
 function followingCharacters(children: readonly Node[]): string[] {
   const following = new Array<string>(children.length)
   let next = ''
@@ -129,7 +136,7 @@ function followingCharacters(children: readonly Node[]): string[] {
     const child = children[index]!
     if (child.type === 'comment' && child.form === 'braced') continue
     if (child.type === 'text' && child.value.length === 0) continue
-    next = child.type === 'text' ? String.fromCodePoint(child.value.codePointAt(0)!) : ''
+    next = firstCharacter(child)
   }
   return following
 }
@@ -194,7 +201,7 @@ function boundaryAfter(node: Node, context: QuoteContext): void {
     context.convertedOpener = true
     return
   }
-  context.previous = '⟂'
+  context.previous = NODE
 }
 
 function transformNode(node: Node, quotes: Quotes, declarations: DocumentNode['extensions'],
