@@ -257,16 +257,18 @@ function closePair(state: InlineState, open: number, pos: number, kind: number):
   // Read the array behind the push, which may have replaced it.
   state.tokens[open + TOKEN_B] = close
   state.tokens[open + TOKEN_C] = kind
-  if (kind === INLINE_FOOTNOTE) caretPairsToText(state.tokens, open, close)
+  if (kind === INLINE_FOOTNOTE) caretPairsToText(state, open, close)
 }
 
 /**
  * C2-I-089: in the content of an inline footnote, at any depth, a footnote reference is text, as an escape keeps it. So is
- * a note, which only one that first forms in the last pass holds.
+ * a note, which only one that first forms in a pass holds.
  */
-function caretPairsToText(tokens: Int32Array, open: number, close: number): void {
+function caretPairsToText(state: InlineState, open: number, close: number): void {
+  const { tokens } = state
   for (let at = open + TOKEN_WIDTH; at < close; at += TOKEN_WIDTH) {
     if (tokens[at] === TOKEN_OPEN && tokens[at + TOKEN_C] === INLINE_FOOTNOTE) {
+      state.noteInNote = true
       tokens[tokens[at + TOKEN_B]!] = TOKEN_TEXT
       tokens[at] = TOKEN_TEXT
     }

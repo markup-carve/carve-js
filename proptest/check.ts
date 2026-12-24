@@ -68,20 +68,26 @@ export function growth(source: string, average: (input: string) => number): stri
   const small = ratio(source, 1, average, ROUNDS)
   if (small === null) return null
   const step = small.four / small.one
-  const rounds = Math.min(ROUNDS, Math.floor(CONFIRM_BUDGET_MS / (small.four * (1 + Math.sqrt(step) + step))))
+  const round = small.four * (1 + Math.sqrt(step) + step)
+  // Leaves time for the doubling to 32x where that takes no more than a quadratic cost would.
+  const spare = CONFIRM_BUDGET_MS - 4 * small.four * step
+  const rounds = Math.min(ROUNDS, Math.floor((spare >= round ? spare : CONFIRM_BUDGET_MS) / round))
   if (rounds < 1) return ratio(source, 1, average, ROUNDS)?.detail ?? null
   const large = ratio(source, 4, average, rounds)
-  if (large === null || large.four / large.two <= LAST_STEP || flattens(source, large.four, average)) return null
+  if (large === null || large.four / large.two <= LAST_STEP || flattens(source, large, rounds, average)) return null
   return `${small.detail}; ${large.detail}`
 }
 
-/** Whether the cost per byte stops rising behind 16 copies, which took `ms`. */
-function flattens(source: string, ms: number, average: (input: string) => number): boolean {
-  return ms * LAST_STEP <= CONFIRM_BUDGET_MS && average(source.repeat(PLATEAU)) / ms <= LAST_STEP
+/** Whether the cost per byte stops rising behind 16 copies, asked where the `rounds` up to there left time for more. */
+function flattens(source: string, large: Sizes, rounds: number, average: (input: string) => number): boolean {
+  const spent = rounds * (large.one + large.two + large.four)
+  return spent + 4 * large.four <= CONFIRM_BUDGET_MS && average(source.repeat(PLATEAU)) / large.four <= LAST_STEP
 }
 
+interface Sizes { detail: string, one: number, two: number, four: number }
+
 function ratio(source: string, base: number,
-  average: (input: string) => number, rounds: number): { detail: string, one: number, two: number, four: number } | null {
+  average: (input: string) => number, rounds: number): Sizes | null {
   const one: number[] = []
   const two: number[] = []
   const four: number[] = []

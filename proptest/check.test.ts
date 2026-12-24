@@ -183,6 +183,18 @@ void test('a retry budget that fills up between 8 and 16 copies is linear, not s
   assert.equal(growth('x'.repeat(1000), modeled((copies) => steps.get(copies) ?? 0)), null)
 })
 
+void test('the doubling behind 16 copies stays within the time for a confirmation', () => {
+  let spent = 0
+  const found = growth('x'.repeat(1000), (input) => {
+    const copies = input.length / 1000
+    const ms = 1.9 * copies ** 2
+    if (copies > 4) spent += ms
+    return ms
+  })
+  assert.notEqual(found, null)
+  assert.ok(spent <= 1500, `${spent} ms`)
+})
+
 void test('a slow case is confirmed at four times the size with the rounds that fit', () => {
   const calls: number[] = []
   const slow = (large: number) => (input: string): number => {

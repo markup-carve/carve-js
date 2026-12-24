@@ -25,6 +25,13 @@ describe('images in a paragraph of many comment lines', () => {
     expect(images(render(lines.repeat(2000)))).toBe(2000)
   })
 
+  // The careful parts end behind the images, so what they settled is taken back.
+  it.each(['', '![ ^[ %% ]\n', '![ ^[ %% ]\n'.repeat(9)])('forms the images in front of openers that stay open, %j between them', (between) => {
+    const source = `${FORMS[1]!.repeat(7)}${between}${'![ %% ]\nx %% [^\n'.repeat(40)}${'z'.repeat(2200)}\n`
+    expect(images(render(source))).toBe(7)
+    expect(readsPerCharacter(source)).toBeLessThan(90)
+  })
+
   it.each(FORMS)('reads %j a bounded number of times', (lines) => {
     expect(readsPerCharacter(lines.repeat(4000))).toBeLessThan(11)
   })

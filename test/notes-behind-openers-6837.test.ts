@@ -16,4 +16,10 @@ describe('a note behind many unclosed openers', () => {
     expect(notes(html)).toBe(1)
     expect(html).toContain('<p>a ^[b]<a')
   })
+
+  it.each([0, 6, 7])('reads a link behind the caret in it: %i', (count) => {
+    const html = render('^[[^`]]`\n'.repeat(count) + '^[a ^[b](u)]`\n')
+    expect(notes(html)).toBe(1)
+    expect(html).toContain('<p>a ^<a href="u">b</a><a')
+  })
 })

@@ -102,6 +102,7 @@ function resetScan(state: InlineState, mark: ScanMark): void {
   state.images.startPass(mark.openers)
   state.mark = mark
   state.passNotes.clear()
+  state.noteInNote = false
   state.noteRecord.on = false
   state.depthPeak = 0
   state.refusedFrom = Infinity
@@ -281,7 +282,8 @@ function readNotes(state: InlineState, mark: ScanMark, goal: number): number {
   state.caretInNote = false
   state.noteRecord.forget()
   const end = scanPass(state, mark, goal)
-  for (let pass = 0; pass < MAX_NOTE_PASSES; pass++) {
+  // A note that first formed in the last pass and holds a note is read once more, with the caret pairs in it as text.
+  for (let pass = 0; pass < MAX_NOTE_PASSES + (state.noteInNote ? 1 : 0); pass++) {
     if (!state.caretInNote || !narrowsNotes(state)) break
     if (scanPass(state, mark, end) > end) return NONE
   }
@@ -295,12 +297,16 @@ function readPart(state: InlineState, mark: ScanMark, goal: number): number {
   return end === NONE ? readNotes(state, mark, state.end) : end
 }
 
-/** Reads the part from `mark` on until its percent signs are settled (C2-I-074), and returns its end. */
-function settlePart(state: InlineState, mark: ScanMark, goal: number): number {
+/**
+ * Reads the part from `mark` on until its percent signs are settled (C2-I-074), or a `careful` part passes its bound, and
+ * returns its end.
+ */
+function settlePart(state: InlineState, mark: ScanMark, goal: number, careful: boolean): number {
   for (;;) {
     const before = state.charactersRead
     const end = readPart(state, mark, goal)
     if (!state.images.unsettled || !state.images.settles(readEnd(state, mark.pos, end, before))) return end
+    if (careful && state.images.gaveUp) return end
   }
 }
 
@@ -311,13 +317,16 @@ const READS_OF_PART = 64
 const FREE_AHEAD = 1 << 14
 const READS_AHEAD = 8
 
-/** Reads the content as one part. Returns whether that used up the bound on its reads and left percent signs to settle. */
-function exceedsReads(state: InlineState): boolean {
+/**
+ * Reads the content from `mark` on as one part. Returns whether that used up the bound on its reads and left percent signs
+ * to settle.
+ */
+function exceedsReads(state: InlineState, mark: ScanMark): boolean {
   const { images, end } = state
   for (;;) {
     const before = state.charactersRead
-    readPart(state, START, end)
-    const read = readEnd(state, 0, end, before)
+    readPart(state, mark, end)
+    const read = readEnd(state, mark.pos, end, before)
     // A comment takes the rest of a cell, so nothing behind it is left to settle.
     if (images.unsettled && !state.cell && images.isLastRead(read)) return images.attempts || images.startPart()
     if (!images.unsettled || !images.settles(read)) return false
@@ -328,21 +337,23 @@ function exceedsReads(state: InlineState): boolean {
 const READS_OF_CAREFUL_PART = 16
 
 /**
- * Reads the content in parts, so that the bound on the reads of one part does not depend on what stands in front of it.
- * What is settled by then stays. Returns whether it came to the end: `careful` parts stop where one passes its bound or
- * all of them the allowance.
+ * Reads the content from `mark` on in parts, so that the bound on the reads of one part does not depend on what stands in
+ * front of it. What is settled by then stays. Returns whether it came to the end: careful parts stop where one passes its bound or all
+ * of them the allowance, and `closed` is then the end of the last one behind which nothing was open.
  */
-function readInParts(state: InlineState, careful: boolean): boolean {
+function readInParts(state: InlineState, mark: ScanMark, closed: ScanMark | null = null): boolean {
   const { images, end } = state
+  const careful = closed !== null
   const readsOfPart = careful ? READS_OF_CAREFUL_PART : READS_OF_PART
   let goal = 0
   let ahead = FREE_AHEAD + READS_AHEAD * end
-  const mark = new ScanMark()
   while (mark.pos < end) {
     const { pos } = mark
     const before = state.charactersRead - images.aside
-    mark.save(state, settlePart(state, mark, goal))
+    const to = settlePart(state, mark, goal, careful)
     if (careful && images.gaveUp) return false
+    mark.save(state, to)
+    if (careful && roomLeft(state) === DEPTH_CAP) closed.save(state, to)
     images.endPart(mark.pos)
     ahead -= Math.max(0, state.charactersRead - images.aside - before - readsOfPart * (mark.pos - pos))
     if (ahead < 0) {
@@ -355,18 +366,21 @@ function readInParts(state: InlineState, careful: boolean): boolean {
 
 /**
  * Reads the content. Where its percent signs take too many reads, it goes on in parts: first as carefully as the attempt
- * that was open then, and where that takes too many reads too, all over again.
+ * that was open then, and where that takes too many reads too, less carefully.
  */
 function readContent(state: InlineState): void {
-  if (!exceedsReads(state)) return
-  const { images } = state
+  if (!exceedsReads(state, START)) return
+  const { images, end } = state
+  let mark = new ScanMark()
   if (images.attempts) {
     images.startCarefulParts()
-    if (readInParts(state, true)) return
-    images.endCarefulParts()
-    if (!exceedsReads(state)) return
+    const closed = new ScanMark()
+    if (readInParts(state, mark, closed) || mark.pos === end) return
+    mark = closed
+    images.endCarefulParts(mark.pos)
+    if (!exceedsReads(state, mark)) return
   }
-  readInParts(state, false)
+  readInParts(state, mark)
 }
 
 /** The end of a read of `[from, to)` that started when the scan had read `before` characters. */

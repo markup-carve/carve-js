@@ -102,10 +102,11 @@ export class AltImages {
   private readonly careful = new ReadBound()
   /** The characters that attempts read in all parts. */
   aside = 0
-  /** Both bounds before the careful parts, and how many comments were settled before the attempt of the content. */
+  /** Both bounds before the careful parts, and how many comments were settled before the last attempt and before that of the content. */
   private exactBefore = this.exact
   private asideBefore = 0
   private commentsBefore = 0
+  private contentBefore = 0
   /** Whether a careful part passed its bound. */
   gaveUp = false
   /** The comments settled in the part. */
@@ -157,6 +158,7 @@ export class AltImages {
 
   /** The attempt of the content goes on in parts, each with an attempt of its own. */
   startCarefulParts(): void {
+    this.contentBefore = this.commentsBefore
     this.exactBefore = this.exact
     this.exact = new ReadBound()
     this.asideBefore = this.aside + this.text.length
@@ -165,9 +167,12 @@ export class AltImages {
     this.startPart()
   }
 
-  /** The careful parts take too many reads: the content is read on as if the attempt had been taken back in front of them. */
-  endCarefulParts(): void {
-    for (const at of [...this.comments].slice(this.commentsBefore)) this.comments.delete(at)
+  /**
+   * The careful parts take too many reads: from `pos` on, where one of them ended, the content is read as if the attempt
+   * had been taken back.
+   */
+  endCarefulParts(pos: number): void {
+    for (const at of [...this.comments].slice(this.contentBefore)) if (at >= pos) this.comments.delete(at)
     this.keptInFront = -1
     this.startPart()
     this.exact = this.exactBefore
