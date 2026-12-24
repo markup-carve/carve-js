@@ -3,6 +3,7 @@ import { isAsciiDigit, isWordCharacter } from '../../../src/unicode.ts'
 import { ancestor, isInside } from '../blocks.ts'
 import { change, type Context, note, noteRange, type Visit } from '../context.ts'
 import { type Node01 } from '../engines.ts'
+import { closesBehindColon, closingQuote } from './closing-quote.ts'
 import { headingTexts, isUnresolved } from './references.ts'
 
 const BRACE = 0x7b
@@ -251,9 +252,11 @@ function isOpeningPlace(src: string, at: number): boolean {
 
 
 /** U-071: 0.1 demoted an opening single quote with no closer; 0.2 opens it by its neighbors alone (C2-I-104, C2-I-105). */
-function demotedQuote(ctx: Context, node: Node01): void {
+function demotedQuote(ctx: Context, visit: Visit): void {
+  const { node } = visit
   const start = node.pos!.startOffset
-  if (node.kind !== 'right_single_quote' || ctx.src[start] !== "'" || !isOpeningPlace(ctx.src, start)) return
+  if (node.kind !== 'right_single_quote' || ctx.src[start] !== "'") return
+  if (!isOpeningPlace(ctx.src, start) || closesBehindColon(ctx, visit)) return
   const next = ctx.src.charCodeAt(start + 1)
   if (Number.isNaN(next) || next === 0x20 || next === 0x0a || isAsciiDigit(next)) return
   change(
@@ -407,7 +410,7 @@ function inlineNode(ctx: Context, visit: Visit): void {
   else if (node.type === 'emphasis') bareSameKind(ctx, visit)
   else if (node.type === 'substitution') substitution(ctx, node)
   else if (node.type === 'delete') deletionTagName(ctx, node)
-  else if (node.type === 'smart_punctuation') demotedQuote(ctx, node)
+  else if (node.type === 'smart_punctuation') { demotedQuote(ctx, visit); closingQuote(ctx, visit) }
   else if (node.type === 'critic_comment') editorialComment(ctx, node)
   else if (node.type === 'tag') { sigil(ctx, node); unattachedId(ctx, visit) }
   else if (SIGILS.has(node.type)) sigil(ctx, node)
