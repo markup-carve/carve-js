@@ -63,10 +63,10 @@ describe('fields of joined text', () => {
       ['f children/0/children/0/value', 's children/0/children/1', 'f children/0/children/2/value', 'f children/0/children/3/value'])
   })
 
-  it('reports a blank before a wrapper that writes nothing', () => {
-    check(paragraph(text(' a'), text(' b '), caps()), ' a b \n', ['f children/0/value', 'f children/1/value', 's children/2'])
-    check(lines(text('a\r\nb'), text(' c '), caps(soft), text('z')), '::: |\na\r\nb c \nz\n:::\n',
-      ['f children/0/children/0/value', 'f children/0/children/1/value', 's children/0/children/2', 's children/0/children/2/children/0'])
+  it('drops a blank before a wrapper that writes nothing (carve#8641)', () => {
+    check(paragraph(text(' a'), text(' b '), caps()), ' a b\n', ['f children/0/value', 's children/2'])
+    check(lines(text('a\r\nb'), text(' c '), caps(soft), text('z')), '::: |\na\r\nb c\nz\n:::\n',
+      ['f children/0/children/0/value', 's children/0/children/2', 's children/0/children/2/children/0'])
   })
 })
 

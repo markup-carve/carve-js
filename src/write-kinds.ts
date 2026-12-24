@@ -9,7 +9,7 @@ import { locateTexts, writtenNodes, type TextStarts } from './write-text-locatio
 export { locateTexts, writtenTextStarts } from './write-text-locations.ts'
 export type { TextStarts } from './write-text-locations.ts'
 import type { Node, TextNode } from './ast-nodes.ts'
-import { childNodes, inlineTitleOf, isBreak, isInlineParent, writtenCaption } from './ast.ts'
+import { childNodes, inlineTitleOf, isBreak, isInlineParent, writtenCaption, writtenInlines } from './ast.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
 import { isAsciiAlphanumeric } from './unicode.ts'
 import { usesHardBreakOpener } from './write-blocks.ts'
@@ -100,7 +100,7 @@ function flatten(nodes: readonly Node[], out: Leaf[], bareBreaks: boolean): void
       // The source of a smart dash is hyphens that the written text joins (C2-W-099).
       const dash = node.type === 'smart_punctuation' && ONLY_HYPHENS.test(node.source)
       out.push({ text: null, kind: 'markup', dash })
-      flatten(childNodes(node), out, bareBreaks)
+      flatten(writtenInlines(node), out, bareBreaks)
       // The closer of a paired node starts with its mark in either form, so a text brace before it reads as `{` and that mark.
       const mark = BRACKETED.has(node.type) ? undefined : CLOSING_MARKS.get(node.type)
       out.push(mark === undefined ? { text: null, kind: 'markup', dash } : { text: null, kind: 'markup', dash, mark })

@@ -74,8 +74,8 @@ describe('a soft break inside a line of a line block (carve#8621)', () => {
 
   it('is lost inside small caps and ruby', () => {
     expect(line(text('a'), caps(soft), text('z'))).toEqual(['::: |\na\nz\n:::\n', ['s children/1', 's children/1/children/0']])
-    expect(line(text('a\r\nb'), text(' c '), caps(soft), text('z'))).toEqual(['::: |\na\r\nb c \nz\n:::\n',
-      ['f children/0/value', 'f children/1/value', 's children/2', 's children/2/children/0']])
+    expect(line(text('a\r\nb'), text(' c '), caps(soft), text('z'))).toEqual(['::: |\na\r\nb c\nz\n:::\n',
+      ['f children/0/value', 's children/2', 's children/2/children/0']])
     expect(line(caps(caps(text('b'), soft, text('c')), text('d')), text('z'))).toEqual(['::: |\nb\ncdz\n:::\n',
       ['s children/0', 's children/0/children/0', 's children/0/children/0/children/1']])
     expect(line({ type: 'ruby', pairs: [{ type: 'ruby_pair', base: [text('b'), soft, text('c')], annotation: [text('y')] }] }, text('z')))

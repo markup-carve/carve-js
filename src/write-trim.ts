@@ -144,7 +144,6 @@ function dropCellEmptyTexts(groups: Node[], run: Trimming): void {
 
 /** `value` without the spaces and tabs before each line feed in it. The line feed itself stays a loss of the text. */
 function trimInnerLines(value: string): string {
-  if (!value.includes('\n')) return value
   const lines = value.split('\n')
   const last = lines.pop() ?? ''
   const trimmed = lines.map((line) => {
@@ -161,34 +160,37 @@ function trimInnerLines(value: string): string {
  */
 function trimList(nodes: Node[], atLineEnd: boolean, run: Trimming): boolean {
   let ends = atLineEnd
-  const dropped = new Set<Node>()
+  let dropped: Set<Node> | undefined
   for (let at = nodes.length - 1; at >= 0; at--) {
     const child = nodes[at]!
     if (child.type === 'soft_break') ends = true
-    else if (child.type === 'text') ends = trimText(child, ends, run, dropped)
-    else ends = trimUnwritten(child, ends, run)
+    else if (child.type === 'text') {
+      const starts = trimText(child, ends, run)
+      ends = starts ?? true
+      if (starts === null) (dropped ??= new Set()).add(child)
+    } else ends = trimUnwritten(child, ends, run)
   }
-  if (dropped.size > 0) dropTexts(nodes, dropped, run)
+  if (dropped !== undefined) dropTexts(nodes, dropped, run)
   return ends
 }
 
-/** Trims one text, or adds it to `dropped`. Returns whether a line ends before it. */
-function trimText(text: TextNode, ends: boolean, run: Trimming, dropped: Set<Node>): boolean {
+/** Trims one text. Returns whether a line ends before it, or null where nothing of it is left and the caller drops it. */
+function trimText(text: TextNode, ends: boolean, run: Trimming): boolean | null {
   // The attribute block of a text follows it, so its spaces end no line.
   if (!isPlainText(text)) return false
-  if (text.value === '') return ends
+  const supplied = text.value
+  if (supplied === '') return ends
   // In a cell a line feed is written as a space, so it ends no line there.
-  const inner = run.lost === null ? text.value : trimInnerLines(text.value)
+  const holdsLines = run.lost !== null && supplied.includes('\n')
+  if (!ends && !holdsLines) return false
+  const inner = holdsLines ? trimInnerLines(supplied) : supplied
   const value = ends ? inner.slice(0, trimmedEnd(inner)) : inner
-  if (value === '') {
-    dropped.add(text)
-    return true
-  }
-  if (value !== text.value) {
-    run.values.push([text, text.value])
+  if (value === '') return null
+  if (value !== supplied) {
+    run.values.push([text, supplied])
     text.value = value
   }
-  return run.lost !== null && /^\r?\n/u.test(value)
+  return holdsLines && /^\r?\n/u.test(value)
 }
 
 /**

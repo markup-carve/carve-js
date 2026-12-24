@@ -29,7 +29,7 @@ describe('C2-A-175, C2-W-125: the link or span around a ruby reads back (carve#7
     ['a lone opener in a base and a pair in the annotation', doc(span(ruby([[text('a[b')], [text('a[b]c')]]))),
       '[a\\[b(a[b]c)]{}\n'],
     ['a closer in a base and an opener behind it', doc(span(ruby([[text('q]r')], [text('*a*')]]), text('p['))),
-      '[q\\]r(*a*)p\\[]{}\n'],
+      '[q\\]r(\\*a*)p\\[]{}\n'],
     ['a link nested in a base and a closer behind it', doc(span(ruby([[link(text('[y'))], [text('x]')]]), text('a\\]'))),
       '[[\\[y](/u)(x\\])a\\\\\\]]{}\n'],
   ])('keeps the span with %s', (_name, tree, expected) => {
@@ -42,7 +42,7 @@ describe('C2-A-175, C2-W-125: the link or span around a ruby reads back (carve#7
 
   it('keeps the span where strong pair text stands before a lone opener', () => {
     const tree = doc(span(text('x]'), ruby([[text('*a*')], [text('[')]])))
-    expect(writeWithDiagnostics(tree).source).toBe('[x\\]*a*(\\[)]{}\n')
+    expect(writeWithDiagnostics(tree).source).toBe('[x\\]\\*a*(\\[)]{}\n')
     expect(paths(tree)).toEqual(['/children/0/children/0/children/1'])
   })
 
@@ -108,7 +108,7 @@ describe('C2-A-175, C2-W-125: the link or span around a ruby reads back (carve#7
     expect(types(nested.children)).toEqual(['text'])
   })
 
-  it('still gives pair text no paired-mark escape', () => {
-    expect(writeWithDiagnostics(doc(span(ruby([[text('`c`')], [text('x]')]])))).source).toBe('[`c`(x\\])]{}\n')
+  it('gives pair text the escapes of any other text (carve#8612)', () => {
+    expect(writeWithDiagnostics(doc(span(ruby([[text('`c`')], [text('x]')]])))).source).toBe('[\\`c\\`(x\\])]{}\n')
   })
 })

@@ -41,8 +41,8 @@ it('leaves sealed child arrays intact when coalescing a split note', () => {
   expect(children).toEqual([text('^'), text('[x')])
 })
 
-it('matches distinct complete spans in flattened text at their own delimiters', () => {
+it('escapes distinct code shapes in flattened text at their own delimiters', () => {
   const parts = Array.from({ length: 400 }, (_, i) => '`code' + i + '` ')
   const wrappers: Inline[] = parts.map(value => ({ type: 'small_caps', children: [text(value)] }))
-  expect(writeWithDiagnostics(paragraph(...wrappers, text('<b>'))).source).toBe(parts.join('') + '\\<b>\n')
+  expect(writeWithDiagnostics(paragraph(...wrappers, text('<b>'))).source).toBe(parts.join('').replaceAll('`', '\\`') + '\\<b>\n')
 })

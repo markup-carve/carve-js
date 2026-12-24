@@ -28,12 +28,12 @@ it('matches a title before its body even when the body loses a wrapper', () => {
   expect(format(source)).toBe(source)
 })
 
-it('keeps contiguous supplied text positions through code that forms across leaves', () => {
+it('keeps contiguous supplied text positions through a code shape across leaves', () => {
   for (const parts of [['`', '_x_', '` ', '_x_'], ['`_x_` ', '_x_']]) {
     const { source } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', children: [caps(...parts)] },
     ] })
-    expect(source).toBe('`_x_` \\_x_\n')
+    expect(source).toBe('\\`\\_x_\\` \\_x_\n')
     expect(format(source)).toBe(source)
   }
 })

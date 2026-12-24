@@ -45,5 +45,5 @@ it('skips the attribute line before matching the first surviving pair', () => {
 
 it('finds the tag after repeated code formed in separate wrappers', () => {
   const { source } = writeWithDiagnostics(paragraph(...Array.from({ length: 400 }, () => caps('`a` ')), text('<b>')))
-  expect(source).toBe('`a` '.repeat(400) + '\\<b>\n')
+  expect(source).toBe('\\`a\\` '.repeat(400) + '\\<b>\n')
 })

@@ -101,11 +101,10 @@ describe('a source beside others', () => {
   })
 })
 
-it('reports a blank before several nodes that write nothing', () => {
+it('drops a blank before several nodes that write nothing', () => {
   const emphasis: Inline = { type: 'emphasis', children: [] }
-  const blank = 'field-unspellable /children/0/children/0/value'
-  expect(write([text('a '), strong, emphasis])).toEqual(['a \n', [blank, lost(1), lost(2)]])
-  expect(write([text('a '), strong, emphasis, { type: 'soft_break' }, text('b')])).toEqual(['a \nb\n', [blank, lost(1), lost(2)]])
+  expect(write([text('a '), strong, emphasis])).toEqual(['a\n', [lost(1), lost(2)]])
+  expect(write([text('a '), strong, emphasis, { type: 'soft_break' }, text('b')])).toEqual(['a\nb\n', [lost(1), lost(2)]])
 })
 
 describe('an extension behind a lost node', () => {
