@@ -25,8 +25,8 @@ describe('a snippet copy in a caption of a claimed fence', () => {
     expect(caption(`${FENCE}${content}\n`)).toBe(`<figcaption>Cap ${html}</figcaption>`)
   })
 
-  it('gives an index marker no element', () => {
-    expect(caption(`{$s}: a :index[b]\n\n${FENCE}{{ $s }}\n`)).toBe('<figcaption>Cap a </figcaption>')
+  it('keeps the term of an index marker (carve#8661)', () => {
+    expect(caption(`{$s}: a :index[b]\n\n${FENCE}{{ $s }}\n`)).toBe('<figcaption>Cap a <span class="ext-index">b</span></figcaption>')
   })
 })
 

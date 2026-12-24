@@ -13,7 +13,9 @@ import { walkPlaces } from './diagnostics.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
 import { SNIPPET_DEPTH } from './snippet-expand.ts'
 import { type ExtensionRenderer, type ExtensionRenderHost } from './extensions/types.ts'
-import { attributePairs, attributes, type BlockWriter, type ContentWriter, loss, type Render } from './html-attributes.ts'
+import {
+  attributePairs, attributes, type BlockWriter, carriesAttributes, type ContentWriter, loss, type Render,
+} from './html-attributes.ts'
 import { admitsSvgDataSource, checkOutput, serializeOutput } from './html-extension-output.ts'
 import { captionLine, line, NO_CLASSES, tag, writeBlocks, writeBody } from './html-block-core.ts'
 import { captioned, LINE_KEYS, splitAttrs, withAttrs } from './html-figures.ts'
@@ -62,10 +64,9 @@ export function* blockExtension(r: Render, node: BlockExtensionNode, level: numb
   if (rendered !== null) { line(r, level, rendered); return }
   reportFallback(r, node)
   // C2-X-035: the attributes of the node go on a div around its fallback.
-  const tag = attributes(r, node, {})
   function* writeFallback(): BlockWriter {
-    if (tag === '') return yield* writeBlocks(r, node.fallback, level)
-    line(r, level, `<div${tag}>`)
+    if (!carriesAttributes(r, node)) return yield* writeBlocks(r, node.fallback, level)
+    line(r, level, `<div${attributes(r, node, {})}>`)
     yield* writeBody(r, node.fallback, level + 1)
     line(r, level, '</div>')
   }

@@ -4,14 +4,20 @@ import { blockIndent, relativeBlocks } from './block-indent.ts'
 import { element, type OutputNode, text } from './output.ts'
 import type { ExtensionRenderHost } from './types.ts'
 
+/** C2-H-017: an attribute that the host drops still counts, so the element stays without it. */
+function needsElement({ attrs, lang, dir }: BlockExtensionNode | InlineExtensionNode, written: number): boolean {
+  return written > 0 || attrs !== undefined || lang !== undefined || dir !== undefined
+}
+
 /** The fallback of `node` as the host writes it without a renderer: its attributes go on a span or a div around it. */
 export function nodeFallback(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode {
   // C2-X-082: the host writes the attributes of a captioned node on its figure.
   const attributes = host.captioned ? [] : host.attributes(node)
+  const bare = host.captioned || !needsElement(node, attributes.length)
   if (node.type === 'inline_extension') {
     const content = host.inlines(node.fallback ?? [])
-    return attributes.length === 0 ? content : element('span', attributes, [content])
+    return bare ? content : element('span', attributes, [content])
   }
-  if (attributes.length === 0) return host.blocks(node.fallback)
+  if (bare) return host.blocks(node.fallback)
   return element('div', attributes, [text('\n'), relativeBlocks(host, node.fallback, 1), text(`\n${blockIndent(host)}`)])
 }

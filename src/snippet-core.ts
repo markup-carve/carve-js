@@ -1,6 +1,6 @@
 // C2-X-022: a fallback holds core content only, so a snippet copy in one holds the core form of each extension.
-import { type BlockExtensionNode, captionedFence, cloneExpanded, forEachSlot, type InlineExtensionNode, isQualifiedExtension, type Node,
-  type SnippetDefinitionNode } from './ast.ts'
+import { type BlockExtensionNode, captionedFence, cloneExpanded, forEachSlot, type Inline, type InlineExtensionNode, isQualifiedExtension,
+  type Node, type SnippetDefinitionNode } from './ast.ts'
 import { extensionSpan } from './extensions/core-fallback.ts'
 
 export type ExtensionNode = BlockExtensionNode | InlineExtensionNode
@@ -34,8 +34,9 @@ export function coreWrapper(node: ExtensionNode): Node | undefined {
     return fence === undefined ? { type: 'div', children: node.fallback, ...fields } : { ...fence, ...fields }
   }
   if (!isQualifiedExtension(node)) return extensionSpan(node)
-  const { source, fallback: children = [] } = node
-  // An index marker has text in its source and nothing in its fallback: it stands bare.
+  const { source, fallback = [] } = node
+  // An index marker has an empty fallback and keeps the text of its source in its slot (C2-H-143).
+  const children = node.name === 'carve.indexTerm' ? (node.slots?.['term'] ?? []) as Inline[] : fallback
   if (source?.form === 'inline' && (children.length > 0 || source.body === '')) {
     return extensionSpan({ type: 'inline_extension', name: source.name, children, ...fields })
   }
