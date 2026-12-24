@@ -351,6 +351,11 @@ interface DocsRun {
 const PLAIN_DOCS: DocsState = { bold: false, italic: false, unmappedWeight: false, unmappedStyle: false }
 const DOCS_TABLE_BOUNDARIES: ReadonlySet<string> = new Set(['tbody', 'thead', 'tfoot', 'tr', 'td', 'th', 'colgroup', 'col'])
 
+/** The effective value of a property, in lower case. */
+function lastValue(style: Declaration[], key: string): string | undefined {
+  return style.filter(({ name }) => name === key).at(-1)?.value.toLowerCase()
+}
+
 function normalWeight(weight: string | undefined): boolean {
   return weight === 'normal' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) < 600
 }
@@ -383,10 +388,9 @@ function spanDocsStyle(node: Html.Element, inherited: DocsState, style: Declarat
   return { bold, italic, unmappedWeight, unmappedStyle }
 }
 
-function docsStyle(node: Html.Element, inherited: DocsState): DocsState {
-  const style = declarations(attr(node, 'style') ?? '')
-  const weight = style.filter(({ name }) => name === 'font-weight').at(-1)?.value.toLowerCase()
-  const fontStyle = style.filter(({ name }) => name === 'font-style').at(-1)?.value.toLowerCase()
+function docsStyle(node: Html.Element, inherited: DocsState, style: Declaration[]): DocsState {
+  const weight = lastValue(style, 'font-weight')
+  const fontStyle = lastValue(style, 'font-style')
   const fontShorthand = style.some(({ name }) => name === 'font')
   if (node.tagName !== 'span') return {
     ...inherited,
@@ -471,15 +475,14 @@ function docsInline(node: Html.Element, state: DocsState, inherited: DocsState, 
   return [{ node, bold: false, italic: false }]
 }
 
-function semanticDocsFlags(node: Html.Element, inherited: DocsState): {
+function semanticDocsFlags(node: Html.Element, inherited: DocsState, style: Declaration[]): {
   bold: boolean; italic: boolean; span: boolean
 } {
   return {
     bold: node.tagName === 'strong' || node.tagName === 'b',
     italic: node.tagName === 'em' || node.tagName === 'i',
     span: node.tagName === 'span' && !inherited.bold && !inherited.italic
-      && (boldWeight(styleOf(node, 'font-weight')?.toLowerCase())
-        || styleOf(node, 'font-style')?.toLowerCase() === 'italic'),
+      && (boldWeight(lastValue(style, 'font-weight')) || lastValue(style, 'font-style') === 'italic'),
   }
 }
 
@@ -497,9 +500,10 @@ function docsNode(node: Html.ChildNode, inherited: DocsState): DocsRun[] {
   if (!isElement(node)) return [{ node, bold: inherited.bold, italic: inherited.italic }]
   const docsCarrier = node.tagName === 'b' && attr(node, 'id')?.startsWith('docs-internal-guid-')
   if (docsCarrier) return docsChildren(node, inherited)
-  const semantic = semanticDocsFlags(node, inherited)
+  const style = declarations(attr(node, 'style') ?? '')
+  const semantic = semanticDocsFlags(node, inherited, style)
   const state = docsStyle(node, { ...inherited, bold: inherited.bold || semantic.bold,
-    italic: inherited.italic || semantic.italic })
+    italic: inherited.italic || semantic.italic }, style)
   if (isBlockElement(node) || DOCS_TABLE_BOUNDARIES.has(node.tagName)) {
     replaceChildren(node, finalizeDocsRuns(docsChildren(node, state)))
     return [{ node, bold: false, italic: false }]
