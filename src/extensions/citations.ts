@@ -3,8 +3,9 @@
 import { type Block, type BlockExtensionNode, cloneTree, type DefinitionListNode, type DefinitionTermNode,
   type DirectiveNode, type DocumentNode, type Inline, type InlineExtensionNode, type ListNode, type Node } from '../ast.ts'
 import { plainText } from '../ast-text.ts'
-import { type ExtensionBundle, attribute, claimDirective, coreCopy, declare, directiveDefinition, freshId,
+import { type ExtensionBundle, attribute, claimDirective, declare, directiveDefinition, freshId,
   inlineAttributes, slotRenderer, viewIds, walkView } from './apparatus.ts'
+import { coreFallback } from './core-fallback.ts'
 import { element, fragment, type OutputAttribute, type OutputNode, text } from './output.ts'
 import { type ExtensionClaim, type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
 import { CarveOptionError } from '../options.ts'
@@ -213,7 +214,7 @@ function backlinks(ids: readonly string[]): Inline[] {
 }
 
 function listItem(entry: Entry, id: string, uses: readonly string[]): ListNode['children'][number] {
-  const blocks = coreCopy(entry.blocks)
+  const blocks = coreFallback(cloneTree(entry.blocks), true)
   const links = backlinks(uses)
   const first = blocks[0]
   let children: Block[]

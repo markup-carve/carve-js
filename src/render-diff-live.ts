@@ -42,26 +42,56 @@ function mapLiveTags(html: string, visit: (tag: string) => string): string {
   return output.join('')
 }
 
-function identityValues(html: string): Map<string, string[]> {
-  const values = new Map<string, string[]>(LIVE_ATTRIBUTES.map((name): [string, string[]] => [name, []]))
+/** One identity attribute: its value, and its tag without the values of all of them. */
+interface LiveValue { value: string, tag: string }
+
+function identityValues(html: string): Map<string, LiveValue[]> {
+  const values = new Map<string, LiveValue[]>(LIVE_ATTRIBUTES.map((name): [string, LiveValue[]] => [name, []]))
   mapLiveTags(html, (tag) => {
-    for (const attr of tag.matchAll(IDENTITY_ATTR)) values.get(attr[2]!.toLowerCase())!.push(attr[3] ?? attr[4] ?? attr[5]!)
+    let bare: string | undefined
+    for (const attr of tag.matchAll(IDENTITY_ATTR)) {
+      bare ??= tag.replace(IDENTITY_ATTR, '$1$2')
+      values.get(attr[2]!.toLowerCase())!.push({ value: attr[3] ?? attr[4] ?? attr[5]!, tag: bare })
+    }
     return tag
   })
   return values
 }
 
+function byTag(values: readonly LiveValue[]): Map<string, LiveValue[]> {
+  const groups = new Map<string, LiveValue[]>()
+  for (const entry of values) {
+    const group = groups.get(entry.tag)
+    if (group === undefined) groups.set(entry.tag, [entry])
+    else group.push(entry)
+  }
+  return groups
+}
+
+/**
+ * The after render's value for each value of the diff, or null where their numbers differ. The render can write the
+ * constructs of one block in another order, as a note reference behind its link (C2-H-081), so a value is taken from a
+ * tag of the same kind; what no such tag settles is taken in order.
+ */
+function liveValues(actual: readonly LiveValue[], expected: readonly LiveValue[]): string[] | null {
+  if (actual.length !== expected.length) return null
+  const kinds = byTag(actual)
+  const live = byTag(expected)
+  const settled = (tag: string): boolean => kinds.get(tag)?.length === live.get(tag)?.length
+  const rest = expected.filter(({ tag }) => !settled(tag)).values()
+  const next = new Map([...live].map(([tag, group]) => [tag, group.values()]))
+  return actual.map(({ tag, value }) => (settled(tag) ? next.get(tag) : rest)?.next().value?.value ?? value)
+}
+
 /** Use the after render's live targets when independent fragments reset a host renderer's allocator. */
 export function reconcileLiveAttributes(html: string, canonical: string): string {
   const expected = identityValues(canonical)
-  const actual = identityValues(html)
-  const seen = new Map<string, number>(LIVE_ATTRIBUTES.map((name): [string, number] => [name, 0]))
+  const live = new Map([...identityValues(html)].map(([name, actual]) =>
+    [name, liveValues(actual, expected.get(name) ?? [])?.values()]))
   return mapLiveTags(html, (tag) => tag.replace(IDENTITY_ATTR, (whole, space: string, name: string) => {
-    const key = name.toLowerCase()
-    const at = seen.get(key)!
-    seen.set(key, at + 1)
-    if (expected.get(key)!.length !== actual.get(key)!.length) return whole
+    const value = live.get(name.toLowerCase())?.next().value
+    if (value === undefined) return whole
     const quote = whole.includes('="') ? '"' : whole.includes("='") ? "'" : ''
-    return `${space}${name}=${quote}${expected.get(key)![at]}${quote}`
+    return `${space}${name}=${quote}${value}${quote}`
   }))
 }

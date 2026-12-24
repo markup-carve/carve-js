@@ -257,7 +257,8 @@ export function viewIdCounts(document: DocumentNode): Map<string, number> {
     if (id !== undefined) counts.set(id, (counts.get(id) ?? 0) + 1)
     const children: Node[] = []
     forEachSlot(node, (nodes, step) => {
-      if (step !== 'fallback') for (const child of nodes) children.push(child)
+      // A text holds no id and no nodes.
+      if (step !== 'fallback') for (const child of nodes) if (child.type !== 'text' || child.attrs !== undefined) children.push(child)
     }, undefined, document.extensions)
     pushReversed(pending, children)
   }

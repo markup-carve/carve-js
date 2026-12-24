@@ -68,10 +68,11 @@ export function createImgFence(options: ImgFenceOptions = {}, reportFailure = fa
     if (!sanitized.ok) return failure(node, host, reportFailure, 'the SVG is not a single well-formed safe image')
     if (options.allowInline === true && attrValue(node.attrs, 'inline') !== undefined) {
       // Inline SVG is an opt-in host renderer output (C2-X-086). Its references keep the ids of its sanitized payload.
-      const attrs = attributeText(authorAttrs(node.attrs, ['inline', 'alt', 'sandbox', 'src', 'srcset'], node.lang))
-      const merged = sanitizeSvg(mergeRoot(sanitized.svg, attrs), { ...options, urlPolicy: host.urlPolicy })
+      const attrs = authorAttrs(node.attrs, ['inline', 'alt', 'sandbox', 'src', 'srcset'], node.lang)
+      const merged = sanitizeSvg(mergeRoot(sanitized.svg, attributeText(attrs)), { ...options, urlPolicy: host.urlPolicy })
       if (!merged.ok) return failure(node, host, reportFailure, 'the SVG attributes cannot be sanitized')
-      return raw(merged.svg)
+      // The sanitizer removes `lang`, so the language goes on the sanitized root.
+      return raw(mergeRoot(merged.svg, attributeText(attrs.filter(([name]) => name === 'lang'))))
     }
     const src = `data:image/svg+xml,${encodeURIComponent(sanitized.svg)}`
     if (src.length > 8 * 1024 * 1024) return failure(node, host, reportFailure, 'the sanitized SVG URL is above 8 MiB')

@@ -1,7 +1,7 @@
 // C2-X-022: a fallback holds core content only, so a snippet copy in one holds the core form of each extension.
 import { type BlockExtensionNode, captionedFence, cloneExpanded, forEachSlot, type InlineExtensionNode, isQualifiedExtension, type Node,
   type SnippetDefinitionNode } from './ast.ts'
-import { extensionSpan } from './extensions/claims.ts'
+import { extensionSpan } from './extensions/core-fallback.ts'
 
 export type ExtensionNode = BlockExtensionNode | InlineExtensionNode
 
