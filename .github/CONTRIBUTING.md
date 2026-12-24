@@ -58,8 +58,8 @@ rather than in a consumer's iframe. It runs a `--selfcheck` pass first that
 builds deliberately wrong artifacts and asserts the check reports them.
 
 The slower gates (enumerators, stress shapes, writer gates, property tests, the
-AST schema cross-check) run in `.github/workflows/engine.yml`; each has an
-`npm run` script of the same name.
+AST schema cross-check) run in `.github/workflows/engine.yml` on `main` every four
+hours; each has an `npm run` script of the same name.
 
 ## Writing tests
 
