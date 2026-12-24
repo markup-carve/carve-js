@@ -4,6 +4,7 @@ import { type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, isQualif
 import { pushAll } from './arrays.ts'
 import { addFinding, standIn } from './diagnostics.ts'
 import { CommentedNodes, intactNodes, type Loss, type Placed, type Slots } from './write-comment-losses.ts'
+import { contentLength } from './write-leaf-end.ts'
 import { parseWritten } from './write-readback.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { holdsFallback, lose, type ReadbackWriter, type RepairWriter } from './write-state.ts'
@@ -102,7 +103,7 @@ function unwrittenComments(w: RepairWriter): Set<Node> {
 function leafLosses(node: Node, slots: Slots, commented: (children: readonly Node[]) => readonly Loss[]): Loss[] {
   // C2-B-135: in a line of a line block the percent signs are text, so they take nothing.
   if (node.type === 'line') return []
-  const losses = endingBreak(node)
+  const losses = endingBreaks(node)
   for (const children of slots(node)) {
     if (isInlineParent(node) || children === inlineTitleOf(node)) pushAll(losses, commented(children))
   }
@@ -130,7 +131,7 @@ function* writtenNodes(document: DocumentNode, slots: Slots, skipped: (node: Nod
 }
 
 /** C2-W-117: a soft break at the end of a block has nothing to stand before, so it does not read back. */
-function endingBreak(node: Node): Loss[] {
-  const last = node.type === 'paragraph' || node.type === 'heading' ? node.children.at(-1) : undefined
-  return last?.type === 'soft_break' ? [[last, null]] : []
+function endingBreaks(node: Node): Loss[] {
+  if (node.type !== 'paragraph' && node.type !== 'heading' && node.type !== 'definition_term') return []
+  return node.children.slice(contentLength(node.children)).flatMap((child): Loss[] => child.type === 'soft_break' ? [[child, null]] : [])
 }

@@ -1,7 +1,7 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
 import {
-  BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE, CLOSE_BRACE, CODE_UNIT, endsWithCodeRun, ESCAPE_MARK, HARD_BREAK_END, IMAGE_CODE, LINK_CLOSE,
+  BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE, CLOSE_BRACE, CODE_UNIT, endsWithCodeRun, ESCAPE_MARK, IMAGE_CODE, LINK_CLOSE,
   MARK, NESTED_NOTE, OPEN_BRACE, PADDED_CLOSE, PADDED_OPEN, QUALIFIED_SEPARATOR, REPAIR_MARKS,
 } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
@@ -26,17 +26,16 @@ import { setBracedForm, setEscapes } from './write-link-spellings.ts'
 import { caretStaysBare, startsWithCaret } from './write-pending-note.ts'
 import { braced, bracedPair, lastBeforeComments, loseAtomAttributes, NO_HOSTS, paired } from './write-inline-pairing.ts'
 import { textNode } from './write-inline-text.ts'
+import { withoutLineEnds } from './write-leaf-end.ts'
 import { BEHIND_OPENER, lose, loseToFallback, trimEnd, type Edge, type RepairWriter, type Writer } from './write-state.ts'
 
 
 /** The content stands in a table cell: a pipe in text takes a backslash (C2-W-098). */
-import { BACKSLASH, IN_CELL, SPACE } from './write-inline-flags.ts'
-export { BACKSLASH, IN_CELL, PIPE, SPACE } from './write-inline-flags.ts'
+import { BACKSLASH, BARE_BREAKS, IN_CELL, SPACE, TAB } from './write-inline-flags.ts'
+export { BACKSLASH, BARE_BREAKS, IN_CELL, PIPE, SPACE } from './write-inline-flags.ts'
 import { placedForm, sourceForm } from './write-source-places.ts'
 export const IN_EMPHASIS = 2
 export const IN_STRONG = 4
-/** C2-W-080: a hard break is the bare line ending. */
-export const BARE_BREAKS = 8
 export const IN_BRACKET = 16
 /** C2-W-117: a block written inside the body of a figure group, which a nested figure group cannot be. */
 export const IN_FIGURE_GROUP = 32
@@ -47,7 +46,6 @@ export const AT_PAIRED_END = 128
 /** C2-B-169: a cell of a row whose quoted titles pair a backtick across a cell pipe; each such backtick is escaped. */
 export const TICKED_CELL = 256
 
-const TAB = 9
 const LINE_FEED = 10
 /** A text that holds one CR, which spaces and tabs may surround. */
 const LAST_CR = /^[ \t]*\r[ \t]*$/u
@@ -764,19 +762,9 @@ export function writeContent(w: Writer, nodes: readonly Node[], flags: number): 
     if (cr !== undefined) lose(w, cr, 'value')
     return out
   }
-  if (last?.type === 'text' || endsWithFold(last)) return trimEnd(writeInlines(w, nodes, flags))
-  const out = writeInlines(w, nodes, flags)
-  return last?.type === 'hard_break' && out.endsWith('\n') ? withoutLastBreak(out, flags) : out
-}
-
-/** `out` without the line ending of the hard break that ends it. */
-function withoutLastBreak(out: string, flags: number): string {
-  // The line ending of a hard break at the end of the content is the line ending of the leaf (C2-W-022). In a hard-break
-  // block that line ending alone is no break at the end of the content, so the backslash stays (C2-I-102).
-  // A break that starts a line was written with its backslash (lineStartBreak).
-  const before = out.charCodeAt(out.length - 3)
-  const spelled = out.endsWith(HARD_BREAK_END) && (out.length === 2 || before === 10 || before === SPACE || before === TAB)
-  return (flags & BARE_BREAKS) !== 0 && !spelled ? `${out.slice(0, -1)}\\` : out.slice(0, -1)
+  const written = writeInlines(w, nodes, flags)
+  const out = last?.type === 'text' || endsWithFold(last) ? trimEnd(written) : written
+  return out.endsWith('\n') ? withoutLineEnds(nodes, out, flags) : out
 }
 
 /** C2-W-112: the end of the run of code spans that starts at `from`. Each span behind the first is reported. */
