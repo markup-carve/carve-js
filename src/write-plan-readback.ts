@@ -705,6 +705,30 @@ export function authoredGroupReadsBack(w: Writer, group: readonly Node[], first:
   return sourceReadsBack(w, group, first)
 }
 
+const CLOSING_FENCE = /^[ \t>]*:{3,}$/u
+
+/** The number of closing colon fences that end `lines`. */
+function closingFences(lines: readonly string[]): number {
+  let count = 0
+  while (count < lines.length && CLOSING_FENCE.test(lines[lines.length - 1 - count] ?? '')) count++
+  return count
+}
+
+/**
+ * C2-W-033: a fence the source left open still takes its closer. The authored lines end where the source does, so the
+ * closers the writer placed below them are added, where the group reads back with them.
+ */
+function readsBackClosed(w: Writer, group: readonly Node[], first: boolean, written: readonly string[]): boolean {
+  const authored = w.lines
+  const missing = closingFences(written) - closingFences(authored)
+  if (missing > 0) {
+    w.lines = [...authored, ...written.slice(written.length - missing)]
+    if (readsBack(w, group, first)) return true
+    w.lines = authored
+  }
+  return readsBack(w, group, first)
+}
+
 /** A source-backed group can keep its full authored layout when leaf content cannot preserve lazy prefixes. */
 function sourceReadsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
   if (readsBackLazily(w, group, first)) return true
@@ -730,7 +754,7 @@ function sourceReadsBack(w: Writer, group: readonly Node[], first: boolean): boo
     const writtenTail = written.slice(mismatch).replace(/^[ \t]+/u, '')
     return trimmedTail === writtenTail ? written : trimmed
   })
-  if (!readsBack(w, group, first)) return false
+  if (!readsBackClosed(w, group, first, previous)) return false
   // Only the whole group verified. The failed slot choices cannot reproduce it.
   w.authoredLeaves.clear()
   return true
