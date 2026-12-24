@@ -52,7 +52,7 @@ function addWrap(cursor: WrapCursor, node: TextNode, offset: number): boolean {
 
 /**
  * C2-L-021: whether the wrap at offset 0 of the node at `path`, which is not text, can mark its start: it stands in the
- * content of `cell`, first or behind text that ends in the joining space.
+ * content of `cell`, first, behind text that ends in the joining space or behind a hard break.
  */
 function startsFragment(document: DocumentNode, cell: Node, path: string): boolean {
   const cut = path.lastIndexOf('/children/')
@@ -61,7 +61,7 @@ function startsFragment(document: DocumentNode, cell: Node, path: string): boole
   const at = Number(path.slice(cut + '/children/'.length))
   if (at === 0) return true
   const before = childNodes(parent)[at - 1]
-  return before?.type === 'text' && before.value.endsWith(' ')
+  return before?.type === 'hard_break' || (before?.type === 'text' && before.value.endsWith(' '))
 }
 
 /**

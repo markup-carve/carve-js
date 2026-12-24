@@ -68,7 +68,7 @@ export function onePass(input: DocumentNode, options: WriteOptions = {}): string
   prepareDocumentWriter(w, tree, options.layout)
   const undoTrim = trimLineEnds(tree, table => tableFormat(w, table) !== 'pipe')
   try {
-    const undoSlots = flattenSlots(w, tree)
+    const undoSlots = flattenSlots(w, tree, { lost: [], made: new Set() })
     try {
       const spans = addSpanMarks(tree)
       try { return writer.emit(tree) } finally { spans?.restore() }

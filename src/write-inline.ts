@@ -32,7 +32,7 @@ import { BEHIND_OPENER, lose, loseToFallback, trimEnd, type Edge, type RepairWri
 
 
 /** The content stands in a table cell: a pipe in text takes a backslash (C2-W-098). */
-import { BACKSLASH, BARE_BREAKS, IN_CELL, SPACE, TAB } from './write-inline-flags.ts'
+import { BACKSLASH, BARE_BREAKS, HELD_BREAKS, IN_CELL, SPACE, TAB } from './write-inline-flags.ts'
 export { BACKSLASH, BARE_BREAKS, IN_CELL, PIPE, SPACE } from './write-inline-flags.ts'
 import { placedForm, sourceForm } from './write-source-places.ts'
 export const IN_EMPHASIS = 2
@@ -183,6 +183,7 @@ export function isInlineNode(node: Node): boolean {
 }
 
 function hardBreak(_w: Writer, _node: Node, flags: number): string {
+  if ((flags & HELD_BREAKS) !== 0) return '\\ '
   return (flags & BARE_BREAKS) !== 0 ? '\n' : '\\\n'
 }
 
@@ -566,10 +567,18 @@ function placeEscapes(w: Writer, nodes: readonly Node[], at: number, end: number
   return undefined
 }
 
+/** Whether a soft break stands behind a line comment. The comment may end in a backslash, which is no hard break. */
+function endsCellComment(nodes: readonly Node[], at: number): boolean {
+  const before = nodes[at - 1]
+  return nodes[at]?.type === 'soft_break' && before?.type === 'comment' && before.form === 'line'
+}
+
 function inlinePart(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number,
   last: number, visible: number, lineStart: boolean, edge: Edge | null): string {
-  const first = lineStartBreak(nodes[at]!, lineStart)
-  const spaced = nodes[at]?.type === 'hard_break' && (flags & BARE_BREAKS) !== 0 && (last === SPACE || last === TAB)
+  if ((flags & IN_CELL) !== 0 && endsCellComment(nodes, at)) return ' '
+  const first = (flags & HELD_BREAKS) !== 0 ? null : lineStartBreak(nodes[at]!, lineStart)
+  const spaced = nodes[at]?.type === 'hard_break' && (flags & (BARE_BREAKS | HELD_BREAKS)) === BARE_BREAKS
+    && (last === SPACE || last === TAB)
   const backslash = first ?? (spaced ? '\\\n' : null)
   if (backslash !== null) {
     loseAtomAttributes(w, nodes[at]!)
@@ -614,7 +623,7 @@ function prepareCaretLabels(w: Writer, nodes: readonly Node[]): void {
 /** The source of the content of a pair or a bracket. */
 export function writeEnclosed(w: Writer, nodes: readonly Node[], flags: number): string {
   w.edge = BEHIND_OPENER
-  return writeInlines(w, nodes, flags)
+  return writeInlines(w, nodes, (flags & IN_CELL) === 0 ? flags : flags | HELD_BREAKS)
 }
 
 /** C2-I-023: a line comment starts at the start of a line or after whitespace, which it takes with it. */

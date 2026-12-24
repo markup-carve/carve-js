@@ -7,6 +7,7 @@ import {
 } from './ast.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
 import { braceBlock } from './write-attributes.ts'
+import { splitCellMarks, type SplitMarks } from './write-cell-marks.ts'
 import { isInlineNode } from './write-inline.ts'
 
 const INLINE_ONLY: ReadonlySet<string> = new Set(INLINE_PARENTS)
@@ -191,9 +192,10 @@ function normalizeLeadingCaptionBreaks(run: Run, slot: CaptionNode): void {
 
 /**
  * Puts the text of the blocks of every caption and cell that source cannot hold in their place. Returns the function that
- * restores the tree and reports those blocks, or null where nothing changed.
+ * restores the tree and reports those blocks, or null where nothing changed. The marks that a hard break of a cell splits
+ * go to `marks`.
  */
-export function flattenSlots(w: FlattenWriter, document: Node): (() => void) | null {
+export function flattenSlots(w: FlattenWriter, document: Node, marks: SplitMarks): (() => void) | null {
   const run: Run = { origins: new Map(), lost: [], undo: [] }
   const stack: Node[] = [document]
   const push = (nodes: readonly Node[]): void => {
@@ -202,6 +204,10 @@ export function flattenSlots(w: FlattenWriter, document: Node): (() => void) | n
       if (node.type === 'caption' || node.type === 'table_cell') {
         if (!isSpelled(node)) replaceBlocks(w, run, node)
         else if (node.type === 'caption') normalizeLeadingCaptionBreaks(run, node)
+        else {
+          const restore = splitCellMarks(marks, node)
+          if (restore !== null) run.undo.push(restore)
+        }
       } else if (!INLINE_ONLY.has(node.type) || (node.type === 'paragraph' && node.caption !== undefined)) stack.push(node)
     }
   }

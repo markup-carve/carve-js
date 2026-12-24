@@ -19,7 +19,7 @@ function write(...cells: Inline[][]): [string, string[]] {
 
 it.each<[string, Inline[][], string[]]>([
   ['| a b c |\n', [[a, soft, b, soft, c]], ['s 0/0/1', 's 0/0/3']],
-  ['| a b\\ c |\n', [[a, soft, b, hard, c]], ['s 0/0/1', 's 0/0/3']],
+  ['| a b\\ |\n+ c |\n', [[a, soft, b, hard, c]], ['s 0/0/1']],
   ['| a `b` c d |\n', [[a, soft, { type: 'code', value: 'b' }, soft, c, soft, text('d')]], ['s 0/0/1', 's 0/0/3', 's 0/0/5']],
   ['| a b | a b c |\n', [[a, soft, b], [a, soft, b, soft, c]], ['s 0/0/1', 's 1/0/1', 's 1/0/3']],
   ['| %% x b |\n', [[{ type: 'comment', form: 'line', value: 'x' }, soft, b]], ['f 0/0/0/value', 's 0/0/1', 'f 0/0/2/value']],

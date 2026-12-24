@@ -114,6 +114,25 @@ function noteJoinedParts({ ctx, node, value, parts, atoms }: Split): void {
   }
 }
 
+/** C2-L-020: the part that holds the joining space of a fragment, or the first part behind a hard break, records its start. */
+function noteFragmentStarts({ ctx, node, parts }: Split): void {
+  const breaks = ctx.trace?.breaks.get(node)
+  if (breaks === undefined) return
+  let at = 0
+  let next = 0
+  for (const part of parts) {
+    const end = at + (part.type === 'text' ? part.value.length : part.type === 'abbreviation' ? part.key.length : 0)
+    const own: number[] = []
+    // The record holds pairs: the offset in the text and the start of the fragment in the source.
+    for (; (breaks[next] ?? Infinity) <= end; next += 2) {
+      const [offset = 0, fragment = 0] = breaks.slice(next, next + 2)
+      own.push(offset - at, fragment)
+    }
+    if (own.length > 0) ctx.trace?.breaks.set(part, own)
+    at = end
+  }
+}
+
 /** The parts of one text node: its text around the abbreviation nodes of the terms in it, or null when it holds none. */
 /** C2-I-099: whether the word `[at, end)` of `value` stands alone: the character on each side is absent or is no word character. */
 function standsAlone(value: string, at: number, end: number, before: number, after: number): boolean {
@@ -148,6 +167,7 @@ function splitText(ctx: TreeContext, node: TextNode, before: number, after: numb
   if (split.parts.length === 0) return null
   if (split.done < value.length) addText(ctx, split.parts, value.slice(split.done), offsetOf(split, split.done), node.pos?.endOffset ?? -1)
   noteJoinedParts(split)
+  noteFragmentStarts(split)
   return split.parts
 }
 

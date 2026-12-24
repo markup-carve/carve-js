@@ -12,7 +12,7 @@ import {
 } from './ast.ts'
 import { type BlockParts, braceBlock } from './write-attributes.ts'
 import { IN_CELL, lineCommentText, TICKED_CELL, writeInlines } from './write-inline.ts'
-import { ALL_PIPES, PIPED_CELL } from './write-inline-flags.ts'
+import { ALL_PIPES, BARE_BREAKS, PIPED_CELL } from './write-inline-flags.ts'
 import { AFTER_MARK, AS_INLINES, planLeaf } from './write-plan.ts'
 import {
   emit, lose, loseKey, markLosses, rollBackLosses, trimEnd, type PlanWriter, type RepairWriter, type Writer,
@@ -212,7 +212,7 @@ function headEndsAboveFoot(table: TableNode): boolean {
   const head = rowsOf(table, 'table_head')
   const foot = rowsOf(table, 'table_foot')
   // C2-B-187: with no head too, where the count of all the rows makes every row a footer row.
-  return head.every(isHeadRow) && foot.length > 0 && isHeaderRow(foot[0]!)
+  return head.every(isHeadRow) && foot[0] !== undefined && isHeaderRow(foot[0])
 }
 
 /** C2-W-136, C2-B-230: `body-rows`, and `body-header-rows` and `body-header-cols` where a body needs them. */
@@ -236,7 +236,8 @@ function cellContent(w: Writer, cell: TableCellNode, flags: number): string {
   if (block === undefined) return ''
   const children = childNodes(block)
   escapeBacktickKind(w, children)
-  const inCell = flags | IN_CELL
+  // C2-B-184: a hard-break block turns no row of a table into a break, so its cells write the backslash.
+  const inCell = (flags & ~BARE_BREAKS) | IN_CELL
   const content = (w.authoredLeaves.size === 0 ? undefined : w.authoredLeaves.get(block)) ??
     planLeaf(w, children, inCell, writeInlines(w, children, inCell), AS_INLINES, AFTER_MARK)
   const spelling = cellSpelling(children, content)
@@ -396,17 +397,40 @@ function writtenCell(grid: RowGrid, row: TableRowNode, cell: TableCellNode, flag
   if (span !== undefined) return { prefix: head ? HEADER_SUFFIX : '', parts: [span], places: [] }
   const parts = authoredParts(w, cell, flags, split)
   const recorded = fragmentPlaces(grid, row, cell, parts.length - 1)
+  loseCellBreaks(w, cell, recorded === null ? null : w)
   if (recorded !== null) {
     // C2-W-063, C2-B-184: span marks are read from the row line, so a first line that is only a mark takes the escape.
     if (parts.length > 1 && isSpanMark(parts[0])) parts[0] = `\\${parts[0]}`
     return { prefix: cellPrefix(w, cell, bare), parts, places: recorded }
   }
-  // C2-L-035: without a record that fits, the row is one line. C2-L-021: a fragment that starts an empty cell came
-  // without a joining space, so it is joined without one.
+  // C2-L-035: without a record that fits, a row breaks only behind a hard break. C2-L-021: a fragment that starts an
+  // empty cell came without a joining space, so it is joined without one.
   const wraps = w.facts?.get(cell)?.wraps?.length ?? 0
-  if (parts.length > 1) loseCellBreaks(w, cell)
-  const joined = (wraps === parts.length - 1 && parts[0] === '' ? parts.slice(1) : parts).join(' ')
-  return { prefix: cellPrefix(w, cell, bare), parts: [joined], places: [] }
+  const lines = brokenLines(wraps === parts.length - 1 && parts[0] === '' ? parts.slice(1) : parts)
+  return { prefix: cellPrefix(w, cell, bare), parts: lines, places: lines.slice(1).map((_, at) => ({ row: 0, line: at + 1, col: 0 })) }
+}
+
+/** C2-L-035, C2-I-102: `parts` with a space between two of them, but a new line behind a part that ends in a hard break. */
+function brokenLines(parts: readonly string[]): string[] {
+  const out: string[] = []
+  let line: string[] = []
+  // The spaces that start a fragment are padding of the cell, and the text that holds them is reported.
+  const fragment = (): string => out.length === 0 ? line.join(' ') : line.join(' ').replace(/^[ \t]+/u, '')
+  parts.forEach((part, at) => {
+    line.push(part)
+    if (at === parts.length - 1 || !endsInBreak(part)) return
+    out.push(fragment())
+    line = []
+  })
+  const last = fragment()
+  // Without content behind it the break ends the cell.
+  if (out.length > 0 && last === '') out[out.length - 1] += ' '
+  else out.push(last)
+  return out
+}
+
+function endsInBreak(part: string): boolean {
+  return /(?<!\\)(?:\\\\)*\\$/u.test(part)
 }
 
 /** C2-B-169: whether a written line splits otherwise: at a pipe in a verbatim value, or as backticks pair across cells. */
@@ -421,16 +445,18 @@ function splitsOtherwise(lines: readonly (readonly string[])[]): boolean {
 function rowLines(w: Pick<Writer, 'facts'>, row: TableRowNode, cells: readonly WrittenCell[]): WrittenRow {
   let below = w.facts?.get(row)?.continuationLines ?? 0
   for (const cell of cells) for (const place of cell.places) if (!place.row) below = Math.max(below, place.line)
-  const lines: string[][] = []
-  for (let line = 0; line <= below; line++) lines.push(new Array<string>(cells.length).fill(' '))
+  const first = new Array<string>(cells.length).fill(' ')
+  const lines = [first]
+  for (let line = 1; line <= below; line++) lines.push(new Array<string>(cells.length).fill(' '))
   const result: WrittenRow = { lines, attribute: braceBlock(row) }
   cells.forEach((cell, column) => {
-    lines[0]![column] = segment(cell.prefix, cell.parts[0]!)
+    const [own = '', ...rest] = cell.parts
+    first[column] = segment(cell.prefix, own)
     // C2-W-067: the covered columns of a wide cell are the span cells written behind it.
     cell.places.forEach((place, at) => {
-      const part = segment('', cell.parts[at + 1]!)
+      const part = segment('', rest[at] ?? '')
       const col = column + place.col
-      if (place.row === 0) lines[place.line]![col] = part
+      if (place.row === 0) lines[place.line]?.splice(col, 1, part)
       else (result.covered ??= []).push({ ...place, col, part })
     })
   })

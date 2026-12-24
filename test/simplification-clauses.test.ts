@@ -79,8 +79,8 @@ describe('C2-B-184, C2-I-120: each fragment of a continuation row is an inline c
     ])
   })
 
-  it('C2-I-102: a backslash at the end of a fragment is a hard break, followed by the joining space', () => {
-    expect(cell('| a\\ |\n+ b |')).toEqual([{ type: 'text', value: 'a' }, { type: 'hard_break' }, { type: 'text', value: ' b' }])
+  it('C2-I-102: a backslash at the end of a fragment is a hard break, with no joining space behind it', () => {
+    expect(cell('| a\\ |\n+ b |')).toEqual([{ type: 'text', value: 'a' }, { type: 'hard_break' }, { type: 'text', value: 'b' }])
   })
 
   it('C2-I-098: an abbreviation term split across two rows does not match across the join', () => {

@@ -1128,8 +1128,6 @@ export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
   ['CC-3453', 'carve-rs#5681 (pinned by carve#7916): the gate reference spells the kind rescue of the glued comment line differently'],
   ['CC-3454', 'carve-rs#5681 (pinned by carve#7916): the gate reference spells the kind rescue of the glued comment line differently'],
   ['CC-3455', 'carve-rs#5681 (pinned by carve#7916): with the record the gate reference places no backslash before the second backtick'],
-  ['CC-3473', 'carve#7898: passes with the sidecar; without it the tree keeps the loss of the hard break (C2-W-117)'],
-  ['CC-3474', 'carve#7898: passes with the sidecar; without it the tree keeps the loss of the hard break (C2-W-117)'],
   ['CC-3480', 'carve-js#6427: with the record the gate reference does not escape the brace the repeated round escapes; fmt matches it'],
   ['CC-3481', 'carve-js#6427: with the record the gate reference does not escape the brace the repeated round escapes; fmt matches it'],
   ['CC-3482', 'carve-js#6427: with the record the gate reference does not escape the brace the repeated round escapes; fmt matches it'],

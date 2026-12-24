@@ -284,7 +284,7 @@ function cell(tag: Tag, context: Context): TableCellNode {
     return { type: 'table_cell', header, children: blocks.length > 0 ? blocks : [{ type: 'cell_paragraph', children: [] }] }
   }
   const children = edgeInline(trimmed(nodesOf(tag.children)), context)
-  flattenCellBreaks(children)
+  flattenCellBreaks(children, true)
   return { type: 'table_cell', header, children: [{ type: 'cell_paragraph', children: coalesce(children) }] }
 }
 
