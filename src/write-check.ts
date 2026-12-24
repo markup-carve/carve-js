@@ -4,7 +4,7 @@
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import { afterBlankCrLines, firstReadLine, isBlankCrParagraph, loseBlankCrLines, withoutBlankCrParagraphs } from './write-check-cr-lines.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, CODE_LIKE, MARK, NOTE_PREFIX, OPEN_BRACE, REPAIR_MARKS } from './write-tables.ts'
-import { bracketChildren } from './write-bracket-run.ts'
+import { bracketChildren, endsInBlankLabel } from './write-bracket-run.ts'
 import { pushAll } from './arrays.ts'
 import {
   captionedFence, captionOf, childNodes, withoutCaption, writtenCaption, type CommentNode,
@@ -521,7 +521,7 @@ export function escapeUnclosedBrackets(c: Check, owner: Node): boolean {
   const open: [TextNode, number][] = []
   contentClosers(owner, (node, offset) => !isEscaped(c, node, offset), c.w.attributeShields, null, open)
   let asked = false
-  for (const [text, at] of open) asked = escapeBracket(c, text, at) || asked
+  for (const [text, at] of open) asked = (!endsInBlankLabel(owner, text, at) && escapeBracket(c, text, at)) || asked
   // What the node took from behind its end is read again once it closes in place, so nothing behind it asks this round.
   if (asked) c.cut = true
   return asked

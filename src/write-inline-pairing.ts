@@ -287,8 +287,22 @@ export function bracedPair(w: Pick<Writer, 'kindsBelow' | 'bracedAnyway' | 'form
 export function needsPairProtection(node: InlineParent, flags: number, mark: number): boolean {
   const only = node.children.length === 1 ? node.children[0] : undefined
   if (only?.type === 'text' && !only.value.includes(String.fromCharCode(mark))) return false
-  return pairingMark(node, mark) || nestedPairingMark(node, mark) || wordJoinedMark(node, mark) ||
-    nestedEdgeMark(node, mark) || parentMarkAtEdge(node, flags, mark) || edgeMark(node, mark)
+  const joined = withJoinedTexts(node)
+  return pairingMark(joined, mark) || nestedPairingMark(joined, mark) || wordJoinedMark(joined, mark) ||
+    nestedEdgeMark(joined, mark) || parentMarkAtEdge(node, flags, mark) || edgeMark(joined, mark)
+}
+
+/** C2-A-040: adjacent texts are one text, so a mark is judged with the neighbors it has across their boundary. */
+function withJoinedTexts<T extends InlineParent>(node: T): T {
+  const children = node.children
+  if (!children.some((child, at) => child.type === 'text' && children[at + 1]?.type === 'text')) return node
+  const joined: T['children'][number][] = []
+  for (const child of children) {
+    const last = joined[joined.length - 1]
+    if (child.type === 'text' && last?.type === 'text') joined[joined.length - 1] = { type: 'text', value: last.value + child.value }
+    else joined.push(child)
+  }
+  return { ...node, children: joined }
 }
 
 /** C2-I-007: the content of a node written in brackets pairs only within them. C2-W-116: a qualified extension can write its fallback. */

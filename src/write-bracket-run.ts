@@ -14,6 +14,19 @@ export function bracketChildren(node: Node): readonly Node[] {
 
 export type Closer = [TextNode, number, [TextNode, number] | null]
 
+const BLANK_LABEL = /^\[\^[ \t\n]*$/u
+
+/** C2-I-079: where a node pairs no blank label, a `[^` with only blanks up to its closer is text, and the closer stays its own. */
+export function endsInBlankLabel(owner: Node, text: TextNode, at: number): boolean {
+  if (pairsBlankLabels(owner) || !BLANK_LABEL.test(text.value.slice(at))) return false
+  const children = childNodes(owner)
+  return children[children.length - 1] === text
+}
+
+function pairsBlankLabels(owner: Node): boolean {
+  return owner.type === 'inline_footnote' || (owner.type === 'link' && (owner.refForm === 'collapsed' || owner.refForm === 'shortcut'))
+}
+
 /** C2-I-033: a quoted value can span adjacent text leaves after a wrapper is lost. */
 export class BracketRun {
   private readonly bare: (node: TextNode, at: number) => boolean
@@ -26,8 +39,7 @@ export class BracketRun {
 
   constructor(bare: (node: TextNode, at: number) => boolean, open: [TextNode, number][], owner: Node, shields: boolean) {
     this.shields = shields
-    this.pairBlanks = owner.type === 'inline_footnote' ||
-      (owner.type === 'link' && (owner.refForm === 'collapsed' || owner.refForm === 'shortcut'))
+    this.pairBlanks = pairsBlankLabels(owner)
     this.bare = bare
     this.open = open
   }
