@@ -58,8 +58,8 @@ rather than in a consumer's iframe. It runs a `--selfcheck` pass first that
 builds deliberately wrong artifacts and asserts the check reports them.
 
 The slower gates (enumerators, stress shapes, writer gates, property tests, the
-AST schema cross-check) run in `.github/workflows/engine.yml`; each has an
-`npm run` script of the same name.
+AST schema cross-check) run in `.github/workflows/engine.yml` on `main` every four
+hours; each has an `npm run` script of the same name.
 
 ## Writing tests
 
@@ -112,7 +112,7 @@ run `node scripts/engine-gate.mjs smoke enumerate` (or replace `smoke` with
 `full`). Some gates need the pinned spec checkout or import dependencies as in
 the workflow.
 
-The full gates run after each push to `main`, nightly at 03:15 UTC, and through
-manual workflow dispatch. A failed full run opens or comments on the
+The full gates run on `main` every four hours from 03:15 UTC and through manual
+workflow dispatch. A failed full run opens or comments on the
 `next2 engine gates failing` issue with its run and failing jobs. A later green
 full run closes it.
