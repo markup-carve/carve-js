@@ -728,9 +728,9 @@ function expansionDiagnostics(resolved: ResolvedTree, findings: Findings): Diagn
 }
 
 /** C2-N-095: the definitions of the resolved view the transforms receive, those with no use among them. */
-function markTransformBaseline(input: string | Uint8Array | DocumentNode, view: DocumentNode): void {
+function markTransformBaseline(input: string | Uint8Array | DocumentNode, view: DocumentNode, snippets?: boolean): void {
   // An include may bring definitions the source does not spell.
-  if (typeof input !== 'string' || input.includes('{$') || input.includes('{{')) markDefinitions(view)
+  if (typeof input !== 'string' || input.includes('{$') || input.includes('{{')) markDefinitions(view, snippets)
 }
 
 function transformedRender(
@@ -751,7 +751,7 @@ function transformedRender(
     reportShiftAboveSix(resolved.document, settings.headingShift, shiftLosses)
   }
   const shiftDiagnostics = settings.allowLosses.has(HEADING_SHIFT_CODE) ? [] : locateFindings(resolved.document, shiftLosses)
-  markTransformBaseline(authored, resolved.document)
+  markTransformBaseline(authored, resolved.document, parsed.facts?.snippets)
   const { view, failures, validated, changed } = withFallbacks(resolved.resolution, () =>
     withRenderText(settings, () => applyDocumentTransforms(transformView(resolved), transforms, settings.extensions)))
   if (!changed) {
