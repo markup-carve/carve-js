@@ -36,7 +36,12 @@ function holdsMerge(mapped: MappedAttrs, read: DefinitionAttrs): boolean {
   const prefix = uniqueClasses(read.attrs.classes)
   if (prefix.some((name, index) => classes[index] !== name)) return false
   if (read.attrs.id !== undefined && mapped.attrs?.id === undefined) return false
-  return read.lang === undefined || mapped.lang !== undefined
+  return read.lang === undefined || mapped.lang !== undefined || hasLanguageKey(mapped.attrs)
+}
+
+/** C2-M-052: a `lang` that is no language tag, such as `en_US`, is held as a key. */
+function hasLanguageKey(attrs: Attrs | undefined): boolean {
+  return attrs?.keyValues?.some(([name]) => name.toLowerCase() === 'lang') ?? false
 }
 
 function fault(context: HtmlContext, key: string, read: DefinitionAttrs | undefined, mapped: MappedAttrs): string | undefined {
@@ -134,7 +139,7 @@ export function restoreUnheld(nodes: unknown, kept: ReadonlySet<string>): void {
     const { read } = given
     const attrs = merged(node.attrs ?? {}, read.attrs)
     if (attrs !== undefined) node.attrs = attrs
-    if (node.lang === undefined && read.lang !== undefined) node.lang = read.lang
+    if (node.lang === undefined && read.lang !== undefined && !hasLanguageKey(node.attrs)) node.lang = read.lang
     GIVEN.delete(nodes)
   }
   for (const value of Object.values(nodes)) if (typeof value === 'object') restoreUnheld(value, kept)

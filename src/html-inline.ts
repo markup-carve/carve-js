@@ -241,10 +241,15 @@ export function mergedAttrs(own: Attrs, from: Attrs): Attrs {
   return attrs
 }
 
+/** C2-H-141: the language of a reference, in either spelling, wins over that of its definition; a `lang` key stays a key. */
+export function mergedLang(own: Node, definition: Node | undefined): string | undefined {
+  return own.lang ?? (authoredKey(own, 'lang') === undefined ? definition?.lang : undefined)
+}
+
 function withDefinition<N extends LinkNode | ImageNode>(node: N, definition: LinkReferenceDefinitionNode | undefined): N {
   if (definition?.attrs === undefined && definition?.lang === undefined) return node
   const attrs = mergedAttrs(node.attrs ?? {}, definition.attrs ?? {})
-  const lang = node.lang ?? definition.lang
+  const lang = mergedLang(node, definition)
   return lang === undefined ? { ...node, attrs } : { ...node, attrs, lang }
 }
 
