@@ -1,5 +1,6 @@
 // The state of the scan at an offset where no image opener and no note is open, so that a later part of the content can be
 // read again from there. Nothing behind such an offset changes what stands in front of it (C2-I-074, C2-I-089).
+import { dropDeadEntries } from './inline-depth.ts'
 import { type InlineState, NONE, TOKEN_B, TOKEN_C, TOKEN_OPEN } from './inline-state.ts'
 
 /** Copies the first `length` entries. The lists are kept, since a content may have many parts. */
@@ -13,7 +14,12 @@ export class ScanMark {
   private tokenLength = 0
   private tokenEnd = 0
   private labelComments = 0
+  // The memos of failed searches, which hold behind the place where each began.
   private codeRunEnd = 0
+  private xrefFailEnd = NONE
+  private doubleQuoteFailEnd = NONE
+  private singleQuoteFailEnd = NONE
+  private valueFailEnd = NONE
   /** The open brackets, as token offsets: plain ones and those of inline extensions. */
   private readonly brackets: number[] = []
   private readonly depthClass: number[] = []
@@ -31,6 +37,12 @@ export class ScanMark {
     this.tokenEnd = state.tokenEnd
     this.labelComments = state.labelComments.length
     this.codeRunEnd = state.codeRunEnd
+    this.xrefFailEnd = state.xrefFailEnd
+    this.doubleQuoteFailEnd = state.doubleQuoteFailEnd
+    this.singleQuoteFailEnd = state.singleQuoteFailEnd
+    this.valueFailEnd = state.valueFailEnd
+    // Without the dead ones the entries are bounded by the depth cap.
+    dropDeadEntries(state)
     copy(state.brackets, state.bracketDepth, this.brackets)
     copy(state.depthClass, state.depthLength, this.depthClass)
     copy(state.depthToken, state.depthLength, this.depthToken)
@@ -47,6 +59,10 @@ export class ScanMark {
     state.tokenEnd = this.tokenEnd
     state.labelComments.length = this.labelComments
     state.codeRunEnd = this.codeRunEnd
+    state.xrefFailEnd = this.xrefFailEnd
+    state.doubleQuoteFailEnd = this.doubleQuoteFailEnd
+    state.singleQuoteFailEnd = this.singleQuoteFailEnd
+    state.valueFailEnd = this.valueFailEnd
     state.bracketDepth = this.brackets.length
     state.depthLength = this.depthClass.length
     if (this.brackets.length > 0) this.restoreBrackets(state)

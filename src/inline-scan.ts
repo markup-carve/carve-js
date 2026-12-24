@@ -91,7 +91,7 @@ export function isPlainText(src: string, start: number, end: number): boolean {
 /** The start of a content. It is never saved to. */
 const START = new ScanMark()
 
-/** Sets the state back to `mark`. The memos of closers that are missing up to the end of the content hold for every pass. */
+/** Sets the state back to `mark`. */
 function resetScan(state: InlineState, mark: ScanMark): void {
   mark.restore(state)
   state.notesOpen = 0
@@ -104,17 +104,13 @@ function resetScan(state: InlineState, mark: ScanMark): void {
   state.depthPeak = 0
   state.refusedFrom = Infinity
   state.depthTextNotes = 0
-  state.xrefFailEnd = NONE
-  state.doubleQuoteFailEnd = NONE
-  state.singleQuoteFailEnd = NONE
-  state.valueFailEnd = NONE
+}
+
+/** Forgets what the scans of another content found. What they found in this one holds for each pass and part. */
+function forgetContent(state: InlineState): void {
   state.nestedValues = null
   state.tailStart = NONE
   state.tailEnd = NONE
-}
-
-/** Forgets what the scans of another content found. */
-function forgetContent(state: InlineState): void {
   state.codeRuns = null
   state.commentCloserMissingFrom = NONE
   state.editorialCloserMissingFrom = NONE
@@ -275,16 +271,26 @@ const READS_OF_PART = 64
 const FREE_AHEAD = 1 << 14
 const READS_AHEAD = 8
 
+/** Reads the content as one part. Returns whether that used up the bound on its reads and left percent signs to settle. */
+function exceedsReads(state: InlineState): boolean {
+  const { images, end } = state
+  for (;;) {
+    readPart(state, START, end)
+    const read = readEnd(state, 0, end)
+    // A comment takes the rest of a cell, so nothing behind it is left to settle.
+    if (images.unsettled && !state.cell && images.isLastRead(read) && images.startPart()) return true
+    if (!images.unsettled || !images.settles(read)) return false
+  }
+}
+
 /**
- * Reads the content. Where a percent sign has to be settled, it is read in parts, so that the bound on the reads of one
- * part does not depend on what stands in front of it.
+ * Reads the content. Where its percent signs take too many reads, it goes on in parts, so that the bound on the reads of
+ * one part does not depend on what stands in front of it. What is settled by then stays.
  */
 function readContent(state: InlineState): void {
+  if (!exceedsReads(state)) return
   const { images, end } = state
-  readPart(state, START, end)
-  if (!images.unsettled || !images.settles(readEnd(state, 0, end))) return
-  // A comment takes the rest of a cell, so nothing behind it is left to settle.
-  let goal = !state.cell && images.startPart() ? 0 : end
+  let goal = 0
   let ahead = FREE_AHEAD + READS_AHEAD * end
   const mark = new ScanMark()
   while (mark.pos < end) {

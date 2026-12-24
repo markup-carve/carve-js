@@ -60,8 +60,9 @@ export class AltImages {
   private reads = 0
   private spent = 0
   private hasty = 0
-  /** The last comment settled in the part, or -1. */
+  /** The last comment settled in the part, or -1, and whether the pass read a settled comment of any part. */
   private settledTo = -1
+  private passedComment = false
   /** The open images that keep a `%%`. */
   private keeping = 0
   /** Where the read first met a caret pair whose brackets pair in a way that the notes still decide (C2-I-089). */
@@ -114,6 +115,7 @@ export class AltImages {
   }
 
   startPass(): void {
+    this.passedComment = false
     this.keeping = 0
     this.formed.length = 0
     for (const at of this.kept) this.earlier.add(at)
@@ -175,7 +177,11 @@ export class AltImages {
    */
   private mayKeep(at: number): boolean {
     if (this.texts !== null) return this.texts.has(at)
-    if (this.comments.has(at) || this.cut.has(at)) return false
+    if (this.comments.has(at)) {
+      this.passedComment = true
+      return false
+    }
+    if (this.cut.has(at)) return false
     return this.keeping > 0 || (at > this.caretFrom && this.inBounds(at))
   }
 
@@ -209,9 +215,9 @@ export class AltImages {
     this.formed.push({ start, end })
   }
 
-  /** Whether a comment settled in this part stands in front of `pos`. */
+  /** Whether a settled comment stands in the part, in front of `pos`. */
   settledBefore(pos: number): boolean {
-    return this.settledTo >= 0 && this.settledTo < pos
+    return this.passedComment || (this.settledTo >= 0 && this.settledTo < pos)
   }
 
   private settle(at: number): void {
@@ -245,12 +251,17 @@ export class AltImages {
     return true
   }
 
+  /** Whether the part may not be read once more within its bound after the read that ended so. */
+  isLastRead({ from, to }: ReadEnd): boolean {
+    return this.reads + 1 >= EXACT_READS && this.spent + 2 * charge(this.text.slice(from, to)) > FREE_CHARACTERS
+  }
+
   /** Counts a read, and returns whether the part may be read once more within its bound. */
-  private readsExactly({ from, to }: ReadEnd): boolean {
-    const read = charge(this.text.slice(from, to))
+  private readsExactly(end: ReadEnd): boolean {
+    const last = this.isLastRead(end)
     this.reads++
-    this.spent += read
-    return this.hasty === 0 && (this.reads < EXACT_READS || this.spent + read <= FREE_CHARACTERS)
+    this.spent += charge(this.text.slice(end.from, end.to))
+    return this.hasty === 0 && !last
   }
 
   /** Makes the leading `%%` of `misread` comments, up to the first one that what follows depends on. */

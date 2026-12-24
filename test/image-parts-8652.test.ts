@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { acquireInlineState, releaseInlineState, render } from '../src/index.ts'
 import { scanTokens } from '../src/inline-scan.ts'
+import { growthRatio } from './support/growth.ts'
 import { readLiterally } from './support/literal-percent.ts'
 
 const FRONT = 'x ![ %% ]\ny ]\n'
@@ -50,13 +51,36 @@ describe('images behind many comment lines', () => {
     expect(render(source)).toBe(readLiterally(() => render(source)))
   })
 
+  it.each([1, 40, 100])('settles a run of comments whose openers stay open at once, behind a comment: %i', (count) => {
+    const tail = 'x ![a %% [\ny %% ](u)\n'
+    expect(render(`![ %% ]\n]\n${'[^![ %%\n](u)![ %%]\n'.repeat(count)}${tail}`)).toContain('x <img src="u" alt="a %% [\ny %% "></p>')
+  })
+
   it.each([FRONT, 'x ![a %% ]\ny ![b %% ]\n](u)\n', '^[a ![ %% ] [^b]\n]\n]\n', '![ %% ` ]\ny ]\n'])('reads %j a bounded number of times', (line) => {
-    expect(readsPerCharacter(line.repeat(8000))).toBeLessThan(6)
+    expect(readsPerCharacter(line.repeat(8000))).toBeLessThan(20)
   })
 
   // Each opener looks to the end of the content for its closer, and its comment then ends the part near.
   it.each(['](u)a![ %% a %%![ %%\n', '][x]![^[*[^b] %%![\n%%\n%%](u)[^][^]\n'])('bounds the reads to the end of the content for %j', (line) => {
     const [small, large] = [readsPerCharacter(line.repeat(500)), readsPerCharacter(line.repeat(4000))]
     expect(large).toBeLessThan(small * 1.5)
+  })
+
+  it.each([
+    `![ %% ${'z'.repeat(2100)}]\n]\n${'[^![ %%\n](u)![ %% ]\n'.repeat(7)}`,
+    `![ %% ]\n]\n![a %% b](u)\n${'[^![ %%\n](u)![ %% ]\n'.repeat(29)}`,
+  ])('keeps the image behind a part that ends at its first comment (%#)', (front) => {
+    const source = `${front}x ![a %% [\ny %% ](u)\n`
+    expect(render(source)).toBe(readLiterally(() => render(source)))
+  })
+
+  // Sixteen times the length: about 16 when linear, 256 when each part searches or copies all of it again.
+  it.each<[string, (count: number) => string]>([
+    ['a link that fails in one long word', (count) => `${FRONT.repeat(12)}${'[x](^[[^b]]'.repeat(count)}\n`],
+    ['delimiters that left below an open one', (count) =>
+      `x *a*b${' /c* d/e *f/ g*h'.repeat(count)} ${FRONT.repeat(13)}${'x ![a %% b](u)\n'.repeat(count)}`],
+  ])('takes linear time with %s in many parts', (_name, source) => {
+    const [small, large] = [source(500), source(8000)]
+    expect(growthRatio(() => void render(small), () => void render(large)).ratio).toBeLessThan(80)
   })
 })

@@ -48,6 +48,24 @@ function trim(state: InlineState): void {
   while (state.depthLength > 0 && state.depthClass[state.depthLength - 1] === DEAD) state.depthLength--
 }
 
+/** Removes the entries that left below others. The open brackets are linked by their places, so the links move with them. */
+export function dropDeadEntries(state: InlineState): void {
+  const { depthClass, depthToken, depthSlash, depthStar } = state
+  let length = 0
+  let floor = NONE
+  for (let at = 0; at < state.depthLength; at++) {
+    if (depthClass[at] === DEAD) continue
+    for (const entries of [depthClass, depthToken, depthSlash, depthStar]) entries.copyWithin(length, at, at + 1)
+    if (depthClass[length] === FLOOR) {
+      depthToken[length] = floor
+      floor = length
+    }
+    length++
+  }
+  state.depthLength = length
+  state.depthFloor = floor
+}
+
 /** The nearest open entry of `entryClass` above the innermost open bracket, or NONE. */
 function find(state: InlineState, entryClass: number): number {
   for (let at = state.depthLength - 1; at > state.depthFloor; at--) if (state.depthClass[at] === entryClass) return at
