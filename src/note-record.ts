@@ -14,6 +14,8 @@ class BracketReading {
   delimiters = 0
   /** The delimiters that found no room. A later note may have it. */
   refused = 0
+  /** Whether an extension bracket found no room. Where a later note has it, the closer takes no link tail. */
+  refusedExtension = false
   /** The places of the open extension brackets on the bracket stack. */
   readonly extensions: number[] = []
   /** Per offset, the bracket that was read there: it opens, it closes, or 0 for none. */
@@ -36,6 +38,7 @@ class BracketReading {
     this.next = start
     this.delimiters = 0
     this.refused = 0
+    this.refusedExtension = false
     this.extensions.length = 0
     this.write(start + 1, OPENS, 0)
   }
@@ -58,6 +61,7 @@ class BracketReading {
     fall[end] = rest?.fall[end] ?? 0
     this.delimiters = Math.max(this.delimiters, rest?.delimiters ?? 0)
     this.refused += rest?.refused ?? 0
+    this.refusedExtension ||= rest?.refusedExtension ?? false
     for (let at = end - 1; at >= this.from; at--) {
       fall[at] = Math.max(fall[at + 1]!, below[at + 1]!)
       below[at] = Math.max(0, below[at + 1]! - steps[at]!)
@@ -79,6 +83,7 @@ class BracketReading {
 
   /** See `NoteRecord.closes`. */
   closes(start: number, room: number, likely: boolean): boolean | null {
+    if (this.refusedExtension && !likely) return null
     if (this.below[start + 2]! > 0) return true
     const fall = this.fall[start + 1]!
     if (fall >= room) return true
@@ -149,6 +154,11 @@ export class NoteRecord {
   /** A delimiter found no room. */
   refuse(): void {
     if (this.on) this.current.refused++
+  }
+
+  /** An extension bracket found no room. */
+  refuseExtension(): void {
+    if (this.on) this.current.refusedExtension = true
   }
 
   /** The note stayed open to the end of the content at `end`. */
