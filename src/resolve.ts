@@ -357,7 +357,7 @@ const ALL_ADMITTED: Admitted = { block: true, inline: true }
 
 /** C2-H-087: the caption of a list table is the title of its div, so its notes are numbered before those of the rows. */
 function forEachNumberedSlot(node: BlockExtensionNode | InlineExtensionNode, walk: Walk, visit: SlotVisitor): void {
-  const title = node.name === 'carve.listTable' ? node.slots?.['caption'] : undefined
+  const title = node.name === 'carve.listTable' && node.version === '1' ? node.slots?.['caption'] : undefined
   if (title !== undefined) visit(title, 'slots/caption', false)
   forEachSlot(node, (nodes, step, single) => { if (nodes !== title) visit(nodes, step, single) }, SOURCE_ORDER, walk.declarations)
 }
