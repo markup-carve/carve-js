@@ -22,6 +22,7 @@ export function parseRecovery(w: ReadbackWriter, source: string, trace: LayoutTr
 /** The tree of `src`, one block of the document that `w` writes. Each call is counted in `w.parses`. */
 export function parseChunk(w: ReadbackWriter, src: string, linkKeys: ReadonlySet<string> | null = w.linkKeys,
   positions = true): DocumentNode {
+  w.linkSpellings?.noteParse()
   const plain = positions && plainParse(w, linkKeys)
   const cacheable = plain && src.length <= 8192
   const cache = w.parseCache
@@ -66,6 +67,7 @@ export function readbackParse(w: ReadbackWriter, src: string): DocumentNode {
 
 /** What `parseChunk` charges for a parse without positions, where a kept result of the same source stands in. */
 export function chargeReadback(w: ReadbackWriter, src: string): void {
+  w.linkSpellings?.noteParse()
   noteCharge(w, src, false)
   chargeWork(w, src.length)
   w.parses++

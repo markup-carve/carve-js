@@ -229,7 +229,7 @@ export function addProbeEscape(w: Pick<Writer, 'escapes'>, node: TextNode, at: n
 /** One round of a probe: the escapes it takes over into `c`, or null where its parse tells nothing. */
 export function probeRound(c: Check, w: Writer, e: Node, expected: readonly Node[], flags: number, takes: Takes,
   step?: { pure: boolean }): [TextNode, number][] | null {
-  return withLinkSpellings(w, () => compareProbe(c, w, e, expected, flags, takes, step))
+  return withLinkSpellings(w, c.w.linkSpellings, () => compareProbe(c, w, e, expected, flags, takes, step))
 }
 
 function compareProbe(c: Check, w: Writer, e: Node, expected: readonly Node[], flags: number, takes: Takes,

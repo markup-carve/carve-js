@@ -644,7 +644,7 @@ export function compareGroup(w: Writer, document: DocumentNode, group: readonly 
     return check
   }
   if (escapeTableCloser(w, check, group, parsed)) return check
-  withLinkSpellings(w, () => {
+  withLinkSpellings(w, null, () => {
     compareBlocks(check, group, parsed.children, document)
     escapeOpeners(check, parsed, first ? 1 : 2)
     placeOpenedLineEscapes(check)

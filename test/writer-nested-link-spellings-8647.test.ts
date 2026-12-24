@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import type { Node } from '../src/ast.ts'
+import type { LinkNode, Node } from '../src/ast.ts'
 import { parse } from '../src/api.ts'
 import { escapedLike, foldsTo } from '../src/write-inline-links.ts'
 import { foldLabel } from '../src/ast-attributes.ts'
+import { setEscapes, spelledLink, withLinkSpellings } from '../src/write-link-spellings.ts'
+import { parseChunk } from '../src/write-readback.ts'
+import { createWriter } from '../src/write-state.ts'
 import { writeTree } from '../src/write.ts'
 
 const LINE = '^[[^[^[]][]^[\\][\\^a](u)\\^[a]\n'
@@ -38,6 +41,58 @@ describe('carve#8647: a comparison spells each nested link once', () => {
     expect(diagnostics).toEqual([])
     expect(parse(source)).toMatchObject({ children: [{ type: 'paragraph' }] })
     expect(writeTree(parse(source), undefined).source).toBe(source)
+  })
+})
+
+describe('the link spellings one comparison keeps', () => {
+  const link: LinkNode = { type: 'link', href: 'u', children: [] }
+
+  /** How many of two requests for the same link write it. */
+  function writes(during: (w: ReturnType<typeof createWriter>) => void, spelled = '[](u)'): number {
+    const w = createWriter(null, false)
+    let count = 0
+    const write = (): string => {
+      count++
+      during(w)
+      return spelled
+    }
+    withLinkSpellings(w, null, () => {
+      spelledLink(w, link, 0, write)
+      expect(spelledLink(w, link, 0, write)).toBe(spelled)
+    })
+    expect(w.linkSpellings).toBeNull()
+    return count
+  }
+
+  it('keeps a link that changed nothing', () => {
+    expect(writes(() => {})).toBe(1)
+  })
+
+  it('writes a link again that placed an escape', () => {
+    expect(writes((w) => setEscapes(w, { type: 'text', value: '^' }, [0]))).toBe(2)
+  })
+
+  it('C2-W-133: writes a link again that asked for a parse, also for a kept one', () => {
+    expect(writes((w) => { parseChunk(w, 'a\n') })).toBe(2)
+  })
+
+  it('keeps no more than its bound, counted over the comparison around it', () => {
+    const half = 'a'.repeat(3 << 20)
+    expect(writes(() => {}, 'a'.repeat(5 << 20))).toBe(2)
+    const [outer, inner] = [createWriter(null, false), createWriter(null, false)]
+    let count = 0
+    const write = (): string => {
+      count++
+      return half
+    }
+    withLinkSpellings(outer, null, () => {
+      spelledLink(outer, link, 0, write)
+      withLinkSpellings(inner, outer.linkSpellings, () => {
+        spelledLink(inner, link, 0, write)
+        spelledLink(inner, link, 0, write)
+      })
+    })
+    expect(count).toBe(3)
   })
 })
 
