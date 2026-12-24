@@ -22,6 +22,7 @@ import { isCanonicalInline, ownsExtension, sameHostFields } from './write-extens
 import { imageNode } from './write-inline-image.ts'
 import { containsCaretLabel, scanTextNoteClosers } from './write-check-openers.ts'
 import { escapeLeadingCaret, labelText, linkNode } from './write-inline-links.ts'
+import { setBracedForm, setEscapes } from './write-link-spellings.ts'
 import { caretStaysBare, startsWithCaret } from './write-pending-note.ts'
 import { braced, bracedPair, lastBeforeComments, loseAtomAttributes, NO_HOSTS, paired } from './write-inline-pairing.ts'
 import { textNode } from './write-inline-text.ts'
@@ -395,12 +396,12 @@ function lostCr(w: RepairWriter, node: Node): string {
 function markForm(w: Writer, nodes: readonly Node[], at: number, mark: string, before: number, edge: Edge | null): void {
   const node = nodes[at]!
   const nextTouchesCloser = braceBlock(node) === ''
-  if (nextTouchesCloser && startsWithMark(w, nodes, at + 1, mark, edge)) w.forms.set(node, 1)
+  if (nextTouchesCloser && startsWithMark(w, nodes, at + 1, mark, edge)) setBracedForm(w, node)
   // C2-I-047, C2-I-048: behind a word character a bare mark cannot open, and before one it cannot close. That depends
   // on the neighbors as written, so each write decides it again, as for a glued mark.
   else if ((wordCode(before) || (nextTouchesCloser && startsWithWord(w, nodes, at + 1, edge))) && !w.forms.has(node)) {
     w.glued.add(node)
-    w.forms.set(node, 1)
+    setBracedForm(w, node)
   }
 }
 
@@ -489,12 +490,12 @@ function gluedPart(w: Writer, nodes: readonly Node[], at: number, end: number, f
   const mark = node.type === 'emphasis' || node.type === 'strong' ? MARK[node.type] : null
   if (mark !== null) markForm(w, nodes, at, mark, visible, edge)
   else if (UNMARKED.has(node.type)) w.edge = edgeAround(w, nodes, end, before, visible, edge)
-  if (w.directSpelling && mark !== null && before === mark.charCodeAt(0)) w.forms.set(node, 1)
+  if (w.directSpelling && mark !== null && before === mark.charCodeAt(0)) setBracedForm(w, node)
   const part = writePart(w, nodes, at, end, flags)
   if ((node.type !== 'emphasis' && node.type !== 'strong') || part === '' || part.charCodeAt(0) !== before) return part
   // The glue depends on the form of the node before, so the next write of the group decides it again (carve#6420).
   if (!w.forms.has(node)) w.glued.add(node)
-  w.forms.set(node, 1)
+  setBracedForm(w, node)
   // A braced part already opens with `{`; writing it again gives the same bytes and doubles the cost per level.
   return part.charCodeAt(0) === BRACE_OPEN ? part : writePart(w, nodes, at, end, flags)
 }
@@ -504,13 +505,13 @@ export function lineStartBreak(node: Node, lineStart: boolean): string | null {
   return node.type === 'hard_break' && lineStart ? '\\\n' : null
 }
 
-function braceBeforeCommentCloser(w: Pick<Writer, 'escapes'>, node: TextNode, comment: Node | undefined,
+function braceBeforeCommentCloser(w: Pick<Writer, 'escapes' | 'linkSpellings'>, node: TextNode, comment: Node | undefined,
   after: Node | undefined, flags: number): void {
   if (comment?.type !== 'comment' || comment.form !== 'line' || after !== undefined || (flags & (IN_NOTE | IN_BRACKET)) === 0) return
   const braces = unclosedBraces(node.value, 0)
   if (braces.length === 0) return
   const escapes = w.escapes.get(node) ?? []
-  w.escapes.set(node, [...new Set([...escapes, ...braces])].sort((a, b) => a - b))
+  setEscapes(w, node, [...new Set([...escapes, ...braces])].sort((a, b) => a - b))
 }
 
 function unclosedBraces(value: string, start: number): number[] {
@@ -523,13 +524,13 @@ function unclosedBraces(value: string, start: number): number[] {
   return open.map((entry) => entry.at)
 }
 
-function spanClosingBracket(w: Pick<Writer, 'escapes'>, node: TextNode, before: Node | undefined): void {
+function spanClosingBracket(w: Pick<Writer, 'escapes' | 'linkSpellings'>, node: TextNode, before: Node | undefined): void {
   if (before?.type !== 'strong' && before?.type !== 'emphasis') return
   if (!node.value.includes(BRACKET_CLOSE)) return
   if (!before.children.some((child) => child.type === 'text' && NESTED_NOTE.test(child.value))) return
   const closing = node.value.indexOf(BRACKET_CLOSE)
   const escapes = w.escapes.get(node) ?? []
-  if (!escapes.includes(closing)) w.escapes.set(node, [...escapes, closing].sort((a, b) => a - b))
+  if (!escapes.includes(closing)) setEscapes(w, node, [...escapes, closing].sort((a, b) => a - b))
 }
 
 /** Whether a bare emphasis or strong stands at `nodes[at]`, on its own or first in nodes that have no marks. */
@@ -554,7 +555,7 @@ function braceBesidePair(w: Writer, node: TextNode, nodes: readonly Node[], end:
   if (!pairedNext && !pairedEnd) return
   const at = node.value.length - 1
   const escapes = w.escapes.get(node) ?? []
-  if (!escapes.includes(at)) w.escapes.set(node, [...escapes, at].sort((a, b) => a - b))
+  if (!escapes.includes(at)) setEscapes(w, node, [...escapes, at].sort((a, b) => a - b))
 }
 
 function placeEscapes(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number, afterBang: boolean,
@@ -683,7 +684,7 @@ function trailingBackslash(w: Writer, node: TextNode, after: Node | undefined): 
   if (escapes?.[escapes.length - 1] === last) return undefined
   // Either spelling ends in a backslash, so the next part sees the same left neighbor.
   if (!w.directSpelling && after !== undefined && !isBreak(after) && braceBlock(node) === '') return node
-  w.escapes.set(node, [...(escapes ?? []), last])
+  setEscapes(w, node, [...(escapes ?? []), last])
   return undefined
 }
 
@@ -691,7 +692,7 @@ function trailingBackslash(w: Writer, node: TextNode, after: Node | undefined): 
 function finishBackslash(w: Writer, node: TextNode, part: string): string {
   const code = part.charCodeAt(0)
   if (part !== '' && code !== SPACE && !isAsciiPunctuation(code)) return ''
-  w.escapes.set(node, [...(w.escapes.get(node) ?? []), node.value.length - 1])
+  setEscapes(w, node, [...(w.escapes.get(node) ?? []), node.value.length - 1])
   return '\\'
 }
 
@@ -699,10 +700,10 @@ function finishBackslash(w: Writer, node: TextNode, part: string): string {
  * C2-I-015, C2-W-125 case six: a backtick of text glued behind a code, literal-text or math span makes its closing run
  * longer, so the span would not form; the procedure takes that backslash in every case, and it is placed first.
  */
-function escapeGluedBacktick(w: Pick<Writer, 'escapes'>, node: TextNode, before: Node | undefined): void {
+function escapeGluedBacktick(w: Pick<Writer, 'escapes' | 'linkSpellings'>, node: TextNode, before: Node | undefined): void {
   if (!endsWithCodeRun(before)) return
   const escapes = w.escapes.get(node) ?? []
-  if (escapes[0] !== 0) w.escapes.set(node, [0, ...escapes])
+  if (escapes[0] !== 0) setEscapes(w, node, [0, ...escapes])
 }
 
 /** C2-W-016, C2-W-022: how many of the last `nodes` of a leaf are the no-break space that ends its line and a CR behind it. */

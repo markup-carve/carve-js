@@ -14,6 +14,7 @@ import { omittedPair, pairChildren } from './write-pairs.ts'
 import { isBoundarySpace, isJoining, isWordCharacter } from './unicode.ts'
 import type { InlineWriter } from './write-inline.ts'
 import { AT_PAIRED_END, IN_EMPHASIS, IN_STRONG, writeEnclosed } from './write-inline.ts'
+import { braceAnyway } from './write-link-spellings.ts'
 import { parseChunk } from './write-readback.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
 
@@ -237,11 +238,11 @@ function loseBeforeJoining(w: RepairWriter, node: Node, content: string): void {
 }
 
 /** C2-W-069: `edgeSpace` for the content as written, where the edge can stand in a node that is lost or behind a comment. */
-function bracedAtSpace(w: Pick<Writer, 'bracedAnyway'>, node: InlineParent, content: string): boolean {
+function bracedAtSpace(w: Pick<Writer, 'bracedAnyway' | 'linkSpellings'>, node: InlineParent, content: string): boolean {
   const [start, end] = edgesOf(content)
   if (start === end || (!startsWithSpace(content.slice(start, start + 2)) && !content.startsWith(ESCAPED_SPACE, start) &&
     !isBoundarySpace(content.charCodeAt(end - 1)))) return false
-  w.bracedAnyway.add(node)
+  braceAnyway(w, node)
   return true
 }
 
@@ -254,7 +255,7 @@ function bracedAroundUnescaped(w: Writer, node: InlineParent, mark: string, cont
   if (w.directSpelling || !content.includes(mark) || !holdsUnescaped(node)) return false
   if (readsAsOnePair(w, node, `${mark}${content}${mark}`) ||
     !readsAsOnePair(w, node, `${OPEN_BRACE}${mark}${content}${mark}${CLOSE_BRACE}`)) return false
-  w.bracedAnyway.add(node)
+  braceAnyway(w, node)
   return true
 }
 
@@ -272,12 +273,12 @@ function readsAsOnePair(w: Writer, node: Node, source: string): boolean {
   return children.length === 1 && first?.type === 'paragraph' && first.children.length === 1 && first.children[0]?.type === node.type
 }
 
-export function bracedPair(w: Pick<Writer, 'kindsBelow' | 'bracedAnyway' | 'forms'>,
+export function bracedPair(w: Pick<Writer, 'kindsBelow' | 'bracedAnyway' | 'forms' | 'linkSpellings'>,
   node: InlineParent, flags: number, bit: number, inside: number): boolean {
   const mark = bit === 1 ? SLASH : STAR
   if ((flags & inside) !== 0 || (kindsBelow(w, node) & bit) !== 0 || edgeComment(node) || edgeSpace(node) ||
     needsPairProtection(node, flags, mark)) {
-    w.bracedAnyway.add(node)
+    braceAnyway(w, node)
     return true
   }
   return (w.forms.get(node) ?? 0) > 0
