@@ -16,9 +16,12 @@ export type Closer = [TextNode, number, [TextNode, number] | null]
 
 const BLANK_LABEL = /^\[\^[ \t\n]*$/u
 
-/** C2-I-079: where a node pairs no blank label, a `[^` with only blanks up to its closer is text, and the closer stays its own. */
+/**
+ * C2-I-079: in a link that pairs no blank label, a `[^` with only blanks up to the closer is text, and the closer stays
+ * its own. Before the braces of a span the same label can still take them, so a span keeps its escape.
+ */
 export function endsInBlankLabel(owner: Node, text: TextNode, at: number): boolean {
-  if (pairsBlankLabels(owner)) return false
+  if (owner.type !== 'link' || pairsBlankLabels(owner)) return false
   const children = childNodes(owner)
   let label = text.value.slice(at)
   for (const next of children.slice(children.indexOf(text) + 1)) {

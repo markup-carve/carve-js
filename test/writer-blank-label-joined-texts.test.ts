@@ -13,7 +13,7 @@ describe('C2-W-125 case five: a blank caret label that ends a link keeps its bra
     ['[\\][^]()', '[\\][^]()\n'],
     ['[\\]\\[^]()', '[\\][^]()\n'],
     ['[\\][^ ](u)', '[\\][^ ](u)\n'],
-    ['[\\][^]{.c}', '[\\][^]{.c}\n'],
+    ['[\\][^]{.c}', '[\\]\\[^]{.c}\n'],
     ['[[\\][^](u)](v)', '[[\\][^](u)](v)\n'],
     ['[a[^]()', '[a[^]()\n'],
   ])('writes %j with the closer escaped only', (source, expected) => {
