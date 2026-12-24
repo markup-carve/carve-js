@@ -67,19 +67,28 @@ class CrossedLines {
   readonly nodes = new Set<Node>()
   /** The other nodes of their line blocks that read back. */
   readonly kept = new Set<Node>()
+  private readonly reported: ReadonlySet<Node | null>
+  private readonly read: (at: number) => Node | null
 
-  /** Adds the lost nodes of `block`, which reads back as `read`, or null where that is unknown. */
-  add(block: LineBlockNode, read: Node | null): void {
+  /** `reported` holds the nodes with a loss. `read` gives what a line block reads back as, or null where that is unknown. */
+  constructor(reported: ReadonlySet<Node | null>, read: (at: number) => Node | null) {
+    this.reported = reported
+    this.read = read
+  }
+
+  /** Adds the lost nodes of `block`, the line block `at` of the document. */
+  add(block: LineBlockNode, at: number): void {
     const crossed = block.children.map((line) => line.type === 'line' ? crossedNodes(line.children, false) : [])
     if (crossed.every((nodes) => nodes.length === 0)) return
-    for (const node of crossed.flat()) this.nodes.add(node)
+    for (const nodes of crossed) for (const node of nodes) this.nodes.add(node)
     this.kept.add(block)
-    block.children.forEach((line, at) => {
+    block.children.forEach((line, index) => {
       if (line.type !== 'line') return
       this.kept.add(line)
-      if (crossed[at]!.length > 0) this.keepTexts(line)
+      if (crossed[index]!.length > 0) this.keepTexts(line)
     })
-    this.keepRead(nodesBelow(block).filter((node) => !this.nodes.has(node)), nodeCounts(read === null ? [] : nodesBelow(read)))
+    const others = nodesBelow(block).filter((node) => !this.nodes.has(node))
+    if (others.some((node) => this.reported.has(node) && !this.kept.has(node))) this.keepRead(others, this.read(at))
   }
 
   /** The signs of a crossed mark join the text beside them, which is no loss of that text. */
@@ -87,7 +96,9 @@ class CrossedLines {
     for (const node of nodesBelow(line)) if (node.type === 'text' && !CHANGED_ALONE.test(node.value)) this.kept.add(node)
   }
 
-  private keepRead(nodes: readonly Node[], read: ReadonlyMap<string, number>): void {
+  private keepRead(nodes: readonly Node[], block: Node | null): void {
+    if (block === null) return
+    const read = nodeCounts(nodesBelow(block))
     const written = nodeCounts(nodes)
     for (const node of nodes) if ((read.get(nodeKey(node)) ?? 0) >= written.get(nodeKey(node))!) this.kept.add(node)
   }
@@ -96,11 +107,14 @@ class CrossedLines {
 /** Puts the losses of each line that a mark crosses at the mark and its breaks, and takes those of nodes that read back. */
 export function loseCrossedMarks(w: LossWriter, document: DocumentNode, source: string): void {
   const blocks = lineBlocks(document)
-  if (!blocks.some((block) => block.children.some((line) => line.type === 'line' && crossedNodes(line.children, false).length > 0))) return
-  const read = lineBlocks(parseWritten(w, source))
-  const crossed = new CrossedLines()
-  blocks.forEach((block, at) => crossed.add(block, read.length === blocks.length ? read[at]! : null))
+  let read: LineBlockNode[] | undefined
   const { entries, nodes } = w.losses
+  const crossed = new CrossedLines(new Set(nodes.map((node) => node === null ? null : standIn(node))), (at) => {
+    read ??= lineBlocks(parseWritten(w, source))
+    return read.length === blocks.length ? read[at]! : null
+  })
+  blocks.forEach((block, at) => { crossed.add(block, at) })
+  if (crossed.nodes.size === 0) return
   const kept = nodes.flatMap((node, at) => (node !== null && crossed.kept.has(standIn(node)) ? [] : [at]))
   w.losses.entries = kept.map((at) => entries[at]!)
   w.losses.nodes = kept.map((at) => nodes[at]!)
