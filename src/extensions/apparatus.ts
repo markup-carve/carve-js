@@ -1,7 +1,7 @@
 // Shared parts of the reference apparatus extensions (glossary, index, citations): a matcher node, a document
 // transform that resolves it against the whole view, and a renderer that writes the core content the transform built.
 import { type Block, type BlockExtensionNode, cloneTree, type DirectiveNode, type DocumentNode,
-  type InlineExtensionNode, type Node, walkLists } from '../ast.ts'
+  forEachSlot, type InlineExtensionNode, type Node, walkLists } from '../ast.ts'
 import { coreFallback } from './core-fallback.ts'
 import { type ContentOutput, type OutputAttribute, type OutputNode } from './output.ts'
 import { type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
@@ -30,6 +30,19 @@ export function viewIds(view: DocumentNode): Set<string> {
     return undefined
   })
   return ids
+}
+
+/** Removes the authored ids below `nodes`, an own copy of content that keeps them where it was written. */
+export function dropIds<T extends Node>(nodes: T[]): T[] {
+  const pending: Node[] = [...nodes]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.attrs?.id !== undefined) {
+      delete node.attrs.id
+      if (Object.keys(node.attrs).length === 0) delete node.attrs
+    }
+    forEachSlot(node, (children) => { for (const child of children) pending.push(child) })
+  }
+  return nodes
 }
 
 /** `base`, or `base-2`, `base-3` and so on: the first that `taken` does not hold. Takes it. */

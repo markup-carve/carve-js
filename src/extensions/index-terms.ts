@@ -4,8 +4,8 @@ import { type Block, cloneTree, type DirectiveNode, type DocumentNode, type Inli
 import { plainText, writtenText } from '../ast-text.ts'
 import { DEFAULT_LABELS } from '../option-tables.ts'
 import { slugify } from '../slug.ts'
-import { type ExtensionBundle, claimDirective, declare, directiveDefinition, freshId, slotRenderer, viewIds,
-  walkView } from './apparatus.ts'
+import { type ExtensionBundle, claimDirective, declare, directiveDefinition, dropIds, freshId, slotRenderer,
+  viewIds, walkView } from './apparatus.ts'
 import { coreFallback } from './core-fallback.ts'
 import { element, type OutputNode } from './output.ts'
 import { type ExtensionDefinition, type ExtensionRenderer } from './types.ts'
@@ -96,7 +96,7 @@ function indexTransform(view: DocumentNode, backrefLabel: string): DocumentNode 
     if (node.type !== 'inline_extension' || node.name !== MARKER) return undefined
     const term = (node.slots?.['term'] ?? []) as Inline[]
     const slug = slugify(plainText(term), 'lower')
-    const entry = entries.get(slug) ?? { display: coreFallback(cloneTree(term), true), ids: [] }
+    const entry = entries.get(slug) ?? { display: dropIds(coreFallback(cloneTree(term), true)), ids: [] }
     entries.set(slug, entry)
     const id = freshId(`idx-${slug}-${entry.ids.length + 1}`, taken)
     entry.ids.push(id)

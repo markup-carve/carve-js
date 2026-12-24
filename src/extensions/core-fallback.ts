@@ -22,7 +22,7 @@ function holdsExtension(nodes: readonly Node[]): boolean {
   const enter = (children: readonly Node[]): void => {
     for (const child of children) {
       found ||= isExtension(child)
-      if (child.type !== 'text') pending.push(child)
+      if (child.type !== 'text' || child.metadata !== undefined) pending.push(child)
     }
   }
   enter(nodes)
@@ -58,26 +58,32 @@ function plainKeys(span: SpanNode): SpanNode {
     keyValues: keyValues.map(([key, value]) => [SEMANTIC_KEYS.has(key) ? key.toUpperCase() : key, value]) } }
 }
 
-function coreInline(node: InlineExtensionNode): readonly Node[] {
-  if (!node.name.includes('.')) return [plainKeys(extensionSpan(node))]
-  const children = node.fallback ?? node.children
-  if (node.attrs === undefined && node.lang === undefined && node.dir === undefined) return children
-  return [plainKeys(withBlockOf<SpanNode>({ type: 'span', children }, node))]
-}
-
 function writesAttribute(attrs: Attrs | undefined): boolean {
   return attrs !== undefined && (attrs.id !== undefined || (attrs.classes?.length ?? 0) > 0 ||
     attrs.keyValues?.some(([key]) => !isAuthoredAttributeOmitted(key)) === true)
 }
 
+function reservedPairs(attrs: Attrs | undefined): NonNullable<Attrs['keyValues']> {
+  return attrs?.keyValues?.filter(([key]) => CARRIERS.has(key.toLowerCase())) ?? []
+}
+
+function coreInline(node: InlineExtensionNode): readonly Node[] {
+  if (!node.name.includes('.')) return [plainKeys(extensionSpan(node))]
+  const children = node.fallback ?? node.children
+  // A span that carries only reserved keys stays, since the renderer reports them there (C2-H-116).
+  const carries = writesAttribute(node.attrs) || reservedPairs(node.attrs).length > 0
+  if (!carries && node.lang === undefined && node.dir === undefined) return children
+  return [plainKeys(withBlockOf<SpanNode>({ type: 'span', children }, node))]
+}
+
 /** C2-H-116: the renderer reports a reserved key where it drops it, so the first block takes those of a node without an element. */
 function withReserved(blocks: readonly Block[], attrs: Attrs | undefined): readonly Block[] {
-  const reserved = attrs?.keyValues?.filter(([key]) => CARRIERS.has(key.toLowerCase())) ?? []
+  const reserved = reservedPairs(attrs)
   const at = reserved.length === 0 ? -1 : blocks.findIndex((block) => !ATTRIBUTELESS.has(block.type))
   return blocks.map((block, index) => {
     if (index !== at) return block
     const own = block.attrs?.keyValues ?? []
-    const added = reserved.filter(([key]) => !own.some(([name]) => name === key))
+    const added = reserved.filter(([key]) => !own.some(([name]) => name.toLowerCase() === key.toLowerCase()))
     return { ...block, attrs: { ...block.attrs, keyValues: [...own, ...added] } }
   })
 }

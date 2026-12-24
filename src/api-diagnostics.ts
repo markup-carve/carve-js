@@ -248,6 +248,11 @@ export function capDiagnostics(diagnostics: Diagnostic[], settings: Settings): {
   return { diagnostics: losses.diagnostics, suppressedDiagnostics: included.suppressedDiagnostics + losses.suppressedDiagnostics }
 }
 
+/** A text without an id and without nodes in its metadata. */
+function isPlainText(node: Node): boolean {
+  return node.type === 'text' && node.attrs === undefined && node.metadata === undefined
+}
+
 /** C2-X-055: how often each authored id occurs in one render view. */
 export function viewIdCounts(document: DocumentNode): Map<string, number> {
   const counts = new Map<string, number>()
@@ -257,8 +262,7 @@ export function viewIdCounts(document: DocumentNode): Map<string, number> {
     if (id !== undefined) counts.set(id, (counts.get(id) ?? 0) + 1)
     const children: Node[] = []
     forEachSlot(node, (nodes, step) => {
-      // A text holds no id and no nodes.
-      if (step !== 'fallback') for (const child of nodes) if (child.type !== 'text' || child.attrs !== undefined) children.push(child)
+      if (step !== 'fallback') for (const child of nodes) if (!isPlainText(child)) children.push(child)
     }, undefined, document.extensions)
     pushReversed(pending, children)
   }

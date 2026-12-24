@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { codeCallouts, details, type ExtensionBundle, glossary, imgFence, index, mathBlock, spoiler, tableOfContents, tabs, text,
-  tocPlacement } from '../public/extensions.ts'
-import { type Block, type BlockExtensionNode, type DocumentNode, type ExtensionRenderer, type InlineExtensionNode, parse, renderDiff,
-  type RenderOptions, renderWithDiagnostics, renderWithDocumentTransforms } from '../src/index.ts'
+import { citations, codeCallouts, details, element, type ExtensionBundle, glossary, imgFence, index, mathBlock, spoiler,
+  tableOfContents, tabs, text, tocPlacement } from '../public/extensions.ts'
+import { type Block, type BlockExtensionNode, type DocumentNode, type ExtensionRenderer, type Inline, type InlineExtensionNode,
+  parse, renderDiff, type RenderOptions, renderWithDiagnostics, renderWithDocumentTransforms } from '../src/index.ts'
 
 const FENCE = '```'
 
@@ -34,6 +34,23 @@ describe('renderDiff keeps the target of each construct in a changed link (carve
   it('does so for several of each', () => {
     expect(paragraph('[l x[^1] :term[API] y[^2] :term[API]](/v)', '[l n x[^1] :term[API] y[^2] :term[API]](/v)')).toBe(
       `<p><a href="/v">l ${added}x${note(1)} ${term} y${note(2)} ${term}</a></p>`)
+  })
+})
+
+describe('renderDiff with a renderer that writes its number in another attribute', () => {
+  it('pairs the elements in order', () => {
+    const extension = { name: 'x.box', version: '1', props: {}, slots: {} }
+    const renderer: ExtensionRenderer = { version: '1', render: (_node, host) => {
+      const id = host.nextId('box')
+      return element('span', [['id', id], ['data-group', id]], [text('k')])
+    } }
+    const box: InlineExtensionNode = { type: 'inline_extension', name: 'x.box', version: '1', children: [], fallback: [] }
+    const document = (before: string): DocumentNode => ({ type: 'document', astVersion: '3.0',
+      extensions: [{ name: 'x.box', version: '1', required: false, slots: [] }], children: [
+        { type: 'paragraph', children: [{ type: 'text', value: `${before}a` }, structuredClone(box)] },
+        { type: 'paragraph', children: [{ type: 'text', value: `${before}b` }, structuredClone(box), structuredClone(box)] }] })
+    const html = renderDiff(document(''), document('n '), { extensions: [extension], renderers: { 'x.box': renderer } })
+    expect([...html.matchAll(/ id="([^"]*)"/g)].map((match) => match[1])).toEqual(['box-1', 'box-2', 'box-3'])
   })
 })
 
@@ -102,6 +119,40 @@ describe('a transform fallback keeps the attributes of what it copies (carve-js#
     expect(result.codes).toEqual(['extension-fallback-rendered', 'carrier-attribute-dropped'])
   })
 
+  it('reports a reserved attribute of inline content, and adds no element for one that is always dropped', () => {
+    const reserved = placed('q :spoiler[*b*]{data-marker=x}', spoiler())
+    expect(reserved.html).toContain('  <p>q <span><strong>b</strong></span></p>\n')
+    expect(reserved.codes).toEqual(['extension-fallback-rendered', 'carrier-attribute-dropped'])
+    expect(placed('q :spoiler[*b*]{onclick=x}', spoiler()).html).toContain('  <p>q <strong>b</strong></p>\n')
+  })
+
+  it('takes a reserved key once where the first block spells it in another case', () => {
+    const result = placed('{data-marker=x}\n::: details\n{DATA-MARKER=y}\nd\n:::', details())
+    expect(result.html).toContain('<div class="toc">\n  <p>d</p>\n')
+    expect(result.codes).toEqual(['extension-fallback-rendered', 'carrier-attribute-dropped'])
+  })
+
+  it('leaves an id at the place it was written', () => {
+    const html = (input: string, bundle: ExtensionBundle): string => {
+      const result = renderWithDiagnostics(input, options(bundle))
+      expect(result.diagnostics).toEqual([])
+      return result.html
+    }
+    for (const term of [':foo[abc]{#abc .c}', '[abc]{#abc .c}', '[abc]{#abc}']) {
+      const listed = html(`:index[${term}]\n\n::: index\n:::\n`, index())
+      expect(listed).toMatch(/<li><span( class="(ext-foo )?c")?>abc<\/span> <a href="#idx-abc-1"/)
+      const cited = html(`See [@a; @b].\n\n::: references\n:: a\n:: b\n: ${term}\n:::\n`, citations())
+      expect(cited.match(/<span[^>]*>abc<\/span>/g)?.map((tag) => tag.includes('id="abc"'))).toEqual([true, false])
+    }
+  })
+
+  it('reads the nodes in the metadata of a text', () => {
+    const extension: InlineExtensionNode = { type: 'inline_extension', name: 'foo', children: [{ type: 'text', value: 'Z' }] }
+    const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'heading', level: 1,
+      children: [{ type: 'text', value: 'A', metadata: { title: [extension] } }] }] }
+    expect(renderWithDiagnostics(document, options(tableOfContents())).diagnostics).toEqual([])
+  })
+
   it('in a contents list, a glossary and an index', () => {
     const html = (input: string, bundle: ExtensionBundle): string => renderWithDiagnostics(input, options(bare(bundle))).html
     expect(html('= A :foo[Z]{.c k=v}\n', tableOfContents())).toContain('<a href="#A-Z">A <span class="ext-foo c" k="v">Z</span></a>')
@@ -133,6 +184,15 @@ describe('a transform that returns one node at several places (carve-js#6774)', 
     const html = twice('a^[n]\n')
     expect(ids(html)).toEqual(['fnref1', 'fnref2', 'fn1', 'fn2'])
     expect([...html.matchAll(/href="#([^"]*)"/g)].map((match) => match[1])).toEqual(['fn1', 'fn2', 'fnref1', 'fnref2'])
+  })
+
+  it('rejects an id that it repeats in the metadata of a text', () => {
+    const place = { name: 'place', transform: (view: DocumentNode): DocumentNode => {
+      const title: Inline[] = [{ type: 'span', attrs: { id: 'p' }, children: [] }]
+      return { ...view, children: [...view.children, { type: 'paragraph', children: [{ type: 'text', value: 'b', metadata: { title } }] }] }
+    } }
+    expect(renderWithDocumentTransforms('{#p}\na\n', [place]).diagnostics.map((entry) => entry.message))
+      .toEqual([expect.stringContaining('duplicate authored id p')])
   })
 
   it('degrades only the place outside the profile', () => {
