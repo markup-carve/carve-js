@@ -22,6 +22,11 @@ export function atDepthCap(state: InlineState): boolean {
   return open >= DEPTH_CAP
 }
 
+/** How many more entries may be open. */
+export function roomLeft(state: InlineState): number {
+  return DEPTH_CAP - state.bracketDepth - state.depthLive - state.depthTextNotes
+}
+
 function grow(state: InlineState): void {
   const size = state.depthClass.length * 2
   const classes = new Int8Array(size)
@@ -149,14 +154,14 @@ function openBare(state: InlineState, token: number, entryClass: number): void {
   const tokens = state.tokens
   const flags = tokens[token + TOKEN_C]!
   if (atDepthCap(state)) {
+    state.noteRecord.refuse()
     tokens[token + TOKEN_C] = flags & ~CAN_OPEN
     if ((flags & CAN_CLOSE) === 0) tokens[token] = TOKEN_TEXT
     return
   }
   push(state, entryClass, token)
   state.depthLive++
-  // An open delimiter takes depth the own readings of swallowed notes do not count.
-  state.ownReads.drop()
+  if (state.noteRecord.on) state.noteRecord.delimiter(state.depthLive)
 }
 
 /** C2-I-024: the token of the innermost braced opener open above the innermost open bracket, or NONE. */
@@ -168,7 +173,7 @@ export function innermostBracedOpener(state: InlineState): number {
 export function countBracedOpen(state: InlineState, token: number): void {
   push(state, state.tokens[token + TOKEN_A]!, token)
   state.depthLive++
-  state.ownReads.drop()
+  if (state.noteRecord.on) state.noteRecord.delimiter(state.depthLive)
 }
 
 /** C2-I-057, C2-I-061: a braced closer `token`. With no opener of its mark it is read as a bare delimiter. */

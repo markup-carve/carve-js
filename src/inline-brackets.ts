@@ -12,31 +12,14 @@ import {
 } from './inline-kinds.ts'
 import { atDepthCap, enterBracket, enterTextNote, leaveBracket } from './inline-depth.ts'
 import {
-  closerMissing, type InlineState, NONE, OPEN_FOOTNOTE, OPEN_IMAGE, OPEN_PLAIN, pushToken, TOKEN_A, TOKEN_B, TOKEN_C,
-  TOKEN_CLOSE, TOKEN_END, TOKEN_OPEN, TOKEN_START, TOKEN_TAIL, TOKEN_TEXT, TOKEN_WIDTH,
+  closerMissing, type InlineState, NONE, OPEN_EXTENSION, OPEN_FOOTNOTE, OPEN_IMAGE, OPEN_PLAIN, pushToken, TOKEN_B, TOKEN_C,
+  TOKEN_A, TOKEN_CLOSE, TOKEN_END, TOKEN_OPEN, TOKEN_START, TOKEN_TAIL, TOKEN_TEXT, TOKEN_WIDTH,
 } from './inline-state.ts'
 import { isBoundarySpace, isWhitespace } from './unicode.ts'
 
-
 /** Pushes a bracket opener that spans `[start, end)`. C2-I-118: past the cap it is text, and the scan goes on behind it. */
-/**
- * Counts an opener at `start` in the own readings of the swallowed notes, and returns whether it is the `[` of a note
- * whose `^[` an open note that closes swallowed (C2-I-089).
- */
-function readOwn(state: InlineState, start: number, form: number, open: number): boolean {
-  const probes = form === OPEN_PLAIN && state.closedNotesOpen > 0 && state.text.charCodeAt(start - 1) === CARET &&
-    state.closedNotes?.has(start - 1) === true
-  const own = state.ownReads
-  if (!own.on) return probes
-  own.open()
-  // Only swallowed notes stand between it and the demoting note, so read on its own it opens where that note did.
-  if (probes && open === own.base + 1 + state.probesOpen && own.ceiling() > 0) own.add(start)
-  return probes
-}
-
 export function openBracket(state: InlineState, start: number, end: number, form: number): number {
-  const open = state.bracketDepth + state.depthLive + state.depthTextNotes
-  const probes = readOwn(state, start, form, open)
+  if (state.noteRecord.on) state.noteRecord.open(start, state.bracketDepth)
   if (atDepthCap(state)) {
     state.refusedFrom = Math.min(state.refusedFrom, start)
     return end
@@ -45,19 +28,15 @@ export function openBracket(state: InlineState, start: number, end: number, form
     const larger = new Int32Array(state.brackets.length * 2)
     larger.set(state.brackets)
     state.brackets = larger
-    const flags = new Uint8Array(larger.length)
-    flags.set(state.bracketProbes)
-    state.bracketProbes = flags
   }
-  state.bracketProbes[state.bracketDepth] = probes ? 1 : 0
-  if (probes) state.probesOpen++
   state.brackets[state.bracketDepth++] = pushToken(state, TOKEN_OPEN, start, end, form, NONE, 0, NONE)
   if (form === OPEN_FOOTNOTE) {
     state.notesOpen++
     state.passNotes.set(start, NONE)
-    if (state.closedNotes?.has(start) === true && state.closedNotesOpen++ === 0) state.ownReads.start(open)
+    if (state.closedNotes?.has(start) === true) state.noteRecord.start(start, state.end)
   }
   if (form === OPEN_IMAGE) state.images.enter()
+  if (form === OPEN_EXTENSION && state.noteRecord.on) state.noteRecord.openExtension(state.bracketDepth - 1)
   enterBracket(state)
   return end
 }
@@ -126,10 +105,7 @@ export function scanBracketOpen(state: InlineState, pos: number): number {
 
 /** C2-I-089: `^[` opens an inline footnote; inside an open one the caret is text and the bracket an ordinary one. */
 export function scanFootnoteOpen(state: InlineState, pos: number): number {
-  if (demotedInNote(state, pos)) {
-    if (state.closedNotes?.has(pos) === true) state.swallowedNotes.push(pos)
-    return pos + 1
-  }
+  if (demotedInNote(state, pos)) return pos + 1
   if (state.textNotes?.has(pos) === true) {
     if (state.textNotes.wasUnclosed(pos)) enterTextNote(state)
     return pos + 2
@@ -154,7 +130,7 @@ function demotedInNote(state: InlineState, pos: number): boolean {
     if (!isPlainReference(state.text, pos)) state.images.caretInNote(pos)
     return false
   }
-  return state.closedNotesOpen > 0
+  return state.noteRecord.on
 }
 
 /** C2-I-074: `![` opens what may become an image. */
@@ -272,6 +248,7 @@ function attributeRun(state: InlineState, pos: number): number {
 function closePair(state: InlineState, open: number, pos: number, kind: number): void {
   // C2-I-074: the alt text of an image is source, so the tokens inside it are dropped.
   if (kind === IMAGE) {
+    state.mark?.keepTokens(state.tokens, open + TOKEN_WIDTH)
     state.tokenLength = open + TOKEN_WIDTH
     state.images.form(state.tokens[open + TOKEN_START]!, pos)
   }
@@ -372,15 +349,11 @@ export function scanBracketClose(state: InlineState, pos: number): number {
   if (state.bracketDepth === 0) return pos + 1
   const open = state.brackets[--state.bracketDepth]!
   const form = state.tokens[open + TOKEN_A]!
-  if (state.ownReads.on) state.ownReads.close()
-  state.probesOpen -= state.bracketProbes[state.bracketDepth]!
+  if (state.noteRecord.on) state.noteRecord.close(pos, state.bracketDepth)
   if (form === OPEN_FOOTNOTE) {
     state.notesOpen--
     state.passNotes.set(state.tokens[open + TOKEN_START]!, pos)
-    // Its swallowed notes would read on with caret pairs that open.
-    if (state.closedNotes?.has(state.tokens[open + TOKEN_START]!) === true && --state.closedNotesOpen === 0) {
-      state.ownReads.stop()
-    }
+    if (state.closedNotes?.has(state.tokens[open + TOKEN_START]!) === true) state.noteRecord.on = false
   }
   if (form >= OPEN_FOOTNOTE) {
     closePair(state, open, pos, form === OPEN_FOOTNOTE ? INLINE_FOOTNOTE : INLINE_EXTENSION)

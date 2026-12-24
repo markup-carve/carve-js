@@ -53,7 +53,7 @@ export class AltImages {
    */
   cutsLabels = false
   /** The `%%` the reads so far showed to be comments. */
-  private readonly comments = new Set<number>()
+  private comments = new Set<number>()
   /** After the last read: the `%%` that are text, all in front of the first one not settled. The rest are comments. */
   private texts: Set<number> | null = null
   /** The reads of the part so far, the characters they count, and those of them past the bound. */
@@ -65,6 +65,9 @@ export class AltImages {
   private passedComment = false
   /** The open images that keep a `%%`. */
   private keeping = 0
+  /** The first `%%` the pass kept that no image covers so far, or -1, and the last one that a part in front kept, or -1. */
+  private loose = -1
+  private keptInFront = -1
   /** Where the read first met a caret pair whose brackets pair in a way that the notes still decide (C2-I-089). */
   private caretFrom = Infinity
   private text = ''
@@ -80,6 +83,8 @@ export class AltImages {
   private readonly inLabels = new Set<number>()
   /** Whether the bracket that closes now is an image opener with a kept `%%` behind it: the image rests on its label. */
   private closing = false
+  /** For a note read on its own ahead of the pass: what that pass cut a label at. */
+  private cutBefore: ReadonlySet<number> | null = null
   /** The last `%%` that `hides` looked behind, since many labels may be cut at the same one. */
   private hidden: { at: number, reaches: boolean } | null = null
 
@@ -87,6 +92,7 @@ export class AltImages {
     this.text = text
     this.bounds = null
     this.hidden = null
+    this.keptInFront = -1
     if (this.comments.size > 0) this.comments.clear()
     this.startPart()
   }
@@ -104,7 +110,31 @@ export class AltImages {
   /** The part ends at `end`. A `%%` behind it that cut a label in front of it is a comment there too. */
   endPart(end: number): void {
     for (const at of this.cut) if (at >= end) this.comments.add(at)
+    this.keptInFront = this.kept.at(-1) ?? this.keptInFront
     this.startPart()
+  }
+
+  /** Reads `%%` as this does, for a note read on its own ahead of the pass, which learns nothing from it. */
+  ahead(into: AltImages): AltImages {
+    into.text = this.text
+    into.comments = this.comments
+    into.texts = this.texts
+    into.bounds = this.bounds
+    into.cutsLabels = this.cutsLabels
+    into.startRead()
+    into.startPass(this.keeping)
+    into.caretFrom = this.caretFrom
+    into.keptInFront = this.keptInFront
+    into.cutBefore = this.cut
+    return into
+  }
+
+  /** Lets go of what `ahead` shared. */
+  leave(): void {
+    this.text = ''
+    this.comments = new Set()
+    this.texts = null
+    this.cutBefore = null
   }
 
   startRead(): void {
@@ -114,9 +144,11 @@ export class AltImages {
     if (this.inLabels.size > 0) this.inLabels.clear()
   }
 
-  startPass(): void {
+  /** Starts a pass where `openers` images are open. */
+  startPass(openers: number): void {
     this.passedComment = false
-    this.keeping = 0
+    this.keeping = openers
+    this.loose = -1
     this.formed.length = 0
     for (const at of this.kept) this.earlier.add(at)
     this.kept.length = 0
@@ -151,8 +183,13 @@ export class AltImages {
       return false
     }
     this.lines.keep(brackets, delimiters)
-    this.kept.push(at)
+    this.keep(at)
     return true
+  }
+
+  private keep(at: number): void {
+    this.kept.push(at)
+    if (this.loose < 0) this.loose = at
   }
 
   /** Whether the `%%` at `at` is text for now and does not cut the label it stands in. A comment in a label is one behind it. */
@@ -167,7 +204,7 @@ export class AltImages {
   /** Keeps the `%%` at `at` in a label that closes. */
   keepInLabel(at: number): void {
     this.lines.keep(0, 0)
-    this.kept.push(at)
+    this.keep(at)
     this.inLabels.add(at)
   }
 
@@ -181,7 +218,7 @@ export class AltImages {
       this.passedComment = true
       return false
     }
-    if (this.cut.has(at)) return false
+    if (this.cut.has(at) || this.cutBefore?.has(at) === true) return false
     return this.keeping > 0 || (at > this.caretFrom && this.inBounds(at))
   }
 
@@ -191,9 +228,14 @@ export class AltImages {
     return first >= 0 && first < at && at < last
   }
 
-  /** Whether an opener is open that may form an image. */
-  get open(): boolean {
-    return this.keeping > 0
+  /** How many openers are open that may form an image. */
+  get openers(): number {
+    return this.keeping
+  }
+
+  /** Whether an open image may still cover a `%%` that no image covers so far. */
+  get undecided(): boolean {
+    return this.keeping > 0 && this.loose >= 0
   }
 
   enter(): void {
@@ -203,7 +245,7 @@ export class AltImages {
   /** The bracket of the opener at `start` closes, whether an image forms or not. */
   close(start: number): void {
     this.keeping--
-    this.closing = (this.kept.at(-1) ?? -1) > start
+    this.closing = (this.kept.at(-1) ?? this.keptInFront) > start
   }
 
   /** What is glued to the closed bracket was read. */
@@ -213,6 +255,10 @@ export class AltImages {
 
   form(start: number, end: number): void {
     this.formed.push({ start, end })
+    if (this.loose < start) return
+    // One in the label behind the alt text is not covered.
+    const last = this.kept.at(-1) ?? -1
+    this.loose = last > end ? last : -1
   }
 
   /** Whether a settled comment stands in the part, in front of `pos`. */
