@@ -82,8 +82,9 @@ function commentedTexts(nodes: readonly Node[], lost: ReadonlySet<Node | null>, 
   return texts
 }
 
-/** Whether a line can end inside `node`. */
+/** Whether a line can end inside `node`. A line comment is written on one line. */
 function holdsLineEnd(node: Node, slots: Slots): boolean {
+  if (node.type === 'comment' && node.form === 'line') return false
   const written = node.type === 'citation_group' ? node.raw : 'value' in node ? node.value : ''
   if (isBreak(node) || (typeof written === 'string' && written.includes('\n'))) return true
   const inside = slots(node)

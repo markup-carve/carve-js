@@ -52,6 +52,22 @@ describe('a line feed in the value of a line comment (carve#8620)', () => {
     expect(inline(text('A'), caps(comment('hi\n')), soft, text('z'))[0]).toBe('A %% hi\nz\n')
   })
 
+  it('leaves no space before a line end behind it', () => {
+    expect(inline(text('a'), comment('x\n'), caps(soft, text('z')))[0]).toBe('a %% x\nz\n')
+    expect(inline(text('a'), comment('x\n'), text(''), soft, text('z'))[0]).toBe('a %% x\nz\n')
+    expect(inline(text('a'), caps(comment('x\n')), caps(), soft, text('z'))[0]).toBe('a %% x\nz\n')
+    expect(inline(text('a'), comment('x\n'), { type: 'hard_break' }, text('z'))[0]).toBe('a %% x \\\nz\n')
+  })
+
+  it('reports each text it takes in a paragraph too long to compare', () => {
+    expect(inline(text('a'.repeat(200_010)), comment('x\n'), text('x'), text('y'))[1])
+      .toEqual(['f /children/1/value', 'f /children/2/value', 'f /children/3/value'])
+  })
+
+  it('takes time linear in the line feeds', () => {
+    expect(inline(text('a'), comment(`${'\n'.repeat(200_000)}x`))[0]).toBe(`a %% ${' '.repeat(200_000)}x\n`)
+  })
+
   it('is a space where the comment is a block', () => {
     expect(write({ type: 'comment', form: 'line', value: 'hi\nz' }, paragraph(text('a')))).toEqual(['%% hi z\n\na\n', ['f /value']])
     expect(write({ type: 'block_quote', children: [{ type: 'comment', form: 'line', value: 'a\nb' }] }))

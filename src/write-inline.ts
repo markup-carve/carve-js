@@ -88,8 +88,6 @@ function cellValue(w: RepairWriter, node: Node, value: string, flags: number): s
   return value.replaceAll('\n', ' ')
 }
 
-
-
 /** C2-W-116: an autolink is its target in angle brackets; the text of an email address is the address. */
 function autolinkNode(w: RepairWriter, node: AutolinkNode): string {
   const href = node.href
@@ -105,8 +103,12 @@ function mentionNode(w: RepairWriter, node: MentionNode): string {
   return `@${node.target}`
 }
 
-/** A value whose last line feed has only blanks behind it. */
-const FOLDED_END = /\n[ \t\n]*$/u
+/** Whether only blanks stand behind the last line feed of `value`. */
+function endsWithLineFeed(value: string): boolean {
+  let last = value.length - 1
+  while (value[last] === ' ' || value[last] === '\t') last--
+  return value[last] === '\n'
+}
 
 /**
  * C2-W-022, C2-W-117: a line comment. A space stands in place of each line feed (carve#8620), a value that ends with a
@@ -120,13 +122,13 @@ export function lineCommentText(w: RepairWriter, node: CommentNode, value: strin
 function openLineComment(w: RepairWriter, node: CommentNode, value: string): string {
   const kept = trimEnd(value)
   if (kept.length !== value.length || value.includes('\n')) lose(w, node, 'value')
-  const written = (FOLDED_END.test(node.value) ? value : kept).replaceAll('\n', ' ')
+  const written = (endsWithLineFeed(node.value) ? value : kept).replaceAll('\n', ' ')
   return written === '' ? '%%' : `%% ${written}`
 }
 
 /** Whether the source of `node` ends with the space that stands for a line feed of a line comment. */
 function endsWithFold(node: Node | undefined): boolean {
-  if (node?.type === 'comment') return node.form !== 'braced' && FOLDED_END.test(node.value)
+  if (node?.type === 'comment') return node.form !== 'braced' && endsWithLineFeed(node.value)
   if (node?.type === 'small_caps') return endsWithFold(node.children.at(-1))
   return node?.type === 'inline_extension' && endsWithFold((node.fallback ?? node.children).at(-1))
 }
@@ -334,7 +336,22 @@ function writePart(w: Writer, nodes: readonly Node[], at: number, end: number, f
   if (node.type === 'soft_break' && isBreak(nodes[at - 1])) lose(w, node, null)
   const part = end > at + 1 ? codeRun(nodes, at, end) : writeInline(w, node, flags)
   // C2-W-022: no space or tab of text stands at the end of a line. Before the backslash of a hard break it is text.
-  return nodes[at + 1]?.type === 'soft_break' && (node.type === 'text' || endsWithFold(node)) ? trimEnd(part) : part
+  if (nodes[at + 1]?.type === 'soft_break' && node.type === 'text') return trimEnd(part)
+  return endsWithFold(node) && startsWithBreak(w, nodes, at + 1) ? trimEnd(part) : part
+}
+
+/** Whether the output of `nodes` from `start` begins with the line end of a soft break. */
+function startsWithBreak(w: Writer, nodes: readonly Node[], start: number): boolean {
+  for (let at = start; at < nodes.length; at++) {
+    const node = nodes[at]!
+    if (node.type === 'soft_break') return true
+    if (node.type === 'text' && node.value === '') continue
+    const inside = unmarkedContent(w, node)
+    if (inside === undefined) return false
+    if (startsWithBreak(w, inside, 0)) return true
+    if (firstCode(w, inside, 0, false) !== NOTHING) return false
+  }
+  return false
 }
 
 const UNSPELLED_SPACE: TextNode = { type: 'text', value: '\u00a0' }
