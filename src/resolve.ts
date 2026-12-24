@@ -14,7 +14,7 @@ import {
   type DocumentNode, type ExtensionDeclaration, type FigureGroupNode, type FootnoteNode, type FootnoteRefNode,
   type HeadingNode, type ImageNode, type IncludeNode, type InlineFootnoteNode, type LinkNode, type LinkReferenceDefinitionNode,
   captionedFence, sourceNode,
-  CHILDREN_ONLY, childNodes, forEachSlot, NO_SLOTS, slotShape, SOURCE_ORDER, type MathNode, type Node, isNodeOfType,
+  CHILDREN_ONLY, childNodes, forEachSlot, NO_SLOTS, slotShape, type SlotVisitor, SOURCE_ORDER, type MathNode, type Node, isNodeOfType,
   type NodeOfType, type ParagraphNode, type TableNode, type XrefNode,
 } from './ast.ts'
 import { inlineContent, type ParseFacts } from './ast-blocks.ts'
@@ -355,6 +355,13 @@ type Renderers = Readonly<Record<string, { version: string }>>
 export interface Admitted { block: boolean, inline: boolean, sourceReferences?: boolean }
 const ALL_ADMITTED: Admitted = { block: true, inline: true }
 
+/** C2-H-087: the caption of a list table is the title of its div, so its notes are numbered before those of the rows. */
+function forEachNumberedSlot(node: BlockExtensionNode | InlineExtensionNode, walk: Walk, visit: SlotVisitor): void {
+  const title = node.name === 'carve.listTable' ? node.slots?.['caption'] : undefined
+  if (title !== undefined) visit(title, 'slots/caption', false)
+  forEachSlot(node, (nodes, step, single) => { if (nodes !== title) visit(nodes, step, single) }, SOURCE_ORDER, walk.declarations)
+}
+
 /**
  * C2-X-032: one view of an extension node, its children and named slots when a renderer is registered for it or for an
  * extension node whose slots hold it, and its fallback otherwise.
@@ -366,7 +373,7 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
   if (rendered) (walk.resolution.renderedClaims ??= new WeakSet()).add(node)
   const outer = walk.rendered
   walk.extensionDepth++
-  forEachSlot(node, (nodes, step) => {
+  forEachNumberedSlot(node, walk, (nodes, step) => {
     if (node.type === 'inline_extension' && !node.name.includes('.')) {
       if (step !== 'children') return
     } else if ((step === 'fallback') === rendered || (step === 'fallback' && fence !== undefined)) {
@@ -376,7 +383,7 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
     walk.rendered = rendered
     for (const child of nodes) if (child.type !== 'text') visit(walk, child, node)
     walk.rendered = outer
-  }, SOURCE_ORDER, walk.declarations)
+  })
   if (fence !== undefined) visitClaimedCaption(node as BlockExtensionNode, fence.caption, panel, walk)
   walk.extensionDepth--
 }
