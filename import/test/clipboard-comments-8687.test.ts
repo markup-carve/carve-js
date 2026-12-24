@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { importDocument } from '../src/index.ts'
 
 const WORD: Array<[string, string, string]> = [
-  ['a note that is the only marked paragraph',
-    '<p>x<a href="#_ftn1" name="_ftnref1">[1]</a></p><p style="mso-list:l0 level1 lfo1"><span style="mso-list:Ignore">1.</span><a href="#_ftnref1" name="_ftn1">[1]</a> Note.</p>',
+  ['a note that is the only marked paragraph', '<p>x<a href="#_ftn1" name="_ftnref1">[1]</a></p>'
+    + '<p style="mso-list:l0 level1 lfo1">'
+    + '<span style="mso-list:Ignore">1.</span><a href="#_ftnref1" name="_ftn1">[1]</a> Note.</p>',
     'x[^1]\n\n[^1]: [1.]{} Note.\n'],
   ['a line break with an inline copy',
     '<br data-carve-snippet="1:inline:$a" style="break-before:page">',
@@ -68,6 +69,8 @@ const DOCS: Array<[string, string, string]> = [
     'x *b*{style="/* a */"}\n'],
 ]
 
+const BREAK = '{.page-break}\n***\n'
+
 describe('carve#8687', () => {
   it.each(WORD)('word: %s', (_, html, source) => {
     expect(importDocument(html, { from: 'html', adapter: 'word' }).source).toBe(source)
@@ -77,7 +80,17 @@ describe('carve#8687', () => {
     expect(importDocument(html, { from: 'html', adapter: 'google-docs' }).source).toBe(source)
   })
 
-  it.each(['<code><span data-carve-snippet="1:inline:$a">c</span></code>', '<math><mi data-carve-snippet="1:inline:$a">c</mi></math>'])('claims no ordinal in %s', code => {
+  it.each([['<a href="x"><pre>', '</pre></a>', '[[{{ $a }}]{}](x)'], ['<h1>t<pre>', '</pre></h1>', '= t [{{ $a }}]{}'],
+    ['<b><div><pre>', '</pre></div></b>', '*[[{{ $a }}]{}]{}*']])('claims the ordinal of a carrier in %s', (open, close, source) => {
+    const copy = '<span data-carve-snippet="1:inline:$a"></span>'
+    const html = `${open}${copy}${close}<p>${copy}<br style="break-before:page"></p>`
+    expect(importDocument(html, { from: 'html', adapter: 'word' }).source).toBe(`${source}\n\n${BREAK}`)
+  })
+
+  it.each([
+    '<code><span data-carve-snippet="1:inline:$a">c</span></code>',
+    '<math><mi data-carve-snippet="1:inline:$a">c</mi></math>',
+  ])('claims no ordinal in %s', code => {
     const html = `<p>a ${code}</p>`
       + '<p data-carve-snippet="1:block:$g" style="break-before:page"></p>'
     expect(importDocument(html, { from: 'html', adapter: 'word' }).source).toMatch(/\n\*{3}\n\n\{\{ \$g \}\}\n$/)

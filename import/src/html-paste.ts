@@ -75,7 +75,10 @@ function styleAttr(kept: Declaration[]): Html.Element['attrs'] {
 }
 
 function styleOf(node: Html.Element, key: string): string | undefined {
-  return declarations(attr(node, 'style') ?? '').filter(({ name }) => name === key).at(-1)?.value
+  const style = attr(node, 'style')
+  // A comment can stand inside the name.
+  if (style === undefined || !style.toLowerCase().includes(key) && !style.includes('/*')) return undefined
+  return declarations(style).filter(({ name }) => name === key).at(-1)?.value
 }
 
 function textOf(node: Html.ChildNode): string {

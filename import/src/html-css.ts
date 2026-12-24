@@ -34,7 +34,8 @@ export function stylePieces(style: string): StylePiece[] {
   let depth = 0
   const endPiece = (at: number): void => {
     const last = style.slice(from, at)
-    result.push({ text: style.slice(start, at), bare: bare + last, runs: [...runs, last] })
+    runs.push(last)
+    result.push({ text: style.slice(start, at), bare: bare + last, runs })
   }
   while (SPECIAL.test(style)) {
     const at = SPECIAL.lastIndex - 1
