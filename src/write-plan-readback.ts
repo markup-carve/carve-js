@@ -701,16 +701,17 @@ export function settledPlan(w: Writer, run: WriterRun, group: readonly Node[], f
   return null
 }
 
-/** C2-W-146 for one group: whether its pair escapes are still to be tested after its write, and whether they were. */
-
 /** C2-W-161 rejects an effective plus form while another spelling remains. Keeping one still loses less than the tree. */
-export function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
+export function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolean, content: LeafContent): boolean {
   w.plusRejected = false
-  if (sourceReadsBack(w, group, first)) return true
+  if (sourceReadsBack(w, group, first, content)) return true
   if (!w.plusRejected) return false
   w.trialSpellings = null
-  return sourceReadsBack(w, group, first)
+  return sourceReadsBack(w, group, first, content)
 }
+
+/** The authored content of a leaf, or null where the source does not give it. */
+type LeafContent = (leaf: Node) => string | null
 
 const CLOSING_FENCE = /^[ \t>]*:{3,}$/u
 
@@ -741,9 +742,32 @@ function readsBackClosed(w: Writer, group: readonly Node[], first: boolean, clos
   return readsBack(w, group, first)
 }
 
-/** A source-backed group can keep its full authored layout when leaf content cannot preserve lazy prefixes. */
-function sourceReadsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
+/**
+ * C2-B-024, C2-W-033: a paragraph that is spelled as authored takes no trial of its own, so its lazy lines still stand at
+ * the content column. This tries the prefixes of every paragraph of the group before the whole group takes its source.
+ */
+function everyLazyLineReadsBack(w: Writer, group: readonly Node[], first: boolean, content: LeafContent): boolean {
+  const lines = w.lines
+  const added: Node[] = []
+  for (const leaf of groupNodes(group)) {
+    if (leaf.type !== 'paragraph' || w.authoredLeaves.has(leaf)) continue
+    const authored = content(leaf)
+    if (authored === null || !authored.includes('\n')) continue
+    w.authoredLeaves.set(leaf, authored)
+    added.push(leaf)
+  }
+  if (added.length === 0) return false
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
   if (readsBackLazily(w, group, first)) return true
+  for (const leaf of added) w.authoredLeaves.delete(leaf)
+  w.lines = lines
+  return false
+}
+
+/** A source-backed group can keep its full authored layout when leaf content cannot preserve lazy prefixes. */
+function sourceReadsBack(w: Writer, group: readonly Node[], first: boolean, content: LeafContent): boolean {
+  if (readsBackLazily(w, group, first) || everyLazyLineReadsBack(w, group, first, content)) return true
   const range = authoredGroupSource(w, group)
   if (range === null) return false
   const authored = range.source.replaceAll('\r\n', '\n')
