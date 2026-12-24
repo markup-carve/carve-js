@@ -451,7 +451,8 @@ function escapeNearestBrace(c: Check, es: readonly Node[], i: number): boolean {
     const brace = node.value.lastIndexOf(OPEN_BRACE)
     if (brace < 0) continue
     // Past another node, only a brace this round already escaped reads on into both: one overlapping stretch.
-    return crossed ? isEscaped(c, node, brace) : escapeAt(c, node, brace)
+    // One with a backslash from an earlier round read on into nothing.
+    return crossed ? c.marks.get(node)?.get(brace) === true : escapeAt(c, node, brace)
   }
   return false
 }
