@@ -440,8 +440,10 @@ function definitionList(w: Writer, node: DefinitionListNode, prefix: string, fla
   attributeLine(w, node, prefix)
   // C2-B-067: a description list opened on the marker line takes its descriptions at its own column, behind the box.
   writeSiblings(w, entries, prefix + ' '.repeat(leadIndent(w, prefix)), flags, ENTRIES)
-  // C2-B-067: without a term the descriptions read back as paragraphs.
-  if (!entries.some((entry) => entry.type === 'definition_term' && !isEmptyLeaf(entry.children))) lose(w, node, null)
+  // C2-B-067: only a term opens the list. A description written first reads back as a paragraph.
+  const first = entries.find((entry) => entry.type === 'definition_description' ||
+    (entry.type === 'definition_term' && !isEmptyLeaf(entry.children)))
+  if (first?.type !== 'definition_term') lose(w, node, null)
 }
 
 /** A block between an opener and a closer of one colon run. C2-W-032: an empty body is one blank line. */

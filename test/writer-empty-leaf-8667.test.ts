@@ -27,6 +27,12 @@ describe('a leaf without content (carve#8667)', () => {
     expect(write({ type: 'block_quote', children: [heading(text('')), paragraph(text('d'))] })).toEqual(['> d\n', ['s /children/0/children/0']])
   })
 
+  it('takes the list with it as the first term, also before another term', () => {
+    const [first, second] = [terms(text('')), terms(text('b'))] as { children: unknown[] }[]
+    const list = { type: 'definition_list', children: [...first!.children, ...second!.children] } as unknown as Block
+    expect(write(list)).toEqual([': z\n:: b\n: z\n', ['s /children/0', 's /children/0/children/0']])
+  })
+
   it('is left out as a term, which takes the list with it where it is the only one', () => {
     for (const content of [[], [text('')], [soft]]) {
       expect(write(terms(...content))).toEqual([': z\n', ['s /children/0', 's /children/0/children/0']])
