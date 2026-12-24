@@ -27,6 +27,7 @@ import { admitsType, applyProfile, liveResolution } from './profile.ts'
 import { checkLength, NO_PROFILE, plainParagraph, profileRule } from './render-input.ts'
 export { CarveInputError, checkLength } from './render-input.ts'
 import { carryTransformMarks, transformView, withFallbacks } from './resolve-extension.ts'
+import { withRenderOutput } from './render-output.ts'
 import { separatePlaces } from './separate-places.ts'
 import { type Resolution, resolve, xrefDisplayText } from './resolve.ts'
 import { applyExtensions, declareExtensions, holdsClaimable } from './extensions/claims.ts'
@@ -202,7 +203,7 @@ function inputStage(input: string | Uint8Array | DocumentNode, settings: Setting
 
 /** C2-H-078, C2-X-075: runs `run` with plain text writing smart punctuation as this render writes it. */
 function withRenderText<T>(settings: Settings, run: () => T): T {
-  return withTextTypography(settings.smartTypography, settings.quotes, run)
+  return withTextTypography(settings.smartTypography, settings.quotes, () => withRenderOutput(settings, run))
 }
 
 /** The resolve stage: the tree is resolved in place. C2-H-121: the profile waits for the render. */
