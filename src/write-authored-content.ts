@@ -254,19 +254,29 @@ export function restoreLazyPrefixes(w: Writer, reads: () => boolean): boolean {
 
 const MAX_LAZY_TRIALS = 8
 
+/** CC-3453: the lines of a paragraph whose indentation is content of a braced comment, or null without the positions. */
+function commentLines(leaf: ParagraphNode): Set<number> | null {
+  if (multilineComments(leaf.children).some(({ pos }) => pos === undefined)) return null
+  const lines = bracedCommentContinuationLines(leaf.children)
+  if (lines.size === 0) return lines
+  const first = leaf.children[0]?.pos?.startLine ?? leaf.pos?.startLine
+  return first === undefined ? null : new Set([...lines].map((line) => line - first))
+}
+
 /** The original prefixes of the lazy lines in an authored paragraph, by line. */
 function lazyLines(w: Writer, leaf: ParagraphNode, content: string): Map<number, string> | null {
   if (!content.includes('\n')) return null
   const start = w.authoredStarts.get(leaf)
   const original = start === undefined ? undefined : leafSource(w, leaf)?.split(/\r?\n/u)
   if (start === undefined || !original) return null
-  // CC-3453: the indentation inside a braced comment is its content, not a prefix of the paragraph.
-  if (multilineComments(leaf.children).length > 0) return null
+  const comment = commentLines(leaf)
+  if (comment === null) return null
   const lines = content.split('\n')
   const prefixes = new Map<number, string>()
   for (const [at, line] of lines.entries()) {
     const raw = trimEnd(original[at] ?? '')
-    if (at > 0 && lessIndented(raw, w.lines[start + at], line)) prefixes.set(at, raw.slice(0, raw.length - line.length))
+    if (at === 0 || comment.has(at) || !lessIndented(raw, w.lines[start + at], line)) continue
+    prefixes.set(at, raw.slice(0, raw.length - line.length))
   }
   return prefixes.size > 0 ? prefixes : null
 }
