@@ -74,7 +74,7 @@ export function tailEnd(alt: string, at: number): number {
   let level = 0
   let p = at + 1
   // The writer doubles every backslash before punctuation (C2-W-097), so no backslash of the alt escapes a parenthesis.
-  for (; p < alt.length && !isLabelSpace(alt[p]!); p++) {
+  for (; p < alt.length && !isLabelSpace(alt.charCodeAt(p)); p++) {
     if (alt[p] === TAIL_OPEN) level++
     else if (alt[p] === TAIL_CLOSE && level-- === 0) return p + 1
   }

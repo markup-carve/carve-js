@@ -1,11 +1,10 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
 import {
-  BRACKET_CLOSE, BRACKET_OPEN, CELL_PIPE, DESTINATION_ESCAPES, DESTINATION_SPECIAL, ESCAPED_PIPE, ESCAPE_MARK, LABEL_MARK,
-  RESERVED_LABEL, TAIL_CLOSE, TAIL_OPEN,
+  BRACKET_CLOSE, BRACKET_OPEN, CELL_PIPE, DESTINATION_ESCAPES, DESTINATION_SPECIAL, ESCAPED_PIPE, ESCAPE_CODE, ESCAPE_MARK,
+  LABEL_MARK, RESERVED_LABEL, TAIL_CLOSE, TAIL_OPEN,
 } from './write-tables.ts'
 import { caretStaysBare, startsWithCaret } from './write-pending-note.ts'
-import { foldLabel } from './ast-attributes.ts'
 import { inlineContent } from './ast-blocks.ts'
 import { treesEqual } from './ast-json.ts'
 import {
@@ -21,6 +20,7 @@ import { isAsciiPunctuation } from './unicode.ts'
 import { quoted } from './write-attributes.ts'
 import { parseChunk } from './write-check.ts'
 import { IN_BRACKET, IN_CELL, IN_NOTE, TICKED_CELL, writeEnclosed } from './write-inline.ts'
+import { setEscapes, spelledLink } from './write-link-spellings.ts'
 import { lose, recordedRaw, type ReadbackWriter, type Writer } from './write-state.ts'
 
 
@@ -108,12 +108,12 @@ export function trimLineEnds(raw: string): string {
 }
 
 /** C2-W-125 case five: an unescaped leading caret of link or span text reads as a footnote reference instead. */
-export function escapeLeadingCaret(w: Pick<Writer, 'escapes'>, children: readonly Inline[], flags: number): void {
+export function escapeLeadingCaret(w: Pick<Writer, 'escapes' | 'linkSpellings'>, children: readonly Inline[], flags: number): void {
   const first = children[0]
   if ((flags & IN_NOTE) !== 0) return
   if (first?.type === 'text' && first.value.startsWith(LABEL_MARK)) {
     const escapes = w.escapes.get(first) ?? []
-    if (escapes[0] !== 0) w.escapes.set(first, [0, ...escapes])
+    if (escapes[0] !== 0) setEscapes(w, first, [0, ...escapes])
   }
 }
 
@@ -256,7 +256,7 @@ export function escapeLoneLinkBrackets(w: Writer, link: LinkNode): void {
     const current = w.escapes.get(node) ?? []
     const merged = mergeLinkEscapes(current, positions)
     if (merged === current) continue
-    w.escapes.set(node, merged)
+    setEscapes(w, node, merged)
     notePlaced(w, node, current, positions)
   }
 }
@@ -271,6 +271,10 @@ export function notePlaced(w: Pick<Writer, 'linkPlaced'>,
 }
 
 export function linkNode(w: Writer, node: LinkNode, flags: number): string {
+  return spelledLink(w, node, flags | IN_BRACKET, () => writeLink(w, node, flags))
+}
+
+function writeLink(w: Writer, node: LinkNode, flags: number): string {
   if (node.key !== undefined && node.href !== undefined) {
     const sample = w.referenceHrefSample.get(node.key)
     if (sample?.href !== node.href || sample?.refForm !== node.refForm) {
@@ -309,7 +313,7 @@ export function collapsedContent(w: ReadbackWriter & Pick<Writer, 'collapsedLabe
   const children: ParagraphNode = { type: 'paragraph', children: node.children }
   const label = (flags & IN_CELL) !== 0
     ? cellLabel(w, content, key, children)
-    : foldLabel(content) === key ? content : labelLike(content, key, (candidate) => readsAsCollapsed(w, candidate, key, children))
+    : foldsTo(content, key) ? content : labelLike(content, key, (candidate) => readsAsCollapsed(w, candidate, key, children))
   if (known === undefined) w.collapsedLabels.set(node, known = new Map<string, string>())
   known.set(content, label)
   return label
@@ -318,7 +322,7 @@ export function collapsedContent(w: ReadbackWriter & Pick<Writer, 'collapsedLabe
 /** C2-W-075, C2-B-224: a cell reads its label with each escaped pipe a pipe, so the spellings are tried in that form. */
 export function cellLabel(w: ReadbackWriter, content: string, key: string, children: ParagraphNode): string {
   const read = content.replaceAll('\\|', '|')
-  if (foldLabel(read) === key) return content
+  if (foldsTo(read, key)) return content
   const label = labelLike(read, key, (candidate) => readsAsCellCollapsed(w, candidate.replaceAll(CELL_PIPE, ESCAPED_PIPE), key, children))
   return label === read ? content : label.replaceAll(CELL_PIPE, ESCAPED_PIPE)
 }
@@ -337,10 +341,36 @@ export function readsAsCellCollapsed(w: ReadbackWriter,
 
 /** C2-W-075: the first spelling of the label `written` that folds to `key` and reads back, or `written`. */
 export function labelLike(written: string, key: string, readsBack: (candidate: string) => boolean): string {
-  for (const candidate of [escapedLike(written, key), spacedLike(written, key), key]) {
+  for (const spell of [escapedLike, spacedLike]) {
+    const candidate = spell(written, key)
     if (candidate !== null && readsBack(candidate)) return candidate
   }
-  return written
+  return readsBack(key) ? key : written
+}
+
+/** `foldLabel(content) === key`, which ends at the first difference: a label can hold the whole paragraph. */
+export function foldsTo(content: string, key: string): boolean {
+  let k = 0
+  for (let at = spaceRunEnd(content, 0); at < content.length;) {
+    if (k > 0 && key[k++] !== ' ') return false
+    const end = sharedRunEnd(content, at, key, k)
+    if (end < content.length && !isLabelSpace(content.charCodeAt(end))) return false
+    k += end - at
+    at = spaceRunEnd(content, end)
+  }
+  return k === key.length
+}
+
+/** The end of the run from `at` on that `key` holds at `k` too, without a space and, unless `slashes`, without a backslash. */
+function sharedRunEnd(content: string, at: number, key: string, k: number, slashes = true): number {
+  const length = Math.min(content.length, at + key.length - k)
+  let end = at
+  while (end < length) {
+    const code = content.charCodeAt(end)
+    if (code !== key.charCodeAt(k + end - at) || isLabelSpace(code) || (code === ESCAPE_CODE && !slashes)) break
+    end++
+  }
+  return end
 }
 
 /** Trap: the candidate is read inside its brackets, where an edge space stays and `%%` opens no comment. */
@@ -363,8 +393,15 @@ export function escapedLike(content: string, key: string): string | null {
   let at = 0
   let k = 0
   while (at < content.length) {
+    const shared = sharedRunEnd(content, at, key, k, false)
+    if (shared > at) {
+      out += content.slice(at, shared)
+      k += shared - at
+      at = shared
+      continue
+    }
     const char = content[at]!
-    if (isLabelSpace(char)) {
+    if (isLabelSpace(content.charCodeAt(at))) {
       const end = spaceRunEnd(content, at)
       out += content.slice(at, end)
       k = keyAfterSpace(key, k, end < content.length)
@@ -383,7 +420,7 @@ export function escapedLike(content: string, key: string): string | null {
     k += escape ? 2 : 1
     at++
   }
-  return k === key.length && foldLabel(out) === key ? out : null
+  return k === key.length && foldsTo(out, key) ? out : null
 }
 
 /**
@@ -392,10 +429,9 @@ export function escapedLike(content: string, key: string): string | null {
  */
 export function spacedLike(content: string, key: string): string | null {
   const runs: string[] = []
-  let at = 0
-  while (at < content.length && isLabelSpace(content[at]!)) at++
+  let at = spaceRunEnd(content, 0)
   while (at < content.length) {
-    if (!isLabelSpace(content[at]!)) {
+    if (!isLabelSpace(content.charCodeAt(at))) {
       at++
       continue
     }
@@ -427,10 +463,10 @@ export function keyEscapes(key: string, k: number, char: string): boolean {
 
 export function spaceRunEnd(content: string, at: number): number {
   let end = at
-  while (end < content.length && isLabelSpace(content[end]!)) end++
+  while (end < content.length && isLabelSpace(content.charCodeAt(end))) end++
   return end
 }
 
-export function isLabelSpace(char: string): boolean {
-  return char === ' ' || char === '\t' || char === '\n'
+export function isLabelSpace(code: number): boolean {
+  return code === 32 || code === 9 || code === 10
 }

@@ -21,6 +21,7 @@ import {
   compareInlines, extendChains, unformable, readsBracketConstruct, mayCross, closerOf, MAX_ACROSS,
   outerInlines, aroundMarks, reportOpeners,
 } from './write-check.ts'
+import { withLinkSpellings } from './write-link-spellings.ts'
 import { textsBelow } from './write-text-nodes.ts'
 
 // The rounds of one probe: past it, the step runs again in the next round of the writer.
@@ -39,7 +40,7 @@ export function probeWriter(c: Check, expected: readonly Node[]): Writer {
     const own = c.w.escapes.get(text)
     if (own !== undefined) escapes.set(text, [...own])
   }
-  return { ...c.w, escapes, attempts: new Map(), losses: { entries: [], nodes: [] }, lost: new Set(c.w.lost),
+  return { ...c.w, escapes, attempts: new Map(), losses: { entries: [], nodes: [] }, lost: new Set(c.w.lost), linkSpellings: null,
     lostKeys: new Map(c.w.lostKeys) }
 }
 
@@ -217,7 +218,7 @@ export function isolatedProbeWriter(w: Writer): Writer {
     parseCache: { trees: new Map(), version: 0, treeChars: 0, recent: [],
       kept: { parsed: new Map(), bare: new Map(), chars: 0 } },
     probes: new Map(w.probes), nodeIds: new Map(w.nodeIds), standIns: new Map(w.standIns),
-    collapsedLabels: new Map(w.collapsedLabels), labelReads: new Map(w.labelReads) }
+    collapsedLabels: new Map(w.collapsedLabels), labelReads: new Map(w.labelReads), linkSpellings: null }
 }
 
 export function addProbeEscape(w: Pick<Writer, 'escapes'>, node: TextNode, at: number): void {
@@ -227,6 +228,11 @@ export function addProbeEscape(w: Pick<Writer, 'escapes'>, node: TextNode, at: n
 
 /** One round of a probe: the escapes it takes over into `c`, or null where its parse tells nothing. */
 export function probeRound(c: Check, w: Writer, e: Node, expected: readonly Node[], flags: number, takes: Takes,
+  step?: { pure: boolean }): [TextNode, number][] | null {
+  return withLinkSpellings(w, () => compareProbe(c, w, e, expected, flags, takes, step))
+}
+
+function compareProbe(c: Check, w: Writer, e: Node, expected: readonly Node[], flags: number, takes: Takes,
   step?: { pure: boolean }): [TextNode, number][] | null {
   const source = `${writeInlines(w, expected, flags)}\n`
   const parsed = parseChunk(c.w, source).children
