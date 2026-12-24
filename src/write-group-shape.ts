@@ -1,5 +1,5 @@
 // Group blocks and classify repair escapes by their tree shape.
-import { BRACKET_CLOSE, BRACKET_OPEN, NOTE_OPEN, OPEN_BRACE, isOrderedDelimiter } from './write-tables.ts'
+import { BRACKET_CLOSE, BRACKET_OPEN, LABEL_MARK, NOTE_OPEN, OPEN_BRACE, isOrderedDelimiter } from './write-tables.ts'
 import { pushAll } from './arrays.ts'
 import { treesEqual } from './ast-json.ts'
 import { childNodes, type DocumentNode, forEachSlot, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
@@ -335,9 +335,11 @@ export function spellPendingNotes(w: Writer, document: DocumentNode, group: read
   try {
     return takeFewerLosses(w, document, group, first, end, mark, { start, rounds: 1, prune: false, keepsShape: true }, () => {
       for (const texts of brackets ? leaves : []) {
-        for (const text of texts) dropLabelEscapes(w, text)
+        for (const text of texts) dropEscapes(w, text, LABEL_CHARS)
         addEscapes(w, bracketsAroundNote(texts))
       }
+      // The label of a collapsed reference is its key too, so a backslash before its caret changes the key.
+      if (brackets) for (const text of labels.keys()) dropEscapes(w, text, LABEL_MARK)
     })
   } finally {
     for (const link of carets) w.caseEightLinks.add(link)
@@ -348,8 +350,8 @@ export function spellPendingNotes(w: Writer, document: DocumentNode, group: read
 const LABEL_CHARS = '[]^'
 
 /** Only the escapes of brackets and carets give way: one of a block marker or another kind keeps the shape of the leaf. */
-function dropLabelEscapes(w: Writer, text: TextNode): void {
-  const kept = w.escapes.get(text)?.filter((at) => !LABEL_CHARS.includes(text.value[at] ?? ' '))
+function dropEscapes(w: Writer, text: TextNode, characters: string): void {
+  const kept = w.escapes.get(text)?.filter((at) => !characters.includes(text.value[at] ?? ' '))
   if (kept === undefined) return
   if (kept.length > 0) w.escapes.set(text, kept)
   else w.escapes.delete(text)
