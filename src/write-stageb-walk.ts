@@ -34,6 +34,8 @@ const INLINE_TYPES: ReadonlySet<string> = new Set(INLINES)
 /** The marks of nodes in the text of a line come from the private use area. */
 const FIRST_MARK = 0xE000
 const LINE_END = '\n'
+/** More than the length of any line. */
+const LINE_ROOM = 2 ** 32
 const BRACKETS = /[[\]]/g
 
 /** Where a text stands: its line, its place among the texts of that line, and its offset in the line. */
@@ -142,6 +144,12 @@ class Lines {
     return nests.found
   }
 
+  /** A number that grows along the text of the group. */
+  position([node, at]: Escape): number {
+    const place = this.places.get(node)
+    return place === undefined ? at : place.line * LINE_ROOM + place.start + at
+  }
+
   /** What stands around a character, with every word as one letter. */
   look([node, at]: Escape): string {
     const place = this.places.get(node)
@@ -175,7 +183,7 @@ function isBare(w: Writer, text: TextNode, at: number): boolean {
 }
 
 /** Offsets by text node. */
-class Places {
+export class Places {
   private readonly offsets = new Map<TextNode, Set<number>>()
 
   constructor(escapes: Iterable<Escape>) {
@@ -256,10 +264,41 @@ export class RoundHistory {
     for (let period = 1; period < this.rounds.length; period++) {
       const earlier = this.rounds.at(-1 - period)
       if (earlier === undefined || !this.follows(earlier, asked)) continue
-      const phases = this.phases([asked, ...this.rounds.slice(this.rounds.length - period, -1)])
-      return { phases, rounds: Math.min(shortest(phases), this.roundsToCap(phases)) }
+      const starts = [asked, ...this.rounds.slice(this.rounds.length - period, -1)]
+      const phases = this.phases(starts.map((escapes) => this.inOrder(escapes)))
+      const rounds = Math.min(shortest(phases), this.roundsToCap(phases))
+      const cycle = [earlier, ...starts.slice(1), asked].map((escapes) => this.inOrder(escapes))
+      return { phases, rounds: this.roundsInStep(phases, cycle, rounds) }
     }
     return null
+  }
+
+  private inOrder(escapes: readonly Escape[]): readonly Escape[] {
+    return [...escapes].sort((a, b) => this.lines.position(a) - this.lines.position(b))
+  }
+
+  /**
+   * The rounds in which each place stands on the same side of the one before it as in `cycle`, the rounds asked last.
+   * An extra or a missing character moves one phase against the others, and the rounds would not ask that way.
+   */
+  private roundsInStep(phases: readonly Phase[], cycle: readonly (readonly Escape[])[], rounds: number): number {
+    const period = phases.length
+    if (period === 1) return rounds
+    const lists = phases[0]?.length ?? 0
+    if (cycle.some((escapes) => escapes.length !== lists)) return 0
+    for (let list = 0; list < lists; list++) {
+      const forward = cycle.slice(1).map((escapes, phase) => this.isBehind(cycle[phase]?.[list], escapes[list]))
+      for (let round = 1; round < rounds; round++) {
+        const before = phases[(round - 1) % period]?.[list]?.[Math.floor((round - 1) / period)]
+        const place = phases[round % period]?.[list]?.[Math.floor(round / period)]
+        if (this.isBehind(before, place) !== forward[(round - 1) % period]) rounds = round
+      }
+    }
+    return rounds
+  }
+
+  private isBehind(before: Escape | undefined, place: Escape | undefined): boolean {
+    return before !== undefined && place !== undefined && this.lines.position(before) < this.lines.position(place)
   }
 
   /** Whether each of `asked` is the next bare place of its character behind one of `earlier`. */

@@ -62,6 +62,12 @@ it('leaves a star bare that no round asks for, between items that a walk escapes
   expect(source).toBe(`${bare.repeat(3)}${taken.repeat(3)}a * b ${taken.repeat(6).trimEnd()}\n`)
 })
 
+it('ends a jump where an extra or a missing brace shifts the walk', () => {
+  const words = 'a a a a ', closer = '<b>*}</b> ', opener = `${words}{=x ${words}`, item = opener + closer
+  const { source } = written(`<p>${item.repeat(8)}${opener}${item}${words}${closer}${item}</p>`)
+  expect(source).not.toContain('\\{=x')
+})
+
 const nest = (depth: number, text: string): string => '['.repeat(depth) + text + ']'.repeat(depth)
 const nests = (depth: number): string =>
   `${nest(depth, '*/}^[x]')}\n|=<a|\nSee </#fig-x-a>.\n${nest(depth, '*a*')}\n|= A |= B |\n|={>^} A |\n\n> ![a](a.png)`

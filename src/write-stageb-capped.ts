@@ -4,7 +4,7 @@ import { BRACKET_OPEN } from './write-tables.ts'
 import { forEachSlot, type Node } from './ast.ts'
 import type { Check } from './write-check.ts'
 import type { SavedGroup } from './write-repair-group.ts'
-import { RoundHistory, type Escape, type Phase } from './write-stageb-walk.ts'
+import { Places, RoundHistory, type Escape, type Phase } from './write-stageb-walk.ts'
 import type { Writer } from './write-state.ts'
 
 type Settled = 'kept' | 'stayed' | 'refused'
@@ -83,9 +83,10 @@ class PredictedRounds {
   /** The trial must ask for precisely round `at`, including what adding its request actually places. */
   asksRound(w: Writer, group: readonly Node[], failed: Check, at: number, ops: CappedOps): boolean {
     const wanted = this.round(at)
+    const places = new Places(wanted)
     if (wanted.length === 0 || failed.escapes.length !== wanted.length ||
       failed.forms.length + failed.retracted.length > 0 ||
-      !failed.escapes.every(([node, offset]) => wanted.some(([other, at]) => node === other && offset === at))) return false
+      !failed.escapes.every((escape) => places.has(escape))) return false
     const saved = ops.save()
     const before = escapeCount(w, group)
     ops.addRequested(failed)
