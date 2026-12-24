@@ -2,7 +2,7 @@
 import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { asciiLower, attr, classList, content, has, isBlank, isComment, isElement } from './html-dom.ts'
 import { treatment } from './html-elements.ts'
-import { commentedParts, type StylePiece } from './html-css.ts'
+import { stylePieces, type StylePiece } from './html-css.ts'
 import { isFootnoteSection } from './html-notes.ts'
 import { replaceChildren } from './html-paste.ts'
 import { sectionHeading } from './html-sections.ts'
@@ -55,7 +55,7 @@ function declaration({ text: written, bare }: StylePiece): Declaration | string 
 function breaksOf(node: Html.Element): Breaks | undefined {
   const style = attr(node, 'style')
   if (style === undefined || !/break-/i.test(style) && !style.includes('/*')) return undefined
-  const all = commentedParts(style).map(declaration).filter(item => item !== '')
+  const all = stylePieces(style).map(declaration).filter(item => item !== '')
   const gives = (side: Side): boolean => {
     const own = all.filter((item): item is Declaration => typeof item !== 'string' && item.side === side)
     return (own.filter(item => item.important).at(-1) ?? own.at(-1))?.breaks === true
@@ -127,8 +127,9 @@ class PagePass {
 
   private readContent(node: Html.Element): Content {
     if (has(node, 'id') || has(node, 'name')) return 'filled'
+    if (this.isSnippetUse(node)) return 'filled'
     if (node.tagName === 'br') return breaksOf(node) === undefined ? 'filled' : 'breaks'
-    if (!isLayout(node) || this.isSnippetUse(node)) return 'filled'
+    if (!isLayout(node)) return 'filled'
     const held = this.heldBy(node)
     return held === 'empty' && breaksOf(node) !== undefined ? 'breaks' : held
   }

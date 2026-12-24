@@ -1,7 +1,7 @@
 // The pieces of a `style` attribute between its semicolons.
 
-/** A piece as written, and without its comments. */
-export interface StylePiece { text: string, bare: string }
+/** A piece as written, without its comments, and cut at them: text and comments in turn, text first. */
+export interface StylePiece { text: string, bare: string, runs: string[] }
 
 /** The offset behind the string that opens at `start`, or the end of an unclosed one. */
 function quoteEnd(style: string, start: number): number {
@@ -20,13 +20,22 @@ function commentEnd(style: string, start: number): number {
 
 const SPECIAL = /["'();]|\/\*/g
 
-function pieces(style: string, comments: boolean): StylePiece[] {
+/**
+ * C2-M-102, C2-M-122: a semicolon in quotes, parentheses or a comment ends no declaration, and a comment opens only
+ * outside quotes and parentheses.
+ */
+export function stylePieces(style: string): StylePiece[] {
   SPECIAL.lastIndex = 0
   const result: StylePiece[] = []
   let start = 0
   let from = 0
   let bare = ''
+  let runs: string[] = []
   let depth = 0
+  const endPiece = (at: number): void => {
+    const last = style.slice(from, at)
+    result.push({ text: style.slice(start, at), bare: bare + last, runs: [...runs, last] })
+  }
   while (SPECIAL.test(style)) {
     const at = SPECIAL.lastIndex - 1
     const char = style[at]
@@ -35,20 +44,18 @@ function pieces(style: string, comments: boolean): StylePiece[] {
     else if (char === ')') depth = Math.max(0, depth - 1)
     else if (depth > 0) continue
     else if (char === ';') {
-      result.push({ text: style.slice(start, at), bare: bare + style.slice(from, at) })
+      endPiece(at)
       start = from = at + 1
       bare = ''
-    } else if (comments) {
-      bare += style.slice(from, at - 1)
-      from = SPECIAL.lastIndex = commentEnd(style, at - 1)
+      runs = []
+    } else {
+      const before = style.slice(from, at - 1)
+      const end = commentEnd(style, at - 1)
+      bare += before
+      runs.push(before, style.slice(at - 1, end))
+      from = SPECIAL.lastIndex = end
     }
   }
-  result.push({ text: style.slice(start), bare: bare + style.slice(from) })
+  endPiece(style.length)
   return result
 }
-
-/** C2-M-102: a semicolon in quotes or parentheses ends no declaration. */
-export function declarationParts(style: string): string[] { return pieces(style, false).map(piece => piece.text) }
-
-/** C2-M-122: a semicolon in a comment outside quotes and parentheses ends no declaration either. */
-export function commentedParts(style: string): StylePiece[] { return pieces(style, true) }

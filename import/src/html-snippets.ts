@@ -3,9 +3,11 @@ import { type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { type Block, type Inline } from '../../src/index.ts'
 import { isSnippetName } from '../../src/snippets.ts'
 import { attr, content, has, ignoredCarrier, isElement, report, type HtmlContext } from './html-dom.ts'
-import { isBlockElement } from './html-elements.ts'
+import { isBlockElement, treatment } from './html-elements.ts'
 
 const VALUE = /^([1-9][0-9]*):(inline|block):\$(.+)$/u
+
+const TEXT_CONTENT: ReadonlySet<string> = new Set(['pre', 'code', 'math'])
 
 interface Carrier { n: string, mode: 'inline' | 'block', name: string }
 
@@ -53,6 +55,11 @@ export function carrierOrdinal(node: Html.Element): { n: string, mode: 'inline' 
   return value === undefined ? undefined : parse(value)
 }
 
+/** Whether the content of an element is read as text, kept as raw HTML or dropped. */
+function readsNoElements(node: Html.Element): boolean {
+  return TEXT_CONTENT.has(node.tagName) || treatment(node) === 'raw' || treatment(node) === 'drop'
+}
+
 /**
  * The elements an import reads as a snippet use where they stand; of two with one ordinal, the first in the document.
  * `leaves` names the paragraphs that a later pass turns into something else.
@@ -75,7 +82,7 @@ export function snippetUses(roots: Html.ParentNode, leaves: (node: Html.Element)
     if (isRead) {
       ordinals.add(carrier.n)
       uses.add(node)
-    } else push(content(node))
+    } else if (!readsNoElements(node)) push(content(node))
   }
   return uses
 }
