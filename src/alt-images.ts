@@ -5,9 +5,9 @@
 
 import { ClosedLines } from './closed-lines.ts'
 
-// A content may read this many characters again, or this many times its length, so the cost stays linear in a document
-// of many contents. Past that a few reads settle every `%%` they show outside an image at once. The space behind a `%%`
-// is not counted: the writer adds one (C2-A-074), and what it wrote has to get as many reads as the source had.
+// A part of a content may read this many characters again, or this many times its length, so the cost stays linear. Past
+// that a few reads settle every `%%` they show outside an image at once. The space behind a `%%` is not counted: the
+// writer adds one (C2-A-074), and what it wrote has to get as many reads as the source had.
 const FREE_CHARACTERS = 1 << 14
 const EXACT_READS = 8
 /** The reads past the exact ones. After the last of them every `%%` that is left is a comment. */
@@ -18,6 +18,9 @@ const REACHES_OUT = /[^\n\]{`<]*[\]{`<]/y
 
 /** What the end of a read shows of its content. */
 export interface ReadEnd {
+  /** The part of the content that was read. */
+  from: number
+  to: number
   /** The end of the line of a `%%` when it takes only text, or -1. */
   textEnd: (at: number) => number
   /** How many more entries may be open before an opener is text (C2-I-118), and the first bracket that was. */
@@ -31,11 +34,16 @@ interface FormedImage {
   end: number
 }
 
-/** How often a content may be read exactly for its images. */
-export function exactReads(text: string): number {
+/** The characters that a read of `text` counts. */
+function charge(text: string): number {
   let { length } = text
   for (let at = text.indexOf(SPACED_PERCENT); at >= 0; at = text.indexOf(SPACED_PERCENT, at + SPACED_PERCENT.length)) length--
-  return Math.max(EXACT_READS, Math.floor(FREE_CHARACTERS / length))
+  return length
+}
+
+/** How often a content that is one part may be read exactly for its images. */
+export function exactReads(text: string): number {
+  return Math.max(EXACT_READS, Math.floor(FREE_CHARACTERS / charge(text)))
 }
 
 export class AltImages {
@@ -48,9 +56,13 @@ export class AltImages {
   private readonly comments = new Set<number>()
   /** After the last read: the `%%` that are text, all in front of the first one not settled. The rest are comments. */
   private texts: Set<number> | null = null
+  /** The reads of the part so far, the characters they count, and those of them past the bound. */
   private reads = 0
-  /** How often the content may be read, or 0 where that is not counted yet. */
-  private exactReads = 0
+  private spent = 0
+  private hasty = 0
+  /** The last comment settled in the part, or -1, and whether the pass read a settled comment of any part. */
+  private settledTo = -1
+  private passedComment = false
   /** The open images that keep a `%%`. */
   private keeping = 0
   /** Where the read first met a caret pair whose brackets pair in a way that the notes still decide (C2-I-089). */
@@ -73,12 +85,26 @@ export class AltImages {
 
   reset(text: string): void {
     this.text = text
-    this.exactReads = 0
-    this.reads = 0
     this.bounds = null
     this.hidden = null
     if (this.comments.size > 0) this.comments.clear()
+    this.startPart()
+  }
+
+  /** Starts a part of the content with a bound of its own. Returns whether the content may be read in parts. */
+  startPart(): boolean {
+    this.reads = 0
+    this.spent = 0
+    this.hasty = 0
+    this.settledTo = -1
     this.texts = null
+    return true
+  }
+
+  /** The part ends at `end`. A `%%` behind it that cut a label in front of it is a comment there too. */
+  endPart(end: number): void {
+    for (const at of this.cut) if (at >= end) this.comments.add(at)
+    this.startPart()
   }
 
   startRead(): void {
@@ -89,6 +115,7 @@ export class AltImages {
   }
 
   startPass(): void {
+    this.passedComment = false
     this.keeping = 0
     this.formed.length = 0
     for (const at of this.kept) this.earlier.add(at)
@@ -150,7 +177,11 @@ export class AltImages {
    */
   private mayKeep(at: number): boolean {
     if (this.texts !== null) return this.texts.has(at)
-    if (this.comments.has(at) || this.cut.has(at)) return false
+    if (this.comments.has(at)) {
+      this.passedComment = true
+      return false
+    }
+    if (this.cut.has(at)) return false
     return this.keeping > 0 || (at > this.caretFrom && this.inBounds(at))
   }
 
@@ -160,7 +191,12 @@ export class AltImages {
     return first >= 0 && first < at && at < last
   }
 
-  open(): void {
+  /** Whether an opener is open that may form an image. */
+  get open(): boolean {
+    return this.keeping > 0
+  }
+
+  enter(): void {
     this.keeping++
   }
 
@@ -177,6 +213,16 @@ export class AltImages {
 
   form(start: number, end: number): void {
     this.formed.push({ start, end })
+  }
+
+  /** Whether a settled comment stands in the part, in front of `pos`. */
+  settledBefore(pos: number): boolean {
+    return this.passedComment || (this.settledTo >= 0 && this.settledTo < pos)
+  }
+
+  private settle(at: number): void {
+    this.comments.add(at)
+    this.settledTo = Math.max(this.settledTo, at)
   }
 
   /** Whether the read kept a `%%`, so that `settles` has to look at it. */
@@ -196,12 +242,26 @@ export class AltImages {
       this.texts.clear()
       return true
     }
-    if (this.exactReads === 0) this.exactReads = exactReads(this.text)
-    const past = ++this.reads - this.exactReads
-    if (past < 0) this.settleRun(misread, end)
-    else this.settleAll(misread, end.refused)
-    if (past >= HASTY_READS) this.texts = new Set(this.kept.filter((at) => at < misread[0]!))
+    if (this.readsExactly(end)) this.settleRun(misread, end)
+    else {
+      this.hasty++
+      this.settleAll(misread, end.refused)
+    }
+    if (this.hasty > HASTY_READS) this.texts = new Set(this.kept.filter((at) => at < misread[0]!))
     return true
+  }
+
+  /** Whether the part may not be read once more within its bound after the read that ended so. */
+  isLastRead({ from, to }: ReadEnd): boolean {
+    return this.reads + 1 >= EXACT_READS && this.spent + 2 * charge(this.text.slice(from, to)) > FREE_CHARACTERS
+  }
+
+  /** Counts a read, and returns whether the part may be read once more within its bound. */
+  private readsExactly(end: ReadEnd): boolean {
+    const last = this.isLastRead(end)
+    this.reads++
+    this.spent += charge(this.text.slice(end.from, end.to))
+    return this.hasty === 0 && !last
   }
 
   /** Makes the leading `%%` of `misread` comments, up to the first one that what follows depends on. */
@@ -209,7 +269,7 @@ export class AltImages {
     const followsAlone = this.lineTest(end)
     let lineEnd = -1
     for (const at of misread) {
-      this.comments.add(at)
+      this.settle(at)
       if (at < lineEnd) continue
       if (this.inLabels.has(at)) return
       lineEnd = end.textEnd(at)
@@ -227,8 +287,8 @@ export class AltImages {
     const before = misread.filter((at) => at < refused)
     const settled = before.length > 0 ? before : misread
     const free = settled.filter((at) => !this.inLabels.has(at))
-    this.comments.add(settled[0]!)
-    for (const at of free.length > 0 ? free : settled) this.comments.add(at)
+    this.settle(settled[0]!)
+    for (const at of free.length > 0 ? free : settled) this.settle(at)
   }
 
   /** A test whether the text behind the line of the `%%` at `at` reads the same once that is a comment, asked in source order. */

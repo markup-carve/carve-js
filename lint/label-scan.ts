@@ -66,7 +66,8 @@ export class LabelScan {
     const text = content.source.slice(from, content.spans.at(-1))
     this.previous = { start: from, end: from }
     this.length = text.length
-    this.passesPerRead = exactReads(text) + HASTY_READS + SETTLING_PASSES
+    // The parser reads the content whole up to the bound, and then its parts, of which the last may be as long.
+    this.passesPerRead = 2 * exactReads(text) + HASTY_READS + SETTLING_PASSES
     this.left = Math.max(FREE_READS, READS_PER_CONTENT * text.length)
     this.leftOver = this.left
     const opener = text.search(/[\^!]\[/)

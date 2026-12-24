@@ -67,9 +67,8 @@ export interface InlineState extends AttributeMemo {
   /** C2-B-135: a line block reads `%%` as text. */
   lineComments: boolean
   cell: boolean
-  /** C2-I-015: backtick runs indexed by length for repeated cell scans. */
+  /** C2-I-015: backtick runs indexed by length, once a run found no closer. */
   codeRuns: Map<number, number[]> | null
-  codeRunCursors: Map<number, number>
   /** End of the last backtick run tried inside a cell (C2-I-015). */
   codeRunEnd: number
   /** C2-H-172: whether the text the scan has read so far holds a bidirectional control. */
@@ -196,7 +195,6 @@ function createState(): InlineState {
     lineComments: true,
     cell: false,
     codeRuns: null,
-    codeRunCursors: new Map(),
     codeRunEnd: 0,
     bidi: false,
     definitions: null,
@@ -285,10 +283,7 @@ export function releaseInlineState(state: InlineState): void {
   state.images.reset('')
   state.images.startRead()
   state.images.startPass()
-  if (state.codeRuns !== null) {
-    state.codeRuns = null
-    state.codeRunCursors.clear()
-  }
+  state.codeRuns = null
   if (pool.length < POOL_SIZE) pool.push(state)
 }
 

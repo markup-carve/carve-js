@@ -57,7 +57,7 @@ export function openBracket(state: InlineState, start: number, end: number, form
     state.passNotes.set(start, NONE)
     if (state.closedNotes?.has(start) === true && state.closedNotesOpen++ === 0) state.ownReads.start(open)
   }
-  if (form === OPEN_IMAGE) state.images.open()
+  if (form === OPEN_IMAGE) state.images.enter()
   enterBracket(state)
   return end
 }
