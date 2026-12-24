@@ -178,14 +178,22 @@ function spacedBreaks(nodes: readonly Inline[]): Inline[] | null {
   return copy
 }
 
+/** The snippet value as it is written on one line: `spacedBreaks`, but a hard break at the end is a backslash (C2-W-159). */
+function onOneLine(nodes: readonly Inline[]): Inline[] | null {
+  const last = nodes.at(-1)
+  if (last?.type !== 'hard_break') return spacedBreaks(nodes)
+  const spaced = spacedBreaks(nodes.slice(0, -1))
+  return spaced === null ? null : [...spaced, last]
+}
+
 /**
  * C2-W-159: `{$`, the name, the attributes as the parts of one block, `}: ` and the value on one line. A line break
- * of a supplied value is written as one space and reported.
+ * of a supplied value with content behind it is written as one space and reported.
  */
 function snippetDefinition(w: Writer, node: SnippetDefinitionNode, prefix: string, flags: number): void {
   const block = braceBlock(node)
   const marker = '{$' + node.name + (block === '' ? '' : ` ${block.slice(1, -1)}`) + '}: '
-  const spaced = spacedBreaks(node.children)
+  const spaced = onOneLine(node.children)
   if (spaced !== null) lose(w, node, null)
   const children = spaced ?? node.children
   w.lead = (w.lead ?? prefix) + marker

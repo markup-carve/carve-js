@@ -54,7 +54,7 @@ import {
 } from './write-inline-compare.ts'
 export {
   isPaired, escapeCloser, escapeMark, markAtContentEdge, escapeOpeningBrace, escapeCappedRun,
-  readsBracketConstruct, readsOtherBracketConstruct,
+  endsOnReadBlankLabel, readsBracketConstruct, readsOtherBracketConstruct,
 } from './write-inline-compare.ts'
 export { textAt } from './write-inline-compare.ts'
 

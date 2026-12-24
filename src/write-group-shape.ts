@@ -539,3 +539,8 @@ function writeBare(w: Writer, group: readonly Node[], first: boolean, end: numbe
   restoreGroup(w, saved)
   return false
 }
+
+/** C2-A-175: whether the group parsed last reads back but for the nodes that have no spelling, which are reported. */
+export function lostWrapperOnly(w: Writer, group: readonly Node[], first: boolean, lossStart: number): boolean {
+  return w.parsed !== null && w.losses.entries.length > lossStart && onlyUnspelledLost(w, group, first, lossStart, w.parsed)
+}

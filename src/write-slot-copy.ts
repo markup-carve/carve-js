@@ -85,6 +85,7 @@ function slotContainer(parent: SlotContainer, key: string, copied: WeakMap<objec
   return copy
 }
 
+/** Whether the source of a text can depend on its place: an opener, or a blank that a line end behind it drops (C2-W-151). */
 export function positionSensitive(value: string): boolean {
-  return value.startsWith(CAPTION_MARK) || /[<*/_~={:|]/.test(value)
+  return value.startsWith(CAPTION_MARK) || /[<*/_~={:|]|[ \t](?:\r?\n|$)/.test(value)
 }

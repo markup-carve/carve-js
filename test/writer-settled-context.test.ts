@@ -25,7 +25,7 @@ it('leaves quoted closers intact during the fallback bracket repair', () => {
 it('keeps positioned pairs separate from reference labels and comments', () => {
   const link: Inline = { type: 'link', key: 'a_', namespace: 'link', refForm: 'collapsed', children: [{ type: 'text', value: 'a_' }] }
   const comment: Inline = { type: 'comment', form: 'braced', value: '<b>' }
-  expect(writeWithDiagnostics(paragraph(link, caps(' _*x*_'))).source).toBe('[a_][] _*x*_\n')
+  expect(writeWithDiagnostics(paragraph(link, caps(' _*x*_'))).source).toBe('[a_][] \\_\\*x*_\n')
   expect(writeWithDiagnostics(paragraph(comment, caps('<b>'))).source).toBe('{% <b> %}\\<b>\n')
 })
 

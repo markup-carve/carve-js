@@ -19,6 +19,7 @@ import { BRACED_MARKS, CHARACTER_CLASSES, CLASS_MENTION } from './inline-tables.
 import { codePointAt, isMark, isWordCharacter } from './unicode.ts'
 import { utf8Length } from './positions.ts'
 import { braceBlock } from './write-attributes.ts'
+import { endsInBlankLabel } from './write-bracket-run.ts'
 import { spelledEnd } from './write-inline-text.ts'
 import { writeInline, writeInlines } from './write-inline.ts'
 import { textQuoteKind } from './write-plan-smart.ts'
@@ -26,7 +27,7 @@ import { intactStructure } from './write-structure.ts'
 import { changes, type Check } from './write-check-state.ts'
 import { changeForm, differingField, escapeAt, isEscaped, mark, sameValue } from './write-compare-values.ts'
 import {
-  BRACKETED, CLOSING_MARKS, endsLineWithCr, escapeEnd, escapeInContent, escapeLineStart, hasOtherForm,
+  BRACKETED, CLOSING_MARKS, contentClosers, endsLineWithCr, escapeEnd, escapeInContent, escapeLineStart, hasOtherForm,
   joinsNext, respell,
 } from './write-check-openers.ts'
 import { escapeOpener, openerShift } from './write-check-forest.ts'
@@ -343,7 +344,7 @@ export function escapeOpeningBrace(c: Check, owner: Node): boolean {
 /** Whether the text `a` holds the spelling of `e` from `offset` on: `e` did not form, and the content around it did not end there. */
 export function holdsSpelling(c: Check, e: Node, a: Node, offset: number): boolean {
   if (a.type !== 'text') return false
-  const spelled = writeInlines(c.w, [e], c.flags).replace(/\\([\s\S])/g, '$1')
+  const spelled = writeInlines(c.w, [e], c.flags).replace(/\\([!-/:-@[-`{-~])/g, '$1')
   return a.value.startsWith(spelled, offset)
 }
 
@@ -464,6 +465,14 @@ export function readsBracketConstruct(c: Check, e: Node): boolean {
     if (holdsBracketConstruct(node)) return true
   }
   return false
+}
+
+/** Whether `owner` holds only balanced brackets before the blank caret label at its end, and the parse reads a construct there. */
+export function endsOnReadBlankLabel(c: Check, owner: Node): boolean {
+  if (!readsBracketConstruct(c, owner)) return false
+  const open: [TextNode, number][] = []
+  const closers = contentClosers(owner, () => true, c.w.attributeShields, null, open)
+  return closers.every(([, , partner]) => partner !== null) && open.some(([text, at]) => endsInBlankLabel(owner, text, at))
 }
 
 /** Twice the length of the text of `e` and its sigil, which bounds its written form with every character escaped. */

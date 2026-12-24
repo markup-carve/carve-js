@@ -8,12 +8,12 @@ const doc = (...children: Inline[]): DocumentNode => ({
   type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }],
 })
 
-it('uses only pairs that survive readback as text after flattening (carve#8381)', () => {
+it('escapes the pairs that flattened text spells (carve#8381, carve#8612)', () => {
   for (const [value, expected] of [
-    ['_*x*_', '_*x*_'],
-    ['_a_ `_y_` <b>', '\\_a_ `_y_` \\<b>'],
-    ['`_y_` _a_ <b>', '`_y_` \\_a_ \\<b>'],
-    ['_*x*_ _a_ <b>', '_*x*_ \\_a_ \\<b>'],
+    ['_*x*_', '\\_\\*x*_'],
+    ['_a_ `_y_` <b>', '\\_a_ \\`\\_y_\\` \\<b>'],
+    ['`_y_` _a_ <b>', '\\`\\_y_\\` \\_a_ \\<b>'],
+    ['_*x*_ _a_ <b>', '\\_\\*x*_ \\_a_ \\<b>'],
   ] as const) {
     const result = writeWithDiagnostics(doc(caps(value)))
     expect(result.source).toBe(expected + '\n')

@@ -31,19 +31,21 @@ it('reports only the flattened wrapper when nested pairs survive (carve#8417)', 
     }] }])
     const result = writeWithDiagnostics(doc)
     const mark = type === 'highlight' ? '=' : '~'
-    expect(result.source).toBe('a{_a{' + mark + '\\/{_/`x`_}' + mark + '}_}\n')
+    expect(result.source).toBe('a{_a{' + mark + '\\/{_\\/`x`_}' + mark + '}_}\n')
     expect(result.diagnostics.map(d => [d.code, d.path])).toEqual([['structure-unspellable', '/children/0/children/0']])
   }
 })
 
-it('repairs only brackets outside quoted values when a label loses its wrapper', () => {
-  for (const value of ['{k="]"}', "{k='['}", '{k="["}'] as const) {
+it('escapes the text of a label that loses its wrapper as without the wrapper (carve#8612)', () => {
+  for (const [value, escaped] of [
+    ['{k="]"}', '\\{k=\\"\\]\\"}\\]'], ["{k='['}", "\\{k=\\'[\\'}]"], ['{k="["}', '\\{k=\\"[\\"}]'],
+  ] as const) {
     for (const tail of ['', ']']) {
       const doc = paragraph([{ type: 'link', href: 'u', children: [
         { type: 'small_caps', children: [{ type: 'text', value: value + tail }] },
       ] }])
       const result = writeWithDiagnostics(doc)
-      expect(result.source).toBe('[' + value + (tail ? '\\]' : '') + '](u)\n')
+      expect(result.source).toBe('[' + (tail ? escaped : value) + '](u)\n')
       expect(result.diagnostics.map(d => d.code)).toEqual(['structure-unspellable'])
     }
   }
@@ -74,7 +76,7 @@ it('distinguishes a quoted bracket from an unfinished attribute in note content'
   const note = paragraph([{ type: 'inline_footnote', children: [
     { type: 'small_caps', children: [{ type: 'text', value: '{"[[[' }] },
   ] }])
-  expect(writeWithDiagnostics(note).source).toBe('^[{"\\[\\[\\[]\n')
+  expect(writeWithDiagnostics(note).source).toBe('^[{\\"\\[\\[\\[]\n')
 })
 
 it('leaves out the attributes of a flattened inline extension', () => {
@@ -142,9 +144,9 @@ it('reconsiders caret and bracket decisions when their preceding opener is escap
   for (const doc of [link, note]) expect(writeWithDiagnostics(doc).diagnostics).toEqual([])
 })
 
-it('locates HTML after an autolink formed by a flattened text leaf', () => {
+it('escapes an autolink and HTML in one flattened text leaf', () => {
   const doc = paragraph([{ type: 'small_caps', children: [{ type: 'text', value: '<x:y> 1 < 2 <b>' }] }])
-  expect(writeWithDiagnostics(doc).source).toBe('<x:y> 1 < 2 \\<b>\n')
+  expect(writeWithDiagnostics(doc).source).toBe('\\<x:y> 1 \\< 2 \\<b>\n')
 })
 
 it('rechecks a bracket after an attribute would attach to a nested link', () => {

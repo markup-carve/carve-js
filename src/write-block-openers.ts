@@ -4,9 +4,11 @@ import { pushAll } from './arrays.ts'
 import {
   childNodes, captionOf, isBreak, isInlineParent, type CellParagraphNode, type CitationDefinitionNode,
   type DefinitionTermNode, type DocumentNode, type HeadingNode, type LineNode, type Node, type ParagraphNode, type TextNode,
+  writtenInlines,
 } from './ast.ts'
 import { unitBytes } from './positions.ts'
 import { AT_PAIRED_END, withSpelledEnd, writeInline, writeInlines } from './write-inline.ts'
+import { writesFallback } from './write-pairs.ts'
 import { columnOffset, PLACE_COLUMNS } from './write-state.ts'
 import { isAsciiAlphanumeric } from './unicode.ts'
 import type { Check } from './write-check-state.ts'
@@ -64,13 +66,21 @@ function mapWritten(c: Check, owner: Node, nodes: readonly Node[], content: stri
     if (node.type === 'text') map.texts.push({ node, owner, start, end, behindText })
     else if (!isBreak(node)) {
       map.held.add(`${node.type} ${start}`)
-      if (depth < MAP_DEPTH && isInlineParent(node)) {
-        mapWritten(c, node, node.children, content, start + labelStart(node, spelled), end, depth + 1, map, pairFlags(node, flags),
+      const inner = contentOf(node)
+      if (depth < MAP_DEPTH && inner !== null) {
+        mapWritten(c, node, inner, content, start + labelStart(node, spelled), end, depth + 1, map, pairFlags(node, flags),
           inLateLabel(node, before, behindText))
       }
     }
     before = node
   }
+}
+
+/** The nodes written for `node`: a lost ruby is its pairs, an extension without a source its fallback (C2-A-175, C2-X-023). */
+function contentOf(node: Node): readonly Node[] | null {
+  if (node.type === 'ruby') return writtenInlines(node)
+  if (node.type === 'inline_extension' && writesFallback(node)) return node.fallback ?? node.children
+  return isInlineParent(node) ? node.children : null
 }
 
 /** Whether the content of `node` stands in the label of a link directly behind a text; `outer` answers for `node` itself. */
