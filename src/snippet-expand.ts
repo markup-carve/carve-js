@@ -9,15 +9,16 @@ import {
 import { DEPTH_CAP } from './inline-tables.ts'
 import { derivedTextBudget } from './derived-text.ts'
 import { harnessLimits } from './harness-limits.ts'
-import { addFinding, type Findings, keepAuthoredList, setStandIn } from './diagnostics.ts'
+import { addFinding, type Findings, keepAuthoredList, setStandIn, standIn } from './diagnostics.ts'
 import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { utf8Length } from './positions.ts'
 import {
   AUTHORED_DEFINITIONS, carryNodeMarks, COPY_SCOPE, DEEP_VIEWS, MARKED_VIEWS, SNIPPET_BUDGETS, type SnippetBudget, SNIPPET_CARRIERS,
   SNIPPET_MARKS, type SnippetCarrier, TRANSFORM_DEFINITIONS,
 } from './snippet-marks.ts'
-import { coreWrapper, detachFallback, extensionSnippets, isExtension } from './snippet-core.ts'
+import { type CoreReader, coreWrapper, detachFallback, extensionSnippets, isExtension, sourceScope } from './snippet-core.ts'
 import { snippetUseSpelling } from './snippets.ts'
+import type { ReadInline } from './written-content.ts'
 
 /** C2-N-093: `snippet_depth` and `snippet_nodes` of data/limits.json. */
 export const SNIPPET_DEPTH = 16
@@ -219,9 +220,10 @@ function copyField(copy: Copy, field: string, value: unknown, clone: Cloner): un
 /**
  * C2-N-092: a copy of `nodes` with no positions, no authored ids, no annotation ids and no resolution fields, with
  * its node count and the bytes of its strings (C2-N-094). `authored` maps each copied use to the use it came from; a
- * `placed` copy stands for the nodes it came from (C2-A-173). A `core` copy goes into a fallback (C2-X-022).
+ * `placed` copy stands for the nodes it came from (C2-A-173). A copy with a `core` reader goes into a fallback
+ * (C2-X-022).
  */
-function copyNodes(nodes: readonly Node[], authored: Map<Node, Node>, placed: boolean, core = false): Copy {
+function copyNodes(nodes: readonly Node[], authored: Map<Node, Node>, placed: boolean, core: CoreReader | null = null): Copy {
   const copy: Copy = { nodes: [], count: 0, bytes: 0 }
   const cloneNode = (node: Node, source = node): Node => {
     copy.count++
@@ -232,16 +234,16 @@ function copyNodes(nodes: readonly Node[], authored: Map<Node, Node>, placed: bo
       if (copied !== undefined) out[field] = copied
     }
     const copied = out as unknown as Node
-    if (node.type === 'snippet_use') authored.set(copied, authored.get(node) ?? node)
-    if (placed) setStandIn(copied, source)
+    if (node.type === 'snippet_use') authored.set(copied, authored.get(node) ?? standIn(node))
+    if (placed) setStandIn(copied, standIn(source))
     return copied
   }
-  const coreNodes = (node: Node): Node | Node[] => {
+  const coreNodes = (reader: CoreReader) => (node: Node): Node | Node[] => {
     if (!isExtension(node)) return cloneNode(node)
-    const wrapper = coreWrapper(node)
+    const wrapper = coreWrapper(node, reader)
     return wrapper === undefined ? cloneList(node.fallback ?? []) : cloneNode(wrapper, node)
   }
-  const cloneList = (list: readonly Node[]): Node[] => core ? list.flatMap(coreNodes) : list.map((node) => cloneNode(node))
+  const cloneList = (list: readonly Node[]): Node[] => core !== null ? list.flatMap(coreNodes(core)) : list.map((node) => cloneNode(node))
   const clone: Cloner = { node: cloneNode, list: cloneList }
   copy.nodes = cloneList(nodes)
   return copy
@@ -258,6 +260,7 @@ export interface ExpandSettings {
   roundtrip: boolean
   source: string | number | undefined
   origins?: boolean
+  read: ReadInline
 }
 
 interface Pass {
@@ -285,6 +288,9 @@ interface Pass {
   extensions: DocumentNode['extensions']
   /** The snippets whose copy holds an extension node, and the nodes whose fallback has its own lists for them. */
   extended: ReadonlySet<string>
+  reader: CoreReader
+  /** The size of each copy that a budget refused. No budget grows, so the next use needs no copy to be refused. */
+  refused: Map<SnippetDefinitionNode, Partial<Record<`${'core ' | ''}${SnippetUseNode['mode']}`, CopySize>>>
   detached: Set<Node>
 }
 
@@ -334,13 +340,13 @@ function refusal(pass: Pass, entry: SnippetEntry | undefined): 'snippet-unresolv
   return null
 }
 
-interface Shape {
+interface CopySize { count: number, bytes: number }
+
+interface Shape extends CopySize {
   attrs: Attrs | undefined
   /** The one copy node that carries the carriers itself, or null. */
   single: Node | null
   wraps: boolean
-  count: number
-  bytes: number
 }
 
 /** How the copy of `definition` stands at `use`: on its own, or in a wrapper, with its count and bytes (C2-N-094). */
@@ -361,7 +367,7 @@ function wrapperBytes(use: SnippetUseNode, attrs: Attrs | undefined): number {
 }
 
 /** Whether the node and text budgets admit the copy; where not, the use is refused in place (C2-N-094, C2-H-201). */
-function admits(pass: Pass, list: Node[], at: number, use: SnippetUseNode, shape: Shape): boolean {
+function admits(pass: Pass, list: Node[], at: number, use: SnippetUseNode, shape: CopySize): boolean {
   if (pass.total + shape.count > pass.limit) {
     refuse(pass, list, at, use, 'snippet-node-budget', MESSAGES['snippet-node-budget']!(use.name))
     return false
@@ -428,9 +434,16 @@ function expandUse(pass: Pass, { list, core }: Cursor, at: number, use: SnippetU
   }
   const accepted = entry!
   const definition = accepted.definition
-  const copy = copyNodes(definition.children, pass.authored, pass.settings.origins !== true, core && pass.extended.has(use.name))
+  const kind = `${core ? 'core ' : ''}${use.mode}` as const
+  const known = pass.refused.get(definition)?.[kind]
+  if (known !== undefined && !admits(pass, list, at, use, known)) return
+  const copy = copyNodes(definition.children, pass.authored, pass.settings.origins !== true,
+    core && pass.extended.has(use.name) ? pass.reader : null)
   const shape = shapeOf(pass, use, definition, copy)
-  if (!admits(pass, list, at, use, shape)) return
+  if (!admits(pass, list, at, use, shape)) {
+    pass.refused.set(definition, { ...pass.refused.get(definition), [kind]: shape })
+    return
+  }
   const n = ++pass.admitted
   const placed = placedNodes(pass, use, accepted, copy, shape, n)
   const outerOrigin = pass.settings.origins === true ? markCopyOrigins(pass, use, placed) : undefined
@@ -561,7 +574,10 @@ export function expandSnippets(document: DocumentNode, findings: Findings, setti
     depth: harnessLimits()?.snippetDepth ?? SNIPPET_DEPTH, limit: harnessLimits()?.snippetNodes ?? SNIPPET_NODES,
     total: 0, budget: { budget, left: budget, reported: false }, admitted: 0, findings, authored: new Map(), settings, current: 0,
     extensions: document.extensions, touched: new Set(), ancestors: [], pending: [], origin: undefined,
-    extended: extensionSnippets([...registry.values()].map((entry) => entry.definition)), detached: new Set(),
+    extended: extensionSnippets([...registry.values()].map((entry) => entry.definition)),
+    reader: { scope: sourceScope(document), read: settings.read },
+    refused: new Map(),
+    detached: new Set(),
   }
   walkView(pass, document)
   if (pass.deep) DEEP_VIEWS.add(document)

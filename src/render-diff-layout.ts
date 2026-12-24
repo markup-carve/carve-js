@@ -12,10 +12,14 @@ const TAG = /<(\/?)([A-Za-z][\w-]*)\b[^>]*?(\/?)>/g
 
 /** Whether `line`, opened inside `parent`, is a line of block layout and not inline text or the content of a `<pre>`. */
 function isBlockLine(line: string, parent: string | undefined): boolean {
-  if (parent === undefined || BLOCK_PARENTS.has(parent)) return /^\s*</.test(line)
+  // Only spaces indent a block: a text line can lead with another blank.
+  if (parent === undefined || BLOCK_PARENTS.has(parent)) return /^ *</.test(line)
   if (!MIXED_PARENTS.has(parent)) return false
-  return /^\s+</.test(line) || line.startsWith(`</${parent}>`)
+  return /^ +</.test(line) || line.startsWith(`</${parent}>`)
 }
+
+/** Raw HTML of a block, which stands at column 0 in a container too. */
+const RAW_BLOCK = /^<\/?(?:aside|blockquote|details|dl|div|figure|footer|form|h[1-6]|header|hr|main|nav|ol|p|pre|section|table|ul)\b/i
 
 const LOW_HEADING = / role="heading" aria-level="(?:[7-9]|[1-9]\d+)"/
 const DIV_TAG = /<(\/?)div\b[^>]*>/gi
@@ -40,6 +44,8 @@ class OpenElements {
   /** Where the `div` of a heading below level six stands (C2-H-021), which holds inline text, or -1. */
   private heading = -1
   private closing: Map<number, number> | undefined
+  /** For each line, the first one behind it that starts with a space. */
+  private nextIndented: Int32Array | undefined
 
   constructor(lines: readonly string[]) {
     this.lines = lines
@@ -71,19 +77,41 @@ class OpenElements {
 
   /**
    * Whether the `div` that ends line `at` is a heading whose first line writes nothing. The blocks of a container are
-   * indented, except raw HTML, and its closing tag stands alone at the indent of the opening one.
+   * indented, except raw HTML, and its closing tag stands alone at the indent of the opening one, as that of a heading
+   * at column 0 whose last line writes nothing does.
    */
   private holdsText(at: number): boolean {
-    if (/^\s/.test(this.lines[at + 1] ?? ' ')) return false
+    if ((this.lines[at + 1] ?? ' ').startsWith(' ')) return false
     this.closing ??= closingLines(this.lines)
     const end = this.closing.get(at)
     const indent = /^ */.exec(this.lines[at] ?? '')![0]
-    return end === undefined || end === at + 1 || this.lines[end] !== `${indent}</div>`
+    return end === undefined || end === at + 1 || this.lines[end] !== `${indent}</div>` ||
+      (indent === '' && this.holdsWriting(at, end) && !this.holdsIndented(at, end))
+  }
+
+  /** Whether the first line that is written between `at` and `end` is text and not a raw block of a container. */
+  private holdsWriting(at: number, end: number): boolean {
+    let line = at + 1
+    while (line < end && this.lines[line] === '') line++
+    return line < end && !RAW_BLOCK.test(this.lines[line]!)
+  }
+
+  /** Whether a line between `at` and `end` starts with a space, which no text line does. */
+  private holdsIndented(at: number, end: number): boolean {
+    if (this.nextIndented === undefined) {
+      this.nextIndented = new Int32Array(this.lines.length)
+      let next = this.lines.length
+      for (let line = this.lines.length - 1; line >= 0; line--) {
+        this.nextIndented[line] = next
+        if (this.lines[line]!.startsWith(' ')) next = line
+      }
+    }
+    return this.nextIndented[at]! < end
   }
 
   /** Whether block layout can follow line `at`: text of a heading behind a raw `div` starts at column 0. */
   private endsBlock(at: number): boolean {
-    return /^(?:\s|<\/)/.test(this.lines[at + 1] ?? ' ')
+    return /^(?: |<\/)/.test(this.lines[at + 1] ?? ' ')
   }
 
   private close(name: string, endsBlock: boolean): void {

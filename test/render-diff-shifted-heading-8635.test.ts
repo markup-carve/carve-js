@@ -34,3 +34,24 @@ it('indents the blocks of a div with an authored heading role', () => {
 it('ends the heading behind a raw heading div in it', () => {
   expect(diff('p\n', '====== `<div role="heading">y</div>`{=html}\n')).toMatch(/^ {2}<\/ins>$/m)
 })
+
+it('keeps the lines of a heading whose first and last lines write nothing (carve#8682)', () => {
+  expect(diff('p\n', '====== `x`{=tex}\n       *b*\n       `y`{=tex}\n')).toContain(`
+    <div role="heading" aria-level="7">
+<strong>b</strong>
+</div>
+`)
+})
+
+it('reads a line that leads with an em space as text (carve#8682)', () => {
+  expect(diff('p\n', '====== a `<div>y</div>`{=html}\n       \u2003*b*\n')).toContain('</div>\n\u2003<strong>b</strong></div>\n')
+})
+
+it('indents a div with the attributes of such a heading that holds a raw block', () => {
+  expect(diff('p\n', '{role=heading aria-level=7}\n:::\n``` =html\n<p>x</p>\n```\n:::\n'))
+    .toContain('\n  <div role="heading" aria-level="7">\n  <p>x</p>\n  </div>\n')
+})
+
+it('indents an empty div with the attributes of such a heading', () => {
+  expect(diff('p\n', '{role=heading aria-level=7}\n:::\n:::\n')).toContain('\n  <div role="heading" aria-level="7">\n\n  </div>\n')
+})

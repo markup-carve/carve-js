@@ -12,6 +12,7 @@ import { spellClaimedNode } from './write.ts'
 import { buildLayout, createLayoutTrace, type SourceLayout } from './layout.ts'
 import { addFinding, type Diagnostic, type Findings, locateFindings } from './diagnostics.ts'
 import { expandSnippets, markDefinitions, holdsSnippetNode, holdsSnippetUse, refuseTransformSnippets } from './snippet-expand.ts'
+import { readInline } from './written-content.ts'
 import { carrySnippetBudget, copyForExpansion, DEEP_VIEWS } from './snippet-marks.ts'
 import { CarveError } from './error.ts'
 import { type DocumentTransform, type NamedDocumentTransform } from './extensions/types.ts'
@@ -498,7 +499,7 @@ function hasExpandableUse(parsed: ParsedTree): boolean {
 /** HTML-only roundtrip carriers are absent from the returned render view. */
 function expansionSettings(settings: Settings, source: string | number | undefined, origins: boolean):
   Parameters<typeof expandSnippets>[2] {
-  return { roundtrip: origins ? false : settings.roundtrip, source, origins }
+  return { roundtrip: origins ? false : settings.roundtrip, source, origins, read: readInline }
 }
 
 function expandStage(input: string | Uint8Array | DocumentNode, parsed: ParsedTree, settings: Settings,
@@ -757,7 +758,11 @@ function transformedRender(
     const direct = unchangedViewRender(resolved, sourceDiagnostics, failures, settings)
     if (direct !== undefined) return direct
   }
-  const rendered = plainRender(validated ? separatePlaces(view) : resolved.document, settings, validated, 0, false, true)
+  const final = validated ? separatePlaces(view) : resolved.document
+  // A node that the transforms left as written keeps its position, so its losses are still found in the source.
+  const stage = expandStage(final, { ...inputStage(final, settings, true, validated),
+    ...(parsed.source === undefined ? {} : { source: parsed.source }) }, settings, true)
+  const rendered = plainRender(final, settings, validated, 0, false, true, stage)
   const diagnostics = transformedDiagnostics(settings, sourceDiagnostics, failures, shiftDiagnostics, rendered.diagnostics)
   const capped = capDiagnostics(diagnostics, settings)
   const lost = diagnostics.some((entry) => entry.channel === 'render-loss' && !settings.allowLosses.has(entry.code))
