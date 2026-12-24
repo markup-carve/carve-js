@@ -1,6 +1,6 @@
 // C2-I-024, C2-W-059, C2-W-117, C2-X-023: what a line comment, a last line end and an unread extension source lose.
 import { describe, expect, it } from 'vitest'
-import type { DocumentNode, Inline } from '../src/ast.ts'
+import type { Block, DocumentNode, Inline } from '../src/ast.ts'
 import { writeWithDiagnostics } from '../src/index.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
@@ -9,7 +9,7 @@ const comment = (value: string): Inline => ({ type: 'comment', form: 'line', val
 const soft: Inline = { type: 'soft_break' }
 const hard: Inline = { type: 'hard_break' }
 const strong = (...children: Inline[]): Inline => ({ type: 'strong', children })
-const paragraph = (...children: Inline[]): DocumentNode['children'][number] => ({ type: 'paragraph', children })
+const paragraph = (...children: Inline[]): Block => ({ type: 'paragraph', children })
 
 function written(children: DocumentNode['children']): [source: string, losses: string[]] {
   const { source, diagnostics } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children,
@@ -112,9 +112,9 @@ describe('C2-W-124: only the nodes that a comment took are reported, each at its
 })
 
 describe.each(['hi', 'hi\nz'])('C2-W-059: a line comment alone in a line of a line block has no spelling (carve#8649): %j', (value) => {
-  const stanza = (...lines: Inline[][]): DocumentNode['children'][number] =>
+  const stanza = (...lines: Inline[][]): Block =>
     ({ type: 'line_block', children: lines.map((children) => ({ type: 'line', children })) })
-  const item = (block: DocumentNode['children'][number]): DocumentNode['children'][number] =>
+  const item = (block: Block): Block =>
     ({ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [{ type: 'list_item', children: [block] }] })
   const three = stanza([text('a')], [comment(value)], [text('b')])
 
