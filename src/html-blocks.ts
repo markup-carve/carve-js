@@ -98,9 +98,12 @@ function withParagraphAttributes(paragraph: ParagraphNode, child: Inline): Inlin
   return merged
 }
 
-/** C2-H-205: reports the raw blocks of `blocks`, which write nothing beside the one visible block of their quote. */
-function dropRawBlocks(r: Render, blocks: readonly Node[], level: number): void {
-  for (const block of blocks) if (block.type === 'raw_block' && block.format !== 'html') rawBlock(r, block, level)
+/** C2-H-205: reports the raw blocks from `from` to `to`, which write nothing beside the one visible block of their quote. */
+function dropRawBlocks(r: Render, blocks: readonly Node[], from: number, to: number, level: number): void {
+  for (let at = from; at < to; at++) {
+    const block = blocks[at]
+    if (block?.type === 'raw_block' && block.format !== 'html') rawBlock(r, block, level)
+  }
 }
 
 /** C2-H-006: a quote whose only visible child is one paragraph without a caption is written on one line. */
@@ -112,10 +115,10 @@ function* quote(r: Render, node: BlockQuoteNode, level: number): BlockWriter {
   if (visible.length === 1 && (isTextParagraph(first) || isIncludeParagraph(first))) {
     const blocks = expandedBlocks(node.children)
     const at = blocks.indexOf(first)
-    dropRawBlocks(r, blocks.slice(0, at), level + 1)
+    dropRawBlocks(r, blocks, 0, at, level + 1)
     const content = isTextParagraph(first)
       ? paragraphHtml(r, first, yield { content: first.children }) : includeParagraph(r, first, false)
-    dropRawBlocks(r, blocks.slice(at + 1), level + 1)
+    dropRawBlocks(r, blocks, at + 1, blocks.length, level + 1)
     line(r, level, `<blockquote${tag(r, node)}>${content}</blockquote>`)
     return
   }
