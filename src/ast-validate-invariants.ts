@@ -194,7 +194,18 @@ function checkExtensionDefinition(node: Fields, path: string, walk: Walk, name: 
   if (parent !== undefined && (parent.name !== walk.parent?.name || parent.slot !== walk.parent.slot)) {
     fail(path, 'extension stands outside its parent slot', 'invalid-extension')
   }
-  if (definition !== undefined && node['props'] !== undefined && isRecord(node['props'])) checkProps(node['props'], path, definition)
+  if (definition === undefined) return
+  if (isRecord(node['props'])) checkProps(node['props'], path, definition)
+  // C2-X-004: another version is an unknown extension, which its fallback stands for.
+  if (definition.version === node['version']) checkRequiredSlots(node['slots'], path, definition)
+}
+
+/** C2-X-038, C2-X-046: the refusal names the node, whether `slots` is absent or lacks the slot. */
+function checkRequiredSlots(slots: unknown, path: string, definition: ExtensionDefinition): void {
+  for (const [name, rule] of Object.entries(definition.slots)) {
+    if (!rule.optional && !(isRecord(slots) && Object.hasOwn(slots, name))) fail(path, `the required slot ${name} is missing`,
+      'invalid-extension')
+  }
 }
 
 function checkProps(props: Fields, path: string, definition: ExtensionDefinition): void {

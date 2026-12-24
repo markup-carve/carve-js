@@ -174,7 +174,6 @@ function checkSlots(value: Value, path: string, walk: Walk, node: Fields): void 
     fail(`${path}/${pointerKey(slotName)}`, 'slot absent from extension declaration', 'invalid-extension')
   }
   for (const [slotName, slot] of Object.entries(value)) checkSlot(slotName, slot, path, walk, node, definition)
-  if (definition !== undefined) checkRequiredSlots(value, path, definition)
 }
 
 function checkSlot(name: string, slot: Value, path: string, walk: Walk, node: Fields,
@@ -196,12 +195,6 @@ function checkSlot(name: string, slot: Value, path: string, walk: Walk, node: Fi
 function unknownSlotContent(node: Fields): Content {
   if (String(node['name']).includes('.')) return [...BLOCKS, ...INLINES]
   return node['type'] === 'block_extension' ? 'blocks' : 'inlines'
-}
-
-function checkRequiredSlots(value: Fields, path: string, definition: ExtensionDefinition): void {
-  for (const [name, rule] of Object.entries(definition.slots)) {
-    if (!rule.optional && value[name] === undefined) fail(`${path}/${name}`, 'a required slot is missing', 'invalid-extension')
-  }
 }
 
 function slotContent(rule: ExtensionSlot): Content {

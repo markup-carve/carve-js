@@ -44,7 +44,8 @@ const named = (name: string) => (node: { type: string, name?: string }): boolean
 describe('the direction of a supplied extension node (carve-js#6801)', () => {
   const swatch = (fields: Partial<InlineExtensionNode>): string => {
     const node: Inline = { type: 'inline_extension', name: 'carve.colorSwatch', version: '1', children: [],
-      props: { value: 'nope' }, fallback: [{ type: 'text', value: 'nope' }], ...fields }
+      props: { value: 'nope' }, slots: { value: [{ type: 'text', value: 'nope' }] }, fallback: [{ type: 'text', value: 'nope' }],
+      ...fields }
     return renderWithDiagnostics(document({ type: 'paragraph', children: [node] }, ['value']), options(colorSwatch())).html
   }
 
