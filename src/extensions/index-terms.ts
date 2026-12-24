@@ -3,7 +3,7 @@ import { type Block, cloneTree, type DirectiveNode, type DocumentNode, forEachSl
   type Node } from '../ast.ts'
 import { plainText, writtenText } from '../ast-text.ts'
 import { isAuthoredAttributeOmitted } from '../carrier-names.ts'
-import { escapeAttribute } from '../html-attributes.ts'
+import { escapeAttribute, keyValue } from '../html-attributes.ts'
 import { DEFAULT_LABELS } from '../option-tables.ts'
 import { slugify } from '../slug.ts'
 import { type ExtensionBundle, claimDirective, declare, directiveDefinition, dropIds, freshId, slotRenderer,
@@ -55,13 +55,29 @@ function utf8Length(text: string): number {
   return new TextEncoder().encode(text).length
 }
 
+const STRUCTURAL: ReadonlySet<string> = new Set(['href', 'src', 'title', 'alt', 'lang', 'dir'])
+
+/** The names an element writes from the fields of its node, which replace an authored pair (C2-H-010). */
+function structuralNames(node: Node): Set<string> {
+  const names = new Set(Object.entries(node).filter(([name, value]) => STRUCTURAL.has(name) && value !== undefined).map(([name]) => name))
+  if (node.type === 'abbreviation') names.add('title')
+  return names
+}
+
 function attributeBytes(display: readonly Inline[]): number {
   let bytes = 0
+  const add = (name: string, value: string): void => {
+    bytes += utf8Length(name) + utf8Length(escapeAttribute(keyValue(name.toLowerCase(), value))) + 4
+  }
   const pending: Node[] = [...display]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     for (const name of node.attrs?.classes ?? []) bytes += utf8Length(escapeAttribute(name)) + 1
+    // C2-I-029: the shorthand `{:xx}` is a field of the node and is written as `lang`.
+    if (node.lang !== undefined) add('lang', node.lang)
+    if (node.dir !== undefined) add('dir', node.dir)
+    const structural = structuralNames(node)
     for (const [key, value] of node.attrs?.keyValues ?? []) {
-      if (!isAuthoredAttributeOmitted(key)) bytes += utf8Length(key) + utf8Length(escapeAttribute(value)) + 4
+      if (!isAuthoredAttributeOmitted(key) && !structural.has(key.toLowerCase())) add(key, value)
     }
     forEachSlot(node, (children) => { for (const child of children) pending.push(child) })
   }
