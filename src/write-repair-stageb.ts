@@ -70,7 +70,7 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
   if (!stageBWithinBudget(w, group, start)) return end
   const candidateFirst = first && !w.blankFirst
   const verified = compareGroup(w, document, group, candidateFirst, true)
-  if (verified.readsBack) {
+  if (verified.readsBack || lostWrapperOnly(w, group, candidateFirst, lossStart)) {
     finishWriterLint(w, group, candidateFirst, end)
     countRepaired(w, run, start)
     return end
@@ -84,6 +84,12 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
     w.work.spent += w.work.chars - start
   }
 }
+
+/** C2-A-175: whether the group parsed last reads back but for the nodes that have no spelling, which are reported. */
+function lostWrapperOnly(w: Writer, group: readonly Node[], first: boolean, lossStart: number): boolean {
+  return w.parsed !== null && w.losses.entries.length > lossStart && onlyUnspelledLost(w, group, first, lossStart, w.parsed)
+}
+
 /** C2-W-099: carry the comparison for the selected line position into the remaining rounds. Null when there is none. */
 function initialComparison(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, start: number): Check | null {
   if (w.lines.length === 0 || !stageBWithinBudget(w, group, start)) return null
@@ -284,7 +290,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     finishWriterLint(w, group, first && !w.blankFirst, end)
     return
   }
-  if (w.losses.entries.length > lossStart && onlyUnspelledLost(w, group, first, lossStart, w.parsed)) return
+  if (lostWrapperOnly(w, group, first, lossStart)) return
   if (w.noteRounds && settlePendingNote(w, group, fallback, () => stageBTrial(w, document, group, first, end, start))) return
   dropTextBraceRepairs(fallback, group)
   const fallbackKinds = constructKinds(fallback, group)

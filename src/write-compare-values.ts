@@ -1,5 +1,4 @@
 // Values and escape requests compared during one writer repair pass.
-import { isBracketMark } from './write-tables.ts'
 import { AST_RESULTS } from './ast-tables.ts'
 import { childNodes, isRecord, type Attrs, type Node, type TextNode, titleOf } from './ast.ts'
 import { isAsciiPunctuation } from './unicode.ts'
@@ -116,8 +115,6 @@ export function firstTextBelow(node: Node): TextNode | null {
 export function escapeAt(c: Check, node: TextNode, at: number): boolean {
   const value = node.value
   if (at < 0 || at >= value.length || !isAsciiPunctuation(value.charCodeAt(at)) || isEscaped(c, node, at)) return false
-  // C2-A-175: text written for a lost node takes only the escapes of the bracket it stands in.
-  if (c.w.lostContent.has(node) && !isBracketMark(value[at])) return false
   c.escapes.push([node, at])
   mark(c, node, at, true)
   return true
