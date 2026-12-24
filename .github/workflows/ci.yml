@@ -1,12 +1,11 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
   schedule:
-    - cron: '40 4 * * *'
+    # Merges come faster than a run finishes, so main is tested every two hours, not per push.
+    - cron: '40 */2 * * *'
   workflow_dispatch:
 
 # A newer push to a pull request or branch cancels the older run; schedules and
@@ -28,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pull requests run Node 24 only; main pushes and the nightly run add 20 and 22.
+        # Pull requests run Node 24 only; the scheduled run adds 20 and 22.
         node-version: ${{ fromJSON(github.event_name == 'pull_request' && '[24]' || '[20, 22, 24]') }}
     steps:
       - uses: actions/checkout@v7
@@ -161,7 +160,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pull requests run Node 24 only; main pushes and the nightly run add 22.
+        # Pull requests run Node 24 only; the scheduled run adds 22.
         node-version: ${{ fromJSON(github.event_name == 'pull_request' && '[24]' || '[22, 24]') }}
         shard: [1, 2, 3]
 
