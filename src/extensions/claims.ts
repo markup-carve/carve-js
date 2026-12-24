@@ -18,6 +18,10 @@ let scope: SourceScope = NO_SCOPE
 let authoredSource: AuthoredSource | null = null
 let spelling: ClaimSpeller | null = null
 let claimLines = new ClaimLines()
+/** The names of the div matchers of the pass and the names on the openers of its divs; null outside a pass. */
+let divClaims: { names: ReadonlySet<string>, sourceNames: ReadonlyMap<Node, string> | null } | null = null
+/** Whether the claim speller is writing a record, so a write inside a transform reads no claims of the pass. */
+let spellingClaim = false
 
 /** The source of a claimed node. */
 export interface Spelled {
@@ -36,7 +40,21 @@ export type ClaimSpeller = (node: DocumentNode['children'][number], scope: Sourc
 /** C2-X-026, C2-W-089: a claimed node is written in its context, so what its document defines for it keeps its form. */
 function writeClaimed(node: DocumentNode['children'][number]): Spelled {
   if (spelling === null) throw new Error('Extension claim spelling service is unavailable')
-  return spelling(node, scope, authoredSource)
+  const previous = spellingClaim
+  spellingClaim = true
+  try {
+    return spelling(node, scope, authoredSource)
+  } finally {
+    spellingClaim = previous
+  }
+}
+
+/**
+ * C2-W-039 in a record: a div whose first class a matcher of the pass would claim keeps that class on its attribute
+ * line unless the name stands on its own opener, so the record does not claim a div that the source does not.
+ */
+export function isUnclaimedDivName(node: DivNode, name: string): boolean {
+  return spellingClaim && divClaims !== null && divClaims.names.has(name) && divClaims.sourceNames?.get(node) !== name
 }
 
 /** C2-X-024, C2-X-026: the title and the body of a claimed div are recorded as the writer spells them. */
@@ -455,8 +473,10 @@ export function applyExtensions(parsed: ParsedTree, definitions: readonly Extens
   const previousSource = authoredSource
   const previousSpelling = spelling
   const previousLines = claimLines
+  const previousDivClaims = divClaims
   spelling = spell
   claimLines = new ClaimLines()
+  divClaims = { sourceNames, names: new Set(definitions.flatMap(({ matcher }) => matcher?.form === 'div' ? [matcher.name] : [])) }
   scope = parsed.facts === null ? NO_SCOPE
     : { abbreviations: parsed.facts.scope.abbreviations, linkKeys: parsed.facts.scope.linkKeys ?? NO_SCOPE.linkKeys }
   authoredSource = typeof parsed.source === 'string' ? {
@@ -471,6 +491,7 @@ export function applyExtensions(parsed: ParsedTree, definitions: readonly Extens
     authoredSource = previousSource
     spelling = previousSpelling
     claimLines = previousLines
+    divClaims = previousDivClaims
   }
   declareExtensions(document, definitions)
   if (parsed.facts === null || (findings.entries.length === 0 && pass.captioned.size === 0)) return parsed
