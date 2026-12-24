@@ -20,6 +20,7 @@ import { wikilinks } from '../extensions/inline/wikilinks.ts'
 import { colorSwatch } from '../extensions/inline/color-swatch.ts'
 import { importDocument } from '../public/import.ts'
 import { CATALOG } from '../lint/catalog.ts'
+import { bundleCli } from '../cli/bundle.mjs'
 import { corpusResolver, hexBytes } from './corpus.ts'
 import { withoutPositions } from './corpus-checks.ts'
 import { applyPatch, diffTree, sourceFingerprint, treeFingerprint } from '../src/tree-patch.ts'
@@ -227,6 +228,17 @@ function layoutFields(actual, expected) {
   return out
 }
 
+let bundle
+// Loading the command from its sources takes about a second per start, so the cases share one bundle of them.
+function cliBundle() {
+  if (bundle !== undefined) return bundle
+  const dir = mkdtempSync(join(tmpdir(), 'carve-cli-'))
+  process.once('exit', () => rmSync(dir, { recursive: true, force: true }))
+  bundle = join(dir, 'cli.mjs')
+  bundleCli(bundle)
+  return bundle
+}
+
 function cliFields(entry) {
   const dir = mkdtempSync(join(tmpdir(), 'carve-corpus-'))
   const out = []
@@ -236,8 +248,7 @@ function cliFields(entry) {
       mkdirSync(dirname(path), { recursive: true })
       writeFileSync(path, typeof content === 'string' ? content : content.text ?? hexBytes(content.bytes))
     }
-    const main = join(import.meta.dirname, '../cli/main.ts')
-    const result = spawnSync(process.execPath, [main, ...entry.args],
+    const result = spawnSync(process.execPath, [cliBundle(), ...entry.args],
       { cwd: dir, input: entry.stdin ?? '', encoding: 'utf8', maxBuffer: 20_000_000 })
     const expected = entry.expected
     if (result.status !== expected.status) out.push('status')
