@@ -43,30 +43,35 @@ function mapLiveTags(html: string, visit: (tag: string) => string): string {
   return output.join('')
 }
 
-/** One identity attribute: its value, its tag without the values of all of them, and its tag without any value. */
-interface LiveValue { value: string, tag: string, shape: string }
+/** One identity attribute: its value and the tag it stands in. */
+interface LiveValue { value: string, tag: string }
 
 function identityValues(html: string): Map<string, LiveValue[]> {
   const values = new Map<string, LiveValue[]>(LIVE_ATTRIBUTES.map((name): [string, LiveValue[]] => [name, []]))
   mapLiveTags(html, (tag) => {
-    let kind: Omit<LiveValue, 'value'> | undefined
     for (const attr of tag.matchAll(IDENTITY_ATTR)) {
-      kind ??= { tag: tag.replace(IDENTITY_ATTR, '$1$2'), shape: tag.replace(ATTR_VALUE, '') }
-      values.get(attr[2]!.toLowerCase())!.push({ value: attr[3] ?? attr[4] ?? attr[5]!, ...kind })
+      values.get(attr[2]!.toLowerCase())!.push({ value: attr[3] ?? attr[4] ?? attr[5]!, tag })
     }
     return tag
   })
   return values
 }
 
-type Kind = 'tag' | 'shape'
+/** What two tags of one construct have in common. */
+type Kind = (tag: string) => string
+
+/** The tag without the values of its identity attributes. */
+const withoutIdentity: Kind = (tag) => tag.replace(IDENTITY_ATTR, '$1$2')
+/** The tag without any value. */
+const withoutValues: Kind = (tag) => tag.replace(ATTR_VALUE, '')
 
 function valuesByKind(values: readonly LiveValue[], kind: Kind): Map<string, string[]> {
   const groups = new Map<string, string[]>()
-  for (const entry of values) {
-    const group = groups.get(entry[kind])
-    if (group === undefined) groups.set(entry[kind], [entry.value])
-    else group.push(entry.value)
+  for (const { tag, value } of values) {
+    const key = kind(tag)
+    const group = groups.get(key)
+    if (group === undefined) groups.set(key, [value])
+    else group.push(value)
   }
   return groups
 }
@@ -77,18 +82,19 @@ function pairByKind(actual: readonly LiveValue[], expected: readonly LiveValue[]
   const live = valuesByKind(expected, kind)
   for (const [key, group] of own) if (live.get(key)?.length !== group.length) return null
   const next = new Map([...live].map(([key, group]) => [key, group.values()]))
-  return actual.map((entry) => next.get(entry[kind])?.next().value ?? entry.value)
+  return actual.map(({ tag, value }) => next.get(kind(tag))?.next().value ?? value)
 }
 
 /**
- * The after render's value for each value of the diff, or null where their numbers differ. The render can write the
+ * The after render's value for each value of the diff, or null where they agree or their numbers differ. The render can write the
  * constructs of one block in another order, as a note reference behind its link (C2-H-081), so a value is taken from a
  * tag of the same kind. A renderer can write an allocated number in any attribute, so a kind counts only where both
  * renders have the same tags of it, first with the other attribute values and then without; order decides the rest.
  */
 function liveValues(actual: readonly LiveValue[], expected: readonly LiveValue[]): string[] | null {
-  if (actual.length !== expected.length) return null
-  return pairByKind(actual, expected, 'tag') ?? pairByKind(actual, expected, 'shape') ?? expected.map(({ value }) => value)
+  if (actual.length !== expected.length || actual.every(({ value }, at) => value === expected[at]?.value)) return null
+  return pairByKind(actual, expected, withoutIdentity) ?? pairByKind(actual, expected, withoutValues) ??
+    expected.map(({ value }) => value)
 }
 
 /** Use the after render's live targets when independent fragments reset a host renderer's allocator. */
@@ -96,6 +102,7 @@ export function reconcileLiveAttributes(html: string, canonical: string): string
   const expected = identityValues(canonical)
   const live = new Map([...identityValues(html)].map(([name, actual]) =>
     [name, liveValues(actual, expected.get(name) ?? [])?.values()]))
+  if ([...live.values()].every((values) => values === undefined)) return html
   return mapLiveTags(html, (tag) => tag.replace(IDENTITY_ATTR, (whole, space: string, name: string) => {
     const value = live.get(name.toLowerCase())?.next().value
     if (value === undefined) return whole

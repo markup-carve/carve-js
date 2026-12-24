@@ -40,9 +40,11 @@ class PlaceCount {
   }
 
   private add(child: Node): void {
+    // Resolution writes nothing on a text or a line break without metadata.
+    if (child.metadata === undefined && (child.type === 'text' || child.type === 'soft_break')) return
     this.places++
     this.seen.add(child)
-    if (child.metadata !== undefined || (child.type !== 'text' && child.type !== 'soft_break')) this.pending.push(child)
+    this.pending.push(child)
   }
 
   /** A block that stands in a slot of an extension and once in its fallback has one place, as in a placed contents list. */
