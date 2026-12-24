@@ -1,7 +1,7 @@
 // C2-L-035, C2-B-184, C2-W-067: a hard break of a pipe table cell is spelled with a continuation row.
 import { describe, expect, it } from 'vitest'
 import type { DocumentNode, Inline, Node, TableCellNode } from '../src/ast.ts'
-import { format, parse, parseWithLayout, treesEqual, write, writeWithDiagnostics } from '../src/index.ts'
+import { format, parse, parseWithLayout, render, treesEqual, write, writeWithDiagnostics } from '../src/index.ts'
 import { LINEARITY_LIMIT, linearityExcess } from './support/linearity.ts'
 
 const PARAGRAPH = '/children/0/children/0/children/0/children/0/children/0'
@@ -231,4 +231,54 @@ it.each([
   const [small, large] = [document(500), document(4000)]
   const run = (tree: DocumentNode) => (): string => format(writeWithDiagnostics(tree).source)
   expect(linearityExcess(run(small), run(large), 8)).toBeLessThan(LINEARITY_LIMIT)
+})
+
+describe('carve#8751', () => {
+  const definitions = '\n\n[a b]: /ab\n[a]: /a\n[b]: /b\n'
+
+  it('writes the parts of a split reference link in the full form, with the label of the whole link', () => {
+    const link: Inline = { type: 'link', key: 'a b', namespace: 'link', refForm: 'collapsed', children: [a, hard, b] }
+    const document = parse(`| x |${definitions}`)
+    const [grid] = table([link]).children
+    const written = writeWithDiagnostics({ ...document, children: [grid!, ...document.children.slice(1)] })
+    expect(written.source).toMatch(/^\| \[a\]\[a b\]\\ \|\n\+ \[b\]\[a b\] \|\n/u)
+    expect(written.diagnostics.map(({ path }) => path?.replace(`${PARAGRAPH}/children/`, ''))).toEqual(['0'])
+    expect(render(written.source).match(/href="[^"]*"/gu)).toEqual(['href="/ab"', 'href="/ab"'])
+  })
+
+  it('keeps the label of a parsed collapsed reference', () => {
+    const [paragraph, ...rest] = parse(`[a\\\nb][]${definitions}`).children
+    if (paragraph?.type !== 'paragraph') throw new Error('no paragraph')
+    const [grid] = table(paragraph.children).children
+    expect(writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [grid!, ...rest] }).source).toMatch(/^\| \[a\]\[a\\ b\]\\ \|\n\+ \[b\]\[a\\ b\] \|\n/u)
+  })
+
+  const ruby = (base: Inline[], annotation: Inline[] = [c]): Inline => ({ type: 'ruby', pairs: [{ type: 'ruby_pair', base, annotation }] })
+  it.each<[string, Inline[], string, string[]]>([
+    ['in a ruby base', [ruby([strong(a, hard, b)])], '| *a*\\ |\n+ *b*(c) |\n', ['0', '0/pairs/0/base/0']],
+    ['between text in a ruby base', [text('x '), ruby([text('p'), strong(a, hard, b), text('q')]), text(' y')],
+      '| x p{*a*}\\ |\n+ {*b*}q(c) y |\n', ['1', '1/pairs/0/base/1']],
+    ['in a nested ruby base', [ruby([ruby([emphasis(a, hard, b)])])], '| /a/\\ |\n+ /b/(c)(c) |\n',
+      ['0', '0/pairs/0/base/0', '0/pairs/0/base/0/pairs/0/base/0']],
+    ['around a ruby, which stays whole', [strong(ruby([a, hard, b]))], '| *a\\ b(c)* |\n', ['0/children/0', '0/children/0/pairs/0/base/1']],
+    ['in a ruby annotation', [ruby([a], [strong(b, hard, c)])], '| a(*b\\ c*) |\n', ['0', '0/pairs/0/annotation/0/children/1']],
+  ])('splits a mark %s as the ruling of the ticket says', (_, content, source, losses) => {
+    const document = table(content)
+    const before = JSON.stringify(document)
+    const written = writeWithDiagnostics(document)
+    expect(written.source).toBe(source)
+    expect(written.diagnostics.map(({ path }) => path?.replace(`${PARAGRAPH}/children/`, ''))).toEqual(losses)
+    expect(JSON.stringify(document)).toBe(before)
+  })
+
+  it('keeps the recorded rows of a line comment when an edit only adds hard breaks', () => {
+    const { tree, layout } = parseWithLayout('| %% x |\n+ a |\n')
+    const edited = JSON.parse(JSON.stringify(tree)) as DocumentNode
+    const [grid] = edited.children
+    const block = grid?.type === 'table' && grid.children[0]?.type === 'table_body' ? grid.children[0].children[0] : undefined
+    const paragraph = block?.type === 'table_row' ? block.children[0]?.children[0] : undefined
+    if (paragraph?.type !== 'cell_paragraph') throw new Error('no cell paragraph')
+    paragraph.children.push(hard, b)
+    expect(writeWithDiagnostics(edited, { layout })).toMatchObject({ source: '| %% x |\n+ a\\ |\n+ b |\n', diagnostics: [] })
+  })
 })
