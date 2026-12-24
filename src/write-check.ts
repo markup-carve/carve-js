@@ -40,6 +40,7 @@ export {
   openerOffsets, CLOSING_MARKS, BRACKETED, earlyLoneNoteBrackets, earlyTextNoteClosers,
 } from './write-check-openers.ts'
 
+import { ITEM_BREAKERS } from './write-plan.ts'
 import { standIn } from './write-probes.ts'
 export { escapeContentConstruct, escapeAcrossCloser } from './write-probes.ts'
 
@@ -675,11 +676,18 @@ function escapeTaskBox(c: Check, e: Node, a: Node): boolean {
   return true
 }
 
+/** The containers whose content stands at a content column. */
+const CONTENT_COLUMN: ReadonlySet<Node['type']> = new Set(['list_item', 'footnote', 'definition_description'])
+
 function compareChildren(c: Check, e: Node, a: Node, absorbed: boolean): void {
   // C2-N-081: the children of an include are a result of its expansion, which the source does not hold.
   if (e.type === 'include') return
   if (e.type === 'table' && a.type === 'table' && compareRegrouped(c, e, a)) return
+  const outer = c.atContentColumn
+  if (CONTENT_COLUMN.has(e.type)) c.atContentColumn = true
+  else if (ITEM_BREAKERS.has(e.type)) c.atContentColumn = false
   compareBlocks(c, childNodes(e), childNodes(a), e, absorbed)
+  c.atContentColumn = outer
 }
 
 /** C2-X-082: the caption of a claimed fence is compared as that of a code block. Returns false where the fences differ. */

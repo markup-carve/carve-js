@@ -440,7 +440,7 @@ const TOP_PLACE: LeafPlace = {
 }
 
 // C2-B-015, C2-B-020: inside a quote or a fenced container, a list marker no longer interrupts the paragraph of the item around it.
-const ITEM_BREAKERS: ReadonlySet<string> = new Set(['block_quote', 'div', 'admonition', 'directive', 'block_extension'])
+export const ITEM_BREAKERS: ReadonlySet<string> = new Set(['block_quote', 'div', 'admonition', 'directive', 'block_extension'])
 
 /** The place of the slots of `node`, which stands in `place` behind a block of the type `before`, and before a block where `followed`. */
 function innerPlace(node: Node, place: LeafPlace, before: string | null, followed: boolean): LeafPlace {
