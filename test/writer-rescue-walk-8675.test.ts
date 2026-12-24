@@ -39,3 +39,28 @@ it('takes literal braces at uneven distances and of several kinds at once', () =
   expect(few.parses).toBeLessThan(30)
   expect(many.parses).toBeLessThanOrEqual(few.parses + 12)
 })
+
+const nest = (depth: number, text: string): string => '['.repeat(depth) + text + ']'.repeat(depth)
+const nests = (depth: number): string =>
+  `${nest(depth, '*/}^[x]')}\n|=<a|\nSee </#fig-x-a>.\n${nest(depth, '*a*')}\n|= A |= B |\n|={>^} A |\n\n> ![a](a.png)`
+
+// carve-js#6829
+it('takes the rounds of nested literal brackets several at once', () => {
+  expect(written(nests(3)).source.split('\n')[2]).toBe('\\[\\[\\[\\*a*\\]\\]\\]')
+  const few = written(nests(100)), many = written(nests(800))
+  expect(many.source.split('\n')[2]).toBe(`${'\\['.repeat(800)}\\*a*${'\\]'.repeat(800)}`)
+  expect(few.parses).toBeLessThan(60)
+  expect(many.parses).toBeLessThanOrEqual(few.parses + 40)
+})
+
+it('writes a nest of literal brackets that used to spend the work budget', () => {
+  const { source, refused } = written(nests(1600))
+  expect(refused).toBe(false)
+  expect(source.split('\n')[2]).toBe(`${'\\['.repeat(1600)}\\*a*${'\\]'.repeat(1600)}`)
+})
+
+// C2-I-118: the second nest reads back only once its bare brackets come down to the cap.
+it('stops a jump short of the depth cap of each nest', () => {
+  const { source } = written(`<p>${nest(226, '^[n')}\n|=<a|\nSee </#fig-x-a>.\n${nest(226, '*/}^[x]')}</p>`)
+  expect(source).toContain(`\n${'\\['.repeat(26)}${'['.repeat(200)}*/}^\\[x`)
+})

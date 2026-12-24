@@ -1,8 +1,12 @@
-// C2-W-088: the rounds of a kind rescue that walk over literal braces, read off the rounds before.
-import type { Node, TextNode } from './ast.ts'
+// C2-W-088: the rounds of a kind rescue that walk over literal braces, brackets or closers, read off the rounds before.
+import { pushReversed } from './arrays.ts'
+import { INLINES } from './ast-validate-schema.ts'
+import { forEachSlot, isBreak, type Node, type TextNode } from './ast.ts'
+import { DEPTH_CAP } from './inline-tables.ts'
 import type { Check } from './write-check-state.ts'
+import { firstFrom } from './write-inline-text.ts'
 import type { Writer } from './write-state.ts'
-import { OPEN_BRACE } from './write-tables.ts'
+import { BRACKET_CLOSE, BRACKET_OPEN, OPEN_BRACE } from './write-tables.ts'
 import { textsBelow } from './write-text-nodes.ts'
 
 export type Escape = [TextNode, number]
@@ -15,8 +19,160 @@ export interface Walk {
   rounds: number
 }
 
+/** The most rounds after which a walk may ask for the next character of the same list. */
+const MAX_PERIOD = 4
 /** The rounds in a row that have to ask for content braces of the same nodes. */
 const BRACE_ROUNDS = 3
+/** Room for the brackets of the nodes around a nest, which take entries of the reader's stack too. */
+const CAP_MARGIN = 4
+/** Characters read on each side of a place, and those kept once each word is one character. */
+const LOOK_READ = 64
+const LOOK_BEHIND = 6
+const LOOK_AHEAD = 12
+const WORD = /[\p{L}\p{N}]+/gu
+const INLINE_TYPES: ReadonlySet<string> = new Set(INLINES)
+/** The marks of nodes in the text of a line come from the private use area. */
+const FIRST_MARK = 0xE000
+const LINE_END = '\n'
+const BRACKETS = /[[\]]/g
+
+/** Where a text stands: its line, its place among the texts of that line, and its offset in the line. */
+interface Place { line: number, index: number, start: number }
+interface Line { value: string, texts: TextNode[], endsBlock: boolean }
+
+/** How many starts of a walk stand in a nest, and its bare `[` from the first of them to the first `]`. */
+interface Nest { starts: number, bare: number }
+
+class Nests {
+  readonly found: Nest[] = []
+  private nest: Nest = { starts: 0, bare: 0 }
+  private readonly w: Writer
+  private readonly starts: Places
+
+  constructor(w: Writer, starts: Places) {
+    this.w = w
+    this.starts = starts
+  }
+
+  read(text: TextNode): void {
+    for (const { 0: bracket, index } of text.value.matchAll(BRACKETS)) {
+      if (bracket === BRACKET_CLOSE) {
+        this.close()
+        continue
+      }
+      if (this.starts.has([text, index])) this.nest.starts++
+      if (this.nest.starts > 0 && isBare(this.w, text, index)) this.nest.bare++
+    }
+  }
+
+  close(): void {
+    if (this.nest.starts > 0) this.found.push(this.nest)
+    this.nest = { starts: 0, bare: 0 }
+  }
+}
+
+/** The written lines of a group, each as one string with a mark at the ends of every inline node. */
+class Lines {
+  private readonly lines: Line[] = []
+  private readonly places = new Map<TextNode, Place>()
+  private readonly marks = new Map<string, string>()
+  private parts: string[] = []
+  private lineTexts: TextNode[] = []
+  private length = 0
+
+  constructor(group: readonly Node[]) {
+    const pending: (Node | string)[] = []
+    pushReversed(pending, group)
+    for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+      if (item === LINE_END) this.endLine(true)
+      else if (typeof item === 'string') this.append(item)
+      else if (item.type === 'text') this.addText(item)
+      else this.enter(item, pending)
+    }
+    this.endLine(true)
+  }
+
+  private enter(node: Node, pending: (Node | string)[]): void {
+    const inline = INLINE_TYPES.has(node.type)
+    if (!inline || isBreak(node)) this.endLine(!inline)
+    const mark = this.mark(node)
+    if (inline) this.append(mark)
+    const inner: (Node | string)[] = []
+    forEachSlot(node, (children) => {
+      for (const child of children) inner.push(child)
+      inner.push(inline ? mark : LINE_END)
+    })
+    pushReversed(pending, inner)
+  }
+
+  private mark(node: Node): string {
+    const key = `${node.type} ${node.attrs === undefined}`
+    const known = this.marks.get(key)
+    if (known !== undefined) return known
+    const mark = String.fromCharCode(FIRST_MARK + this.marks.size)
+    this.marks.set(key, mark)
+    return mark
+  }
+
+  private addText(node: TextNode): void {
+    this.places.set(node, { line: this.lines.length, index: this.lineTexts.length, start: this.length })
+    this.lineTexts.push(node)
+    this.append(node.value)
+  }
+
+  private append(value: string): void {
+    this.parts.push(value)
+    this.length += value.length
+  }
+
+  private endLine(endsBlock: boolean): void {
+    this.lines.push({ value: this.parts.join(''), texts: this.lineTexts, endsBlock })
+    this.parts = []
+    this.lineTexts = []
+    this.length = 0
+  }
+
+  /** The nests of `[` that hold one of `starts`. */
+  nests(w: Writer, starts: Places): readonly Nest[] {
+    const nests = new Nests(w, starts)
+    for (const line of this.lines) {
+      for (const text of line.texts) nests.read(text)
+      if (line.endsBlock) nests.close()
+    }
+    return nests.found
+  }
+
+  /** What stands around a character, with every word as one letter. */
+  look([node, at]: Escape): string {
+    const place = this.places.get(node)
+    const value = place === undefined ? undefined : this.lines[place.line]?.value
+    if (place === undefined || value === undefined) return ''
+    const here = place.start + at
+    const before = value.slice(Math.max(0, here - LOOK_READ), here).replace(WORD, 'a').slice(-LOOK_BEHIND)
+    return `${before}\n${value.slice(here, here + LOOK_READ).replace(WORD, 'a').slice(0, LOOK_AHEAD)}`
+  }
+
+  /** The bare places of the character at `at` behind it on its line, up to one of `stops`. */
+  *behind(w: Writer, [node, at]: Escape, stops: Places): Generator<Escape> {
+    const mark = node.value.charAt(at)
+    const place = this.places.get(node)
+    const texts = place === undefined ? [] : this.lines[place.line]?.texts ?? []
+    let from = at + 1
+    for (let index = place?.index ?? 0; index < texts.length; index++, from = 0) {
+      const text = texts[index]
+      if (text === undefined) return
+      for (let next = text.value.indexOf(mark, from); next >= 0; next = text.value.indexOf(mark, next + 1)) {
+        if (stops.has([text, next])) return
+        if (isBare(w, text, next)) yield [text, next]
+      }
+    }
+  }
+}
+
+function isBare(w: Writer, text: TextNode, at: number): boolean {
+  const held = w.escapes.get(text) ?? []
+  return held[firstFrom(held, at)] !== at
+}
 
 /** Offsets by text node. */
 class Places {
@@ -33,18 +189,36 @@ class Places {
     this.offsets.set(node, known.add(at))
     return true
   }
+
+  get empty(): boolean {
+    return this.offsets.size === 0
+  }
+
+  has([node, at]: Escape): boolean {
+    return this.offsets.get(node)?.has(at) === true
+  }
 }
 
 /** The last rounds of a kind rescue that asked for escapes alone, and the walk they foretell. */
 export class RoundHistory {
+  private rounds: (readonly Escape[])[] = []
   private roots: (readonly Node[])[] = []
+  private readonly looks = new Set<string>()
   private readonly w: Writer
+  private readonly group: readonly Node[]
+  private read: Lines | null = null
 
-  constructor(w: Writer) {
+  constructor(w: Writer, group: readonly Node[]) {
     this.w = w
+    this.group = group
+  }
+
+  private get lines(): Lines {
+    return this.read ??= new Lines(this.group)
   }
 
   clear(): void {
+    this.rounds = []
     this.roots = []
   }
 
@@ -53,12 +227,20 @@ export class RoundHistory {
       this.clear()
       return
     }
+    for (const escape of failed.escapes) this.looks.add(this.lines.look(escape))
+    this.rounds = [...this.rounds.slice(-MAX_PERIOD), [...failed.escapes]]
     const roots = braceRoots(failed)
     this.roots = roots === null ? [] : [...this.roots.slice(1 - BRACE_ROUNDS), roots]
   }
 
   /** The walk that the last pushed round continues, with that round as its first. */
   walk(): Walk | null {
+    if (this.rounds.length < 2) return null
+    return this.braces() ?? this.alongLines()
+  }
+
+  /** The bare braces in the content of the same missing nodes, the last one first. */
+  private braces(): Walk | null {
     const [first, ...others] = this.roots
     if (first === undefined || this.roots.length < BRACE_ROUNDS) return null
     if (!others.every((roots) => roots.length === first.length && roots.every((root, at) => root === first[at]))) return null
@@ -66,6 +248,58 @@ export class RoundHistory {
     const seen = new Places([])
     for (const list of lists) for (const brace of list) if (!seen.add(brace)) return null
     return { phases: [lists], rounds: shortest([lists]) }
+  }
+
+  private alongLines(): Walk | null {
+    const asked = this.rounds.at(-1)
+    if (asked === undefined) return null
+    for (let period = 1; period < this.rounds.length; period++) {
+      const earlier = this.rounds.at(-1 - period)
+      if (earlier === undefined || !this.follows(earlier, asked)) continue
+      const phases = this.phases([asked, ...this.rounds.slice(this.rounds.length - period, -1)])
+      return { phases, rounds: Math.min(shortest(phases), this.roundsToCap(phases)) }
+    }
+    return null
+  }
+
+  /** Whether each of `asked` is the next bare place of its character behind one of `earlier`. */
+  private follows(earlier: readonly Escape[], asked: readonly Escape[]): boolean {
+    const stops = new Places(earlier)
+    const next = new Places([])
+    for (const escape of earlier) {
+      const [behind] = this.lines.behind(this.w, escape, stops)
+      if (behind !== undefined) next.add(behind)
+    }
+    return asked.every((escape) => next.has(escape))
+  }
+
+  /** One phase per round of `starts`: the first is still bare, the others are escaped and give their next places. */
+  private phases(starts: readonly (readonly Escape[])[]): Phase[] {
+    const stops = new Places(starts.flat())
+    return starts.map((escapes, phase) => escapes.map((start) => {
+      const list = phase === 0 ? [start] : []
+      for (const place of this.lines.behind(this.w, start, stops)) {
+        if (!this.looks.has(this.lines.look(place))) break
+        list.push(place)
+      }
+      return list
+    }))
+  }
+
+  /**
+   * C2-I-118: a nest of more `[` than the reader pushes may read back only where its bare ones come down to the cap.
+   * A walk over `[` stops short of that place, which is left to the rounds.
+   */
+  private roundsToCap(phases: readonly Phase[]): number {
+    const starts = new Places([])
+    for (const [start] of phases.flat()) if (start?.[0].value[start[1]] === BRACKET_OPEN) starts.add(start)
+    if (starts.empty) return Infinity
+    let periods = Infinity
+    for (const nest of this.lines.nests(this.w, starts)) {
+      if (nest.bare + CAP_MARGIN < DEPTH_CAP) continue
+      periods = Math.min(periods, Math.floor((nest.bare - DEPTH_CAP - CAP_MARGIN) / nest.starts))
+    }
+    return phases.length * Math.max(0, periods)
   }
 }
 

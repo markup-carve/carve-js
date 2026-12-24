@@ -139,7 +139,7 @@ export class CappedKindRescue {
     this.w = w
     this.group = group
     this.ops = ops
-    this.history = new RoundHistory(w)
+    this.history = new RoundHistory(w, group)
   }
 
   ahead(failed: Check): Jump {
