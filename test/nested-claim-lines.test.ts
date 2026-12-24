@@ -33,6 +33,10 @@ const prefixed = (first: string, rest: string) => (block: string): string =>
   block.split('\n').map((line, at) => at === 0 ? first + line : line === '' ? rest.trimEnd() : rest + line).join('\n')
 
 describe('the source of nested claims', () => {
+  it('is written once around a word that ends in a plus', () => {
+    expect(claimed(nest(12).replace('x', 'C++')).writes).toBe(1)
+  })
+
   it.each([
     ['directly', undefined],
     ['in list items', prefixed('- ', '  ')],
@@ -55,6 +59,10 @@ describe('the source of nested claims', () => {
     [':::::: details\n::::: details\n:::: note "t"\n\\:::x\n::::\n+ y\n::::::\n x\n', '::: note "t"\n\\:::x\n:::\n\n+ y\n'],
     // A comment that ends the item leaves the fences in it open.
     ['::::: details\n- ::: details\n  ```\n  x\n%% c\n:::::\n', '```\nx\n```\n'],
+    // Inside the item the plus attaches nothing; at column 0 it does (C2-W-161).
+    [':::: details\n- ::: details\n  - +\n  :::\n::::\n', '- \\+\n'],
+    // The colon run belongs to the fence that the comment leaves open.
+    ['::::: details\n- ::: details\n  ```\n  x\n  :::\n%% c\n:::::\n', '```\nx\n:::\n```\n'],
     // At the depth cap a list marker opens nothing.
     [`:::: details\n${'> '.repeat(198)}::: details\n${'> '.repeat(198)}- x\n${'> '.repeat(198)}:::\n::::\n`, '\\- x\n'],
   ])('is written alone where the div around it changes its spelling: %j', (source, body) => {

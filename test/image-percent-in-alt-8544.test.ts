@@ -46,9 +46,10 @@ describe('percent signs in the alt text of an image', () => {
     expect(html('![a][b %% c]')).toBe('<p>![a][b</p>')
   })
 
-  it.each([1, 6, 20])('keeps an image behind %i openers that form none', (count) => {
+  it.each([1, 6, 20])('reads a comment behind %i openers whose label takes the last one', (count) => {
     const openers = '![a [^'.repeat(count)
-    expect(html(`x ${openers}![ %% ](u)`)).toBe(`<p>x ${openers}<img src="u" alt=" %% "></p>`)
+    // With other text for the `%%` the last label is a footnote reference and no image forms (carve#8616).
+    expect(html(`x ${openers}![ %% ](u)`)).toBe(`<p>x ${openers}![</p>`)
     expect(html(`x ${openers} %% b`)).toBe(`<p>x ${openers}</p>`)
   })
 

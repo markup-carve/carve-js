@@ -96,6 +96,7 @@ export function scanBackslash(state: InlineState, pos: number): number {
 
 /** C2-I-103: a soft break, with the spaces and tabs before it. */
 export function scanLineBreak(state: InlineState, pos: number): number {
+  state.images.lines.end(pos, state.bracketDepth, state.depthLive + state.depthTextNotes)
   let start = pos
   while (start > state.tokenEnd && isSpaceOrTab(state.text.charCodeAt(start - 1))) start--
   return pushBreak(state, SOFT_BREAK, start, pos)
@@ -266,7 +267,7 @@ export function scanPercent(state: InlineState, pos: number): number {
   const text = state.text
   if (!state.lineComments || text.charCodeAt(pos + 1) !== PERCENT) return pos + 1
   if (!isBoundarySpace(pos > 0 ? text.charCodeAt(pos - 1) : NO_CHARACTER)) return pos + 1
-  if (state.images.keeps(pos)) return pos + 1
+  if (state.images.keeps(pos, state.bracketDepth, state.depthLive + state.depthTextNotes)) return pos + 1
   let start = pos
   while (start > state.tokenEnd && isSpaceOrTab(text.charCodeAt(start - 1))) start--
   let lineEnd = text.indexOf('\n', pos)

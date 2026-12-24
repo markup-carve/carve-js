@@ -1,6 +1,6 @@
 // C2-I-077: whether a line comment starts inside a label that its text would close (the ruling on carve#8399). The parser
 // answers: it reads the content again with the comment as text, and the label it then forms holds the comment.
-import { exactReads } from '../src/alt-images.ts'
+import { exactReads, HASTY_READS } from '../src/alt-images.ts'
 import { FLAG_SHORTCUT, FOOTNOTE_REF, LABEL } from '../src/inline-kinds.ts'
 import { scanTokens } from '../src/inline-scan.ts'
 import { acquireInlineState, type InlineState, releaseInlineState, TOKEN_A, TOKEN_B, TOKEN_C, TOKEN_WIDTH } from
@@ -66,7 +66,7 @@ export class LabelScan {
     const text = content.source.slice(from, content.spans.at(-1))
     this.previous = { start: from, end: from }
     this.length = text.length
-    this.passesPerRead = exactReads(text) + SETTLING_PASSES
+    this.passesPerRead = exactReads(text) + HASTY_READS + SETTLING_PASSES
     this.left = Math.max(FREE_READS, READS_PER_CONTENT * text.length)
     this.leftOver = this.left
     const opener = text.search(/[\^!]\[/)

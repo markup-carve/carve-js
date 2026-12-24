@@ -37,7 +37,10 @@ function readOwn(state: InlineState, start: number, form: number, open: number):
 export function openBracket(state: InlineState, start: number, end: number, form: number): number {
   const open = state.bracketDepth + state.depthLive + state.depthTextNotes
   const probes = readOwn(state, start, form, open)
-  if (atDepthCap(state)) return end
+  if (atDepthCap(state)) {
+    state.refusedFrom = Math.min(state.refusedFrom, start)
+    return end
+  }
   if (state.bracketDepth === state.brackets.length) {
     const larger = new Int32Array(state.brackets.length * 2)
     larger.set(state.brackets)
@@ -54,7 +57,7 @@ export function openBracket(state: InlineState, start: number, end: number, form
     state.passNotes.set(start, NONE)
     if (state.closedNotes?.has(start) === true && state.closedNotesOpen++ === 0) state.ownReads.start(open)
   }
-  if (form === OPEN_IMAGE) state.images.open(start)
+  if (form === OPEN_IMAGE) state.images.open()
   enterBracket(state)
   return end
 }
@@ -83,14 +86,12 @@ function labelEnd(state: InlineState, pos: number): number {
   if (cut < state.end && state.text.charCodeAt(cut) === PERCENT) {
     state.labelCommentFrom = pos
     state.labelCommentAt = cut
-    // The place is that of the `[^` or of the `]` before the label: the image that `]` closes rests on this label.
-    const place = pos - 2
-    if (!state.images.keepsInLabel(cut, place)) {
+    if (!state.images.keepsInLabel(cut)) {
       state.labelComments.push(cut)
       return NONE
     }
     stop = labelStop(state, cut, false)
-    if (stop < state.end) state.images.keep(cut, place)
+    if (stop < state.end) state.images.keepInLabel(cut)
   }
   if (stop < state.end) return stop
   // No later label can find a closer either.
@@ -136,12 +137,21 @@ export function scanFootnoteOpen(state: InlineState, pos: number): number {
   return openBracket(state, pos, pos + 2, OPEN_FOOTNOTE)
 }
 
+const PLAIN_REFERENCE = /\[\^[\w-]+\](?![([{])/y
+
+/** Whether a footnote reference starts at `pos` whose brackets pair with each other too where the caret is text. */
+function isPlainReference(text: string, pos: number): boolean {
+  PLAIN_REFERENCE.lastIndex = pos
+  return PLAIN_REFERENCE.test(text)
+}
+
 /** Whether a note that closes is open at the scan, or a note that is text spans `pos`: a caret pair here opens nothing (C2-I-089). */
 function demotedInNote(state: InlineState, pos: number): boolean {
   if (state.textNotes?.covers(pos) === true) return true
   if (state.notesOpen === 0) return false
   if (state.closedNotes === null) {
     state.caretInNote = true
+    if (!isPlainReference(state.text, pos)) state.images.caretInNote(pos)
     return false
   }
   return state.closedNotesOpen > 0
@@ -358,6 +368,7 @@ function codeRanges(state: InlineState, open: number): number[] {
 
 /** C2-I-006: a closing bracket pairs with the nearest open one. With none it is text. */
 export function scanBracketClose(state: InlineState, pos: number): number {
+  state.images.lines.close(state.bracketDepth - 1)
   if (state.bracketDepth === 0) return pos + 1
   const open = state.brackets[--state.bracketDepth]!
   const form = state.tokens[open + TOKEN_A]!
@@ -379,6 +390,7 @@ export function scanBracketClose(state: InlineState, pos: number): number {
   // C2-I-077: the image's own label stands behind its alt text.
   if (form === OPEN_IMAGE) state.images.close(state.tokens[open + TOKEN_START]!)
   const end = closeConstruct(state, open, pos)
+  state.images.closed()
   const formed = end !== NONE || (state.definitions !== null && closeShortcut(state, open, pos) !== NONE)
   leaveBracket(state, formed)
   if (end !== NONE) return end
