@@ -386,7 +386,11 @@ function escapeLastContentBrace(c: Check, root: Node): boolean {
   if (!CLOSING_MARKS.has(root.type)) return false
   for (const text of textsIn(childNodes(root)).reverse()) {
     for (let at = text.value.lastIndexOf(OPEN_BRACE); at >= 0; at = at > 0 ? text.value.lastIndexOf(OPEN_BRACE, at - 1) : -1) {
-      if ((c.rescueRound || braceOpens(text.value, at)) && escapeAt(c, text, at)) return bareRow(c)
+      if ((c.rescueRound || braceOpens(text.value, at)) && escapeAt(c, text, at)) {
+        const last = c.escapes.at(-1)
+        if (last !== undefined) c.contentBraces.set(last, root)
+        return bareRow(c)
+      }
     }
   }
   return false

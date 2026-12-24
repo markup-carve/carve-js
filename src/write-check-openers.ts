@@ -286,9 +286,9 @@ export function escapeOwnerMark(c: Check, e: Node): boolean {
  */
 export function escapeOwnerBrackets(c: Check, es: readonly Node[], i: number): boolean {
   const owner = c.owner
-  const e = es[i]!
-  if (owner === null || !BRACKETED.has(owner.type) || writtenInlines(e).length === 0) return false
-  const below = new Set(textsBelow(e, writtenInlines))
+  if (owner === null || !BRACKETED.has(owner.type)) return false
+  const below = new Set(textsBelow(es[i]!, writtenInlines).filter(({ value }) => /[[\]]/.test(value)))
+  if (below.size === 0) return false
   const open: [TextNode, number][] = []
   let asked = false
   for (const [text, at, partner] of contentClosers(owner, (node, i) => !isEscaped(c, node, i), c.w.attributeShields, null, open)) {

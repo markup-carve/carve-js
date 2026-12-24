@@ -27,7 +27,7 @@ import {
 import { signHeadRepairs } from './write-sign-runs.ts'
 import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
 import {
-  dropLinkFallback, groupNodes, labelKeyChanges, refuseRepair, repairFallbackPartners, resetLines, settlePendingNote,
+  copyAttempts, dropLinkFallback, groupNodes, labelKeyChanges, refuseRepair, repairFallbackPartners, resetLines, settlePendingNote,
   withinRepairBudget,
 } from './write-repair-state.ts'
 import { lose, type LossMark, type RepairWriter, type Writer } from './write-state.ts'
@@ -378,7 +378,7 @@ function stageBKindRescue(w: Writer, group: readonly Node[], first: boolean, end
   for (const node of rescue.forms) setForm(w, node)
   const lead = first && !w.blankFirst
   const capped = new CappedKindRescue(w, group, {
-    save: () => saveGroup(w, end), restore: (saved) => { restoreGroup(w, saved) },
+    save: () => ({ ...saveGroup(w, end), attempts: copyAttempts(w.attempts) }), restore: (saved) => { restoreGroup(w, saved) },
     add: (escapes) => addEscapes(w, escapes), drop: (escapes) => dropEscapes(w, escapes),
     trial: () => cappedKindTrial(w, rescue.document, group, lead, start),
     addRequested: (failed) => addRequested(w, group, failed),
