@@ -351,6 +351,15 @@ export function isPending(c: Check, node: Node | undefined): boolean {
   return node?.type === 'text' && c.marks.has(node)
 }
 
+/** The line feeds a node without children is written with: a code or math span can cross lines (C2-W-092). */
+function lineFeedsIn(c: Check, node: Node): number {
+  if (node.type === 'text' || 'children' in node) return 0
+  const spelled = writeInline(c.w, node, c.flags)
+  let count = 0
+  for (let at = spelled.indexOf('\n'); at >= 0; at = spelled.indexOf('\n', at + 1)) count++
+  return count
+}
+
 /**
  * Escapes the opener of each line of the paragraph `e`, written at `place`, at which the parse has a
  * block. A line can start inside an inline node, such as emphasis or an inline footnote over two lines.
@@ -383,7 +392,10 @@ function escapeOpenerLines(c: Check, e: ParagraphNode, place: number, starts: St
     for (let at = 0; at < nodes.length; at++) {
       const node = nodes[at]!
       if ('children' in node) visit(node.children)
-      if (!isBreak(node)) continue
+      if (!isBreak(node)) {
+        line += lineFeedsIn(c, node)
+        continue
+      }
       line++
       const opens = (opensOn(c, starts, line, firstLine) || laterDivFence(starts, line, nodes[at + 1]) ||
         interruptsAsLine(c, starts, line, nodes, at + 1)) && hasOpenerShape(nodes, at + 1)
@@ -440,6 +452,6 @@ export function escapeOpeners(c: Check, parsed: DocumentNode, offset: number): v
   }
   readStarts(parsed, offset, starts)
   for (const [node, place] of c.w.starts) {
-    if (node.attrs === undefined && node.lang === undefined) escapeOpenerLines(c, node, place, starts)
+    escapeOpenerLines(c, node, place, starts)
   }
 }

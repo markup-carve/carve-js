@@ -1138,7 +1138,6 @@ export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
   ['CC-8371', 'C2-W-016: the terminal CR has no canonical spelling (carve#8398)'],
   ['CC-8374', 'carve#8406: with the record the gate reference skips the bulk bracket repair; fmt matches the pin'],
   ['CC-8407', 'C2-W-016: the terminal CR has no canonical spelling (carve-js#6694)'],
-  ['CC-8452', 'carve-js#6705: passes with the sidecar; without it the tree has no authored-block fallback and keeps the loss (C2-W-117)'],
   ['CC-8520', 'C2-W-016: the terminal CR has no canonical spelling (carve#8439)'],
   ['CC-8521', 'C2-W-016: the terminal CR has no canonical spelling (carve#8439)'],
   ['CC-8543', 'C2-W-016: the terminal CR has no canonical spelling (carve#8446)'],

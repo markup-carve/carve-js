@@ -25,8 +25,8 @@ describe('C2-W-088: the round of a node with a source wrap', () => {
       ['- > ``^[/`"`[^\\\\/\n  > `]^[[^*]\\`/=[^`[]]\n', '- > ``^[/`"`[^\\\\/\n  > `]^[[^*]\\`/=[^`[]]\n'],
       [' > ^[/\\[^}[^}]*\\][^[\n> ]/', '> ^[/\\[^}[^}]*\\][^[\n> ]/\n'],
       ['> :n[\n{[]``\n> ``@\\`~]`', '> :n[\n> {\\[\\]`\n> `@\\`~]\\`\n'],
-      // A code span line whose content starts with a quote marker keeps it on both runs.
-      ['> `\n> >`*[\n|*[^\n{]|', '> `\n> >`*[\n> |*[^\n> {]|\n'],
+      // carve#8606: below a code span over two lines the leading pipe takes its backslash, so no block is restored.
+      ['> `\n> >`*[\n|*[^\n{]|', '> `\n> >`*[\n> \\|*[^{]|\n'],
     ]) {
       const result = formatWithDiagnostics(input!)
       expect(result.source, input).toBe(expected)

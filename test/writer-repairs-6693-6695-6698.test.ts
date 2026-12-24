@@ -78,16 +78,21 @@ describe('C2-W-146: leading pipes in text written as authored (carve#8490)', () 
   it.each([['| a\n', '\\| a\n'], ['::: |\n| a\n:::\n', '::: |\n\\| a\n:::\n']])('escapes the pipe of %j, which the writer spells',
     (source, expected) => expectFormat(source, expected))
 
+  // carve#8606: the bare line is a table row, the candidate with its backslash reads back, so no block is restored.
   it.each([
-    ['> `\n> >`*[\n|*[^\n{]|', '> `\n> >`*[\n> |*[^\n> {]|\n'],
-    ['`\n>`*[\n|*[^\n{]|', '`\n>`*[\n|*[^\n{]|\n'],
-  ])('keeps the leading text pipe of %j', (source, expected) => {
+    ['> `\n> >`*[\n|*[^\n{]|', '> `\n> >`*[\n> \\|*[^{]|\n'],
+    ['`\n>`*[\n|*[^\n{]|', '`\n>`*[\n\\|*[^{]|\n'],
+    ['$`\nx`*[\n|*[^\n{]|', '$`\nx`*[\n\\|*[^{]|\n'],
+  ])('escapes the leading pipe of %j below a span over two lines', (source, expected) => {
     expectFormat(source, expected)
-    expect(lint(expected).map((entry) => entry.code)).toEqual(['table-shaped-paragraph', 'unresolved-footnote'])
+    expectFormat(expected, expected)
+    expect(lint(expected).map((entry) => entry.code)).toEqual(['unresolved-footnote'])
   })
 
-  it('keeps the text of a full reference in the block', () => {
-    expectFormat('[x\n| abc][ k]\n`\n>`*[\n|*[^\n{]|\n\n[k]: /u\n', '[x\n| abc][ k]\n`\n>`*[\n|*[^\n{]|\n\n[k]: /u\n')
+  it('keeps the text of a full reference above the escaped pipe', () => {
+    const expected = '[x\n| abc][ k]\n`\n>`*[\n\\|*[^{]|\n\n[k]: /u\n'
+    expectFormat('[x\n| abc][ k]\n`\n>`*[\n|*[^\n{]|\n\n[k]: /u\n', expected)
+    expectFormat(expected, expected)
   })
 
   it('leaves the pipe of a paragraph beside a table that only takes its rows back', () => {
