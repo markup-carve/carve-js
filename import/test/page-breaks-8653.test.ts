@@ -42,6 +42,14 @@ describe('carve#8653', () => {
     }
   })
 
+  it('reads a carrier only where the importer does', () => {
+    const item = '<p data-carve-snippet="1:block:$g" style="break-before:page;mso-list:l0 level1 lfo1"></p>'
+    expect(importDocument(item, { from: 'html', adapter: 'word' }).source).toBe(BREAK)
+    const image = '<p>x<img src="u" data-carve-snippet="1:inline:$a"></p>'
+      + '<p><span data-carve-snippet="1:inline:$g"></span><br style="break-before:page"></p>'
+    expect(importDocument(image, { from: 'html', adapter: 'word' }).source).toBe(`x{{ $a }}\n\n${BREAK}`)
+  })
+
   it('reports nothing for a lifted break', () => {
     const html = '<section id="s"><h1 style="break-before:page">A</h1></section>'
     expect(importDocument(html, { from: 'html', adapter: 'word' }).diagnostics).toEqual([])

@@ -118,6 +118,9 @@ function wordItem(node: Html.ChildNode): WordItem | undefined {
     ...orderedMarker(marker) }
 }
 
+/** Whether `wordPaste` makes a list item of the paragraph. */
+export function isWordItem(node: Html.Element): boolean { return wordItem(node) !== undefined }
+
 function markerBoundary(node: Html.ChildNode): 'start' | 'end' | null {
   if (!isComment(node)) return null
   if (/\[if !supportLists\]/i.test(node.data)) return 'start'

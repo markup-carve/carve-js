@@ -1,48 +1,44 @@
 // The pieces of a `style` attribute between its semicolons.
 
-class CssSeparator {
-  private depth = 0
-  private quote: string | undefined
-  private escaped = false
-
-  /** Whether the next character stands outside quotes and parentheses. */
-  get isOutside(): boolean { return this.quote === undefined && this.depth === 0 }
-
-  endsAt(char: string): boolean {
-    if (this.quote !== undefined) return this.insideQuote(char)
-    if (char === '"' || char === "'") { this.quote = char; return false }
-    if (char === '(') { this.depth++; return false }
-    if (char === ')') { this.depth = Math.max(0, this.depth - 1); return false }
-    return char === ';' && this.depth === 0
-  }
-
-  private insideQuote(char: string): boolean {
-    if (this.escaped) { this.escaped = false; return false }
-    if (char === '\\') { this.escaped = true; return false }
-    if (char === this.quote) this.quote = undefined
-    return false
-  }
-}
-
 /** A piece as written, and without its comments. */
 export interface StylePiece { text: string, bare: string }
 
+/** The offset behind the string that opens at `start`, or the end of an unclosed one. */
+function quoteEnd(style: string, start: number): number {
+  const quote = style[start]
+  for (let at = start + 1; at < style.length; at++) {
+    if (style[at] === '\\') at++
+    else if (style[at] === quote) return at + 1
+  }
+  return style.length
+}
+
+function commentEnd(style: string, start: number): number {
+  const end = style.indexOf('*/', start + 2)
+  return end < 0 ? style.length : end + 2
+}
+
 function pieces(style: string, comments: boolean): StylePiece[] {
-  const separator = new CssSeparator()
+  const next = /["'();]|\/\*/g
   const result: StylePiece[] = []
   let start = 0
   let from = 0
   let bare = ''
-  for (let at = 0; at < style.length; at++) {
-    if (comments && separator.isOutside && style.startsWith('/*', at)) {
-      const end = style.indexOf('*/', at + 2)
-      bare += style.slice(from, at)
-      from = end < 0 ? style.length : end + 2
-      at = from - 1
-    } else if (separator.endsAt(style[at] ?? '')) {
+  let depth = 0
+  while (next.test(style)) {
+    const at = next.lastIndex - 1
+    const char = style[at]
+    if (char === '"' || char === "'") next.lastIndex = quoteEnd(style, at)
+    else if (char === '(') depth++
+    else if (char === ')') depth = Math.max(0, depth - 1)
+    else if (depth > 0) continue
+    else if (char === ';') {
       result.push({ text: style.slice(start, at), bare: bare + style.slice(from, at) })
       start = from = at + 1
       bare = ''
+    } else if (comments) {
+      bare += style.slice(from, at - 1)
+      from = next.lastIndex = commentEnd(style, at - 1)
     }
   }
   result.push({ text: style.slice(start), bare: bare + style.slice(from) })

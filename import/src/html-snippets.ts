@@ -3,7 +3,7 @@ import { type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { type Block, type Inline } from '../../src/index.ts'
 import { isSnippetName } from '../../src/snippets.ts'
 import { attr, content, has, ignoredCarrier, isElement, report, type HtmlContext } from './html-dom.ts'
-import { isPhrasing } from './html-shared.ts'
+import { isBlockElement } from './html-elements.ts'
 
 const VALUE = /^([1-9][0-9]*):(inline|block):\$(.+)$/u
 
@@ -53,22 +53,29 @@ export function carrierOrdinal(node: Html.Element): { n: string, mode: 'inline' 
   return value === undefined ? undefined : parse(value)
 }
 
-/** The elements an import reads as a snippet use where they stand; of two with one ordinal, the first in the document. */
-export function snippetUses(roots: Html.ParentNode): Set<Html.Element> {
+/**
+ * The elements an import reads as a snippet use where they stand; of two with one ordinal, the first in the document.
+ * `leaves` names the paragraphs that a later pass turns into something else.
+ */
+export function snippetUses(roots: Html.ParentNode, leaves: (node: Html.Element) => boolean): Set<Html.Element> {
   const uses = new Set<Html.Element>()
   const ordinals = new Set<string>()
-  const pending = [...roots.childNodes].reverse()
+  const pending: Html.Element[] = []
+  const push = (nodes: readonly Html.ChildNode[]): void => {
+    for (let at = nodes.length - 1; at >= 0; at--) {
+      const node = nodes[at]
+      if (node !== undefined && isElement(node)) pending.push(node)
+    }
+  }
+  push(roots.childNodes)
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (!isElement(node)) continue
     const carrier = carrierOrdinal(node)
     const isRead = carrier !== undefined && !ordinals.has(carrier.n)
-      && (carrier.mode === 'block' ? node.tagName === 'p' : isPhrasing(node))
+      && (carrier.mode === 'block' ? node.tagName === 'p' && !leaves(node) : !isBlockElement(node))
     if (isRead) {
       ordinals.add(carrier.n)
       uses.add(node)
-    } else {
-      for (const child of [...content(node)].reverse()) pending.push(child)
-    }
+    } else push(content(node))
   }
   return uses
 }

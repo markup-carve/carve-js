@@ -219,6 +219,7 @@ function declaresBreak(roots: Html.ParentNode): boolean {
   return false
 }
 
-export function pageBreaks(roots: Html.ParentNode): void {
-  if (declaresBreak(roots)) new PagePass(snippetUses(roots)).flow(roots)
+/** `leaves` names the paragraphs that become list items after this pass, where no snippet carrier is read. */
+export function pageBreaks(roots: Html.ParentNode, leaves: (node: Html.Element) => boolean = () => false): void {
+  if (declaresBreak(roots)) new PagePass(snippetUses(roots, leaves)).flow(roots)
 }
