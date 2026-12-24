@@ -4,7 +4,7 @@ import { forEachSlot, type Node } from './ast.ts'
 import { pastCapBrackets } from './write-check-brackets.ts'
 import type { Check } from './write-check.ts'
 import type { SavedGroup } from './write-repair-group.ts'
-import { LEAST_ROUNDS, Places, RoundHistory, type Escape, type Phase } from './write-stageb-walk.ts'
+import { LEAST_ROUNDS, Places, placesOf, RoundHistory, type Escape, type Phase } from './write-stageb-walk.ts'
 import type { Writer } from './write-state.ts'
 
 type Settled = 'kept' | 'stayed' | 'refused'
@@ -59,12 +59,7 @@ class PredictedRounds {
   }
 
   round(at: number): Escape[] {
-    const escapes: Escape[] = []
-    for (const list of this.phases[at % this.period] ?? []) {
-      const escape = list[Math.floor(at / this.period)]
-      if (escape !== undefined) escapes.push(escape)
-    }
-    return escapes
+    return placesOf(this.phases, at)
   }
 
   place(ops: CappedOps, from: number, to: number): void {
@@ -169,7 +164,8 @@ export class CappedKindRescue {
     if (typeof good === 'string') return good
     if (good === 0) return 'stayed'
     rounds.place(this.ops, good, good + 1)
-    this.history.restart(rounds.round(good))
+    // The round that asked for the jump is in the history already.
+    this.history.pushTaken(Array.from({ length: good }, (_, at) => rounds.round(at + 1)))
     return 'moved'
   }
 
