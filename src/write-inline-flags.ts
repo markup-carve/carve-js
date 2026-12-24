@@ -2,3 +2,10 @@
 export const IN_CELL = 1
 export { ESCAPE_CODE as BACKSLASH, PIPE_CODE as PIPE } from './write-tables.ts'
 export const SPACE = 32
+export const TAB = 9
+/** C2-W-080: a hard break is the bare line ending. */
+export const BARE_BREAKS = 8
+/** C2-B-169: a cell of a row that a pipe in a verbatim value would split: each pipe outside a backtick pair of its value is escaped. */
+export const PIPED_CELL = 512
+/** As `PIPED_CELL`, for a row whose backticks pair across values: every pipe of a verbatim value is escaped. */
+export const ALL_PIPES = 1024

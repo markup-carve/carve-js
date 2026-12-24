@@ -3,6 +3,7 @@
 import {
   CELL_PIPE, CODE_FENCE_CODE, CODE_FENCE_MARK, CODE_MARK, CODE_MIN, HARD_BREAK_END, HEADER_SUFFIX, SPAN_MARKS, isSpanMark,
 } from './write-tables.ts'
+import { loseCellBreaks } from './write-cell-breaks.ts'
 import { hasSplitCells } from './write-recovered-rows.ts'
 import { pushAll } from './arrays.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
@@ -11,8 +12,11 @@ import {
 } from './ast.ts'
 import { type BlockParts, braceBlock } from './write-attributes.ts'
 import { IN_CELL, lineCommentText, TICKED_CELL, writeInlines } from './write-inline.ts'
+import { ALL_PIPES, PIPED_CELL } from './write-inline-flags.ts'
 import { AFTER_MARK, AS_INLINES, planLeaf } from './write-plan.ts'
-import { emit, lose, loseKey, trimEnd, type PlanWriter, type RepairWriter, type Writer } from './write-state.ts'
+import {
+  emit, lose, loseKey, markLosses, rollBackLosses, trimEnd, type PlanWriter, type RepairWriter, type Writer,
+} from './write-state.ts'
 import type { Wrap } from './layout.ts'
 import type { LayoutTrace } from './ast-inline.ts'
 import { longestBareRun } from './write-fences.ts'
@@ -400,15 +404,17 @@ function writtenCell(grid: RowGrid, row: TableRowNode, cell: TableCellNode, flag
   // C2-L-035: without a record that fits, the row is one line. C2-L-021: a fragment that starts an empty cell came
   // without a joining space, so it is joined without one.
   const wraps = w.facts?.get(cell)?.wraps?.length ?? 0
+  if (parts.length > 1) loseCellBreaks(w, cell)
   const joined = (wraps === parts.length - 1 && parts[0] === '' ? parts.slice(1) : parts).join(' ')
   return { prefix: cellPrefix(w, cell, bare), parts: [joined], places: [] }
 }
 
-/** C2-B-169: a backtick of a quoted title can pair with one in a later cell, so a written line splits otherwise. */
+/** C2-B-169: whether a written line splits otherwise: at a pipe in a verbatim value, or as backticks pair across cells. */
 function splitsOtherwise(lines: readonly (readonly string[])[]): boolean {
   return lines.some((cells) => {
     const line = CELL_PIPE + cells.join(CELL_PIPE) + CELL_PIPE
-    return line.includes(CODE_MARK) && separatorPipes(line, 0, line.length).length !== cells.length + 1
+    return (line.includes(CODE_MARK) || cells.some((cell) => cell.includes(CELL_PIPE))) &&
+      separatorPipes(line, 0, line.length).length !== cells.length + 1
   })
 }
 
@@ -431,16 +437,24 @@ function rowLines(w: Pick<Writer, 'facts'>, row: TableRowNode, cells: readonly W
   return result
 }
 
+/** What a row escapes besides its text, from the least to the most. */
+const ROW_FORMS = [0, TICKED_CELL, TICKED_CELL | PIPED_CELL, TICKED_CELL | ALL_PIPES]
+
 function writtenRow(grid: RowGrid, row: TableRowNode, flags: number, head: boolean, bare = false): WrittenRow {
   const w = grid.writer
-  // The direct experiment always protects title backticks before writing the first cell.
-  if (w.directSpelling) flags |= TICKED_CELL
   const split = hasSplitCells(w, row)
-  let result = rowLines(w, row, row.children.map((cell) => writtenCell(grid, row, cell, flags, head, bare, split)))
-  if (!w.directSpelling && splitsOtherwise(result.lines)) {
-    result = rowLines(w, row, row.children.map((cell) => writtenCell(grid, row, cell, flags | TICKED_CELL, head, bare, split)))
+  const mark = markLosses(w)
+  const write = (form: number): WrittenRow => {
+    rollBackLosses(w, mark)
+    return rowLines(w, row, row.children.map((cell) => writtenCell(grid, row, cell, flags | form, head, bare, split)))
   }
-  return result
+  // The direct experiment always protects title backticks before writing the first cell, and tests no row.
+  if (w.directSpelling) return write(TICKED_CELL | PIPED_CELL)
+  for (const form of ROW_FORMS) {
+    const result = write(form)
+    if (!splitsOtherwise(result.lines)) return result
+  }
+  return write(TICKED_CELL | PIPED_CELL)
 }
 
 /** C2-W-118: pads the segments of each column to its widest. */

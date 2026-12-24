@@ -52,8 +52,8 @@ describe('C2-W-151: line-end spaces and tabs of text', () => {
       children: [{ type: 'table_body', children: [{ type: 'table_row', children: [cell(text('a'), text(' ')), cell(text(' b'))] }] }],
     } as Block
     const output = writeWithDiagnostics(documentOf(table))
-    expect(output.source).toBe('| a  |  b |\n')
-    expect(output.diagnostics.map((entry) => entry.code)).toEqual(['structure-unspellable', 'field-unspellable'])
+    expect(output.source).toBe('{table header-rows=0}\n```csv\na , b\n```\n')
+    expect(output.diagnostics).toEqual([])
   })
 
   it('reports the attributes of a text that ends in spaces at the text', () => {

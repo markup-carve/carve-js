@@ -1,7 +1,7 @@
 // Attribute source losses to the written tree.
 import { CODE_MARK, OPEN_BRACE } from './write-tables.ts'
 import {
-  copyOccurrences, nodeAt, onlyLineFeedLeaf, writeWithDiagnostics, rootMetadataLosses, type WriterStats, type LossBudget,
+  copyOccurrences, nodeAt, onlyLineFeedLeaf, writeWithDiagnostics, type WriterStats, type LossBudget,
 } from './write.ts'
 import { childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { crossesLineBoundary, shortenProbeText, survivingLines } from './write-stanza-loss.ts'
@@ -14,6 +14,7 @@ import { holdsLineFeed, isKey } from './write-attributes.ts'
 import { codeAttrsEqual, matchingCodeIndex, splitCodeSegments } from './write-code-match.ts'
 import { parseWritten } from './write-check.ts'
 import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
+import { rootMetadataLosses } from './write-text-losses.ts'
 
 type DiagnosticWriter = RepairWriter & ReadbackWriter & Pick<Writer, 'alignTables' | 'captionParts' | 'lineFeedValues'>
 

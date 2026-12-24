@@ -22,7 +22,7 @@ describe('C2-W-099: one pass over a hyphen run (carve-js#6505)', () => {
   })
 
   it('joins runs across text leaves, including empty leaves, in inline containers', () => {
-    expect(written([text('-'), text(''), text('--')])).toBe('\\-\\--\n')
+    expect(written([text('-'), text(''), text('--')])).toBe('-\\--\n')
     for (const length of [2, 3, 8, 64]) {
       const split = [text('-'), text(''), text('-'.repeat(length - 1))]
       for (const wrap of [(children: Inline[]) => children,
@@ -42,6 +42,6 @@ describe('C2-W-099: one pass over a hyphen run (carve-js#6505)', () => {
 
   it('keeps separate run positions when one text node occurs twice', () => {
     const shared = text('-')
-    expect(written([text('-'), shared, text('-'), shared])).toBe('-\\-\\-\\-\n')
+    expect(written([text('-'), shared, text('-'), shared])).toBe('-\\--\\-\n')
   })
 })

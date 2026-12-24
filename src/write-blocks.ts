@@ -45,6 +45,7 @@ import { labelText } from './write-inline-links.ts'
 import { loseAtomAttributes } from './write-inline-pairing.ts'
 import { escapeOffsets } from './write-inline-text.ts'
 import { BARE_BREAKS, IN_FIGURE_GROUP, lineCommentText, writeContent, writeInlines } from './write-inline.ts'
+import { isEmptyLeaf } from './write-leaf-end.ts'
 import { listMarkers } from './write-lists.ts'
 import { AFTER_MARK, AS_CONTENT, AS_INLINES, AS_LINE, IN_TITLE, LINE_START, planLeaf } from './write-plan.ts'
 import {
@@ -69,11 +70,11 @@ export function attributeLine(w: PlanWriter & Pick<Writer, 'prewrittenAttributes
   if (block !== '') emit(w, prefix, block)
 }
 
-
 function textLeaf(
   w: Writer, node: ParagraphNode | HeadingNode | DefinitionTermNode, prefix: string, flags: number, mark: string, indent: string,
 ): void {
-  if (node.children.length === 0) return lose(w, node, null)
+  // C2-W-117: a marker without content reads back as text. A paragraph has no marker and keeps its blank line.
+  if (node.type === 'paragraph' ? node.children.length === 0 : isEmptyLeaf(node.children)) return lose(w, node, null)
   const above = w.lines.length
   attributeLine(w, node, prefix)
   const attributed = w.lines.length > above
@@ -153,7 +154,7 @@ function isLineBreak(node: Node): boolean {
   return node.type === 'soft_break' || node.type === 'hard_break'
 }
 
-function holdsBreak(nodes: readonly Node[]): boolean {
+export function holdsBreak(nodes: readonly Node[]): boolean {
   return nodes.some((node) => isLineBreak(node) || holdsInSlot(node))
 }
 
@@ -439,6 +440,10 @@ function definitionList(w: Writer, node: DefinitionListNode, prefix: string, fla
   attributeLine(w, node, prefix)
   // C2-B-067: a description list opened on the marker line takes its descriptions at its own column, behind the box.
   writeSiblings(w, entries, prefix + ' '.repeat(leadIndent(w, prefix)), flags, ENTRIES)
+  // C2-B-067: only a term opens the list. A description written first reads back as a paragraph.
+  const first = entries.find((entry) => entry.type === 'definition_description' ||
+    (entry.type === 'definition_term' && !isEmptyLeaf(entry.children)))
+  if (first?.type !== 'definition_term') lose(w, node, null)
 }
 
 /** A block between an opener and a closer of one colon run. C2-W-032: an empty body is one blank line. */

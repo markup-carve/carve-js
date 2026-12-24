@@ -15,6 +15,7 @@ import { escapeOffsets } from './write-inline-text.ts'
 import {
   BARE_BREAKS, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_NOTE, IN_STRONG, joinsNextCode, lineStartBreak, TICKED_CELL, writeInline,
 } from './write-inline.ts'
+import { endingHardBreak } from './write-leaf-end.ts'
 import type { RepairWriter, Writer } from './write-state.ts'
 
 /** A unit of a text node. */
@@ -340,13 +341,12 @@ export function modelInlines(w: Writer, leaf: Leaf, nodes: readonly Node[], flag
 /** `writeContent`: no space or tab of text at the end, and no line ending of a final hard break (C2-W-022). */
 export function modelContent(w: Writer, leaf: Leaf, nodes: readonly Node[], flags: number): void {
   modelInlines(w, leaf, nodes, flags)
-  const last = nodes[nodes.length - 1]
-  if (last?.type === 'text') trimText(leaf, 0)
-  else if (last?.type === 'hard_break' && leaf.codes[leaf.codes.length - 1] === LF) {
-    trimLast(leaf)
-    const spelled = leaf.owners[leaf.codes.length - 1] === last
-    if ((flags & BARE_BREAKS) !== 0 && !spelled) push(leaf, ESCAPE_CODE, ATOM, last, -1)
-  }
+  if (nodes[nodes.length - 1]?.type === 'text') trimText(leaf, 0)
+  if (leaf.codes[leaf.codes.length - 1] !== LF) return
+  while (leaf.codes[leaf.codes.length - 1] === LF) trimLast(leaf)
+  const last = endingHardBreak(nodes)
+  const spelled = leaf.owners[leaf.codes.length - 1] === last
+  if (last !== undefined && (flags & BARE_BREAKS) !== 0 && !spelled) push(leaf, ESCAPE_CODE, ATOM, last, -1)
 }
 
 export function trimLast(leaf: Leaf): void {
