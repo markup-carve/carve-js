@@ -3,7 +3,7 @@ name: engine smoke
 on:
   pull_request:
     branches: [main]
-    paths-ignore: ['**/*.md', 'docs/**', 'test/**']
+    paths-ignore: ['**/*.md', 'docs/**']
 
 concurrency:
   group: engine-smoke-pr-${{ github.event.pull_request.number }}
