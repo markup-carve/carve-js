@@ -660,7 +660,7 @@ function sourceLine(r: Render, node: Node | null, parts: TagParts): string | nul
   return String(node.pos.startLine)
 }
 
-/** C2-H-018: a node whose element carries attributes, a language or a direction (C2-A-031). */
+/** C2-H-018: a node whose element carries attributes, a language or a direction (C2-A-031), dropped ones too (C2-H-017). */
 export function carriesAttributes(r: Render, node: Node): boolean {
   return node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined || hasCarriers(r, node)
 }
