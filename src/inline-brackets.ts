@@ -355,7 +355,7 @@ function codeRanges(state: InlineState, open: number): number[] {
 
 /** C2-I-006: a closing bracket pairs with the nearest open one. With none it is text. */
 export function scanBracketClose(state: InlineState, pos: number): number {
-  state.images.lines.close(state.bracketDepth - 1)
+  state.images.closeBracket(state.bracketDepth - 1)
   if (state.bracketDepth === 0) return pos + 1
   const open = state.brackets[--state.bracketDepth]!
   const form = state.tokens[open + TOKEN_A]!

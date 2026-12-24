@@ -129,6 +129,21 @@ export function leaveBracket(state: InlineState, formed: boolean): void {
   trim(state)
 }
 
+/**
+ * The delimiters open above the innermost open bracket, spelled so that what follows treats them alike where the spelling
+ * is the same: the class of each, and in front of which of them the last marks between words stood that it saved.
+ */
+export function openDelimiters(state: InlineState): string {
+  const { depthClass, depthToken, depthSlash, depthStar, depthLength, depthFloor } = state
+  if (state.depthLive === 0) return ''
+  const open: number[] = []
+  for (let at = depthFloor + 1; at < depthLength; at++) if (depthClass[at]! < FLOOR) open.push(at)
+  if (open.length === 0) return ''
+  const place = (mark: number): number => open.filter((at) => depthToken[at]! <= mark).length
+  const spelled = open.map((at) => `${depthClass[at]!},${place(depthSlash[at]!)},${place(depthStar[at]!)}`)
+  return `${spelled.join(';')};${place(state.depthLastSlash)},${place(state.depthLastStar)}`
+}
+
 /** A bare delimiter `token` (C2-I-051, C2-I-053). At the cap one that would open is text. */
 export function countBare(state: InlineState, token: number): void {
   const tokens = state.tokens

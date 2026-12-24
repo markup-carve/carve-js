@@ -21,7 +21,7 @@ import {
   CLASS_EXTENSION_FIRST, CLASS_EXTENSION_REST, CLASS_MENTION, CLASS_RAW_FIRST, CLASS_RAW_REST, CLASS_SCHEME_FIRST,
   CLASS_SCHEME_REST, CLASS_SYMBOL_FIRST, CLASS_SYMBOL_REST, CLASS_URL_BODY,
 } from './inline-tables.ts'
-import { atDepthCap, countBracedOpen } from './inline-depth.ts'
+import { atDepthCap, countBracedOpen, openDelimiters, roomLeft } from './inline-depth.ts'
 import { isSpaceOrTab } from './source.ts'
 import {
   codePointAt, codePointBefore, isAsciiLetter, isAsciiPunctuation, isJoining, isBoundarySpace, isUrlCharacter, NO_BREAK_SPACE,
@@ -97,6 +97,9 @@ export function scanBackslash(state: InlineState, pos: number): number {
 /** C2-I-103: a soft break, with the spaces and tabs before it. */
 export function scanLineBreak(state: InlineState, pos: number): number {
   state.images.lines.end(pos, state.bracketDepth, state.depthLive + state.depthTextNotes)
+  if (state.images.inParts && state.notesOpen === 0) {
+    state.images.startLine(pos + 1, state.bracketDepth, roomLeft(state), openDelimiters(state))
+  }
   let start = pos
   while (start > state.tokenEnd && isSpaceOrTab(state.text.charCodeAt(start - 1))) start--
   return pushBreak(state, SOFT_BREAK, start, pos)
