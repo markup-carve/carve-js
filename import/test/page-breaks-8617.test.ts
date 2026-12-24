@@ -133,6 +133,7 @@ describe('CSS page breaks of word processors', () => {
     '<div role="heading" aria-level="7"><span style="break-before:page">h</span></div>',
     '<table><caption><p style="break-before:page">c</p></caption><tr><td>a</td></tr></table>',
     '<p style="break-before:avoid">a</p>',
+    '<table><tr><td>a</td><td><p><br style="page-break-before:always"></p></td></tr></table>',
   ])('reads %s as without the pass', html => {
     const read = (adapter: Adapter) => importDocument(html, { from: 'html', adapter }).source
     expect(read('word')).toBe(read('generic'))

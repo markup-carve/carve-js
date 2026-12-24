@@ -189,6 +189,16 @@ class PagePass {
   }
 }
 
+function declaresBreak(roots: Html.ParentNode): boolean {
+  const pending = [...roots.childNodes]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (!isElement(node)) continue
+    if (breaksOf(node) !== undefined) return true
+    for (const child of content(node)) pending.push(child)
+  }
+  return false
+}
+
 export function pageBreaks(roots: Html.ParentNode): void {
-  new PagePass().flow(roots)
+  if (declaresBreak(roots)) new PagePass().flow(roots)
 }
