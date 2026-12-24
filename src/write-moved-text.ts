@@ -59,7 +59,7 @@ class CharacterRun {
   private readonly lost: ReadonlySet<Node>
   /** The blanks at the end of a line that the writer drops without a report (C2-W-151). */
   readonly ends: boolean[] = []
-  /** The fields in a lost heading, paragraph or line, which stands for what the end of its line took (C2-W-124). */
+  /** The fields in a lost heading, paragraph, line or snippet definition, which stands for what the end of its line took (C2-W-124). */
   readonly covered = new Set<Field>()
   private inLostHolder = false
   private inSource = false
@@ -168,11 +168,12 @@ class CharacterRun {
       if (omitted?.has(`/${step.split('/')[0]}`) === true) return
       this.addAll(children, holder)
     }, SOURCE_ORDER)
-    if (!holder) return this.addWrapped(node, addContent)
     const outer = this.inLostHolder
-    this.inLostHolder = this.lost.has(node)
-    addContent()
+    if (holder || node.type === 'snippet_definition') this.inLostHolder = this.lost.has(node)
+    if (holder) addContent()
+    else this.addWrapped(node, addContent)
     this.inLostHolder = outer
+    if (!holder) return
     // The end of a block ends its line.
     this.addCode(LINE_FEED, OTHER, null)
   }

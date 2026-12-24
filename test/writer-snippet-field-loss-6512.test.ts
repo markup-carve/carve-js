@@ -130,3 +130,14 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
     ])
   })
 })
+
+describe('C2-W-124: a snippet definition that reads back as a paragraph stands for its value (carve-js#6805)', () => {
+  it.each([
+    ['{$v}: \r', [['structure-unspellable', '/children/0']]],
+    ['p\n\n{$v}: \t\r', [['structure-unspellable', '/children/1']]],
+    ['{$v}: a\r', [['field-unspellable', '/children/0/children/0/value']]],
+  ])('reports %j once', (source, losses) => {
+    const { diagnostics } = writeWithDiagnostics(parse(source))
+    expect(diagnostics.map(({ code, path }) => [code, path])).toEqual(losses)
+  })
+})
