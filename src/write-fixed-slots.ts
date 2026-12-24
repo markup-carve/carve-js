@@ -1,5 +1,6 @@
 // The writer edits some slots in place while it runs. A slot it cannot change there is copied first.
 import type { Node } from './ast.ts'
+import { holdsLineBreak } from './write-split-lines.ts'
 import { needsCoalescing } from './write-trim.ts'
 
 /** Coalescing writes and truncates the slot in place, so one it cannot change is copied first (C2-A-161). */
@@ -19,7 +20,7 @@ export function needsLineEndCopy(children: readonly Node[], seen: Set<readonly N
 
 /** `splitLineBlocks` replaces the lines of a line block in place. */
 export function isFixedLineBlock(node: Node): boolean {
-  if (node.type !== 'line_block') return false
+  if (node.type !== 'line_block' || !holdsLineBreak(node.children)) return false
   return hasFixedElement(node.children) || hasFixedLength(node.children)
 }
 

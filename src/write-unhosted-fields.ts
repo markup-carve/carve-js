@@ -30,7 +30,8 @@ function isUnhosted(node: Node): node is Unhosted {
 }
 
 function holdsUnhostedField(node: Node): boolean {
-  return isUnhosted(node) && FIELDS.some((field) => node[field] !== undefined)
+  return isUnhosted(node) && (node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined ||
+    node.data !== undefined || node.metadata !== undefined)
 }
 
 /** C2-A-193: `data` with standard namespaces alone is no loss. */

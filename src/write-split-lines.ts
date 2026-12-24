@@ -83,6 +83,7 @@ function endsLine(nodes: readonly Node[], at: number): boolean {
 }
 
 function holdsBreak(node: Node): boolean {
+  if (node.type === 'text' || node.type === 'comment' || node.type === 'code') return false
   return isBreak(node) || writtenInlines(node).some(holdsBreak)
 }
 
@@ -111,7 +112,7 @@ function loseBreaks(nodes: readonly Node[], lost: LineEndLosses): void {
 function splitLines(lines: readonly Node[], lost: LineEndLosses, made: Set<Node>): Node[] | null {
   let changed = false
   const written = lines.flatMap((line): Node[] => {
-    if (line.type !== 'line' || !line.children.some(holdsBreak)) return [line]
+    if (line.type !== 'line' || !breaksInside(line.children)) return [line]
     if (!breaksCleanly(line.children, true)) {
       loseBreaks(line.children, lost)
       return [line]
@@ -125,9 +126,14 @@ function splitLines(lines: readonly Node[], lost: LineEndLosses, made: Set<Node>
   return changed ? written : null
 }
 
-/** Whether a line of the line block `lines` holds a break. */
+/** Whether `nodes`, the content of a line, hold a break. A hard break at the end of the line is its own spelling. */
+function breaksInside(nodes: readonly Node[]): boolean {
+  return nodes.some((node, at) => (node.type === 'hard_break' ? at < nodes.length - 1 : holdsBreak(node)))
+}
+
+/** Whether a line of the line block `lines` holds a break before its end. */
 export function holdsLineBreak(lines: readonly Node[]): boolean {
-  return lines.some((line) => writtenInlines(line).some(holdsBreak))
+  return lines.some((line) => line.type === 'line' && breaksInside(line.children))
 }
 
 /**
