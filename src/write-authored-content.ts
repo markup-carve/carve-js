@@ -6,10 +6,10 @@ import type { LayoutTrace } from './ast-inline.ts'
 import { AuthoredWraps } from './write-recovered-rows.ts'
 import { emitLines, trimEnd, type Writer } from './write-state.ts'
 
-/** C2-B-024: the trailing lazy comments are written separately from the stanza line. */
+/** C2-B-024: the trailing lazy comments are written separately from the stanza line. A line of comments alone has no content. */
 export function stanzaInlines(line: LineNode): readonly Inline[] {
   let end = line.children.length
-  while (end > 1 && isLineComment(line.children[end - 1])) end--
+  while (end > 0 && isLineComment(line.children[end - 1])) end--
   return end === line.children.length ? line.children : line.children.slice(0, end)
 }
 

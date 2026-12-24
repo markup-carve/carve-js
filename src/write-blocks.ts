@@ -590,7 +590,10 @@ function lineBlock(w: Writer, node: LineBlockNode, prefix: string, flags: number
       const content = w.authoredLeaves.get(line) ?? lineContent(w, children, flags | BARE_BREAKS)
       w.trialSpellings?.set(line, content)
       emitLines(w, prefix, '', content)
-      for (const lazy of line.children.slice(children.length)) lazyComment(w, lazy as CommentNode, prefix)
+      // An empty line ends the stanza, so nothing stands above a comment that a lazy line could join.
+      for (const late of line.children.slice(children.length)) {
+        if (late.type === 'comment') lazyComment(w, late, content === '' ? '' : prefix)
+      }
     }
   })
 }

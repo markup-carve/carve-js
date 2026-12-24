@@ -20,7 +20,7 @@ import { copySlotTree, positionSensitive } from './write-slot-copy.ts'
 import { validateTree } from './ast-validate.ts'
 import {
   childNodes, type CommentNode, forEachSlot, type DocumentNode,
-  isRecord, type Node, pointerToken, type TextNode,
+  type InlineExtensionNode, isRecord, type Node, pointerToken, type TextNode,
 } from './ast.ts'
 import { ownData } from './write-compare-values.ts'
 import type { Diagnostic } from './diagnostics.ts'
@@ -518,6 +518,7 @@ function attachAuthoredSource(w: Pick<Writer, 'authored' | 'authoredLines'>,
 
 // C2-W-006: a fallback can end or open the place of the source behind it, so each write settles one source of a leaf. A
 // tree may be written this often, or until its writes hold this many characters, so the cost stays linear in long text.
+// The writes after that settle the sources of one form in each leaf at once, and in the end every source left.
 const SOURCE_ROUNDS = 8
 const SOURCE_CHARACTERS = 1 << 15
 
@@ -533,16 +534,28 @@ export function writeTreeWithStats(...[document, options, ...rest]: WriteArgumen
     const { output, stats, kept } = writeRound(unwritten, failed, [document, options, ...rest])
     // C2-X-049: an extension that does not read back is written as its fallback, which is core source.
     const refused = lostPlaces(output.diagnostics).filter((path) => kept.includes(path) && !isInlineSourceAt(document, path))
-    if (unwritten.places && round < Math.max(SOURCE_ROUNDS, SOURCE_CHARACTERS / output.source.length)) {
-      const scope = documentScope(document, rest[2], rest[6])
-      pushAll(refused, unreadSources(document, output, failed, (node) => coreReadback(node, scope)))
-    }
+    if (unwritten.places) pushAll(refused, unreadAfter(round, document, output, failed, documentScope(document, rest[2], rest[6])))
     if (refused.length === 0) {
       if (unwritten.fields) output.diagnostics = withUnhostedLosses(document, output.diagnostics)
       return { output, stats }
     }
     for (const path of refused) failed.add(path)
   }
+}
+
+/** The places of the sources that the write number `round` does not give back. */
+function unreadAfter(round: number, document: DocumentNode, output: WriteOutput, failed: ReadonlySet<string>,
+  scope: SourceScope): string[] {
+  const last = Math.max(SOURCE_ROUNDS, SOURCE_CHARACTERS / output.source.length)
+  if (round >= last + 2 * SOURCE_ROUNDS) return []
+  const late = round < last + SOURCE_ROUNDS ? 'form' : 'all'
+  const alone = { read: (node: InlineExtensionNode) => coreReadback(node, scope), write: writeInlineAlone }
+  return unreadSources(document, output, failed, alone, round < last ? 'first' : late)
+}
+
+function writeInlineAlone(node: InlineExtensionNode): string {
+  const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [node] }] }
+  return writeSpellableTree(writableTree(document), undefined).output.source.trimEnd()
 }
 
 /** Writes the tree once, with the fallbacks of the extensions at the paths `failed`. */
@@ -583,7 +596,7 @@ function writeSpellableTree(document: DocumentNode, options: WriteOptions | unde
   w.work.source = original?.length ?? 0
   const source = writeTrimmed(w, run, document, original)
   referenceHrefLosses(w, document, source, linkKeys)
-  if (check) loseChangedTexts(w, document, compared)
+  if (check) loseChangedTexts(w, document, source, compared)
   const diagnostics = writerDiagnostics(document, w, stats, source, budget, check)
   stats.parses = w.parses
   stats.unsettledLint = w.work.unsettledLint === true
@@ -692,10 +705,17 @@ function writableTree(document: DocumentNode): DocumentNode {
   const seen = new Set<Node>()
   const spaced = new Set<readonly Node[]>()
   const pending: Node[] = [document]
+  const met = new Set<Node>()
   let fixedSlot = false
+  let reused = false
+  let commented = false
   while (pending.length > 0) {
     const node = pending.pop()
     if (node === undefined) break
+    // A line comment takes what stands behind it at one place only (C2-I-024).
+    reused ||= met.size === met.add(node).size
+    commented ||= node.type === 'comment' && node.form === 'line'
+    if (reused && commented) return copyOccurrences(document)
     if (needsOccurrenceCopy(node, seen)) return copyOccurrences(document)
     if (node.type === 'text' && node.metadata === undefined) continue
     forEachSlot(node, children => {
