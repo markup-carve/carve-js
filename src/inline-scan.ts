@@ -19,6 +19,7 @@ import {
 } from './inline-state.ts'
 import { IMAGE } from './inline-kinds.ts'
 import { BARE_MARKS, BRACED_MARKS, CHARACTER_CLASSES, CLASS_SMART_TRIGGER, DEPTH_CAP } from './inline-tables.ts'
+import { ScanMark } from './scan-mark.ts'
 import { isSpaceOrTab } from './source.ts'
 import { TextNotes } from './text-notes.ts'
 import { BIDI_FIRST, BIDI_LAST, holdsBidiControl, isBidiControl } from './unicode.ts'
@@ -87,15 +88,12 @@ export function isPlainText(src: string, start: number, end: number): boolean {
   return true
 }
 
-function resetScan(state: InlineState): void {
-  if (state.codeRuns !== null) {
-    state.codeRuns = null
-    state.codeRunCursors.clear()
-  }
-  state.codeRunEnd = 0
-  state.tokenLength = 0
-  state.tokenEnd = 0
-  state.bracketDepth = 0
+/** The start of a content. It is never saved to. */
+const START = new ScanMark()
+
+/** Sets the state back to `mark`. The memos of closers that are missing up to the end of the content hold for every pass. */
+function resetScan(state: InlineState, mark: ScanMark): void {
+  mark.restore(state)
   state.notesOpen = 0
   state.images.startPass()
   state.passNotes.clear()
@@ -103,20 +101,9 @@ function resetScan(state: InlineState): void {
   state.closedNotesOpen = 0
   state.probesOpen = 0
   state.ownReads.stop()
-  state.depthLength = 0
-  state.depthLive = 0
   state.depthPeak = 0
   state.refusedFrom = Infinity
   state.depthTextNotes = 0
-  state.depthFloor = NONE
-  state.depthLastSlash = NONE
-  state.depthLastStar = NONE
-  state.commentCloserMissingFrom = NONE
-  state.editorialCloserMissingFrom = NONE
-  state.labelCloserMissingFrom = NONE
-  state.labelCommentFrom = NONE
-  state.labelCommentAt = NONE
-  state.labelComments.length = 0
   state.xrefFailEnd = NONE
   state.doubleQuoteFailEnd = NONE
   state.singleQuoteFailEnd = NONE
@@ -126,12 +113,31 @@ function resetScan(state: InlineState): void {
   state.tailEnd = NONE
 }
 
-function scanPass(state: InlineState): void {
+/** Forgets what the scans of another content found. */
+function forgetContent(state: InlineState): void {
+  state.codeRuns = null
+  state.commentCloserMissingFrom = NONE
+  state.editorialCloserMissingFrom = NONE
+  state.labelCloserMissingFrom = NONE
+  state.labelCommentFrom = NONE
+  state.labelCommentAt = NONE
+}
+
+/**
+ * Whether a part ends at `pos`: no opener is open there, and the part holds something that took or may take another read.
+ */
+function endsPart(state: InlineState, pos: number): boolean {
+  if (state.images.open || state.notesOpen > 0 || state.textNotes !== null) return false
+  return state.images.unsettled || state.images.settledBefore(pos) || state.caretInNote || state.closedNotes !== null
+}
+
+/** Reads on from `mark` to the first end of a part at `goal` or behind it, or to the end, and returns the offset there. */
+function scanPass(state: InlineState, mark: ScanMark, goal: number): number {
   const text = state.text
   const end = state.end
-  state.charactersRead += end
-  resetScan(state)
-  for (let pos = 0; pos < end;) {
+  resetScan(state, mark)
+  let pos = mark.pos
+  while (pos < end && !(pos >= goal && endsPart(state, pos))) {
     const code = text.charCodeAt(pos)
     if (code >= ASCII) {
       if (code >= BIDI_FIRST && code <= BIDI_LAST && isBidiControl(code)) state.bidi = true
@@ -145,6 +151,8 @@ function scanPass(state: InlineState): void {
       pos++
     }
   }
+  state.charactersRead += pos - mark.pos
+  return pos
 }
 
 // A note whose closing depends on how a caret pair in it reads has no reading; this bounds the passes such notes take.
@@ -227,24 +235,71 @@ function commentTextEnd({ text, end }: InlineState, at: number): number {
 }
 
 /**
- * Reads the content and settles its notes (C2-I-089): inside a note that closes, a caret pair opens nothing. The notes
- * that close with every caret pair read are taken first; a pass that reads them as text may leave one unclosed, which is
- * text from then on.
+ * Reads the part of the content from `mark` on and settles its notes (C2-I-089): inside a note that closes, a caret pair
+ * opens nothing. The notes that close with every caret pair read are taken first; a pass that reads them as text may
+ * leave one unclosed, which is text from then on. Returns the end of the part, at `goal` or behind it, or NONE where a
+ * later pass ran on past the first: then the first one has to read that far too.
  */
-function readContent(state: InlineState): void {
+function readNotes(state: InlineState, mark: ScanMark, goal: number): number {
   state.images.startRead()
   state.closedNotes = null
   state.textNotes = null
   state.caretInNote = false
-  scanPass(state)
+  const end = scanPass(state, mark, goal)
   for (let pass = 0; pass < MAX_NOTE_PASSES; pass++) {
-    if (!state.caretInNote || !narrowsNotes(state, state.passNotes)) return
-    scanPass(state)
+    if (!state.caretInNote || !narrowsNotes(state, state.passNotes)) break
+    if (scanPass(state, mark, end) > end) return NONE
+  }
+  return end
+}
+
+/** Reads the part of the content from `mark` on, at least to `goal`, and returns its end. */
+function readPart(state: InlineState, mark: ScanMark, goal: number): number {
+  const end = readNotes(state, mark, goal)
+  // Most often a note is left open there, and the part takes the rest of the content.
+  return end === NONE ? readNotes(state, mark, state.end) : end
+}
+
+/** Reads the part from `mark` on until its percent signs are settled (C2-I-074), and returns its end. */
+function settlePart(state: InlineState, mark: ScanMark, goal: number): number {
+  for (;;) {
+    const end = readPart(state, mark, goal)
+    if (!state.images.unsettled || !state.images.settles(readEnd(state, mark.pos, end))) return end
   }
 }
 
-function readEnd(state: InlineState): ReadEnd {
+// The scan may read each character of a part this often. What a part takes beyond that, where an opener looks far ahead
+// for its closer and then ends near, comes out of an allowance of the content: `FREE_AHEAD` characters and
+// `READS_AHEAD` times its length. Once it is used up, the rest of the content is one part.
+const READS_OF_PART = 64
+const FREE_AHEAD = 1 << 14
+const READS_AHEAD = 8
+
+/**
+ * Reads the content. Where a percent sign has to be settled, it is read in parts, so that the bound on the reads of one
+ * part does not depend on what stands in front of it.
+ */
+function readContent(state: InlineState): void {
+  const { images, end } = state
+  readPart(state, START, end)
+  if (!images.unsettled || !images.settles(readEnd(state, 0, end))) return
+  // A comment takes the rest of a cell, so nothing behind it is left to settle.
+  let goal = !state.cell && images.startPart() ? 0 : end
+  let ahead = FREE_AHEAD + READS_AHEAD * end
+  const mark = new ScanMark()
+  while (mark.pos < end) {
+    const { pos } = mark
+    const before = state.charactersRead
+    mark.save(state, settlePart(state, mark, goal))
+    images.endPart(mark.pos)
+    ahead -= Math.max(0, state.charactersRead - before - READS_OF_PART * (mark.pos - pos))
+    if (ahead < 0) goal = end
+  }
+}
+
+function readEnd(state: InlineState, from: number, to: number): ReadEnd {
   return {
+    from, to,
     textEnd: (at) => commentTextEnd(state, at), room: DEPTH_CAP - state.depthPeak - 1,
     refused: state.refusedFrom,
   }
@@ -264,8 +319,8 @@ export function scanTokens(
   state.cell = cell
   state.commentLines = null
   state.images.reset(text)
+  forgetContent(state)
   readContent(state)
-  while (state.images.unsettled && state.images.settles(readEnd(state))) readContent(state)
 }
 
 /** The offset behind the image that the inline scan reads at `pos` on the line that ends at `end`, or -1. */

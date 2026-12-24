@@ -36,7 +36,9 @@ const LITERAL: Partial<Record<keyof AltImages, unknown>> = {
   keepsInLabel: isText,
   caretInNote() {},
   keepInLabel() {},
-  open() {},
+  // A whole read per comment.
+  startPart() { return false },
+  enter() {},
   close() {},
   closed() {},
   form(this: AltImages, start: number, end: number) { readOf(this).images.push({ start, end }) },

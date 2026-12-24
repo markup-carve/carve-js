@@ -125,7 +125,7 @@ function closingRun(text: string, pos: number, end: number, length: number): num
 function indexedClosingRun(state: InlineState, pos: number, length: number): number {
   if (state.codeRuns === null) {
     const runs = new Map<number, number[]>()
-    for (let at = pos; at < state.end;) {
+    for (let at = 0; at < state.end;) {
       if (state.text.charCodeAt(at) !== BACKTICK) {
         at++
         continue
@@ -141,10 +141,15 @@ function indexedClosingRun(state: InlineState, pos: number, length: number): num
   }
   const matches = state.codeRuns.get(length)
   if (matches === undefined) return NONE
-  let cursor = state.codeRunCursors.get(length) ?? 0
-  while (cursor < matches.length && matches[cursor]! < pos) cursor++
-  state.codeRunCursors.set(length, cursor)
-  return matches[cursor] ?? NONE
+  // A pass that starts over asks for earlier places again.
+  let low = 0
+  let high = matches.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (matches[middle]! < pos) low = middle + 1
+    else high = middle
+  }
+  return matches[low] ?? NONE
 }
 
 /** C2-I-016: a space directly after the opening run is removed when a backtick follows it. */
