@@ -24,6 +24,8 @@ export class ClosedLines {
   /** On the line that is open, from its first kept `%%` on: the most open entries there, and the fewest brackets since. */
   private most = 0
   private fewest = 0
+  /** Whether a note closed there. A comment that takes its bracket changes how the caret pairs on later lines read. */
+  private closesNote = false
 
   start(): void {
     this.lines.length = 0
@@ -40,16 +42,21 @@ export class ClosedLines {
     const first = this.kept++ === this.ended
     const open = brackets + delimiters
     this.most = first ? open : Math.max(this.most, open)
-    if (first) this.fewest = brackets
+    if (first) {
+      this.fewest = brackets
+      this.closesNote = false
+    }
   }
 
   /** The line ends at `end` inside `brackets` open brackets and `delimiters` open delimiters, and in no atom. */
   end(end: number, brackets: number, delimiters: number): void {
     const { ended, kept } = this
     if (kept === ended) return
-    this.lines.push({
-      end, depth: brackets, from: ended, to: kept, reopened: this.most - this.fewest, opens: brackets + delimiters > this.fewest,
-    })
+    if (!this.closesNote) {
+      this.lines.push({
+        end, depth: brackets, from: ended, to: kept, reopened: this.most - this.fewest, opens: brackets + delimiters > this.fewest,
+      })
+    }
     this.ended = kept
   }
 
@@ -58,6 +65,11 @@ export class ClosedLines {
     if (this.kept === 0) return
     this.fewest = Math.min(this.fewest, Math.max(depth, 0))
     while (this.lines.length > 0 && this.lines.at(-1)!.depth > depth) this.lines.pop()
+  }
+
+  /** The bracket that closes is that of a note. */
+  closeNote(): void {
+    this.closesNote = true
   }
 
   /** Gives up every line so far. */

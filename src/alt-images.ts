@@ -13,8 +13,8 @@ const EXACT_READS = 8
 /** The reads past the exact ones. After the last of them every `%%` that is left is a comment. */
 export const HASTY_READS = 8
 const SPACED_PERCENT = '%% '
-/** Up to the line end: a closing bracket, or the start of an atom that may cross the line end. */
-const REACHES_OUT = /[^\n\]{`<]*[\]{`<]/y
+/** Up to the line end: a closing bracket, or the start of an atom or a footnote label that may cross the line end. */
+const REACHES_OUT = /[^\n\]{`<]*?(?:[\]{`<]|\[\^)/y
 
 /** What the end of a read shows of its content. */
 export interface ReadEnd {
@@ -197,7 +197,8 @@ export class AltImages {
     if (this.cutsLabels) return false
     if (this.mayKeep(at) || (this.closing && this.texts === null && !this.comments.has(at))) return true
     this.cut.add(at)
-    this.hides(at)
+    // As text the label may end on a later line.
+    if (!this.comments.has(at)) this.lines.forget()
     return false
   }
 
