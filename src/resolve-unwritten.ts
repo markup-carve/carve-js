@@ -25,14 +25,18 @@ function readUnwritten(walk: Walk, { node, active }: Viewed): void {
 function resolveUnwrittenFootnote(walk: Walk, footnote: FootnoteNode, scope: Scope): void {
   walk.scope = walk.scopes.get(footnote) ?? scope
   const known = walk.identified.length
+  let whole = true
   const pending = viewedSlots(walk, { node: footnote, rendered: false, active: true })
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     readUnwritten(walk, next)
     // A snippet copy can refer to a note in here, whose body was then read with the written notes.
-    if (next.node.type === 'footnote' && walk.resolution.noteOf.has(next.node)) continue
+    if (next.node.type === 'footnote' && walk.resolution.noteOf.has(next.node)) {
+      whole = false
+      continue
+    }
     for (const below of viewedSlots(walk, next)) pending.push(below)
   }
-  walk.unwrittenIds.set(footnote, walk.identified.slice(known))
+  if (whole) walk.unwrittenIds.set(footnote, walk.identified.slice(known))
 }
 
 /** C2-N-090: a snippet definition renders nothing; its references resolve, and its notes take no number. */

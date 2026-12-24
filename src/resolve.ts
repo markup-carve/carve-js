@@ -139,7 +139,7 @@ export interface Walk {
   idLog: Node[]
   /** The range of `idLog` that the body of each note took, and under null that of the document before them. */
   noteLogs: Map<Node | null, { at: number, end: number }>
-  /** The nodes of `identified` in each footnote definition that no reference uses. */
+  /** The nodes of `identified` in each footnote definition that no reference uses, unless it holds a note that one uses. */
   unwrittenIds: Map<Node, readonly Node[]>
   /** The walk passed over a slot or a text that can hold an id, so `idLog` does not show every place of a node. */
   passedOver: boolean

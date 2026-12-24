@@ -159,6 +159,17 @@ describe('duplicate-id in document order (#6696)', () => {
     expect(renderWithDiagnostics(shared).html).toContain('<a href="#a">First</a>')
   })
 
+  it('takes the first place of a heading in a used note that an include in an unused definition holds too', () => {
+    const tree = parse('[^n]: []{#b}\n\n{#a}\n# Second\n\n[^u]: {#a}\n  # First\n\n[^u] </#a>', { positions: false })
+    const [unused, , used] = tree.children
+    if (unused?.type !== 'footnote' || used?.type !== 'footnote') throw new Error('no notes')
+    unused.children.push({ type: 'include', path: 'foo', file: 'foo', children: [used] })
+    tree.stages?.unshift('includeExpansion')
+    const shared = { ...tree }
+    Object.setPrototypeOf(shared, null)
+    expect(renderWithDiagnostics(shared).html).toContain('<a href="#a">First</a>')
+  })
+
   it('reads a wide unused definition', () => {
     expect(parse(`[^n]: ${'*x* '.repeat(70000)}`, { positions: false }).children).toHaveLength(1)
   })
