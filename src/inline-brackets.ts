@@ -247,6 +247,7 @@ function attributeRun(state: InlineState, pos: number): number {
 function closePair(state: InlineState, open: number, pos: number, kind: number): void {
   // C2-I-074: the alt text of an image is source, so the tokens inside it are dropped.
   if (kind === IMAGE) {
+    state.mark?.keepTokens(state.tokens, open + TOKEN_WIDTH)
     state.tokenLength = open + TOKEN_WIDTH
     state.images.form(state.tokens[open + TOKEN_START]!, pos)
   }

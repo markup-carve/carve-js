@@ -5,6 +5,7 @@ import type { AttributeMemo } from './attributes.ts'
 import { EVENT_WIDTH } from './events.ts'
 import type { TextNotes } from './text-notes.ts'
 import { NoteRecord } from './note-record.ts'
+import type { ScanMark } from './scan-mark.ts'
 import { NO_CHARACTER } from './unicode.ts'
 
 // A token is seven ints: kind, start, end and four fields whose meaning depends on the kind.
@@ -105,6 +106,8 @@ export interface InlineState extends AttributeMemo {
   ownReadsLeft: number
   /** C2-I-074: which open images keep a `%%` in their alt as source, and what the last pass read of them. */
   images: AltImages
+  /** Where the part that is read starts. */
+  mark: ScanMark | null
   /** The inline footnotes open on the bracket stack. */
   notesOpen: number
   /** C2-I-089: the notes this pass opened, with the offset of their `]`, or NONE while open; an image alt drops no entry. */
@@ -200,6 +203,7 @@ function createState(): InlineState {
     noteRecord: new NoteRecord(),
     ownReadsLeft: 0,
     images: new AltImages(),
+    mark: null,
     notesOpen: 0,
     passNotes: new Map(),
     commentLines: null,
@@ -267,6 +271,7 @@ export function acquireInlineState(): InlineState {
 /** Gives a state back. Its events must not be read after this. */
 export function releaseInlineState(state: InlineState): void {
   state.src = ''
+  state.mark = null
   state.nestedValues = null
   state.text = ''
   state.definitions = null
@@ -274,7 +279,7 @@ export function releaseInlineState(state: InlineState): void {
   state.images.cutsLabels = false
   state.images.reset('')
   state.images.startRead()
-  state.images.startPass()
+  state.images.startPass(0)
   state.codeRuns = null
   if (pool.length < POOL_SIZE) pool.push(state)
 }

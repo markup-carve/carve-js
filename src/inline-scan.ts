@@ -99,7 +99,8 @@ const START = new ScanMark()
 function resetScan(state: InlineState, mark: ScanMark): void {
   mark.restore(state)
   state.notesOpen = 0
-  state.images.startPass()
+  state.images.startPass(mark.openers)
+  state.mark = mark
   state.passNotes.clear()
   state.noteRecord.on = false
   state.depthPeak = 0
@@ -122,10 +123,11 @@ function forgetContent(state: InlineState): void {
 }
 
 /**
- * Whether a part ends at `pos`: no opener is open there, and the part holds something that took or may take another read.
+ * Whether a part ends at `pos`: nothing behind it changes how the text in front reads, and the part holds something that
+ * took or may take another read.
  */
 function endsPart(state: InlineState, pos: number): boolean {
-  if (state.images.open || state.notesOpen > 0 || state.textNotes !== null) return false
+  if (state.images.undecided || state.notesOpen > 0 || state.textNotes !== null) return false
   return state.images.unsettled || state.images.settledBefore(pos) || state.caretInNote || state.closedNotes !== null
 }
 

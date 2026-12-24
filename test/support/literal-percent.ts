@@ -28,6 +28,10 @@ function isText(this: AltImages, at: number): boolean {
 
 const LITERAL: Partial<Record<keyof AltImages, unknown>> = {
   reset(this: AltImages) { READS.delete(this) },
+  ahead(this: AltImages, into: AltImages) {
+    READS.set(into, { comments: readOf(this).comments, asked: new Set(), images: [] })
+    return into
+  },
   startRead(this: AltImages) { readOf(this).asked = new Set() },
   startPass(this: AltImages) {
     readOf(this).images = []
