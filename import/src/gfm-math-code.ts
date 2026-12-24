@@ -1,4 +1,5 @@
 import { forEachSlot, isInlineParent, type InlineParent, type Node } from '../../src/ast.ts'
+import { braceBlock } from '../../src/write-attributes.ts'
 
 /** carve-js#5935, carve#8604: code glued to math or raw HTML joins its run, so the import keeps 0.1's braced comment between them. */
 export function separateMathFromCode(nodes: readonly Node[], hasCode: boolean): void {
@@ -17,7 +18,7 @@ export function separateMathFromCode(nodes: readonly Node[], hasCode: boolean): 
 function runsJoin(before: Node | undefined, node: Node): boolean {
   if (before === undefined || before.type !== 'code' && before.type !== 'math') return false
   if (node.type !== 'raw_inline' && (node.type !== 'code' || before.type !== 'math')) return false
-  return before.attrs === undefined || Object.keys(before.attrs).length === 0
+  return braceBlock(before) === ''
 }
 
 function separateChildren(node: InlineParent): void {

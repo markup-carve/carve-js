@@ -34,5 +34,6 @@ describe('carve#8604: a code span glued to a raw span imports with a braced comm
     expect(importDocument('$x$<br>\n', { from: 'gfm', math: true }).source).toBe('$`x`{%%}`<br>`{=html}\n')
     expect(importDocument('`a`{}`<br>`{=html}\n', { from: 'djot' }).source).toBe('`a`{%%}`<br>`{=html}\n')
     expect(importDocument('`a`{.k}`<br>`{=html}\n', { from: 'djot' }).source).toBe('`a`{.k}`<br>`{=html}\n')
+    expect(importDocument('`a`{lang=en}`<br>`{=html}\n', { from: 'djot' }).source).toBe('`a`{:en}`<br>`{=html}\n')
   })
 })
