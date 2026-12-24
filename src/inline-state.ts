@@ -106,6 +106,8 @@ export interface InlineState extends AttributeMemo {
   noteRecord: NoteRecord
   /** The characters that notes may still read on their own. */
   ownReadsLeft: number
+  /** The characters that later passes may still read in vain behind a first pass that stopped short. */
+  shortReadsLeft: number
   /** C2-I-074: which open images keep a `%%` in their alt as source, and what the last pass read of them. */
   images: AltImages
   /** Where the part that is read starts. */
@@ -205,6 +207,7 @@ function createState(): InlineState {
     noteInNote: false,
     noteRecord: new NoteRecord(),
     ownReadsLeft: 0,
+    shortReadsLeft: 0,
     images: new AltImages(),
     mark: null,
     notesOpen: 0,

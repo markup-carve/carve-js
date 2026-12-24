@@ -19,7 +19,7 @@ import {
 } from './inline-state.ts'
 import { IMAGE } from './inline-kinds.ts'
 import { BARE_MARKS, BRACED_MARKS, CHARACTER_CLASSES, CLASS_SMART_TRIGGER, DEPTH_CAP } from './inline-tables.ts'
-import { roomLeft } from './inline-depth.ts'
+import { openDelimiters, roomLeft } from './inline-depth.ts'
 import { ScanMark } from './scan-mark.ts'
 import { isSpaceOrTab } from './source.ts'
 import { TextNotes } from './text-notes.ts'
@@ -121,6 +121,7 @@ function forgetContent(state: InlineState): void {
   state.labelCommentFrom = NONE
   state.labelCommentAt = NONE
   state.ownReadsLeft = FREE_OWN_READS + OWN_READS * state.end
+  state.shortReadsLeft = state.end
 }
 
 /**
@@ -132,6 +133,31 @@ function endsPart(state: InlineState, pos: number): boolean {
   return state.images.unsettled || state.images.settledBefore(pos) || state.caretInNote || state.closedNotes !== null
 }
 
+/** Whether a part ends at the line start `pos` with images open that an earlier read tells to stay open. */
+function endsInImages(state: InlineState, pos: number): boolean {
+  const { images } = state
+  return images.undecided && state.notesOpen === 0 && state.textNotes === null &&
+    images.staysOpen(pos, roomLeft(state), openDelimiters(state))
+}
+
+/**
+ * Whether the first pass may stop at a line start in an open note that holds a caret pair: the next pass reads that note
+ * anew, and where it closes there, it does not matter what the first pass would have found behind.
+ */
+function stopsShort(state: InlineState): boolean {
+  return state.closedNotes === null && state.caretInNote && state.notesOpen > 0 && state.shortReadsLeft > 0
+}
+
+/** C2-H-172: what a scanner stepped over can still end up as text. */
+function findBidi(state: InlineState, from: number, to: number): void {
+  if (!state.bidi) state.bidi = holdsBidiControl(state.text, from, to)
+}
+
+/** Whether the pass may stop at the line start `pos`. */
+function stopsAtLine(state: InlineState, pos: number): boolean {
+  return endsInImages(state, pos) || stopsShort(state)
+}
+
 /** Reads on from `mark` to the first end of a part at `goal` or behind it, or to the end, and returns the offset there. */
 function scanPass(state: InlineState, mark: ScanMark, goal: number): number {
   const text = state.text
@@ -141,13 +167,13 @@ function scanPass(state: InlineState, mark: ScanMark, goal: number): number {
   while (pos < end && !(pos >= goal && endsPart(state, pos))) {
     const code = text.charCodeAt(pos)
     if (code >= ASCII) {
-      if (code >= BIDI_FIRST && code <= BIDI_LAST && isBidiControl(code)) state.bidi = true
+      state.bidi ||= code >= BIDI_FIRST && code <= BIDI_LAST && isBidiControl(code)
       pos++
     } else if (STARTS_TOKEN[code] === 1) {
       const next = SCANNERS[code]!(state, pos)
-      // C2-H-172: what a scanner stepped over can still end up as text.
-      if (next > pos + 1 && !state.bidi) state.bidi = holdsBidiControl(text, pos + 1, next)
+      if (next > pos + 1) findBidi(state, pos + 1, next)
       pos = next
+      if (code === LF && pos >= goal && stopsAtLine(state, pos)) break
     } else {
       pos++
     }
@@ -201,10 +227,11 @@ const OWN_READS = 8
 /** Makes the note at `pos` text when it does not close, where the record of a note in front of it can tell. */
 function settleNote(state: InlineState, pos: number): void {
   const { noteRecord, textNotes } = state
-  const end = state.closedNotes?.get(pos)
-  if (end === undefined || noteRecord.on || noteRecord.empty) return
   const room = roomLeft(state)
-  if (room <= 0 || textNotes?.has(pos) === true || textNotes?.covers(pos) === true) return
+  if (noteRecord.on || room <= 0 || textNotes?.has(pos) === true || textNotes?.covers(pos) === true) return
+  if (state.notesOpen === 0) findHiddenNote(state, pos)
+  const end = state.closedNotes?.get(pos)
+  if (end === undefined || noteRecord.empty) return
   if (settledClosing(state, pos, room) === false) addTextNote(state, pos, end)
 }
 
@@ -221,42 +248,81 @@ function settledClosing(state: InlineState, pos: number, room: number): boolean 
 }
 
 const IMAGES_AHEAD = new AltImages()
+const HIDDEN_AHEAD = new AltImages()
+
+/** Reads the token or the character at `pos` and returns the offset behind it. */
+function step(state: InlineState, pos: number): number {
+  const code = state.text.charCodeAt(pos)
+  return code < ASCII && STARTS_TOKEN[code] === 1 ? SCANNERS[code]!(state, pos) : pos + 1
+}
+
+/** Runs `read` ahead of the pass from `pos` on, and sets the scan back. `read` returns the offset where it stopped. */
+function readAhead(state: InlineState, pos: number, into: AltImages, read: () => number): void {
+  const { images } = state
+  const {
+    tokenLength, tokenEnd, bracketDepth, notesOpen, noteInNote, depthLength, depthLive, depthFloor, depthLastSlash,
+    depthLastStar, depthPeak, depthTextNotes, refusedFrom, codeRunEnd, xrefFailEnd, doubleQuoteFailEnd,
+    singleQuoteFailEnd, valueFailEnd,
+  } = state
+  const labelComments = state.labelComments.length
+  state.images = images.ahead(into)
+  const at = read()
+  state.images = images
+  into.leave()
+  state.labelComments.length = labelComments
+  Object.assign(state, {
+    tokenLength, tokenEnd, bracketDepth, notesOpen, noteInNote, depthLength, depthLive, depthFloor, depthLastSlash,
+    depthLastStar, depthPeak, depthTextNotes, refusedFrom, codeRunEnd, xrefFailEnd, doubleQuoteFailEnd,
+    singleQuoteFailEnd, valueFailEnd,
+  })
+  state.charactersRead += at - pos
+  state.ownReadsLeft -= at - pos
+}
+
+/**
+ * A note that an atom or the depth cap hid from the passes in front may close too, where it closes as this pass reads it
+ * with its caret pairs open. Found ahead of the pass, it does not cost a pass of its own. Asked where no note is open.
+ */
+function findHiddenNote(state: InlineState, pos: number): void {
+  const { closedNotes, textNotes, passNotes, noteRecord, end } = state
+  if (state.ownReadsLeft <= 0 || closedNotes === null || closedNotes.has(pos)) return
+  const notes = new Map<number, number>()
+  state.passNotes = notes
+  state.textNotes = new TextNotes(textNotes)
+  readAhead(state, pos, HIDDEN_AHEAD, () => {
+    let at = scanFootnoteOpen(state, pos)
+    while (at < end && notes.get(pos) === NONE) at = step(state, at)
+    return at
+  })
+  noteRecord.on = false
+  state.passNotes = passNotes
+  state.textNotes = textNotes
+  const close = notes.get(pos) ?? NONE
+  if (close !== NONE) closedNotes.set(pos, close)
+}
 
 /**
  * Reads the note at `pos` ahead of the pass and returns whether it closes. Unless it has to be read `whole`, it is read
  * only up to where the record reads the same, and that tells the rest or null.
  */
 function closesOnItsOwn(state: InlineState, pos: number, whole: boolean): boolean | null {
-  const { noteRecord, images, text, end } = state
+  const { noteRecord, end, bracketDepth } = state
   if (state.ownReadsLeft <= 0) return null
   const room = roomLeft(state)
-  const {
-    tokenLength, tokenEnd, bracketDepth, notesOpen, depthLength, depthLive, depthFloor, depthLastSlash, depthLastStar,
-    depthPeak, refusedFrom, codeRunEnd, xrefFailEnd, doubleQuoteFailEnd, singleQuoteFailEnd, valueFailEnd,
-  } = state
-  const labelComments = state.labelComments.length
-  state.images = images.ahead(IMAGES_AHEAD)
-  let at = scanFootnoteOpen(state, pos)
-  let rest = null
-  while (at < end && noteRecord.on && (whole || (rest = noteRecord.meeting(at, state.bracketDepth - bracketDepth - 1)) === null)) {
-    const code = text.charCodeAt(at)
-    at = code < ASCII && STARTS_TOKEN[code] === 1 ? SCANNERS[code]!(state, at) : at + 1
-  }
-  const closed = !noteRecord.on
-  if (rest !== null) noteRecord.join(at, rest)
-  else if (!closed) noteRecord.finish(end)
-  state.images = images
-  IMAGES_AHEAD.leave()
-  state.labelComments.length = labelComments
-  state.passNotes.delete(pos)
-  Object.assign(state, {
-    tokenLength, tokenEnd, bracketDepth, notesOpen, depthLength, depthLive, depthFloor, depthLastSlash, depthLastStar,
-    depthPeak, refusedFrom, codeRunEnd, xrefFailEnd, doubleQuoteFailEnd, singleQuoteFailEnd, valueFailEnd,
+  let closed = false
+  let rest: ReturnType<typeof noteRecord.meeting> = null
+  readAhead(state, pos, IMAGES_AHEAD, () => {
+    let at = scanFootnoteOpen(state, pos)
+    while (at < end && noteRecord.on && (whole || (rest = noteRecord.meeting(at, state.bracketDepth - bracketDepth - 1)) === null)) {
+      at = step(state, at)
+    }
+    closed = !noteRecord.on
+    if (rest !== null) noteRecord.join(at, rest)
+    else if (!closed) noteRecord.finish(end)
+    return at
   })
-  state.charactersRead += at - pos
-  state.ownReadsLeft -= at - pos
-  if (rest === null) return closed
-  return noteRecord.closes(pos, room)
+  state.passNotes.delete(pos)
+  return rest === null ? closed : noteRecord.closes(pos, room)
 }
 
 /** The end of the line of the `%%` at `at` when only percent signs and characters that start no token follow it, or NONE. */
@@ -273,7 +339,7 @@ function commentTextEnd({ text, end }: InlineState, at: number): number {
  * Reads the part of the content from `mark` on and settles its notes (C2-I-089): inside a note that closes, a caret pair
  * opens nothing. The notes that close with every caret pair read are taken first; a pass that reads them as text may
  * leave one unclosed, which is text from then on. Returns the end of the part, at `goal` or behind it, or NONE where a
- * later pass ran on past the first: then the first one has to read that far too.
+ * later pass ran on past the first: then the first one has to read that far too, unless it stopped short of a part's end.
  */
 function readNotes(state: InlineState, mark: ScanMark, goal: number): number {
   state.images.startRead()
@@ -282,11 +348,33 @@ function readNotes(state: InlineState, mark: ScanMark, goal: number): number {
   state.caretInNote = false
   state.noteRecord.forget()
   const end = scanPass(state, mark, goal)
+  return state.caretInNote ? settleNotes(state, mark, end) : finishNotes(state, end)
+}
+
+/** Settles the notes behind `mark` where the first pass ended at `first`, and returns what `readNotes` does. */
+function settleNotes(state: InlineState, mark: ScanMark, first: number): number {
+  const short = first < state.end && state.notesOpen > 0
+  let end = first
   // A note that first formed in the last pass and holds a note is read once more, with the caret pairs in it as text.
   for (let pass = 0; pass < MAX_NOTE_PASSES + (state.noteInNote ? 1 : 0); pass++) {
-    if (!state.caretInNote || !narrowsNotes(state)) break
-    if (scanPass(state, mark, end) > end) return NONE
+    if (!narrowsNotes(state)) return finishNotes(state, end)
+    const to = scanPass(state, mark, end)
+    if (to > end) {
+      if (!short) return NONE
+      if (to === state.end) {
+        state.shortReadsLeft -= to - mark.pos
+        return NONE
+      }
+      state.images.caretInNote(end)
+    }
+    end = to
   }
+  return short ? NONE : end
+}
+
+/** The notes up to `end` are settled. A last pass that came to the end of the content tells later parts of its images. */
+function finishNotes(state: InlineState, end: number): number {
+  if (end === state.end && state.textNotes === null) state.images.finishPass(state.depthPeak)
   return end
 }
 
@@ -343,6 +431,7 @@ const READS_OF_CAREFUL_PART = 16
  */
 function readInParts(state: InlineState, mark: ScanMark, closed: ScanMark | null = null): boolean {
   const { images, end } = state
+  images.readInParts()
   const careful = closed !== null
   const readsOfPart = careful ? READS_OF_CAREFUL_PART : READS_OF_PART
   let goal = 0

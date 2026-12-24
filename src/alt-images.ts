@@ -4,6 +4,7 @@
 // what it kept where no image formed is settled up to the first one whose comment changes what follows.
 
 import { ClosedLines, type Line } from './closed-lines.ts'
+import { OpenLines } from './open-lines.ts'
 
 // A part of a content may read this many characters again, or this many times its length, so the cost stays linear. Past
 // that a few reads settle every `%%` they show outside an image at once. The space behind a `%%` is not counted: the
@@ -136,8 +137,15 @@ export class AltImages {
   private readonly inLabels = new Set<number>()
   /** Whether the bracket that closes now is an image opener with a kept `%%` behind it: the image rests on its label. */
   private closing = false
-  /** For a note read on its own ahead of the pass: what that pass cut a label at. */
-  private cutBefore: ReadonlySet<number> | null = null
+  /** For a note read on its own ahead of the pass: what that pass reads by. */
+  private pass: AltImages | null = null
+  /** Once the content is read in parts: the line starts of the pass, and those of the last one that reached the end. */
+  inParts = false
+  private starts = new OpenLines()
+  private record = new OpenLines()
+  /** The last `%%` settled since that record, and the last one the pass cut a label at, or -1. */
+  private settledSince = -1
+  private cutTo = -1
   /** The last `%%` that `hides` looked behind, since many labels may be cut at the same one. */
   private hidden: { at: number, reaches: boolean, label: boolean } | null = null
 
@@ -147,8 +155,52 @@ export class AltImages {
     this.hidden = null
     this.keptInFront = -1
     this.aside = 0
+    this.inParts = false
+    this.record.forget()
     if (this.comments.size > 0) this.comments.clear()
     this.startPart()
+  }
+
+  /** The content goes on in parts. */
+  readInParts(): void {
+    this.inParts = true
+  }
+
+  /** A line starts at `at` outside every note, inside `brackets` open brackets and `delimiters`, with `room` for more entries. */
+  startLine(at: number, brackets: number, room: number, delimiters: string): void {
+    if (at > this.cutTo) this.starts.start(at, brackets, room, delimiters)
+  }
+
+  /** A closing bracket leaves `depth` open brackets, or -1 where none was open. */
+  closeBracket(depth: number): void {
+    this.lines.close(depth)
+    this.starts.close(depth)
+  }
+
+  /** The last pass reached the end of the content, and its notes are settled. */
+  finishPass(peak: number): void {
+    if (!this.inParts || this.texts !== null) return
+    const { starts, record } = this
+    starts.finish(peak)
+    this.record = starts
+    this.starts = record
+    record.forget()
+    this.settledSince = -1
+  }
+
+  /** Whether the images that are open at the line start `at`, inside `delimiters` and with `room` for more entries, never close. */
+  staysOpen(at: number, room: number, delimiters: string): boolean {
+    return this.texts === null && at > this.settledSince && at > this.cutTo && this.record.staysOpen(at, room, delimiters)
+  }
+
+  /** The `%%` at `at` is no text here, but may be behind another front that leaves an image open. */
+  private forgetStarts(at: number): void {
+    if (this.inParts && !this.comments.has(at)) this.starts.forget()
+  }
+
+  private addComment(at: number): void {
+    this.comments.add(at)
+    this.settledSince = Math.max(this.settledSince, at)
   }
 
   /** Whether an attempt is open. */
@@ -173,6 +225,7 @@ export class AltImages {
    */
   endCarefulParts(pos: number): void {
     for (const at of [...this.comments].slice(this.contentBefore)) if (at >= pos) this.comments.delete(at)
+    this.record.forget()
     this.keptInFront = -1
     this.startPart()
     this.exact = this.exactBefore
@@ -194,7 +247,7 @@ export class AltImages {
 
   /** The part ends at `end`. A `%%` behind it that cut a label in front of it is a comment there too. */
   endPart(end: number): void {
-    for (const at of this.cut) if (at >= end) this.comments.add(at)
+    for (const at of this.cut) if (at >= end) this.addComment(at)
     this.keptInFront = this.kept.at(-1) ?? this.keptInFront
     this.startPart()
   }
@@ -210,7 +263,7 @@ export class AltImages {
     into.startPass(this.keeping)
     into.caretFrom = this.caretFrom
     into.keptInFront = this.keptInFront
-    into.cutBefore = this.cut
+    into.pass = this
     return into
   }
 
@@ -219,7 +272,7 @@ export class AltImages {
     this.text = ''
     this.comments = new Set()
     this.texts = null
-    this.cutBefore = null
+    this.pass = null
   }
 
   startRead(): void {
@@ -239,6 +292,8 @@ export class AltImages {
     this.kept.length = 0
     this.lines.start()
     if (this.cut.size > 0) this.cut.clear()
+    this.cutTo = -1
+    this.starts.forget()
   }
 
   /** A caret pair at `at` stands in an open note, and its brackets pair in another way where the caret is text. */
@@ -272,6 +327,7 @@ export class AltImages {
   keeps(at: number, brackets: number, delimiters: number): boolean {
     if (!this.mayKeep(at)) {
       this.hides(at)
+      this.forgetStarts(at)
       return false
     }
     this.lines.keep(brackets, delimiters)
@@ -289,7 +345,9 @@ export class AltImages {
     if (this.cutsLabels) return false
     if (this.mayKeep(at) || (this.closing && this.texts === null && !this.comments.has(at))) return true
     this.cut.add(at)
+    this.cutTo = Math.max(this.cutTo, at)
     this.hides(at)
+    this.forgetStarts(at)
     // As text the label may end on a later line.
     if (!this.comments.has(at)) this.lines.doubt()
     return false
@@ -312,8 +370,13 @@ export class AltImages {
       this.passedComment = true
       return false
     }
-    if (this.cut.has(at) || this.cutBefore?.has(at) === true) return false
+    if (this.hasCut(at)) return false
     return this.keeping > 0 || (at > this.caretFrom && this.inBounds(at))
+  }
+
+  /** Whether the pass, or the one it reads ahead of, cut a label at `at`. */
+  private hasCut(at: number): boolean {
+    return this.cut.has(at) || this.pass?.hasCut(at) === true
   }
 
   private inBounds(at: number): boolean {
@@ -367,7 +430,7 @@ export class AltImages {
 
   private settle(at: number): void {
     if (!this.comments.has(at)) this.settledHere.push(at)
-    this.comments.add(at)
+    this.addComment(at)
     this.settledTo = Math.max(this.settledTo, at)
   }
 
@@ -419,6 +482,7 @@ export class AltImages {
       return
     }
     for (const at of this.settledHere.splice(attempt.settled)) this.comments.delete(at)
+    this.record.forget()
     this.settledTo = attempt.settledTo
     this.attempt = null
     this.mayAttempt = false
