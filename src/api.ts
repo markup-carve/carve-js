@@ -12,6 +12,7 @@ import { spellClaimedNode } from './write.ts'
 import { buildLayout, createLayoutTrace, type SourceLayout } from './layout.ts'
 import { addFinding, type Diagnostic, type Findings, locateFindings } from './diagnostics.ts'
 import { expandSnippets, markDefinitions, holdsSnippetNode, holdsSnippetUse, refuseTransformSnippets } from './snippet-expand.ts'
+import { readInline } from './written-content.ts'
 import { carrySnippetBudget, copyForExpansion, DEEP_VIEWS } from './snippet-marks.ts'
 import { CarveError } from './error.ts'
 import { type DocumentTransform, type NamedDocumentTransform } from './extensions/types.ts'
@@ -498,7 +499,7 @@ function hasExpandableUse(parsed: ParsedTree): boolean {
 /** HTML-only roundtrip carriers are absent from the returned render view. */
 function expansionSettings(settings: Settings, source: string | number | undefined, origins: boolean):
   Parameters<typeof expandSnippets>[2] {
-  return { roundtrip: origins ? false : settings.roundtrip, source, origins }
+  return { roundtrip: origins ? false : settings.roundtrip, source, origins, read: readInline }
 }
 
 function expandStage(input: string | Uint8Array | DocumentNode, parsed: ParsedTree, settings: Settings,

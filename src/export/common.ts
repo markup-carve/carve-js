@@ -31,6 +31,7 @@ import { plainText, quotedGlyph, type QuoteGlyphs, withTextTypography } from '..
 import { includeMessage } from '../expand.ts'
 import { includeSource } from '../include.ts'
 import { expandSnippets, SNIPPET_BUDGETS } from '../snippet-expand.ts'
+import { readInline } from '../written-content.ts'
 
 /** The options every export reads. */
 export interface ExportOptions {
@@ -190,7 +191,7 @@ export function startExport(
   validateTree(document, undefined, undefined, [], undefined, summary)
   const copy = structuredClone(document)
   const losses: Findings = { entries: [], nodes: [] }
-  if (summary.snippetUses) expandSnippets(copy, losses, { roundtrip: false, source: undefined }, document)
+  if (summary.snippetUses) expandSnippets(copy, losses, { roundtrip: false, source: undefined, read: readInline }, document)
   const snippetBudget = SNIPPET_BUDGETS.get(copy)
   const smartTypography = options?.smartTypography !== false
   const quotes = smartTypography ? extensionQuotes(extensionsValue(options?.extensions)) : null
