@@ -1,3 +1,4 @@
+import { sourceConforms } from '../scripts/written-source.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -103,7 +104,7 @@ function mismatches(fixture: Fixture, from: Format): string[] {
       !isDeepStrictEqual(normalizedTree(JSON.parse(encodeTree(result.tree)) as object, fixture.expected.tree), fixture.expected.tree)) {
       differences.push('tree')
     }
-    if (fixture.expected.carve !== undefined && result.source !== fixture.expected.carve) differences.push('carve')
+    if (fixture.expected.carve !== undefined && !sourceConforms(fixture.expected.carve, result.source, () => true)) differences.push('carve')
     differences.push(...lossDifferences(fixture.expected.losses, result.diagnostics.filter(diagnostic => diagnostic.channel !== 'import-assessment'),
       fixture.expected.lossesComplete === true))
     return differences

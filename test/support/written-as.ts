@@ -7,6 +7,7 @@ export function writtenAs(expected: string): string {
   const matcher = {
     $$typeof: Symbol.for('jest.asymmetricMatcher'),
     asymmetricMatch: (written: unknown) => typeof written === 'string' &&
+      expected.endsWith('\n') === written.endsWith('\n') &&
       sourceConforms(ended(expected), ended(written), () => true),
     toString: () => 'writtenAs',
     toAsymmetricMatcher: () => `writtenAs(${JSON.stringify(expected)})`,

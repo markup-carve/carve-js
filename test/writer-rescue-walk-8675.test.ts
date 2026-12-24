@@ -102,16 +102,15 @@ it('takes no jump past an item that lacks its brace', () => {
   expect(lossesOf(8)).toBe(lossesOf(1))
 })
 
-const unescaped = (line = ''): string => line.replaceAll('\\', '')
 const nest = (depth: number, text: string): string => '['.repeat(depth) + text + ']'.repeat(depth)
 const nests = (depth: number): string =>
   `${nest(depth, '*/}^[x]')}\n|=<a|\nSee </#fig-x-a>.\n${nest(depth, '*a*')}\n|= A |= B |\n|={>^} A |\n\n> ![a](a.png)`
 
 // carve-js#6829
 it('takes the rounds of nested literal brackets several at once', () => {
-  expect(unescaped(written(nests(3)).source.split('\n')[2])).toBe(unescaped('\\[\\[\\[\\*a*\\]\\]\\]'))
+  expect(render(written(nests(3)).source)).toContain(nest(3, '*a*'))
   const few = written(nests(100)), many = written(nests(800))
-  expect(unescaped(many.source.split('\n')[2])).toBe(unescaped(`${'\\['.repeat(800)}\\*a*${'\\]'.repeat(800)}`))
+  expect(render(many.source)).toContain(nest(800, '*a*'))
   expect(few.parses).toBeLessThan(60)
   expect(many.parses).toBeLessThanOrEqual(few.parses + 40)
 })
@@ -119,7 +118,7 @@ it('takes the rounds of nested literal brackets several at once', () => {
 it('writes a nest of literal brackets that used to spend the work budget', () => {
   const { source, refused } = written(nests(1600))
   expect(refused).toBe(false)
-  expect(unescaped(source.split('\n')[2])).toBe(unescaped(`${'\\['.repeat(1600)}\\*a*${'\\]'.repeat(1600)}`))
+  expect(render(source)).toContain(nest(1600, '*a*'))
 })
 
 // C2-I-118

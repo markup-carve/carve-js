@@ -3,7 +3,7 @@ import { pushAll } from './arrays.ts'
 import {
   BRACKET_OPEN, CODE_MARK, LINE_COMMENT, NOTE_PREFIX,
 } from './write-tables.ts'
-import { childNodes, forEachSlot, isBreak, type DocumentNode, type Node, type TextNode } from './ast.ts'
+import { childNodes, forEachSlot, isBreak, isInlineParent, type DocumentNode, type Node, type TextNode } from './ast.ts'
 import { escaped as isEscapedAt } from './pair-marks.ts'
 import { isBoundarySpace } from './unicode.ts'
 import { writeBlocks } from './write-block-sequence.ts'
@@ -263,7 +263,6 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     return check === null || check.readsBack
   })) return
   dropTextBraceRepairs(verified, group)
-  const bulk = saveGroup(w, end)
   restoreGroup(w, original)
   dropCaseEightCaret(w)
   const reported = fallbackOpeners(w, choices, verified)
@@ -283,7 +282,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
   if (lostWrapperOnly(w, group, first, lossStart)) return
   if (w.noteRounds && settlePendingNote(w, group, fallback, () => stageBTrial(w, document, group, first, end, start))) return
   dropTextBraceRepairs(fallback, group)
-  const plain: PlainFallback = { host: group[0], bulk, forms: [...new Set([...verified.forms, ...fallback.forms])] }
+  const plain: PlainFallback = { host: group[0], candidate: saveGroup(w, end), forms: [...new Set([...verified.forms, ...fallback.forms])] }
   if (w.authored !== null || w.facts !== null) deferredFallbacks.set(w, plain)
   else if (escapeFailingLeaves(w, group, first, end, start, plain) !== 'failed') return
   reportStageBLosses(w, group, bare, verified, lossStart)
@@ -295,7 +294,8 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
  */
 interface PlainFallback {
   host: Node | undefined
-  bulk: SavedGroup
+  /** The reported-openers-only candidate, whose repairs stay where they read back. */
+  candidate: SavedGroup
   /** The braced forms (C2-W-069, C2-W-070) the failed parses asked for. */
   forms: readonly Node[]
 }
@@ -311,7 +311,7 @@ export function deferredPlainFallback(w: Writer, group: readonly Node[], first: 
   const plain = deferredFallbacks.get(w)
   deferredFallbacks.delete(w)
   if (plain === undefined || plain.host === undefined || plain.host !== group[0]) return false
-  return escapeFailingLeaves(w, group, first, plain.bulk.end, w.work.chars, plain) === 'kept'
+  return escapeFailingLeaves(w, group, first, plain.candidate.end, w.work.chars, plain) === 'kept'
 }
 
 /** Restore a snapshot through a copy, so a fallback that adds escapes leaves the snapshot intact. */
@@ -322,26 +322,34 @@ function restoreCopy(w: Writer, saved: SavedGroup): void {
 
 const ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/g
 
-/** The leaf blocks of `group` that `parsed` does not hold; every leaf where the blocks do not line up. */
-function failingLeaves(w: Writer, group: readonly Node[], parsed: readonly Node[]): Node[] {
-  const leaves = leafBlocks(group), read = leafBlocks(parsed)
-  if (leaves.length !== read.length) return leaves
-  const failing = leaves.filter((leaf, at) => !groupEqual(w, [leaf], [read[at] as Node]))
-  return failing.length > 0 ? failing : leaves
+/** Adds the texts of each leaf block, title and caption below `tree` that `read` does not hold. */
+function failingTexts(w: Writer, tree: Node, read: Node | undefined, texts: TextNode[]): void {
+  const pending: [Node, Node | undefined][] = [[tree, read]]
+  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
+    const [node, parsed] = pair
+    const slots = new Map<string, readonly Node[]>()
+    if (parsed?.type === node.type) forEachSlot(parsed, (children, path) => { slots.set(path, children) })
+    forEachSlot(node, (children, path) => {
+      const found = slots.get(path)
+      if (path === 'children' && !isInlineParent(node) && found?.length === children.length) {
+        children.forEach((child, at) => pending.push([child, found[at]]))
+      } else if (found === undefined || !groupEqual(w, children, found)) {
+        for (const below of groupNodes(children)) if (below.type === 'text') texts.push(below)
+      }
+    })
+  }
 }
 
-/** C2-W-088, plain fallback: every ASCII punctuation character of each leaf block that did not read back. */
+/** C2-W-088, plain fallback: every ASCII punctuation character of each leaf block, title and caption that did not read back. */
 function escapeFailingLeaves(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
   plain: PlainFallback): 'kept' | 'refused' | 'failed' {
   const saved = saveGroup(w, end)
-  const failing = failingLeaves(w, group, w.parsed?.children ?? [])
-  restoreCopy(w, { ...plain.bulk, losses: saved.losses })
-  const escapes: [TextNode, number][] = []
-  for (const node of groupNodes(failing)) {
-    if (node.type !== 'text') continue
-    for (const match of node.value.matchAll(ASCII_PUNCTUATION)) escapes.push([node, match.index])
-  }
-  addEscapes(w, escapes)
+  restoreCopy(w, { ...plain.candidate, losses: saved.losses })
+  const read = plain.candidate.parsed?.children ?? []
+  const texts: TextNode[] = []
+  group.forEach((node, at) => { failingTexts(w, node, read.length === group.length ? read[at] : undefined, texts) })
+  addEscapes(w, texts.flatMap((node) => [...node.value.matchAll(ASCII_PUNCTUATION)]
+    .map((match): [TextNode, number] => [node, match.index])))
   for (const node of plain.forms) setForm(w, node)
   const lead = first && !w.blankFirst
   resetLines(w)
