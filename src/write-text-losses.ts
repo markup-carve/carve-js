@@ -8,6 +8,7 @@ import { addFinding, type Diagnostic, standIn } from './diagnostics.ts'
 import { CommentedNodes, intactNodes, type Loss, type Placed, type Slots } from './write-comment-losses.ts'
 import { ownData } from './write-compare-values.ts'
 import { contentLength } from './write-leaf-end.ts'
+import { loseCrossedMarks } from './write-line-marks.ts'
 import { parseWritten } from './write-readback.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { holdsFallback, lose, type ReadbackWriter, type RepairWriter } from './write-state.ts'
@@ -91,6 +92,7 @@ export function loseChangedTexts(w: ReadbackLosses, document: DocumentNode, sour
   const intact = intactNodes(found, () => writtenNodes(document, slots, () => false), lost,
     () => writtenNodes(parseWritten(w, source), (node) => childSlots(node), () => false))
   for (const [node, field] of found) if (!intact.has(node)) lose(w, node, field)
+  loseCrossedMarks(w, document, source)
 }
 
 /** The comments that are lost as nodes, which have no source. One that only loses its value is written. */

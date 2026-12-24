@@ -31,6 +31,11 @@ export class CommentedNodes {
 
   /** The nodes that the line comments of the leaf content `nodes` take. */
   read(nodes: readonly Node[]): readonly Loss[] {
+    // A line comment at the start of the leaf is written, but reads back as a comment block. The break behind it is content.
+    const [head, next] = nodes
+    if (head?.type === 'comment' && head.form === 'line' && next?.type === 'hard_break' && this.unwritten.has(head)) {
+      this.taken.push([next, null])
+    }
     this.list(nodes)
     return this.taken
   }

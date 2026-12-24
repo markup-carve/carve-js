@@ -71,12 +71,12 @@ function text(value: string): TextNode {
 
 type Unmarked = Extract<Inline, { type: 'small_caps' | 'ruby' }>
 
-function isUnmarked(node: Node): node is Unmarked {
+export function isUnmarked(node: Node): node is Unmarked {
   return node.type === 'small_caps' || node.type === 'ruby'
 }
 
 /** Whether the hard break `nodes[at]` is surely written as a bare line ending: a blank or a line start before it keeps its backslash. */
-function endsLine(nodes: readonly Node[], at: number): boolean {
+export function endsLine(nodes: readonly Node[], at: number): boolean {
   if (nodes[at]?.type !== 'hard_break') return false
   const before = nodes[at - 1]
   const after = nodes[at + 1]
