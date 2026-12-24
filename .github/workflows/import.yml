@@ -8,11 +8,11 @@ on:
       - 'src/**'
       - 'eslint.config.mjs'
       - '.github/workflows/import.yml'
+  # A change of `src/` outside the tool runs this after the merge.
   pull_request:
     branches: [main]
     paths:
       - 'import/**'
-      - 'src/**'
       - 'eslint.config.mjs'
       - '.github/workflows/import.yml'
 

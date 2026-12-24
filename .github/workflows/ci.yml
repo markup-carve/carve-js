@@ -96,6 +96,10 @@ jobs:
 
       - name: Type ratchet
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # A pull request is checked out as a merge commit, so its first parent is its base.
+        env:
+          TYPE_RATCHET_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+          TYPE_RATCHET_WARN: ${{ github.event_name == 'schedule' && '1' || github.event_name == 'workflow_dispatch' && '1' || '' }}
         run: npm run check:type-ratchet
 
       - name: Mock isolation
