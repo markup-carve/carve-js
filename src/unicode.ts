@@ -11,6 +11,8 @@ export const NO_CHARACTER = -1
  * letter does but is no word character, so it never makes an apostrophe (C2-I-105).
  */
 export const AFTER_NODE = 0x110000
+/** C2-I-104: what a quote sees before an opening mark, an opening bracket or an atom: no character, and not the end. */
+export const BEFORE_NODE = AFTER_NODE
 
 const ASCII = 128
 const HIGH_SURROGATE = 0xd800

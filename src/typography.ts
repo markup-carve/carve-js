@@ -1,20 +1,22 @@
 // Smart typography (C2-I-104 to C2-I-117). It reads the text that the scan left as text and
 // writes a text span for each plain stretch and a SMART node for each match.
-import { APOSTROPHE, BANG, EQUALS, GREATER, HYPHEN, LESS, PLUS, QUOTE_MARK } from './chars.ts'
+import { APOSTROPHE, BANG, EQUALS, GREATER, HYPHEN, LESS, LF, PLUS, QUOTE_MARK } from './chars.ts'
 import { ENTER, eventTag, EXIT, SPAN } from './events.ts'
-import { INLINE_COMMENT, SMART } from './inline-kinds.ts'
-import { type InlineState, TOKEN_END, TOKEN_START, TOKEN_TEXT, TOKEN_WIDTH, writeInlineEvent } from './inline-state.ts'
+import { ESCAPE, HARD_BREAK, INLINE_COMMENT, NBSP, SMART, SOFT_BREAK } from './inline-kinds.ts'
 import {
-  ARROW_MAX_BARS, CHARACTER_CLASSES, CLASS_QUOTE_OPENS_AFTER, CLASS_SMART_TRIGGER,
+  type InlineState, TOKEN_A, TOKEN_B, TOKEN_BRACED_CLOSE, TOKEN_CLOSE, TOKEN_DELIMITER, TOKEN_END, TOKEN_START, TOKEN_TEXT,
+  TOKEN_WIDTH, writeInlineEvent,
+} from './inline-state.ts'
+import {
+  ARROW_MAX_BARS, CHARACTER_CLASSES, CLASS_SMART_TRIGGER,
   SMART_APOSTROPHE, SMART_ARROWS, SMART_EM_DASH, SMART_EN_DASH, SMART_GLYPHS, SMART_GREATER_THAN_OR_EQUAL, SMART_LEFT_DOUBLE_QUOTE,
   SMART_LEFT_SINGLE_QUOTE, SMART_LESS_THAN_OR_EQUAL, SMART_NOT_EQUAL, SMART_PLUS_MINUS,
   SMART_RIGHT_DOUBLE_QUOTE, SMART_RIGHT_SINGLE_QUOTE, SMART_RUNS,
 } from './inline-tables.ts'
-import { codePointAt, codePointBefore, isAsciiDigit, isBoundarySpace, isWordCharacter, NO_CHARACTER } from './unicode.ts'
+import { quoteOpens, readsNext } from './quote-rule.ts'
+import { BEFORE_NODE, codePointAt, codePointBefore, isAsciiDigit, isWordCharacter, NO_CHARACTER } from './unicode.ts'
 
 const ASCII = 128
-const LEFT_SINGLE = 0x2018
-const LEFT_DOUBLE = 0x201c
 const NO_MATCH = -1
 // Whether a character can start a match, as bytes: the text is asked this once per character.
 const TRIGGERS = Uint8Array.from(CHARACTER_CLASSES, (classes) => ((classes & CLASS_SMART_TRIGGER) === 0 ? 0 : 1))
@@ -28,10 +30,6 @@ export function toSource(state: InlineState, pos: number): number {
   while (line > 0 && state.lineText[line]! > pos) line--
   state.line = line
   return state.lineSource[line]! + pos - state.lineText[line]!
-}
-
-function inClass(code: number, mask: number): boolean {
-  return code >= 0 && code < ASCII && (CHARACTER_CLASSES[code]! & mask) !== 0
 }
 
 function isPlusOrHyphen(code: number): boolean {
@@ -61,23 +59,48 @@ function before(state: InlineState, pos: number, from: number): number {
  * counts: a braced comment is transparent (C2-I-026), and a delimiter mark or any other node is no neighbor.
  */
 function runNeighborAfter(state: InlineState, to: number): number {
-  const tokens = state.tokens
-  let at = state.nextToken
-  let pos = to
-  while (at < state.tokenLength && tokens[at] === INLINE_COMMENT && tokens[at + TOKEN_START] === pos) {
-    pos = tokens[at + TOKEN_END]!
-    at += TOKEN_WIDTH
-  }
-  if (pos >= state.end || (at < state.tokenLength && tokens[at + TOKEN_START] === pos && tokens[at] !== TOKEN_TEXT)) return NO_CHARACTER
-  return codePointAt(state.text, pos, state.end)
+  const at = tokenBehindComments(state, to)
+  const pos = behindComments(state, at, to)
+  return pos >= state.end || isNodeToken(state, at, pos) ? NO_CHARACTER : codePointAt(state.text, pos, state.end)
 }
 
-/**
- * C2-I-104: a straight quote opens behind whitespace, at the start of a content or of a node, and behind
- * opening punctuation, an opening straight quote included: its glyph is the neighbor then.
- */
-function quoteOpens(previous: number): boolean {
-  return isBoundarySpace(previous) || previous === LEFT_SINGLE || previous === LEFT_DOUBLE || inClass(previous, CLASS_QUOTE_OPENS_AFTER)
+/** The first token from the next one on that is no comment glued to `to` or to such a comment. */
+function tokenBehindComments(state: InlineState, to: number): number {
+  const tokens = state.tokens
+  let at = state.nextToken
+  for (let pos = to; at < state.tokenLength && tokens[at] === INLINE_COMMENT && tokens[at + TOKEN_START] === pos; at += TOKEN_WIDTH) {
+    pos = tokens[at + TOKEN_END]!
+  }
+  return at
+}
+
+/** The end of the comments before the token `at`, or `to` when there are none. */
+function behindComments(state: InlineState, at: number, to: number): number {
+  return at === state.nextToken ? to : state.tokens[at - TOKEN_WIDTH + TOKEN_END]!
+}
+
+function isNodeToken(state: InlineState, at: number, pos: number): boolean {
+  return at < state.tokenLength && state.tokens[at + TOKEN_START] === pos && state.tokens[at] !== TOKEN_TEXT
+}
+
+/** C2-I-104: the neighbor behind a quote that ends its text stretch at `to`, as `quoteOpens` reads it. */
+function quoteNeighborAfter(state: InlineState, to: number): number {
+  const at = tokenBehindComments(state, to)
+  const pos = behindComments(state, at, to)
+  if (pos >= state.end) return NO_CHARACTER
+  return isNodeToken(state, at, pos) ? nodeNeighbor(state, at) : codePointAt(state.text, pos, state.end)
+}
+
+/** What a quote sees of the token `at` that stands directly behind it. */
+function nodeNeighbor(state: InlineState, at: number): number {
+  const tokens = state.tokens
+  const kind = tokens[at]!
+  if (kind === TOKEN_CLOSE) return NO_CHARACTER
+  // A closing mark names an earlier token as its partner.
+  if (kind >= TOKEN_DELIMITER && kind <= TOKEN_BRACED_CLOSE) return tokens[at + TOKEN_B]! < at ? NO_CHARACTER : BEFORE_NODE
+  if (kind === SOFT_BREAK || kind === HARD_BREAK || kind === NBSP) return LF
+  if (kind === ESCAPE) return state.text.charCodeAt(tokens[at + TOKEN_A]!)
+  return kind === SMART ? state.text.charCodeAt(tokens[at + TOKEN_START]!) : BEFORE_NODE
 }
 
 function writeSmart(state: InlineState, start: number, end: number, kind: number): void {
@@ -176,16 +199,17 @@ function flushSpan(state: InlineState, end: number): void {
 /** C2-I-105: the apostrophe is a single quote before an ASCII digit or between two word characters. */
 function singleQuoteKind(previous: number, next: number): number {
   if (isAsciiDigit(next) || (isWordCharacter(previous) && isWordCharacter(next))) return SMART_APOSTROPHE
-  return quoteOpens(previous) ? SMART_LEFT_SINGLE_QUOTE : SMART_RIGHT_SINGLE_QUOTE
+  return quoteOpens(previous, next) ? SMART_LEFT_SINGLE_QUOTE : SMART_RIGHT_SINGLE_QUOTE
 }
 
 function quote(state: InlineState, pos: number, from: number, to: number, code: number): number {
   const previous = before(state, pos, from)
-  let kind = quoteOpens(previous) ? SMART_LEFT_DOUBLE_QUOTE : SMART_RIGHT_DOUBLE_QUOTE
-  if (code === APOSTROPHE) {
-    const next = pos + 1 < to ? codePointAt(state.text, pos + 1, to) : runNeighborAfter(state, to)
-    kind = singleQuoteKind(previous, next)
+  let next = NO_CHARACTER
+  if (code === APOSTROPHE || readsNext(previous)) {
+    next = pos + 1 < to ? codePointAt(state.text, pos + 1, to) : quoteNeighborAfter(state, to)
   }
+  const kind = code === APOSTROPHE ? singleQuoteKind(previous, next)
+    : quoteOpens(previous, next) ? SMART_LEFT_DOUBLE_QUOTE : SMART_RIGHT_DOUBLE_QUOTE
   flushSpan(state, pos)
   writeSmart(state, pos, pos + 1, kind)
   state.smartKind = kind

@@ -2232,6 +2232,12 @@
       "name": "arrow or comparison run that 0.2 reads differently",
       "class": "rewrite",
       "lint": []
+    },
+    {
+      "id": "U-451",
+      "name": "quote behind a colon or an equals sign that 0.2 closes",
+      "class": "rewrite",
+      "lint": []
     }
   ],
   "extensions": [

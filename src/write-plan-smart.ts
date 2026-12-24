@@ -1,25 +1,16 @@
 // C2-W-078, C2-W-095: a smart punctuation node of a planned leaf is written as its source. It reads
-// back as itself where its neighbors do not lengthen its run and, for a quote, where the neighbor before
-// it gives the direction its kind names (C2-I-104, C2-I-105, C2-I-111 to C2-I-117). Every other place is
+// back as itself where its neighbors do not lengthen its run and, for a quote, where its neighbors
+// give the direction its kind names (C2-I-104, C2-I-105, C2-I-111 to C2-I-117). Every other place is
 // left to the repair.
-import { DOUBLE_QUOTE, EM_DASH, EN_DASH, HYPHEN_CODE, LEFT_DOUBLE, LEFT_SINGLE, RUN_CHARACTERS, SINGLE_QUOTE } from './write-tables.ts'
+import { DOUBLE_QUOTE, EM_DASH, EN_DASH, HYPHEN_CODE, RUN_CHARACTERS, SINGLE_QUOTE } from './write-tables.ts'
 import type { Node } from './ast.ts'
 import { smartGlyph } from './ast-text.ts'
-import { CHARACTER_CLASSES, CLASS_QUOTE_OPENS_AFTER } from './inline-tables.ts'
-import { AFTER_NODE, isAsciiDigit, isBoundarySpace, isWordCharacter, NO_CHARACTER } from './unicode.ts'
-import { ATOM, CLOSE, type Leaf, OPEN, TEXT, undecide } from './write-plan-model.ts'
+import { quoteOpens, readsNext } from './quote-rule.ts'
+import { AFTER_NODE, BEFORE_NODE, isAsciiDigit, isWordCharacter, NO_CHARACTER } from './unicode.ts'
+import { ATOM, CLOSE, ESCAPE, type Leaf, OPEN, TEXT, undecide } from './write-plan-model.ts'
 
 const LF = 10
 const NO_BREAK_SPACE = 0xa0
-
-function inClass(code: number, mask: number): boolean {
-  return code >= 0 && code < 128 && (CHARACTER_CLASSES[code]! & mask) !== 0
-}
-
-/** C2-I-104: the reader's test of `quoteOpens` in typography.ts, from the neighbor before alone. */
-function quoteOpens(previous: number): boolean {
-  return isBoundarySpace(previous) || previous === LEFT_SINGLE || previous === LEFT_DOUBLE || inClass(previous, CLASS_QUOTE_OPENS_AFTER)
-}
 
 function isSurrogate(code: number): boolean {
   return code >= 0xd800 && code < 0xe000
@@ -81,24 +72,38 @@ function nextOf(leaf: Leaf, from: number): number | null {
 /** C2-I-104, C2-I-105: the reader's `singleQuoteKind` in typography.ts. */
 function singleQuoteKind(previous: number, next: number): string {
   if (isAsciiDigit(next) || (isWordCharacter(previous) && isWordCharacter(next))) return 'apostrophe'
-  return quoteOpens(previous) ? 'left_single_quote' : 'right_single_quote'
+  return quoteOpens(previous, next) ? 'left_single_quote' : 'right_single_quote'
+}
+
+/** What a quote sees of the node at unit `at` behind it (`nodeNeighbor` in typography.ts), or null. */
+function nextNode(leaf: Leaf, at: number): number | null {
+  const kind = leaf.kinds[at]
+  if (kind === CLOSE) return NO_CHARACTER
+  if (kind === ESCAPE) return leaf.codes[at + 1] ?? null
+  if (kind === OPEN) return BEFORE_NODE
+  const type = leaf.owners[at]?.type
+  if (type === 'comment') return null
+  if (type === 'smart_punctuation') return leaf.codes[at]!
+  return type === 'soft_break' || type === 'hard_break' || type === 'non_breaking_space' ? LF : BEFORE_NODE
 }
 
 /**
- * C2-I-105: the kind a single quote reads back as. A node behind it is no neighbor, so a word character it writes
- * makes no apostrophe; a digit written by a node is left to the repair.
+ * C2-I-104, C2-I-105: the kind a straight quote reads back as. A node behind it is no word character, so it makes no
+ * apostrophe; a digit written by a node is left to the repair.
  */
-function singleKind(leaf: Leaf, end: number, previous: number, next: number): string | null {
+function quoteKind(leaf: Leaf, end: number, source: string, previous: number, next: number): string | null {
   let at = end
   while (at < leaf.codes.length && isBracedComment(leaf, at)) at++
-  const byNode = at < leaf.kinds.length && leaf.kinds[at] !== TEXT
-  if (byNode && isAsciiDigit(next)) return null
-  return singleQuoteKind(previous, byNode ? NO_CHARACTER : next)
+  if (at >= leaf.kinds.length || leaf.kinds[at] === TEXT) return textQuoteKind(source, previous, next)
+  if (source === SINGLE_QUOTE && isAsciiDigit(next)) return null
+  const neighbor = nextNode(leaf, at)
+  if (neighbor === null && readsNext(previous)) return null
+  return textQuoteKind(source, previous, neighbor ?? NO_CHARACTER)
 }
 
-/** C2-I-104, C2-I-105: the kind the reader gives a straight quote `source` between two text characters. */
+/** C2-I-104, C2-I-105: the kind the reader gives a straight quote `source` between two characters. */
 export function textQuoteKind(source: string, previous: number, next: number): string {
-  if (source === DOUBLE_QUOTE) return quoteOpens(previous) ? 'left_double_quote' : 'right_double_quote'
+  if (source === DOUBLE_QUOTE) return quoteOpens(previous, next) ? 'left_double_quote' : 'right_double_quote'
   return singleQuoteKind(previous, next)
 }
 
@@ -113,8 +118,7 @@ function readsBack(leaf: Leaf, at: number, end: number, node: Node): boolean {
   const next = nextOf(leaf, end)
   if (previous === null || next === null) return false
   const source = node.source
-  if (source === DOUBLE_QUOTE) return (quoteOpens(previous) ? 'left_double_quote' : 'right_double_quote') === node.kind
-  if (source === SINGLE_QUOTE) return singleKind(leaf, end, previous, next) === node.kind
+  if (source === DOUBLE_QUOTE || source === SINGLE_QUOTE) return quoteKind(leaf, end, source, previous, next) === node.kind
   return !isRunCharacter(previous) && !isRunCharacter(next)
 }
 

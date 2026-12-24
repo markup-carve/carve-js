@@ -63,6 +63,16 @@ function rawFormatShape(read: DataReader): Shape {
   return { first: shape.chars.filter((entry) => !shape.not_first.includes(entry)), rest: shape.chars }
 }
 
+interface ClosesBefore { after_chars: string[], chars: string[] }
+
+/** C2-I-104: the pinned rule with `closes_before` of data/smart-punctuation-ahead.json, a ruling newer than the pin. */
+function quoteRule(read: DataReader): Shape & { closes_before: ClosesBefore } {
+  const pinned = load<{ quote_opens_after: Shape & { closes_before?: ClosesBefore } }>(read, 'smart-punctuation.json')
+  if (pinned.quote_opens_after.closes_before !== undefined) throw new Error('smart-punctuation-ahead: the pin already states closes_before')
+  const ahead = load<{ quote_opens_after: { closes_before: ClosesBefore } }>(read, 'smart-punctuation-ahead.json')
+  return { ...pinned.quote_opens_after, ...ahead.quote_opens_after }
+}
+
 /** The character classes of the inline scan, as [constant, characters]. A class is one bit of the table. */
 function characterClasses(read: DataReader): [string, string[]][] {
   const atoms = load<{ atoms: (Named & {
@@ -73,7 +83,7 @@ function characterClasses(read: DataReader): [string, string[]][] {
   const sigils = load<{ sigils: (Named & { name_shape: Shape }) [] }>(read, 'inline-sigils.json').sigils
   const attributes = load<{ shapes: (Named & { shape: Shape })[] }>(read, 'attribute-block.json').shapes
   const braces = load<{ order: (Named & { marks?: string[] })[] }>(read, 'inline-braces.json').order
-  const smart = load<{ quote_opens_after: Shape }>(read, 'smart-punctuation.json')
+  const quote = quoteRule(read)
   const autolink = byName(atoms, 'autolink')
   const raw = rawFormatShape(read)
   const extension = byName(sigils, 'inline_extension').name_shape
@@ -101,7 +111,9 @@ function characterClasses(read: DataReader): [string, string[]][] {
     ['VALUE_END', byName(attributes, 'unquoted_value').shape.excluded!],
     ['BRACED_MARK', byName(braces, 'braced_opener').marks!],
     // C2-I-104: the two curly opening quotes are not ASCII, and the quote rule tests them by their code.
-    ['QUOTE_OPENS_AFTER', smart.quote_opens_after.chars!.filter((char) => char.charCodeAt(0) < ASCII)],
+    ['QUOTE_OPENS_AFTER', quote.chars!.filter((char) => char.charCodeAt(0) < ASCII)],
+    ['QUOTE_READS_NEXT', quote.closes_before.after_chars],
+    ['QUOTE_CLOSES_BEFORE', quote.closes_before.chars],
   ]
 }
 
