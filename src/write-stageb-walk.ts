@@ -20,7 +20,11 @@ export interface Walk {
 }
 
 /** The most rounds after which a walk may ask for the next character of the same list. */
-const MAX_PERIOD = 4
+const MAX_PERIOD = 64
+/** The rounds a history holds before it drops all but those of the longest cycle. */
+const MAX_ROUNDS = 4 * MAX_PERIOD
+/** The rounds, at least, that have to ask for as many places as those one period before them. */
+const STEADY_ROUNDS = 4
 /**
  * The fewest rounds a jump takes: two to place and the one its parse has to ask for. A shorter one saves no parse and
  * hides from the walk what the rounds have in common.
@@ -38,6 +42,9 @@ const LINE_END = '\n'
 /** More than the length of any line. */
 const LINE_ROOM = 2 ** 32
 const BRACKETS = /[[\]]/g
+
+/** A place of one round of a cycle: its phase, and its index in that round. */
+interface Slot { phase: number, at: number, start: Escape }
 
 /** Where a text stands: its line, its place among the texts of that line, and its offset in the line. */
 interface Place { line: number, index: number, start: number }
@@ -246,16 +253,27 @@ export class RoundHistory {
     return this.read ??= new Lines(this.group)
   }
 
-  /** Starts anew behind a jump that placed the round `latest` last. */
-  restart(latest: readonly Escape[]): void {
+  private clear(): void {
     this.rounds = []
     this.roots = []
-    this.latest = latest
+    this.latest = []
+  }
+
+  /** Adds the rounds that a jump took behind the last one, so a longer cycle around them still shows. */
+  pushTaken(rounds: Iterable<readonly Escape[]>): void {
+    this.roots = []
+    for (const round of rounds) this.keep(round)
+  }
+
+  private keep(round: readonly Escape[]): void {
+    this.latest = this.inOrder(round)
+    this.rounds.push(this.latest)
+    if (this.rounds.length > MAX_ROUNDS) this.rounds.splice(0, this.rounds.length - MAX_PERIOD - 1)
   }
 
   push(failed: Check): void {
     if (failed.escapes.length === 0 || failed.forms.length + failed.retracted.length > 0) {
-      this.restart([])
+      this.clear()
       return
     }
     for (const escape of failed.escapes) {
@@ -263,8 +281,7 @@ export class RoundHistory {
       this.marks.add(markOf(escape))
     }
     this.addPassed(this.latest, new Places(failed.escapes))
-    this.latest = [...failed.escapes]
-    this.rounds = [...this.rounds.slice(-MAX_PERIOD), this.latest]
+    this.keep(failed.escapes)
     const roots = braceRoots(failed)
     for (const [escape, root] of failed.contentBraces) this.sorts.set(root, (this.sorts.get(root) ?? new Set()).add(sortOf(escape)))
     this.roots = roots === null ? [] : [...this.roots.slice(1 - BRACE_ROUNDS), roots]
@@ -329,14 +346,13 @@ export class RoundHistory {
   private alongLines(): Walk | null {
     const asked = this.rounds.at(-1)
     if (asked === undefined) return null
-    for (let period = 1; period < this.rounds.length; period++) {
+    for (let period = 1; period < this.rounds.length && period <= MAX_PERIOD; period++) {
       const earlier = this.rounds.at(-1 - period)
-      if (earlier === undefined || !this.steady(period) || !this.follows(earlier, asked)) continue
+      if (earlier === undefined || !this.follows(earlier, asked) || !this.steady(period)) continue
       const starts = [asked, ...this.rounds.slice(this.rounds.length - period, -1)]
-      const phases = this.phases(starts.map((escapes) => this.inOrder(escapes)))
+      const phases = this.phases(starts)
       const rounds = Math.min(shortest(phases), this.roundsToCap(phases))
-      const cycle = [earlier, ...starts.slice(1), asked].map((escapes) => this.inOrder(escapes))
-      const walk = { phases, rounds: this.roundsInStep(phases, cycle, rounds) }
+      const walk = { phases, rounds: this.roundsInStep(phases, [earlier, ...starts.slice(1), asked], rounds) }
       // Two closers in a row look like a walk of their own, which ends at the brace of the longer cycle.
       if (walk.rounds >= LEAST_ROUNDS) return walk
     }
@@ -348,23 +364,27 @@ export class RoundHistory {
   }
 
   /**
-   * The rounds in which each place stands on the same side of the one before it as in `cycle`, the rounds asked last.
+   * The rounds in which each place stands on the same side of the ones before it as in `cycle`, the rounds asked last.
    * An extra or a missing character moves one phase against the others, and the rounds would not ask that way.
    */
   private roundsInStep(phases: readonly Phase[], cycle: readonly (readonly Escape[])[], rounds: number): number {
-    const period = phases.length
-    if (period === 1) return rounds
-    const lists = phases[0]?.length ?? 0
-    if (cycle.some((escapes) => escapes.length !== lists)) return 0
-    for (let list = 0; list < lists; list++) {
-      const forward = cycle.slice(1).map((escapes, phase) => this.isBehind(cycle[phase]?.[list], escapes[list]))
-      for (let round = 1; round < rounds; round++) {
-        const before = phases[(round - 1) % period]?.[list]?.[Math.floor((round - 1) / period)]
-        const place = phases[round % period]?.[list]?.[Math.floor(round / period)]
-        if (this.isBehind(before, place) !== forward[(round - 1) % period]) rounds = round
-      }
+    const forward = cycle.slice(1).map((escapes, phase) => this.sides(cycle[phase] ?? [], escapes))
+    let before = placesOf(phases, 0)
+    for (let round = 1; round < rounds; round++) {
+      const places = placesOf(phases, round)
+      const wanted = forward[(round - 1) % phases.length] ?? []
+      if (this.sides(before, places).some((side, at) => side !== wanted[at])) return round
+      before = places
     }
     return rounds
+  }
+
+  /** For each of `places` whether it stands behind its like in `before`, and behind the place asked for just before it. */
+  private sides(before: readonly Escape[], places: readonly Escape[]): boolean[] {
+    return places.flatMap((place, at) => [
+      this.isBehind(before[at] ?? before.at(-1), place),
+      this.isBehind(at > 0 ? places[at - 1] : before.at(-1), place),
+    ])
   }
 
   private isBehind(before: Escape | undefined, place: Escape | undefined): boolean {
@@ -376,16 +396,29 @@ export class RoundHistory {
    * missing place may only pause, and a jump would skip what the rounds ask for there later.
    */
   private steady(period: number): boolean {
-    return this.rounds.slice(period).every((escapes, at) => escapes.length === this.rounds[at]?.length)
+    const from = Math.max(0, this.rounds.length - period - Math.max(period, STEADY_ROUNDS))
+    return this.rounds.slice(from + period).every((escapes, at) => escapes.length === this.rounds[from + at]?.length)
   }
 
-  /** Whether each of `asked` is the next bare place of its character behind one of `earlier`. */
+  /**
+   * Whether each of `asked` is the next place of its character behind one of `earlier`, but for bare ones that no
+   * round asks for.
+   */
   private follows(earlier: readonly Escape[], asked: readonly Escape[]): boolean {
     const stops = new Places(earlier)
+    const wanted = new Places(asked)
     const next = new Places([])
     for (const escape of earlier) {
-      const [behind] = this.lines.behind(this.w, escape, stops)
-      if (behind !== undefined) next.add(behind)
+      const between: string[] = []
+      for (const place of this.lines.behind(this.w, escape, stops)) {
+        const look = this.lines.look(place)
+        if (wanted.has(place)) {
+          next.add(place)
+          for (const left of between) this.passed.add(left)
+        }
+        if (this.looks.has(look)) break
+        between.push(look)
+      }
     }
     return asked.every((escape) => next.has(escape))
   }
@@ -394,29 +427,40 @@ export class RoundHistory {
   private phases(starts: readonly (readonly Escape[])[]): Phase[] {
     const stops = new Places(starts.flat())
     const phases: Escape[][][] = starts.map((escapes) => escapes.map(() => []))
-    for (let list = 0; list < (starts[0]?.length ?? 0); list++) {
-      const cycle = starts.map((escapes) => escapes[list])
-      const marks = new Set(cycle.flatMap((start) => start === undefined ? [] : [markOf(start)]))
-      const hurdles = [...this.marks].filter((mark) => !marks.has(mark)).join('')
-      for (const mark of marks) {
-        const turns = [...cycle.keys()].filter((phase) => cycle[phase] !== undefined && markOf(cycle[phase]) === mark)
-        this.coming(cycle, turns, stops, hurdles).forEach((place, at) => {
-          phases[turns[at % turns.length] ?? 0]?.[list]?.push(place)
+    const walked = new Set(starts.flat().map(markOf))
+    const hurdles = [...this.marks].filter((mark) => !walked.has(mark)).join('')
+    for (const slots of this.lists(starts)) {
+      for (const mark of new Set(slots.map(({ start }) => markOf(start)))) {
+        const turns = slots.filter(({ start }) => markOf(start) === mark)
+        this.coming(turns, stops, hurdles).forEach((place, at) => {
+          const turn = turns[at % turns.length]
+          if (turn !== undefined) phases[turn.phase]?.[turn.at]?.push(place)
         })
       }
     }
     return phases
   }
 
-  /** The places of one character that the rounds in `turns` take by turns, from the one asked for last. */
-  private coming(cycle: readonly (Escape | undefined)[], turns: readonly number[], stops: Places, hurdles: string): Escape[] {
-    const bare = turns[0] === 0
-    const last = cycle[bare ? 0 : turns.at(-1) ?? 0]
+  /**
+   * The places of a cycle that go on together. Rounds of one size walk one list each; where the sizes differ, one
+   * list takes several places in some rounds, so all of them count as one.
+   */
+  private lists(starts: readonly (readonly Escape[])[]): Slot[][] {
+    const all = starts.map((escapes, phase) => escapes.map((start, at): Slot => ({ phase, at, start })))
+    const size = all[0]?.length ?? 0
+    if (all.some((slots) => slots.length !== size)) return [all.flat()]
+    return Array.from({ length: size }, (_, at) => all.flatMap((slots) => slots[at] ?? []))
+  }
+
+  /** The places of one character that `turns` take by turns, from those of the round asked for last. */
+  private coming(turns: readonly Slot[], stops: Places, hurdles: string): Escape[] {
+    const places = turns.filter(({ phase }) => phase === 0).map(({ start }) => start)
+    const last = places.at(-1) ?? turns.at(-1)?.start
     if (last === undefined) return []
-    const places = bare ? [last] : []
     for (const place of this.lines.behind(this.w, last, stops, hurdles)) {
-      if (!this.looks.has(this.lines.look(place))) break
-      places.push(place)
+      const look = this.lines.look(place)
+      if (this.looks.has(look)) places.push(place)
+      else if (!this.passed.has(look)) break
     }
     return places
   }
@@ -447,6 +491,15 @@ function braceRoots(failed: Check): readonly Node[] | null {
     roots.add(root)
   }
   return [...roots]
+}
+
+/** The places round `round` of a walk takes, in the order of its lists. */
+export function placesOf(phases: readonly Phase[], round: number): Escape[] {
+  const at = Math.floor(round / phases.length)
+  return (phases[round % phases.length] ?? []).flatMap((list) => {
+    const place = list[at]
+    return place === undefined ? [] : [place]
+  })
 }
 
 function markOf([text, at]: Escape): string {

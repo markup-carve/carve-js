@@ -149,6 +149,8 @@ export interface Check {
   lastMarks: Map<readonly Node[], Map<string, number>>
   /** C2-W-040: the content under comparison is a container title, whose markup quotes take a backslash. */
   inTitle: boolean
+  /** The content under comparison stands at a content column, where a list marker interrupts a paragraph (C2-W-092). */
+  atContentColumn: boolean
   /** Text scanned for note openers in this comparison; a retraction makes it eligible again. */
   noteScan: { nodes: readonly Node[], end: number, retracted: number } | null
 }
@@ -162,7 +164,7 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
     boxed: null, openedLines: [],
     cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), labelBrackets: new Map(), textStarts: new Map(),
     readOn: new Set(), takenOpeners: new Set(), ownerOpeners: new Set(), earlyClosers: [], around: [],
-    reported: new Set(), bareRows: new Set(), contentBraces: new Map(), inTitle: false,
+    reported: new Set(), bareRows: new Set(), contentBraces: new Map(), inTitle: false, atContentColumn: false,
     constructs: new Set(), behind: new Map(), lengthening: new Set(), pairedLengthening: new Set(), capped: [],
     earlyCloser: false, notesDone: new Map(), lastCaretPair: new Map(), note: null,
     parsed: [], parsedAt: 0, parsedOffset: 0, attributeText: null,

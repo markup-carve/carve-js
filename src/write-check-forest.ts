@@ -5,8 +5,8 @@
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import {
   ACROSS_OPENERS, BRACED_DASH_OFFSET, BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OR_INVALID, CHAIN_OPENERS, CODE_MARK, CROSSING_ATOMS,
-  DASH_MARK, DASH_OFFSET, CODE_END_TYPES, ESCAPE_MARK, LABEL_MARK, NOTE_OPEN, NOTE_PREFIX, OPEN_BRACE, canCloseBare, canOpenBare,
-  isBracketMark, isBracketPrefix,
+  DASH_MARK, DASH_OFFSET, CODE_END_TYPES, ESCAPE_MARK, LABEL_MARK, LINE_COMMENT, NOTE_OPEN, NOTE_PREFIX, OPEN_BRACE, canCloseBare,
+  canOpenBare, isBracketMark, isBracketPrefix,
 } from './write-tables.ts'
 import {
   childNodes,
@@ -271,38 +271,65 @@ export function isPairedMark(node: Node): node is Node & { children: Node[] } {
   return PAIRED_MARKS.includes(node.type) && 'children' in node
 }
 
+/** A paragraph line, and a paragraph in an item up to the start of its second line. */
+const AT_MARGIN = 'x\n'
+const IN_ITEM = '- x\n  '
+
+/** The nodes of a line with what stands behind them in the source, such as the closer of the node they end. */
+type Closed = (line: readonly Node[]) => readonly Node[]
+
 /**
- * C2-W-026, C2-W-092: a line inside the content of `e` that has the shape of a block opener may
- * have opened a block and so ended `e`. It stands behind a line of content, so the first such line
- * that interrupts a paragraph takes the escape of its opener; the test of C2-W-088 then decides
- * whether it was asked for.
+ * C2-W-026, C2-W-092: each line inside the content of `e` that interrupts a paragraph would end `e`, so each takes the
+ * escape of its opener, as does a line comment, which would take the closer of `e`. The parse shows only the first:
+ * its block hides the openers behind it (C2-W-088).
  */
-export function escapeContentLine(c: Check, e: Node): boolean {
+export function escapeContentLine(c: Check, e: Node, closed: Closed = (line) => line): boolean {
   if (!('children' in e)) return false
   const nodes = e.children
-  for (let at = 0; at < nodes.length; at++) {
-    const node = nodes[at]!
-    if ('children' in node && escapeContentLine(c, node)) return true
-    const next = nodes[at + 1]
-    if (!isBreak(node) || next?.type !== 'text' || !hasOpenerShape(nodes, at + 1) || !interruptsParagraph(c, nodes, at + 1)) continue
-    if (escapeLeadingOpener(c, leadingTexts(nodes, at + 1))) return true
+  const inside: Closed = (line) => closed([{ ...e, children: line } as Node])
+  let asked = false
+  for (const [at, node] of nodes.entries()) {
+    const line = lineAt(nodes, at + 1)
+    const behind = at + 1 + line.length < nodes.length ? (own: readonly Node[]) => own : inside
+    if ('children' in node) asked = escapeContentLine(c, node, (own) => behind([...own, ...line])) || asked
+    if (!isBreak(node) || line[0]?.type !== 'text' || !hasOpenerShape(nodes, at + 1)) continue
+    if (!line[0].value.startsWith(LINE_COMMENT) && !endsContent(c, behind([STAND_IN, SOFT_BREAK, ...line]))) continue
+    asked = escapeLeadingOpener(c, leadingTexts(nodes, at + 1)) || asked
   }
-  return false
+  return asked
+}
+
+const STAND_IN: Node = { type: 'text', value: 'x' }
+const SOFT_BREAK: Node = { type: 'soft_break' }
+
+/** Whether the second line of `lines` interrupts the paragraph of the first at the column of the content. */
+function endsContent(c: Check, lines: readonly Node[]): boolean {
+  const [, second = ''] = writeInlines(c.w, lines, c.flags).split('\n', 2)
+  return opensBehind(c, second, c.atContentColumn ? IN_ITEM : AT_MARGIN)
 }
 
 /** C2-W-092: whether the line that starts at `nodes[from]`, as a later line of a paragraph, interrupts it. */
 export function interruptsParagraph(c: Check, nodes: readonly Node[], from: number): boolean {
-  return opensBehind(c, nodes, from, 'x\n')
+  // A node of the line may hold later lines, which are not the ones asked about.
+  const [first = ''] = writeInlines(c.w, lineAt(nodes, from), c.flags).split('\n', 1)
+  return opensBehind(c, first, AT_MARGIN)
 }
 
-function opensBehind(c: Check, nodes: readonly Node[], from: number, before: string): boolean {
+function lineAt(nodes: readonly Node[], from: number): readonly Node[] {
   let end = from
   while (end < nodes.length && !isBreak(nodes[end])) end++
-  const line = before + writeInlines(c.w, nodes.slice(from, end), c.flags)
+  return nodes.slice(from, end)
+}
+
+function opensBehind(c: Check, written: string, before: string): boolean {
+  const line = before + written
   const known = c.w.lineOpens.get(line)
   if (known !== undefined || exhausted(c.w)) return known ?? false
-  const blocks = parseChunk(c.w, line).children
-  const opens = blocks.length !== 1 || blocks[0]!.type !== 'paragraph'
+  let blocks: readonly Node[] = parseChunk(c.w, line).children
+  const [list] = blocks
+  const [item] = list === undefined || before !== IN_ITEM ? [] : childNodes(list)
+  if (item !== undefined && blocks.length === 1) blocks = childNodes(item)
+  const opens = blocks.length !== 1 || blocks[0]?.type !== 'paragraph'
   c.w.lineOpens.set(line, opens)
   return opens
 }

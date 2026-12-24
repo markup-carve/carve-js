@@ -9,6 +9,9 @@ describe('a kind rescue goes on past a brace of an earlier round (carve-js#6846)
   it.each([
     ['a strong and a strike', TICKET,
       '\\|=[.\n\\{=x {*\\*}*}. {~\\~}~}\n\\|= A |= B |\n\\|=\\{>^} A |\n\\> !\\[a\\](a.png)]{see}\n'],
+    // carve#8732
+    ['two emphases behind an unclosed brace', TICKET.replace('{=x <b>*}</b>. <s>~}</s> ', '{*x <em>/}</em> <em>/}</em>'),
+      '\\|=[.\n\\{\\*x {/\\/}/} {/\\/}/}\n\\|= A |= B |\n\\|=\\{>^} A |\n\\> !\\[a\\](a.png)]{see}\n'],
     ['a brace among closers', `<p>${'<b>*}</b> '.repeat(6)}{=x ${'<b>*}</b> '.repeat(23)}</p>`,
       `${'{*\\*}*} '.repeat(6)}\\{=x ${'{*\\*}*} '.repeat(23).trimEnd()}\n`],
   ])('keeps the text of %s', (_name, html, source) => {
