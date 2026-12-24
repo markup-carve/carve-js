@@ -66,7 +66,7 @@ export function* blockExtension(r: Render, node: BlockExtensionNode, level: numb
   // C2-X-035: the attributes of the node go on a div around its fallback.
   function* writeFallback(): BlockWriter {
     if (!carriesAttributes(r, node)) return yield* writeBlocks(r, node.fallback, level)
-    line(r, level, `<div${attributes(r, node, {})}>`)
+    line(r, level, `<div${attributes(r, node, { block: true })}>`)
     yield* writeBody(r, node.fallback, level + 1)
     line(r, level, '</div>')
   }
