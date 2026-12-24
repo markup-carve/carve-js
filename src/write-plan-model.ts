@@ -321,6 +321,11 @@ function markLineComment(leaf: Leaf, node: Node): void {
   leaf.hasLineComment ||= node.type === 'comment' && node.form === 'line'
 }
 
+/** True for a node of a cell at which a continuation row starts or behind which one does. */
+function breaksRow(w: Writer, node: Node): boolean {
+  return node.type === 'hard_break' || w.wrapStarts?.has(node) === true
+}
+
 /** The units of `nodes`, as `writeInlines` writes them. */
 export function modelInlines(w: Writer, leaf: Leaf, nodes: readonly Node[], flags: number): void {
   for (let at = 0; at < nodes.length && leaf.undecided === null; at++) {
@@ -331,7 +336,7 @@ export function modelInlines(w: Writer, leaf: Leaf, nodes: readonly Node[], flag
     markLineComment(leaf, node)
     if (commentBeforeTextCloser(leaf, node, after)) return undecide(leaf, 'comment before a closer')
     if (node.type === 'comment' && node.form !== 'braced' && lineComment(leaf, node, lineStart)) return
-    if ((flags & IN_CELL) !== 0 && w.wrapStarts?.has(node) === true) return undecide(leaf, 'continuation row')
+    if ((flags & IN_CELL) !== 0 && breaksRow(w, node)) return undecide(leaf, 'continuation row')
     if (joinsNextCode(nodes, at)) return undecide(leaf, 'code run')
     nodeUnits(w, leaf, node, flags, lineStart)
     if (node.type === 'text' && nodes[at + 1]?.type === 'soft_break') trimText(leaf, size)

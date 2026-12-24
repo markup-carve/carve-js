@@ -9,3 +9,5 @@ export const BARE_BREAKS = 8
 export const PIPED_CELL = 512
 /** As `PIPED_CELL`, for a row whose backticks pair across values: every pipe of a verbatim value is escaped. */
 export const ALL_PIPES = 1024
+/** C2-W-117: inside a form of a cell that no row crosses, where a hard break has no spelling. */
+export const HELD_BREAKS = 2048

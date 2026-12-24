@@ -34,6 +34,7 @@ import { parseWritten } from './write-check.ts'
 import { writerDiagnostics } from './write-diagnostics.ts'
 import { combineStats, repairCodeLineFeeds } from './write-code-line-feed.ts'
 import { isFixedSlot, needsLineEndCopy } from './write-fixed-slots.ts'
+import type { SplitMarks } from './write-cell-marks.ts'
 import { flattenSlots } from './write-flatten.ts'
 import { groupEnd } from './write-group-shape.ts'
 import { validateLayout } from './layout-validate.ts'
@@ -441,7 +442,7 @@ function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, origina
     joinOf(document, apart, run))
   let source: string
   try {
-    source = writeFlattened(w, document, () => {
+    source = writeFlattened(w, document, { lost, made: parts }, () => {
       const unsplit = broken.size === 0 ? null : splitLineBlocks(document, lost, parts)
       try {
         return writeWithSpanMarks(w, run, document, original)
@@ -458,8 +459,8 @@ function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, origina
 }
 
 /** C2-W-012: the document written with the text of the blocks in captions and cells in their place, then restored. */
-function writeFlattened(w: Writer, document: DocumentNode, write: () => string): string {
-  const restore = flattenSlots(w, document)
+function writeFlattened(w: Writer, document: DocumentNode, marks: SplitMarks, write: () => string): string {
+  const restore = flattenSlots(w, document, marks)
   try {
     return write()
   } finally {

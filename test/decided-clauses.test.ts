@@ -316,9 +316,9 @@ describe('the other clauses of the two commits', () => {
     ])
   })
 
-  it('C2-L-048: a wrap behind a hard break names the joining space behind it, and content that starts in a continuation row has offset 0', () => {
+  it('C2-L-048: a wrap behind a hard break names the first node behind it, and content that starts in a continuation row has offset 0', () => {
     expect(entry('| a\\ | x |\n+ b | y |', '/children/0/children/0/children/0/children/0')!['wraps'])
-      .toEqual([{ line: 1, path: '/children/0/children/0/children/0/children/0/children/0/children/2', offset: 1 }])
+      .toEqual([{ line: 1, path: '/children/0/children/0/children/0/children/0/children/0/children/2', offset: 0 }])
     expect(entry('| | x |\n+ b | y |', '/children/0/children/0/children/0/children/0')!['wraps'])
       .toEqual([{ line: 1, path: '/children/0/children/0/children/0/children/0/children/0/children/0', offset: 0 }])
     expect(entry('| `a | x |\n+ b` | y |', '/children/0/children/0/children/0/children/0')!['wraps'])

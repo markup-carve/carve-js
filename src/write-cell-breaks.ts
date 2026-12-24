@@ -1,26 +1,38 @@
-// C2-I-102, C2-W-117: a row of a pipe table is one line, so a break in a cell is written as a space and does not read back.
+// C2-L-035, C2-W-117: a hard break of a cell is spelled with a continuation row; any other break is written as a space.
+import { pushAll } from './arrays.ts'
 import { type Inline, forEachSlot, isBreak, isQualifiedExtension, type Node, type TableCellNode } from './ast.ts'
-import { contentLength, endingHardBreak } from './write-leaf-end.ts'
 import { lose, type RepairWriter } from './write-state.ts'
 
-/** Reports each break in `cell`, which has no continuation rows, but a hard break at its end, which reads back. */
+/**
+ * Reports each break in `cell` that does not read back: a soft break, and a hard break inside a form that no row crosses.
+ * The marks around any other hard break are split (write-cell-marks.ts).
+ */
 export function loseCellBreaks(w: RepairWriter, cell: TableCellNode): void {
   const block = cell.children[0]
-  if (block?.type !== 'cell_paragraph') return
-  const kept = keptBreak(block.children)
-  loseCommentedTexts(w, block.children)
-  const pending: Node[] = [...block.children]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (isBreak(node)) {
-      if (node !== kept) lose(w, node, null)
-    } else for (const child of writtenInlines(w, node)) pending.push(child)
-  }
+  if (block?.type !== 'cell_paragraph' || block.children.every((node) => node.type === 'text')) return
+  const lost = unspelledBreaks(w, block.children, false)
+  if (lost.some((node) => node.type === 'soft_break')) loseCommentedTexts(w, block.children)
+  for (const node of lost) lose(w, node, null)
 }
 
-/** The hard break at the end of `nodes`, also of the small caps there, which are written as their content (C2-A-175). */
-function keptBreak(nodes: readonly Node[]): Node | undefined {
-  const last = nodes[contentLength(nodes) - 1]
-  return last?.type === 'small_caps' ? keptBreak(last.children) : endingHardBreak(nodes)
+function unspelledBreaks(w: RepairWriter, nodes: readonly Node[], held: boolean): Node[] {
+  const lost: Node[] = []
+  for (const node of nodes) {
+    if (isBreak(node)) {
+      if (held || node.type === 'soft_break') lost.push(node)
+    } else if (node.type === 'ruby') {
+      for (const pair of node.pairs) {
+        pushAll(lost, unspelledBreaks(w, pair.base, held))
+        pushAll(lost, unspelledBreaks(w, pair.annotation, true))
+      }
+    } else pushAll(lost, unspelledBreaks(w, writtenInlines(w, node), held || !isUnmarked(node)))
+  }
+  return lost
+}
+
+/** C2-A-175: whether the content of `node` is written with no mark around it. */
+function isUnmarked(node: Node): boolean {
+  return node.type === 'small_caps' || isQualifiedExtension(node)
 }
 
 /** C2-W-059: a line comment takes the rest of the row, so each text behind it is reported at its own value. */

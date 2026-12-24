@@ -264,12 +264,21 @@ function joinedPieces(trace: LayoutTrace, before: Inline | undefined, next: Inli
   return pieces
 }
 
+/** Notes where the fragment that starts with `nodes` stands in the source: its first node has it at offset 0. */
+function startFragment(ctx: TreeContext, list: Inline[], nodes: Inline[], fragment: number): void {
+  const start = nodes[0]
+  if (start !== undefined) ctx.trace?.breaks.set(start, [0, fragment])
+  for (const node of nodes) list.push(node)
+}
+
 /**
  * C2-B-184, C2-A-094: appends the nodes of the next fragment of a cell, which starts at the source
  * offset `fragment`, behind one space of text. C2-L-020: the text node that holds the space records it.
+ * Behind a hard break there is no space, and the first node of the fragment records its start.
  */
 export function joinFragment(ctx: TreeContext, list: Inline[], nodes: Inline[], fragment: number): void {
   const before = list[list.length - 1]
+  if (before?.type === 'hard_break') return startFragment(ctx, list, nodes, fragment)
   const pieces = ctx.trace === null ? [] : joinedPieces(ctx.trace, before, nodes[0])
   addText(ctx, list, ' ', -1, -1)
   const text = list[list.length - 1]!

@@ -1,0 +1,150 @@
+// C2-L-035, C2-B-184, C2-W-067: a hard break of a pipe table cell is spelled with a continuation row.
+import { describe, expect, it } from 'vitest'
+import type { DocumentNode, Inline, Node, TableCellNode } from '../src/ast.ts'
+import { format, parse, parseWithLayout, treesEqual, write, writeWithDiagnostics } from '../src/index.ts'
+import { LINEARITY_LIMIT, linearityExcess } from './support/linearity.ts'
+
+const PARAGRAPH = '/children/0/children/0/children/0/children/0/children/0'
+const text = (value: string): Inline => ({ type: 'text', value })
+const hard: Inline = { type: 'hard_break' }
+const soft: Inline = { type: 'soft_break' }
+const code = (value: string): Inline => ({ type: 'code', value })
+const [a, b, c] = [text('a'), text('b'), text('c')]
+const strong = (...children: Inline[]): Inline => ({ type: 'strong', children })
+const emphasis = (...children: Inline[]): Inline => ({ type: 'emphasis', children })
+
+const cell = (children: Inline[]): TableCellNode => ({ type: 'table_cell', header: false, children: [{ type: 'cell_paragraph', children }] })
+
+function table(...cells: Inline[][]): DocumentNode {
+  return { type: 'document', astVersion: '3.0', children: [{ type: 'table', columns: cells.map(() => ({ type: 'table_column' })),
+    children: [{ type: 'table_body', children: [{ type: 'table_row', children: cells.map(cell) }] }] }] }
+}
+
+const sameTree = (source: string, document: DocumentNode): boolean => treesEqual(parse(source).children[0]!, document.children[0] as Node)
+
+describe('a hard break that is a child of the cell', () => {
+  it.each<[string, Inline[][]]>([
+    ['| a\\ | a\\ |\n+ b\\ | b |\n+ c | |\n', [[a, hard, b, hard, c], [a, hard, b]]],
+    ['| a | a\\ |\n+ | b |\n', [[a], [a, hard, b]]],
+    ['| a\\ | c |\n+ \\ | |\n+ b | |\n', [[a, hard, hard, b], [c]]],
+    ['| \\ |\n+ a |\n', [[hard, a]]],
+    ['| a\\  |\n', [[a, hard]]],
+    ['| a\\ |\n+ \\  |\n', [[a, hard, hard]]],
+    ['| \\  |\n', [[hard]]],
+    ['| \\ |\n+ \\  |\n', [[hard, hard]]],
+    ['| a\\ |\n+ b\\  |\n', [[a, hard, b, hard]]],
+    ['| `x`\\ |\n+ `y` |\n', [[code('x'), hard, code('y')]]],
+    ['| `x\\` b\\ |\n+ c |\n', [[code('x\\'), text(' b'), hard, c]]],
+    ['| a\\\\\\ |\n+ \\b |\n', [[text('a\\'), hard, text('\\b')]]],
+    ['| *a\\ |\n+ b* |\n', [[text('*a'), hard, text('b*')]]],
+    ['| `a\\ |\n+ b` |\n', [[text('`a'), hard, text('b`')]]],
+    ['| a\\|\\ |\n+ \\|b |\n', [[text('a|'), hard, text('|b')]]],
+    ['| ^\\ |\n+ < |\n', [[text('^'), hard, text('<')]]],
+    ['| a\\ |\n+ + b |\n', [[a, hard, text('+ b')]]],
+    ['| *a*\\ |\n+ *b* |\n', [[strong(a), hard, strong(b)]]],
+  ])('writes %j', (source, cells) => {
+    const document = table(...cells)
+    expect(writeWithDiagnostics(document)).toMatchObject({ source, diagnostics: [] })
+    expect(sameTree(source, document)).toBe(true)
+    expect(format(source)).toBe(source)
+  })
+
+  it.each([
+    '|= a\\ |\n+ b |\n',
+    '|={>} a\\ | c\\ |\n+ b | d |\n',
+    '| a\\ | < | c |\n+ b | | |\n| x | y | z |\n',
+    '| a\\ | c |\n+ b | |\n| ^ | d |\n',
+    '> | a\\ |\n> + b |\n',
+    '- x\n\n  | a\\ | c |\n  + b | |\n',
+    '^[x]\n\n| a\\ |\n+ b |\n^ caption\n',
+  ])('writes the parsed tree of %j the same with and without its record', (source) => {
+    expect(write(parse(source))).toBe(source)
+    expect(format(source)).toBe(source)
+  })
+
+  it('moves the fragment of a covered row behind the break into the row of its cell', () => {
+    const document = parse('| a\\ | b |\n+ x\\ | |\n| ^ | d |\n+ e | |\n')
+    expect(write(document)).toBe('| a\\ | b |\n+ x\\ | |\n+ e | |\n| ^ | d |\n')
+    expect(sameTree(write(document), document)).toBe(true)
+  })
+
+  it('joins the fragments that no hard break ends', () => {
+    expect(write(parse('| a\\ |\n+ b |\n+ c |\n'))).toBe('| a\\ |\n+ b c |\n')
+  })
+})
+
+describe('the record of a fragment behind a hard break', () => {
+  it.each([
+    ['| a\\ |\n+ b |\n', [[1, 2, 0]]],
+    ['| a\\ |\n+ *b* |\n', [[1, 2, 0]]],
+    ['| a\\ |\n+ \\ |\n+ b |\n', [[1, 2, 0], [2, 3, 0]]],
+    ['| a\\ |\n+ b |\n+ c |\n', [[1, 2, 0], [2, 2, 2]]],
+    ['| a\\ |\n+ HT b |\n\n*[HT]: x\n', [[1, 2, 0]]],
+    ['| HT |\n+ b |\n\n*[HT]: x\n', [[1, 1, 1]]],
+  ])('C2-L-020: %j', (source, expected) => {
+    const wraps = parseWithLayout(source).layout.nodes.find((entry) => entry.wraps !== undefined)?.wraps
+    expect(wraps).toEqual(expected.map(([line, child, offset]) => ({ line, path: `${PARAGRAPH}/children/${child}`, offset })))
+    expect(format(source)).toBe(source)
+  })
+})
+
+describe('a hard break inside a form of the cell', () => {
+  it.each<[string, string[], Inline[]]>([
+    ['| *a*\\ |\n+ *b* c |\n', ['0'], [strong(a, hard, b), text(' c')]],
+    ['| *x /a/*\\ |\n+ */b/ y* |\n', ['0', '0/1'], [strong(text('x '), emphasis(a, hard, b), text(' y'))]],
+    ['| *a*\\ |\n+ *b*\\ |\n+ *c* |\n', ['0'], [strong(a, hard, b, hard, c)]],
+    ['| *a*\\  |\n', ['0'], [strong(a, hard)]],
+    ['| \\ |\n+ *b* |\n', ['0'], [strong(hard, b)]],
+    ['| [a](u)\\ |\n+ [b](u) |\n', ['0'], [{ type: 'link', href: 'u', children: [a, hard, b] }]],
+    ['| [a]{#i .c}\\ |\n+ [b]{.c} |\n', ['0'], [{ type: 'span', attrs: { id: 'i', classes: ['c'] }, children: [a, hard, b] }]],
+    ['| [a]{#i}\\ |\n+ [b]{} |\n', ['0'], [{ type: 'span', attrs: { id: 'i' }, children: [a, hard, b] }]],
+    ['| a\\ |\n+ b |\n', ['0'], [{ type: 'small_caps', children: [a, hard, b] }]],
+    ['| ^[a\\ b]\\ |\n+ c |\n', ['0/1'], [{ type: 'inline_footnote', children: [a, hard, b] }, hard, c]],
+    ['| :kbd[a\\ b] |\n', ['0/1'], [{ type: 'inline_extension', name: 'kbd', children: [a, hard, b] }]],
+    ['| ^[*a\\ b*] |\n', ['0/0/1'], [{ type: 'inline_footnote', children: [strong(a, hard, b)] }]],
+    ['| *a b*\\ |\n+ c |\n', ['0/1'], [strong(a, soft, b), hard, c]],
+    ['| a\\ |\n+ b |\n', ['2/value'], [a, hard, text(' b')]],
+  ])('writes %j and reports %j', (source, losses, content) => {
+    const document = table(content)
+    const before = JSON.stringify(document)
+    const written = writeWithDiagnostics(document)
+    expect(written.source).toBe(source)
+    expect(written.diagnostics.map(({ path }) => path?.replace(`${PARAGRAPH}/children/`, '').replaceAll('/children/', '/'))).toEqual(losses)
+    expect(format(source)).toBe(source)
+    expect(JSON.stringify(document)).toBe(before)
+  })
+})
+
+it('C2-B-184: every mix of up to four nodes reads back', () => {
+  const parts: Inline[] = [a, hard, code('x'), strong(b), text('*'), text('_ ')]
+  const failures: string[] = []
+  let count = 0
+  const extend = (content: Inline[]): void => {
+    const separate = content.every((node, at) => node.type !== 'text' || content[at + 1]?.type !== 'text')
+    const codes = content.some((node, at) => node.type === 'code' && content[at + 1]?.type === 'code')
+    if (content.includes(hard) && separate && !codes) {
+      count++
+      // Each place holds a node of its own, since the writer keeps its choices per node.
+      const document = JSON.parse(JSON.stringify(table(content, [c]))) as DocumentNode
+      const { source, diagnostics } = writeWithDiagnostics(document)
+      const last = content.at(-1)
+      const blankEnd = last?.type === 'text' && last.value.endsWith(' ')
+      if (diagnostics.length > 0 || format(source) !== source || (!blankEnd && !sameTree(source, document))) failures.push(source)
+    }
+    if (content.length < 4) for (const part of parts) extend([...content, part])
+  }
+  extend([])
+  expect(count).toBeGreaterThan(300)
+  expect(failures).toEqual([])
+})
+
+it.each([
+  ['in the cell', (content: Inline[]): Inline[] => content],
+  ['inside a strong', (content: Inline[]): Inline[] => [strong(...content)]],
+])('C2-L-035: a cell takes time in step with its hard breaks, %s', (_, wrap) => {
+  const document = (breaks: number): DocumentNode =>
+    JSON.parse(JSON.stringify(table(wrap(Array.from({ length: breaks }, () => [a, hard]).flat().concat(b))))) as DocumentNode
+  const [small, large] = [document(500), document(4000)]
+  const run = (tree: DocumentNode) => (): string => format(writeWithDiagnostics(tree).source)
+  expect(linearityExcess(run(small), run(large), 8)).toBeLessThan(LINEARITY_LIMIT)
+})

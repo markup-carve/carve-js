@@ -94,7 +94,7 @@ describe('carve#7723: the space a cell break becomes joins its text at every dep
   it.each([
     ['<table><tr><td><b>a\nb</b></td></tr></table>', '| *a b* |\n'],
     ['<table><tr><td><a href="http://x.y">a\nb</a></td></tr></table>', '| [a b](http://x.y) |\n'],
-    ['<table><tr><td>a<br title="x">b<em>c<br class="z">d</em></td></tr></table>', '| a b{/c d/} |\n'],
+    ['<table><tr><td>a<br>b<em>c\nd</em></td></tr></table>', '| a\\ |\n+ b{/c d/} |\n'],
     ['<table><tr><td><del>\nx</del></td></tr></table>', '| {- x-} |\n'],
   ])('joins %j', (html, source) => {
     const result = importDocument(html, { from: 'html' })
@@ -105,7 +105,7 @@ describe('carve#7723: the space a cell break becomes joins its text at every dep
   it('joins a cell with more inlines than a call takes arguments', () => {
     const many: Inline[] = Array.from({ length: 140_000 }, () => ({ type: 'strong', children: [{ type: 'text', value: 'x' }] }))
     const children: Inline[] = [{ type: 'text', value: 'a' }, { type: 'soft_break' }, { type: 'text', value: 'b' }, ...many]
-    expect(flattenCellBreaks(children)).toBe(true)
+    expect(flattenCellBreaks(children, false)).toBe(true)
     expect(children.length).toBe(140_001)
     expect(children[0]).toEqual({ type: 'text', value: 'a b' })
   })

@@ -128,8 +128,8 @@ function withStyle(node: Html.Element, value: string): Html.Element {
   return { ...node, attrs: node.attrs.map(item => item.name === 'style' ? { ...item, value } : item) }
 }
 
-function flattenCellGroup(group: Inline[], pending: Inline[][], dropped: Inline[]): boolean {
-  const replaced = replaceCellBreaks(group, dropped)
+function flattenCellGroup(group: Inline[], pending: Inline[][], hard: boolean): boolean {
+  const replaced = replaceCellBreaks(group, hard)
   // C2-M-015: the space a break became joins the text beside it, at every depth of the cell.
   if (replaced) replaceAll(group, coalesceWithSources(group))
   let changed = replaced
@@ -147,12 +147,11 @@ function replaceAll(group: Inline[], joined: Inline[]): void {
   group.length = joined.length
 }
 
-function replaceCellBreaks(group: Inline[], dropped: Inline[]): boolean {
+function replaceCellBreaks(group: Inline[], hard: boolean): boolean {
   let replaced = false
   for (let index = 0; index < group.length; index++) {
     const child = group[index]
-    if (child?.type !== 'soft_break' && child?.type !== 'hard_break') continue
-    dropped.push(child)
+    if (child?.type !== 'soft_break' && (!hard || child?.type !== 'hard_break')) continue
     group[index] = { type: 'text', value: ' ' }
     replaced = true
   }
@@ -161,8 +160,10 @@ function replaceCellBreaks(group: Inline[], dropped: Inline[]): boolean {
 
 function cellInline(node: Html.Element, context: HtmlContext): Inline[] {
   const children = inlineChildren(node, context)
-  const dropped: Inline[] = []
-  if (flattenCellBreaks(children, dropped)) {
+  // C2-M-038: a `<br>` at the end of the cell is dropped with the edge of its content (C2-M-019), one at the start here.
+  const kept = children.findIndex((child) => child.type !== 'hard_break')
+  const dropped = children.splice(0, kept < 0 ? children.length : kept)
+  if (flattenCellBreaks(children, false) || dropped.length > 0) {
     report(context, node, 'import-whitespace-normalized', 'HTML table cell line break read as a space')
     for (const br of dropped) reportDroppedBreak(context, br, node)
   }
@@ -178,13 +179,13 @@ export function reportBreakAttributes(context: HtmlContext, node: Html.Element):
   }
 }
 
-/** A line break at any depth of a cell reads as a space; returns whether there was one. */
-export function flattenCellBreaks(children: Inline[], dropped: Inline[] = []): boolean {
+/** A soft break at any depth of a cell, and with `hard` a hard break, reads as a space; returns whether there was one. */
+export function flattenCellBreaks(children: Inline[], hard: boolean): boolean {
   const pending: Inline[][] = [children]
   let changed = false
   while (pending.length > 0) {
     const group = pending.pop()
-    if (group !== undefined) changed = flattenCellGroup(group, pending, dropped) || changed
+    if (group !== undefined) changed = flattenCellGroup(group, pending, hard) || changed
   }
   return changed
 }

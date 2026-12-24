@@ -47,13 +47,23 @@ it.each([
     .toEqual([['field-unspellable', path]])
 })
 
-it('C2-M-082: reports the attributes of a cell break the import reads as a space', () => {
+it('C2-M-038, C2-W-117: keeps the attributes of a cell break and reports them at the write', () => {
   const result = importDocument('<table><tr><td>a<br title="x">b<em>c<br class="z">d</em></td></tr></table>', { from: 'html' })
-  expect(result.source).toBe('| a b{/c d/} |\n')
+  expect(result.source).toBe('| a\\ |\n+ b{/c/}\\ |\n+ /d/ |\n')
+  const cell = '/children/0/children/0/children/0/children/0/children/0/children'
+  expect(result.diagnostics.map(entry => [entry.code, entry.path])).toEqual([
+    ['field-unspellable', `${cell}/1/attrs`],
+    ['structure-unspellable', `${cell}/3`],
+    ['field-unspellable', `${cell}/3/children/1/attrs`],
+  ])
+})
+
+it('C2-M-038, C2-M-082: reports the attributes of a break dropped at the start of a cell', () => {
+  const result = importDocument('<table><tr><td><br title="x">b</td></tr></table>', { from: 'html' })
+  expect(result.source).toBe('| b |\n')
   expect(result.diagnostics.map(entry => [entry.code, entry.message])).toEqual([
     ['import-whitespace-normalized', 'HTML table cell line break read as a space'],
     ['import-attribute-dropped', 'Attribute title of br dropped'],
-    ['import-attribute-dropped', 'Attribute class of br dropped'],
   ])
 })
 
@@ -80,8 +90,9 @@ it('C2-M-019, C2-M-082: reports the attributes of a break removed at the end of 
 
 it('C2-M-082: reports no cell break inside code as dropped', () => {
   const result = importDocument('<table><tr><td>a<br title="x"><code>c<br title="y">d</code>b</td></tr></table>', { from: 'html' })
-  expect(result.diagnostics.filter(entry => entry.code === 'import-attribute-dropped').map(entry => entry.message))
-    .toEqual(['Attribute title of br dropped'])
+  expect(result.diagnostics.filter(entry => entry.code === 'import-attribute-dropped')).toEqual([])
+  const unspelled = result.diagnostics.filter(entry => entry.code === 'field-unspellable')
+  expect(unspelled.map(entry => entry.path?.endsWith('/1/attrs'))).toEqual([true])
 })
 
 it('C2-M-082: reports a trimmed break at its br, also with whitespace behind it', () => {

@@ -97,7 +97,7 @@ function columnOf(walk: CellWalk, fragment: number): number {
   return walk.columns![walk.spanAt / 2] ?? 0
 }
 
-/** C2-L-021: a joining space is the character before the offset, which counts UTF-8 bytes of the value. */
+/** C2-L-021: a joining space is the character before the offset, which counts UTF-8 bytes of the value. Behind a hard break it is 0. */
 function textWraps(walk: CellWalk, value: string, path: string, breaks: number[]): void {
   let from = 0
   let bytes = 0
@@ -108,12 +108,14 @@ function textWraps(walk: CellWalk, value: string, path: string, breaks: number[]
   }
 }
 
-/** C2-L-020: a wrap names a text node among the children of the cell's paragraph (C2-L-048). */
+/** C2-L-020: a wrap names a text node among the children of the cell's paragraph, or the node behind a hard break (C2-L-048). */
 function walkList(walk: CellWalk, nodes: readonly Inline[], base: string): void {
   for (let at = 0; at < nodes.length; at++) {
     const node = nodes[at]!
     const breaks = walk.trace.breaks.get(node)
-    if (breaks !== undefined && node.type === 'text') textWraps(walk, node.value, `${base}/${at}`, breaks)
+    if (breaks === undefined) continue
+    if (node.type === 'text') textWraps(walk, node.value, `${base}/${at}`, breaks)
+    else for (const fragment of breaks.slice(1)) addWrap(walk, fragment, `${base}/${at}`, 0)
   }
 }
 
