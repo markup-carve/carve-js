@@ -333,7 +333,7 @@ export function escapeOpeningBrace(c: Check, owner: Node): boolean {
     if (next !== '' && BRACED_MARKS.includes(next) && !isEscaped(c, text, at)) {
       const placed = escapeAt(c, text, at)
       const escape = c.escapes.at(-1)
-      if (placed && escape !== undefined) c.ownerOpeners.add(escape)
+      if (placed && next === closer && escape !== undefined) c.ownerOpeners.add(escape)
       return placed
     }
     if (at === 0) break
