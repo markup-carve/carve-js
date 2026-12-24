@@ -196,7 +196,8 @@ function checkExtensionDefinition(node: Fields, path: string, walk: Walk, name: 
   }
   if (definition === undefined) return
   if (isRecord(node['props'])) checkProps(node['props'], path, definition)
-  checkRequiredSlots(node['slots'], path, definition)
+  // C2-X-004: another version is an unknown extension, which its fallback stands for.
+  if (definition.version === node['version']) checkRequiredSlots(node['slots'], path, definition)
 }
 
 /** C2-X-038, C2-X-046: the refusal names the node, whether `slots` is absent or lacks the slot. */

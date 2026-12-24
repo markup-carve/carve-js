@@ -56,6 +56,12 @@ describe('C2-X-038, C2-X-046: a registered extension node without a required slo
     expect(refusal('carve.colorSwatch', { value: [] })).toBeNull()
   })
 
+  it('another version than the registered one is accepted (C2-X-004)', () => {
+    const other = { ...tree('carve.details', undefined), extensions: [{ name: 'carve.details', version: '2', required: false, slots: [] }],
+      children: [{ ...node('carve.details', undefined), version: '2' }] }
+    expect(() => { validateTree(other, { extensions }) }).not.toThrow()
+  })
+
   it('an extension that is not registered is accepted', () => {
     expect(() => { validateTree(tree('carve.colorSwatch', undefined)) }).not.toThrow()
     expect(() => { validateTree(tree('carve.details', { title: TEXT })) }).not.toThrow()
