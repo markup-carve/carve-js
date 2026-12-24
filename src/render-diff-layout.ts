@@ -8,6 +8,8 @@ const BLOCK_PARENTS = new Set(['blockquote', 'colgroup', 'details', 'div', 'dl',
 const MIXED_PARENTS = new Set(['caption', 'dd', 'dt', 'figcaption', 'li', 'td', 'th'])
 const VOID_ELEMENTS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source',
   'track', 'wbr'])
+/** Stands for the `div` of a heading below level six (C2-H-021), which holds inline text. */
+const HEADING_DIV = 'div heading'
 const TAG = /<(\/?)([A-Za-z][\w-]*)\b[^>]*?(\/?)>/g
 
 /** Whether `line`, opened inside `parent`, is a line of block layout and not inline text or the content of a `<pre>`. */
@@ -17,13 +19,27 @@ function isBlockLine(line: string, parent: string | undefined): boolean {
   return /^\s+</.test(line) || line.startsWith(`</${parent}>`)
 }
 
+/** The entry of the element that the tag `source` opens, which `ends` its line or not. */
+function opened(name: string, source: string, ends: boolean): string {
+  // An authored `role` gives a block container the same name, but its content starts on the next line.
+  return name === 'div' && !ends && source.includes(' role="heading"') ? HEADING_DIV : name
+}
+
+/** Where `open` ends once `name` is closed. */
+function closedAt(open: readonly string[], name: string, ends: boolean): number {
+  // The heading ends its line, and raw HTML in it can leave a div of its own open.
+  const heading = name === 'div' && ends ? open.lastIndexOf(HEADING_DIV) : -1
+  return heading >= 0 ? heading : open.lastIndexOf(name)
+}
+
 /** Follows the open elements through `line`; the generated `<ins>` and `<del>` markers belong to their parent. */
 function trackElements(line: string, open: string[]): void {
-  for (const [, closing, tag, selfClosing] of line.matchAll(TAG)) {
+  for (const { 0: source, 1: closing, 2: tag, 3: selfClosing, index } of line.matchAll(TAG)) {
     const name = (tag ?? '').toLowerCase()
     if (name === 'ins' || name === 'del' || VOID_ELEMENTS.has(name) || selfClosing === '/') continue
-    if (closing === '') { open.push(name); continue }
-    const at = open.lastIndexOf(name)
+    const ends = index + source.length === line.length
+    if (closing === '') { open.push(opened(name, source, ends)); continue }
+    const at = closedAt(open, name, ends)
     if (at >= 0) open.length = at
   }
 }
