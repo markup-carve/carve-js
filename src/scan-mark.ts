@@ -79,9 +79,8 @@ export class ScanMark {
   }
 
   /** No bracket here stands in a note. A closer behind the mark may have settled it. */
-  private restoreBrackets({ brackets, bracketProbes, tokens }: InlineState): void {
+  private restoreBrackets({ brackets, tokens }: InlineState): void {
     brackets.set(this.brackets)
-    bracketProbes.fill(0, 0, this.brackets.length)
     for (const open of this.brackets) {
       tokens[open] = TOKEN_OPEN
       tokens[open + TOKEN_B] = NONE

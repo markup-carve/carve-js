@@ -19,13 +19,17 @@ export class OffsetSpans {
   }
 
   add(start: number, end: number): void {
+    const last = this.starts.at(-1) ?? -1
+    // A pass that settles notes adds them in source order, between two questions.
+    if (this.reach.length === this.spans.size && start > last) {
+      this.starts.push(start)
+      this.reach.push(Math.max(this.reach.at(-1) ?? -1, end))
+    } else this.reach = []
     this.spans.set(start, end)
-    this.reach = []
   }
 
   /** Whether `pos` stands inside a span. */
   covers(pos: number): boolean {
-    // The spans are added between passes, so the index is built once per pass that reads it.
     if (this.reach.length !== this.spans.size) {
       this.starts = [...this.spans.keys()].sort((a, b) => a - b)
       let furthest = -1

@@ -1,6 +1,6 @@
 // The inline pass over one content (C2-I-004): the scan with its atoms and the bracket stack,
 // then the delimiter stack, then the events with the attached attribute blocks.
-import type { ReadEnd } from './alt-images.ts'
+import { AltImages, type ReadEnd } from './alt-images.ts'
 import {
   AT_SIGN, BACKSLASH, BACKTICK, BANG, BRACE_OPEN, BRACKET_CLOSE, BRACKET_OPEN, CARET, COLON, DOLLAR, HASH, LESS, LF,
   PERCENT,
@@ -19,6 +19,7 @@ import {
 } from './inline-state.ts'
 import { IMAGE } from './inline-kinds.ts'
 import { BARE_MARKS, BRACED_MARKS, CHARACTER_CLASSES, CLASS_SMART_TRIGGER, DEPTH_CAP } from './inline-tables.ts'
+import { roomLeft } from './inline-depth.ts'
 import { ScanMark } from './scan-mark.ts'
 import { isSpaceOrTab } from './source.ts'
 import { TextNotes } from './text-notes.ts'
@@ -35,7 +36,10 @@ function scanBang(state: InlineState, pos: number): number {
 }
 
 function scanCaret(state: InlineState, pos: number): number {
-  if (pos + 1 < state.end && state.text.charCodeAt(pos + 1) === BRACKET_OPEN) return scanFootnoteOpen(state, pos)
+  if (pos + 1 < state.end && state.text.charCodeAt(pos + 1) === BRACKET_OPEN) {
+    if (state.closedNotes !== null) settleNote(state, pos)
+    return scanFootnoteOpen(state, pos)
+  }
   return scanBracedMark(state, pos)
 }
 
@@ -97,10 +101,7 @@ function resetScan(state: InlineState, mark: ScanMark): void {
   state.notesOpen = 0
   state.images.startPass()
   state.passNotes.clear()
-  state.swallowedNotes.length = 0
-  state.closedNotesOpen = 0
-  state.probesOpen = 0
-  state.ownReads.stop()
+  state.noteRecord.on = false
   state.depthPeak = 0
   state.refusedFrom = Infinity
   state.depthTextNotes = 0
@@ -117,6 +118,7 @@ function forgetContent(state: InlineState): void {
   state.labelCloserMissingFrom = NONE
   state.labelCommentFrom = NONE
   state.labelCommentAt = NONE
+  state.ownReadsLeft = FREE_OWN_READS + OWN_READS * state.end
 }
 
 /**
@@ -155,69 +157,91 @@ function scanPass(state: InlineState, mark: ScanMark, goal: number): number {
 const MAX_NOTE_PASSES = 8
 
 /**
- * Keeps the notes of the last pass that closed again, and returns whether that changed the set. One that opened and no
- * longer closes closed only because a caret pair in it opened, so it is text from now on (C2-I-089). One whose `^[` an
- * enclosing note swallowed was not read on its own, so it keeps its place until a pass opens it, unless
- * `settlesSwallowed` decides it already. One that first closes in the last pass joins them. After the first pass a
- * note that stayed open is tried with its caret pairs read as brackets: it closes there, or it never closes.
+ * Keeps the notes that closed in the last pass, and returns whether the content needs another one. After the first pass a
+ * note that stayed open is tried with its caret pairs read as brackets: it closes there, or it never closes. One that
+ * opened and no longer closes closed only because a caret pair in it opened, so it is text from now on (C2-I-089). What
+ * the pass read behind it settles the notes there.
  */
-function narrowsNotes(state: InlineState, notes: Map<number, number>): boolean {
-  const before = state.closedNotes
-  if (before === null) {
-    state.closedNotes = new Map(notes)
+function narrowsNotes(state: InlineState): boolean {
+  const { closedNotes, passNotes, noteRecord } = state
+  if (closedNotes === null) {
+    state.closedNotes = new Map(passNotes)
     return true
   }
   let changed = false
-  for (const [start, end] of before) {
-    const now = notes.get(start)
-    if (now === undefined) continue
-    if (now !== NONE) {
-      if (end === NONE) before.set(start, now)
-      continue
+  for (const [start, end] of passNotes) {
+    const before = closedNotes.get(start)
+    if (end === NONE) {
+      if (before === undefined) continue
+      closedNotes.delete(start)
+      addTextNote(state, start, before)
+      noteRecord.finish(state.end)
+      changed = true
+    } else if (before === undefined || before === NONE) {
+      // A note that first closes in this pass closes too: a caret pair inside it opens nothing in the next.
+      closedNotes.set(start, end)
+      changed ||= before === undefined
     }
-    before.delete(start)
-    ;(state.textNotes ??= new TextNotes()).add(start, textEnd(start, end))
-    changed = true
   }
-  // A note that first closes in this pass closes too: a caret pair inside it opens nothing in the next.
-  for (const [start, end] of notes) {
-    if (end === NONE || before.has(start)) continue
-    before.set(start, end)
-    changed = true
-  }
-  const settled = settlesSwallowed(state, before)
-  return changed || settled
+  return changed
 }
 
 /** C2-I-089: a note that is text demotes the caret pairs it closed over; one that never closed holds only its `^[`. */
-function textEnd(start: number, end: number): number {
-  return end === NONE ? start + 1 : end
+function addTextNote(state: InlineState, start: number, end: number): void {
+  ;(state.textNotes ??= new TextNotes()).add(start, end === NONE ? start + 1 : end)
 }
 
+// The notes of a content may read this many characters on their own, and this many times its length.
+const FREE_OWN_READS = 1 << 16
+const OWN_READS = 8
+
+/** Makes the note at `pos` text when it does not close, where the record of a note in front of it can tell. */
+function settleNote(state: InlineState, pos: number): void {
+  const { noteRecord, textNotes } = state
+  const end = state.closedNotes?.get(pos)
+  if (end === undefined || noteRecord.on || noteRecord.empty) return
+  const room = roomLeft(state)
+  if (room <= 0 || textNotes?.has(pos) === true || textNotes?.covers(pos) === true) return
+  const closes = noteRecord.closes(pos, room) ?? closesOnItsOwn(state, pos, false) ?? closesOnItsOwn(state, pos, true)
+  if (closes === false) addTextNote(state, pos, end)
+}
+
+const IMAGES_AHEAD = new AltImages()
+
 /**
- * Makes text every swallowed note of `candidates` that stands outside every note that is text and whose bracket stayed
- * open to the end of the pass, and returns whether there was one. Behind its `^[` every caret pair was read as text, as
- * it is inside that note, so the note cannot close either. This settles a run of such notes in one pass, not one each.
+ * Reads the note at `pos` ahead of the pass and returns whether it closes. Unless it has to be read `whole`, it is read
+ * only up to where the record reads the same, and that tells the rest or null.
  */
-function settlesSwallowed(state: InlineState, candidates: Map<number, number>): boolean {
-  if (state.swallowedNotes.length === 0) return false
-  const unclosed = new Set<number>()
-  for (let at = 0; at < state.bracketDepth; at++) unclosed.add(state.tokens[state.brackets[at]! + TOKEN_START]!)
-  // Past the cap (C2-I-118) a closer may pop a swallowed `[` that its own reading keeps open.
-  if (state.ownReads.on) state.ownReads.unclosed(unclosed)
-  const settled: number[] = []
-  // The swallowed notes come in source order; one inside a note settled before it is covered by that note.
-  let reach = -1
-  for (const start of state.swallowedNotes) {
-    if (start < reach || !unclosed.has(start + 1) || !candidates.has(start) || state.textNotes?.covers(start) === true) continue
-    settled.push(start)
-    reach = textEnd(start, candidates.get(start)!)
+function closesOnItsOwn(state: InlineState, pos: number, whole: boolean): boolean | null {
+  const { noteRecord, images, text, end } = state
+  if (state.ownReadsLeft <= 0) return null
+  const room = roomLeft(state)
+  const {
+    tokenLength, tokenEnd, bracketDepth, notesOpen, depthLength, depthLive, depthFloor, depthLastSlash, depthLastStar,
+    depthPeak, refusedFrom, codeRunEnd, xrefFailEnd, doubleQuoteFailEnd, singleQuoteFailEnd, valueFailEnd,
+  } = state
+  const labelComments = state.labelComments.length
+  state.images = images.ahead(IMAGES_AHEAD)
+  let at = scanFootnoteOpen(state, pos)
+  let rest = null
+  while (at < end && noteRecord.on && (whole || (rest = noteRecord.meeting(at)) === null)) {
+    const code = text.charCodeAt(at)
+    at = code < ASCII && STARTS_TOKEN[code] === 1 ? SCANNERS[code]!(state, at) : at + 1
   }
-  for (const start of settled) {
-    ;(state.textNotes ??= new TextNotes()).add(start, textEnd(start, candidates.get(start)!))
-    candidates.delete(start)
-  }
-  return settled.length > 0
+  const closed = !noteRecord.on
+  if (rest !== null) noteRecord.join(at, rest)
+  else if (!closed) noteRecord.finish(end)
+  state.images = images
+  state.labelComments.length = labelComments
+  state.passNotes.delete(pos)
+  Object.assign(state, {
+    tokenLength, tokenEnd, bracketDepth, notesOpen, depthLength, depthLive, depthFloor, depthLastSlash, depthLastStar,
+    depthPeak, refusedFrom, codeRunEnd, xrefFailEnd, doubleQuoteFailEnd, singleQuoteFailEnd, valueFailEnd,
+  })
+  state.charactersRead += at - pos
+  state.ownReadsLeft -= at - pos
+  if (rest === null) return closed
+  return noteRecord.closes(pos, room)
 }
 
 /** The end of the line of the `%%` at `at` when only percent signs and characters that start no token follow it, or NONE. */
@@ -241,9 +265,10 @@ function readNotes(state: InlineState, mark: ScanMark, goal: number): number {
   state.closedNotes = null
   state.textNotes = null
   state.caretInNote = false
+  state.noteRecord.forget()
   const end = scanPass(state, mark, goal)
   for (let pass = 0; pass < MAX_NOTE_PASSES; pass++) {
-    if (!state.caretInNote || !narrowsNotes(state, state.passNotes)) break
+    if (!state.caretInNote || !narrowsNotes(state)) break
     if (scanPass(state, mark, end) > end) return NONE
   }
   return end

@@ -53,7 +53,7 @@ export class AltImages {
    */
   cutsLabels = false
   /** The `%%` the reads so far showed to be comments. */
-  private readonly comments = new Set<number>()
+  private comments = new Set<number>()
   /** After the last read: the `%%` that are text, all in front of the first one not settled. The rest are comments. */
   private texts: Set<number> | null = null
   /** The reads of the part so far, the characters they count, and those of them past the bound. */
@@ -80,6 +80,8 @@ export class AltImages {
   private readonly inLabels = new Set<number>()
   /** Whether the bracket that closes now is an image opener with a kept `%%` behind it: the image rests on its label. */
   private closing = false
+  /** For a note read on its own ahead of the pass: what that pass cut a label at. */
+  private cutBefore: ReadonlySet<number> | null = null
   /** The last `%%` that `hides` looked behind, since many labels may be cut at the same one. */
   private hidden: { at: number, reaches: boolean } | null = null
 
@@ -105,6 +107,21 @@ export class AltImages {
   endPart(end: number): void {
     for (const at of this.cut) if (at >= end) this.comments.add(at)
     this.startPart()
+  }
+
+  /** Reads `%%` as this does, for a note read on its own ahead of the pass, which learns nothing from it. */
+  ahead(into: AltImages): AltImages {
+    into.text = this.text
+    into.comments = this.comments
+    into.texts = this.texts
+    into.bounds = this.bounds
+    into.cutsLabels = this.cutsLabels
+    into.startRead()
+    into.startPass()
+    into.caretFrom = this.caretFrom
+    into.keeping = this.keeping
+    into.cutBefore = this.cut
+    return into
   }
 
   startRead(): void {
@@ -181,7 +198,7 @@ export class AltImages {
       this.passedComment = true
       return false
     }
-    if (this.cut.has(at)) return false
+    if (this.cut.has(at) || this.cutBefore?.has(at) === true) return false
     return this.keeping > 0 || (at > this.caretFrom && this.inBounds(at))
   }
 
