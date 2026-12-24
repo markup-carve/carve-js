@@ -14,6 +14,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
+# The organization has 20 runners, and every job costs about a minute of setup: put a short suite into an
+# existing job instead of a new one.
+#
 # Every job declares timeout-minutes so a hung step fails in minutes
 # rather than inheriting the 360-minute GitHub default.
 
@@ -45,51 +48,6 @@ jobs:
           npm install --no-audit --no-fund "git+file://${GITHUB_WORKSPACE}"
           node --input-type=module -e "import { render } from '@markup-carve/carve'; if (!render('hello').includes('hello')) process.exit(1)"
 
-  mutation:
-    name: parser and HTML mutation gate
-    if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-          fetch-depth: 0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: node scripts/mutation-gate.mjs --base=origin/main
-
-  # THE PIN RESOLVES BY SHA, SO NOTHING ELSE HERE CAN SEE A DANGLING ONE. Every
-  # other job checks the spec submodule out and runs against whatever tree the
-  # pin names, which works just as well for a commit that is not on the lane's spec branch
-  # as for one that is - right up until the commit is collected and the checkout
-  # itself starts failing (markup-carve/carve#1740). Seconds, so it runs first
-  # and on every PR.
-  #
-  # REACHABLE IS ALL IT MEANS, which is why the job is named for that and not
-  # for currency. A commit five hundred behind is reachable too, so a green run
-  # here says nothing about which spec this engine implements. Whether the three
-  # engines pin the SAME commit is the spec repo's
-  # scripts/fleet-spec-pin-check.mjs, run from pre-tag-check.sh at tag time.
-  spec-pin:
-    name: spec pin is reachable from the matching spec branch
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-          fetch-depth: 0
-
-      - name: Spec pin ancestry
-        env:
-          SPEC_DEFAULT_BRANCH: main
-        run: ./scripts/check-spec-pin-ancestry.sh spec
-
   static-checks:
     name: static checks and package archive
     runs-on: ubuntu-latest
@@ -101,6 +59,23 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      # THE PIN RESOLVES BY SHA, SO NOTHING ELSE HERE CAN SEE A DANGLING ONE. Every
+      # other job checks the spec submodule out and runs against whatever tree the
+      # pin names, which works just as well for a commit that is not on the lane's spec branch
+      # as for one that is - right up until the commit is collected and the checkout
+      # itself starts failing (markup-carve/carve#1740). Seconds, so it runs first
+      # and on every PR.
+      #
+      # REACHABLE IS ALL IT MEANS, which is why the step is named for that and not
+      # for currency. A commit five hundred behind is reachable too, so a green run
+      # here says nothing about which spec this engine implements. Whether the three
+      # engines pin the SAME commit is the spec repo's
+      # scripts/fleet-spec-pin-check.mjs, run from pre-tag-check.sh at tag time.
+      - name: Spec pin is reachable from the matching spec branch
+        env:
+          SPEC_DEFAULT_BRANCH: main
+        run: ./scripts/check-spec-pin-ancestry.sh spec
+
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
@@ -108,36 +83,52 @@ jobs:
           cache: npm
 
       - run: npm ci
+        id: install
+        if: ${{ !cancelled() }}
 
       - name: Runtime import cycle guard
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run check:runtime-cycles
 
       - name: Typecheck
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run typecheck
 
       - name: Type ratchet
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run check:type-ratchet
 
       - name: Mock isolation
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node scripts/check-mock-isolation.mjs
 
       - name: Compiled migration consumer matrix
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run check:migration-matrix
 
       - name: Public declarations with both TypeScript versions
-        if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run check-public-types
       - name: Git dependency archive builds
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:archive
 
+      - name: Build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run build
+
+      # Builds dist/carve.iife.min.js and asserts it renders identically to
+      # the ESM build. esbuild is fetched by npx at the version pinned in
+      # scripts/build-browser.mjs, so it stays out of devDependencies and off
+      # every git-dependency install. Roughly two seconds, hence per-PR.
+      - name: Browser bundle parity
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:browser
+
   cli-tests:
-    name: CLI tests (shard ${{ matrix.shard }}/3)
+    name: CLI tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -150,7 +141,7 @@ jobs:
       - name: CLI tests
         env:
           CARVE_CLI_TEST_ENTRY: ${{ github.workspace }}/dist/cli.js
-        run: npm run test:cli -- --shard=${{ matrix.shard }}/3 --maxWorkers=4 --minWorkers=4
+        run: npm run test:cli -- --maxWorkers=4 --minWorkers=4
 
   test:
     name: corpus tests (${{ matrix.node-version }}, shard ${{ matrix.shard }}/3)
@@ -192,13 +183,13 @@ jobs:
         run: npm run test:package
 
   streaming-session:
-    name: append-only streaming conformance (${{ matrix.shard }}/4)
+    name: append-only streaming conformance (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -208,83 +199,40 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm run test:streaming -- --shard=${{ matrix.shard }}/4
+      - run: npm run test:streaming -- --shard=${{ matrix.shard }}/2
 
-  lint-suite:
-    name: lint suite
-    if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - run: npm run test:lint
-
-  migrate-suite:
-    name: migration suite
-    if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - run: npm run test:migrate
-
-  proptest-suite:
-    name: property regression suite
-    if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - run: npm ci --prefix import --ignore-scripts
-      - run: npm run test:proptest
-
-  browser-bundle:
-    name: browser bundle parity
-
+  small-suites:
+    name: lint, migration, property and mutation suites
     runs-on: ubuntu-latest
     timeout-minutes: 20
-
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: recursive # the parity check renders the spec corpus
+          submodules: recursive
           fetch-depth: 0
-
-      - name: Setup Node
-        uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
-
       - run: npm ci
-
-      - name: Build
-        run: npm run build
-
-      # Builds dist/carve.iife.min.js and asserts it renders identically to
-      # the ESM build. esbuild is fetched by npx at the version pinned in
-      # scripts/build-browser.mjs, so it stays out of devDependencies and off
-      # every git-dependency install. Roughly two seconds, hence per-PR.
-      - name: Bundle parity
-        run: npm run test:browser
+        id: install
+      - name: Lint suite
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:lint
+      - name: Migration suite
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:migrate
+      - name: Parser and HTML mutation gate
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/mutation-gate.mjs --base=origin/main
+      - uses: actions/setup-node@v7
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        with:
+          node-version: 26
+      - name: Import dependencies
+        id: import
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm ci --prefix import --ignore-scripts
+      - name: Property regression suite
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
+        run: npm run test:proptest
