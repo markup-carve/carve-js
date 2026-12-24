@@ -103,6 +103,31 @@ describe('CSS page breaks of word processors', () => {
   })
 
   it.each([
+    ['<hr style="break-after:page"><p style="break-before:page">B</p>', '{.page-break}\n***\n\nB\n'],
+    ['<p style="break-after:page">A</p><!-- c --><hr class="x" style="break-before:page"><p>B</p>',
+      'A\n\n{.x .page-break}\n***\n\nB\n'],
+    ['<hr style="break-before:auto">', '{style=break-before:auto}\n***\n'],
+    ['<p class=MsoNormal>A</p><p style="mso-list:l0 level1 lfo1;break-before:page"></p>', 'A\n\n{.page-break}\n***\n'],
+    ['<section role="heading"><p style="break-before:page">B</p></section>', '{role=heading}\n:::\n{.page-break}\n***\n\nB\n:::\n'],
+    ['<p style="break-before:page!important;color:red !important">B</p>',
+      '{.page-break}\n***\n\n{style="color:red !important"}\nB\n'],
+  ])('imports %s', (html, source) => {
+    expect(importDocument(html, { from: 'html', adapter: 'word' }).source).toBe(source)
+  })
+
+  it('is linear in spaces, nested empty elements and comments', () => {
+    const cost = (size: number): number => {
+      const spaces = `<p style="break-before:${' '.repeat(size * 100)}page">a</p>`
+      const nested = `${'<div>'.repeat(100)}${'<!-- c -->'.repeat(size)}${'</div>'.repeat(100)}`
+      const start = performance.now()
+      for (let round = 0; round < 3; round++) importDocument(spaces + nested, { from: 'html', adapter: 'word' })
+      return performance.now() - start
+    }
+    cost(500)
+    expect(cost(4000)).toBeLessThan(40 * Math.max(cost(500), 5))
+  })
+
+  it.each([
     '<figure><img src="x" alt="x"><figcaption style="break-before:page">c</figcaption></figure>',
     '<details><summary style="break-before:page">s</summary><p>a</p></details>',
     '<div role="heading" aria-level="7"><span style="break-before:page">h</span></div>',

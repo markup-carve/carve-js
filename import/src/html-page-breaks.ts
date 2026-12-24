@@ -1,6 +1,6 @@
 // C2-M-122 to C2-M-124: the page pass of the `word` and `google-docs` adapters, which reads CSS page breaks as page breaks.
 import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from 'parse5'
-import { attr, classList, content, has, isBlank, isComment, isElement } from './html-dom.ts'
+import { asciiLower, attr, classList, content, has, isBlank, isComment, isElement } from './html-dom.ts'
 import { treatment } from './html-elements.ts'
 import { declarationParts, replaceChildren } from './html-paste.ts'
 
@@ -20,15 +20,30 @@ const LISTS: ReadonlySet<string> = new Set(['ul', 'ol', 'menu', 'dl'])
 const LAYOUT: ReadonlySet<string> = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'div', 'section', 'aside', 'span', 'b',
   'strong', 'i', 'em', 'u'])
 
-const trim = (value: string): string => value.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '')
+const isSpace = (code: number): boolean => code === 32 || code === 9 || code === 10 || code === 12 || code === 13
+
+/** Scans from both ends, since an anchored pattern is quadratic in a run of spaces inside the value. */
+function trim(value: string): string {
+  let start = 0
+  let end = value.length
+  while (start < end && isSpace(value.charCodeAt(start))) start++
+  while (end > start && isSpace(value.charCodeAt(end - 1))) end--
+  return value.slice(start, end)
+}
+
+function withoutImportant(value: string): string {
+  if (!value.endsWith('important')) return value
+  const mark = trim(value.slice(0, -'important'.length))
+  return mark.endsWith('!') ? trim(mark.slice(0, -1)) : value
+}
 
 function declaration(part: string): Declaration | string {
   const text = trim(part)
   const colon = text.indexOf(':')
-  const property = colon < 0 ? undefined : PROPERTIES.get(trim(text.slice(0, colon)).toLowerCase())
+  const property = colon < 0 ? undefined : PROPERTIES.get(asciiLower(trim(text.slice(0, colon))))
   if (property === undefined) return text
-  const raw = trim(text.slice(colon + 1)).toLowerCase()
-  const value = raw.replace(/[\t\n\f\r ]*![\t\n\f\r ]*important$/, '')
+  const raw = asciiLower(trim(text.slice(colon + 1)))
+  const value = withoutImportant(raw)
   return { text, side: property[0], breaks: value === property[1], important: value !== raw }
 }
 
@@ -62,18 +77,56 @@ function isLayout(node: Html.Element): boolean {
   return LAYOUT.has(node.tagName) || treatment(node) === 'div' || treatment(node) === 'span'
 }
 
+/** C2-M-124: the break behind one element and the break in front of the next stand at the same place, so one is written. */
+class FlowOutput {
+  readonly nodes: Html.ChildNode[] = []
+  /** The last node when it is the break behind an element: one this pass wrote, or an `<hr>` that became it. */
+  private behind: { at: number, written: boolean } | undefined
+
+  add(node: Html.ChildNode, side: Side | undefined, rule: Breaks | undefined): void {
+    if (this.behind !== undefined && side === 'before') { this.behind = undefined; return }
+    if (this.behind?.written && rule?.before) this.nodes.splice(this.behind.at, 1)
+    this.nodes.push(node)
+    if (isBlank(node) || isComment(node)) return
+    const ends = side === 'after' || rule?.after === true
+    this.behind = ends ? { at: this.nodes.length - 1, written: rule === undefined } : undefined
+  }
+}
+
+/** Whether an element has content, or is empty (C2-M-124) with or without a page break in it. */
+type Content = 'filled' | 'empty' | 'breaks'
+
 class PagePass {
-  private readonly empty = new Map<Html.Element, boolean>()
+  private readonly contents = new Map<Html.Element, Content>()
   /** The breaks this pass wrote, by the side of the element they stand on. */
   private readonly sides = new Map<Html.ChildNode, Side>()
+  /** The `<hr>` elements that became page breaks. */
+  private readonly rules = new Map<Html.ChildNode, Breaks>()
 
-  /** C2-M-124: an element with nothing but whitespace, comments and page breaks, which no link can name. */
-  private isEmpty(node: Html.Element): boolean {
-    const known = this.empty.get(node)
+  private contentOf(node: Html.Element): Content {
+    const known = this.contents.get(node)
     if (known !== undefined) return known
-    const result = !has(node, 'id') && !has(node, 'name') && (node.tagName === 'br' ? breaksOf(node) !== undefined
-      : isLayout(node) && content(node).every(child => isBlank(child) || isComment(child) || isElement(child) && this.isEmpty(child)))
-    this.empty.set(node, result)
+    const result = this.readContent(node)
+    this.contents.set(node, result)
+    return result
+  }
+
+  private readContent(node: Html.Element): Content {
+    if (has(node, 'id') || has(node, 'name')) return 'filled'
+    if (node.tagName === 'br') return breaksOf(node) === undefined ? 'filled' : 'breaks'
+    if (!isLayout(node)) return 'filled'
+    const held = this.heldBy(node)
+    return held === 'empty' && breaksOf(node) !== undefined ? 'breaks' : held
+  }
+
+  private heldBy(node: Html.Element): Content {
+    let result: Content = 'empty'
+    for (const child of content(node)) {
+      if (isBlank(child) || isComment(child)) continue
+      const inner = isElement(child) ? this.contentOf(child) : 'filled'
+      if (inner === 'filled') return 'filled'
+      if (inner === 'breaks') result = 'breaks'
+    }
     return result
   }
 
@@ -94,32 +147,25 @@ class PagePass {
   }
 
   flow(parent: Html.ParentNode): void {
-    const output: Html.ChildNode[] = []
-    let previous: Side | undefined
+    const output = new FlowOutput()
     for (const child of parent.childNodes) {
-      for (const node of isElement(child) ? this.place(child) : [child]) {
-        const side = this.sides.get(node)
-        // The break behind one element and the break in front of the next stand at the same place.
-        if (side === 'before' && previous === 'after') { previous = undefined; continue }
-        if (!isBlank(node) && !isComment(node)) previous = side
-        output.push(node)
-      }
+      if (!isElement(child)) output.add(child, undefined, undefined)
+      else for (const node of this.place(child)) output.add(node, this.sides.get(node), this.rules.get(node))
     }
-    replaceChildren(parent, output)
+    replaceChildren(parent, output.nodes)
   }
 
   /** What stands in the place of a child of a flow. */
   private place(node: Html.Element): Html.ChildNode[] {
-    if (this.isEmpty(node)) {
-      const nodes = this.leavings(node)
-      if (nodes.some(item => this.sides.has(item))) return nodes
-    }
-    this.enter(node)
+    const held = this.contentOf(node)
+    if (held === 'breaks') return this.leavings(node)
+    if (held === 'filled') this.enter(node)
     const breaks = PARTS.has(node.tagName) || treatment(node) === 'drop' ? undefined : breaksOf(node)
     if (breaks === undefined) return [node]
     takeOut(node, breaks.rest)
     if (node.tagName !== 'hr') return this.around(breaks, [node])
     markRule(node)
+    this.rules.set(node, breaks)
     return [node]
   }
 
@@ -138,7 +184,7 @@ class PagePass {
   }
 
   private isFlow(node: Html.Element): boolean {
-    if (attr(node, 'role') === 'heading' || has(node, 'data-carve-line-block')) return false
+    if (node.tagName === 'div' && (attr(node, 'role') === 'heading' || has(node, 'data-carve-line-block'))) return false
     return FLOW.has(node.tagName) || treatment(node) === 'div'
   }
 }

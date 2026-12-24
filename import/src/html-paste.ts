@@ -315,7 +315,8 @@ function visitWord(parent: Parent, rawHtml: boolean): void {
   }
 }
 
-function isWordClipboard(root: Parent): boolean {
+/** C2-M-102: read on the input, before another pass drops a paragraph that marks it. */
+export function isWordClipboard(root: Parent): boolean {
   const pending = [...root.childNodes]
   for (let child = pending.pop(); child !== undefined; child = pending.pop()) {
     if (isComment(child) && child.data.includes('StartFragment')) return true
@@ -329,7 +330,7 @@ function isWordClipboard(root: Parent): boolean {
 }
 
 export function wordPaste(root: Parent, rawHtml: boolean): void {
-  if (isWordClipboard(root)) visitWord(root, rawHtml)
+  visitWord(root, rawHtml)
 }
 
 interface DocsState {
