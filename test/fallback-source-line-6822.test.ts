@@ -24,6 +24,7 @@ describe('the source line on the div around an extension fallback', () => {
   it('replaces an authored key of that name and adds no div of its own', () => {
     expect(fallback('{data-source-line=9 .c}\n::: details\nd\n:::\n', details()).split('\n')[0]).toBe('<div class="c" data-source-line="1">')
     expect(fallback('::: details\nd\n:::\n', details())).toBe('<p data-source-line="2">d</p>')
+    expect(fallback('{onclick=x}\n::: details\nd\n:::\n', details()).split('\n')[0]).toBe('<div data-source-line="1">')
   })
 
   it('stands on the div of a fallback that the standard renderer chooses', () => {
