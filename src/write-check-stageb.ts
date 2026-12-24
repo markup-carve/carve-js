@@ -22,7 +22,8 @@ import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { BRACED_MARKS, CLASS_KEY_REST } from './inline-tables.ts'
 import { attributeTextAround, keepsLabelBare, nameReadsOnPastDash } from './write-check-literal-brace.ts'
 import { REPAIR_CASES } from './write-repair-tables.ts'
-import { compareInlines, escapeUnclosedBrackets, nodeBreaks } from './write-check.ts'
+import { compareInlines, nodeBreaks } from './write-check.ts'
+import { escapeUnclosedBrackets } from './write-check-brackets.ts'
 import { type Cursor, isPaired, escapeOpeningBrace, escapeSmartNeighbor, sigilBracket, readsOn, textAt } from './write-inline-compare.ts'
 import {
   BRACKETED, CLOSING_MARKS, braceAtContentEnd, escapeLineStart, contentBraceBeforeStart, escapeAfter,

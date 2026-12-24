@@ -1,9 +1,12 @@
 import { childNodes, type Node, type TextNode, writtenInlines } from './ast.ts'
-import { pushAll } from './arrays.ts'
+import { pushAll, pushReversed } from './arrays.ts'
 import { HOSTS } from './write-attribute-hosts.ts'
+import { pairChildren } from './write-pairs.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
 import type { Writer } from './write-state.ts'
-import { BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, LABEL_OPEN, NOTE_OPEN, NOTE_PREFIX, isBracketCode, MARK } from './write-tables.ts'
+import {
+  BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, LABEL_OPEN, NOTE_OPEN, NOTE_PREFIX, isBracketCode, MARK,
+} from './write-tables.ts'
 
 // Ruby punctuation separates attribute fragments while leaving label pairing continuous.
 export function bracketChildren(node: Node): readonly Node[] {
@@ -417,4 +420,28 @@ export function nestNote(scan: TextNoteScan, read: () => void): void {
 export function crossNoteBoundary(scan: TextNoteScan): void {
   scan.crossed = scan.depth > 0
   if (scan.blanks >= scan.depth) scan.depth = 0
+}
+
+/**
+ * The bare `]` in the content of `owner`, a bracketed node, each with the bare `[` of that content it closes, or
+ * null. A bracketed node inside has its own content: it is skipped, or pushed to `inner` where that is given.
+ */
+export function contentClosers(owner: Node, bare: (node: TextNode, at: number) => boolean, shields: boolean,
+  inner: Node[] | null, open: [TextNode, number][] = []): Closer[] {
+  const run = new BracketRun(bare, open, owner, shields)
+  const pending: (Node | null)[] = [...run.sequence(pairChildren(childNodes(owner)))].reverse()
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node === null) run.finish()
+    else if (node.type === 'text') run.add(node)
+    else {
+      run.finish()
+      if (BRACKETED.has(node.type)) inner?.push(node)
+      else {
+        const children = run.sequence(pairChildren(bracketChildren(node)))
+        if (children.length) pending.push(null)
+        pushReversed(pending, children)
+      }
+    }
+  }
+  return run.finish()
 }

@@ -227,7 +227,8 @@ class ParsedOpeners {
 /**
  * C2-W-125, case one: before an escaped `{m` that took the closer of its owner, each earlier unescaped `{m` of that text
  * takes the same closer once the one behind it is escaped, so the round escapes them all, back to the nearest unescaped
- * `m}`, which would close them instead (carve-js#6499).
+ * `m}`, which would close them instead (carve-js#6499). A brace of another sort ends the run as well: the single rounds
+ * ask for that brace next, and what they ask for with it depends on it (carve#8709).
  */
 export function earlierOpeners(failed: Check): Escape[] {
   const byText = new Map<TextNode, number[]>()
@@ -245,14 +246,16 @@ export function earlierOpeners(failed: Check): Escape[] {
 }
 
 /**
- * Escapes the unescaped `{m` before `at` back to the nearest `m}`, which closes the run; returns where the scan stopped.
- * A glued pair (C2-I-061) stops it too: what case one does with it depends on the rounds behind it.
+ * Escapes the unescaped `{m` before `at` back to the nearest `m}`, which closes the run, or to a brace of another sort,
+ * and returns where the scan stopped. A glued pair (C2-I-061) stops it too: what case one does with it depends on the rounds behind it.
  */
 function scanBack(failed: Check, text: TextNode, mark: string, at: number, earlier: Escape[]): number {
   const value = text.value
   for (let k = at - 2; k >= 0; k--) {
     if (value.startsWith(`${mark}}`, k) && !isEscaped(failed, text, k)) return k
-    if (value.startsWith(`${OPEN_BRACE}${mark}`, k) && !isEscaped(failed, text, k)) earlier.push([text, k])
+    if (value[k] !== OPEN_BRACE || !BRACED_CLOSER_MARKS.includes(value[k + 1] ?? '') || isEscaped(failed, text, k)) continue
+    if (value[k + 1] !== mark) return k
+    earlier.push([text, k])
   }
   return 0
 }

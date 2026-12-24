@@ -21,7 +21,10 @@ export interface Walk {
 
 /** The most rounds after which a walk may ask for the next character of the same list. */
 const MAX_PERIOD = 4
-/** The fewest rounds a jump takes: two to place and the one its parse has to ask for. */
+/**
+ * The fewest rounds a jump takes: two to place and the one its parse has to ask for. A shorter one saves no parse and
+ * hides from the walk what the rounds have in common.
+ */
 export const LEAST_ROUNDS = 3
 /** The rounds in a row that have to ask for content braces of the same nodes. */
 const BRACE_ROUNDS = 3
@@ -221,11 +224,15 @@ export class Places {
 export class RoundHistory {
   private rounds: (readonly Escape[])[] = []
   private roots: (readonly Node[])[] = []
+  /** The escapes of the round before the next one, which a jump may have placed. */
+  private latest: readonly Escape[] = []
   /** The characters behind the content braces that the rounds asked for, by the node that holds them. */
   private readonly sorts = new Map<Node, Set<string>>()
   private readonly looks = new Set<string>()
   /** Every character the rounds have asked for. */
   private readonly marks = new Set<string>()
+  /** The looks of the characters that stayed bare between those of one round and the next. */
+  private readonly passed = new Set<string>()
   private readonly w: Writer
   private readonly group: readonly Node[]
   private read: Lines | null = null
@@ -239,24 +246,58 @@ export class RoundHistory {
     return this.read ??= new Lines(this.group)
   }
 
-  clear(): void {
+  /** Starts anew behind a jump that placed the round `latest` last. */
+  restart(latest: readonly Escape[]): void {
     this.rounds = []
     this.roots = []
+    this.latest = latest
   }
 
   push(failed: Check): void {
     if (failed.escapes.length === 0 || failed.forms.length + failed.retracted.length > 0) {
-      this.clear()
+      this.restart([])
       return
     }
     for (const escape of failed.escapes) {
       this.looks.add(this.lines.look(escape))
       this.marks.add(markOf(escape))
     }
-    this.rounds = [...this.rounds.slice(-MAX_PERIOD), [...failed.escapes]]
+    this.addPassed(this.latest, new Places(failed.escapes))
+    this.latest = [...failed.escapes]
+    this.rounds = [...this.rounds.slice(-MAX_PERIOD), this.latest]
     const roots = braceRoots(failed)
     for (const [escape, root] of failed.contentBraces) this.sorts.set(root, (this.sorts.get(root) ?? new Set()).add(sortOf(escape)))
     this.roots = roots === null ? [] : [...this.roots.slice(1 - BRACE_ROUNDS), roots]
+  }
+
+  private addPassed(earlier: readonly Escape[], asked: Places): void {
+    const stops = new Places(earlier)
+    for (const escape of earlier) {
+      const between: Escape[] = []
+      let reached = false
+      for (const place of this.lines.behind(this.w, escape, stops)) {
+        reached = asked.has(place)
+        if (reached) break
+        between.push(place)
+      }
+      if (reached) for (const place of between) this.passed.add(this.lines.look(place))
+    }
+  }
+
+  /**
+   * C2-I-118: `opener`, the bare brackets of its text before `end` that the rounds after it ask for, and those of the
+   * texts behind it up to one of `stops`. A bracket that looks like one the rounds passed over is left out, and one that
+   * looks like neither ends the run (carve#8702).
+   */
+  run(opener: Escape, end: number, stops: Places): readonly Escape[] {
+    const run = [opener]
+    for (const place of this.lines.behind(this.w, opener, stops)) {
+      if (place[0] === opener[0] && place[1] >= end) break
+      const look = this.lines.look(place)
+      if (this.looks.has(look) === this.passed.has(look)) break
+      if (this.looks.has(look)) run.push(place)
+    }
+    return run
   }
 
   /** The walk that the last pushed round continues, with that round as its first. */

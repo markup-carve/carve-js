@@ -11,21 +11,20 @@ import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
 import { dashRepairs, repairedBracketBelow, repairedLineBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
+import { escapeCaretLabels } from './write-check-brackets.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
 import { checkLeafLines, lostWrapperOnly, writeFirst } from './write-group-shape.ts'
-import {
-  constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds,
-} from './write-kinds.ts'
+import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds } from './write-kinds.ts'
 import { addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
 import { groupEqual } from './write-plan-readback.ts'
 import {
   compareGroup, dropEscapes, finishWriterLint, onlyFieldDifferences, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
 } from './write-repair-group.ts'
 import { dropCaseEightCaret, settleNoteForm } from './write-note-form.ts'
-import { leafBlocks } from './write-prune-scan.ts'
+import { leafBlocks } from './write-text-nodes.ts'
 import { signHeadRepairs } from './write-sign-runs.ts'
 import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
 import {
@@ -152,6 +151,7 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
     const labels = collapsedReferenceTexts(group)
     bare.escapes = bare.escapes.filter(([node, at]) => at !== 0 || node.value !== NOTE_PREFIX || !labels.has(node))
   }
+  escapeCaretLabels(bare, group)
   const repairs = bare.escapes.filter((escape) => !bare.constructs.has(escape))
   pushAll(repairs, caseEight)
   const splitNotes = splitTextNoteOpeners(group)
@@ -447,7 +447,7 @@ function kindRescueRound(w: Writer, rescue: KindRescue, group: readonly Node[], 
     finishWriterLint(w, group, lead, end)
     return 'kept'
   }
-  if (jumped === 'moved' || addRequested(w, group, failed)) return 'next'
+  if (jumped === 'moved' || addRequested(w, group, failed) || capped.passCap()) return 'next'
   return 'failed'
 }
 

@@ -1,7 +1,7 @@
 // C2-I-118, C2-W-088: take several kind rescue rounds per parse where the coming rounds are known.
 import { maxOf, pushAll } from './arrays.ts'
-import { BRACKET_OPEN } from './write-tables.ts'
 import { forEachSlot, type Node } from './ast.ts'
+import { pastCapBrackets } from './write-check-brackets.ts'
 import type { Check } from './write-check.ts'
 import type { SavedGroup } from './write-repair-group.ts'
 import { LEAST_ROUNDS, Places, RoundHistory, type Escape, type Phase } from './write-stageb-walk.ts'
@@ -26,38 +26,32 @@ class PredictedRounds {
   private readonly phases: readonly Phase[]
   /** The rounds a jump may place at once. */
   readonly longest: number
-  /** Foretold from earlier rounds, so the round before a read-back has to ask as foretold too. */
-  readonly walked: boolean
 
-  constructor(phases: readonly Phase[], longest: number, walked: boolean) {
+  constructor(phases: readonly Phase[], longest: number) {
     this.phases = phases
     this.longest = longest
-    this.walked = walked
   }
 
-  /** The bracket positions that successive rounds could ask for in each reported capped run. */
-  static capped(w: Writer, failed: Check): PredictedRounds | null {
+  /** The brackets that the coming rounds ask for in each reported capped run. */
+  static capped(history: RoundHistory, failed: Check): PredictedRounds | null {
     if (failed.escapes.length === 0 || failed.forms.length + failed.retracted.length > 0) return null
-    const runs: Escape[][] = []
+    const asked = new Places(failed.escapes)
+    const runs: (readonly Escape[])[] = []
     for (const [node, opener] of failed.escapes) {
       const recorded = failed.capped.find(([text, at]) => text === node && at === opener)
       if (recorded === undefined) return null
       const next = failed.escapes.filter(([text, at]) => text === node && at > opener)
         .reduce((end, [, at]) => Math.min(end, at), recorded[2])
-      const held = new Set(w.escapes.get(node))
-      const run: Escape[] = [[node, opener]]
-      for (let at = node.value.indexOf(BRACKET_OPEN, opener + 1); at >= 0 && at < next; at = node.value.indexOf(BRACKET_OPEN, at + 1)) {
-        if (!held.has(at)) run.push([node, at])
-      }
-      runs.push(run)
+      runs.push(history.run([node, opener], next, asked))
     }
-    return new PredictedRounds([runs], maxOf(runs.map((run) => run.length), 0), false)
+    const longest = maxOf(runs.map((run) => run.length), 0)
+    return longest < LEAST_ROUNDS ? null : new PredictedRounds([runs], longest)
   }
 
   /** The rounds of a walk. Its last one is left to the jump's own trial, which has to see the group ask for it. */
   static walk(history: RoundHistory): PredictedRounds | null {
     const walk = history.walk()
-    return walk === null || walk.rounds < LEAST_ROUNDS ? null : new PredictedRounds(walk.phases, walk.rounds - 1, true)
+    return walk === null || walk.rounds < LEAST_ROUNDS ? null : new PredictedRounds(walk.phases, walk.rounds - 1)
   }
 
   get period(): number {
@@ -147,7 +141,7 @@ export class CappedKindRescue {
     this.history.push(failed)
     const mayWalk = this.walkTurns.due()
     if (this.cappedTurns.due()) {
-      const capped = PredictedRounds.capped(this.w, failed)
+      const capped = PredictedRounds.capped(this.history, failed)
       if (capped !== null) return this.taken(capped, this.cappedTurns)
     }
     const walk = mayWalk ? PredictedRounds.walk(this.history) : null
@@ -155,51 +149,35 @@ export class CappedKindRescue {
     return this.taken(walk, this.walkTurns)
   }
 
+  /** The last resort where the rounds ask for nothing more: false where no brackets nest past the cap. */
+  passCap(): boolean {
+    const brackets = pastCapBrackets(this.w, this.group)
+    this.ops.add(brackets)
+    return brackets.length > 0
+  }
+
   private taken(rounds: PredictedRounds, turns: Turns): Jump {
-    if (rounds.longest < 2) return 'stayed'
     const jump = this.jump(rounds)
     if (jump === 'stayed') turns.missed()
     if (jump !== 'moved') return jump
     turns.held()
-    this.history.clear()
     return jump
   }
 
   private jump(rounds: PredictedRounds): Jump {
-    const start = this.ops.save()
-    const good = rounds.walked ? this.walkAhead(rounds) : this.cappedAhead(rounds)
+    const good = this.roundsAhead(rounds)
     if (typeof good === 'string') return good
-    if (good === 0) {
-      if (!rounds.walked) this.ops.restore(start)
-      return 'stayed'
-    }
+    if (good === 0) return 'stayed'
     rounds.place(this.ops, good, good + 1)
+    this.history.restart(rounds.round(good))
     return 'moved'
   }
 
-  /** The rounds of a capped run placed so far, where the parse with them asks for the next one. */
-  private cappedAhead(rounds: PredictedRounds): number | 'kept' | 'refused' {
-    let good = 0
-    let step = 2
-    while (good + 2 <= rounds.longest) {
-      const to = Math.min(good + step, rounds.longest)
-      if (to < good + 2) break
-      const tried = this.tryRounds(rounds, good, to)
-      if (tried === 'kept' || tried === 'refused') return tried
-      if (tried === 'stayed') break
-      if (tried === 'asked') {
-        good = to
-        step *= 2
-        continue
-      }
-      rounds.place(this.ops, to, good)
-      step = Math.floor((to - good) / 2)
-    }
-    return good
-  }
-
-  /** The same for a walk. The comparison of a rejected trial counts repair attempts too, so the whole state comes back. */
-  private walkAhead(rounds: PredictedRounds): number | 'kept' | 'refused' {
+  /**
+   * The rounds placed so far, where the parse with them asks for the next one. The comparison of a rejected trial
+   * counts repair attempts too, so the whole state comes back.
+   */
+  private roundsAhead(rounds: PredictedRounds): number | 'kept' | 'refused' {
     let good = 0
     let step = 2
     let limit = rounds.longest
@@ -233,19 +211,12 @@ export class CappedKindRescue {
   private settle(rounds: PredictedRounds, good: number, to: number): Settled {
     const first = this.firstReadBack(rounds, good, to)
     if (first === null) return 'refused'
-    const keep = rounds.walked ? this.confirmed(rounds, good, first) : first
+    const keep = this.confirmed(rounds, good, first)
     if (typeof keep === 'string') return keep
     rounds.place(this.ops, first, keep)
     const exact = this.ops.trial()
     if (exact === null) return 'refused'
-    if (exact.readsBack) return 'kept'
-    if (rounds.walked) return 'stayed'
-    rounds.place(this.ops, keep, to)
-    const all = this.ops.trial()
-    if (all === null) return 'refused'
-    if (all.readsBack) return 'kept'
-    rounds.place(this.ops, to, good)
-    return 'stayed'
+    return exact.readsBack ? 'kept' : 'stayed'
   }
 
   /**
