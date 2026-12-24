@@ -158,12 +158,22 @@ export function rootMetadataLosses(document: DocumentNode, diagnostics: Diagnost
   for (const name of ownData(document).sort()) diagnostics.push(rootLoss(`root data.${name}`, `/data/${pointerToken(name)}`))
 }
 
-/** Whether a loss stands at one of `nodes` or at a field of it. */
-export function namesOneOf(document: DocumentNode, diagnostics: readonly Diagnostic[], nodes: ReadonlySet<Node> | undefined): boolean {
-  if (nodes === undefined) return false
-  return diagnostics.some(({ channel, path = '' }) => channel === 'render-loss' &&
-    [path, path.slice(0, Math.max(0, path.lastIndexOf('/')))].some((place) => {
+/** The places of those `nodes` that a loss stands at, or at a field of. */
+export function placesNamed(document: DocumentNode, diagnostics: readonly Diagnostic[], nodes: ReadonlySet<Node> | undefined): string[] {
+  if (nodes === undefined) return []
+  return diagnostics.flatMap(({ channel, path = '' }) => channel !== 'render-loss' ? [] :
+    [path, path.slice(0, Math.max(0, path.lastIndexOf('/')))].filter((place) => {
       const node = nodeAtPointer(document, place)
       return node !== null && nodes.has(node)
     }))
+}
+
+/** Joins each run of texts but those with a text at one of the places `apart`. The joined texts are added to `run`. */
+export function joinOf(document: DocumentNode, apart: readonly string[], run: { joined?: Set<Node> }): (texts: readonly Node[]) => boolean {
+  const alone = new Set(apart.map((place) => nodeAtPointer(document, place)))
+  return (texts) => {
+    if (texts.some((text) => alone.has(text))) return false
+    for (const text of texts) (run.joined ??= new Set()).add(text)
+    return true
+  }
 }

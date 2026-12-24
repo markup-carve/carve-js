@@ -26,6 +26,12 @@ const HOSTS: [string, (...content: Inline[]) => Block][] = [
 const PARTS = ['[a]', '(u)', 'a %', '% b', '%', '.', '..', '-', '--', '*', '*b*', '^', '[x]', '{', '=a}', '`', '\\', '!', '|', 'a ', ' b']
 
 describe('adjacent texts (carve#8669)', () => {
+  it('names the text that changed also where another block joins its texts to another spelling', () => {
+    expect(write({ type: 'paragraph', children: [text('-'), text('--')] },
+      { type: 'paragraph', children: [text('x'), text(' '), { type: 'comment', form: 'line', value: 'c' }] }))
+      .toEqual(['-\\--\n\nx  %% c\n', ['field-unspellable /children/1/children/1/value']])
+  })
+
   it.each([[['[a]', '(u)'], '\\[a](u)\n'], [['a %', '% b'], 'a \\%% b\n'], [['.', '..'], '\\...\n'], [['-', '', '--'], '-\\--\n']])(
     'writes %j as one text', (parts, source) => {
       expect(write({ type: 'paragraph', children: parts.map(text) })).toEqual([source, []])

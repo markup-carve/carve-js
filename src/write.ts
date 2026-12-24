@@ -49,7 +49,7 @@ import { addSpanMarks } from './write-spans.ts'
 import { splitLineBlocks } from './write-split-lines.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
-import { loseChangedTexts, loseLineEnds, losePartsAsOne, namesOneOf } from './write-text-losses.ts'
+import { joinOf, loseChangedTexts, loseLineEnds, losePartsAsOne, placesNamed } from './write-text-losses.ts'
 import { type LineEndLosses, trimLineEnds } from './write-trim.ts'
 import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
@@ -92,8 +92,8 @@ export interface WriterStats {
   unsettledLint?: boolean
   /** The losses that only `reportMovedText` found. */
   movedLosses?: number
-  /** Whether a loss names a text that was written as one with the texts beside it. */
-  joinedTexts?: boolean
+  /** The places of the texts that a loss names and that were written as one with the texts beside them. */
+  joinedTexts?: readonly string[]
 }
 
 /** What an import keeps of the writer's losses (C2-H-204, C2-H-205): the codes it leaves out, and how many it keeps. */
@@ -432,13 +432,13 @@ function writeWithSpanMarks(w: Writer, run: WriterRun, document: DocumentNode, o
 }
 
 /** C2-W-151: the document written without the spaces and tabs that would end a line of text, then restored. */
-function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, original: string | null, joinTexts: boolean): string {
+function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, original: string | null, apart: readonly string[]): string {
   resetRewriteCache()
   const lost: LineEndLosses = []
   const broken = new Set<Node>()
   const parts = new Set<Node>()
   const restore = trimLineEnds(document, (table) => tableFormat(w, table) !== 'pipe', w.wrapPoints, lost, broken,
-    joinTexts ? (texts) => { for (const text of texts) (run.joined ??= new Set()).add(text) } : null)
+    joinOf(document, apart, run))
   let source: string
   try {
     source = writeFlattened(w, document, () => {
@@ -566,22 +566,22 @@ function lostPlaces(diagnostics: readonly Diagnostic[]): string[] {
 
 /**
  * C2-A-161, C2-W-091: adjacent texts are written as the one text they equal. Its loss stands at the first of them, so
- * where the texts on their own give the same source, the losses of that write name the text that changed (C2-W-124).
+ * where those texts on their own give the same source, the losses of that write name the text that changed (C2-W-124).
  */
 function writeSpellableTree(...[document, options, path = 'plan', check = options?.check !== false, linkKeys,
   original = layoutSource(options?.layout), bytes, budget, abbreviations, authored, repairCode = true]: WriteArguments): Written {
-  const write = (joinTexts: boolean) =>
-    writeOnce(document, options, path, check, linkKeys, original, bytes, budget, abbreviations, authored, repairCode, joinTexts)
-  const joined = write(true)
-  if (joined.stats.joinedTexts !== true) return joined
-  const apart = write(false)
+  const write = (apart: readonly string[]) =>
+    writeOnce(document, options, path, check, linkKeys, original, bytes, budget, abbreviations, authored, repairCode, apart)
+  const joined = write([])
+  if (!joined.stats.joinedTexts?.length) return joined
+  const apart = write(joined.stats.joinedTexts)
   return apart.output.source === joined.output.source ? { ...apart, stats: combineStats([joined.stats, apart.stats]) } : joined
 }
 
 function writeOnce(document: DocumentNode, options: WriteOptions | undefined, path: WriterPath, check: boolean,
   linkKeys: ReadonlySet<string> | undefined, original: string | null, verifiedSourceBytes: Uint8Array | undefined,
   budget: LossBudget | undefined, abbreviations: ReadonlyMap<string, string> | undefined,
-  authoredSource: AuthoredSource | undefined, repairCode: boolean, joinTexts: boolean): Written {
+  authoredSource: AuthoredSource | undefined, repairCode: boolean, apart: readonly string[]): Written {
   const inputDocument = document
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
   const run: WriterRun & { compared: Set<Node> } = { path, check, stats, compared: new Set() }
@@ -595,20 +595,20 @@ function writeOnce(document: DocumentNode, options: WriteOptions | undefined, pa
   document = withSourceAlts(w, document)
   prepareDocumentWriter(w, document, layout, linkKeys, abbreviations)
   w.work.source = original?.length ?? 0
-  const source = writeTrimmed(w, run, document, original, joinTexts)
+  const source = writeTrimmed(w, run, document, original, apart)
   referenceHrefLosses(w, document, source, linkKeys)
   if (check) loseChangedTexts(w, document, source, run.compared)
   const diagnostics = writerDiagnostics(document, w, stats, source, budget, check)
-  stats.joinedTexts = namesOneOf(document, diagnostics, run.joined)
+  stats.joinedTexts = placesNamed(document, diagnostics, run.joined)
   stats.parses = w.parses
   stats.unsettledLint = w.work.unsettledLint === true
   const first = { output: { source, diagnostics }, stats }
   const retryCode = (tree: DocumentNode) => writeOnce(tree, options, path, check, linkKeys, original,
-    verifiedSourceBytes, budget, abbreviations, authoredSource, false, joinTexts)
+    verifiedSourceBytes, budget, abbreviations, authoredSource, false, apart)
   const result = repairCodeLineFeeds(document, first, repairCode, check, retryCode)
   return recoverStructuralLoss(result, {
     document: inputDocument, options, path, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations,
-    authoredSource, repairCode, joinTexts,
+    authoredSource, repairCode, apart,
   })
 }
 
@@ -624,7 +624,7 @@ interface RecoveryRequest {
   abbreviations: ReadonlyMap<string, string> | undefined
   authoredSource: AuthoredSource | undefined
   repairCode: boolean
-  joinTexts: boolean
+  apart: readonly string[]
 }
 
 /**
@@ -636,9 +636,9 @@ function recoverStructuralLoss(result: Written, request: RecoveryRequest): Writt
     entry.code === 'structure-unspellable') || result.output.diagnostics.filter((entry) =>
     entry.code !== 'structure-unspellable' && writerHasLoss([entry])).length > (result.stats.movedLosses ?? 0)) return result
   const { document, options, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode,
-    joinTexts } = request
+    apart } = request
   const repaired = writeOnce(document, options, 'repair', check, linkKeys, original,
-    verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode, joinTexts)
+    verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode, apart)
   const stats = combineStats([result.stats, repaired.stats])
   return writerHasLoss(repaired.output.diagnostics) ? { ...result, stats } : { ...repaired, stats }
 }
