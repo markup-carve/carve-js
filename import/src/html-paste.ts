@@ -32,7 +32,7 @@ function element(tag: string, children: Html.ChildNode[], start?: number): Html.
   return node
 }
 
-function replaceChildren(parent: Parent, children: Html.ChildNode[]): void {
+export function replaceChildren(parent: Parent, children: Html.ChildNode[]): void {
   parent.childNodes = children
   for (const child of children) child.parentNode = parent
 }
@@ -58,7 +58,7 @@ class CssSeparator {
   }
 }
 
-function declarationParts(style: string): string[] {
+export function declarationParts(style: string): string[] {
   const separator = new CssSeparator()
   const parts: string[] = []
   let start = 0
