@@ -20,7 +20,7 @@ import { copySlotTree, positionSensitive } from './write-slot-copy.ts'
 import { validateTree } from './ast-validate.ts'
 import {
   childNodes, type CommentNode, forEachSlot, type DocumentNode,
-  isRecord, type Node, pointerToken, type TextNode,
+  type InlineExtensionNode, isRecord, type Node, pointerToken, type TextNode,
 } from './ast.ts'
 import { ownData } from './write-compare-values.ts'
 import type { Diagnostic } from './diagnostics.ts'
@@ -518,6 +518,7 @@ function attachAuthoredSource(w: Pick<Writer, 'authored' | 'authoredLines'>,
 
 // C2-W-006: a fallback can end or open the place of the source behind it, so each write settles one source of a leaf. A
 // tree may be written this often, or until its writes hold this many characters, so the cost stays linear in long text.
+// The writes after that settle every source left at once.
 const SOURCE_ROUNDS = 8
 const SOURCE_CHARACTERS = 1 << 15
 
@@ -533,9 +534,11 @@ export function writeTreeWithStats(...[document, options, ...rest]: WriteArgumen
     const { output, stats, kept } = writeRound(unwritten, failed, [document, options, ...rest])
     // C2-X-049: an extension that does not read back is written as its fallback, which is core source.
     const refused = lostPlaces(output.diagnostics).filter((path) => kept.includes(path) && !isInlineSourceAt(document, path))
-    if (unwritten.places && round < Math.max(SOURCE_ROUNDS, SOURCE_CHARACTERS / output.source.length)) {
+    const last = Math.max(SOURCE_ROUNDS, SOURCE_CHARACTERS / output.source.length)
+    if (unwritten.places && round < last + SOURCE_ROUNDS) {
       const scope = documentScope(document, rest[2], rest[6])
-      pushAll(refused, unreadSources(document, output, failed, (node) => coreReadback(node, scope)))
+      const alone = { read: (node: InlineExtensionNode) => coreReadback(node, scope), write: writeInlineAlone }
+      pushAll(refused, unreadSources(document, output, failed, alone, round >= last))
     }
     if (refused.length === 0) {
       if (unwritten.fields) output.diagnostics = withUnhostedLosses(document, output.diagnostics)
@@ -543,6 +546,11 @@ export function writeTreeWithStats(...[document, options, ...rest]: WriteArgumen
     }
     for (const path of refused) failed.add(path)
   }
+}
+
+function writeInlineAlone(node: InlineExtensionNode): string {
+  const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [node] }] }
+  return writeSpellableTree(writableTree(document), undefined).output.source.trimEnd()
 }
 
 /** Writes the tree once, with the fallbacks of the extensions at the paths `failed`. */

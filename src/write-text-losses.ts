@@ -1,8 +1,9 @@
 // C2-W-117, C2-W-124: losses that no comparison names on its own: texts that read back changed beside another loss, and
 // what a line end takes. Only nodes that stand in the source are reported.
-import { type DocumentNode, forEachSlot, isBreak, isQualifiedExtension, type Node, type TextNode, writtenCaption } from './ast.ts'
+import { type DocumentNode, forEachSlot, isInlineParent, isQualifiedExtension, type Node, writtenCaption } from './ast.ts'
 import { pushAll } from './arrays.ts'
 import { addFinding, standIn } from './diagnostics.ts'
+import { CommentedNodes, type CommentedWriter, type Loss } from './write-comment-losses.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { holdsFallback, lose, type RepairWriter } from './write-state.ts'
 import type { LineEndLosses } from './write-trim.ts'
@@ -63,47 +64,41 @@ export function loseLineEnds(w: RepairWriter, document: DocumentNode, lost: Line
 }
 
 /**
- * Reports each written text that holds a line feed, which reads back as two nodes, and each text that a line comment
- * takes in, except the fields in `compared`. A write without a loss holds neither.
+ * Reports each written text that holds a line feed, which reads back as two nodes, each node that a line comment takes
+ * in, and each soft break that ends its block, except the nodes in `compared`. A write without a loss holds none.
  */
-export function loseChangedTexts(w: RepairWriter, document: DocumentNode, compared: ReadonlySet<Node>): void {
+export function loseChangedTexts(w: CommentedWriter, document: DocumentNode, compared: ReadonlySet<Node>): void {
   if (w.losses.entries.length === 0 || w.losses.entries.some((entry) => entry.code === 'writer-refused')) return
   const lost = new Set(w.losses.nodes.map((node) => node === null ? null : standIn(node)))
   const fallbacks = writtenFallbacks(w)
-  const changed: TextNode[] = []
-  const pending: Node[] = [document]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (lost.has(node) && !FLATTENED.has(node.type) && !fallbacks.has(node)) continue
-    if (node.type === 'text' && node.value.includes('\n')) changed.push(node)
-    for (const children of writtenSlots(node, fallbacks, document)) {
-      pushAll(changed, commentedTexts(children, lost, (child) => writtenSlots(child, fallbacks, document)))
-      pushAll(pending, children)
-    }
+  const slots = (node: Node) => writtenSlots(node, fallbacks, document)
+  const flattened = (node: Node) => FLATTENED.has(node.type) || fallbacks.has(node)
+  const changed: Loss[] = []
+  const skipped = (node: Node) => lost.has(node) && !flattened(node)
+  for (const [node, leaf] of writtenNodes(document, slots, skipped)) {
+    if (node.type === 'text' && node.value.includes('\n')) changed.push([node, 'value'])
+    if (!leaf) continue
+    pushAll(changed, endingBreak(node))
+    for (const children of slots(node)) pushAll(changed, new CommentedNodes(w, slots, flattened).read(children))
   }
-  for (const text of changed) if (!lost.has(text) && !compared.has(text)) lose(w, text, 'value')
+  for (const [node, field] of changed) if (!lost.has(node) && !compared.has(node)) lose(w, node, field)
 }
 
-type Slots = (node: Node) => (readonly Node[])[]
-
-/** The texts behind each line comment of `nodes` whose value is lost, up to the end of its line. */
-function commentedTexts(nodes: readonly Node[], lost: ReadonlySet<Node | null>, slots: Slots): TextNode[] {
-  const texts: TextNode[] = []
-  let open = false
-  for (const node of nodes) {
-    if (open && node.type === 'text' && node.value !== '') texts.push(node)
-    if (node.type === 'comment' && node.form === 'line') open = lost.has(node)
-    if (open && holdsLineEnd(node, slots)) open = false
+/** Each written node outside those that are `skipped`, and whether it is a block that holds inline content. */
+function* writtenNodes(document: DocumentNode, slots: (node: Node) => (readonly Node[])[], skipped: (node: Node) => boolean):
+  Generator<readonly [node: Node, leaf: boolean]> {
+  const pending: [node: Node, inline: boolean][] = [[document, false]]
+  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
+    const [node, inline] = entry
+    if (skipped(node)) continue
+    const leaf = !inline && isInlineParent(node)
+    yield [node, leaf]
+    for (const children of slots(node)) for (const child of children) pending.push([child, inline || leaf])
   }
-  return texts
 }
 
-/** Whether a line can end inside `node`. A line comment is written on one line. */
-function holdsLineEnd(node: Node, slots: Slots): boolean {
-  if (node.type === 'comment' && node.form === 'line') return false
-  const written = node.type === 'citation_group' ? node.raw : 'value' in node ? node.value : ''
-  if (isBreak(node) || (typeof written === 'string' && written.includes('\n'))) return true
-  const inside = slots(node)
-  // An extension without a written slot stands as its source.
-  if (node.type === 'inline_extension' && inside.length === 0) return node.source?.body.includes('\n') === true
-  return inside.some((children) => children.some((child) => holdsLineEnd(child, slots)))
+/** C2-W-117: a soft break at the end of a block has nothing to stand before, so it does not read back. */
+function endingBreak(node: Node): Loss[] {
+  const last = node.type === 'paragraph' || node.type === 'heading' ? node.children.at(-1) : undefined
+  return last?.type === 'soft_break' ? [[last, null]] : []
 }

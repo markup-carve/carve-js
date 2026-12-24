@@ -1,0 +1,77 @@
+// C2-I-024, C2-W-117, C2-X-023: what a line comment, a last line end and an unread extension source take from a tree.
+import { describe, expect, it } from 'vitest'
+import type { DocumentNode, Inline } from '../src/ast.ts'
+import { writeWithDiagnostics } from '../src/index.ts'
+
+const text = (value: string): Inline => ({ type: 'text', value })
+const code = (value: string): Inline => ({ type: 'code', value })
+const comment = (value: string): Inline => ({ type: 'comment', form: 'line', value })
+const soft: Inline = { type: 'soft_break' }
+const hard: Inline = { type: 'hard_break' }
+const strong = (...children: Inline[]): Inline => ({ type: 'strong', children })
+const paragraph = (...children: Inline[]): DocumentNode['children'][number] => ({ type: 'paragraph', children })
+
+function written(children: DocumentNode['children']): [source: string, losses: string[]] {
+  const { source, diagnostics } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children,
+    extensions: [{ name: 'x.w', version: '1', required: false, slots: [] }] })
+  return [source, diagnostics.map(({ code: name, path }) => `${name[0]} ${path ?? ''}`)]
+}
+
+const p = '/children/0/children'
+const inStrong = [`s ${p}/0`, `f ${p}/0/children/1/value`]
+
+describe('C2-W-117: a line comment takes each node behind it on its line (carve#8637)', () => {
+  const holder = strong(text('q'), comment('hi'))
+  it.each<[string, Inline[], string, string[]]>([
+    ['a code span', [holder, code('x')], '{*q %% hi*}`x`', [...inStrong, `s ${p}/1`]],
+    ['a code span behind a link', [{ type: 'link', href: 'u', children: [text('q'), comment('hi')] }, code('x')],
+      '[q %% hi](u)`x`', [...inStrong, `s ${p}/1`]],
+    ['the backslash of a hard break', [text('a'), comment('x'), hard, text('b')], 'a %% x\\\nb', [`f ${p}/1/value`, `s ${p}/2`]],
+    ['an image', [holder, { type: 'image', src: 'x', alt: 'y' }], '{*q %% hi*}![y](x)', [...inStrong, `s ${p}/1`]],
+    ['a mention', [holder, { type: 'mention', kind: 'user', target: 'x' }], '{*q %% hi*}@x', [...inStrong, `s ${p}/1`]],
+    ['a wrapper with its content', [holder, strong(text('b'), code('c'))], '{*q %% hi*}*b`c`*',
+      [...inStrong, `s ${p}/1`, `f ${p}/1/children/0/value`, `s ${p}/1/children/1`]],
+    ['nothing below its line', [holder, code('x'), soft, code('y')], '{*q %% hi*}`x`\n`y`', [...inStrong, `s ${p}/1`]],
+    ['two spans and a hard break', [holder, code('x'), text('z'), hard, text('b')], '{*q %% hi*}`x`z\\\nb',
+      [...inStrong, `s ${p}/1`, `f ${p}/2/value`, `s ${p}/3`]],
+  ])('reports %s', (_name, children, source, losses) => {
+    expect(written([paragraph(...children)])).toEqual([`${source}\n`, losses])
+  })
+
+  it('reports nothing where the comment ends its line', () => {
+    expect(written([paragraph(text('a'), comment('x'), soft, code('b'))])).toEqual(['a %% x\n`b`\n', []])
+    expect(written([{ type: 'div', attrs: { classes: ['hardbreaks'] }, children: [paragraph(text('a'), comment('x'), hard, text('b'))] }]))
+      .toEqual(['::: \\\na %% x\nb\n:::\n', []])
+  })
+})
+
+it('C2-W-117: reports the soft break behind a carriage return at the end of a block (carve#8644)', () => {
+  const losses = [`f ${p}/0/value`, `s ${p}/1`]
+  expect(written([paragraph(text('a\r'), soft)])).toEqual(['a\r\n', losses])
+  expect(written([{ type: 'heading', level: 1, children: [text('a\r'), soft] }])).toEqual(['= a\r\n', losses])
+  expect(written([paragraph(text('a'), soft)])).toEqual(['a\n', losses.slice(1)])
+  expect(written([paragraph(text('a\r'), soft, text('b'))])).toEqual(['a\r\nb\n', losses.slice(0, 1)])
+})
+
+describe('C2-X-023: a source that does not read back gives way to its fallback (carve#8645)', () => {
+  const wiki = (body: string, fallback: string): Inline => ({ type: 'inline_extension', name: 'x.w', version: '1', children: [],
+    fallback: [text(fallback)], source: { form: 'inline', name: 'wiki', body } })
+  const core: Inline = { type: 'inline_extension', name: 'wiki', children: [text('`a')] }
+
+  it('counts a core extension written in the same form', () => {
+    expect(written([paragraph(wiki('`a', 'f'), code('c')), paragraph(core)])).toEqual(['f`c`\n\n:wiki[`a]\n', [`s ${p}/0`]])
+    expect(written([paragraph(core), paragraph(wiki('`a', 'f'))])).toEqual([':wiki[`a]\n\n:wiki[`a]\n', []])
+  })
+
+  it('keeps the source that reads back once the one before it is replaced', () => {
+    expect(written([paragraph(wiki('`a', '!'), wiki('d', 'f'), code('c')), paragraph(wiki('`a', '!'))]))
+      .toEqual(['!:wiki[d]`c`\n\n:wiki[`a]\n', [`s ${p}/0`]])
+  })
+
+  it.each([9, 12])('replaces each of %d sources beside long text', (count) => {
+    const lines = Array.from({ length: count }, (_, at) => [...(at === 0 ? [] : [soft]), wiki('`a', 'f'), code('c')]).flat()
+    const long = 'word '.repeat(840)
+    expect(written([paragraph(...lines), paragraph(text(`${long}x`))])).toEqual([
+      `${'f`c`\n'.repeat(count)}\n${long}x\n`, Array.from({ length: count }, (_, at) => `s ${p}/${at * 3}`)])
+  })
+})
