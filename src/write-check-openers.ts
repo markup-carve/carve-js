@@ -29,18 +29,17 @@ import { keyIsContent, leadingCaret } from './write-inline-links.ts'
 import { AT_PAIRED_END, IN_BRACKET, IN_EMPHASIS, IN_NOTE, IN_STRONG, writeInlines } from './write-inline.ts'
 import { type Attempt, isBracedAnyway, recordedRaw, type ReadbackWriter, type Writer } from './write-state.ts'
 import { type Check, createCheck } from './write-check-state.ts'
+import { escapeBracket, escapeUnclosedBrackets } from './write-check-brackets.ts'
 import { changeForm, escapeAt, firstTextBelow, isEscaped, mark } from './write-compare-values.ts'
 
 import {
   closerOf,
   escapeAcrossCloser,
-  escapeBracket,
   escapeCloser,
   escapeContentConstruct,
   escapeContentLine,
   escapeMark,
   escapeOpeningBrace,
-  escapeUnclosedBrackets,
   holdsLostBreak,
   holdsPairingMark,
   isPaired,
