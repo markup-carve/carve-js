@@ -34,6 +34,7 @@ import { CaretPairMemo } from './write-caret-memo.ts'
 import { parseWritten } from './write-check.ts'
 import { writerDiagnostics } from './write-diagnostics.ts'
 import { combineStats, repairCodeLineFeeds } from './write-code-line-feed.ts'
+import { isFixedLineBlock, isFixedSlot, needsLineEndCopy } from './write-fixed-slots.ts'
 import { flattenSlots } from './write-flatten.ts'
 import { groupEnd } from './write-group-shape.ts'
 import { validateLayout } from './layout-validate.ts'
@@ -46,10 +47,11 @@ import { coreReadback } from './write-extension-source.ts'
 import { PlacedFallbacks, refusePlaces } from './write-source-places.ts'
 import { isInlineSourceAt, unreadSources } from './write-source-readback.ts'
 import { addSpanMarks } from './write-spans.ts'
+import { splitLineBlocks } from './write-split-lines.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
 import { loseChangedTexts, loseLineEnds, losePartsAsOne } from './write-text-losses.ts'
-import { type LineEndLosses, needsCoalescing, trimLineEnds } from './write-trim.ts'
+import { type LineEndLosses, trimLineEnds } from './write-trim.ts'
 import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
 export interface LayoutEntry extends WriterFacts {
@@ -448,11 +450,19 @@ function writeWithSpanMarks(w: Writer, run: WriterRun, document: DocumentNode, o
 function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, original: string | null): string {
   resetRewriteCache()
   const lost: LineEndLosses = []
+  const broken = new Set<Node>()
   const parts = new Set<Node>()
-  const restore = trimLineEnds(document, (table) => tableFormat(w, table) !== 'pipe', w.wrapPoints, lost, parts)
+  const restore = trimLineEnds(document, (table) => tableFormat(w, table) !== 'pipe', w.wrapPoints, lost, broken)
   let source: string
   try {
-    source = writeFlattened(w, run, document, original)
+    source = writeFlattened(w, document, () => {
+      const unsplit = broken.size === 0 ? null : splitLineBlocks(document, lost, parts)
+      try {
+        return writeWithSpanMarks(w, run, document, original)
+      } finally {
+        unsplit?.()
+      }
+    })
   } finally {
     restore?.()
   }
@@ -462,10 +472,10 @@ function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, origina
 }
 
 /** C2-W-012: the document written with the text of the blocks in captions and cells in their place, then restored. */
-function writeFlattened(w: Writer, run: WriterRun, document: DocumentNode, original: string | null): string {
+function writeFlattened(w: Writer, document: DocumentNode, write: () => string): string {
   const restore = flattenSlots(w, document)
   try {
-    return writeWithSpanMarks(w, run, document, original)
+    return write()
   } finally {
     restore?.()
   }
@@ -677,28 +687,6 @@ function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {
   return false
 }
 
-/** Coalescing writes and truncates the slot in place, so one it cannot change is copied first (C2-A-161). */
-function isFixedSlot(children: readonly Node[]): boolean {
-  if (!Object.isExtensible(children)) return true
-  if (children.length > 1 && Object.getOwnPropertyDescriptor(children, 'length')?.writable === false) return true
-  return needsCoalescing(children) && hasFixedElement(children)
-}
-
-/** `spellLineEnds` does the same to a slot with a no-break space, which may end a line at one of two uses only. */
-function needsLineEndCopy(children: readonly Node[], seen: Set<readonly Node[]>): boolean {
-  if (!children.some((child) => child.type === 'non_breaking_space')) return false
-  if (seen.has(children) || hasFixedElement(children)) return true
-  seen.add(children)
-  return Object.getOwnPropertyDescriptor(children, 'length')?.writable === false
-}
-
-function hasFixedElement(children: readonly Node[]): boolean {
-  return children.some((_, at) => {
-    const element = Object.getOwnPropertyDescriptor(children, at)
-    return element?.writable !== true || element.configurable !== true
-  })
-}
-
 /** Escape maps use node identity. A caller can reuse text at positions with different line rules. */
 function writableTree(document: DocumentNode): DocumentNode {
   const seen = new Set<Node>()
@@ -710,6 +698,7 @@ function writableTree(document: DocumentNode): DocumentNode {
     if (node === undefined) break
     if (needsOccurrenceCopy(node, seen)) return copyOccurrences(document)
     if (node.type === 'text' && node.metadata === undefined) continue
+    fixedSlot ||= isFixedLineBlock(node)
     forEachSlot(node, children => {
       fixedSlot ||= isFixedSlot(children) || needsLineEndCopy(children, spaced)
       for (const child of children) pending.push(child)

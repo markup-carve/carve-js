@@ -1,8 +1,8 @@
 // C2-W-011, C2-W-022, C2-W-117, C2-W-124: each loss at the node or field that did not read back (carve#8565, carve#8566,
 // carve#8621).
 import { describe, expect, it } from 'vitest'
-import type { Block, DocumentNode, Inline, TextNode } from '../src/ast.ts'
-import { writeWithDiagnostics } from '../src/index.ts'
+import type { Block, DocumentNode, Inline, LineNode, TextNode } from '../src/ast.ts'
+import { formatWithDiagnostics, writeWithDiagnostics } from '../src/index.ts'
 
 const text = (value: string, fields: Partial<TextNode> = {}): Inline => ({ type: 'text', value, ...fields })
 const caps = (...children: Inline[]): Inline => ({ type: 'small_caps', children })
@@ -85,6 +85,42 @@ describe('a soft break inside a line of a line block (carve#8621)', () => {
   it('is lost beside a pair that does not read back over two lines', () => {
     expect(line(text('a'), strong(text('b'), soft, text('c')), text('z')))
       .toEqual(['::: |\na{*b\nc*}z\n:::\n', ['s children/1', 's children/1/children/1']])
+  })
+
+  it('is lost with the blank before it in small caps', () => {
+    expect(line(caps(text('x '), soft, text('z')))).toEqual(['::: |\nx\nz\n:::\n', ['s children/0', 's children/0/children/1']])
+    expect(line(caps(text('x'), { type: 'non_breaking_space' }, soft, text('z')))).toEqual(['::: |\nx\u00a0\nz\n:::\n',
+      ['s children/0', 's children/0/children/1', 's children/0/children/2']])
+  })
+
+  it('leaves the text behind a pair over two lines escaped', () => {
+    expect(line(text('x'), soft, strong(text('b'), soft, text('c')), text('[a](u)'))).toEqual(['::: |\nx\n*b\nc*\\[a](u)\n:::\n',
+      ['s children/1', 's children/2', 's children/2/children/1']])
+  })
+
+  it('leaves a hard break that keeps its backslash', () => {
+    const source = '> ::: |\n> a\\\n%% x\n> :::\n'
+    expect(formatWithDiagnostics(source)).toMatchObject({ source, diagnostics: [] })
+    expect(line(text('x'), { type: 'non_breaking_space' }, { type: 'hard_break' }, text('z'))[0]).toBe('::: |\nx\\ \\\nz\n:::\n')
+  })
+
+  it('does not split a line block whose text stands in a caption', () => {
+    const lines: Block = { type: 'line_block', children: [{ type: 'line', children: [text('x'), { type: 'hard_break' }, text('z')] }] }
+    const [source] = write([{ type: 'paragraph', role: 'image', children: [{ type: 'image', src: 'u', alt: 'a' }],
+      caption: { type: 'caption', children: [lines] } }])
+    expect(source).toBe('![a](u)\n^ x\\\n  z\n')
+  })
+
+  it('leaves the lists of the tree as they were', () => {
+    const make = (): LineNode[] => [{ type: 'line', children: [text('a'), soft, text('z')] }, { type: 'line', children: [text('b')] }]
+    const element = make()
+    Object.defineProperty(element, 0, { configurable: false })
+    const length = make()
+    Object.defineProperty(length, 'length', { writable: false })
+    for (const lines of [make(), element, length]) {
+      expect(write([{ type: 'line_block', children: lines }])).toEqual(['::: |\na\nz\nb\n:::\n', ['s /children/0/children/0/children/1']])
+      expect(lines).toEqual(make())
+    }
   })
 
   it('keeps a comment before it in its line', () => {
