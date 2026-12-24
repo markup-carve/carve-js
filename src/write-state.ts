@@ -265,6 +265,8 @@ export interface LayoutWriter {
   /** The longest colon run among the fenced containers below a node (C2-W-039). */
   colonRuns: Map<Node, number>
   /** Whether emphasis (1) and strong (2) occur below a node (C2-W-070). */
+  /** C2-L-034: whether each hard-break div read so far holds a soft break. */
+  softBreakDivs: Map<Node, boolean>
   kindsBelow: Map<Node, number>
 }
 
@@ -370,7 +372,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     wrapStarts: null,    alignTables, blankFirst: false, losses: { entries: [], nodes: [] }, lost: new Set(),
     captionParts: new Map(), readComments: new Set(),
     lostKeys: new Map(), lineFeedValues: false,
-    lossLog: [], colonRuns: new Map(), kindsBelow: new Map(), contentKeys: new Map(), abbreviations: new Map(), linkKeys: new Set(),
+    lossLog: [], colonRuns: new Map(), kindsBelow: new Map(), softBreakDivs: new Map(), contentKeys: new Map(), abbreviations: new Map(), linkKeys: new Set(),
     parsed: null,
     prewrittenAttributes: null, bareAlts: false, cappedRuns: [], capOpeners: null, kindRounds: true, closerKinds: false,
     linkFallback: true, sawLink: false, linkPlaced: new Map(), wholeTrials: false,

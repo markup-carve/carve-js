@@ -13,9 +13,10 @@ import { leadingCaret, rawReference, target } from './write-inline-links.ts'
 import { edgeComment, edgeSpace, kindsBelow, loseAtomAttributes, pairingMark } from './write-inline-pairing.ts'
 import { escapeOffsets } from './write-inline-text.ts'
 import {
-  BARE_BREAKS, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_NOTE, IN_STRONG, joinsNextCode, lineStartBreak, TICKED_CELL, writeInline,
+  BARE_BREAKS, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_NOTE, IN_STRONG, joinsNextCode, lineStartBreak, TICKED_CELL,
+  writeInline,
 } from './write-inline.ts'
-import { endingHardBreak } from './write-leaf-end.ts'
+import { breakFlags, contentLength, endingHardBreak } from './write-leaf-end.ts'
 import type { RepairWriter, Writer } from './write-state.ts'
 
 /** A unit of a text node. */
@@ -338,7 +339,7 @@ export function modelInlines(w: Writer, leaf: Leaf, nodes: readonly Node[], flag
     if (node.type === 'comment' && node.form !== 'braced' && lineComment(leaf, node, lineStart)) return
     if ((flags & IN_CELL) !== 0 && breaksRow(w, node)) return undecide(leaf, 'continuation row')
     if (joinsNextCode(nodes, at)) return undecide(leaf, 'code run')
-    nodeUnits(w, leaf, node, flags, lineStart)
+    nodeUnits(w, leaf, node, breakFlags(nodes, at, flags), lineStart)
     if (node.type === 'text' && nodes[at + 1]?.type === 'soft_break') trimText(leaf, size)
   }
 }
@@ -351,7 +352,8 @@ export function modelContent(w: Writer, leaf: Leaf, nodes: readonly Node[], flag
   while (leaf.codes[leaf.codes.length - 1] === LF) trimLast(leaf)
   const last = endingHardBreak(nodes)
   const spelled = leaf.owners[leaf.codes.length - 1] === last
-  if (last !== undefined && (flags & BARE_BREAKS) !== 0 && !spelled) push(leaf, ESCAPE_CODE, ATOM, last, -1)
+  const bare = (breakFlags(nodes, contentLength(nodes) - 1, flags) & BARE_BREAKS) !== 0
+  if (last !== undefined && bare && !spelled) push(leaf, ESCAPE_CODE, ATOM, last, -1)
 }
 
 export function trimLast(leaf: Leaf): void {
