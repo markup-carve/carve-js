@@ -29,11 +29,12 @@ import { blockSnippet } from './html-snippets.ts'
 
 import { htmlFragmentParser, parseHtmlDocument } from './html-parser.ts'
 
-import { depthBudget, htmlInteger, nodeBudget, preflightNodes, setNodeBudget } from './html-budget.ts'
+import { depthBudget, nodeBudget, preflightNodes, setNodeBudget } from './html-budget.ts'
 
 import { htmlList } from './html-list.ts'
 import { isImage, isImageRun, isPhrasing, isRaw } from './html-shared.ts'
 
+import { headingLevel, sectionHeading } from './html-sections.ts'
 import { table } from './html-table.ts'
 
 import { figure } from './html-figure.ts'
@@ -308,13 +309,6 @@ function authoredId(node: Html.Element, id: string | undefined, context: HtmlCon
   return id === undefined ? {} : { authored: oneLine(context, node, 'id', id) }
 }
 
-function headingLevel(node: Html.Element): number | undefined {
-  if (/^h[1-6]$/u.test(node.tagName)) return Number(node.tagName[1])
-  if (node.tagName !== 'div' || attr(node, 'role') !== 'heading') return undefined
-  const level = htmlInteger(attr(node, 'aria-level'))
-  return level !== undefined && level > 6 ? level : undefined
-}
-
 /** C2-M-027: a render writes no attribute but the id on the section it opens at a heading; C2-M-009 reports other carriers. */
 function sectionAttributes(node: Html.Element, context: HtmlContext): void {
   for (const entry of node.attrs) {
@@ -345,14 +339,6 @@ function section<T extends DocumentChild>(node: Html.Element, context: HtmlConte
   sectionAttributes(node, context)
   const rest = content(node).slice(content(node).indexOf(first) + 1)
   return [heading(first, level, context, sectionId(node, first, context)), ...flow(rest, node, context, reader)]
-}
-
-/** The heading a section opens at, so it reads back as the heading and its blocks; undefined when it opens at none. */
-function sectionHeading(node: Html.Element): { first: Html.Element, level: number } | undefined {
-  const first = elements(node)[0]
-  const level = first === undefined ? undefined : headingLevel(first)
-  if (first === undefined || level === undefined) return undefined
-  return content(node).slice(0, content(node).indexOf(first)).every(isBlank) ? { first, level } : undefined
 }
 
 /** A marked section without notes keeps its ordinary attributes when it needs a wrapper. */

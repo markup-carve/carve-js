@@ -4,7 +4,7 @@ import { attr, classList, content, elements, has, isBlank, isComment, isElement,
 import { isBacklink, isFootnoteSection } from './html-notes.ts'
 import { CarveOptionError } from '../../src/options.ts'
 import { pageBreaks } from './html-page-breaks.ts'
-import { googleDocsPaste, isWordClipboard, wordPaste } from './html-paste.ts'
+import { googleDocsPaste, isWordClipboard, isWordItem, wordPaste } from './html-paste.ts'
 
 export const ADAPTERS = ['generic', 'tiptap', 'prosemirror', 'ckeditor', 'tinymce', 'word', 'google-docs'] as const
 export type Adapter = typeof ADAPTERS[number]
@@ -34,7 +34,7 @@ export function applyAdapter(roots: Parent, adapter: Adapter, rawHtml = false): 
   if (NOTE_PASS.has(adapter)) notePass(roots)
   if (adapter === 'word') {
     const clipboard = isWordClipboard(roots)
-    pageBreaks(roots)
+    pageBreaks(roots, isWordItem)
     if (clipboard) wordPaste(roots, rawHtml)
   }
   if (adapter === 'google-docs') {
