@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { type Inline } from '../src/ast-nodes.ts'
-import { type DocumentNode, formatWithDiagnostics, writeWithDiagnostics } from '../src/index.ts'
+import { type DocumentNode, formatWithDiagnostics, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
 import { writeTreeWithStats } from '../src/write.ts'
 
 const root = join(import.meta.dirname, '..')
@@ -82,14 +82,14 @@ describe('the probes of the repair', () => {
     expect(pushed).toBeLessThan(1500 * source.length)
   })
 
-  it('C2-W-088, C2-W-133: the bounded fallback reports the supplied tree loss in proptest case 4e78df2a673d1efc', () => {
+  it('C2-W-088, C2-W-133: the bounded fallback writes the supplied tree of proptest case 4e78df2a673d1efc', () => {
     const fixtures = join(root, 'test/fixtures/writer-slow')
     const tree = JSON.parse(readFileSync(join(fixtures, '4e78df2a673d1efc.json'), 'utf8')) as DocumentNode
     const started = performance.now()
     const written = writeWithDiagnostics(tree)
     expect(performance.now() - started).toBeLessThan(10_000)
-    expect(written.diagnostics.map((entry) => entry.code)).toEqual(['field-unspellable'])
-    expect(written.diagnostics[0]?.path?.endsWith('/value')).toBe(true)
+    expect(written.diagnostics.map((entry) => entry.code)).toEqual([])
+    expect(treesEqual(parse(written.source), tree)).toBe(true)
     expect(formatWithDiagnostics(written.source).source).toBe(written.source)
   })
 })

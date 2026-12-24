@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
 import { format, parse } from '../src/index.ts'
 import { writeTreeWithStats } from '../src/write.ts'
+import { writtenAs } from './support/written-as.ts'
 
 describe('a pair whose content ends with its own braced opener (carve#8499)', () => {
   const ROWS: [string, string][] = [
@@ -40,7 +41,7 @@ describe('a pair whose content ends with its own braced opener (carve#8499)', ()
     ['<p><em>{/x{/</em>}/x/}x/ x</p>', '/\\{\\/x{//\\}\\/x/}x/ x'],
   ])('imports %j as %j', (html, expected) => {
     const { source } = importDocument(html, { from: 'html' })
-    expect(source).toBe(`${expected}\n`)
+    expect(source).toEqual(writtenAs(`${expected}\n`))
     expect(format(source)).toBe(source)
   })
 

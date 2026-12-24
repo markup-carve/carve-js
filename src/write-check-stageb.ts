@@ -4,7 +4,7 @@ import {
   ATTRIBUTE_START, ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, CLOSE_BRACE, DASH_MARK, DASH_START, NAME_TAIL,
   NOT_EQUAL, ONLY_HYPHENS, OPEN_BRACE,
 } from './write-tables.ts'
-import { childNodes, forEachSlot, isBreak, type Node, type TextNode } from './ast.ts'
+import { childNodes, isBreak, type Node, type TextNode } from './ast.ts'
 import { writerEqual } from './write-plan-readback.ts'
 import { plainNameEnd } from './inline-atoms.ts'
 import { writeInlines } from './write-inline.ts'
@@ -272,21 +272,6 @@ function escapeNameCloser(c: Check, node: Node): boolean {
   if (!NAME_TAIL.test(tail.value) || tail.value.includes(DASH_START)) return false
   const bare = (name.type === 'tag' ? name.name : name.target) + tail.value + mark
   return plainNameEnd(bare, 0) === bare.length && escapeAt(c, tail, tail.value.length - 1)
-}
-
-/** Regrouped dashes can hide later C2-W-125 case four boundaries from the comparison. */
-export function dashRepairs(nodes: readonly Node[]): [TextNode, number][] {
-  const repairs: [TextNode, number][] = []
-  for (const node of nodes) {
-    forEachSlot(node, (children) => {
-      let afterDash = false
-      for (const child of children) {
-        if (afterDash && child.type === 'text' && child.value.startsWith(DASH_MARK)) repairs.push([child, 0])
-        afterDash = isDash(child) && child.attrs === undefined
-      }
-    })
-  }
-  return repairs
 }
 
 function dashRun(nodes: readonly Node[], start: number): { end: number, width: number } {

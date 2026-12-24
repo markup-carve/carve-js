@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
 import { format } from '../src/index.ts'
 import { writeTreeWithStats } from '../src/write.ts'
+import { writtenAs } from './support/written-as.ts'
 
 const lines = (html: string): string[] => importDocument(html, { from: 'html' }).source.split('\n')
 
@@ -10,13 +11,13 @@ it('keeps the first brace of a sort bare that opens between the braces of anothe
   const x = '{=x ', taken = '\\{=x '
   const content = `${x.repeat(6)}<sup>a</sup> ${x.repeat(3)}{^a {^a ${x.repeat(6)}z`
   expect(lines(`<p><mark>${content}</mark></p>`)[0])
-    .toBe(`{=${taken.repeat(6)}{^a^} ${taken.repeat(3)}{^a \\{^a ${taken.repeat(6)}z=}`)
+    .toEqual(writtenAs(`{=${taken.repeat(6)}{^a^} ${taken.repeat(3)}{^a \\{^a ${taken.repeat(6)}z=}`))
 })
 
 it('ends a chain of openers at a brace of a sort that no round asked for', () => {
   const html = `<blockquote><p><mark>{=x {_u {=x {^a {^a ${'{=x '.repeat(9)}z</mark></p>`
     + `<p><sup>${'{^a '.repeat(7)}{=x ${'{^a '.repeat(6)}z</sup></p></blockquote>`
-  expect(lines(html)[0]).toBe(`> {=\\{=x {_u \\{=x {^a \\{^a ${'\\{=x '.repeat(9)}z=}`)
+  expect(lines(html)[0]).toEqual(writtenAs(`> {=\\{=x {_u \\{=x {^a \\{^a ${'\\{=x '.repeat(9)}z=}`))
 })
 
 // carve#8702: the capped jump passes over the brackets that the single rounds pass over.
@@ -25,7 +26,7 @@ it.each([
   [`${'[^['.repeat(8)}[[^${'[[^'.repeat(4)}[*/}^[x]`,
     `${'\\[^\\['.repeat(8)}[\\[^${'\\[\\[^'.repeat(4)}\\[*/}^\\[x]`],
 ])('leaves a bracket bare that no round asks for in %j', (input, expected) => {
-  expect(lines(input)[0]).toBe(expected)
+  expect(lines(input)[0]).toEqual(writtenAs(expected))
 })
 
 it('takes the rounds of uneven bracket runs several at once', () => {

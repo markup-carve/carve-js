@@ -2,6 +2,7 @@
 // so it does not take the repair of a node behind another one.
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../public/import.ts'
+import { writtenAs } from './support/written-as.ts'
 
 const TICKET = '|=<a|\nSee </#fig-x-a>.\n{=x <b>*}</b>. <s>~}</s> \n|= A |= B |\n|={>^} A |\n\n> ![a](a.png)'
 
@@ -16,7 +17,7 @@ describe('a kind rescue goes on past a brace of an earlier round (carve-js#6846)
       `${'{*\\*}*} '.repeat(6)}\\{=x ${'{*\\*}*} '.repeat(23).trimEnd()}\n`],
   ])('keeps the text of %s', (_name, html, source) => {
     const result = importDocument(html, { from: 'html' })
-    expect(result.source).toBe(source)
+    expect(result.source).toEqual(writtenAs(source))
     expect(result.diagnostics.filter(({ code }) => code.endsWith('-unspellable'))).toEqual([])
   })
 })
