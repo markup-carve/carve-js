@@ -1,7 +1,6 @@
 import { pushAll, pushReversed } from './arrays.ts'
-import { childNodes, type Node, type TableNode, type TableRowNode, type TextNode } from './ast.ts'
+import { childNodes, type Node, type TableCellNode, type TableRowNode, type TextNode } from './ast.ts'
 import { codeSpan } from './write-code-span.ts'
-import { fragmentLines } from './write-table.ts'
 import type { Writer } from './write-state.ts'
 
 /** A run of backticks as written: the lengths it offers as a closer, and as an opener. */
@@ -103,12 +102,15 @@ function cellFragments(w: Writer, cell: Node): Fragment[] {
   return runs.written()
 }
 
+/** The lines the recorded fragments of a cell are written on, or null; passed in, as the table writer reaches this file. */
+type FragmentLines = (cell: TableCellNode, count: number) => number[] | null
+
 /** The runs of a row by the line they are written on; without a record that fits, a cell breaks only behind a hard break (C2-L-035). */
-function rowRuns(w: Writer, table: TableNode, row: TableRowNode): Map<number, Run[]> {
+function rowRuns(w: Writer, row: TableRowNode, linesOf: FragmentLines): Map<number, Run[]> {
   const lines = new Map<number, Run[]>()
   for (const cell of row.children) {
     const fragments = cellFragments(w, cell)
-    const recorded = fragmentLines(w, table, row, cell, fragments.length)
+    const recorded = linesOf(cell, fragments.length)
     let line = 0
     for (const [at, { runs, broken }] of fragments.entries()) {
       line = recorded === null ? line + Number(broken) : recorded[at] ?? line
@@ -124,8 +126,8 @@ function rowRuns(w: Writer, table: TableNode, row: TableRowNode): Map<number, Ru
  * The backticks of `row` that stand in a run which a later run of its line would close, in its cell or a later one: a
  * code span holds the pipe between them (C2-B-169). Every backtick of such a run is escaped, so it closes only one.
  */
-export function pairedBackticks(w: Writer, table: TableNode, row: TableRowNode): [TextNode, number][] {
-  return [...rowRuns(w, table, row).values()].flatMap((runs) => {
+export function pairedBackticks(w: Writer, row: TableRowNode, linesOf: FragmentLines): [TextNode, number][] {
+  return [...rowRuns(w, row, linesOf).values()].flatMap((runs) => {
     const closers = new Set<number>()
     return runs.reverse().flatMap(({ node, offsets, closes, opens }) => {
       const paired = node !== null && opens.some((size) => closers.has(size))

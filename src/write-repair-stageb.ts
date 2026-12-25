@@ -33,6 +33,7 @@ import {
 } from './write-repair-state.ts'
 import { lose, type LossMark, type RepairWriter, type Writer } from './write-state.ts'
 import { attributedTextStructureLoss, nodeSubtree } from './write-structure.ts'
+import { fragmentLines } from './write-table.ts'
 import type { WriterRun } from './write.ts'
 /** C2-W-088: one bare comparison, one complete candidate and one reported-opener fallback. */
 export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
@@ -494,7 +495,7 @@ function pairedRuns(w: Writer, group: readonly Node[], texts: readonly TextNode[
   const failing = new Set<Node>(texts)
   return groupNodes(group).filter((node) => node.type === 'table').flatMap((table) => groupNodes([table])
     .filter((node) => node.type === 'table_row').filter((row) => groupNodes([row]).some((below) => failing.has(below)))
-    .flatMap((row) => pairedBackticks(w, table, row)))
+    .flatMap((row) => pairedBackticks(w, row, (cell, count) => fragmentLines(w, table, row, cell, count))))
 }
 
 /** The steps of the plain fallback; each adds escapes or forms to the one before, and is null where the budget is spent. */
