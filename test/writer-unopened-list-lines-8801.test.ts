@@ -49,6 +49,11 @@ describe('a soft break in a table cell', () => {
     expect(write(list(description(table([cell(strong, text(' *c*'))]))))[0]).toBe(': | *a b* \\*c* |\n')
   })
 
+  it('compares the text behind a node with a blank line, which a cell writes as spaces', () => {
+    const strong: Inline = { type: 'strong', children: [text('a'), { type: 'code', value: 'x\n\ny' }] }
+    expect(write(list(description(bullet('q'), table([cell(strong, text(' *c*'))]))))[0]).toBe(': - q\n\n  | *a`x  y`* \\*c* |\n')
+  })
+
   it('finds the content of a cell across rows', () => {
     const rows = [[cell(text('- i'), hard, text('a'), soft, text('*b*')), cell(text('*c*'))]]
     expect(write(list(description(paragraph(text('x')), table(...rows)))))

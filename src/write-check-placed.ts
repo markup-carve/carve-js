@@ -68,7 +68,7 @@ function treeLines(blocks: readonly Node[]): TreeLine[] {
     // C2-N-081: the source does not hold the children of an include.
     if (node.type === 'include') continue
     const title = inlineTitleOf(node)
-    if (title !== undefined) lines.push({ nodes: title, slot: 'title', behindPart: false, beforePart: false })
+    if (title !== undefined) lines.push(wholeLine(title, 'title'))
     const caption = writtenCaption(node)
     if (caption !== undefined) addAll([caption], 'line')
     const own = ownLines(node, slot)
@@ -100,13 +100,20 @@ function isCellText(block: Node): block is CellParagraphNode {
   return block.type === 'cell_paragraph'
 }
 
-/** C2-L-035: a cell breaks only at a hard break, and what follows the break stands in the next row of the source. */
+/**
+ * C2-L-035: a cell breaks only at a hard break, and what follows the break stands in the next row of the source. A blank
+ * line in a node is written as spaces, so it parts nothing.
+ */
 function rowLines(row: TableRowNode): TreeLine[] {
   const cells = row.children.map((cell) => cell.children.filter(isCellText).flatMap((block) =>
     brokenLines(block.children, isRowEnd)))
   const rows = Math.max(0, ...cells.map((lines) => lines.length))
   return Array.from({ length: rows }, (_, at) =>
-    cells.flatMap(({ [at]: line }) => line === undefined ? [] : lineParts(line, 'cell'))).flat()
+    cells.flatMap(({ [at]: line }) => line === undefined ? [] : [wholeLine(line, 'cell')])).flat()
+}
+
+function wholeLine(nodes: readonly Inline[], slot: Slot): LinePart {
+  return { nodes, slot, behindPart: false, beforePart: false }
 }
 
 function isRowEnd(node: Inline): boolean {
