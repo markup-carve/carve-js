@@ -14,3 +14,12 @@ it.each([
   expect(treesEqual(parse(written.source), tree)).toBe(true)
   expect(format(written.source)).toBe(written.source)
 })
+
+it.each([
+  ['a heading whose span goes on', '== [a\n   \\| x |\n   b]{.k}\n'],
+  ['a heading with two such lines', '== [a\n   # h\n   \\| x |\n   1. r\n   \\| x |]{.k}\n'],
+  ['a term', ':: [a\n   \\| x |\n   b]{.k}\n: d\n'],
+  ['a paragraph', '[a\n\\| x |\nb]{.k}\n'],
+])('keeps the authored source of %s', (_name, source) => {
+  expect(format(source)).toBe(source)
+})

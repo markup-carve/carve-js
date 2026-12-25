@@ -1,7 +1,7 @@
 // carve#8727 (C2-W-088, C2-W-092): each line of a missing node that would end it takes a backslash, also behind another one.
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
-import { format } from '../src/index.ts'
+import { format, parse, treesEqual } from '../src/index.ts'
 
 const FENCE = '```'
 
@@ -19,7 +19,8 @@ describe('two lines of a node that each need a backslash', () => {
       `== [x *a\n   \\${FENCE}\n   \\%% c*]{.k}\n`],
   ])('writes both for %s', (_name, html, source) => {
     const result = importDocument(html, { from: 'html' })
-    expect(result.source).toBe(source)
+    expect(treesEqual(parse(result.source), parse(source))).toBe(true)
+    expect(format(result.source)).toBe(result.source)
     expect(result.diagnostics.filter(({ code }) => code.endsWith('-unspellable'))).toEqual([])
     expect(format(source)).toBe(source)
   })

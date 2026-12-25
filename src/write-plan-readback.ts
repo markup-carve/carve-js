@@ -117,7 +117,11 @@ export function repairableNodes(w: Writer, group: readonly Node[], first: boolea
   const nodes = w.losses.nodes.slice(mark.entries)
   const lost = new Set(nodes.map((node, offset) => repairTarget(w, node, mark.entries + offset)))
   const atoms = new Set(nodes.filter((_, offset) => atomAttributeLoss(w, mark.entries + offset)))
-  if (atoms.size === 0 && singleInlineSlot(group)) return lost
+  if (atoms.size === 0 && singleInlineSlot(group)) {
+    // A block that ends early is reported on the document; the only slot of the group is what failed.
+    if (nodes.some((node) => node.type === 'document')) for (const node of group) lost.add(node)
+    return lost
+  }
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
   const last = w.parsed
   const read = last !== null && roundSources.get(last) === source ? last : readbackParse(w, source)
