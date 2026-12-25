@@ -1164,7 +1164,6 @@ export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
   ['CC-8850', 'carve-js#6815: passes with the sidecar; without it the lazy lines are a reported loss (C2-W-117)'],
   ['CC-8851', 'carve-js#6815: passes with the sidecar; without it the lazy lines are a reported loss (C2-W-117)'],
   ['CC-8852', 'carve-js#6815: passes with the sidecar; without it the lazy lines are a reported loss (C2-W-117)'],
-  ['CC-8873', 'carve#8608: with the record the gate reference escapes the caret of the other link; fmt matches the pin'],
   ['CC-8913', 'carve#8666: passes with the sidecar; without it the lazy lines are a reported loss (C2-W-117)'],
   ['CC-8914', 'carve#8666: passes with the sidecar; without it the lazy lines are a reported loss (C2-W-117)'],
   ['CC-9016', 'carve#8459: passes with the sidecar; without it the lazy lines are a reported loss (C2-W-117)'],
