@@ -3,8 +3,7 @@
 // its result. It is charged the parses a second write would make; where these could reach a limit, the group is written.
 import type { TextNode } from './ast.ts'
 import { restore, sameSnapshot, type Snapshot, snapshot } from './write-passes.ts'
-import { chargeParse, chargeText } from './write-readback.ts'
-import { WORK_FLOOR } from './write-repair-state.ts'
+import { chargeParse, chargeText, WORK_FLOOR } from './write-readback.ts'
 import type { WorkLog, Writer } from './write-state.ts'
 import type { WriterPath, WriterRun, WriterStats } from './write.ts'
 

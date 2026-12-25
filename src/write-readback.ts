@@ -17,6 +17,9 @@ function chargeWork(w: ReadbackWriter, size: number): void {
   w.work.chars += size
 }
 
+/** What the repairs of a document may parse at least, however small it is (C2-W-133). */
+export const WORK_FLOOR = 24_000_000
+
 /** A link spelling that asked for a parse is not kept: its next writing has to charge the parse again. */
 function noteParse(w: ReadbackWriter): void {
   w.linkSpellings?.noteParse()

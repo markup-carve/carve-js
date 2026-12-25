@@ -18,7 +18,7 @@ import { protectedPartners } from './write-bracket-run.ts'
 import { contentClosers } from './write-bracket-run.ts'
 import { repairLoneClosers } from './write-check-stageb.ts'
 import { createCheck } from './write-check-state.ts'
-import { escapeReportedKinds, groupTree, isAsked, keepCodeTrial, readsAsLost } from './write-group-shape.ts'
+import { escapeReportedKinds, groupTree, isAsked, keepCodeTrial, readsAsLost, spellPendingNotes } from './write-group-shape.ts'
 import { addEscapes, applyChanges } from './write-layout-sidecar.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
 import { dropTextBraceRepairs, escapePartnerClosers } from './write-kinds.ts'
@@ -35,8 +35,11 @@ import { reportMovedText } from './write-moved-text.ts'
 import { altForms, altInPlace } from './write-inline-image.ts'
 import { nameAltForms } from './write-note-alts.ts'
 import type { WriterRun } from './write.ts'
-import { noteBudget, unrepeatable } from './write-readback.ts'
-import { writeGroupModes } from './write-modes.ts'
+import { noteBudget, unrepeatable, WORK_FLOOR } from './write-readback.ts'
+import { memoMode, type ModeMemo } from './write-mode-memo.ts'
+import { FIRST, type Mode, otherModes, setMode } from './write-modes.ts'
+import { holdsUnreadable } from './write-unreadable.ts'
+import { restoreEarlyState, saveEarlyState, writeGroup } from './write-plan-group.ts'
 import { ATTRIBUTE_SHIELDS, BARE_CARETS, ModeSwitches, NOTE_ROUNDS } from './write-switches.ts'
 
 export function settle(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, initial: boolean,
@@ -474,7 +477,7 @@ export interface RepairHistory {
 // it has. The floor is above the 20 million characters that the slowest of 20,000 property documents needs (four
 // kilobytes of unclosed braced openers past the depth cap).
 export const WORK_FACTOR = 1000
-export const WORK_FLOOR = 24_000_000
+export { WORK_FLOOR } from './write-readback.ts'
 
 /** C2-W-133: what the repair of the document may charge, less where a retry has a limit of its own. */
 export function repairBudget(w: Pick<Writer, 'work'>, size: number): number {
@@ -546,6 +549,55 @@ export function resetLines(w: PlanWriter & RepairChoices): void {
   w.openingTerm = null
   w.starts.clear()
   w.authoredStarts.clear()
+}
+
+/** What all retries together may charge: a multiple of the first write, or this many characters for a small group. */
+const RETRY_FACTOR = 3
+const RETRY_FLOOR = 20_000
+
+function writeGroupModes(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean): number {
+  const saved = saveEarlyState(w)
+  const before = saved.losses.entries
+  const spent = w.work.spent
+  const end = writeGroup(w, run, document, from, first)
+  if (w.losses.entries.length === before || refused(w)) return end
+  const group = document.children.slice(from, end)
+  const modes = otherModes(w, run, groupNodes(group))
+  if (modes.length === 0 || keepsContent(w, group, first, before)) return end
+  const allowed = Math.max(RETRY_FLOOR, RETRY_FACTOR * (w.work.spent - spent))
+  // C2-W-133: the retries and a last write have to fit, or a refusal would replace the result already here.
+  if (!withinRepairBudget(w, w.work.chars - 2 * allowed)) return end
+  const cap = w.work.spent + allowed
+  const memo: ModeMemo = []
+  const write = (mode: Mode): void => {
+    restoreEarlyState(w, saved)
+    const { chars, spent: charged } = w.work
+    setMode(w, mode)
+    const { caretPairs } = w
+    if (mode.anyCaret) {
+      w.switches.heldPairs = caretPairs
+      w.caretPairs = null
+    }
+    const own: WriterRun = mode.rounds ? { ...run, path: 'repair' } : run
+    memoMode(w, own, memo, () => { writeGroup(w, own, document, from, first) })
+    setMode(w, FIRST)
+    w.switches.heldPairs = null
+    w.caretPairs ??= caretPairs
+    // The rounds read some results back without a charge.
+    w.work.spent = Math.max(w.work.spent, charged + w.work.chars - chars)
+  }
+  // No mode can end the loop for a shape that no source gives.
+  for (const mode of holdsUnreadable(group) ? [] : modes) {
+    w.work.cap = cap
+    write(mode)
+    w.work.cap = Infinity
+    if (!refused(w) && (w.losses.entries.length === before || keepsContent(w, group, first, before))) return end
+  }
+  // Fewer reported losses can hide one, so only a form that keeps the content replaces the first. The last
+  // write counts every caret pair, since no form is known to keep one with fewer escapes.
+  write({ ...FIRST, anyCaret: true })
+  spellPendingNotes(w, document, group, first && !w.blankFirst, end, saved.losses, true)
+  return end
 }
 
 /**
