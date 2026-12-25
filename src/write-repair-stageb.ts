@@ -17,7 +17,7 @@ import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClo
 import { checkLeafLines, lostWrapperOnly, writeFirst } from './write-group-shape.ts'
 import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds } from './write-kinds.ts'
 import { addEscapes, setForm } from './write-layout-sidecar.ts'
-import { groupEqual } from './write-plan-readback.ts'
+import { groupEqual, writerEqual } from './write-plan-readback.ts'
 import {
   compareGroup, finishWriterLint, onlyFieldDifferences, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
 } from './write-repair-group.ts'
@@ -282,7 +282,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
   if (lostWrapperOnly(w, group, first, lossStart)) return
   if (w.noteRounds && settlePendingNote(w, group, fallback, () => stageBTrial(w, document, group, first, end, start))) return
   dropTextBraceRepairs(fallback, group)
-  const plain: PlainFallback = { host: group[0], candidate: saveGroup(w, end), forms: [...new Set([...verified.forms, ...fallback.forms])] }
+  const plain: PlainFallback = { host: group[0], candidate: saveGroup(w, end), forms: fallback.forms, earlier: verified.forms }
   if (w.authored !== null || w.facts !== null) deferredFallbacks.set(w, plain)
   else if (escapeFailingLeaves(w, group, first, end, start, plain) !== 'failed') return
   reportStageBLosses(w, group, bare, verified, lossStart)
@@ -296,8 +296,9 @@ interface PlainFallback {
   host: Node | undefined
   /** The reported-openers-only candidate, whose repairs stay where they read back. */
   candidate: SavedGroup
-  /** The braced forms (C2-W-069, C2-W-070) the failed parses asked for. */
+  /** The braced forms (C2-W-069, C2-W-070) the parse of the candidate asked for, and those of the bulk candidate. */
   forms: readonly Node[]
+  earlier: readonly Node[]
 }
 
 const deferredFallbacks = new WeakMap<Writer, PlainFallback>()
@@ -333,7 +334,7 @@ function failingTexts(w: Writer, tree: Node, read: Node | undefined, texts: Text
       const found = slots.get(path)
       if (path === 'children' && !isInlineParent(node) && found?.length === children.length) {
         children.forEach((child, at) => pending.push([child, found[at]]))
-      } else if (found === undefined || !groupEqual(w, children, found)) {
+      } else if (found?.length !== children.length || !children.every((child, at) => writerEqual(w, child, found[at]!))) {
         for (const below of groupNodes(children)) if (below.type === 'text') texts.push(below)
       }
     })
@@ -350,15 +351,19 @@ function escapeFailingLeaves(w: Writer, group: readonly Node[], first: boolean, 
   group.forEach((node, at) => { failingTexts(w, node, read.length === group.length ? read[at] : undefined, texts) })
   addEscapes(w, texts.flatMap((node) => [...node.value.matchAll(ASCII_PUNCTUATION)]
     .map((match): [TextNode, number] => [node, match.index])))
-  for (const node of plain.forms) setForm(w, node)
   const lead = first && !w.blankFirst
-  resetLines(w)
-  writeBlocks(w, group, '', 0, false)
-  if (!stageBWithinBudget(w, group, start)) return 'refused'
-  w.parsed = parseChunk(w, `${lead ? '' : '\n'}${w.lines.join('\n')}\n`)
-  if (groupEqual(w, group, w.parsed.children)) {
-    finishWriterLint(w, group, lead, end)
-    return 'kept'
+  // The bulk candidate asked for its forms beside marks that are escaped now, so they come second.
+  const asked = new Set(plain.forms)
+  for (const forms of plain.earlier.every((node) => asked.has(node)) ? [plain.forms] : [plain.forms, plain.earlier]) {
+    for (const node of forms) setForm(w, node)
+    resetLines(w)
+    writeBlocks(w, group, '', 0, false)
+    if (!stageBWithinBudget(w, group, start)) return 'refused'
+    w.parsed = parseChunk(w, `${lead ? '' : '\n'}${w.lines.join('\n')}\n`)
+    if (groupEqual(w, group, w.parsed.children)) {
+      finishWriterLint(w, group, lead, end)
+      return 'kept'
+    }
   }
   restoreGroup(w, saved)
   return 'failed'

@@ -104,9 +104,10 @@ function mismatches(fixture: Fixture, from: Format): string[] {
       !isDeepStrictEqual(normalizedTree(JSON.parse(encodeTree(result.tree)) as object, fixture.expected.tree), fixture.expected.tree)) {
       differences.push('tree')
     }
-    if (fixture.expected.carve !== undefined && !sourceConforms(fixture.expected.carve, result.source, () => true)) differences.push('carve')
-    differences.push(...lossDifferences(fixture.expected.losses, result.diagnostics.filter(diagnostic => diagnostic.channel !== 'import-assessment'),
-      fixture.expected.lossesComplete === true))
+    const losses = result.diagnostics.filter(diagnostic => diagnostic.channel !== 'import-assessment')
+    const sameLosses = (): boolean => lossDifferences(fixture.expected.losses, losses, true).length === 0
+    if (fixture.expected.carve !== undefined && !sourceConforms(fixture.expected.carve, result.source, sameLosses)) differences.push('carve')
+    differences.push(...lossDifferences(fixture.expected.losses, losses, fixture.expected.lossesComplete === true))
     return differences
   } catch (error) {
     if (isInputRefusal(error) && fixture.expected.refusal === 'import-input-invalid') return []

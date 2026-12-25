@@ -23,8 +23,8 @@ describe('C2-W-088: a chain of escapes repeating line by line takes a batch per 
   it.each([60, 200])('%i lines read back after the C2-I-118 bracket-run rescue', (lines) => {
     const out = imported(lines)
     expect(out.codes).toEqual([])
-    const text = render(out.source).replace(/<\/?(?:p|em)>/g, '')
-    expect(text.trim()).toBe('['.repeat(400) + Array(lines).fill('[a [a][][x]: /u').join('\n'))
+    const text = render(out.source).replace(/<\/?p>/g, '')
+    expect(text.trim()).toBe('['.repeat(400) + Array(lines).fill('[a <em>[a][]</em>[x]: /u').join('\n'))
   })
 
   it('the parses do not grow with the number of lines', () => {
