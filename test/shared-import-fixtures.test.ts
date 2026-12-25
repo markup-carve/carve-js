@@ -33,7 +33,18 @@ const supersededImportCases: ReadonlySet<string> = new Set<string>([
   'test-html-c0df670900',
 ])
 // Ruled expectations that correct a pinned fixture, until the spec pin moves past them.
-const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map()
+const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map([
+  // carve#3323: a definition follows the case of its heading like an inline link.
+  ['test-gfm-a8f0db2a02', {
+    tree: { type: 'document', astVersion: '3.0', children: [
+      { type: 'heading', level: 1, generatedId: 'Install-Steps', children: [{ type: 'text', value: 'Install Steps' }] },
+      { type: 'paragraph', children: [{ type: 'link', href: '#Install-Steps', key: 'go', namespace: 'link', refForm: 'full',
+        children: [{ type: 'text', value: 'steps' }] }] },
+      { type: 'link_reference_definition', href: '#Install-Steps', key: 'go', namespace: 'link' },
+    ] },
+    carve: '= Install Steps\n\n[steps][go]\n\n[go]: #Install-Steps\n',
+  }],
+])
 
 // Pinned djot cases whose outer list a later reading makes tight, with the Carve that reading writes.
 const tightOuterList: ReadonlyMap<string, string> = new Map<string, string>()

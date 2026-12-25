@@ -71,6 +71,16 @@ export function loseLineEnds(w: RepairWriter, document: DocumentNode, lost: Line
     for (const children of writtenSlots(node, fallbacks, document)) pushAll(pending, children)
   }
   for (const [node, field] of lost) if (written.has(node)) lose(w, node, field)
+  dropCoveredFields(w, new Set(lost.flatMap(([node, field]) => field === null ? [node] : [])))
+}
+
+/** Takes back the field of a text that stands for one of `gone`: the loss of that node covers it. */
+function dropCoveredFields(w: RepairWriter, gone: ReadonlySet<Node>): void {
+  const { entries, nodes } = w.losses
+  const stays = nodes.map((node) => node === null || standIn(node) === node || !gone.has(standIn(node)))
+  if (!stays.includes(false)) return
+  w.losses.entries = entries.filter((_, at) => stays[at])
+  w.losses.nodes = nodes.filter((_, at) => stays[at])
 }
 
 /**
