@@ -26,13 +26,7 @@ const root = join(import.meta.dirname, '../spec/spec/0.2/conformance/import')
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T
 const manifest = readJson<Manifest>(join(root, 'manifest.json')).formats
 // Engine fixes can precede the next spec pin; omit their stale expected-failure rows until that pin moves.
-const resolvedImportCases = new Set([
-  'ticket-carve-7876-strong-closer', 'ticket-carve-7876-emphasis-strong', 'ticket-carve-7876-emphasis-strong-lines',
-  'ticket-carve-7876-tag-brace', 'ticket-carve-7876-tag-brace-lines',
-  'ticket-carve-7876-strong-slash', 'ticket-carve-7876-brace-strong',
-  'ticket-carve-7609-existing-class', 'ticket-carve-7609-paragraph',
-  'ticket-carve-8233-link-normal', 'ticket-carve-8233-nested-italic', 'ticket-carve-8233-normal-style',
-])
+const resolvedImportCases: ReadonlySet<string> = new Set<string>()
 // Pinned cases whose expected output a later ruling replaced, dropped from the ratchet until the next pin updates them.
 const supersededImportCases: ReadonlySet<string> = new Set<string>([
   // carve#8042: this pinned Rust-origin row expects success for the misspelled core key tabGroup.
