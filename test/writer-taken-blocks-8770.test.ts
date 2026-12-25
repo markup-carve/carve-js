@@ -10,7 +10,7 @@ const INNER = '/children/0/children/1/children'
 
 const paragraph = (...children: Inline[]): ParagraphNode => ({ type: 'paragraph', children })
 const text = (value: string): Inline => ({ type: 'text', value })
-// A blank line ends a math span. In a math span it is written as spaces (carve#8806).
+// A blank line ends a math span. In a code span it is written as spaces (carve#8806).
 const math = (value = 'a\n\nb'): Inline => ({ type: 'math', display: false, value })
 const quote = (...children: Block[]): BlockQuoteNode => ({ type: 'block_quote', children })
 

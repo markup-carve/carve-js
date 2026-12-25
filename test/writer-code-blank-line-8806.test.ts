@@ -1,7 +1,7 @@
 // C2-W-016, C2-W-117: a blank line would end the block, so the line feeds of one in a code span are written as spaces.
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
-import { childNodes, type DocumentNode, type Inline, type Node } from '../src/ast.ts'
+import { childNodes, type DocumentNode, type Inline, type LineNode, type Node } from '../src/ast.ts'
 import { parse, writeWithDiagnostics } from '../src/index.ts'
 
 const code = (value: string): Inline => ({ type: 'code', value })
@@ -69,6 +69,27 @@ describe('a blank line in a code span', () => {
   ])('in two code spans with nothing between them: %j and %j', (first, second, source, losses) => {
     expect(write(written(paragraph(code(first), code(second))))).toEqual([
       `${source}\n`, [...losses, 'structure-unspellable /children/0/children/1'],
+    ])
+  })
+
+  it.each([
+    ['a\n\na\n- b', '`a  a - bz`'],
+    ['a\n\n:::\nx\n:::', '`a  :::\nx :::z`'],
+  ])('that a second repair writes from the joined value: %j', (value, source) => {
+    expect(write(written(paragraph(code(value), code('z'))))).toEqual([
+      `${source}\n`, ['field-unspellable /children/0/children/0/value', 'structure-unspellable /children/0/children/1'],
+    ])
+  })
+
+  it('counts the lines of a stanza without the blank one', () => {
+    const line = (...children: Inline[]): LineNode => ({ type: 'line', children })
+    const lossesOf = (...lines: LineNode[]): string[] => write(written({ type: 'line_block', children: lines }))[1]
+    const emphasis: Inline = { type: 'emphasis', children: [{ type: 'text', value: '{/]' }] }
+    expect(lossesOf(line(emphasis, { type: 'text', value: '}' }), line(code('a\nb\n\nc')))).toEqual([
+      'structure-unspellable /children/0/children/0', 'structure-unspellable /children/0/children/1/children/0',
+    ])
+    expect(lossesOf(line(code('a\nb\n\nc')), line(code('x'), code('y')))).toEqual([
+      'structure-unspellable /children/0/children/0/children/0', 'structure-unspellable /children/0/children/1/children/1',
     ])
   })
 })

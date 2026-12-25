@@ -8,7 +8,7 @@ type Block = BlockQuoteNode['children'][number]
 
 const written = (...children: Block[]): DocumentNode => ({ type: 'document', astVersion: '3.0', children })
 const quote = (...children: Block[]): BlockQuoteNode => ({ type: 'block_quote', children })
-// A blank line ends a math span. In a math span it is written as spaces (carve#8806).
+// A blank line ends a math span. In a code span it is written as spaces (carve#8806).
 const math = (value = 'a\n\nb'): ParagraphNode => ({ type: 'paragraph', children: [{ type: 'math', display: false, value }] })
 const paragraph = (value: string): ParagraphNode => ({ type: 'paragraph', children: [{ type: 'text', value }] })
 
