@@ -108,6 +108,21 @@ function holdsComment(node: Node, inContainer = false, inLine = false): boolean 
 /** A node with the step that leads to it in the source tree. */
 type Kept = readonly [node: Node, step: string]
 
+interface LineEnd {
+  readonly end: number
+  readonly seen: boolean
+  /** The path of the first comment that stays as a lazy line. */
+  readonly comment: string
+}
+
+/** Whether `path` stands before `other` in one line. */
+function isBefore(path: string, other: string): boolean {
+  const steps = other.split('/')
+  const parts = path.split('/')
+  const at = parts.findIndex((part, index) => part !== steps[index])
+  return Number(parts[at]) < Number(steps[at])
+}
+
 /** `nodes` to write to. The copy of a tree owns its lists. */
 function owned(nodes: readonly Node[]): Node[] {
   return nodes as Node[]
@@ -153,7 +168,8 @@ class LineBlockComments {
     }
     const [kept, late] = this.content(nodes, slot, contained && contentEnd(nodes) > 0)
     this.replace(nodes, slot, [...kept, ...late])
-    if (late.length > 0) this.trimEnd(nodes, slot, kept.length, false)
+    const [first] = late
+    if (first !== undefined) this.trimEnd(nodes, slot, { end: kept.length, seen: false, comment: `${slot}/${first[1]}` })
   }
 
   /** What stays of `nodes`, and apart from it the comments at its end where they are `lazy` lines. */
@@ -178,7 +194,7 @@ class LineBlockComments {
    * Takes the blanks that end the first `end` of `nodes` in front of a lazy line, inside or before an unmarked node (`seen`).
    * C2-W-022: a no-break space there becomes U+00A0. Returns whether nothing is written for the nodes.
    */
-  private trimEnd(nodes: readonly Node[], slot: string, end: number, seen: boolean): boolean {
+  private trimEnd(nodes: readonly Node[], slot: string, { end, seen, comment }: LineEnd): boolean {
     const steps = this.lists.stepsOf(nodes)
     for (let at = end - 1; at >= 0; at--) {
       const node = nodes[at]!
@@ -188,19 +204,19 @@ class LineBlockComments {
         spliceAll(owned(nodes), at, 1, [{ ...node, type: 'text', value: NO_BREAK_SPACE }])
         return false
       }
-      if (seen && node.type === 'text') this.trim(node, path)
+      if (seen && node.type === 'text') this.trim(node, path, comment)
       if (isUnmarked(node)) {
         seen = true
-        if (!writtenLists(node).every(([inner, step]) => this.trimEnd(inner, `${path}/${step}`, inner.length, true))) return false
+        if (!writtenLists(node).every(([inner, step]) => this.trimEnd(inner, `${path}/${step}`, { end: inner.length, seen, comment }))) return false
       } else if (!writesNothing(node)) return false
     }
     return true
   }
 
-  /** Takes the blanks that end `text`. They are a loss of its value, but a text of blanks alone is none (C2-W-151). */
-  private trim(text: TextNode, path: string): void {
+  /** Takes the blanks that end `text`. They are a loss of its value where it stands before the first lazy `comment`. */
+  private trim(text: TextNode, path: string, comment: string): void {
     const value = text.value.slice(0, trimmedEnd(text.value))
-    if (value !== text.value && value !== '') this.trimmed.add(path)
+    if (value !== text.value && isBefore(path, comment)) this.trimmed.add(path)
     text.value = value
   }
 
