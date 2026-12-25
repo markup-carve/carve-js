@@ -172,7 +172,7 @@ function invalidHtmlWidth(text: string, at: number): number {
 
 /**
  * C2-H-002: the three markup characters and the no-break space. The text keeps its bidirectional
- * controls, so this is for text known to hold none and for the text of a roundtrip carrier (C2-H-172).
+ * controls, so this is for text known to hold none and for the text of a roundtrip template (C2-H-172).
  */
 export function escapeCarrierText(text: string): string {
   if (typeof text !== 'string') throw new TypeError('expected a string to escape')
