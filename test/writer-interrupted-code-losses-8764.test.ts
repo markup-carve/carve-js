@@ -53,9 +53,28 @@ describe('carve#8764: a value beside a code span over blank lines, in a quote', 
   })
 
   it('is not named where its table is lost as a whole', () => {
-    const found = losses(written(quote(code('a\n\n```\n\nb'), table('b\n\0'))))
-    expect(found).toContain('structure-unspellable /children/0/children/0/children/0')
-    expect(found.some((entry) => entry.includes('/children/0/children/1'))).toBe(true)
+    const found = losses(written(quote(code('a\n\n```\n\nb'), table('b\0'))))
+    expect(found).toEqual([
+      'structure-unspellable /children/0/children/0/children/0',
+      'structure-unspellable /children/0/children/1',
+    ])
+  })
+
+  it('is reported where the source holds another table with the same cells', () => {
+    const body = table('b')
+    const taken = { ...body, children: body.children.slice(1) }
+    const holder = code('a\n\nz\n\n|= 1 |= b |\n\n```\n\nb')
+    expect(losses(written(quote(holder, taken)))).toContain('structure-unspellable /children/0/children/1')
+  })
+
+  it('leaves out a node that only the write without the code span loses', () => {
+    const children: ParagraphNode['children'] = [
+      { type: 'comment', form: 'line', value: 'c' }, { type: 'code', value: 'a\n\nb' }, { type: 'strong', children: [{ type: 'text', value: 'hi' }] },
+    ]
+    expect(losses(written({ type: 'paragraph', children }))).toEqual([
+      'structure-unspellable /children/0/children/0',
+      'structure-unspellable /children/0/children/1',
+    ])
   })
 
   it('leaves out a table that reads back between two code spans', () => {

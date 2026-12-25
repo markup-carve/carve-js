@@ -138,11 +138,6 @@ function delimitedTexts(document: DocumentNode, slots: Slots, tables: ReadonlySe
   return found
 }
 
-/** What the cells of `table` read back as. */
-export function tableKey(table: TableNode): string {
-  return cellTexts(table, childSlots).key
-}
-
 /** C2-B-010, C2-B-218: the value that a quoted cell with `value` reads back as. A lone CR is no line end. */
 function readValue({ value }: TextNode): string {
   return withoutUnpairedSurrogates(value.replaceAll('\r\n', '\n').replaceAll('\0', '\uFFFD'))
