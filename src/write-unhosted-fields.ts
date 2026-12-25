@@ -8,6 +8,7 @@ import {
 import { pushAll } from './arrays.ts'
 import { type Diagnostic, type Frame, inDocumentOrder, type Place, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { isLineComment } from './write-authored-content.ts'
+import { isEmptyBody } from './write-blank-content.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { givesWay, hasInlineSource } from './write-source-places.ts'
 import { ownData } from './write-compare-values.ts'
@@ -27,6 +28,8 @@ export interface Unwritten {
   places: boolean
   /** The tree holds a line block and a line comment, which has no spelling in that block. */
   lineBlockComments: boolean
+  /** An item, a description or a term holds nothing that is written, or may once the source of an extension gives way. */
+  emptyBodies: boolean
 }
 
 function isUnhosted(node: Node): node is Unhosted {
@@ -45,7 +48,7 @@ function isLoss(node: Unhosted, field: typeof FIELDS[number]): boolean {
 
 /** Reads the tree once for both kinds of fields. */
 export function unwrittenFields(root: Node, declarations: readonly ExtensionDeclaration[] = []): Unwritten {
-  const found: Unwritten = { ids: false, fields: false, places: false, lineBlockComments: false }
+  const found: Unwritten = { ids: false, fields: false, places: false, lineBlockComments: false, emptyBodies: false }
   let lineBlock = false
   let lineComment = false
   const visit = (node: Node): void => {
@@ -56,6 +59,7 @@ export function unwrittenFields(root: Node, declarations: readonly ExtensionDecl
     if (hasInlineSource(node) || givesWay(node)) found.places = true
     lineBlock ||= node.type === 'line_block'
     lineComment ||= isLineComment(node)
+    found.emptyBodies ||= isEmptyBody(node) || (isQualifiedExtension(node) && node.source !== undefined)
     forEachSlot(node, (children) => { for (const child of children) visit(child) }, SPEC_ORDER, declarations)
   }
   visit(root)
