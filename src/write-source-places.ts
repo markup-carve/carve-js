@@ -9,6 +9,7 @@ import { type Diagnostic, type Frame, inDocumentOrder, placeAt, placeOf, walkPla
 import { codePointBefore, isWordCharacter } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
 import { isEmptyLeaf } from './write-leaf-end.ts'
+import { MovedLists, owned } from './write-moved-lists.ts'
 import { holdsNothing, omittedPair } from './write-pairs.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { markPlacedBreak } from './write-snippet-lines.ts'
@@ -180,7 +181,7 @@ function contentInPlace(node: Node): readonly [slot: string, content: readonly N
   return ['children', needsContent(node) && children.every(holdsNothing) ? [] : children]
 }
 
-function withoutSource(node: BlockExtensionNode | InlineExtensionNode): Node {
+export function withoutSource(node: BlockExtensionNode | InlineExtensionNode): Node {
   const { source: _source, attrs: _attrs, lang: _lang, dir: _dir, ...rest } = node
   return rest
 }
@@ -200,10 +201,7 @@ export class PlacedFallbacks {
   readonly document: DocumentNode
   private readonly source: DocumentNode
   private readonly refused: ReadonlySet<string>
-  /** For each list that holds a fallback, the steps that led to its nodes. */
-  private readonly steps = new Map<readonly Node[], string[]>()
-  /** By the path of such a list in `source`, the new place of each node that stays. */
-  private readonly moved = new Map<string, Map<string, string>>()
+  private readonly lists = new MovedLists()
 
   constructor(source: DocumentNode, refused: ReadonlySet<string>, copied: DocumentNode | null) {
     this.source = source
@@ -226,15 +224,14 @@ export class PlacedFallbacks {
 
   private fill(nodes: readonly Node[], slot: string): void {
     const steps: string[] = []
-    // The copy owns its lists.
-    const list = nodes as Node[]
+    const list = owned(nodes)
     const filled = list.flatMap((node, at): Node[] => {
       if (!this.isRefused(node, `${slot}/${at}`)) {
         steps.push(`${at}`)
         return [node]
       }
       const [field, content] = contentInPlace(node)
-      const inner = this.steps.get(content)
+      const inner = this.lists.stepsOf(content)
       content.forEach((_, index) => { steps.push(`${at}/${field}/${inner?.[index] ?? index}`) })
       return [...content]
     })
@@ -246,20 +243,7 @@ export class PlacedFallbacks {
     }
     markPlacedBreak(list, filled)
     spliceAll(list, 0, list.length, filled)
-    this.steps.set(list, steps)
-    this.moved.set(slot, new Map(steps.map((step, at) => [step, `${at}`])))
-  }
-
-  /** The path in the source tree of `path` in the written one. */
-  private sourcePath(path: string): string {
-    let at: unknown = this.document
-    let mapped = ''
-    for (const token of path.split('/').slice(1)) {
-      const steps = Array.isArray(at) ? this.steps.get(at) : undefined
-      mapped += `/${steps?.[Number(token)] ?? token}`
-      at = typeof at === 'object' && at !== null ? Reflect.get(at, token) : undefined
-    }
-    return mapped
+    this.lists.add(list, slot, steps)
   }
 
   /** `diagnostics` of the written tree, with the loss of each refused extension, at the paths of the source tree. */
@@ -267,7 +251,7 @@ export class PlacedFallbacks {
     const reported = new Set<string>()
     for (const entry of diagnostics) {
       if (entry.path === undefined) continue
-      entry.path = this.sourcePath(entry.path)
+      entry.path = this.lists.sourcePath(this.document, entry.path)
       if (entry.code === 'structure-unspellable') reported.add(entry.path)
     }
     const lost: Diagnostic[] = []
@@ -285,34 +269,8 @@ export class PlacedFallbacks {
     return inDocumentOrder(this.source, [...lost, ...diagnostics.filter(({ path }) => !covered.has(path))])
   }
 
-  /** The path in the written tree of `path` in the source tree, or null for a node that a fallback replaced. */
-  private writtenPath(path: string): string | null {
-    let read = ''
-    let written = ''
-    for (const token of path.split('/').slice(1)) {
-      const moved = this.moved.get(read)
-      const step = moved === undefined ? token : moved.get(token)
-      if (step === undefined) return null
-      read += `/${token}`
-      written += `/${step}`
-    }
-    return written
-  }
-
   /** `options` with the layout facts at the paths of the written tree. */
   options(options: WriteOptions | undefined): WriteOptions | undefined {
-    const layout = options?.layout
-    if (layout === undefined) return options
-    const nodes = layout.nodes.flatMap((entry) => {
-      const path = this.writtenPath(entry.path)
-      if (path === null) return []
-      if (entry.wraps === undefined) return [{ ...entry, path }]
-      const wraps = entry.wraps.flatMap((wrap) => {
-        const place = this.writtenPath(wrap.path)
-        return place === null ? [] : [{ ...wrap, path: place }]
-      })
-      return [{ ...entry, path, wraps }]
-    })
-    return { ...options, layout: { ...layout, nodes } }
+    return this.lists.options(options)
   }
 }

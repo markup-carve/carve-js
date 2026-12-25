@@ -11,7 +11,7 @@ export {
 export { refuseRepair, resetLines } from './write-repair-state.ts'
 import { pushAll } from './arrays.ts'
 import {
-  BLANK_IN_CONTAINERS, BRACKET_OPEN, ESCAPED_LABEL, LITERAL_LABEL_DASH, NEXT_LINE_CONTROL, QUOTE_CHAIN,
+  BLANK_IN_CONTAINERS, ESCAPED_LABEL, LITERAL_LABEL_DASH, NEXT_LINE_CONTROL, QUOTE_CHAIN,
 } from './write-tables.ts'
 import { CarveError } from './error.ts'
 import { treesEqual } from './ast-json.ts'
@@ -47,6 +47,8 @@ import { coreReadback } from './write-extension-source.ts'
 import { PlacedFallbacks, refusePlaces } from './write-source-places.ts'
 import { isInlineSourceAt, unreadSources } from './write-source-readback.ts'
 import { addSpanMarks } from './write-spans.ts'
+import { withoutLineComments } from './write-line-block-comments.ts'
+import { hasNestedBracketText } from './write-pairs.ts'
 import { splitLineBlocks } from './write-split-lines.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
@@ -521,6 +523,13 @@ type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined
 /** Writes a tree that is known to be valid. A field of a text that source has no place for never reaches the writer. */
 export function writeTreeWithStats(...[document, options, ...rest]: WriteArguments): { output: WriteOutput, stats: WriterStats } {
   const unwritten = unwrittenFields(document, document.extensions)
+  // The comments go first: a mark that is empty without them gives way.
+  const write = (tree: DocumentNode, settings: WriteOptions | undefined) =>
+    writeInRounds(tree === document ? unwritten : unwrittenFields(tree, tree.extensions), [tree, settings, ...rest])
+  return unwritten.lineBlockComments ? withoutLineComments(document, options, write) : write(document, options)
+}
+
+function writeInRounds(unwritten: Unwritten, [document, options, ...rest]: WriteArguments): Written {
   if (!unwritten.ids && !unwritten.fields && !unwritten.places) return writeSpellableTree(document, options, ...rest)
   const failed = new Set<string>()
   for (let round = 1; ; round++) {
@@ -561,7 +570,10 @@ function writeRound(unwritten: Unwritten, failed: ReadonlySet<string>, [document
     ? withoutUnwritten(document, unwritten, registered, failed) : { document, kept: [] }
   if (!unwritten.places || failed.size === 0) return { ...writeSpellableTree(spellable, options, ...rest), kept }
   const placed = new PlacedFallbacks(document, failed, spellable === document ? null : spellable)
-  const { output, stats } = writeSpellableTree(placed.document, placed.options(options), ...rest)
+  const write = (tree: DocumentNode, settings: WriteOptions | undefined) => writeSpellableTree(tree, settings, ...rest)
+  const moved = placed.options(options)
+  // A fallback in a line of a line block may hold comments too.
+  const { output, stats } = unwritten.lineBlockComments ? withoutLineComments(placed.document, moved, write) : write(placed.document, moved)
   return { output: { ...output, diagnostics: placed.losses(output.diagnostics) }, stats, kept }
 }
 
@@ -652,18 +664,6 @@ export function writeTree(document: DocumentNode, options: WriteOptions | undefi
   original?: string, verifiedSourceBytes?: Uint8Array): WriteOutput {
   return writeTreeWithStats(document, options, 'plan', check ?? options?.check !== false, undefined, original,
     verifiedSourceBytes).output
-}
-
-/** Nested link-shaped text can make the planner report a false unspellable loss. */
-function hasNestedBracketText(document: DocumentNode): boolean {
-  const pending: Node[] = [...document.children]
-  while (pending.length > 0) {
-    const node = pending.pop()
-    if (node === undefined) continue
-    if (node.type === 'text' && node.value.includes(BRACKET_OPEN.repeat(2))) return true
-    forEachSlot(node, children => pushAll(pending, children))
-  }
-  return false
 }
 
 /** Verify a repaired spelling against the complete tree before replacing a reported loss. */

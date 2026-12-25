@@ -1,10 +1,12 @@
 // C2-W-146: the text the escaping procedure wrote is tested with the pair rules of lint, and each
 // mark of a reported opening run takes a backslash, so canonical output does not fail them.
-import { ANGLE_CLOSE, ANGLE_OPEN, CLOSE_BRACE, ESCAPE_MARK, IMAGE_PREFIX, MARK, PAIR_MARK, PAIR_MARKS } from './write-tables.ts'
-import { childNodes, forEachSlot, INLINE_PARENTS, titleOf, type Inline, type InlineExtensionNode, type Node,
+import {
+  ANGLE_CLOSE, ANGLE_OPEN, BRACKET_OPEN, CLOSE_BRACE, ESCAPE_MARK, IMAGE_PREFIX, MARK, PAIR_MARK, PAIR_MARKS,
+} from './write-tables.ts'
+import { childNodes, type DocumentNode, forEachSlot, INLINE_PARENTS, titleOf, type Inline, type InlineExtensionNode, type Node,
   type ParagraphNode, type TextNode } from './ast.ts'
 import type { Writer } from './write-state.ts'
-import { firstAtOrAbove, pushReversed } from './arrays.ts'
+import { firstAtOrAbove, pushAll, pushReversed } from './arrays.ts'
 import { quoted } from './write-attributes.ts'
 import { isEdgeSpaceAt, nextPair, pairEnd } from './pair-marks.ts'
 import { doubles } from './write-inline-text.ts'
@@ -383,4 +385,16 @@ function emittedFallback(node: Node): readonly Node[] | undefined {
   if (node.type === 'inline_extension' && writesFallback(node)) return node.fallback ?? node.children
   if (node.type === 'block_extension' && node.source === undefined) return node.fallback
   return undefined
+}
+
+/** Nested link-shaped text can make the planner report a false unspellable loss. */
+export function hasNestedBracketText(document: DocumentNode): boolean {
+  const pending: Node[] = [...document.children]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node === undefined) continue
+    if (node.type === 'text' && node.value.includes(BRACKET_OPEN.repeat(2))) return true
+    forEachSlot(node, children => pushAll(pending, children))
+  }
+  return false
 }

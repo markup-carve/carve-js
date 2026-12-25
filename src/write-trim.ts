@@ -9,7 +9,7 @@ import { braceBlock } from './write-attributes.ts'
 import { omittedPair, writesFallback } from './write-pairs.ts'
 import { holdsLineBreak } from './write-split-lines.ts'
 
-const NO_BREAK_SPACE = '\u00a0'
+export const NO_BREAK_SPACE = '\u00a0'
 const ONLY_CR = /^[ \t]*\r[ \t]*$/
 
 /** The block nodes whose inline content ends at a line end. */
@@ -18,7 +18,7 @@ export const LINE_HOLDERS: ReadonlySet<string> = new Set([
   'snippet_definition',
 ])
 
-function trimmedEnd(value: string): number {
+export function trimmedEnd(value: string): number {
   let end = value.length
   while (end > 0 && (value.charCodeAt(end - 1) === 32 || value.charCodeAt(end - 1) === 9)) end--
   return end
