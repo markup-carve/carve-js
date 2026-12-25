@@ -1,7 +1,7 @@
 // C2-W-117, C2-W-124: losses that no comparison names on its own: texts that read back changed beside another loss, and
 // what a line end takes. Only nodes that stand in the source are reported.
-import { type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, isQualifiedExtension, type Node, pointerToken, type TableNode,
-  type TextNode, writtenCaption } from './ast.ts'
+import { type DocumentNode, forEachSlot, inlineTitleOf, isBreak, isInlineParent, isQualifiedExtension, type Node, pointerToken,
+  type TableNode, type TextNode, writtenCaption } from './ast.ts'
 import { nodeAtPointer } from './annotation-text.ts'
 import { pushAll } from './arrays.ts'
 import { addFinding, type Diagnostic, standIn } from './diagnostics.ts'
@@ -54,7 +54,8 @@ export function losePartsAsOne(w: RepairWriter, parts: ReadonlySet<Node>): void 
   entries.forEach((entry, at) => {
     const node = nodes[at] ?? null
     if (node === null || !parts.has(node)) addFinding(w.losses, node, entry)
-    else lost.push([standIn(node), steps?.get(entry)?.slice(1) ?? null])
+    // The space for a snippet break is no text of the tree, and the break is reported by itself.
+    else if (node.type !== 'text' || !isBreak(standIn(node))) lost.push([standIn(node), steps?.get(entry)?.slice(1) ?? null])
   })
   for (const [node, field] of lost) lose(w, node, field)
 }

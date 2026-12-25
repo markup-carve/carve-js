@@ -9,6 +9,7 @@ import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from '
 import { codePointBefore, isWordCharacter } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
 import { copySlotTree } from './write-slot-copy.ts'
+import { markPlacedBreak } from './write-snippet-lines.ts'
 import { CELL_PIPE, ESCAPED_PIPE, MARK } from './write-tables.ts'
 import { fallbackLoss, lossOf } from './write-state.ts'
 import type { WriteOptions } from './write.ts'
@@ -229,6 +230,7 @@ export class PlacedFallbacks {
       filled.push(isQualifiedExtension(first) ? withoutSource(first) : first)
       steps.push('0')
     }
+    markPlacedBreak(list, filled)
     spliceAll(list, 0, list.length, filled)
     this.steps.set(list, steps)
     this.moved.set(slot, new Map(steps.map((step, at) => [step, `${at}`])))

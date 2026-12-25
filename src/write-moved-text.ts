@@ -174,11 +174,12 @@ class CharacterRun {
       this.addAll(children, holder)
     }, SOURCE_ORDER)
     const outer = this.inLostHolder
-    if (holder) this.inLostHolder = this.lost.has(node)
-    else if (node.type === 'snippet_definition') {
+    if (node.type === 'snippet_definition') {
       this.snippets.add(node.name)
-      // A definition with a break written as a space is reported too, but reads back (C2-W-159).
+      // A definition whose value changed is reported, but reads back.
       this.inLostHolder = this.lost.has(node) && !this.readSnippets.has(node.name)
+    } else if (holder) {
+      this.inLostHolder = this.lost.has(node)
     }
     if (holder) addContent()
     else this.addWrapped(node, addContent)
