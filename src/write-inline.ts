@@ -597,9 +597,13 @@ function fragmentStart(out: string): string {
   return joined.endsWith('\n') ? joined : `${joined}\n`
 }
 
-/** The same for a wrap inside a text node: in a cell its line break follows the line ending of a hard break. */
-function afterLineEnd(part: string, flags: number, last: number): string {
-  return (flags & IN_CELL) !== 0 && last === 10 && part.charCodeAt(0) === 10 ? part.slice(1) : part
+/**
+ * The same for a wrap inside a text node: in a cell its line break follows the line ending of a hard break. Two soft
+ * breaks are lost each, so each is written as its own space (C2-W-067).
+ */
+function afterLineEnd(part: string, flags: number, last: number, nodes: readonly Node[], at: number): string {
+  if ((flags & IN_CELL) === 0 || last !== 10 || part.charCodeAt(0) !== 10) return part
+  return nodes[at]?.type === 'soft_break' && nodes[at - 1]?.type === 'soft_break' ? part : part.slice(1)
 }
 
 /** Add spacing only after the preceding text is complete, without slicing the accumulated output. */
@@ -661,7 +665,7 @@ export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): 
     }
     const end = partEnd(w, nodes, at)
     const trailing = placeEscapes(w, nodes, at, end, flags, afterImageMark(last, out), edge)
-    const part = afterLineEnd(inlinePart(w, nodes, at, end, flags, last, visible, lineStart, edge), flags, last)
+    const part = afterLineEnd(inlinePart(w, nodes, at, end, flags, last, visible, lineStart, edge), flags, last, nodes, at)
     if (pending !== undefined) out += finishBackslash(w, pending, part)
     if (prefix !== '') out = appendPrefix(out, prefix)
     pending = trailing

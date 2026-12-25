@@ -320,3 +320,9 @@ describe('carve#8751', () => {
     expect(writeWithDiagnostics(tree, { layout: { ...layout, nodes } }).source).toBe('| a b %% x |\n')
   })
 })
+
+it('writes a space for each of two soft breaks in a row (C2-W-067)', () => {
+  const { source, diagnostics } = writeWithDiagnostics(table([a, soft, soft, b]))
+  expect(source).toBe('| a  b |\n')
+  expect(diagnostics.map(({ path }) => path)).toEqual([`${PARAGRAPH}/children/1`, `${PARAGRAPH}/children/2`])
+})
