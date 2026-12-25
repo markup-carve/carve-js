@@ -185,7 +185,6 @@ class BlockCatalog {
     const hash = required([...this.starts('heading')].find(mark => mark === '#'), 'hash heading')
     const interrupt = `${comment}|${div}|${literal(hash)}{1,${maximum}}[ \\t]|[${marks}][ \\t]`
     return [
-      `export const QUOTE_PREFIX = /^.*${q}[ \\t]?/u`,
       `export const BLANK_IN_CONTAINERS = /^[ \\t${q}]*\\r?$/`,
       `export const QUOTE_CHAIN = /^(?:[ \\t]*${q})*/`,
       `export const CARET_LINE = /^${caret} [ \\t]*[^ \\t]/`,
