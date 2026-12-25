@@ -13,6 +13,7 @@ import {
 import { holdsLineFeed, isKey } from './write-attributes.ts'
 import { codeAttrsEqual, matchingCodeIndex, splitCodeSegments } from './write-code-match.ts'
 import { parseWritten } from './write-check.ts'
+import { withIndependentLosses } from './write-independent-losses.ts'
 import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
 import { rootMetadataLosses } from './write-text-losses.ts'
 
@@ -144,7 +145,7 @@ function reattributeInterruptedLeaves(document: DocumentNode, w: DiagnosticWrite
     kept.push(entry)
     keptStructural.add(entry.path ?? '')
   }
-  return kept
+  return withIndependentLosses(document, w, source, kept, controlLosses)
 }
 
 function relocateCommentLosses(diagnostics: Diagnostic[], comments: string[]): void {
