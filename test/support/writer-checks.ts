@@ -1167,6 +1167,16 @@ export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
   ['CC-8913', 'carve#8666: passes with the sidecar; without it the lazy lines are a reported loss (C2-W-117)'],
   ['CC-8914', 'carve#8666: passes with the sidecar; without it the lazy lines are a reported loss (C2-W-117)'],
   ['CC-9016', 'carve#8459: passes with the sidecar; without it the lazy lines are a reported loss (C2-W-117)'],
+  ['CC-9049', 'carve#8731: passes with the sidecar; without it the tree has no authored-block fallback and keeps the loss (C2-W-117)'],
+  ['CC-9074', 'carve#8666: passes with the sidecar; without it the tree has no authored-block fallback and keeps the loss (C2-W-117)'],
+  ['CC-9080', 'C2-W-088: the reference procedure escapes a backtick of the authored lazy line that the case keeps (carve-js#5716)'],
+  ['CC-9081', 'C2-W-088: the reference procedure escapes a backtick of the authored lazy line that the case keeps (carve-js#5716)'],
+  ['CC-9122', 'C2-W-016: the terminal CR has no canonical spelling (carve#8741)'],
+  ['CC-9123', 'C2-W-016: the terminal CR has no canonical spelling (carve#8741)'],
+  ['CC-9124', 'C2-W-016: the terminal CR has no canonical spelling (carve#8741)'],
+  ['CC-9125', 'C2-W-016: the terminal CR has no canonical spelling (carve#8741)'],
+  ['CC-9126', 'C2-W-016: the terminal CR has no canonical spelling (carve#8741)'],
+  ['CC-9145', 'C2-W-016: the terminal CR has no canonical spelling (carve#8783)'],
 ])
 
 /** The result of the checks on one source: null, a failure, or `refused` (C2-W-016, C2-W-133). */
