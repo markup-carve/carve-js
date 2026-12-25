@@ -367,6 +367,12 @@ function fragmentPlaces(grid: RowGrid, row: TableRowNode, cell: TableCellNode, c
   return places
 }
 
+/** The line of each of the `count` fragments of `cell` in its row, or null where no record fits. */
+export function fragmentLines(w: Writer, table: TableNode, row: TableRowNode, cell: TableCellNode, count: number): number[] | null {
+  const places = count > 1 ? fragmentPlaces(new RowGrid(w, table), row, cell, count - 1) : null
+  return places && [0, ...places.map((place) => place.line)]
+}
+
 /** The places of the parts of `cell` behind the first that the record keeps, or null where it does not fit. */
 function recordedPlaces(grid: RowGrid, row: TableRowNode, cell: TableCellNode, parts: readonly string[]): Place[] | null {
   const places = fragmentPlaces(grid, row, cell, parts.length - 1)

@@ -45,6 +45,8 @@ export function unwrittenFields(root: Node, declarations: readonly ExtensionDecl
   const visit = (node: Node): void => {
     if (node.id !== undefined) found.ids = true
     if (holdsUnhostedField(node)) found.fields = true
+    // The only slots of a text are those of its metadata.
+    if (isUnhosted(node) && node.metadata === undefined) return
     if (hasInlineSource(node) || givesWay(node)) found.places = true
     forEachSlot(node, (children) => { for (const child of children) visit(child) }, SPEC_ORDER, declarations)
   }

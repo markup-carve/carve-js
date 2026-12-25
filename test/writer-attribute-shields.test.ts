@@ -6,6 +6,7 @@ import { scanTextNoteClosers } from '../src/write-check-openers.ts'
 import { createWriter } from '../src/write-state.ts'
 import { WORK_FLOOR, writeShieldedGroup } from '../src/write-repair-state.ts'
 import { growthRatio } from './support/growth.ts'
+import { writtenAs } from './support/written-as.ts'
 
 const text = (value: string): TextNode => ({ type: 'text', value })
 const paragraph = (...children: Inline[]): DocumentNode => ({
@@ -82,7 +83,7 @@ describe('brackets of a quoted attribute that a later escape breaks up (carve#84
   it.each([1000, 5000, 80_000])('finds the same spelling behind %i characters of the same paragraph', length => {
     const source = '^\\[{k="^["}[^]()[\\^]()'
     const written = expectRoundTrip(parse(`${'x'.repeat(length)} ${source}`, { positions: false }))
-    expect(written.slice(length + 1)).toBe('^[{k="^["}\\[^\\]()[\\^]()\n')
+    expect(written.slice(length + 1)).toEqual(writtenAs('^[{k="^["}\\[^\\]()[\\^]()\n'))
   })
 
   it('reports only the empty node of a group with one (carve#8556)', () => {

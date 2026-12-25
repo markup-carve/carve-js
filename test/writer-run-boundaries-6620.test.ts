@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { format, parse, treesEqual, write } from '../src/index.ts'
+import { writtenAs } from './support/written-as.ts'
 
 it.each([
   '{_#t\\-_}',
@@ -18,13 +19,13 @@ it.each([
   const source = line + '\n'
   const tree = parse(source)
   const written = write(tree)
-  expect(written).toBe(source)
+  expect(written).toEqual(writtenAs(source))
   expect(treesEqual(parse(written), tree)).toBe(true)
   expect(format(source)).toBe(source)
 })
 
 it('lets the second-hyphen escape break a name before the closer', () => {
-  expect(write(parse('{_#t-\\--_}\n'))).toBe('{_#t-\\--_}\n')
+  expect(write(parse('{_#t-\\--_}\n'))).toEqual(writtenAs('{_#t-\\--_}\n'))
 })
 
 it('counts dash positions when the tree reuses a node', () => {

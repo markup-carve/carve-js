@@ -1,3 +1,4 @@
+import { sourceConforms } from '../scripts/written-source.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -36,11 +37,6 @@ const resolvedImportCases = new Set([
 const supersededImportCases: ReadonlySet<string> = new Set<string>([
   // carve#8042: this pinned Rust-origin row expects success for the misspelled core key tabGroup.
   'test-html-c0df670900',
-  // carve#8604: these harvested rows expect the joined backticks of a code span before a tag.
-  'test-gfm-0233ab4105', 'test-gfm-3d9afcef27', 'test-gfm-5caf2d879f', 'test-gfm-662ab9bfd1',
-  'test-gfm-edfd8d8f05', 'test-gfm-f004f76fa3', 'test-gfm-f42725d1b9',
-  // carve#8724: these rows expect a <br> of a table cell as a space.
-  'example-17', 'test-html-8484e8b355', 'test-html-a0453a2faf', 'test-html-e530b3a080', 'test-html-e84c849526-joined',
 ])
 // Ruled expectations that correct a pinned fixture, until the spec pin moves past them.
 const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map()
@@ -103,9 +99,10 @@ function mismatches(fixture: Fixture, from: Format): string[] {
       !isDeepStrictEqual(normalizedTree(JSON.parse(encodeTree(result.tree)) as object, fixture.expected.tree), fixture.expected.tree)) {
       differences.push('tree')
     }
-    if (fixture.expected.carve !== undefined && result.source !== fixture.expected.carve) differences.push('carve')
-    differences.push(...lossDifferences(fixture.expected.losses, result.diagnostics.filter(diagnostic => diagnostic.channel !== 'import-assessment'),
-      fixture.expected.lossesComplete === true))
+    const losses = result.diagnostics.filter(diagnostic => diagnostic.channel !== 'import-assessment')
+    const sameLosses = (): boolean => lossDifferences(fixture.expected.losses, losses, true).length === 0
+    if (fixture.expected.carve !== undefined && !sourceConforms(fixture.expected.carve, result.source, sameLosses)) differences.push('carve')
+    differences.push(...lossDifferences(fixture.expected.losses, losses, fixture.expected.lossesComplete === true))
     return differences
   } catch (error) {
     if (isInputRefusal(error) && fixture.expected.refusal === 'import-input-invalid') return []

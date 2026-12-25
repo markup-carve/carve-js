@@ -28,7 +28,7 @@ import {
 import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
 import { bracedNameEscapes, inHyphenRun } from './write-prune-scan.ts'
-import { deferredKindRescue, dropKindRescue, finishSettledLint, repairGroupStageB } from './write-repair-stageb.ts'
+import { deferredPlainFallback, dropPlainFallback, finishSettledLint, repairGroupStageB } from './write-repair-stageb.ts'
 import { groupNodes, refuseRepair, repairBudget, resetLines } from './write-repair-state.ts'
 import {
   lose, type LossMark, markLosses, recordedRaw, type ReadbackWriter, type RepairChoices, type RepairWriter,
@@ -285,7 +285,7 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
   if (w.losses.entries.length > mark.entries && !plannedCrLoss(w, mark, run.stats.planned > planned)) {
     settleGroup(w, document.children.slice(from, end), first, mark, references.length > 0, end)
   }
-  dropKindRescue(w)
+  dropPlainFallback(w)
   if (w.losses.entries.length > mark.entries) {
     spellJoinedSigns(w, document, document.children.slice(from, end), first && !w.blankFirst, end, mark)
   }
@@ -299,7 +299,7 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
   return end
 }
 
-/** C2-W-133: charge every post-repair parse once, including a deferred kind rescue. */
+/** C2-W-133: charge every post-repair parse once, including a deferred plain fallback. */
 function settleGroup(w: Writer, group: DocumentNode['children'], first: boolean, mark: LossMark, references: boolean, end: number): void {
   const size = w.lines.reduce((total, line) => total + line.length + 1, 0)
   const budget = repairBudget(w, size)
@@ -311,7 +311,7 @@ function settleGroup(w: Writer, group: DocumentNode['children'], first: boolean,
   try {
     if (w.facts !== null || w.authored !== null) {
       const verified = settleLosses(w, group, first && !w.blankFirst, mark, references, end)
-      if (!verified && !exhausted(w) && deferredKindRescue(w, group, first)) acceptReadback(w, group, mark)
+      if (!verified && !exhausted(w) && deferredPlainFallback(w, group, first)) acceptReadback(w, group, mark)
     }
     if (!exhausted(w) && w.losses.entries.length > mark.entries) {
       restoreAttributeQuote(w, group, first && !w.blankFirst, mark)
@@ -389,11 +389,6 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
   const leaves = affectedLeaves(group, lost)
   // Missing inline positions still allow a verified group trial. A known terminal CR has no spelling (C2-W-016).
   if (!leaves.some((leaf) => isAuthoredBlock(leaf) || authoredContent(w.authored, leaf) !== null)) return false
-  // C2-W-088, CC-3478 to CC-3482: only a leaf block takes precedence over a successful kind rescue.
-  if (!leaves.some(isAuthoredBlock) && deferredKindRescue(w, group, first, true)) {
-    acceptReadback(w, group, mark)
-    return true
-  }
   // The other blocks keep the spelling of the procedure, whose references are written from the tree.
   for (const node of verbatimReferences(w, group)) w.treeReferences.add(node)
   const { facts, wrapPoints, wrapStarts, escapes } = w
@@ -409,7 +404,7 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
       authoredReadsBack(w, group, first, rest, tested, false)) {
       restoreRecoveredReferences(w, group, first)
       const lint = () => finishWriterLint(w, group, first, end)
-      finishRecoveredRows(w, group, first, facts === null ? escapes : null, lint)
+      finishRecoveredRows(w, group, first, facts === null ? escapes : null, tested.content, lint)
       acceptReadback(w, group, mark)
       return true
     }

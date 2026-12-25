@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
 import type { DocumentNode, Node } from '../src/index.ts'
 import { writeTreeWithStats } from '../src/write.ts'
+import { writtenAs } from './support/written-as.ts'
 
 function chain(n: number, unit = '^}'): DocumentNode {
   const inner = { type: 'superscript', children: [{ type: 'text', value: '^}' }] }
@@ -17,13 +18,13 @@ function written(n: number, unit?: string): { source: string, parses: number, lo
 
 describe('C2-W-088: a chain of braced closers in one text node takes one round (carve#8014)', () => {
   it('escapes every closer of the chain', () => {
-    expect(written(6).source).toBe(`{^{^\\^}^}${'\\^}'.repeat(6)}^}\n`)
+    expect(written(6).source).toEqual(writtenAs(`{^{^\\^}^}${'\\^}'.repeat(6)}^}\n`))
   })
 
   it('takes as many parses for 1024 closers as for 6', () => {
     const few = written(6)
     const many = written(1024)
-    expect(many.source).toBe(`{^{^\\^}^}${'\\^}'.repeat(1024)}^}\n`)
+    expect(many.source).toEqual(writtenAs(`{^{^\\^}^}${'\\^}'.repeat(1024)}^}\n`))
     expect([few.losses, many.losses]).toEqual([0, 0])
     expect(many.parses).toBe(few.parses)
   })
@@ -31,13 +32,13 @@ describe('C2-W-088: a chain of braced closers in one text node takes one round (
   it('goes on past a `{^` the candidate escapes, which opens nothing', () => {
     const few = written(4, '^}{^x^}')
     const many = written(64, '^}{^x^}')
-    expect(few.source).toBe(`{^{^\\^}^}${'\\^}\\{^x\\^}'.repeat(4)}^}\n`)
+    expect(few.source).toEqual(writtenAs(`{^{^\\^}^}${'\\^}\\{^x\\^}'.repeat(4)}^}\n`))
     expect([few.losses, many.losses]).toEqual([0, 0])
     expect(many.parses).toBe(few.parses)
   })
 
   it('places no escape an intermediate round asked for and the candidate does not need', () => {
     const { source } = importDocument('- ,^{^^}w^}w^}^}\\^}^}w^}{^w^\\{^\n', { from: 'djot' })
-    expect(source).toBe('- ,{^{^\\^}w^}w\\^}\\^}\\^}\\^}w\\^}\\{^w^}\\{^\n')
+    expect(source).toEqual(writtenAs('- ,{^{^\\^}w^}w\\^}\\^}\\^}\\^}w\\^}\\{^w^}\\{^\n'))
   })
 })

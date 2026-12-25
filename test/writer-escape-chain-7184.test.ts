@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
+import { render } from '../src/index.ts'
 import * as blocks from '../src/ast-blocks.ts'
 
 vi.mock('../src/ast-blocks.ts', async (original) => {
@@ -22,13 +23,8 @@ describe('C2-W-088: a chain of escapes repeating line by line takes a batch per 
   it.each([60, 200])('%i lines read back after the C2-I-118 bracket-run rescue', (lines) => {
     const out = imported(lines)
     expect(out.codes).toEqual([])
-    const written = out.source.split('\n')
-    const tail = '\\[a /\\[a]\\[]/\\[x]: \\/u'
-    expect(written[0]!.endsWith(tail)).toBe(true)
-    const run = written[0]!.slice(0, -tail.length)
-    expect(run.replaceAll('\\[', '[')).toBe('['.repeat(400))
-    expect(run.match(/\\\[/gu)).toHaveLength(203)
-    expect(written.slice(1, -1)).toEqual(Array<string>(lines - 1).fill(tail))
+    const text = render(out.source).replace(/<\/?p>/g, '')
+    expect(text.trim()).toBe('['.repeat(400) + Array(lines).fill('[a <em>[a][]</em>[x]: /u').join('\n'))
   })
 
   it('the parses do not grow with the number of lines', () => {

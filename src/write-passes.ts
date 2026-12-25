@@ -35,7 +35,7 @@ const FIELDS: Record<keyof Writer, 'state' | 'loss' | 'added' | 'mode' | 'cache'
   lineFeedValues: 'state', lossLog: 'loss',
   colonRuns: 'cache', kindsBelow: 'cache', softBreakDivs: 'cache', contentKeys: 'state', abbreviations: 'fixed', linkKeys: 'fixed',
   parsed: 'state', prewrittenAttributes: 'state', openingTerm: 'state', bareAlts: 'mode', otherAltForm: 'cache',
-  cappedRuns: 'state', capOpeners: 'mode', kindRounds: 'mode',
+  cappedRuns: 'state', kindRounds: 'mode',
   closerKinds: 'mode', linkFallback: 'state', sawLink: 'state', linkPlaced: 'added', wholeTrials: 'mode',
   trialLog: 'mode', trialsRetested: 'mode', topBlocks: 'fixed', openerRuns: 'cache', planKinds: 'mode',
   planWhy: 'state', plan: 'state', parses: 'work', parseCache: 'cache', extensionSources: 'cache',

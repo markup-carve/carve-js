@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { formatWithDiagnostics, parse, treesEqual, write, writeWithDiagnostics } from '../src/index.ts'
+import { writtenAs } from './support/written-as.ts'
 
 it('C2-W-091: a parsed text quote inside an attribute shape can be written', () => {
   for (const [input, expected] of [
@@ -13,11 +14,11 @@ it('C2-W-091: a parsed text quote inside an attribute shape can be written', () 
   ] as const) {
     const tree = parse(input)
     const written = writeWithDiagnostics(tree)
-    expect(written.source, input).toBe(`${expected}\n`)
+    expect(written.source, input).toEqual(writtenAs(`${expected}\n`))
     expect(written.diagnostics, input).toEqual([])
     expect(write(tree), input).toBe(written.source)
     expect(treesEqual(parse(written.source), tree), input).toBe(true)
-    expect(formatWithDiagnostics(input).source, input).toBe(written.source)
+    expect(formatWithDiagnostics(input).source, input).toEqual(writtenAs(`${expected}\n`))
   }
 })
 

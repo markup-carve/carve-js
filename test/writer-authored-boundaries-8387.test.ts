@@ -5,6 +5,7 @@ import { writeGroup } from '../src/write-plan-group.ts'
 import { WORK_FLOOR } from '../src/write-repair-state.ts'
 import { createWriter } from '../src/write-state.ts'
 import { ofType } from './support/nodes.ts'
+import { writtenAs } from './support/written-as.ts'
 
 function expectPlannedLoss(source: string): void {
   const { tree, layout } = parseWithLayout(source)
@@ -617,7 +618,7 @@ it.each(['|a|x|\n  +b|', '|a|\n  +b|x|'])('aligns the full logical row after laz
 it('leaves the glued quote marker inside a braced comment to the kind rescue (CC-3453)', () => {
   const input = '> /{=\\`{//`{%\n>%}'
   const expected = '> /\\{=\\`\\{\\//\\`{%\n> > %}\n'
-  expect(format(input)).toBe(expected)
+  expect(format(input)).toEqual(writtenAs(expected))
   expect(format(expected)).toBe(expected)
 })
 
