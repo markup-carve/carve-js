@@ -27,6 +27,7 @@ import { setBracedForm, setEscapes } from './write-link-spellings.ts'
 import { caretStaysBare, startsWithCaret } from './write-pending-note.ts'
 import { braced, bracedPair, lastBeforeComments, loseAtomAttributes, NO_HOSTS, paired } from './write-inline-pairing.ts'
 import { textNode } from './write-inline-text.ts'
+import { omittedPair } from './write-pairs.ts'
 import { breakFlags, withoutLineEnds } from './write-leaf-end.ts'
 import { BEHIND_OPENER, lose, loseToFallback, trimEnd, type Edge, type RepairWriter, type Writer } from './write-state.ts'
 
@@ -292,6 +293,8 @@ function writeOwn<T extends keyof NodeOfType>(w: Writer, type: T, node: NodeOfTy
 export function writeInline(w: Writer, node: Node, flags: number): string {
   const out = writeOwn(w, node.type, node, flags & ~AT_PAIRED_END)
   if (out === null) return childrenOnly(w, node, flags)
+  // C2-W-117: the attributes of a pair that is left out would be read at the node before it.
+  if (out === '' && omittedPair(node)) return out
   // C2-I-036, C2-W-117: an atom that hosts no attribute block leaves its attributes out.
   if (node.type === 'small_caps' || node.type === 'ruby') return out
   // C2-X-049: the loss of an extension covers its attributes, which the fallback of a refused source does not take.

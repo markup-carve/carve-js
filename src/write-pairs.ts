@@ -1,7 +1,7 @@
 // C2-W-146: the text the escaping procedure wrote is tested with the pair rules of lint, and each
 // mark of a reported opening run takes a backslash, so canonical output does not fail them.
 import { ANGLE_CLOSE, ANGLE_OPEN, CLOSE_BRACE, ESCAPE_MARK, IMAGE_PREFIX, MARK, PAIR_MARK, PAIR_MARKS } from './write-tables.ts'
-import { forEachSlot, INLINE_PARENTS, titleOf, type Inline, type InlineExtensionNode, type Node,
+import { childNodes, forEachSlot, INLINE_PARENTS, titleOf, type Inline, type InlineExtensionNode, type Node,
   type ParagraphNode, type TextNode } from './ast.ts'
 import type { Writer } from './write-state.ts'
 import { firstAtOrAbove, pushReversed } from './arrays.ts'
@@ -319,9 +319,14 @@ export function writesFallback(node: InlineExtensionNode): boolean {
   return node.source === undefined && node.name.includes('.')
 }
 
-/** C2-W-116: an empty paired node emits no boundary unless it carries an attribute block. */
+/** Whether `node` is an empty text, or small caps around nothing else. */
+export function holdsNothing(node: Node): boolean {
+  return node.type === 'text' ? node.value === '' : node.type === 'small_caps' && node.children.every(holdsNothing)
+}
+
+/** C2-W-116, C2-W-117: a paired node without content is left out with its attributes, so it emits no boundary. */
 export function omittedPair(node: Node): boolean {
-  return 'children' in node && node.children?.length === 0 && Object.hasOwn(MARK, node.type) && braceBlock(node) === ''
+  return Object.hasOwn(MARK, node.type) && childNodes(node).every(holdsNothing)
 }
 
 /** C2-X-023: a source-less inline fallback continues the surrounding text run. */

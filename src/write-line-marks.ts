@@ -12,8 +12,16 @@ type LossWriter = ReadbackWriter & RepairWriter
 /** A text that a line changes on its own: a control character, half a surrogate pair or a blank at an edge. */
 const CHANGED_ALONE = /[\p{Cc}\p{Cs}]|^[ \t]|[ \t]$/u
 
+/** Whether a text in `node` holds a line feed, which ends the line like a break does. */
+function holdsLineFeed(node: Node): boolean {
+  if (node.type === 'text') return node.value.includes('\n')
+  // Its source is written in place of its content.
+  if (node.type === 'inline_extension' && node.source !== undefined) return false
+  return inlineLists(node).some((list) => list.some(holdsLineFeed))
+}
+
 /**
- * The nodes of `nodes` that a break inside them ends, each before the breaks it holds that are not written. A hard break
+ * The nodes of `nodes` that a break or a line feed inside them ends, each before the breaks it holds that are not written. A hard break
  * keeps its backslash behind a blank and at a line start, so there only the mark around it is lost.
  */
 function crossedNodes(nodes: readonly Node[], marked: boolean): Node[] {
@@ -22,7 +30,7 @@ function crossedNodes(nodes: readonly Node[], marked: boolean): Node[] {
     if (node.type === 'text' || node.type === 'comment') return []
     const unmarked = isUnmarked(node)
     const inside = inlineLists(node).flatMap((list) => crossedNodes(list, marked || !unmarked))
-    return !unmarked && holdsBreak(node) ? [node, ...inside] : inside
+    return !unmarked && (holdsBreak(node) || holdsLineFeed(node)) ? [node, ...inside] : inside
   })
 }
 
@@ -53,6 +61,8 @@ class CrossedLines {
   readonly nodes = new Set<Node>()
   /** The other nodes of their line blocks that read back. */
   readonly kept = new Set<Node>()
+  /** The texts with a line feed beside the crossed marks, which lose their value. */
+  readonly split = new Set<Node>()
   private readonly reported: ReadonlySet<Node | null>
   private readonly read: (at: number) => LineBlockNode | null
 
@@ -71,15 +81,26 @@ class CrossedLines {
     block.children.forEach((line, index) => {
       if (line.type !== 'line') return
       this.kept.add(line)
-      if ((crossed[index] ?? []).length > 0) this.keepTexts(line)
+      if ((crossed[index] ?? []).length > 0) this.keepTexts(line, crossed[index] ?? [])
     })
     const others = nodesBelow(block).filter((node) => !this.nodes.has(node))
     if (others.some((node) => this.reported.has(node) && !this.kept.has(node))) this.keepLines(block, this.read(at))
   }
 
-  /** The signs of a crossed mark join the text beside them, which is no loss of that text. */
-  private keepTexts(line: Node): void {
-    for (const node of nodesBelow(line)) if (node.type === 'text' && !CHANGED_ALONE.test(node.value)) this.kept.add(node)
+  /**
+   * The signs of a crossed mark join the text beside them, which is no loss of that text. A line feed in a crossed mark
+   * is the loss of the mark, so there each line of a text counts alone.
+   */
+  private keepTexts(line: Node, marks: readonly Node[]): void {
+    const crossed = new Set<Node>()
+    // An outer mark stands before the marks in it.
+    for (const mark of marks) if (!crossed.has(mark)) for (const node of nodesBelow(mark)) crossed.add(node)
+    for (const node of nodesBelow(line)) {
+      if (node.type !== 'text') continue
+      const lines = crossed.has(node) ? node.value.split('\n') : [node.value]
+      if (!lines.some((value) => CHANGED_ALONE.test(value))) this.kept.add(node)
+      else if (lines.length === 1 && node.value.includes('\n')) this.split.add(node)
+    }
   }
 
   /** Compares each line with the lines it reads back as, and the whole blocks where it is unsure which lines those are. */
@@ -119,6 +140,7 @@ export function loseCrossedMarks(w: LossWriter, document: DocumentNode, source: 
   w.losses.entries = entries.filter((_, at) => stays[at])
   w.losses.nodes = nodes.filter((_, at) => stays[at])
   for (const node of crossed.nodes) lose(w, node, null)
+  for (const node of crossed.split) lose(w, node, 'value')
 }
 
 function lineBlocks(document: Node): LineBlockNode[] {
