@@ -477,6 +477,12 @@ function exceedsReads(state: InlineState, mark: ScanMark): boolean {
 // The careful parts may read each character this often, so that taking them back stays cheap.
 const READS_OF_CAREFUL_PART = 16
 
+/** Ends a part at `mark`, and records the notes that stay open there. */
+function endPartAt(state: InlineState, mark: ScanMark): void {
+  state.images.endPart(mark.pos)
+  if (mark.inTextNote && mark.pos < state.end) state.textNotes?.collectUnclosed(state.endedInNotes)
+}
+
 /**
  * Reads the content from `mark` on in parts, so that the bound on the reads of one part does not depend on what stands in
  * front of it. What is settled by then stays. Returns whether it came to the end: careful parts stop where one passes its bound or all
@@ -496,8 +502,7 @@ function readInParts(state: InlineState, mark: ScanMark, closed: ScanMark | null
     if (careful && images.gaveUp) return false
     mark.save(state, to)
     if (careful && roomLeft(state) === DEPTH_CAP) closed.save(state, to)
-    images.endPart(mark.pos)
-    if (mark.inTextNote && mark.pos < end) state.textNotes?.collectUnclosed(state.endedInNotes)
+    endPartAt(state, mark)
     ahead -= Math.max(0, state.charactersRead - images.aside - before - readsOfPart * (mark.pos - pos))
     if (ahead < 0) {
       if (careful) return false
