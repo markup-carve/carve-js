@@ -57,8 +57,8 @@ describe('deep nesting without a walk per level', () => {
     const alphabet = ['[', ']', ' ', '\t', '(', ')', 'a', '!', '*', '/', '#']
     let state = 7
     const next = (limit: number): number => {
-      state = (state * 1103515245 + 12345) % 2147483648
-      return state % limit
+      state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff
+      return (state >>> 8) % limit
     }
     for (let round = 0; round < 3000; round++) {
       let line = 'x '

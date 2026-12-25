@@ -91,6 +91,8 @@ export interface HtmlContext extends Context {
   templates: Map<Html.Element, TemplateBlock[]>
   /** C2-H-217: the ordinals of the accepted snippet carriers. */
   snippetOrdinals?: Set<string>
+  /** The elements whose snippet carrier was accepted: set only on the context of the page pass's trial import. */
+  acceptedCarriers?: Set<Html.Element> | undefined
   /** Parsed HTML nodes plus table slots charged when the table reader builds cells. */
   nodeBudget?: { count: number, limit: number }
   /** C2-M-112: a table with a cell of blocks becomes a list table. */

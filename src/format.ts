@@ -38,7 +38,7 @@ function readFormatOptions(options: FormatOptions | undefined): { alignTables: b
 /** The canonical form of `source`, with the diagnostics of the parse and of the writer. */
 export function formatWithDiagnostics(source: string, options?: FormatOptions): FormatOutput {
   const { alignTables, normalize, extensions } = readFormatOptions(options)
-  const parsed = parseWithLayout(source, { extensions })
+  const parsed = parseWithLayout(source, extensions.length === 0 ? undefined : { extensions })
   // C2-W-127: with `normalize` the writer gets no sidecar, so every spelling takes its default form.
   // C2-W-088: format uses the same ordered repair procedure as write.
   const writeOptions = normalize ? { alignTables, extensions } : { layout: parsed.layout, alignTables, extensions }

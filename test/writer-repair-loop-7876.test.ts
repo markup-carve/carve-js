@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../public/formats.ts'
+import { writtenAs } from './support/written-as.ts'
 
 function imported(html: string): { source: string, losses: ReturnType<typeof importDocument>['diagnostics'] } {
   const result = importDocument(html, { from: 'html' })
@@ -9,7 +10,7 @@ function imported(html: string): { source: string, losses: ReturnType<typeof imp
 describe('C2-W-088: the kind rescue repeats the requested repairs and forms (carve#7876)', () => {
   it('takes the row-five backslash the fallback asks for on the second line', () => {
     const result = imported('<p><strong>a &lt;/#x*}&gt; b</strong>\n<strong>a &lt;/#x*}&gt; b</strong></p>')
-    expect(result.source).toBe('{*a \\</\\#x\\*}> b*}\n{*a \\</\\#x\\*}> b*}\n')
+    expect(result.source).toEqual(writtenAs('{*a \\</\\#x\\*}> b*}\n{*a \\</\\#x\\*}> b*}\n'))
     expect(result.losses).toEqual([])
   })
 

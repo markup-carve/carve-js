@@ -44,8 +44,21 @@ export function unitBytes(text: string, at: number): number {
 export function utf8Length(src: string): number {
   if (src.length >= 128) return ENCODER.encode(src).length
   let bytes = 0
-  for (let at = 0; at < src.length; at++) bytes += unitBytes(src, at)
+  for (let at = 0; at < src.length; at++) bytes += src.charCodeAt(at) < ASCII_END ? 1 : unitBytes(src, at)
   return bytes
+}
+
+const ASCII_CHUNK = new Uint8Array(4096)
+
+/** Whether every string offset of `src` is its byte offset. A long source is read in parts, so that no copy of it is made. */
+export function isAscii(src: string): boolean {
+  if (src.length < 128) return utf8Length(src) === src.length
+  for (let at = 0; at < src.length; at += ASCII_CHUNK.length) {
+    const part = src.slice(at, at + ASCII_CHUNK.length)
+    const { read, written } = ENCODER.encodeInto(part, ASCII_CHUNK)
+    if (read !== part.length || written !== part.length) return false
+  }
+  return true
 }
 
 /**
@@ -70,17 +83,20 @@ export class ByteCursor {
   private at = 0
   private bytes = 0
   readonly src: string
+  private known: boolean | undefined
 
   constructor(src: string) {
     this.src = src
   }
 
+  private get ascii(): boolean {
+    return this.known ??= isAscii(this.src)
+  }
+
   stringOffset(byte: number): number {
     const src = this.src
-    while (this.bytes > byte) {
-      this.at -= this.at >= 2 && isPairAt(src, this.at - 2) ? 2 : 1
-      this.bytes -= isPairAt(src, this.at) ? 4 : unitBytes(src, this.at)
-    }
+    if (this.ascii) return byte < src.length ? byte : src.length
+    if (this.bytes > byte) this.goBack(byte)
     while (this.at < src.length) {
       const units = isPairAt(src, this.at) ? 2 : 1
       const next = this.bytes + (units === 2 ? 4 : unitBytes(src, this.at))
@@ -91,19 +107,28 @@ export class ByteCursor {
     return this.at
   }
 
+  private goBack(byte: number): void {
+    const src = this.src
+    while (this.bytes > byte) {
+      this.at -= this.at >= 2 && isPairAt(src, this.at - 2) ? 2 : 1
+      this.bytes -= isPairAt(src, this.at) ? 4 : unitBytes(src, this.at)
+    }
+  }
+
   /** The byte offset of the string offset `at`, which lies at or after `stringOffset(byte)` of the last call. */
   byteOffset(at: number): number {
+    if (this.ascii) return at
     let bytes = this.bytes
     for (let unit = this.at; unit < at; unit++) bytes += unitBytes(this.src, unit)
     return bytes
   }
 }
 
-/** The start of every line as a string offset and as a byte offset, and whether the line is ASCII. */
+/** The start of every line as a string offset and as a byte offset, and whether the line is ASCII, or null where all are. */
 interface LineTable {
   starts: number[]
   bytes: number[]
-  ascii: boolean[]
+  ascii: boolean[] | null
 }
 
 function lineMeasure(src: string, start: number, end: number): [number, boolean] {
@@ -112,25 +137,31 @@ function lineMeasure(src: string, start: number, end: number): [number, boolean]
     const ascii = !/[^\x00-\x7f]/.test(line)
     return [ascii ? line.length : utf8Length(line), ascii]
   }
-  let bytes = 0
-  let ascii = true
-  for (let at = start; at < end; at++) {
-    const code = src.charCodeAt(at)
-    bytes += unitBytes(src, at)
-    if (code >= ASCII_END) ascii = false
-  }
-  return [bytes, ascii]
+  let at = start
+  while (at < end && src.charCodeAt(at) < ASCII_END) at++
+  if (at === end) return [end - start, true]
+  let bytes = at - start
+  for (; at < end; at++) bytes += unitBytes(src, at)
+  return [bytes, false]
+}
+
+/** The line table of an ASCII source, where every string offset is the byte offset. */
+function asciiLineTable(src: string): LineTable {
+  const starts = [0]
+  for (let feed = src.indexOf('\n'); feed >= 0; feed = src.indexOf('\n', feed + 1)) starts.push(feed + 1)
+  return { starts, bytes: starts, ascii: null }
 }
 
 function lineTable(src: string): LineTable {
-  const table: LineTable = { starts: [0], bytes: [0], ascii: [] }
+  const ascii: boolean[] = []
+  const table: LineTable = { starts: [0], bytes: [0], ascii }
   let bytes = 0
   for (let start = 0; start <= src.length;) {
     const feed = src.indexOf('\n', start)
     const end = feed < 0 ? src.length : feed + 1
     const measure = lineMeasure(src, start, end)
     bytes += measure[0]
-    table.ascii.push(measure[1])
+    ascii.push(measure[1])
     if (feed < 0) break
     table.starts.push(end)
     table.bytes.push(bytes)
@@ -170,7 +201,7 @@ function seek(cursor: Cursor, target: number): void {
     cursor.bytes = table.bytes[cursor.line]!
     cursor.column = 1
   }
-  if (table.ascii[cursor.line]!) {
+  if (table.ascii === null || table.ascii[cursor.line]!) {
     cursor.bytes += target - cursor.offset
     cursor.column += target - cursor.offset
     cursor.offset = target
@@ -222,9 +253,13 @@ function placeAll(cursor: Cursor, nodes: readonly Node[]): void {
   nodes.forEach((node) => placeNode(cursor, node))
 }
 
-/** Replaces the string offsets the tree builder stored in every `pos` by the six integers of C2-A-140. */
-export function finishPositions(root: Node, src: string): void {
-  placeNode({ src, table: lineTable(src), line: 0, offset: 0, bytes: 0, column: 1 }, root)
+/**
+ * Replaces the string offsets the tree builder stored in every `pos` by the six integers of C2-A-140. `ascii` tells
+ * whether `src` is ASCII, for a caller that knows it.
+ */
+export function finishPositions(root: Node, src: string, ascii = isAscii(src)): void {
+  const table = ascii ? asciiLineTable(src) : lineTable(src)
+  placeNode({ src, table, line: 0, offset: 0, bytes: 0, column: 1 }, root)
 }
 
 /** The second byte range a lead byte allows, and the length of its sequence (WHATWG UTF-8 decode). */

@@ -285,8 +285,6 @@ export function releaseInlineState(state: InlineState): void {
   state.charactersRead = 0
   state.images.cutsLabels = false
   state.images.reset('')
-  state.images.startRead()
-  state.images.startPass(0)
   state.codeRuns = null
   if (pool.length < POOL_SIZE) pool.push(state)
 }

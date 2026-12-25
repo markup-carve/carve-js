@@ -279,21 +279,27 @@ const IN_ITEM = '- x\n  '
 type Closed = (line: readonly Node[]) => readonly Node[]
 
 /**
- * C2-W-026, C2-W-092: each line inside the content of `e` that interrupts a paragraph would end `e`, so each takes the
- * escape of its opener, as does a line comment, which would take the closer of `e`. The parse shows only the first:
- * its block hides the openers behind it (C2-W-088).
+ * C2-W-026, C2-W-092: each line inside the content of `es[i]` that interrupts a paragraph would end that node, so each
+ * takes the escape of its opener, as does a line comment, which would take the closer of the node. The parse shows only
+ * the first: its block hides the openers behind it (C2-W-088).
  */
-export function escapeContentLine(c: Check, e: Node, closed: Closed = (line) => line): boolean {
-  if (!('children' in e)) return false
+export function escapeContentLine(c: Check, es: readonly Node[], i: number): boolean {
+  return escapeLinesInside(c, es[i]!, (line) => [...line, ...wholeLineAt(es, i + 1)], false)
+}
+
+/** Returns `asked`, or true where a line inside `e` takes an escape. */
+function escapeLinesInside(c: Check, e: Node, closed: Closed, asked: boolean): boolean {
+  if (!('children' in e)) return asked
   const nodes = e.children
   const inside: Closed = (line) => closed([{ ...e, children: line } as Node])
-  let asked = false
   for (const [at, node] of nodes.entries()) {
-    const line = lineAt(nodes, at + 1)
+    const line = wholeLineAt(nodes, at + 1)
     const behind = at + 1 + line.length < nodes.length ? (own: readonly Node[]) => own : inside
-    if ('children' in node) asked = escapeContentLine(c, node, (own) => behind([...own, ...line])) || asked
+    asked = escapeLinesInside(c, node, (own) => behind([...own, ...line]), asked)
     if (!isBreak(node) || line[0]?.type !== 'text' || !hasOpenerShape(nodes, at + 1)) continue
-    if (!line[0].value.startsWith(LINE_COMMENT) && !endsContent(c, behind([STAND_IN, SOFT_BREAK, ...line]))) continue
+    // The parse reports the first line, so it opens a block, whatever the nodes around `e` put behind it.
+    const lines = asked ? behind([STAND_IN, SOFT_BREAK, ...line]) : [STAND_IN, SOFT_BREAK, ...lineAt(nodes, at + 1)]
+    if (!line[0].value.startsWith(LINE_COMMENT) && !endsContent(c, lines)) continue
     asked = escapeLeadingOpener(c, leadingTexts(nodes, at + 1)) || asked
   }
   return asked
@@ -319,6 +325,13 @@ function lineAt(nodes: readonly Node[], from: number): readonly Node[] {
   let end = from
   while (end < nodes.length && !isBreak(nodes[end])) end++
   return nodes.slice(from, end)
+}
+
+/** `lineAt` with the hard break that ends the line, which writes a backslash there. */
+function wholeLineAt(nodes: readonly Node[], from: number): readonly Node[] {
+  const line = lineAt(nodes, from)
+  const end = nodes[from + line.length]
+  return end?.type === 'hard_break' ? [...line, end] : line
 }
 
 function opensBehind(c: Check, written: string, before: string): boolean {

@@ -170,14 +170,17 @@ const destinations: Loss = (node, _list, _at, found) => {
   return [{ ...node, [name]: value.replaceAll('\r\n', '\n').replaceAll('\r', '\n') }]
 }
 
-/** C2-H-176, C2-H-172: the characters of text and code; C2-H-114 carrier text keeps its bidirectional controls. */
+const CHARACTER_TYPES = ['text', 'code', 'critic_comment', 'math', 'raw_inline']
+
+/** C2-H-176, C2-H-172: the characters of text, code and raw HTML; C2-H-114 math keeps its bidirectional controls. */
 const characters: Loss = (node, _list, _at, found) => {
   const type = node['type']
-  if (type !== 'text' && type !== 'code' && type !== 'critic_comment' && type !== 'math') return undefined
+  if (!CHARACTER_TYPES.includes(str(type)) || (type === 'raw_inline' && node['format'] !== 'html')) return undefined
   const value = str(node['value'])
   let written = type === 'math' ? value : htmlText(value, true)
   if (written !== value) found.add('C2-H-176 C2-H-172 characters')
-  if (written === '' && type === 'text') return []
+  // The importer drops an empty carrier as well.
+  if (written === '' && (type === 'text' || type === 'raw_inline')) return []
   const feed = type === 'text' && written.includes('\n')
   if (!written.includes('\r') && !feed) return written === value ? undefined : [{ ...node, value: written }]
   // The HTML input stream reads a carriage return as a line feed (_SPEC_GAPS.md G1).

@@ -33,6 +33,8 @@ import { compareGroup, dropEscapes, restoreGroup, saveGroup } from './write-repa
 import { restoreEarlyState, saveEarlyState, writeGroup } from './write-plan-group.ts'
 import { coreReadback } from './write-extension-source.ts'
 import { reportMovedText } from './write-moved-text.ts'
+import { altForms, altInPlace } from './write-inline-image.ts'
+import { nameAltForms } from './write-note-alts.ts'
 import type { WriterRun } from './write.ts'
 
 export function settle(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, initial: boolean,
@@ -475,11 +477,16 @@ export function repairBudget(w: Pick<Writer, 'work'>, size: number): number {
   return Math.min(w.work.cap, Math.max(WORK_FLOOR, Math.max(w.work.source, w.work.written + size) * WORK_FACTOR))
 }
 
-/** C2-W-133: count the pending spelling before each additional group parse. */
-export function withinRepairBudget(w: Pick<Writer, 'lines' | 'work'>, start: number): boolean {
+/** C2-W-133: count the pending spelling before each additional parse; the size of the group sets the budget. */
+export function withinRepairBudget(w: Pick<Writer, 'lines' | 'work'>, start: number, group?: number): boolean {
+  const size = sourceSize(w.lines)
+  return w.work.spent + w.work.chars - start + size <= repairBudget(w, group ?? size)
+}
+
+export function sourceSize(lines: readonly string[]): number {
   let size = 1
-  for (const line of w.lines) size += line.length + 1
-  return w.work.spent + w.work.chars - start + size <= repairBudget(w, size)
+  for (const line of lines) size += line.length + 1
+  return size
 }
 
 /** C2-W-133: stop a repeated repair state or an exhausted repair budget. */
@@ -551,12 +558,22 @@ const RETRY_FLOOR = 20_000
 export function writeShieldedGroup(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean): number {
   const before = w.losses.entries.length
   const end = writeGroupModes(w, run, document, from, first)
+  if (!refused(w)) nameAlts(w, first && !w.blankFirst)
   if (run.check && w.losses.entries.length > before && !refused(w)) {
     run.stats.movedLosses = (run.stats.movedLosses ?? 0) +
       reportMovedText(w, document.children.slice(from, end), first && !w.blankFirst, before,
         (node) => coreReadback(node, w), run.compared ?? new Set())
   }
   return end
+}
+
+/** C2-W-133: the parses of the alt forms draw on the budget of the repairs. */
+function nameAlts(w: Writer, first: boolean): void {
+  const start = w.work.chars
+  const size = w.lines.reduce((total, line) => total + line.length + 1, 1)
+  nameAltForms(w, first, { forms: altForms, inPlace: altInPlace },
+    (parses) => w.work.spent + w.work.chars - start + parses * size <= repairBudget(w, size))
+  w.work.spent += w.work.chars - start
 }
 
 function writeGroupModes(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean): number {

@@ -155,6 +155,10 @@ function rememberRecent(cache: ParseCache, src: string, parsed: DocumentNode): v
 /** A line that can be a continuation row (C2-B-184), behind any container prefix. The anchor keeps a run of `+` linear. */
 const CONTINUATION_ROW = /(?:^|\n)[^+\n]*\+[^\n]*\|/
 
+function mayHoldContinuationRow(source: string): boolean {
+  return source.includes('+') && CONTINUATION_ROW.test(source)
+}
+
 const joinedTraces = new WeakMap<DocumentNode, LayoutTrace>()
 
 /**
@@ -162,7 +166,7 @@ const joinedTraces = new WeakMap<DocumentNode, LayoutTrace>()
  * their text and the ranges of the rows. It is undefined where that parse kept none.
  */
 export function joinedTrace(tree: DocumentNode, source: string): LayoutTrace | undefined {
-  return joinedTraces.get(tree) ?? (CONTINUATION_ROW.test(source) ? undefined : createLayoutTrace())
+  return joinedTraces.get(tree) ?? (mayHoldContinuationRow(source) ? undefined : createLayoutTrace())
 }
 
 /** The rest of the trace would hold the block tree of the parse as long as its tree. */
@@ -181,7 +185,7 @@ function parsedTree(w: ReadbackWriter, src: string, linkKeys: ReadonlySet<string
   const known = trees?.get(src)
   if (known !== undefined) return known
   const extensions = w.extensions
-  const own = trace === null && positions && CONTINUATION_ROW.test(src) ? createLayoutTrace() : null
+  const own = trace === null && positions && mayHoldContinuationRow(src) ? createLayoutTrace() : null
   const source = { ...buildSource(src, positions || extensions.length > 0, w.abbreviations, trace ?? own,
     extensions.length > 0, linkKeys), source: src }
   const parsed = applyExtensions(source, extensions, w.spellClaimed).document

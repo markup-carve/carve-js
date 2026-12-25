@@ -471,14 +471,17 @@ export function cloneExpanded(root: DocumentNode | Node[], paths?: ReadonlySet<N
 
 // A selective copy of a shared fallback belongs to the same parse and retains its source facts.
 const SOURCE_NODES = new WeakMap<Node, Node>()
+let holdsSourceNodes = false
 
 export function sourceNode(node: Node): Node {
-  return SOURCE_NODES.get(node) ?? node
+  return holdsSourceNodes ? SOURCE_NODES.get(node) ?? node : node
 }
 
 function keepSourceNode(field: ExpandedRecord | ExpandedField[], child: ExpandedRecord | ExpandedField[],
   paths?: ReadonlySet<Node>): void {
-  if (paths !== undefined && isNode(field) && isNode(child)) SOURCE_NODES.set(child, sourceNode(field))
+  if (paths === undefined || !isNode(field) || !isNode(child)) return
+  SOURCE_NODES.set(child, sourceNode(field))
+  holdsSourceNodes = true
 }
 
 function outsidePaths(field: object, paths: ReadonlySet<Node> | undefined): boolean {

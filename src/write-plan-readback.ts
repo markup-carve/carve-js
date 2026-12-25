@@ -119,7 +119,11 @@ export function repairableNodes(w: Writer, group: readonly Node[], first: boolea
   const nodes = w.losses.nodes.slice(mark.entries)
   const lost = new Set(nodes.map((node, offset) => repairTarget(w, node, mark.entries + offset)))
   const atoms = new Set(nodes.filter((_, offset) => atomAttributeLoss(w, mark.entries + offset)))
-  if (atoms.size === 0 && singleInlineSlot(group)) return lost
+  if (atoms.size === 0 && singleInlineSlot(group)) {
+    // A block that ends early is reported on the document; the only slot of the group is what failed.
+    if (nodes.some((node) => node === null || node.type === 'document')) for (const node of group) lost.add(node)
+    return lost
+  }
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
   const last = w.parsed
   const read = last !== null && roundSources.get(last) === source ? last : readbackParse(w, source)
@@ -192,7 +196,7 @@ function recheckCoveredRows(w: Writer, group: readonly Node[], first: boolean): 
 }
 
 /** Restore bulk openers on regenerated rows, excluding authored and still split siblings of a verbatim cell. */
-function restoreCellKinds(w: Writer, group: readonly Node[], first: boolean, layoutOnly: boolean): void {
+function restoreCellKinds(w: Writer, group: readonly Node[], first: boolean, layoutOnly: boolean, authored: AuthoredContent): void {
   if (!w.escapes.size || (!layoutOnly && !w.authoredLeaves.size)) return
   const cells = groupNodes(group).filter(node => node.type === 'table_cell')
   const wrapped = (cell: Node) => w.facts?.get(cell)?.wraps?.length
@@ -200,9 +204,9 @@ function restoreCellKinds(w: Writer, group: readonly Node[], first: boolean, lay
   const check = createCheck(w, true)
   check.flags = IN_CELL
   check.source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
-  for (const cell of cells) {
-    if (!layoutOnly && wrapped(cell)) continue
-    for (const leaf of cell.children) collectCellEscapes(check, leaf, w.escapes)
+  const regenerated = layoutOnly ? cells : cells.filter((cell) => !wrapped(cell))
+  for (const leaf of regenerated.flatMap((cell) => cell.children)) {
+    if (layoutOnly || !writtenAsAuthored(w, leaf, authored)) collectCellEscapes(check, leaf, w.escapes)
   }
   const count = check.escapes.length
   if (!count) return
@@ -217,6 +221,15 @@ function restoreCellKinds(w: Writer, group: readonly Node[], first: boolean, lay
   }
 }
 
+/** The authored source of a leaf block, or null. */
+type AuthoredContent = (leaf: Node) => string | null
+
+/** The plain fallback leaves a healthy cell in its minimal form; written again beside its authored sibling, it stays so. */
+function writtenAsAuthored(w: Writer, leaf: Node, authored: AuthoredContent): boolean {
+  const written = w.trialSpellings?.get(leaf)
+  return written !== undefined && written === authored(leaf)
+}
+
 function collectCellEscapes(check: ReturnType<typeof createCheck>, leaf: Node, joined: Writer['escapes']): void {
   if (check.w.authoredLeaves.has(leaf)) return
   for (const text of writableText(check.w, leaf)) {
@@ -226,10 +239,10 @@ function collectCellEscapes(check: ReturnType<typeof createCheck>, leaf: Node, j
 
 /** A join can expose pairs that did not share a physical line when the restored rows were checked. */
 export function finishRecoveredRows(w: Writer, group: DocumentNode['children'], first: boolean, joined: Writer['escapes'] | null,
-  lint: () => void): void {
+  authored: AuthoredContent, lint: () => void): void {
   if (!joined) recheckCoveredRows(w, group, first)
   const layoutOnly = joined !== null && !w.authoredLeaves.size
-  if (layoutOnly || !joined) restoreCellKinds(w, group, first, layoutOnly)
+  if (layoutOnly || !joined) restoreCellKinds(w, group, first, layoutOnly, authored)
   lint()
   if (joined && w.facts !== null) {
     const rows = new RecoveredRows(w, w.facts)
@@ -617,9 +630,11 @@ function checkedReadback(w: Writer, group: readonly Node[], first: boolean, resu
 const MAX_READ_BACKS = 16
 const MAX_READ_BACK_GROUPS = 4
 
-export function groupEqual(w: WriterEquality & Pick<Writer, 'lines'>, group: readonly Node[], parsed: readonly Node[]): boolean {
+/** A caller with many groups passes `crEnds` (`hasLineEndCrs`), which otherwise reads every line per call. */
+export function groupEqual(w: WriterEquality & Pick<Writer, 'lines'>, group: readonly Node[], parsed: readonly Node[],
+  crEnds?: boolean): boolean {
   if (sameGroup(w, group, parsed)) return true
-  const kept = withoutLineEndCrs(w, group)
+  const kept = withoutLineEndCrs(w, group, crEnds)
   return kept !== group && sameGroup(w, kept, parsed)
 }
 

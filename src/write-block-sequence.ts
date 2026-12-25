@@ -11,14 +11,15 @@ import { braceBlock } from './write-attributes.ts'
 import type { OpenerDepartures } from './write-block-departure.ts'
 import { followsContainerDirectly, openerDepartures } from './write-block-departure.ts'
 import { isFenced } from './write-block-fenced.ts'
-import { captionedCode, divName, LIST_BOUNDARY_BLANKS, listAttributes, NONE, usesHardBreakOpener, writeBlock } from './write-blocks.ts'
+import { captionedCode, LIST_BOUNDARY_BLANKS, listAttributes, NONE, writeBlock } from './write-blocks.ts'
+import { divName, usesHardBreakOpener } from './write-hard-break-div.ts'
 import { listMarkers, sameListKind } from './write-lists.ts'
 import { emit, lose, type RepairWriter, type Writer } from './write-state.ts'
 
 type SequenceFacts = Pick<Writer, 'facts'>
 type SequenceChecks = RepairWriter & Pick<Writer, 'facts' | 'forms' | 'readComments'>
 type SequenceList = Pick<Writer, 'bareDotLead' | 'lead' | 'facts'>
-type SequenceAttributes = SequenceList & Pick<Writer, 'extensions'>
+type SequenceAttributes = SequenceList & Pick<Writer, 'extensions' | 'softBreakDivs'>
 import { tableAttribute } from './write-table.ts'
 
 

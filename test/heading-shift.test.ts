@@ -14,8 +14,8 @@ const DOC = '= A\n\n> == Q\n\n::: note\n=== N\n:::\n\n- ==== L\n\n====== Deep\n'
 function generated(seed: number, n: number): string {
   let state = seed
   const next = (limit: number): number => {
-    state = (state * 1103515245 + 12345) % 2147483648
-    return state % limit
+    state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff
+    return (state >>> 8) % limit
   }
   const parts: string[] = []
   for (let at = 0; at < n; at++) {
