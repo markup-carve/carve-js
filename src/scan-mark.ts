@@ -80,7 +80,8 @@ export class ScanMark {
     this.dropped = null
     state.tokenLength = this.tokenLength
     state.tokenEnd = this.tokenEnd
-    state.labelComments.length = this.labelComments
+    // Setting a length calls into the engine, also where it stays the same.
+    if (state.labelComments.length !== this.labelComments) state.labelComments.length = this.labelComments
     state.codeRunEnd = this.codeRunEnd
     state.xrefFailEnd = this.xrefFailEnd
     state.doubleQuoteFailEnd = this.doubleQuoteFailEnd

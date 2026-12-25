@@ -149,8 +149,15 @@ export class AltImages {
   /** The last `%%` that `hides` looked behind, since many labels may be cut at the same one. */
   private hidden: { at: number, reaches: boolean, label: boolean } | null = null
 
+  /**
+   * Whether anything here differs from the start of a content. An image, a caret pair in a note or a `%%` changes it, and
+   * most contents hold none of them. Every method that changes a field behind this one sets it.
+   */
+  private touched = false
+
   reset(text: string): void {
     this.text = text
+    if (!this.touched) return
     this.bounds = null
     this.hidden = null
     this.keptInFront = -1
@@ -159,10 +166,14 @@ export class AltImages {
     this.record.forget()
     if (this.comments.size > 0) this.comments.clear()
     this.startPart()
+    this.startRead()
+    this.startPass(0)
+    this.touched = false
   }
 
   /** The content goes on in parts. */
   readInParts(): void {
+    this.touched = true
     this.inParts = true
   }
 
@@ -254,6 +265,7 @@ export class AltImages {
 
   /** Reads `%%` as this does, for a note read on its own ahead of the pass, which learns nothing from it. */
   ahead(into: AltImages): AltImages {
+    into.touched = true
     into.text = this.text
     into.comments = this.comments
     into.texts = this.texts
@@ -276,6 +288,7 @@ export class AltImages {
   }
 
   startRead(): void {
+    if (!this.touched) return
     this.caretFrom = Infinity
     this.kept.length = 0
     if (this.earlier.size > 0) this.earlier.clear()
@@ -284,6 +297,7 @@ export class AltImages {
 
   /** Starts a pass where `openers` images are open. */
   startPass(openers: number): void {
+    if (!this.touched) return
     this.passedComment = false
     this.keeping = openers
     this.loose = -1
@@ -298,6 +312,7 @@ export class AltImages {
 
   /** A caret pair at `at` stands in an open note, and its brackets pair in another way where the caret is text. */
   caretInNote(at: number): void {
+    this.touched = true
     this.caretFrom = Math.min(this.caretFrom, at)
   }
 
@@ -307,6 +322,7 @@ export class AltImages {
    */
   private hides(at: number): void {
     if (this.lines.empty || this.comments.has(at)) return
+    this.touched = true
     if (this.hidden?.at !== at) this.hidden = { at, reaches: this.reachesOut(at), label: this.opensLabel(at) }
     if (this.hidden.reaches) this.lines.forget()
     else if (this.hidden.label) this.lines.doubt()
@@ -336,6 +352,7 @@ export class AltImages {
   }
 
   private keep(at: number): void {
+    this.touched = true
     this.kept.push(at)
     if (this.loose < 0) this.loose = at
   }
@@ -344,6 +361,7 @@ export class AltImages {
   keepsInLabel(at: number): boolean {
     if (this.cutsLabels) return false
     if (this.mayKeep(at) || (this.closing && this.texts === null && !this.comments.has(at))) return true
+    this.touched = true
     this.cut.add(at)
     this.cutTo = Math.max(this.cutTo, at)
     this.hides(at)
@@ -396,6 +414,7 @@ export class AltImages {
   }
 
   enter(): void {
+    this.touched = true
     this.keeping++
   }
 

@@ -126,6 +126,11 @@ function reportDuplicateIds(walk: Walk, nodes: readonly Node[]): void {
   }
 }
 
+/** A `delete` calls into the engine, also where the field is absent. */
+function dropGeneratedId(heading: HeadingNode): void {
+  if ('generatedId' in heading) delete heading.generatedId
+}
+
 /** C2-H-022, C2-H-024: a slug that is taken gets the suffix `-2`, then `-3`, and so on. */
 export function generateIds(walk: Walk, mode: IdMode, taken: Set<string>, published?: ReadonlyMap<HeadingNode, string>): void {
   if (mode === 'parse') {
@@ -136,7 +141,7 @@ export function generateIds(walk: Walk, mode: IdMode, taken: Set<string>, publis
   }
   const suffixes = new Map<string, number>()
   for (const heading of walk.headings) {
-    delete heading.generatedId
+    dropGeneratedId(heading)
     if (mode === 'off' || heading.attrs?.id !== undefined) continue
     const slug = slugify(plainText(heading.children), mode)
     let id = slug
@@ -360,14 +365,14 @@ function panelAnchors(group: FigureGroupNode, text: string, anchors: Anchors): v
  * of both makes the document order decide. The text of a heading is read only where a cross-reference may point at it.
  */
 function numberedXrefAnchors(walk: Walk): Anchors {
-  const numbered = new Anchors(walk.idOrder)
-  numberCaptions(walk, numbered)
+  const numbered = walk.captions.length === 0 ? null : new Anchors(walk.idOrder)
+  if (numbered !== null) numberCaptions(walk, numbered)
   const anchors = new Anchors(walk.idOrder)
   for (const heading of walk.headings) {
     const id = headingId(heading)
     if (id !== undefined) anchors.take(id, heading, walk.xrefs.length === 0 ? '' : writtenText(heading.children))
   }
-  anchors.add(numbered)
+  if (numbered !== null) anchors.add(numbered)
   return anchors
 }
 
@@ -375,6 +380,7 @@ function numberedXrefAnchors(walk: Walk): Anchors {
 export function resolveXrefs(walk: Walk): void {
   const { texts: anchors, titles } = numberedXrefAnchors(walk)
   for (const id of anchors.keys()) walk.resolution.xrefIds.add(id)
+  if (walk.xrefs.length === 0) return
   // C2-I-097: the ids match under NFC; the href names the target's own id, and the key stays as typed.
   const normalized = new Map<string, string>()
   for (const id of anchors.keys()) {
