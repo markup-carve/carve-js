@@ -34,6 +34,16 @@ const supersededImportCases: ReadonlySet<string> = new Set<string>([
 ])
 // Ruled expectations that correct a pinned fixture, until the spec pin moves past them.
 const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map<string, Partial<Fixture['expected']>>([
+  // carve#3323: a definition follows the case of its heading like an inline link.
+  ['test-gfm-a8f0db2a02', {
+    tree: { type: 'document', astVersion: '3.0', children: [
+      { type: 'heading', level: 1, generatedId: 'Install-Steps', children: [{ type: 'text', value: 'Install Steps' }] },
+      { type: 'paragraph', children: [{ type: 'link', href: '#Install-Steps', key: 'go', namespace: 'link', refForm: 'full',
+        children: [{ type: 'text', value: 'steps' }] }] },
+      { type: 'link_reference_definition', href: '#Install-Steps', key: 'go', namespace: 'link' },
+    ] },
+    carve: '= Install Steps\n\n[steps][go]\n\n[go]: #Install-Steps\n',
+  }],
   // carve#8806: a blank line in a code span is written as spaces, so the span stays and only its value is lost.
   ['ticket-carve-rs-5354', { losses: [{ code: 'field-unspellable', path: '/children/0/children/0/children/0/value' }] }],
 ])
