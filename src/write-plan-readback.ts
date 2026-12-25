@@ -422,12 +422,17 @@ function* writableText(w: Writer, leaf: Node): Generator<TextNode> {
 }
 
 /** A recovered grid needs the trace of its fragments, which the parse of the last round kept. */
+/** Whether the lint read of `source` parses it again for the source pieces of its joined cells. */
+function readsJoinedCells(w: Writer, source: string, text: boolean): boolean {
+  const asked = (text && source.includes('|')) || (w.trialSpellings !== null && w.authoredLeaves.size > 0)
+  return asked && /(?:^|\n)[ \t>]*\+/.test(source)
+}
+
 export function recoveredRead(w: Writer, first: boolean, text: boolean) {
   const source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
   // With only the grid restored, lint asks what an ordinary write of that grid would ask. The text rules need the
   // source pieces of the joined cells there as well.
-  const asked = (text && source.includes('|')) || (w.trialSpellings !== null && w.authoredLeaves.size > 0)
-  if (!asked || !/(?:^|\n)[ \t>]*\+/.test(source)) return null
+  if (!readsJoinedCells(w, source, text)) return null
   const last = w.parsed
   const known = last !== null && roundSources.get(last) === source ? joinedTrace(last, source) : undefined
   if (last !== null && known !== undefined) {
@@ -553,7 +558,7 @@ function hasAttributedInline(node: Node): boolean {
 export const roundSources = new WeakMap<DocumentNode, string>()
 
 /** C2-W-002: whether the written group reads back as its blocks. With `readNext` a positioned parse of it follows. */
-export function readsBack(w: Writer, group: readonly Node[], first: boolean, readNext = false): boolean {
+export function readsBack(w: Writer, group: readonly Node[], first: boolean, readNext: { text: boolean } | null = null): boolean {
   if (group.length === 1 && w.extensions.length === 0 && w.abbreviations.size === 0) {
     const plain = plainParagraph(w.lines)
     if (plain !== null && writerEqual(w, group[0]!, plain)) return true
@@ -567,7 +572,9 @@ export function readsBack(w: Writer, group: readonly Node[], first: boolean, rea
     if (equal && trace.virtualLines) w.plusRejected = true
     return equal && !trace.virtualLines
   }
-  return cachedReadback(w, group, first, source, readNext ? readbackAhead : readbackParse)
+  // A joined cell is read again with its layout trace, which a tree read ahead lacks.
+  const ahead = readNext !== null && !readsJoinedCells(w, source, readNext.text)
+  return cachedReadback(w, group, first, source, ahead ? readbackAhead : readbackParse)
 }
 
 function cachedReadback(w: Writer, group: readonly Node[], first: boolean, source: string,

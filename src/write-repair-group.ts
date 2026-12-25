@@ -783,7 +783,7 @@ function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], firs
   write(group)
   if (saved.lines.length === w.lines.length && saved.lines.every((line, i) => line === w.lines[i])) return false
   if (!fits()) return undefined
-  if (!broken) return readsBack(w, expected, first, checks.text || checks.continued)
+  if (!broken) return readsBack(w, expected, first, checks.text || checks.continued ? checks : null)
   chargeReadback(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
   return false
 }
