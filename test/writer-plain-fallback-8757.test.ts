@@ -214,3 +214,26 @@ it.each([
 ])('escapes no backtick run that nothing in its row would close in %j', (source) => {
   expect(writeWithDiagnostics(parse(source)).source).toBe(source)
 })
+
+// A second fmt drops an escape that nothing in the written line needs.
+it.each([
+  ['with a caption', '| \\`\\` | \\`\\`</\\#a> | \\` | \\` |\n^ cap!\n'],
+  ['before a code span', '| \\`\\` | <-\\-\\`\\` | \\`\\` | \\`\\` | `x`! |\n'],
+  ['above a continuation line', '| a\\ | \\`` | <-\\-`` |\n+ x` | | |\n'],
+])('keeps the cells of a row %s', (_name, source) => {
+  const tree = parse(source)
+  const written = writeWithDiagnostics(tree)
+  expect(written.diagnostics).toEqual([])
+  expect(treesEqual(parse(written.source), tree)).toBe(true)
+  expect(format(written.source)).toBe(written.source)
+})
+
+it('keeps the healthy cells of a table with a line break in their minimal form', () => {
+  const cell = (...children: object[]): object => ({ type: 'table_cell', header: false, children: [{ type: 'cell_paragraph', children }] })
+  const text = (value: string): object => ({ type: 'text', value })
+  const row = (...children: object[]): object => ({ type: 'table_row', children })
+  const source = expectWritten({ type: 'table', columns: [{ type: 'table_column' }, { type: 'table_column' }], children: [{
+    type: 'table_body', children: [row(cell(text('*}*}')), cell(text('</#a> </#b> </#c>'), { type: 'hard_break' }, text('$$')))],
+  }] })
+  expect(source.startsWith('| *}*} |') || source.startsWith(String.raw`| \*}*} |`)).toBe(true)
+})

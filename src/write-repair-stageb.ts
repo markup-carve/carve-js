@@ -12,6 +12,7 @@ import { writeBlocks } from './write-block-sequence.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
 import { repairedBracketBelow, repairedLineBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
 import { escapeCaretLabels } from './write-check-brackets.ts'
+import { pairedBackticks } from './write-cell-backticks.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { createCheck } from './write-check-state.ts'
@@ -406,7 +407,7 @@ function readBlocksAlone(w: Writer, group: readonly Node[], first: boolean, crEn
     const alone = isContainer(block.node) || (cells && block.node.type === 'table')
     if (alone) queue(block)
     if (alone && !hasOwnText(block.node)) continue
-    const node = withoutBlocks(block.node)
+    const node = withoutBlocks(block.node, alone)
     const tree = inContainer(node, block)
     const read = readAlone(w, group, tree, first, start, size)
     if (read === null) return null
@@ -463,7 +464,8 @@ function tableCells(table: Node): Node[] {
 }
 
 /** A container with a plain paragraph for its blocks, which can end it early and are read alone themselves. */
-function withoutBlocks(node: Node): Node {
+function withoutBlocks(node: Node, alone: boolean): Node {
+  if (alone && node.type === 'table') return trialNode({ ...node, children: [] })
   return isBlockParent(node) && node.children.length > 0 ? trialNode({ ...node, children: [FILLER] }) : node
 }
 
@@ -487,29 +489,11 @@ function escapePunctuation(w: Writer, texts: readonly TextNode[]): void {
  * back. The texts of references come first: where they are the cause, a second format takes the reference verbatim and
  * would write the text around it bare.
  */
-/**
- * In the rows that hold one of `texts`: each run of backticks that a later run would close, in its cell or the next
- * (C2-B-169). A backslash is content inside a code span, so a closer counts its escaped backtick and an opener does not.
- */
+/** In the rows that hold one of `texts`: the backticks that pair with a later run of their line. */
 function pairedRuns(w: Writer, group: readonly Node[], texts: readonly TextNode[]): [TextNode, number][] {
   const failing = new Set<Node>(texts)
-  return groupNodes(group).filter((node) => node.type === 'table_row').flatMap((row) => {
-    const inRow = groupNodes([row]).filter((node) => node.type === 'text')
-    if (!inRow.some((node) => failing.has(node))) return []
-    const closers = new Set<number>()
-    // The walk runs from the last node to the first.
-    return inRow.flatMap((node) => {
-      const escaped = new Set(w.escapes.get(node))
-      return [...node.value.matchAll(/`+/g)].reverse().flatMap(({ 0: run, index }) => {
-        const offsets = Array.from(run, (_, at) => index + at)
-        const starts = offsets.filter((at) => at === index || escaped.has(at))
-        const parts = starts.map((at, nth) => ({ size: (starts[nth + 1] ?? index + run.length) - at, bare: !escaped.has(at) }))
-        const paired = parts.some(({ size, bare }) => closers.has(bare ? size : size - 1))
-        for (const { size } of parts) closers.add(paired ? 1 : size)
-        return paired ? offsets.map((at): [TextNode, number] => [node, at]) : []
-      })
-    })
-  })
+  return groupNodes(group).filter((node) => node.type === 'table_row' && groupNodes([node]).some((below) => failing.has(below)))
+    .flatMap((row) => pairedBackticks(w, row))
 }
 
 /** The steps of the plain fallback; each adds escapes or forms to the one before, and is null where the budget is spent. */

@@ -231,7 +231,7 @@ export function finishRecoveredRows(w: Writer, group: DocumentNode['children'], 
   lint: () => void): void {
   if (!joined) recheckCoveredRows(w, group, first)
   const layoutOnly = joined !== null && !w.authoredLeaves.size
-  if (layoutOnly || !joined) restoreCellKinds(w, group, first, layoutOnly)
+  if (layoutOnly) restoreCellKinds(w, group, first, layoutOnly)
   lint()
   if (joined && w.facts !== null) {
     const rows = new RecoveredRows(w, w.facts)
