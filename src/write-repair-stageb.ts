@@ -332,13 +332,46 @@ function slotBlocks(node: Node, path: string, children: readonly Node[]): readon
   return inlines === undefined ? children : [{ type: 'paragraph', children: inlines }]
 }
 
-/** A block to read alone, and whether it stands in a container. */
-interface LoneBlock { node: Node; inside: boolean }
+/** A block to read alone, and its place in its container. */
+interface LoneBlock { node: Node, parent: Node | null, at: number }
+
+/** A node built only to be written and read, whose children the types do not check. */
+function trialNode(node: object): Node {
+  return node as Node
+}
+
+const FILLER = { type: 'paragraph', children: [{ type: 'text', value: 'x' }] }
+
+/** In these a bullet, a bare dot or a marker of value 1 opens a list below a paragraph (C2-B-015). */
+const ITEM_LIKE: ReadonlySet<string> = new Set(['list_item', 'definition_description', 'footnote'])
+
+/**
+ * `node` in containers that read its lines as its own does, and how many: a list item, where only the first block can
+ * start with a task box (C2-B-046), or a quote.
+ */
+function inContainer(node: Node, { parent, at }: LoneBlock): [Node, number] {
+  if (parent === null) return [node, 0]
+  if (!ITEM_LIKE.has(parent.type)) return [trialNode({ type: 'block_quote', children: [node] }), 1]
+  const item = parent.type === 'list_item' && at === 0 ? { ...parent, children: [node] } : { type: 'list_item', children: [FILLER, node] }
+  return [trialNode({ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [item] }), 2]
+}
+
+/** What `read`, the parse of a block in its containers, holds for the block itself. */
+function readLone(tree: Node, depth: number, read: readonly Node[]): Node | undefined {
+  let expected: readonly Node[] = [tree]
+  let found = read
+  for (let level = 0; level < depth; level++) {
+    if (found.length !== 1 || found[0]?.type !== expected[0]?.type) return undefined
+    expected = expected.flatMap(childNodes)
+    found = found.flatMap(childNodes)
+  }
+  return found.length === expected.length ? found.at(-1) : undefined
+}
 
 /**
  * The texts of each leaf block, title and caption of `group` that does not read back; null where the budget is spent.
  * Each block is written and read alone: beside the others, a block that splits or swallows the next one would make them
- * look changed too. A block of a container is read in a quote, since a definition is one only outside (C2-B-081).
+ * look changed too. A block of a container is read in one, since a definition is one only outside (C2-B-081).
  */
 function failingTexts(w: Writer, group: readonly Node[], first: boolean, crEnds: boolean, start: number): TextNode[] | null {
   const saved = saveGroup(w, 0)
@@ -351,17 +384,17 @@ function failingTexts(w: Writer, group: readonly Node[], first: boolean, crEnds:
 function readBlocksAlone(w: Writer, group: readonly Node[], first: boolean, crEnds: boolean, start: number,
   size: number): TextNode[] | null {
   const texts: TextNode[] = []
-  const blocks = group.map((node): LoneBlock => ({ node, inside: false }))
+  const blocks = group.map((node): LoneBlock => ({ node, parent: null, at: 0 }))
+  const queue = (parent: Node): void => { childNodes(parent).forEach((node, at) => blocks.push({ node, parent, at })) }
   for (let block = blocks.pop(); block !== undefined; block = blocks.pop()) {
-    if (isPlainContainer(block.node)) {
-      for (const node of childNodes(block.node)) blocks.push({ node, inside: true })
-      continue
-    }
-    const quote: Node | null = block.inside ? { type: 'block_quote', children: [block.node] } as Node : null
-    const alone = quote ?? block.node
-    const read = readAlone(w, group, alone, first, start, size)
+    if (isContainer(block.node)) queue(block.node)
+    if (isPlainContainer(block.node)) continue
+    const node = withoutBlocks(block.node)
+    const [tree, depth] = inContainer(node, block)
+    const read = readAlone(w, group, tree, first, start, size)
     if (read === null) return null
-    if (!groupEqual(w, [alone], read, crEnds)) addFailingSlots(w, [alone, read[0]], quote, crEnds, blocks, texts)
+    const found = readLone(tree, depth, read)
+    if (found === undefined || !groupEqual(w, [node], [found], crEnds)) addFailingSlots(w, [node, found], crEnds, queue, texts)
   }
   return texts
 }
@@ -376,8 +409,8 @@ function readAlone(w: Writer, group: readonly Node[], block: Node, first: boolea
 }
 
 /** Add the texts of the changed slots of a block read alone; the blocks inside it are read alone themselves. */
-function addFailingSlots(w: Writer, block: [Node, Node | undefined], quote: Node | null, crEnds: boolean,
-  blocks: LoneBlock[], texts: TextNode[]): void {
+function addFailingSlots(w: Writer, block: [Node, Node | undefined], crEnds: boolean, queue: (parent: Node) => void,
+  texts: TextNode[]): void {
   const pending = [block]
   for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
     const [node, parsed] = pair
@@ -385,9 +418,8 @@ function addFailingSlots(w: Writer, block: [Node, Node | undefined], quote: Node
     if (parsed?.type === node.type) forEachSlot(parsed, (children, path) => { slots.set(path, slotBlocks(parsed, path, children)) })
     forEachSlot(node, (children, path) => {
       const found = slots.get(path)
-      if (path === 'children' && isBlockParent(node) && node !== quote) {
-        for (const child of children) blocks.push({ node: child, inside: true })
-      } else if (path === 'children' && !isInlineParent(node) && found !== undefined) {
+      if (path === 'children' && isBlockParent(node)) queue(node)
+      else if (path === 'children' && !isInlineParent(node) && found !== undefined) {
         children.forEach((child, at) => pending.push([child, found[at]]))
       } else if (found === undefined || !groupEqual(w, slotBlocks(node, path, children), found, crEnds)) {
         for (const below of groupNodes(children)) if (below.type === 'text') texts.push(below)
@@ -396,11 +428,20 @@ function addFailingSlots(w: Writer, block: [Node, Node | undefined], quote: Node
   }
 }
 
+function isContainer(node: Node): boolean {
+  return isBlockParent(node) || node.type === 'list'
+}
+
 /** A container without a title or caption: only its blocks can fail. */
 function isPlainContainer(node: Node): boolean {
   let own = false
   forEachSlot(node, (_, path) => { own ||= path !== 'children' })
-  return !own && (isBlockParent(node) || node.type === 'list')
+  return !own && isContainer(node)
+}
+
+/** A container with a plain paragraph for its blocks, which can end it early and are read alone themselves. */
+function withoutBlocks(node: Node): Node {
+  return isBlockParent(node) && node.children.length > 0 ? trialNode({ ...node, children: [FILLER] }) : node
 }
 
 /** The texts inside the references of the group, which the next write reads from the sidecar (C2-W-075). */

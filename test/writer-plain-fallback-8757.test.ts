@@ -110,3 +110,37 @@ it('takes the budget of a block read alone from the size of its group', () => {
   const code = 'a'.repeat(99) + '\n  '
   expect(writeSpent('- ```\n  ' + code.repeat(400) + '```\n- <\\----\n', WORK_FLOOR).codes).toEqual([])
 })
+
+const lines = (...values: string[]): object => ({
+  type: 'paragraph', children: values.flatMap((value) => [{ type: 'soft_break' }, { type: 'text', value }]).slice(1),
+})
+const strong = { type: 'paragraph', children: [
+  { type: 'emphasis', children: [{ type: 'strong', children: [{ type: 'text', value: '</#h>a' }] }] }, { type: 'text', value: ' b' },
+] }
+
+function expectWritten(...children: object[]): string {
+  const tree = { type: 'document', astVersion: '3.0', srcByteLength: 0, children } as unknown as DocumentNode
+  const written = writeWithDiagnostics(tree)
+  expect(written.diagnostics).toEqual([])
+  expect(treesEqual(parse(written.source), tree)).toBe(true)
+  expect(format(written.source)).toBe(written.source)
+  return written.source
+}
+
+it.each(['- x', '1. x', '. x'])('escapes %j below a paragraph where it would open a list', (marker) => {
+  const children = [lines('intro', '```', '%%%', marker), strong]
+  const item = { type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [{ type: 'list_item', children }] }
+  expectWritten(item)
+  expectWritten({ type: 'definition_list', children: [
+    { type: 'definition_term', children: [{ type: 'text', value: 't' }] }, { type: 'definition_description', children },
+  ] })
+  expectWritten({ type: 'paragraph', children: [{ type: 'text', value: 'a' }, { type: 'footnote_ref', key: 'n', namespace: 'footnote', number: 1 }] },
+    { type: 'footnote', key: 'n', namespace: 'footnote', children })
+})
+
+it('keeps the title of a block that a paragraph would close early', () => {
+  const source = expectWritten({ type: 'admonition', kind: 'note', title: [{ type: 'text', value: 'hi! (t)' }],
+    children: [lines('</#a> </#b> </#c>'), lines(':::', 'intro'), lines('b!')] })
+  expect(source).toContain('hi! (t)')
+  expect(source).toContain('\nb!\n')
+})
