@@ -33,7 +33,7 @@ describe('text behind a node whose value holds a blank line', () => {
 
   it('keeps them behind a node inside a mark, and in a quote', () => {
     const marked = paragraph({ type: 'strong', children: [raw] }, text(' /x/'))
-    expect(written(document(marked)).source).toBe('{*`a\n\nb`{=html}*} \\/x/\n')
+    expect(written(document(marked)).source).toBe('*`a\n\nb`{=html}* \\/x/\n')
     expect(written(document({ type: 'block_quote', children: [paragraph(raw, text(' *x*'))] })).source).toBe('> `a\n>\n> b`{=html} \\*x*\n')
   })
 
