@@ -72,6 +72,14 @@ describe('a description list that no term opens', () => {
     expect(write(list(description(heading('x')), described('*b*\u00a0')))[0]).toBe(': = x\n: \\*b*\u00a0\n')
   })
 
+  it('keeps the escape of a text beside a break inside another node', () => {
+    const emphasis: Inline = { type: 'emphasis', children: [text('a'), soft, text('b')] }
+    const item = { type: 'list_item', children: [paragraph(text('*b* '), emphasis)] }
+    const bullets = { type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [item] } as Block
+    const term: Entry = { type: 'definition_term', children: [text('a')] }
+    expect(write(list(braced, term, description(bullets)))[0]).toBe('{% c %}\n:: a\n: - \\*b* /a\n    b/\n')
+  })
+
   it('reports no node beside the list that reads back', () => {
     const strong: Inline = { type: 'strong', children: [text('a* b')] }
     expect(write(list(description(heading('x'))), paragraph(strong))).toEqual([': = x\n\n{*a* b*}\n', ['/0']])
