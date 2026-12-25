@@ -5,6 +5,7 @@ import { type DocumentNode, forEachSlot, nodeAt, type Node } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { INLINE_KIND_NAMES } from './inline-kinds.ts'
 import { parseWritten } from './write-readback.ts'
+import { joinBlankLines } from './write-code-span.ts'
 import type { ReadbackWriter } from './write-state.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { type BlockReadback, lineFeeds, readBlocks } from './write-taken-blocks.ts'
@@ -84,7 +85,7 @@ export function replaceSpans(tree: DocumentNode, spans: readonly Diagnostic[]): 
   for (const { path = '' } of spans) {
     const leaf = nodeAt(tree, path)
     if (leaf === null || !('value' in leaf) || typeof leaf.value !== 'string') continue
-    replaced.set(path, lineFeeds(leaf.value))
+    replaced.set(path, lineFeeds(leaf.type === 'code' ? joinBlankLines(leaf.value) : leaf.value))
     leaf.value = 'x'
   }
   return replaced

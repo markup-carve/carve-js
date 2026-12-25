@@ -6,7 +6,7 @@ import { nodeAtPointer } from './annotation-text.ts'
 import { childNodes, cloneTree, type DocumentNode, type Node } from './ast.ts'
 import { buildSource } from './ast-blocks.ts'
 import { inDocumentOrder, placeAt, type Diagnostic } from './diagnostics.ts'
-import { codeSpan } from './write-code-span.ts'
+import { codeSpan, joinBlankLines } from './write-code-span.ts'
 import type { WriteOutput, WriterStats } from './write.ts'
 
 type Written = { output: WriteOutput, stats: WriterStats }
@@ -318,7 +318,7 @@ class CodeRepairFallback {
       if (!hasRefusal(this.current.output)) unresolved = this.unresolved(unresolved)
     }
     if (hasRefusal(this.current.output)) return null
-    if (unresolved.length > 0) this.apply(unresolved, value => value)
+    if (unresolved.length > 0) this.apply(unresolved)
     return { current: this.current, unresolved }
   }
 
@@ -326,8 +326,9 @@ class CodeRepairFallback {
     return unresolvedRepairs(this.candidate, this.current.output, repairs)
   }
 
-  private apply(repairs: readonly CodeRepair[], valueOf: (value: string) => string): void {
-    for (const repair of repairs) setValue(this.candidate, repair, valueOf(repair.value))
+  /** Puts `valueOf` the lines without the blank ones in place of each value, or the value itself, whose loss the write reports. */
+  private apply(repairs: readonly CodeRepair[], valueOf?: (value: string) => string): void {
+    for (const repair of repairs) setValue(this.candidate, repair, valueOf?.(joinBlankLines(repair.value)) ?? repair.value)
     this.current = this.write(this.candidate)
   }
 }
@@ -360,7 +361,7 @@ export function repairCodeLineFeeds(document: DocumentNode, first: Written, enab
   if (repairs.length === 0) return checkedFirst
   const candidate = cloneTree(document)
   for (const repair of repairs) {
-    setValue(candidate, repair, new CodeValueRepair(repair.value, containerOf(document, repair.path)).nearest())
+    setValue(candidate, repair, new CodeValueRepair(joinBlankLines(repair.value), containerOf(document, repair.path)).nearest())
   }
   const passes = [first.stats]
   const trackedWrite = (tree: DocumentNode): Written => {

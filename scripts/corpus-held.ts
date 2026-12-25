@@ -16,6 +16,13 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
     fields: ['carve', 'diagnostics:structure-unspellable', 'diagnosticsComplete', 'diagnosticsOrdered'],
     fix: 'carve#8802: the pin holds the form that carve 6d46acbb replaced for an empty item, description or term',
   }] as const),
+  ...Object.entries({
+    'CC-8309': [], 'CC-8328': [], 'CC-9034': ['diagnosticsOrdered'], 'CC-9082': ['diagnostics:field-unspellable'],
+    'CC-9115': ['diagnosticsOrdered'], 'CC-9116': ['diagnosticsOrdered'], 'CC-9117': ['diagnosticsComplete', 'diagnosticsOrdered'],
+  }).map(([id, fields]) => [id, {
+    fields: ['carve', 'diagnostics:structure-unspellable', ...fields],
+    fix: 'carve#8806: the pin holds the broken code span that carve 04470c50 replaced with spaces for its blank line',
+  }] as const),
 ])
 
 /** The field each refused tree is refused at: the field its clauses decide. */

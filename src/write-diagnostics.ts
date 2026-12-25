@@ -91,8 +91,9 @@ function interruptedVerbatimLeaves(document: DocumentNode, w: DiagnosticWriter, 
   const leaves: Diagnostic[] = []
   walkPlaces(document, (frame, ordinal) => {
     const node = frame.node
-    if (!['code', 'literal_inline', 'math'].includes(node.type) || !('value' in node) ||
-      (!/\r?\n[ \t]*\r?\n/u.test(node.value) && !crossesLineBoundary(frame)) || !writtenAt(w, frame)) return
+    // A blank line in a code span is written as spaces.
+    const splits = (node.type === 'literal_inline' || node.type === 'math') && /\r?\n[ \t]*\r?\n/u.test(node.value)
+    if ((!splits && !crossesLineBoundary(frame)) || !writtenAt(w, frame)) return
     const entry: Diagnostic = { code: 'structure-unspellable', severity: 'warning', channel: 'render-loss',
       message: `Carve source cannot spell a ${node.type} node here` }
     const place = placeAt(entry, node, placeOf(frame, ordinal), '')

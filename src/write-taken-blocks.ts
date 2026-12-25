@@ -2,6 +2,7 @@
 import { nodeAtPointer } from './annotation-text.ts'
 import { treeKey } from './ast-json.ts'
 import { type DocumentNode, forEachSlot, isInlineParent, type Node } from './ast.ts'
+import { joinBlankLines } from './write-code-span.ts'
 
 /** What the source gives of the blocks beside the spans, by path. */
 export interface BlockReadback {
@@ -200,7 +201,7 @@ function brokenSpans(document: DocumentNode, named: ReadonlySet<string | undefin
     const at = path?.replace(/\/value$/u, '') ?? ''
     const node = nodeAtPointer(document, at)
     if ((node?.type === 'code' || node?.type === 'literal_inline' || node?.type === 'math') && node.value.includes('\n') &&
-      !isOnOneLine(document, at)) broken.set(at, lineFeeds(node.value))
+      !isOnOneLine(document, at)) broken.set(at, lineFeeds(node.type === 'code' ? joinBlankLines(node.value) : node.value))
   }
   return broken
 }
