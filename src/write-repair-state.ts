@@ -534,6 +534,7 @@ export function resetLines(w: PlanWriter & RepairChoices): void {
   w.lead = null
   w.bareDotLead = null
   w.prewrittenAttributes = null
+  w.openingTerm = null
   w.starts.clear()
   w.authoredStarts.clear()
 }

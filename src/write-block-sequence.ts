@@ -158,15 +158,19 @@ export function isRegionMarker(node: Node): boolean {
   return isRegionMarkerLine(line, 0, line.length)
 }
 
+function divAttributes(w: SequenceAttributes, node: Extract<Node, { type: 'div' }>): string {
+  const classes = node.attrs?.classes ?? NONE
+  if (usesHardBreakOpener(w, node)) return braceBlock(node, { skipClasses: [classes.length - 1] })
+  const name = divName(w, node)
+  const block = braceBlock(node, name === null ? {} : { skipClasses: [0] })
+  return block === '' && name !== null ? braceBlock(node) : block
+}
+
 export function followingAttributes(w: SequenceAttributes, node: Node | undefined): string {
+  // C2-W-117: no attribute line stands between the entries of a description list.
+  if (node?.type === 'definition_term') return ''
   if (node?.type === 'list') return listAttributes(node, listMarkers(w, node).start)
-  if (node?.type === 'div') {
-    const classes = node.attrs?.classes ?? NONE
-    if (usesHardBreakOpener(w, node)) return braceBlock(node, { skipClasses: [classes.length - 1] })
-    const name = divName(w, node)
-    const block = braceBlock(node, name === null ? {} : { skipClasses: [0] })
-    return block === '' && name !== null ? braceBlock(node) : block
-  }
+  if (node?.type === 'div') return divAttributes(w, node)
   if (node?.type === 'table') return tableAttribute(w, node) || '{footer-rows=0}'
   return node === undefined ? '' : braceBlock(node)
 }

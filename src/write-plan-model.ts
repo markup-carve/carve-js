@@ -9,7 +9,8 @@ import { append } from './append.ts'
 import { charsText } from './arrays.ts'
 import { type CommentNode, forEachSlot, type LinkNode, type Node, type NodeOfType, type TextNode } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
-import { leadingCaret, rawReference, target } from './write-inline-links.ts'
+import { rawReference, target } from './write-inline-links.ts'
+import { startsWithCaret } from './write-pending-note.ts'
 import { edgeComment, edgeSpace, kindsBelow, loseAtomAttributes, pairingMark } from './write-inline-pairing.ts'
 import { escapeOffsets } from './write-inline-text.ts'
 import {
@@ -225,7 +226,7 @@ function coverSource(w: Pick<Writer, 'plan'>, node: Node): void {
 function linkUnits(w: Writer, leaf: Leaf, node: LinkNode, flags: number): boolean {
   const raw = rawReference(w, node, flags)
   // C2-W-125, case five: whether a bare leading caret of link text lets the link form is the repair's to find.
-  if ((flags & IN_NOTE) === 0 && (raw === null ? leadingCaret(node) : raw.startsWith(LABEL_OPEN))) undecide(leaf, 'link caret')
+  if ((flags & IN_NOTE) === 0 && (raw === null ? startsWithCaret(node) : raw.startsWith(LABEL_OPEN))) undecide(leaf, 'link caret')
   if (raw !== null) {
     pushString(leaf, raw, ATOM, node)
     coverSource(w, node)
@@ -253,7 +254,7 @@ const CONTAINERS: { [T in keyof NodeOfType]?: ContainerModel<T> } = {
   delete: braced(MARK.delete),
   span: (w, leaf, node, flags) => {
     // C2-W-125, case five: behind a text `^[` a bare leading caret can let the span form; the repair finds out.
-    if ((flags & IN_NOTE) === 0 && leadingCaret(node)) undecide(leaf, 'span caret')
+    if ((flags & IN_NOTE) === 0 && startsWithCaret(node)) undecide(leaf, 'span caret')
     around(w, leaf, node, node.children, BRACKET_OPEN, BRACKET_CLOSE, flags)
     return true
   },

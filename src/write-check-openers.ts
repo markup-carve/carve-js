@@ -23,9 +23,9 @@ import { isAttributeLine } from './lines.ts'
 import { isAsciiAlphanumeric } from './unicode.ts'
 import { CaretPairMemo } from './write-caret-memo.ts'
 import { escapeCloserOf } from './write-check-forest.ts'
-import { keepCaret, type CaretPairs, caretText, holdsCaretPair } from './write-pending-note.ts'
+import { keepCaret, type CaretPairs, caretText, holdsCaretPair, leadingText, startsWithCaret } from './write-pending-note.ts'
 import { tableRepair } from './write-check-stageb.ts'
-import { keyIsContent, leadingCaret } from './write-inline-links.ts'
+import { keyIsContent } from './write-inline-links.ts'
 import { AT_PAIRED_END, IN_BRACKET, IN_EMPHASIS, IN_NOTE, IN_STRONG, writeInlines } from './write-inline.ts'
 import { type Attempt, isBracedAnyway, recordedRaw, type ReadbackWriter, type Writer } from './write-state.ts'
 import { type Check, createCheck } from './write-check-state.ts'
@@ -532,8 +532,8 @@ export function inContentAlone(c: Check, es: readonly Node[], i: number, attempt
  */
 export function escapeKeyCaret(c: Check, e: Node): boolean {
   if (e.type !== 'link' || (c.flags & IN_NOTE) !== 0 || !keyIsContent(e)) return false
-  const first = e.children[0]
-  return first?.type === 'text' && first.value.startsWith(LABEL_MARK) && !isEscaped(c, first, 0) && escapeAt(c, first, 0)
+  const first = leadingText(e.children)
+  return first?.value.startsWith(LABEL_MARK) === true && !isEscaped(c, first, 0) && escapeAt(c, first, 0)
 }
 
 /**
@@ -545,7 +545,8 @@ export function escapeNoteCaret(c: Check, e: Node): boolean {
   let asked = false
   for (const child of e.children) {
     const first = 'children' in child ? child.children[0] : undefined
-    if (leadingCaret(child) && first?.type === 'text' && !isEscaped(c, first, 0)) asked = escapeAt(c, first, 0) || asked
+    // The loss of a ruby or small caps is no sign that the note did not form.
+    if (startsWithCaret(child) && first?.type === 'text' && !isEscaped(c, first, 0)) asked = escapeAt(c, first, 0) || asked
   }
   return asked
 }
@@ -704,7 +705,7 @@ function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: Tex
 /** Whether a node that took no closers leaves the note pending. A link that no note lets form does: its caret takes a backslash. */
 function keepsNotePending(scan: TextNoteScan, child: Node, pairs: CaretPairs): boolean {
   if (scan.nested && child.type !== 'inline_footnote') return true
-  if (scan.closers.length > 0 && leadingCaret(child) && !pairs.holds(child)) scan.waiting = true
+  if (scan.closers.length > 0 && startsWithCaret(child) && !pairs.holds(child)) scan.waiting = true
   return scan.waiting && (child.type === 'link' || child.type === 'span')
 }
 
