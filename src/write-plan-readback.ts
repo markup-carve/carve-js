@@ -88,7 +88,7 @@ function atomAttributeLoss(w: Pick<Writer, 'losses'>, at: number): boolean {
   return step === '/attrs' || step === '/lang' || step === '/dir'
 }
 
-function onlyAtomAttributeLosses(w: Pick<Writer, 'losses'>, from: number): boolean {
+export function onlyAtomAttributeLosses(w: Pick<Writer, 'losses'>, from: number): boolean {
   for (let at = from; at < w.losses.entries.length; at++) if (!atomAttributeLoss(w, at)) return false
   return true
 }
