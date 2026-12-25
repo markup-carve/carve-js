@@ -7,6 +7,7 @@ const text = (value: string): Inline => ({ type: 'text', value })
 const comment = (value: string): Inline => ({ type: 'comment', form: 'line', value })
 const code: Inline = { type: 'code', value: 'b' }
 const hard: Inline = { type: 'hard_break' }
+const space: Inline = { type: 'non_breaking_space' }
 const strong = (...children: Inline[]): Inline => ({ type: 'strong', children })
 const emphasis = (...children: Inline[]): Inline => ({ type: 'emphasis', children })
 const smallCaps = (...children: Inline[]): Inline => ({ type: 'small_caps', children })
@@ -80,6 +81,16 @@ const LINES: readonly [name: string, host: Host, line: Inline[], source: string,
     '> ::: |\n> a\n%% x\n%% y\n> :::\n', ['s 2']],
   ['a blank and an emptied node in small caps', 'quote', [smallCaps(text('a '), smallCaps(comment('x')))],
     '> ::: |\n> a\n%% x\n> :::\n', ['s 0', 'f 0/children/0/value', 's 0/children/1']],
+  ['a comment before small caps that hold a blank', 'quote', [text('a'), comment('x'), smallCaps(text(' ')), comment('y')],
+    '> ::: |\n> a\n%% x\n%% y\n> :::\n', ['s 2']],
+  ['a comment before small caps that hold an empty text with a language', 'quote', [text('a'), comment('x'), smallCaps({ ...text(''), lang: 'fr' })],
+    '> ::: |\n> a\n%% x\n> :::\n', ['s 2', 'f 2/children/0/lang']],
+  ['a no-break space before a comment in small caps', 'quote', [text('a'), smallCaps(space, comment('x'))],
+    '> ::: |\n> a\u00a0\n%% x\n> :::\n', ['s 1', 's 1/children/0']],
+  ['a blank before small caps with an empty strong and a comment', 'quote', [text('a '), smallCaps(strong(), comment('x'))],
+    '> ::: |\n> a\n%% x\n> :::\n', ['f 0/value', 's 1', 's 1/children/0']],
+  ['a blank with a language before a comment in small caps', 'quote', [smallCaps({ ...text('a '), lang: 'fr' }, comment('x'))],
+    '> ::: |\n> a\n%% x\n> :::\n', ['s 0', 'f 0/children/0/lang', 'f 0/children/0/value']],
   ['an empty text with a language beside a comment', 'quote', [{ ...text(''), lang: 'fr' }, comment('x')],
     '> ::: |\n>\n> :::\n', ['f 0/lang', 's 1']],
 ]
@@ -102,4 +113,14 @@ it('leaves out a comment in the fallback of a source that does not read back', (
   })
   expect(written.source).toBe('::: |\npq\n:::\n')
   expect(written.diagnostics.map(({ path }) => path)).toEqual(['/children/0', '/children/0/fallback/0/children/0/children/1'])
+})
+
+it.each([[[], ''], [[comment('y')], '%% y\n']])('keeps a comment before a refused inline source whose fallback is %j', (fallback, late) => {
+  const refused: Inline = { type: 'inline_extension', name: 'carve.wiki', version: '1', children: [], source: { form: 'inline', name: 'wiki', body: 'b' }, fallback }
+  const written = writeWithDiagnostics({
+    type: 'document', astVersion: '3.0', extensions: [{ name: 'carve.wiki', version: '1', required: false, slots: [] }],
+    children: [hosted('quote', { type: 'line_block', children: [{ type: 'line', children: [text('a'), comment('x'), refused] }] })],
+  })
+  expect(written.source).toBe(`> ::: |\n> a\n%% x\n${late}> :::\n`)
+  expect(written.diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0/children/0/children/2'])
 })

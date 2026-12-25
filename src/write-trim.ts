@@ -9,7 +9,7 @@ import { braceBlock } from './write-attributes.ts'
 import { omittedPair, writesFallback } from './write-pairs.ts'
 import { holdsLineBreak } from './write-split-lines.ts'
 
-const NO_BREAK_SPACE = '\u00a0'
+export const NO_BREAK_SPACE = '\u00a0'
 const ONLY_CR = /^[ \t]*\r[ \t]*$/
 
 /** The block nodes whose inline content ends at a line end. */
@@ -51,8 +51,8 @@ interface Trimming {
 export type LineEndLosses = [Node, 'value' | null][]
 
 // The attribute block of a text follows it, so a field dropped with the node is a loss.
-export function isPlainText(node: Node | undefined): node is TextNode {
-  return node?.type === 'text' && !('attrs' in node || 'data' in node || 'lang' in node || 'dir' in node || 'metadata' in node)
+function isPlainText(node: Node): node is TextNode {
+  return node.type === 'text' && !('attrs' in node || 'data' in node || 'lang' in node || 'dir' in node || 'metadata' in node)
 }
 
 /** The end of the run of plain texts from `start`, and whether it holds an empty and a nonempty text. */
