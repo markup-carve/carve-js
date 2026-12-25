@@ -35,8 +35,8 @@ export interface Check {
   respelled: Set<Node>
   /** A block read back as another block, so the blocks behind it were not compared one by one. */
   misaligned: boolean
-  /** C2-B-067: the blocks hold a lost list that is read back as more than the text of its paragraphs. */
-  hasMixedList: boolean
+  /** C2-B-067, C2-W-124: the blocks hold a lost list or node that other blocks are read from, so the texts alone tell what to repair. */
+  settlesByText: boolean
   /** What no change repairs. It is reported when a round asks for no change. */
   losses: [Node, string | null][]
   /** Cached shape comparison for this readback; text fields are judged only after its nodes survive. */
@@ -160,7 +160,7 @@ export interface Check {
 export function createCheck(w: Writer, stageB = false, rescueRound = false): Check {
   return {
     w, stageB, rescueRound, readsBack: false, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(),
-    misaligned: false, hasMixedList: false, losses: [], structureMatches: null, group: null, readback: null, flags: 0,
+    misaligned: false, settlesByText: false, losses: [], structureMatches: null, group: null, readback: null, flags: 0,
     spanMarks: false, owner: null, chains: [], source: null, bytes: null, ascii: null,
     lineEscapes: new Map(), ownEscapes: new Map(),
     boxed: null, openedLines: [],
