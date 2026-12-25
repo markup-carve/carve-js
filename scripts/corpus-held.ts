@@ -3,14 +3,24 @@
 // scripts/holds.ts.
 import type { Holds } from './holds.ts'
 
+const BLANK_CODE_LINE = 'carve#8806: a blank line in a code span is written as spaces'
+const CODE_LOSS = ['carve', 'diagnostics:field-unspellable']
+
 /**
  * The fields of the examples and clause cases that this engine does not pass yet: a stated result that departs from its own
  * clause, or a ruling of the pin not yet implemented here, each with its ticket. The field must keep failing until it is
  * fixed, and every other field of the example is still checked.
  */
-export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map(
-  ['CC-9087', 'CC-9088', 'CC-9089'].map((id) =>
-    [id, { fields: ['html'], fix: 'carve#8723, carve#8743: images behind notes and delimiters that stay open' }]))
+export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
+  ...['CC-9087', 'CC-9088', 'CC-9089'].map((id) =>
+    [id, { fields: ['html'], fix: 'carve#8723, carve#8743: images behind notes and delimiters that stay open' }] as const),
+  ...['CC-8309', 'CC-8328', 'CC-9082', 'CC-9216'].map((id) => [id, { fields: CODE_LOSS, fix: BLANK_CODE_LINE }] as const),
+  ...['CC-9034', 'CC-9115', 'CC-9116', 'CC-9150', 'CC-9151', 'CC-9152', 'CC-9217', 'CC-9218', 'CC-9219', 'CC-9220', 'CC-9222',
+    'CC-9240'].map((id) => [id, { fields: [...CODE_LOSS, 'diagnosticsOrdered'], fix: BLANK_CODE_LINE }] as const),
+  ...['CC-9117', 'CC-9149'].map((id) =>
+    [id, { fields: [...CODE_LOSS, 'diagnosticsComplete', 'diagnosticsOrdered'], fix: BLANK_CODE_LINE }] as const),
+  ['CC-9221', { fields: ['carve'], fix: BLANK_CODE_LINE }],
+])
 
 /** The field each refused tree is refused at: the field its clauses decide. */
 export const REFUSED_AT: ReadonlyMap<string, string> = new Map([
