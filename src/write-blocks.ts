@@ -44,6 +44,7 @@ import { loseAtomAttributes } from './write-inline-pairing.ts'
 import { escapeOffsets } from './write-inline-text.ts'
 import { BARE_BREAKS, IN_FIGURE_GROUP, lineCommentText, writeContent, writeInlines } from './write-inline.ts'
 import { CLASS_BREAKS } from './write-inline-flags.ts'
+import { loseUnreadEntries } from './write-check-unopened.ts'
 import { isEmptyLeaf } from './write-leaf-end.ts'
 import { listMarkers } from './write-lists.ts'
 import { AFTER_MARK, AS_CONTENT, AS_INLINES, AS_LINE, IN_TITLE, LINE_START, planLeaf } from './write-plan.ts'
@@ -417,13 +418,12 @@ function definitionList(w: Writer, node: DefinitionListNode, prefix: string, fla
   const entries = node.children
   if (entries.length === 0) return lose(w, node, null)
   attributeLine(w, node, prefix)
-  // C2-B-067: only a term opens the list. A description written first reads back as a paragraph.
   const first = entries.find((entry) => entry.type === 'definition_description' ||
     (entry.type === 'definition_term' && !isEmptyLeaf(entry.children)))
   w.openingTerm = first?.type === 'definition_term' ? first : null
   // C2-B-067: a description list opened on the marker line takes its descriptions at its own column, behind the box.
   writeSiblings(w, entries, prefix + ' '.repeat(leadIndent(w, prefix)), flags, ENTRIES)
-  if (first?.type !== 'definition_term') lose(w, node, null)
+  loseUnreadEntries(w, node)
 }
 
 /** A block between an opener and a closer of one colon run. C2-W-032: an empty body is one blank line. */
