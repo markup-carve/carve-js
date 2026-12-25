@@ -26,18 +26,17 @@ describe('text beside a lost leaf', () => {
     'keeps %j text in a list without a first term', (value, escaped) => {
       const content = (): Entry => description(paragraph(text(value)))
       expect(write(list(content()))).toEqual([`: ${escaped}\n`, [LIST]])
-      expect(write(list(term(''), content()))).toEqual([`: ${escaped}\n`, [LIST, TERM]])
-      expect(write(list(term(''), content(), term(value), content())))
-        .toEqual([`: ${escaped}\n:: ${escaped}\n: ${escaped}\n`, [LIST, TERM]])
+      expect(write(list(term(''), content()))).toEqual([`:: %%\n: ${escaped}\n`, [TERM]])
+      expect(write(list(content(), term(value), content()))).toEqual([`: ${escaped}\n:: ${escaped}\n: ${escaped}\n`, [LIST]])
     })
 
-  it('keeps each block of a description text, and the list that a later term opens', () => {
+  it('keeps each block of a description text', () => {
     const content = description(paragraph(text('*b*')), paragraph(text('*c*')))
-    expect(write(list(term(''), content))).toEqual([': \\*b*\n\n  \\*c*\n', [LIST, TERM]])
+    expect(write(list(content))).toEqual([': \\*b*\n\n  \\*c*\n', [LIST]])
   })
 
-  it('names only the empty term where the next one opens the list', () => {
-    expect(write(list(term(''), term('k'), description(paragraph(text('*b*')))))).toEqual([':: k\n: \\*b*\n', [TERM]])
+  it('names only the empty term before another one', () => {
+    expect(write(list(term(''), term('k'), description(paragraph(text('*b*')))))).toEqual([':: %%\n:: k\n: \\*b*\n', [TERM]])
   })
 
   it('keeps the text behind an empty heading of a quote text', () => {

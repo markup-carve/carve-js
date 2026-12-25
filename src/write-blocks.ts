@@ -61,6 +61,8 @@ type BlockWriters = { [T in keyof NodeOfType]?: (w: Writer, node: NodeOfType[T],
 /** C2-W-028: the blank lines that keep two lists of one kind apart. */
 export const LIST_BOUNDARY_BLANKS = 3
 export const NONE: readonly never[] = []
+/** A line comment without a value (C2-W-059). */
+const EMPTY_COMMENT = '%%'
 
 /** C2-W-047: the attributes of a block, as one brace block on the line above it. */
 export function attributeLine(w: PlanWriter & Pick<Writer, 'prewrittenAttributes'>,
@@ -360,9 +362,9 @@ function body(
   w.lead = (w.lead ?? prefix) + mark
   writeBlocks(w, node.children, prefix + ' '.repeat(behind + width), flags, tight)
   if (w.lead === null) return
-  // C2-W-057: an empty body has no spelling.
+  // C2-W-057: an empty body is its marker and a comment, also where an extension gave way to a fallback without content.
   lose(w, node, null)
-  emit(w, prefix, '')
+  emit(w, prefix, node.type === 'footnote' ? '' : EMPTY_COMMENT)
 }
 
 function footnote(w: Writer, node: FootnoteNode, prefix: string, flags: number): void {
