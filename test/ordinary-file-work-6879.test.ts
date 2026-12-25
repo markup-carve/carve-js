@@ -1,7 +1,7 @@
 // carve-js#6879: the parser and the writer skip work that an ordinary file does not need. Each case pins a result that a
-// skipped step must not change.
-import { describe, expect, it } from 'vitest'
-import { parse, parseWithLayout, type DocumentNode, type Node } from '../src/index.ts'
+// skipped step must not change, and the counts fail where a search runs over the rest of the source again.
+import { describe, expect, it, vi } from 'vitest'
+import { formatWithDiagnostics, parse, parseWithLayout, type DocumentNode, type Node } from '../src/index.ts'
 import { ByteCursor, isAscii, utf8Length } from '../src/positions.ts'
 import { sourceLines } from '../src/lint-source.ts'
 import { childNodes } from '../src/ast.ts'
@@ -95,4 +95,27 @@ it('a parse without options gives no caller a shared object', () => {
   first.layout.nodes.length = 0
   expect(parseWithLayout('a\n').tree.children).toHaveLength(1)
   expect(parseWithLayout('a\n').layout.nodes.length).toBeGreaterThan(0)
+})
+
+/** The characters that searches for the second line of an alt text run over while `source` is formatted. */
+function searched(images: number): number {
+  let source = ''
+  for (let at = 0; at < images; at++) source += `- ^[![w${at}\n  k${at}[^ x][^y[x]]](u)\n`
+  let read = 0
+  const indexOf = String.prototype.indexOf
+  const spy = vi.spyOn(String.prototype, 'indexOf').mockImplementation(function (this: string, needle: string, from = 0) {
+    const place = indexOf.call(this, needle, from)
+    if (/^k\d/u.test(needle)) read += (place < 0 ? this.length : place) - from
+    return place
+  })
+  try {
+    expect(formatWithDiagnostics(source)).toEqual({ source, diagnostics: [] })
+  } finally {
+    spy.mockRestore()
+  }
+  return read
+}
+
+it('C2-W-010: looks for a line of an alt text behind its quote marks, not in the rest of the source', () => {
+  expect(searched(160)).toBeLessThanOrEqual(searched(20) * 10)
 })
