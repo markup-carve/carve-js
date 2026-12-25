@@ -78,3 +78,44 @@ it('reports a block that is taken in beside a code span in a title, which stands
     'structure-unspellable /children/1/children/0', 'structure-unspellable /children/2',
   ]))
 })
+
+it('reports a line of a line block that a code span takes in', () => {
+  const lines: Block = { type: 'line_block', children: [
+    { type: 'line', children: [code()] }, { type: 'line', children: [text('second')] },
+  ] }
+  expect(losses(paragraph(code(FENCE)), lines)).toEqual([
+    'structure-unspellable /children/0/children/0', 'structure-unspellable /children/1/children/0/children/0',
+    'structure-unspellable /children/1/children/1',
+  ])
+})
+
+it('reports the fields and the line feeds that a lost block loses by itself', () => {
+  const caption = { type: 'caption' as const, children: [paragraph(text('x\ny'))] }
+  expect(losses(paragraph(code(FENCE)), { type: 'heading', level: 7, children: [text('h')] })).toEqual([
+    'structure-unspellable /children/0/children/0', 'structure-unspellable /children/1', 'field-unspellable /children/1/level',
+  ])
+  expect(losses(paragraph(code(FENCE)), { ...quote(paragraph(text('q'))), caption })).toEqual([
+    'structure-unspellable /children/0/children/0', 'structure-unspellable /children/1',
+    'field-unspellable /children/1/caption/children/0/children/0/value',
+  ])
+})
+
+it('finds the blocks beside one that gives no block or two', () => {
+  const breaks = paragraph({ type: 'soft_break' }, { type: 'soft_break' })
+  expect(losses(paragraph(text('')), paragraph(text('same')), paragraph(code()), breaks)).not.toContain(
+    'structure-unspellable /children/1')
+  expect(losses(breaks, quote(paragraph(code(FENCE)), paragraph(text('hi'))))).toContain(
+    'structure-unspellable /children/1/children/1')
+})
+
+it('reports no long paragraph that reads back without its first blank', () => {
+  expect(losses(paragraph(text(` ${'a'.repeat(256)}`)), paragraph(code()))).toEqual([
+    'field-unspellable /children/0/children/0/value', 'structure-unspellable /children/1/children/0',
+  ])
+})
+
+it('counts no line for a code span in a short caption, which is not written', () => {
+  const caption = { type: 'caption' as const, short: [code()], children: [paragraph(text('c'))] }
+  const figure: Block = { type: 'figure_group', children: [paragraph(text('f'))], caption }
+  expect(losses(figure, paragraph(code(FENCE)), paragraph(text('b')))).toContain('structure-unspellable /children/2')
+})

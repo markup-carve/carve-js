@@ -54,6 +54,70 @@ function blocksByLine(tree: DocumentNode): Map<string, Node> {
   return blocks
 }
 
+/** Whether `node` has no content, so that no source holds it. */
+function isEmpty(node: Node): boolean {
+  return (node.type === 'paragraph' || node.type === 'heading') &&
+    node.children.every((child) => child.type === 'soft_break' || (child.type === 'text' && child.value === ''))
+}
+
+/** Whether `a` and `b`, which hold no block, are equal but for the text that the write without the spans can shorten. */
+function isSameLeaf(a: Node, b: Node): boolean {
+  return a.type === b.type && (treeKey(a) === treeKey(b) || shortKey(a) === shortKey(b))
+}
+
+/** The places in `many` where the types of `few` stand in order, each the first that fits, or none. */
+function places(few: readonly Node[], many: readonly Node[]): number[] {
+  let from = 0
+  const found = few.map(({ type }) => {
+    while (from < many.length && many[from]?.type !== type) from++
+    return from++
+  })
+  return found.at(-1) === undefined || from > many.length ? [] : found
+}
+
+/**
+ * The part of `parts` that each of `nodes` reads back as. Where a node gives no part or more than one, equal blocks at
+ * both ends are paired, and between them the nodes whose order leaves one choice.
+ */
+function pairs(nodes: readonly Node[], parts: readonly Node[]): Map<Node, Node> {
+  const paired = new Map<Node, Node>()
+  const pair = (node: Node | undefined, part: Node | undefined): void => {
+    if (node !== undefined && node.type === part?.type) paired.set(node, part)
+  }
+  if (nodes.length === parts.length) {
+    nodes.forEach((node, at) => pair(node, parts[at]))
+    return paired
+  }
+  const isSame = (node: Node | undefined, part: Node | undefined): boolean => node !== undefined && part !== undefined &&
+    childBlocks(node).length === 0 && isSameLeaf(node, part)
+  const shorter = Math.min(nodes.length, parts.length)
+  let start = 0
+  while (start < shorter && isSame(nodes[start], parts[start])) pair(nodes[start], parts[start++])
+  let end = 0
+  while (end < shorter - start && isSame(nodes.at(-1 - end), parts.at(-1 - end))) pair(nodes.at(-1 - end), parts.at(-1 - end++))
+  const [left, read] = [nodes.slice(start, nodes.length - end), parts.slice(start, parts.length - end)]
+  const isFewer = left.length < read.length
+  const [few, many] = isFewer ? [left, read] : [read, left]
+  const last = places([...few].reverse(), [...many].reverse()).reverse()
+  places(few, many).forEach((place, at) => {
+    if (many.length - 1 - (last[at] ?? 0) !== place) return
+    if (isFewer) pair(few[at], many[place])
+    else pair(many[place], few[at])
+  })
+  return paired
+}
+
+/** The key of `node` with only the ends of each long text, which the write without the spans can shorten. */
+function shortKey(node: Node): string {
+  const copy = structuredClone(node)
+  const pending: Node[] = [copy]
+  for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
+    if (at.type === 'text' && at.value.length > 64) at.value = at.value.slice(0, 32) + at.value.slice(-32)
+    forEachSlot(at, (children) => pending.push(...children))
+  }
+  return treeKey(copy)
+}
+
 /**
  * Reads where each block stands from the write without the spans, whose source has the same lines but those of the spans.
  */
@@ -83,15 +147,12 @@ class TakenBlocks {
     const children = childBlocks(node)
     if (children.length === 0) return this.visitBlock(node, read, path)
     const steps = children.map((_, at) => `${path}/children/${at}`)
-    const standing = steps.filter((step) => !this.lost.has(step))
-    const parts = read === undefined ? [] : childBlocks(read)
-    const same = standing.length === parts.length
-    const readAt = new Map(standing.map((step, at) => [step, same ? parts[at] : undefined]))
+    const standing = children.filter((child, at) => !this.lost.has(steps[at] ?? '') && !isEmpty(child))
+    const parts = pairs(standing, read === undefined ? [] : childBlocks(read))
     const before = this.added
     const gone = children.map((child, at) => {
       const step = steps[at] ?? ''
-      const part = readAt.get(step)
-      return [step, child, this.visit(child, part?.type === child.type ? part : undefined, step)] as const
+      return [step, child, this.visit(child, parts.get(child), step)] as const
     })
     // The caption of a block stands behind its children.
     this.added = before + (this.lines.get(path) ?? 0)
@@ -108,16 +169,15 @@ class TakenBlocks {
     this.added += own ?? 0
     if (read === undefined || at === undefined || own !== undefined) return false
     const block = this.blocks.get(`${node.type} ${at}`)
-    // The write without the spans can shorten a text of the tree, which then reads back as the tree holds it.
-    const held = block !== undefined && [treeKey(read), treeKey(node)].includes(treeKey(block))
+    const held = block !== undefined && isSameLeaf(block, read)
     if (held) this.held.add(path)
     return !held
   }
 }
 
-/** Whether the node at `path` stands in a title or a table cell, whose source is one line. */
+/** Whether the source of the node at `path` has no line of its own: in a title, a table cell or an unwritten caption. */
 function isOnOneLine(document: DocumentNode, path: string): boolean {
-  if (path.includes('/title/')) return true
+  if (path.includes('/title/') || path.includes('/short/')) return true
   for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) {
     if (nodeAtPointer(document, path.slice(0, at))?.type === 'table_cell') return true
   }

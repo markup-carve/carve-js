@@ -6,6 +6,7 @@ import type { Diagnostic } from './diagnostics.ts'
 import { INLINE_KIND_NAMES } from './inline-kinds.ts'
 import { parseWritten } from './write-readback.ts'
 import type { ReadbackWriter } from './write-state.ts'
+import { isWrittenSlot } from './write-source-places.ts'
 import { type BlockReadback, lineFeeds, readBlocks } from './write-taken-blocks.ts'
 
 /** A block of blocks is not compared, since each level would read the ones below it. */
@@ -101,15 +102,16 @@ function lineFeedLosses(node: Node, path: string): Diagnostic[] {
       message: 'Carve source cannot spell the value field of a text node here', path: `${path}/value` }]
   }
   const losses: Diagnostic[] = []
-  forEachSlot(node, (children, step) => {
-    if (step === 'children') children.forEach((child, at) => losses.push(...lineFeedLosses(child, `${path}/children/${at}`)))
+  forEachSlot(node, (children, step, isSingle) => {
+    if (!isWrittenSlot(node, step)) return
+    children.forEach((child, at) => losses.push(...lineFeedLosses(child, isSingle ? `${path}/${step}` : `${path}/${step}/${at}`)))
   })
   return losses
 }
 
 /**
- * `kept` with the highest nodes that a span takes in. Below such a node only the texts with a line feed are named too,
- * and a block that reads back has the losses it has in `control`.
+ * `kept` with the highest nodes that a span takes in. Below such a node the texts with a line feed and the fields that
+ * `control` loses are named too, and a block that reads back has the losses it has in `control`.
  */
 function withTakenBlocks(kept: readonly Diagnostic[], control: readonly Diagnostic[],
   { held, above, taken }: BlockReadback): Diagnostic[] {
@@ -121,10 +123,17 @@ function withTakenBlocks(kept: readonly Diagnostic[], control: readonly Diagnost
     return lostAlone.has(path) || !(held.has(path) || above.has(path) || standsBelow(path, held))
   })
   const named = structuralPaths(entries)
+  const fields = new Map<string | undefined, Diagnostic>()
   for (const [path, node] of taken) {
-    if (!standsBelow(path, named)) entries.push(lostNode(node, path), ...lineFeedLosses(node, path))
+    if (standsBelow(path, named)) continue
+    entries.push(lostNode(node, path))
+    for (const loss of lineFeedLosses(node, path)) fields.set(loss.path, loss)
   }
-  return entries
+  for (const loss of control) {
+    const { code, path = '' } = loss
+    if (code === 'field-unspellable' && !path.endsWith('/value') && standsBelow(path, lost)) fields.set(path, loss)
+  }
+  return [...entries, ...fields.values()]
 }
 
 /**
