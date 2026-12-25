@@ -778,7 +778,7 @@ function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], firs
     resetLines(w)
     writeBlocks(w, blocks, '', 0, false)
   }
-  const equal = (blocks: readonly Node[], read: readonly Node[]): boolean => groupEqual(w, blocks, read)
+  const equal = (blocks: readonly Node[], read: readonly Node[], crEnds: boolean): boolean => groupEqual(w, blocks, read, crEnds)
   const broken = breaksAlone(w, group, asked, { escapes: before, lines: saved.lines }, { write, equal })
   write(group)
   if (saved.lines.length === w.lines.length && saved.lines.every((line, i) => line === w.lines[i])) return false

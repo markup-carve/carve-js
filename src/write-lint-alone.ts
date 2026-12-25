@@ -2,6 +2,7 @@
 // The usual cause is a run of openers near the depth cap, where each escape shifts what the cap still lets in.
 import { forEachSlot, type Node, type ParagraphNode } from './ast.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
+import { hasLineEndCrs } from './write-line-end-cr.ts'
 import { type Asked } from './write-pairs.ts'
 import { chargeReadback, readUncharged } from './write-readback.ts'
 import { markLosses, rollBackLosses, type Writer } from './write-state.ts'
@@ -11,6 +12,9 @@ const MAX_SHARE = 1 / 4
 
 /** Fewer marks than this in a paragraph cannot bring it near the cap. */
 const MIN_MARKS = DEPTH_CAP / 2
+
+/** In these a paragraph is written and read as alone. A hard-break div, a line block or a table is not one of them. */
+const SAME_ALONE: ReadonlySet<string> = new Set(['list', 'list_item', 'block_quote', 'figure_group'])
 
 function nearsCap(paragraph: ParagraphNode): boolean {
   let marks = 0
@@ -27,7 +31,7 @@ function askedParagraphs(group: readonly Node[], asked: Asked): Set<ParagraphNod
   if (group.length === 1 && group[0]?.type === 'paragraph') return null
   const found = new Set<ParagraphNode>()
   let left = asked.size
-  const visit = (node: Node, paragraph: ParagraphNode | null): void => {
+  const visit = (node: Node, paragraph: ParagraphNode | null, same: boolean): void => {
     if (left === 0) return
     if (node.type === 'text') {
       if (!asked.has(node)) return
@@ -35,17 +39,18 @@ function askedParagraphs(group: readonly Node[], asked: Asked): Set<ParagraphNod
       if (paragraph !== null) found.add(paragraph)
       return
     }
-    const host = node.type === 'paragraph' ? node : paragraph
-    forEachSlot(node, children => { for (const child of children) visit(child, host) })
+    const host = same && node.type === 'paragraph' ? node : paragraph
+    const inside = same && SAME_ALONE.has(node.type)
+    forEachSlot(node, children => { for (const child of children) visit(child, host, inside) })
   }
-  for (const node of group) visit(node, null)
+  for (const node of group) visit(node, null, true)
   return new Set([...found].filter(nearsCap))
 }
 
 /** How the caller writes blocks into the emptied lines of `w`, and tells whether they read back. */
 interface Trial {
   write: (blocks: readonly Node[]) => void
-  equal: (blocks: readonly Node[], read: readonly Node[]) => boolean
+  equal: (blocks: readonly Node[], read: readonly Node[], crEnds: boolean) => boolean
 }
 
 /** Which of `paragraphs` read back beside each other alone, or null where they do not read as one block each. */
@@ -56,7 +61,9 @@ function readAlone(w: Writer, { write, equal }: Trial, paragraphs: readonly Para
   if (source.length > limit) return null
   sources.push(source)
   const read = readUncharged(w, source).children
-  return read.length === paragraphs.length ? paragraphs.map((node, at) => equal([node], read.slice(at, at + 1))) : null
+  if (read.length !== paragraphs.length) return null
+  const crEnds = hasLineEndCrs(w)
+  return paragraphs.map((node, at) => equal([node], read.slice(at, at + 1), crEnds))
 }
 
 /**
