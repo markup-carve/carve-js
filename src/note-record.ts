@@ -21,13 +21,15 @@ class BracketReading {
   /** Per offset, the bracket that was read there: it opens, it closes, or 0 for none. */
   private steps = new Int8Array(0)
   private next = 0
+  private readonly lines = new Set<number>()
   /** Per bracket, how many others stood above the last open extension bracket when it was read, or `NO_EXTENSION`. */
   private above = new Uint8Array(0)
   /** Per offset, over the brackets from there on: how far the depth falls below where it starts, and from its highest point. */
   private below = new Int32Array(0)
   private fall = new Int32Array(0)
 
-  start(start: number, length: number): void {
+  /** The reading starts at `start`, with the bracket of a note or, for all brackets of a content, with none. */
+  start(start: number, length: number, note = true): void {
     if (this.steps.length <= length) {
       this.steps = new Int8Array(length + 1)
       this.above = new Uint8Array(length + 1)
@@ -40,7 +42,8 @@ class BracketReading {
     this.refused = 0
     this.refusedExtension = false
     this.extensions.length = 0
-    this.write(start + 1, OPENS, 0)
+    this.lines.clear()
+    if (note) this.write(start + 1, OPENS, 0)
   }
 
   /** The bracket at `at` was read while `open` were open. */
@@ -66,6 +69,22 @@ class BracketReading {
       fall[at] = Math.max(fall[at + 1]!, below[at + 1]!)
       below[at] = Math.max(0, below[at + 1]! - steps[at]!)
     }
+  }
+
+  /** The reading holds only behind `at` from now on, where the text reads as it did. */
+  holdBehind(at: number): void {
+    this.from = Math.max(this.from, at + 1)
+  }
+
+  /** A line of the content starts at `at` outside every atom. */
+  startLine(at: number): void {
+    this.lines.add(at)
+  }
+
+  /** Whether each bracket that is open at the line start `at` stays open behind it, with `room` for more entries. */
+  staysOpen(at: number, room: number): boolean {
+    return at >= this.from && this.lines.has(at) && !this.refusedExtension && this.below[at] === 0 &&
+      (this.fall[at] ?? 0) + this.delimiters + this.refused < room
   }
 
   /** Whether the reading holds a bracket at `at`. */
@@ -102,12 +121,46 @@ export class NoteRecord {
   private readonly whole: BracketReading[] = []
   private joined: BracketReading | null = null
   private readonly spare: BracketReading[] = []
+  /** The brackets of the last pass over the rest of the content in which every caret pair opened, or null. */
+  private opened: BracketReading | null = null
+
+  /** The text behind `at` reads as it did, so what earlier reads recorded holds there. */
+  holdBehind(at: number): void {
+    this.on = false
+    for (const reading of [...this.whole, this.joined, this.opened]) reading?.holdBehind(at)
+  }
+
+  /** A pass in which every caret pair opens starts at `start`, in a content of `length` characters. */
+  startOpened(start: number, length: number): void {
+    this.on = true
+    this.current.start(start, length, false)
+  }
+
+  /** That pass came to the end of the content at `end`. */
+  finishOpened(end: number): void {
+    this.current.finish(end, null)
+    const last = this.opened
+    this.opened = this.current
+    this.current = last ?? this.spare.pop() ?? new BracketReading()
+    this.on = false
+  }
+
+  startLine(at: number): void {
+    this.current.startLine(at)
+  }
+
+  /** Whether the notes that are open at the line start `at` stay open, with `room` for more entries, where every caret pair opens. */
+  staysOpened(at: number, room: number): boolean {
+    return this.opened?.staysOpen(at, room) === true
+  }
 
   /** Forgets what the passes of another read recorded. */
   forget(): void {
     this.on = false
     if (this.joined !== null) this.spare.push(this.joined)
     this.joined = null
+    if (this.opened !== null) this.spare.push(this.opened)
+    this.opened = null
     this.spare.push(...this.whole.splice(0))
   }
 
