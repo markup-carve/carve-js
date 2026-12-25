@@ -89,7 +89,9 @@ class Checker {
       // C2-W-089: the writer may need several repair passes for one group.
       const writerTarget = this.target === 'render' || this.target === 'format' || this.target === 'diagnostics' ||
         this.target === 'extensions' || this.target === 'import'
-      const base = this.target === 'scaling' ? 180000 : writerTarget ? 30000 : 3000
+      // The growth check of `parse` and `lint` can take three seconds of CPU time by itself.
+      const growthTarget = this.target === 'parse' || this.target === 'lint'
+      const base = this.target === 'scaling' ? 180000 : writerTarget ? 30000 : growthTarget ? 10000 : 3000
       const timeout = Math.max(base, Buffer.byteLength(source) / 10240 * 500)
       const timer = setTimeout(() => {
         worker.removeAllListeners('message')
