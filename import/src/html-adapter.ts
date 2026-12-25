@@ -4,6 +4,7 @@ import { attr, classList, content, elements, has, isBlank, isComment, isElement,
 import { isBacklink, isFootnoteSection } from './html-notes.ts'
 import { CarveOptionError } from '../../src/options.ts'
 import { pageBreaks } from './html-page-breaks.ts'
+import type { PageReader } from './html-snippet-uses.ts'
 import { googleDocsPaste, isWordClipboard, isWordItem, wordPaste } from './html-paste.ts'
 
 export const ADAPTERS = ['generic', 'tiptap', 'prosemirror', 'ckeditor', 'tinymce', 'word', 'google-docs'] as const
@@ -28,18 +29,21 @@ export function readAdapter(value: unknown): Adapter {
 
 /**
  * C2-M-102: `word` and `google-docs` run the note pass and the page pass; every other adapter leaves the tree as it is.
+ * `accepted` imports a tree for the page pass, which needs the snippet carriers that the reader takes.
  * C2-M-122: a page break ends a run of Word list paragraphs, and Google Docs wraps its blocks in a `<b>`.
  */
-export function applyAdapter(roots: Parent, adapter: Adapter, rawHtml = false): void {
+export function applyAdapter(roots: Html.Document | Html.DocumentFragment, adapter: Adapter, rawHtml: boolean,
+  accepted: PageReader['accepted']): void {
   const clipboard = adapter === 'word' && isWordClipboard(roots)
   if (NOTE_PASS.has(adapter)) notePass(roots)
   if (adapter === 'word') {
-    pageBreaks(roots, isWordItem)
-    if (clipboard) wordPaste(roots, rawHtml)
+    const finish = (tree: Parent): void => { if (clipboard) wordPaste(tree, rawHtml) }
+    pageBreaks(roots, { leaves: isWordItem, finish, accepted })
+    finish(roots)
   }
   if (adapter === 'google-docs') {
     googleDocsPaste(roots)
-    pageBreaks(roots)
+    pageBreaks(roots, { leaves: () => false, finish: () => undefined, accepted })
   }
 }
 

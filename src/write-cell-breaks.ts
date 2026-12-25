@@ -72,7 +72,7 @@ function rowStart(wraps: Wraps | null, node: Node): number | undefined {
 
 /** Whether the line comment `node` ends in a backslash that pairs with the one of a hard break, which then ends no row. */
 function pairsBackslash(node: Node | undefined): boolean {
-  return node?.type === 'comment' && node.form === 'line' && /(?<!\\)(?:\\\\)*\\$/u.test(node.value)
+  return node?.type === 'comment' && node.form === 'line' && endsInBreak(node.value)
 }
 
 /** Whether the row of a line comment holds a part of the text `value`, in which a recorded row starts at `start`. */
@@ -147,4 +147,42 @@ function writtenInlines(w: RepairWriter, node: Node): readonly Inline[] {
     if (!fallback || step === 'fallback') for (const child of children) written.push(child as Inline)
   })
   return written
+}
+
+/** Whether a written part ends in the backslash of a hard break. */
+function endsInBreak(part: string): boolean {
+  return /(?<!\\)(?:\\\\)*\\$/u.test(part)
+}
+
+/**
+ * C2-W-059: whether an edit only added hard breaks to a cell whose recorded rows end its line comments. A record that
+ * contradicts its row, with `below` continuation rows, holds no row (C2-L-006).
+ */
+export function keepsCommentRows(w: Pick<Writer, 'facts'>, cell: TableCellNode, parts: readonly string[], below: number): boolean {
+  const wraps = w.facts?.get(cell)?.wraps
+  if (!wraps?.length) return false
+  if (wraps.some((wrap, at) => (wrap.row ?? 0) !== 0 || (wrap.col ?? 0) !== 0 || wrap.line > below ||
+    wrap.line <= (at === 0 ? 0 : wraps[at - 1]!.line))) return false
+  if (parts.slice(0, -1).filter((part) => !endsInBreak(part)).length !== wraps.length) return false
+  const block = cell.children[0]
+  return block?.type === 'cell_paragraph' && block.children.some((node) => node.type === 'comment' && node.form === 'line')
+}
+
+/** C2-L-035, C2-I-102: `parts` with a space between two of them, but a new line behind a part that ends in a hard break. */
+export function brokenLines(parts: readonly string[]): string[] {
+  const out: string[] = []
+  let line: string[] = []
+  // The spaces that start a fragment are padding of the cell, and the text that holds them is reported.
+  const fragment = (): string => out.length === 0 ? line.join(' ') : line.join(' ').replace(/^[ \t]+/u, '')
+  parts.forEach((part, at) => {
+    line.push(part)
+    if (at === parts.length - 1 || !endsInBreak(part)) return
+    out.push(fragment())
+    line = []
+  })
+  const last = fragment()
+  // Without content behind it the break ends the cell.
+  if (out.length > 0 && last === '') out[out.length - 1] += ' '
+  else out.push(last)
+  return out
 }
