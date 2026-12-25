@@ -147,7 +147,7 @@ class Parts {
   constructor(view: DocumentNode, shown: Inline[]) {
     this.#top = FileDefinitions.within(view, null)
     visitTree(view, (node, ancestors) => this.#visit(node, ancestors), true)
-    // An entry may come from a snippet definition, whose other marks are written only by its copies.
+    // An entry copies the marks of its term into the file of each index.
     visitTree({ type: 'paragraph', children: shown }, (node) => { if (node.type === 'footnote_ref') this.body.copied.push(node.key) }, true)
     // A copy still reads the notes of an include that a transform took out of the view.
     for (const origin of this.#origins) if (!this.#files.has(origin)) this.#visitNotes(origin)
