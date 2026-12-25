@@ -92,7 +92,7 @@ const MAX_KEY_DEPTH = 8
 function keyCounts(nodes: Iterable<Placed>, types: ReadonlySet<string>, lost: ReadonlySet<Node | null>): Map<string, number> {
   const counts = new Map<string, number>()
   for (const [node, depth] of nodes) {
-    if (!types.has(node.type) || (depth > MAX_KEY_DEPTH && node.type !== 'text') || lost.has(node)) continue
+    if (!types.has(node.type) || depth > MAX_KEY_DEPTH || lost.has(node)) continue
     const key = treeKey(node)
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }

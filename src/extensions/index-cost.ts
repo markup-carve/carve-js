@@ -1,12 +1,16 @@
 // What an index entry writes beside its text, which each index that shows it repeats.
-import { type DirectiveNode, type DocumentNode, type FootnoteRefNode, forEachSlot, type ImageNode, type IncludeNode,
-  type Inline, type LinkNode, type LinkReferenceDefinitionNode, type Node, type XrefNode } from '../ast.ts'
+import { type DirectiveNode, type DocumentNode, type FootnoteRefNode, forEachSlot, type HeadingNode, type ImageNode,
+  type IncludeNode, type Inline, type LinkNode, type LinkReferenceDefinitionNode, type Node, type XrefNode } from '../ast.ts'
 import { plainText } from '../ast-text.ts'
 import { isAuthoredAttributeOmitted } from '../carrier-names.ts'
-import { attributeBlockText, escapeAttribute, escapeCarrierText, escapeText, isAuthoredAttributeValueFiltered,
+import { attributeBlockText, escapeAttribute, escapeText, isAuthoredAttributeValueFiltered,
   isUrlAllowed } from '../html-attributes.ts'
 import { mergedLang } from '../html-inline.ts'
+import { admitsType } from '../profile.ts'
 import { type RenderOutput } from '../render-output.ts'
+import { PROFILES } from '../render-tables.ts'
+import { headingId, headingTextKey } from '../resolve-targets.ts'
+import { referenceHeadingKey } from '../resolve.ts'
 import { visitTree } from './navigation/common.ts'
 
 type Reference = LinkNode | ImageNode
@@ -63,17 +67,111 @@ export function indexDefinitions(view: DocumentNode, included: boolean): (direct
   return (directive) => found.get(directive) ?? top
 }
 
+/** The heading a reference falls back to, not certain where the final render decides which heading wins or whether one does. */
+interface Fallback { url: string, certain: boolean }
+
+/** C2-I-084: the destinations of the references that only a heading resolves. A heading belongs to every file. */
+export class HeadingDestinations {
+  readonly #view: DocumentNode
+  readonly #found = new Map<string, Fallback | undefined>()
+  #byText: Map<string, Fallback> | undefined
+
+  constructor(view: DocumentNode) {
+    this.#view = view
+  }
+
+  of(key: string): Fallback | undefined {
+    if (this.#found.has(key)) return this.#found.get(key)
+    this.#byText ??= fallbacksOf(this.#view)
+    const fallback = this.#byText.size === 0 ? undefined : this.#byText.get(referenceHeadingKey(key))
+    this.#found.set(key, fallback)
+    return fallback
+  }
+}
+
+/** The headings that a text may resolve to: the first certain one of the walk ends the choice. */
+class Candidates {
+  readonly #byText = new Map<string, { id: string, bytes: number, open: boolean, certain: boolean }>()
+
+  /** `certain` is false for a heading in an extension, which is written from a renderer or a fallback, or in a note. */
+  add(heading: HeadingNode, certain: boolean): void {
+    const id = headingId(heading)
+    const text = id === undefined ? '' : headingTextKey(heading)
+    if (id === undefined || text === '') return
+    const known = this.#byText.get(text)
+    if (known?.open === false) return
+    const bytes = utf8Length(escapeAttribute(id))
+    const longest = known === undefined || bytes > known.bytes ? { id, bytes } : known
+    this.#byText.set(text, { id: longest.id, bytes: longest.bytes, open: !certain, certain: certain && known === undefined })
+  }
+
+  fallbacks(): Map<string, Fallback> {
+    return new Map([...this.#byText].map(([text, { id, certain }]) => [text, { url: `#${id}`, certain }]))
+  }
+
+  /** Adds what the notes hold: any of them may come first, but a note keeps the order of its own headings. */
+  addNotes(notes: Iterable<Candidates>): void {
+    const open = (text: string): boolean => this.#byText.get(text)?.open !== false
+    const added = [...notes].flatMap((note) => [...note.#byText]).filter(([text]) => open(text))
+    for (const [text, { id, bytes }] of added) {
+      const known = this.#byText.get(text)
+      if (known === undefined || bytes > known.bytes) this.#byText.set(text, { id, bytes, open: true, certain: false })
+    }
+  }
+}
+
+function fallbacksOf(view: DocumentNode): Map<string, Fallback> {
+  const body = new Candidates()
+  const notes = new Map<Node, Candidates>()
+  const byKey = new Map<string, Candidates[]>()
+  const marks = new Map<string | null, string[]>()
+  visitTree(view, (node, ancestors) => {
+    if (node.type === 'footnote') {
+      const own = new Candidates()
+      notes.set(node, own)
+      append(byKey, node.key, own)
+    }
+    if (node.type !== 'heading' && node.type !== 'footnote_ref') return
+    const note = ancestors.find((around) => around.type === 'footnote')
+    if (node.type === 'heading') {
+      const list = note === undefined ? body : notes.get(note)
+      list?.add(node, !ancestors.some(({ type }) => type === 'block_extension'))
+    } else if (!ancestors.some(({ type }) => type === 'snippet_definition')) append(marks, note?.key ?? null, node.key)
+  }, true)
+  const used = new Set(marks.get(null))
+  for (const key of used) for (const mark of marks.get(key) ?? []) used.add(mark)
+  body.addNotes([...used].flatMap((key) => byKey.get(key) ?? []))
+  return body.fallbacks()
+}
+
+function append<K, V>(lists: Map<K, V[]>, key: K, value: V): void {
+  const list = lists.get(key)
+  if (list === undefined) lists.set(key, [value])
+  else list.push(value)
+}
+
 /** What a link, an image or a cross-reference resolves to in the file of the index. */
-interface Target { url: string | undefined, tooltip: string | undefined, definition: LinkReferenceDefinitionNode | undefined }
+interface Target {
+  url: string | undefined
+  tooltip: string | undefined
+  definition: LinkReferenceDefinitionNode | undefined
+  /** False where the render may also leave the reference unresolved: the costlier form counts. */
+  certain?: boolean
+}
 
 /** The cost of entries in the indexes of one file under one render. */
 export class IndexCost {
   readonly #definitions: FileDefinitions
+  readonly #headings: HeadingDestinations
   readonly #output: RenderOutput
+  readonly #writesRaw: boolean
 
-  constructor(definitions: FileDefinitions, output: RenderOutput) {
+  constructor(definitions: FileDefinitions, headings: HeadingDestinations, output: RenderOutput) {
     this.#definitions = definitions
+    this.#headings = headings
     this.#output = output
+    const rule = PROFILES.get(output.profile)
+    this.#writesRaw = rule === undefined || admitsType(rule, 'raw_inline', false)
   }
 
   of(display: readonly Inline[]): number {
@@ -82,7 +180,7 @@ export class IndexCost {
     for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
       const { node, inLink } = next
       const target = this.#target(node)
-      const anchor = node.type !== 'image' && target?.url !== undefined
+      const anchor = node.type !== 'image' && target?.url !== undefined && target.certain !== false
       // C2-H-081: a link inside link text writes no element. An unresolved reference is written there too.
       if (!anchor || !inLink) bytes += this.#written(node, target) + this.#silent(node)
       // A note stands outside the link that its mark is in.
@@ -99,16 +197,18 @@ export class IndexCost {
     if (node.key === undefined) return { url, tooltip: node.tooltip, definition: undefined }
     const definition = this.#definitions.of(node.key)
     if (definition !== undefined) return { url: definition.href, tooltip: definition.tooltip, definition }
-    // Without a definition only a heading resolves it (C2-H-083), and a heading belongs to every file.
-    return { url: url?.startsWith('#') === true ? url : undefined, tooltip: undefined, definition: undefined }
+    // C2-H-083, C2-I-081, C2-I-083: a heading comes last, and never for a shortcut reference or an image.
+    const heading = node.type === 'link' && node.refForm !== 'shortcut' ? this.#headings.of(node.key) : undefined
+    return { url: heading?.url, tooltip: undefined, definition: undefined, certain: heading?.certain ?? true }
   }
 
   /** The bytes of what a node writes that gives no plain text. */
   #silent(node: Node): number {
     if (node.type === 'raw_inline') {
+      // C2-H-165: a profile without raw content writes the content of every format as text.
+      if (!this.#writesRaw) return utf8Length(escapeText(node.value))
       if (node.format !== 'html') return 0
-      if (this.#output.rawHtml) return utf8Length(node.value)
-      return utf8Length(this.#output.roundtrip ? escapeCarrierText(node.value) : escapeText(node.value))
+      return utf8Length(this.#output.rawHtml ? node.value : escapeText(node.value))
     }
     if (node.type === 'inline_footnote') return utf8Length(escapeText(plainText(node.children)))
     if (node.type !== 'symbol') return 0
@@ -118,6 +218,11 @@ export class IndexCost {
 
   #written(node: Node, target: Target | undefined): number {
     if (this.#isUnresolved(node, target)) return literalBytes(node)
+    const bytes = this.#element(node, target)
+    return target?.certain === false && isReference(node) ? Math.max(bytes, literalBytes(node)) : bytes
+  }
+
+  #element(node: Node, target: Target | undefined): number {
     const definition = target?.definition
     const attrs = [node.attrs, definition?.attrs].filter((own) => own !== undefined)
     let bytes = this.#carriers(node, definition)

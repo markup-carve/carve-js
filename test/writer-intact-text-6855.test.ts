@@ -1,6 +1,6 @@
 // C2-W-117, C2-W-066: a text value that is read back unchanged is not reported, whatever else in the document has a loss.
 import { describe, expect, it } from 'vitest'
-import type { DocumentNode, Inline, Node } from '../src/ast.ts'
+import type { DocumentNode, Inline, Node, ParagraphNode, TableNode } from '../src/ast.ts'
 import { parse, writeWithDiagnostics } from '../src/index.ts'
 
 const CELL = 'children/1/children/0/children/1/children/0/children/0/value'
@@ -63,4 +63,62 @@ it('reports a text that a line comment takes, where another loss gives an equal 
   if (cell?.type !== 'cell_paragraph') throw new Error('no cell')
   cell.children = [text('a'), { type: 'comment', form: 'line', value: 'n' }, text('x'), text('|'.repeat(605))]
   expect(losses(document)).toContain('/children/1/children/0/children/0/children/0/children/0/children/2/value')
+})
+
+describe('a data table cell that another block takes', () => {
+  const FENCE = 'a\n\n```\n\nb'
+  const code = (value: string): ParagraphNode => ({ type: 'paragraph', children: [{ type: 'code', value }] })
+  const table = (value = 'b\nc'): TableNode => {
+    const node = JSON.parse(JSON.stringify(parse(TABLE).children[0])) as TableNode
+    const body = node.children[1]
+    const row = body?.type === 'table_body' ? body.children[0] : undefined
+    const content = row?.type === 'table_row' ? row.children[1]?.children[0] : undefined
+    if (content?.type !== 'cell_paragraph') throw new Error('no cell')
+    content.children = [{ type: 'text', value }]
+    return node
+  }
+  const written = (...children: DocumentNode['children']): DocumentNode => ({ type: 'document', astVersion: '3.0', children })
+  const all = [`/children/0/${CELL}`, '/children/1/children/0', `/children/2/${CELL}`]
+
+  it.each([
+    ['a CR LF', 'b\r\nc', 'b\nc'],
+    ['U+0000', 'b\n\0', 'b\n\uFFFD'],
+    ['an unpaired surrogate', 'b\n\uD800', 'b\n\uFFFD'],
+  ])('is reported beside a changed cell that reads back equal to it: %s', (_, changed, value) => {
+    expect(losses(written(table(changed), code(FENCE), table(value)))).toEqual(all)
+  })
+
+  it('is reported with each equal cell that the source does not tell apart from it', () => {
+    expect(losses(written(table(), code(FENCE), table()))).toEqual(all)
+  })
+
+  it('is told apart from an equal cell of another table', () => {
+    for (const source of [TABLE.replace('c"\n', 'c"\n2,"d\ne"\n'), TABLE.replace('1,', '2,')]) {
+      expect(losses(written(...parse(source).children, code(FENCE), table()))).toEqual(all.slice(1))
+    }
+  })
+
+  it('is reported beside an equal table whose caption reads back changed', () => {
+    const captioned = table()
+    captioned.caption = { type: 'caption', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'a\nb' }] }] }
+    expect(losses(written(captioned, code(FENCE), table()))).toContain(all[2])
+  })
+
+  it('is reported in a list with a field that no source spells', () => {
+    const list = parse('- a\n').children[0]
+    if (list?.type !== 'list') throw new Error('no list')
+    list.spacing = 'loose'
+    list.children[0]!.children = [code('a\n\nb'), table()]
+    expect(losses(written(code(FENCE), list))).toContain(`/children/1/children/0/children/1/${CELL}`)
+  })
+})
+
+it('reports no loss for a cell beside one that holds a block', () => {
+  const document = broken('`a` x\n\n' + TABLE)
+  const table = document.children[1]
+  const body = table?.type === 'table' ? table.children[1] : undefined
+  const row = body?.type === 'table_body' ? body.children[0] : undefined
+  if (row?.type !== 'table_row') throw new Error('no row')
+  row.children[0]!.children = [{ type: 'paragraph', children: [{ type: 'text', value: '1' }] }]
+  expect(losses(document)).toEqual(['/children/0/children/0', '/children/1/children/1/children/0/children/0'])
 })

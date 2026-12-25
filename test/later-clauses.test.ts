@@ -58,9 +58,9 @@ describe('the bidirectional controls', () => {
       .toBe('<p>a:sy:</p>')
   })
 
-  it('C2-H-172: the text of a roundtrip carrier keeps them', () => {
+  it('C2-H-172: they are not written in the roundtrip carrier of raw HTML', () => {
     expect(render(`a ${TICK}x${CONTROLS}${TICK}{=html} b`, { roundtrip: true }))
-      .toBe(`<p>a <span data-carve-raw="html">x${CONTROLS}</span> b</p>`)
+      .toBe('<p>a <span data-carve-raw="html">x</span> b</p>')
   })
 
   it('C2-H-172: raw content passed through unescaped keeps them', () => {
