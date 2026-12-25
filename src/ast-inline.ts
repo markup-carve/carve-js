@@ -290,8 +290,6 @@ export function joinFragment(ctx: TreeContext, list: Inline[], nodes: Inline[], 
   }
   const first = nodes[0]
   if (first?.type === 'text' && text.type === 'text') {
-    const atoms = ctx.atoms.get(first)
-    if (atoms !== undefined) markAtoms(ctx, text, atoms, text.value.length)
     text.value += first.value
     nodes = nodes.slice(1)
   }
