@@ -60,10 +60,13 @@ const ROUNDS = 3
 // (AltImages) can fill up between 4x and 8x, and the cost is flat behind it. A quadratic cost takes 4 there.
 const LAST_STEP = 3
 // Such a budget can also fill up between 8x and 16x. A last doubling past the bound therefore has to repeat from 16x to
-// 32x. That one call has a budget of its own: sharing the one above skipped it on slow runners, and a linear cost
-// became a finding. The runner's case timeout for `parse` and `lint` holds both budgets.
+// 32x. That one call has a budget of its own: where it is skipped, a linear cost becomes a finding. A step short of the
+// quadratic one is the case in doubt and gets the larger budget. The runner's case timeout for `parse` and `lint` holds
+// the confirmation and this call.
 const PLATEAU = 32
+const QUADRATIC_STEP = 4
 const PLATEAU_BUDGET_MS = 1500
+const DOUBTFUL_BUDGET_MS = 3000
 
 /** A growth past the bound that a second, larger measurement repeats; one slow sample on a shared runner is noise. */
 export function growth(source: string, average: (input: string) => number): string | null {
@@ -80,7 +83,8 @@ export function growth(source: string, average: (input: string) => number): stri
 
 /** Whether the cost per byte stops rising behind 16 copies, asked where a quadratic cost would fit the budget. */
 function flattens(source: string, large: Sizes, average: (input: string) => number): boolean {
-  return 4 * large.four <= PLATEAU_BUDGET_MS && average(source.repeat(PLATEAU)) / large.four <= LAST_STEP
+  const budget = large.four / large.two < QUADRATIC_STEP ? DOUBTFUL_BUDGET_MS : PLATEAU_BUDGET_MS
+  return QUADRATIC_STEP * large.four <= budget && average(source.repeat(PLATEAU)) / large.four <= LAST_STEP
 }
 
 interface Sizes { detail: string, one: number, two: number, four: number }
