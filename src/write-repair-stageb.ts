@@ -350,7 +350,6 @@ function failingTexts(w: Writer, group: readonly Node[], first: boolean, crEnds:
 
 function readBlocksAlone(w: Writer, group: readonly Node[], first: boolean, crEnds: boolean, start: number,
   size: number): TextNode[] | null {
-  const opening = first && !w.blankFirst ? group[0] : undefined
   const texts: TextNode[] = []
   const blocks = group.map((node): LoneBlock => ({ node, inside: false }))
   for (let block = blocks.pop(); block !== undefined; block = blocks.pop()) {
@@ -360,19 +359,20 @@ function readBlocksAlone(w: Writer, group: readonly Node[], first: boolean, crEn
     }
     const quote: Node | null = block.inside ? { type: 'block_quote', children: [block.node] } as Node : null
     const alone = quote ?? block.node
-    const read = readAlone(w, alone, alone === opening, start, size)
+    const read = readAlone(w, group, alone, first, start, size)
     if (read === null) return null
     if (!groupEqual(w, [alone], read, crEnds)) addFailingSlots(w, [alone, read[0]], quote, crEnds, blocks, texts)
   }
   return texts
 }
 
-/** Null where the budget of a group of `size` characters is spent. */
-function readAlone(w: Writer, block: Node, opening: boolean, start: number, size: number): readonly Node[] | null {
+/** Null where the budget of a group of `size` characters is spent. A sole block was read with its group. */
+function readAlone(w: Writer, group: readonly Node[], block: Node, first: boolean, start: number, size: number): readonly Node[] | null {
+  if (group.length === 1 && block === group[0] && w.parsed !== null) return w.parsed.children
   resetLines(w)
   writeBlocks(w, [block], '', 0, false)
   if (!withinRepairBudget(w, start, size)) return null
-  return parseChunk(w, `${opening ? '' : '\n'}${w.lines.join('\n')}\n`).children
+  return parseChunk(w, `${first && !w.blankFirst && block === group[0] ? '' : '\n'}${w.lines.join('\n')}\n`).children
 }
 
 /** Add the texts of the changed slots of a block read alone; the blocks inside it are read alone themselves. */
