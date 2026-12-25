@@ -156,15 +156,15 @@ function pairedLink(a: LinkNode, b: LinkNode, oldDoc: LinkTree, nextDoc: LinkTre
   const { link: outer, ...place } = nextDoc
   const html = inlineFragment(place, b, options)
   const anchor = html.startsWith('<a ')
-  if (outer !== undefined) {
-    if (!anchor) return replacedInline(a, b, oldDoc, nextDoc, options)
+  if (outer !== undefined || !anchor) {
     const inner = b.children.map((child) => inlineFragment(nextDoc, child, options)).join('')
     const whole = inlineFragment(nextDoc, b, options)
+    const spanned = whole !== inner && whole.startsWith('<span ')
+    if (!anchor && whole !== inner && !spanned) return replacedInline(a, b, oldDoc, nextDoc, options)
     const text = inlineDiff(a.children, b.children, oldDoc, nextDoc, options)
-    // C2-H-215: a snippet use writes a span around its text here, where it writes no anchor.
-    return whole !== inner && whole.startsWith('<span ') ? withInside(whole, text) : text
+    // C2-H-215: a snippet use writes a span around its text, an unresolved reference and a refused link their source.
+    return spanned ? withInside(whole, text) : text
   }
-  if (!anchor) return withInside(html, inlineDiff(a.children, b.children, oldDoc, nextDoc, options))
   const notes = new LinkNoteMarks()
   const text = inlineDiff(a.children, b.children, { ...oldDoc, link: { node: a, notes } },
     { ...nextDoc, link: { node: b, notes } }, options)
