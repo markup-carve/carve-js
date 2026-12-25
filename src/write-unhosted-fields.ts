@@ -5,6 +5,7 @@ import {
   captionedFence, type DocumentNode, type ExtensionDeclaration, forEachSlot, isQualifiedExtension, type Node, type NonBreakingSpaceNode,
   SPEC_ORDER, type TextNode,
 } from './ast.ts'
+import { pushAll } from './arrays.ts'
 import { type Diagnostic, type Frame, inDocumentOrder, type Place, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { givesWay, hasInlineSource } from './write-source-places.ts'
@@ -23,6 +24,8 @@ export interface Unwritten {
   fields: boolean
   /** A node holds an inline source, whose form depends on what stands before it, or gives its place to its content. */
   places: boolean
+  /** A line block may hold a comment that has no spelling in it. */
+  lineBlocks: boolean
 }
 
 function isUnhosted(node: Node): node is Unhosted {
@@ -41,11 +44,12 @@ function isLoss(node: Unhosted, field: typeof FIELDS[number]): boolean {
 
 /** Reads the tree once for both kinds of fields. */
 export function unwrittenFields(root: Node, declarations: readonly ExtensionDeclaration[] = []): Unwritten {
-  const found: Unwritten = { ids: false, fields: false, places: false }
+  const found: Unwritten = { ids: false, fields: false, places: false, lineBlocks: false }
   const visit = (node: Node): void => {
     if (node.id !== undefined) found.ids = true
     if (holdsUnhostedField(node)) found.fields = true
     if (hasInlineSource(node) || givesWay(node)) found.places = true
+    if (node.type === 'line_block') found.lineBlocks = true
     forEachSlot(node, (children) => { for (const child of children) visit(child) }, SPEC_ORDER, declarations)
   }
   visit(root)
@@ -116,6 +120,11 @@ function fieldLoss(node: Unhosted, field: string, place: Place): Diagnostic {
   return entry
 }
 
+/** The losses of the fields of `node`, which stands at `place`. */
+export function unhostedLosses(node: Node, place: Place): Diagnostic[] {
+  return isUnhosted(node) ? FIELDS.filter((field) => isLoss(node, field)).map((field) => fieldLoss(node, field, place)) : []
+}
+
 /** The losses of the writer on the stripped tree together with one per field that was taken out of `document`. */
 export function withUnhostedLosses(document: DocumentNode, diagnostics: readonly Diagnostic[]): Diagnostic[] {
   const pathsOf = (matches: (entry: Diagnostic) => boolean): Set<string> =>
@@ -128,8 +137,7 @@ export function withUnhostedLosses(document: DocumentNode, diagnostics: readonly
     frame.mark = above === null || (above.mark && writesSlot(above, step, fallbacks, fields)) ||
       (above.above?.mark === true && isClaimedCaption(frame))
     if (!frame.mark || !isUnhosted(node) || !holdsUnhostedField(node)) return
-    const place = placeOf(frame, ordinal)
-    for (const field of FIELDS) if (isLoss(node, field)) losses.push(fieldLoss(node, field, place))
+    pushAll(losses, unhostedLosses(node, placeOf(frame, ordinal)))
   })
   return inDocumentOrder(document, [...losses, ...diagnostics])
 }

@@ -17,7 +17,7 @@ export const LINE_HOLDERS: ReadonlySet<string> = new Set([
   'paragraph', 'heading', 'definition_term', 'cell_paragraph', 'line', 'citation_definition',
 ])
 
-function trimmedEnd(value: string): number {
+export function trimmedEnd(value: string): number {
   let end = value.length
   while (end > 0 && (value.charCodeAt(end - 1) === 32 || value.charCodeAt(end - 1) === 9)) end--
   return end
@@ -46,8 +46,8 @@ interface Trimming {
 export type LineEndLosses = [Node, 'value' | null][]
 
 // The attribute block of a text follows it, so a field dropped with the node is a loss.
-function isPlainText(node: Node): node is TextNode {
-  return node.type === 'text' && !('attrs' in node || 'data' in node || 'lang' in node || 'dir' in node || 'metadata' in node)
+export function isPlainText(node: Node | undefined): node is TextNode {
+  return node?.type === 'text' && !('attrs' in node || 'data' in node || 'lang' in node || 'dir' in node || 'metadata' in node)
 }
 
 /** The end of the run of plain texts from `start`, and whether it holds an empty and a nonempty text. */

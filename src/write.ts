@@ -47,6 +47,7 @@ import { coreReadback } from './write-extension-source.ts'
 import { PlacedFallbacks, refusePlaces } from './write-source-places.ts'
 import { isInlineSourceAt, unreadSources } from './write-source-readback.ts'
 import { addSpanMarks } from './write-spans.ts'
+import { withoutLineComments } from './write-line-block-comments.ts'
 import { splitLineBlocks } from './write-split-lines.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
@@ -517,6 +518,12 @@ type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined
 /** Writes a tree that is known to be valid. A field of a text that source has no place for never reaches the writer. */
 export function writeTreeWithStats(...[document, options, ...rest]: WriteArguments): { output: WriteOutput, stats: WriterStats } {
   const unwritten = unwrittenFields(document, document.extensions)
+  // The comments go first: a mark that is empty without them gives way.
+  if (unwritten.lineBlocks) return withoutLineComments(document, options, (tree, settings) => writeInRounds(unwrittenFields(tree, tree.extensions), [tree, settings, ...rest]))
+  return writeInRounds(unwritten, [document, options, ...rest])
+}
+
+function writeInRounds(unwritten: Unwritten, [document, options, ...rest]: WriteArguments): Written {
   if (!unwritten.ids && !unwritten.fields && !unwritten.places) return writeSpellableTree(document, options, ...rest)
   const failed = new Set<string>()
   for (let round = 1; ; round++) {
@@ -557,7 +564,10 @@ function writeRound(unwritten: Unwritten, failed: ReadonlySet<string>, [document
     ? withoutUnwritten(document, unwritten, registered, failed) : { document, kept: [] }
   if (!unwritten.places || failed.size === 0) return { ...writeSpellableTree(spellable, options, ...rest), kept }
   const placed = new PlacedFallbacks(document, failed, spellable === document ? null : spellable)
-  const { output, stats } = writeSpellableTree(placed.document, placed.options(options), ...rest)
+  const write = (tree: DocumentNode, settings: WriteOptions | undefined) => writeSpellableTree(tree, settings, ...rest)
+  const moved = placed.options(options)
+  // A fallback in a line of a line block may hold comments too.
+  const { output, stats } = unwritten.lineBlocks ? withoutLineComments(placed.document, moved, write) : write(placed.document, moved)
   return { output: { ...output, diagnostics: placed.losses(output.diagnostics) }, stats, kept }
 }
 

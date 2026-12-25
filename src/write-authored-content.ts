@@ -15,7 +15,7 @@ export function stanzaInlines(line: LineNode): readonly Inline[] {
   return end === line.children.length ? line.children : line.children.slice(0, end)
 }
 
-function isLineComment(node: Node | undefined): boolean {
+export function isLineComment(node: Node | undefined): boolean {
   return node?.type === 'comment' && node.form === 'line'
 }
 

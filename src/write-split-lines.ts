@@ -36,9 +36,6 @@ class LineSplit {
   }
 
   private addBreak(node: Inline): void {
-    const before = this.lines.at(-1)?.at(-1)
-    // A comment at the end of a line of a line block is written below it. One before a break stays where it stands.
-    if (before?.type === 'comment' && before.form === 'line') this.add(this.caps(node, []))
     this.lost.push([node, null])
     this.lines.push([])
   }
@@ -95,14 +92,14 @@ function writesNothing(node: Node): boolean {
 
 /**
  * How the hard break `nodes[at]` is written: as a bare line ending, or with its backslash behind a blank and at a line
- * start. Null behind a line comment, which can move, or an extension, whose source decides it.
+ * start. Null behind an extension, whose source decides it.
  */
 function breakForm(nodes: readonly Node[], at: number): 'bare' | 'kept' | null {
   let last = at - 1
   for (let node = nodes[last]; node !== undefined && writesNothing(node); node = nodes[last]) last--
   const before = nodes[last]
   if (before === undefined || before.type === 'non_breaking_space' || isBreak(before)) return 'kept'
-  if (before.type === 'inline_extension' || (before.type === 'comment' && before.form === 'line')) return null
+  if (before.type === 'inline_extension') return null
   if (before.type === 'text') return /[ \t]$/u.test(before.value) ? 'kept' : 'bare'
   return before.type === 'small_caps' ? breakForm(before.children, before.children.length) : 'bare'
 }
