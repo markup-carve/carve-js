@@ -193,3 +193,24 @@ it('escapes a marker line below a term of a definition list in an item', () => {
     children: [{ type: 'list_item', children: [definitions] }] })
   expect(source).toContain(': hi!')
 })
+
+// C2-B-169: a backtick run can close in a later cell of its row.
+it.each([
+  ['beside a tag', '|\\``|``</\\#a>|\n'],
+  ['beside a dash', '|\\``|<-\\-``|\n'],
+  ['in a quote', '> hi!\n>\n> |\\``|<-\\-``|\n>\n> ho!\n'],
+])('keeps the cells of a row with two backtick runs %s', (_name, source) => {
+  const tree = parse(source)
+  const written = writeWithDiagnostics(tree)
+  expect(written.diagnostics).toEqual([])
+  expect(treesEqual(parse(written.source), tree)).toBe(true)
+  expect(format(written.source)).toBe(written.source)
+  for (const kept of ['hi!', 'ho!']) expect(written.source.includes(kept)).toBe(source.includes(kept))
+})
+
+it.each([
+  '> | \\`\\` | \\`\\` | \\$`%% | ]_$${^x y^}{~](~} |\n',
+  '| $\\` | \\`{_$$_}\\` | -\\-->_ | /{%$`](u)/ |\n',
+])('escapes no backtick run that nothing in its row would close in %j', (source) => {
+  expect(writeWithDiagnostics(parse(source)).source).toBe(source)
+})

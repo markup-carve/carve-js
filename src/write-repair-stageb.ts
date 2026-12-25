@@ -352,6 +352,11 @@ const ITEM_LIKE: ReadonlySet<string> = new Set(['list_item', 'definition_descrip
 function inContainer(node: Node, { parent, at }: LoneBlock): Node {
   if (parent === null) return node
   const { type } = parent.node
+  if (type === 'table') {
+    const row = { type: 'table_row', children: [node] }
+    const body = { type: 'table_body', children: [row] }
+    return inContainer(trialNode({ type, columns: [{ type: 'table_column' }], children: [body] }), parent)
+  }
   if (type === 'line_block') return inContainer(trialNode({ type, children: [node] }), parent)
   if (type === 'definition_list') {
     return inContainer(trialNode({ type, children: [node, { type: 'definition_description', children: [FILLER] }] }), parent)
@@ -381,22 +386,26 @@ function readLone(node: Node, tree: Node, read: readonly Node[]): Node | undefin
  * Each block is written and read alone: beside the others, a block that splits or swallows the next one would make them
  * look changed too. A block of a container is read in one, since a definition is one only outside (C2-B-081).
  */
-function failingTexts(w: Writer, group: readonly Node[], first: boolean, crEnds: boolean, start: number): TextNode[] | null {
+function failingTexts(w: Writer, group: readonly Node[], first: boolean, crEnds: boolean, start: number, cells = true): TextNode[] | null {
   const saved = saveGroup(w, 0)
-  const texts = readBlocksAlone(w, group, first, crEnds, start, sourceSize(saved.lines))
+  const texts = readBlocksAlone(w, group, first, crEnds, start, sourceSize(saved.lines), cells)
   restoreGroup(w, saved)
   if (texts === null && group[0] !== undefined) refuseRepair(w, group[0])
   return texts
 }
 
 function readBlocksAlone(w: Writer, group: readonly Node[], first: boolean, crEnds: boolean, start: number,
-  size: number): TextNode[] | null {
+  size: number, cells: boolean): TextNode[] | null {
   const texts: TextNode[] = []
   const blocks = group.map((node): LoneBlock => ({ node, parent: null, at: 0 }))
-  const queue = (parent: LoneBlock): void => { childNodes(parent.node).forEach((node, at) => blocks.push({ node, parent, at })) }
+  const queue = (parent: LoneBlock): void => {
+    const nodes = parent.node.type === 'table' ? tableCells(parent.node) : childNodes(parent.node)
+    nodes.forEach((node, at) => blocks.push({ node, parent, at }))
+  }
   for (let block = blocks.pop(); block !== undefined; block = blocks.pop()) {
-    if (isContainer(block.node)) queue(block)
-    if (isPlainContainer(block.node)) continue
+    const alone = isContainer(block.node) || (cells && block.node.type === 'table')
+    if (alone) queue(block)
+    if (alone && !hasOwnText(block.node)) continue
     const node = withoutBlocks(block.node)
     const tree = inContainer(node, block)
     const read = readAlone(w, group, tree, first, start, size)
@@ -442,11 +451,15 @@ function isContainer(node: Node): boolean {
   return isBlockParent(node) || OUTER.has(node.type)
 }
 
-/** A container without a title or caption: only its blocks can fail. */
-function isPlainContainer(node: Node): boolean {
+/** Whether a container has a title or caption, which can fail beside its blocks. */
+function hasOwnText(node: Node): boolean {
   let own = false
-  forEachSlot(node, (_, path) => { own ||= path !== 'children' })
-  return !own && isContainer(node)
+  forEachSlot(node, (_, path) => { own ||= path !== 'children' && path !== 'columns' })
+  return own
+}
+
+function tableCells(table: Node): Node[] {
+  return [...groupNodes([table])].filter((node) => node.type === 'table_cell' && node.children.length > 0)
 }
 
 /** A container with a plain paragraph for its blocks, which can end it early and are read alone themselves. */
@@ -474,35 +487,80 @@ function escapePunctuation(w: Writer, texts: readonly TextNode[]): void {
  * back. The texts of references come first: where they are the cause, a second format takes the reference verbatim and
  * would write the text around it bare.
  */
+/**
+ * In the rows that hold one of `texts`: each run of backticks that a later run would close, in its cell or the next
+ * (C2-B-169). A backslash is content inside a code span, so a closer counts its escaped backtick and an opener does not.
+ */
+function pairedRuns(w: Writer, group: readonly Node[], texts: readonly TextNode[]): [TextNode, number][] {
+  const failing = new Set<Node>(texts)
+  return groupNodes(group).filter((node) => node.type === 'table_row').flatMap((row) => {
+    const inRow = groupNodes([row]).filter((node) => node.type === 'text')
+    if (!inRow.some((node) => failing.has(node))) return []
+    const closers = new Set<number>()
+    // The walk runs from the last node to the first.
+    return inRow.flatMap((node) => {
+      const escaped = new Set(w.escapes.get(node))
+      return [...node.value.matchAll(/`+/g)].reverse().flatMap(({ 0: run, index }) => {
+        const offsets = Array.from(run, (_, at) => index + at)
+        const starts = offsets.filter((at) => at === index || escaped.has(at))
+        const parts = starts.map((at, nth) => ({ size: (starts[nth + 1] ?? index + run.length) - at, bare: !escaped.has(at) }))
+        const paired = parts.some(({ size, bare }) => closers.has(bare ? size : size - 1))
+        for (const { size } of parts) closers.add(paired ? 1 : size)
+        return paired ? offsets.map((at): [TextNode, number] => [node, at]) : []
+      })
+    })
+  })
+}
+
+/** The steps of the plain fallback; each adds escapes or forms to the one before, and is null where the budget is spent. */
+function* plainSteps(w: Writer, group: readonly Node[], first: boolean, start: number,
+  plain: PlainFallback): Generator<boolean | null, void, void> {
+  const crEnds = hasLineEndCrs(w)
+  const escaped = new Set<TextNode>()
+  const escape = (texts: readonly TextNode[]): boolean => {
+    const added = texts.filter((node) => !escaped.has(node))
+    escapePunctuation(w, added)
+    for (const node of added) escaped.add(node)
+    return added.length > 0
+  }
+  const failing = (cells: boolean): TextNode[] | null => failingTexts(w, group, first, crEnds, start, cells)
+  const inside = referenceTexts(group)
+  let texts = failing(true)
+  for (const node of plain.forms) setForm(w, node)
+  const references = texts?.filter((node) => inside.has(node)) ?? []
+  if (texts !== null && references.length > 0 && references.length < texts.length) {
+    yield escape(references)
+    // A block that its reference alone made fail reads back now and keeps the text around it.
+    texts = failing(true)
+  }
+  yield texts && (escape(texts) || plain.forms.length > 0)
+  // What still fails does so through a cell beside it.
+  texts = failing(false)
+  if (texts !== null) {
+    const runs = pairedRuns(w, group, texts)
+    addEscapes(w, runs)
+    yield runs.length > 0
+    texts = failing(false)
+  }
+  yield texts && escape(texts)
+  // The bulk candidate asked for its forms beside marks that are escaped now, so they come late.
+  const asked = new Set(plain.forms)
+  for (const node of plain.earlier) setForm(w, node)
+  yield plain.earlier.some((node) => !asked.has(node))
+  yield escape([...groupNodes(group)].filter((node) => node.type === 'text'))
+}
+
 function escapeFailingLeaves(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
   plain: PlainFallback): 'kept' | 'refused' | 'failed' {
   const saved = saveGroup(w, end)
   restoreCopy(w, { ...plain.candidate, losses: saved.losses })
-  const crEnds = hasLineEndCrs(w)
-  const forms = (nodes: readonly Node[]): void => { for (const node of nodes) setForm(w, node) }
-  let texts = failingTexts(w, group, first, crEnds, start)
-  if (texts === null) return 'refused'
-  const inside = referenceTexts(group)
-  const references = texts.filter((node) => inside.has(node))
-  forms(plain.forms)
-  if (references.length > 0 && references.length < texts.length) {
-    escapePunctuation(w, references)
-    const kept = plainTrial(w, group, first, end, start)
+  for (const changed of plainSteps(w, group, first, start, plain)) {
+    if (changed === null) return 'refused'
+    const kept = changed ? plainTrial(w, group, first, end, start) : 'failed'
     if (kept !== 'failed') return kept
-    // A block that its reference alone made fail reads back now and keeps the text around it.
-    texts = failingTexts(w, group, first, crEnds, start)
-    if (texts === null) return 'refused'
   }
-  escapePunctuation(w, texts)
-  let kept = plainTrial(w, group, first, end, start)
-  // The bulk candidate asked for its forms beside marks that are escaped now, so they come second.
-  const asked = new Set(plain.forms)
-  if (kept === 'failed' && plain.earlier.some((node) => !asked.has(node))) {
-    forms(plain.earlier)
-    kept = plainTrial(w, group, first, end, start)
-  }
-  if (kept === 'failed') restoreGroup(w, saved)
-  return kept
+  restoreGroup(w, saved)
+  return 'failed'
 }
 
 function plainTrial(w: Writer, group: readonly Node[], first: boolean, end: number, start: number): 'kept' | 'refused' | 'failed' {
