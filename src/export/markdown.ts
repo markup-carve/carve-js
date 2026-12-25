@@ -106,8 +106,10 @@ function isDelimiterRow(line: string, above: string): boolean {
 
 function protectLines(text: string): string[] {
   const lines = text.split('\n')
+  let first = true
   return lines.map((line, at) => {
-    const written = protectLine(line, at === 0)
+    const written = protectLine(line, first)
+    first &&= written === ''
     if (at === 0 || written.startsWith('\\') || !isDelimiterRow(line, lines[at - 1]!)) return written
     return written.includes('|') ? written.replace('|', '\\|') : `\\${written}`
   })
@@ -120,8 +122,7 @@ function rawParagraphs(text: string): string {
 
 export function paragraphText(text: string): string {
   const content = text.endsWith('\n') ? text.replace(/\n+$/u, '') : text
-  return protectLines(content).filter((line, at, lines) =>
-    line !== '' || at === 0 || at === lines.length - 1).join('\n')
+  return protectLines(content).filter((line, at, lines) => line !== '' || at === lines.length - 1).join('\n')
 }
 
 /** The Markdown written so far for a run of blocks, and the marker of the list it ends with. */
@@ -365,8 +366,9 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
       return ''
     }
     loss(m.x, node, 'raw-html-escaped', 'Escaped raw HTML in Markdown')
-    const text = rawParagraphs(escapeRawHtml(node.value))
-    return `${m.quoteDepth > 0 ? text.replace(/\n$/u, '') : trimEndLine(text)}\n\n`
+    const raw = rawParagraphs(escapeRawHtml(node.value))
+    const text = m.quoteDepth > 0 ? raw.replace(/\n$/u, '') : trimEndLine(raw)
+    return text === '' ? '' : `${text}\n\n`
   },
   abbreviation_def: (node, m) => profileAdmitsBlock(m.x, node.type)
     ? `*[${escapeHtml(node.key)}]: ${escapeHtml(node.expansion)}\n\n` : '',
