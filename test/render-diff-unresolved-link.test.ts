@@ -18,4 +18,12 @@ describe('renderDiff of a reference that resolves to nothing', () => {
     expect(renderDiff(parse('[a c](javascript:x)'), parse('[b c](javascript:x)'), { profile: 'comment' }))
       .toBe('<p><del class="carve-diff">a</del><ins class="carve-diff">b</ins> c</p>')
   })
+
+  it('marks the whole reference that a snippet use copies, in a link too', () => {
+    const tree = (word: string) => parse(`{$s}: [the ${word}][zz]\n\n[p {{ $s }} q](/o) and a {{ $s }} b\n`)
+    const html = renderDiff(tree('one'), tree('two'), { roundtrip: true })
+    const change = (use: number) => '<del class="carve-diff">[the one][zz]</del>' +
+      `<ins class="carve-diff"><span data-carve-snippet="${use}:inline:$s">[the two][zz]</span></ins>`
+    expect(html).toContain(`p ${change(1)} q</a> and a ${change(2)} b</p>`)
+  })
 })
