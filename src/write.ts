@@ -598,7 +598,7 @@ function writeOnce(document: DocumentNode, options: WriteOptions | undefined, pa
   w.work.source = original?.length ?? 0
   const source = writeTrimmed(w, run, document, original, apart)
   referenceHrefLosses(w, document, source, linkKeys)
-  if (check) loseChangedTexts(w, document, source, run.compared, (table) => tableFormat(w, table) !== 'pipe')
+  if (check) loseChangedTexts(w, document, source, run.compared)
   const diagnostics = writerDiagnostics(document, w, stats, source, budget, check)
   stats.joinedTexts = placesNamed(document, diagnostics, run.joined)
   stats.parses = w.parses
