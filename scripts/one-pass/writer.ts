@@ -2,9 +2,9 @@
 // One decision per text position, then one emission. Only the caller may check the result.
 import { type DocumentNode, forEachSlot, isInlineParent, type Node, writtenCaption } from '../../src/ast.ts'
 import { writeBlocks } from '../../src/write-block-sequence.ts'
-import { usesHardBreakOpener } from '../../src/write-blocks.ts'
 import { canSpellSource } from '../../src/write-extension-source.ts'
 import { flattenSlots } from '../../src/write-flatten.ts'
+import { usesHardBreakOpener } from '../../src/write-hard-break-div.ts'
 import { BARE_BREAKS, IN_CELL, TICKED_CELL } from '../../src/write-inline.ts'
 import { addAsked } from '../../src/write-layout-sidecar.ts'
 import { pairEscapes } from '../../src/write-pairs.ts'

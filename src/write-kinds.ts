@@ -12,7 +12,7 @@ import type { Node, TextNode } from './ast-nodes.ts'
 import { childNodes, inlineTitleOf, isBreak, isInlineParent, type RubyNode, writtenCaption } from './ast.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
 import { isAsciiAlphanumeric } from './unicode.ts'
-import { usesHardBreakOpener } from './write-blocks.ts'
+import { usesHardBreakOpener } from './write-hard-break-div.ts'
 import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscaped } from './write-check.ts'
 
 /** One leaf of the inline content of a block: a text node, a break, or the markup of another inline node. */

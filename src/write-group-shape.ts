@@ -87,7 +87,7 @@ export function refuseLeafLines(w: RepairWriter, node: Node, depth: number, leav
 }
 
 type GroupBoundaryWriter = RepairWriter & Pick<Writer,
-  'facts' | 'forms' | 'topBlocks' | 'bareDotLead' | 'lead' | 'extensions' | 'openerRuns' | 'readComments'>
+  'facts' | 'forms' | 'topBlocks' | 'bareDotLead' | 'lead' | 'extensions' | 'softBreakDivs' | 'openerRuns' | 'readComments'>
 
 /** Whether `node` is written into one group with the block `before` above it. */
 function joinsGroup(w: GroupBoundaryWriter, before: Node, node: Node): boolean {
@@ -103,7 +103,7 @@ function joinsGroup(w: GroupBoundaryWriter, before: Node, node: Node): boolean {
  * separates from it, and what the block before reads differently.
  */
 // `prior` is the block before `at` behind its comments, and `following` the block after the comment lines behind `at`.
-function isBridged(w: Pick<Writer, 'bareDotLead' | 'lead' | 'facts' | 'extensions'>,
+function isBridged(w: Pick<Writer, 'bareDotLead' | 'lead' | 'facts' | 'extensions' | 'softBreakDivs'>,
   nodes: readonly Node[], prior: Node | undefined, at: number, following: Node | undefined): boolean {
   if (prior?.type !== 'list' && prior?.type !== 'definition_list' && prior?.type !== 'footnote') return false
   const node = nodes[at]
