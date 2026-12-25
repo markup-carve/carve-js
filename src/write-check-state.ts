@@ -181,3 +181,18 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
 export function changes(c: Check): number {
   return c.escapes.length + c.forms.length + c.retracted.length
 }
+
+/**
+ * The text `value` that stands in a probe for markup beside `anchor`, as the word before a content. A probe below
+ * may escape it, so a probe made again must see the same node, or its result names a node no longer written.
+ */
+export function standIn(w: Pick<Writer, 'standIns'>, anchor: Node, role: string, value: string): TextNode {
+  const roles = w.standIns.get(anchor) ?? new Map<string, TextNode>()
+  w.standIns.set(anchor, roles)
+  const name = `${role} ${value}`
+  const known = roles.get(name)
+  if (known !== undefined) return known
+  const node: TextNode = { type: 'text', value }
+  roles.set(name, node)
+  return node
+}

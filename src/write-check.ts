@@ -23,7 +23,7 @@ import { titleQuotes } from './write-attributes.ts'
 import { isAttributeLine } from './lines.ts'
 import { parseChunk } from './write-readback.ts'
 export { parseChunk, readbackParse, chargeReadback, chargeParse, parseWritten, exhausted, readbackAhead } from './write-readback.ts'
-import { type Check, changes, createCheck } from './write-check-state.ts'
+import { type Check, changes, createCheck, standIn } from './write-check-state.ts'
 import { comparePlaced } from './write-check-placed.ts'
 import { holdsUnknownForm, readBlocks } from './write-check-unopened.ts'
 export { type Check, createCheck } from './write-check-state.ts'
@@ -43,7 +43,6 @@ export {
 } from './write-check-openers.ts'
 
 import { ITEM_BREAKERS } from './write-plan.ts'
-import { standIn } from './write-probes.ts'
 export { escapeContentConstruct, escapeAcrossCloser } from './write-probes.ts'
 
 import { isLeafBlock, reportUnheld } from './write-block-openers.ts'

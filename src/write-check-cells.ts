@@ -1,9 +1,8 @@
 // C2-L-035: a pipe table cell has no soft break, so the comparison reads a space in its place.
 import type { Node } from './ast.ts'
-import type { Check } from './write-check-state.ts'
+import { type Check, standIn } from './write-check-state.ts'
 import { IN_CELL } from './write-inline-flags.ts'
 import { withoutEndBreaks } from './write-leaf-end.ts'
-import { standIn } from './write-probes.ts'
 
 /**
  * `es`, the content of `owner`, with the space that a cell writes in place of each soft break. The parse drops the spaces at
