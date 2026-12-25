@@ -271,3 +271,13 @@ it('keeps a healthy cell as authored with and without positions', () => {
     expect(writeWithDiagnostics(tree, { layout }).source).toBe(source)
   }
 })
+
+it('counts the line behind a hard break that holds only a symbol', () => {
+  const { tree, layout } = parseWithLayout('| hi!\\`` | b |\n+ | <-\\-``\\ |\n', { positions: false })
+  const cell = [...JSON.stringify(tree).matchAll(/"hard_break"/g)]
+  expect(cell).toHaveLength(1)
+  const edited = JSON.parse(JSON.stringify(tree).replace('{"type":"hard_break"}', '{"type":"hard_break"},{"type":"symbol","name":"smile"}')) as DocumentNode
+  const written = writeWithDiagnostics(edited, { layout: { nodes: layout.nodes } })
+  expect(treesEqual(parse(written.source), edited)).toBe(true)
+  expect(written.source).toContain('hi!')
+})
