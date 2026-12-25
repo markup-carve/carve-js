@@ -178,7 +178,8 @@ function spanOf(src: string, node: Node01): Braced | null {
 /**
  * C2-I-011, C2-I-049 to C2-I-052: a paragraph of text and plain strong, emphasis and underline spans is written with
  * braced spans and every delimiter character of its text escaped, so 0.2 pairs exactly the spans 0.1 read.
- * It replaces the edits other rules made inside the paragraph; the self-check decides whether it is kept.
+ * It replaces the edits other rules made inside the paragraph, except the quotes of U-451, which it does not spell;
+ * the self-check decides whether it is kept.
  */
 export function explicitInline(ctx: Context): void {
   for (const visit of ctx.visits) {
@@ -188,8 +189,8 @@ export function explicitInline(ctx: Context): void {
     if (!explicitEdits(ctx.src, node, planned) || !planned.some((edit) => edit.text !== '\\')) continue
     const { startOffset: from, endOffset: to } = node.pos
     for (let at = ctx.findings.length - 1; at >= 0; at--) {
-      const edit = ctx.findings[at]!.edit
-      if (edit !== null && edit.end > from && edit.start < to) ctx.findings.splice(at, 1)
+      const { edit } = ctx.findings[at]!
+      if (edit !== null && edit.end > from && edit.start < to && edit.entry !== 'U-451') ctx.findings.splice(at, 1)
     }
     for (const edit of planned) change(ctx, edit.entry, edit.start, edit.end, edit.text, EXPLICIT_MESSAGE)
   }

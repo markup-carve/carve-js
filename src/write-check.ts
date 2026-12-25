@@ -738,9 +738,18 @@ function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
   return true
 }
 
+/** C2-W-117: reports the soft breaks that start a paragraph, which are blank lines above it, and returns their count. */
+function loseLeadingBreaks(c: Check, e: Node & { children: Node[] }, a: Node, from: number): number {
+  if (e.type !== 'paragraph' || e.children[from]?.type !== 'soft_break' || childNodes(a)[0]?.type === 'soft_break') return 0
+  let end = from
+  for (let node = e.children[end]; node?.type === 'soft_break'; node = e.children[++end]) c.losses.push([node, null])
+  return end - from
+}
+
 function compareContent(c: Check, e: Node & { children: Node[] }, a: Node, consumed: number): void {
   const outer = c.stopNode
   c.stopNode = null
+  consumed += loseLeadingBreaks(c, e, a, consumed)
   compareInlines(c, consumed === 0 ? e.children : e.children.slice(consumed), childNodes(a), e)
   if ((c.stageB || c.stopNode !== null && c.w.kindRounds) && isLeafBlock(e)) reportUnheld(c, e, a)
   c.stopNode = outer ?? c.stopNode

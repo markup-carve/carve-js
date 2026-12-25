@@ -13,6 +13,7 @@ const rewrites: [string, string][] = [
   ['a\\:" b\n', 'a\\:“ b\n'],
   ['a:{%a%}" b c:{%b%}" d e:{%c%}"f\n', 'a:{%a%}“ b c:{%b%}“ d e:{%c%}"f\n'],
   ['[a:" b="][] [other][a:" b="]\n\n[a:" b="]: /u\n', '[a:“ b=“][a:" b="] [other][a:" b="]\n\n[a:" b="]: /u\n'],
+  ['[*a:"*][]{.hi}\n\n[*a:"*]: /u\n', '[*a:“*][*a:"*]{.hi}\n\n[*a:"*]: /u\n'],
 ]
 
 describe('U-451 writes the opening glyph for a quote that 0.2 closes', () => {
@@ -29,6 +30,19 @@ describe('U-451 writes the opening glyph for a quote that 0.2 closes', () => {
     expect(result.output).toBe('Write ’Tip:‘ instead.\n')
     expect(result.check).toBe('pass')
     expect(result.records.map((record) => record.entry).sort()).toEqual(['U-071', 'U-451'])
+  })
+
+  it('keeps the glyph in a paragraph that is written with braced spans', () => {
+    const result = upgrade('see lib/*.js and src/*foo*/bar\n b *////*{t="*/"}\n')
+    expect(result.output).toBe('see lib\\/{*.js and src\\/\\*foo*}{/bar\n b \\*/}\\/\\/\\/{*\\{t\\=“*}\\/“\\}\n')
+    expect(result.check).toBe('pass')
+    expect(canWriteUpgrade(result)).toBe(true)
+  })
+
+  it.each(['', '{.hi}', '{title="][]"}'])('keeps the key of a collapsed reference with %j that a later pass writes', (attributes) => {
+    const result = upgrade(`see lib/*.js and src/*foo*/bar\n "a:" before\n\n[^n]: *note* [a:"][]${attributes}\n\n[a:"]: /u\n`)
+    expect(result.output).toContain(`[a:“][a:"]${attributes}`)
+    expect(result.check).toBe('pass')
   })
 
   it.each(['key:"value" and a="b"\n', 'key:"*value*"\n', 'key:"`code`"\n', '\'He said "Note:"\'\n', "key:'90s\n"])(

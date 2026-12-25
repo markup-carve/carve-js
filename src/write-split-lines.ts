@@ -14,10 +14,13 @@ class LineSplit {
   readonly lines: Inline[][] = [[]]
   private readonly lost: LineEndLosses
   private readonly made: Set<Node>
+  /** Whether this is a node inside the line, which is reported itself. */
+  private readonly inside: boolean
 
-  constructor(lost: LineEndLosses, made: Set<Node>) {
+  constructor(lost: LineEndLosses, made: Set<Node>, inside = false) {
     this.lost = lost
     this.made = made
+    this.inside = inside
   }
 
   /** `follows` says whether content stands behind `nodes` on their line. */
@@ -40,16 +43,17 @@ class LineSplit {
     this.lines.push([])
   }
 
-  /** A hard break that keeps its backslash reads back at the end of its line. */
+  /** A hard break that keeps its backslash reads back, but its line ends there, so the line is lost at the break (C2-W-124). */
   private addHardBreak(node: Inline, bare: boolean): void {
     if (bare) return this.addBreak(node)
+    if (!this.inside) this.lost.push([node, null])
     this.add(node)
     this.lines.push([])
   }
 
   /** C2-A-175: a node without marks gives its content, so each line holds the part of it that stands there. */
   private addParts(node: Unmarked, follows: boolean): void {
-    const inside = new LineSplit(this.lost, this.made)
+    const inside = new LineSplit(this.lost, this.made, true)
     if (node.type === 'small_caps') inside.addAll(node.children, follows)
     else for (const { base, annotation } of node.pairs) {
       inside.addAll(base, true)
