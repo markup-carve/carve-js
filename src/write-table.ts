@@ -777,6 +777,7 @@ function loseEmptyGroups(w: RepairWriter, table: TableNode): void {
 }
 
 function delimitedTable(w: Writer, table: TableNode, prefix: string, format: string): void {
+  w.delimitedTables.add(table)
   const separator = format === 'tsv' ? '\t' : ','
   if (table.children.every((group) => group.type === 'comment' || group.children.every((row) => row.type !== 'table_row'))) {
     loseEmptyGroups(w, table)

@@ -260,6 +260,8 @@ export interface LayoutWriter {
   captionParts: Map<Node, { block: Node, part: string }>
   /** The single text run of a flattened code title, or an empty list for an omitted title. */
   plainTitles?: Map<CodeBlockNode, TextNode[]>
+  /** C2-W-066: the tables written in a delimited form. A flattened cell is restored later, so the format cannot be asked again. */
+  delimitedTables: Set<Node>
   /** C2-B-137: the line comments reported because the open container above reads them in. */
   readComments: Set<Node>
   /** The longest colon run among the fenced containers below a node (C2-W-039). */
@@ -368,7 +370,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),
     referenceHrefSample: new Map(), wrapPoints: null,
     wrapStarts: null,    alignTables, blankFirst: false, losses: { entries: [], nodes: [] }, lost: new Set(),
-    captionParts: new Map(), readComments: new Set(),
+    captionParts: new Map(), delimitedTables: new Set(), readComments: new Set(),
     lostKeys: new Map(), lineFeedValues: false,
     lossLog: [], colonRuns: new Map(), kindsBelow: new Map(), contentKeys: new Map(), abbreviations: new Map(), linkKeys: new Set(),
     parsed: null,

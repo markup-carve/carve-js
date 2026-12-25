@@ -31,7 +31,7 @@ const FIELDS: Record<keyof Writer, 'state' | 'loss' | 'added' | 'mode' | 'cache'
   treeReferences: 'state', rawReferences: 'fixed', keyedLinkHrefs: 'cache', referenceHrefSample: 'cache',
   wrapPoints: 'state', wrapStarts: 'state',
   alignTables: 'fixed', blankFirst: 'state',
-  losses: 'state', lost: 'loss', captionParts: 'cache', readComments: 'state', lostKeys: 'loss',
+  losses: 'state', lost: 'loss', captionParts: 'cache', delimitedTables: 'cache', readComments: 'state', lostKeys: 'loss',
   lineFeedValues: 'state', lossLog: 'loss',
   colonRuns: 'cache', kindsBelow: 'cache', contentKeys: 'state', abbreviations: 'fixed', linkKeys: 'fixed',
   parsed: 'state', prewrittenAttributes: 'state', bareAlts: 'mode', cappedRuns: 'state', capOpeners: 'mode', kindRounds: 'mode',
