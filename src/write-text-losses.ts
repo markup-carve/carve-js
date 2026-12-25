@@ -1,7 +1,7 @@
 // C2-W-117, C2-W-124: losses that no comparison names on its own: texts that read back changed beside another loss, and
 // what a line end takes. Only nodes that stand in the source are reported.
-import { type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, isQualifiedExtension, type Node, pointerToken, type TextNode,
-  writtenCaption } from './ast.ts'
+import { type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, isQualifiedExtension, type Node, pointerToken, type TableNode,
+  type TextNode, writtenCaption } from './ast.ts'
 import { nodeAtPointer } from './annotation-text.ts'
 import { pushAll } from './arrays.ts'
 import { addFinding, type Diagnostic, standIn } from './diagnostics.ts'
@@ -93,7 +93,7 @@ export function loseChangedTexts(w: ReadbackLosses, document: DocumentNode, sour
     if (depth === 0) pushAll(changed, leafLosses(node, slots, commented))
   }
   const tables = changed.some(([node]) => holdsLineFeed(node)) ? delimitedTexts(document, slots, w.delimitedTables) : []
-  const cells = new Set<Node>(tables.flat())
+  const cells = new Set<Node>(tables.flatMap(({ texts }) => texts))
   // A cell that reads back in its own group can still be lost to a block of another one.
   const found = changed.filter(([node]) => !lost.has(node) && (cells.has(node) || !compared.has(node)))
   let parsed: DocumentNode | undefined
@@ -109,18 +109,33 @@ function holdsLineFeed(node: Node): node is TextNode {
   return node.type === 'text' && node.value.includes('\n')
 }
 
-/** The texts with a line feed in the cells of `table`. */
-function cellTexts(table: Node, slots: Slots): TextNode[] {
-  const texts: TextNode[] = []
-  for (const [node] of writtenNodes(table, slots, () => false)) if (holdsLineFeed(node)) texts.push(node)
-  return texts
+/** C2-W-066: a delimited table by the text of its rows, and its texts with a line feed, which no other text keeps. */
+interface CellTexts {
+  key: string
+  texts: TextNode[]
 }
 
-/** C2-W-066: the texts with a line feed of each of `tables`. No other text keeps one in its value. */
-function delimitedTexts(document: DocumentNode, slots: Slots, tables: ReadonlySet<Node>): TextNode[][] {
-  const texts: TextNode[][] = []
-  for (const [table] of writtenNodes(document, slots, () => false)) if (tables.has(table)) texts.push(cellTexts(table, slots))
-  return texts
+function cellTexts(table: TableNode, slots: Slots): CellTexts {
+  const texts: TextNode[] = []
+  const rows = table.children.flatMap((group) => group.type === 'comment' ? [] : group.children)
+    .map((row) => row.type === 'comment' ? [] : row.children.map((cell) => {
+      let content = ''
+      for (const [node] of writtenNodes(cell, slots, () => false)) {
+        if (node.type !== 'text') continue
+        content += readValue(node)
+        if (holdsLineFeed(node)) texts.push(node)
+      }
+      return content.trim()
+    }))
+  return { key: JSON.stringify(rows), texts }
+}
+
+function delimitedTexts(document: DocumentNode, slots: Slots, tables: ReadonlySet<Node>): CellTexts[] {
+  const found: CellTexts[] = []
+  for (const [table] of writtenNodes(document, slots, () => false)) {
+    if (table.type === 'table' && tables.has(table)) found.push(cellTexts(table, slots))
+  }
+  return found
 }
 
 /** C2-B-218: the value that a quoted cell with `value` reads back as. */
@@ -128,29 +143,27 @@ function readValue({ value }: TextNode): string {
   return withoutUnpairedSurrogates(value.replace(/\r\n?/gu, '\n').replaceAll('\0', '\uFFFD'))
 }
 
-const tableKey = (texts: readonly TextNode[]): string => JSON.stringify(texts.map(readValue))
-
 /**
  * The texts of the delimited `tables` that read back unchanged: the source gives their value, or their table, as often
  * as the tree holds it. A text that reads back changed gives a value too, so it counts, also where it is `lost` already.
  */
-function intactCellTexts(tables: readonly (readonly TextNode[])[], lost: ReadonlySet<Node | null>,
+function intactCellTexts(tables: readonly CellTexts[], lost: ReadonlySet<Node | null>,
   read: () => Iterable<Placed>): ReadonlySet<Node> {
   const missing = new Map<string, number>()
   const count = (key: string, by: number) => { missing.set(key, (missing.get(key) ?? 0) + by) }
-  for (const texts of tables) {
-    count(tableKey(texts), 1)
+  for (const { key, texts } of tables) {
+    count(key, 1)
     for (const text of texts) if (!lost.has(text) || readValue(text) !== text.value) count(readValue(text), 1)
   }
   for (const [table] of read()) {
     if (table.type !== 'table') continue
-    const texts = cellTexts(table, childSlots)
-    count(tableKey(texts), -1)
+    const { key, texts } = cellTexts(table, childSlots)
+    count(key, -1)
     for (const { value } of texts) count(value, -1)
   }
   const given = (key: string) => (missing.get(key) ?? 0) <= 0
-  return new Set(tables.flatMap((texts) => {
-    const whole = given(tableKey(texts))
+  return new Set(tables.flatMap(({ key, texts }) => {
+    const whole = given(key)
     return texts.filter((text) => readValue(text) === text.value && (whole || given(text.value)))
   }))
 }

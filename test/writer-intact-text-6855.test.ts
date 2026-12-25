@@ -93,8 +93,15 @@ describe('a data table cell that another block takes', () => {
   })
 
   it('is told apart from an equal cell of another table', () => {
-    const other = parse(TABLE.replace('c"\n', 'c"\n2,"d\ne"\n')).children
-    expect(losses(written(...other, code(FENCE), table()))).toEqual(all.slice(1))
+    for (const source of [TABLE.replace('c"\n', 'c"\n2,"d\ne"\n'), TABLE.replace('1,', '2,')]) {
+      expect(losses(written(...parse(source).children, code(FENCE), table()))).toEqual(all.slice(1))
+    }
+  })
+
+  it('is reported beside an equal table whose caption reads back changed', () => {
+    const captioned = table()
+    captioned.caption = { type: 'caption', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'a\nb' }] }] }
+    expect(losses(written(captioned, code(FENCE), table()))).toContain(all[2])
   })
 
   it('is reported in a list with a field that no source spells', () => {
