@@ -8,7 +8,7 @@ import { addFinding, type Diagnostic } from './diagnostics.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { parseWritten } from './write-readback.ts'
 import { LINE_HOLDERS } from './write-trim.ts'
-import { lose, trimEnd, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
+import { loseUnread, trimEnd, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
 
 type Field = TextNode | CommentNode
 type MovedWriter = RepairWriter & ReadbackWriter & Pick<Writer, 'lines'>
@@ -174,11 +174,12 @@ class CharacterRun {
       this.addAll(children, holder)
     }, SOURCE_ORDER)
     const outer = this.inLostHolder
-    if (holder) this.inLostHolder = this.lost.has(node)
-    else if (node.type === 'snippet_definition') {
+    if (node.type === 'snippet_definition') {
       this.snippets.add(node.name)
-      // A definition with a break written as a space is reported too, but reads back (C2-W-159).
+      // A definition whose value changed is reported, but reads back.
       this.inLostHolder = this.lost.has(node) && !this.readSnippets.has(node.name)
+    } else if (holder) {
+      this.inLostHolder = this.lost.has(node)
     }
     if (holder) addContent()
     else this.addWrapped(node, addContent)
@@ -264,7 +265,7 @@ function dropIntactTexts(w: RepairWriter, from: number, { changed, unsure }: Fie
     else kept.push([entry, node])
   })
   if (dropped.length === 0 || kept.length === 0) return
-  for (const node of dropped) w.lost.delete(node)
+  for (const node of dropped) w.lost.drop(node, 'value')
   w.losses.entries.length = from
   w.losses.nodes.length = from
   for (const [entry, node] of kept) addFinding(w.losses, node, entry)
@@ -317,6 +318,6 @@ export function reportMovedText(w: MovedWriter, group: readonly Node[], first: b
   for (const field of fields) if (field !== null && (moved.size > 0 || !broken.has(field))) compared.add(field)
   if (moved.size === 0) return 0
   const before = w.losses.entries.length
-  for (const node of [...moved, ...broken]) lose(w, node, missing.has(node) ? null : 'value')
+  for (const node of [...moved, ...broken]) loseUnread(w, node, missing.has(node) ? null : 'value')
   return w.losses.entries.slice(before).filter(({ code }) => code === 'field-unspellable').length
 }

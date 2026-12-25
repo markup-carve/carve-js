@@ -96,7 +96,25 @@ function labelStart(node: Node, spelled: string): number {
 
 /** C2-W-069, C2-W-070: an emphasis or strong inside a pair of its kind is braced, so its content is written with that pair's flags. */
 function pairFlags(node: Node, flags: number): number {
-  return node.type === 'emphasis' || node.type === 'strong' ? (flags & ~AT_PAIRED_END) | contentFlag(node.type) : flags
+  // C2-I-089: in a note a caret stays bare. The loss of a wrapper is no sign that the note did not form (escapeNoteCaret).
+  const inside = node.type === 'emphasis' || node.type === 'strong' ||
+    (node.type === 'inline_footnote' && holdsLostWrapper(node) && !losesCloser(node))
+  return inside ? (flags & ~AT_PAIRED_END) | contentFlag(node.type) : flags
+}
+
+/** C2-I-077: whether a line comment inside `node` takes the closer behind it, so that the note does not form. */
+function losesCloser(node: Node): boolean {
+  const children = childNodes(node)
+  return children.some((child, at) => {
+    const next = children[at + 1]
+    return isLineComment(child) ? next === undefined || !isBreak(next) : losesCloser(child)
+  })
+}
+
+/** Whether a node inside `node` is written as its content, because it has no spelling (C2-A-175, C2-X-023). */
+function holdsLostWrapper(node: Node): boolean {
+  return childNodes(node).some((child) => child.type === 'ruby' || child.type === 'small_caps' ||
+    (child.type === 'inline_extension' && writesFallback(child)) || holdsLostWrapper(child))
 }
 
 /** The offset in the value of `t` of the character its spelling holds at content offset `at`; -1 for an added backslash. */
@@ -422,13 +440,14 @@ function escapeOpenerLines(c: Check, e: ParagraphNode, place: number, starts: St
   let line = Math.floor(place / PLACE_COLUMNS)
   const firstLine = line
   const nested = (node: Node | undefined): void => {
-    if (node?.type !== 'text') return
+    const opened = columns.get(line)
+    if (opened === undefined || node?.type !== 'text') return
     const written = c.w.lines[line] ?? ''
     // The text stands behind the prefix of its line, which can hold the same characters, as the markers of `- - -`.
     const from = written.indexOf(node.value, line === firstLine ? columnOffset(written, place % PLACE_COLUMNS) : 0)
     const start = from >= 0 ? from : written.indexOf(node.value)
     if (start < 0) return
-    for (const column of columns.get(line) ?? []) {
+    for (const column of opened) {
       const offset = columnOffset(written, column) - start
       const at = offset < 0 ? -1 : nestedOpener(node.value, offset)
       if (at >= 0 && at < node.value.length && escapeAt(c, node, at)) {

@@ -53,6 +53,7 @@ import { splitLineBlocks } from './write-split-lines.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
 import { joinOf, loseChangedTexts, loseLineEnds, losePartsAsOne, placesNamed } from './write-text-losses.ts'
+import { needsSnippetCopy, spaceSnippetBreaks } from './write-snippet-lines.ts'
 import { type LineEndLosses, trimLineEnds } from './write-trim.ts'
 import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
@@ -442,8 +443,10 @@ function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, origina
   const parts = new Set<Node>()
   const restore = trimLineEnds(document, (table) => tableFormat(w, table) !== 'pipe', w.wrapPoints, lost, broken,
     joinOf(document, apart, run))
+  let restoreValues: (() => void)[] = []
   let source: string
   try {
+    restoreValues = spaceSnippetBreaks(document, lost, parts)
     source = writeFlattened(w, document, { lost, made: parts }, () => {
       const unsplit = broken.size === 0 ? null : splitLineBlocks(document, lost, parts)
       try {
@@ -453,6 +456,7 @@ function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, origina
       }
     })
   } finally {
+    for (const restoreValue of restoreValues) restoreValue()
     restore?.()
   }
   losePartsAsOne(w, parts)
@@ -725,7 +729,7 @@ function writableTree(document: DocumentNode): DocumentNode {
     reused ||= met.size === met.add(node).size
     commented ||= node.type === 'comment' && node.form === 'line'
     if ((reused && commented) || isFixedCell(node)) return copyOccurrences(document)
-    if (needsOccurrenceCopy(node, seen)) return copyOccurrences(document)
+    if (needsOccurrenceCopy(node, seen) || needsSnippetCopy(node)) return copyOccurrences(document)
     if (node.type === 'text' && node.metadata === undefined) continue
     forEachSlot(node, children => {
       fixedSlot ||= isFixedSlot(children) || needsLineEndCopy(children, spaced)

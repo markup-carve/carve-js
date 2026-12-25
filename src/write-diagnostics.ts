@@ -13,6 +13,7 @@ import {
 import { holdsLineFeed, isKey } from './write-attributes.ts'
 import { codeAttrsEqual, matchingCodeIndex, splitCodeSegments } from './write-code-match.ts'
 import { parseWritten } from './write-check.ts'
+import { holdsLostBlocks, writesNoAttrs } from './write-flatten.ts'
 import { withIndependentLosses } from './write-independent-losses.ts'
 import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
 import { rootMetadataLosses } from './write-text-losses.ts'
@@ -161,12 +162,12 @@ function relocateCommentLosses(diagnostics: Diagnostic[], comments: string[]): v
 /** C2-W-050, C2-W-117: each key value that holds a line feed is written with spaces and reported at its path. */
 function attributeValueLosses(document: DocumentNode, w: DiagnosticWriter): void {
   const pending: Node[] = [document]
+  const flattened = new Set<Node>() // Below a flattened slot, of which the source holds the inline content alone.
   while (pending.length > 0) {
     const node = pending.pop()!
-    // A lost node has its one report (`lose`); an extension written as its fallback writes none of its other slots.
-    const lost = w.lost.has(node)
-    const fallbackOnly = lost && (node.type === 'block_extension' || node.type === 'inline_extension')
-    const keyValues = lost ? undefined : node.attrs?.keyValues
+    // An extension written as its fallback writes none of its other slots.
+    const fallbackOnly = w.lost.has(node) && (node.type === 'block_extension' || node.type === 'inline_extension')
+    const keyValues = writesNoAttrs(w, node, flattened) ? undefined : node.attrs?.keyValues
     if (keyValues !== undefined) {
       const lostKeys = w.lostKeys.get(node)
       for (let index = 0; index < keyValues.length; index++) {
@@ -181,6 +182,7 @@ function attributeValueLosses(document: DocumentNode, w: DiagnosticWriter): void
     if (node.type === 'include') continue
     forEachSlot(node, (children, step) => {
       if (step.startsWith('metadata/') || (fallbackOnly && step !== 'fallback')) return
+      if (flattened.has(node) || holdsLostBlocks(w, node)) for (const child of children) flattened.add(child)
       for (let at = children.length - 1; at >= 0; at--) pending.push(children[at]!)
     }, undefined, document.extensions ?? [])
   }
@@ -287,7 +289,7 @@ function meetLineFeeds(walk: LineFeedWalk, frame: Frame, ordinal: number, keyVal
   const node = frame.node
   const before = walk.met.size
   if (walk.met.add(node).size === before) walk.refused = true
-  if (walk.refused || !frame.mark || w.lost.has(node)) return
+  if (walk.refused || !frame.mark || writesNoAttrs(w, node)) return
   const lostKeys = w.lostKeys.get(node)
   let place: Place | undefined
   for (let index = 0; index < keyValues.length; index++) {
@@ -361,9 +363,8 @@ function suppressSurvivingCaptionParagraphs(w: DiagnosticWriter): void {
     entries.push(w.losses.entries[at]!)
     nodes.push(node)
   }
-  w.losses.entries = entries
-  w.losses.nodes = nodes
-  for (const node of surviving) w.lost.delete(node)
+  Object.assign(w.losses, { entries, nodes })
+  for (const node of surviving) w.lost.drop(node, null)
 }
 
 /** Locate writer losses, moving a line-feed mismatch from a wrapper to its written leaf. */

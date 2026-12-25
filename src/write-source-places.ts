@@ -5,11 +5,14 @@ import {
   type BlockExtensionNode, childNodes, type DocumentNode, forEachSlot,
   type InlineExtensionNode, isQualifiedExtension, type Node, type RubyNode,
 } from './ast.ts'
-import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
+import { type Diagnostic, type Frame, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { codePointBefore, isWordCharacter } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
+import { isEmptyLeaf } from './write-leaf-end.ts'
 import { MovedLists } from './write-moved-lists.ts'
+import { holdsNothing, omittedPair } from './write-pairs.ts'
 import { copySlotTree } from './write-slot-copy.ts'
+import { markPlacedBreak } from './write-snippet-lines.ts'
 import { CELL_PIPE, ESCAPED_PIPE, MARK } from './write-tables.ts'
 import { fallbackLoss, lossOf } from './write-state.ts'
 import type { WriteOptions } from './write.ts'
@@ -44,7 +47,7 @@ function needsContent(node: Node): boolean {
 
 /** Whether the writer puts nothing or other nodes in the place of `node`, whatever stands beside it. */
 export function givesWay(node: Node): boolean {
-  return lacksInlineSource(node) || (needsContent(node) && childNodes(node).length === 0)
+  return lacksInlineSource(node) || (childNodes(node).every(holdsNothing) && needsContent(node))
 }
 
 function endsInWord(text: string, before: boolean): boolean {
@@ -173,12 +176,24 @@ export function refusePlaces(document: DocumentNode, refused: Set<string>): void
 
 /** What stands in the place of a refused `node`, with the slot it comes from. */
 function contentInPlace(node: Node): readonly [slot: string, content: readonly Node[]] {
-  return node.type === 'inline_extension' && node.fallback !== undefined ? ['fallback', node.fallback] : ['children', childNodes(node)]
+  if (node.type === 'inline_extension' && node.fallback !== undefined) return ['fallback', node.fallback]
+  const children = childNodes(node)
+  return ['children', needsContent(node) && children.every(holdsNothing) ? [] : children]
 }
 
 export function withoutSource(node: BlockExtensionNode | InlineExtensionNode): Node {
   const { source: _source, attrs: _attrs, lang: _lang, dir: _dir, ...rest } = node
   return rest
+}
+
+function isLeftOut(node: Node): boolean {
+  return omittedPair(node) || ((node.type === 'heading' || node.type === 'definition_term') && isEmptyLeaf(node.children))
+}
+
+/** Whether a node around the one of `frame` is left out, whose loss covers what it holds. */
+function inOmitted(frame: Frame): boolean {
+  for (let above = frame.above; above !== null; above = above.above) if (isLeftOut(above.node)) return true
+  return false
 }
 
 /** A copy of a tree in which each refused inline node is replaced by its fallback, or left out where it has no content. */
@@ -227,6 +242,7 @@ export class PlacedFallbacks {
       filled.push(isQualifiedExtension(first) ? withoutSource(first) : first)
       steps.push('0')
     }
+    markPlacedBreak(list, filled)
     spliceAll(list, 0, list.length, filled)
     this.lists.add(list, slot, steps)
   }
@@ -240,15 +256,18 @@ export class PlacedFallbacks {
       if (entry.code === 'structure-unspellable') reported.add(entry.path)
     }
     const lost: Diagnostic[] = []
+    const covered = new Set<string | undefined>()
     walkPlaces(this.source, (frame, ordinal) => {
       if (!hasInlineSource(frame.node) && !givesWay(frame.node)) return
       const place = placeOf(frame, ordinal)
-      if (!this.refused.has(place.pointer) || reported.has(place.pointer)) return
+      if (!this.refused.has(place.pointer)) return
+      if (inOmitted(frame)) covered.add(place.pointer)
+      if (covered.has(place.pointer) || reported.has(place.pointer)) return
       const entry = isQualifiedExtension(frame.node) ? fallbackLoss(frame.node) : lossOf(frame.node, null)
       placeAt(entry, frame.node, place, '')
       lost.push(entry)
     })
-    return inDocumentOrder(this.source, [...lost, ...diagnostics])
+    return inDocumentOrder(this.source, [...lost, ...diagnostics.filter(({ path }) => !covered.has(path))])
   }
 
   /** `options` with the layout facts at the paths of the written tree. */

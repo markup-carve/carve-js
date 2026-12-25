@@ -75,14 +75,28 @@ function writtenAttrs(c: Check, e: Node): Attrs | Fields | undefined {
 export function differingField(c: Check, e: Node, a: Node): string | null {
   // Every node is a record; the guard gives the fields of both by name.
   if (!isRecord(e) || !isRecord(a)) return null
-  for (const name in e) {
-    const value = name === 'attrs' ? writtenAttrs(c, e) : e[name]
-    if (value !== undefined && isCompared(c, e, name) && !sameValue(value, a[name])) return name
-  }
-  for (const name in a) {
-    if (a[name] !== undefined && e[name] === undefined && isCompared(c, a, name)) return name
-  }
+  for (const name in e) if (losesField(c, e, a, name)) return name
+  for (const name in a) if (gainsField(c, e, a, name)) return name
   return null
+}
+
+/** The names of all fields in which `e` and `a` differ, those of `e` first. */
+export function differingFields(c: Check, e: Node, a: Node): string[] {
+  if (differingField(c, e, a) === null || !isRecord(e) || !isRecord(a)) return []
+  const names: string[] = []
+  // A supplied node may inherit a field, as in `differingField`.
+  for (const name in e) if (losesField(c, e, a, name)) names.push(name)
+  for (const name in a) if (gainsField(c, e, a, name)) names.push(name)
+  return names
+}
+
+function losesField(c: Check, e: Node & Fields, a: Node & Fields, name: string): boolean {
+  const value = name === 'attrs' ? writtenAttrs(c, e) : e[name]
+  return value !== undefined && isCompared(c, e, name) && !sameValue(value, a[name])
+}
+
+function gainsField(c: Check, e: Node & Fields, a: Node & Fields, name: string): boolean {
+  return a[name] !== undefined && e[name] === undefined && isCompared(c, a, name)
 }
 
 /** Asks for the other spelling of `node`. */

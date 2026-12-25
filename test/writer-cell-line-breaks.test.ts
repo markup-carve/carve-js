@@ -293,6 +293,27 @@ describe('carve#8751', () => {
     expect(writeWithDiagnostics(edited, { layout })).toMatchObject({ source: '| %% x |\n+ a\\ |\n+ b |\n', diagnostics: [] })
   })
 
+  const x = '| %% x |\n+ a\\ |\n+ b'
+  it.each<[string, string, Inline[], string, string[]]>([
+    ['one break (carve#8759)', `${x} |\n`, [hard, c], `${x}\\ |\n+ c |\n`, []],
+    ['two breaks', `${x} |\n`, [hard, c, hard, b], `${x}\\ |\n+ c\\ |\n+ b |\n`, []],
+    ['a break behind a recorded row without one', `${x} |\n+ c |\n`, [hard, a], `${x} |\n+ c\\ |\n+ a |\n`, []],
+    ['a break in small caps', `${x} |\n`, [{ type: 'small_caps', children: [hard, c] }], `${x}\\ |\n+ c |\n`, ['4']],
+    ['a break behind a comment that ends in a backslash', '| %% x\\ |\n+ a |\n', [hard, b], '| %% x\\ |\n+ a\\ |\n+ b |\n', []],
+    ['a break that pairs with the backslash of a comment', `${x} %% y\\ |\n`, [hard, c], `${x} %% y\\\\ |\n+ c |\n`, ['4/value', '5', '6/value']],
+  ])('keeps the recorded rows of a cell that holds a break before the edit adds %s', (_, source, added, written, losses) => {
+    const { tree, layout } = parseWithLayout(source)
+    const edited = JSON.parse(JSON.stringify(tree)) as DocumentNode
+    const [grid] = edited.children
+    const block = grid?.type === 'table' && grid.children[0]?.type === 'table_body' ? grid.children[0].children[0] : undefined
+    const paragraph = block?.type === 'table_row' ? block.children[0]?.children[0] : undefined
+    if (paragraph?.type !== 'cell_paragraph') throw new Error('no cell paragraph')
+    paragraph.children.push(...added)
+    const output = writeWithDiagnostics(edited, { layout })
+    expect(output.source).toBe(written)
+    expect(output.diagnostics.map(({ path }) => path?.replace(`${PARAGRAPH}/children/`, ''))).toEqual(losses)
+  })
+
   it('keeps no row of a comment cell whose record contradicts its row', () => {
     const { tree, layout } = parseWithLayout('| a |\n+ b %% x |\n')
     const nodes = layout.nodes.map((entry) => entry.continuationLines === undefined ? entry : { ...entry, continuationLines: 0 })

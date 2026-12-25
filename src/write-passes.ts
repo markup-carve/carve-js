@@ -5,7 +5,9 @@
 import { pushAll } from './arrays.ts'
 import type { DocumentNode, Node, TextNode } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
-import { type Attempt, type PassTrace, rollBackLosses, type RepairWriter, type WholeTest, type Writer } from './write-state.ts'
+import {
+  type Attempt, type LoggedLoss, logLoss, type PassTrace, rollBackLosses, type RepairWriter, type WholeTest, type Writer,
+} from './write-state.ts'
 import { chargeParse, exhausted } from './write-readback.ts'
 
 /** The switches of a pass that a recorded pass may have left unread (`PassTrace.reads`). */
@@ -34,7 +36,7 @@ const FIELDS: Record<keyof Writer, 'state' | 'loss' | 'added' | 'mode' | 'cache'
   losses: 'state', lost: 'loss', captionParts: 'cache', delimitedTables: 'cache', readComments: 'state', lostKeys: 'loss',
   lineFeedValues: 'state', lossLog: 'loss',
   colonRuns: 'cache', kindsBelow: 'cache', softBreakDivs: 'cache', contentKeys: 'state', abbreviations: 'fixed', linkKeys: 'fixed',
-  parsed: 'state', prewrittenAttributes: 'state', bareAlts: 'mode', otherAltForm: 'cache',
+  parsed: 'state', prewrittenAttributes: 'state', openingTerm: 'state', bareAlts: 'mode', otherAltForm: 'cache',
   cappedRuns: 'state', kindRounds: 'mode',
   closerKinds: 'mode', linkFallback: 'state', sawLink: 'state', linkPlaced: 'added', wholeTrials: 'mode',
   trialLog: 'mode', trialsRetested: 'mode', topBlocks: 'fixed', openerRuns: 'cache', planKinds: 'mode',
@@ -64,7 +66,7 @@ export function snapshotEscapes(taken: Snapshot): Map<TextNode, number[]> {
 
 // The fields each round writes anew, and the escapes, which a chain step compares itself (write-chain.ts).
 const ROUND_FIELDS: ReadonlySet<keyof Writer> = new Set<keyof Writer>([
-  'lines', 'lead', 'leadSkip', 'bareDotLead', 'glued', 'starts', 'prewrittenAttributes', 'parsed', 'escapes',
+  'lines', 'lead', 'leadSkip', 'bareDotLead', 'glued', 'starts', 'prewrittenAttributes', 'openingTerm', 'parsed', 'escapes',
 ])
 
 /**
@@ -201,9 +203,9 @@ function topCell(items: readonly object[], nodes: readonly (Node | null)[] | nul
 function sameLog(a: LossCell | null, b: LossCell | null): boolean {
   while (a !== b) {
     if (a === null || b === null || a.depth !== b.depth) return false
-    const [aNode, aKey] = a.item as [Node, string | null]
-    const [bNode, bKey] = b.item as [Node, string | null]
-    if (aNode !== bNode || aKey !== bKey) return false
+    const [aNode, aMap, aPlace] = a.item as LoggedLoss
+    const [bNode, bMap, bPlace] = b.item as LoggedLoss
+    if (aNode !== bNode || aMap !== bMap || aPlace !== bPlace) return false
     a = a.below
     b = b.below
   }
@@ -231,12 +233,7 @@ function restoreLosses(w: RepairWriter, taken: LossSnap): void {
   const log = sharedCell(topCell(w.lossLog, null), taken.log)
   const entries = sharedCell(topCell(w.losses.entries, w.losses.nodes), taken.entries)
   rollBackLosses(w, { entries: entries === null ? 0 : entries.depth + 1, log: log === null ? 0 : log.depth + 1 })
-  for (const cell of cellsAbove(taken.log, log)) {
-    const item = cell.item as [Node, string | null]
-    w.lossLog.push(item)
-    if (item[1] === null) w.lost.add(item[0])
-    else w.lostKeys.set(item[0], [...(w.lostKeys.get(item[0]) ?? []), item[1]])
-  }
+  for (const cell of cellsAbove(taken.log, log)) logLoss(w, cell.item as LoggedLoss)
   for (const cell of cellsAbove(taken.entries, entries)) {
     w.losses.entries.push(cell.item as Diagnostic)
     w.losses.nodes.push(cell.node)
@@ -399,7 +396,7 @@ function runWholeTests(w: Writer, tests: WholeTest[] | null): Charge[] | null {
       refillPlaced(w, test.linkPlaced)
       Object.assign(w.work, test.work)
       w.parses = test.parses
-      w.parseCache = { trees: new Map(), version: parseCache.version, treeChars: 0, recent: [], kept: parseCache.kept }
+      w.parseCache = { trees: new Map(), version: parseCache.version, treeChars: 0, recent: [], ahead: null, kept: parseCache.kept }
       w.pass = emptyTrace()
       const idle = !test.gives() && !exhausted(w) && sameBeside(test.state, snapshot(w), TRIAL_FIELDS) &&
         samePlaced(test.linkPlaced, w.linkPlaced)

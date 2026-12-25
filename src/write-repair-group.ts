@@ -9,9 +9,8 @@ import { writeBlocks } from './write-block-sequence.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import { advanceChain, type Chain, createChain, startRound, watchRound } from './write-chain.ts'
 import {
-  type Check, compareBlocks, createCheck,
-  earlyLoneNoteBrackets,
-  earlyTextNoteClosers,
+  chargeReadback, type Check, compareBlocks, createCheck,
+  earlyLoneNoteBrackets, earlyTextNoteClosers,
   escapeOpeners, exhausted,
   parseChunk,
   simpleSpanForest,
@@ -21,6 +20,7 @@ import { counterPairs, counterReadsBack, counterReportedKinds, treePairs } from 
 import { groupEnd, onlyUnspelledLost } from './write-group-shape.ts'
 import { withLinkSpellings } from './write-link-spellings.ts'
 import { addAsked, addEscapes } from './write-layout-sidecar.ts'
+import { breaksAlone } from './write-lint-alone.ts'
 import { addMissingCaretEscapes, askForText, hasTextMark, lintCandidates } from './write-lint.ts'
 import { EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, pairEscapes, pairReach, type Asked } from './write-pairs.ts'
 import { memoPass, type PassMemo, type PassRun, type Snapshot } from './write-passes.ts'
@@ -44,7 +44,7 @@ import {
   settle,
 } from './write-repair-state.ts'
 import {
-  lose, type LossMark, markLosses, type PlanWriter, type RepairChoices, type RepairWriter,
+  lose, type LossMark, loseUnread, markLosses, type PlanWriter, type RepairChoices, type RepairWriter,
   rollBackLosses, type Writer,
 } from './write-state.ts'
 
@@ -536,7 +536,7 @@ export function reportUnread(w: RepairWriter & GroupEquality & Pick<Writer, 'par
     if (block !== undefined && source !== undefined && writerEqual(w, source, block)) continue
     const expected = group[Math.min(at, group.length - 1)]
     if (expected === undefined) return
-    lose(w, block === undefined ? expected : unreadNode(w, expected, block), null)
+    loseUnread(w, block === undefined ? expected : unreadNode(w, expected, block), null)
     return
   }
 }
@@ -740,12 +740,12 @@ function runLintRounds(w: Writer, group: readonly Node[], first: boolean, end: n
 
 /** Write the batches of one round, or restore the group where one of them does not read back or fit the budget. */
 function tryLintBatches(w: Writer, group: readonly Node[], first: boolean, end: number, batches: readonly (Asked | null)[],
-  { expected, fits }: LintPass): boolean | undefined {
+  pass: LintPass): boolean | undefined {
   const saved = saveGroup(w, end)
   const authored = w.authoredLeaves
   if (authored.size > 0) w.authoredLeaves = new Map(authored)
   for (const batch of batches) {
-    const kept = batch === null || tryLintRound(saved, w, group, first, batch, expected, fits)
+    const kept = batch === null || tryLintRound(saved, w, group, first, batch, pass)
     if (kept) continue
     restoreGroup(w, saved)
     w.authoredLeaves = authored
@@ -771,13 +771,21 @@ function lintRound(w: Writer, group: readonly Node[], first: boolean, checks: Re
 }
 
 function tryLintRound(saved: SavedGroup, w: Writer, group: readonly Node[], first: boolean,
-  asked: Asked, expected: readonly Node[], fits: () => boolean): boolean | undefined {
+  asked: Asked, { checks, expected, fits }: LintPass): boolean | undefined {
+  const before = new Map(w.escapes)
   addAsked(w, asked)
-  resetLines(w)
-  writeBlocks(w, group, '', 0, false)
+  const write = (blocks: readonly Node[]): void => {
+    resetLines(w)
+    writeBlocks(w, blocks, '', 0, false)
+  }
+  const equal = (blocks: readonly Node[], read: readonly Node[], crEnds: boolean): boolean => groupEqual(w, blocks, read, crEnds)
+  const broken = breaksAlone(w, group, asked, { escapes: before, lines: saved.lines }, { write, equal })
+  write(group)
   if (saved.lines.length === w.lines.length && saved.lines.every((line, i) => line === w.lines[i])) return false
   if (!fits()) return undefined
-  return readsBack(w, expected, first)
+  if (!broken) return readsBack(w, expected, first, checks.text || checks.continued ? checks : null)
+  chargeReadback(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
+  return false
 }
 
 function askForWrittenText(w: Writer, group: readonly Node[], first: boolean, asked: Asked,

@@ -3,7 +3,7 @@ import { withoutLineEndCrs } from './write-line-end-cr.ts'
 import { countCrEnds } from './write-trim.ts'
 import { treeKey, treesEqual } from './ast-json.ts'
 import {
-  childNodes, type DocumentNode, forEachSlot, type Inline, inlineTitleOf, isInlineParent, isRecord,
+  childNodes, type DocumentNode, forEachSlot, type Inline, inlineTitleOf, isInlineParent,
   type Node, type TableNode, type TextNode,
   writtenCaption, writtenInlines,
 } from './ast.ts'
@@ -22,13 +22,15 @@ import { withSpelledValues } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { IN_CELL } from './write-inline.ts'
 import { escapeKinds } from './write-kinds.ts'
-import { chargeReadback, compareInlines, createCheck, parseChunk, readbackParse } from './write-check.ts'
+import { chargeReadback, compareInlines, createCheck, parseChunk, readbackAhead, readbackParse } from './write-check.ts'
 import { counterReadsBack } from './write-counter-model.ts'
 import { sourceCoreEquivalent, withCoreSources } from './write-extension-source.ts'
 import { loseAtomAttributes, NO_HOSTS } from './write-inline-pairing.ts'
 import { plainParagraph } from './write-plain.ts'
 import { createPlan, notePlaces, type Plan } from './write-plan.ts'
 import { groupNodes, resetLines } from './write-repair-state.ts'
+import { holdsRewrites, knownCores, knownPlain } from './write-rewrites.ts'
+export { resetRewriteCache } from './write-rewrites.ts'
 import { type LossMark, recordedRaw, rollBackLosses, type Writer } from './write-state.ts'
 import type { WriterRun } from './write.ts'
 
@@ -432,13 +434,18 @@ function* writableText(w: Writer, leaf: Node): Generator<TextNode> {
   }
 }
 
+/** Whether the lint read of `source` parses it again for the source pieces of its joined cells. */
+function readsJoinedCells(w: Writer, source: string, text: boolean): boolean {
+  const asked = (text && source.includes('|')) || (w.trialSpellings !== null && w.authoredLeaves.size > 0)
+  return asked && /(?:^|\n)[ \t>]*\+/.test(source)
+}
+
 /** A recovered grid needs the trace of its fragments, which the parse of the last round kept. */
 export function recoveredRead(w: Writer, first: boolean, text: boolean) {
   const source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
   // With only the grid restored, lint asks what an ordinary write of that grid would ask. The text rules need the
   // source pieces of the joined cells there as well.
-  const asked = (text && source.includes('|')) || (w.trialSpellings !== null && w.authoredLeaves.size > 0)
-  if (!asked || !/(?:^|\n)[ \t>]*\+/.test(source)) return null
+  if (!readsJoinedCells(w, source, text)) return null
   const last = w.parsed
   const known = last !== null && roundSources.get(last) === source ? joinedTrace(last, source) : undefined
   if (last !== null && known !== undefined) {
@@ -523,45 +530,6 @@ export function planReason(w: Pick<Writer, 'losses' | 'lines'>, group: readonly 
   return uncovered(group, plan) ? 'coverage' : null
 }
 
-function withoutStandardData(node: Node): Node {
-  const copy = copySlotTree(node)
-  const visit = (item: Node): void => {
-    if (isRecord(item.data)) {
-      const kept = Object.entries(item.data).filter(([key]) =>
-        key !== 'carve.source' && key !== 'carve.style' && key !== 'carve.annotation')
-      if (kept.length === 0) delete item.data
-      else item.data = Object.fromEntries(kept)
-    }
-    forEachSlot(item, (children) => { for (const child of children) visit(child) })
-  }
-  visit(copy)
-  return copy
-}
-
-// `writerEqual` asks this of the same blocks once per readback. Kept for one write, as the trim before it changes the tree.
-let rewritesKnown = new WeakMap<Node, boolean>()
-
-export function resetRewriteCache(): void { rewritesKnown = new WeakMap() }
-
-/** Whether `withoutStandardData` or `withCoreSources` can change `tree`: a data record or an extension in it. */
-function holdsRewrites(tree: Node): boolean {
-  let known = rewritesKnown.get(tree)
-  if (known === undefined) rewritesKnown.set(tree, known = scanRewrites(tree))
-  return known
-}
-
-function scanRewrites(tree: Node): boolean {
-  const pending: object[] = [tree]
-  for (let value = pending.pop(); value !== undefined; value = pending.pop()) {
-    if (!Array.isArray(value)) {
-      const record = value as Record<string, unknown>
-      if (record['type'] === 'inline_extension' || record['type'] === 'block_extension' || isRecord(record['data'])) return true
-    }
-    for (const item of Object.values(value) as unknown[]) if (typeof item === 'object' && item !== null) pending.push(item)
-  }
-  return false
-}
-
 /** C2-W-002, C2-A-193: the writer disregards standard data namespaces in its readback check. */
 export function writerEqual(w: WriterEquality, expected: Node, actual: Node): boolean {
   if (treesEqual(expected, actual) || sourceCoreEquivalent(expected, actual, w)) return true
@@ -570,9 +538,9 @@ export function writerEqual(w: WriterEquality, expected: Node, actual: Node): bo
   const spelled = w.lineFeedValues ? withSpelledValues(expected) : undefined
   if (spelled !== undefined) return writerEqual(w, spelled, actual)
   if (!holdsRewrites(expected)) return false
-  const plain = withoutStandardData(expected)
+  const plain = knownPlain(expected)
   if (treesEqual(plain, actual)) return true
-  const cores = withCoreSources(plain, w)
+  const cores = knownCores(plain, w, withCoreSources)
   return cores !== undefined && treesEqual(cores, actual)
 }
 
@@ -602,8 +570,8 @@ function hasAttributedInline(node: Node): boolean {
 /** The source each round parsed (`compareGroup`), kept with its tree so a restored `w.parsed` keeps its own. */
 export const roundSources = new WeakMap<DocumentNode, string>()
 
-/** C2-W-002: whether the written group reads back as its blocks. */
-export function readsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
+/** C2-W-002: whether the written group reads back as its blocks. With `readNext` a positioned parse of it follows. */
+export function readsBack(w: Writer, group: readonly Node[], first: boolean, readNext: { text: boolean } | null = null): boolean {
   if (group.length === 1 && w.extensions.length === 0 && w.abbreviations.size === 0) {
     const plain = plainParagraph(w.lines)
     if (plain !== null && writerEqual(w, group[0]!, plain)) return true
@@ -617,10 +585,13 @@ export function readsBack(w: Writer, group: readonly Node[], first: boolean): bo
     if (equal && trace.virtualLines) w.plusRejected = true
     return equal && !trace.virtualLines
   }
-  return cachedReadback(w, group, first, source)
+  // A joined cell is read again with its layout trace, which a tree read ahead lacks.
+  const ahead = readNext !== null && !readsJoinedCells(w, source, readNext.text)
+  return cachedReadback(w, group, first, source, ahead ? readbackAhead : readbackParse)
 }
 
-function cachedReadback(w: Writer, group: readonly Node[], first: boolean, source: string): boolean {
+function cachedReadback(w: Writer, group: readonly Node[], first: boolean, source: string,
+  parse: typeof readbackParse): boolean {
   // Equality disregards positions (C2-A-161), so the readback builds none, and the last round's parse of the same source stands in.
   const last = w.parsed
   if (last !== null && roundSources.get(last) === source) {
@@ -633,7 +604,7 @@ function cachedReadback(w: Writer, group: readonly Node[], first: boolean, sourc
     chargeReadback(w, source)
     return checkedReadback(w, group, first, kept.result)
   }
-  const result = groupEqual(w, group, readbackParse(w, source).children)
+  const result = groupEqual(w, group, parse(w, source).children)
   if (w.readBacks.size >= MAX_READ_BACKS) w.readBacks.clear()
   const entries = w.readBacks.get(source) ?? []
   // Groups of the same source each add one, so the list keeps the last few and its scan stays short.

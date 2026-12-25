@@ -7,7 +7,7 @@ import { contentOrder } from './write-table.ts'
 import type { Check } from './write-check.ts'
 import type { Wrap } from './layout.ts'
 import { isSecondHalf, unitBytes } from './positions.ts'
-import { lose, type LayoutWriter, type RepairChoices, type Writer, type WriterFacts } from './write-state.ts'
+import { loseUnread, type LayoutWriter, type RepairChoices, type Writer, type WriterFacts } from './write-state.ts'
 import type { Asked } from './write-pairs.ts'
 
 interface WrapCursor {
@@ -195,7 +195,7 @@ export function applyChanges(w: Writer, check: Check): boolean {
   for (const node of check.forms) setForm(w, node)
   if (check.escapes.length + check.forms.length + check.retracted.length > 0) return true
   for (const [node] of check.losses) refuseLeafLines(w, node, 0)
-  for (const [node, field] of check.losses) lose(w, node, field)
+  for (const [node, field] of check.losses) loseUnread(w, node, field)
   return false
 }
 

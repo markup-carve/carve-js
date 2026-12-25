@@ -10,12 +10,10 @@ import {
   type AbbreviationDefNode, type AdmonitionNode,
   type BlockExtensionNode,
   type BlockQuoteNode, childNodes,
-  cloneTree,
   type CommentNode, type DefinitionDescriptionNode, type DefinitionListNode, type DefinitionTermNode, type DirectiveNode, type DivNode,
   type FigureGroupNode, type FootnoteNode,
   forEachSlot,
   type HeadingNode, type IncludeNode,
-  type Inline,
   isInlineParent,
   type LeafExtensionNode,
   type LineBlockNode, type LinkReferenceDefinitionNode, type ListItemNode, type ListNode, type Node, type NodeOfType,
@@ -28,7 +26,6 @@ import {
   writtenCaption
 } from './ast.ts'
 import { includeSource, unreadField } from './include.ts'
-import { setStandIn, standIn } from './diagnostics.ts'
 import { leafExtensionParts } from './lines.ts'
 import { snippetUseSpelling } from './snippets.ts'
 import { type BlockParts, braceBlock, quoted, titleQuotes, withSpelledValues } from './write-attributes.ts'
@@ -51,7 +48,7 @@ import { isEmptyLeaf } from './write-leaf-end.ts'
 import { listMarkers } from './write-lists.ts'
 import { AFTER_MARK, AS_CONTENT, AS_INLINES, AS_LINE, IN_TITLE, LINE_START, planLeaf } from './write-plan.ts'
 import {
-  columns, emit, emitLines, lose, loseToFallback, markLosses, notePlace, rollBackLosses, spellsInPlaceOf,
+  columns, emit, emitLines, lose, loseToFallback, markLosses, notePlace, rollBackLosses,
   type PlanWriter, type RepairWriter, type Writer,
 } from './write-state.ts'
 import { writeTable } from './write-table.ts'
@@ -78,7 +75,10 @@ function textLeaf(
   // C2-W-117: a marker without content reads back as text. A paragraph has no marker and keeps its blank line.
   if (node.type === 'paragraph' ? node.children.length === 0 : isEmptyLeaf(node.children)) return lose(w, node, null)
   const above = w.lines.length
-  attributeLine(w, node, prefix)
+  // C2-W-117: below another entry of its list, the attribute line of a term reads back as text or ends the list.
+  if (node.type !== 'definition_term' || w.openingTerm === node) attributeLine(w, node, prefix)
+  // A supplied tree can hold the same term again further down.
+  if (w.openingTerm === node) w.openingTerm = null
   const attributed = w.lines.length > above
   if (node.type === 'paragraph') notePlace(w, node, prefix)
   // C2-B-154: a heading behind a lead continues past its own marker, wherever the content column of the body is.
@@ -167,89 +167,20 @@ function holdsInSlot(node: Node): boolean {
 }
 
 /**
- * Puts one space in `copy` for each line break of `original`, the list it was cloned from, and collects those spaces.
- * Each copied node stands for its original, so a loss on it is located in the tree (C2-W-159).
- */
-function spaceBreaks(copy: Node[], original: readonly Node[], spaces: Set<Node>): void {
-  for (let at = 0; at < copy.length; at++) {
-    const source = original[at]!
-    if (isLineBreak(source)) {
-      const space: TextNode = { type: 'text', value: ' ' }
-      spaces.add(space)
-      copy[at] = space
-    } else {
-      const slots: (readonly Node[])[] = []
-      forEachSlot(source, (nodes) => { slots.push(nodes) })
-      let slot = 0
-      forEachSlot(copy[at]!, (nodes) => { spaceBreaks(nodes as Node[], slots[slot++]!, spaces) })
-    }
-    setStandIn(copy[at]!, standIn(source))
-    spellsInPlaceOf(copy[at]!, source)
-  }
-}
-
-/** A copy of the inline nodes with every line break, in any slot, as one space, or null where there is none. */
-function spacedBreaks(nodes: readonly Inline[], endsLine = true): Inline[] | null {
-  if (!holdsBreak(nodes)) return null
-  const copy = cloneTree(nodes as Inline[])
-  const spaces = new Set<Node>()
-  spaceBreaks(copy, nodes, spaces)
-  if (endsLine) dropEndSpaces(copy, spaces)
-  return copy
-}
-
-/**
- * C2-W-151: the space of a break that ends the line, also inside small caps, which are not written, is no source.
- * Whether only such spaces, or nothing, were left: then the nodes before them end the line too.
- */
-function dropEndSpaces(nodes: Node[], spaces: ReadonlySet<Node>): boolean {
-  for (let at = nodes.length - 1; at >= 0; at--) {
-    const node = nodes[at]!
-    if (node.type === 'small_caps') {
-      if (!dropEndSpaces(node.children, spaces)) return false
-    } else if (spaces.has(node)) {
-      nodes.splice(at, 1)
-    } else {
-      return false
-    }
-  }
-  return true
-}
-
-/** One copy per value and write, so each round of the writer reports on the same nodes and a loss is found once. */
-const ONE_LINE = new WeakMap<Writer, Map<readonly Inline[], Inline[] | null>>()
-
-/** The snippet value as it is written on one line: `spacedBreaks`, but a hard break at the end is a backslash (C2-W-159). */
-function onOneLine(w: Writer, nodes: readonly Inline[]): Inline[] | null {
-  let copies = ONE_LINE.get(w)
-  if (copies === undefined) ONE_LINE.set(w, copies = new Map<readonly Inline[], Inline[] | null>())
-  let spaced = copies.get(nodes)
-  if (spaced === undefined) copies.set(nodes, spaced = spacedValue(nodes))
-  return spaced
-}
-
-function spacedValue(nodes: readonly Inline[]): Inline[] | null {
-  const last = nodes.at(-1)
-  if (last?.type !== 'hard_break') return spacedBreaks(nodes)
-  const spaced = spacedBreaks(nodes.slice(0, -1), false)
-  return spaced === null ? null : [...spaced, last]
-}
-
-/**
- * C2-W-159: `{$`, the name, the attributes as the parts of one block, `}: ` and the value on one line. A line break
- * of a supplied value with content behind it is written as one space and reported.
+ * C2-W-159: `{$`, the name, the attributes as the parts of one block, `}: ` and the value on one line, whose
+ * line breaks `spaceSnippetBreaks` replaced.
  */
 function snippetDefinition(w: Writer, node: SnippetDefinitionNode, prefix: string, flags: number): void {
   const block = braceBlock(node)
   const marker = '{$' + node.name + (block === '' ? '' : ` ${block.slice(1, -1)}`) + '}: '
-  const spaced = onOneLine(w, node.children)
-  if (spaced !== null) lose(w, node, null)
-  const children = spaced ?? node.children
+  const { children } = node
   w.lead = (w.lead ?? prefix) + marker
   const authored = w.authoredLeaves.get(node)
   if (authored !== undefined) return emitLines(w, prefix, '', authored)
   escapeBacktickKind(w, children)
   const content = planLeaf(w, children, flags, writeContent(w, children, flags), AS_CONTENT, AFTER_MARK)
+  // C2-B-236: a marker with no value is text.
+  if (content === '') lose(w, node, null)
   w.trialSpellings?.set(node, content)
   emitLines(w, prefix, '', content)
 }
@@ -486,11 +417,12 @@ function definitionList(w: Writer, node: DefinitionListNode, prefix: string, fla
   const entries = node.children
   if (entries.length === 0) return lose(w, node, null)
   attributeLine(w, node, prefix)
-  // C2-B-067: a description list opened on the marker line takes its descriptions at its own column, behind the box.
-  writeSiblings(w, entries, prefix + ' '.repeat(leadIndent(w, prefix)), flags, ENTRIES)
   // C2-B-067: only a term opens the list. A description written first reads back as a paragraph.
   const first = entries.find((entry) => entry.type === 'definition_description' ||
     (entry.type === 'definition_term' && !isEmptyLeaf(entry.children)))
+  w.openingTerm = first?.type === 'definition_term' ? first : null
+  // C2-B-067: a description list opened on the marker line takes its descriptions at its own column, behind the box.
+  writeSiblings(w, entries, prefix + ' '.repeat(leadIndent(w, prefix)), flags, ENTRIES)
   if (first?.type !== 'definition_term') lose(w, node, null)
 }
 
