@@ -33,3 +33,33 @@ it.each<[string, string, [string, string | null][]]>([
 ])('places a term %s', (_, table, expected) => {
   expect(placed(table)).toEqual(expected)
 })
+
+it('places the terms of a wide joined row with multi-byte text in linear work', () => {
+  const reads = (columns: number): number => {
+    const source = `*[A]: o\n\n|${'é A|'.repeat(columns)}\n+${'A é|'.repeat(columns)}\n`
+    let count = 0
+    const read = String.prototype.charCodeAt
+    String.prototype.charCodeAt = function (at) {
+      count++
+      return read.call(this, at)
+    }
+    try {
+      parse(source)
+    } finally {
+      String.prototype.charCodeAt = read
+    }
+    return count
+  }
+  expect(reads(800)).toBeLessThan(reads(200) * 5)
+})
+
+it('counts columns and bytes on after it goes back to a line', () => {
+  const table = parse('*[A]: o\n\n|é A|é\u{1F600} A|\n+A é|A|\n').children[1]
+  const found: (number | undefined)[][] = []
+  const visit = (node: Node): void => {
+    if (node.type === 'abbreviation') found.push([node.pos?.startLine, node.pos?.startColumn, node.pos?.startOffset])
+    if ('children' in node) for (const child of node.children) visit(child)
+  }
+  visit(table!)
+  expect(found).toEqual([[3, 4, 13], [4, 2, 26], [3, 9, 22], [4, 6, 31]])
+})

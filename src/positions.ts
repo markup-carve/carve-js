@@ -178,6 +178,14 @@ interface Cursor {
   offset: number
   bytes: number
   column: number
+  /** Where the walk left each line, once it has gone back to one: a joined cell takes its fragments from line to line. */
+  left: Map<number, LinePlace> | null
+}
+
+interface LinePlace {
+  offset: number
+  bytes: number
+  column: number
 }
 
 function lineOf(starts: number[], offset: number): number {
@@ -191,16 +199,24 @@ function lineOf(starts: number[], offset: number): number {
   return low
 }
 
+/** Moves the cursor to the line of `target`: to the place where it left that line, or else to its start. */
+function enterLine(cursor: Cursor, target: number): void {
+  const { starts, bytes, ascii } = cursor.table
+  if (ascii !== null && target < cursor.offset) cursor.left ??= new Map()
+  cursor.left?.set(cursor.line, { offset: cursor.offset, bytes: cursor.bytes, column: cursor.column })
+  cursor.line = lineOf(starts, target)
+  const left = cursor.left?.get(cursor.line)
+  const known = left !== undefined && left.offset <= target
+  cursor.offset = known ? left.offset : starts[cursor.line]!
+  cursor.bytes = known ? left.bytes : bytes[cursor.line]!
+  cursor.column = known ? left.column : 1
+}
+
 /** Moves the cursor to the string offset `target`. */
 function seek(cursor: Cursor, target: number): void {
   const table = cursor.table
   const nextStart = cursor.line + 1 < table.starts.length ? table.starts[cursor.line + 1]! : Infinity
-  if (target < cursor.offset || target >= nextStart) {
-    cursor.line = lineOf(table.starts, target)
-    cursor.offset = table.starts[cursor.line]!
-    cursor.bytes = table.bytes[cursor.line]!
-    cursor.column = 1
-  }
+  if (target < cursor.offset || target >= nextStart) enterLine(cursor, target)
   if (table.ascii === null || table.ascii[cursor.line]!) {
     cursor.bytes += target - cursor.offset
     cursor.column += target - cursor.offset
@@ -259,7 +275,7 @@ function placeAll(cursor: Cursor, nodes: readonly Node[]): void {
  */
 export function finishPositions(root: Node, src: string, ascii = isAscii(src)): void {
   const table = ascii ? asciiLineTable(src) : lineTable(src)
-  placeNode({ src, table, line: 0, offset: 0, bytes: 0, column: 1 }, root)
+  placeNode({ src, table, line: 0, offset: 0, bytes: 0, column: 1, left: null }, root)
 }
 
 /** The second byte range a lead byte allows, and the length of its sequence (WHATWG UTF-8 decode). */
