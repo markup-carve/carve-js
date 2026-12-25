@@ -29,11 +29,9 @@ import {
 } from './ast.ts'
 import { includeSource, unreadField } from './include.ts'
 import { setStandIn, standIn } from './diagnostics.ts'
-import { isUnclaimedDivName } from './extensions/claims.ts'
 import { leafExtensionParts } from './lines.ts'
 import { snippetUseSpelling } from './snippets.ts'
-import { DIV_KINDS, HARD_BREAKS_CLASS } from './tree-tables.ts'
-import { type BlockParts, braceBlock, isName, quoted, titleQuotes, withSpelledValues } from './write-attributes.ts'
+import { type BlockParts, braceBlock, quoted, titleQuotes, withSpelledValues } from './write-attributes.ts'
 import { emitAuthored, stanzaInlines } from './write-authored-content.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
 import { INDENT_TAKERS, keptByDeparture, leavesNoDirectLine, typedLine } from './write-block-departure.ts'
@@ -42,11 +40,13 @@ import { ENTRIES, hasCaption, isReadIntoContainer, isRegionMarker, writeBlocks, 
 import { writeCaption as caption } from './write-caption.ts'
 import { parseChunk } from './write-check.ts'
 import { matchingFence } from './write-fences.ts'
+import { divName, isHardBreakDiv, usesHardBreakOpener } from './write-hard-break-div.ts'
 import { canonicalExtensionBody, ownsExtension, sameHostFields, sourceCoreEquivalent, sourceSpelling } from './write-extension-source.ts'
 import { labelText } from './write-inline-links.ts'
 import { loseAtomAttributes } from './write-inline-pairing.ts'
 import { escapeOffsets } from './write-inline-text.ts'
 import { BARE_BREAKS, IN_FIGURE_GROUP, lineCommentText, writeContent, writeInlines } from './write-inline.ts'
+import { CLASS_BREAKS } from './write-inline-flags.ts'
 import { isEmptyLeaf } from './write-leaf-end.ts'
 import { listMarkers } from './write-lists.ts'
 import { AFTER_MARK, AS_CONTENT, AS_INLINES, AS_LINE, IN_TITLE, LINE_START, planLeaf } from './write-plan.ts'
@@ -559,37 +559,6 @@ function titleTail(w: Writer, node: DivNode | AdmonitionNode | DirectiveNode, fl
   return openerTail(w, node, title, quoted)
 }
 
-/** C2-W-039: the name of a plain div is its first class, where that class can be a name with no other meaning. */
-export function divName(w: Pick<Writer, 'extensions'>, node: DivNode): string | null {
-  const first = node.attrs?.classes?.[0]
-  if (first === undefined || !isName(first) || DIV_KINDS.has(first) || isUnclaimedDivName(node, first)) return null
-  return w.extensions.some((extension) => extension.matcher?.form === 'div' && extension.matcher.name === first) ? null : first
-}
-
-/**
- * C2-W-081: the opener of a hard-break block stands for the class, which it adds last (C2-A-068). It has no place for a
- * name, so with no fact a div that its other classes name keeps the name on its opener (C2-X-008).
- */
-export function usesHardBreakOpener(w: Pick<Writer, 'facts' | 'extensions'>, node: DivNode): boolean {
-  const classes = node.attrs?.classes ?? NONE
-  if (classes[classes.length - 1] !== HARD_BREAKS_CLASS || node.title !== undefined || node.groupLabel !== undefined) return false
-  return w.facts?.get(node)?.hardBreakOpener ?? (classes.length === 1 || divName(w, node) === null || commentEndsLine(node.children))
-}
-
-/** A line comment would take the backslash of the class form, so a hard break behind one needs the opener (C2-W-079). */
-function commentEndsLine(nodes: readonly Node[]): boolean {
-  let found = false
-  for (let at = 1; at < nodes.length && !found; at++) {
-    const before = nodes[at - 1]!
-    found = nodes[at]!.type === 'hard_break' && before.type === 'comment' && before.form === 'line'
-  }
-  for (const node of nodes) {
-    if (found) break
-    forEachSlot(node, (children) => { if (!found && commentEndsLine(children as Node[])) found = true })
-  }
-  return found
-}
-
 function div(w: Writer, node: DivNode, prefix: string, flags: number): void {
   const classes = node.attrs?.classes ?? NONE
   if (usesHardBreakOpener(w, node)) {
@@ -597,7 +566,8 @@ function div(w: Writer, node: DivNode, prefix: string, flags: number): void {
     // C2-W-080: behind the opener a hard break is the bare line ending. In the class form it keeps its backslash (C2-W-079).
     return fenced(w, node, prefix, ' \\', true, () => writeBlocks(w, node.children, prefix, flags | BARE_BREAKS, false))
   }
-  const write = (): void => writeBlocks(w, node.children, prefix, flags, false)
+  const inside = isHardBreakDiv(node) ? flags | CLASS_BREAKS : flags
+  const write = (): void => writeBlocks(w, node.children, prefix, inside, false)
   const named = divName(w, node)
   const name = w.prewrittenAttributes === node && named !== null && braceBlock(node, { skipClasses: [0] }) === ''
     ? null : named

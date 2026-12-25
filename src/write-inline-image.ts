@@ -17,15 +17,20 @@ import { IN_BRACKET, IN_CELL, IN_NOTE, TICKED_CELL } from './write-inline.ts'
 import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
 
 
-export function imageNode(w: ReadbackWriter & RepairWriter & Pick<Writer, 'forms' | 'bareAlts'>,
+export function imageNode(w: ReadbackWriter & RepairWriter & Pick<Writer, 'forms' | 'bareAlts' | 'otherAltForm'>,
   node: ImageNode, flags: number): string {
   const raw = rawReference(w, node, flags)
   if (raw !== null) return `!${raw}`
   const pipes = (flags & IN_CELL) !== 0
   if (node.key === undefined && /[\r\n]/u.test(node.tooltip ?? '')) lose(w, node, 'tooltip')
   const bracketed = (flags & (IN_NOTE | IN_BRACKET)) !== 0
-  const alt = w.directSpelling ? directAlt(node.alt ?? '') : collapsedAlt(node, imageAlt(node, w.bareAlts, bracketed))
-  return `![${pipes ? escapePipes(alt) : protectAltLines(alt)}]${target(node, node.src, pipes, (flags & TICKED_CELL) !== 0)}`
+  const alt = w.directSpelling ? directAlt(node.alt ?? '') : collapsedAlt(node, imageAlt(node, w.bareAlts, bracketed, w))
+  return `![${altInPlace(alt, pipes)}]${target(node, node.src, pipes, (flags & TICKED_CELL) !== 0)}`
+}
+
+/** A spelled alt text with the escapes of the place it stands in. */
+export function altInPlace(alt: string, inCell: boolean): string {
+  return inCell ? escapePipes(alt) : protectAltLines(alt)
 }
 
 /** C2-W-092, C2-W-097: only interior lines can stand alone between the image brackets.
@@ -232,9 +237,9 @@ export function everyBracket(alt: string, raw: Uint8Array, lone: Set<number>): v
  * (a reference label after `[^` is taken whole, C2-I-076), so where that spelling does not read back as the image with
  * its alt, the alt is written with its brackets bare, then with each bracket without a partner escaped itself rather
  * than the `]` of a `[^` pair, then with every bracket escaped; the first of these forms that reads back is taken, or
- * the first that reads back where no `%%` cuts a label.
+ * the first that reads back where no `%%` cuts a label. `other` learns that the clause's form was not taken.
  */
-export function imageAlt(node: ImageNode, bare: boolean, bracketed = false): string {
+export function imageAlt(node: ImageNode, bare: boolean, bracketed = false, other?: Pick<Writer, 'otherAltForm'>): string {
   const alt = node.alt ?? ''
   const spelled = altSource(alt, bare)
   // C2-W-075: a collapsed or shortcut alt is checked against its key by `collapsedAlt`.
@@ -243,8 +248,14 @@ export function imageAlt(node: ImageNode, bare: boolean, bracketed = false): str
   const tail = node.key === undefined ? '()' : '[k]'
   // C2-W-005: another form only where this one does not read back. In brackets a `%%` in the alt can cut a label.
   if (bracketed ? readsBackAlt(spelled, alt, tail) : readsAsAlt(spelled, alt, tail, false)) return spelled
-  const forms = [...new Set([spelled, altSource(alt, true), altSource(alt, false, false), altSource(alt, false, true, true)])]
+  if (other !== undefined) other.otherAltForm = true
+  const forms = altForms(alt)
   return forms.find((form) => readsBackAlt(form, alt, tail)) ?? forms.find((form) => readsAsAlt(form, alt, tail, false)) ?? spelled
+}
+
+/** The forms of an alt text in the order they are taken, the one of C2-W-097 first and the one with every bracket escaped last. */
+export function altForms(alt: string): string[] {
+  return [...new Set([altSource(alt), altSource(alt, true), altSource(alt, false, false), altSource(alt, false, true, true)])]
 }
 
 /**
