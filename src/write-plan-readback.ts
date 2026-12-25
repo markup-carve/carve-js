@@ -219,6 +219,11 @@ function restoreCellKinds(w: Writer, group: readonly Node[], first: boolean, lay
   }
 }
 
+/** True where the recovered group is its source again: the plain fallback leaves the healthy cells in their minimal form. */
+function writtenAsAuthored(w: Writer, group: readonly Node[]): boolean {
+  return authoredGroupSource(w, group)?.source.trimEnd() === w.lines.join('\n').trimEnd()
+}
+
 function collectCellEscapes(check: ReturnType<typeof createCheck>, leaf: Node, joined: Writer['escapes']): void {
   if (check.w.authoredLeaves.has(leaf)) return
   for (const text of writableText(check.w, leaf)) {
@@ -231,7 +236,7 @@ export function finishRecoveredRows(w: Writer, group: DocumentNode['children'], 
   lint: () => void): void {
   if (!joined) recheckCoveredRows(w, group, first)
   const layoutOnly = joined !== null && !w.authoredLeaves.size
-  if (layoutOnly) restoreCellKinds(w, group, first, layoutOnly)
+  if (layoutOnly || (!joined && !writtenAsAuthored(w, group))) restoreCellKinds(w, group, first, layoutOnly)
   lint()
   if (joined && w.facts !== null) {
     const rows = new RecoveredRows(w, w.facts)

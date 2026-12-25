@@ -492,8 +492,9 @@ function escapePunctuation(w: Writer, texts: readonly TextNode[]): void {
 /** In the rows that hold one of `texts`: the backticks that pair with a later run of their line. */
 function pairedRuns(w: Writer, group: readonly Node[], texts: readonly TextNode[]): [TextNode, number][] {
   const failing = new Set<Node>(texts)
-  return groupNodes(group).filter((node) => node.type === 'table_row' && groupNodes([node]).some((below) => failing.has(below)))
-    .flatMap((row) => pairedBackticks(w, row))
+  return groupNodes(group).filter((node) => node.type === 'table').flatMap((table) => groupNodes([table])
+    .filter((node) => node.type === 'table_row').filter((row) => groupNodes([row]).some((below) => failing.has(below)))
+    .flatMap((row) => pairedBackticks(w, table, row)))
 }
 
 /** The steps of the plain fallback; each adds escapes or forms to the one before, and is null where the budget is spent. */

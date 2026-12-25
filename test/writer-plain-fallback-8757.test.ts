@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest'
-import { type DocumentNode, format, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
+import { type DocumentNode, format, parse, parseWithLayout, treesEqual, writeWithDiagnostics } from '../src/index.ts'
 import { writeGroup } from '../src/write-plan-group.ts'
 import { WORK_FLOOR } from '../src/write-repair-state.ts'
 import { createWriter } from '../src/write-state.ts'
+import { growthRatio } from './support/growth.ts'
 
 // C2-W-088, carve#8757: the plain fallback repairs every leaf block, title and caption that did not read back.
 it.each([
@@ -236,4 +237,28 @@ it('keeps the healthy cells of a table with a line break in their minimal form',
     type: 'table_body', children: [row(cell(text('*}*}')), cell(text('</#a> </#b> </#c>'), { type: 'hard_break' }, text('$$')))],
   }] })
   expect(source.startsWith('| *}*} |') || source.startsWith(String.raw`| \*}*} |`)).toBe(true)
+})
+
+it.each([
+  ['behind a hard break', '| a\\ | b |\n+ hi!\\`` | <-\\-`` |\n'],
+  ['on a later continuation row', '| a | b |\n+ | c |\n+ hi!\\`` | <-\\-`` |\n'],
+])('pairs the backtick runs of the line they are written on, %s', (_name, source) => {
+  const { tree, layout } = parseWithLayout(source, { positions: false })
+  const written = writeWithDiagnostics(tree, { layout })
+  expect(written.diagnostics).toEqual([])
+  expect(treesEqual(parse(written.source), tree)).toBe(true)
+  expect(written.source).toContain('hi!')
+})
+
+it('repairs a row with very many backticks', () => {
+  const written = writeWithDiagnostics(parse(`| ${'x\\`'.repeat(130000)} | \\\`\` | <-\\-\`\` |\n`))
+  expect(written.diagnostics).toEqual([])
+})
+
+it('reads a long run in front of a code span in linear time', () => {
+  const trees = [2000, 32000].map((size) => parse(`| \\\`\` | <-\\-\`\` | ${'\\`'.repeat(size)}x\`y\` |\n`))
+  const [small, large] = trees.map((tree) => () => { expect(writeWithDiagnostics(tree).diagnostics).toEqual([]) })
+  if (small === undefined || large === undefined) throw new Error('two sizes')
+  const { ratio, times } = growthRatio(small, large)
+  expect(ratio, times.join(', ')).toBeLessThan(64)
 })
