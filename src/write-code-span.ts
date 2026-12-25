@@ -1,3 +1,5 @@
+import type { CodeNode } from './ast.ts'
+import { lose, type RepairWriter } from './write-state.ts'
 import { CODE_MARK, CODE_UNIT } from './write-tables.ts'
 /** The lengths of backtick runs already present in a code value. */
 function runLengths(value: string): number[] {
@@ -22,4 +24,22 @@ export function codeSpan(value: string): string {
   const open = value.startsWith(CODE_MARK) ? ' ' : ''
   const close = value.endsWith(CODE_MARK) ? ' ' : ''
   return `${run}${open}${value}${close}${run}`
+}
+
+/**
+ * C2-W-016, C2-W-117: a blank line ends the block, so a space stands in place of each line feed of the blank lines in a
+ * code value. The first line stands behind the opening run and the last one before the closing run, so neither is blank.
+ */
+export function joinBlankLines(value: string): string {
+  if (!value.includes('\n')) return value
+  const lines = value.split('\n')
+  const isBlank = (at: number): boolean => at > 0 && at < lines.length - 1 && /^[ \t]*\r?$/u.test(lines[at] ?? '')
+  return lines.map((line, at) => at === 0 ? line : `${isBlank(at - 1) || isBlank(at) ? ' ' : '\n'}${line}`).join('')
+}
+
+/** The value of `node` as it is written, which is reported where a blank line is joined. */
+export function codeValue(w: RepairWriter, node: CodeNode): string {
+  const value = joinBlankLines(node.value)
+  if (value !== node.value) lose(w, node, 'value')
+  return value
 }

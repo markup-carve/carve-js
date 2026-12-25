@@ -8,7 +8,8 @@ type Block = BlockQuoteNode['children'][number]
 
 const written = (...children: Block[]): DocumentNode => ({ type: 'document', astVersion: '3.0', children })
 const quote = (...children: Block[]): BlockQuoteNode => ({ type: 'block_quote', children })
-const code = (value = 'a\n\nb'): ParagraphNode => ({ type: 'paragraph', children: [{ type: 'code', value }] })
+// A blank line ends a math span. In a math span it is written as spaces (carve#8806).
+const math = (value = 'a\n\nb'): ParagraphNode => ({ type: 'paragraph', children: [{ type: 'math', display: false, value }] })
 const paragraph = (value: string): ParagraphNode => ({ type: 'paragraph', children: [{ type: 'text', value }] })
 
 function table(value: string, first = '1'): TableNode {
@@ -28,9 +29,9 @@ function losses(document: DocumentNode): string[] {
 // C2-B-218: a parse never holds these values.
 const CHANGED = [['U+0000', 'b\n\0'], ['U+0000 without a line feed', 'b\0'], ['a CR LF', 'b\r\nc'], ['a surrogate', 'b\uD800']] as const
 
-describe('carve#8764: a value beside a code span over blank lines, in a quote', () => {
-  it.each(CHANGED)('is reported in a quote with a code span of its own: %s', (_, value) => {
-    expect(losses(written(quote(code(), quote(code(), table(value)))))).toEqual([
+describe('carve#8764: a value beside a math span over blank lines, in a quote', () => {
+  it.each(CHANGED)('is reported in a quote with a math span of its own: %s', (_, value) => {
+    expect(losses(written(quote(math(), quote(math(), table(value)))))).toEqual([
       'structure-unspellable /children/0/children/0/children/0',
       'structure-unspellable /children/0/children/1/children/0/children/0',
       `field-unspellable /children/0/children/1/children/1/${CELL}`,
@@ -38,14 +39,14 @@ describe('carve#8764: a value beside a code span over blank lines, in a quote', 
   })
 
   it.each(CHANGED)('is reported at the cell and not at its table: %s', (_, value) => {
-    expect(losses(written(quote(code(), table(value))))).toEqual([
+    expect(losses(written(quote(math(), table(value))))).toEqual([
       'structure-unspellable /children/0/children/0/children/0',
       `field-unspellable /children/0/children/1/${CELL}`,
     ])
   })
 
   it('is reported in a paragraph', () => {
-    expect(losses(written(quote(code(), quote(code(), paragraph('b\0c')))))).toEqual([
+    expect(losses(written(quote(math(), quote(math(), paragraph('b\0c')))))).toEqual([
       'structure-unspellable /children/0/children/0/children/0',
       'structure-unspellable /children/0/children/1/children/0/children/0',
       'field-unspellable /children/0/children/1/children/1/children/0/value',
@@ -53,7 +54,7 @@ describe('carve#8764: a value beside a code span over blank lines, in a quote', 
   })
 
   it('is not named where its table is lost as a whole', () => {
-    const found = losses(written(quote(code('a\n\n```\n\nb'), table('b\0'))))
+    const found = losses(written(quote(math('a\n\n```\n\nb'), table('b\0'))))
     expect(found).toEqual([
       'structure-unspellable /children/0/children/0/children/0',
       'structure-unspellable /children/0/children/1',
@@ -63,13 +64,13 @@ describe('carve#8764: a value beside a code span over blank lines, in a quote', 
   it('is reported where the source holds another table with the same cells', () => {
     const body = table('b')
     const taken = { ...body, children: body.children.slice(1) }
-    const holder = code('a\n\nz\n\n|= 1 |= b |\n\n```\n\nb')
+    const holder = math('a\n\nz\n\n|= 1 |= b |\n\n```\n\nb')
     expect(losses(written(quote(holder, taken)))).toContain('structure-unspellable /children/0/children/1')
   })
 
-  it('leaves out a node that only the write without the code span loses', () => {
+  it('leaves out a node that only the write without the math span loses', () => {
     const children: ParagraphNode['children'] = [
-      { type: 'comment', form: 'line', value: 'c' }, { type: 'code', value: 'a\n\nb' }, { type: 'strong', children: [{ type: 'text', value: 'hi' }] },
+      { type: 'comment', form: 'line', value: 'c' }, { type: 'math', display: false, value: 'a\n\nb' }, { type: 'strong', children: [{ type: 'text', value: 'hi' }] },
     ]
     expect(losses(written({ type: 'paragraph', children }))).toEqual([
       'structure-unspellable /children/0/children/0',
@@ -77,8 +78,8 @@ describe('carve#8764: a value beside a code span over blank lines, in a quote', 
     ])
   })
 
-  it('leaves out a table that reads back between two code spans', () => {
-    const document = written(paragraph('p'), quote(quote(code(), table('b c', ' 1'), code())))
+  it('leaves out a table that reads back between two math spans', () => {
+    const document = written(paragraph('p'), quote(quote(math(), table('b c', ' 1'), math())))
     expect(losses(document)).toEqual([
       'structure-unspellable /children/1/children/0/children/0/children/0',
       'structure-unspellable /children/1/children/0/children/2/children/0',
@@ -89,7 +90,7 @@ describe('carve#8764: a value beside a code span over blank lines, in a quote', 
 // C2-B-010: a lone CR is no line end, so the cell reads back as it stands.
 describe('a data table cell with a lone CR beside another loss', () => {
   it.each(['x\ry\nz', 'b\n\rc', '\rb\nc', 'b\r\rc\n'])('reads back, so it is not reported: %j', (value) => {
-    const document = written(code(), quote(table(value)))
+    const document = written(math(), quote(table(value)))
     const { source, diagnostics } = writeWithDiagnostics(document)
     expect(JSON.stringify(parse(source))).toContain(JSON.stringify(value))
     expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0'])
@@ -98,7 +99,7 @@ describe('a data table cell with a lone CR beside another loss', () => {
 
 it('tells data tables apart by the blanks of their cells', () => {
   for (const [first, last] of [[' 1', '1'], ['1', ' 1']]) {
-    expect(losses(written(table('b\nc', first), code('a\n\n```\n\nb'), table('b\nc', last)))).toEqual([
+    expect(losses(written(table('b\nc', first), math('a\n\n```\n\nb'), table('b\nc', last)))).toEqual([
       'structure-unspellable /children/1/children/0',
       'structure-unspellable /children/2',
       `field-unspellable /children/2/${CELL}`,
