@@ -2,8 +2,8 @@
 // still compared: a leaf without content takes no block, and what no term of a definition list opens is read as paragraphs.
 import { pushAll } from './arrays.ts'
 import {
-  type Block, type DefinitionDescriptionNode, type DefinitionListNode, type DefinitionTermNode, type Inline, isBreak, type Node,
-  type ParagraphNode,
+  type Block, type CommentNode, type DefinitionDescriptionNode, type DefinitionListNode, type DefinitionTermNode, type Inline, isBreak,
+  type Node, type ParagraphNode,
 } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
 import type { Check } from './write-check-state.ts'
@@ -17,6 +17,8 @@ interface ReadForm {
   /** Null where the blocks depend on more than the paragraphs of the list. */
   readonly blocks: readonly Node[] | null
   readonly lost: readonly Node[]
+  /** Whether every entry opens in the list and stays whole. */
+  readonly keepsEntries: boolean
 }
 
 /** Kept for all rounds of a writer: a repair settles only where it meets the same nodes again. */
@@ -114,7 +116,8 @@ class EntryReader {
     // A block that is a container takes the lines behind it.
     if (this.lines === null && CONTAINERS.has(this.blocks.at(-1)?.type ?? '')) return false
     if (entry.type === 'comment') {
-      this.block(entry)
+      if (isInlineComment(entry)) this.commentLine(entry)
+      else this.block(entry)
       return true
     }
     if (entry.type === 'definition_term' && this.lines === null && !isUnformed(entry)) {
@@ -180,6 +183,13 @@ class EntryReader {
     return lines
   }
 
+  /** A braced comment starts a paragraph, which the next entry goes on, or stands in the line below another one. */
+  private commentLine(comment: CommentNode): void {
+    this.lost.push(comment)
+    if (this.lines === null || this.owner !== null || this.lines.at(-1)?.type !== 'comment') this.paragraph([comment])
+    else this.lines.push(this.standIn({ type: 'soft_break' }), comment)
+  }
+
   private readAsLine(entry: DefinitionTermNode | DefinitionDescriptionNode): boolean {
     if (this.opened) this.loseEntry(entry)
     if (markerContent(entry) === null) return false
@@ -238,8 +248,14 @@ class EntryReader {
   }
 }
 
+/** Whether `entry` is a comment that is read as an inline of a paragraph. */
+function isInlineComment(entry: Entry): entry is CommentNode {
+  return entry.type === 'comment' && entry.form !== 'line'
+}
+
 /** Whether every entry of `list` opens in it and stays whole. */
 function keepsEntries(list: DefinitionListNode): boolean {
+  if (firstEntry(list)?.type === 'comment') return false
   const entries = list.children.filter((entry) => entry.type !== 'comment' && !isEmptyTerm(entry))
   return entries[0]?.type === 'definition_term' && !entries.some((entry) => entry.type !== 'comment' && (isUnformed(entry) ||
     (entry.type === 'definition_term' && entry.children.some((node, at, { [at - 1]: before }) =>
@@ -252,12 +268,11 @@ function isEmptyTerm(entry: Entry): boolean {
 }
 
 function readForm(list: DefinitionListNode, standIns: Set<Node>): ReadForm {
-  if (keepsEntries(list)) return { blocks: null, lost: [] }
+  if (keepsEntries(list)) return { blocks: null, lost: [], keepsEntries: true }
   const reader = new EntryReader(list, standIns)
   const known = list.children.filter((entry) => !isEmptyTerm(entry)).every((entry) => reader.read(entry))
   reader.close()
-  // Without the blocks the comparison takes the list as it stands, which repairs its texts only where none of it is lost.
-  return known ? { blocks: reader.blocks, lost: reader.lost } : { blocks: null, lost: [] }
+  return known ? { blocks: reader.blocks, lost: reader.lost, keepsEntries: false } : { blocks: null, lost: [], keepsEntries: false }
 }
 
 function listForm(w: object, list: DefinitionListNode): ReadForm {
@@ -268,9 +283,9 @@ function listForm(w: object, list: DefinitionListNode): ReadForm {
   return form
 }
 
-/** The first entry that is written, past comments. */
+/** The first entry that is written, past line comments. */
 function firstEntry(list: DefinitionListNode): Entry | undefined {
-  return list.children.find((entry) => entry.type !== 'comment' && !isEmptyTerm(entry))
+  return list.children.find((entry) => (entry.type !== 'comment' || isInlineComment(entry)) && !isEmptyTerm(entry))
 }
 
 function startsWithTerm(list: DefinitionListNode): boolean {
@@ -290,9 +305,24 @@ export function loseUnreadEntries(w: RepairWriter, list: DefinitionListNode): vo
   for (const node of form.lost) if (!w.lost.has(node)) lose(w, node, null)
 }
 
+/** Whether `blocks` hold a lost list whose lines are read as blocks that its form does not give. */
+export function holdsUnknownForm(c: Check, blocks: readonly Node[]): boolean {
+  return c.w.lost.size > 0 && blocks.some((node) => {
+    if (node.type !== 'definition_list' || node.children.length === 0) return false
+    const form = listForm(c.w, node)
+    return form.blocks === null && !form.keepsEntries
+  })
+}
+
+/** Whether a lost list is read as more than the text of its paragraphs: as other blocks, or with a comment in a line. */
+function isMixed(form: ReadForm): boolean {
+  return !form.keepsEntries && (form.blocks === null || form.lost.some((node) => node.type === 'comment'))
+}
+
 /** `blocks` as the parse meets them. */
 export function readBlocks(c: Check, blocks: readonly Node[]): readonly Node[] {
   if (c.w.lost.size === 0) return blocks
+  if (blocks.some((node) => node.type === 'definition_list' && isMixed(listForm(c.w, node)))) c.hasMixedList = true
   if (!blocks.some((node) => node.type === 'definition_list' || isLeftOut(c, node))) return blocks
   return blocks.flatMap((node) => {
     if (isLeftOut(c, node)) return []

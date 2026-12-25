@@ -23,7 +23,8 @@ import { isAttributeLine } from './lines.ts'
 import { parseChunk } from './write-readback.ts'
 export { parseChunk, readbackParse, chargeReadback, chargeParse, parseWritten, exhausted, readbackAhead } from './write-readback.ts'
 import { type Check, changes, createCheck } from './write-check-state.ts'
-import { readBlocks } from './write-check-unopened.ts'
+import { comparePlaced } from './write-check-placed.ts'
+import { holdsUnknownForm, readBlocks } from './write-check-unopened.ts'
 export { type Check, createCheck } from './write-check-state.ts'
 
 import { differingFields, changeForm, escapeAt } from './write-compare-values.ts'
@@ -780,6 +781,16 @@ export function holdsLostBreak(c: Check, e: Node): boolean {
 
 /** Compares the blocks `es` of `owner`, as they were written, with their parse `as`. */
 export function compareBlocks(c: Check, es: readonly Node[], as: readonly Node[], owner: Node, absorbed = false): void {
+  compareRead(c, es, as, owner, absorbed)
+  if (!holdsUnknownForm(c, es)) return
+  comparePlaced(c, es, as, {
+    write: (nodes, flags) => writeInlines(c.w, nodes, flags),
+    compare: (e, a) => { compareBlock(c, e, a) },
+    escapeLineStart: (nodes, first) => { escapeLineStart(c, nodes, 0, first) },
+  })
+}
+
+function compareRead(c: Check, es: readonly Node[], as: readonly Node[], owner: Node, absorbed: boolean): void {
   es = withoutBlankCrParagraphs(c, readBlocks(c, es), as)
   const end = alignedBlockEnd(c, es, as)
   if (end < es.length) {
