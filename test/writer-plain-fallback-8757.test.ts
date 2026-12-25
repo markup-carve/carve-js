@@ -77,3 +77,12 @@ it.each([[0], [1]])('keeps a paragraph beside one that takes several forms as it
   expect(written.source.split('hi!')).toHaveLength(before + 3)
   expect(format(written.source)).toBe(written.source)
 })
+
+it('reads a definition-like item as the text it is in a list', () => {
+  const source = '- [a]: /u!\n- <\\----\n'
+  const tree = parse(source)
+  const written = writeWithDiagnostics(tree)
+  expect(treesEqual(parse(written.source), tree)).toBe(true)
+  expect(written.source).toContain('[a]: /u!')
+  expect(format(written.source)).toBe(written.source)
+})

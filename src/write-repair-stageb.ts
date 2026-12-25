@@ -332,43 +332,66 @@ function slotBlocks(node: Node, path: string, children: readonly Node[]): readon
   return inlines === undefined ? children : [{ type: 'paragraph', children: inlines }]
 }
 
+/** A block to read alone, and whether it stands in a container. */
+interface LoneBlock { node: Node; inside: boolean }
+
 /**
- * The texts of each leaf block, title and caption of `tree` that does not read back. Each block is written and read
- * alone: beside the others, a block that splits or swallows the next one would make them look changed too.
+ * The texts of each leaf block, title and caption of `group` that does not read back; null where the budget is spent.
+ * Each block is written and read alone: beside the others, a block that splits or swallows the next one would make them
+ * look changed too. A block of a container is read in a quote, since a definition is one only outside (C2-B-081).
  */
-function failingTexts(w: Writer, tree: readonly Node[], crEnds: boolean): TextNode[] {
+function failingTexts(w: Writer, group: readonly Node[], first: boolean, crEnds: boolean, start: number): TextNode[] | null {
   const saved = saveGroup(w, 0)
+  const opening = first && !w.blankFirst ? group[0] : undefined
   const texts: TextNode[] = []
-  const blocks = [...tree]
+  const blocks = group.map((node): LoneBlock => ({ node, inside: false }))
   for (let block = blocks.pop(); block !== undefined; block = blocks.pop()) {
-    let own = false
-    forEachSlot(block, (_, path) => { own ||= path !== 'children' })
-    if (!own && isBlockParent(block)) {
-      pushAll(blocks, block.children)
+    if (isPlainContainer(block.node)) {
+      for (const node of childNodes(block.node)) blocks.push({ node, inside: true })
       continue
     }
+    const quote: Node | null = block.inside ? { type: 'block_quote', children: [block.node] } as Node : null
+    const alone = quote ?? block.node
     resetLines(w)
-    writeBlocks(w, [block], '', 0, false)
-    const alone = parseChunk(w, `\n${w.lines.join('\n')}\n`).children
-    if (groupEqual(w, [block], alone, crEnds)) continue
-    const pending: [Node, Node | undefined][] = [[block, alone[0]]]
-    for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
-      const [node, parsed] = pair
-      const slots = new Map<string, readonly Node[]>()
-      if (parsed?.type === node.type) forEachSlot(parsed, (children, path) => { slots.set(path, slotBlocks(parsed, path, children)) })
-      forEachSlot(node, (children, path) => {
-        const found = slots.get(path)
-        if (path === 'children' && isBlockParent(node)) pushAll(blocks, children)
-        else if (path === 'children' && !isInlineParent(node) && found !== undefined) {
-          children.forEach((child, at) => pending.push([child, found[at]]))
-        } else if (found === undefined || !groupEqual(w, slotBlocks(node, path, children), found, crEnds)) {
-          for (const below of groupNodes(children)) if (below.type === 'text') texts.push(below)
-        }
-      })
-    }
+    writeBlocks(w, [alone], '', 0, false)
+    if (!stageBWithinBudget(w, group, start)) return null
+    const read = readAlone(w, alone === opening)
+    if (!groupEqual(w, [alone], read, crEnds)) addFailingSlots(w, [alone, read[0]], quote, crEnds, blocks, texts)
   }
   restoreGroup(w, saved)
   return texts
+}
+
+function readAlone(w: Writer, opening: boolean): readonly Node[] {
+  return parseChunk(w, `${opening ? '' : '\n'}${w.lines.join('\n')}\n`).children
+}
+
+/** Add the texts of the changed slots of a block read alone; the blocks inside it are read alone themselves. */
+function addFailingSlots(w: Writer, block: [Node, Node | undefined], quote: Node | null, crEnds: boolean,
+  blocks: LoneBlock[], texts: TextNode[]): void {
+  const pending = [block]
+  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
+    const [node, parsed] = pair
+    const slots = new Map<string, readonly Node[]>()
+    if (parsed?.type === node.type) forEachSlot(parsed, (children, path) => { slots.set(path, slotBlocks(parsed, path, children)) })
+    forEachSlot(node, (children, path) => {
+      const found = slots.get(path)
+      if (path === 'children' && isBlockParent(node) && node !== quote) {
+        for (const child of children) blocks.push({ node: child, inside: true })
+      } else if (path === 'children' && !isInlineParent(node) && found !== undefined) {
+        children.forEach((child, at) => pending.push([child, found[at]]))
+      } else if (found === undefined || !groupEqual(w, slotBlocks(node, path, children), found, crEnds)) {
+        for (const below of groupNodes(children)) if (below.type === 'text') texts.push(below)
+      }
+    })
+  }
+}
+
+/** A container without a title or caption: only its blocks can fail. */
+function isPlainContainer(node: Node): boolean {
+  let own = false
+  forEachSlot(node, (_, path) => { own ||= path !== 'children' })
+  return !own && (isBlockParent(node) || node.type === 'list')
 }
 
 /** The texts inside the references of the group, which the next write reads from the sidecar (C2-W-075). */
@@ -397,7 +420,8 @@ function escapeFailingLeaves(w: Writer, group: readonly Node[], first: boolean, 
   restoreCopy(w, { ...plain.candidate, losses: saved.losses })
   const crEnds = hasLineEndCrs(w)
   const forms = (nodes: readonly Node[]): void => { for (const node of nodes) setForm(w, node) }
-  let texts = failingTexts(w, group, crEnds)
+  let texts = failingTexts(w, group, first, crEnds, start)
+  if (texts === null) return 'refused'
   const inside = referenceTexts(group)
   const references = texts.filter((node) => inside.has(node))
   forms(plain.forms)
@@ -406,7 +430,8 @@ function escapeFailingLeaves(w: Writer, group: readonly Node[], first: boolean, 
     const kept = plainTrial(w, group, first, end, start)
     if (kept !== 'failed') return kept
     // A block that its reference alone made fail reads back now and keeps the text around it.
-    texts = failingTexts(w, group, crEnds)
+    texts = failingTexts(w, group, first, crEnds, start)
+    if (texts === null) return 'refused'
   }
   escapePunctuation(w, texts)
   let kept = plainTrial(w, group, first, end, start)
