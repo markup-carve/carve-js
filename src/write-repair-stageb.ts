@@ -1,38 +1,39 @@
 // Stage B writer group repair and diagnostic accounting.
 import { pushAll } from './arrays.ts'
 import {
-  ATTR_EQUALS, ATTR_KEY_END, ATTR_QUOTE, BRACKET_OPEN, CODE_MARK, LINE_COMMENT, NOTE_PREFIX, OPEN_BRACE,
+  BRACKET_OPEN, CODE_MARK, LINE_COMMENT, NOTE_PREFIX,
 } from './write-tables.ts'
-import { childNodes, forEachSlot, isBreak, type DocumentNode, type Node, type TextNode } from './ast.ts'
-import { DEPTH_CAP } from './inline-tables.ts'
+import {
+  childNodes, forEachSlot, inlineTitleOf, isBlockParent, isBreak, isInlineParent, type DocumentNode, type Node, type TextNode,
+} from './ast.ts'
 import { escaped as isEscapedAt } from './pair-marks.ts'
 import { isBoundarySpace } from './unicode.ts'
-import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
-import { dashRepairs, repairedBracketBelow, repairedLineBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
+import { repairedBracketBelow, repairedLineBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
 import { escapeCaretLabels } from './write-check-brackets.ts'
+import { pairedBackticks } from './write-cell-backticks.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
 import { checkLeafLines, lostWrapperOnly, writeFirst } from './write-group-shape.ts'
 import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds } from './write-kinds.ts'
-import { addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
+import { addEscapes, setForm } from './write-layout-sidecar.ts'
+import { hasLineEndCrs } from './write-line-end-cr.ts'
 import { groupEqual } from './write-plan-readback.ts'
 import {
-  compareGroup, dropEscapes, finishWriterLint, onlyFieldDifferences, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
+  compareGroup, finishWriterLint, onlyFieldDifferences, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
 } from './write-repair-group.ts'
 import { dropCaseEightCaret, settleNoteForm } from './write-note-form.ts'
 import { leafBlocks } from './write-text-nodes.ts'
-import { signHeadRepairs } from './write-sign-runs.ts'
-import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
 import {
-  copyAttempts, dropLinkFallback, groupNodes, labelKeyChanges, refuseRepair, repairFallbackPartners, resetLines, settlePendingNote,
-  withinRepairBudget,
+  dropLinkFallback, groupNodes, labelKeyChanges, refuseRepair, repairFallbackPartners, resetLines, settlePendingNote,
+  sourceSize, withinRepairBudget,
 } from './write-repair-state.ts'
 import { lose, type LossMark, type RepairWriter, type Writer } from './write-state.ts'
 import { attributedTextStructureLoss, nodeSubtree } from './write-structure.ts'
+import { fragmentLines } from './write-table.ts'
 import type { WriterRun } from './write.ts'
 /** C2-W-088: one bare comparison, one complete candidate and one reported-opener fallback. */
 export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
@@ -59,15 +60,7 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
   const original = saveGroup(w, end)
   const choices = stageBBareChoices(w, bare, group)
   resetLines(w)
-  // The bulk candidate is already being written here. Collect its cap openers now so
-  // the fallback can reuse them without writing the entire group once more.
-  const capOpeners: [TextNode, number][] = []
-  w.capOpeners = capOpeners
-  try {
-    writeBlocks(w, group, '', 0, false)
-  } finally {
-    w.capOpeners = null
-  }
+  writeBlocks(w, group, '', 0, false)
   if (!stageBWithinBudget(w, group, start)) return end
   const candidateFirst = first && !w.blankFirst
   const verified = compareGroup(w, document, group, candidateFirst, true)
@@ -77,7 +70,7 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
     return end
   }
   if (stageBWithinBudget(w, group, start)) {
-    stageBFallback(w, document, bare, verified, original, group, first, end, lossStart, choices, start, capOpeners)
+    stageBFallback(w, document, bare, verified, original, group, first, end, lossStart, choices, start)
   }
   countRepaired(w, run, start)
   return end
@@ -265,8 +258,7 @@ function fallbackOpeners(w: Pick<Writer, 'bareCarets'>, choices: StageBChoices, 
 
 /** Keep only reported openers when the complete candidate did not read back. */
 function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
-  first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number,
-  capOpeners: readonly [TextNode, number][]): void {
+  first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number): void {
   if (settleNoteForm(w, leafBlocks(group), (clear, escapes) => {
     const saved = saveGroup(w, 0)
     clear()
@@ -275,10 +267,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     if (check !== null && !check.readsBack) restoreGroup(w, saved)
     return check === null || check.readsBack
   })) return
-  const capRuns = depthCapRuns(group)
   dropTextBraceRepairs(verified, group)
-  const verifiedKinds = constructKinds(verified, group)
-  const bulk = saveGroup(w, end)
   restoreGroup(w, original)
   dropCaseEightCaret(w)
   const reported = fallbackOpeners(w, choices, verified)
@@ -298,109 +287,277 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
   if (lostWrapperOnly(w, group, first, lossStart)) return
   if (w.noteRounds && settlePendingNote(w, group, fallback, () => stageBTrial(w, document, group, first, end, start))) return
   dropTextBraceRepairs(fallback, group)
-  const fallbackKinds = constructKinds(fallback, group)
-  if (stageBQuoteRescue(w, group, first, end, start, fallback)) return
-  if ((capRuns.size > 0 || capOpeners.length > 0) &&
-    stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns, capOpeners)) return
-  const rescue: KindRescue = {
-    host: group[0], document, bulk,
-    reported: [...choices.reported, ...verified.constructs, ...fallback.constructs],
-    kinds: [choices.kinds, verifiedKinds, fallbackKinds],
-    repairs: [...verifiedRepairs, ...dashRepairs(groupNodes(group)),
-      ...fallback.escapes.filter((escape) => !fallback.constructs.has(escape))],
-    forms: [...new Set([...verified.forms, ...fallback.forms])],
-    heads: signHeadRepairs(w.work, groupNodes(group)),
-  }
-  if (!stageBKindRescueNowOrLater(w, group, first, end, start, rescue)) reportStageBLosses(w, group, bare, verified, lossStart)
+  const plain: PlainFallback = { host: group[0], candidate: saveGroup(w, end), forms: fallback.forms, earlier: verified.forms }
+  if (w.authored !== null || w.facts !== null) deferredFallbacks.set(w, plain)
+  else if (escapeFailingLeaves(w, group, first, end, start, plain) !== 'failed') return
+  reportStageBLosses(w, group, bare, verified, lossStart)
 }
 
 /**
- * A form that reads back keeps its bytes (carve#7872): where the authored-block fallback can still take the group,
- * the kind rescue waits until that fallback has failed. True when the group is settled here.
+ * C2-W-088: what the plain fallback starts from. Where the authored-block fallback can still take the group, it waits
+ * until that one has failed, so a form that reads back through its source keeps those bytes (carve#7872).
  */
-function stageBKindRescueNowOrLater(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
-  rescue: KindRescue): boolean {
-  if (w.authored === null && w.facts === null) return stageBKindRescue(w, group, first, end, start, rescue) !== 'failed'
-  if (!emptyRescue(rescue)) deferredKindRescues.set(w, rescue)
-  return false
-}
-
-/** What the kind rescue of C2-W-088 starts from: the bulk candidate and what the failed parses reported or asked for. */
-interface KindRescue {
+interface PlainFallback {
   host: Node | undefined
-  document: DocumentNode
-  bulk: SavedGroup
-  /** The reported openers, whose kinds are escaped everywhere in their leaf block. */
-  reported: readonly [TextNode, number][]
-  /** Their kinds, each read from the parse that reported it, so a braced comment keeps its mark. */
-  kinds: readonly ReportedKinds[]
-  /** The C2-W-125 repairs the failed verify and fallback parses asked for (carve#7876). */
-  repairs: readonly [TextNode, number][]
-  /** The braced forms (C2-W-069, C2-W-070) those parses asked for (carve#7876). */
+  /** The reported-openers-only candidate, whose repairs stay where they read back. */
+  candidate: SavedGroup
+  /** The braced forms (C2-W-069, C2-W-070) the parse of the candidate asked for, and those of the bulk candidate. */
   forms: readonly Node[]
-  /** The backslashes before the signs that a run of text joins, which no parse reports. */
-  heads: readonly [TextNode, number][]
+  earlier: readonly Node[]
 }
 
-const deferredKindRescues = new WeakMap<Writer, KindRescue>()
+const deferredFallbacks = new WeakMap<Writer, PlainFallback>()
 
-function emptyRescue(rescue: KindRescue): boolean {
-  return rescue.reported.length === 0 && rescue.repairs.length === 0 && rescue.forms.length === 0 && rescue.heads.length === 0
+export function dropPlainFallback(w: Writer): void {
+  deferredFallbacks.delete(w)
 }
 
-export function dropKindRescue(w: Writer): void {
-  deferredKindRescues.delete(w)
+/** Runs the plain fallback that waited for the authored source; true where the group then reads back. */
+export function deferredPlainFallback(w: Writer, group: readonly Node[], first: boolean): boolean {
+  const plain = deferredFallbacks.get(w)
+  deferredFallbacks.delete(w)
+  if (plain === undefined || plain.host === undefined || plain.host !== group[0]) return false
+  return escapeFailingLeaves(w, group, first, plain.candidate.end, w.work.chars, plain) === 'kept'
 }
 
-/**
- * C2-W-088: the deferred kind rescue of a group whose authored-block fallback did not read back either. Where a sign
- * needs a backslash that no parse reports, `beforeAuthored` leaves the group to its authored source first (CC-8484).
- */
-export function deferredKindRescue(w: Writer, group: readonly Node[], first: boolean, beforeAuthored = false): boolean {
-  const rescue = deferredKindRescues.get(w)
-  if (beforeAuthored && rescue !== undefined && rescue.heads.length > 0) return false
-  deferredKindRescues.delete(w)
-  if (rescue === undefined || rescue.host === undefined || rescue.host !== group[0]) return false
-  return stageBKindRescue(w, group, first, rescue.bulk.end, w.work.chars, rescue) === 'kept'
-}
-
-/** Restore a snapshot through a copy, so a rescue that adds escapes leaves the snapshot intact. */
+/** Restore a snapshot through a copy, so a fallback that adds escapes leaves the snapshot intact. */
 function restoreCopy(w: Writer, saved: SavedGroup): void {
   restoreGroup(w, saved)
   restoreGroup(w, saveGroup(w, saved.end))
 }
 
+const ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/g
+
+/** The slot of `node` at `path` as blocks: inline nodes stand in a paragraph, since the lost CR of a line end belongs to a block. */
+function slotBlocks(node: Node, path: string, children: readonly Node[]): readonly Node[] {
+  const inlines = path === 'title' ? inlineTitleOf(node) : path === 'children' && isInlineParent(node) ? node.children : undefined
+  return inlines === undefined ? children : [{ type: 'paragraph', children: inlines }]
+}
+
+/** A block to read alone, and its place in its container. */
+interface LoneBlock { node: Node, parent: LoneBlock | null, at: number }
+
+/** A node built only to be written and read, whose children the types do not check. */
+function trialNode(node: object): Node {
+  return node as Node
+}
+
+const FILLER = { type: 'paragraph', children: [{ type: 'text', value: 'x' }] }
+
+/** In these a bullet, a bare dot or a marker of value 1 opens a list below a paragraph (C2-B-015). */
+const ITEM_LIKE: ReadonlySet<string> = new Set(['list_item', 'definition_description', 'footnote'])
+
 /**
- * C2-W-088: the bulk candidate plus every potential opener of every kind the bare, verify or fallback parse
- * reported (carve#7872), with the repairs and braced forms those parses asked for. Each failed parse adds what it
- * asks for, until the candidate reads back or a round asks for nothing new (carve#7876).
+ * `node` in containers that read its lines as its own do: a definition list or line block in its own place, a list
+ * item, where only the first block can start with a task box (C2-B-046), or a quote.
  */
-function stageBKindRescue(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
-  rescue: KindRescue): 'kept' | 'refused' | 'failed' {
-  if (emptyRescue(rescue)) return 'failed'
+function inContainer(node: Node, { parent, at }: LoneBlock): Node {
+  if (parent === null) return node
+  const { type } = parent.node
+  if (type === 'table') {
+    const row = { type: 'table_row', children: [node] }
+    const body = { type: 'table_body', children: [row] }
+    return inContainer(trialNode({ type, columns: [{ type: 'table_column' }], children: [body] }), parent)
+  }
+  if (type === 'line_block') return inContainer(trialNode({ type, children: [node] }), parent)
+  if (type === 'definition_list') {
+    return inContainer(trialNode({ type, children: [node, { type: 'definition_description', children: [FILLER] }] }), parent)
+  }
+  if (!ITEM_LIKE.has(type)) return trialNode({ type: 'block_quote', children: [node] })
+  const item = parent.node.type === 'list_item' && at === 0
+    ? { type, task: parent.node.task, children: [node] } : { type: 'list_item', children: [FILLER, node] }
+  return trialNode({ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [item] })
+}
+
+/** What `read`, the parse of `tree`, holds for `node` inside it, or for its first part where it splits. */
+function readLone(node: Node, tree: Node, read: readonly Node[]): Node | undefined {
+  let expected: readonly Node[] = [tree]
+  let found = read
+  while (!expected.includes(node)) {
+    const outer = expected.at(-1)
+    const held = found.at(-1)
+    if (outer === undefined || held?.type !== outer.type || found.length !== expected.length) return undefined
+    expected = childNodes(outer)
+    found = childNodes(held)
+  }
+  return found[expected.indexOf(node)]
+}
+
+/**
+ * The texts of each leaf block, title and caption of `group` that does not read back; null where the budget is spent.
+ * Each block is written and read alone: beside the others, a block that splits or swallows the next one would make them
+ * look changed too. A block of a container is read in one, since a definition is one only outside (C2-B-081).
+ */
+function failingTexts(w: Writer, group: readonly Node[], first: boolean, crEnds: boolean, start: number, cells = true): TextNode[] | null {
+  const saved = saveGroup(w, 0)
+  const texts = readBlocksAlone(w, group, first, crEnds, start, sourceSize(saved.lines), cells)
+  restoreGroup(w, saved)
+  if (texts === null && group[0] !== undefined) refuseRepair(w, group[0])
+  return texts
+}
+
+function readBlocksAlone(w: Writer, group: readonly Node[], first: boolean, crEnds: boolean, start: number,
+  size: number, cells: boolean): TextNode[] | null {
+  const texts: TextNode[] = []
+  const blocks = group.map((node): LoneBlock => ({ node, parent: null, at: 0 }))
+  const queue = (parent: LoneBlock): void => {
+    const nodes = parent.node.type === 'table' ? tableCells(parent.node) : childNodes(parent.node)
+    nodes.forEach((node, at) => blocks.push({ node, parent, at }))
+  }
+  for (let block = blocks.pop(); block !== undefined; block = blocks.pop()) {
+    const alone = isContainer(block.node) || (cells && block.node.type === 'table')
+    if (alone) queue(block)
+    if (alone && !hasOwnText(block.node)) continue
+    const node = withoutBlocks(block.node, alone)
+    const tree = inContainer(node, block)
+    const read = readAlone(w, group, tree, first, start, size)
+    if (read === null) return null
+    const found = readLone(node, tree, read)
+    if (found === undefined || !groupEqual(w, [node], [found], crEnds)) addFailingSlots(w, [node, found], crEnds, queue, texts)
+  }
+  return texts
+}
+
+/** Null where the budget of a group of `size` characters is spent. A sole block was read with its group. */
+function readAlone(w: Writer, group: readonly Node[], block: Node, first: boolean, start: number, size: number): readonly Node[] | null {
+  if (group.length === 1 && block === group[0] && w.parsed !== null) return w.parsed.children
+  resetLines(w)
+  writeBlocks(w, [block], '', 0, false)
+  if (!withinRepairBudget(w, start, size)) return null
+  return parseChunk(w, `${first && !w.blankFirst && block === group[0] ? '' : '\n'}${w.lines.join('\n')}\n`).children
+}
+
+/** Add the texts of the changed slots of a block read alone; the blocks inside it are read alone themselves. */
+function addFailingSlots(w: Writer, block: [Node, Node | undefined], crEnds: boolean, queue: (parent: LoneBlock) => void,
+  texts: TextNode[]): void {
+  const pending = [block]
+  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
+    const [node, parsed] = pair
+    const slots = new Map<string, readonly Node[]>()
+    if (parsed?.type === node.type) forEachSlot(parsed, (children, path) => { slots.set(path, slotBlocks(parsed, path, children)) })
+    forEachSlot(node, (children, path) => {
+      const found = slots.get(path)
+      if (path === 'children' && isBlockParent(node)) queue({ node, parent: null, at: 0 })
+      else if (path === 'children' && !isInlineParent(node) && found !== undefined) {
+        children.forEach((child, at) => pending.push([child, found[at]]))
+      } else if (found === undefined || !groupEqual(w, slotBlocks(node, path, children), found, crEnds)) {
+        for (const below of groupNodes(children)) if (below.type === 'text') texts.push(below)
+      }
+    })
+  }
+}
+
+const OUTER: ReadonlySet<string> = new Set(['list', 'definition_list', 'line_block'])
+
+function isContainer(node: Node): boolean {
+  return isBlockParent(node) || OUTER.has(node.type)
+}
+
+/** Whether a container has a title or caption, which can fail beside its blocks. */
+function hasOwnText(node: Node): boolean {
+  let own = false
+  forEachSlot(node, (_, path) => { own ||= path !== 'children' && path !== 'columns' })
+  return own
+}
+
+function tableCells(table: Node): Node[] {
+  return [...groupNodes([table])].filter((node) => node.type === 'table_cell' && node.children.length > 0)
+}
+
+/** A container with a plain paragraph for its blocks, which can end it early and are read alone themselves. */
+function withoutBlocks(node: Node, alone: boolean): Node {
+  if (alone && node.type === 'table') return trialNode({ ...node, children: [] })
+  return isBlockParent(node) && node.children.length > 0 ? trialNode({ ...node, children: [FILLER] }) : node
+}
+
+/** The texts inside the references of the group, which the next write reads from the sidecar (C2-W-075). */
+function referenceTexts(group: readonly Node[]): Set<TextNode> {
+  const texts = new Set<TextNode>()
+  for (const node of groupNodes(group)) {
+    if (!('key' in node) || node.key === undefined || !(node.type === 'link' || node.type === 'image')) continue
+    for (const below of groupNodes(childNodes(node))) if (below.type === 'text') texts.add(below)
+  }
+  return texts
+}
+
+function escapePunctuation(w: Writer, texts: readonly TextNode[]): void {
+  addEscapes(w, texts.flatMap((node) => [...node.value.matchAll(ASCII_PUNCTUATION)]
+    .map((match): [TextNode, number] => [node, match.index])))
+}
+
+/**
+ * C2-W-088, plain fallback: every ASCII punctuation character of each leaf block, title and caption that did not read
+ * back. The texts of references come first: where they are the cause, a second format takes the reference verbatim and
+ * would write the text around it bare.
+ */
+/** In the rows that hold one of `texts`: the backticks that pair with a later run of their line. */
+function pairedRuns(w: Writer, group: readonly Node[], texts: readonly TextNode[]): [TextNode, number][] {
+  const failing = new Set<Node>(texts)
+  return groupNodes(group).filter((node) => node.type === 'table').flatMap((table) => groupNodes([table])
+    .filter((node) => node.type === 'table_row').filter((row) => groupNodes([row]).some((below) => failing.has(below)))
+    .flatMap((row) => pairedBackticks(w, row, (cell, count) => fragmentLines(w, table, row, cell, count))))
+}
+
+/** The steps of the plain fallback; each adds escapes or forms to the one before, and is null where the budget is spent. */
+function* plainSteps(w: Writer, group: readonly Node[], first: boolean, start: number,
+  plain: PlainFallback): Generator<boolean | null, void, void> {
+  const crEnds = hasLineEndCrs(w)
+  const escaped = new Set<TextNode>()
+  const escape = (texts: readonly TextNode[]): boolean => {
+    const added = texts.filter((node) => !escaped.has(node))
+    escapePunctuation(w, added)
+    for (const node of added) escaped.add(node)
+    return added.length > 0
+  }
+  const failing = (cells: boolean): TextNode[] | null => failingTexts(w, group, first, crEnds, start, cells)
+  const inside = referenceTexts(group)
+  let texts = failing(true)
+  for (const node of plain.forms) setForm(w, node)
+  const references = texts?.filter((node) => inside.has(node)) ?? []
+  if (texts !== null && references.length > 0 && references.length < texts.length) {
+    yield escape(references)
+    // A block that its reference alone made fail reads back now and keeps the text around it.
+    texts = failing(true)
+  }
+  yield texts && (escape(texts) || plain.forms.length > 0)
+  // What still fails does so through a cell beside it.
+  texts = failing(false)
+  if (texts !== null) {
+    const runs = pairedRuns(w, group, texts)
+    addEscapes(w, runs)
+    yield runs.length > 0
+    texts = failing(false)
+  }
+  yield texts && escape(texts)
+  // The bulk candidate asked for its forms beside marks that are escaped now, so they come late.
+  const asked = new Set(plain.forms)
+  for (const node of plain.earlier) setForm(w, node)
+  yield plain.earlier.some((node) => !asked.has(node))
+  yield escape([...groupNodes(group)].filter((node) => node.type === 'text'))
+}
+
+function escapeFailingLeaves(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
+  plain: PlainFallback): 'kept' | 'refused' | 'failed' {
   const saved = saveGroup(w, end)
-  // A deferred rescue runs after the losses were reported; the caller takes them back only when it reads back.
-  restoreCopy(w, { ...rescue.bulk, losses: saved.losses })
-  const kinds = createCheck(w, true)
-  kinds.escapes = [...new Set(rescue.reported)]
-  escapeReportedKinds(kinds, rescue.kinds)
-  addEscapes(w, [...kinds.escapes, ...rescue.repairs, ...rescue.heads])
-  for (const node of rescue.forms) setForm(w, node)
-  const lead = first && !w.blankFirst
-  const capped = new CappedKindRescue(w, group, {
-    save: () => ({ ...saveGroup(w, end), attempts: copyAttempts(w.attempts) }), restore: (saved) => { restoreGroup(w, saved) },
-    add: (escapes) => addEscapes(w, escapes), drop: (escapes) => dropEscapes(w, escapes),
-    trial: () => cappedKindTrial(w, rescue.document, group, lead, start),
-    addRequested: (failed) => addRequested(w, group, failed),
-  })
-  for (;;) {
-    const result = kindRescueRound(w, rescue, group, lead, end, start, capped)
-    if (result === 'next') continue
-    if (result !== 'failed') return result
-    break
+  restoreCopy(w, { ...plain.candidate, losses: saved.losses })
+  for (const changed of plainSteps(w, group, first, start, plain)) {
+    if (changed === null) return 'refused'
+    const kept = changed ? plainTrial(w, group, first, end, start) : 'failed'
+    if (kept !== 'failed') return kept
   }
   restoreGroup(w, saved)
   return 'failed'
+}
+
+function plainTrial(w: Writer, group: readonly Node[], first: boolean, end: number, start: number): 'kept' | 'refused' | 'failed' {
+  const lead = first && !w.blankFirst
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  if (!stageBWithinBudget(w, group, start)) return 'refused'
+  w.parsed = parseChunk(w, `${lead ? '' : '\n'}${w.lines.join('\n')}\n`)
+  if (!groupEqual(w, group, w.parsed.children)) return 'failed'
+  finishWriterLint(w, group, lead, end)
+  return 'kept'
 }
 
 /** Write and compare the group; null where the parse budget is spent. */
@@ -413,42 +570,6 @@ function stageBTrial(w: Writer, document: DocumentNode, group: readonly Node[], 
   const check = compareGroup(w, document, group, lead, true)
   if (check.readsBack) finishWriterLint(w, group, lead, end)
   return check
-}
-
-/** Probe one candidate with Stage B's parse budget and comparison. */
-function cappedKindTrial(w: Writer, document: DocumentNode, group: readonly Node[], lead: boolean,
-  start: number): CappedTrial | null {
-  resetLines(w)
-  writeBlocks(w, group, '', 0, false)
-  if (!stageBWithinBudget(w, group, start)) return null
-  const parsed = parseChunk(w, `${lead ? '' : '\n'}${w.lines.join('\n')}\n`)
-  if (groupEqual(w, group, parsed.children)) {
-    w.parsed = parsed
-    return { readsBack: true }
-  }
-  return { readsBack: false, failed: compareGroup(w, document, group, lead, true, parsed, true) }
-}
-
-/** One ordinary round, or a proven jump over capped-opener rounds. */
-function kindRescueRound(w: Writer, rescue: KindRescue, group: readonly Node[], lead: boolean, end: number,
-  start: number, capped: CappedKindRescue): 'kept' | 'refused' | 'failed' | 'next' {
-  resetLines(w)
-  writeBlocks(w, group, '', 0, false)
-  if (!stageBWithinBudget(w, group, start)) return 'refused'
-  w.parsed = parseChunk(w, `${lead ? '' : '\n'}${w.lines.join('\n')}\n`)
-  if (groupEqual(w, group, w.parsed.children)) {
-    finishWriterLint(w, group, lead, end)
-    return 'kept'
-  }
-  const failed = compareGroup(w, rescue.document, group, lead, true, w.parsed, true)
-  const jumped = capped.ahead(failed)
-  if (jumped === 'refused') return 'refused'
-  if (jumped === 'kept') {
-    finishWriterLint(w, group, lead, end)
-    return 'kept'
-  }
-  if (jumped === 'moved' || addRequested(w, group, failed) || capped.passCap()) return 'next'
-  return 'failed'
 }
 
 /**
@@ -473,152 +594,6 @@ function holdsEscape(w: Writer, [text, at]: [TextNode, number]): boolean {
   return w.escapes.get(text)?.includes(at) === true
 }
 
-/** One bounded candidate for a quoted attribute opener or an opener exposed by the fallback. */
-function stageBQuoteRescue(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
-  fallback: Check): boolean {
-  if (!w.lines.some((line) => line.includes(ATTR_QUOTE))) return false
-  const quoted = quotedAttributeOpeners(group)
-  if (!quoted.found) return false
-  const added = [...fallback.constructs, ...quoted.escapes]
-  if (added.length === 0) return false
-  const saved = saveGroup(w, end)
-  addEscapes(w, added)
-  resetLines(w)
-  writeBlocks(w, group, '', 0, false)
-  if (!stageBWithinBudget(w, group, start)) return true
-  w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
-  if (groupEqual(w, group, w.parsed.children)) {
-    finishWriterLint(w, group, first && !w.blankFirst, end)
-    return true
-  }
-  restoreGroup(w, saved)
-  return false
-}
-
-/** Find quote offsets in apparent attribute values with a literal brace opener in one text scan. */
-function quotedAttributeOpeners(group: readonly Node[]): { found: boolean; escapes: [TextNode, number][] } {
-  const escapes: [TextNode, number][] = []
-  let found = false
-  for (const node of groupNodes(group)) {
-    if (node.type !== 'text') continue
-    const result = quotedOpenersInText(node)
-    if (result.found) found = true
-    pushAll(escapes, result.escapes)
-  }
-  return { found, escapes }
-}
-
-function quotedOpenersInText(node: TextNode): { found: boolean; escapes: [TextNode, number][] } {
-  const escapes: [TextNode, number][] = []
-  let found = false
-  const value = node.value
-  for (let at = value.indexOf(OPEN_BRACE); at >= 0; at = value.indexOf(OPEN_BRACE, at + 1)) {
-    const quote = quoteBeforeValueBrace(value, at)
-    if (quote === null) continue
-    found = true
-    if (quote.brace) escapes.push([node, quote.at])
-  }
-  return { found, escapes }
-}
-
-/** Each scan stops at the next brace or quote, so brace-run work stays linear. */
-function quoteBeforeValueBrace(value: string, brace: number): { at: number; brace: boolean } | null {
-  let at = brace + 1
-  const keyStart = at
-  while (at < value.length && !ATTR_KEY_END.includes(value[at] ?? '')) at++
-  if (!isKey(value.slice(keyStart, at))) return null
-  while (value[at] === ' ' || value[at] === '\t') at++
-  if (value[at] !== ATTR_EQUALS) return null
-  at++
-  while (value[at] === ' ' || value[at] === '\t') at++
-  if (value[at] !== ATTR_QUOTE) return null
-  const quote = at++
-  while (at < value.length && value[at] !== ATTR_QUOTE && value[at] !== OPEN_BRACE) at++
-  return { at: quote, brace: value[at] === OPEN_BRACE }
-}
-
-/**
- * C2-W-088: one more candidate for the text the reader cuts at C2-I-118: literal bracket runs, and the text openers
- * still open where a bracket of the tree would be read at the cap, most recent first.
- */
-function stageBDepthCapRescue(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
-  bulk: SavedGroup, capRuns: ReadonlyMap<TextNode, readonly number[]>,
-  bulkOpeners: readonly [TextNode, number][]): boolean {
-  const saved = saveGroup(w, end)
-  restoreCopy(w, bulk)
-  const runs = addDepthCapRunEscapes(w, capRuns)
-  let found = bulkOpeners
-  if (runs) {
-    // Escaping a literal run changes the candidate, so its openers need a fresh probe.
-    resetLines(w)
-    const changed: [TextNode, number][] = []
-    w.capOpeners = changed
-    try {
-      writeBlocks(w, group, '', 0, false)
-    } finally {
-      w.capOpeners = null
-    }
-    found = changed
-  }
-  const openers = found.filter((escape) => !holdsEscape(w, escape))
-  // A probe that finds nothing leaves the budget check to the kind rescue behind it.
-  if (!runs && openers.length === 0) {
-    restoreGroup(w, saved)
-    return false
-  }
-  if (!stageBWithinBudget(w, group, start)) return true
-  addEscapes(w, openers)
-  if (openers.length > 0) {
-    resetLines(w)
-    writeBlocks(w, group, '', 0, false)
-    if (!stageBWithinBudget(w, group, start)) return true
-  }
-  w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
-  if (groupEqual(w, group, w.parsed.children)) {
-    finishWriterLint(w, group, first && !w.blankFirst, end)
-    return true
-  }
-  restoreGroup(w, saved)
-  return false
-}
-
-/** Scan each text value once for runs that cross the inline cap. */
-function depthCapRuns(group: readonly Node[]): Map<TextNode, number[]> {
-  const runs = new Map<TextNode, number[]>()
-  for (const node of groupNodes(group)) {
-    if (node.type !== 'text') continue
-    const offsets = depthCapRunOffsets(node.value)
-    if (offsets.length > 0) runs.set(node, offsets)
-  }
-  return runs
-}
-
-/** Merge the new and existing offsets in their source order. */
-function addDepthCapRunEscapes(w: Pick<Writer, 'escapes'>, capRuns: ReadonlyMap<TextNode, readonly number[]>): boolean {
-  let changed = false
-  for (const [node, offsets] of capRuns) {
-    const old = w.escapes.get(node) ?? []
-    const merged = mergeEscapeOffsets(old, offsets)
-    if (merged.length === old.length) continue
-    w.escapes.set(node, merged)
-    changed = true
-  }
-  return changed
-}
-
-/** The brackets after the first DEPTH_CAP marks of each unbroken run. */
-function depthCapRunOffsets(value: string): number[] {
-  const offsets: number[] = []
-  for (let at = 0; at < value.length;) {
-    if (value[at] !== BRACKET_OPEN) { at++; continue }
-    const start = at
-    while (value[at] === BRACKET_OPEN) at++
-    for (let extra = start + DEPTH_CAP; extra < at; extra++) offsets.push(extra)
-  }
-  return offsets
-}
-
-/** Use the final parse to report every inline sibling that collapsed into text. */
 export function reportStageBLosses(w: Writer, group: readonly Node[], bare: Check, verified: Check, lossStart: number): void {
   checkLeafLines(w, group, w.parsed?.children ?? [])
   const survivingBreaks = firstOfRepeatedBreaks(group)

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../public/formats.ts'
 import { format, parse, write } from '../src/index.ts'
+import { writtenAs } from './support/written-as.ts'
 
 const lineBlock = (lines: readonly string[]): string => {
   const escaped = lines.map((line) => line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'))
@@ -33,8 +34,8 @@ describe('C2-W-092: a line of a line block the bare parse opened is no block ope
 
 describe('C2-W-088: a brace the parse holds as a braced comment reports `{%` (carve#7984)', () => {
   it('escapes no brace beside the comment openers', () => {
-    expect(imported(['{}}', '``}`*`{%{*%}', '``}`*`{%{*%}'])).toBe(
-      '::: line-block\n{}}\\\n\\`\\`}\\`\\*\\`\\{%{\\*%}\\\n\\`\\`}\\`\\*\\`\\{%{\\*%}\n:::\n')
+    expect(imported(['{}}', '``}`*`{%{*%}', '``}`*`{%{*%}'])).toEqual(writtenAs(
+      '::: line-block\n{}}\\\n\\`\\`}\\`\\*\\`\\{%{\\*%}\\\n\\`\\`}\\`\\*\\`\\{%{\\*%}\n:::\n'))
   })
 
   it('locates a text whose place the bare parse read into a code span', () => {
