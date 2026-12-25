@@ -26,18 +26,21 @@ export function closesBehindColon(ctx: Context, visit: Visit): boolean {
   return CLOSES_BEFORE.has(ctx.src[ctx.src[at] === '\\' ? at + 1 : at] ?? '')
 }
 
-const labeled = new WeakSet<Node01>()
+/** The links whose key a pass has written; the findings list is new in every pass over the same tree. */
+const labeled = new WeakMap<Context['findings'], Set<Node01>>()
 
 /** Writes the key of the collapsed reference around `visit` as its label, since the change of its text changes the key. */
 function keepKey(ctx: Context, visit: Visit): void {
   let link = visit.parent
   while (link !== null && link.node.type !== 'link') link = link.parent
-  if (link === null || labeled.has(link.node)) return
-  const { href, rawRef, ref, pos } = link.node
-  if (typeof ref !== 'string' || typeof rawRef !== 'string' || !rawRef.endsWith('][]') || href === '' || pos === undefined) return
-  labeled.add(link.node)
-  const at = pos.endOffset - 1
-  change(ctx, 'U-451', at, at, ref, 'key of a collapsed reference written out, since its text changes')
+  if (link === null) return
+  const { href, ref, children } = link.node
+  const textEnd = children?.at(-1)?.pos?.endOffset
+  if (typeof ref !== 'string' || href === '' || textEnd === undefined || !ctx.src.startsWith('][]', textEnd)) return
+  const links = labeled.get(ctx.findings) ?? new Set()
+  if (links.has(link.node)) return
+  labeled.set(ctx.findings, links.add(link.node))
+  change(ctx, 'U-451', textEnd + 2, textEnd + 2, ref, 'key of a collapsed reference written out, since its text changes')
 }
 
 /** U-451: 0.1 opened every quote behind `:` or `=`; the opening glyph keeps the ones that 0.2 closes. */
