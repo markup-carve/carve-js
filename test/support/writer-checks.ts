@@ -1,5 +1,6 @@
 // The checks of the writer (spec/0.2/writer.md): its two gates, with and without the sidecar,
 // that a canonical input stays as it is, and that its escapes are those of the procedure of C2-W-088.
+import { sourceConforms } from '../../scripts/written-source.ts'
 import { format, formatWithDiagnostics, parse, treesEqual, write, writeWithDiagnostics } from '../../src/index.ts'
 import { childNodes, isInlineParent, type DocumentNode, type Node, type Position, type TextNode } from '../../src/ast.ts'
 import { type Diagnostic } from '../../src/diagnostics.ts'
@@ -1069,9 +1070,14 @@ function authoredFallback(written: string, form: string, tree: DocumentNode, ori
   return ours.every((block, at) => block === theirs[at] || authored.has(block.replace(/\n+$/, '')))
 }
 
+/** Whether the escapes of `written` follow from the kinds of the reference form, or are others C2-W-166 allows. */
+function escapesExplained(written: string, form: string): boolean {
+  return kindExplained(written, form) || sourceConforms(form, written, () => true)
+}
+
 /**
  * The gates on one written form: it parses to `tree` (C2-W-002) and its escapes are those of the procedure
- * (C2-W-088), byte for byte. Where neither the procedure nor C2-W-125 reaches the tree, the clauses do not
+ * (C2-W-088), or others C2-W-166 allows. Where neither the procedure nor C2-W-125 reaches the tree, the clauses do not
  * decide the form; such an input is added to `undecided` and only C2-W-002 and C2-W-003 hold for it.
  */
 function checkWritten(
@@ -1091,7 +1097,7 @@ function checkWritten(
     if ('gap' in reference) undecided.push(`${path}: ${show(written)}: ${reference.gap}`)
     else if (reference.form !== written && !hasNestedLink(tree) && !written.includes('\\+') &&
       !(original !== undefined && outsideRawReferences(written, reference.form, original)) &&
-      !kindExplained(written, reference.form)) {
+      !escapesExplained(written, reference.form)) {
       if (original === undefined || !authoredFallback(written, reference.form, tree, original)) {
         return `${path}: C2-W-088, written ${show(written)}, the procedure gives ${show(reference.form)}`
       }
@@ -1125,16 +1131,7 @@ export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
   ['CC-2430', 'carve#6848: the authored-block fallback of CC-2323; without the sidecar the tree keeps the loss (C2-W-117)'],
   ['CC-2431', 'carve#6848: the authored-block fallback of CC-2323; without the sidecar the tree keeps the loss (C2-W-117)'],
   ['CC-2432', 'carve#6848: the authored-block fallback of CC-2323; without the sidecar the tree keeps the loss (C2-W-117)'],
-  ['CC-3453', 'carve-rs#5681 (pinned by carve#7916): the gate reference spells the kind rescue of the glued comment line differently'],
-  ['CC-3454', 'carve-rs#5681 (pinned by carve#7916): the gate reference spells the kind rescue of the glued comment line differently'],
-  ['CC-3455', 'carve-rs#5681 (pinned by carve#7916): with the record the gate reference places no backslash before the second backtick'],
-  ['CC-3480', 'carve-js#6427: with the record the gate reference does not escape the brace the repeated round escapes; fmt matches it'],
-  ['CC-3481', 'carve-js#6427: with the record the gate reference does not escape the brace the repeated round escapes; fmt matches it'],
-  ['CC-3482', 'carve-js#6427: with the record the gate reference does not escape the brace the repeated round escapes; fmt matches it'],
-  ['CC-3508', 'carve#7935: with the record the gate reference drops the escape of the brace line the next line claims; fmt matches it'],
-  ['CC-3538', 'carve#7983: with the record the gate reference escapes the list marker behind the line-block line; fmt matches it'],
   ['CC-8371', 'C2-W-016: the terminal CR has no canonical spelling (carve#8398)'],
-  ['CC-8374', 'carve#8406: with the record the gate reference skips the bulk bracket repair; fmt matches the pin'],
   ['CC-8407', 'C2-W-016: the terminal CR has no canonical spelling (carve-js#6694)'],
   ['CC-8520', 'C2-W-016: the terminal CR has no canonical spelling (carve#8439)'],
   ['CC-8521', 'C2-W-016: the terminal CR has no canonical spelling (carve#8439)'],
@@ -1152,10 +1149,6 @@ export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
   ['CC-8666', 'C2-W-016: the terminal CR has no canonical spelling (carve#8554)'],
   ['CC-8667', 'C2-W-016: the terminal CR has no canonical spelling (carve#8554)'],
   ['CC-8676', 'C2-W-078: a CR at a line end of an alt text has no canonical spelling (carve#8542)'],
-  ['CC-8685', 'carve#8573: with the record the gate reference escapes the lazy lines; fmt matches the pin'],
-  ['CC-8686', 'carve#8573: with the record the gate reference escapes the lazy lines; fmt matches the pin'],
-  ['CC-8690', 'carve-rs#6189: with the record the gate reference escapes the caret of the text note; fmt matches the pin'],
-  ['CC-8691', 'carve-rs#6191: with the record the gate reference escapes the lazy lines; fmt matches the pin'],
   ['CC-8692', 'C2-W-016: the terminal CR has no canonical spelling (carve-rs#6190)'],
   ['CC-8703', 'carve#8591: passes with the sidecar; without it the row comment is a reported loss (C2-W-117)'],
   ['CC-8716', 'C2-W-016: the terminal CR has no canonical spelling (carve#8598)'],
@@ -1171,7 +1164,6 @@ export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
   ['CC-8850', 'carve-js#6815: passes with the sidecar; without it the lazy lines are a reported loss (C2-W-117)'],
   ['CC-8851', 'carve-js#6815: passes with the sidecar; without it the lazy lines are a reported loss (C2-W-117)'],
   ['CC-8852', 'carve-js#6815: passes with the sidecar; without it the lazy lines are a reported loss (C2-W-117)'],
-  ['CC-8873', 'carve#8608: with the record the gate reference escapes the caret of the other link; fmt matches the pin'],
   ['CC-8913', 'carve#8666: passes with the sidecar; without it the lazy lines are a reported loss (C2-W-117)'],
   ['CC-8914', 'carve#8666: passes with the sidecar; without it the lazy lines are a reported loss (C2-W-117)'],
   ['CC-9016', 'carve#8459: passes with the sidecar; without it the lazy lines are a reported loss (C2-W-117)'],

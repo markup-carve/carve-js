@@ -75,7 +75,10 @@ function textLeaf(
   // C2-W-117: a marker without content reads back as text. A paragraph has no marker and keeps its blank line.
   if (node.type === 'paragraph' ? node.children.length === 0 : isEmptyLeaf(node.children)) return lose(w, node, null)
   const above = w.lines.length
-  attributeLine(w, node, prefix)
+  // C2-W-117: below another entry of its list, the attribute line of a term reads back as text or ends the list.
+  if (node.type !== 'definition_term' || w.openingTerm === node) attributeLine(w, node, prefix)
+  // A supplied tree can hold the same term again further down.
+  if (w.openingTerm === node) w.openingTerm = null
   const attributed = w.lines.length > above
   if (node.type === 'paragraph') notePlace(w, node, prefix)
   // C2-B-154: a heading behind a lead continues past its own marker, wherever the content column of the body is.
@@ -414,11 +417,12 @@ function definitionList(w: Writer, node: DefinitionListNode, prefix: string, fla
   const entries = node.children
   if (entries.length === 0) return lose(w, node, null)
   attributeLine(w, node, prefix)
-  // C2-B-067: a description list opened on the marker line takes its descriptions at its own column, behind the box.
-  writeSiblings(w, entries, prefix + ' '.repeat(leadIndent(w, prefix)), flags, ENTRIES)
   // C2-B-067: only a term opens the list. A description written first reads back as a paragraph.
   const first = entries.find((entry) => entry.type === 'definition_description' ||
     (entry.type === 'definition_term' && !isEmptyLeaf(entry.children)))
+  w.openingTerm = first?.type === 'definition_term' ? first : null
+  // C2-B-067: a description list opened on the marker line takes its descriptions at its own column, behind the box.
+  writeSiblings(w, entries, prefix + ' '.repeat(leadIndent(w, prefix)), flags, ENTRIES)
   if (first?.type !== 'definition_term') lose(w, node, null)
 }
 

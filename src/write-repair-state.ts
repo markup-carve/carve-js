@@ -477,11 +477,16 @@ export function repairBudget(w: Pick<Writer, 'work'>, size: number): number {
   return Math.min(w.work.cap, Math.max(WORK_FLOOR, Math.max(w.work.source, w.work.written + size) * WORK_FACTOR))
 }
 
-/** C2-W-133: count the pending spelling before each additional group parse. */
-export function withinRepairBudget(w: Pick<Writer, 'lines' | 'work'>, start: number): boolean {
+/** C2-W-133: count the pending spelling before each additional parse; the size of the group sets the budget. */
+export function withinRepairBudget(w: Pick<Writer, 'lines' | 'work'>, start: number, group?: number): boolean {
+  const size = sourceSize(w.lines)
+  return w.work.spent + w.work.chars - start + size <= repairBudget(w, group ?? size)
+}
+
+export function sourceSize(lines: readonly string[]): number {
   let size = 1
-  for (const line of w.lines) size += line.length + 1
-  return w.work.spent + w.work.chars - start + size <= repairBudget(w, size)
+  for (const line of lines) size += line.length + 1
+  return size
 }
 
 /** C2-W-133: stop a repeated repair state or an exhausted repair budget. */
@@ -529,6 +534,7 @@ export function resetLines(w: PlanWriter & RepairChoices): void {
   w.lead = null
   w.bareDotLead = null
   w.prewrittenAttributes = null
+  w.openingTerm = null
   w.starts.clear()
   w.authoredStarts.clear()
 }

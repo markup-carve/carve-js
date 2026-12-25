@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import type { Inline } from '../src/ast.ts'
 import { formatWithDiagnostics, parse, writeWithDiagnostics } from '../src/index.ts'
+import { writtenAs } from './support/written-as.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
 const caps = (...children: Inline[]): Inline => ({ type: 'small_caps', children })
@@ -10,7 +11,7 @@ const paragraph = (...children: Inline[]) => writeWithDiagnostics({
 
 it('preserves a nested reference before a later caret label', () => {
   const source = '^[*[^x]* [\\^]()'
-  expect(writeWithDiagnostics(parse(source))).toEqual({ source: source + '\n', diagnostics: [] })
+  expect(writeWithDiagnostics(parse(source))).toEqual({ source: writtenAs(source + '\n'), diagnostics: [] })
 })
 
 it('keeps label repairs local to the wrapper that exposed the bracket', () => {

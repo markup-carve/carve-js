@@ -11,11 +11,12 @@ const UNCLOSED = 'C2-W-165: the case leaves out the unclosed-container-fence of 
  * fixed, and every other field of the example is still checked.
  */
 export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
-  ['CC-8774', { fields: ['diagnosticsComplete'], fix: UNCLOSED }],
-  ['CC-8850', { fields: ['diagnosticsComplete'], fix: UNCLOSED }],
-  ['CC-8851', { fields: ['diagnosticsComplete'], fix: UNCLOSED }],
-  ['CC-8852', { fields: ['diagnosticsComplete'], fix: UNCLOSED }],
-])
+  ...['CC-8774', 'CC-8850', 'CC-8851', 'CC-8852'].map((id) => [id, 'diagnosticsComplete', UNCLOSED] as const),
+  ...['CC-3480', 'CC-3481', 'CC-3482'].map((id) =>
+    [id, 'carve', 'carve#8757: the authored source of a line block goes before the plain fallback'] as const),
+  ['CC-3540', 'carve', 'carve#8757: the case states no import hint, so its source compares byte for byte'] as const,
+  ['CC-8495', 'carve', 'carve#8757: the plain fallback escapes the marks instead of bracing the pair'] as const,
+].map(([id, field, fix]) => [id, { fields: [field], fix }]))
 
 /** The field each refused tree is refused at: the field its clauses decide. */
 export const REFUSED_AT: ReadonlyMap<string, string> = new Map([

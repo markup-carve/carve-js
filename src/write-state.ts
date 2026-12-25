@@ -115,6 +115,8 @@ export interface PlanWriter {
   /** C2-W-005: the output starts with one blank line, because its first block reads differently on line 1 (C2-B-161). */
   blankFirst: boolean
   prewrittenAttributes: Node | null
+  /** The term that opens the description list written last: its attribute line stands above the list (C2-W-117). */
+  openingTerm: Node | null
   /** C2-I-118: images write the brackets of their alt text bare, for a group past the depth cap where they are text. */
   bareAlts: boolean
   /** C2-W-005: whether an alt text got another form than C2-W-097 names, which `nameAltForms` tests again in its group. */
@@ -199,8 +201,6 @@ export interface RepairChoices {
   openColons: Set<Node>
   /** C2-I-118: the escapes the comparison placed at once behind capped openers, in the order the rounds would place them. */
   cappedRuns: [TextNode, number][]
-  /** C2-I-118: while not null, each written leaf adds the text openers that would hold a bracket of the tree at the cap. */
-  capOpeners: [TextNode, number][] | null
   /** C2-W-088: false while a group is written again by rounds of the reported openers only. */
   kindRounds: boolean
   /** C2-W-088, C2-W-005: true while a group whose closer repairs gave no kind lost a node is written again with them. */
@@ -379,8 +379,8 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     lossLog: [], colonRuns: new Map(), kindsBelow: new Map(), softBreakDivs: new Map(),
     contentKeys: new Map(), abbreviations: new Map(), linkKeys: new Set(),
     parsed: null,
-    prewrittenAttributes: null, bareAlts: false, otherAltForm: false,
-    cappedRuns: [], capOpeners: null, kindRounds: true, closerKinds: false,
+    prewrittenAttributes: null, openingTerm: null, bareAlts: false, otherAltForm: false,
+    cappedRuns: [], kindRounds: true, closerKinds: false,
     linkFallback: true, sawLink: false, linkPlaced: new Map(), wholeTrials: false,
     trialLog: null, trialsRetested: false,
     topBlocks: new Map(),
