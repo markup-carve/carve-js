@@ -15,6 +15,7 @@ const ONLY_CR = /^[ \t]*\r[ \t]*$/
 /** The block nodes whose inline content ends at a line end. */
 export const LINE_HOLDERS: ReadonlySet<string> = new Set([
   'paragraph', 'heading', 'definition_term', 'cell_paragraph', 'line', 'citation_definition',
+  'snippet_definition',
 ])
 
 function trimmedEnd(value: string): number {
@@ -27,7 +28,9 @@ function trimmedEnd(value: string): number {
 type WrapPoints = Map<TextNode, number[]> | null
 
 interface Trimming {
-  readonly pending: Node[]
+  readonly root: Node
+  /** The nodes to visit; null ends a snippet value. */
+  readonly pending: (Node | null)[]
   readonly values: [TextNode, string][]
   /** Each list that lost a text, with its nodes as they were. */
   readonly removed: [Node[], Node[]][]
@@ -38,6 +41,8 @@ interface Trimming {
   readonly lost: LineEndLosses | null
   /** The line blocks with a break inside a line. */
   readonly broken: Set<Node>
+  /** C2-W-159: the nodes stand in a snippet value whose breaks are still to be replaced. No space is at a line end before. */
+  inValue: boolean
   /** Takes the texts of a run that is joined. False keeps them apart unless they hold a text note. */
   readonly onJoin: (parts: readonly Node[]) => boolean
 }
@@ -101,7 +106,7 @@ function joinedRun(nodes: readonly Node[], start: number, end: number, { wraps, 
   if (points === undefined) return undefined
   const joined: TextNode = { ...first, type: 'text', value }
   if (points.length > 0) wraps?.set(joined, points)
-  setStandIn(joined, first)
+  setStandIn(joined, standIn(parts.find((part) => standIn(part) === part) ?? first))
   return joined
 }
 
@@ -234,7 +239,7 @@ function dropTexts(nodes: Node[], dropped: ReadonlySet<Node>, run: Trimming): vo
  */
 function spellLineEnds(nodes: Node[], atLineEnd: boolean, run: Trimming): void {
   const { lost } = run
-  if (lost === null || !nodes.some((node) => node.type === 'non_breaking_space')) return
+  if (lost === null || run.inValue || !nodes.some((node) => node.type === 'non_breaking_space')) return
   const spelled: Node[] = []
   const before = lost.length
   for (let at = 0; at < nodes.length; at++) {
@@ -281,7 +286,15 @@ function drain(run: Trimming, delimited: (table: TableNode) => boolean): void {
   for (;;) {
     const node = run.pending.pop()
     if (node === undefined) return
+    if (node === null) {
+      run.inValue = false
+      continue
+    }
     if (node.type === 'text') continue
+    if (node.type === 'snippet_definition' && node !== run.root) {
+      run.inValue = true
+      run.pending.push(null)
+    }
     const holder = LINE_HOLDERS.has(node.type)
     forEachSlot(node, (list, step, single) => {
       if (node.type === 'line_block' && holdsLineBreak(list)) run.broken.add(node)
@@ -334,7 +347,9 @@ function restore({ values, removed }: Trimming): void {
 export function trimLineEnds(document: Node, delimited: (table: TableNode) => boolean,
   wraps: WrapPoints = null, lost: LineEndLosses | null = null, broken: Set<Node> = new Set(),
   onJoin: Trimming['onJoin'] = () => false): (() => void) | null {
-  const run: Trimming = { pending: [document], values: [], removed: [], coalesced: [], wraps, lost, broken, onJoin }
+  const run: Trimming = {
+    root: document, inValue: false, pending: [document], values: [], removed: [], coalesced: [], wraps, lost, broken, onJoin,
+  }
   drain(run, delimited)
   if (run.values.length === 0 && run.removed.length === 0 && run.coalesced.length === 0) return null
   return () => {
