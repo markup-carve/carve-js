@@ -25,6 +25,17 @@ describe('two lines of a node that each need a backslash', () => {
   })
 
   it.each([
+    ['<h2><span class=k>a\n| x |</span> |</h2>', '== [a\n   \\| x |]{.k} |\n'],
+    ['<h2><b><span class=k>a\n| x |</span></b> |</h2>', '== *[a\n   \\| x |]{.k}* |\n'],
+    ['<h2><span class=k>a\n```\n| x |</span> |</h2>', '== [a\n   \\```\n   \\| x |]{.k} |\n'],
+    ['<h2><span class=k>a\n| x |\n***<br>b</span></h2>', '== [a\n   \\| x |\n   ***\\\n   b]{.k}\n'],
+  ])('reads the whole line in %j', (html, source) => {
+    const result = importDocument(html, { from: 'html' })
+    expect(result.source).toBe(source)
+    expect(result.diagnostics.filter(({ code }) => code.endsWith('-unspellable'))).toEqual([])
+  })
+
+  it.each([
     ['the closer behind it', '== [a\n   \\| x |\n   ***]{.k}\n'],
     ['the closers of two nodes behind it', '== [x /a\n   \\| x |\n   ***/]{.k}\n'],
     ['the fence around it', '- ::: note\n  == [a\n     1. r\n     \\| x |\n     b]{.k}\n  :::\n'],
