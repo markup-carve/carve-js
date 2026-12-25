@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { format, formatWithDiagnostics, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
+import { writtenAs } from './support/written-as.ts'
 
 // C2-W-088 (carve#6681): of a run of text `[`, a round escapes the first bracket and the reported openers. Another
 // bracket of the run takes a backslash only where a later round reports it.
@@ -33,7 +34,7 @@ describe('C2-W-088: the backslashes on a run of text brackets', () => {
     const tree = parse('\\[\\[\\[x\\](u)\n')
     const written = writeWithDiagnostics(tree)
     expect(written.diagnostics).toEqual([])
-    expect(written.source).toBe('\\[\\[\\[x](u)\n')
+    expect(written.source).toEqual(writtenAs('\\[\\[\\[x](u)\n'))
     expect(treesEqual(parse(written.source), tree)).toBe(true)
   })
 })
