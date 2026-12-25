@@ -241,10 +241,11 @@ it('keeps the healthy cells of a table with a line break in their minimal form',
 
 it.each([
   ['behind a hard break', '| a\\ | b |\n+ hi!\\`` | <-\\-`` |\n'],
+  ['before a hard break at the end', '| z | b |\n+ hi!\\`` | <-\\-``\\ |\n'],
   ['on a later continuation row', '| a | b |\n+ | c |\n+ hi!\\`` | <-\\-`` |\n'],
 ])('pairs the backtick runs of the line they are written on, %s', (_name, source) => {
   const { tree, layout } = parseWithLayout(source, { positions: false })
-  const written = writeWithDiagnostics(tree, { layout })
+  const written = writeWithDiagnostics(tree, { layout: { nodes: layout.nodes } })
   expect(written.diagnostics).toEqual([])
   expect(treesEqual(parse(written.source), tree)).toBe(true)
   expect(written.source).toContain('hi!')
@@ -261,4 +262,12 @@ it('reads a long run in front of a code span in linear time', () => {
   if (small === undefined || large === undefined) throw new Error('two sizes')
   const { ratio, times } = growthRatio(small, large)
   expect(ratio, times.join(', ')).toBeLessThan(64)
+})
+
+it('keeps a healthy cell as authored with and without positions', () => {
+  const source = '| \\----> |\n+ x |\n| \\*a* *a |\n'
+  for (const positions of [true, false]) {
+    const { tree, layout } = parseWithLayout(source, { positions })
+    expect(writeWithDiagnostics(tree, { layout }).source).toBe(source)
+  }
 })
