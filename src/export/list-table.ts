@@ -136,7 +136,12 @@ function isListTableExtension(node: BlockExtensionNode): boolean {
 /** The recognized list-table extension as the table shape the Markdown writer already handles. */
 export function listTableAsTable(node: BlockExtensionNode): TableNode | undefined {
   if (!isListTableExtension(node)) return undefined
-  return gridTable(node.slots?.['rows']?.[0], node.attrs, (node.slots?.['caption'] ?? []) as Inline[])
+  return gridTable(node.slots?.['rows']?.[0], node.attrs, listTableCaption(node))
+}
+
+/** The caption of a list-table extension, which its fallback does not hold. */
+export function listTableCaption(node: BlockExtensionNode): readonly Inline[] {
+  return isListTableExtension(node) ? (node.slots?.['caption'] ?? []) as Inline[] : []
 }
 
 /** The list that `listTableAsTable` or `listTableDivAsTable` makes a table of, without making it. */
