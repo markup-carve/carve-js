@@ -404,7 +404,8 @@ function captioned(m: MarkdownState, host: Node, written: string, caption: Capti
   if (caption === undefined) return written
   loss(m.x, host, 'markdown-caption-flattened', 'Flattened a caption in Markdown')
   // CARVE-P11-025: the flattened caption starts a line, so it is protected like a paragraph line.
-  return `${trimEndLine(written)}${separator}${protectLine(captionText(m, caption), true)}\n\n`
+  const text = protectLine(captionText(m, caption), true)
+  return `${trimEndLine(written)}${text === '' ? '' : separator}${text}\n\n`
 }
 
 /** A panel of a figure group: the host, then its caption emphasized, subordinate to the group's bold one. */
