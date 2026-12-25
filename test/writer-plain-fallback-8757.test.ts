@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { format, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
+import { type DocumentNode, format, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
 
 // C2-W-088, carve#8757: the plain fallback repairs every leaf block, title and caption that did not read back.
 it.each([
@@ -56,11 +56,24 @@ it.each([
 
 it.each([
   ['a piece of a split block equals a later one', '> x\\<a:b\\>=}\n>\n> [a\n> \\| `x |\n> x\\<a:b\\>=}`]{.k}\n>\n> | z |\n>\n> x\\<a:b\\>=}`]{.k}\n'],
+  ['the same quote has a caption', '> x\\<a:b\\>=}\n>\n> [a\n> \\| `x |\n> x\\<a:b\\>=}`]{.k}\n>\n> | z |\n>\n> x\\<a:b\\>=}`]{.k}\n^ cap!\n'],
   ['an equal paragraph follows the one that fails', '> {k=\\"{"}\n>\n> <\\----\n>\n> \\%%%\n>\n> <\\----\n>\n> [a\n> \\| x |\n> b]{.k}\n'],
 ])('loses nothing where %s', (_name, source) => {
   const tree = parse(source)
   const written = writeWithDiagnostics(tree)
   expect(written.diagnostics).toEqual([])
   expect(treesEqual(parse(written.source), tree)).toBe(true)
+  expect(format(written.source)).toBe(written.source)
+})
+
+it.each([[0], [1]])('keeps a paragraph beside one that takes several forms as it splits, %i before it', (before) => {
+  const lines = ['intro', '```', '%%%', '***'].flatMap((value) => [{ type: 'soft_break' }, { type: 'text', value }]).slice(1)
+  const other = { type: 'paragraph', children: [{ type: 'text', value: 'hi!' }] }
+  const children = [...Array<object>(before).fill(other), { type: 'paragraph', children: lines }, other, other]
+  const tree = { type: 'document', astVersion: '3.0', srcByteLength: 0, children: [{ type: 'block_quote', children }] } as unknown as DocumentNode
+  const written = writeWithDiagnostics(tree)
+  expect(written.diagnostics).toEqual([])
+  expect(treesEqual(parse(written.source), tree)).toBe(true)
+  expect(written.source.split('hi!')).toHaveLength(before + 3)
   expect(format(written.source)).toBe(written.source)
 })

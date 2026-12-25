@@ -3,7 +3,9 @@ import { pushAll } from './arrays.ts'
 import {
   BRACKET_OPEN, CODE_MARK, LINE_COMMENT, NOTE_PREFIX,
 } from './write-tables.ts'
-import { childNodes, forEachSlot, inlineTitleOf, isBreak, isInlineParent, type DocumentNode, type Node, type TextNode } from './ast.ts'
+import {
+  childNodes, forEachSlot, inlineTitleOf, isBlockParent, isBreak, isInlineParent, type DocumentNode, type Node, type TextNode,
+} from './ast.ts'
 import { escaped as isEscapedAt } from './pair-marks.ts'
 import { isBoundarySpace } from './unicode.ts'
 import { writeBlocks } from './write-block-sequence.ts'
@@ -331,25 +333,41 @@ function slotBlocks(node: Node, path: string, children: readonly Node[]): readon
 }
 
 /**
- * The texts of each leaf block, title and caption of `tree` that `read` does not hold at the same place. A block that
- * splits is no reason to take the blocks before it along, so the number of blocks does not have to match.
+ * The texts of each leaf block, title and caption of `tree` that does not read back. Each block is written and read
+ * alone: beside the others, a block that splits or swallows the next one would make them look changed too.
  */
-function failingTexts(w: Writer, tree: readonly Node[], read: readonly Node[], crEnds: boolean): TextNode[] {
+function failingTexts(w: Writer, tree: readonly Node[], crEnds: boolean): TextNode[] {
+  const saved = saveGroup(w, 0)
   const texts: TextNode[] = []
-  const pending = tree.map((node, at): [Node, Node | undefined] => [node, read[at]])
-  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
-    const [node, parsed] = pair
-    const slots = new Map<string, readonly Node[]>()
-    if (parsed?.type === node.type) forEachSlot(parsed, (children, path) => { slots.set(path, slotBlocks(parsed, path, children)) })
-    forEachSlot(node, (children, path) => {
-      const found = slots.get(path)
-      if (path === 'children' && !isInlineParent(node) && found !== undefined) {
-        children.forEach((child, at) => pending.push([child, found[at]]))
-      } else if (found === undefined || !groupEqual(w, slotBlocks(node, path, children), found, crEnds)) {
-        for (const below of groupNodes(children)) if (below.type === 'text') texts.push(below)
-      }
-    })
+  const blocks = [...tree]
+  for (let block = blocks.pop(); block !== undefined; block = blocks.pop()) {
+    let own = false
+    forEachSlot(block, (_, path) => { own ||= path !== 'children' })
+    if (!own && isBlockParent(block)) {
+      pushAll(blocks, block.children)
+      continue
+    }
+    resetLines(w)
+    writeBlocks(w, [block], '', 0, false)
+    const alone = parseChunk(w, `\n${w.lines.join('\n')}\n`).children
+    if (groupEqual(w, [block], alone, crEnds)) continue
+    const pending: [Node, Node | undefined][] = [[block, alone[0]]]
+    for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
+      const [node, parsed] = pair
+      const slots = new Map<string, readonly Node[]>()
+      if (parsed?.type === node.type) forEachSlot(parsed, (children, path) => { slots.set(path, slotBlocks(parsed, path, children)) })
+      forEachSlot(node, (children, path) => {
+        const found = slots.get(path)
+        if (path === 'children' && isBlockParent(node)) pushAll(blocks, children)
+        else if (path === 'children' && !isInlineParent(node) && found !== undefined) {
+          children.forEach((child, at) => pending.push([child, found[at]]))
+        } else if (found === undefined || !groupEqual(w, slotBlocks(node, path, children), found, crEnds)) {
+          for (const below of groupNodes(children)) if (below.type === 'text') texts.push(below)
+        }
+      })
+    }
   }
+  restoreGroup(w, saved)
   return texts
 }
 
@@ -379,7 +397,7 @@ function escapeFailingLeaves(w: Writer, group: readonly Node[], first: boolean, 
   restoreCopy(w, { ...plain.candidate, losses: saved.losses })
   const crEnds = hasLineEndCrs(w)
   const forms = (nodes: readonly Node[]): void => { for (const node of nodes) setForm(w, node) }
-  let texts = failingTexts(w, group, plain.candidate.parsed?.children ?? [], crEnds)
+  let texts = failingTexts(w, group, crEnds)
   const inside = referenceTexts(group)
   const references = texts.filter((node) => inside.has(node))
   forms(plain.forms)
@@ -388,7 +406,7 @@ function escapeFailingLeaves(w: Writer, group: readonly Node[], first: boolean, 
     const kept = plainTrial(w, group, first, end, start)
     if (kept !== 'failed') return kept
     // A block that its reference alone made fail reads back now and keeps the text around it.
-    texts = failingTexts(w, group, w.parsed?.children ?? [], crEnds)
+    texts = failingTexts(w, group, crEnds)
   }
   escapePunctuation(w, texts)
   let kept = plainTrial(w, group, first, end, start)
@@ -396,12 +414,6 @@ function escapeFailingLeaves(w: Writer, group: readonly Node[], first: boolean, 
   const asked = new Set(plain.forms)
   if (kept === 'failed' && plain.earlier.some((node) => !asked.has(node))) {
     forms(plain.earlier)
-    kept = plainTrial(w, group, first, end, start)
-  }
-  // A piece of a split block can equal the block whose place it took, which then went unrepaired.
-  const all = groupNodes(group).filter((node): node is TextNode => node.type === 'text')
-  if (kept === 'failed' && texts.length < all.length) {
-    escapePunctuation(w, all)
     kept = plainTrial(w, group, first, end, start)
   }
   if (kept === 'failed') restoreGroup(w, saved)
