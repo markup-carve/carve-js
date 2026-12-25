@@ -478,11 +478,12 @@ export function repairBudget(w: Pick<Writer, 'work'>, size: number): number {
 }
 
 /** C2-W-133: count the pending spelling before each additional parse; the size of the group sets the budget. */
-export function withinRepairBudget(w: Pick<Writer, 'lines' | 'work'>, start: number, group: readonly string[] = w.lines): boolean {
-  return w.work.spent + w.work.chars - start + sourceSize(w.lines) <= repairBudget(w, sourceSize(group))
+export function withinRepairBudget(w: Pick<Writer, 'lines' | 'work'>, start: number, group?: number): boolean {
+  const size = sourceSize(w.lines)
+  return w.work.spent + w.work.chars - start + size <= repairBudget(w, group ?? size)
 }
 
-function sourceSize(lines: readonly string[]): number {
+export function sourceSize(lines: readonly string[]): number {
   let size = 1
   for (const line of lines) size += line.length + 1
   return size
