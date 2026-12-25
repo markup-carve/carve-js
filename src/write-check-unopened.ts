@@ -382,7 +382,7 @@ function isMixed(form: ReadForm): boolean {
 /** `blocks` as the parse meets them. */
 export function readBlocks(c: Check, blocks: readonly Node[]): readonly Node[] {
   if (c.w.lost.size === 0) return blocks
-  if (blocks.some((node) => node.type === 'definition_list' && isMixed(listForm(c.w, node)))) c.hasMixedList = true
+  if (blocks.some((node) => node.type === 'definition_list' && isMixed(listForm(c.w, node)))) c.settlesByText = true
   if (!blocks.some((node) => node.type === 'definition_list' || isLeftOut(c, node))) return blocks
   return blocks.flatMap((node) => {
     if (isLeftOut(c, node)) return []

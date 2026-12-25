@@ -36,6 +36,8 @@ const BEHIND: Readonly<Record<Slot, RegExp>> = {
   title: /"/y,
 }
 
+const ANYTHING = /(?:)/y
+
 /** Searches without a result before no further line is looked for, so that the search stays linear (C2-W-010). */
 const MAX_MISSES = 8
 
@@ -43,8 +45,17 @@ const LF = 10
 const DECODER = new TextDecoder()
 const ENCODER = new TextEncoder()
 
-/** A line of the tree with its slot, or the text of a block that holds no inlines, which is only passed over. */
-type TreeLine = readonly [readonly Inline[], Slot] | string
+/** What the source holds in one line, or a part of it beside a node over a blank line. */
+interface LinePart {
+  readonly nodes: readonly Inline[]
+  readonly slot: Slot
+  /** Whether it goes on behind another part of its line, and whether another part follows it there. */
+  readonly behindPart: boolean
+  readonly beforePart: boolean
+}
+
+/** A line of the tree, or the text of a block that holds no inlines, which is only passed over. */
+type TreeLine = LinePart | string
 
 /** The lines of `blocks` in the order of the source. */
 function treeLines(blocks: readonly Node[]): TreeLine[] {
@@ -57,7 +68,7 @@ function treeLines(blocks: readonly Node[]): TreeLine[] {
     // C2-N-081: the source does not hold the children of an include.
     if (node.type === 'include') continue
     const title = inlineTitleOf(node)
-    if (title !== undefined) lines.push([title, 'title'])
+    if (title !== undefined) lines.push({ nodes: title, slot: 'title', behindPart: false, beforePart: false })
     const caption = writtenCaption(node)
     if (caption !== undefined) addAll([caption], 'line')
     const own = ownLines(node, slot)
@@ -72,7 +83,7 @@ function ownLines(node: Node, slot: Slot): TreeLine[] | null {
   const opaque = opaqueText(node)
   if (opaque !== undefined) return [opaque]
   if (node.type === 'table_row' && node.children.every((cell) => cell.children.every(isCellText))) return rowLines(node)
-  return isInlineParent(node) ? brokenLines(node.children, isBreak).map((line): TreeLine => [line, slot]) : null
+  return isInlineParent(node) ? brokenLines(node.children, isBreak).flatMap((line) => lineParts(line, slot)) : null
 }
 
 /** The text of a block that the parse reads no inlines in. */
@@ -95,7 +106,7 @@ function rowLines(row: TableRowNode): TreeLine[] {
     brokenLines(block.children, isRowEnd)))
   const rows = Math.max(0, ...cells.map((lines) => lines.length))
   return Array.from({ length: rows }, (_, at) =>
-    cells.flatMap(({ [at]: line }): TreeLine[] => line === undefined ? [] : [[line, 'cell']])).flat()
+    cells.flatMap(({ [at]: line }) => line === undefined ? [] : lineParts(line, 'cell'))).flat()
 }
 
 function isRowEnd(node: Inline): boolean {
@@ -111,6 +122,35 @@ function brokenLines(nodes: readonly Inline[], isLineEnd: (node: Inline) => bool
   return lines
 }
 
+const BLANK_LINE = /\n[ \t\r]*\n/
+
+/** Whether the source of `node` holds a blank line, which ends the block there. */
+export function holdsBlankLine(node: Node): boolean {
+  if ('value' in node && node.type !== 'text' && BLANK_LINE.test(node.value)) return true
+  return isInlineParent(node) && node.children.some(holdsBlankLine)
+}
+
+/**
+ * The parts of a line: a node over a blank line stands alone, since the parse has what follows it in another block. So
+ * the marks of a node around it read as text, and its content is part of the line.
+ */
+function lineParts(line: readonly Inline[], slot: Slot): LinePart[] {
+  const parts: Inline[][] = [[]]
+  const add = (nodes: readonly Inline[]): void => {
+    for (const node of nodes) {
+      if (!holdsBlankLine(node)) parts.at(-1)?.push(node)
+      else if (isInlineParent(node)) {
+        parts.push([])
+        add(node.children)
+        parts.push([])
+      } else parts.push([node], [])
+    }
+  }
+  add(line)
+  const held = parts.filter((nodes) => nodes.length > 0)
+  return held.map((nodes, at) => ({ nodes, slot, behindPart: at > 0, beforePart: at < held.length - 1 }))
+}
+
 /** The lines of `blocks` that `region` holds, whose first byte is `from`. */
 function placeLines(tools: Tools, region: string, blocks: readonly Node[], from: number): PlacedLine[] {
   const placed: PlacedLine[] = []
@@ -121,7 +161,7 @@ function placeLines(tools: Tools, region: string, blocks: readonly Node[], from:
   for (const line of treeLines(blocks)) {
     const kind = typeof line === 'string' ? 'body' : 'line'
     if (misses[kind] === MAX_MISSES) continue
-    const spelled = withoutBlankEnds(spelledLine(tools, line))
+    const spelled = spelledLine(tools, line)
     if (spelled.trim() === '') continue
     const found = findSpelled(region, spelled, cursor, behindLine(line))
     if (found === null) {
@@ -131,31 +171,31 @@ function placeLines(tools: Tools, region: string, blocks: readonly Node[], from:
     const start = byte + utf8Length(region.slice(cursor, found.start))
     byte = start + utf8Length(region.slice(found.start, found.end))
     cursor = found.end
-    if (typeof line !== 'string') placed.push({ nodes: line[1] === 'cell' ? withoutEndBreaks(line[0]) : line[0], start, end: byte })
+    if (typeof line !== 'string') placed.push({ nodes: line.slot === 'cell' ? withoutEndBreaks(line.nodes) : line.nodes, start, end: byte })
   }
   return placed
 }
 
 function behindLine(line: TreeLine): RegExp {
-  return BEHIND[typeof line === 'string' ? 'line' : line[1]]
+  if (typeof line === 'string') return BEHIND.line
+  return line.beforePart ? ANYTHING : BEHIND[line.slot]
 }
 
 function spelledLine(tools: Tools, line: TreeLine): string {
-  if (typeof line === 'string') return line
-  const [nodes, slot] = line
+  if (typeof line === 'string') return withoutBlankEnds(line)
+  const written = tools.write(line.nodes, line.slot === 'cell' ? IN_CELL : 0)
   // C2-L-035: a cell writes a soft break as a space.
-  if (slot === 'cell') return tools.write(nodes, IN_CELL).replaceAll('\n', ' ')
-  const written = tools.write(nodes, 0)
-  return slot === 'title' ? titleQuotes(written) : written
+  const spelled = line.slot === 'cell' ? written.replaceAll('\n', ' ') : written
+  return withoutBlankEnds(line.slot === 'title' ? titleQuotes(spelled) : spelled, line.behindPart, line.beforePart)
 }
 
-/** `line` without the spaces and tabs around it, which the source or its parse may not hold (C2-B-027). */
-function withoutBlankEnds(line: string): string {
+/** `line` without the spaces and tabs around it, which the source or its parse may not hold (C2-B-027), beside no other part. */
+function withoutBlankEnds(line: string, behindPart = false, beforePart = false): string {
   const isBlank = (at: number): boolean => line[at] === ' ' || line[at] === '\t'
   let start = 0
   let end = line.length
-  while (isBlank(start)) start++
-  while (end > start && isBlank(end - 1)) end--
+  while (!behindPart && isBlank(start)) start++
+  while (!beforePart && end > start && isBlank(end - 1)) end--
   return line.slice(start, end)
 }
 
@@ -168,7 +208,8 @@ function isRepaired(c: Check, forms: ReadonlySet<Node>, nodes: readonly Node[]):
 function findSpelled(region: string, spelled: string, cursor: number, behind: RegExp): { start: number, end: number } | null {
   let start: number | null = null
   let end = cursor
-  const lines = spelled.split('\n').map(withoutBlankEnds).filter((line) => line !== '')
+  const all = spelled.split('\n')
+  const lines = all.map((line, at) => withoutBlankEnds(line, at === 0, at === all.length - 1)).filter((line) => line !== '')
   for (const [at, line] of lines.entries()) {
     const found = findLine(region, line, end, at === lines.length - 1 ? behind : BEHIND.line)
     if (found < 0) return null

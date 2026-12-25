@@ -55,12 +55,20 @@ function nodeCounts(nodes: readonly Node[]): Map<string, number> {
   return counts
 }
 
+function typeCounts(nodes: readonly Node[]): Map<Node['type'], number> {
+  const counts = new Map<Node['type'], number>()
+  for (const { type } of nodes) counts.set(type, (counts.get(type) ?? 0) + 1)
+  return counts
+}
+
 /** What the marks over a line end take in a document. */
 class CrossedLines {
   /** The lost nodes. */
   readonly nodes = new Set<Node>()
   /** The other nodes of their line blocks that read back. */
   readonly kept = new Set<Node>()
+  /** The other nodes that do not read back, where the loss of their block or line was the only one to cover them. */
+  readonly unread = new Set<Node>()
   /** The texts with a line feed beside the crossed marks, which lose their value. */
   readonly split = new Set<Node>()
   private readonly reported: ReadonlySet<Node | null>
@@ -84,7 +92,7 @@ class CrossedLines {
       if ((crossed[index] ?? []).length > 0) this.keepTexts(line, crossed[index] ?? [])
     })
     const others = nodesBelow(block).filter((node) => !this.nodes.has(node))
-    if (others.some((node) => this.reported.has(node) && !this.kept.has(node))) this.keepLines(block, this.read(at))
+    if (others.some((node) => this.reported.has(node))) this.keepLines(block, this.read(at))
   }
 
   /**
@@ -122,6 +130,20 @@ class CrossedLines {
     const nodes = lines.flatMap(nodesBelow).filter((node) => !this.nodes.has(node))
     const written = nodeCounts(nodes)
     for (const node of nodes) if ((read.get(nodeKey(node)) ?? 0) >= (written.get(nodeKey(node)) ?? 0)) this.kept.add(node)
+    this.findUnread(lines, back)
+  }
+
+  /** The outermost nodes of `lines` of which the parse `back` holds fewer than the tree. */
+  private findUnread(lines: readonly Node[], back: readonly Node[]): void {
+    const left = typeCounts(back.flatMap(nodesBelow))
+    for (const node of lines.flatMap(nodesBelow)) if (!this.nodes.has(node)) left.set(node.type, (left.get(node.type) ?? 0) - 1)
+    const pending = [...lines]
+    for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+      const isUnread = !this.nodes.has(node) && !this.kept.has(node) && !this.reported.has(node) && node.type !== 'text' &&
+        (left.get(node.type) ?? 0) < 0
+      if (isUnread) this.unread.add(node)
+      else if (!this.reported.has(node) || this.kept.has(node)) forEachSlot(node, (children) => pushAll(pending, children))
+    }
   }
 }
 
@@ -140,6 +162,7 @@ export function loseCrossedMarks(w: LossWriter, document: DocumentNode, source: 
   w.losses.entries = entries.filter((_, at) => stays[at])
   w.losses.nodes = nodes.filter((_, at) => stays[at])
   for (const node of crossed.nodes) lose(w, node, null)
+  for (const node of crossed.unread) lose(w, node, null)
   for (const node of crossed.split) lose(w, node, 'value')
 }
 

@@ -3,6 +3,7 @@
 // and compared with the tree they were written from. Where the parse reads a construct that the
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
+import { holdsBlankLine } from './write-check-placed.ts'
 import { firstReadLine } from './write-check-cr-lines.ts'
 import {
   ATTR_EQUALS, BRACED_PAIR, BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, CLOSE_BRACE, CODE_MARK, DASH_OFFSET,
@@ -169,7 +170,8 @@ export function escapeAttributeLinesAbove(c: Check, nodes: readonly Node[], from
 export function hasOtherForm(c: Check, node: Node): boolean {
   if ((c.w.forms.get(node) ?? 0) > 0 || c.respelled.has(node)) return false
   // C2-W-069: a pair braced for its content or place has no bare form; asking for one would only restart the rounds.
-  if (node.type === 'emphasis' || node.type === 'strong') return !isBracedAnyway(c.w, node)
+  // Braces do not close a pair over a blank line either.
+  if (node.type === 'emphasis' || node.type === 'strong') return !isBracedAnyway(c.w, node) && !holdsBlankLine(node)
   if (node.type === 'comment') return true
   return recordedRaw(c.w, node) !== undefined
 }

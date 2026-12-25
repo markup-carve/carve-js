@@ -60,7 +60,12 @@ export function dropDeadEntries(state: InlineState): void {
   let floor = NONE
   for (let at = 0; at < state.depthLength; at++) {
     if (depthClass[at] === DEAD) continue
-    for (const entries of [depthClass, depthToken, depthSlash, depthStar]) entries.copyWithin(length, at, at + 1)
+    if (length < at) {
+      depthClass[length] = depthClass[at] ?? DEAD
+      depthToken[length] = depthToken[at] ?? NONE
+      depthSlash[length] = depthSlash[at] ?? NONE
+      depthStar[length] = depthStar[at] ?? NONE
+    }
     if (depthClass[length] === FLOOR) {
       depthToken[length] = floor
       floor = length
@@ -129,22 +134,33 @@ export function leaveBracket(state: InlineState, formed: boolean): void {
   trim(state)
 }
 
+/** How many of the ascending `tokens` stand up to `mark`. */
+function countUpTo(tokens: readonly number[], mark: number): number {
+  let low = 0
+  let high = tokens.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if ((tokens[middle] ?? Infinity) <= mark) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
 /**
  * The delimiters open above the innermost open bracket, spelled so that what follows treats them alike where the spelling
  * is the same: the class of each, and in front of which of them the last marks between words stood that it saved.
  */
 export function openDelimiters(state: InlineState): string {
   if (state.depthLive === 0) return ''
-  const first = state.depthFloor + 1
-  const above = (entries: Int8Array | Int32Array): number[] => [...entries.subarray(first, state.depthLength)]
-  const classes = above(state.depthClass)
-  const isOpen = (_: number, at: number): boolean => (classes[at] ?? DEAD) < FLOOR
-  const tokens = above(state.depthToken).filter(isOpen)
-  if (tokens.length === 0) return ''
-  const place = (mark: number): number => tokens.filter((token) => token <= mark).length
-  const slashes = [...above(state.depthSlash).filter(isOpen), state.depthLastSlash]
-  const stars = [...above(state.depthStar).filter(isOpen), state.depthLastStar]
-  return [classes.filter(isOpen), slashes.map(place), stars.map(place)].join(';')
+  const { depthClass, depthToken, depthSlash, depthStar, depthLength } = state
+  const open: number[] = []
+  for (let at = state.depthFloor + 1; at < depthLength; at++) if ((depthClass[at] ?? DEAD) < FLOOR) open.push(at)
+  if (open.length === 0) return ''
+  const tokens = open.map((at) => depthToken[at] ?? NONE)
+  const place = (mark: number): number => countUpTo(tokens, mark)
+  const slashes = open.map((at) => place(depthSlash[at] ?? NONE))
+  const stars = open.map((at) => place(depthStar[at] ?? NONE))
+  return [open.map((at) => depthClass[at]), [...slashes, place(state.depthLastSlash)], [...stars, place(state.depthLastStar)]].join(';')
 }
 
 /** A bare delimiter `token` (C2-I-051, C2-I-053). At the cap one that would open is text. */

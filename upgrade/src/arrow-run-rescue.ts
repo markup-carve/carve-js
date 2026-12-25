@@ -13,6 +13,11 @@ function paragraphText(html: string): string {
   return html.replace(/<[^>]*>/gu, '').replace(/&(?:lt|gt|amp|quot|#39);/gu, (entity) => ENTITIES[entity] ?? entity).trim()
 }
 
+/** A straight quote beside a run curls, so the neighbors of a run compare with straight quotes. */
+function withStraightQuotes(text: string): string {
+  return text.replace(/[\u201c\u201d]/gu, '"').replace(/[\u2018\u2019]/gu, "'")
+}
+
 class ArrowRuns {
   private readonly texts = new Map<string, string | null>()
 
@@ -24,9 +29,9 @@ class ArrowRuns {
     if (known !== undefined) return known
     let text: string | null = null
     try {
-      const read = paragraphText(old ? html01(probe) : html02(probe, false))
-      const head = `x${before}`
-      const tail = `${after}x`
+      const read = withStraightQuotes(paragraphText(old ? html01(probe) : html02(probe, false)))
+      const head = withStraightQuotes(`x${before}`)
+      const tail = withStraightQuotes(`${after}x`)
       if (read.startsWith(head) && read.endsWith(tail) && read.length >= head.length + tail.length) {
         text = read.slice(head.length, read.length - tail.length)
       }
