@@ -326,7 +326,7 @@ const ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/g
 
 /** The slot of `node` at `path` as blocks: inline nodes stand in a paragraph, since the lost CR of a line end belongs to a block. */
 function slotBlocks(node: Node, path: string, children: readonly Node[]): readonly Node[] {
-  const inlines = path === 'title' ? inlineTitleOf(node) : isInlineParent(node) ? node.children : undefined
+  const inlines = path === 'title' ? inlineTitleOf(node) : path === 'children' && isInlineParent(node) ? node.children : undefined
   return inlines === undefined ? children : [{ type: 'paragraph', children: inlines }]
 }
 

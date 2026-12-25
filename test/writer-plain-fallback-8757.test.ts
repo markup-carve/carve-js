@@ -6,6 +6,7 @@ it.each([
   ['two items, each with its own repair', '- {*a \\</\\#x\\*}> b*}\n- {k=\\"{"}\n'],
   ['a table and its caption', '| {k=\\"{"} |\n^ {k=\\"{"}\n'],
   ['a quote and its caption', '> x\\<a:b\\>=}\n^ <\\----\n'],
+  ['an image caption beside another item', '- ![x](i)\n  ^ {k=\\"{"}\n- <\\----\n'],
   ['two lines of a line block', '::: |\n\\{=x {*\\*}*}\n<\\----\n:::\n'],
 ])('writes %s without a loss, and a second fmt keeps it', (_name, source) => {
   const tree = parse(source)
