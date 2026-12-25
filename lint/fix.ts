@@ -2,9 +2,12 @@
 // one replacement is rewritten to that replacement. Engine behavior, outside the specification (C2-T-003).
 import { forEachSlot, sameTree, type Node } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
-import { parse } from '../src/index.ts'
+import { parse, type ParseOptions } from '../src/index.ts'
 import { plusForms, plusFormStart, plusFreeSlice } from '../src/plus-free.ts'
 import { planHeadingIds } from './fix-heading-ids.ts'
+import { type Edit, type EditMap, type Region } from './fix-map.ts'
+import { KeptLabels, lostUses, ProtectedText, readReferences, type References } from './fix-references.ts'
+import { apply, editMap, verified, type Candidate, type Plan } from './fix-verify.ts'
 import { lint } from './lint.ts'
 import { CATALOG, type RuleId } from './catalog.ts'
 import { type LintOptions } from './types.ts'
@@ -14,34 +17,7 @@ import { emptyMemo, readAttributeBlock, type AttributeMemo } from '../src/attrib
 import { fenceLineOptions, fenceLineAttributeParts } from '../src/fence-line-options.ts'
 
 const encoder = new TextEncoder()
-const decoder = new TextDecoder()
-const replacements = new Map<string, Uint8Array>()
-
-function replacement(text: string): Uint8Array {
-  let bytes = replacements.get(text)
-  if (bytes === undefined) {
-    bytes = encoder.encode(text)
-    replacements.set(text, bytes)
-  }
-  return bytes
-}
-
-export interface Edit {
-  start: number
-  end: number
-  text: string
-}
-
-/** What a fix of one finding changes, and the node it must leave where the finding started. */
-export interface Plan {
-  edits: Edit[]
-  /** The offset, in the source before the fix, that the node must cover after it. */
-  at: number
-  node: Node['type']
-  /** The node starts at `at`, rather than only covering it. */
-  starts: boolean
-}
-
+const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
 type Fixer = (bytes: Uint8Array, start: number, end: number, codeBlocks?: readonly FenceSpan[]) => Plan | null
 
 function pair(open: string, close: string, replaceOpen: string, replaceClose: string, node: Node['type']): Fixer {
@@ -126,7 +102,6 @@ function attributeClose(bytes: Uint8Array, line: ReturnType<typeof previousFence
   while (prior.start > start && /^[^{]*%%/u.test(prior.text)) {
     prior = previousFenceLine(bytes, prior.start)
   }
-  // TextDecoder strips a leading BOM, so keep the offset in source bytes.
   return prior.text.trimEnd().endsWith('}') ? bytes.lastIndexOf(0x7d, prior.end - 1) : null
 }
 
@@ -312,14 +287,6 @@ export interface FixResult {
   applied: Readonly<Partial<Record<FixRule, number>>>
 }
 
-interface Candidate {
-  rule: string
-  plan: Plan
-  line: number
-  column: number
-  key: string
-}
-
 function lineStarts(bytes: Uint8Array): number[] {
   const starts = [0]
   for (let at = 0; at < bytes.length; at++) if (bytes[at] === 0x0a) starts.push(at + 1)
@@ -397,6 +364,7 @@ function candidates(bytes: Uint8Array, entries: readonly Diagnostic[], settings?
     ordinals.set(group, ordinal + 1)
     byRange.set(key, [...(byRange.get(key) ?? []), {
       rule: entry.code, plan, line, column: entry.range.startOffset - starts[line - 1]!, key: `${group}:${ordinal}`,
+      range: { start: entry.range.startOffset, end: entry.range.endOffset },
     }])
   }
   const result: Candidate[] = []
@@ -443,123 +411,6 @@ function select(found: readonly Candidate[]): Candidate[] {
     chosen.push(candidate)
   }
   return chosen
-}
-
-function apply(bytes: Uint8Array, chosen: readonly Candidate[]): Uint8Array {
-  const edits = chosen.flatMap((candidate) => candidate.plan.edits).sort((a, b) => a.start - b.start)
-  const parts: Uint8Array[] = []
-  let at = 0
-  for (const edit of edits) {
-    parts.push(bytes.subarray(at, edit.start), replacement(edit.text))
-    at = edit.end
-  }
-  parts.push(bytes.subarray(at))
-  const result = new Uint8Array(parts.reduce((total, part) => total + part.length, 0))
-  let offset = 0
-  for (const part of parts) {
-    result.set(part, offset)
-    offset += part.length
-  }
-  return result
-}
-
-function offsetMap(chosen: readonly Candidate[]): (offset: number) => number {
-  const edits = chosen.flatMap((candidate) => candidate.plan.edits).sort((a, b) => a.end - b.end)
-  const shifts: number[] = []
-  let shift = 0
-  for (const edit of edits) {
-    shift += replacement(edit.text).length - (edit.end - edit.start)
-    shifts.push(shift)
-  }
-  return (offset) => {
-    let low = 0
-    let high = edits.length
-    while (low < high) {
-      const middle = (low + high) >>> 1
-      if (edits[middle]!.end <= offset && edits[middle]!.start < offset) low = middle + 1
-      else high = middle
-    }
-    return offset + (shifts[low - 1] ?? 0)
-  }
-}
-
-interface Span { type: string, start: number, end: number }
-interface SpanGroup { spans: Span[], maxEnds: number[] }
-
-function containsSpan(group: SpanGroup | undefined, at: number): boolean {
-  if (group === undefined) return false
-  let low = 0
-  let high = group.spans.length
-  while (low < high) {
-    const middle = (low + high) >>> 1
-    if (group.spans[middle]!.start <= at) low = middle + 1
-    else high = middle
-  }
-  return (group.maxEnds[low - 1] ?? -1) > at
-}
-
-function heldBySpan(candidate: Candidate, at: number, group: SpanGroup | undefined,
-  index: number, text: SpanGroup | undefined): boolean {
-  if (candidate.plan.starts && group?.spans[index]?.start === at) return true
-  if (!candidate.plan.starts && (group?.maxEnds[index] ?? -1) >= at) return true
-  // A two-star pair next to a word is literal both before and after the fix. Its single-star
-  // replacement need not form a strong node (C2-I-049), but must remain text at that place.
-  return candidate.rule === 'markdown-strong-double-star' && containsSpan(text, at)
-}
-
-function spans(bytes: Uint8Array): Span[] {
-  const result: Span[] = []
-  const pending: unknown[] = [parse(bytes, { positions: true })]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (typeof node !== 'object' || node === null) continue
-    const record = node as Record<string, unknown>
-    const pos = record['pos'] as { startOffset: number, endOffset: number } | undefined
-    if (typeof record['type'] === 'string' && pos !== undefined) result.push({ type: record['type'], start: pos.startOffset, end: pos.endOffset })
-    for (const value of Object.values(record)) if (Array.isArray(value)) pending.push(...(value as unknown[]))
-  }
-  return result
-}
-
-/** A fix holds only where its node stands in the fixed source; the others are left for the author. */
-function verified(bytes: Uint8Array, chosen: readonly Candidate[]): Candidate[] {
-  let kept = [...chosen]
-  for (let round = 0; round < 4 && kept.length > 0; round++) {
-    const found = spans(apply(bytes, kept))
-    const byType = new Map<string, { spans: Span[], maxEnds: number[] }>()
-    for (const span of found) {
-      let group = byType.get(span.type)
-      if (group === undefined) {
-        group = { spans: [], maxEnds: [] }
-        byType.set(span.type, group)
-      }
-      group.spans.push(span)
-    }
-    for (const group of byType.values()) {
-      group.spans.sort((a, b) => a.start - b.start)
-      let maxEnd = -1
-      for (const span of group.spans) {
-        maxEnd = Math.max(maxEnd, span.end)
-        group.maxEnds.push(maxEnd)
-      }
-    }
-    const map = offsetMap(kept)
-    const holding = kept.filter((candidate) => {
-      const at = map(candidate.plan.at)
-      const group = byType.get(candidate.plan.node)
-      if (group === undefined && candidate.rule !== 'markdown-strong-double-star') return false
-      let low = 0
-      let high = group?.spans.length ?? 0
-      while (low < high) {
-        const middle = (low + high) >>> 1
-        if (group!.spans[middle]!.start <= at) low = middle + 1
-        else high = middle
-      }
-      return heldBySpan(candidate, at, group, low - 1, byType.get('text'))
-    })
-    if (holding.length === kept.length) return kept
-    kept = holding
-  }
-  return []
 }
 
 /** A bare span can be forced without changing its meaning when another fix meets it at a delimiter. */
@@ -654,24 +505,54 @@ function sites(entries: readonly Diagnostic[], bytes: Uint8Array): Map<string, n
 /** A pass counts its fixes in a map; `fixSource` turns the total into the record of `FixResult`. */
 interface PassCounts { output: string, applied: Map<string, number> }
 
-interface RunResult extends PassCounts { chosen: Candidate[], findings: readonly Diagnostic[] }
+interface RunResult extends PassCounts {
+  chosen: Candidate[]
+  findings: readonly Diagnostic[]
+  maps: EditMap[]
+  /** The protected text of the output, or null where a pass rewrote a block around it: that ends the run. */
+  kept: ProtectedText | null
+}
 
-function runPasses(source: string, settings: LintOptions, excluded: ReadonlySet<string>, original: readonly Diagnostic[]): RunResult {
+/** What a run leaves alone: single findings, the labels of references that would be lost, and all rules but `only`. */
+interface Withheld { keys: Set<string>, text: ProtectedText, only: string | undefined }
+
+/** An id line above the heading changes no label. */
+function keepsLabels(rule: string): boolean {
+  return rule === 'snippet-in-heading-id'
+}
+
+/** The edit of a bullet is its marker, though the finding holds the whole item. */
+function meets(text: ProtectedText, rule: string, { start, end }: Region): boolean {
+  return text.touches(start, rule === 'djot-plus-bullet' ? start + 1 : end)
+}
+
+function allowed(candidate: Candidate, { keys, only }: Withheld, text: ProtectedText): boolean {
+  return !keys.has(candidate.key) && (only === undefined || candidate.rule === only) &&
+    (keepsLabels(candidate.rule) || !meets(text, candidate.rule, candidate.range))
+}
+
+function runPasses(source: string, settings: LintOptions, withheld: Withheld, original: readonly Diagnostic[]): RunResult {
   const applied = new Map<string, number>()
   const selected: Candidate[] = []
+  const maps: EditMap[] = []
+  let kept: ProtectedText | null = withheld.text
   let bytes: Uint8Array = encoder.encode(source)
   let findings: readonly Diagnostic[] = original
-  for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const found = candidates(bytes, findings, settings).filter((candidate) => !excluded.has(candidate.key))
+  for (let pass = 0; pass < MAX_PASSES && kept !== null; pass++) {
+    const text: ProtectedText = kept
+    const found = candidates(bytes, findings, settings).filter((candidate) => allowed(candidate, withheld, text))
     if (found.length === 0) break
     const batch = quiet(bytes, verified(bytes, select(found)), findings, settings)
     if (batch === null) break
     bytes = apply(bytes, batch.chosen)
     findings = batch.findings
+    const map = editMap(batch.chosen)
+    maps.push(map)
+    kept = text.moved(map)
     selected.push(...batch.chosen)
     for (const candidate of batch.chosen) applied.set(candidate.rule, (applied.get(candidate.rule) ?? 0) + 1)
   }
-  return { output: decoder.decode(bytes), applied, chosen: selected, findings }
+  return { output: decoder.decode(bytes), applied, chosen: selected, findings, maps, kept }
 }
 
 interface Site { line: number, column: number }
@@ -682,11 +563,11 @@ const NOTICES: ReadonlySet<string> = new Set(Object.entries(CATALOG).filter(([, 
 function addedSites(
   after: readonly Diagnostic[], output: string, baseline: Map<string, number>, originalSites: Map<string, number>,
   allowPlusRefused: boolean,
-): Site[] | null {
+): Site[] {
   const badCodes = new Set([...counts(after)].filter(([code, count]) =>
     !(allowPlusRefused && code === 'plus-refused') && !NOTICES.has(code) && count > (baseline.get(code) ?? 0))
     .map(([code]) => code))
-  if (badCodes.size === 0) return null
+  if (badCodes.size === 0) return []
   const bytes = encoder.encode(output)
   const afterSites = sites(after, bytes)
   const starts = lineStarts(bytes)
@@ -702,27 +583,34 @@ function addedSites(
   return found
 }
 
-function excludeCause(sites: readonly Site[], excluded: Set<string>, chosen: readonly Candidate[]): boolean {
-  let grew = false
-  const visited = new Set<string>()
-  for (const site of sites) {
-    const key = `${site.line}:${site.column}`
-    if (visited.has(key)) continue
-    visited.add(key)
-    const eligible = chosen.filter((candidate) => !excluded.has(candidate.key) &&
-      (candidate.line < site.line || (candidate.line === site.line && candidate.column <= site.column)))
-    const cause = eligible.sort((a, b) => b.line - a.line || b.column - a.column)[0]
-    if (cause === undefined) continue
-    excluded.add(cause.key)
-    grew = true
+/** The attempts that hold back one edit per site. After them the number doubles, which bounds the attempts. */
+const SINGLE_EXCLUSIONS = 20
+
+function laterSite(a: Site, b: Site): number {
+  return b.line - a.line || b.column - a.column
+}
+
+/** Holds back the last `count` edits at or before each site. */
+function excludeCause(sites: readonly Site[], excluded: Set<string>, chosen: readonly Candidate[], count: number): boolean {
+  const before = excluded.size
+  const edits = chosen.filter((candidate) => !excluded.has(candidate.key)).sort(laterSite)
+  let at = 0
+  let previous: Site | undefined
+  for (const site of [...sites].sort(laterSite)) {
+    if (previous !== undefined && laterSite(previous, site) === 0) continue
+    previous = site
+    while (at < edits.length && laterSite(edits[at]!, site) < 0) at++
+    for (const end = Math.min(edits.length, at + count); at < end; at++) excluded.add(edits[at]!.key)
   }
-  return grew
+  return excluded.size > before
 }
 
 interface ClosedPassResult extends PassCounts { settled: boolean, findings: readonly Diagnostic[] }
 
 function excludeIncomplete(result: RunResult, excluded: Set<string>): boolean {
-  const remaining: ReadonlySet<string> = new Set(result.findings.map((finding) => finding.code))
+  const { kept } = result
+  const remaining: ReadonlySet<string> = new Set(result.findings.filter(({ code, range }) => range === undefined || kept === null ||
+    !meets(kept, code, { start: range.startOffset, end: range.endOffset })).map((finding) => finding.code))
   const incomplete = new Set([...result.applied.keys()].filter((rule) => rule !== 'snippet-in-heading-id'
     && rule !== 'deprecated-semantic-name-form' && rule !== 'fence-title-syntax' && remaining.has(rule)))
   let grew = false
@@ -734,43 +622,113 @@ function excludeIncomplete(result: RunResult, excluded: Set<string>): boolean {
   return grew
 }
 
-function fixClosedPass(source: string, options: LintOptions, previous?: readonly Diagnostic[]): ClosedPassResult {
-  const settings: LintOptions = { ...fixOptions(options) }
-  delete settings.includes
-  const original = previous ?? lint(source, settings)
-  const sourceBytes = encoder.encode(source)
-  const baseline = counts(original)
-  const originalSites = sites(original, sourceBytes)
-  const excluded = new Set<string>()
-  for (let attempt = 0; attempt <= sourceBytes.length; attempt++) {
-    const result = runPasses(source, settings, excluded, original)
-    if (result.applied.size === 0) return { output: source, applied: new Map(), settled: true, findings: original }
-    // Do not report a rule as fixed when an unfixable occurrence of that rule remains.
-    // Withhold all of its edits together; independent rules can still be applied.
-    if (excludeIncomplete(result, excluded)) continue
-    const allowPlusRefused = result.findings.some((finding) => finding.code === 'plus-refused')
-      && equivalentPlusRewrite(source, result.output, result.chosen)
-    const bad = addedSites(result.findings, result.output, baseline, originalSites, allowPlusRefused)
-    if (bad === null) return { output: result.output, applied: result.applied,
-      settled: candidates(encoder.encode(result.output), result.findings, settings).length === 0, findings: result.findings }
-    if (!excludeCause(bad, excluded, result.chosen)) break
+/** The runs that each may keep the labels of more references; after them every label is kept. */
+const LABEL_ROUNDS = 10
+
+/** The fix attempts of one source: each leaves out more, until the fixes add no finding and lose no reference. */
+class ClosedPass {
+  readonly #source: string
+  readonly #settings: LintOptions
+  readonly #includes: LintOptions['includes']
+  readonly #original: readonly Diagnostic[]
+  readonly #baseline: Map<string, number>
+  readonly #originalSites: Map<string, number>
+  #references: References | undefined
+  #labels: KeptLabels | undefined
+  readonly #withheld: Withheld
+  #labelRounds = 0
+  #exclusions = 0
+
+  constructor(source: string, options: LintOptions, original: readonly Diagnostic[], only?: string) {
+    const { includes, ...settings } = options
+    const bytes = encoder.encode(source)
+    this.#source = source
+    this.#settings = settings
+    this.#includes = includes
+    this.#original = original
+    this.#withheld = { keys: new Set(), text: new ProtectedText([]), only }
+    this.#baseline = counts(original)
+    this.#originalSites = sites(original, bytes)
   }
-  return { output: source, applied: new Map(), settled: true, findings: original }
+
+  run(): ClosedPassResult {
+    for (;;) {
+      const result = runPasses(this.#source, this.#settings, this.#withheld, this.#original)
+      if (result.applied.size === 0) break
+      const lost = this.#lostSites(result)
+      if (lost === null) continue
+      // Do not report a rule as fixed when an unfixable occurrence of that rule remains.
+      // Withhold all of its edits together; independent rules can still be applied.
+      if (excludeIncomplete(result, this.#withheld.keys)) continue
+      const bad = [...lost, ...this.#addedSites(result)]
+      if (bad.length === 0) return { ...result, settled: this.#settled(result) }
+      const count = 2 ** Math.max(0, this.#exclusions++ - SINGLE_EXCLUSIONS)
+      if (!excludeCause(bad, this.#withheld.keys, result.chosen, count)) break
+    }
+    return { output: this.#source, applied: new Map(), settled: true, findings: this.#original }
+  }
+
+  #read(source: string, bytes: Uint8Array): References {
+    const { headingIds, extensions } = this.#settings
+    const options: ParseOptions = { positions: true }
+    if (headingIds !== undefined) options.headingIds = headingIds
+    if (extensions !== undefined) options.extensions = extensions
+    if (this.#includes !== undefined && source.includes('{{ ')) options.includes = this.#includes
+    return readReferences(parse(bytes, options), bytes)
+  }
+
+  /** Null where the labels of a lost reference are now kept, or the sites of those that no label edit explains. */
+  #lostSites(result: RunResult): Site[] | null {
+    const references = this.#references ??= this.#read(this.#source, encoder.encode(this.#source))
+    if (references.uses.length === 0) return []
+    const bytes = encoder.encode(result.output)
+    const lost = lostUses(references, this.#read(result.output, bytes), result.maps)
+    if (lost.length === 0) return []
+    const labels = this.#labels ??= new KeptLabels(references)
+    if (this.#labelRounds++ < LABEL_ROUNDS ? labels.add(lost) : labels.addAll()) {
+      this.#withheld.text = labels.text(encoder.encode(this.#source))
+      return null
+    }
+    const starts = lineStarts(bytes)
+    return lost.map((use) => {
+      const line = lineAt(starts, use.at)
+      return { line, column: use.at - starts[line - 1]! }
+    })
+  }
+
+  #addedSites(result: RunResult): Site[] {
+    const allowPlusRefused = result.findings.some((finding) => finding.code === 'plus-refused')
+      && equivalentPlusRewrite(this.#source, result.output, result.chosen)
+    return addedSites(result.findings, result.output, this.#baseline, this.#originalSites, allowPlusRefused)
+  }
+
+  /** Another attempt from the output would find nothing: a label it keeps is kept again. */
+  #settled(result: RunResult): boolean {
+    const { kept } = result
+    if (kept === null || (kept.regions.length > 0 && result.applied.has('plus-attach'))) return false
+    return candidates(encoder.encode(result.output), result.findings, this.#settings)
+      .every((candidate) => !allowed(candidate, { keys: new Set(), text: kept, only: undefined }, kept))
+  }
 }
 
 /** The source with every fix applied that verifies, pass after pass until a pass changes nothing. */
 export function fixSource(source: string, options: LintOptions): FixResult {
+  const settings: LintOptions = { ...fixOptions(options) }
+  delete settings.includes
   const applied = new Map<string, number>()
   let output = source
-  let findings: readonly Diagnostic[] | undefined
-  for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const result = fixClosedPass(output, options, findings)
-    if (result.output === output) break
+  let findings: readonly Diagnostic[] = lint(source, settings)
+  const step = (only?: string): boolean => {
+    const result = new ClosedPass(output, options, findings, only).run()
+    const settled = result.settled || result.output === output
     output = result.output
     findings = result.findings
     for (const [rule, count] of result.applied) applied.set(rule, (applied.get(rule) ?? 0) + count)
-    if (result.settled) break
+    return settled
   }
+  // A plus fix rewrites a whole block, so it runs before the fixes that must keep the labels in it.
+  if (findings.some((finding) => finding.code === 'plus-attach')) step('plus-attach')
+  for (let pass = 0; pass < MAX_PASSES; pass++) if (step()) break
   return { output, applied: Object.freeze(Object.fromEntries(applied)) }
 }
 
