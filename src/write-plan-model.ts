@@ -17,6 +17,7 @@ import {
   writeInline,
 } from './write-inline.ts'
 import { breakFlags, contentLength, endingHardBreak } from './write-leaf-end.ts'
+import { holdsNothing } from './write-pairs.ts'
 import type { RepairWriter, Writer } from './write-state.ts'
 
 /** A unit of a text node. */
@@ -192,7 +193,7 @@ function around(w: Writer, leaf: Leaf, node: Node, children: readonly Node[], op
 /** C2-W-069, C2-W-070: the marks of emphasis and strong, as the writer chooses them. */
 function paired(mark: string, bit: number): ContainerModel<'emphasis' | 'strong'> {
   return (w, leaf, node, flags) => {
-    if (node.children.length === 0) return false
+    if (node.children.every(holdsNothing)) return false
     const inside = bit === 1 ? IN_EMPHASIS : IN_STRONG
     const braced = (flags & inside) !== 0 || (kindsBelow(w, node) & bit) !== 0 || (w.forms.get(node) ?? 0) > 0 || edgeComment(node) ||
       edgeSpace(node) || pairingMark(node, mark.charCodeAt(0))
@@ -204,7 +205,7 @@ function paired(mark: string, bit: number): ContainerModel<'emphasis' | 'strong'
 /** C2-W-071, C2-W-116: a span that has only a braced form. */
 function braced(mark: string): ContainerModel<'underline' | 'strike' | 'highlight' | 'superscript' | 'subscript' | 'insert' | 'delete'> {
   return (w, leaf, node, flags) => {
-    if (node.children.length === 0) return false
+    if (node.children.every(holdsNothing)) return false
     around(w, leaf, node, node.children, `${OPEN_BRACE}${mark}`, `${mark}${CLOSE_BRACE}`, flags)
     return true
   }

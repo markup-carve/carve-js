@@ -32,6 +32,7 @@ import {
 } from './write-check-openers.ts'
 import { escapeOpener, openerShift } from './write-check-forest.ts'
 import { earlierBraceRepair, endsWithOwnMark, repairTakenText, startsWithCloser } from './write-taken-text.ts'
+import { holdsNothing, omittedPair } from './write-pairs.ts'
 import { lastText, textsBelow } from './write-text-nodes.ts'
 import {
   compareInline,
@@ -204,7 +205,7 @@ export function escapeNoteReference(c: Check, node: TextNode, to: number): boole
 }
 
 /** The parse ended inside the text node `es[at.i]` of `owner`. */
-export function parseEndsInText(c: Check, es: readonly Node[], at: Cursor, owner: Node): boolean {
+export function parseEndsInText(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor, owner: Node): boolean {
   // C2-W-125: the node before read on into this text; once its repair closes it in place, the text reads as written.
   if (c.cut) return false
   // C2-W-016: a CR that ends a line is read as part of the line ending, and no spelling keeps it,
@@ -217,8 +218,19 @@ export function parseEndsInText(c: Check, es: readonly Node[], at: Cursor, owner
   // C2-W-026, C2-W-092: the content ended at the start of a line, which opened a block.
   if (at.vi === 0 && at.i > 0 && isBreak(es[at.i - 1])) escapeLineStart(c, es, openerLine(es, at.i), owner)
   else if (CLOSING_MARKS.has(owner.type)) closedEarlyInText(c, es, at, owner)
-  else c.losses.push([owner, null])
+  else c.losses.push(endOfContentLoss(c, es, as, at) ?? [owner, null])
   return false
+}
+
+/**
+ * C2-W-020, C2-W-124: the loss of a text at the end of a leaf: its last line feeds, which the line ending of the leaf
+ * takes, or a blank text in a title that reads back empty. Null where the parse lost anything else.
+ */
+function endOfContentLoss(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor): [Node, string | null] | null {
+  const text = es[at.i], left = (node: Node): boolean => holdsNothing(node) || omittedPair(node)
+  if (text?.type !== 'text' || !es.slice(at.i + 1).every(left)) return null
+  if (c.inTitle && as.length === 0 && /^[ \t]*$/u.test(text.value)) return [text, text.value === '' ? null : 'value']
+  return text.value.includes('\n', at.vi) && /^[ \t\r\n]*$/u.test(text.value.slice(at.vi)) ? [text, 'value'] : null
 }
 
 /** `closedEarly`, keeping where the text starts in the parse when its own closer took the backslash (C2-W-088). */
@@ -352,7 +364,7 @@ export function holdsSpelling(c: Check, e: Node, a: Node, offset: number): boole
 export function matchText(c: Check, e: TextNode, es: readonly Node[], as: readonly Node[], at: Cursor, owner: Node): boolean {
   const value = e.value
   const a = as[at.j]
-  if (a === undefined) return parseEndsInText(c, es, at, owner)
+  if (a === undefined) return parseEndsInText(c, es, as, at, owner)
   if (a.type !== 'text') return skipConstruct(c, e, es, a, at, owner)
   const aligned = at.vi === 0 && at.aj === 0 && at.anchor === at.i
   if (!matchCharacters(c, e, a, at, es, owner)) return false
