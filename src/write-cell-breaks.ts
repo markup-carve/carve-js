@@ -3,7 +3,7 @@ import { pushAll } from './arrays.ts'
 import { type Inline, forEachSlot, isBreak, isQualifiedExtension, type Node, type TableCellNode } from './ast.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
 
-type Wraps = Pick<Writer, 'wrapStarts' | 'wrapPoints'>
+export type Wraps = Pick<Writer, 'wrapStarts' | 'wrapPoints'>
 
 /**
  * Reports each break in `cell` that does not read back: a soft break, and a hard break inside a form that no row crosses.
@@ -65,9 +65,20 @@ function writtenOrder(w: RepairWriter, nodes: readonly Node[], wraps: Wraps | nu
 }
 
 /** The first offset in `node` at which a recorded continuation row starts. A node that is no text has only its start. */
-function rowStart(wraps: Wraps | null, node: Node): number | undefined {
+export function rowStart(wraps: Wraps | null, node: Node): number | undefined {
   if (wraps?.wrapStarts?.has(node) === true) return 0
   return node.type === 'text' ? wraps?.wrapPoints?.get(node)?.[0] : undefined
+}
+
+/** Whether a break may stand in `nodes`: false only where none does. */
+export function mayHoldBreak(nodes: readonly Node[]): boolean {
+  for (let at = 0; at < nodes.length; at++) {
+    const node = nodes[at]!
+    if (node.type === 'text') continue
+    if (isBreak(node) || node.type === 'ruby' || node.type === 'inline_extension') return true
+    if ('children' in node && mayHoldBreak(node.children)) return true
+  }
+  return false
 }
 
 /** Whether the line comment `node` ends in a backslash that pairs with the one of a hard break, which then ends no row. */

@@ -657,6 +657,8 @@ export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): 
       prefix = ' '
       last = visible = SPACE
     }
+    // The place in the line stays a line start: a block opener behind the blanks is one too.
+    if (w.lineBlanks.size > 0) out += w.lineBlanks.get(node) ?? ''
     // C2-L-021: a fragment of a continuation row starts at this node; the joining space is the line break.
     if ((flags & IN_CELL) !== 0 && w.wrapStarts?.has(node) === true) {
       prefix += '\n'

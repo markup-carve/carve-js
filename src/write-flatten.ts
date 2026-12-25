@@ -9,13 +9,16 @@ import { pushAll } from './arrays.ts'
 import { isLostWhole, lose, type RepairWriter, type Writer } from './write-state.ts'
 import { omittedPair } from './write-pairs.ts'
 import { isWrittenSlot } from './write-source-places.ts'
+import { breaksPastLimit } from './write-cell-limit.ts'
+import { lostBreaks } from './write-cell-read.ts'
+import { dropLineStarts, lineStarts } from './write-line-starts.ts'
 import { splitCellMarks, type SplitMarks } from './write-cell-marks.ts'
 import { isInlineNode } from './write-inline.ts'
 
 const INLINE_ONLY: ReadonlySet<string> = new Set(INLINE_PARENTS)
 
 type Slot = CaptionNode | TableCellNode
-type FlattenWriter = RepairWriter & Pick<Writer, 'captionParts' | 'delimitedTables'>
+type FlattenWriter = RepairWriter & Pick<Writer, 'captionParts' | 'delimitedTables' | 'wrapStarts' | 'wrapPoints' | 'lineBlanks'>
 
 interface Run {
   /**
@@ -29,6 +32,8 @@ interface Run {
   /** The texts of flattened cells that hold a line feed, by the table, since only a delimited one can hold it. */
   lineFeeds: Map<TableNode, TextNode[]>
   undo: (() => void)[]
+  /** The cells that may hold a break. */
+  broken: Set<Node>
 }
 
 function made<T extends Node>(run: Run, node: T, origin: Node | null): T {
@@ -207,8 +212,49 @@ function flattenSlot(w: FlattenWriter, run: Run, slot: Slot, marks: SplitMarks):
   if (!isSpelled(slot)) replaceBlocks(w, run, slot)
   else if (slot.type === 'caption') normalizeLeadingCaptionBreaks(run, slot)
   else {
+    const block = slot.children[0]
+    const content: Node[] = block !== undefined && isInlineParent(block) ? block.children : slot.children
+    // A text alone has neither, and may stand in a delimited table, which keeps its blanks.
+    if (content.length === 1 && content[0]?.type === 'text') return
+    if (!run.broken.has(slot)) return trimLineStarts(w, run, content, true)
     const restore = splitCellMarks(marks, slot)
     if (restore !== null) run.undo.push(restore)
+    const split = block?.type === 'cell_paragraph' ? block.children : content
+    readLostBreaks(run, split)
+    trimLineStarts(w, run, split, true)
+  }
+}
+
+/** C2-W-067: puts what the source reads as in place of each break of a cell that has no spelling. */
+function readLostBreaks(run: Run, content: Node[]): void {
+  for (const { list, at, reads } of lostBreaks(content)) {
+    const node = list[at]!
+    list[at] = made(run, reads, null)
+    if (!run.origins.has(node)) run.lost.push([node, null])
+    run.undo.push(() => { list[at] = node })
+  }
+}
+
+/** C2-W-117: takes the blanks that start a line out of `nodes`. A recorded row that starts in a text keeps it. */
+function trimLineStarts(w: FlattenWriter, run: Run, nodes: Node[], inCell: boolean): void {
+  // Outside cells a text that keeps something takes the form of the reported openers instead (C2-W-088).
+  const found = lineStarts(nodes, inCell)
+  if (found.length === 0) return
+  const starts = found.filter(({ text, kept }) => (inCell || kept === '') && w.wrapPoints?.has(text) !== true)
+  if (starts.length === 0) return
+  for (const { text } of starts) if (!run.origins.has(text)) run.lost.push([text, 'value'])
+  run.undo.push(...dropLineStarts(starts, inCell ? null : w.lineBlanks,
+    (node, as) => made(run, as, run.origins.get(node) ?? node)))
+}
+
+/** C2-L-035: a soft break, which a cell writes as a space, in place of each hard break of a row past its limit. */
+function limitRows(w: FlattenWriter, run: Run, table: TableNode): void {
+  for (const { list, at } of breaksPastLimit(w, table, run.broken)) {
+    const node = list[at]!
+    // The loss is that of the hard break, so the one of the node in its place is dropped.
+    list[at] = made<Node>(run, { type: 'soft_break' }, null)
+    run.lost.push([node, null])
+    run.undo.push(() => { list[at] = node })
   }
 }
 
@@ -218,13 +264,16 @@ function flattenSlot(w: FlattenWriter, run: Run, slot: Slot, marks: SplitMarks):
  * go to `marks`.
  */
 export function flattenSlots(w: FlattenWriter, document: Node, marks: SplitMarks): (() => void) | null {
-  const run: Run = { origins: new Map(), lost: [], table: null, lineFeeds: new Map(), undo: [] }
+  const run: Run = { origins: new Map(), lost: [], table: null, lineFeeds: new Map(), undo: [], broken: new Set() }
   const stack: [Node, TableNode | null][] = [[document, null]]
   const push = (nodes: readonly Node[]): void => {
     for (const node of nodes) {
       // A slot that source can hold has one leaf of inline content, so nothing below it is a slot.
       if (node.type === 'caption' || node.type === 'table_cell') flattenSlot(w, run, node, marks)
-      else if (!INLINE_ONLY.has(node.type) || (node.type === 'paragraph' && node.caption !== undefined)) {
+      else if (node.type === 'paragraph') trimLineStarts(w, run, node.children, false)
+      if (node.type === 'caption' || node.type === 'table_cell') continue
+      if (!INLINE_ONLY.has(node.type) || (node.type === 'paragraph' && node.caption !== undefined)) {
+        if (node.type === 'table') limitRows(w, run, node)
         stack.push([node, node.type === 'table' ? node : run.table])
       }
     }
@@ -237,7 +286,8 @@ export function flattenSlots(w: FlattenWriter, document: Node, marks: SplitMarks
   }
   if (run.undo.length === 0) return null
   return () => {
-    for (const put of run.undo) put()
+    // A list can be changed twice, so the last change is taken back first.
+    for (const put of run.undo.reverse()) put()
     reportFlattened(w, run, document)
   }
 }
