@@ -3,10 +3,20 @@
 import { dropDeadEntries } from './inline-depth.ts'
 import { type InlineState, NONE, TOKEN_B, TOKEN_C, TOKEN_OPEN, TOKEN_START } from './inline-state.ts'
 
-/** Copies the first `length` entries. The lists are kept, since a content may have many parts. */
-function copy(from: Int32Array | Int8Array, length: number, to: number[]): void {
-  to.length = 0
-  for (let at = 0; at < length; at++) to.push(from[at] ?? 0)
+/** The first entries of a list of the state. The memory is kept, since a content may have many parts. */
+class SavedEntries {
+  private entries = new Int32Array(8)
+  length = 0
+
+  save(from: Int32Array | Int8Array, length: number): void {
+    if (length > this.entries.length) this.entries = new Int32Array(2 * length)
+    if (length > 0) this.entries.set(from.subarray(0, length))
+    this.length = length
+  }
+
+  get saved(): Int32Array {
+    return this.entries.subarray(0, this.length)
+  }
 }
 
 export class ScanMark {
@@ -23,15 +33,15 @@ export class ScanMark {
   private singleQuoteFailEnd = NONE
   private valueFailEnd = NONE
   /** The open brackets, as token offsets: plain ones and those of inline extensions. */
-  private readonly brackets: number[] = []
+  private readonly brackets = new SavedEntries()
   private readonly starts: number[] = []
   /** The tokens in front of the mark that an image dropped which formed behind it, from the offset `droppedFrom` on. */
   private dropped: Int32Array | null = null
   private droppedFrom = 0
-  private readonly depthClass: number[] = []
-  private readonly depthToken: number[] = []
-  private readonly depthSlash: number[] = []
-  private readonly depthStar: number[] = []
+  private readonly depthClass = new SavedEntries()
+  private readonly depthToken = new SavedEntries()
+  private readonly depthSlash = new SavedEntries()
+  private readonly depthStar = new SavedEntries()
   private depthLive = 0
   private depthFloor = NONE
   private depthLastSlash = NONE
@@ -51,13 +61,13 @@ export class ScanMark {
     this.valueFailEnd = state.valueFailEnd
     // Without the dead ones the entries are bounded by the depth cap.
     dropDeadEntries(state)
-    copy(state.brackets, state.bracketDepth, this.brackets)
+    this.brackets.save(state.brackets, state.bracketDepth)
     this.starts.length = 0
-    for (const open of this.brackets) this.starts.push(state.tokens[open + TOKEN_START]!)
-    copy(state.depthClass, state.depthLength, this.depthClass)
-    copy(state.depthToken, state.depthLength, this.depthToken)
-    copy(state.depthSlash, state.depthLength, this.depthSlash)
-    copy(state.depthStar, state.depthLength, this.depthStar)
+    for (const open of this.brackets.saved) this.starts.push(state.tokens[open + TOKEN_START]!)
+    this.depthClass.save(state.depthClass, state.depthLength)
+    this.depthToken.save(state.depthToken, state.depthLength)
+    this.depthSlash.save(state.depthSlash, state.depthLength)
+    this.depthStar.save(state.depthStar, state.depthLength)
     this.depthLive = state.depthLive
     this.depthFloor = state.depthFloor
     this.depthLastSlash = state.depthLastSlash
@@ -91,10 +101,10 @@ export class ScanMark {
     state.depthLength = this.depthClass.length
     if (this.brackets.length > 0) this.restoreBrackets(state)
     if (this.depthClass.length > 0) {
-      state.depthClass.set(this.depthClass)
-      state.depthToken.set(this.depthToken)
-      state.depthSlash.set(this.depthSlash)
-      state.depthStar.set(this.depthStar)
+      state.depthClass.set(this.depthClass.saved)
+      state.depthToken.set(this.depthToken.saved)
+      state.depthSlash.set(this.depthSlash.saved)
+      state.depthStar.set(this.depthStar.saved)
     }
     state.depthLive = this.depthLive
     state.depthFloor = this.depthFloor
@@ -104,8 +114,9 @@ export class ScanMark {
 
   /** No bracket here stands in a note. A closer behind the mark may have settled it. */
   private restoreBrackets({ brackets, tokens }: InlineState): void {
-    brackets.set(this.brackets)
-    for (const [at, open] of this.brackets.entries()) {
+    const { saved } = this.brackets
+    brackets.set(saved)
+    for (const [at, open] of saved.entries()) {
       tokens[open] = TOKEN_OPEN
       tokens[open + TOKEN_START] = this.starts[at]!
       tokens[open + TOKEN_B] = NONE

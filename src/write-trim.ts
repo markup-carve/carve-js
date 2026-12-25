@@ -277,7 +277,7 @@ function spellLineEnds(nodes: Node[], atLineEnd: boolean, run: Trimming): void {
     }
     lost.push(...end)
     at += end.length - 1
-    addSpace(spelled)
+    addSpace(spelled, node)
   }
   if (lost.length === before) return
   run.removed.push([nodes, [...nodes]])
@@ -295,11 +295,13 @@ function spaceAtLineEnd(nodes: readonly Node[], at: number, atLineEnd: boolean):
   return cr === undefined ? [[space, null]] : [[space, null], [cr, 'value']]
 }
 
-/** Adds U+00A0 to `nodes`, joined to the text at the end. A copy takes it, as a tree may hold one node at two places. */
-function addSpace(nodes: Node[]): void {
+/** Adds U+00A0 for `space` to `nodes`, joined to the text at the end. A copy takes it, as a tree may hold one node at two places. */
+function addSpace(nodes: Node[], space: Node): void {
   const last = nodes.at(-1)
   if (last === undefined || !isPlainText(last)) {
-    nodes.push({ type: 'text', value: NO_BREAK_SPACE })
+    const text: TextNode = { type: 'text', value: NO_BREAK_SPACE }
+    setStandIn(text, space)
+    nodes.push(text)
     return
   }
   const joined: TextNode = { ...last, type: 'text', value: last.value + NO_BREAK_SPACE }
