@@ -2,14 +2,15 @@
 // before the write, so the nodes beside it are written as in a tree without it. Only the comments that end a line with
 // other content in a container stay, which the writer keeps as lazy lines (C2-B-024).
 import { pushAll, spliceAll } from './arrays.ts'
-import { type DocumentNode, forEachSlot, isQualifiedExtension, type Node, nodeAt, type TextNode } from './ast.ts'
+import { childNodes, type DocumentNode, forEachSlot, isQualifiedExtension, type Node, nodeAt, type TextNode } from './ast.ts'
 import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { isLineComment } from './write-authored-content.ts'
 import { MovedLists } from './write-moved-lists.ts'
 import { copySlotTree } from './write-slot-copy.ts'
-import { omittedPair } from './write-pairs.ts'
+import { holdsNothing } from './write-pairs.ts'
 import { isWrittenSlot, withoutSource } from './write-source-places.ts'
 import { lossOf } from './write-state.ts'
+import { MARK } from './write-tables.ts'
 import { isPlainText, trimmedEnd } from './write-trim.ts'
 import { unhostedLosses } from './write-unhosted-fields.ts'
 import type { WriteOptions, WriteOutput } from './write.ts'
@@ -26,12 +27,16 @@ function isEmptyText(node: Node | undefined): boolean {
   return isPlainText(node) && node.value === ''
 }
 
+/** Whether `node` holds comments and empty texts alone, also inside small caps. */
+function isBare(node: Node): boolean {
+  return isLineComment(node) || (node.type === 'small_caps' ? node.children.every(isBare) : holdsNothing(node))
+}
+
 /** Whether nothing is left to write of `node` without its comments: a mark without content (C2-W-116), or unmarked nodes of such. */
 function writesNothing(node: Node): boolean {
   if (isLineComment(node) || isEmptyText(node)) return true
   if (isUnmarked(node)) return writtenLists(node).every(([nodes]) => nodes.every(writesNothing))
-  return 'children' in node && node.children !== undefined && node.children.every(isLineComment) &&
-    omittedPair({ ...node, children: [] } as Node)
+  return Object.hasOwn(MARK, node.type) && childNodes(node).every(isBare)
 }
 
 /** Where the comments, the blanks and the nodes without a source that end `nodes` start. */
