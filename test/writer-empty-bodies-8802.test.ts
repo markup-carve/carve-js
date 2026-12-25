@@ -1,6 +1,6 @@
 // C2-W-057: an item, a description or a term without content is written as its marker and an empty comment (carve#8802).
 import { describe, expect, it } from 'vitest'
-import type { Block, DefinitionListNode, DocumentNode, Inline, ListItemNode, ListNode } from '../src/ast.ts'
+import type { Block, DefinitionListNode, DocumentNode, Inline, InlineExtensionNode, ListItemNode, ListNode } from '../src/ast.ts'
 import { format, parse, writeWithDiagnostics } from '../src/index.ts'
 
 type Entry = DefinitionListNode['children'][number]
@@ -19,13 +19,13 @@ const a = paragraph(text('a'))
 
 /** The source, which `fmt` keeps, and the paths of the losses without `children`. */
 function write(...children: Block[]): [string, string[]] {
-  const extensions = JSON.stringify(children).includes('block_extension') ? { extensions: [{ name: 'x.y', version: '1', required: false, slots: [] }] } : {}
+  const extensions = JSON.stringify(children).includes('"x.y"') ? { extensions: [{ name: 'x.y', version: '1', required: false, slots: [] }] } : {}
   const document: DocumentNode = { type: 'document', astVersion: '3.0', ...extensions, children }
   const before = structuredClone(document)
   const { source, diagnostics } = writeWithDiagnostics(document)
   expect(document).toEqual(before)
   expect(format(source)).toBe(source)
-  expect(diagnostics.every(({ code }) => code === 'structure-unspellable')).toBe(true)
+  expect(diagnostics.every(({ code, path }) => code === (path!.endsWith('/attrs') ? 'field-unspellable' : 'structure-unspellable'))).toBe(true)
   return [source, diagnostics.map(({ path }) => path!.replaceAll('/children', ''))]
 }
 
@@ -82,4 +82,22 @@ it('takes the comment where an extension without a source gives an empty fallbac
 it('leaves out an empty heading anywhere else', () => {
   expect(write({ type: 'block_quote', children: [heading(), a] })).toEqual(['> a\n', ['/0/0']])
   expect(write(list([item(heading(), a)]))).toEqual(['- a\n', ['/0/0/0']])
+})
+
+describe('a body that is empty because of an extension or a field', () => {
+  const inline = (fallback: Inline[], source?: InlineExtensionNode['source']): InlineExtensionNode =>
+    ({ type: 'inline_extension', name: 'x.y', version: '1', children: [], fallback, ...(source && { source }) })
+  const refused = (...fallback: Inline[]): Block => paragraph(inline(fallback, { form: 'inline', name: 'kbd', body: 'a]' }))
+  const wiki = (value: string): Block => paragraph(inline([text(value)], { form: 'inline', name: 'wiki', body: 'a' }))
+
+  it('names the field of a text and the break in a fallback', () => {
+    expect(write(list([item(paragraph({ ...text(' '), attrs: { id: 'b' } })), item(a)])))
+      .toEqual(['- %%\n- a\n', ['/0/0', '/0/0/0', '/0/0/0/0/attrs']])
+    expect(write(list([item(paragraph(inline([soft]))), item(a)])))
+      .toEqual(['- %%\n- a\n', ['/0/0', '/0/0/0/0', '/0/0/0/0/fallback/0']])
+  })
+
+  it('keeps the source of an extension in another item', () => {
+    expect(write(list([item(refused()), item(wiki('hello'))]))).toEqual(['- %%\n- :wiki[a]\n', ['/0/0', '/0/0/0/0']])
+  })
 })

@@ -5,12 +5,13 @@ import {
   isQualifiedExtension, type ListItemNode, type Node, nodeAt, type ParagraphNode,
 } from './ast.ts'
 import { type Diagnostic, inDocumentOrder, type Place, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
-import { spliceAll } from './arrays.ts'
+import { pushAll, spliceAll } from './arrays.ts'
 import { MovedLists, owned } from './write-moved-lists.ts'
 import { omittedPair } from './write-pairs.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { isWrittenSlot, withoutSources } from './write-source-places.ts'
-import { lossOf } from './write-state.ts'
+import { holdsFallback, lossOf } from './write-state.ts'
+import { unhostedLosses } from './write-unhosted-fields.ts'
 import type { WriteOptions, WriteOutput } from './write.ts'
 
 type Host = ListItemNode | DefinitionDescriptionNode | DefinitionTermNode
@@ -56,12 +57,19 @@ function isWritten(node: Node, step: string): boolean {
   return isWrittenSlot(node, step)
 }
 
-/** Whether an empty body stands below `node`. */
-function holdsEmptyBody(node: Node): boolean {
-  if (isEmptyBody(node)) return true
-  let found = false
-  forEachSlot(node, (nodes, step) => { found ||= isWritten(node, step) && nodes.some(holdsEmptyBody) })
-  return found
+/** Calls `found` with the path of each empty body below `node`. */
+function eachEmptyBody(node: Node, path: string, found: (node: Host, path: string) => void): void {
+  if (isEmptyBody(node)) return found(node, path)
+  forEachSlot(node, (nodes, step, single) => {
+    if (!isWritten(node, step)) return
+    nodes.forEach((child, at) => { eachEmptyBody(child, single ? `${path}/${step}` : `${path}/${step}/${at}`, found) })
+  })
+}
+
+function emptyBodies(document: DocumentNode): ReadonlySet<string> {
+  const paths = new Set<string>()
+  eachEmptyBody(document, '', (_, path) => { paths.add(path) })
+  return paths
 }
 
 function emptyComment(): CommentNode {
@@ -74,13 +82,30 @@ function losesContent(node: ParagraphNode): boolean {
     node.children.every((child) => child.type !== 'text' || BLANKS.test(child.value))
 }
 
-/** The paths below `path` of what the bare `block` loses. */
+/** The paths of the blank inline `nodes` in `slot` that are lost: `all` but the texts, or the extensions and what they hold. */
+function heldInline(nodes: readonly Node[], slot: string, all: boolean): string[] {
+  return nodes.flatMap((node, at) => {
+    const path = `${slot}/${at}`
+    if (node.type === 'inline_extension') {
+      const [step, held] = node.fallback === undefined ? ['children', node.children] : ['fallback', node.fallback]
+      return [path, ...heldInline(held, `${path}/${step}`, true)]
+    }
+    const own = all && node.type !== 'text' ? [path] : []
+    if (node.type !== 'small_caps') return own
+    // The loss of small caps names the breaks in them.
+    const breaks = new Set(node.children.flatMap(({ type }, place) => type === 'soft_break' ? [`${path}/children/${place}`] : []))
+    return [...own, ...heldInline(node.children, `${path}/children`, all).filter((held) => !breaks.has(held))]
+  })
+}
+
+/** The paths of what the bare `block` at `path` loses. */
 function heldBy(block: Block, path: string): string[] {
-  if (block.type === 'paragraph' && losesContent(block)) {
-    return block.children.flatMap((child, at) => child.type === 'text' ? [] : [`${path}/children/${at}`])
+  if (block.type === 'block_extension') {
+    return [path, ...block.fallback.flatMap((child, at) => heldBy(child, `${path}/fallback/${at}`))]
   }
-  if (block.type !== 'block_extension') return [path]
-  return [path, ...block.fallback.flatMap((child, at) => heldBy(child, `${path}/fallback/${at}`))]
+  if (block.type !== 'paragraph' && block.type !== 'heading') return [path]
+  const isNamedByContent = block.type === 'paragraph' && losesContent(block)
+  return [...(isNamedByContent ? [] : [path]), ...heldInline(block.children, `${path}/children`, isNamedByContent)]
 }
 
 /** A copy of a tree in which each empty body holds an empty line comment. */
@@ -88,6 +113,7 @@ class FilledBodies {
   readonly document: DocumentNode
   private readonly source: DocumentNode
   private readonly lists = new MovedLists()
+  private readonly hosts = new Set<string>()
   /** The paths of the empty bodies and of what they held. */
   private readonly lost = new Set<string>()
   /** The paths of the comments, which the supplied tree does not have. */
@@ -96,19 +122,12 @@ class FilledBodies {
   constructor(source: DocumentNode) {
     this.source = source
     this.document = copySlotTree(source, false)
-    this.visit(this.document, '')
-  }
-
-  private visit(node: Node, path: string): void {
-    if (isEmptyBody(node)) return this.fill(node, path)
-    forEachSlot(node, (nodes, step, single) => {
-      if (!isWritten(node, step)) return
-      nodes.forEach((child, at) => { this.visit(child, single ? `${path}/${step}` : `${path}/${step}/${at}`) })
-    })
+    eachEmptyBody(this.document, '', (node, path) => { this.fill(node, path) })
   }
 
   private fill(node: Host, path: string): void {
     const slot = `${path}/children`
+    this.hosts.add(path)
     this.lost.add(path)
     this.comments.add(`${slot}/0`)
     if (node.type !== 'definition_term') {
@@ -132,6 +151,10 @@ class FilledBodies {
     const lost: Diagnostic[] = []
     walkPlaces(this.source, (frame, ordinal) => {
       const place: Place = placeOf(frame, ordinal)
+      const { above } = frame
+      const isBelow = above?.mark === true && isWritten(above.node, frame.step.replace(/\/\d+$/u, ''))
+      frame.mark = isBelow || this.hosts.has(place.pointer)
+      if (isBelow) pushAll(lost, unhostedLosses(frame.node, place))
       if (!this.lost.has(place.pointer)) return
       const entry = lossOf(frame.node, null)
       placeAt(entry, frame.node, place, '')
@@ -141,38 +164,28 @@ class FilledBodies {
   }
 }
 
-/** The paths of the extensions in `document` whose source the writer left out, so their fallback was written. */
-function refusedSources(document: DocumentNode, diagnostics: readonly Diagnostic[]): string[] {
-  return diagnostics.flatMap(({ code, path }) => {
-    if (code !== 'structure-unspellable' || path === undefined) return []
-    const node = nodeAt(document, path)
-    return node !== null && isQualifiedExtension(node) && node.source !== undefined ? [path] : []
+/**
+ * `document` without the sources that gave way to their fallback (C2-X-023), where that leaves a body empty or brings in
+ * an empty one. `known` holds the empty bodies of `document`.
+ */
+function withoutRefused(document: DocumentNode, diagnostics: readonly Diagnostic[], known: ReadonlySet<string>): DocumentNode | null {
+  const refused = diagnostics.flatMap((entry) => {
+    const node = holdsFallback(entry) && entry.path !== undefined ? nodeAt(document, entry.path) : null
+    return node !== null && isQualifiedExtension(node) && node.source !== undefined ? [entry.path!] : []
   })
-}
-
-/** Whether an empty body stands around the node at `path` or below it. */
-function touchesEmptyBody(document: DocumentNode, path: string): boolean {
-  const node = nodeAt(document, path)
-  if (node !== null && holdsEmptyBody(node)) return true
-  const steps = path.split('/')
-  for (let end = steps.length - 1; end > 1; end--) {
-    const above = nodeAt(document, steps.slice(0, end).join('/'))
-    if (above !== null && isEmptyBody(above)) return true
-  }
-  return false
+  if (refused.length === 0) return null
+  const spelled = withoutSources(document, refused)
+  return [...emptyBodies(spelled)].every((path) => known.has(path)) ? null : spelled
 }
 
 /** Writes `document` with `write`, with an empty comment in each empty body. Each of them is a loss. */
 export function withFilledBodies<T extends { output: WriteOutput }>(document: DocumentNode, options: WriteOptions | undefined,
   write: (document: DocumentNode, options: WriteOptions | undefined) => T): T {
-  const bodies = holdsEmptyBody(document) ? new FilledBodies(document) : null
+  const known = emptyBodies(document)
+  const bodies = known.size > 0 ? new FilledBodies(document) : null
   const written = bodies === null ? write(document, options) : write(bodies.document, bodies.options(options))
-  // C2-X-023: a source that does not read back gives way to the fallback, which may leave a body empty or hold one.
-  const refused = refusedSources(document, written.output.diagnostics)
-  if (refused.length > 0) {
-    const spelled = withoutSources(document, refused)
-    if (refused.some((path) => touchesEmptyBody(spelled, path))) return withFilledBodies(spelled, options, write)
-  }
-  if (bodies === null) return written
-  return { ...written, output: { ...written.output, diagnostics: bodies.losses(written.output.diagnostics) } }
+  const { diagnostics } = written.output
+  const spelled = withoutRefused(document, diagnostics, known)
+  if (spelled !== null) return withFilledBodies(spelled, options, write)
+  return bodies === null ? written : { ...written, output: { ...written.output, diagnostics: bodies.losses(diagnostics) } }
 }
