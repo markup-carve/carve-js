@@ -14,7 +14,7 @@ import { autolinkEscapes } from './markdown-autolinks.ts'
 
 import {
   allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, insideLink, isSkippedBreak, isUnresolved,
-  loss, nested, noteNumber, rawDropped, referenceLabel, smartText, stripBidi, xrefText
+  loss, nested, noteLabel, rawDropped, referenceLabel, smartText, stripBidi, xrefText
 } from './common.ts'
 
 import { withMarker, paragraphText, type MarkdownState } from './markdown.ts'
@@ -791,9 +791,9 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
     return `[${escapeText(text)}](#${slug})`
   },
   footnote_ref: (node, m) => {
-    const key = escapeHtml(node.key)
-    if (noteNumber(m.x, node) === undefined && !m.footnotes.has(node.key)) return `\\[^${key.replaceAll('\\', '\\\\')}\\]`
-    return `[^${key}]`
+    const label = noteLabel(m.x, node, m.footnotes)
+    if (label === undefined) return `\\[^${escapeHtml(node.key).replaceAll('\\', '\\\\')}\\]`
+    return `[^${escapeHtml(label)}]`
   },
   inline_footnote: (node, m) => {
     const written = m.inlineNotes.get(node)
