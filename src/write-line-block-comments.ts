@@ -207,7 +207,9 @@ class LineBlockComments {
       if (seen && node.type === 'text') this.trim(node, path, comment)
       if (isUnmarked(node)) {
         seen = true
-        if (!writtenLists(node).every(([inner, step]) => this.trimEnd(inner, `${path}/${step}`, { end: inner.length, seen, comment }))) return false
+        const isEmpty = writtenLists(node).every(([inner, step]) =>
+          this.trimEnd(inner, `${path}/${step}`, { end: inner.length, seen: true, comment }))
+        if (!isEmpty) return false
       } else if (!writesNothing(node)) return false
     }
     return true
