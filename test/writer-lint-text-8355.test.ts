@@ -182,7 +182,7 @@ it('preserves long internal whitespace before a reported mark', () => {
   expect(format(prefix + '<b>')).toBe(prefix + '\\<b>\n')
 })
 
-// Keep exact checks on the supplied trees while the pin holds the old writer spellings.
+// Exact checks on the supplied trees, which the corpus compares with C2-W-088's leeway for backslashes.
 it.each([
   ['CC-2632', '{_*a*{t=_} b/\\{t=c_}} b\\/{t=c_}\n'],
   ['CC-3095', bracketRun(2)],

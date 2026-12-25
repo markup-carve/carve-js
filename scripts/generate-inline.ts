@@ -2,6 +2,7 @@
 //   node scripts/generate-inline.ts
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { wrapJson } from './wrap-literal.ts'
 
 const ASCII = 128
@@ -65,12 +66,21 @@ function rawFormatShape(read: DataReader): Shape {
 
 interface ClosesBefore { after_chars: string[], chars: string[] }
 
-/** C2-I-104: the pinned rule with `closes_before` of data/smart-punctuation-ahead.json, a ruling newer than the pin. */
-function quoteRule(read: DataReader): Shape & { closes_before: ClosesBefore } {
-  const pinned = load<{ quote_opens_after: Shape & { closes_before?: ClosesBefore } }>(read, 'smart-punctuation.json')
-  if (pinned.quote_opens_after.closes_before !== undefined) throw new Error('smart-punctuation-ahead: the pin already states closes_before')
-  const ahead = load<{ quote_opens_after: { closes_before: ClosesBefore } }>(read, 'smart-punctuation-ahead.json')
-  return { ...pinned.quote_opens_after, ...ahead.quote_opens_after }
+type QuoteRule = Shape & { closes_before: ClosesBefore }
+
+/**
+ * C2-I-104: the pinned rule with the fields of data/smart-punctuation-ahead.json, rulings newer than the pin. A field the
+ * pin already states that way is stale and has to leave the file.
+ */
+function quoteRule(read: DataReader): QuoteRule {
+  const pinned = load<{ quote_opens_after: QuoteRule }>(read, 'smart-punctuation.json').quote_opens_after
+  const ahead = load<{ quote_opens_after?: Partial<QuoteRule> }>(read, 'smart-punctuation-ahead.json').quote_opens_after
+  if (ahead === undefined) return pinned
+  for (const field of Object.keys(ahead) as (keyof QuoteRule)[]) {
+    if (!isDeepStrictEqual(ahead[field], pinned[field])) continue
+    throw new Error(`smart-punctuation-ahead: the pin already states ${field} of quote_opens_after`)
+  }
+  return { ...pinned, ...ahead }
 }
 
 /** The character classes of the inline scan, as [constant, characters]. A class is one bit of the table. */

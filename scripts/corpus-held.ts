@@ -3,16 +3,20 @@
 // scripts/holds.ts.
 import type { Holds } from './holds.ts'
 
+const UNCLOSED = 'C2-W-165: the case leaves out the unclosed-container-fence of the parse (C2-B-111, carve#8459)'
+
 /**
  * The fields of the examples and clause cases that this engine does not pass yet: a stated result that departs from its own
  * clause, or a ruling of the pin not yet implemented here, each with its ticket. The field must keep failing until it is
  * fixed, and every other field of the example is still checked.
  */
 export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
-  ...['CC-3480', 'CC-3481', 'CC-3482'].map((id) => [id, 'the authored source of a line block goes before the plain fallback'] as const),
-  ['CC-3540', 'the case states no import hint, so its source compares byte for byte'] as const,
-  ['CC-8495', 'the plain fallback escapes the marks instead of bracing the pair'] as const,
-].map(([id, why]) => [id, { fields: ['carve'], fix: `carve#8757: ${why}` }]))
+  ...['CC-8774', 'CC-8850', 'CC-8851', 'CC-8852'].map((id) => [id, 'diagnosticsComplete', UNCLOSED] as const),
+  ...['CC-3480', 'CC-3481', 'CC-3482'].map((id) =>
+    [id, 'carve', 'carve#8757: the authored source of a line block goes before the plain fallback'] as const),
+  ['CC-3540', 'carve', 'carve#8757: the case states no import hint, so its source compares byte for byte'] as const,
+  ['CC-8495', 'carve', 'carve#8757: the plain fallback escapes the marks instead of bracing the pair'] as const,
+].map(([id, field, fix]) => [id, { fields: [field], fix }]))
 
 /** The field each refused tree is refused at: the field its clauses decide. */
 export const REFUSED_AT: ReadonlyMap<string, string> = new Map([
@@ -90,4 +94,6 @@ export const WRITER_PLAN_HELD: Holds = new Map([
   ['CC-8449', 'C2-W-088: the repair path braces a definition-like strong that the plan writes as pinned (carve-rs#6143)'],
   ['CC-8511', 'C2-W-088: the repair path braces a definition-like strong that the plan writes as pinned (carve-rs#6143)'],
   ['CC-8512', 'C2-W-088: the repair path braces a definition-like strong that the plan writes as pinned (carve-rs#6143)'],
+  ['CC-8708', 'C2-W-089: the plan parses to check the source of a link text of a quoted bracket (carve#8560)'],
+  ['CC-8932', 'C2-W-097: the repair path leaves a bracket of an alt text bare that the plan escapes as pinned (carve#8690)'],
 ])
