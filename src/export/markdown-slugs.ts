@@ -1,9 +1,11 @@
 // The anchors of the headings of an exported document (carve#7143, carve#8788).
 import type { HeadingNode, Node, NodeHandlers } from '../ast.ts'
 import { type Exporter, plainInlineText } from './common.ts'
+import { listTableDivAsTable } from './list-table.ts'
 
 const SLUG_CONTAINERS: ReadonlySet<string> = new Set([
   'section', 'include', 'block_quote', 'div', 'admonition', 'directive', 'list', 'list_item', 'figure_group',
+  'definition_list', 'definition_description',
 ])
 
 /** The text GFM slugs: `<br>`, an emoji shortcode and a footnote add none, a no-break space is dropped, as 0.1 slugged them. */
@@ -34,15 +36,17 @@ interface SlugHeadings {
 function slugHeadings(x: Exporter): SlugHeadings {
   const found: SlugHeadings = { source: [], body: [], noted: [] }
   const used = new Set<Node | null>(x.resolution.notes.map(({ definition }) => definition))
-  const visit = (children: readonly Node[], place: HeadingNode[]): void => {
+  // The cells of a list table are one line each: their headings keep their ids and get no anchor.
+  const visit = (children: readonly Node[], place: HeadingNode[] | undefined): void => {
     for (const child of children) {
       if (child.type === 'heading') {
         found.source.push(child)
-        place.push(child)
+        place?.push(child)
       } else if (child.type === 'footnote') {
         if (used.has(child)) visit(child.children, found.noted)
       } else if (SLUG_CONTAINERS.has(child.type) && 'children' in child && Array.isArray(child.children)) {
-        visit(child.children as Node[], place)
+        const isTable = child.type === 'div' && listTableDivAsTable(child) !== undefined
+        visit(child.children as Node[], isTable ? undefined : place)
       }
     }
   }
@@ -63,12 +67,16 @@ export function headingSlugs(x: Exporter): Map<string, string> {
     const base = gfmSlug(x, heading, cache)
     const seen = counts.get(base) ?? 0
     counts.set(base, seen + 1)
-    anchors.set(heading, seen === 0 ? base : `${base}-${seen}`)
+    if (!anchors.has(heading)) anchors.set(heading, seen === 0 ? base : `${base}-${seen}`)
   }
   const slugs = new Map<string, string>()
+  const claimed = new Set<string>()
   for (const heading of source) {
     const id = heading.attrs?.id ?? heading.generatedId
-    if (id !== undefined && !slugs.has(id)) slugs.set(id, anchors.get(heading)!)
+    if (id === undefined || claimed.has(id)) continue
+    claimed.add(id)
+    const anchor = anchors.get(heading)
+    if (anchor !== undefined) slugs.set(id, anchor)
   }
   return slugs
 }
