@@ -19,6 +19,8 @@ interface ReadForm {
   readonly lost: readonly Node[]
   /** Whether every entry opens in the list and stays whole. */
   readonly keepsEntries: boolean
+  /** Whether the list goes on behind line comments that a blank line takes out of a term. */
+  readonly goesOn: boolean
 }
 
 /** Kept for all rounds of a writer: a repair settles only where it meets the same nodes again. */
@@ -121,6 +123,7 @@ class EntryReader {
   private readonly standIns: Set<Node>
   /** The entries of the list that is open. */
   private entries: Entry[] | null = null
+  goesOn = false
   private opened = false
   /** The lines of the paragraph that the next line goes on, and that paragraph where the tree has it. */
   private lines: Inline[] | null = null
@@ -155,15 +158,8 @@ class EntryReader {
 
   private readInList(entries: Entry[], entry: Entry): boolean {
     if (entry.type === 'comment' || !isUnformed(entry)) {
-      const parts = entry.type === 'definition_term' ? blankLineParts(entry.children, this.lost) : []
-      const [first, ...rest] = parts
-      if (first === undefined || rest.every((part) => part.length === 0)) {
-        entries.push(entry)
-        return true
-      }
-      entries.push(this.standIn({ ...entry, children: first } as DefinitionTermNode))
-      this.endList(entries)
-      for (const part of rest) this.paragraph(part)
+      if (entry.type === 'definition_term') this.formedTerm(entries, entry)
+      else entries.push(entry)
       return true
     }
     const above = entries.at(-1)
@@ -171,6 +167,25 @@ class EntryReader {
     if (above?.type !== 'definition_term') return false
     this.endList(entries)
     return this.readAsLine(entry)
+  }
+
+  /** C2-B-067: a line comment behind a blank line of `term` is an entry of the list, which only text ends. */
+  private formedTerm(entries: Entry[], term: DefinitionTermNode): void {
+    const [first = [], ...rest] = blankLineParts(term.children, this.lost)
+    if (rest.every((part) => part.length === 0)) {
+      entries.push(term)
+      return
+    }
+    entries.push(this.standIn({ ...term, children: first }))
+    while (rest[0] !== undefined) {
+      pushAll(entries, takeLeadingComments(rest[0]))
+      if (rest[0].length > 0) break
+      rest.shift()
+    }
+    this.goesOn ||= rest.length === 0
+    if (rest.length === 0) return
+    this.endList(entries)
+    for (const part of rest) this.paragraph(part)
   }
 
   /** C2-B-024: a bare marker goes on the paragraph that ends the description `above`, and the list stays open. */
@@ -309,11 +324,12 @@ function isEmptyTerm(entry: Entry): boolean {
 }
 
 function readForm(list: DefinitionListNode, standIns: Set<Node>): ReadForm {
-  if (keepsEntries(list)) return { blocks: null, lost: [], keepsEntries: true }
+  if (keepsEntries(list)) return { blocks: null, lost: [], keepsEntries: true, goesOn: false }
   const reader = new EntryReader(list, standIns)
   const known = list.children.filter((entry) => !isEmptyTerm(entry)).every((entry) => reader.read(entry))
   reader.close()
-  return known ? { blocks: reader.blocks, lost: reader.lost, keepsEntries: false } : { blocks: null, lost: [], keepsEntries: false }
+  const { blocks, lost, goesOn } = reader
+  return known ? { blocks, lost, keepsEntries: false, goesOn } : { blocks: null, lost: [], keepsEntries: false, goesOn: false }
 }
 
 function listForm(w: object, list: DefinitionListNode): ReadForm {
@@ -346,12 +362,12 @@ export function loseUnreadEntries(w: RepairWriter, list: DefinitionListNode): vo
   for (const node of form.lost) if (!w.lost.has(node)) lose(w, node, null)
 }
 
-/** Whether `blocks` hold a lost list whose lines are read as blocks that its form does not give. */
+/** Whether `blocks` hold a list with lost entries whose lines are read as blocks that its form may not give. */
 export function holdsUnknownForm(c: Check, blocks: readonly Node[]): boolean {
   return c.w.lost.size > 0 && blocks.some((node) => {
     if (node.type !== 'definition_list' || node.children.length === 0) return false
     const form = listForm(c.w, node)
-    return form.blocks === null && !form.keepsEntries
+    return form.goesOn || (form.blocks === null && !form.keepsEntries)
   })
 }
 

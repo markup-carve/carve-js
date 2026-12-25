@@ -17,6 +17,7 @@ import { sourceCoreEquivalent } from './write-extension-source.ts'
 import { treesEqual } from './ast-json.ts'
 import { stringOffsetOfByte, utf8Length } from './positions.ts'
 import { AT_PAIRED_END, IN_CELL, joinsNextCode, withoutLostCrs, writeInline, writeInlines } from './write-inline.ts'
+import { withCellSpaces } from './write-check-cells.ts'
 import { isLostWhole, type Writer } from './write-state.ts'
 import { titleQuotes } from './write-attributes.ts'
 import { isAttributeLine } from './lines.ts'
@@ -376,7 +377,7 @@ function noteStop(c: Check, e: Node, as: readonly Node[], at: Cursor): void {
 }
 
 function compareList(c: Check, written: readonly Node[], as: readonly Node[], owner: Node): void {
-  const es = withLostContent(c, withoutLostCrs(afterBlankCrLines(c, written, as, owner), c.flags))
+  const es = withLostContent(c, withCellSpaces(c, withoutLostCrs(afterBlankCrLines(c, written, as, owner), c.flags), owner))
   if (es === written) return compareWritten(c, es, as, owner)
   const before = c.losses.length
   compareWritten(c, es, as, owner)
