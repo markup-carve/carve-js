@@ -36,11 +36,6 @@ const resolvedImportCases = new Set([
 const supersededImportCases: ReadonlySet<string> = new Set<string>([
   // carve#8042: this pinned Rust-origin row expects success for the misspelled core key tabGroup.
   'test-html-c0df670900',
-  // carve#8604: these harvested rows expect the joined backticks of a code span before a tag.
-  'test-gfm-0233ab4105', 'test-gfm-3d9afcef27', 'test-gfm-5caf2d879f', 'test-gfm-662ab9bfd1',
-  'test-gfm-edfd8d8f05', 'test-gfm-f004f76fa3', 'test-gfm-f42725d1b9',
-  // carve#8724: these rows expect a <br> of a table cell as a space.
-  'example-17', 'test-html-8484e8b355', 'test-html-a0453a2faf', 'test-html-e530b3a080', 'test-html-e84c849526-joined',
 ])
 // Ruled expectations that correct a pinned fixture, until the spec pin moves past them.
 const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map()

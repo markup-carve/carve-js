@@ -10,7 +10,6 @@ import type { Writer } from './write-state.ts'
 const MAX_ROUNDS = 64
 const OPEN_NOTE = /\^\\?\[/u
 const IMAGE_OPEN = '!['
-const QUOTE_PREFIX = /^[ >]*$/u
 
 /** The forms of an alt text, the one of C2-W-097 first, and a form as the place of the image needs it. */
 export interface AltSpelling {
@@ -174,6 +173,14 @@ class AltPlaces {
   }
 }
 
+/** Where `line` starts from `at` behind quote marks and spaces, or -1. A search of the whole source would run once for each image. */
+function behindQuotes(source: string, at: number, line: string): number {
+  let end = at
+  while (source[end] === ' ' || source[end] === '>') end++
+  const place = source.slice(at, end + line.length).indexOf(line)
+  return place < 0 ? -1 : at + place
+}
+
 /** Where each line of the alt text `form` stands from `start` of `source`, behind the marks of its quotes, or null. */
 function writtenLines(source: string, start: number, form: string): [number, number][] | null {
   const found: [number, number][] = []
@@ -181,8 +188,8 @@ function writtenLines(source: string, start: number, form: string): [number, num
   let at = start
   for (const [index, line] of lines.entries()) {
     const last = index === lines.length - 1
-    const place = index === 0 ? at : source.indexOf(line, at)
-    if (place < 0 || !source.startsWith(line, place) || !QUOTE_PREFIX.test(source.slice(at, place))) return null
+    const place = index === 0 ? at : behindQuotes(source, at, line)
+    if (place < 0 || !source.startsWith(line, place)) return null
     const end = place + line.length
     if (!last && source[end] !== '\n') return null
     found.push([place, last ? end - 1 : end])

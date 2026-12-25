@@ -1,14 +1,34 @@
 import { describe, expect, it } from 'vitest'
 import cases from '../data/conformance/diff-render.json'
-import { element, fragment, type OutputNode, parse, type Profile, render, renderDiff, text } from '../src/index.ts'
+import { glossary } from '../src/extensions/glossary.ts'
+import {
+  element, fragment, type OutputNode, parse, type ParseOptions, type Profile, render, renderDiff, type RenderOptions, text,
+} from '../src/index.ts'
 import { importDocument } from '../public/index.ts'
 
-interface Case { id: string, before: string, after: string, options: object, expected: { html: string } }
+interface Case {
+  id: string
+  before: string
+  after: string
+  options: Omit<RenderOptions, 'extensions' | 'renderers'> & { extensions?: string[], renderers?: Record<string, string> }
+  expected: { html: string }
+}
+
+/** The options of a case, with the glossary bundle for the names that `extensions` and `renderers` select it by. */
+function optionsOf({ options: { extensions, renderers, ...options } }: Case): RenderOptions {
+  if (extensions === undefined && renderers === undefined) return options
+  expect({ extensions, renderers }).toEqual({
+    extensions: ['carve.glossary'], renderers: { 'carve.glossary': 'standard', 'carve.term': 'standard' },
+  })
+  return { ...options, ...glossary() }
+}
 
 describe('renderDiff staged cases', () => {
   for (const row of cases.cases as Case[]) {
     it(row.id, () => {
-      expect(renderDiff(parse(row.before, { positions: false }), parse(row.after, { positions: false }), row.options))
+      const options = optionsOf(row)
+      const reading: ParseOptions = { positions: false, ...(options.extensions === undefined ? {} : { extensions: options.extensions }) }
+      expect(renderDiff(parse(row.before, reading), parse(row.after, reading), options))
         .toBe(row.expected.html)
     })
   }
