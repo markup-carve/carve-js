@@ -16,15 +16,15 @@ async function readInput(file: string): Promise<string | undefined> {
 }
 
 const parsed = parseArgs({
-  options: { from: { type: 'string' }, 'raw-html': { type: 'boolean' }, math: { type: 'boolean' },
+  options: { from: { type: 'string' }, 'raw-html': { type: 'boolean' }, 'list-table': { type: 'boolean' }, math: { type: 'boolean' },
     highlight: { type: 'boolean' }, superscript: { type: 'boolean' } },
   allowPositionals: true,
 })
 const from = parsed.values.from
 const file = parsed.positionals[0]
 if (!isFormat(from) || file === undefined || parsed.positionals.length !== 1) {
-  process.stderr.write('Usage: carve-import --from markdown|gfm|djot|bbcode|html [--raw-html] [--math] '
-    + '[--highlight] [--superscript] FILE\n')
+  process.stderr.write('Usage: carve-import --from markdown|gfm|djot|bbcode|html [--raw-html] [--list-table] '
+    + '[--math] [--highlight] [--superscript] FILE\n')
   process.exitCode = 2
 } else {
   const input = await readInput(file)
@@ -32,6 +32,7 @@ if (!isFormat(from) || file === undefined || parsed.positionals.length !== 1) {
     try {
       const result = importDocument(input, { from,
         ...(parsed.values['raw-html'] === true ? { rawHtml: true } : {}),
+        ...(parsed.values['list-table'] === true ? { listTable: true } : {}),
         ...(parsed.values.math === true ? { math: true } : {}),
         ...(parsed.values.highlight === true ? { highlight: true } : {}),
         ...(parsed.values.superscript === true ? { superscript: true } : {}) })
