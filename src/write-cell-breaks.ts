@@ -155,17 +155,34 @@ function endsInBreak(part: string): boolean {
 }
 
 /**
+ * The number of rows that the hard breaks of `nodes` start without a record: a recorded row can start behind a break, and
+ * the last break ends the cell.
+ */
+function addedRows(w: RepairWriter, nodes: readonly Node[], wraps: Wraps): number {
+  const written = writtenOrder(w, nodes, wraps)
+  let added = 0
+  for (let at = 0; at < written.length; at++) {
+    const entry = written[at]
+    if (entry?.node.type !== 'hard_break' || entry.held) continue
+    const next = written[at + 1]
+    if (at + 1 < written.length && (next === null || next === undefined || rowStart(wraps, next.node) !== 0)) added++
+  }
+  return added
+}
+
+/**
  * C2-W-059: whether an edit only added hard breaks to a cell whose recorded rows end its line comments. A record that
  * contradicts its row, with `below` continuation rows, holds no row (C2-L-006).
  */
-export function keepsCommentRows(w: Pick<Writer, 'facts'>, cell: TableCellNode, parts: readonly string[], below: number): boolean {
+export function keepsCommentRows(w: RepairWriter & Wraps & Pick<Writer, 'facts'>, cell: TableCellNode, parts: readonly string[],
+  below: number): boolean {
   const wraps = w.facts?.get(cell)?.wraps
   if (!wraps?.length) return false
   if (wraps.some((wrap, at) => (wrap.row ?? 0) !== 0 || (wrap.col ?? 0) !== 0 || wrap.line > below ||
     wrap.line <= (at === 0 ? 0 : wraps[at - 1]!.line))) return false
-  if (parts.slice(0, -1).filter((part) => !endsInBreak(part)).length !== wraps.length) return false
   const block = cell.children[0]
-  return block?.type === 'cell_paragraph' && block.children.some((node) => node.type === 'comment' && node.form === 'line')
+  if (block?.type !== 'cell_paragraph' || !block.children.some((node) => node.type === 'comment' && node.form === 'line')) return false
+  return parts.length - 1 === wraps.length + addedRows(w, block.children, w)
 }
 
 /** C2-L-035, C2-I-102: `parts` with a space between two of them, but a new line behind a part that ends in a hard break. */
