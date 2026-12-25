@@ -17,7 +17,8 @@ import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClo
 import { checkLeafLines, lostWrapperOnly, writeFirst } from './write-group-shape.ts'
 import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds } from './write-kinds.ts'
 import { addEscapes, setForm } from './write-layout-sidecar.ts'
-import { groupEqual, writerEqual } from './write-plan-readback.ts'
+import { hasLineEndCrs } from './write-line-end-cr.ts'
+import { groupEqual } from './write-plan-readback.ts'
 import {
   compareGroup, finishWriterLint, onlyFieldDifferences, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
 } from './write-repair-group.ts'
@@ -324,7 +325,7 @@ function restoreCopy(w: Writer, saved: SavedGroup): void {
 const ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/g
 
 /** Adds the texts of each leaf block, title and caption below `tree` that `read` does not hold. */
-function failingTexts(w: Writer, tree: Node, read: Node | undefined, texts: TextNode[]): void {
+function failingTexts(w: Writer, tree: Node, read: Node | undefined, crEnds: boolean, texts: TextNode[]): void {
   const pending: [Node, Node | undefined][] = [[tree, read]]
   for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
     const [node, parsed] = pair
@@ -334,7 +335,7 @@ function failingTexts(w: Writer, tree: Node, read: Node | undefined, texts: Text
       const found = slots.get(path)
       if (path === 'children' && !isInlineParent(node) && found?.length === children.length) {
         children.forEach((child, at) => pending.push([child, found[at]]))
-      } else if (found?.length !== children.length || !children.every((child, at) => writerEqual(w, child, found[at]!))) {
+      } else if (found === undefined || !groupEqual(w, children, found, crEnds)) {
         for (const below of groupNodes(children)) if (below.type === 'text') texts.push(below)
       }
     })
@@ -347,8 +348,9 @@ function escapeFailingLeaves(w: Writer, group: readonly Node[], first: boolean, 
   const saved = saveGroup(w, end)
   restoreCopy(w, { ...plain.candidate, losses: saved.losses })
   const read = plain.candidate.parsed?.children ?? []
+  const crEnds = hasLineEndCrs(w)
   const texts: TextNode[] = []
-  group.forEach((node, at) => { failingTexts(w, node, read.length === group.length ? read[at] : undefined, texts) })
+  group.forEach((node, at) => { failingTexts(w, node, read.length === group.length ? read[at] : undefined, crEnds, texts) })
   addEscapes(w, texts.flatMap((node) => [...node.value.matchAll(ASCII_PUNCTUATION)]
     .map((match): [TextNode, number] => [node, match.index])))
   const lead = first && !w.blankFirst

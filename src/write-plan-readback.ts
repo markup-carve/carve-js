@@ -650,9 +650,11 @@ function checkedReadback(w: Writer, group: readonly Node[], first: boolean, resu
 const MAX_READ_BACKS = 16
 const MAX_READ_BACK_GROUPS = 4
 
-export function groupEqual(w: WriterEquality & Pick<Writer, 'lines'>, group: readonly Node[], parsed: readonly Node[]): boolean {
+/** A caller with many groups passes `crEnds` (`hasLineEndCrs`), which otherwise reads every line per call. */
+export function groupEqual(w: WriterEquality & Pick<Writer, 'lines'>, group: readonly Node[], parsed: readonly Node[],
+  crEnds?: boolean): boolean {
   if (sameGroup(w, group, parsed)) return true
-  const kept = withoutLineEndCrs(w, group)
+  const kept = withoutLineEndCrs(w, group, crEnds)
   return kept !== group && sameGroup(w, kept, parsed)
 }
 

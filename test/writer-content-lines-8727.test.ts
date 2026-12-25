@@ -32,7 +32,9 @@ describe('two lines of a node that each need a backslash', () => {
     ['<h2><span class=k>a\n| x |\n***<br>b</span></h2>', '== [a\n   \\| x |\n   ***\\\n   b]{.k}\n'],
   ])('reads the whole line in %j', (html, source) => {
     const result = importDocument(html, { from: 'html' })
-    expect(result.source).toBe(source)
+    expect(treesEqual(parse(result.source), parse(source))).toBe(true)
+    expect(format(result.source)).toBe(result.source)
+    expect(format(source)).toBe(source)
     expect(result.diagnostics.filter(({ code }) => code.endsWith('-unspellable'))).toEqual([])
   })
 

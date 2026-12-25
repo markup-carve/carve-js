@@ -23,3 +23,11 @@ it.each([
 ])('keeps the authored source of %s', (_name, source) => {
   expect(format(source)).toBe(source)
 })
+
+// C2-W-117: the lost CR of a caption does not make its text a failed one.
+it.each(['> <\\----\n^ hello!\r', '> <\\----\r\n^ hello!\r'])('keeps a caption that lost only its CR in %j', (source) => {
+  const written = writeWithDiagnostics(parse(source)).source
+  expect(written).toContain('^ hello!')
+  // The CR is part of the line ending now (C2-B-010).
+  expect(format(written)).toBe(written.replaceAll('\r\n', '\n'))
+})
