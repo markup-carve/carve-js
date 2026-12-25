@@ -31,6 +31,7 @@ import { htmlFragmentParser, parseHtmlDocument } from './html-parser.ts'
 
 import { depthBudget, nodeBudget, preflightNodes, setNodeBudget } from './html-budget.ts'
 
+import { hintListTables } from './html-list-table-hint.ts'
 import { htmlList } from './html-list.ts'
 import { isImage, isImageRun, isPhrasing, isRaw } from './html-shared.ts'
 
@@ -630,7 +631,10 @@ export function importHtml(
   const all: DocumentNode['children'] = [...children, ...definitions, ...tail]
   spelledForms(all, context, hooks)
   if (context.figureGroups !== undefined) repairNestedGroups(all, context, context.figureGroups)
-  return complete(context, fillEmptyNotes(hooks.finish ? hooks.finish(all) : all))
+  const result = complete(context, fillEmptyNotes(hooks.finish ? hooks.finish(all) : all))
+  // Only a direct HTML import has settings, and only it reads `listTable`.
+  if (settings !== undefined && settings.listTable !== true) result.diagnostics = hintListTables(result.tree, result.diagnostics)
+  return result
 }
 
 /**
