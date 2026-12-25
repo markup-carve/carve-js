@@ -5,7 +5,7 @@ import { pushAll, spliceAll } from './arrays.ts'
 import { childNodes, type DocumentNode, forEachSlot, isQualifiedExtension, type Node, nodeAt, type TextNode } from './ast.ts'
 import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { isLineComment } from './write-authored-content.ts'
-import { MovedLists } from './write-moved-lists.ts'
+import { MovedLists, owned } from './write-moved-lists.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { holdsNothing } from './write-pairs.ts'
 import { isWrittenSlot, withoutSource } from './write-source-places.ts'
@@ -127,11 +127,6 @@ function isBefore(path: string, other: string): boolean {
   const parts = path.split('/')
   const at = parts.findIndex((part, index) => part !== steps[index])
   return Number(parts[at]) < Number(steps[at])
-}
-
-/** `nodes` to write to. The copy of a tree owns its lists. */
-function owned(nodes: readonly Node[]): Node[] {
-  return nodes as Node[]
 }
 
 /** A copy of a tree without the line comments in the lines of its line blocks that no lazy line can hold. */

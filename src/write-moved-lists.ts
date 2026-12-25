@@ -2,6 +2,11 @@
 import type { DocumentNode, Node } from './ast.ts'
 import type { WriteOptions } from './write.ts'
 
+/** `nodes` to write to. The copy of a tree owns its lists. */
+export function owned(nodes: readonly Node[]): Node[] {
+  return nodes as Node[]
+}
+
 /** The lists of a copy whose nodes stand at another index, or come from another list, in the source tree. */
 export class MovedLists {
   /** For each changed list, the steps that led to its nodes. */

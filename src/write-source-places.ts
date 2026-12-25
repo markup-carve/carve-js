@@ -9,7 +9,7 @@ import { type Diagnostic, type Frame, inDocumentOrder, placeAt, placeOf, walkPla
 import { codePointBefore, isWordCharacter } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
 import { isEmptyLeaf } from './write-leaf-end.ts'
-import { MovedLists } from './write-moved-lists.ts'
+import { MovedLists, owned } from './write-moved-lists.ts'
 import { holdsNothing, omittedPair } from './write-pairs.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { markPlacedBreak } from './write-snippet-lines.ts'
@@ -224,8 +224,7 @@ export class PlacedFallbacks {
 
   private fill(nodes: readonly Node[], slot: string): void {
     const steps: string[] = []
-    // The copy owns its lists.
-    const list = nodes as Node[]
+    const list = owned(nodes)
     const filled = list.flatMap((node, at): Node[] => {
       if (!this.isRefused(node, `${slot}/${at}`)) {
         steps.push(`${at}`)
