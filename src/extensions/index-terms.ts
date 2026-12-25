@@ -124,7 +124,7 @@ function indexTransform(view: DocumentNode, backrefLabel: string): DocumentNode 
   })
   if (entries.size === 0) return view
   const definitionsAt = indexDefinitions(view, included)
-  const headings = new HeadingDestinations(view)
+  const headings = new HeadingDestinations(view, [...entries.values()].flatMap(({ display }) => display))
   const budget = { left: Math.max(BUDGET_BYTES, BUDGET_FACTOR * (view.srcByteLength ?? 0)) }
   let claimed = false
   walkView(view, (node) => {
