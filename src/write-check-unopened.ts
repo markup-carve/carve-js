@@ -164,7 +164,7 @@ class EntryReader {
     }
     const above = entries.at(-1)
     if (above?.type === 'definition_description') return this.readLazily(entries, above, entry)
-    if (above?.type !== 'definition_term') return false
+    if (above === undefined || (above.type === 'comment' && isInlineComment(above))) return false
     this.endList(entries)
     return this.readAsLine(entry)
   }
@@ -178,7 +178,10 @@ class EntryReader {
     }
     entries.push(this.standIn({ ...term, children: first }))
     while (rest[0] !== undefined) {
-      pushAll(entries, takeLeadingComments(rest[0]))
+      const comments = takeLeadingComments(rest[0])
+      // The lost comment has a block of its own in the parse.
+      pushAll(entries, comments.map((comment) => this.standIn({ ...comment })))
+      pushAll(this.lost, comments)
       if (rest[0].length > 0) break
       rest.shift()
     }

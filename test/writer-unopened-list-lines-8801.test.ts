@@ -65,6 +65,12 @@ describe('a block without inlines above a text with the same line', () => {
   ])('compares the text below %s', (_, block, source) => {
     expect(write(list(description(bullet('q'), block, paragraph(text('*b*')))))[0]).toBe(`: - q\n\n  ${source}\n\n  \\*b*\n`)
   })
+
+  it('finds the text below many blank bodies', () => {
+    const blank = Array.from({ length: 9 }, () => code('\n'))
+    expect(write(list(description(bullet('q'), ...blank, paragraph(text('*b*')))))[0])
+      .toBe(`: - q\n${'\n  ```\n\n  ```\n'.repeat(9)}\n  \\*b*\n`)
+  })
 })
 
 describe('a term whose blank line stands above a line comment', () => {
@@ -77,6 +83,22 @@ describe('a term whose blank line stands above a line comment', () => {
   it('ends the list at a text behind the comment', () => {
     const [source] = write(list(term(text('a'), soft, soft, comment, soft, text('b')), description(paragraph(text('*z*')))))
     expect(source).toBe(':: a\n\n%% c\n   b\n: \\*z*\n')
+  })
+
+  it('ends the list at a bare marker behind the comment', () => {
+    expect(write(list(term(text('a'), soft, soft, comment), description(paragraph(soft, text('*z*'))))))
+      .toEqual([':: a\n\n%% c\n:\n  \\*z*\n', ['/0/0/2', '/0/0/3', '/0/1']])
+  })
+
+  it('reports no entry above another comment', () => {
+    const entries = [term(text('a'), soft, soft, comment), description(paragraph(text('z')))]
+    expect(write({ type: 'definition_list', children: [...entries, { type: 'comment', form: 'line', value: 'c' }] }))
+      .toEqual([':: a\n\n%% c\n: z\n\n%% c\n', ['/0/0/2', '/0/0/3', '/0/2']])
+  })
+
+  it('reports the comment where the term opens the list again', () => {
+    const entries = [description(paragraph(text('q')), code('q\n')), term(text('a'), soft, soft, comment), description(paragraph(text('z')))]
+    expect(write(list(...entries))).toEqual([': q\n\n  ```\n  q\n  ```\n:: a\n\n%% c\n: z\n', ['/0', '/0/1/2', '/0/1/3']])
   })
 
   it('compares the blocks that do not read back in the open list', () => {

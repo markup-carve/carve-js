@@ -78,7 +78,10 @@ function ownLines(node: Node, slot: Slot): TreeLine[] | null {
 /** The text of a block that the parse reads no inlines in. */
 function opaqueText(node: Node): string | undefined {
   const block = captionedFence(node) ?? node
-  if (block.type === 'comment') return block.form === 'braced' ? undefined : block.value
+  if (block.type === 'comment') {
+    if (block.form === 'braced') return undefined
+    return block.form === 'line' ? block.value.replaceAll('\n', ' ') : block.value
+  }
   return block.type === 'code_block' || block.type === 'raw_block' ? block.value : undefined
 }
 
@@ -113,13 +116,16 @@ function placeLines(tools: Tools, region: string, blocks: readonly Node[], from:
   const placed: PlacedLine[] = []
   let byte = from
   let cursor = 0
-  let misses = 0
+  // A body that is not found does not end the search: the texts behind it can still be found.
+  const misses = { body: 0, line: 0 }
   for (const line of treeLines(blocks)) {
+    const kind = typeof line === 'string' ? 'body' : 'line'
+    if (misses[kind] === MAX_MISSES) continue
     const spelled = withoutBlankEnds(spelledLine(tools, line))
-    if (spelled === '') continue
-    const found = findSpelled(region, spelled, cursor, BEHIND[typeof line === 'string' ? 'line' : line[1]])
+    if (spelled.trim() === '') continue
+    const found = findSpelled(region, spelled, cursor, behindLine(line))
     if (found === null) {
-      if (++misses === MAX_MISSES) break
+      misses[kind]++
       continue
     }
     const start = byte + utf8Length(region.slice(cursor, found.start))
@@ -128,6 +134,10 @@ function placeLines(tools: Tools, region: string, blocks: readonly Node[], from:
     if (typeof line !== 'string') placed.push({ nodes: line[1] === 'cell' ? withoutEndBreaks(line[0]) : line[0], start, end: byte })
   }
   return placed
+}
+
+function behindLine(line: TreeLine): RegExp {
+  return BEHIND[typeof line === 'string' ? 'line' : line[1]]
 }
 
 function spelledLine(tools: Tools, line: TreeLine): string {
