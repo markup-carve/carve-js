@@ -131,9 +131,9 @@ function brokenLines(nodes: readonly Inline[], isLineEnd: (node: Inline) => bool
 
 const BLANK_LINE = /\n[ \t\r]*\n/
 
-/** Whether the source of `node` holds a blank line, which ends the block there. */
+/** Whether the source of `node` holds a blank line, which ends the block there. A code span has none (C2-W-016). */
 export function holdsBlankLine(node: Node): boolean {
-  if ('value' in node && node.type !== 'text' && BLANK_LINE.test(node.value)) return true
+  if ('value' in node && node.type !== 'text' && node.type !== 'code' && BLANK_LINE.test(node.value)) return true
   return isInlineParent(node) && node.children.some(holdsBlankLine)
 }
 

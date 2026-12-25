@@ -33,7 +33,7 @@ const supersededImportCases: ReadonlySet<string> = new Set<string>([
   'test-html-c0df670900',
 ])
 // Ruled expectations that correct a pinned fixture, until the spec pin moves past them.
-const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map([
+const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map<string, Partial<Fixture['expected']>>([
   // carve#3323: a definition follows the case of its heading like an inline link.
   ['test-gfm-a8f0db2a02', {
     tree: { type: 'document', astVersion: '3.0', children: [
@@ -44,6 +44,8 @@ const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> =
     ] },
     carve: '= Install Steps\n\n[steps][go]\n\n[go]: #Install-Steps\n',
   }],
+  // carve#8806: a blank line in a code span is written as spaces, so the span stays and only its value is lost.
+  ['ticket-carve-rs-5354', { losses: [{ code: 'field-unspellable', path: '/children/0/children/0/children/0/value' }] }],
 ])
 
 // Pinned djot cases whose outer list a later reading makes tight, with the Carve that reading writes.
