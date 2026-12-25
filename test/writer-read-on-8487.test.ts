@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
 import { format } from '../src/index.ts'
+import { writtenAs } from './support/written-as.ts'
 
 describe('the text behind a pair that read on past its closer takes no backslash (carve#8487)', () => {
   it.each([
@@ -11,7 +12,7 @@ describe('the text behind a pair that read on past its closer takes no backslash
     ['<ul><li><em>{/</em>}/ A</li></ul>', '- {/\\{//}}/ A'],
   ])('imports %j as %j', (html, expected) => {
     const { source } = importDocument(html, { from: 'html' })
-    expect(source).toBe(`${expected}\n`)
+    expect(source).toEqual(writtenAs(`${expected}\n`))
     expect(format(source)).toBe(source)
   })
 

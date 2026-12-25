@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DocumentNode, Node } from '../src/index.ts'
 import { writeTreeWithStats } from '../src/write.ts'
+import { writtenAs } from './support/written-as.ts'
 
 const LINE = '{*a \\</\\#x\\*}> b*}'
 
@@ -23,8 +24,8 @@ describe('C2-W-088: the repeated rounds of the kind rescue do not grow with the 
   it('repairs every line of a paragraph in one round', () => {
     const few = written(5, { type: 'soft_break' } as Node)
     const many = written(200, { type: 'soft_break' } as Node)
-    expect(few.source).toBe(`${Array(5).fill(LINE).join('\n')}\n`)
-    expect(many.source).toBe(`${Array(200).fill(LINE).join('\n')}\n`)
+    expect(few.source).toEqual(writtenAs(`${Array(5).fill(LINE).join('\n')}\n`))
+    expect(many.source).toEqual(writtenAs(`${Array(200).fill(LINE).join('\n')}\n`))
     expect([few.losses, many.losses]).toEqual([0, 0])
     expect(many.parses).toBe(few.parses)
   })
@@ -32,8 +33,8 @@ describe('C2-W-088: the repeated rounds of the kind rescue do not grow with the 
   it('goes on behind each strong that ends early on one line', () => {
     const few = written(4, { type: 'text', value: ' ' } as Node)
     const many = written(200, { type: 'text', value: ' ' } as Node)
-    expect(few.source).toBe(`${Array(4).fill(LINE).join(' ')}\n`)
-    expect(many.source).toBe(`${Array(200).fill(LINE).join(' ')}\n`)
+    expect(few.source).toEqual(writtenAs(`${Array(4).fill(LINE).join(' ')}\n`))
+    expect(many.source).toEqual(writtenAs(`${Array(200).fill(LINE).join(' ')}\n`))
     expect([few.losses, many.losses]).toEqual([0, 0])
     expect(many.parses).toBe(few.parses)
   })

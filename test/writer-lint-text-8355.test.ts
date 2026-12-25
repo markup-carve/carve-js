@@ -8,6 +8,7 @@ import { decodeTree, format, lint, parse, render, wikiExtension, write } from '.
 import { nodeAt, writeTreeWithStats } from '../src/write.ts'
 import { checkWriter } from './support/writer-checks.ts'
 import { documentOf } from './support/tree.ts'
+import { writtenAs } from './support/written-as.ts'
 
 function bracketRun(n: number): string {
   return '\\' + '['.repeat(199) + '\\['.repeat(n + 1) + 'x \\[[t](/v)]|\n\\| x |' +
@@ -190,7 +191,7 @@ it.each([
 ] as const)('C2-W-146 on the supplied tree of %s', (id, expected) => {
   const entry = CLAUSE_CASES.find(row => row.id === id)
   if (entry === undefined || !('tree' in entry)) throw new Error(id)
-  expect(write(decodeTree(JSON.stringify(entry.tree)))).toBe(expected)
+  expect(write(decodeTree(JSON.stringify(entry.tree)))).toEqual(writtenAs(expected))
   expect(format(expected)).toBe(expected)
 })
 
