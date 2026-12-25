@@ -168,11 +168,21 @@ it('keeps a line with a lazy comment in a nested line block', () => {
   expect(format(written.source)).toBe(written.source)
 })
 
-it('reads a line alone without the attributes of its block', () => {
-  const tree = parse('{#' + 'a'.repeat(20000) + '}\n::: |\n' + 'a\n'.repeat(1500) + '<\\----\n:::\n')
+it.each([
+  ['block', (id: string) => `${id}\n::: |\n${'a\n'.repeat(1500)}<\\----\n:::\n`],
+  ['item', (id: string) => `-${id} ::: |\n${'  a\n'.repeat(1500)}  <\\----\n  :::\n`],
+])('reads a line alone without the attributes of its %s', (_, source) => {
+  const tree = parse(source(`{#${'a'.repeat(20000)}}`))
   const written = writeWithDiagnostics(tree)
   expect(written.diagnostics).toEqual([])
   expect(treesEqual(parse(written.source), tree)).toBe(true)
+})
+
+it('keeps the first paragraph of a task item beside one that fails', () => {
+  const tree = parse('- [ ] [x] hi!\n- <\\----\n')
+  const written = writeWithDiagnostics(tree)
+  expect(written.source).toContain('- [ ] [x] hi!')
+  expect(format(written.source)).toBe(written.source)
 })
 
 it('escapes a marker line below a term of a definition list in an item', () => {

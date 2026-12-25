@@ -357,7 +357,8 @@ function inContainer(node: Node, { parent, at }: LoneBlock): Node {
     return inContainer(trialNode({ type, children: [node, { type: 'definition_description', children: [FILLER] }] }), parent)
   }
   if (!ITEM_LIKE.has(type)) return trialNode({ type: 'block_quote', children: [node] })
-  const item = type === 'list_item' && at === 0 ? { ...parent.node, children: [node] } : { type: 'list_item', children: [FILLER, node] }
+  const item = parent.node.type === 'list_item' && at === 0
+    ? { type, task: parent.node.task, children: [node] } : { type: 'list_item', children: [FILLER, node] }
   return trialNode({ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [item] })
 }
 
