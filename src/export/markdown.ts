@@ -22,6 +22,8 @@ import { listTableAsTable, listTableDivAsTable, listTableSpanSource } from './li
 
 import { isCandidate } from './markdown-autolinks.ts'
 
+import { headingSlugs } from './markdown-slugs.ts'
+
 import {
   allowedDestination, dispatch, eachNode, type Exporter, footnoteDefinitions, isUnresolved, loss, nested, plainInlineText,
   profileAdmitsBlock, rawDropped, standingFor, stripBidi, unexpandedInclude
@@ -683,58 +685,6 @@ function frontmatter(x: Exporter): string {
   return `---${node.format === 'yaml' ? '' : node.format}\n${value}\n---\n\n`
 }
 
-const SLUG_CONTAINERS: ReadonlySet<string> = new Set([
-  'section', 'include', 'block_quote', 'div', 'admonition', 'directive', 'list', 'list_item', 'footnote',
-  'figure_group',
-])
-
-/** The text GFM slugs: `<br>` adds none, a no-break space and an emoji shortcode are dropped, as 0.1 slugged them. */
-const GFM_HEADING_TEXT: NodeHandlers<string, Exporter> = {
-  hard_break: () => '', non_breaking_space: () => '\u00a0', symbol: () => '',
-}
-
-/** GFM's slug of the text of a heading: lower case, punctuation dropped, spaces as hyphens. */
-function gfmSlug(x: Exporter, heading: HeadingNode, cache: Map<string, string>): string {
-  const text = heading.children.length === 1 && heading.children[0]?.type === 'text'
-    ? heading.children[0].value : plainInlineText(x, heading.children, GFM_HEADING_TEXT)
-  const known = cache.get(text)
-  if (known !== undefined) return known
-  const slug = text.normalize('NFC').replace(/^[ \t\n]+|[ \t\n]+$/gu, '').toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /gu, '-')
-  cache.set(text, slug)
-  return slug
-}
-
-/** The GFM slug of each heading with an id, in document order, with GFM's numbering of repeats. */
-function recordHeadingSlug(x: Exporter, heading: HeadingNode, slugs: Map<string, string>, counts: Map<string, number>,
-  cache: Map<string, string>): void {
-  const id = heading.attrs?.id ?? heading.generatedId
-  const base = gfmSlug(x, heading, cache)
-  const seen = counts.get(base) ?? 0
-  counts.set(base, seen + 1)
-  if (id !== undefined && !slugs.has(id)) slugs.set(id, seen === 0 ? base : `${base}-${seen}`)
-}
-
-/** Number only headings whose containing block contributes to the rendered Markdown document. */
-function headingSlugs(x: Exporter, document: DocumentNode): Map<string, string> {
-  const slugs = new Map<string, string>()
-  const counts = new Map<string, number>()
-  const cache = new Map<string, string>()
-  const usedFootnotes = new Set(x.resolution.notes.map((note) => note.definition))
-  const visit = (children: readonly Node[]): void => {
-    for (const child of children) {
-      if (child.type === 'heading') {
-        recordHeadingSlug(x, child, slugs, counts, cache)
-      } else if (SLUG_CONTAINERS.has(child.type) && (child.type !== 'footnote' || usedFootnotes.has(child)) &&
-        'children' in child && Array.isArray(child.children)) {
-        visit(child.children as Node[])
-      }
-    }
-  }
-  visit(document.children)
-  return slugs
-}
-
 function collectKeys(document: DocumentNode): {
   footnotes: Set<string>, reservedFootnoteKeys: Set<string>, referenced: Set<string>, autolinkCandidates: boolean
 } {
@@ -765,7 +715,7 @@ function mayAutolink(node: Inline): boolean {
 export function exportMarkdown(x: Exporter, roundtrip = false): string {
   const keys = collectKeys(x.document)
   const m: MarkdownState = {
-    x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], starSeparated: false, htmlBoundary: false,
+    x, slugs: headingSlugs(x), abbrDepth: 0, inlineLevel: 0, open: [], starSeparated: false, htmlBoundary: false,
     starChildren: undefined, combinedStrong: false, singleLine: 0, quoteDepth: 0, roundtrip, carrierDepth: 0, admonitionDepth: 0,
     underscorePairs: undefined, autolinks: undefined, autolinkLine: false, verse: false,
     inlineNotes: new Map(), nextInlineNote: 1, ...keys,
