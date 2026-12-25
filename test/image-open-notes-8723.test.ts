@@ -32,6 +32,12 @@ describe('carve#8723: images over several lines behind notes that never close', 
     ],
     ['a note that a bracket closes which closed nothing before', `${'x ![ %% ]\ny ]\n'.repeat(40)}^[![[^] %%]\n[^![[ %%]](u)\n`],
     ['text notes with an image behind them', `${`${TEXT_NOTE}\\\n`.repeat(20)}x ![a %% [\ny %% ](u)\n`],
+    ['a note opener that a code span hides from the first pass', `${'x ![ %% ]\ny ]\n'.repeat(40)}x ^[[^\`]]\`^[\`[^![[]^[[^] %%][^]](u)`],
+    ['a note that a comment behind it closes', `${'x ![ %% ]\ny ]\n'.repeat(40)}x ![^[ %% ]\ny %% [[\nz %% ]](u)`],
+    [
+      'lines that use up the reads with parts in notes too',
+      '![^[ *}/[[]\n![[^x][[ %% ]](u)]*x\n![^[ %% ]\n![[^x][[ %% ]](u)]\n/ ](u)\n'.repeat(34),
+    ],
   ])('reads %s like the rule word for word', (_, source) => {
     expect(render(source)).toBe(readLiterally(() => render(source)))
   })

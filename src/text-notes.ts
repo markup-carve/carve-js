@@ -64,9 +64,9 @@ export class TextNotes extends OffsetSpans {
     return super.covers(pos) || this.around?.covers(pos) === true
   }
 
-  /** Adds the starts of the notes that never closed to `into`. */
-  collectUnclosed(into: number[]): void {
-    for (const start of this.spans.keys()) if (this.wasUnclosed(start)) into.push(start)
+  /** Adds the starts of the notes to `into`. */
+  collect(into: number[]): void {
+    into.push(...this.spans.keys())
   }
 
   /** An unclosed note was pushed during an earlier scan, even though its caret pair is now text. */

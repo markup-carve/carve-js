@@ -280,7 +280,10 @@ export function scanPercent(state: InlineState, pos: number): number {
   const text = state.text
   if (!state.lineComments || text.charCodeAt(pos + 1) !== PERCENT) return pos + 1
   if (!isBoundarySpace(pos > 0 ? text.charCodeAt(pos - 1) : NO_CHARACTER)) return pos + 1
-  if (state.images.keeps(pos, state.bracketDepth, state.depthLive + state.depthTextNotes)) return pos + 1
+  if (state.images.keeps(pos, state.bracketDepth, state.depthLive + state.depthTextNotes)) {
+    state.noteRecord.keepPercent(pos)
+    return pos + 1
+  }
   let start = pos
   while (start > state.tokenEnd && isSpaceOrTab(text.charCodeAt(start - 1))) start--
   let lineEnd = text.indexOf('\n', pos)

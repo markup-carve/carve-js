@@ -152,6 +152,13 @@ export class AltImages {
    * of the one that came furthest since, or of a later one that these two did not tell enough.
    */
   inParts = false
+  /** Whether a part may also end where only what an earlier read recorded tells what stays open. */
+  partsInNotes = false
+  /** The first `%%` that was settled past the bounds, where the rule may have it in an image, or Infinity. */
+  guessedFrom = Infinity
+  /** Whether `%%` may be settled so at all. Otherwise the read stops there, and `stopped` tells. */
+  mayGuess = true
+  stopped = false
   private starts = new OpenLines()
   private record = new OpenLines()
   private near = new OpenLines()
@@ -174,6 +181,8 @@ export class AltImages {
     this.keptInFront = -1
     this.aside = 0
     this.inParts = false
+    this.guessedFrom = Infinity
+    this.stopped = false
     this.inLabels.clear()
     this.forgetLines()
     this.line = null
@@ -185,6 +194,16 @@ export class AltImages {
   /** The content goes on in parts. */
   readInParts(): void {
     this.inParts = true
+  }
+
+  /** The content goes on from the last part in parts that may end in notes. */
+  goOnInNotes(): void {
+    this.partsInNotes = true
+    this.mayGuess = true
+    this.stopped = false
+    this.guessedFrom = Infinity
+    this.forgetLines()
+    this.startPart()
   }
 
   /** A line starts outside every note. */
@@ -209,6 +228,7 @@ export class AltImages {
     if (!this.inParts || this.texts !== null) return
     const { starts } = this
     const whole = end === this.text.length
+    if (!whole && !this.partsInNotes) return
     if (!whole && !this.untold && end <= this.near.end) return
     this.starts = whole ? this.record : this.near
     if (whole) this.record = starts
@@ -220,6 +240,7 @@ export class AltImages {
   /** Whether an earlier pass tells that no image which is open at the line start `at` forms over the first loose `%%`. */
   staysLoose(at: number): boolean {
     if (this.texts !== null || at <= this.cutTo || this.line?.at !== at) return false
+    if (!this.partsInNotes) return this.record.staysOpen(this.line)
     let from = this.record.formsFrom(this.line)
     if (Number.isNaN(from)) from = this.near.formsFrom(this.line)
     if (Number.isNaN(from)) this.untold = true
@@ -273,6 +294,7 @@ export class AltImages {
   endCarefulParts(pos: number): void {
     for (const at of [...this.comments].slice(this.contentBefore)) if (at >= pos) this.comments.delete(at)
     this.forgetLines()
+    this.guessedFrom = Infinity
     this.keptInFront = -1
     this.startPart()
     this.exact = this.exactBefore
@@ -327,7 +349,7 @@ export class AltImages {
     this.unsureTo = -1
     this.kept.length = 0
     if (this.earlier.size > 0) this.earlier.clear()
-    if (!this.inParts) this.inLabels.clear()
+    if (!this.inParts || !this.partsInNotes) this.inLabels.clear()
   }
 
   /** Starts a pass where `openers` images are open. */
@@ -448,7 +470,7 @@ export class AltImages {
 
   /** Whether an open image may still cover a `%%` that no image covers so far. */
   get undecided(): boolean {
-    return this.loose >= 0 && this.covering > 0
+    return this.loose >= 0 && (this.partsInNotes ? this.covering : this.keeping) > 0
   }
 
   enter(start: number): void {
@@ -517,6 +539,11 @@ export class AltImages {
     else if (this.hasty === 0 && !this.exact.isLast(this.charged(end))) this.settleExactly(misread, end)
     else {
       this.gaveUp = true
+      this.guessedFrom = Math.min(this.guessedFrom, misread[0]!)
+      if (!this.mayGuess) {
+        this.stopped = true
+        return false
+      }
       this.hasty++
       this.settleAll(misread, end.refused)
     }
@@ -570,7 +597,7 @@ export class AltImages {
    * at a line in doubt too. Returns whether that is where it ended.
    */
   private settleRun(misread: readonly number[], end: ReadEnd, careful: boolean): boolean {
-    const lineOf = this.lineTest(end, this.inParts && !careful)
+    const lineOf = this.lineTest(end, this.inParts && this.partsInNotes && !careful)
     let lineEnd = -1
     for (const at of misread) {
       this.settle(at)
@@ -629,7 +656,8 @@ export class AltImages {
     const { formed, earlier } = this
     const kept = earlier.size === 0 ? this.kept : [...new Set([...earlier, ...this.kept])].sort((a, b) => a - b)
     const outside: number[] = []
-    const from = Math.min(this.openFrom, to < this.text.length && this.covering === 0 ? this.behind : Infinity)
+    const mayForm = this.partsInNotes && to < this.text.length && this.covering === 0
+    const from = Math.min(this.openFrom, mayForm ? this.behind : Infinity)
     let outermost = Infinity
     let next = formed.length - 1
     for (let index = kept.length - 1; index >= 0; index--) {

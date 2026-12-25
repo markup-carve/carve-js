@@ -105,8 +105,11 @@ export interface InlineState extends AttributeMemo {
   /** Whether it stopped in notes that it did not read to their close, and whether one of those turned out to be text. */
   stoppedShort: boolean
   spanUnknown: boolean
-  /** Whether a part of the content may end in a note that never closes, and the notes that parts ended in. */
-  partsInNotes: boolean
+  /** Where the first pass comes to as it goes on to the end of the part. */
+  firstEnd: number
+  /** How far a later pass read past the first one, which then has to read that far too, or -1. */
+  ranTo: number
+  /** The notes that never close and that parts of the content ended in. */
   endedInNotes: number[]
   /** How many parts may still be tried once more in vain. */
   retriesLeft: number
@@ -217,7 +220,8 @@ function createState(): InlineState {
     notesStayOpen: false,
     stoppedShort: false,
     spanUnknown: false,
-    partsInNotes: true,
+    firstEnd: 0,
+    ranTo: NONE,
     endedInNotes: [],
     retriesLeft: 0,
     noteInNote: false,

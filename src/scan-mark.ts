@@ -12,13 +12,10 @@ function copy(from: Int32Array | Int8Array, length: number, to: number[]): void 
 
 export class ScanMark {
   pos = 0
+  /** Where a first pass goes on from here: a code span may hide the text in front of that from it. */
+  firstFrom = 0
   /** The open image openers. */
   openers = 0
-  /** Whether a note is open there that never closes. */
-  get inTextNote(): boolean {
-    return this.depthTextNotes > 0
-  }
-
   private tokenLength = 0
   private tokenEnd = 0
   private labelComments = 0
@@ -46,6 +43,7 @@ export class ScanMark {
 
   save(state: InlineState, pos: number): void {
     this.pos = pos
+    this.firstFrom = state.firstEnd
     this.openers = state.images.openers
     this.dropped = null
     this.tokenLength = state.tokenLength

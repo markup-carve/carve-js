@@ -1,10 +1,66 @@
 // C2-I-089 with C2-I-118: the brackets that were read behind a note, those past the depth cap included. Inside a note
 // that closes each caret pair is an ordinary bracket, as it is inside every later note read on its own. So once a note
 // stays open, its brackets tell of each later note whether it closes, and one more pass settles all of them.
+import { BACKSLASH, BACKTICK, BRACKET_CLOSE, BRACKET_OPEN, LF } from './chars.ts'
 
 const OPENS = 1
 const CLOSES = -1
 const NO_EXTENSION = 255
+
+/** Stands for more brackets than may be open. */
+const ANY = 1 << 29
+
+/**
+ * How far the depth falls behind an offset at most, whatever becomes of each `%%` there: a comment takes the rest of its
+ * line, and an atom that starts in it then reads as text up to the next line that starts outside every atom.
+ */
+class WorstFall {
+  below = 0
+  fall = 0
+  private textBelow = 0
+  private textFall = 0
+  private lineBelow = 0
+  private lineFall = 0
+  private readonly text: string
+  private readonly percents: ReadonlySet<number>
+
+  constructor(text: string, percents: ReadonlySet<number>) {
+    this.text = text
+    this.percents = percents
+  }
+
+  /** Goes back over the character at `at`, where the bracket `step` was read. */
+  back(at: number, step: number, startsLine: boolean): void {
+    this.fall = Math.max(this.fall, this.below)
+    this.below = Math.max(0, this.below - step)
+    this.textFall = Math.max(this.textFall, this.textBelow)
+    this.textBelow = Math.max(0, this.textBelow - this.textStep(at))
+    if (this.percents.has(at)) this.mayHideLine()
+    if (startsLine) {
+      this.textBelow = this.below
+      this.textFall = this.fall
+    }
+    if (at > 0 && this.text.charCodeAt(at - 1) === LF) {
+      this.lineBelow = this.textBelow
+      this.lineFall = this.textFall
+    }
+  }
+
+  private mayHideLine(): void {
+    this.below = Math.max(this.below, this.lineBelow)
+    this.fall = Math.max(this.fall, this.lineFall)
+    this.textBelow = Math.max(this.textBelow, this.lineBelow)
+    this.textFall = Math.max(this.textFall, this.lineFall)
+  }
+
+  /** The bracket at `at` where no atom hides it. A code span may hide any number of them. */
+  private textStep(at: number): number {
+    const code = this.text.charCodeAt(at)
+    if (code === BACKTICK) return -ANY
+    if (code === BRACKET_CLOSE) return CLOSES
+    return code === BRACKET_OPEN && this.text.charCodeAt(at - 1) !== BACKSLASH ? OPENS : 0
+  }
+}
 
 /** The brackets of one reading, from the note at `from` up to `to`. */
 class BracketReading {
@@ -22,6 +78,8 @@ class BracketReading {
   private steps = new Int8Array(0)
   private next = 0
   private readonly lines = new Set<number>()
+  /** The `%%` that were read as text, which may yet be comments. */
+  readonly percents = new Set<number>()
   /** Per bracket, how many others stood above the last open extension bracket when it was read, or `NO_EXTENSION`. */
   private above = new Uint8Array(0)
   /** Per offset, over the brackets from there on: how far the depth falls below where it starts, and from its highest point. */
@@ -43,6 +101,7 @@ class BracketReading {
     this.refusedExtension = false
     this.extensions.length = 0
     this.lines.clear()
+    this.percents.clear()
     if (note) this.write(start + 1, OPENS, 0)
   }
 
@@ -71,6 +130,22 @@ class BracketReading {
     }
   }
 
+  /** The reading ends with the content `text`, and each `%%` in it may still turn out to be a comment. */
+  finishOpen(text: string): void {
+    const { steps, below, fall } = this
+    const end = text.length
+    this.to = end
+    steps.fill(0, this.next, end)
+    below[end] = 0
+    fall[end] = 0
+    const worst = new WorstFall(text, this.percents)
+    for (let at = end - 1; at >= this.from; at--) {
+      worst.back(at, steps[at]!, this.lines.has(at))
+      below[at] = worst.below
+      fall[at] = worst.fall
+    }
+  }
+
   /** The reading holds only behind `at` from now on, where the text reads as it did. */
   holdBehind(at: number): void {
     this.from = Math.max(this.from, at + 1)
@@ -81,9 +156,14 @@ class BracketReading {
     this.lines.add(at)
   }
 
+  /** Whether a line of the content is known to start at `at` outside every atom. */
+  startsLine(at: number): boolean {
+    return at >= this.from && this.lines.has(at)
+  }
+
   /** Whether each bracket that is open at the line start `at` stays open behind it, with `room` for more entries. */
   staysOpen(at: number, room: number): boolean {
-    return at >= this.from && this.lines.has(at) && !this.refusedExtension && this.below[at] === 0 &&
+    return this.startsLine(at) && !this.refusedExtension && this.below[at] === 0 &&
       (this.fall[at] ?? 0) + this.delimiters + this.refused < room
   }
 
@@ -136,9 +216,9 @@ export class NoteRecord {
     this.current.start(start, length, false)
   }
 
-  /** That pass came to the end of the content at `end`. */
-  finishOpened(end: number): void {
-    this.current.finish(end, null)
+  /** That pass came to the end of the content `text`. */
+  finishOpened(text: string): void {
+    this.current.finishOpen(text)
     const last = this.opened
     this.opened = this.current
     this.current = last ?? this.spare.pop() ?? new BracketReading()
@@ -147,6 +227,16 @@ export class NoteRecord {
 
   startLine(at: number): void {
     this.current.startLine(at)
+  }
+
+  /** The `%%` at `at` was read as text. */
+  keepPercent(at: number): void {
+    if (this.on) this.current.percents.add(at)
+  }
+
+  /** Whether a line starts at `at` outside every atom where every caret pair opens. */
+  startsLine(at: number): boolean {
+    return this.opened?.startsLine(at) === true
   }
 
   /** Whether the notes that are open at the line start `at` stay open, with `room` for more entries, where every caret pair opens. */

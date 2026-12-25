@@ -71,7 +71,10 @@ function labelEnd(state: InlineState, pos: number): number {
       return NONE
     }
     stop = labelStop(state, cut, false)
-    if (stop < state.end) state.images.keepInLabel(cut)
+    if (stop < state.end) {
+      state.images.keepInLabel(cut)
+      state.noteRecord.keepPercent(cut)
+    }
   }
   if (stop < state.end) return stop
   // No later label can find a closer either.

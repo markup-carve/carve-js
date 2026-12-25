@@ -93,6 +93,13 @@ export class OpenLines {
     return opener < line.at ? opener : Infinity
   }
 
+  /** Whether the pass came to the end of the content and tells that no bracket which is open at `line` closes behind it. */
+  staysOpen(line: LineStart): boolean {
+    const number = firstAbove(this.offsets, line.at - 1)
+    const low = this.lowest[firstAbove(this.firsts, number) - 1]
+    return low === this.starts[number]?.brackets && !Number.isNaN(this.formsFrom(line))
+  }
+
   /** As much room as the pass had, or enough for all that it opened where it found room for every opener. */
   private sameRoom(known: LineStart, room: number): boolean {
     return room === known.room || (this.peak < DEPTH_CAP && this.peak - (DEPTH_CAP - known.room) < room)
