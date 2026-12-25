@@ -25,10 +25,7 @@ const examples = (JSON.parse(readFileSync(path, 'utf8')) as { examples: ImportEx
  * The fields of the examples whose stated result departs from its own clause, written up with the clause-correct
  * result in _EXAMPLE_FIXES.md. A held field must keep failing until the corpus is corrected.
  */
-const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
-  ['import-html-17', { fields: ['children', 'carve'], fix: 'markup-carve/carve#8724: a <br> of a cell is a hard break; '
-    + 'the example says so behind this pin' }],
-])
+const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map()
 
 function mismatches(example: ImportExample): string[] {
   const result = importDocument(example.html ?? '', { from: 'html', ...example.options })
