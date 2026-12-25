@@ -21,6 +21,7 @@ import { cellPipes, cellValue, commentValue } from './write-cell-values.ts'
 import { codeSpan } from './write-code-span.ts'
 import { isCanonicalInline, ownsExtension, sameHostFields } from './write-extension-source.ts'
 import { imageNode } from './write-inline-image.ts'
+import { BARE_CARETS } from './write-switches.ts'
 import { containsCaretLabel, scanTextNoteClosers } from './write-check-openers.ts'
 import { escapeLeadingCaret, labelText, linkNode } from './write-inline-links.ts'
 import { setBracedForm, setEscapes } from './write-link-spellings.ts'
@@ -625,7 +626,14 @@ function partLast(node: Node, part: string): number {
 
 /** A pending note affects only labels in this inline sequence. Most sequences have no caret label. */
 function prepareCaretLabels(w: Writer, nodes: readonly Node[]): void {
-  if (w.bareCarets && nodes.length > 1 && nodes.some(containsCaretLabel)) scanTextNoteClosers(w, nodes, null, false)
+  if (nodes.length < 2 || !nodes.some(containsCaretLabel)) return
+  if (!w.switches.bareCarets) w.switches.note(BARE_CARETS)
+  else if (!w.switches.tests(BARE_CARETS)) scanTextNoteClosers(w, nodes, null, false)
+  else {
+    const before = [...w.caseEightLinks]
+    scanTextNoteClosers(w, nodes, null, false)
+    if (before.length !== w.caseEightLinks.size || before.some((link) => !w.caseEightLinks.has(link))) w.switches.note(BARE_CARETS)
+  }
 }
 
 /** The source of the content of a pair or a bracket. */

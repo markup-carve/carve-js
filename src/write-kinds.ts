@@ -1,4 +1,5 @@
 // C2-W-088: a round escapes every potential opener of each kind its parse reports in a leaf block.
+import { ATTRIBUTE_SHIELDS, type ModeSwitches } from './write-switches.ts'
 import {
   BRACE_OPEN, BRACKET_OPEN, COMMENT_MARK, DASH_MARK, DASH_OFFSET, DASH_START, EDITORIAL_MARK, ESCAPE_CODE, LINE_FIRST, MARK, ONLY_HYPHENS,
   OPEN_BRACE, TREE_DASH_OFFSET, canOpenBare, isBareCode,
@@ -24,7 +25,8 @@ interface KindBlock {
   /** C2-W-075 may restore a reference after the kind rounds, changing which closer escapes remain needed. */
   reference: boolean
   /** Whether a quoted attribute value hides its brackets from the kind `[` (C2-I-033). */
-  shields: boolean
+  /** The switches of the writer, whose `attributeShields` decides whether brackets in quoted values count; null where they do. */
+  switches: ModeSwitches | null
   /** The place of each text node in `leaves`. */
   places?: Map<TextNode, number>
   brackets?: Map<TextNode, string>
@@ -33,8 +35,8 @@ interface KindBlock {
 }
 
 /** Puts the text nodes of the inline content `nodes` into `owners` with their block. */
-function addKindBlock(owners: Map<TextNode, KindBlock>, nodes: readonly Node[], bareBreaks: boolean, shields: boolean): void {
-  const block: KindBlock = { leaves: [], reference: hasReference(nodes), shields }
+function addKindBlock(owners: Map<TextNode, KindBlock>, nodes: readonly Node[], bareBreaks: boolean, switches: ModeSwitches): void {
+  const block: KindBlock = { leaves: [], reference: hasReference(nodes), switches }
   flatten(nodes, block.leaves, bareBreaks)
   block.places = new Map()
   block.leaves.forEach((leaf, index) => {
@@ -51,11 +53,11 @@ function kindBlocks(w: Check['w'], group: readonly Node[]): Map<TextNode, KindBl
   for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
     const [node, bareBreaks] = item
     const title = inlineTitleOf(node)
-    if (title !== undefined) addKindBlock(owners, title, bareBreaks, w.attributeShields)
+    if (title !== undefined) addKindBlock(owners, title, bareBreaks, w.switches)
     const caption = writtenCaption(node)
     if (caption !== undefined) pending.push([caption, bareBreaks])
     if (isInlineParent(node)) {
-      addKindBlock(owners, childNodes(node), bareBreaks, w.attributeShields)
+      addKindBlock(owners, childNodes(node), bareBreaks, w.switches)
       continue
     }
     // C2-W-080: below a hard-break opener and in a line block a hard break is the bare line ending.
@@ -75,17 +77,17 @@ function hasReference(nodes: readonly Node[]): boolean {
   return false
 }
 
-const kindBlockCache = new WeakMap<Check['w'], { group: readonly Node[], owners: Map<TextNode, KindBlock>, shields: boolean }>()
+const kindBlockCache = new WeakMap<Check['w'], { group: readonly Node[], owners: Map<TextNode, KindBlock> }>()
 
 /** `kindBlocks` of a group, kept while the rounds of the same writer repair the same blocks. */
 function groupKindBlocks(check: Check, group: readonly Node[]): Map<TextNode, KindBlock> {
   const known = kindBlockCache.get(check.w)
-  if (known !== undefined && known.shields === check.w.attributeShields && known.group.length === group.length &&
+  if (known !== undefined && known.group.length === group.length &&
     known.group.every((node, at) => node === group[at])) {
     return known.owners
   }
   const owners = kindBlocks(check.w, group)
-  kindBlockCache.set(check.w, { group, owners, shields: check.w.attributeShields })
+  kindBlockCache.set(check.w, { group, owners })
   return owners
 }
 
@@ -250,9 +252,15 @@ function kindOffsets(key: string, block: KindBlock, index: number): number[] {
   const leaf = block.leaves[index] as { text: TextNode, lineStart: boolean }
   if (key.startsWith('L')) return lineOffsets(key, leaf)
   if (key === DASH_START) return hyphenOffsets(block, index)
-  if (key !== BRACKET_OPEN || !block.shields) return charOffsets(key, block, index, leaf.text.value)
+  const { value } = leaf.text
+  const { switches } = block
+  if (key !== BRACKET_OPEN || switches === null || !(switches.attributeShields || switches.tests(ATTRIBUTE_SHIELDS))) {
+    return charOffsets(key, block, index, value)
+  }
   block.brackets ??= bracketFragments(block.leaves.map(part => part.text))
-  return charOffsets(key, block, index, block.brackets.get(leaf.text) ?? leaf.text.value)
+  const shielded = block.brackets.get(leaf.text) ?? value
+  if (shielded !== value) switches.note(ATTRIBUTE_SHIELDS)
+  return charOffsets(key, block, index, switches.attributeShields ? shielded : value)
 }
 
 /** C2-I-047, C2-I-049: a delimiter whose neighbors let it open, by the characters written around it. */
@@ -497,7 +505,7 @@ export function escapePartnerClosers(check: Check, group: readonly Node[]): void
       for (const child of writtenNodes(node)) pending.push(child)
       continue
     }
-    for (const [text, at, partner] of contentClosers(node, () => true, check.w.attributeShields, pending)) {
+    for (const [text, at, partner] of contentClosers(node, () => true, check.w.switches, pending)) {
       if (partner !== null && isEscaped(check, partner[0], partner[1])) escapeAt(check, text, at)
     }
   }
@@ -507,7 +515,7 @@ function isLineOpener(leaf: { text: TextNode, lineStart: boolean }, at: number):
   if (!leaf.lineStart) return false
   const value = leaf.text.value
   if (!isAsciiAlphanumeric(value.charCodeAt(0)) && !LINE_FIRST.includes(value[0] ?? '')) return false
-  return kindOffsets(`L${lineShape(value)}`, { leaves: [leaf], reference: false, shields: false }, 0).includes(at)
+  return kindOffsets(`L${lineShape(value)}`, { leaves: [leaf], reference: false, switches: null }, 0).includes(at)
 }
 
 /** The kinds of the escapes `escapes` in `block`; without the parse a line-start escape may be of either kind. */

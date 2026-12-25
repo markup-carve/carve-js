@@ -31,6 +31,7 @@ import {
   escapeKeyCaret, escapeLoneBracket, escapeLoneClosers, escapeNoteCaret, escapeOwnerBrackets,
   escapeTextNote, hasOtherForm, joinedValue, leadingTexts,
 } from './write-check-openers.ts'
+import { ATTRIBUTE_SHIELDS } from './write-switches.ts'
 
 /** A fallback can detach an attribute and expose another unpaired closer. */
 export function repairLoneClosers(c: Check, roots: readonly Node[]): void {
@@ -45,7 +46,11 @@ export function repairLoneClosers(c: Check, roots: readonly Node[]): void {
 export function repairBracketContent(c: Check, roots: readonly Node[]): void {
   if (!REPAIR_CASES.some((row) => row.name === 'closer_or_bracket_in_node')) return
   const flattened = c.constructs.size === 0 && c.escapes.length === 0
-  if (flattened && (!c.w.attributeShields || c.w.lostContent.size === 0)) return
+  if (flattened) {
+    if (c.w.lostContent.size === 0) return
+    c.w.switches.note(ATTRIBUTE_SHIELDS)
+    if (!c.w.switches.attributeShields) return
+  }
   const pending = [...roots]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (BRACKETED.has(node.type) && (!flattened || flattenedBracket(c, node))) {

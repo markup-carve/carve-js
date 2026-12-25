@@ -5,6 +5,7 @@ import { inlineContent } from './ast-blocks.ts'
 import { ARROW_MAX_BARS } from './inline-tables.ts'
 import type { Check } from './write-check-state.ts'
 import { isEscaped } from './write-compare-values.ts'
+import { chargeText } from './write-readback.ts'
 import { EM_DASH, EN_DASH } from './write-tables.ts'
 
 /** The longest run of characters behind a sign that can change how the sign reads. */
@@ -54,7 +55,7 @@ function tailBehind(es: readonly Node[], from: number): string {
 
 function tailJoins(c: Check, signs: readonly string[], tail: string): boolean {
   const source = signs.join('') + tail
-  c.w.work.chars += source.length
+  chargeText(c.w.work, source.length)
   const [start, behind] = inlineContent(source)
   if (start?.type !== 'text') return false
   // C2-W-088: a sign behind the plus or behind the whole source is reported and escaped as such.
@@ -134,7 +135,7 @@ function signRunHead(text: string): string {
 function joinsRun(work: Check['w']['work'], text: TextNode, source: string): boolean {
   const head = signRunHead(text.value)
   if (head === '') return false
-  work.chars += head.length + source.length
+  chargeText(work, head.length + source.length)
   const [start] = inlineContent(head + source)
   return start?.type === 'text' && start.value.length > head.length
 }

@@ -18,7 +18,7 @@ import {
 import { isSecondHalf, unitBytes } from './positions.ts'
 import { BRACED_NODES } from './inline-tables.ts'
 import { braceBlock, isKey } from './write-attributes.ts'
-import { holdsCaretPair } from './write-pending-note.ts'
+import { countsCaretPair } from './write-pending-note.ts'
 import { escapeOffsets } from './write-inline-text.ts'
 import { AT_PAIRED_END, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_STRONG, writeEnclosed, writeInlines } from './write-inline.ts'
 import { exhausted, parseChunk } from './write-readback.ts'
@@ -401,12 +401,11 @@ export function escapeEarlyNoteCloser(c: Check, es: readonly Node[], i: number, 
 }
 
 function caretPairBehind(c: Check, es: readonly Node[], at: number): boolean {
-  const { caretPairs } = c.w
-  if (caretPairs === null) return es.slice(at + 1).some((node) => holdsCaretPair(null, node))
+  if (c.w.caretPairs === null) return es.slice(at + 1).some((node) => countsCaretPair(c.w, node))
   let last = c.lastCaretPair.get(es)
   if (last === undefined) {
     last = es.length - 1
-    while (last >= 0 && !holdsCaretPair(caretPairs, es[last]!)) last--
+    while (last >= 0 && !countsCaretPair(c.w, es[last]!)) last--
     c.lastCaretPair.set(es, last)
   }
   return last > at

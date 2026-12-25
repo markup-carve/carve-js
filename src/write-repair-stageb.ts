@@ -32,6 +32,7 @@ import {
   sourceSize, withinRepairBudget,
 } from './write-repair-state.ts'
 import { lose, loseUnread, type LossMark, type RepairWriter, type Writer } from './write-state.ts'
+import { BARE_CARETS } from './write-switches.ts'
 import { attributedTextStructureLoss, nodeSubtree } from './write-structure.ts'
 import { fragmentLines } from './write-table.ts'
 import type { WriterRun } from './write.ts'
@@ -246,8 +247,9 @@ function splitTextNoteOpeners(roots: readonly Node[]): Set<TextNode> {
 
 // A verification parse reports fresh tuples for the same opener. Its
 // earlier case-eight choice still applies at the same text offset.
-function fallbackOpeners(w: Pick<Writer, 'bareCarets'>, choices: StageBChoices, verified: Check): [TextNode, number][] {
-  if (!w.bareCarets) return [...choices.reported.filter(escape => !choices.moved.has(escape)), ...verified.constructs]
+function fallbackOpeners(w: Pick<Writer, 'switches'>, choices: StageBChoices, verified: Check): [TextNode, number][] {
+  if (choices.moved.size > 0) w.switches.note(BARE_CARETS)
+  if (!w.switches.bareCarets) return [...choices.reported.filter(escape => !choices.moved.has(escape)), ...verified.constructs]
   const moved = new Map<TextNode, Set<number>>()
   for (const [node, at] of choices.moved) {
     if (!moved.has(node)) moved.set(node, new Set())
@@ -290,7 +292,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     return
   }
   if (lostWrapperOnly(w, group, first, lossStart)) return
-  if (w.noteRounds && settlePendingNote(w, group, fallback, () => stageBTrial(w, document, group, first, end, start))) return
+  if (settlePendingNote(w, group, fallback, () => stageBTrial(w, document, group, first, end, start))) return
   dropTextBraceRepairs(fallback, group)
   const plain: PlainFallback = { host: group[0], candidate: saveGroup(w, end), forms: fallback.forms, earlier: verified.forms }
   if (w.authored !== null || w.facts !== null) deferredFallbacks.set(w, plain)

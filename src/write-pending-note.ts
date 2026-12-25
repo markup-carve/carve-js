@@ -8,6 +8,7 @@ import type { CaretPairMemo } from './write-caret-memo.ts'
 import { isBoundarySpace } from './unicode.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
 import { recordedRaw, type ReadbackWriter, type Writer } from './write-state.ts'
+import { ANY_CARET } from './write-switches.ts'
 import { BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK, LABEL_MARK, LABEL_OPEN, NOTE_OPEN } from './write-tables.ts'
 
 // The content is scanned as nodes and the attributes as their block; the other fields have no spelling (C2-A-193).
@@ -123,6 +124,15 @@ export function holdsCaretPair(memo: CaretPairMemo | null, node: Node): boolean 
   return holds
 }
 
+/** `holdsCaretPair` for the pairs that `w` counts. */
+export function countsCaretPair(w: Pick<Writer, 'caretPairs' | 'switches'>, node: Node): boolean {
+  const counts = holdsCaretPair(w.caretPairs, node)
+  if (w.switches.tests(ANY_CARET) && counts !== holdsCaretPair(w.caretPairs === null ? w.switches.heldPairs : null, node)) {
+    w.switches.note(ANY_CARET)
+  }
+  return counts
+}
+
 /** Link text that is a lone caret: `^a` or `^ a` would read as a footnote key, and the rounds decide those. */
 export function caretText(link: LinkNode | SpanNode): boolean {
   return loneText(link.children) === LABEL_MARK
@@ -193,7 +203,7 @@ function pairsBehindNote(group: readonly Node[]): (LinkNode | SpanNode)[] {
  * C2-W-088, C2-I-089: whether the leading caret of `node` stays bare. The first one Stage B meets in a group looks for
  * the pairs behind a text `^[`, and leaves them bare where all of them form there for certain.
  */
-export function caretStaysBare(w: Pick<Writer, 'noteGroup' | 'notePairs' | 'noteCarets' | 'caretPairs'>,
+export function caretStaysBare(w: Pick<Writer, 'noteGroup' | 'notePairs' | 'noteCarets' | 'caretPairs' | 'switches'>,
   node: LinkNode | SpanNode): boolean {
   if (w.noteGroup !== null) {
     w.notePairs = pairsBehindNote(w.noteGroup)
@@ -204,7 +214,9 @@ export function caretStaysBare(w: Pick<Writer, 'noteGroup' | 'notePairs' | 'note
   return w.noteCarets.has(node)
 }
 
-export function certainPairs(w: Pick<Writer, 'notePairs' | 'caretPairs'>): Set<Node> {
-  const memo = w.caretPairs
-  return new Set(memo === null ? [] : w.notePairs.filter((pair) => formsBehindNote(pair, memo)))
+export function certainPairs(w: Pick<Writer, 'notePairs' | 'caretPairs' | 'switches'>): Set<Node> {
+  const memo = w.caretPairs ?? (w.switches.tests(ANY_CARET) ? w.switches.heldPairs : null)
+  const forming = memo === null ? [] : w.notePairs.filter((pair) => formsBehindNote(pair, memo))
+  if (forming.length > 0) w.switches.note(ANY_CARET)
+  return new Set(w.caretPairs === null ? [] : forming)
 }
