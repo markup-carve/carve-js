@@ -9,7 +9,8 @@ import {
 import { plainText, taskText } from './ast-text.ts'
 import { trimWhiteSpace } from './unicode.ts'
 import {
-  type BlockWriter, carriesAttributes, type ContentWriter, escapeAttribute, escapeText, loss, type Pair, type Render, type TagParts,
+  type BlockWriter, carriesAttributes, type ContentWriter, escapeAttribute, escapeText, loseReservedNames, loss, type Pair,
+  type Render, type TagParts,
 } from './html-attributes.ts'
 import {
   bareParagraph, captionLine, expandedBlocks, finishBlock, headingTags, includeParagraph, isBareImage, isIncludeParagraph,
@@ -417,4 +418,5 @@ export const BLOCKS: BlockWriters = {
   section: container('section'),
   block_extension: blockExtension,
   leaf_extension: leafExtension,
+  footnote: loseReservedNames,
 } satisfies RequiredBlockWriters & BlockWriters

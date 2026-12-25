@@ -46,3 +46,11 @@ describe('the range of a dropped attribute', () => {
       count => `{data-marker=x}\n\`\`\` js\n${'{data-marker=x}'.repeat(count)}\n\`\`\`\n`)
   })
 })
+
+it('reports a reserved name above a footnote definition at the definition', () => {
+  for (const reference of ['', '\n[^a]\n']) {
+    const { diagnostics } = renderWithDiagnostics(`{data-marker=x}\n[^a]: note\n${reference}`)
+    expect(diagnostics.map(({ code, path, range }) => [code, path, range?.startOffset, range?.endOffset]))
+      .toEqual([['carrier-attribute-dropped', '/children/0', 1, 14]])
+  }
+})

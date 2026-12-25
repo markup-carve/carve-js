@@ -626,6 +626,11 @@ function carrierDropped(r: Render, key: string, value: string, origin: Node | nu
   nodeRange(r, r.losses.entries.at(-1)!, origin, key, key.length + (value === '' ? 0 : value.length + 1))
 }
 
+/** C2-H-116: reports the reserved names of a definition, whose attributes no element takes. */
+export function loseReservedNames(r: Render, node: Node): void {
+  for (const [key, value] of node.attrs?.keyValues ?? []) if (CARRIERS.has(key.toLowerCase())) carrierDropped(r, key, value, node)
+}
+
 function addKeyValue(
   r: Render, list: AttributeList, [key, value]: [string, string], parts: TagParts, style: StyleFacts, origin: Node | null,
 ): void {
