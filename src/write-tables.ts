@@ -242,7 +242,6 @@ export function isRepeatedLineCode(code: number): boolean {
   return code === 96 || code === 37
 }
 
-export const QUOTE_PREFIX = /^.*>[ \t]?/u
 export const BLANK_IN_CONTAINERS = /^[ \t>]*\r?$/
 export const QUOTE_CHAIN = /^(?:[ \t]*>)*/
 export const CARET_LINE = /^\^ [ \t]*[^ \t]/

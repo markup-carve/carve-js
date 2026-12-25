@@ -27,7 +27,7 @@ import { setBracedForm, setEscapes } from './write-link-spellings.ts'
 import { caretStaysBare, startsWithCaret } from './write-pending-note.ts'
 import { braced, bracedPair, lastBeforeComments, loseAtomAttributes, NO_HOSTS, paired } from './write-inline-pairing.ts'
 import { textNode } from './write-inline-text.ts'
-import { withoutLineEnds } from './write-leaf-end.ts'
+import { breakFlags, withoutLineEnds } from './write-leaf-end.ts'
 import { BEHIND_OPENER, lose, loseToFallback, trimEnd, type Edge, type RepairWriter, type Writer } from './write-state.ts'
 
 
@@ -576,6 +576,7 @@ function endsCellComment(nodes: readonly Node[], at: number): boolean {
 function inlinePart(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number,
   last: number, visible: number, lineStart: boolean, edge: Edge | null): string {
   if ((flags & IN_CELL) !== 0 && endsCellComment(nodes, at)) return ' '
+  flags = breakFlags(nodes, at, flags)
   const first = (flags & HELD_BREAKS) !== 0 ? null : lineStartBreak(nodes[at]!, lineStart)
   const spaced = nodes[at]?.type === 'hard_break' && (flags & (BARE_BREAKS | HELD_BREAKS)) === BARE_BREAKS
     && (last === SPACE || last === TAB)

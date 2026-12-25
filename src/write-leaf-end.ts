@@ -2,7 +2,7 @@
 // an empty text there adds no line of its own.
 import type { Node } from './ast.ts'
 import { HARD_BREAK_END } from './write-tables.ts'
-import { BARE_BREAKS, SPACE, TAB } from './write-inline-flags.ts'
+import { BARE_BREAKS, CLASS_BREAKS, HELD_BREAKS, IN_CELL, SPACE, TAB } from './write-inline-flags.ts'
 
 const LINE_FEED = 10
 
@@ -30,12 +30,20 @@ export function endingHardBreak(nodes: readonly Node[]): Node | undefined {
   return last?.type === 'hard_break' ? last : undefined
 }
 
+/** The flags of the node at `at`: the class of a div gives a hard break behind a line comment, which would take its backslash. */
+export function breakFlags(nodes: readonly Node[], at: number, flags: number): number {
+  const before = nodes[at - 1]
+  const given = (flags & (CLASS_BREAKS | IN_CELL | HELD_BREAKS)) === CLASS_BREAKS && nodes[at]?.type === 'hard_break' &&
+    before?.type === 'comment' && before.form === 'line'
+  return given ? flags | BARE_BREAKS : flags
+}
+
 /** `out`, the source of `nodes`, without the line endings at its end. */
 export function withoutLineEnds(nodes: readonly Node[], out: string, flags: number): string {
   let end = out.length
   while (out.charCodeAt(end - 1) === LINE_FEED) end--
   const content = out.slice(0, end)
-  if ((flags & BARE_BREAKS) === 0 || endingHardBreak(nodes) === undefined) return content
+  if ((breakFlags(nodes, contentLength(nodes) - 1, flags) & BARE_BREAKS) === 0 || endingHardBreak(nodes) === undefined) return content
   // In a hard-break block the line ending alone is no break at the end of the content, so the backslash stays (C2-I-102).
   // A break that starts a line or follows a blank was written with its backslash already.
   const line = `${content}\n`
