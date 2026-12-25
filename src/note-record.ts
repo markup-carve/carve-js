@@ -84,7 +84,7 @@ class BracketReading {
   /** Whether each bracket that is open at the line start `at` stays open behind it, with `room` for more entries. */
   staysOpen(at: number, room: number): boolean {
     return at >= this.from && this.lines.has(at) && !this.refusedExtension && this.below[at] === 0 &&
-      this.fall[at]! + this.delimiters + this.refused < room
+      (this.fall[at] ?? 0) + this.delimiters + this.refused < room
   }
 
   /** Whether the reading holds a bracket at `at`. */

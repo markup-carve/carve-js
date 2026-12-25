@@ -66,13 +66,13 @@ function isFloor(entry: OpenEntry | null): boolean {
   return entry === null || entry.role !== DELIMITER
 }
 
-/** The first number below `count` for which `holds`, or `count`. Each number behind one for which it holds does too. */
-export function firstFrom(count: number, holds: (at: number) => boolean): number {
+/** The number of the first of the ascending `values` that is above `value`, or how many there are. */
+export function firstAbove(values: readonly number[], value: number): number {
   let low = 0
-  let high = count
+  let high = values.length
   while (low < high) {
     const middle = (low + high) >> 1
-    if (holds(middle)) high = middle
+    if ((values[middle] ?? Infinity) > value) high = middle
     else low = middle + 1
   }
   return low

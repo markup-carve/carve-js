@@ -6,7 +6,7 @@ import {
   BETWEEN_WORDS, CAN_CLOSE, CAN_OPEN, type InlineState, NONE, OPEN_IMAGE, TOKEN_A, TOKEN_C, TOKEN_END, TOKEN_START, TOKEN_TEXT,
 } from './inline-state.ts'
 import { BARE_MARKS, BRACED_MARKS, DEPTH_CAP } from './inline-tables.ts'
-import { BRACKET, DELIMITER, EntryList, firstFrom, type OpenStack, TEXT_NOTE } from './open-entries.ts'
+import { BRACKET, DELIMITER, EntryList, firstAbove, type OpenStack, TEXT_NOTE } from './open-entries.ts'
 
 const SLASH_MARK = BRACED_MARKS.indexOf(BARE_MARKS[0]!)
 // Classes of a shadow entry: the braced marks, the two bare delimiters, an open bracket, an entry that left.
@@ -147,26 +147,26 @@ export function openStack(state: InlineState): OpenStack {
   let delimiters: number[] = []
   let bracket = 0
   let belowImages = Infinity
-  const place = (mark: number): number => (mark === NONE ? 0 : firstFrom(delimiters.length, (at) => delimiters[at]! > mark))
+  const place = (mark: number): number => (mark === NONE ? 0 : firstAbove(delimiters, mark))
   const places = (slash: number, star: number): number => place(slash) + PLACES * place(star)
   ENTRIES.restart()
   for (let at = 0; at < state.depthLength; at++) {
-    const entryClass = depthClass[at]!
+    const entryClass = depthClass[at] ?? DEAD
     if (entryClass === DEAD) continue
-    const code = entryClass + CLASSES * FORMS * places(depthSlash[at]!, depthStar[at]!)
+    const code = entryClass + CLASSES * FORMS * places(depthSlash[at] ?? NONE, depthStar[at] ?? NONE)
     if (entryClass < FLOOR) {
       ENTRIES.add(DELIMITER, code, NONE)
-      delimiters.push(depthToken[at]!)
+      delimiters.push(depthToken[at] ?? NONE)
       continue
     }
     delimiters = []
     if (entryClass === NOTE_FLOOR) ENTRIES.add(TEXT_NOTE, code, NONE)
     else {
-      const open = state.brackets[bracket]!
-      const form = tokens[open + TOKEN_A]!
+      const open = state.brackets[bracket] ?? 0
+      const form = tokens[open + TOKEN_A] ?? 0
       if (form === OPEN_IMAGE) belowImages = Math.min(belowImages, bracket)
       bracket++
-      ENTRIES.add(BRACKET, code + CLASSES * form, tokens[open + TOKEN_START]!)
+      ENTRIES.add(BRACKET, code + CLASSES * form, tokens[open + TOKEN_START] ?? NONE)
     }
   }
   return { top: ENTRIES.top, marks: places(state.depthLastSlash, state.depthLastStar), belowImages }

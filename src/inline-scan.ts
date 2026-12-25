@@ -497,7 +497,7 @@ function readInParts(state: InlineState, mark: ScanMark, closed: ScanMark | null
     mark.save(state, to)
     if (careful && roomLeft(state) === DEPTH_CAP) closed.save(state, to)
     images.endPart(mark.pos)
-    if (mark.inTextNote) state.textNotes?.collectUnclosed(state.endedInNotes)
+    if (mark.inTextNote && mark.pos < end) state.textNotes?.collectUnclosed(state.endedInNotes)
     ahead -= Math.max(0, state.charactersRead - images.aside - before - readsOfPart * (mark.pos - pos))
     if (ahead < 0) {
       if (careful) return false

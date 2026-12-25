@@ -1,7 +1,7 @@
 // C2-I-074: the line starts of a pass, each with how far down the rest closes the brackets that are open there. A later
 // pass that has the same entries there down to that depth reads the rest alike, so it knows which of its open images form.
 import { DEPTH_CAP } from './inline-tables.ts'
-import { firstFrom, type OpenStack, sameEntries } from './open-entries.ts'
+import { firstAbove, type OpenStack, sameEntries } from './open-entries.ts'
 
 export interface LineStart {
   at: number
@@ -15,6 +15,7 @@ export interface LineStart {
 export class OpenLines {
   /** The line starts so far, with ascending offsets. */
   private readonly starts: LineStart[] = []
+  private readonly offsets: number[] = []
   /**
    * The runs of line starts behind which the rest closes the brackets down to the same depth, or to -1 where it closes one
    * more than are open: the number of the first start of each, and that depth, in ascending order.
@@ -36,6 +37,7 @@ export class OpenLines {
     this.firsts.push(this.starts.length)
     this.lowest.push(line.brackets)
     this.starts.push(line)
+    this.offsets.push(line.at)
   }
 
   /** A closing bracket leaves `depth` brackets open, or -1 where none was. */
@@ -53,6 +55,7 @@ export class OpenLines {
 
   forget(): void {
     this.starts.length = 0
+    this.offsets.length = 0
     this.firsts.length = 0
     this.lowest.length = 0
     this.end = 0
@@ -65,8 +68,10 @@ export class OpenLines {
     this.settled = -1
     this.peak = peak
     this.ends = images.map(({ end }) => end)
-    this.openers = images.map(({ start }) => start)
-    for (let at = this.openers.length - 2; at >= 0; at--) this.openers[at] = Math.min(this.openers[at]!, this.openers[at + 1]!)
+    this.openers = []
+    let first = Infinity
+    for (const { start } of [...images].reverse()) this.openers.push(first = Math.min(first, start))
+    this.openers.reverse()
   }
 
   /**
@@ -76,15 +81,15 @@ export class OpenLines {
    */
   formsFrom(line: LineStart): number {
     if (line.at <= this.settled) return Number.NaN
-    const number = firstFrom(this.starts.length, (at) => this.starts[at]!.at >= line.at)
+    const number = firstAbove(this.offsets, line.at - 1)
     const known = this.starts[number]
     if (known?.at !== line.at || !this.sameRoom(known, line.room)) return Number.NaN
-    const low = this.lowest[firstFrom(this.firsts.length, (at) => this.firsts[at]! > number) - 1] ?? -1
+    const low = this.lowest[firstAbove(this.firsts, number) - 1] ?? -1
     const closed = known.brackets - low
     if (!this.whole && line.brackets - closed > line.stack.belowImages) return Number.NaN
     if (low < 0 && known.brackets !== line.brackets) return Number.NaN
     if (!sameEntries(line.stack, known.stack, closed, low < 0)) return Number.NaN
-    const opener = this.openers[firstFrom(this.ends.length, (at) => this.ends[at]! >= line.at)] ?? Infinity
+    const opener = this.openers[firstAbove(this.ends, line.at - 1)] ?? Infinity
     return opener < line.at ? opener : Infinity
   }
 
