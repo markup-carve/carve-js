@@ -10,6 +10,7 @@ import type { Holds } from './holds.ts'
  */
 export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
   ...['CC-3480', 'CC-3481', 'CC-3482'].map((id) => [id, 'the authored source of a line block goes before the plain fallback'] as const),
+  ['CC-3540', 'the case states no import hint, so its source compares byte for byte'] as const,
   ['CC-8495', 'the plain fallback escapes the marks instead of bracing the pair'] as const,
 ].map(([id, why]) => [id, { fields: ['carve'], fix: `carve#8757: ${why}` }]))
 
