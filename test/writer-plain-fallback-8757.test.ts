@@ -36,3 +36,19 @@ it.each([
   // The CR is part of the line ending now (C2-B-010).
   expect(format(written)).toBe(written.replaceAll('\r\n', '\n'))
 })
+
+// C2-W-166: only what does not read back is escaped, so a second format finds nothing to take back.
+it.each([
+  ['a quote whose other paragraph splits', '> hi!\n>\n> x\\<a:b\\>=}\n>\n> [a\n> \\| x |\n> b]{.k}', '> hi!\n>\n> x\\<a:b\\>=}\n>\n> [a\n> \\| x \\|\n> b]{.k}\n'],
+  ['two equal paragraphs before one that splits', '> hi!\n>\n> hi!\n>\n> x\\<a:b\\>=}\n>\n> [a\n> \\| x |\n> b]{.k}\n', '> hi!\n>\n> hi!\n>\n> x\\<a:b\\>=}\n>\n> [a\n> \\| x \\|\n> b]{.k}\n'],
+  ['two paragraphs that split', '> *a\n> - c\n> d* x\\<a:b\\>=}\n>\n> [a\n> \\| x |\n> b]{.k}\n', '> *a\n> - c\n> d* x\\<a:b\\>=}\n>\n> [a\n> \\| x \\|\n> b]{.k}\n'],
+  ['a reference that fails alone', '[<\\----][a] hi!', '[\\<\\----][a] hi!\n'],
+  ['a reference with its definition', 'q? [<\\----][a] hi!\n\n[a]: /u\n', 'q? [\\<\\----][a] hi!\n\n[a]: /u\n'],
+])('keeps the text beside %s', (_name, source, expected) => {
+  const tree = parse(source)
+  const written = writeWithDiagnostics(tree)
+  expect(written.source).toBe(expected)
+  expect(written.diagnostics).toEqual([])
+  expect(treesEqual(parse(written.source), tree)).toBe(true)
+  expect(format(written.source)).toBe(written.source)
+})

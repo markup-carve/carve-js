@@ -330,51 +330,108 @@ function slotBlocks(node: Node, path: string, children: readonly Node[]): readon
   return inlines === undefined ? children : [{ type: 'paragraph', children: inlines }]
 }
 
-/** Adds the texts of each leaf block, title and caption below `tree` that `read` does not hold. */
-function failingTexts(w: Writer, tree: Node, read: Node | undefined, crEnds: boolean, texts: TextNode[]): void {
-  const pending: [Node, Node | undefined][] = [[tree, read]]
+/** The types and texts below `root` as one key, so equal siblings are found without comparing every pair. */
+function siblingKey(root: Node): string {
+  let key = ''
+  for (const node of groupNodes([root])) key += node.type === 'text' ? `"${node.value}` : ` ${node.type}`
+  return key
+}
+
+/**
+ * Pairs the blocks of a container with those its parse holds. A block that split or joined changes their number, so
+ * the blocks that read back are found in order, and each other block takes the next parsed one that is free.
+ */
+function pairSiblings(w: Writer, tree: readonly Node[], read: readonly Node[], crEnds: boolean): [Node, Node | undefined][] {
+  if (tree.length === read.length) return tree.map((node, at) => [node, read[at]])
+  const places = new Map<string, number[]>()
+  for (let at = read.length - 1; at >= 0; at--) {
+    const key = siblingKey(read[at]!)
+    const list = places.get(key)
+    if (list === undefined) places.set(key, [at])
+    else list.push(at)
+  }
+  let next = 0
+  return tree.map((node) => {
+    const list = places.get(siblingKey(node))
+    while (list !== undefined && list.length > 0 && list[list.length - 1]! < next) list.pop()
+    const at = list?.[list.length - 1]
+    if (at === undefined || !groupEqual(w, [node], [read[at]!], crEnds)) return [node, read[next]]
+    next = at + 1
+    return [node, read[at]]
+  })
+}
+
+/** Adds the texts of each leaf block, title and caption of `tree` that `read` does not hold. */
+function failingTexts(w: Writer, tree: readonly Node[], read: readonly Node[], crEnds: boolean): TextNode[] {
+  const texts: TextNode[] = []
+  const pending = pairSiblings(w, tree, read, crEnds)
   for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
     const [node, parsed] = pair
     const slots = new Map<string, readonly Node[]>()
     if (parsed?.type === node.type) forEachSlot(parsed, (children, path) => { slots.set(path, slotBlocks(parsed, path, children)) })
     forEachSlot(node, (children, path) => {
       const found = slots.get(path)
-      if (path === 'children' && !isInlineParent(node) && found?.length === children.length) {
-        children.forEach((child, at) => pending.push([child, found[at]]))
+      if (path === 'children' && !isInlineParent(node) && found !== undefined) {
+        pushAll(pending, pairSiblings(w, children, found, crEnds))
       } else if (found === undefined || !groupEqual(w, slotBlocks(node, path, children), found, crEnds)) {
         for (const below of groupNodes(children)) if (below.type === 'text') texts.push(below)
       }
     })
   }
+  return texts
 }
 
-/** C2-W-088, plain fallback: every ASCII punctuation character of each leaf block, title and caption that did not read back. */
+/** The texts inside the references of the group, which the next write reads from the sidecar (C2-W-075). */
+function referenceTexts(group: readonly Node[]): Set<TextNode> {
+  const texts = new Set<TextNode>()
+  for (const node of groupNodes(group)) {
+    if (!('key' in node) || node.key === undefined || !(node.type === 'link' || node.type === 'image')) continue
+    for (const below of groupNodes(childNodes(node))) if (below.type === 'text') texts.add(below)
+  }
+  return texts
+}
+
+function escapePunctuation(w: Writer, texts: readonly TextNode[]): void {
+  addEscapes(w, texts.flatMap((node) => [...node.value.matchAll(ASCII_PUNCTUATION)]
+    .map((match): [TextNode, number] => [node, match.index])))
+}
+
+/**
+ * C2-W-088, plain fallback: every ASCII punctuation character of each leaf block, title and caption that did not read
+ * back. The texts of references come first: where they are the cause, a second format takes the reference verbatim and
+ * would write the text around it bare.
+ */
 function escapeFailingLeaves(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
   plain: PlainFallback): 'kept' | 'refused' | 'failed' {
   const saved = saveGroup(w, end)
   restoreCopy(w, { ...plain.candidate, losses: saved.losses })
-  const read = plain.candidate.parsed?.children ?? []
-  const crEnds = hasLineEndCrs(w)
-  const texts: TextNode[] = []
-  group.forEach((node, at) => { failingTexts(w, node, read.length === group.length ? read[at] : undefined, crEnds, texts) })
-  addEscapes(w, texts.flatMap((node) => [...node.value.matchAll(ASCII_PUNCTUATION)]
-    .map((match): [TextNode, number] => [node, match.index])))
-  const lead = first && !w.blankFirst
+  const texts = failingTexts(w, group, plain.candidate.parsed?.children ?? [], hasLineEndCrs(w))
+  const inside = referenceTexts(group)
+  const references = texts.filter((node) => inside.has(node))
   // The bulk candidate asked for its forms beside marks that are escaped now, so they come second.
   const asked = new Set(plain.forms)
-  for (const forms of plain.earlier.every((node) => asked.has(node)) ? [plain.forms] : [plain.forms, plain.earlier]) {
+  const steps: [readonly TextNode[], readonly Node[]][] = [[texts, plain.forms]]
+  if (references.length > 0 && references.length < texts.length) steps.unshift([references, plain.forms])
+  if (plain.earlier.some((node) => !asked.has(node))) steps.push([[], plain.earlier])
+  for (const [escaped, forms] of steps) {
+    escapePunctuation(w, escaped)
     for (const node of forms) setForm(w, node)
-    resetLines(w)
-    writeBlocks(w, group, '', 0, false)
-    if (!stageBWithinBudget(w, group, start)) return 'refused'
-    w.parsed = parseChunk(w, `${lead ? '' : '\n'}${w.lines.join('\n')}\n`)
-    if (groupEqual(w, group, w.parsed.children)) {
-      finishWriterLint(w, group, lead, end)
-      return 'kept'
-    }
+    const kept = plainTrial(w, group, first, end, start)
+    if (kept !== 'failed') return kept
   }
   restoreGroup(w, saved)
   return 'failed'
+}
+
+function plainTrial(w: Writer, group: readonly Node[], first: boolean, end: number, start: number): 'kept' | 'refused' | 'failed' {
+  const lead = first && !w.blankFirst
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  if (!stageBWithinBudget(w, group, start)) return 'refused'
+  w.parsed = parseChunk(w, `${lead ? '' : '\n'}${w.lines.join('\n')}\n`)
+  if (!groupEqual(w, group, w.parsed.children)) return 'failed'
+  finishWriterLint(w, group, lead, end)
+  return 'kept'
 }
 
 /** Write and compare the group; null where the parse budget is spent. */
