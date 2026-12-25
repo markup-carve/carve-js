@@ -2,7 +2,8 @@
 // of the nodes whose output does not depend on the target.
 import { CarveError } from '../error.ts'
 import {
-  captionOf, type DocumentNode, type FootnoteNode, type ImageNode, type IncludeNode, type Inline, isInlineParent, type LinkNode, type Node,
+  captionOf, type DocumentNode, type FootnoteNode, type FootnoteRefNode, type ImageNode, type IncludeNode, type Inline, isInlineParent,
+  type LinkNode, type Node,
   type NodeHandlers, type SmartPunctuationNode,
 } from '../ast.ts'
 import { type TreeSummary, validateTree } from '../ast-validate.ts'
@@ -22,6 +23,7 @@ import { admitsType, applyProfile, inlinesText, liveResolution, type ProfileRun 
 import type { Written } from '../profile-losses.ts'
 import type { ExtensionView } from '../rendered-extensions.ts'
 import { isListTableDiv, listTableAsTable, listTableDivAsTable, listTableSource } from './list-table.ts'
+import type { NoteLabels } from './note-labels.ts'
 import { COUNT_DEFAULTS } from '../option-tables.ts'
 import { PROFILES } from '../render-tables.ts'
 import { utf8Length } from '../positions.ts'
@@ -116,6 +118,8 @@ export interface Exporter {
   finishProfile: (() => void) | undefined
   /** The footnote definitions whose every reference the profile removed; they are not written. */
   hiddenNotes: ReadonlySet<Node>
+  /** C2-N-098: the labels of the notes, where the document holds an included file. */
+  notes: NoteLabels | undefined
 }
 
 function checkPolicy(value: unknown): void {
@@ -148,6 +152,15 @@ export function eachNode(root: Node, visit: (node: Node) => void): void {
       else push(value)
     }
   }
+}
+
+/** Whether `node` is an expanded include, or an extension whose named slots, such as the rows of a list table, hold one. */
+export function holdsExpandedInclude(node: Node): boolean {
+  if (node.type === 'include') return node.children !== undefined
+  if (node.type !== 'block_extension' || node.slots === undefined) return false
+  let found = false
+  for (const child of Object.values(node.slots).flat()) eachNode(child, (inner) => { found ||= holdsExpandedInclude(inner) })
+  return found
 }
 
 /**
@@ -205,7 +218,7 @@ export function startExport(
     ...linkSettings(options),
     losses, derivedBudget, derivedLeft: snippetBudget?.left ?? derivedBudget,
     derivedReported: snippetBudget?.reported ?? false, depth: 0, linkDepth: 0,
-    finishProfile: undefined, hiddenNotes: new Set(),
+    finishProfile: undefined, hiddenNotes: new Set(), notes: undefined,
   }
 }
 
@@ -420,9 +433,10 @@ export function unexpandedInclude(x: Exporter, node: IncludeNode): string {
   return includeSource(node)
 }
 
-/** The number of the note of a footnote reference or an inline footnote, where it has one. */
-export function noteNumber(x: Exporter, node: Node): number | undefined {
-  return x.resolution.noteOf.get(node)?.number
+/** The label a reference is written with, undefined where it finds no note; `footnotes` holds the keys of a document without includes. */
+export function noteLabel(x: Exporter, node: FootnoteRefNode, footnotes: ReadonlySet<string>): string | undefined {
+  if (x.notes !== undefined) return x.notes.labelOf(node)
+  return x.resolution.noteOf.has(node) || footnotes.has(node.key) ? node.key : undefined
 }
 
 function isBlank(value: string): boolean {
@@ -453,19 +467,16 @@ export function isSkippedBreak(nodes: readonly Inline[], at: number, nested: boo
  * The footnote definitions in source order, the first of each key. A profile that admits footnotes drops only a note
  * whose references it removed; an unreferenced definition stays, as without a profile.
  */
-export function footnoteDefinitions(x: Exporter): FootnoteNode[] {
+export function footnoteDefinitions(x: Exporter): readonly FootnoteNode[] {
   const found: FootnoteNode[] = []
   if (!profileAdmitsBlock(x, 'footnote')) return found
+  if (x.notes !== undefined) return x.notes.definitions
   const keys = new Set<string>()
-  const visit = (children: readonly Node[]): void => {
-    for (const child of children) {
-      if (child.type === 'include') visit(child.children ?? [])
-      if (child.type !== 'footnote' || keys.has(child.key) || x.hiddenNotes.has(child)) continue
-      keys.add(child.key)
-      found.push(child)
-    }
+  for (const child of x.document.children) {
+    if (child.type !== 'footnote' || keys.has(child.key) || x.hiddenNotes.has(child)) continue
+    keys.add(child.key)
+    found.push(child)
   }
-  visit(x.document.children)
   return found
 }
 
