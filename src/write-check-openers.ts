@@ -480,7 +480,8 @@ export const RESPELL_STEPS: readonly RespellStep[] = [
   // C2-W-125: case five precedes case six, so a lone `[` of the content is escaped before the text behind the node.
   (c, es, i) => !readsOtherBracketConstruct(c, es, i) && escapeUnclosedBrackets(c, es[i]!),
   escapeAfter,
-  (c, es, i) => escapeContentLine(c, es[i]!),
+  // An import cycle leaves the function undefined while this list is built.
+  (c, es, i) => escapeContentLine(c, es, i),
   escapeOwnerBrackets,
   (c, es, i) => escapeOwnerMark(c, es[i]!),
   (c, es, i, attempt) => hasOtherForm(c, es[i]!) && otherForm(c, es, i, attempt),
