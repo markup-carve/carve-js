@@ -1,5 +1,5 @@
 // Settle readback repairs and track repeated group attempts.
-import { ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK, MARK, NOTE_PREFIX, OPEN_BRACE } from './write-tables.ts'
+import { BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK, MARK, NOTE_PREFIX, OPEN_BRACE } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
 import { captionOf, childNodes, type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, type TextNode } from './ast.ts'
 import { addFinding } from './diagnostics.ts'
@@ -13,7 +13,7 @@ import {
 } from './write-check.ts'
 import { lineEndCrs, withoutLineEndCrs } from './write-line-end-cr.ts'
 import { readLineEnds, withContent } from './write-inline.ts'
-import { countsCaretPair, startsWithCaret } from './write-pending-note.ts'
+import { countsCaretPair } from './write-pending-note.ts'
 import { protectedPartners } from './write-bracket-run.ts'
 import { contentClosers } from './write-bracket-run.ts'
 import { repairLoneClosers } from './write-check-stageb.ts'

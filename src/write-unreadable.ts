@@ -24,17 +24,16 @@ export function holdsUnreadable(group: readonly Node[]): boolean {
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const [node, inLine] = next
     if (isBlankLeaf(node)) return true
-    if (!('children' in node)) continue
-    const children: readonly Node[] = node.children
+    if (!('children' in node) || !(BLOCKS.has(node.type) || holdsInlines(node.type))) continue
     const line = inLine || node.type === 'line'
-    if (TRIMMED.has(node.type) || INLINES.has(node.type)) {
-      if (holdsUnreadableInline(node.type, children, line)) return true
-    } else if (!BLOCKS.has(node.type)) continue
-    // A description needs a term above it.
-    if (node.type === 'definition_list' && children[0]?.type === 'definition_description') return true
-    for (const child of children) pending.push([child, line])
+    if (holdsUnreadableChildren(node.type, node.children, line)) return true
+    for (const child of node.children) pending.push([child, line])
   }
   return false
+}
+
+function holdsInlines(type: string): boolean {
+  return TRIMMED.has(type) || INLINES.has(type)
 }
 
 /** An inline value holds no blank line, which ends the paragraph around it. */
@@ -42,8 +41,10 @@ function isBlankLeaf(node: Node): boolean {
   return (node.type === 'code' || node.type === 'literal_inline' || node.type === 'math') && BLANK_LINE.test(node.value)
 }
 
-function holdsUnreadableInline(type: string, children: readonly Node[], inLine: boolean): boolean {
-  return (TRIMMED.has(type) && trimsEdge(type, children)) || 
+function holdsUnreadableChildren(type: string, children: readonly Node[], inLine: boolean): boolean {
+  // A description needs a term above it.
+  if (!holdsInlines(type)) return type === 'definition_list' && children[0]?.type === 'definition_description'
+  return (TRIMMED.has(type) && trimsEdge(type, children)) ||
     children.some((child, at) => neverFollows(type, child, children[at + 1])) ||
     (inLine && children.some((child, at) => breaksLine(child, type === 'line' && at === children.length - 1)))
 }

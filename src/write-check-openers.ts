@@ -24,7 +24,9 @@ import { isAttributeLine } from './lines.ts'
 import { isAsciiAlphanumeric } from './unicode.ts'
 import { CaretPairMemo } from './write-caret-memo.ts'
 import { escapeCloserOf } from './write-check-forest.ts'
-import { keepCaret, type CaretPairs, caretText, countsCaretPair, holdsCaretPair, leadingText, startsWithCaret } from './write-pending-note.ts'
+import {
+  keepCaret, type CaretPairs, caretText, countsCaretPair, holdsCaretPair, leadingText, startsWithCaret,
+} from './write-pending-note.ts'
 import { tableRepair } from './write-check-stageb.ts'
 import { keyIsContent } from './write-inline-links.ts'
 import { AT_PAIRED_END, IN_BRACKET, IN_EMPHASIS, IN_NOTE, IN_STRONG, writeInlines } from './write-inline.ts'

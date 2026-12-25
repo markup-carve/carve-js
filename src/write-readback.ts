@@ -36,10 +36,7 @@ export function parseChunk(w: ReadbackWriter, src: string, linkKeys: ReadonlySet
   const cacheable = plain && src.length <= 8192
   const cache = w.parseCache
   const cached = cacheable ? cache.trees.get(src) : undefined
-  if (cached !== undefined && cached !== null) {
-    w.work.log?.charges.push([src, cached, true])
-    return cached
-  }
+  if (cached !== undefined && cached !== null) return logged(w, src, cached)
   const charge = noteCharge(w, src, cacheable)
   if (cached === undefined) {
     chargeWork(w, src.length)
@@ -53,6 +50,12 @@ export function parseChunk(w: ReadbackWriter, src: string, linkKeys: ReadonlySet
   else if (plain) rememberRecent(cache, src, parsed)
   keepCharged(charge, cacheable, parsed)
   return parsed
+}
+
+/** A kept tree is logged too: a second write is charged its parse where the tree is no longer kept. */
+function logged(w: ReadbackWriter, src: string, tree: DocumentNode): DocumentNode {
+  w.work.log?.charges.push([src, tree, true])
+  return tree
 }
 
 function recentTree(cache: ParseCache, src: string): DocumentNode | undefined {
