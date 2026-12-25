@@ -34,7 +34,7 @@ const FIELDS: Record<keyof Writer, 'state' | 'loss' | 'added' | 'mode' | 'cache'
   losses: 'state', lost: 'loss', captionParts: 'cache', delimitedTables: 'cache', readComments: 'state', lostKeys: 'loss',
   lineFeedValues: 'state', lossLog: 'loss',
   colonRuns: 'cache', kindsBelow: 'cache', softBreakDivs: 'cache', contentKeys: 'state', abbreviations: 'fixed', linkKeys: 'fixed',
-  parsed: 'state', prewrittenAttributes: 'state', bareAlts: 'mode', otherAltForm: 'cache',
+  parsed: 'state', prewrittenAttributes: 'state', openingTerm: 'state', bareAlts: 'mode', otherAltForm: 'cache',
   cappedRuns: 'state', capOpeners: 'mode', kindRounds: 'mode',
   closerKinds: 'mode', linkFallback: 'state', sawLink: 'state', linkPlaced: 'added', wholeTrials: 'mode',
   trialLog: 'mode', trialsRetested: 'mode', topBlocks: 'fixed', openerRuns: 'cache', planKinds: 'mode',
@@ -64,7 +64,7 @@ export function snapshotEscapes(taken: Snapshot): Map<TextNode, number[]> {
 
 // The fields each round writes anew, and the escapes, which a chain step compares itself (write-chain.ts).
 const ROUND_FIELDS: ReadonlySet<keyof Writer> = new Set<keyof Writer>([
-  'lines', 'lead', 'leadSkip', 'bareDotLead', 'glued', 'starts', 'prewrittenAttributes', 'parsed', 'escapes',
+  'lines', 'lead', 'leadSkip', 'bareDotLead', 'glued', 'starts', 'prewrittenAttributes', 'openingTerm', 'parsed', 'escapes',
 ])
 
 /**
