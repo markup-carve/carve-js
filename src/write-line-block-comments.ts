@@ -21,6 +21,10 @@ function isBlank(node: Node | undefined): boolean {
   return node?.type === 'text' && trimmedEnd(node.value) === 0
 }
 
+function isEmptyText(node: Node | undefined): boolean {
+  return isPlainText(node) && node.value === ''
+}
+
 /** Where the comments and blanks that end `nodes` start. */
 function contentEnd(nodes: readonly Node[]): number {
   let end = nodes.length
@@ -30,7 +34,7 @@ function contentEnd(nodes: readonly Node[]): number {
 
 /** Whether the line `nodes` holds comments and nothing else but empty texts, which are no loss of their own there. */
 function isEmptied(nodes: readonly Node[]): boolean {
-  return nodes.some(isLineComment) && nodes.every((node) => isLineComment(node) || (isPlainText(node) && node.value === ''))
+  return nodes.some(isLineComment) && nodes.every((node) => isLineComment(node) || isEmptyText(node))
 }
 
 type Slot = readonly [nodes: readonly Node[], step: string]
@@ -58,7 +62,9 @@ function isUnmarked(node: Node): boolean {
 function endsInBlank(node: Node | undefined): boolean {
   if (node === undefined || !isUnmarked(node)) return false
   return writtenLists(node).some(([nodes]) => {
-    const last = nodes.findLast((inner) => !isPlainText(inner) || inner.value !== '')
+    let end = nodes.length
+    while (end > 0 && isEmptyText(nodes[end - 1])) end--
+    const last = nodes[end - 1]
     return isPlainText(last) ? trimmedEnd(last.value) < last.value.length : endsInBlank(last)
   })
 }
@@ -66,7 +72,8 @@ function endsInBlank(node: Node | undefined): boolean {
 /** Where the comments start that the writer keeps at the end of the line `nodes`, or its end where the line changes. */
 function lazyStart(nodes: readonly Node[]): number {
   const end = contentEnd(nodes)
-  const start = nodes.findLastIndex((node) => !isLineComment(node)) + 1
+  let start = nodes.length
+  while (start > 0 && isLineComment(nodes[start - 1])) start--
   return end > 0 && !nodes.slice(end, start).some(isLineComment) && !endsInBlank(nodes[end - 1]) ? start : nodes.length
 }
 

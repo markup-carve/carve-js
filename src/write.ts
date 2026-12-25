@@ -519,8 +519,9 @@ type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined
 export function writeTreeWithStats(...[document, options, ...rest]: WriteArguments): { output: WriteOutput, stats: WriterStats } {
   const unwritten = unwrittenFields(document, document.extensions)
   // The comments go first: a mark that is empty without them gives way.
-  if (unwritten.lineBlocks) return withoutLineComments(document, options, (tree, settings) => writeInRounds(unwrittenFields(tree, tree.extensions), [tree, settings, ...rest]))
-  return writeInRounds(unwritten, [document, options, ...rest])
+  const write = (tree: DocumentNode, settings: WriteOptions | undefined) =>
+    writeInRounds(tree === document ? unwritten : unwrittenFields(tree, tree.extensions), [tree, settings, ...rest])
+  return unwritten.lineBlocks ? withoutLineComments(document, options, write) : write(document, options)
 }
 
 function writeInRounds(unwritten: Unwritten, [document, options, ...rest]: WriteArguments): Written {

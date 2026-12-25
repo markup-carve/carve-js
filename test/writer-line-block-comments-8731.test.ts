@@ -1,0 +1,83 @@
+// C2-W-059, C2-W-124: a line comment in a line of a line block is left out, and only it is reported (carve#8731).
+import { expect, it } from 'vitest'
+import type { Block, Inline } from '../src/ast.ts'
+import { format, writeWithDiagnostics } from '../src/index.ts'
+
+const text = (value: string): Inline => ({ type: 'text', value })
+const comment = (value: string): Inline => ({ type: 'comment', form: 'line', value })
+const code: Inline = { type: 'code', value: 'b' }
+const hard: Inline = { type: 'hard_break' }
+const strong = (...children: Inline[]): Inline => ({ type: 'strong', children })
+const emphasis = (...children: Inline[]): Inline => ({ type: 'emphasis', children })
+const smallCaps = (...children: Inline[]): Inline => ({ type: 'small_caps', children })
+const link = (...children: Inline[]): Inline => ({ type: 'link', href: '/u', children })
+const span = (...children: Inline[]): Inline => ({ type: 'span', attrs: { classes: ['k'] }, children })
+
+type Host = 'document' | 'quote' | 'item' | 'div'
+
+function hosted(host: Host, block: Block): Block {
+  if (host === 'quote') return { type: 'block_quote', children: [block] }
+  if (host === 'div') return { type: 'div', children: [block] }
+  if (host === 'document') return block
+  return { type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [{ type: 'list_item', children: [block] }] }
+}
+
+/** The losses are the paths below the line, with the first letter of the code. */
+const LINES: readonly [name: string, host: Host, line: Inline[], source: string, losses: string[]][] = [
+  ['a comment before a strong that its backslash escaped', 'document', [comment('x\\'), strong(text('a'))],
+    '::: |\n*a*\n:::\n', ['s 0']],
+  ['a comment at the end of a strong', 'document', [text('a '), strong(text('b'), comment('x'))],
+    '::: |\na *b*\n:::\n', ['s 1/children/1']],
+  ['a comment before a text', 'document', [comment('x'), text('a')],
+    '::: |\na\n:::\n', ['s 0']],
+  ['a comment between two texts', 'document', [text('a'), comment('x'), text('b')],
+    '::: |\nab\n:::\n', ['s 1']],
+  ['several comments beside a code span', 'document', [comment('x'), comment('y'), text('a'), comment('x'), code],
+    '::: |\na`b`\n:::\n', ['s 0', 's 1', 's 3']],
+  ['comments in an emphasis and a link text', 'document', [emphasis(text('a'), comment('x')), text(' '), link(comment('x'), text('b'))],
+    '::: |\n/a/ [b](/u)\n:::\n', ['s 0/children/1', 's 2/children/0']],
+  ['a comment in a span and one behind it', 'document', [span(comment('x\\'), text('a')), comment('x')],
+    '::: |\n[a]{.k}\n:::\n', ['s 0/children/0', 's 1']],
+  ['a comment behind an escaped text', 'document', [text('*a*'), comment('x\\'), code],
+    '::: |\n\\*a*`b`\n:::\n', ['s 1']],
+  ['a comment between two blanks', 'document', [text('a '), comment('x'), text(' b')],
+    '::: |\na  b\n:::\n', ['s 1']],
+  ['a comment alone', 'document', [comment('x')],
+    '::: |\n\n:::\n', ['s 0']],
+  ['a comment alone in a strong', 'document', [strong(comment('x')), text('a')],
+    '::: |\na\n:::\n', ['s 0', 's 0/children/0']],
+  ['a comment behind a blank', 'document', [text('a '), comment('x')],
+    '::: |\na\n:::\n', ['s 1']],
+  ['a comment behind an empty text', 'document', [text(''), comment('x')],
+    '::: |\n\n:::\n', ['s 1']],
+  ['a comment at the end of a line in a block quote', 'quote', [text('a'), comment('x')],
+    '> ::: |\n> a\n%% x\n> :::\n', []],
+  ['comments before, in and behind a strong in a block quote', 'quote', [comment('x\\'), strong(text('a'), comment('x')), comment('y')],
+    '> ::: |\n> *a*\n%% y\n> :::\n', ['s 0', 's 1/children/1']],
+  ['a comment at the end of a line in a list item', 'item', [text('a'), comment('x')],
+    '- ::: |\n  a\n%% x\n  :::\n', []],
+  ['comments before, in and behind a strong in a list item', 'item', [comment('x\\'), strong(text('a'), comment('x')), comment('y')],
+    '- ::: |\n  *a*\n%% y\n  :::\n', ['s 0', 's 1/children/1']],
+  ['a comment at the end of a line in a div', 'div', [text('a'), comment('x')],
+    '::::\n::: |\na\n:::\n::::\n', ['s 1']],
+  ['comments before, in and behind a strong in a div', 'div', [comment('x\\'), strong(text('a'), comment('x')), comment('y')],
+    '::::\n::: |\n*a*\n:::\n::::\n', ['s 0', 's 1/children/1', 's 2']],
+  ['a comment alone in a block quote', 'quote', [comment('x')],
+    '> ::: |\n>\n> :::\n', ['s 0']],
+  ['two comments with a blank between them', 'quote', [text('a'), comment('x'), text(' '), comment('y')],
+    '> ::: |\n> a\n%% x\n%% y\n> :::\n', []],
+  ['a comment at the end of small caps', 'quote', [smallCaps(text('a '), comment('x'))],
+    '> ::: |\n> a\n%% x\n> :::\n', ['s 0', 'f 0/children/0/value']],
+  ['a blank before an emptied strong', 'quote', [text('a '), strong(comment('x')), comment('y')],
+    '> ::: |\n> a\n%% y\n> :::\n', ['f 0/value', 's 1', 's 1/children/0']],
+  ['a hard break before small caps', 'quote', [hard, smallCaps(comment('x'))],
+    '> ::: |\n> \\\n%% x\n> :::\n', ['s 1']],
+]
+
+it.each(LINES)('leaves out %s (%s)', (_name, host, children, source, losses) => {
+  const block = hosted(host, { type: 'line_block', children: [{ type: 'line', children }] })
+  const line = `${'/children/0'.repeat({ document: 2, quote: 3, div: 3, item: 4 }[host])}/children/`
+  const written = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [block] })
+  expect([written.source, written.diagnostics.map(({ code: name, path }) => `${name[0]} ${path?.replace(line, '')}`)]).toEqual([source, losses])
+  expect(format(source)).toBe(source)
+})
