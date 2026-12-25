@@ -15,7 +15,7 @@ import { escapeCaretLabels } from './write-check-brackets.ts'
 import { pairedBackticks } from './write-cell-backticks.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
-import { createCheck } from './write-check-state.ts'
+import { changes, createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
 import { checkLeafLines, lostWrapperOnly, writeFirst } from './write-group-shape.ts'
 import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds } from './write-kinds.ts'
@@ -259,6 +259,11 @@ function fallbackOpeners(w: Pick<Writer, 'bareCarets'>, choices: StageBChoices, 
 /** Keep only reported openers when the complete candidate did not read back. */
 function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
   first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number): void {
+  // C2-B-067: a lost list never reads back, so its group is settled where every text of it does.
+  if (verified.hasMixedList && changes(verified) === 0) {
+    reportStageBLosses(w, group, verified, verified, lossStart)
+    return
+  }
   if (settleNoteForm(w, leafBlocks(group), (clear, escapes) => {
     const saved = saveGroup(w, 0)
     clear()

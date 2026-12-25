@@ -1,0 +1,232 @@
+// C2-B-067, C2-W-088: a description list that no term opens is read as the lines of other blocks. Where these blocks
+// depend on more than its paragraphs, each line of the tree is found in the written source and compared with what the
+// parse holds there. What stands between these lines, as the marker of a list or a quote, is taken as the parse has it.
+import { pushAll, pushReversed } from './arrays.ts'
+import { childNodes, type Inline, inlineTitleOf, isBreak, isInlineParent, type Node, type ParagraphNode, writtenCaption } from './ast.ts'
+import { titleQuotes } from './write-attributes.ts'
+import type { Check } from './write-check-state.ts'
+import { utf8Length } from './positions.ts'
+import { IN_CELL } from './write-inline-flags.ts'
+
+/** What the comparison takes from the writer. */
+interface Tools {
+  readonly write: (nodes: readonly Inline[], flags: number) => string
+  readonly compare: (e: ParagraphNode, a: ParagraphNode) => void
+  readonly escapeLineStart: (nodes: readonly Inline[], owner: Inline) => void
+}
+
+/** The inlines of one line of the tree, and the bytes they take in the source. */
+interface PlacedLine {
+  readonly nodes: readonly Inline[]
+  readonly start: number
+  readonly end: number
+}
+
+/** Where a line of the tree stands, and so what follows it in the source. */
+type Slot = 'line' | 'cell' | 'title'
+
+const BEHIND: Readonly<Record<Slot, RegExp>> = {
+  line: /[ \t]*\\?\n/y,
+  cell: /[ \t]*[|\n]/y,
+  title: /"/y,
+}
+
+/** Searches without a result before no further line is looked for, so that the search stays linear (C2-W-010). */
+const MAX_MISSES = 8
+
+const LF = 10
+const DECODER = new TextDecoder()
+const ENCODER = new TextEncoder()
+
+/** The lines of `blocks` in the order of the source, each with its slot. */
+function treeLines(blocks: readonly Node[]): [readonly Inline[], Slot][] {
+  const lines: [readonly Inline[], Slot][] = []
+  const pending: [Node, Slot][] = []
+  const addAll = (nodes: readonly Node[], slot: Slot): void => pushReversed(pending, nodes.map((node): [Node, Slot] => [node, slot]))
+  addAll(blocks, 'line')
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const [node, slot] = next
+    // C2-N-081: the source does not hold the children of an include.
+    if (node.type === 'include') continue
+    const title = inlineTitleOf(node)
+    if (title !== undefined) lines.push([title, 'title'])
+    const caption = writtenCaption(node)
+    if (caption !== undefined) addAll([caption], 'line')
+    if (isInlineParent(node)) pushAll(lines, brokenLines(node.children).map((line): [readonly Inline[], Slot] => [line, slot]))
+    else addAll(childNodes(node), node.type === 'table_cell' ? 'cell' : slot)
+  }
+  return lines
+}
+
+function brokenLines(nodes: readonly Inline[]): Inline[][] {
+  const lines: Inline[][] = [[]]
+  for (const node of nodes) {
+    if (isBreak(node)) lines.push([])
+    else lines.at(-1)?.push(node)
+  }
+  return lines
+}
+
+/** The lines of `blocks` that `region` holds, whose first byte is `from`. */
+function placeLines(tools: Tools, region: string, blocks: readonly Node[], from: number): PlacedLine[] {
+  const placed: PlacedLine[] = []
+  let byte = from
+  let cursor = 0
+  let misses = 0
+  for (const [nodes, slot] of treeLines(blocks)) {
+    const written = tools.write(nodes, slot === 'cell' ? IN_CELL : 0)
+    const spelled = withoutBlankEnds(slot === 'title' ? titleQuotes(written) : written)
+    if (spelled === '') continue
+    const at = findLine(region, spelled, cursor, BEHIND[slot])
+    if (at < 0) {
+      if (++misses === MAX_MISSES) break
+      continue
+    }
+    const start = byte + utf8Length(region.slice(cursor, at))
+    byte = start + utf8Length(spelled)
+    cursor = at + spelled.length
+    placed.push({ nodes, start, end: byte })
+  }
+  return placed
+}
+
+/** `line` without the spaces and tabs around it, which the source or its parse may not hold (C2-B-027). */
+function withoutBlankEnds(line: string): string {
+  const isBlank = (at: number): boolean => line[at] === ' ' || line[at] === '\t'
+  let start = 0
+  let end = line.length
+  while (isBlank(start)) start++
+  while (end > start && isBlank(end - 1)) end--
+  return line.slice(start, end)
+}
+
+/** Whether this round already asked for an escape or a form in `nodes`: a second repair of one opener takes another character. */
+function isRepaired(c: Check, forms: ReadonlySet<Node>, nodes: readonly Node[]): boolean {
+  return nodes.some((node) => forms.has(node) || (node.type === 'text' && c.marks.has(node)) || isRepaired(c, forms, childNodes(node)))
+}
+
+function findLine(source: string, spelled: string, cursor: number, behind: RegExp): number {
+  for (let at = source.indexOf(spelled, cursor); at >= 0; at = source.indexOf(spelled, at + 1)) {
+    behind.lastIndex = at + spelled.length
+    if (behind.test(source)) return at
+  }
+  return -1
+}
+
+/** A block of the parse without blocks of its own, or a title, with the bytes it takes. */
+interface ParsedLeaf {
+  readonly content: readonly Inline[]
+  readonly start: number
+  readonly end: number
+}
+
+/** The leaves of the parsed `blocks` in the order of the source. */
+function parsedLeaves(blocks: readonly Node[]): ParsedLeaf[] {
+  const leaves: ParsedLeaf[] = []
+  const pending = [...blocks].reverse()
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const title = inlineTitleOf(node) ?? []
+    const [start, end] = [title[0]?.pos?.startOffset, title.at(-1)?.pos?.endOffset]
+    if (start !== undefined && end !== undefined) leaves.push({ content: title, start, end })
+    const caption = writtenCaption(node)
+    if (caption !== undefined) pending.push(caption)
+    const content = isInlineParent(node) ? node.children : []
+    const blocks = content.length === 0 ? childNodes(node) : []
+    if (blocks.length > 0) pushReversed(pending, blocks)
+    else if (node.pos !== undefined) leaves.push({ content, start: node.pos.startOffset, end: node.pos.endOffset })
+  }
+  return leaves
+}
+
+/** One comparison of placed lines with the leaves of the parse. */
+class PlacedComparison {
+  private readonly tools: Tools
+  private readonly bytes: Uint8Array
+  private readonly lines: readonly PlacedLine[]
+  private next = 0
+  /** The nodes that only the parse has. */
+  readonly standIns = new Set<Node>()
+
+  constructor(tools: Tools, bytes: Uint8Array, lines: readonly PlacedLine[]) {
+    this.tools = tools
+    this.bytes = bytes
+    this.lines = lines
+  }
+
+  leaf({ content, start, end }: ParsedLeaf): void {
+    this.openers(start, content[0]?.pos?.startOffset ?? null)
+    const from = this.next
+    while ((this.lines[this.next]?.start ?? Infinity) < end) this.next++
+    if (from === this.next || content.length === 0) return
+    const children = this.expected(content, this.lines.slice(from, this.next))
+    this.tools.compare(this.standIn({ type: 'paragraph', children }), { type: 'paragraph', children: [...content] })
+  }
+
+  /** C2-W-092: the lines whose start is the marker of the block of the parse at `leaf`, whose content starts at `content`. */
+  private openers(leaf: number, content: number | null): void {
+    for (let line = this.lines[this.next]; line !== undefined; line = this.lines[++this.next]) {
+      const isOpener = line.start < leaf || (content === null ? line.start === leaf : line.start < content && line.end > content)
+      if (!isOpener) return
+      if (line.nodes[0] !== undefined) this.tools.escapeLineStart(line.nodes, line.nodes[0])
+    }
+  }
+
+  /** The children `parsed` of a leaf with the nodes of `lines` in the place of what these were read as. */
+  private expected(parsed: readonly Inline[], lines: readonly PlacedLine[]): Inline[] {
+    const nodes: Inline[] = []
+    let at = 0
+    let end = 0
+    const start = parsed[0]?.pos?.startOffset ?? 0
+    // An attribute line of the tree that the parse took for the paragraph below it.
+    for (let line = lines[at]; line !== undefined && line.start < start; line = lines[++at]) {
+      pushAll(nodes, line.nodes)
+      nodes.push(this.standIn({ type: 'soft_break' }))
+    }
+    for (const child of parsed) {
+      if (child.pos === undefined) continue
+      const { startOffset, endOffset } = child.pos
+      end = Math.max(end, startOffset)
+      for (let line = lines[at]; line !== undefined && line.start < endOffset; line = lines[++at]) {
+        if (line.start > end) nodes.push(this.sourceText(end, line.start))
+        pushAll(nodes, line.nodes)
+        end = line.end
+      }
+      if (end === startOffset) nodes.push(this.standIn(child))
+      else if (end < endOffset) nodes.push(this.sourceText(end, endOffset))
+      end = Math.max(end, endOffset)
+    }
+    return nodes
+  }
+
+  private sourceText(from: number, to: number): Inline {
+    return this.standIn({ type: 'text', value: DECODER.decode(this.bytes.subarray(from, to)) })
+  }
+
+  private standIn<T extends Node>(node: T): T {
+    this.standIns.add(node)
+    return node
+  }
+}
+
+/**
+ * Compares the lines of `es`, among them a lost list, with the blocks `as` of the parse that hold them. It only asks for
+ * escapes and forms: a node that does not read back is part of the loss of its list.
+ */
+export function comparePlaced(c: Check, es: readonly Node[], as: readonly Node[], tools: Tools): void {
+  const [from, to] = [as[0]?.pos?.startOffset, as.at(-1)?.pos?.endOffset]
+  if (c.source === null || from === undefined || to === undefined) return
+  const bytes = c.bytes ??= ENCODER.encode(c.source)
+  const lineEnd = bytes.indexOf(LF, to)
+  const region = DECODER.decode(bytes.subarray(from, lineEnd < 0 ? bytes.length : lineEnd + 1))
+  const forms = new Set(c.forms)
+  const lines = placeLines(tools, region, es, from).filter(({ nodes }) => !isRepaired(c, forms, nodes))
+  const comparison = new PlacedComparison(tools, bytes, lines)
+  const { losses, misaligned } = c
+  c.losses = []
+  for (const leaf of parsedLeaves(as)) comparison.leaf(leaf)
+  c.losses = losses
+  c.misaligned = misaligned
+  const { standIns } = comparison
+  c.escapes = c.escapes.filter(([node]) => !standIns.has(node))
+  c.forms = c.forms.filter((node) => !standIns.has(node))
+}
