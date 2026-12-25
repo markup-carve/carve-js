@@ -3,7 +3,7 @@
 import { spliceAll } from './arrays.ts'
 import {
   type BlockExtensionNode, childNodes, type DocumentNode, forEachSlot,
-  type InlineExtensionNode, isQualifiedExtension, type Node, type RubyNode,
+  type InlineExtensionNode, isQualifiedExtension, type Node, nodeAt, type RubyNode,
 } from './ast.ts'
 import { type Diagnostic, type Frame, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { codePointBefore, isWordCharacter } from './unicode.ts'
@@ -184,6 +184,16 @@ function contentInPlace(node: Node): readonly [slot: string, content: readonly N
 export function withoutSource(node: BlockExtensionNode | InlineExtensionNode): Node {
   const { source: _source, attrs: _attrs, lang: _lang, dir: _dir, ...rest } = node
   return rest
+}
+
+/** A copy of `document` in which the extensions at `paths` have no source. */
+export function withoutSources(document: DocumentNode, paths: readonly string[]): DocumentNode {
+  const copy = copySlotTree(document)
+  for (const path of paths) {
+    const node = nodeAt(copy, path)
+    if (node?.type === 'block_extension' || node?.type === 'inline_extension') delete node.source
+  }
+  return copy
 }
 
 function isLeftOut(node: Node): boolean {
