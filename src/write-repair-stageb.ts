@@ -342,6 +342,14 @@ interface LoneBlock { node: Node; inside: boolean }
  */
 function failingTexts(w: Writer, group: readonly Node[], first: boolean, crEnds: boolean, start: number): TextNode[] | null {
   const saved = saveGroup(w, 0)
+  const texts = readBlocksAlone(w, group, first, crEnds, start, saved.lines)
+  restoreGroup(w, saved)
+  if (texts === null && group[0] !== undefined) refuseRepair(w, group[0])
+  return texts
+}
+
+function readBlocksAlone(w: Writer, group: readonly Node[], first: boolean, crEnds: boolean, start: number,
+  lines: readonly string[]): TextNode[] | null {
   const opening = first && !w.blankFirst ? group[0] : undefined
   const texts: TextNode[] = []
   const blocks = group.map((node): LoneBlock => ({ node, inside: false }))
@@ -352,17 +360,18 @@ function failingTexts(w: Writer, group: readonly Node[], first: boolean, crEnds:
     }
     const quote: Node | null = block.inside ? { type: 'block_quote', children: [block.node] } as Node : null
     const alone = quote ?? block.node
-    resetLines(w)
-    writeBlocks(w, [alone], '', 0, false)
-    if (!stageBWithinBudget(w, group, start)) return null
-    const read = readAlone(w, alone === opening)
+    const read = readAlone(w, alone, alone === opening, start, lines)
+    if (read === null) return null
     if (!groupEqual(w, [alone], read, crEnds)) addFailingSlots(w, [alone, read[0]], quote, crEnds, blocks, texts)
   }
-  restoreGroup(w, saved)
   return texts
 }
 
-function readAlone(w: Writer, opening: boolean): readonly Node[] {
+/** Null where the budget of the group, spelled in `lines`, is spent. */
+function readAlone(w: Writer, block: Node, opening: boolean, start: number, lines: readonly string[]): readonly Node[] | null {
+  resetLines(w)
+  writeBlocks(w, [block], '', 0, false)
+  if (!withinRepairBudget(w, start, lines)) return null
   return parseChunk(w, `${opening ? '' : '\n'}${w.lines.join('\n')}\n`).children
 }
 

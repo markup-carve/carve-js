@@ -1,5 +1,8 @@
 import { expect, it } from 'vitest'
 import { type DocumentNode, format, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
+import { writeGroup } from '../src/write-plan-group.ts'
+import { WORK_FLOOR } from '../src/write-repair-state.ts'
+import { createWriter } from '../src/write-state.ts'
 
 // C2-W-088, carve#8757: the plain fallback repairs every leaf block, title and caption that did not read back.
 it.each([
@@ -85,4 +88,25 @@ it('reads a definition-like item as the text it is in a list', () => {
   expect(treesEqual(parse(written.source), tree)).toBe(true)
   expect(written.source).toContain('[a]: /u!')
   expect(format(written.source)).toBe(written.source)
+})
+
+function writeSpent(source: string, spent: number): { codes: string[], written: string } {
+  const w = createWriter(new Map(), false)
+  w.work.spent = spent
+  const stats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
+  writeGroup(w, { path: 'plan', check: true, stats }, parse(source), 0, true)
+  return { codes: w.losses.entries.map((entry) => entry.code), written: w.lines.join('\n') }
+}
+
+it('keeps the group where the budget ends at a block read alone', () => {
+  const source = '- [a]: /u!\n- <\\----\n'
+  const results = Array.from({ length: 160 }, (_, left) => writeSpent(source, WORK_FLOOR - left))
+  expect(results.some(({ codes }) => codes.includes('writer-refused'))).toBe(true)
+  expect(results.some(({ codes }) => codes.length === 0)).toBe(true)
+  for (const { written } of results) expect(written).toMatch(/^- .*\n- .*$/)
+})
+
+it('takes the budget of a block read alone from the size of its group', () => {
+  const code = 'a'.repeat(99) + '\n  '
+  expect(writeSpent('- ```\n  ' + code.repeat(400) + '```\n- <\\----\n', WORK_FLOOR).codes).toEqual([])
 })
