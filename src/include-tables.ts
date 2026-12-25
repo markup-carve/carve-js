@@ -15,6 +15,7 @@ export const INCLUDE_CAUSES: ReadonlyMap<string, IncludeCause> = new Map([
   ["conflict", {"name":"conflict","code":"include-selection-conflict","stage":"before_resolver"}],
   ["depth", {"name":"depth","code":"include-depth","stage":"before_resolver"}],
   ["size-spent", {"name":"size-spent","code":"include-budget","stage":"before_resolver"}],
+  ["count-spent", {"name":"count-spent","code":"include-budget","stage":"before_resolver"}],
   ["outside-root", {"name":"outside-root","code":"include-outside-root","stage":"resolver"}],
   ["not-found", {"name":"not-found","code":"include-not-found","stage":"resolver"}],
   ["unreadable", {"name":"unreadable","code":"include-unreadable","stage":"resolver"}],
@@ -44,9 +45,10 @@ export const INCLUDE_CONFLICTS: readonly IncludeConflict[] = [
 ]
 
 export const INCLUDE_BYTES = 8388608
+export const INCLUDE_COUNT = 1000
 export const INCLUDE_DEPTH = 16
 
-/** The message templates of the include codes, in which `${name}` stands for a value. */
+/** The message templates by include code, or by cause where a code has one per cause; `${name}` stands for a value. */
 export const INCLUDE_MESSAGES: ReadonlyMap<string, string> = new Map([
   ["include-budget",
     "Include \"${path}\" was not expanded: the included texts reach the size cap of ${limit} bytes."],
@@ -86,6 +88,8 @@ export const INCLUDE_MESSAGES: ReadonlyMap<string, string> = new Map([
     "Include \"${path}\" was not expanded: the file cannot be read."],
   ["include-unresolved",
     "Include \"${path}\" could not be resolved."],
+  ["count-spent",
+    "Include \"${path}\" was not expanded: the document reaches the cap of ${limit} includes."],
 ])
 
 /** C2-B-206: one message for each invalid include option cause, in catalog order. */
