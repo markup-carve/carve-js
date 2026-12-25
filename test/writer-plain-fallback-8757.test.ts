@@ -53,3 +53,14 @@ it.each([
   expect(treesEqual(parse(written.source), tree)).toBe(true)
   expect(format(written.source)).toBe(written.source)
 })
+
+it.each([
+  ['a piece of a split block equals a later one', '> x\\<a:b\\>=}\n>\n> [a\n> \\| `x |\n> x\\<a:b\\>=}`]{.k}\n>\n> | z |\n>\n> x\\<a:b\\>=}`]{.k}\n'],
+  ['an equal paragraph follows the one that fails', '> {k=\\"{"}\n>\n> <\\----\n>\n> \\%%%\n>\n> <\\----\n>\n> [a\n> \\| x |\n> b]{.k}\n'],
+])('loses nothing where %s', (_name, source) => {
+  const tree = parse(source)
+  const written = writeWithDiagnostics(tree)
+  expect(written.diagnostics).toEqual([])
+  expect(treesEqual(parse(written.source), tree)).toBe(true)
+  expect(format(written.source)).toBe(written.source)
+})

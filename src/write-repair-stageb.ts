@@ -398,6 +398,12 @@ function escapeFailingLeaves(w: Writer, group: readonly Node[], first: boolean, 
     forms(plain.earlier)
     kept = plainTrial(w, group, first, end, start)
   }
+  // A piece of a split block can equal the block whose place it took, which then went unrepaired.
+  const all = groupNodes(group).filter((node): node is TextNode => node.type === 'text')
+  if (kept === 'failed' && texts.length < all.length) {
+    escapePunctuation(w, all)
+    kept = plainTrial(w, group, first, end, start)
+  }
   if (kept === 'failed') restoreGroup(w, saved)
   return kept
 }
