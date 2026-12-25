@@ -54,6 +54,7 @@ import { tableFormat } from './write-table.ts'
 import { joinOf, loseChangedTexts, loseLineEnds, losePartsAsOne, placesNamed } from './write-text-losses.ts'
 import { needsSnippetCopy, spaceSnippetBreaks } from './write-snippet-lines.ts'
 import { type LineEndLosses, trimLineEnds } from './write-trim.ts'
+import { withFilledBodies } from './write-empty-bodies.ts'
 import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
 export interface LayoutEntry extends WriterFacts {
@@ -525,7 +526,9 @@ export function writeTreeWithStats(...[document, options, ...rest]: WriteArgumen
   // The comments go first: a mark that is empty without them gives way.
   const write = (tree: DocumentNode, settings: WriteOptions | undefined) =>
     writeInRounds(tree === document ? unwritten : unwrittenFields(tree, tree.extensions), [tree, settings, ...rest])
-  return unwritten.lineBlockComments ? withoutLineComments(document, options, write) : write(document, options)
+  const writeLines = (tree: DocumentNode, settings: WriteOptions | undefined) =>
+    unwritten.lineBlockComments ? withoutLineComments(tree, settings, write) : write(tree, settings)
+  return unwritten.emptyBodies ? withFilledBodies(document, options, writeLines) : writeLines(document, options)
 }
 
 function writeInRounds(unwritten: Unwritten, [document, options, ...rest]: WriteArguments): Written {

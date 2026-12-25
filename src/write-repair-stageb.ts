@@ -261,8 +261,8 @@ function fallbackOpeners(w: Pick<Writer, 'switches'>, choices: StageBChoices, ve
 /** Keep only reported openers when the complete candidate did not read back. */
 function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
   first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number): void {
-  // C2-B-067: a lost list never reads back, so its group is settled where every text of it does.
-  if (verified.hasMixedList && changes(verified) === 0) {
+  // C2-B-067, C2-W-124: a lost list or a node over a blank line never reads back, so its group is settled where every text of it does.
+  if (verified.settlesByText && changes(verified) === 0) {
     reportStageBLosses(w, group, verified, verified, lossStart)
     return
   }

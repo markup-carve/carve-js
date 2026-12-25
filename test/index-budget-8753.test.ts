@@ -54,8 +54,8 @@ describe('the index budget counts', () => {
       { source: '{{ c }}\n\nINDEXES', child: `x[^n]\n\n${note('@')}:index[[a][Some]]\n` }],
     ['a heading in a note that only another heading names', { source: `= x[^n]\n\n${note('@')}:index[[a][Some]]\n\nINDEXES` }],
     ['a heading in a note that only an entry names', { source: `${note('@')}:index[[a][Some][^n]]\n\nINDEXES` }],
-    ['a heading in a note that only an entry of a snippet definition names',
-      { source: `{$s}: :index[[a][Some][^n]]\n\n${note('@')}INDEXES` }],
+    ['a heading in a note that only an entry of a used snippet names',
+      { source: `{$s}: :index[[a][Some][^n]]\n\n{{ $s }}\n\n${note('@')}INDEXES` }],
     ['raw content that the profile writes as text', { source: ':index[a`@`{=latex}]\n\nINDEXES', options: ARTICLE }],
     ['raw HTML that the profile writes as text',
       { source: `:index[a\`${'&'.repeat(6000)}\`{=html}]\n\nINDEXES`, options: { ...ARTICLE, rawHtml: true } }],
@@ -107,7 +107,7 @@ describe('the index budget does not count', () => {
 
 it('the index budget does not count a note that only a later use of an entry in an unused snippet names', () => {
   const source = ':index[[a][Some]]\n\n{$s}: :index[[a][Some][^n]]\n\n' + note('@') + 'INDEXES'
-  expect(indexes({ source }).links).toBe(2 * INDEXES)
+  expect(indexes({ source }).links).toBe(INDEXES)
 })
 
 it('the index budget counts the same notes without diagnostics, where a parsed mark has no position', () => {

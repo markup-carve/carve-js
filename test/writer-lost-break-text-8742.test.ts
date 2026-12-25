@@ -52,19 +52,19 @@ describe('a description list that a break ends', () => {
 
   it('keeps the text behind a description without content', () => {
     const next = (): Entry => term(text('*b*'))
-    const written = ':: a\n:\n:: \\*b*\n'
-    expect(write(list(term(text('a')), description(paragraph(soft)), next()))).toEqual([written, ['/0/1', '/0/1/0/0', '/0/2']])
-    expect(write(list(term(text('a')), description(paragraph(text(''))), next()))).toEqual([written, ['/0/1', '/0/2']])
-    expect(write(list(term(text('a')), description(), next()))).toEqual([written, ['/0/1', '/0/2']])
+    const written = ':: a\n: %%\n:: \\*b*\n'
+    expect(write(list(term(text('a')), description(paragraph(soft)), next()))).toEqual([written, ['/0/1', '/0/1/0/0']])
+    expect(write(list(term(text('a')), description(paragraph(text(''))), next()))).toEqual([written, ['/0/1', '/0/1/0']])
+    expect(write(list(term(text('a')), description(), next()))).toEqual([written, ['/0/1']])
     expect(write(list(term(text('a')), description(paragraph(soft, text('*c*'))), next())))
       .toEqual([':: a\n:\n  \\*c*\n:: \\*b*\n', ['/0/1', '/0/2']])
     expect(write(list(term(text('a')), description(paragraph(soft), paragraph(text('*c*'))), next())))
       .toEqual([':: a\n:\n\n  \\*c*\n:: \\*b*\n', ['/0/1', '/0/1/0/0', '/0/2']])
   })
 
-  it('goes on behind a bare marker that the paragraph above it takes', () => {
+  it('goes on behind the empty comment of a description', () => {
     expect(write(list(term(text('a')), b(), description(paragraph(soft)), term(text('*c*')), b())))
-      .toEqual([':: a\n: \\*b*\n:\n:: \\*c*\n: \\*b*\n', ['/0/2', '/0/2/0/0']])
+      .toEqual([':: a\n: \\*b*\n: %%\n:: \\*c*\n: \\*b*\n', ['/0/2', '/0/2/0/0']])
   })
 
   it('is lost where its first term starts with the break', () => {
@@ -88,14 +88,14 @@ describe('a description list that a break ends', () => {
   it('leaves out the soft breaks at the end of an entry', () => {
     expect(write(list(description(paragraph(text('b'), soft, soft)), term(text('*c*')))))
       .toEqual([': b\n:: \\*c*\n', ['/0', '/0/0/0/2']])
-    expect(write(list(term(text('a')), description(paragraph(soft, soft)), term(text('*c*'))))[0]).toBe(':: a\n:\n:: \\*c*\n')
+    expect(write(list(term(text('a')), description(paragraph(soft, soft)), term(text('*c*'))))[0]).toBe(':: a\n: %%\n:: \\*c*\n')
   })
 
   it('stays whole behind a paragraph without children, which is left out', () => {
     expect(write(list(term(text('a')), description(paragraph(), paragraph(text('b'))), term(text('*c*')))))
       .toEqual([':: a\n: b\n:: \\*c*\n', ['/0/1/0']])
     expect(write(list(term(text('a')), description(paragraph(text('b')), paragraph()), description(paragraph(soft)), term(text('*c*'))))[0])
-      .toBe(':: a\n: b\n:\n:: \\*c*\n')
+      .toBe(':: a\n: b\n: %%\n:: \\*c*\n')
   })
 
   it('reads the attributes of a description as a line', () => {
@@ -104,9 +104,9 @@ describe('a description list that a break ends', () => {
       .toEqual(['::\n   a\n: \\*b*\n: {#b}\n  \\*c*\n', ['/0']])
   })
 
-  it('reads a run of empty descriptions into one paragraph', () => {
+  it('writes a run of empty descriptions', () => {
     const [source, losses] = write(list(term(text('a')), b(), ...Array.from({ length: 4000 }, () => description())))
-    expect(source).toBe(`:: a\n: \\*b*\n${':\n'.repeat(4000)}`)
+    expect(source).toBe(`:: a\n: \\*b*\n${': %%\n'.repeat(4000)}`)
     expect(losses).toHaveLength(4000)
   })
 
@@ -114,8 +114,8 @@ describe('a description list that a break ends', () => {
     const count = 2000
     const entries = Array.from({ length: count }, () => b())
     const [source, losses] = write(list(term(text('a')), description(paragraph(soft)), ...entries))
-    expect(source).toBe(`:: a\n:\n${': \\*b*\n'.repeat(count)}`)
-    expect(losses).toHaveLength(count + 2)
+    expect(source).toBe(`:: a\n: %%\n${': \\*b*\n'.repeat(count)}`)
+    expect(losses).toHaveLength(2)
   })
 })
 

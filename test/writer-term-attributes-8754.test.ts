@@ -45,7 +45,7 @@ describe('C2-W-117: the attributes of a term below another entry are left out an
   it('the term that opens the list keeps its line above the list', () => {
     expect(written(list(term('t', { attrs }), description('x')))).toEqual(
       ['{#m .c}\n:: t\n: x\n', ['field-unspellable /children/0/children/0/attrs']])
-    expect(written(list(term(''), term('u', { attrs }), description('y')))[0]).toBe('{#m .c}\n:: u\n: y\n')
+    expect(written(list(term(''), term('u', { attrs }), description('y')))[0]).toBe(':: %%\n:: u\n: y\n')
   })
 
   it('the same term object again further down takes no line', () => {

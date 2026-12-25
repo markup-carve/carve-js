@@ -8,7 +8,7 @@ import { isLineComment } from './write-authored-content.ts'
 import { MovedLists, owned } from './write-moved-lists.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { holdsNothing } from './write-pairs.ts'
-import { isWrittenSlot, withoutSource } from './write-source-places.ts'
+import { isWrittenSlot, withoutSource, withoutSources } from './write-source-places.ts'
 import { lossOf } from './write-state.ts'
 import { MARK } from './write-tables.ts'
 import { NO_BREAK_SPACE, trimmedEnd } from './write-trim.ts'
@@ -295,16 +295,6 @@ function hidesComments(document: DocumentNode, path: string, left: boolean): boo
   if ((node?.type !== 'block_extension' && node?.type !== 'inline_extension') || node.source === undefined) return false
   const fallback = withoutSource(node)
   return node.type === 'block_extension' ? holdsComment(fallback) : left && writesNothing(fallback)
-}
-
-/** A copy of `document` in which the extensions at `paths` have no source. */
-function withoutSources(document: DocumentNode, paths: readonly string[]): DocumentNode {
-  const copy = copySlotTree(document)
-  for (const path of paths) {
-    const node = nodeAt(copy, path)
-    if (node?.type === 'block_extension' || node?.type === 'inline_extension') delete node.source
-  }
-  return copy
 }
 
 /** Writes `document` with `write`, without the line comments that its line blocks cannot hold. Each of them is a loss. */

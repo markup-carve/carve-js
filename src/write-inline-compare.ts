@@ -404,7 +404,7 @@ export function isBlank(value: number): boolean {
 /** Whether the offset `at` of `e`, the node `es[i]` of `owner`, starts a line of the written content. */
 export function atLineStart(e: TextNode, es: readonly Node[], i: number, at: number, owner: Node): boolean {
   if (at > 0) return e.value[at - 1] === '\n'
-  return i > 0 ? isBreak(es[i - 1]) : owner.type === 'paragraph'
+  return i > 0 ? isBreak(es[i - 1]) : owner.type === 'paragraph' || owner.type === 'cell_paragraph'
 }
 
 /**

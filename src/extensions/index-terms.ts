@@ -108,6 +108,8 @@ function indexTransform(view: DocumentNode, backrefLabel: string): DocumentNode 
     included ||= node.type === 'include' || node.type === 'footnote' || node.type === 'inline_footnote'
     // A marker in a note is not counted: the note may render elsewhere or not at all.
     if (node.type === 'footnote' || node.type === 'inline_footnote') return false
+    // C2-N-090: a definition renders nothing, so its markers count where a use copies them.
+    if (node.type === 'snippet_definition') return false
     if (node.type !== 'inline_extension' || node.name !== MARKER) return undefined
     const term = (node.slots?.['term'] ?? []) as Inline[]
     const slug = slugify(plainText(term), 'lower')
