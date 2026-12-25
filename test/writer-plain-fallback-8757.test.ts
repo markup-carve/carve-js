@@ -128,19 +128,34 @@ function expectWritten(...children: object[]): string {
 }
 
 it.each(['- x', '1. x', '. x'])('escapes %j below a paragraph where it would open a list', (marker) => {
-  const children = [lines('intro', '```', '%%%', marker), strong]
-  const item = { type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [{ type: 'list_item', children }] }
-  expectWritten(item)
-  expectWritten({ type: 'definition_list', children: [
-    { type: 'definition_term', children: [{ type: 'text', value: 't' }] }, { type: 'definition_description', children },
-  ] })
+  const blocks = [lines('intro', '```', '%%%', marker), strong]
+  expectWritten({ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight',
+    children: blocks.map((block) => ({ type: 'list_item', children: [block] })) })
+  expectWritten({ type: 'definition_list', children: blocks.flatMap((block) => [
+    { type: 'definition_term', children: [{ type: 'text', value: 't' }] }, { type: 'definition_description', children: [block] },
+  ]) })
   expectWritten({ type: 'paragraph', children: [{ type: 'text', value: 'a' }, { type: 'footnote_ref', key: 'n', namespace: 'footnote', number: 1 }] },
-    { type: 'footnote', key: 'n', namespace: 'footnote', children })
+    { type: 'footnote', key: 'n', namespace: 'footnote', children: [...blocks].reverse() })
 })
 
 it('keeps the title of a block that a paragraph would close early', () => {
   const source = expectWritten({ type: 'admonition', kind: 'note', title: [{ type: 'text', value: 'hi! (t)' }],
     children: [lines('</#a> </#b> </#c>'), lines(':::', 'intro'), lines('b!')] })
   expect(source).toContain('hi! (t)')
+  expect(source).toContain('\nb!\n')
+})
+
+it('keeps the entries of a definition list beside a term that splits', () => {
+  const term = (...values: string[]): object => ({ ...lines(...values), type: 'definition_term' })
+  const description = (value: string): object => ({ type: 'definition_description', children: [lines(value)] })
+  const source = expectWritten({ type: 'definition_list', children: [
+    term('Hi!'), description('</#a> </#b> </#c>'), term('x', '***', '***'), description('d!'), term('Ho!'), description('e!'),
+  ] })
+  for (const kept of ['Hi!', 'd!', 'Ho!', 'e!']) expect(source).toContain(kept)
+})
+
+it('keeps the lines of a line block behind one that would close it', () => {
+  const line = (value: string): object => ({ type: 'line', children: [{ type: 'text', value }] })
+  const source = expectWritten({ type: 'line_block', children: ['intro', '%%%', ':::', '```', 'b!', '</#a> </#b> </#c>'].map(line) })
   expect(source).toContain('\nb!\n')
 })

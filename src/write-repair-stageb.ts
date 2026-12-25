@@ -351,13 +351,17 @@ const ITEM_LIKE: ReadonlySet<string> = new Set(['list_item', 'definition_descrip
  */
 function inContainer(node: Node, { parent, at }: LoneBlock): [Node, number] {
   if (parent === null) return [node, 0]
+  if (parent.type === 'definition_list') {
+    return [trialNode({ ...parent, children: [node, { type: 'definition_description', children: [FILLER] }] }), 1]
+  }
+  if (parent.type === 'line_block') return [trialNode({ ...parent, children: [node] }), 1]
   if (!ITEM_LIKE.has(parent.type)) return [trialNode({ type: 'block_quote', children: [node] }), 1]
   const item = parent.type === 'list_item' && at === 0 ? { ...parent, children: [node] } : { type: 'list_item', children: [FILLER, node] }
   return [trialNode({ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [item] }), 2]
 }
 
-/** What `read`, the parse of a block in its containers, holds for the block itself. */
-function readLone(tree: Node, depth: number, read: readonly Node[]): Node | undefined {
+/** What `read`, the parse of `node` in its containers, holds for it, or for its first part where it splits. */
+function readLone(node: Node, tree: Node, depth: number, read: readonly Node[]): Node | undefined {
   let expected: readonly Node[] = [tree]
   let found = read
   for (let level = 0; level < depth; level++) {
@@ -365,7 +369,7 @@ function readLone(tree: Node, depth: number, read: readonly Node[]): Node | unde
     expected = expected.flatMap(childNodes)
     found = found.flatMap(childNodes)
   }
-  return found.length === expected.length ? found.at(-1) : undefined
+  return found[expected.indexOf(node)]
 }
 
 /**
@@ -393,7 +397,7 @@ function readBlocksAlone(w: Writer, group: readonly Node[], first: boolean, crEn
     const [tree, depth] = inContainer(node, block)
     const read = readAlone(w, group, tree, first, start, size)
     if (read === null) return null
-    const found = readLone(tree, depth, read)
+    const found = readLone(node, tree, depth, read)
     if (found === undefined || !groupEqual(w, [node], [found], crEnds)) addFailingSlots(w, [node, found], crEnds, queue, texts)
   }
   return texts
@@ -428,8 +432,10 @@ function addFailingSlots(w: Writer, block: [Node, Node | undefined], crEnds: boo
   }
 }
 
+const OUTER: ReadonlySet<string> = new Set(['list', 'definition_list', 'line_block'])
+
 function isContainer(node: Node): boolean {
-  return isBlockParent(node) || node.type === 'list'
+  return isBlockParent(node) || OUTER.has(node.type)
 }
 
 /** A container without a title or caption: only its blocks can fail. */
