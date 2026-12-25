@@ -2,6 +2,7 @@
 import {
   type BlockExtensionNode, type FootnoteNode, type FootnoteRefNode, forEachSlot, type InlineExtensionNode, type Node, SOURCE_ORDER
 } from '../ast.ts'
+import { COPY_SCOPE } from '../snippet-marks.ts'
 import type { Exporter } from './common.ts'
 import { listTableRows } from './list-table.ts'
 
@@ -45,9 +46,15 @@ class NoteCollector {
   readonly definitions: FootnoteNode[] = []
   private readonly x: Exporter
   private readonly scopes = new Map<Node, FileScope>()
+  /** The scope of each expanded include. */
+  private readonly included = new Map<Node, FileScope>()
   private readonly targets = new Map<Node, FootnoteNode>()
   /** The notes in the order of their first reference (C2-H-087), whose content follows the body. */
   private readonly queue = new Map<Node, FileScope>()
+
+  /** Whether every include has its scope. */
+  private read = false
+  private top: FileScope = { outer: null, notes: new Map() }
 
   constructor(x: Exporter) {
     this.x = x
@@ -55,7 +62,8 @@ class NoteCollector {
 
   collect(): NoteLabels {
     const { document } = this.x
-    this.walk(document, this.fileScope(document.children, null))
+    this.top = this.fileScope(document.children, null)
+    this.walk(document, this.top)
     this.walkQueue()
     const referenced = new Set<FootnoteNode>(this.targets.values())
     const labels = noteLabels([...referenced], this.definitions)
@@ -81,6 +89,30 @@ class NoteCollector {
     return scope
   }
 
+  private includeScope(include: Node, children: readonly Node[], outer: FileScope): FileScope {
+    const known = this.included.get(include)
+    if (known !== undefined) return known
+    const scope = this.fileScope(children, outer)
+    this.included.set(include, scope)
+    return scope
+  }
+
+  /** C2-N-092: a snippet copy reads the notes of the file of its definition, whose include may stand behind it. */
+  private copyScope(node: Node): FileScope | undefined {
+    const origin = COPY_SCOPE.get(node)
+    if (origin === undefined || origin === null) return origin === null ? this.top : undefined
+    if (!this.included.has(origin) && !this.read) this.readIncludes()
+    return this.included.get(origin)
+  }
+
+  private readIncludes(): void {
+    this.read = true
+    const pending: Place[] = [{ node: this.x.document, scope: this.top }]
+    for (let place = pending.pop(); place !== undefined; place = pending.pop()) {
+      if (place.node.type !== 'text') this.push(pending, place.node, place.scope)
+    }
+  }
+
   private walkQueue(): void {
     // A map visits the entries that the walk adds.
     for (const [note, scope] of this.queue) this.walkChildren(note, scope)
@@ -94,8 +126,9 @@ class NoteCollector {
   private walk(root: Node, from: FileScope): void {
     const pending: Place[] = [{ node: root, scope: from }]
     for (let place = pending.pop(); place !== undefined; place = pending.pop()) {
-      const { node, scope } = place
+      const { node } = place
       if (node.type === 'text') continue
+      const scope = this.copyScope(node) ?? place.scope
       if (node.type === 'footnote') {
         if (this.scopes.has(node)) this.definitions.push(node)
       } else if (node.type === 'footnote_ref') this.reach(node, scope)
@@ -105,7 +138,7 @@ class NoteCollector {
   }
 
   private push(pending: Place[], node: Node, outer: FileScope): void {
-    const scope = node.type === 'include' && node.children !== undefined ? this.fileScope(node.children, outer) : outer
+    const scope = node.type === 'include' && node.children !== undefined ? this.includeScope(node, node.children, outer) : outer
     const lists = writtenLists(this.x, node)
     for (let list = lists.length - 1; list >= 0; list--) {
       const nodes = lists[list]!
@@ -114,7 +147,7 @@ class NoteCollector {
   }
 
   private reach(node: FootnoteRefNode, scope: FileScope): void {
-    // Resolution knows the file of a snippet copy (C2-N-092); it does not number the slots of a claimed list table.
+    // Resolution does not number the slots of a claimed list table.
     let definition = this.x.resolution.noteOf.get(node)?.definition ?? undefined
     for (let file: FileScope | null = scope; definition === undefined && file !== null; file = file.outer) {
       definition = file.notes.get(node.key)
