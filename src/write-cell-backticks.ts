@@ -48,7 +48,7 @@ class CellRuns {
       const closes = Array.from(codeSpan(node.value).matchAll(/`+/g), ([found]) => found.length)
       pushAll(closes, gluedLengths(this.w, node, before).map((size) => size + (closes[0] ?? 0)))
       this.push({ node: null, offsets: [], closes, opens: [] })
-    }
+    } else if (childNodes(node).length === 0) this.fresh = false
   }
 
   /** A hard break at the end of a cell writes no line. */
