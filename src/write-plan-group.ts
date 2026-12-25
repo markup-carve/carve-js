@@ -404,7 +404,7 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
       authoredReadsBack(w, group, first, rest, tested, false)) {
       restoreRecoveredReferences(w, group, first)
       const lint = () => finishWriterLint(w, group, first, end)
-      finishRecoveredRows(w, group, first, facts === null ? escapes : null, lint)
+      finishRecoveredRows(w, group, first, facts === null ? escapes : null, tested.content, lint)
       acceptReadback(w, group, mark)
       return true
     }

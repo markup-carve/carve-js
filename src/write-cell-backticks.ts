@@ -31,7 +31,7 @@ function gluedLengths(w: Writer, node: Node, before: Node | undefined): number[]
 
 /** Collects the runs of a cell by fragment, in the order it is written. */
 class CellRuns {
-  readonly fragments: Fragment[] = [{ runs: [], broken: false }]
+  private readonly fragments: Fragment[] = [{ runs: [], broken: false }]
   private readonly w: Writer
   /** Nothing is written behind the last hard break, so a wrap here is the same line end. */
   private fresh = false
@@ -49,6 +49,11 @@ class CellRuns {
       pushAll(closes, gluedLengths(this.w, node, before).map((size) => size + (closes[0] ?? 0)))
       this.push({ node: null, offsets: [], closes, opens: [] })
     }
+  }
+
+  /** A hard break at the end of a cell writes no line. */
+  written(): Fragment[] {
+    return this.fresh ? this.fragments.slice(0, -1) : this.fragments
   }
 
   private text(node: TextNode): void {
@@ -95,7 +100,7 @@ function cellFragments(w: Writer, cell: Node): Fragment[] {
     children.forEach((child, at) => before.set(child, children[at - 1]))
     pushReversed(pending, children)
   }
-  return runs.fragments
+  return runs.written()
 }
 
 /** The runs of a row by the line they are written on; without a record that fits, a cell breaks only behind a hard break (C2-L-035). */
