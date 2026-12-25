@@ -170,12 +170,12 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
         || sink.references?.definitions.some(definition => definition.href.startsWith('#')) === true)
       const finished = finishImportedChildren(children, sink, lead, format, input)
       if (headingIds !== undefined) applyPublishedHeadingIds(finished, headingIds, format)
-      // The fixup matches fragments with the ids the headings end up with.
-      appendHeadingFragmentFixups(format, fragments, input, finished, fixups)
       if (sink.passThrough !== undefined) passThroughTree(finished)
       sink.djotNoteAttrs?.apply(finished)
       respellNotes(finished, sink.noteLabels)
       imported = resolveImportedAbbreviations(finished, sink)
+      // The fixup matches the ids and reports the paths of the finished tree.
+      appendHeadingFragmentFixups(format, fragments, input, finished, fixups)
       return finished
     } }, headLocation)
   result = reconcileImportedAbbreviations(result, imported)

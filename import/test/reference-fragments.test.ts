@@ -29,4 +29,10 @@ describe('GFM import: the heading fragment of a reference definition', () => {
     const result = importDocument('# Hello\n\n[go][r] [in](#Hello)\n\n[r]: #hello\n', { from: 'gfm', preserveHeadingIds: ['hello'] })
     expect(result.source).toBe('{#hello}\n= Hello\n\n[go][r] [in](#hello)\n\n[r]: #hello\n')
   })
+
+  it('sees inline notes and abbreviations of the finished tree', () => {
+    const note = importDocument('# Fn1\n\ntext^[note] [go][r]\n\n[r]: #fn1\n', { from: 'gfm', inlineFootnotes: true })
+    expect(note.source).toBe('= Fn1\n\ntext^[note] [go][r]\n\n[r]: #fn1\n')
+    expect(imported('# Hello\n\nABC [a](#hello)\n\n*[ABC]: x\n').paths).toEqual(['/children/1/children/2'])
+  })
 })
