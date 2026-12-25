@@ -45,6 +45,11 @@ function contentEnd(nodes: readonly Node[]): number {
   return end
 }
 
+/** Whether the content of the line `nodes` ends in a hard break, whose backslash then ends the source line. */
+function endsInBreak(nodes: readonly Node[]): boolean {
+  return nodes[contentEnd(nodes) - 1]?.type === 'hard_break'
+}
+
 /** Whether the line `nodes` holds comments and nothing else but empty texts, which are no loss of their own there. */
 function isEmptied(nodes: readonly Node[]): boolean {
   return nodes.some(isLineComment) && nodes.every((node) => isLineComment(node) || (node.type === 'text' && node.value === ''))
@@ -72,12 +77,13 @@ function isUnmarked(node: Node): boolean {
 }
 
 /**
- * Whether `nodes` end in a blank or a no-break space inside or before an unmarked node, where the writer does not see the
- * line end. `seen` tells whether such a node is around or behind them.
+ * Whether `nodes` end in a blank or a no-break space inside or before an unmarked node or behind a hard break, where the
+ * writer does not see the line end. `seen` tells whether they stand at such a place.
  */
-function endsInBlank(nodes: readonly Node[], seen = false): boolean {
+function endsInBlank(nodes: readonly Node[], seen: boolean): boolean {
   for (const node of [...nodes].reverse()) {
-    if (seen && (node.type === 'non_breaking_space' || (node.type === 'text' && trimmedEnd(node.value) < node.value.length))) return true
+    if (seen && (node.type === 'non_breaking_space' || isBlank(node) ||
+      (node.type === 'text' && trimmedEnd(node.value) < node.value.length))) return true
     if (isUnmarked(node)) {
       seen = true
       if (writtenLists(node).some(([inner]) => endsInBlank(inner, true))) return true
@@ -92,7 +98,7 @@ function lazyStart(nodes: readonly Node[]): number {
   const end = contentEnd(nodes)
   let start = nodes.length
   while (start > 0 && isLineComment(nodes[start - 1])) start--
-  return end > 0 && !nodes.slice(end, start).some(isLineComment) && !endsInBlank(nodes) ? start : nodes.length
+  return end > 0 && !nodes.slice(end, start).some(isLineComment) && !endsInBlank(nodes, endsInBreak(nodes)) ? start : nodes.length
 }
 
 /** Whether a line of a line block below `node` holds a comment that does not stay where it stands. */
@@ -135,7 +141,7 @@ class LineBlockComments {
   private readonly source: DocumentNode
   /** The paths in the source tree of the comments that are left out, and of the no-break spaces that are written as U+00A0. */
   private readonly lost = new Set<string>()
-  /** The paths of the blanks behind such a comment. */
+  /** The paths of the blanks that are taken out behind such a comment or before a lazy one. */
   private readonly blanks = new Set<string>()
   /** The paths of the texts whose blanks end a line in front of a lazy one. */
   private readonly trimmed = new Set<string>()
@@ -169,7 +175,7 @@ class LineBlockComments {
     const [kept, late] = this.content(nodes, slot, contained && contentEnd(nodes) > 0)
     this.replace(nodes, slot, [...kept, ...late])
     const [first] = late
-    if (first !== undefined) this.trimEnd(nodes, slot, { end: kept.length, seen: false, comment: `${slot}/${first[1]}` })
+    if (first !== undefined) this.trimEnd(nodes, slot, { end: kept.length, seen: endsInBreak(nodes), comment: `${slot}/${first[1]}` })
   }
 
   /** What stays of `nodes`, and apart from it the comments at its end where they are `lazy` lines. */
@@ -191,10 +197,18 @@ class LineBlockComments {
   }
 
   /**
-   * Takes the blanks that end the first `end` of `nodes` in front of a lazy line, inside or before an unmarked node (`seen`).
-   * C2-W-022: a no-break space there becomes U+00A0. Returns whether nothing is written for the nodes.
+   * Takes the blanks that end the first `end` of `nodes` in front of a lazy line, where the writer does not see the line end
+   * (`seen`). C2-W-022: a no-break space there becomes U+00A0. Returns whether nothing is written for the nodes.
    */
-  private trimEnd(nodes: readonly Node[], slot: string, { end, seen, comment }: LineEnd): boolean {
+  private trimEnd(nodes: readonly Node[], slot: string, line: LineEnd): boolean {
+    const emptied = new Set<number>()
+    const isEmpty = this.trimNodes(nodes, slot, line, emptied)
+    if (emptied.size > 0) this.drop(nodes, slot, emptied)
+    return isEmpty
+  }
+
+  /** `trimEnd`, which adds the index of each text that it emptied to `emptied`. */
+  private trimNodes(nodes: readonly Node[], slot: string, { end, seen, comment }: LineEnd, emptied: Set<number>): boolean {
     const steps = this.lists.stepsOf(nodes)
     for (let at = end - 1; at >= 0; at--) {
       const node = nodes[at]!
@@ -204,22 +218,34 @@ class LineBlockComments {
         spliceAll(owned(nodes), at, 1, [{ ...node, type: 'text', value: NO_BREAK_SPACE }])
         return false
       }
-      if (seen && node.type === 'text') this.trim(node, path, comment)
+      if (seen && node.type === 'text' && this.trim(node, path, comment)) emptied.add(at)
       if (isUnmarked(node)) {
         seen = true
-        const isEmpty = writtenLists(node).every(([inner, step]) =>
-          this.trimEnd(inner, `${path}/${step}`, { end: inner.length, seen: true, comment }))
-        if (!isEmpty) return false
+        if (!this.trimInside(node, path, comment)) return false
       } else if (!writesNothing(node)) return false
     }
     return true
   }
 
-  /** Takes the blanks that end `text`. They are a loss of its value where it stands before the first lazy `comment`. */
-  private trim(text: TextNode, path: string, comment: string): void {
+  /** Takes the blanks that end `text`. They are a loss of its value before the first lazy `comment`. Returns whether it is empty. */
+  private trim(text: TextNode, path: string, comment: string): boolean {
     const value = text.value.slice(0, trimmedEnd(text.value))
     if (value !== text.value && isBefore(path, comment)) this.trimmed.add(path)
     text.value = value
+    return value === ''
+  }
+
+  /** `trimEnd` for the lists of the unmarked `node`. */
+  private trimInside(node: Node, path: string, comment: string): boolean {
+    return writtenLists(node).every(([nodes, step]) => this.trimEnd(nodes, `${path}/${step}`, { end: nodes.length, seen: true, comment }))
+  }
+
+  /** Takes the empty texts at the indexes `emptied` out: behind a hard break one of them would start a line. */
+  private drop(nodes: readonly Node[], slot: string, emptied: ReadonlySet<number>): void {
+    const steps = this.lists.stepsOf(nodes)
+    const kept = nodes.map((node, at): Kept => [node, steps?.[at] ?? `${at}`])
+    for (const at of emptied) this.blanks.add(`${slot}/${steps?.[at] ?? at}`)
+    this.replace(nodes, slot, kept.filter((_, at) => !emptied.has(at)))
   }
 
   /** Reads the lists of `node`. Returns the comments at the end of an unmarked one, which move behind it. */
