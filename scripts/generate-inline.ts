@@ -2,6 +2,7 @@
 //   node scripts/generate-inline.ts
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { wrapJson } from './wrap-literal.ts'
 
 const ASCII = 128
@@ -75,11 +76,11 @@ function quoteRule(read: DataReader): QuoteRule {
   const pinned = load<{ quote_opens_after: QuoteRule }>(read, 'smart-punctuation.json').quote_opens_after
   const ahead = load<{ quote_opens_after?: Partial<QuoteRule> }>(read, 'smart-punctuation-ahead.json').quote_opens_after
   if (ahead === undefined) return pinned
-  const merged = { ...pinned, ...ahead }
-  if (JSON.stringify(merged) === JSON.stringify(pinned)) {
-    throw new Error('smart-punctuation-ahead: the pin already states quote_opens_after')
+  for (const field of Object.keys(ahead) as (keyof QuoteRule)[]) {
+    if (!isDeepStrictEqual(ahead[field], pinned[field])) continue
+    throw new Error(`smart-punctuation-ahead: the pin already states ${field} of quote_opens_after`)
   }
-  return merged
+  return { ...pinned, ...ahead }
 }
 
 /** The character classes of the inline scan, as [constant, characters]. A class is one bit of the table. */
