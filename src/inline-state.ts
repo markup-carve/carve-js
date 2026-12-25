@@ -100,6 +100,16 @@ export interface InlineState extends AttributeMemo {
   textNotes: TextNotes | null
   /** Whether the first pass read a caret pair inside an open note. */
   caretInNote: boolean
+  /** Whether the first pass ended in notes that stay open while every caret pair opens. */
+  notesStayOpen: boolean
+  /** Whether it stopped in notes that it did not read to their close, and whether one of those turned out to be text. */
+  stoppedShort: boolean
+  spanUnknown: boolean
+  /** Whether a part of the content may end in a note that never closes, and the notes that parts ended in. */
+  partsInNotes: boolean
+  endedInNotes: number[]
+  /** How many parts may still be tried once more in vain. */
+  retriesLeft: number
   /** Whether a note formed in the last pass that holds a note. */
   noteInNote: boolean
   /** The brackets behind the note of `closedNotes` that is open at the scan (C2-I-089 with C2-I-118). */
@@ -204,6 +214,12 @@ function createState(): InlineState {
     closedNotes: null,
     textNotes: null,
     caretInNote: false,
+    notesStayOpen: false,
+    stoppedShort: false,
+    spanUnknown: false,
+    partsInNotes: true,
+    endedInNotes: [],
+    retriesLeft: 0,
     noteInNote: false,
     noteRecord: new NoteRecord(),
     ownReadsLeft: 0,

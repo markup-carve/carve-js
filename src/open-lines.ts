@@ -1,60 +1,95 @@
-// C2-I-074: the line starts of a pass behind which no bracket closes that is open there. What follows such a line start
-// reads the same behind any front that leaves an image open, so a later part knows there that its open images stay open.
+// C2-I-074: the line starts of a pass, each with how far down the rest closes the brackets that are open there. A later
+// pass that has the same entries there down to that depth reads the rest alike, so it knows which of its open images form.
 import { DEPTH_CAP } from './inline-tables.ts'
+import { firstFrom, type OpenStack, sameEntries } from './open-entries.ts'
 
-interface LineStart {
+export interface LineStart {
   at: number
   /** The open brackets. */
   brackets: number
   /** How many more entries could be open. */
   room: number
-  /** The delimiters above the innermost bracket. Those below it stay as they are, since the bracket never closes. */
-  delimiters: string
+  stack: OpenStack
 }
 
 export class OpenLines {
-  /** The line starts so far, with ascending offsets and brackets. */
+  /** The line starts so far, with ascending offsets. */
   private readonly starts: LineStart[] = []
+  /**
+   * The runs of line starts behind which the rest closes the brackets down to the same depth, or to -1 where it closes one
+   * more than are open: the number of the first start of each, and that depth, in ascending order.
+   */
+  private readonly firsts: number[] = []
+  private readonly lowest: number[] = []
   /** The most entries that were open where the pass read an opener. */
   private peak = 0
+  /** Per image that formed, in the order of their ends: its end, and the first opener of it and of those behind it. */
+  private ends: number[] = []
+  private openers: number[] = []
+  /** Where the pass ended, and whether that is the end of the content. */
+  end = 0
+  private whole = false
+  /** The last `%%` settled since the pass, or -1. What stands in front of it may read in another way now. */
+  settled = -1
 
-  start(at: number, brackets: number, room: number, delimiters: string): void {
-    this.starts.push({ at, brackets, room, delimiters })
+  start(line: LineStart): void {
+    this.firsts.push(this.starts.length)
+    this.lowest.push(line.brackets)
+    this.starts.push(line)
   }
 
   /** A closing bracket leaves `depth` brackets open, or -1 where none was. */
   close(depth: number): void {
-    while ((this.starts.at(-1)?.brackets ?? -1) > depth) this.starts.pop()
+    const { firsts, lowest } = this
+    let first = -1
+    while ((lowest.at(-1) ?? -1) > depth) {
+      lowest.pop()
+      first = firsts.pop() ?? -1
+    }
+    if (first < 0) return
+    firsts.push(first)
+    lowest.push(depth)
   }
 
   forget(): void {
     this.starts.length = 0
+    this.firsts.length = 0
+    this.lowest.length = 0
+    this.end = 0
   }
 
-  /** The pass reached the end of the content. */
-  finish(peak: number): void {
+  /** The pass ended at `end`, with the content or not, and formed `images`, in the order of their ends. */
+  finish(end: number, whole: boolean, peak: number, images: readonly { start: number, end: number }[]): void {
+    this.end = end
+    this.whole = whole
+    this.settled = -1
     this.peak = peak
+    this.ends = images.map(({ end }) => end)
+    this.openers = images.map(({ start }) => start)
+    for (let at = this.openers.length - 2; at >= 0; at--) this.openers[at] = Math.min(this.openers[at]!, this.openers[at + 1]!)
   }
 
   /**
-   * Whether what is open at the line start `at` stays open for a pass inside `delimiters` with `room` for more entries: as
-   * much as this pass had, or enough for all it opened where it found room for every opener (C2-I-118).
+   * The offset of the first image opener in front of `line` that forms an image behind it, or Infinity for none. NaN where
+   * the pass does not tell: the entries that the rest closes are others, there is other room (C2-I-118), or the pass ended
+   * before each of those images closed.
    */
-  staysOpen(at: number, room: number, delimiters: string): boolean {
-    const start = this.find(at)
-    if (start?.at !== at || start.delimiters !== delimiters) return false
-    return room === start.room || (this.peak < DEPTH_CAP && this.peak - (DEPTH_CAP - start.room) < room)
+  formsFrom(line: LineStart): number {
+    if (line.at <= this.settled) return Number.NaN
+    const number = firstFrom(this.starts.length, (at) => this.starts[at]!.at >= line.at)
+    const known = this.starts[number]
+    if (known?.at !== line.at || !this.sameRoom(known, line.room)) return Number.NaN
+    const low = this.lowest[firstFrom(this.firsts.length, (at) => this.firsts[at]! > number) - 1] ?? -1
+    const closed = known.brackets - low
+    if (!this.whole && line.brackets - closed > line.stack.belowImages) return Number.NaN
+    if (low < 0 && known.brackets !== line.brackets) return Number.NaN
+    if (!sameEntries(line.stack, known.stack, closed, low < 0)) return Number.NaN
+    const opener = this.openers[firstFrom(this.ends.length, (at) => this.ends[at]! >= line.at)] ?? Infinity
+    return opener < line.at ? opener : Infinity
   }
 
-  /** The first line start at `at` or behind it. */
-  private find(at: number): LineStart | undefined {
-    let low = 0
-    let high = this.starts.length
-    while (low < high) {
-      const middle = (low + high) >> 1
-      if ((this.starts[middle]?.at ?? Infinity) < at) low = middle + 1
-      else high = middle
-    }
-    return this.starts[low]
+  /** As much room as the pass had, or enough for all that it opened where it found room for every opener. */
+  private sameRoom(known: LineStart, room: number): boolean {
+    return room === known.room || (this.peak < DEPTH_CAP && this.peak - (DEPTH_CAP - known.room) < room)
   }
 }

@@ -21,7 +21,7 @@ import {
   CLASS_EXTENSION_FIRST, CLASS_EXTENSION_REST, CLASS_MENTION, CLASS_RAW_FIRST, CLASS_RAW_REST, CLASS_SCHEME_FIRST,
   CLASS_SCHEME_REST, CLASS_SYMBOL_FIRST, CLASS_SYMBOL_REST, CLASS_URL_BODY,
 } from './inline-tables.ts'
-import { atDepthCap, countBracedOpen, openDelimiters, roomLeft } from './inline-depth.ts'
+import { atDepthCap, countBracedOpen, openStack, roomLeft } from './inline-depth.ts'
 import { isSpaceOrTab } from './source.ts'
 import {
   codePointAt, codePointBefore, isAsciiLetter, isAsciiPunctuation, isJoining, isBoundarySpace, isUrlCharacter, NO_BREAK_SPACE,
@@ -94,12 +94,17 @@ export function scanBackslash(state: InlineState, pos: number): number {
   return pos + 2
 }
 
+/** Records a line start of a content that is read in parts. */
+function startLine(state: InlineState, at: number): void {
+  if (state.noteRecord.on) state.noteRecord.startLine(at)
+  if (state.notesOpen > 0 || state.textNotes?.covers(at) === true) return
+  state.images.startLine({ at, brackets: state.bracketDepth, room: roomLeft(state), stack: openStack(state) })
+}
+
 /** C2-I-103: a soft break, with the spaces and tabs before it. */
 export function scanLineBreak(state: InlineState, pos: number): number {
   state.images.lines.end(pos, state.bracketDepth, state.depthLive + state.depthTextNotes)
-  if (state.images.inParts && state.notesOpen === 0) {
-    state.images.startLine(pos + 1, state.bracketDepth, roomLeft(state), openDelimiters(state))
-  }
+  if (state.images.inParts) startLine(state, pos + 1)
   let start = pos
   while (start > state.tokenEnd && isSpaceOrTab(state.text.charCodeAt(start - 1))) start--
   return pushBreak(state, SOFT_BREAK, start, pos)

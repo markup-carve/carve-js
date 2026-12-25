@@ -1,5 +1,6 @@
-// The state of the scan at an offset where no note is open and no open image may cover a `%%` in front, so that a later
-// part of the content can be read again from there. Nothing behind such an offset changes what stands in front of it (C2-I-074, C2-I-089).
+// The state of the scan at an offset where no note is open that may close and no open image may cover a `%%` in front, so
+// that a later part of the content can be read again from there. Nothing behind such an offset changes what stands in
+// front of it (C2-I-074, C2-I-089).
 import { dropDeadEntries } from './inline-depth.ts'
 import { type InlineState, NONE, TOKEN_B, TOKEN_C, TOKEN_OPEN, TOKEN_START } from './inline-state.ts'
 
@@ -13,6 +14,11 @@ export class ScanMark {
   pos = 0
   /** The open image openers. */
   openers = 0
+  /** Whether a note is open there that never closes. */
+  get inTextNote(): boolean {
+    return this.depthTextNotes > 0
+  }
+
   private tokenLength = 0
   private tokenEnd = 0
   private labelComments = 0
@@ -33,6 +39,7 @@ export class ScanMark {
   private readonly depthSlash: number[] = []
   private readonly depthStar: number[] = []
   private depthLive = 0
+  private depthTextNotes = 0
   private depthFloor = NONE
   private depthLastSlash = NONE
   private depthLastStar = NONE
@@ -59,6 +66,7 @@ export class ScanMark {
     copy(state.depthSlash, state.depthLength, this.depthSlash)
     copy(state.depthStar, state.depthLength, this.depthStar)
     this.depthLive = state.depthLive
+    this.depthTextNotes = state.depthTextNotes
     this.depthFloor = state.depthFloor
     this.depthLastSlash = state.depthLastSlash
     this.depthLastStar = state.depthLastStar
@@ -96,6 +104,7 @@ export class ScanMark {
       state.depthStar.set(this.depthStar)
     }
     state.depthLive = this.depthLive
+    state.depthTextNotes = this.depthTextNotes
     state.depthFloor = this.depthFloor
     state.depthLastSlash = this.depthLastSlash
     state.depthLastStar = this.depthLastStar

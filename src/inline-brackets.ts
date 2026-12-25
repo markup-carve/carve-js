@@ -36,7 +36,7 @@ export function openBracket(state: InlineState, start: number, end: number, form
     state.passNotes.set(start, NONE)
     if (state.closedNotes?.has(start) === true) state.noteRecord.start(start, state.end)
   }
-  if (form === OPEN_IMAGE) state.images.enter()
+  if (form === OPEN_IMAGE) state.images.enter(start)
   if (form === OPEN_EXTENSION && state.noteRecord.on) state.noteRecord.openExtension(state.bracketDepth - 1)
   enterBracket(state)
   return end
@@ -353,10 +353,16 @@ function codeRanges(state: InlineState, open: number): number[] {
   return ranges
 }
 
+/** No bracket is open for the `]` at `pos`. It may close one that a later read leaves open. */
+function closeNothing(state: InlineState, pos: number): number {
+  if (state.noteRecord.on) state.noteRecord.close(pos, NONE)
+  return pos + 1
+}
+
 /** C2-I-006: a closing bracket pairs with the nearest open one. With none it is text. */
 export function scanBracketClose(state: InlineState, pos: number): number {
   state.images.closeBracket(state.bracketDepth - 1)
-  if (state.bracketDepth === 0) return pos + 1
+  if (state.bracketDepth === 0) return closeNothing(state, pos)
   const open = state.brackets[--state.bracketDepth]!
   const form = state.tokens[open + TOKEN_A]!
   if (state.noteRecord.on) state.noteRecord.close(pos, state.bracketDepth)
