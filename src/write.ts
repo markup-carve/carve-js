@@ -526,7 +526,7 @@ export function writeTreeWithStats(...[document, options, ...rest]: WriteArgumen
   // The comments go first: a mark that is empty without them gives way.
   const write = (tree: DocumentNode, settings: WriteOptions | undefined) =>
     writeInRounds(tree === document ? unwritten : unwrittenFields(tree, tree.extensions), [tree, settings, ...rest])
-  return unwritten.lineBlocks ? withoutLineComments(document, options, write) : write(document, options)
+  return unwritten.lineBlockComments ? withoutLineComments(document, options, write) : write(document, options)
 }
 
 function writeInRounds(unwritten: Unwritten, [document, options, ...rest]: WriteArguments): Written {
@@ -573,7 +573,7 @@ function writeRound(unwritten: Unwritten, failed: ReadonlySet<string>, [document
   const write = (tree: DocumentNode, settings: WriteOptions | undefined) => writeSpellableTree(tree, settings, ...rest)
   const moved = placed.options(options)
   // A fallback in a line of a line block may hold comments too.
-  const { output, stats } = unwritten.lineBlocks ? withoutLineComments(placed.document, moved, write) : write(placed.document, moved)
+  const { output, stats } = unwritten.lineBlockComments ? withoutLineComments(placed.document, moved, write) : write(placed.document, moved)
   return { output: { ...output, diagnostics: placed.losses(output.diagnostics) }, stats, kept }
 }
 
