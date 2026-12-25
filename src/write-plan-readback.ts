@@ -434,13 +434,13 @@ function* writableText(w: Writer, leaf: Node): Generator<TextNode> {
   }
 }
 
-/** A recovered grid needs the trace of its fragments, which the parse of the last round kept. */
 /** Whether the lint read of `source` parses it again for the source pieces of its joined cells. */
 function readsJoinedCells(w: Writer, source: string, text: boolean): boolean {
   const asked = (text && source.includes('|')) || (w.trialSpellings !== null && w.authoredLeaves.size > 0)
   return asked && /(?:^|\n)[ \t>]*\+/.test(source)
 }
 
+/** A recovered grid needs the trace of its fragments, which the parse of the last round kept. */
 export function recoveredRead(w: Writer, first: boolean, text: boolean) {
   const source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
   // With only the grid restored, lint asks what an ordinary write of that grid would ask. The text rules need the
