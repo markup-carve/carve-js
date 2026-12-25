@@ -195,7 +195,11 @@ function byteOffset(context: Context, at: number): number {
 /** The UTF-8 offset of each UTF-16 offset of `input`. */
 export function byteOffsetTable(input: string): Uint32Array {
   const table = new Uint32Array(input.length + 1)
-  for (let index = 0; index < input.length; index++) table[index + 1] = (table[index] ?? 0) + unitBytes(input, index)
+  let bytes = 0
+  for (let index = 0; index < input.length; index++) {
+    bytes += input.charCodeAt(index) < 0x80 ? 1 : unitBytes(input, index)
+    table[index + 1] = bytes
+  }
   return table
 }
 

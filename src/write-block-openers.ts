@@ -422,13 +422,14 @@ function escapeOpenerLines(c: Check, e: ParagraphNode, place: number, starts: St
   let line = Math.floor(place / PLACE_COLUMNS)
   const firstLine = line
   const nested = (node: Node | undefined): void => {
-    if (node?.type !== 'text') return
+    const opened = columns.get(line)
+    if (opened === undefined || node?.type !== 'text') return
     const written = c.w.lines[line] ?? ''
     // The text stands behind the prefix of its line, which can hold the same characters, as the markers of `- - -`.
     const from = written.indexOf(node.value, line === firstLine ? columnOffset(written, place % PLACE_COLUMNS) : 0)
     const start = from >= 0 ? from : written.indexOf(node.value)
     if (start < 0) return
-    for (const column of columns.get(line) ?? []) {
+    for (const column of opened) {
       const offset = columnOffset(written, column) - start
       const at = offset < 0 ? -1 : nestedOpener(node.value, offset)
       if (at >= 0 && at < node.value.length && escapeAt(c, node, at)) {
