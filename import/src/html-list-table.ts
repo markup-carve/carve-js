@@ -12,7 +12,7 @@ const BULLET = { kind: 'bullet', char: '-' } as const
 const COUNT_KEYS = ['header-rows', 'header-cols', 'footer-rows']
 
 /** C2-M-112: a cell of two or more blocks, or of one block that is not a paragraph. */
-function holdsBlocks(cell: TableCellNode): boolean {
+export function holdsBlocks(cell: TableCellNode): boolean {
   const only = cell.children.length === 1 ? cell.children[0] : undefined
   return only === undefined || (only.type !== 'cell_paragraph' && only.type !== 'paragraph')
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { format, parse, treesEqual } from '../src/index.ts'
 
-// CC-1480 to CC-1484, pinned by markup-carve/carve#6311 ahead of this engine's spec-data pin.
+// CC-1480 to CC-1484, pinned by markup-carve/carve#6311.
 const cases = [
   { id: 'CC-1480', input: 'v. x\n\n{x}\nvi. y\n', expected: 'v. x\n\n{x}\nvi. y\n' },
   { id: 'CC-1481', input: 'a. x\n\n\n{x}\n1. y\n', expected: 'a. x\n\n{x}\n1. y\n' },

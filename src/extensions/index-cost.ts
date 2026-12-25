@@ -1,5 +1,5 @@
 // What an index entry writes beside its text, which each index that shows it repeats.
-import { type DirectiveNode, type DocumentNode, type FootnoteRefNode, forEachSlot, type HeadingNode, type ImageNode,
+import { type DirectiveNode, type DocumentNode, type FootnoteNode, type FootnoteRefNode, forEachSlot, type HeadingNode, type ImageNode,
   type IncludeNode, type Inline, type LinkNode, type LinkReferenceDefinitionNode, type Node, type XrefNode } from '../ast.ts'
 import { plainText } from '../ast-text.ts'
 import { isAuthoredAttributeOmitted } from '../carrier-names.ts'
@@ -11,6 +11,7 @@ import { type RenderOutput } from '../render-output.ts'
 import { PROFILES } from '../render-tables.ts'
 import { headingId, headingTextKey } from '../resolve-targets.ts'
 import { referenceHeadingKey } from '../resolve.ts'
+import { COPY_SCOPE } from '../snippet-marks.ts'
 import { visitTree } from './navigation/common.ts'
 
 type Reference = LinkNode | ImageNode
@@ -22,14 +23,14 @@ export function utf8Length(text: string): number {
 /** C2-N-054, C2-N-055: the link definitions and the notes of one file, then those of the files around it. */
 export class FileDefinitions {
   readonly #own = new Map<string, LinkReferenceDefinitionNode>()
-  readonly #notes = new Set<string>()
+  readonly #notes = new Map<string, FootnoteNode>()
   readonly #outer: FileDefinitions | null
 
   private constructor(file: DocumentNode | IncludeNode, outer: FileDefinitions | null) {
     this.#outer = outer
     for (const node of file.children ?? []) {
       if (node.type === 'link_reference_definition' && !this.#own.has(node.key)) this.#own.set(node.key, node)
-      if (node.type === 'footnote') this.#notes.add(node.key)
+      if (node.type === 'footnote' && !this.#notes.has(node.key)) this.#notes.set(node.key, node)
     }
   }
 
@@ -43,8 +44,8 @@ export class FileDefinitions {
     return this.#own.get(key) ?? this.#outer?.of(key)
   }
 
-  hasNote(key: string): boolean {
-    return this.#notes.has(key) || this.#outer?.hasNote(key) === true
+  note(key: string): FootnoteNode | undefined {
+    return this.#notes.get(key) ?? this.#outer?.note(key)
   }
 }
 
@@ -73,16 +74,19 @@ interface Fallback { url: string, certain: boolean }
 /** C2-I-084: the destinations of the references that only a heading resolves. A heading belongs to every file. */
 export class HeadingDestinations {
   readonly #view: DocumentNode
+  readonly #shown: Inline[]
   readonly #found = new Map<string, Fallback | undefined>()
   #byText: Map<string, Fallback> | undefined
 
-  constructor(view: DocumentNode) {
+  /** `shown` is what the entries of the index show. */
+  constructor(view: DocumentNode, shown: Inline[]) {
     this.#view = view
+    this.#shown = shown
   }
 
   of(key: string): Fallback | undefined {
     if (this.#found.has(key)) return this.#found.get(key)
-    this.#byText ??= fallbacksOf(this.#view)
+    this.#byText ??= fallbacksOf(this.#view, this.#shown)
     const fallback = this.#byText.size === 0 ? undefined : this.#byText.get(referenceHeadingKey(key))
     this.#found.set(key, fallback)
     return fallback
@@ -120,34 +124,98 @@ class Candidates {
   }
 }
 
-function fallbacksOf(view: DocumentNode): Map<string, Fallback> {
-  const body = new Candidates()
-  const notes = new Map<Node, Candidates>()
-  const byKey = new Map<string, Candidates[]>()
-  const marks = new Map<string | null, string[]>()
-  visitTree(view, (node, ancestors) => {
-    if (node.type === 'footnote') {
-      const own = new Candidates()
-      notes.set(node, own)
-      append(byKey, node.key, own)
-    }
-    if (node.type !== 'heading' && node.type !== 'footnote_ref') return
-    const note = ancestors.find((around) => around.type === 'footnote')
-    if (node.type === 'heading') {
-      const list = note === undefined ? body : notes.get(note)
-      list?.add(node, !ancestors.some(({ type }) => type === 'block_extension'))
-    } else if (!ancestors.some(({ type }) => type === 'snippet_definition')) append(marks, note?.key ?? null, node.key)
-  }, true)
-  const used = new Set(marks.get(null))
-  for (const key of used) for (const mark of marks.get(key) ?? []) used.add(mark)
-  body.addNotes([...used].flatMap((key) => byKey.get(key) ?? []))
-  return body.fallbacks()
+/** The headings and the footnote marks of the body or of one note. */
+class Part {
+  readonly headings = new Candidates()
+  /** The notes that the marks name in their own file. */
+  readonly notes: FootnoteNode[] = []
+  /** The keys of marks that may resolve in another file: an index entry is copied there, and a snippet copy came from there. */
+  readonly copied: string[] = []
 }
 
-function append<K, V>(lists: Map<K, V[]>, key: K, value: V): void {
-  const list = lists.get(key)
-  if (list === undefined) lists.set(key, [value])
-  else list.push(value)
+/** The parts of a view: a note is one of its own. */
+class Parts {
+  readonly body = new Part()
+  readonly #notes = new Map<FootnoteNode, Part>()
+  /** The notes that no earlier one of their file replaces (C2-B-085). */
+  readonly #first = new Set<FootnoteNode>()
+  readonly #files = new Map<Node, FileDefinitions>()
+  readonly #top: FileDefinitions
+  /** C2-N-092: the includes whose definitions the snippet copies read. */
+  readonly #origins = new Set<IncludeNode>()
+
+  constructor(view: DocumentNode, shown: Inline[]) {
+    this.#top = FileDefinitions.within(view, null)
+    visitTree(view, (node, ancestors) => this.#visit(node, ancestors), true)
+    // An entry may come from a snippet definition, whose other marks are written only by its copies.
+    visitTree({ type: 'paragraph', children: shown }, (node) => { if (node.type === 'footnote_ref') this.body.copied.push(node.key) }, true)
+    // A copy still reads the notes of an include that a transform took out of the view.
+    for (const origin of this.#origins) if (!this.#files.has(origin)) this.#visitNotes(origin)
+  }
+
+  /** The notes of that file alone: a copy does not read those of an include in it. */
+  #visitNotes(origin: IncludeNode): void {
+    this.#files.set(origin, FileDefinitions.within(origin, this.#top))
+    for (const note of origin.children ?? []) {
+      if (note.type === 'footnote') visitTree(note, (node, ancestors) => this.#visit(node, [origin, ...ancestors]), true)
+    }
+  }
+
+  #visit(node: Node, ancestors: readonly Node[]): void {
+    if (node.type === 'include') this.#files.set(node, FileDefinitions.within(node, this.#file(ancestors)))
+    else if (node.type === 'footnote') {
+      this.#notes.set(node, new Part())
+      if (this.#file(ancestors).note(node.key) === node) this.#first.add(node)
+    }
+    else if (node.type === 'heading') this.#part(ancestors).headings.add(node, !ancestors.some(({ type }) => type === 'block_extension'))
+    else if (node.type === 'footnote_ref') this.#mark(node, ancestors)
+  }
+
+  #mark(node: FootnoteRefNode, ancestors: readonly Node[]): void {
+    if (ancestors.some(({ type }) => type === 'snippet_definition')) return
+    const part = this.#part(ancestors)
+    const note = this.#file(ancestors).note(node.key)
+    if (note !== undefined) part.notes.push(note)
+    // C2-N-092: the definition of a snippet copy may be gone from the view.
+    const origins = [node, ...ancestors].map((around) => COPY_SCOPE.get(around)).filter((origin) => origin !== undefined)
+    if (origins.length > 0 || ancestors.some(({ type }) => type === 'inline_extension')) part.copied.push(node.key)
+    for (const origin of origins) if (origin !== null) this.#origins.add(origin)
+  }
+
+  #part(ancestors: readonly Node[]): Part {
+    const note = ancestors.find((around) => around.type === 'footnote')
+    return (note === undefined ? undefined : this.#notes.get(note)) ?? this.body
+  }
+
+  #file(ancestors: readonly Node[]): FileDefinitions {
+    const include = [...ancestors].reverse().find(({ type }) => type === 'include')
+    return (include === undefined ? undefined : this.#files.get(include)) ?? this.#top
+  }
+
+  used(): Part[] {
+    const byKey = new Map<string, FootnoteNode[]>()
+    for (const note of this.#notes.keys()) {
+      if (!this.#first.has(note)) continue
+      const same = byKey.get(note.key)
+      if (same === undefined) byKey.set(note.key, [note])
+      else same.push(note)
+    }
+    // Each key gives its notes once: many files may use the same key.
+    const named = ({ notes, copied }: Part): FootnoteNode[] => [...notes, ...copied.flatMap((key) => {
+      const same = byKey.get(key) ?? []
+      byKey.delete(key)
+      return same
+    })]
+    const used = new Set(named(this.body))
+    for (const note of used) for (const next of named(this.#notes.get(note) ?? new Part())) used.add(next)
+    return [...used].flatMap((note) => this.#notes.get(note) ?? [])
+  }
+}
+
+function fallbacksOf(view: DocumentNode, shown: Inline[]): Map<string, Fallback> {
+  const parts = new Parts(view, shown)
+  parts.body.headings.addNotes(parts.used().map(({ headings }) => headings))
+  return parts.body.headings.fallbacks()
 }
 
 /** What a link, an image or a cross-reference resolves to in the file of the index. */
@@ -242,7 +310,7 @@ export class IndexCost {
   }
 
   #isUnresolved(node: Node, target: Target | undefined): node is Reference | XrefNode | FootnoteRefNode {
-    if (node.type === 'footnote_ref') return !this.#definitions.hasNote(node.key)
+    if (node.type === 'footnote_ref') return this.#definitions.note(node.key) === undefined
     return target !== undefined && target.url === undefined
   }
 

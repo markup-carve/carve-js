@@ -414,10 +414,11 @@ function exceedsReads(state: InlineState, mark: ScanMark): boolean {
   for (;;) {
     const before = state.charactersRead
     readPart(state, mark, end)
+    if (!images.unsettled) return false
     const read = readEnd(state, mark.pos, end, before)
     // A comment takes the rest of a cell, so nothing behind it is left to settle.
-    if (images.unsettled && !state.cell && images.isLastRead(read)) return images.attempts || images.startPart()
-    if (!images.unsettled || !images.settles(read)) return false
+    if (!state.cell && images.isLastRead(read)) return images.attempts || images.startPart()
+    if (!images.settles(read)) return false
   }
 }
 

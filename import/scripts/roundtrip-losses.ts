@@ -179,7 +179,8 @@ const characters: Loss = (node, _list, _at, found) => {
   const value = str(node['value'])
   let written = type === 'math' ? value : htmlText(value, true)
   if (written !== value) found.add('C2-H-176 C2-H-172 characters')
-  if (written === '' && type === 'text') return []
+  // The importer drops an empty carrier as well.
+  if (written === '' && (type === 'text' || type === 'raw_inline')) return []
   const feed = type === 'text' && written.includes('\n')
   if (!written.includes('\r') && !feed) return written === value ? undefined : [{ ...node, value: written }]
   // The HTML input stream reads a carriage return as a line feed (_SPEC_GAPS.md G1).

@@ -15,7 +15,8 @@ import { details } from '../extensions/blocks/details.ts'
 import { semanticSpan } from '../extensions/inline/semantic-span.ts'
 import { citations } from '../src/extensions/citations.ts'
 import { headingNumbers, headingPermalinks } from '../src/extensions/navigation/headings.ts'
-import { termExtension, termRenderer } from '../src/extensions/glossary.ts'
+import { glossary, termExtension } from '../src/extensions/glossary.ts'
+import { index, indexTermExtension } from '../src/extensions/index-terms.ts'
 import { wikilinks } from '../extensions/inline/wikilinks.ts'
 import { colorSwatch } from '../extensions/inline/color-swatch.ts'
 import { importDocument } from '../public/import.ts'
@@ -35,7 +36,7 @@ const same = (a, b) => isDeepStrictEqual(a, b)
 const citationStandard = citations()
 const standardBundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler(), details(), wikilinks(), colorSwatch()]
 const standardRenderers = { ...Object.assign({}, ...standardBundles.map(bundle => bundle.renderers)),
-  'carve.term': termRenderer, ...citationStandard.renderers }
+  ...glossary().renderers, ...index().renderers, ...citationStandard.renderers }
 const catalogRows = Object.freeze(JSON.parse(readFileSync(new URL('../data/lint-rules.json', import.meta.url), 'utf8')).rules)
 const parseRows = Object.freeze(Object.fromEntries(catalogRows.filter(row => row.channel !== 'lint').map(row => [row.id, row])))
 const plain = value => JSON.parse(JSON.stringify(value))
@@ -67,7 +68,9 @@ function optionsOf(entry) {
     ...(extensions.includes('carve.tabs') ? engine.tabsExtensions : []),
     ...(extensions.includes('carve.wiki') ? [engine.wikiExtension] : []),
     ...(extensions.includes('carve.cite') ? citationStandard.extensions : []),
-    ...(extensions.includes('carve.term') ? [termExtension] : []),
+    // The bundles of the glossary and the index register their marker as well.
+    ...(extensions.includes('carve.glossary') ? glossary().extensions : extensions.includes('carve.term') ? [termExtension] : []),
+    ...(extensions.includes('carve.index') ? index().extensions : extensions.includes('carve.indexTerm') ? [indexTermExtension] : []),
     ...(extensions.includes('carve.imgFence.img') ? imgFenceExtensions : []),
     ...(extensions.includes('carve.fencedRender.mermaid') ? mermaid().extensions : []),
     ...(extensions.includes('carve.codeGroup') ? codeGroup().extensions : []),

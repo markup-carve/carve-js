@@ -491,6 +491,14 @@ function renderersValue(value: unknown): Readonly<Record<string, ExtensionRender
  * `parse` or `render`: an option of another stage is refused there.
  */
 export function readOptions(options: object | undefined, stage: ReadingCall): Settings {
+  if (options === undefined && stage === 'parse') return parseDefaults ??= Object.freeze(settingsOf({}, stage))
+  return settingsOf(options, stage)
+}
+
+/** The settings of a parse without options, which no stage changes. */
+let parseDefaults: Settings | null = null
+
+function settingsOf(options: object | undefined, stage: ReadingCall): Settings {
   const given: OptionMap = (options ?? {}) as OptionMap
   checkNames(given, stage)
   if (given['idPrefix'] !== undefined && /[^A-Za-z0-9._~-]/.test(given['idPrefix'] as string)) {
