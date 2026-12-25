@@ -10,7 +10,7 @@ import {
   type Node
 } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
-import { omittedPair, pairChildren } from './write-pairs.ts'
+import { omittedPair, pairChildren, holdsNothing } from './write-pairs.ts'
 import { isBoundarySpace, isJoining, isWordCharacter } from './unicode.ts'
 import type { InlineWriter } from './write-inline.ts'
 import { AT_PAIRED_END, IN_EMPHASIS, IN_STRONG, writeEnclosed } from './write-inline.ts'
@@ -188,9 +188,9 @@ export function kindsBelow(w: Pick<Writer, 'kindsBelow'>, node: Node): number {
   return kinds
 }
 
-/** C2-W-116: a node that needs content and has none is left out. */
+/** C2-W-116, C2-W-117: a node that needs content and writes none is left out, since its two delimiters alone are text. */
 export function contentOf(w: Writer, node: InlineParent, flags: number): string | null {
-  if (node.children.length > 0) return writeEnclosed(w, node.children, flags)
+  if (!node.children.every(holdsNothing)) return writeEnclosed(w, node.children, flags)
   lose(w, node, null)
   return null
 }
@@ -247,7 +247,7 @@ function bracedAtSpace(w: Pick<Writer, 'bracedAnyway' | 'linkSpellings'>, node: 
 }
 
 /**
- * C2-W-069, C2-I-048: raw citations, ruby and fallbacks take no escape, so a mark in them can close the bare pair around
+ * C2-W-069, C2-I-048: raw citations, abbreviation keys, ruby and fallbacks take no escape, so a mark in them can close the bare pair around
  * them. The written content decides: the marks and braces of its parts can join, and a backslash or a code span of one part
  * can cover the next (carve#8524). Where the braced form closes early too, the pair stays bare.
  */
@@ -259,7 +259,7 @@ function bracedAroundUnescaped(w: Writer, node: InlineParent, mark: string, cont
   return true
 }
 
-const UNESCAPED: ReadonlySet<string> = new Set(['citation_group', 'ruby', 'small_caps'])
+const UNESCAPED: ReadonlySet<string> = new Set(['abbreviation', 'citation_group', 'ruby', 'small_caps'])
 
 /** Whether `node` holds content that the writer places as it is, at any depth. */
 function holdsUnescaped(node: Node): boolean {
