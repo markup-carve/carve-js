@@ -215,7 +215,7 @@ export function forwardProbeOpeners(w: Pick<Writer, 'escapes'>,
 /** A trial may use the writer's fixed options, but none of its mutable readback stores. */
 export function isolatedProbeWriter(w: Writer): Writer {
   return { ...w, work: { ...w.work, limit: Infinity }, parses: 0, pass: null,
-    parseCache: { trees: new Map(), version: 0, treeChars: 0, recent: [],
+    parseCache: { trees: new Map(), version: 0, treeChars: 0, recent: [], ahead: null,
       kept: { parsed: new Map(), bare: new Map(), chars: 0 } },
     probes: new Map(w.probes), nodeIds: new Map(w.nodeIds), standIns: new Map(w.standIns),
     collapsedLabels: new Map(w.collapsedLabels), labelReads: new Map(w.labelReads), linkSpellings: null }
