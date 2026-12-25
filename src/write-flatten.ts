@@ -7,16 +7,12 @@ import {
 } from './ast.ts'
 import { pushAll } from './arrays.ts'
 import { isLostWhole, lose, type RepairWriter, type Writer } from './write-state.ts'
-import { braceBlock } from './write-attributes.ts'
+import { omittedPair } from './write-pairs.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { splitCellMarks, type SplitMarks } from './write-cell-marks.ts'
 import { isInlineNode } from './write-inline.ts'
 
 const INLINE_ONLY: ReadonlySet<string> = new Set(INLINE_PARENTS)
-
-const NEEDS_CONTENT: ReadonlySet<string> = new Set([
-  'emphasis', 'strong', 'underline', 'strike', 'highlight', 'superscript', 'subscript', 'insert', 'delete',
-])
 
 type Slot = CaptionNode | TableCellNode
 type FlattenWriter = RepairWriter & Pick<Writer, 'captionParts' | 'delimitedTables'>
@@ -100,7 +96,7 @@ function isBlank(node: Inline): boolean {
   if (node.type === 'text') return node.attrs === undefined && /^[ \t\r\n]*$/u.test(node.value)
   if (node.type === 'soft_break') return node.attrs === undefined
   if (node.type === 'small_caps') return node.children.every(isBlank)
-  return NEEDS_CONTENT.has(node.type) && childNodes(node).length === 0 && braceBlock(node) === ''
+  return omittedPair(node)
 }
 
 /** Whether source can hold the blocks of the slot as they are. C2-B-146: a caption line needs content. */

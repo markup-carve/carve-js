@@ -321,14 +321,25 @@ export function writesFallback(node: InlineExtensionNode): boolean {
   return node.source === undefined && node.name.includes('.')
 }
 
-/** Whether `node` is an empty text, or small caps around nothing else. */
+/** Whether `node` is an empty text, or small caps or a pair around nothing else. */
 export function holdsNothing(node: Node): boolean {
-  return node.type === 'text' ? node.value === '' : node.type === 'small_caps' && node.children.every(holdsNothing)
+  if (node.type === 'text') return node.value === ''
+  return node.type === 'small_caps' ? node.children.every(holdsNothing) : omittedPair(node)
 }
 
 /** C2-W-116, C2-W-117: a paired node without content is left out with its attributes, so it emits no boundary. */
 export function omittedPair(node: Node): boolean {
-  return Object.hasOwn(MARK, node.type) && childNodes(node).every(holdsNothing)
+  return Object.hasOwn(MARK, node.type) && !startsWritten(node) && childNodes(node).every(holdsNothing)
+}
+
+/** The forms that are left out without content. */
+const EMPTY_FORMS: ReadonlySet<string> = new Set(['small_caps', ...Object.keys(MARK)])
+
+/** Whether the first leaf below the pair `node` is written: a short test for deeply nested marks. */
+function startsWritten(node: Node): boolean {
+  let first: Node | undefined = node
+  while (first !== undefined && EMPTY_FORMS.has(first.type)) first = childNodes(first)[0]
+  return first !== undefined && (first.type !== 'text' || first.value !== '')
 }
 
 /** C2-X-023: a source-less inline fallback continues the surrounding text run. */

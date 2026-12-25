@@ -32,7 +32,7 @@ import {
 } from './write-check-openers.ts'
 import { escapeOpener, openerShift } from './write-check-forest.ts'
 import { earlierBraceRepair, endsWithOwnMark, repairTakenText, startsWithCloser } from './write-taken-text.ts'
-import { holdsNothing, omittedPair } from './write-pairs.ts'
+import { holdsNothing } from './write-pairs.ts'
 import { lastText, textsBelow } from './write-text-nodes.ts'
 import {
   compareInline,
@@ -227,8 +227,8 @@ export function parseEndsInText(c: Check, es: readonly Node[], as: readonly Node
  * takes, or a blank text in a title that reads back empty. Null where the parse lost anything else.
  */
 function endOfContentLoss(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor): [Node, string | null] | null {
-  const text = es[at.i], left = (node: Node): boolean => holdsNothing(node) || omittedPair(node)
-  if (text?.type !== 'text' || !es.slice(at.i + 1).every(left)) return null
+  const text = es[at.i]
+  if (text?.type !== 'text' || !es.slice(at.i + 1).every(holdsNothing)) return null
   if (c.inTitle && as.length === 0 && /^[ \t]*$/u.test(text.value)) return [text, text.value === '' ? null : 'value']
   return text.value.includes('\n', at.vi) && /^[ \t\r\n]*$/u.test(text.value.slice(at.vi)) ? [text, 'value'] : null
 }
