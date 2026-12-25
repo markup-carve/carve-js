@@ -111,16 +111,17 @@ function lineFeedLosses(node: Node, path: string): Diagnostic[] {
 
 /**
  * `kept` with the highest nodes that a span takes in. Below such a node the texts with a line feed and the fields that
- * `control` loses are named too, and a block that reads back has the losses it has in `control`.
+ * `control` loses, but for the value of a text, are named too, and a block that reads back has the losses it has in `control`.
  */
-function withTakenBlocks(kept: readonly Diagnostic[], control: readonly Diagnostic[],
-  { held, above, taken }: BlockReadback): Diagnostic[] {
+function withTakenBlocks(document: DocumentNode, kept: readonly Diagnostic[], control: readonly Diagnostic[],
+  { held, above, taken, broken }: BlockReadback): Diagnostic[] {
   const lostAlone = new Set(control.map(({ path }) => path))
   const lost = new Set(taken.keys())
   const entries = kept.filter(({ code, path = '' }) => {
     if (code !== 'structure-unspellable' && code !== 'field-unspellable') return true
     if (lost.has(path) || standsBelow(path, lost)) return false
-    return lostAlone.has(path) || !(held.has(path) || above.has(path) || standsBelow(path, held))
+    return lostAlone.has(path) || broken.has(path.slice(0, -'/value'.length)) ||
+      !(held.has(path) || above.has(path) || standsBelow(path, held))
   })
   const named = structuralPaths(entries)
   const fields = new Map<string | undefined, Diagnostic>()
@@ -131,7 +132,8 @@ function withTakenBlocks(kept: readonly Diagnostic[], control: readonly Diagnost
   }
   for (const loss of control) {
     const { code, path = '' } = loss
-    if (code === 'field-unspellable' && !path.endsWith('/value') && standsBelow(path, lost)) fields.set(path, loss)
+    const isText = path.endsWith('/value') && nodeAt(document, path.slice(0, -'/value'.length))?.type === 'text'
+    if (code === 'field-unspellable' && !isText && standsBelow(path, lost)) fields.set(path, loss)
   }
   return [...entries, ...fields.values()]
 }
@@ -146,7 +148,7 @@ export function withIndependentLosses(document: DocumentNode, w: ReadbackWriter,
   const tree = parseWritten(w, source)
   const blocks = readBlocks(document, { source, tree }, { source: control.source, tree: parseWritten(w, control.source) },
     control.spans, lostAlone, named)
-  const entries = withTakenBlocks(kept, control.losses, blocks)
+  const entries = withTakenBlocks(document, kept, control.losses, blocks)
   const known = new Set(entries.map(({ path }) => path))
   const wrappers = structuralPaths(entries)
   const above = pathsAbove(entries)

@@ -119,3 +119,19 @@ it('counts no line for a code span in a short caption, which is not written', ()
   const figure: Block = { type: 'figure_group', children: [paragraph(text('f'))], caption }
   expect(losses(figure, paragraph(code(FENCE)), paragraph(text('b')))).toContain('structure-unspellable /children/2')
 })
+
+it('finds the blocks of a list that an empty paragraph splits', () => {
+  const item = (...children: Block[]) => ({ type: 'list_item' as const, children })
+  const list: Block = { type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'loose',
+    children: [item(paragraph(text('one')), paragraph(text(''))), item(paragraph(text('two')))] }
+  expect(losses(quote(list), paragraph(code(FENCE)), quote(list))).toContain(
+    'structure-unspellable /children/2/children/0/children/0/children/0')
+})
+
+it('keeps the loss of another code span and the blocks that a fence takes in beside it', () => {
+  const broken = paragraph(code('x \ny'))
+  expect(losses(broken, paragraph(code(FENCE)), paragraph(text('same')))).toEqual([
+    'field-unspellable /children/0/children/0/value', 'structure-unspellable /children/1/children/0',
+    'structure-unspellable /children/2',
+  ])
+})

@@ -11,6 +11,8 @@ export interface BlockReadback {
   above: ReadonlySet<string>
   /** The highest nodes of which no block reads back. */
   taken: ReadonlyMap<string, Node>
+  /** The other verbatim spans with a line feed whose value is lost. */
+  broken: ReadonlyMap<string, number>
 }
 
 /** A written source and its tree. */
@@ -19,7 +21,7 @@ export interface Readback {
   tree: DocumentNode
 }
 
-const NOTHING: BlockReadback = { held: new Set(), above: new Set(), taken: new Map() }
+const NOTHING = { held: new Set<string>(), above: new Set<string>(), taken: new Map<string, Node>() }
 
 export const lineFeeds = (text: string): number => text.split('\n').length - 1
 
@@ -100,8 +102,11 @@ function pairs(nodes: readonly Node[], parts: readonly Node[]): Map<Node, Node> 
   const [few, many] = isFewer ? [left, read] : [read, left]
   const last = places([...few].reverse(), [...many].reverse()).reverse()
   places(few, many).forEach((place, at) => {
-    if (many.length - 1 - (last[at] ?? 0) !== place) return
-    if (isFewer) pair(few[at], many[place])
+    const node = few[at]
+    // Of a node that reads back as two, the first one has its first block.
+    const isSplit = isFewer && node !== undefined && childBlocks(node).length > 0
+    if (!isSplit && many.length - 1 - (last[at] ?? 0) !== place) return
+    if (isFewer) pair(node, many[place])
     else pair(many[place], few[at])
   })
   return paired
@@ -129,15 +134,16 @@ class TakenBlocks {
   private readonly lines: ReadonlyMap<string, number>
   private readonly lost: ReadonlySet<string>
   /** The lines that the spans before the current block add. */
-  private added = 0
+  private added: number
 
-  constructor(tree: DocumentNode, lines: ReadonlyMap<string, number>, lost: ReadonlySet<string>) {
+  constructor(tree: DocumentNode, lines: ReadonlyMap<string, number>, lost: ReadonlySet<string>, start: number) {
+    this.added = start
     this.blocks = blocksByLine(tree)
     this.lines = lines
     this.lost = lost
   }
 
-  read(document: DocumentNode, control: DocumentNode): BlockReadback {
+  read(document: DocumentNode, control: DocumentNode): Omit<BlockReadback, 'broken'> {
     this.visit(document, control, '')
     return { held: this.held, above: this.above, taken: this.taken }
   }
@@ -147,8 +153,9 @@ class TakenBlocks {
     const children = childBlocks(node)
     if (children.length === 0) return this.visitBlock(node, read, path)
     const steps = children.map((_, at) => `${path}/children/${at}`)
-    const standing = children.filter((child, at) => !this.lost.has(steps[at] ?? '') && !isEmpty(child))
-    const parts = pairs(standing, read === undefined ? [] : childBlocks(read))
+    const reads = read === undefined ? [] : childBlocks(read)
+    const isEach = children.filter((child) => !isEmpty(child)).length === reads.length
+    const parts = pairs(children.filter((child, at) => !isEmpty(child) && (isEach || !this.lost.has(steps[at] ?? ''))), reads)
     const before = this.added
     const gone = children.map((child, at) => {
       const step = steps[at] ?? ''
@@ -184,6 +191,20 @@ function isOnOneLine(document: DocumentNode, path: string): boolean {
   return false
 }
 
+const blankStart = (source: string): number => /^\n*/u.exec(source)?.[0].length ?? 0
+
+/** The other verbatim spans with a line feed whose value is lost, which the write without the spans has on one line. */
+function brokenSpans(document: DocumentNode, named: ReadonlySet<string | undefined>): Map<string, number> {
+  const broken = new Map<string, number>()
+  for (const path of named) {
+    const at = path?.replace(/\/value$/u, '') ?? ''
+    const node = nodeAtPointer(document, at)
+    if ((node?.type === 'code' || node?.type === 'literal_inline' || node?.type === 'math') && node.value.includes('\n') &&
+      !isOnOneLine(document, at)) broken.set(at, lineFeeds(node.value))
+  }
+  return broken
+}
+
 /**
  * Compares the blocks of `document` in `written` with those in `control`, the write with a word in the place of each of
  * the `spans`, which has no block at the paths `lost`. A span whose value is one of the losses `named` can be written on
@@ -191,12 +212,14 @@ function isOnOneLine(document: DocumentNode, path: string): boolean {
  */
 export function readBlocks(document: DocumentNode, written: Readback, control: Readback, spans: ReadonlyMap<string, number>,
   lost: ReadonlySet<string>, named: ReadonlySet<string | undefined>): BlockReadback {
-  const added = lineFeeds(written.source) - lineFeeds(control.source)
+  const start = blankStart(written.source) - blankStart(control.source)
+  const added = lineFeeds(written.source) - lineFeeds(control.source) - start
   const apart = new Map([...spans].map(([path, lines]) => [path, isOnOneLine(document, path) ? 0 : lines]))
   const joined = new Map([...apart].map(([path, lines]) => [path, named.has(`${path}/value`) ? 0 : lines]))
-  for (const each of [apart, joined]) {
+  const broken = brokenSpans(document, named)
+  for (const each of [apart, joined, new Map([...broken, ...apart])]) {
     const lines = addedLines(each)
-    if (lines.get('') === added) return new TakenBlocks(written.tree, lines, lost).read(document, control.tree)
+    if (lines.get('') === added) return { ...new TakenBlocks(written.tree, lines, lost, start).read(document, control.tree), broken }
   }
-  return NOTHING
+  return { ...NOTHING, broken }
 }
