@@ -575,7 +575,7 @@ interface HtmlSettings extends LossSettings {
 
 function htmlContext(input: string, rawHtml: boolean, hooks: HubHooks, labels: Readonly<Record<string, string>>,
   settings: HtmlSettings | undefined): HtmlContext {
-  const context: HtmlContext = { format: 'html', input, rawHtml, legacyImportSource: hooks.sourceForms === true,
+  const context: HtmlContext = { format: 'html', input, rawHtml,
     labels: { ...DEFAULT_LABELS, ...labels }, diagnostics: [], deferred: [],
     readers: { block, blockChildren, flow, inline, table },
     notes: new Map(), footnotes: [], abbreviations: new Map(), templates: new Map(), definitions: new Map(),

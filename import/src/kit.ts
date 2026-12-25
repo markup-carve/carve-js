@@ -157,8 +157,6 @@ export function ensureForeignDepth(root: unknown, format: Format): void {
 export interface Context {
   format: Format
   input: string
-  /** Source formats routed through HTML keep their 0.1 import spelling. */
-  legacyImportSource?: boolean
   /** C2-M-065, C2-M-066: comments and raw elements are kept only with `rawHtml` on. */
   rawHtml?: boolean
   diagnostics: ImportDiagnostic[]
@@ -234,18 +232,16 @@ export function documentOf(context: Context, children: DocumentNode['children'])
 export function complete(context: Context, children: DocumentNode['children']): ImportResult {
   const document = documentOf(context, children)
   const settings = context.losses
-  // C2-T-003: preserve the 0.1 source spelling only for importers outside the 0.2 contract.
-  const legacyDash = context.legacyImportSource === true
   if (settings === undefined) {
     // The import writer validates the document before writing it.
-    const written = writeForImport(document, legacyDash)
+    const written = writeForImport(document)
     return { tree: document, source: written.source, diagnostics: [...context.diagnostics, ...written.diagnostics] }
   }
   // C2-H-204, C2-H-205: what `applyLossSettings` keeps of the writer's losses behind those of the import.
   const allowed = new Set(settings.allowLosses ?? [])
   let counted = 0
   for (const entry of context.diagnostics) if (entry.channel === 'render-loss' && !allowed.has(entry.code)) counted++
-  const { output, dropped } = writeWithLossBudget(document, { allowed, keep: (settings.maxLosses ?? 100) - counted }, legacyDash)
+  const { output, dropped } = writeWithLossBudget(document, { allowed, keep: (settings.maxLosses ?? 100) - counted })
   const result: ImportResult = { tree: document, source: output.source, diagnostics: [...context.diagnostics, ...output.diagnostics] }
   if (dropped > 0) DROPPED.set(result, dropped)
   return result

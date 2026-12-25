@@ -2,9 +2,9 @@ import { expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
 import { writtenAs } from './support/written-as.ts'
 
-it('keeps a dash bare after a literal footnote-shaped label in Markdown import', () => {
+it('C2-W-088: Markdown import escapes a dash behind a literal footnote-shaped label', () => {
   const imported = importDocument('[^x]: - text\n', { from: 'markdown' })
-  expect(imported.source).toBe('\\[^x]: - text\n')
+  expect(imported.source).toBe('\\[^x]: \\- text\n')
   expect(imported.diagnostics.filter(entry => entry.code === 'structure-unspellable')).toEqual([])
 })
 

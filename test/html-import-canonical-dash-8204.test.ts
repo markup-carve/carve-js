@@ -9,6 +9,15 @@ it('writes the canonical escape set for HTML paragraphs with footnote-shaped tex
   expect(formatWithDiagnostics(imported.source).source).toBe(imported.source)
 })
 
-it('keeps the legacy Markdown import spelling outside the HTML contract', () => {
-  expect(importDocument('[^x]: - text\n', { from: 'markdown' }).source).toBe('\\[^x]: - text\n')
+it.each([
+  ['markdown', '[^x]: - text\n', '\\[^x]: \\- text\n'],
+  ['gfm', '\\[^x]: - text\n', '\\[^x]: \\- text\n'],
+  ['djot', '\\[^x]: - text\n', '\\[^x]: \\- text\n'],
+  // A quote holds no footnote definition, so nothing opens a list there.
+  ['markdown', '> [^x]: - text\n', '> \\[^x]: - text\n'],
+  ['markdown', 'a\n\n[^x]: - b\n\n[^y]: - c\n', 'a\n\n\\[^x]: \\- b\n\n\\[^y]: \\- c\n'],
+] as const)('C2-W-088: the %s import of %j writes what fmt writes', (from, input, expected) => {
+  const { source } = importDocument(input, { from })
+  expect(source).toBe(expected)
+  expect(formatWithDiagnostics(source).source).toBe(source)
 })

@@ -11,7 +11,7 @@ export {
 export { refuseRepair, resetLines } from './write-repair-state.ts'
 import { pushAll } from './arrays.ts'
 import {
-  BLANK_IN_CONTAINERS, ESCAPED_LABEL, LITERAL_LABEL_DASH, NEXT_LINE_CONTROL, QUOTE_CHAIN,
+  BLANK_IN_CONTAINERS, NEXT_LINE_CONTROL, QUOTE_CHAIN,
 } from './write-tables.ts'
 import { CarveError } from './error.ts'
 import { treesEqual } from './ast-json.ts'
@@ -680,15 +680,6 @@ function repairReadsBack(document: DocumentNode, output: WriteOutput): boolean {
   }
 }
 
-/** Once the footnote label is literal, a following dash cannot open a list on that line. */
-function bareDashAfterLiteralLabel(document: DocumentNode, output: WriteOutput): WriteOutput {
-  if (!output.source.includes(ESCAPED_LABEL)) return output
-  const source = output.source.replace(LITERAL_LABEL_DASH, '$1-')
-  if (source === output.source) return output
-  const candidate = { ...output, source }
-  return repairReadsBack(document, candidate) ? candidate : output
-}
-
 export function copyOccurrences(document: DocumentNode, copyText = false): DocumentNode {
   return copySlotTree(document, copyText)
 }
@@ -758,22 +749,21 @@ export function writeReadingLayout(document: DocumentNode, options?: WriteOption
 }
 
 /** An importer can retry false nested-bracket losses without changing the public writer's spelling. */
-export function writeForImport(document: DocumentNode, legacyDash = false): WriteOutput {
+export function writeForImport(document: DocumentNode): WriteOutput {
   const first = writeWithDiagnostics(document)
   if (!first.diagnostics.some(entry => entry.code === 'structure-unspellable') || !hasNestedBracketText(document)) {
-    return legacyDash ? bareDashAfterLiteralLabel(document, first) : first
+    return first
   }
   const repaired = writeTreeWithStats(writableTree(document), undefined, 'repair').output
-  const preferred = repaired.diagnostics.some(entry => entry.code === 'structure-unspellable') || !repairReadsBack(document, repaired)
+  return repaired.diagnostics.some(entry => entry.code === 'structure-unspellable') || !repairReadsBack(document, repaired)
     ? first : repaired
-  return legacyDash ? bareDashAfterLiteralLabel(document, preferred) : preferred
 }
 
 /**
  * `writeWithDiagnostics` for an import that keeps `budget` of the losses, with the number of line-feed losses it left
  * out: those the import would leave out or count past its limit (C2-H-204, C2-H-205).
  */
-export function writeWithLossBudget(document: DocumentNode, budget: LossBudget, legacyDash = false):
+export function writeWithLossBudget(document: DocumentNode, budget: LossBudget):
   { output: WriteOutput, dropped: number } {
   validateTree(document)
   document = writableTree(document)
@@ -782,11 +772,10 @@ export function writeWithLossBudget(document: DocumentNode, budget: LossBudget, 
     const repaired = writeTreeWithStats(document, undefined, 'repair', true, undefined, undefined, undefined, budget)
     if (!repaired.output.diagnostics.some(entry => entry.code === 'structure-unspellable') &&
       repairReadsBack(document, repaired.output)) {
-      return { output: legacyDash ? bareDashAfterLiteralLabel(document, repaired.output) : repaired.output,
-        dropped: repaired.stats.droppedLosses ?? 0 }
+      return { output: repaired.output, dropped: repaired.stats.droppedLosses ?? 0 }
     }
   }
-  return { output: legacyDash ? bareDashAfterLiteralLabel(document, output) : output, dropped: stats.droppedLosses ?? 0 }
+  return { output, dropped: stats.droppedLosses ?? 0 }
 }
 
 /**
