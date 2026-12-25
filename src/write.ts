@@ -10,9 +10,7 @@ export {
 } from './write-repair-group.ts'
 export { refuseRepair, resetLines } from './write-repair-state.ts'
 import { pushAll } from './arrays.ts'
-import {
-  BLANK_IN_CONTAINERS, NEXT_LINE_CONTROL, QUOTE_CHAIN,
-} from './write-tables.ts'
+import { BLANK_IN_CONTAINERS, NEXT_LINE_CONTROL, QUOTE_CHAIN } from './write-tables.ts'
 import { CarveError } from './error.ts'
 import { treesEqual } from './ast-json.ts'
 import { buildSource } from './ast-blocks.ts'
