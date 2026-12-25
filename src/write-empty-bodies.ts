@@ -1,54 +1,21 @@
 // C2-W-057: an item, a description or a term without content is written as its marker and an empty line comment. The comment
 // stands in for the content before the write, so the read-back compares the list around it as it is written.
 import {
-  type Block, type CommentNode, type DefinitionDescriptionNode, type DefinitionTermNode, type DocumentNode, forEachSlot,
-  isQualifiedExtension, type ListItemNode, type Node, nodeAt, type ParagraphNode,
+  type Block, type CommentNode, type DocumentNode, forEachSlot, isQualifiedExtension, type Node, nodeAt, type ParagraphNode,
 } from './ast.ts'
 import { type Diagnostic, inDocumentOrder, type Place, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { pushAll, spliceAll } from './arrays.ts'
+import { type BodyHost, isEmptyBody } from './write-blank-content.ts'
 import { MovedLists, owned } from './write-moved-lists.ts'
-import { omittedPair } from './write-pairs.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { isWrittenSlot, withoutSources } from './write-source-places.ts'
 import { holdsFallback, lossOf } from './write-state.ts'
 import { unhostedLosses } from './write-unhosted-fields.ts'
 import type { WriteOptions, WriteOutput } from './write.ts'
 
-type Host = ListItemNode | DefinitionDescriptionNode | DefinitionTermNode
-
-const LINE_BLANKS = /^[ \t\n]*$/u
 const BLANKS = /^[ \t]*$/u
 /** The fields of a paragraph that is reported by what it holds. */
 const PLAIN_FIELDS: ReadonlySet<string> = new Set(['type', 'children', 'pos', 'id'])
-
-function isHost(node: Node): node is Host {
-  return node.type === 'list_item' || node.type === 'definition_description' || node.type === 'definition_term'
-}
-
-/** Whether the inline `node` leaves its line empty. */
-function isBlank(node: Node): boolean {
-  if (node.type === 'text') return LINE_BLANKS.test(node.value)
-  if (node.type === 'soft_break') return true
-  if (node.type === 'small_caps') return node.children.every(isBlank)
-  if (node.type === 'inline_extension') {
-    return isQualifiedExtension(node) && node.source === undefined && (node.fallback ?? node.children).every(isBlank)
-  }
-  return omittedPair(node)
-}
-
-/** Whether the block `node` writes nothing. */
-function isBare(node: Block): boolean {
-  if (node.type === 'paragraph') return node.caption === undefined && node.children.every(isBlank)
-  if (node.type === 'heading') return node.children.every(isBlank)
-  if (node.type === 'list' || node.type === 'definition_list') return node.children.length === 0
-  return node.type === 'block_extension' && node.source === undefined && node.fallback.every(isBare)
-}
-
-/** Whether `node` is an item, a description or a term that is left with no content. */
-export function isEmptyBody(node: Node): node is Host {
-  if (!isHost(node)) return false
-  return node.type === 'definition_term' ? node.children.every(isBlank) : node.children.every(isBare)
-}
 
 /** Whether the slot `step` of `node` is written in its place. A cell holds text, and a source stands for its fallback. */
 function isWritten(node: Node, step: string): boolean {
@@ -58,7 +25,7 @@ function isWritten(node: Node, step: string): boolean {
 }
 
 /** Calls `found` with the path of each empty body below `node`. */
-function eachEmptyBody(node: Node, path: string, found: (node: Host, path: string) => void): void {
+function eachEmptyBody(node: Node, path: string, found: (node: BodyHost, path: string) => void): void {
   if (isEmptyBody(node)) return found(node, path)
   forEachSlot(node, (nodes, step, single) => {
     if (!isWritten(node, step)) return
@@ -125,7 +92,7 @@ class FilledBodies {
     eachEmptyBody(this.document, '', (node, path) => { this.fill(node, path) })
   }
 
-  private fill(node: Host, path: string): void {
+  private fill(node: BodyHost, path: string): void {
     const slot = `${path}/children`
     this.hosts.add(path)
     this.lost.add(path)

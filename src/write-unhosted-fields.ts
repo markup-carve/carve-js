@@ -8,7 +8,7 @@ import {
 import { pushAll } from './arrays.ts'
 import { type Diagnostic, type Frame, inDocumentOrder, type Place, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { isLineComment } from './write-authored-content.ts'
-import { isEmptyBody } from './write-empty-bodies.ts'
+import { isEmptyBody } from './write-blank-content.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { givesWay, hasInlineSource } from './write-source-places.ts'
 import { ownData } from './write-compare-values.ts'
