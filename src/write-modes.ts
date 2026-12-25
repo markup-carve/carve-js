@@ -8,6 +8,7 @@ import { groupNodes, keepsContent, refused, withinRepairBudget } from './write-r
 import type { Writer } from './write-state.ts'
 import type { ModeSwitches } from './write-switches.ts'
 import { ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, NOTE_PREFIX, OPEN_BRACE } from './write-tables.ts'
+import { holdsUnreadable } from './write-unreadable.ts'
 import type { WriterRun } from './write.ts'
 
 interface Mode extends Pick<ModeSwitches, 'attributeShields' | 'noteShields' | 'bareCarets' | 'noteRounds'> {
@@ -52,7 +53,8 @@ export function writeGroupModes(w: Writer, run: WriterRun, document: DocumentNod
     // The rounds read some results back without a charge.
     w.work.spent = Math.max(w.work.spent, charged + w.work.chars - chars)
   }
-  for (const mode of modes) {
+  // No mode can end the loop for a shape that no source gives.
+  for (const mode of holdsUnreadable(group) ? [] : modes) {
     w.work.cap = cap
     write(mode)
     w.work.cap = Infinity

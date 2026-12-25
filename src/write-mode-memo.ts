@@ -37,8 +37,8 @@ interface StatsChange {
 
 export type ModeMemo = ModeRecord[]
 
-function growthOf(w: Pick<Writer, 'lostContent' | 'delimitedTables' | 'plainTitles'>): Growth {
-  return [w.lostContent.size, w.delimitedTables.size, w.plainTitles?.size ?? 0]
+function growthOf(w: Pick<Writer, 'lostContent' | 'plainTitles'>): Growth {
+  return [w.lostContent.size, w.plainTitles?.size ?? 0]
 }
 
 function copyPlaced(placed: Map<TextNode, Set<number>>): Map<TextNode, Set<number>> {
