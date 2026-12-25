@@ -7,7 +7,7 @@ import {
   type RawInlineNode, type RubyNode, type SpanNode, type SymbolNode, type TagNode, type XrefNode,
 } from './ast.ts'
 import {
-  attributeBlockText, attributes, carriesAttributes, deniesUrl, destination, escapeAttribute, escapeCarrierText, escapeText,
+  attributeBlockText, attributes, carriesAttributes, deniesUrl, destination, escapeAttribute, escapeText,
   escapeTextNode, isDenied, keyValue, loss, type ExtensionContent, type Pair, type Render, snippetCarriers, type TagParts,
 } from './html-attributes.ts'
 import { isSkippedBreak } from './comment-lines.ts'
@@ -502,9 +502,9 @@ function rawInline(node: RawInlineNode, r: Render): string {
   }
   // C2-H-051: with `rawHtml` on the payload is verbatim, with no carrier also under `roundtrip`.
   if (r.settings.rawHtml) return node.value
-  // C2-H-172: the text of a roundtrip carrier keeps its bidirectional controls.
-  if (r.settings.roundtrip) return `<span data-carve-raw="html">${escapeCarrierText(node.value)}</span>`
-  return escapeText(node.value)
+  // C2-H-172: only raw content written unescaped keeps its bidirectional controls.
+  const text = escapeText(node.value)
+  return r.settings.roundtrip ? `<span data-carve-raw="html">${text}</span>` : text
 }
 
 /** C2-H-100: a mention or a tag is an inert span, or a link when `social` gives a URL for it. */
