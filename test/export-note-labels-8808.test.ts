@@ -39,6 +39,10 @@ describe('the labels of the notes in an export of a document with includes', () 
       'a[^1] x[^1-2]\n\n[^1-2]: note B\n[^1]: note A\n'],
     ['a snippet in a cell of a list table', 'a[^1]\n\n::: list-table\n- - {{ $s }}\n  - q[^1]\n:::\n\n{{ define }}\n\n[^1]: note A\n',
       'a[^1]\n\n|  |  |\n| --- | --- |\n| x[^1-2] | q[^1] |\n\n[^1-2]: note B\n[^1]: note A\n'],
+    ['an include in a used note', 'a[^1]\n\n[^1]: note A\n\n    {{ b }}\n',
+      'a[^1]\n\n[^1]: note A\n\n    b[^1-2]\n[^1-2]: note B\n'],
+    ['an include in an unused note', 'a\n\n[^1]: note A\n\n    {{ b }}\n\n[^z]: last\n\n{{ b }}\n',
+      'a\n\nb[^1]\n\n[^1-2]: note A\n\n    b[^1-3]\n[^1-3]: note B\n[^z]: last\n[^1]: note B\n'],
   ])('Markdown: %s', (_, source, expected) => {
     expect(toMarkdown(tree(source)).output).toBe(expected)
   })
@@ -54,6 +58,7 @@ describe('the labels of the notes in an export of a document with includes', () 
     const source = 'a[^1]\n\n[^1]: note A\n\n{{ b }}\n'
     expect(toPlainText(tree(source)).output).toBe('a[1]\n\nb[1-2]\n\n[^1]: note A\n[^1-2]: note B\n')
     expect(toAnsi(tree(source), { useColors: false }).output).toBe('a[1]\n\nb[1-2]\n\n[^1] note A\n[^1-2] note B\n')
+    expect(toPlainText(tree('a[^1]\n\n[^1]: note A\n\n    {{ b }}\n')).output).toBe('a[1]\n\n[^1]: note A\n\nb[1-2]\n[^1-2]: note B\n')
     expect(toPlainText(tree('p[^1]\n\n{{ b }}\n')).output).toBe('p[^1]\n\nb[1]\n\n[^1]: note B\n')
   })
 })

@@ -2,8 +2,8 @@
 // of the nodes whose output does not depend on the target.
 import { CarveError } from '../error.ts'
 import {
-  captionOf, type DocumentNode, type FootnoteNode, type FootnoteRefNode, type ImageNode, type IncludeNode, type Inline, isInlineParent,
-  type LinkNode, type Node,
+  type BlockExtensionNode, captionOf, type DocumentNode, type FootnoteNode, type FootnoteRefNode, type ImageNode, type IncludeNode,
+  type Inline, isInlineParent, type LinkNode, type Node,
   type NodeHandlers, type SmartPunctuationNode,
 } from '../ast.ts'
 import { type TreeSummary, validateTree } from '../ast-validate.ts'
@@ -154,12 +154,18 @@ export function eachNode(root: Node, visit: (node: Node) => void): void {
   }
 }
 
-/** Whether `node` is an expanded include, or an extension whose named slots, such as the rows of a list table, hold one. */
-export function holdsExpandedInclude(node: Node): boolean {
-  if (node.type === 'include') return node.children !== undefined
-  if (node.type !== 'block_extension' || node.slots === undefined) return false
+/** Whether an expanded include stands in a named slot, such as the rows of a list table, of one of the extensions. */
+export function slotsHoldInclude(extensions: readonly BlockExtensionNode[]): boolean {
   let found = false
-  for (const child of Object.values(node.slots).flat()) eachNode(child, (inner) => { found ||= holdsExpandedInclude(inner) })
+  for (const { slots } of extensions) {
+    if (slots === undefined) continue
+    for (const child of Object.values(slots).flat()) {
+      eachNode(child, (inner) => {
+        if (inner.type === 'include') found ||= inner.children !== undefined
+        else if (inner.type === 'block_extension') found ||= slotsHoldInclude([inner])
+      })
+    }
+  }
   return found
 }
 

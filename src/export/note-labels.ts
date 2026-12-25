@@ -50,7 +50,9 @@ class NoteCollector {
   private readonly included = new Map<Node, FileScope>()
   private readonly targets = new Map<Node, FootnoteNode>()
   /** The notes in the order of their first reference (C2-H-087), whose content follows the body. */
-  private readonly queue = new Map<Node, FileScope>()
+  private readonly queue: Place[] = []
+  private readonly queued = new Set<Node>()
+  private walked = 0
 
   /** Whether every include has its scope. */
   private read = false
@@ -66,12 +68,15 @@ class NoteCollector {
     this.walk(document, this.top)
     this.walkQueue()
     const referenced = new Set<FootnoteNode>(this.targets.values())
-    const labels = noteLabels([...referenced], this.definitions)
-    // The reference in a note that nothing uses reaches its note too, but uses none.
-    for (const definition of this.definitions) if (!referenced.has(definition)) this.queue.set(definition, this.scopes.get(definition)!)
-    this.walkQueue()
+    // The references in a note that nothing uses reach their notes too, but use none. An include in it adds definitions.
+    for (const definition of this.definitions) {
+      this.enqueue(definition, this.scopes.get(definition)!)
+      this.walkQueue()
+    }
+    const definitions = this.inDocumentOrder()
+    const labels = noteLabels([...referenced], definitions)
     return {
-      definitions: this.definitions, referenced,
+      definitions, referenced,
       labelOf: (node) => {
         const definition = node.type === 'footnote' ? node : this.targets.get(node)
         return definition === undefined ? undefined : labels.get(definition)
@@ -113,9 +118,30 @@ class NoteCollector {
     }
   }
 
+  private enqueue(node: Node, scope: FileScope): void {
+    if (this.queued.has(node)) return
+    this.queued.add(node)
+    this.queue.push({ node, scope })
+  }
+
   private walkQueue(): void {
-    // A map visits the entries that the walk adds.
-    for (const [note, scope] of this.queue) this.walkChildren(note, scope)
+    for (; this.walked < this.queue.length; this.walked++) {
+      const { node, scope } = this.queue[this.walked]!
+      this.walkChildren(node, scope)
+    }
+  }
+
+  /** The definitions as they stand in the document; the walk meets those inside a note after the body. */
+  private inDocumentOrder(): FootnoteNode[] {
+    const known = new Set<Node>(this.definitions)
+    const found: FootnoteNode[] = []
+    const pending: Place[] = [{ node: this.x.document, scope: this.top }]
+    for (let place = pending.pop(); place !== undefined; place = pending.pop()) {
+      if (place.node.type === 'text') continue
+      if (place.node.type === 'footnote' && known.has(place.node)) found.push(place.node)
+      this.push(pending, place.node, place.scope)
+    }
+    return found
   }
 
   private walkChildren(note: Node, scope: FileScope): void {
@@ -132,7 +158,7 @@ class NoteCollector {
       if (node.type === 'footnote') {
         if (this.scopes.has(node)) this.definitions.push(node)
       } else if (node.type === 'footnote_ref') this.reach(node, scope)
-      else if (node.type === 'inline_footnote') this.queue.set(node, scope)
+      else if (node.type === 'inline_footnote') this.enqueue(node, scope)
       else this.push(pending, node, scope)
     }
   }
@@ -154,7 +180,7 @@ class NoteCollector {
     }
     if (definition === undefined) return
     this.targets.set(node, definition)
-    if (!this.queue.has(definition)) this.queue.set(definition, this.scopes.get(definition) ?? scope)
+    this.enqueue(definition, this.scopes.get(definition) ?? scope)
   }
 }
 

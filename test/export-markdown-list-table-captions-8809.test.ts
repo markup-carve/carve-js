@@ -20,4 +20,12 @@ describe('the captions in the cells of a list table, in the Markdown export', ()
       expect(diagnostics.map(({ code }) => code)).toEqual(Array<string>(losses).fill('markdown-caption-flattened'))
     }
   })
+
+  it('keeps the number of a caption beside an include', () => {
+    const source = '::: list-table\n- - ```\n    c\n    ```\n    ^ Listing #: L\n  - {{ b }}\n:::\n'
+    const tree = parse(source, { extensions: listTable().extensions, includes: () => ({ id: 'b', text: 'q\n' }) })
+    expect(toMarkdown(tree).output).toBe(`${HEAD}| c Listing 1: L | q |\n`)
+    const two = parse(source, { extensions: listTable().extensions, includes: () => ({ id: 'b', text: '```\nd\n```\n^ Listing #: M\n' }) })
+    expect(toMarkdown(two).output).toContain('| c Listing 1: L |')
+  })
 })

@@ -148,15 +148,16 @@ function gridTable(outer: Node | undefined, attrs: Attrs | undefined, title: rea
 }
 
 /** The caption numbers below `nodes` in source order, in the rows of the list tables or in their fallback. */
-function captionNumbers(nodes: readonly Node[], inRows: boolean): CaptionNumberNode[] {
+function captionNumbers(nodes: readonly Node[], inRows: boolean, inIncludes: boolean): CaptionNumberNode[] {
   return nodes.flatMap((node): CaptionNumberNode[] => {
     if (node.type === 'caption_number') return [node]
+    if (node.type === 'include' && !inIncludes) return []
     if (node.type === 'block_extension') {
       const rows = inRows ? listTableRows(node) : undefined
-      return captionNumbers(rows !== undefined ? [rows] : node.fallback.length > 0 ? node.fallback : node.children, inRows)
+      return captionNumbers(rows !== undefined ? [rows] : node.fallback.length > 0 ? node.fallback : node.children, inRows, inIncludes)
     }
     const found: CaptionNumberNode[] = []
-    forEachSlot(node, (children) => { found.push(...captionNumbers(children, inRows)) }, SOURCE_ORDER)
+    forEachSlot(node, (children) => { found.push(...captionNumbers(children, inRows, inIncludes)) }, SOURCE_ORDER)
     return found
   })
 }
@@ -165,10 +166,14 @@ function captionNumbers(nodes: readonly Node[], inRows: boolean): CaptionNumberN
 export function numberRowCaptions(node: BlockExtensionNode): void {
   const rows = listTableRows(node)
   if (rows === undefined) return
-  const written = captionNumbers([rows], true)
-  const resolved = captionNumbers(node.fallback, false)
-  if (written.length !== resolved.length) return
-  written.forEach((number, at) => { const n = resolved[at]?.n; if (n !== undefined) number.n = n })
+  // The fallback can hold an include of the rows unexpanded; the captions outside it pair up all the same.
+  for (const inIncludes of [true, false]) {
+    const written = captionNumbers([rows], true, inIncludes)
+    const resolved = captionNumbers(node.fallback, false, inIncludes)
+    if (written.length !== resolved.length) continue
+    written.forEach((number, at) => { const n = resolved[at]?.n; if (n !== undefined) number.n = n })
+    return
+  }
 }
 
 function isListTableExtension(node: BlockExtensionNode): boolean {

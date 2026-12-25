@@ -11,7 +11,7 @@ import { trimEndLine, trimLine } from './markdown-line.ts'
 import { trimSpaceTabEnd } from '../source.ts'
 
 import {
-  type Block, type CaptionNode, type CodeBlockNode, type DocumentNode, type HeadingNode, type Inline,
+  type Block, type BlockExtensionNode, type CaptionNode, type CodeBlockNode, type DocumentNode, type HeadingNode, type Inline,
   type InlineFootnoteNode, type ListNode, type Node, type NodeHandlers, SOURCE_ORDER, type TableCellNode, type TableNode,
   type TableRowNode, forEachSlot
 } from '../ast.ts'
@@ -26,9 +26,9 @@ import { headingSlugs } from './markdown-slugs.ts'
 import { collectNoteLabels } from './note-labels.ts'
 
 import {
-  allowedDestination, dispatch, eachNode, type Exporter, footnoteDefinitions, holdsExpandedInclude, isUnresolved, loss, nested,
+  allowedDestination, dispatch, eachNode, type Exporter, footnoteDefinitions, isUnresolved, loss, nested,
   plainInlineText,
-  profileAdmitsBlock, rawDropped, standingFor, stripBidi, unexpandedInclude
+  profileAdmitsBlock, rawDropped, slotsHoldInclude, standingFor, stripBidi, unexpandedInclude
 } from './common.ts'
 
 export interface MarkdownState {
@@ -696,7 +696,7 @@ function frontmatter(x: Exporter): string {
 
 function collectKeys(document: DocumentNode): {
   footnotes: Set<string>, reservedFootnoteKeys: Set<string>, referenced: Set<string>
-  autolinkCandidates: boolean, includes: boolean, numbered: boolean
+  autolinkCandidates: boolean, includes: boolean, numbered: boolean, extensions: BlockExtensionNode[]
 } {
   const footnotes = new Set<string>()
   const reservedFootnoteKeys = new Set<string>()
@@ -704,17 +704,19 @@ function collectKeys(document: DocumentNode): {
   let autolinkCandidates = false
   let includes = false
   let numbered = false
+  const extensions: BlockExtensionNode[] = []
   eachNode(document, (node) => {
-    includes ||= holdsExpandedInclude(node)
     if (node.type === 'footnote') {
       footnotes.add(node.key)
       reservedFootnoteKeys.add(node.key)
     } else if (node.type === 'footnote_ref') reservedFootnoteKeys.add(node.key)
+    else if (node.type === 'include') includes ||= node.children !== undefined
+    else if (node.type === 'block_extension') extensions.push(node)
     else if (node.type === 'caption_number') numbered = true
     else if ((node.type === 'link' || node.type === 'image') && node.key !== undefined && !isUnresolved(node)) referenced.add(node.key)
     else if (!autolinkCandidates) autolinkCandidates = mayAutolink(node as Inline)
   })
-  return { footnotes, reservedFootnoteKeys, referenced, autolinkCandidates, includes, numbered }
+  return { footnotes, reservedFootnoteKeys, referenced, autolinkCandidates, includes, numbered, extensions }
 }
 
 /** Whether a node's text could take part in a bare autolink; an inline extension's fallback is no child of the walk. */
@@ -727,9 +729,9 @@ function mayAutolink(node: Inline): boolean {
 
 /** The Markdown of a resolved tree. */
 export function exportMarkdown(x: Exporter, roundtrip = false): string {
-  const { includes, numbered, ...keys } = collectKeys(x.document)
-  if (numbered) eachNode(x.document, (node) => { if (node.type === 'block_extension') numberRowCaptions(node) })
-  if (includes) {
+  const { includes, numbered, extensions, ...keys } = collectKeys(x.document)
+  if (numbered) extensions.forEach(numberRowCaptions)
+  if (includes || slotsHoldInclude(extensions)) {
     x.notes = collectNoteLabels(x)
     for (const { key } of x.notes.definitions) keys.reservedFootnoteKeys.add(key)
   }

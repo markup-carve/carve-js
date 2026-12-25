@@ -1,16 +1,17 @@
 // The plain-text and ANSI exports. They share one walk; the ANSI target adds SGR styling, box tables and a quote bar.
 import { maxOf } from '../arrays.ts'
 import {
-  type Block, type CaptionNode, type DocumentNode, type FootnoteRefNode, type Inline, type InlineFootnoteNode, type ImageNode,
+  type Block, type BlockExtensionNode, type CaptionNode, type DocumentNode,
+  type FootnoteRefNode, type Inline, type InlineFootnoteNode, type ImageNode,
   type LinkNode, type ListNode, type Node,
   type NodeHandlers, type TableCellNode, type TableNode, type TableRowNode,
 } from '../ast.ts'
 import { braceBlock } from '../write-attributes.ts'
 import {
   allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions,
-  holdsExpandedInclude, insideLink,
-  isSkippedBreak, isUnresolved, loss, nested, noteLabel, profileAdmitsBlock, rawDropped, referenceLabel, smartText, standingFor, stripBidi,
-  unexpandedInclude, xrefText,
+  insideLink,
+  isSkippedBreak, isUnresolved, loss, nested, noteLabel, profileAdmitsBlock, rawDropped, referenceLabel, slotsHoldInclude, smartText,
+  standingFor, stripBidi, unexpandedInclude, xrefText,
 } from './common.ts'
 import { collectNoteLabels } from './note-labels.ts'
 import { displayWidth, toSubscript, toSuperscript } from './terminal.ts'
@@ -560,13 +561,15 @@ function collectKeys(document: DocumentNode): {
   const referenced = new Set<string>()
   let abbreviations = false
   let includes = false
+  const extensions: BlockExtensionNode[] = []
   eachNode(document, (node) => {
-    includes ||= holdsExpandedInclude(node)
     if (node.type === 'footnote') footnotes.add(node.key)
+    else if (node.type === 'include') includes ||= node.children !== undefined
+    else if (node.type === 'block_extension') extensions.push(node)
     else if (node.type === 'abbreviation_def') abbreviations = true
     else if ((node.type === 'link' || node.type === 'image') && node.key !== undefined && !isUnresolved(node)) referenced.add(node.key)
   })
-  return { footnotes, referenced, abbreviations, includes }
+  return { footnotes, referenced, abbreviations, includes: includes || slotsHoldInclude(extensions) }
 }
 
 type Keys = ReturnType<typeof collectKeys>
