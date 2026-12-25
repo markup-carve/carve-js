@@ -12,6 +12,7 @@ import { CaretPairMemo } from './write-caret-memo.ts'
 import type { Snapshot } from './write-passes.ts'
 import type { SourceTableRows } from './write-layout-sidecar.ts'
 import type { LinkSpellings } from './write-link-spellings.ts'
+import { LostNodes } from './write-lost-nodes.ts'
 import type { Plan } from './write-plan.ts'
 
 /**
@@ -224,15 +225,19 @@ export interface RepairChoices {
   trialsRetested: boolean
 }
 
+/** One record of `lost` (the place) or of `lostKeys` (the key). */
+export type LoggedLoss = readonly [node: Node, map: 'place', place: string | null] | readonly [node: Node, map: 'key', key: string]
+
 /** Losses and trace data recorded across repair rounds. */
 export interface RepairWriter {
-  /** C2-W-011: what could not be written, one entry per node. */
+  /** C2-W-011: what could not be written, one entry per node and field. */
   losses: Findings
-  lost: Set<Node>
+  /** The places each node with a loss was reported at: null for the node, or a field it has. */
+  lost: LostNodes
   /** C2-W-136: the keys of `attrs` of a node that were reported and not written; the reparse check does not ask for them. */
-  lostKeys: Map<Node, string[]>
-  /** What `lose` and `loseKey` added, in order (a key, or null for the node), so a refused round takes it back. */
-  lossLog: [Node, string | null][]
+  lostKeys: Map<Node, readonly string[]>
+  /** What `lose` and `loseKey` added, in order, so a refused round takes it back. */
+  lossLog: LoggedLoss[]
   /** C2-W-069, C2-W-070: the emphasis and strong nodes braced whatever their form. */
   bracedAnyway: Set<Node>
   /** What the pass being run read and charged (write-passes.ts), shared with its probes; null outside a pass. */
@@ -375,7 +380,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     openColons: new Set(), starts: new Map(),
     attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),
     referenceHrefSample: new Map(), wrapPoints: null,
-    wrapStarts: null,    alignTables, blankFirst: false, losses: { entries: [], nodes: [] }, lost: new Set(),
+    wrapStarts: null,    alignTables, blankFirst: false, losses: { entries: [], nodes: [] }, lost: new LostNodes(),
     captionParts: new Map(), delimitedTables: new Set(), readComments: new Set(),
     lostKeys: new Map(), lineFeedValues: false,
     lossLog: [], colonRuns: new Map(), kindsBelow: new Map(), softBreakDivs: new Map(),
@@ -471,13 +476,10 @@ export function emitLines(w: PlanWriter, prefix: string, indent: string, text: s
   }
 }
 
-/** C2-W-011, C2-W-117: records that `node`, or its field `field`, could not be written. One entry per node. */
 /** C2-W-136: the key at `index` of the `attrs` of `node` has no spelling beside the field that writes the same key. */
 export function loseKey(w: RepairWriter, node: Node, index: number, key: string): void {
-  const keys = w.lostKeys.get(node) ?? []
-  if (keys.includes(key)) return
-  w.lostKeys.set(node, [...keys, key])
-  w.lossLog.push([node, key])
+  if (w.lostKeys.get(node)?.includes(key) === true) return
+  logLoss(w, [node, 'key', key])
   const message = `Carve source cannot spell the key ${key} in the attrs of a ${node.type} node beside the table fields that write it`
   const entry: Diagnostic = { code: 'field-unspellable', severity: 'warning', channel: 'render-loss', message }
   addFinding(w.losses, node, entry)
@@ -508,16 +510,40 @@ export function lossOf(node: Node, field: string | null): Diagnostic {
   return { code, severity: 'warning', channel: 'render-loss', message }
 }
 
+/** Adds `loss` to the record it names and to the undo log. */
+export function logLoss(w: RepairWriter, loss: LoggedLoss): void {
+  w.lossLog.push(loss)
+  const [node, map] = loss
+  if (map === 'place') w.lost.add(node, loss[2])
+  else w.lostKeys.set(node, [...w.lostKeys.get(node) ?? [], loss[2]])
+}
+
+/** Whether `node` itself is reported as lost, not only one of its fields. */
+export function isLostWhole(w: Pick<RepairWriter, 'lost'>, node: Node): boolean {
+  return w.lost.holds(node, null)
+}
+
+/** The nodes that lose their blocks and stay. Any other lost node is not written, and none of its fields is. */
+const KEEPS_FIELDS: ReadonlySet<Node['type']> = new Set(['table_cell', 'caption'])
+
+/** C2-W-011, C2-W-117: records that `node`, or its field `field`, could not be written. One entry per node and field. */
 export function lose(w: RepairWriter, node: Node, field: string | null): void {
-  if (w.lost.has(node)) return
-  w.lost.add(node)
-  w.lossLog.push([node, null])
+  // A field the node does not have is reported at the node.
+  const place = field !== null && Object.hasOwn(node, field) ? field : null
+  if (w.lost.holds(node, place)) return
+  if (place !== null && !KEEPS_FIELDS.has(node.type) && isLostWhole(w, node)) return
+  logLoss(w, [node, 'place', place])
   const entry = lossOf(node, field)
   addFinding(w.losses, node, entry)
-  if (field !== null && Object.hasOwn(node, field)) {
+  if (place !== null) {
     w.losses.steps ??= new Map()
-    w.losses.steps.set(entry, `/${field}`)
+    w.losses.steps.set(entry, `/${place}`)
   }
+}
+
+/** Records a difference the parse of the written lines shows. A node that lost a field differs by it, so that is no loss of the node. */
+export function loseUnread(w: RepairWriter, node: Node, field: string | null): void {
+  if (field !== null || !w.lost.has(node)) lose(w, node, field)
 }
 
 // Marks an entry of an extension whose fallback stands in the source, not one whose source form reads back as something else.
@@ -557,15 +583,16 @@ export function rollBackLosses(w: RepairWriter, mark: LossMark): void {
   w.losses.entries.length = mark.entries
   w.losses.nodes.length = mark.entries
   while (w.lossLog.length > mark.log) {
-    const [node, key] = w.lossLog.pop()!
-    if (key === null) {
-      w.lost.delete(node)
-      continue
-    }
-    const keys = w.lostKeys.get(node)!.slice(0, -1)
-    if (keys.length === 0) w.lostKeys.delete(node)
-    else w.lostKeys.set(node, keys)
+    const [node, map, item] = w.lossLog.pop()!
+    if (map === 'place') w.lost.drop(node, item)
+    else dropKey(w.lostKeys, node, item)
   }
+}
+
+function dropKey(keys: RepairWriter['lostKeys'], node: Node, key: string): void {
+  const kept = keys.get(node)?.filter((each) => each !== key) ?? []
+  if (kept.length === 0) keys.delete(node)
+  else keys.set(node, kept)
 }
 
 /** Copies the losses reported after `mark`; the returned function reports them again once they were rolled back. */
@@ -576,10 +603,7 @@ export function keepLosses(w: RepairWriter, mark: LossMark): () => void {
   return () => {
     pushAll(w.losses.entries, entries)
     pushAll(w.losses.nodes, nodes)
-    for (const [node, key] of log) {
-      w.lossLog.push([node, key])
-      if (key === null) w.lost.add(node)
-      else w.lostKeys.set(node, [...w.lostKeys.get(node) ?? [], key])
-    }
+    // A copy of each, since `write-passes.ts` keeps one cell for each item of the log.
+    for (const [node, map, item] of log) logLoss(w, map === 'place' ? [node, map, item] : [node, map, item])
   }
 }

@@ -17,7 +17,7 @@ import { sourceCoreEquivalent } from './write-extension-source.ts'
 import { treesEqual } from './ast-json.ts'
 import { stringOffsetOfByte, utf8Length } from './positions.ts'
 import { AT_PAIRED_END, IN_CELL, joinsNextCode, withoutLostCrs, writeInline, writeInlines } from './write-inline.ts'
-import type { Writer } from './write-state.ts'
+import { isLostWhole, type Writer } from './write-state.ts'
 import { titleQuotes } from './write-attributes.ts'
 import { isAttributeLine } from './lines.ts'
 import { parseChunk } from './write-readback.ts'
@@ -26,7 +26,7 @@ import { type Check, changes, createCheck } from './write-check-state.ts'
 import { readBlocks } from './write-check-unopened.ts'
 export { type Check, createCheck } from './write-check-state.ts'
 
-import { differingField, changeForm, escapeAt } from './write-compare-values.ts'
+import { differingFields, changeForm, escapeAt } from './write-compare-values.ts'
 export { isEscaped, escapeAt } from './write-compare-values.ts'
 import {
   alignedBlockEnd, interruptedInline, repairOpenedLine, escapeAttributeLines, resumeEndedLeaf, resumeLeafLine,
@@ -519,8 +519,13 @@ function compareRaw(c: Check, e: Node, a: Node): void {
 }
 
 function compareFields(c: Check, e: Node, a: Node): void {
-  const field = differingField(c, e, a)
-  if (field !== null) c.losses.push([e, field])
+  for (const field of differingFields(c, e, a)) c.losses.push([e, field])
+}
+
+/** C2-W-117: the block `e` lost a field already, which hides none of its other fields. Its content is not compared again. */
+function compareOtherFields(c: Check, e: Node, a: Node): void {
+  if (e.type !== a.type || isLostWhole(c.w, e)) return
+  for (const field of differingFields(c, e, a)) if (!c.w.lost.holds(e, field)) c.losses.push([e, field])
 }
 
 export function compareInline(c: Check, e: Node, a: Node): void {
@@ -704,7 +709,11 @@ function compareClaimedFence(c: Check, e: Node, a: Node): boolean {
 }
 
 function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
-  if (c.w.lost.has(e) || compareClaimedFence(c, e, a)) return true
+  if (c.w.lost.has(e)) {
+    compareOtherFields(c, e, a)
+    return true
+  }
+  if (compareClaimedFence(c, e, a)) return true
   if (sourceCoreEquivalent(e, a, c.w)) return true
   if (e.type !== a.type) {
     // A line-block line can be read as a comment fence instead of as text.
