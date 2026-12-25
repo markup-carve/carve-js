@@ -1,10 +1,12 @@
 // Whitespace in source-backed leaf content used by the writer's repair fallback.
 import { pushAll } from './arrays.ts'
-import { COMMENT_OPEN, QUOTE_CODE, QUOTE_PREFIX } from './write-tables.ts'
+import { QUOTE_CODE } from './write-tables.ts'
 import { childNodes, inlineTitleOf, type Inline, type LineNode, type Node, type ParagraphNode } from './ast.ts'
 import type { LayoutTrace } from './ast-inline.ts'
 import { AuthoredWraps } from './write-recovered-rows.ts'
 import { emitLines, trimEnd, type Writer } from './write-state.ts'
+
+const COMMENT_CLOSE = '%}'
 
 /** C2-B-024: the trailing lazy comments are written separately from the stanza line. A line of comments alone has no content. */
 export function stanzaInlines(line: LineNode): readonly Inline[] {
@@ -22,25 +24,7 @@ function authoredSlice(source: Uint8Array, start: number, end: number): string {
   return new TextDecoder('utf-8', { ignoreBOM: start !== 0 }).decode(source.subarray(start, end)).replaceAll('\r\n', '\n')
 }
 
-interface SourcePrefix {
-  source: Uint8Array
-  from: number
-  to: number
-  prefix: string
-  quotes: RegExp | null
-}
-
-/** The nonquote host indentation before the first inline node of a leaf. */
-function contentIndent({ source, from, prefix, quotes }: SourcePrefix): number {
-  if (prefix !== '') return 0
-  const start = source.lastIndexOf(0x0a, from - 1) + 1
-  const leading = authoredSlice(source, start, from)
-  // A list marker can stand before the quote; only the bytes after its last marker indent the content.
-  const quotePrefix = quotes === null ? '' : QUOTE_PREFIX.exec(leading)?.[0] ?? ''
-  return leading.length - quotePrefix.length
-}
-
-/** Source lines inside a braced comment whose canonical closer needs its leading space. */
+/** Source lines inside a braced comment, without the line of its opener. */
 function bracedCommentContinuationLines(nodes: readonly Node[]): Set<number> {
   const lines = new Set<number>()
   for (const { pos } of multilineComments(nodes)) {
@@ -59,24 +43,20 @@ function multilineComments(nodes: readonly Node[]): Node[] {
   return found
 }
 
-/** C2-W-022, C2-W-024, C2-W-059: trim line ends and remove only container indentation after a comment's break. */
-function normalizeAuthoredContent(text: string, children: readonly Node[], leaf: Node,
-  context: SourcePrefix): string | null {
+/**
+ * C2-W-022, C2-W-024: trim line ends and drop the indentation of every line, which is not content, also inside
+ * a comment (C2-I-002). A closer that starts its line takes the one space of C2-W-059.
+ */
+function normalizeAuthoredContent(text: string, children: readonly Node[], leaf: Node): string {
   const last = children.at(-1)
   const content = last?.type === 'comment' && last.form === 'line' ? trimEnd(text) : text
-  const trimmed = content.replace(/(\\*)[ \t]+\n/gu, (_, slashes: string) =>
-    slashes.length % 2 === 0 ? `${slashes}\n` : `${slashes} \n`)
-  // The common source-backed fallback has no multiline comment and keeps its former trim path.
-  if (!trimmed.includes(COMMENT_OPEN) || !trimmed.includes('\n')) return trimmed.replace(/\n[ \t]+/gu, '\n')
+  const flush = content.replace(/(\\*)[ \t]+\n/gu, (_, slashes: string) =>
+    slashes.length % 2 === 0 ? `${slashes}\n` : `${slashes} \n`).replace(/\n[ \t]+/gu, '\n')
+  if (!flush.includes(`\n${COMMENT_CLOSE}`)) return flush
   const continuation = bracedCommentContinuationLines(children)
-  if (continuation.size === 0) return trimmed.replace(/\n[ \t]+/gu, '\n')
   const firstLine = children[0]?.pos?.startLine ?? leaf.pos?.startLine ?? 1
-  const indent = new RegExp(`^[ \t]{0,${contentIndent(context)}}`, 'u')
-  return trimmed.split('\n').map((line, index) => {
-    if (index === 0) return line
-    if (!continuation.has(firstLine + index)) return line.replace(/^[ \t]+/u, '')
-    return line.replace(indent, '')
-  }).join('\n')
+  return flush.split('\n').map((line, index) =>
+    line.startsWith(COMMENT_CLOSE) && continuation.has(firstLine + index) ? ` ${line}` : line).join('\n')
 }
 
 /** The leading quote markers of a line, as many as stand before byte `from` on its line; null where none do. */
@@ -201,7 +181,7 @@ export function authoredContent(source: Uint8Array | null, leaf: Node): string |
     at = node.pos.endOffset
   }
   text += withoutPrefixes(decode(at, to), prefix, quotes)
-  return normalizeAuthoredContent(text, children, leaf, { source, from, to, prefix, quotes })
+  return normalizeAuthoredContent(text, children, leaf)
 }
 
 /** The container prefix the first line break of `breaks` spells behind its line end, or '' where it shows none. */
