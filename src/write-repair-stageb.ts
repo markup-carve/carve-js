@@ -324,6 +324,12 @@ function restoreCopy(w: Writer, saved: SavedGroup): void {
 
 const ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/g
 
+/** An inline list compares as a paragraph, since the lost CR of a line end belongs to the block around it. */
+function slotEqual(w: Writer, slot: readonly Node[], read: readonly Node[], inline: boolean, crEnds: boolean): boolean {
+  const block = (children: readonly Node[]): readonly Node[] => inline ? [{ type: 'paragraph', children } as Node] : children
+  return groupEqual(w, block(slot), block(read), crEnds)
+}
+
 /** Adds the texts of each leaf block, title and caption below `tree` that `read` does not hold. */
 function failingTexts(w: Writer, tree: Node, read: Node | undefined, crEnds: boolean, texts: TextNode[]): void {
   const pending: [Node, Node | undefined][] = [[tree, read]]
@@ -335,7 +341,7 @@ function failingTexts(w: Writer, tree: Node, read: Node | undefined, crEnds: boo
       const found = slots.get(path)
       if (path === 'children' && !isInlineParent(node) && found?.length === children.length) {
         children.forEach((child, at) => pending.push([child, found[at]]))
-      } else if (found === undefined || !groupEqual(w, children, found, crEnds)) {
+      } else if (found === undefined || !slotEqual(w, children, found, path === 'title' || isInlineParent(node), crEnds)) {
         for (const below of groupNodes(children)) if (below.type === 'text') texts.push(below)
       }
     })
