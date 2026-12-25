@@ -17,7 +17,7 @@ import { sourceCoreEquivalent } from './write-extension-source.ts'
 import { treesEqual } from './ast-json.ts'
 import { stringOffsetOfByte, utf8Length } from './positions.ts'
 import { AT_PAIRED_END, IN_CELL, joinsNextCode, withoutLostCrs, writeInline, writeInlines } from './write-inline.ts'
-import { withCellSpaces } from './write-check-cells.ts'
+import { isWrittenAs, spacesWithin, withCellSpaces } from './write-check-cells.ts'
 import { isLostWhole, type Writer } from './write-state.ts'
 import { titleQuotes } from './write-attributes.ts'
 import { isAttributeLine } from './lines.ts'
@@ -104,8 +104,7 @@ function spelledAt(c: Check, offset: number, spelled: string): boolean {
   const bytes = c.bytes ??= ENCODER.encode(c.source)
   const want = ENCODER.encode(spelled)
   if (offset + want.length > bytes.length) return false
-  for (let k = 0; k < want.length; k++) if (bytes[offset + k] !== want[k]) return false
-  return true
+  return want.every((byte, k) => isWrittenAs(c, byte, bytes[offset + k]))
 }
 
 const ENCODER = new TextEncoder()
@@ -319,7 +318,7 @@ export function nodeBreaks(c: Check, node: Node): number {
   const spelled = writeInline(c.w, node, c.flags)
   let breaks = 0
   for (let at = spelled.indexOf('\n'); at >= 0; at = spelled.indexOf('\n', at + 1)) breaks++
-  return breaks
+  return breaks === 0 ? 0 : breaks - spacesWithin(c, node)
 }
 
 /** The line ends written before node `upto` of one list, counted forward so that the list is walked once. */

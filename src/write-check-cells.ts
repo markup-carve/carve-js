@@ -1,5 +1,5 @@
 // C2-L-035: a pipe table cell has no soft break, so the comparison reads a space in its place.
-import type { Node } from './ast.ts'
+import { childNodes, type Node } from './ast.ts'
 import { type Check, standIn } from './write-check-state.ts'
 import { IN_CELL } from './write-inline-flags.ts'
 import { withoutEndBreaks } from './write-leaf-end.ts'
@@ -21,4 +21,17 @@ export function withCellSpaces(c: Check, es: readonly Node[], owner: Node): read
 function isSpace(c: Check, node: Node, before: Node | undefined): boolean {
   if (node.type !== 'soft_break' || (before?.type === 'comment' && before.form === 'line')) return false
   return (c.flags & IN_CELL) !== 0 || (c.isPlaced && c.w.lost.has(node))
+}
+
+/** How many soft breaks inside `node` a cell writes as a space. */
+export function spacesWithin(c: Check, node: Node): number {
+  return childNodes(node).reduce((sum, child, at, nodes) => sum + (isSpace(c, child, nodes[at - 1]) ? 1 : spacesWithin(c, child)), 0)
+}
+
+const LF = 10
+const SPACE = 32
+
+/** Whether the source holds `written` for the byte `spelled` of a node: a line end in a cell stands there as a space. */
+export function isWrittenAs(c: Check, spelled: number, written: number | undefined): boolean {
+  return spelled === written || (spelled === LF && written === SPACE && (c.isPlaced || (c.flags & IN_CELL) !== 0))
 }

@@ -54,6 +54,14 @@ describe('a soft break in a table cell', () => {
     expect(write(list(description(bullet('q'), table([cell(strong, text(' *c*'))]))))[0]).toBe(': - q\n\n  | *a`x  y`* \\*c* |\n')
   })
 
+  it('counts the lines behind a cell whose node holds the break', () => {
+    const quote = (...children: Block[]): Entry => description({ type: 'block_quote', children })
+    const strong: Inline = { type: 'strong', children: [text('x'), soft, text('y')] }
+    const texts = ['`c', '*b*', '`c'].map((value) => paragraph(text(value)))
+    expect(write(list(quote(table([cell(text('`c')), cell(strong)])), quote(...texts)))[0])
+      .toBe(': > | \\`c | *x y* |\n: > \\`c\n  >\n  > \\*b*\n  >\n  > `c\n')
+  })
+
   it('finds the content of a cell across rows', () => {
     const rows = [[cell(text('- i'), hard, text('a'), soft, text('*b*')), cell(text('*c*'))]]
     expect(write(list(description(paragraph(text('x')), table(...rows)))))
