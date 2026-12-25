@@ -65,7 +65,9 @@ The Markdown target is CommonMark with the GFM tables, task lists, strikethrough
   HTML: `<u>`, `<sup>`, `<sub>`, `<mark>`, `<ins>`, `<del>`, `<span class="smallcaps">`, `<ruby>`, `<abbr>`.
 - Admonitions and directives write their title as a bold line and then their blocks; a div does the same and is
   reported. A definition list writes each term as a bold paragraph followed by its descriptions.
-- Headings have no ids. A link or cross-reference to a heading uses the slug GFM derives from the heading text.
+- Headings have no ids. A link or cross-reference to a heading uses the slug GFM derives from the heading text. Some
+  headings get another anchor than on GitHub, as in 0.1: a footnote, an emoji shortcode and raw HTML add nothing to it, an
+  image adds its alt text, and a reference without a definition adds only its label.
 - A caption follows its host as a paragraph; a figure group writes each panel's caption emphasized and its own
   caption bold at the end.
 - A line block joins its lines with hard breaks. Math is `$x$` or `$$x$$`.
