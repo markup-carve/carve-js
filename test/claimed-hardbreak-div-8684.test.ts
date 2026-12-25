@@ -18,6 +18,12 @@ describe('carve#8684: a claimed hard-break div', () => {
     expect(output.diagnostics).toEqual([])
   })
 
+  it('C2-X-023: keeps the claim around a titled hard-break div, both with the class (carve#8674)', () => {
+    const output = formatWithDiagnostics('{.hardbreaks}\n:::: details\n{.hardbreaks}\n::: box "t"\na\nb\n:::\n::::\n', both)
+    expect(output.source).toBe('{.hardbreaks}\n:::: details\n{.hardbreaks}\n::: box "t"\na\\\nb\n:::\n::::\n')
+    expect(output.diagnostics).toEqual([])
+  })
+
   it('C2-X-026: records the outer and the inner div with the name on the opener', () => {
     const outer = parse(':::: spoiler\n{.hardbreaks}\n::: details\nterm\n: para\n:::\n::::\n', both)
     expect(record(outer)?.body).toBe('{.hardbreaks}\n::: details\nterm\\\n: para\n:::\n')
