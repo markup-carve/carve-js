@@ -54,21 +54,34 @@ function slugHeadings(x: Exporter): SlugHeadings {
   return found
 }
 
+/** The anchor of each heading in written order. A repeat counts up until the anchor is free, as in 0.1 (carve#8794). */
+function headingAnchors(x: Exporter, written: readonly HeadingNode[]): Map<HeadingNode, string> {
+  const anchors = new Map<HeadingNode, string>()
+  const taken = new Set<string>()
+  const counts = new Map<string, number>()
+  const cache = new Map<string, string>()
+  for (const heading of written) {
+    const base = gfmSlug(x, heading, cache)
+    let anchor = base
+    if (taken.has(base)) {
+      let count = counts.get(base) ?? 0
+      do anchor = `${base}-${++count}`
+      while (taken.has(anchor))
+      counts.set(base, count)
+    }
+    taken.add(anchor)
+    if (!anchors.has(heading)) anchors.set(heading, anchor)
+  }
+  return anchors
+}
+
 /**
  * The GFM slug of each heading with an id, with GFM's numbering of repeats in written order: the notes stand behind the
  * body. An id used twice belongs to the first heading of the source (C2-H-024).
  */
 export function headingSlugs(x: Exporter): Map<string, string> {
   const { source, body, noted } = slugHeadings(x)
-  const anchors = new Map<HeadingNode, string>()
-  const counts = new Map<string, number>()
-  const cache = new Map<string, string>()
-  for (const heading of [...body, ...noted]) {
-    const base = gfmSlug(x, heading, cache)
-    const seen = counts.get(base) ?? 0
-    counts.set(base, seen + 1)
-    if (!anchors.has(heading)) anchors.set(heading, seen === 0 ? base : `${base}-${seen}`)
-  }
+  const anchors = headingAnchors(x, [...body, ...noted])
   const slugs = new Map<string, string>()
   const claimed = new Set<string>()
   for (const heading of source) {
