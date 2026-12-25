@@ -1,6 +1,6 @@
 import {
-  type Attrs, type Block, type BlockExtensionNode, type DivNode, type Inline, type ListItemNode, type Node, type TableCellNode,
-  type TableNode, type TableRowNode,
+  type Attrs, type Block, type BlockExtensionNode, type DivNode, type Inline, type ListItemNode, type ListNode, type Node,
+  type TableCellNode, type TableNode, type TableRowNode,
 } from '../ast.ts'
 
 function value(attrs: Attrs | undefined, key: string): string | undefined {
@@ -129,10 +129,23 @@ function gridTable(outer: Node | undefined, attrs: Attrs | undefined, title: rea
     ...(caption === undefined ? {} : { caption }) }
 }
 
+function isListTableExtension(node: BlockExtensionNode): boolean {
+  return node.name === 'carve.listTable' && node.version === '1'
+}
+
 /** The recognized list-table extension as the table shape the Markdown writer already handles. */
 export function listTableAsTable(node: BlockExtensionNode): TableNode | undefined {
-  if (node.name !== 'carve.listTable' || node.version !== '1') return undefined
+  if (!isListTableExtension(node)) return undefined
   return gridTable(node.slots?.['rows']?.[0], node.attrs, (node.slots?.['caption'] ?? []) as Inline[])
+}
+
+/** The list that `listTableAsTable` or `listTableDivAsTable` makes a table of, without making it. */
+export function listTableRows(node: BlockExtensionNode | DivNode): ListNode | undefined {
+  let outer: Node | undefined
+  if (node.type === 'block_extension') outer = isListTableExtension(node) ? node.slots?.['rows']?.[0] : undefined
+  else outer = isListTableDiv(node) && node.children.length === 1 ? node.children[0] : undefined
+  if (outer?.type !== 'list' || outer.children.length === 0) return undefined
+  return outer.children.every(row => rowEntries(row) !== undefined) ? outer : undefined
 }
 
 export function isListTableDiv(node: DivNode): boolean {

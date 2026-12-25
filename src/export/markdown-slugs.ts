@@ -1,11 +1,11 @@
 // The anchors of the headings of an exported document (carve#7143, carve#8788).
-import type { HeadingNode, Node, NodeHandlers } from '../ast.ts'
+import { captionOf, type HeadingNode, type Node, type NodeHandlers } from '../ast.ts'
 import { type Exporter, plainInlineText } from './common.ts'
-import { listTableDivAsTable } from './list-table.ts'
+import { listTableRows } from './list-table.ts'
 
 const SLUG_CONTAINERS: ReadonlySet<string> = new Set([
   'section', 'include', 'block_quote', 'div', 'admonition', 'directive', 'list', 'list_item', 'figure_group',
-  'definition_list', 'definition_description',
+  'definition_list', 'definition_description', 'table', 'table_body', 'table_row', 'table_cell',
 ])
 
 /** The text GFM slugs: `<br>`, an emoji shortcode and a footnote add none, a no-break space is dropped, as 0.1 slugged them. */
@@ -32,23 +32,39 @@ interface SlugHeadings {
   noted: HeadingNode[]
 }
 
+/** The blocks below a node that the export writes, and whether they are the cells of a table. */
+function slugBlocks(node: Node): { blocks: readonly Node[], isTable: boolean } | undefined {
+  if (node.type === 'block_extension') {
+    const rows = listTableRows(node)
+    if (rows !== undefined) return { blocks: rows.children, isTable: true }
+    return { blocks: node.fallback.length > 0 ? node.fallback : node.children, isTable: false }
+  }
+  if (!SLUG_CONTAINERS.has(node.type) || !('children' in node) || !Array.isArray(node.children)) return undefined
+  return { blocks: node.children as Node[], isTable: node.type === 'table' || (node.type === 'div' && listTableRows(node) !== undefined) }
+}
+
 /** The headings whose containing block contributes to the rendered Markdown document. */
 function slugHeadings(x: Exporter): SlugHeadings {
   const found: SlugHeadings = { source: [], body: [], noted: [] }
   const used = new Set<Node | null>(x.resolution.notes.map(({ definition }) => definition))
-  // The cells of a list table are one line each: their headings keep their ids and get no anchor.
+  // A cell and a caption are one line each: their headings keep their ids and get no anchor.
   const visit = (children: readonly Node[], place: HeadingNode[] | undefined): void => {
-    for (const child of children) {
-      if (child.type === 'heading') {
-        found.source.push(child)
-        place?.push(child)
-      } else if (child.type === 'footnote') {
-        if (used.has(child)) visit(child.children, found.noted)
-      } else if (SLUG_CONTAINERS.has(child.type) && 'children' in child && Array.isArray(child.children)) {
-        const isTable = child.type === 'div' && listTableDivAsTable(child) !== undefined
-        visit(child.children as Node[], isTable ? undefined : place)
-      }
+    for (const child of children) visitOne(child, place)
+  }
+  const visitOne = (node: Node, place: HeadingNode[] | undefined): void => {
+    if (node.type === 'heading') {
+      found.source.push(node)
+      place?.push(node)
+      return
     }
+    if (node.type === 'footnote') {
+      if (used.has(node)) visit(node.children, found.noted)
+      return
+    }
+    const inner = slugBlocks(node)
+    if (inner !== undefined) visit(inner.blocks, inner.isTable ? undefined : place)
+    const caption = captionOf(node)
+    if (caption !== undefined) visit(caption.children, undefined)
   }
   visit(x.document.children, found.body)
   return found
