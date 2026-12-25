@@ -26,9 +26,11 @@ it.each([
 
 // C2-W-117: a lost CR does not make the text of a leaf block, title or caption a failed one.
 it.each([
-  '> <\\----\n^ hello!\r', '> <\\----\r\n^ hello!\r', '- <\\----\n- hello!\r', '- <\\----\n- == hello!\r', ':: hello!\r\n: <\\----\n',
+  '> <\\----\n^ hello!\r', '> <\\----\r\n^ hello!\r', '- <\\----\n- hello!\r', '- <\\----\n- == hello!\r', '- <\\----\n- a\n\n  hello!\r',
 ])('keeps a text that lost only its CR in %j', (source) => {
-  const written = writeWithDiagnostics(parse(source)).source
+  const tree = parse(source)
+  expect(JSON.stringify(tree)).toContain('hello!\\r')
+  const written = writeWithDiagnostics(tree).source
   expect(written).toContain('hello!')
   // The CR is part of the line ending now (C2-B-010).
   expect(format(written)).toBe(written.replaceAll('\r\n', '\n'))

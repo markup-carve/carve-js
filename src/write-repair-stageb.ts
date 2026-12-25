@@ -3,7 +3,7 @@ import { pushAll } from './arrays.ts'
 import {
   BRACKET_OPEN, CODE_MARK, LINE_COMMENT, NOTE_PREFIX,
 } from './write-tables.ts'
-import { childNodes, forEachSlot, isBreak, isInlineParent, type DocumentNode, type Node, type TextNode } from './ast.ts'
+import { childNodes, forEachSlot, inlineTitleOf, isBreak, isInlineParent, type DocumentNode, type Node, type TextNode } from './ast.ts'
 import { escaped as isEscapedAt } from './pair-marks.ts'
 import { isBoundarySpace } from './unicode.ts'
 import { writeBlocks } from './write-block-sequence.ts'
@@ -324,10 +324,10 @@ function restoreCopy(w: Writer, saved: SavedGroup): void {
 
 const ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/g
 
-/** An inline list compares as a paragraph, since the lost CR of a line end belongs to the block around it. */
-function slotEqual(w: Writer, slot: readonly Node[], read: readonly Node[], inline: boolean, crEnds: boolean): boolean {
-  const block = (children: readonly Node[]): readonly Node[] => inline ? [{ type: 'paragraph', children } as Node] : children
-  return groupEqual(w, block(slot), block(read), crEnds)
+/** The slot of `node` at `path` as blocks: inline nodes stand in a paragraph, since the lost CR of a line end belongs to a block. */
+function slotBlocks(node: Node, path: string, children: readonly Node[]): readonly Node[] {
+  const inlines = path === 'title' ? inlineTitleOf(node) : isInlineParent(node) ? node.children : undefined
+  return inlines === undefined ? children : [{ type: 'paragraph', children: inlines }]
 }
 
 /** Adds the texts of each leaf block, title and caption below `tree` that `read` does not hold. */
@@ -336,12 +336,12 @@ function failingTexts(w: Writer, tree: Node, read: Node | undefined, crEnds: boo
   for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
     const [node, parsed] = pair
     const slots = new Map<string, readonly Node[]>()
-    if (parsed?.type === node.type) forEachSlot(parsed, (children, path) => { slots.set(path, children) })
+    if (parsed?.type === node.type) forEachSlot(parsed, (children, path) => { slots.set(path, slotBlocks(parsed, path, children)) })
     forEachSlot(node, (children, path) => {
       const found = slots.get(path)
       if (path === 'children' && !isInlineParent(node) && found?.length === children.length) {
         children.forEach((child, at) => pending.push([child, found[at]]))
-      } else if (found === undefined || !slotEqual(w, children, found, path === 'title' || isInlineParent(node), crEnds)) {
+      } else if (found === undefined || !groupEqual(w, slotBlocks(node, path, children), found, crEnds)) {
         for (const below of groupNodes(children)) if (below.type === 'text') texts.push(below)
       }
     })

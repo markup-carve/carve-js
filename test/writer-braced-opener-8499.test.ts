@@ -10,7 +10,8 @@ describe('a pair whose content ends with its own braced opener (carve#8499)', ()
     ['<p><em>{/ x</em>}</p>', '{/\\{/ x/}}'],
     ['<p><em>{/</em>x</p>', '{/\\{//}x'],
     ['<p><em>{/{/</em>/}</p>', '{/\\{/\\{//}/}'],
-    ['<p><em>{/{/</em>}/ A</p>', '{/\\{/\\{//}}/ A'],
+    // The plain fallback escapes the marks here instead of bracing the pair (carve#8757).
+    ['<p><em>{/{/</em>}/ A</p>', '/\\{\\/\\{\\//\\}\\/ A'],
     ['<p><em>{/</em>} c</p>', '/\\{\\//} c'],
   ]
   const STRONG = ROWS.map(([html, expected]): [string, string] => [
@@ -20,7 +21,7 @@ describe('a pair whose content ends with its own braced opener (carve#8499)', ()
 
   it.each([
     ...ROWS, ...STRONG,
-    ['<ul><li><em>{/{/</em>}/ A</li></ul>', '- {/\\{/\\{//}}/ A'],
+    ['<ul><li><em>{/{/</em>}/ A</li></ul>', '- /\\{\\/\\{\\//\\}\\/ A'],
     ['<p><sup>{^{^</sup>^}</p>', '{^\\{^\\{^^}^}'],
     // An escaped brace of another mark took no closer, and a repair behind the pair with a cause of its own stays.
     ['<p><strong><em>{*x*}/</em>*} {*z</strong></p>', '{*{/\\{*x\\*}//}\\*} \\{*z*}'],

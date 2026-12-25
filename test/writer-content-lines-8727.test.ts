@@ -23,6 +23,7 @@ describe('two lines of a node that each need a backslash', () => {
   ])('writes both for %s', (_name, html, source, imported?: string) => {
     const result = importDocument(html, { from: 'html' })
     expect(result.source).toEqual(writtenAs(imported ?? source))
+    expect(format(result.source)).toBe(result.source)
     expect(result.diagnostics.filter(({ code }) => code.endsWith('-unspellable'))).toEqual([])
     expect(format(source)).toBe(source)
   })
@@ -35,6 +36,7 @@ describe('two lines of a node that each need a backslash', () => {
   ])('reads the whole line in %j', (html, source, imported?: string) => {
     const result = importDocument(html, { from: 'html' })
     expect(result.source).toEqual(writtenAs(imported ?? source))
+    expect(format(result.source)).toBe(result.source)
     expect(format(source)).toBe(source)
     expect(result.diagnostics.filter(({ code }) => code.endsWith('-unspellable'))).toEqual([])
   })
