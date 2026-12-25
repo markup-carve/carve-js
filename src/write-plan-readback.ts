@@ -202,9 +202,9 @@ function restoreCellKinds(w: Writer, group: readonly Node[], first: boolean, lay
   const check = createCheck(w, true)
   check.flags = IN_CELL
   check.source = (first ? '' : '\n') + w.lines.join('\n') + '\n'
-  for (const cell of cells) {
-    if (!layoutOnly && wrapped(cell)) continue
-    for (const leaf of cell.children) collectCellEscapes(check, leaf, w.escapes)
+  const regenerated = layoutOnly ? cells : cells.filter((cell) => !wrapped(cell))
+  for (const leaf of regenerated.flatMap((cell) => cell.children)) {
+    if (layoutOnly || !writtenAsAuthored(w, leaf)) collectCellEscapes(check, leaf, w.escapes)
   }
   const count = check.escapes.length
   if (!count) return
@@ -219,9 +219,10 @@ function restoreCellKinds(w: Writer, group: readonly Node[], first: boolean, lay
   }
 }
 
-/** True where the recovered group is its source again: the plain fallback leaves the healthy cells in their minimal form. */
-function writtenAsAuthored(w: Writer, group: readonly Node[]): boolean {
-  return authoredGroupSource(w, group)?.source.trimEnd() === w.lines.join('\n').trimEnd()
+/** The plain fallback leaves a healthy cell in its minimal form; written again beside its authored sibling, it stays so. */
+function writtenAsAuthored(w: Writer, leaf: Node): boolean {
+  const written = w.trialSpellings?.get(leaf)
+  return written !== undefined && written === authoredSlot(w, w.authored, leaf, leaf)
 }
 
 function collectCellEscapes(check: ReturnType<typeof createCheck>, leaf: Node, joined: Writer['escapes']): void {
@@ -236,7 +237,7 @@ export function finishRecoveredRows(w: Writer, group: DocumentNode['children'], 
   lint: () => void): void {
   if (!joined) recheckCoveredRows(w, group, first)
   const layoutOnly = joined !== null && !w.authoredLeaves.size
-  if (layoutOnly || (!joined && !writtenAsAuthored(w, group))) restoreCellKinds(w, group, first, layoutOnly)
+  if (layoutOnly || !joined) restoreCellKinds(w, group, first, layoutOnly)
   lint()
   if (joined && w.facts !== null) {
     const rows = new RecoveredRows(w, w.facts)
