@@ -100,6 +100,7 @@ it('tells data tables apart by the blanks of their cells', () => {
   for (const [first, last] of [[' 1', '1'], ['1', ' 1']]) {
     expect(losses(written(table('b\nc', first), code('a\n\n```\n\nb'), table('b\nc', last)))).toEqual([
       'structure-unspellable /children/1/children/0',
+      'structure-unspellable /children/2',
       `field-unspellable /children/2/${CELL}`,
     ])
   }

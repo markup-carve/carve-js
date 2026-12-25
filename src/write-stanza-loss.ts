@@ -70,7 +70,9 @@ export function shortenProbeText(document: DocumentNode): void {
     const node = pending.pop()!
     if (node.type === 'text' && node.value.length > 256 && /^[A-Za-z0-9 ]+$/u.test(node.value) &&
       Object.keys(node).every(key => ['type', 'value', 'pos'].includes(key))) {
-      node.value = node.value.slice(0, 32) + node.value.slice(-32)
+      const text = node.value.trim()
+      const from = node.value.indexOf(text)
+      node.value = node.value.slice(0, from + 32) + node.value.slice(from + Math.max(32, text.length - 32))
     }
     if (node.type === 'include') continue
     for (const child of childNodes(node)) pending.push(child)
