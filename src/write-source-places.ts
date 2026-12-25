@@ -176,7 +176,7 @@ function contentInPlace(node: Node): readonly [slot: string, content: readonly N
   return node.type === 'inline_extension' && node.fallback !== undefined ? ['fallback', node.fallback] : ['children', childNodes(node)]
 }
 
-function withoutSource(node: BlockExtensionNode | InlineExtensionNode): Node {
+export function withoutSource(node: BlockExtensionNode | InlineExtensionNode): Node {
   const { source: _source, attrs: _attrs, lang: _lang, dir: _dir, ...rest } = node
   return rest
 }

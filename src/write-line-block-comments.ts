@@ -2,12 +2,13 @@
 // before the write, so the nodes beside it are written as in a tree without it. Only the comments that end a line with
 // other content in a container stay, which the writer keeps as lazy lines (C2-B-024).
 import { pushAll, spliceAll } from './arrays.ts'
-import { type DocumentNode, forEachSlot, isQualifiedExtension, type Node, type TextNode } from './ast.ts'
+import { type DocumentNode, forEachSlot, isQualifiedExtension, type Node, nodeAt, type TextNode } from './ast.ts'
 import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { isLineComment } from './write-authored-content.ts'
 import { MovedLists } from './write-moved-lists.ts'
 import { copySlotTree } from './write-slot-copy.ts'
-import { isWrittenSlot } from './write-source-places.ts'
+import { omittedPair } from './write-pairs.ts'
+import { isWrittenSlot, withoutSource } from './write-source-places.ts'
 import { lossOf } from './write-state.ts'
 import { isPlainText, trimmedEnd } from './write-trim.ts'
 import { unhostedLosses } from './write-unhosted-fields.ts'
@@ -25,16 +26,24 @@ function isEmptyText(node: Node | undefined): boolean {
   return isPlainText(node) && node.value === ''
 }
 
-/** Where the comments and blanks that end `nodes` start. */
+/** Whether nothing is left to write of `node` without its comments: a mark without content (C2-W-116), or unmarked nodes of such. */
+function writesNothing(node: Node): boolean {
+  if (isLineComment(node) || isEmptyText(node)) return true
+  if (isUnmarked(node)) return writtenLists(node).every(([nodes]) => nodes.every(writesNothing))
+  return 'children' in node && node.children !== undefined && node.children.every(isLineComment) &&
+    omittedPair({ ...node, children: [] } as Node)
+}
+
+/** Where the comments, the blanks and the nodes without a source that end `nodes` start. */
 function contentEnd(nodes: readonly Node[]): number {
   let end = nodes.length
-  while (end > 0 && (isLineComment(nodes[end - 1]) || isBlank(nodes[end - 1]))) end--
+  for (let last = nodes[end - 1]; last !== undefined && (isBlank(last) || writesNothing(last)); last = nodes[end - 1]) end--
   return end
 }
 
 /** Whether the line `nodes` holds comments and nothing else but empty texts, which are no loss of their own there. */
 function isEmptied(nodes: readonly Node[]): boolean {
-  return nodes.some(isLineComment) && nodes.every((node) => isLineComment(node) || isEmptyText(node))
+  return nodes.some(isLineComment) && nodes.every((node) => isLineComment(node) || (node.type === 'text' && node.value === ''))
 }
 
 type Slot = readonly [nodes: readonly Node[], step: string]
@@ -55,7 +64,7 @@ function writtenLists(node: Node): Slot[] {
 
 /** C2-A-175: whether `node` is written as its content alone, so a comment at its end ends the line. */
 function isUnmarked(node: Node): boolean {
-  return node.type === 'small_caps' || (node.type === 'inline_extension' && isQualifiedExtension(node))
+  return node.type === 'small_caps' || (node.type === 'inline_extension' && isQualifiedExtension(node) && node.source === undefined)
 }
 
 /** Whether `node` is unmarked and ends in a blank. */
@@ -63,8 +72,8 @@ function endsInBlank(node: Node | undefined): boolean {
   if (node === undefined || !isUnmarked(node)) return false
   return writtenLists(node).some(([nodes]) => {
     let end = nodes.length
-    while (end > 0 && isEmptyText(nodes[end - 1])) end--
-    const last = nodes[end - 1]
+    let last = nodes[end - 1]
+    for (; last !== undefined && writesNothing(last); last = nodes[end - 1]) end--
     return isPlainText(last) ? trimmedEnd(last.value) < last.value.length : endsInBlank(last)
   })
 }
@@ -117,14 +126,22 @@ class LineBlockComments {
     const contained = inContainer || PREFIXED.has(node.type)
     for (const [nodes, step] of writtenLists(node)) {
       const slot = `${path}/${step}`
-      if (node.type === 'line') {
-        const end = contained ? contentEnd(nodes) : 0
-        const [kept, late] = this.content(nodes, slot, end > 0)
-        const last = nodes[end - 1]
-        if (last !== undefined && late.length > 0) this.trimInside(last, `${slot}/${end - 1}`)
-        this.replace(nodes, slot, isEmptied(nodes) ? [] : [...kept, ...late])
-      } else nodes.forEach((child, at) => { this.blocks(child, `${slot}/${at}`, contained) })
+      if (node.type === 'line') this.line(nodes, slot, contained)
+      else nodes.forEach((child, at) => { this.blocks(child, `${slot}/${at}`, contained) })
     }
+  }
+
+  private line(nodes: readonly Node[], slot: string, contained: boolean): void {
+    if (isEmptied(nodes)) {
+      nodes.forEach((child, at) => { (isLineComment(child) ? this.comments : this.blanks).add(`${slot}/${at}`) })
+      this.replace(nodes, slot, [])
+      return
+    }
+    const end = contained ? contentEnd(nodes) : 0
+    const [kept, late] = this.content(nodes, slot, end > 0)
+    const last = nodes[end - 1]
+    if (last !== undefined && late.length > 0) this.trimInside(last, `${slot}/${end - 1}`)
+    this.replace(nodes, slot, [...kept, ...late])
   }
 
   /** What stays of `nodes`, and apart from it the comments at its end where they are `lazy` lines. */
@@ -136,26 +153,27 @@ class LineBlockComments {
       if (isLineComment(node)) {
         if (at < end) this.comments.add(`${slot}/${at}`)
         else late.push([node, `${at}`])
-      } else if (at < end || late.length === 0) {
+      } else if (at >= end && late.length > 0 && isBlank(node)) this.blanks.add(`${slot}/${at}`)
+      else {
         kept.push([node, `${at}`])
-        for (const [comment, step] of this.inside(node, `${slot}/${at}`, lazy && at === end - 1)) late.push([comment, `${at}/${step}`])
-      } else this.blanks.add(`${slot}/${at}`)
+        for (const [comment, step] of this.inside(node, `${slot}/${at}`, lazy && at >= end - 1)) late.push([comment, `${at}/${step}`])
+      }
     })
     return [kept, late]
   }
 
-  /** Takes the blanks that end `node`, if it is unmarked, in front of a lazy line. */
-  private trimInside(node: Node, path: string): void {
-    if (!isUnmarked(node)) return
-    for (const [nodes, step] of writtenLists(node)) {
+  /** Takes the blanks that end `node`, if it is unmarked, in front of a lazy line. Returns whether nothing is written for it. */
+  private trimInside(node: Node, path: string): boolean {
+    if (!isUnmarked(node)) return writesNothing(node)
+    return writtenLists(node).every(([nodes, step]) => {
       const steps = this.lists.stepsOf(nodes)
       for (let at = nodes.length - 1; at >= 0; at--) {
-        const inner = nodes[at]
+        const inner = nodes[at]!
         const below = `${path}/${step}/${steps?.[at] ?? at}`
-        if (inner !== undefined && isUnmarked(inner)) this.trimInside(inner, below)
-        if (!isPlainText(inner) || !this.trim(inner, below)) break
+        if (!(isPlainText(inner) ? this.trim(inner, below) : this.trimInside(inner, below))) return false
       }
-    }
+      return true
+    })
   }
 
   /** Takes the blanks that end `text`, which are lost there. Returns whether nothing of it is left. */
@@ -189,8 +207,11 @@ class LineBlockComments {
 
   /** `diagnostics` of the copy at the paths of the source tree, with the loss of each comment. */
   losses(diagnostics: readonly Diagnostic[]): Diagnostic[] {
+    const fields = new Set<string>()
     for (const entry of diagnostics) {
-      if (entry.path !== undefined) entry.path = this.lists.sourcePath(this.document, entry.path)
+      if (entry.path === undefined) continue
+      entry.path = this.lists.sourcePath(this.document, entry.path)
+      if (entry.code === 'field-unspellable') fields.add(entry.path)
     }
     const lost: Diagnostic[] = []
     walkPlaces(this.source, (frame, ordinal) => {
@@ -198,7 +219,7 @@ class LineBlockComments {
       if (!isComment && frame.node.type !== 'text') return
       const place = placeOf(frame, ordinal)
       if (this.blanks.has(place.pointer)) pushAll(lost, unhostedLosses(frame.node, place))
-      if (!(isComment ? this.comments : this.trimmed).has(place.pointer)) return
+      if (!(isComment ? this.comments : this.trimmed).has(place.pointer) || fields.has(`${place.pointer}/value`)) return
       const entry = lossOf(frame.node, isComment ? null : 'value')
       placeAt(entry, frame.node, place, isComment ? '' : '/value')
       lost.push(entry)
@@ -207,11 +228,30 @@ class LineBlockComments {
   }
 }
 
+/** Whether `path` leads to an extension block in `document` whose source hides comments in the lines of its fallback. */
+function hidesComments(document: DocumentNode, path: string): boolean {
+  const node = nodeAt(document, path)
+  return node?.type === 'block_extension' && node.source !== undefined && holdsComment(withoutSource(node))
+}
+
+/** A copy of `document` in which the extensions at `paths` have no source. */
+function withoutSources(document: DocumentNode, paths: readonly string[]): DocumentNode {
+  const copy = copySlotTree(document)
+  for (const path of paths) {
+    const node = nodeAt(copy, path)
+    if (node?.type === 'block_extension') delete node.source
+  }
+  return copy
+}
+
 /** Writes `document` with `write`, without the line comments that its line blocks cannot hold. Each of them is a loss. */
 export function withoutLineComments<T extends { output: WriteOutput }>(document: DocumentNode, options: WriteOptions | undefined,
   write: (document: DocumentNode, options: WriteOptions | undefined) => T): T {
   const lines = LineBlockComments.of(document)
-  if (lines === null) return write(document, options)
-  const written = write(lines.document, lines.options(options))
-  return { ...written, output: { ...written.output, diagnostics: lines.losses(written.output.diagnostics) } }
+  let written = write(lines?.document ?? document, lines === null ? options : lines.options(options))
+  if (lines !== null) written = { ...written, output: { ...written.output, diagnostics: lines.losses(written.output.diagnostics) } }
+  // C2-X-023: a source that does not read back gives way to the fallback, whose lines may hold comments too.
+  const refused = written.output.diagnostics.flatMap(({ code, path }) =>
+    code === 'structure-unspellable' && path !== undefined && hidesComments(document, path) ? [path] : [])
+  return refused.length === 0 ? written : withoutLineComments(withoutSources(document, refused), options, write)
 }

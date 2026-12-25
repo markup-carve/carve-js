@@ -72,6 +72,14 @@ const LINES: readonly [name: string, host: Host, line: Inline[], source: string,
     '> ::: |\n> a\n%% y\n> :::\n', ['f 0/value', 's 1', 's 1/children/0']],
   ['a hard break before small caps', 'quote', [hard, smallCaps(comment('x'))],
     '> ::: |\n> \\\n%% x\n> :::\n', ['s 1']],
+  ['a comment before an empty strong', 'quote', [text('a'), comment('x'), strong()],
+    '> ::: |\n> a\n%% x\n> :::\n', ['s 2']],
+  ['a comment before small caps that hold another one', 'quote', [text('a'), comment('x'), smallCaps(comment('y'))],
+    '> ::: |\n> a\n%% x\n%% y\n> :::\n', ['s 2']],
+  ['a blank and an emptied node in small caps', 'quote', [smallCaps(text('a '), smallCaps(comment('x')))],
+    '> ::: |\n> a\n%% x\n> :::\n', ['s 0', 'f 0/children/0/value', 's 0/children/1']],
+  ['an empty text with a language beside a comment', 'quote', [{ ...text(''), lang: 'fr' }, comment('x')],
+    '> ::: |\n>\n> :::\n', ['f 0/lang', 's 1']],
 ]
 
 it.each(LINES)('leaves out %s (%s)', (_name, host, children, source, losses) => {
@@ -80,4 +88,16 @@ it.each(LINES)('leaves out %s (%s)', (_name, host, children, source, losses) => 
   const written = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [block] })
   expect([written.source, written.diagnostics.map(({ code: name, path }) => `${name[0]} ${path?.replace(line, '')}`)]).toEqual([source, losses])
   expect(format(source)).toBe(source)
+})
+
+it('leaves out a comment in the fallback of a source that does not read back', () => {
+  const line: Inline[] = [text('p'), comment('x'), text('q')]
+  const written = writeWithDiagnostics({
+    type: 'document', astVersion: '3.0', extensions: [{ name: 'carve.div', version: '1', required: false, slots: [] }],
+    children: [{ type: 'block_extension', name: 'carve.div', version: '1', children: [],
+      source: { form: 'div', name: 'div', body: 'x  \n' },
+      fallback: [{ type: 'line_block', children: [{ type: 'line', children: line }] }] }],
+  })
+  expect(written.source).toBe('::: |\npq\n:::\n')
+  expect(written.diagnostics.map(({ path }) => path)).toEqual(['/children/0', '/children/0/fallback/0/children/0/children/1'])
 })
