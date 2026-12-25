@@ -43,6 +43,10 @@ describe('the labels of the notes in an export of a document with includes', () 
       'a[^1]\n\n[^1]: note A\n\n    b[^1-2]\n[^1-2]: note B\n'],
     ['an include in an unused note', 'a\n\n[^1]: note A\n\n    {{ b }}\n\n[^z]: last\n\n{{ b }}\n',
       'a\n\nb[^1]\n\n[^1-2]: note A\n\n    b[^1-3]\n[^1-3]: note B\n[^z]: last\n[^1]: note B\n'],
+    ['a snippet of an include in a duplicate', 'a[^1] {{ $s }}\n\n[^1]: note A\n\n[^1]: lost\n\n    {{ define }}\n',
+      'a[^1] x[^1-2]\n\n[^1]: note A\n[^1-2]: note B\n'],
+    ['an include in a duplicate', 'a[^1]\n\n{$s}: s\n\n[^1]: note A\n\n[^1]: lost\n\n    {{ b }}\n\n{{ $s }}\n',
+      'a[^1]\n\ns\n\n[^1]: note A\n'],
   ])('Markdown: %s', (_, source, expected) => {
     expect(toMarkdown(tree(source)).output).toBe(expected)
   })

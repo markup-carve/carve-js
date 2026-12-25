@@ -44,6 +44,8 @@ function writtenLists(x: Exporter, node: Node): (readonly Node[])[] {
 
 class NoteCollector {
   readonly definitions: FootnoteNode[] = []
+  /** The definitions that the walk or a reference reached; an include in a duplicate definition holds others. */
+  private readonly written = new Set<Node>()
   private readonly x: Exporter
   private readonly scopes = new Map<Node, FileScope>()
   /** The scope of each expanded include. */
@@ -133,12 +135,11 @@ class NoteCollector {
 
   /** The definitions as they stand in the document; the walk meets those inside a note after the body. */
   private inDocumentOrder(): FootnoteNode[] {
-    const known = new Set<Node>(this.definitions)
     const found: FootnoteNode[] = []
     const pending: Place[] = [{ node: this.x.document, scope: this.top }]
     for (let place = pending.pop(); place !== undefined; place = pending.pop()) {
       if (place.node.type === 'text') continue
-      if (place.node.type === 'footnote' && known.has(place.node)) found.push(place.node)
+      if (place.node.type === 'footnote' && this.written.has(place.node)) found.push(place.node)
       this.push(pending, place.node, place.scope)
     }
     return found
@@ -156,7 +157,9 @@ class NoteCollector {
       if (node.type === 'text') continue
       const scope = this.copyScope(node) ?? place.scope
       if (node.type === 'footnote') {
-        if (this.scopes.has(node)) this.definitions.push(node)
+        if (!this.scopes.has(node)) continue
+        this.definitions.push(node)
+        this.written.add(node)
       } else if (node.type === 'footnote_ref') this.reach(node, scope)
       else if (node.type === 'inline_footnote') this.enqueue(node, scope)
       else this.push(pending, node, scope)
@@ -180,6 +183,7 @@ class NoteCollector {
     }
     if (definition === undefined) return
     this.targets.set(node, definition)
+    this.written.add(definition)
     this.enqueue(definition, this.scopes.get(definition) ?? scope)
   }
 }
