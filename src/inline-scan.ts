@@ -100,6 +100,16 @@ function recordsBrackets({ images, closedNotes }: InlineState): boolean {
   return images.inParts && images.partsInNotes && closedNotes === null
 }
 
+/** Where a pass over the part behind `mark` starts: the first one goes on behind a code span that it read before. */
+function startOfPass({ closedNotes }: InlineState, mark: ScanMark): number {
+  return closedNotes === null ? Math.max(mark.pos, mark.firstFrom) : mark.pos
+}
+
+/** Where a first pass over a part comes to the end of the content, at `pos`, it tells of all brackets there. */
+function finishRecord(state: InlineState, pos: number): void {
+  if (pos === state.end && recordsBrackets(state)) state.noteRecord.finishOpened(state.text)
+}
+
 /** Sets the state back to `mark`. */
 function resetScan(state: InlineState, mark: ScanMark): void {
   mark.restore(state)
@@ -199,7 +209,7 @@ function stopsAtLine(state: InlineState, pos: number): boolean {
 function scanPass(state: InlineState, mark: ScanMark, goal: number): number {
   const { text, end } = state
   resetScan(state, mark)
-  let pos = state.closedNotes === null ? Math.max(mark.pos, mark.firstFrom) : mark.pos
+  let pos = startOfPass(state, mark)
   while (pos < end && !(pos >= goal && endsPart(state, pos))) {
     const code = text.charCodeAt(pos)
     if (code >= ASCII) {
@@ -215,7 +225,7 @@ function scanPass(state: InlineState, mark: ScanMark, goal: number): number {
     }
   }
   state.charactersRead += pos - mark.pos
-  if (pos === end && recordsBrackets(state)) state.noteRecord.finishOpened(text)
+  finishRecord(state, pos)
   return pos
 }
 
