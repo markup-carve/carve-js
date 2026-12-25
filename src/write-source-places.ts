@@ -40,9 +40,9 @@ function lacksInlineSource(node: Node): node is InlineExtensionNode {
   return node.type === 'inline_extension' && isQualifiedExtension(node) && node.source?.form !== 'inline'
 }
 
-/** C2-W-116: whether `node` is a pair or small caps that is left out where its content is. An attribute block is written. */
+/** C2-W-116: whether `node` is a pair or small caps that is left out where its content is. */
 function needsContent(node: Node): boolean {
-  return node.type === 'small_caps' || (Object.hasOwn(MARK, node.type) && braceBlock(node) === '')
+  return node.type === 'small_caps' || Object.hasOwn(MARK, node.type)
 }
 
 /** Whether the writer puts nothing or other nodes in the place of `node`, whatever stands beside it. */
@@ -61,10 +61,10 @@ function closesPlace(node: Node, before: boolean): boolean {
   if (node.type === 'tag') return endsInWord(node.name, before)
   // C2-I-026: a braced comment counts as nothing.
   if (node.type === 'comment') return node.form === 'braced' && before
+  // C2-W-116: a pair without content is not written.
+  if (holdsNothing(node)) return before
   // An attribute block behind any other node ends with a brace.
   if (braceBlock(node) !== '') return false
-  // C2-W-116: a pair without content is not written.
-  if (needsContent(node) && childNodes(node).length === 0) return before
   if (node.type === 'citation_group') return endsInWord(node.raw, before)
   if (node.type === 'abbreviation') return endsInWord(node.key, before)
   // The colon of a text can take a backslash, the one of a symbol cannot.
@@ -190,10 +190,13 @@ function isLeftOut(node: Node): boolean {
   return omittedPair(node) || ((node.type === 'heading' || node.type === 'definition_term') && isEmptyLeaf(node.children))
 }
 
-/** Whether a node around the one of `frame` is left out, whose loss covers what it holds. */
-function inOmitted(frame: Frame): boolean {
-  for (let above = frame.above; above !== null; above = above.above) if (isLeftOut(above.node)) return true
-  return false
+/** Whether a node around the one of `frame` is left out, whose loss covers what it holds. `known` has the answers by parent. */
+function inOmitted(frame: Frame, known: Map<Frame, boolean>): boolean {
+  const { above } = frame
+  if (above === null) return false
+  let omitted = known.get(above)
+  if (omitted === undefined) known.set(above, omitted = isLeftOut(above.node) || inOmitted(above, known))
+  return omitted
 }
 
 /** A copy of a tree in which each refused inline node is replaced by its fallback, or left out where it has no content. */
@@ -256,11 +259,12 @@ export class PlacedFallbacks {
     }
     const lost: Diagnostic[] = []
     const covered = new Set<string | undefined>()
+    const omitted = new Map<Frame, boolean>()
     walkPlaces(this.source, (frame, ordinal) => {
       if (!hasInlineSource(frame.node) && !givesWay(frame.node)) return
       const place = placeOf(frame, ordinal)
       if (!this.refused.has(place.pointer)) return
-      if (inOmitted(frame)) covered.add(place.pointer)
+      if (inOmitted(frame, omitted)) covered.add(place.pointer)
       if (covered.has(place.pointer) || reported.has(place.pointer)) return
       const entry = isQualifiedExtension(frame.node) ? fallbackLoss(frame.node) : lossOf(frame.node, null)
       placeAt(entry, frame.node, place, '')

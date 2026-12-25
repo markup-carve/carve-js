@@ -92,6 +92,6 @@ it('C2-W-161: reads the source of a group once where no plus form rejected it (#
   paragraph.children.push({ type: 'strong', children: [{ type: 'strong', children: [] }] })
   const { output, stats } = writeTreeWithStats(tree, { layout })
   expect(output.diagnostics.map(entry => entry.code)).toContain('structure-unspellable')
-  // The second read of the source took two more.
-  expect(stats.parses).toBe(9)
+  // The nested pair is left out with the outer one, so no mark needs a repair and nothing is read again.
+  expect(stats.parses).toBe(1)
 })
