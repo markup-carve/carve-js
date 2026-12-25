@@ -2,13 +2,9 @@
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { type Block, type Inline } from '../../src/index.ts'
 import { isSnippetName } from '../../src/snippets.ts'
-import { attr, content, has, ignoredCarrier, isElement, report, type HtmlContext } from './html-dom.ts'
-import { isBlockElement, treatment } from './html-elements.ts'
+import { attr, has, ignoredCarrier, report, type HtmlContext } from './html-dom.ts'
 
 const VALUE = /^([1-9][0-9]*):(inline|block):\$(.+)$/u
-
-/** Block elements that hold inline content. */
-const INLINE_SLOTS: ReadonlySet<string> = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'dt', 'summary', 'legend'])
 
 interface Carrier { n: string, mode: 'inline' | 'block', name: string }
 
@@ -46,6 +42,7 @@ function accepted(node: Html.Element, context: HtmlContext, mode: 'inline' | 'bl
     return undefined
   }
   ordinals.add(carrier!.n)
+  context.acceptedCarriers?.add(node)
   snippetScope(node, context)
   return carrier
 }
@@ -54,42 +51,6 @@ function accepted(node: Html.Element, context: HtmlContext, mode: 'inline' | 'bl
 export function carrierOrdinal(node: Html.Element): { n: string, mode: 'inline' | 'block' } | undefined {
   const value = attr(node, 'data-carve-snippet')
   return value === undefined ? undefined : parse(value)
-}
-
-/** Whether the content of an element is read as text, kept as raw HTML or dropped; in inline content a `<pre>` is a span. */
-function readsNoElements(node: Html.Element, inline: boolean): boolean {
-  return node.tagName === 'pre' && !inline || node.tagName === 'code' || node.tagName === 'math'
-    || treatment(node) === 'raw' || treatment(node) === 'drop'
-}
-
-/**
- * The elements an import reads as a snippet use where they stand; of two with one ordinal, the first in the document.
- * `leaves` names the paragraphs that a later pass turns into something else.
- */
-export function snippetUses(roots: Html.ParentNode, leaves: (node: Html.Element) => boolean): Set<Html.Element> {
-  const uses = new Set<Html.Element>()
-  const ordinals = new Set<string>()
-  const pending: Array<{ node: Html.Element, inline: boolean }> = []
-  const push = (nodes: readonly Html.ChildNode[], inline: boolean): void => {
-    for (let at = nodes.length - 1; at >= 0; at--) {
-      const node = nodes[at]
-      if (node !== undefined && isElement(node)) pending.push({ node, inline })
-    }
-  }
-  push(roots.childNodes, false)
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const { node, inline } = next
-    const carrier = carrierOrdinal(node)
-    const isRead = carrier !== undefined && !ordinals.has(carrier.n)
-      && (carrier.mode === 'block' ? node.tagName === 'p' && !leaves(node) : !isBlockElement(node))
-    if (isRead) {
-      ordinals.add(carrier.n)
-      uses.add(node)
-    } else if (!readsNoElements(node, inline)) {
-      push(content(node), inline || !isBlockElement(node) || INLINE_SLOTS.has(node.tagName))
-    }
-  }
-  return uses
 }
 
 export function inlineSnippet(node: Html.Element, context: HtmlContext): Inline[] | undefined {

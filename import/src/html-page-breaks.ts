@@ -6,7 +6,7 @@ import { stylePieces, type StylePiece } from './html-css.ts'
 import { isFootnoteSection } from './html-notes.ts'
 import { replaceChildren } from './html-paste.ts'
 import { sectionHeading } from './html-sections.ts'
-import { snippetUses } from './html-snippets.ts'
+import { snippetCarriers, TreeCopy, type PageReader } from './html-snippet-uses.ts'
 
 type Side = 'before' | 'after'
 interface Declaration { text: string, side: Side, breaks: boolean, important: boolean }
@@ -107,15 +107,10 @@ class PagePass {
   /** The `<hr>` elements that became page breaks. */
   private readonly rules = new Map<Html.ChildNode, Breaks>()
 
-  private readonly readUses: () => ReadonlySet<Html.Element>
-  private uses: ReadonlySet<Html.Element> | undefined
+  /** The elements that stand for a snippet use. */
+  private readonly uses: ReadonlySet<Html.Element>
 
-  constructor(readUses: () => ReadonlySet<Html.Element>) { this.readUses = readUses }
-
-  /** Read at the first carrier: the pass drops only elements that stand for no use, so the walk then finds the same ones. */
-  private isSnippetUse(node: Html.Element): boolean {
-    return has(node, 'data-carve-snippet') && (this.uses ??= this.readUses()).has(node)
-  }
+  constructor(uses: ReadonlySet<Html.Element>) { this.uses = uses }
 
   private contentOf(node: Html.Element): Content {
     const known = this.contents.get(node)
@@ -126,8 +121,7 @@ class PagePass {
   }
 
   private readContent(node: Html.Element): Content {
-    if (has(node, 'id') || has(node, 'name')) return 'filled'
-    if (this.isSnippetUse(node)) return 'filled'
+    if (has(node, 'id') || has(node, 'name') || this.uses.has(node)) return 'filled'
     if (node.tagName === 'br') return breaksOf(node) === undefined ? 'filled' : 'breaks'
     if (!isLayout(node)) return 'filled'
     const held = this.heldBy(node)
@@ -228,7 +222,16 @@ function declaresBreak(roots: Html.ParentNode): boolean {
   return false
 }
 
-/** `leaves` names the paragraphs that become list items after this pass, where no snippet carrier is read. */
-export function pageBreaks(roots: Html.ParentNode, leaves: (node: Html.Element) => boolean = () => false): void {
-  if (declaresBreak(roots)) new PagePass(() => snippetUses(roots, leaves)).flow(roots)
+/** Only the reader knows which carrier of a repeated ordinal it comes to first, so it reads a copy with its breaks. */
+function acceptedUses(roots: Html.Document | Html.DocumentFragment, reader: PageReader): Set<Html.Element> {
+  const copy = new TreeCopy(roots)
+  new PagePass(snippetCarriers(copy.roots, reader.leaves).fitting).flow(copy.roots)
+  reader.finish(copy.roots)
+  return copy.originalsOf(reader.accepted(copy.roots))
+}
+
+export function pageBreaks(roots: Html.Document | Html.DocumentFragment, reader: PageReader): void {
+  if (!declaresBreak(roots)) return
+  const { fitting, repeats } = snippetCarriers(roots, reader.leaves)
+  new PagePass(repeats ? acceptedUses(roots, reader) : fitting).flow(roots)
 }

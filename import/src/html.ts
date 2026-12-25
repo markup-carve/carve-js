@@ -565,10 +565,46 @@ function copyBudget(hooks: HubHooks, input: string): HtmlContext['copyBudget'] {
   return { left: derivedTextLimit(utf8Length(hooks.source ?? input)), reported: false }
 }
 
+interface HtmlSettings extends LossSettings {
+  listTable?: boolean
+  maxNodes?: number | null
+  maxDepth?: number | null
+  alignmentClasses?: AlignmentClasses
+}
+
+function htmlContext(input: string, rawHtml: boolean, hooks: HubHooks, labels: Readonly<Record<string, string>>,
+  settings: HtmlSettings | undefined): HtmlContext {
+  const context: HtmlContext = { format: 'html', input, rawHtml, legacyImportSource: hooks.sourceForms === true,
+    labels: { ...DEFAULT_LABELS, ...labels }, diagnostics: [], deferred: [],
+    readers: { block, blockChildren, flow, inline, table },
+    notes: new Map(), footnotes: [], abbreviations: new Map(), templates: new Map(), definitions: new Map(),
+    anchorKeys: new Set(), copyBudget: copyBudget(hooks, input) }
+  if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true,
+    alignmentClasses: settings.alignmentClasses })
+  context.markdownEdges = hooks.markdownEdges === true
+  context.commentEmptyTerms = hooks.commentEmptyTerms === true
+  context.djotImageAlt = hooks.djotImageAlt
+  return context
+}
+
+function readFlow(roots: Html.Document | Html.DocumentFragment, context: HtmlContext): DocumentChild[] {
+  collectTemplates(roots.childNodes, context, node => sectionHeading(node) !== undefined)
+  const first = roots.childNodes[0]
+  return first === undefined ? [] : flow(roots.childNodes, first, context, documentChild)
+}
+
+/** The elements whose snippet carrier an import of `roots` accepts. */
+function acceptedCarriers(roots: Html.Document | Html.DocumentFragment, context: HtmlContext): ReadonlySet<Html.Element> {
+  const accepted = new Set<Html.Element>()
+  context.acceptedCarriers = accepted
+  collectNotes(roots.childNodes, context)
+  readFlow(roots, context)
+  return accepted
+}
+
 export function importHtml(
   input: string, rawHtml = false, hooks: HubHooks = {}, sourceLocations = true, labels: Readonly<Record<string, string>> = {},
-  adapter: Adapter = 'generic', settings?: LossSettings & { listTable?: boolean, maxNodes?: number | null, maxDepth?: number | null,
-    alignmentClasses?: AlignmentClasses },
+  adapter: Adapter = 'generic', settings?: HtmlSettings,
 ): ImportResult {
   const full = isFullDocument(input)
   // C2-M-003: U+0000 in text is U+FFFD, where parse5 drops it in body text; the swap keeps every UTF-16 offset.
@@ -579,25 +615,16 @@ export function importHtml(
   const parsedNodes = preflightNodes(foreign, maxNodes, depthBudget(settings))
   ensureForeignDepth(foreign, 'html')
   hooks.prepare?.(foreign.childNodes)
-  applyAdapter(foreign, adapter, rawHtml)
-  const context: HtmlContext = { format: 'html', input, rawHtml, legacyImportSource: hooks.sourceForms === true,
-    labels: { ...DEFAULT_LABELS, ...labels }, diagnostics: [], deferred: [],
-    readers: { block, blockChildren, flow, inline, table },
-    notes: new Map(), footnotes: [], abbreviations: new Map(), templates: new Map(), definitions: new Map(),
-    anchorKeys: new Set(), copyBudget: copyBudget(hooks, input) }
+  const newContext = (): HtmlContext => htmlContext(input, rawHtml, hooks, labels, settings)
+  // The trial import has no node budget: its tree holds elements that the page pass takes out of the real one.
+  applyAdapter(foreign, adapter, rawHtml, roots => acceptedCarriers(roots, newContext()))
+  const context = newContext()
   setNodeBudget(context, parsedNodes, maxNodes)
-  if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true,
-    alignmentClasses: settings.alignmentClasses })
-  context.markdownEdges = hooks.markdownEdges === true
-  context.commentEmptyTerms = hooks.commentEmptyTerms === true
-  context.djotImageAlt = hooks.djotImageAlt
   if (!full) fragmentBody(parsed, context)
   collectNotes(foreign.childNodes, context)
   rootLanguage(foreign.childNodes, context)
   for (const child of foreign.childNodes) auditElement(child, context)
-  collectTemplates(foreign.childNodes, context, node => sectionHeading(node) !== undefined)
-  const first = foreign.childNodes[0]
-  const children = first === undefined ? [] : flow(foreign.childNodes, first, context, documentChild)
+  const children = readFlow(foreign, context)
   const tail = [...context.footnotes, ...(context.deferred ?? [])]
   const definitions = keptDefinitions(context, children, tail)
   const all: DocumentNode['children'] = [...children, ...definitions, ...tail]

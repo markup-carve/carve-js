@@ -1,30 +1,16 @@
 // C2-A-069, C2-W-117, C2-W-124: each line of a line block is its own inline content, so a mark, a link or a note around a
 // break inside a line reads back as text. That node and the break are the loss. The rest of the block reads back.
-import { type DocumentNode, forEachSlot, isBreak, type LineBlockNode, type Node, writtenInlines } from './ast.ts'
+import { type DocumentNode, forEachSlot, isBreak, type LineBlockNode, type Node } from './ast.ts'
 import { pushAll } from './arrays.ts'
 import { standIn } from './diagnostics.ts'
 import { parseWritten } from './write-readback.ts'
-import { holdsBreak, isUnmarked } from './write-split-lines.ts'
+import { holdsBreak, inlineLists, isUnmarked, staysBare, writtenLines } from './write-split-lines.ts'
 import { lose, type ReadbackWriter, type RepairWriter } from './write-state.ts'
 
 type LossWriter = ReadbackWriter & RepairWriter
 
 /** A text that a line changes on its own: a control character, half a surrogate pair or a blank at an edge. */
 const CHANGED_ALONE = /[\p{Cc}\p{Cs}]|^[ \t]|[ \t]$/u
-
-/** Whether the hard break `nodes[at]` in a mark is written as a bare line ending: no blank and no line start stands before it. */
-function staysBare(nodes: readonly Node[], at: number): boolean {
-  let last = at - 1
-  while (isEmptyText(nodes[last])) last--
-  const before = nodes[last]
-  if (before === undefined || before.type === 'comment' || before.type === 'non_breaking_space' || isBreak(before)) return false
-  if (before.type === 'text') return !/[ \t]$/u.test(before.value)
-  return before.type !== 'small_caps' || staysBare(before.children, before.children.length)
-}
-
-function isEmptyText(node: Node | undefined): boolean {
-  return node?.type === 'text' && node.value === ''
-}
 
 /**
  * The nodes of `nodes` that a break inside them ends, each before the breaks it holds that are not written. A hard break
@@ -35,7 +21,7 @@ function crossedNodes(nodes: readonly Node[], marked: boolean): Node[] {
     if (isBreak(node)) return marked && (node.type === 'soft_break' || staysBare(nodes, at)) ? [node] : []
     if (node.type === 'text' || node.type === 'comment') return []
     const unmarked = isUnmarked(node)
-    const inside = crossedNodes(writtenInlines(node), marked || !unmarked)
+    const inside = inlineLists(node).flatMap((list) => crossedNodes(list, marked || !unmarked))
     return !unmarked && holdsBreak(node) ? [node, ...inside] : inside
   })
 }
@@ -68,10 +54,10 @@ class CrossedLines {
   /** The other nodes of their line blocks that read back. */
   readonly kept = new Set<Node>()
   private readonly reported: ReadonlySet<Node | null>
-  private readonly read: (at: number) => Node | null
+  private readonly read: (at: number) => LineBlockNode | null
 
   /** `reported` holds the nodes with a loss. `read` gives what a line block reads back as, or null where that is unknown. */
-  constructor(reported: ReadonlySet<Node | null>, read: (at: number) => Node | null) {
+  constructor(reported: ReadonlySet<Node | null>, read: (at: number) => LineBlockNode | null) {
     this.reported = reported
     this.read = read
   }
@@ -88,7 +74,7 @@ class CrossedLines {
       if ((crossed[index] ?? []).length > 0) this.keepTexts(line)
     })
     const others = nodesBelow(block).filter((node) => !this.nodes.has(node))
-    if (others.some((node) => this.reported.has(node) && !this.kept.has(node))) this.keepRead(others, this.read(at))
+    if (others.some((node) => this.reported.has(node) && !this.kept.has(node))) this.keepLines(block, this.read(at))
   }
 
   /** The signs of a crossed mark join the text beside them, which is no loss of that text. */
@@ -96,9 +82,23 @@ class CrossedLines {
     for (const node of nodesBelow(line)) if (node.type === 'text' && !CHANGED_ALONE.test(node.value)) this.kept.add(node)
   }
 
-  private keepRead(nodes: readonly Node[], block: Node | null): void {
-    if (block === null) return
-    const read = nodeCounts(nodesBelow(block))
+  /** Compares each line with the lines it reads back as, and the whole blocks where it is unsure which lines those are. */
+  private keepLines(block: LineBlockNode, read: LineBlockNode | null): void {
+    if (read === null) return
+    const counts = block.children.map((line) => line.type === 'line' ? writtenLines(line.children) : 1)
+    const total = counts.reduce<number>((sum, count) => sum + (count ?? NaN), 0)
+    if (total !== read.children.length) return this.keepRead(block.children, read.children)
+    let start = 0
+    block.children.forEach((line, index) => {
+      const end = start + (counts[index] ?? 1)
+      this.keepRead([line], read.children.slice(start, end))
+      start = end
+    })
+  }
+
+  private keepRead(lines: readonly Node[], back: readonly Node[]): void {
+    const read = nodeCounts(back.flatMap(nodesBelow))
+    const nodes = lines.flatMap(nodesBelow).filter((node) => !this.nodes.has(node))
     const written = nodeCounts(nodes)
     for (const node of nodes) if ((read.get(nodeKey(node)) ?? 0) >= (written.get(nodeKey(node)) ?? 0)) this.kept.add(node)
   }
