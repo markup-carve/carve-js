@@ -11,7 +11,7 @@ export {
 export { refuseRepair, resetLines } from './write-repair-state.ts'
 import { pushAll } from './arrays.ts'
 import {
-  BLANK_IN_CONTAINERS, BRACKET_OPEN, ESCAPED_LABEL, LITERAL_LABEL_DASH, NEXT_LINE_CONTROL, QUOTE_CHAIN,
+  BLANK_IN_CONTAINERS, ESCAPED_LABEL, LITERAL_LABEL_DASH, NEXT_LINE_CONTROL, QUOTE_CHAIN,
 } from './write-tables.ts'
 import { CarveError } from './error.ts'
 import { treesEqual } from './ast-json.ts'
@@ -48,6 +48,7 @@ import { PlacedFallbacks, refusePlaces } from './write-source-places.ts'
 import { isInlineSourceAt, unreadSources } from './write-source-readback.ts'
 import { addSpanMarks } from './write-spans.ts'
 import { withoutLineComments } from './write-line-block-comments.ts'
+import { hasNestedBracketText } from './write-pairs.ts'
 import { splitLineBlocks } from './write-split-lines.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
@@ -659,18 +660,6 @@ export function writeTree(document: DocumentNode, options: WriteOptions | undefi
   original?: string, verifiedSourceBytes?: Uint8Array): WriteOutput {
   return writeTreeWithStats(document, options, 'plan', check ?? options?.check !== false, undefined, original,
     verifiedSourceBytes).output
-}
-
-/** Nested link-shaped text can make the planner report a false unspellable loss. */
-function hasNestedBracketText(document: DocumentNode): boolean {
-  const pending: Node[] = [...document.children]
-  while (pending.length > 0) {
-    const node = pending.pop()
-    if (node === undefined) continue
-    if (node.type === 'text' && node.value.includes(BRACKET_OPEN.repeat(2))) return true
-    forEachSlot(node, children => pushAll(pending, children))
-  }
-  return false
 }
 
 /** Verify a repaired spelling against the complete tree before replacing a reported loss. */
