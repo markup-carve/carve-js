@@ -3,7 +3,7 @@
 import {
   CELL_PIPE, CODE_FENCE_CODE, CODE_FENCE_MARK, CODE_MARK, CODE_MIN, HARD_BREAK_END, HEADER_SUFFIX, SPAN_MARKS, isSpanMark,
 } from './write-tables.ts'
-import { loseCellBreaks } from './write-cell-breaks.ts'
+import { brokenLines, keepsCommentRows, loseCellBreaks } from './write-cell-breaks.ts'
 import { hasSplitCells } from './write-recovered-rows.ts'
 import { pushAll } from './arrays.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
@@ -367,6 +367,13 @@ function fragmentPlaces(grid: RowGrid, row: TableRowNode, cell: TableCellNode, c
   return places
 }
 
+/** The places of the parts of `cell` behind the first that the record keeps, or null where it does not fit. */
+function recordedPlaces(grid: RowGrid, row: TableRowNode, cell: TableCellNode, parts: readonly string[]): Place[] | null {
+  const places = fragmentPlaces(grid, row, cell, parts.length - 1)
+  if (places !== null || !keepsCommentRows(grid.writer, cell, parts, grid.continuationCount(row, 0))) return places
+  return parts.slice(1).map((_, at) => ({ row: 0, line: at + 1, col: 0 }))
+}
+
 /** One cell as written: its prefix, the parts of its content, and the place of each part behind the first. */
 interface WrittenCell {
   prefix: string
@@ -396,7 +403,7 @@ function writtenCell(grid: RowGrid, row: TableRowNode, cell: TableCellNode, flag
   // C2-W-063, C2-B-174: in the head the mark carries the header mark, so that a row of marks stays a head row.
   if (span !== undefined) return { prefix: head ? HEADER_SUFFIX : '', parts: [span], places: [] }
   const parts = authoredParts(w, cell, flags, split)
-  const recorded = fragmentPlaces(grid, row, cell, parts.length - 1)
+  const recorded = recordedPlaces(grid, row, cell, parts)
   loseCellBreaks(w, cell, recorded === null ? null : w)
   if (recorded !== null) {
     // C2-W-063, C2-B-184: span marks are read from the row line, so a first line that is only a mark takes the escape.
@@ -408,29 +415,6 @@ function writtenCell(grid: RowGrid, row: TableRowNode, cell: TableCellNode, flag
   const wraps = w.facts?.get(cell)?.wraps?.length ?? 0
   const lines = brokenLines(wraps === parts.length - 1 && parts[0] === '' ? parts.slice(1) : parts)
   return { prefix: cellPrefix(w, cell, bare), parts: lines, places: lines.slice(1).map((_, at) => ({ row: 0, line: at + 1, col: 0 })) }
-}
-
-/** C2-L-035, C2-I-102: `parts` with a space between two of them, but a new line behind a part that ends in a hard break. */
-function brokenLines(parts: readonly string[]): string[] {
-  const out: string[] = []
-  let line: string[] = []
-  // The spaces that start a fragment are padding of the cell, and the text that holds them is reported.
-  const fragment = (): string => out.length === 0 ? line.join(' ') : line.join(' ').replace(/^[ \t]+/u, '')
-  parts.forEach((part, at) => {
-    line.push(part)
-    if (at === parts.length - 1 || !endsInBreak(part)) return
-    out.push(fragment())
-    line = []
-  })
-  const last = fragment()
-  // Without content behind it the break ends the cell.
-  if (out.length > 0 && last === '') out[out.length - 1] += ' '
-  else out.push(last)
-  return out
-}
-
-function endsInBreak(part: string): boolean {
-  return /(?<!\\)(?:\\\\)*\\$/u.test(part)
 }
 
 /** C2-B-169: whether a written line splits otherwise: at a pipe in a verbatim value, or as backticks pair across cells. */
