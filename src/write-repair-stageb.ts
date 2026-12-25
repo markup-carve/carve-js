@@ -31,7 +31,7 @@ import {
   dropLinkFallback, groupNodes, labelKeyChanges, refuseRepair, repairFallbackPartners, resetLines, settlePendingNote,
   sourceSize, withinRepairBudget,
 } from './write-repair-state.ts'
-import { lose, type LossMark, type RepairWriter, type Writer } from './write-state.ts'
+import { lose, loseUnread, type LossMark, type RepairWriter, type Writer } from './write-state.ts'
 import { attributedTextStructureLoss, nodeSubtree } from './write-structure.ts'
 import { fragmentLines } from './write-table.ts'
 import type { WriterRun } from './write.ts'
@@ -610,8 +610,8 @@ function reportStageBFields(w: Writer, group: readonly Node[], proposed: readonl
   const changed = attributedTextStructureLoss(group, w.parsed?.children ?? [], proposed)
   const losses = narrowStageBLosses(w, group, proposed)
   const affected = changed === null || changed.inserted ? null : nodeSubtree(changed.node)
-  for (const [node, field] of losses) if (affected?.has(node) !== true) lose(w, node, field)
-  if (changed !== null && !w.lost.has(changed.node)) lose(w, changed.node, null)
+  for (const [node, field] of losses) if (affected?.has(node) !== true) loseUnread(w, node, field)
+  if (changed !== null) loseUnread(w, changed.node, null)
   return losses.length
 }
 
@@ -651,7 +651,7 @@ function reportBacktickSlot(w: RepairWriter, expected: readonly Node[], actual: 
     if (match === spans.length) continue
     for (; at < match; at++) {
       const span = spans[at]
-      if (span !== undefined && !w.lost.has(span)) lose(w, span, null)
+      if (span !== undefined) loseUnread(w, span, null)
     }
     at++
   }
@@ -743,12 +743,12 @@ function reportCollapsedSlot(w: RepairWriter, owner: Node,
       for (const child of children.slice(1)) if (hasTextFields(child)) lose(w, child, '')
       return
     }
-    lose(w, owner, null)
+    loseUnread(w, owner, null)
     return
   }
   const collapsed = children.filter((child) => child.type !== 'text' && !survivingBreaks.has(child))
   if (collapsed.length <= 1 && collapsed[0]?.type !== 'comment') return
-  for (const child of collapsed) lose(w, child, null)
+  for (const child of collapsed) loseUnread(w, child, null)
 }
 
 /** Adjacent text with incompatible fields coalesces to one node on readback. */

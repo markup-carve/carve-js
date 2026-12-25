@@ -44,7 +44,7 @@ import {
   settle,
 } from './write-repair-state.ts'
 import {
-  lose, type LossMark, markLosses, type PlanWriter, type RepairChoices, type RepairWriter,
+  lose, type LossMark, loseUnread, markLosses, type PlanWriter, type RepairChoices, type RepairWriter,
   rollBackLosses, type Writer,
 } from './write-state.ts'
 
@@ -536,7 +536,7 @@ export function reportUnread(w: RepairWriter & GroupEquality & Pick<Writer, 'par
     if (block !== undefined && source !== undefined && writerEqual(w, source, block)) continue
     const expected = group[Math.min(at, group.length - 1)]
     if (expected === undefined) return
-    lose(w, block === undefined ? expected : unreadNode(w, expected, block), null)
+    loseUnread(w, block === undefined ? expected : unreadNode(w, expected, block), null)
     return
   }
 }

@@ -22,6 +22,7 @@ import {
   outerInlines, aroundMarks, reportOpeners,
 } from './write-check.ts'
 import { withLinkSpellings } from './write-link-spellings.ts'
+import { LostNodes } from './write-lost-nodes.ts'
 import { textsBelow } from './write-text-nodes.ts'
 
 // The rounds of one probe: past it, the step runs again in the next round of the writer.
@@ -40,7 +41,7 @@ export function probeWriter(c: Check, expected: readonly Node[]): Writer {
     const own = c.w.escapes.get(text)
     if (own !== undefined) escapes.set(text, [...own])
   }
-  return { ...c.w, escapes, attempts: new Map(), losses: { entries: [], nodes: [] }, lost: new Set(c.w.lost), linkSpellings: null,
+  return { ...c.w, escapes, attempts: new Map(), losses: { entries: [], nodes: [] }, lost: new LostNodes(c.w.lost), linkSpellings: null,
     lostKeys: new Map(c.w.lostKeys) }
 }
 
@@ -333,7 +334,7 @@ export function probeKey(c: Check, e: Node, expected: readonly Node[], flags: nu
 }
 
 /** What the writer and the comparison `c` hold for `node`, or null where it holds nothing. */
-type ProbeState = [number[] | undefined, [number, boolean][] | undefined, number | undefined, string[] | undefined, boolean]
+type ProbeState = [number[] | undefined, [number, boolean][] | undefined, number | undefined, readonly string[] | undefined, boolean]
 
 export function nodeState(c: Check, node: Node): ProbeState | null {
   const w = c.w
