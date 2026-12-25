@@ -33,8 +33,10 @@ const CARRIER_READ_ON: Readonly<Record<string, readonly string[]>> = {
   'data-carve-ref-shortcut': ['a', 'img'],
   'data-carve-ref-attrs': ['a', 'img'],
   'data-carve-autolink': ['a'],
-  'data-carve-footnote-label': ['a', 'li'],
-  'data-carve-inline-footnote': ['li'],
+  // Only a footnote reference and a note of the footnote section read these, and their readers omit them here.
+  'data-carve-footnote-label': [],
+  'data-carve-inline-footnote': [],
+  'data-carve-snippet-mark': [],
   'data-carve-raw': ['span'],
   'data-carve-abbreviations': ['template'],
   'data-carve-frontmatter': ['template'],
@@ -46,7 +48,6 @@ const CARRIER_READ_ON: Readonly<Record<string, readonly string[]>> = {
   'data-carve-div': ['div'],
   'data-carve-line-block': ['div'],
   'data-carve-source-level': ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'div'],
-  'data-carve-snippet-mark': ['a'],
   'data-carve-snippets': ['template'],
 }
 
@@ -332,8 +333,10 @@ function isAuthored(item: { name: string, value: string }, omit: readonly string
  * the audit of the document reports. With `alignStyle`, an exact alignment declaration is the key `align`, and an
  * `align` attribute beside it is dropped and reported, since the declaration wins in a browser (C2-M-075).
  */
-function reportUnreadCarrier(context: HtmlContext, node: Html.Element, name: string, heading: boolean): void {
-  if (!CARRIERS.has(name) || readsCarrier(node, name, heading)) return
+function reportUnreadCarrier(
+  context: HtmlContext, node: Html.Element, name: string, heading: boolean, omit: readonly string[],
+): void {
+  if (!CARRIERS.has(name) || omit.includes(name) || readsCarrier(node, name, heading)) return
   ignoredCarrier(context, node, name, name === SOURCE_LEVEL ? 'the element is no heading' : 'the element does not read this carrier')
 }
 
@@ -377,14 +380,14 @@ function authoredEntries(
   const entries: [string, string][] = []
   if (mappedClass === undefined) {
     for (const item of node.attrs) {
-      reportUnreadCarrier(context, node, item.name, heading)
+      reportUnreadCarrier(context, node, item.name, heading, omit)
       const entry = authoredEntry(context, node, item, omit, styled, alignStyled)
       if (entry !== undefined) entries.push(entry)
     }
     return entries
   }
   for (const item of node.attrs) {
-    reportUnreadCarrier(context, node, item.name, heading)
+    reportUnreadCarrier(context, node, item.name, heading, omit)
     const entry = mappedEntry(context, node, item, omit, styled, alignStyled, mappedClass)
     if (entry !== undefined) entries.push(entry)
   }
