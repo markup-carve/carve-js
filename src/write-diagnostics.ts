@@ -14,7 +14,7 @@ import { holdsLineFeed, isKey } from './write-attributes.ts'
 import { codeAttrsEqual, matchingCodeIndex, splitCodeSegments } from './write-code-match.ts'
 import { parseWritten } from './write-check.ts'
 import { holdsLostBlocks, writesNoAttrs } from './write-flatten.ts'
-import { withIndependentLosses } from './write-independent-losses.ts'
+import { replaceSpans, withIndependentLosses } from './write-independent-losses.ts'
 import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
 import { rootMetadataLosses } from './write-text-losses.ts'
 
@@ -121,12 +121,10 @@ function reattributeInterruptedLeaves(document: DocumentNode, w: DiagnosticWrite
   const located = interruptedVerbatimLeaves(document, w, order)
   if (located.length === 0) return diagnostics
   const control = copyOccurrences(document, true)
-  for (const entry of located) {
-    const leaf = nodeAt(control, entry.path ?? '')
-    if (leaf !== null && 'value' in leaf) (leaf as { value: string }).value = 'x'
-  }
+  const spans = replaceSpans(control, located)
   shortenProbeText(control)
-  const controlLosses = writeWithDiagnostics(control, { extensions: w.extensions, alignTables: w.alignTables }).diagnostics
+  const { source: controlSource, diagnostics: controlLosses } = writeWithDiagnostics(control,
+    { extensions: w.extensions, alignTables: w.alignTables })
   const leafPaths = new Set(located.map(entry => entry.path ?? ''))
   const ancestors = ancestorPaths(located)
   const controlStructural = new Set(controlLosses.filter(entry => entry.code === 'structure-unspellable')
@@ -146,7 +144,8 @@ function reattributeInterruptedLeaves(document: DocumentNode, w: DiagnosticWrite
     kept.push(entry)
     keptStructural.add(entry.path ?? '')
   }
-  return withIndependentLosses(document, w, source, kept, controlLosses)
+  return withIndependentLosses(document, w, source, kept, { source: controlSource, losses: controlLosses, spans },
+    new Set(diagnostics.map(({ path }) => path)))
 }
 
 function relocateCommentLosses(diagnostics: Diagnostic[], comments: string[]): void {

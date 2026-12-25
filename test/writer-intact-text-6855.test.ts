@@ -78,30 +78,30 @@ describe('a data table cell that another block takes', () => {
     return node
   }
   const written = (...children: DocumentNode['children']): DocumentNode => ({ type: 'document', astVersion: '3.0', children })
-  const all = [`/children/0/${CELL}`, '/children/1/children/0', `/children/2/${CELL}`]
+  const taken = ['/children/1/children/0', '/children/2', `/children/2/${CELL}`]
 
   it.each([
     ['a CR LF', 'b\r\nc', 'b\nc'],
     ['U+0000', 'b\n\0', 'b\n\uFFFD'],
     ['an unpaired surrogate', 'b\n\uD800', 'b\n\uFFFD'],
   ])('is reported beside a changed cell that reads back equal to it: %s', (_, changed, value) => {
-    expect(losses(written(table(changed), code(FENCE), table(value)))).toEqual(all)
+    expect(losses(written(table(changed), code(FENCE), table(value)))).toEqual([`/children/0/${CELL}`, ...taken])
   })
 
-  it('is reported with each equal cell that the source does not tell apart from it', () => {
-    expect(losses(written(table(), code(FENCE), table()))).toEqual(all)
+  it('is told apart from an equal table that reads back', () => {
+    expect(losses(written(table(), code(FENCE), table()))).toEqual(taken)
   })
 
   it('is told apart from an equal cell of another table', () => {
     for (const source of [TABLE.replace('c"\n', 'c"\n2,"d\ne"\n'), TABLE.replace('1,', '2,')]) {
-      expect(losses(written(...parse(source).children, code(FENCE), table()))).toEqual(all.slice(1))
+      expect(losses(written(...parse(source).children, code(FENCE), table()))).toEqual(taken)
     }
   })
 
   it('is reported beside an equal table whose caption reads back changed', () => {
     const captioned = table()
     captioned.caption = { type: 'caption', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'a\nb' }] }] }
-    expect(losses(written(captioned, code(FENCE), table()))).toContain(all[2])
+    expect(losses(written(captioned, code(FENCE), table()))).toContain(taken[2])
   })
 
   it('is reported in a list with a field that no source spells', () => {
