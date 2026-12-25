@@ -16,6 +16,7 @@ import { semanticSpan } from '../extensions/inline/semantic-span.ts'
 import { citations } from '../src/extensions/citations.ts'
 import { headingNumbers, headingPermalinks } from '../src/extensions/navigation/headings.ts'
 import { termExtension, termRenderer } from '../src/extensions/glossary.ts'
+import { indexTermRenderer } from '../src/extensions/index-terms.ts'
 import { wikilinks } from '../extensions/inline/wikilinks.ts'
 import { colorSwatch } from '../extensions/inline/color-swatch.ts'
 import { importDocument } from '../public/import.ts'
@@ -35,7 +36,7 @@ const same = (a, b) => isDeepStrictEqual(a, b)
 const citationStandard = citations()
 const standardBundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler(), details(), wikilinks(), colorSwatch()]
 const standardRenderers = { ...Object.assign({}, ...standardBundles.map(bundle => bundle.renderers)),
-  'carve.term': termRenderer, ...citationStandard.renderers }
+  'carve.term': termRenderer, 'carve.indexTerm': indexTermRenderer, ...citationStandard.renderers }
 const catalogRows = Object.freeze(JSON.parse(readFileSync(new URL('../data/lint-rules.json', import.meta.url), 'utf8')).rules)
 const parseRows = Object.freeze(Object.fromEntries(catalogRows.filter(row => row.channel !== 'lint').map(row => [row.id, row])))
 const plain = value => JSON.parse(JSON.stringify(value))

@@ -397,7 +397,7 @@ function includeOption(name: string, value: string | string[] | number | true, s
   return `@${name}:${isBareValue(text) ? text : quoted(text)}`
 }
 
-// C2-W-058: the current 0.2 writer rank, ahead of this engine's shared spec pin.
+// C2-W-058: the rank the writer writes the options in.
 const OPTION_ORDER: readonly string[] = ['code', 'lines', 'region', 'rows', 'cols', 'shift']
 
 /**
