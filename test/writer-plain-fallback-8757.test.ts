@@ -42,6 +42,7 @@ it.each([
   ['a quote whose other paragraph splits', '> hi!\n>\n> x\\<a:b\\>=}\n>\n> [a\n> \\| x |\n> b]{.k}', '> hi!\n>\n> x\\<a:b\\>=}\n>\n> [a\n> \\| x \\|\n> b]{.k}\n'],
   ['two equal paragraphs before one that splits', '> hi!\n>\n> hi!\n>\n> x\\<a:b\\>=}\n>\n> [a\n> \\| x |\n> b]{.k}\n', '> hi!\n>\n> hi!\n>\n> x\\<a:b\\>=}\n>\n> [a\n> \\| x \\|\n> b]{.k}\n'],
   ['two paragraphs that split', '> *a\n> - c\n> d* x\\<a:b\\>=}\n>\n> [a\n> \\| x |\n> b]{.k}\n', '> *a\n> - c\n> d* x\\<a:b\\>=}\n>\n> [a\n> \\| x \\|\n> b]{.k}\n'],
+  ['a reference beside another paragraph that fails', '> [<\\----][a] hi!\n>\n> <\\----\n', '> [\\<\\----][a] hi!\n>\n> \\<\\----\n'],
   ['a reference that fails alone', '[<\\----][a] hi!', '[\\<\\----][a] hi!\n'],
   ['a reference with its definition', 'q? [<\\----][a] hi!\n\n[a]: /u\n', 'q? [\\<\\----][a] hi!\n\n[a]: /u\n'],
 ])('keeps the text beside %s', (_name, source, expected) => {
