@@ -15,7 +15,9 @@ describe('C2-H-172: escaped raw content', () => {
     expect(render('a`x\u202ey`{=html}', { roundtrip: true, rawHtml: true })).toBe('<p>ax\u202ey</p>')
   })
 
-  it('is a loss that the roundtrip harness knows', () => {
-    expect(roundTrip('a`x\u202ey`{=html}').classes).toEqual([])
+  it.each(['a`x\u202ey`{=html}', 'a`\u202e`{=html}b'])('%j is a loss that the roundtrip harness knows', (source) => {
+    const { equal, classes, losses } = roundTrip(source)
+    expect({ equal, classes }).toEqual({ equal: true, classes: [] })
+    expect(losses).toEqual(['C2-H-176 C2-H-172 characters'])
   })
 })
