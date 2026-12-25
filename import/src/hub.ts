@@ -53,8 +53,7 @@ function respellNotes(children: DocumentNode['children'], labels: Map<string, st
 }
 
 function finishImportedChildren(
-  children: DocumentNode['children'], sink: Sink, lead: DocumentNode['children'], format: HubFormat,
-  fragmentCase: boolean, input: string, fixups: ImportDiagnostic[],
+  children: DocumentNode['children'], sink: Sink, lead: DocumentNode['children'], format: HubFormat, input: string,
 ): DocumentNode['children'] {
   const hasGfmComment = format === 'gfm' && input.includes('<!--')
   const restored = sink.raw.size > 0 || hasGfmComment ? restoreRaw(children, sink.raw, format) : children
@@ -82,7 +81,6 @@ function finishImportedChildren(
   }
   separateMathFromCode(all, /[`$]/u.test(input))
   restoreDjotHeadingRefs(all, sink.djotHeadingRefs)
-  appendHeadingFragmentFixups(format, fragmentCase, input, all, fixups)
   return all
 }
 
@@ -168,9 +166,12 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     djotImageAlt: sink.djotAltCarrier,
     prepare: nodes => prepareHubNodes(nodes, format, input, html, sink),
     finish: children => {
-      const fragments = fragmentCase && (format !== 'gfm' || hasFragmentHref(html))
-      const finished = finishImportedChildren(children, sink, lead, format, fragments, input, fixups)
+      const fragments = fragmentCase && (format !== 'gfm' || hasFragmentHref(html)
+        || sink.references?.definitions.some(definition => definition.href.startsWith('#')) === true)
+      const finished = finishImportedChildren(children, sink, lead, format, input)
       if (headingIds !== undefined) applyPublishedHeadingIds(finished, headingIds, format)
+      // The fixup matches fragments with the ids the headings end up with.
+      appendHeadingFragmentFixups(format, fragments, input, finished, fixups)
       if (sink.passThrough !== undefined) passThroughTree(finished)
       sink.djotNoteAttrs?.apply(finished)
       respellNotes(finished, sink.noteLabels)
