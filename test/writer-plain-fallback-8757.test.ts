@@ -159,3 +159,27 @@ it('keeps the lines of a line block behind one that would close it', () => {
   const source = expectWritten({ type: 'line_block', children: ['intro', '%%%', ':::', '```', 'b!', '</#a> </#b> </#c>'].map(line) })
   expect(source).toContain('\nb!\n')
 })
+
+it('keeps a line with a lazy comment in a nested line block', () => {
+  const tree = parse('> ::: |\n> hi!\n%% lazy\n> <\\----\n> :::\n')
+  const written = writeWithDiagnostics(tree)
+  expect(written.source).toContain('> hi!')
+  expect(treesEqual(parse(written.source), tree)).toBe(true)
+  expect(format(written.source)).toBe(written.source)
+})
+
+it('reads a line alone without the attributes of its block', () => {
+  const tree = parse('{#' + 'a'.repeat(20000) + '}\n::: |\n' + 'a\n'.repeat(1500) + '<\\----\n:::\n')
+  const written = writeWithDiagnostics(tree)
+  expect(written.diagnostics).toEqual([])
+  expect(treesEqual(parse(written.source), tree)).toBe(true)
+})
+
+it('escapes a marker line below a term of a definition list in an item', () => {
+  const definitions = { type: 'definition_list', children: [strong, lines('intro', '```', '%%%', '. x')].flatMap((block) => [
+    { ...block, type: 'definition_term' }, { type: 'definition_description', children: [lines('hi!')] },
+  ]) }
+  const source = expectWritten({ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight',
+    children: [{ type: 'list_item', children: [definitions] }] })
+  expect(source).toContain(': hi!')
+})
