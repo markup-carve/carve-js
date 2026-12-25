@@ -91,11 +91,11 @@ it('reads a definition-like item as the text it is in a list', () => {
   expect(format(written.source)).toBe(written.source)
 })
 
-function writeSpent(source: string, spent: number): { codes: string[], written: string } {
-  const w = createWriter(new Map(), false)
+function writeSpent(source: string, spent: number, tree = parse(source), layout = true): { codes: string[], written: string } {
+  const w = createWriter(layout ? new Map() : null, false)
   w.work.spent = spent
   const stats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
-  writeGroup(w, { path: 'plan', check: true, stats }, parse(source), 0, true)
+  writeGroup(w, { path: 'plan', check: true, stats }, tree, 0, true)
   return { codes: w.losses.entries.map((entry) => entry.code), written: w.lines.join('\n') }
 }
 
@@ -280,4 +280,46 @@ it('counts the line behind a hard break that holds only a symbol', () => {
   const written = writeWithDiagnostics(edited, { layout: { nodes: layout.nodes } })
   expect(treesEqual(parse(written.source), edited)).toBe(true)
   expect(written.source).toContain('hi!')
+})
+
+it.each([
+  '| {k=\\"{"}^[%%[^][] | b |\n', '| {k=\\"{"}`a`^[%%[^][] |\n', '| a |\n^ {k=\\"{"}^[%%[^][]\n', '= {k=\\"{"}^[%%[^][]\n',
+  '| \\<name> | {k=\\"{"}^[%%[^][] |\n',
+])('keeps the smart quote inside a quoted attribute shape: %j', (source) => {
+  const written = writeWithDiagnostics(parse(source))
+  expect(written.diagnostics).toEqual([])
+  expect(written.source).toBe(source)
+})
+
+it('tries no other spelling of the quote where the group reads back and only its attributes are lost', () => {
+  const source = '{k=\\"{"}'
+  const tree = parse(source)
+  const paragraph = tree.children[0]
+  if (paragraph?.type !== 'paragraph' || paragraph.children[1]?.type !== 'smart_punctuation') throw new Error('test shape')
+  paragraph.children[1].attrs = { keyValues: [['x', 'y']] }
+  for (const layout of [true, false]) {
+    const expected = writeSpent(source, 0, tree, layout)
+    expect(expected.codes).toEqual(['field-unspellable'])
+    expect(writeSpent(source, WORK_FLOOR - 40, tree, layout)).toEqual(expected)
+  }
+})
+
+it('restores a quote whose own lost attribute hides that it is lost', () => {
+  const source = '= {k=\\"{"}^[%%[^][]\n'
+  const tree = parse(source)
+  const heading = tree.children[0]
+  if (heading?.type !== 'heading' || heading.children[1]?.type !== 'smart_punctuation') throw new Error('test shape')
+  heading.children[1].attrs = { keyValues: [['x', 'y']] }
+  const written = writeWithDiagnostics(tree)
+  expect(written.source).toBe(source)
+  expect(written.diagnostics.map(({ code, path }) => [code, path])).toEqual([['field-unspellable', '/children/0/children/1/attrs']])
+})
+
+it('keeps the restored quote where the budget ends in the lint', () => {
+  const source = '= {k=\\"{"}^[%%[^][]'
+  const results = Array.from({ length: 400 }, (_, left) => writeSpent(source, WORK_FLOOR - left))
+  const enough = results.findIndex(({ written }) => written === source)
+  expect(results[enough]?.codes).toEqual(['writer-refused'])
+  expect(results.slice(enough).every(({ written }) => written === source)).toBe(true)
+  expect(results.at(-1)?.codes).toEqual([])
 })
