@@ -8,7 +8,8 @@ import type { Holds } from './holds.ts'
  * clause, or a ruling of the pin not yet implemented here, each with its ticket. The field must keep failing until it is
  * fixed, and every other field of the example is still checked.
  */
-export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
+export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> =
+  new Map<string, { fields: readonly string[], fix: string }>([
   ...['CC-9087', 'CC-9088', 'CC-9089'].map((id) =>
     [id, { fields: ['html'], fix: 'carve#8723, carve#8743: images behind notes and delimiters that stay open' }] as const),
   ...['CC-8948', 'CC-9017', 'CC-9130'].map((id) => [id, {
