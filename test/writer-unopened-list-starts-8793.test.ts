@@ -72,6 +72,35 @@ describe('a description list that no term opens', () => {
     expect(write(list(description(heading('x')), described('*b*\u00a0')))[0]).toBe(': = x\n: \\*b*\u00a0\n')
   })
 
+  it('keeps the escape of a text beside a break inside another node', () => {
+    const emphasis: Inline = { type: 'emphasis', children: [text('a'), soft, text('b')] }
+    const item = { type: 'list_item', children: [paragraph(text('*b* '), emphasis)] }
+    const bullets = { type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [item] } as Block
+    const term: Entry = { type: 'definition_term', children: [text('a')] }
+    expect(write(list(braced, term, description(bullets)))[0]).toBe('{% c %}\n:: a\n: - \\*b* /a\n    b/\n')
+  })
+
+  it('reads a line comment behind a blank line as a block', () => {
+    const comment: Inline = { type: 'comment', form: 'line', value: 'c' }
+    const lost = ['/0', '/0/0/0/2']
+    expect(write(list(description(paragraph(text('a'), soft, soft, comment)), described('*z*')))).toEqual([': a\n\n  %% c\n: \\*z*\n', lost])
+    const titled: Block = { type: 'heading', level: 1, children: [text('a'), soft, soft, comment] }
+    expect(write(list(description(titled, paragraph(text('*z*')))))).toEqual([': = a\n\n  %% c\n\n  \\*z*\n', lost])
+  })
+
+  it('reads the attributes above a blank line as a paragraph', () => {
+    const leading = paragraph(soft, text('a'))
+    for (const [host, block] of [[{ ...leading, attrs: { id: 'a' } }, '{#a}'], [{ ...leading, lang: 'en' }, '{:en}']] as [Block, string][]) {
+      expect(write(list(description(paragraph(text('a')), host), described('*b*'))))
+        .toEqual([`: a\n\n  ${block}\n\n  a\n: \\*b*\n`, ['/0', '/0/0/1/0']])
+    }
+  })
+
+  it('finds a blank line across an empty text', () => {
+    expect(write(list(description(paragraph(text('a'), soft, text(''), soft, text('b'))), described('*z*'))))
+      .toEqual([': a\n\n  b\n: \\*z*\n', ['/0', '/0/0/0/3']])
+  })
+
   it('reports no node beside the list that reads back', () => {
     const strong: Inline = { type: 'strong', children: [text('a* b')] }
     expect(write(list(description(heading('x'))), paragraph(strong))).toEqual([': = x\n\n{*a* b*}\n', ['/0']])

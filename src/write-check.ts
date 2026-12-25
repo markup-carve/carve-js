@@ -781,9 +781,10 @@ export function holdsLostBreak(c: Check, e: Node): boolean {
 
 /** Compares the blocks `es` of `owner`, as they were written, with their parse `as`. */
 export function compareBlocks(c: Check, es: readonly Node[], as: readonly Node[], owner: Node, absorbed = false): void {
+  const forms = c.forms.length
   compareRead(c, es, as, owner, absorbed)
   if (!holdsUnknownForm(c, es)) return
-  comparePlaced(c, es, as, {
+  comparePlaced(c, es, as, new Set(c.forms.slice(forms)), {
     write: (nodes, flags) => writeInlines(c.w, nodes, flags),
     compare: (e, a) => { compareBlock(c, e, a) },
     escapeLineStart: (nodes, first) => { escapeLineStart(c, nodes, 0, first) },

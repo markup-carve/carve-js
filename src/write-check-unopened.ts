@@ -38,18 +38,44 @@ function isLeftOut(c: Check, node: Node): boolean {
 
 /** Whether the first of `nodes` that writes anything is a soft break, so nothing stands before the line ending. */
 function startsBlank(nodes: readonly Node[]): boolean {
-  return nodes.find((node) => node.type !== 'text' || node.value !== '')?.type === 'soft_break'
+  return nodes.find((node) => !isInvisible(node))?.type === 'soft_break'
 }
 
 /** The parts of `leaf` between its blank lines: a soft break behind a break is lost, and its line ending ends the block. */
-function blankLineParts(leaf: readonly Inline[]): Inline[][] {
+function blankLineParts(leaf: readonly Inline[], lost: Node[]): Inline[][] {
   const parts: Inline[][] = [[]]
   const nodes = leaf.slice(0, contentLength(leaf))
-  nodes.forEach((node, at) => {
-    if (node.type !== 'soft_break' || !isBreak(nodes[at - 1])) parts.at(-1)?.push(node)
-    else if (parts.at(-1)?.length !== 0) parts.push([])
-  })
+  let before: Inline | undefined
+  for (const node of nodes) {
+    if (node.type !== 'soft_break' || !isBreak(before)) parts.at(-1)?.push(node)
+    else {
+      lost.push(node)
+      if (parts.at(-1)?.length !== 0) parts.push([])
+    }
+    if (!isInvisible(node)) before = node
+  }
   return parts.map((part) => part.slice(0, contentLength(part)))
+}
+
+function isInvisible(node: Node): boolean {
+  return node.type === 'text' && node.value === ''
+}
+
+/** Takes the line comments from the start of `part`, which are blocks behind a blank line. */
+function takeLeadingComments(part: Inline[]): CommentNode[] {
+  const comments: CommentNode[] = []
+  for (;;) {
+    const at = part.findIndex((node) => !isInvisible(node))
+    const node = part[at]
+    if (node?.type !== 'comment' || node.form !== 'line') return comments
+    comments.push(node)
+    part.splice(0, at + 2)
+  }
+}
+
+/** Whether `nodes` hold a soft break behind a break, which ends their block. */
+function holdsBlankLine(nodes: readonly Inline[]): boolean {
+  return nodes.filter((node) => !isInvisible(node)).some((node, at, { [at - 1]: before }) => node.type === 'soft_break' && isBreak(before))
 }
 
 /** The blocks that the writer writes of `holder`: a paragraph without children and an empty heading are left out. */
@@ -129,7 +155,7 @@ class EntryReader {
 
   private readInList(entries: Entry[], entry: Entry): boolean {
     if (entry.type === 'comment' || !isUnformed(entry)) {
-      const parts = entry.type === 'definition_term' ? blankLineParts(entry.children) : []
+      const parts = entry.type === 'definition_term' ? blankLineParts(entry.children, this.lost) : []
       const [first, ...rest] = parts
       if (first === undefined || rest.every((part) => part.length === 0)) {
         entries.push(entry)
@@ -154,6 +180,7 @@ class EntryReader {
     const lines = this.lastLines(blocks)
     if (lines === null) return false
     for (const part of this.markerLine(entry, lines)) {
+      pushAll(blocks, takeLeadingComments(part))
       if (part.length > 0) blocks.push(this.standIn<ParagraphNode>({ type: 'paragraph', children: part }))
     }
     if (entry.type === 'definition_description') pushAll(blocks, writtenBlocks(entry).slice(1))
@@ -179,6 +206,8 @@ class EntryReader {
     if (last?.type !== 'paragraph' || isEmptyLeaf(last.children)) return null
     if (this.standIns.has(last)) return last.children
     const lines = last.children.slice(0, contentLength(last.children))
+    const attributes = this.attributeLine(last, lines)
+    if (attributes !== null) list.splice(-1, 0, attributes)
     list[list.length - 1] = this.standIn<ParagraphNode>({ ...last, children: lines })
     return lines
   }
@@ -211,7 +240,7 @@ class EntryReader {
   /** Adds the marker of `entry` and the content behind it to `lines`. Returns the content behind its blank lines. */
   private markerLine(entry: DefinitionTermNode | DefinitionDescriptionNode, lines: Inline[]): Inline[][] {
     const { lead, content } = markerContent(entry) ?? { lead: '', content: [] }
-    const [written = [], ...rest] = blankLineParts(content)
+    const [written = [], ...rest] = blankLineParts(content, this.lost)
     // A hard break at the end of the line above is its line ending.
     if (lines.length > 0 && lines.at(-1)?.type !== 'hard_break') lines.push(this.standIn({ type: 'soft_break' }))
     const marker = (entry.type === 'definition_term' ? '::' : ':') + lead
@@ -223,6 +252,7 @@ class EntryReader {
   /** Starts a paragraph of the lines `part`, which the next entry goes on. */
   private paragraph(part: Inline[]): void {
     this.close()
+    pushAll(this.blocks, takeLeadingComments(part))
     if (part.length > 0) this.lines = part
   }
 
@@ -230,9 +260,21 @@ class EntryReader {
     this.close()
     if (node.type !== 'paragraph') this.blocks.push(node)
     else if (!isEmptyLeaf(node.children)) {
-      this.lines = node.children.slice(0, contentLength(node.children))
-      this.owner = node
+      const lines = node.children.slice(0, contentLength(node.children))
+      const attributes = this.attributeLine(node, lines)
+      if (attributes !== null) this.blocks.push(attributes)
+      this.lines = lines
+      this.owner = attributes === null ? node : null
     }
+  }
+
+  /** Takes the blank lines from the start of `lines` where they part them from the attributes of `paragraph`, a paragraph then. */
+  private attributeLine(paragraph: ParagraphNode, lines: Inline[]): ParagraphNode | null {
+    const block = startsBlank(lines) ? braceBlock(paragraph) : ''
+    if (block === '') return null
+    const text = lines.findIndex((node) => node.type !== 'soft_break' && !isInvisible(node))
+    pushAll(this.lost, lines.splice(0, text).filter((node) => node.type === 'soft_break'))
+    return this.standIn<ParagraphNode>({ type: 'paragraph', children: [this.standIn({ type: 'text', value: block })] })
   }
 
   private endList(entries: Entry[]): void {
@@ -258,8 +300,7 @@ function keepsEntries(list: DefinitionListNode): boolean {
   if (firstEntry(list)?.type === 'comment') return false
   const entries = list.children.filter((entry) => entry.type !== 'comment' && !isEmptyTerm(entry))
   return entries[0]?.type === 'definition_term' && !entries.some((entry) => entry.type !== 'comment' && (isUnformed(entry) ||
-    (entry.type === 'definition_term' && entry.children.some((node, at, { [at - 1]: before }) =>
-      node.type === 'soft_break' && isBreak(before)))))
+    (entry.type === 'definition_term' && holdsBlankLine(entry.children))))
 }
 
 /** Whether the writer leaves `entry` out as a term without content. */

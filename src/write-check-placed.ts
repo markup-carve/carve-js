@@ -77,14 +77,14 @@ function placeLines(tools: Tools, region: string, blocks: readonly Node[], from:
     const written = tools.write(nodes, slot === 'cell' ? IN_CELL : 0)
     const spelled = withoutBlankEnds(slot === 'title' ? titleQuotes(written) : written)
     if (spelled === '') continue
-    const at = findLine(region, spelled, cursor, BEHIND[slot])
-    if (at < 0) {
+    const found = findSpelled(region, spelled, cursor, BEHIND[slot])
+    if (found === null) {
       if (++misses === MAX_MISSES) break
       continue
     }
-    const start = byte + utf8Length(region.slice(cursor, at))
-    byte = start + utf8Length(spelled)
-    cursor = at + spelled.length
+    const start = byte + utf8Length(region.slice(cursor, found.start))
+    byte = start + utf8Length(region.slice(found.start, found.end))
+    cursor = found.end
     placed.push({ nodes, start, end: byte })
   }
   return placed
@@ -103,6 +103,20 @@ function withoutBlankEnds(line: string): string {
 /** Whether this round already asked for an escape or a form in `nodes`: a second repair of one opener takes another character. */
 function isRepaired(c: Check, forms: ReadonlySet<Node>, nodes: readonly Node[]): boolean {
   return nodes.some((node) => forms.has(node) || (node.type === 'text' && c.marks.has(node)) || isRepaired(c, forms, childNodes(node)))
+}
+
+/** Where `spelled` stands from `cursor` on. A break in one of its nodes puts the prefix of the block before each further line. */
+function findSpelled(region: string, spelled: string, cursor: number, behind: RegExp): { start: number, end: number } | null {
+  let start: number | null = null
+  let end = cursor
+  const lines = spelled.split('\n').map(withoutBlankEnds).filter((line) => line !== '')
+  for (const [at, line] of lines.entries()) {
+    const found = findLine(region, line, end, at === lines.length - 1 ? behind : BEHIND.line)
+    if (found < 0) return null
+    start ??= found
+    end = found + line.length
+  }
+  return start === null ? null : { start, end }
 }
 
 function findLine(source: string, spelled: string, cursor: number, behind: RegExp): number {
@@ -210,23 +224,23 @@ class PlacedComparison {
 
 /**
  * Compares the lines of `es`, among them a lost list, with the blocks `as` of the parse that hold them. It only asks for
- * escapes and forms: a node that does not read back is part of the loss of its list.
+ * escapes and forms: a node that does not read back is part of the loss of its list. `forms` are those already asked for `es`.
  */
-export function comparePlaced(c: Check, es: readonly Node[], as: readonly Node[], tools: Tools): void {
+export function comparePlaced(c: Check, es: readonly Node[], as: readonly Node[], forms: ReadonlySet<Node>, tools: Tools): void {
   const [from, to] = [as[0]?.pos?.startOffset, as.at(-1)?.pos?.endOffset]
   if (c.source === null || from === undefined || to === undefined) return
   const bytes = c.bytes ??= ENCODER.encode(c.source)
   const lineEnd = bytes.indexOf(LF, to)
   const region = DECODER.decode(bytes.subarray(from, lineEnd < 0 ? bytes.length : lineEnd + 1))
-  const forms = new Set(c.forms)
   const lines = placeLines(tools, region, es, from).filter(({ nodes }) => !isRepaired(c, forms, nodes))
   const comparison = new PlacedComparison(tools, bytes, lines)
   const { losses, misaligned } = c
+  const before = { escapes: c.escapes.length, forms: c.forms.length }
   c.losses = []
   for (const leaf of parsedLeaves(as)) comparison.leaf(leaf)
   c.losses = losses
   c.misaligned = misaligned
   const { standIns } = comparison
-  c.escapes = c.escapes.filter(([node]) => !standIns.has(node))
-  c.forms = c.forms.filter((node) => !standIns.has(node))
+  pushAll(c.escapes, c.escapes.splice(before.escapes).filter(([node]) => !standIns.has(node)))
+  pushAll(c.forms, c.forms.splice(before.forms).filter((node) => !standIns.has(node)))
 }
