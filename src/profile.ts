@@ -15,6 +15,7 @@ import { NODE_TABLE } from './ast-validate.ts'
 import { addFinding, type Findings, walkPlaces } from './diagnostics.ts'
 import { passesPolicy } from './html-attributes.ts'
 import { onlyComments } from './comment-lines.ts'
+import { listTableCaption } from './export/list-table.ts'
 import { includeSource } from './include.ts'
 import { type Settings } from './options.ts'
 import { type ProfileRule, PROFILES } from './render-tables.ts'
@@ -200,7 +201,7 @@ function withoutLineEnd(value: string): string {
 
 /** The text of the title and of the blocks of a container, joined by spaces. */
 function containerText(node: Node): string {
-  const title = titleOf(node)
+  const title = node.type === 'block_extension' ? listTableCaption(node) : titleOf(node)
   const caption = captionOf(node)
   const rest = [node.type === 'block_extension' ? joined(node.fallback, '') : 'children' in node ? joined(node.children, '') : '',
     caption === undefined ? '' : blockText(caption)]
@@ -299,6 +300,8 @@ function degradedBlocks(node: Node): ParagraphNode[] {
   const caption = degradedCaption(node)
   if (caption !== undefined) return [...textParagraph(ownText(node)), ...degradedBlocks(caption)]
   if (node.type in MARKED_TEXT || isInlineParent(node) || !('children' in node)) return textParagraph(blockText(node))
+  // The fallback of a list table does not hold its caption, so it degrades as the div it claimed.
+  if (node.type === 'block_extension' && listTableCaption(node).length > 0) return textParagraph(containerText(node))
   const out: ParagraphNode[] = []
   // C2-H-165: a block extension gives the blocks of its fallback.
   const blocks: readonly Node[] = node.type === 'block_extension' ? node.fallback : node.children
