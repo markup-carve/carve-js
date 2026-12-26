@@ -219,7 +219,7 @@ class Letters {
       this.add(this.run.slice(0, node.value.length))
       this.run = this.run.slice(node.value.length)
     } else if (node.type === 'citation_group') this.add(node.raw)
-    else if (node.type === 'image') this.add(node.alt)
+    else if (node.type === 'image') this.add(node.alt ?? '')
     else if (node.type === 'mention') this.add(node.target)
     else if (node.type === 'tag' || node.type === 'symbol') this.add(node.name)
     else if ('value' in node && node.type !== 'comment') this.add(String(node.value))
