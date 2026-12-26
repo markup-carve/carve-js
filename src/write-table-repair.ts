@@ -7,8 +7,8 @@ import {
 import { treeKey, treesEqual } from './ast-json.ts'
 import { CellForms, type CellItem, type NodeLoss, sameCell } from './write-cell-forms.ts'
 import {
-  cellTable, contentCells, crossesRows, differingRows, type FormRow, type FormTable, formTable, missingContent, partsOf, RowLines,
-  sameGroups, sameRow, type TablePart,
+  cellTable, contentCells, crossesRows, differingRows, type FormRow, type FormTable, formTable, lossyRows, missingContent, partsOf,
+  RowLines, sameGroups, sameRow, type TablePart,
 } from './write-form-tables.ts'
 import { lostText } from './write-live-text.ts'
 import { parseRepaired } from './write-readback.ts'
@@ -145,7 +145,7 @@ export class TableRepair {
     const failed: Rows<FormRow> = new Map()
     this.wanted.forEach((table, at) => {
       const other = read[at]
-      const rows = table.rows.length === other?.rows.length ? differingRows(table, other) : null
+      const rows = table.rows.length === other?.rows.length ? lossyRows(table, other) : null
       if (rows !== null && rows.size > 0) failed.set(at, rows)
     })
     if (failed.size === 0) {
@@ -322,7 +322,7 @@ export class TableRepair {
     if (lines.length === 0) return found
     const definitions = this.definitions.length === 0 ? '' : this.steps.alone(this.documentOf([...this.definitions]), { nodes: [] })
     const tables = this.tablesOf(`${lines.map(({ line }) => `${line}\n`).join('\n')}\n${definitions}`)
-    if (tables.length !== lines.length) return found
+    if (tables.length < lines.length) return found
     lines.forEach(({ table, index, form, line }, at) => {
       const read = tables[at]?.rows.length === 1 ? asRead(form.row, form, tables[at].rows[0]) : undefined
       if (read !== undefined) put(found, table, index, { form: read, lines: [line] })

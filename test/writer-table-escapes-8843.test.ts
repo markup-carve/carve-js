@@ -84,9 +84,11 @@ describe('carve#8844: a loss in another cell', () => {
 
   it('keeps the escapes of each row of a table that begins behind the label of a note', () => {
     const footnote = { type: 'footnote', namespace: 'footnote', key: 'n', children: table(
-      row(cell([text('a')]), cell([text('b')])), row(cell([note]), cell([code('v'), soft]))).children }
-    const { source } = writeWithDiagnostics({ ...table(), children: [footnote] } as unknown as DocumentNode)
-    expect(source).toContain(`| ${NOTE} | \`v\` |\n`)
+      row(cell([text('a')]), cell([text('b')])), row(cell([note]), cell([code('v'), soft])),
+      row(cell([note, hard, text('q')]), cell([code('v')]))).children }
+    const { source, diagnostics } = writeWithDiagnostics({ ...table(), children: [footnote] } as unknown as DocumentNode)
+    expect(source).toBe(`[^n]: | a | b |\n  | ${NOTE} | \`v\` |\n  | ${NOTE}\\ | \`v\` |\n  + q | |\n`)
+    expect(diagnostics).toHaveLength(1)
   })
 
   // carve-php#7918

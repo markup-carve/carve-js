@@ -1,7 +1,9 @@
 // The tables of a tree or of its source by row and cell, in the form a source can hold (write-cell-forms.ts), and the
 // lines of a source that hold each row.
 import { pushAll } from './arrays.ts'
-import { type CommentNode, type Inline, isInlineParent, type Node, type TableCellNode, type TableNode, type TableRowNode } from './ast.ts'
+import {
+  type CommentNode, type Inline, isInlineParent, type Node, type Position, type TableCellNode, type TableNode, type TableRowNode,
+} from './ast.ts'
 import { treeKey } from './ast-json.ts'
 import { type CellForms, type CellItem, isBlank, type NodeLoss, sameCell } from './write-cell-forms.ts'
 import { columnOffset } from './write-state.ts'
@@ -72,10 +74,15 @@ export function sameGroups(table: TableNode, back: TableNode | undefined): boole
 
 type IsFieldLost = (node: Node, field: string) => boolean
 
+/** The counts of a span place the cells of other rows, also where the source holds less of them. */
+const SPAN_FIELDS: ReadonlySet<string> = new Set(['colspan', 'rowspan'])
+
 /** `node` without the fields that a report names, since each of them would be a loss of its own again. */
 function spelled<T extends TableCellNode | TableRowNode | Group>(node: T, isFieldLost: IsFieldLost): T {
   const copy = { ...node }
-  for (const field of Object.keys(node)) if (isFieldLost(node, field)) Reflect.deleteProperty(copy, field)
+  for (const field of Object.keys(node)) {
+    if (!SPAN_FIELDS.has(field) && isFieldLost(node, field)) Reflect.deleteProperty(copy, field)
+  }
   return copy
 }
 
@@ -122,6 +129,17 @@ function columnsOf(row: TableRowNode): number {
 
 function tableOf(children: Group[], columns: number): TableNode {
   return { type: 'table', columns: Array.from({ length: columns }, () => ({ type: 'table_column' })), children }
+}
+
+/** The rows of `a` that `b` loses something of. Where cells cross rows, a mark of a span that is no cell adds nothing. */
+export function lossyRows(a: FormTable, b: FormTable): Map<number, FormRow> {
+  const rows = differingRows(a, b)
+  if (rows.size > 0 && crossesRows(a.table)) {
+    for (const [at, { cells }] of rows) {
+      if (cells.every((cell, column) => sameCell(cell, b.rows[at]?.cells[column] ?? []))) rows.delete(at)
+    }
+  }
+  return rows
 }
 
 /** A table whose only cell has the content `items`. */
@@ -200,16 +218,27 @@ export class RowLines {
     const places: RowPlace[] = []
     let next = start.startLine - 1
     for (const { row } of rows) {
-      // The first row of a note stands behind its label.
-      const column = (row.pos ?? start).startColumn - 1
-      let from = row.pos === undefined ? next : row.pos.startLine - 1
-      while (from < this.lines.length && this.mark(from, column) !== CELL_PIPE) from++
+      // The first row of a note stands behind its label. A row over more than one line has no place of its own.
+      const { from, column } = this.pipeAt(row.pos ?? (places.length === 0 ? start : null), next)
       if (from === this.lines.length) break
       next = from + 1
       while (this.mark(next, column) === CONTINUATION) next++
       places.push({ from, end: next, column })
     }
     return places
+  }
+
+  /** The line and the column of the first row from `own` on, or from the line `next` where that is null. */
+  private pipeAt(own: Position | null, next: number): Pick<RowPlace, 'from' | 'column'> {
+    let from = own === null ? next : own.startLine - 1
+    const columnAt = (line: number): number => own === null ? this.indent(line) : own.startColumn - 1
+    while (from < this.lines.length && this.mark(from, columnAt(from)) !== CELL_PIPE) from++
+    return { from, column: columnAt(from) }
+  }
+
+  /** The width of the quote marks and blanks in front of a line. */
+  private indent(line: number): number {
+    return /^[ >]*/u.exec(this.lines[line] ?? '')?.[0].length ?? 0
   }
 
   private mark(line: number, column: number): string | undefined {
