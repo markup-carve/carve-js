@@ -6,11 +6,13 @@ import { type DocumentNode, forEachSlot, type Node, nodeAt } from './ast.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ExtensionSource } from './extensions/types.ts'
+import { NODE_TABLE } from './ast-validate.ts'
 import { ByteCursor } from './positions.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import { sourceForm } from './write-source-places.ts'
-import { BRACKET_OPEN, CODE_MARK, ESCAPE_MARK, OPEN_BRACE } from './write-tables.ts'
+import { BRACKET_CLOSE, BRACKET_OPEN, CODE_MARK, ESCAPE_MARK, OPEN_BRACE } from './write-tables.ts'
 
+const INLINE_TYPES: ReadonlySet<string> = new Set(NODE_TABLE.INLINES)
 const DIV_FENCE = ':::'
 const CODE_FENCE = CODE_MARK.repeat(3)
 const NOTE_MARK = '^'
@@ -24,7 +26,7 @@ const CONTEXT = 8
 /** Types that give no construct of their own: text, breaks, the parts of a construct, and what the parse derives. */
 const PLAIN: ReadonlySet<string> = new Set([
   'document', 'paragraph', 'text', 'soft_break', 'hard_break', 'non_breaking_space', 'smart_punctuation', 'comment', 'abbreviation',
-  'cell_paragraph', 'line', 'list', 'definition_list', 'definition_term', 'table_head', 'table_body', 'table_foot', 'table_row',
+  'cell_paragraph', 'line', 'list', 'definition_list', 'table_head', 'table_body', 'table_foot', 'table_row',
   'table_cell', 'table_column', 'caption', 'caption_number', 'citation', 'ruby_pair', 'section', 'small_caps', 'ruby',
 ])
 
@@ -50,6 +52,8 @@ interface Construct {
   place: Place
   /** The first letters at and behind the node, which tell equal constructs apart. */
   context: string
+  /** The last letters up to where the attributes of the node stand. They lead to the same place in the tree. */
+  trail: string
 }
 
 /** A node on the walk. */
@@ -61,6 +65,8 @@ interface Place {
   /** Whether a cell holds the node, and a break below it can split it over two lines of the row (C2-W-098). */
   inCell: boolean
   isSplit: boolean
+  /** The text of the run of texts that the node starts. */
+  run: string
 }
 
 /** The attributes of `node`, one key each. */
@@ -94,7 +100,7 @@ function nameOf(node: Node): string {
 /** The constructs of `node` alone. */
 function constructsOf(place: Place): Construct[] {
   const { node, range } = place
-  const base = { node, range, place, context: '' }
+  const base = { node, range, place, context: '', trail: '' }
   const found: Construct[] = attributeKeys(node).map((key) => ({ key, part: 'attribute', active: true, ...base }))
   const target = targetKey(node)
   if (target !== undefined) found.push({ key: target, part: 'target', active: true, ...base })
@@ -147,39 +153,102 @@ function markSplit(place: Place): void {
 
 /** What a walk of the written tree also gives. */
 interface Watch {
-  list: (nodes: readonly Node[]) => void
-  sources: CopiedSources
+  list?: (nodes: readonly Node[]) => void
+  sources?: CopiedSources
+  /** Sees each text, joined with those next to it, and each value, with the letters before it. */
+  value: (value: string, before: string) => void
+}
+
+function lettersOf(value: string): string {
+  return value.replaceAll(/[^\p{L}\p{N}]+/gu, '')
+}
+
+/** The texts of `nodes`, joined at the first of each run. What reads as nothing stands in a run too. */
+function runsOf(nodes: readonly Node[]): string[] {
+  const runs = nodes.map(() => '')
+  let first: number | undefined
+  nodes.forEach((node, at) => {
+    if (node.type === 'text') {
+      first ??= at
+      runs[first] += node.value
+    } else if (node.type !== 'comment' && !('children' in node && node.children.length === 0)) first = undefined
+  })
+  return runs
+}
+
+/** The letters of a tree in document order, and where those of each node start and end. */
+class Letters {
+  text = ''
+  /** The last letters of `text`, kept apart: a slice of a long text that still grows copies all of it. */
+  tail = ''
+  private readonly open: { place: Place, before: string, found: Construct[] }[] = []
+
+  /** Enters the node at `place`, which gives `found`. */
+  enter(place: Place, found: Construct[]): void {
+    this.leave(place.above)
+    this.open.push({ place, before: this.tail, found })
+    const { node } = place
+    if (node.type === 'citation_group') this.add(node.raw)
+    else if (node.type === 'mention') this.add(node.target)
+    else if (node.type === 'tag' || node.type === 'symbol') this.add(node.name)
+    else if ('value' in node && node.type !== 'comment') this.add(String(node.value))
+  }
+
+  /** Leaves each open node below `above`. */
+  leave(above: Place | undefined): void {
+    for (let last = this.open.at(-1); last !== undefined && last.place !== above; last = this.open.at(-1)) {
+      this.open.pop()
+      const trail = INLINE_TYPES.has(last.place.node.type) ? this.tail : last.before
+      for (const construct of last.found) construct.trail = trail
+    }
+  }
+
+  private add(value: string): void {
+    const letters = lettersOf(value)
+    this.text += letters
+    this.tail = (this.tail + letters.slice(-CONTEXT)).slice(-CONTEXT)
+  }
+}
+
+/** What `place` holds as text: its run of texts, or the value of a node that is no text. */
+function valueOf({ node, run }: Place): string {
+  return node.type !== 'text' && 'value' in node ? String(node.value) : run
 }
 
 /** The constructs below `root` in document order. */
 function constructs(root: DocumentNode, watch?: Watch): Construct[] {
-  const found: Construct[] = []
+  const all: Construct[] = []
   const starts: number[] = []
-  let letters = ''
-  const pending: Place[] = [{ node: root, range: undefined, above: undefined, isCopied: false, inCell: false, isSplit: false }]
+  const letters = new Letters()
+  const pending: Place[] = [{ node: root, range: undefined, above: undefined, isCopied: false, inCell: false, isSplit: false, run: '' }]
   for (let place = pending.pop(); place !== undefined; place = pending.pop()) {
     const { node, isCopied, inCell } = place
     place.range = node.pos ?? place.range
     if (inCell && (node.type === 'hard_break' || node.type === 'soft_break')) markSplit(place)
-    const hasSource = !isCopied && watch !== undefined && watch.sources.add(place)
-    for (const construct of constructsOf(place)) {
-      found.push(construct)
-      starts.push(letters.length)
+    const hasSource = !isCopied && watch?.sources?.add(place) === true
+    const found = constructsOf(place)
+    const { tail, text: { length: start } } = letters
+    letters.enter(place, found)
+    watch?.value(valueOf(place), tail)
+    for (const construct of found) {
+      all.push(construct)
+      starts.push(start)
     }
-    if ('value' in node) letters += String(node.value).replaceAll(/[^\p{L}\p{N}]+/gu, '')
     const below: Place[] = []
     const shared = { range: place.range, above: place, isCopied: isCopied || hasSource, inCell: inCell || node.type === 'table_cell' }
     forEachSlot(node, (children) => {
-      watch?.list(children)
-      for (const child of children) below.push({ node: child, ...shared, isSplit: false })
+      watch?.list?.(children)
+      const runs = watch === undefined ? [] : runsOf(children)
+      children.forEach((child, at) => { below.push({ node: child, ...shared, isSplit: false, run: runs[at] ?? '' }) })
     }, undefined, root.extensions)
     for (const child of below.reverse()) pending.push(child)
   }
-  found.forEach((construct, index) => {
+  letters.leave(undefined)
+  all.forEach((construct, index) => {
     const start = starts[index] ?? 0
-    construct.context = letters.slice(start, start + CONTEXT)
+    construct.context = letters.text.slice(start, start + CONTEXT)
   })
-  return found
+  return all
 }
 
 /** Whether `construct` is the target of a reference, which its definition gives. */
@@ -192,6 +261,12 @@ class Expected {
   private readonly counts = new Map<string, number>()
   private readonly typed = new Set<string>()
   private readonly contexts = new Set<string>()
+  /** How often the texts spell each attribute, raw format and target. */
+  private readonly spelled = new Map<string, number>()
+  /** The last letters before each attribute, raw format and target of a node, and before each one that a text spells. */
+  private readonly trails = { nodes: new Set<string>(), texts: new Set<string>() }
+  /** The last letters up to the end of each code span of the tree. */
+  private readonly codeEnds = new Set<string>()
   /** The code spans that the texts would read as. */
   private readonly quoted = new Set<string>()
   private fenced = false
@@ -204,22 +279,47 @@ class Expected {
   /** The constructs that the writer can write twice. */
   private readonly split = new Set<string>()
 
+  private readonly copiedTails = new Set<string>()
   private readonly reported = new Map<string, boolean>()
+  /** The values of the tree that the write reports. What they read as is part of that report. */
   private readonly lost: string
   private readonly spelling: BlockSpelling
 
-  /** `lost` holds the texts of the tree that the write reports. What they read as is part of that report. */
   constructor(document: DocumentNode, lost: string, spelling: BlockSpelling) {
     this.lost = lost
     this.spelling = spelling
-    for (const source of this.add(document)) this.add(buildSource(source, false).document)
+    for (const source of this.add(document)) {
+      this.add(buildSource(source, false).document)
+      if (source.endsWith(BRACKET_CLOSE)) this.copiedTails.add(source.slice(source.lastIndexOf(BRACKET_OPEN)))
+    }
+  }
+
+  /** Whether a copied source ends with the brackets `tail`. */
+  isCopiedTail(tail: string): boolean {
+    return this.copiedTails.has(tail)
+  }
+
+  private readonly watch: Watch = {
+    list: (nodes) => { this.quote(nodes) },
+    value: (value, before) => {
+      let trail = before
+      let from = 0
+      for (const [key, at] of spelledKeys(value)) {
+        this.spelled.set(key, (this.spelled.get(key) ?? 0) + 1)
+        trail = (trail + lettersOf(value.slice(from, at))).slice(-CONTEXT)
+        from = at
+        this.trails.texts.add(`${trail} ${key}`)
+      }
+    },
   }
 
   /** Adds what `root` holds, and gives the sources that the writer copies for its nodes. */
   private add(root: DocumentNode): string[] {
     const sources = new CopiedSources(this.spelling)
-    for (const { key, node, place, context } of constructs(root, { list: (nodes) => { this.quote(nodes) }, sources })) {
+    for (const { key, part, node, place, context, trail } of constructs(root, { ...this.watch, sources })) {
       this.counts.set(key, this.count(key) + 1)
+      this.trails.nodes.add(`${trail} ${key}`)
+      if (part === 'code') this.codeEnds.add(trail)
       this.typed.add(`${node.type} ${key}`)
       this.hasFootnote ||= node.type === 'footnote'
       this.contexts.add(`${context} ${key}`)
@@ -234,7 +334,7 @@ class Expected {
     const values = nodes.map((node) => node.type !== 'text' && 'value' in node ? String(node.value) : '')
     this.fenced ||= [text, ...values].some((value) => value.includes(DIV_FENCE))
     this.noted ||= text.includes(NOTE_MARK)
-    if (text.includes(CODE_FENCE)) this.codeFence[text.includes('\n') ? 'value' : 'text'] = true
+    this.codeFence.text ||= text.includes(CODE_FENCE)
     this.codeFence.value ||= values.some((value) => value.includes(CODE_FENCE))
     if (!text.includes(CODE_MARK)) return
     const parts = text.split(/(`+)/u)
@@ -248,17 +348,19 @@ class Expected {
   }
 
   /**
-   * Whether a backslash can take `construct` back. A code span with another value is mostly one that the writer joined,
-   * a div can stand at a fence of the writer, and a reference where a footnote lost its body.
+   * Whether a backslash can take `construct` back. A code span that ends where one of the tree ends is that one, or one that
+   * the writer joined; with another value it is mostly joined too. A div can stand at a fence of the writer, a term where
+   * the writer splits a list, and a reference where a footnote lost its body.
    */
-  comesFromText({ key, part, node, place }: Construct): boolean {
+  comesFromText({ key, part, node, place, trail }: Construct): boolean {
     if (place.inCell && this.split.has(key)) return false
-    if (part === 'code') return this.quoted.has(key)
+    if (part === 'code') return this.quoted.has(key) && !this.codeEnds.has(trail)
+    if (node.type === 'definition_term') return part !== 'node' || this.count(key) === 0
     if (node.type === 'div') return part !== 'node' || this.fenced
     return node.type !== 'footnote_ref' || part !== 'node' || this.noted || !this.hasFootnote
   }
 
-  /** Whether the element at `spelling` is known: it stands in a reported text, or in the place of a node with its attributes. */
+  /** Whether the element at `spelling` is known: it stands in a reported value, or in the place of a node with its attributes. */
   isReported({ node }: Construct, spelling: string): boolean {
     if (attributeKeys(node).some((key) => this.counts.has(key))) return true
     const text = unescaped(spelling)
@@ -268,7 +370,7 @@ class Expected {
   }
 
   /** The constructs of `read` that the tree does not hold, and how many of the tree `read` lacks. */
-  compare(read: readonly Construct[]): { live: Construct[], missing: number } {
+  compare(read: readonly Construct[], inTexts: Spelled): { live: Construct[], missing: number } {
     const byKey = new Map<string, Construct[]>()
     for (const construct of read) {
       if (isReferenceTarget(construct)) continue
@@ -279,7 +381,7 @@ class Expected {
     this.codeBlocks ??= byKey.get('code_block')?.length ?? 0
     let missing = 0
     for (const [key, wanted] of this.counts) missing += Math.max(0, wanted - (byKey.get(key)?.length ?? 0))
-    return { live: [...byKey].flatMap(([key, found]) => this.surplus(key, found)), missing }
+    return { live: [...byKey].flatMap(([key, found]) => this.surplus(key, found, inTexts)), missing }
   }
 
   /** How many constructs of `key` can stay. A fence in a math span gives a code block that stays; an escape gives none. */
@@ -288,10 +390,25 @@ class Expected {
     return Math.max(this.count(key), isFenced ? this.codeBlocks ?? 0 : 0)
   }
 
-  private surplus(key: string, found: readonly Construct[]): readonly Construct[] {
+  /**
+   * The constructs of `found` that a text of the tree spells, where the texts of the source spell fewer: the node of the
+   * tree that holds the same one can be lost. The letters before a construct tell which it is.
+   */
+  private spelledOf(key: string, found: readonly Construct[], inTexts: Spelled): readonly Construct[] {
+    const spelling = found[0]?.part === 'raw' ? key.split(' ', 2).join(' ') : key
+    const lacking = (this.spelled.get(spelling) ?? 0) - (inTexts.get(spelling) ?? 0)
+    if (lacking <= 0) return []
+    const unknown = found.filter(({ trail }) => !this.trails.nodes.has(`${trail} ${key}`))
+    const spelled = unknown.filter(({ trail }) => this.trails.texts.has(`${trail} ${spelling}`))
+    // A lost raw node leaves its format in the text, so other letters lead to the next one.
+    return spelled.length > 0 || found[0]?.part !== 'raw' ? spelled : unknown.slice(-lacking)
+  }
+
+  private surplus(key: string, found: readonly Construct[], inTexts: Spelled): readonly Construct[] {
     const wanted = this.allowed(key)
-    if (found.length <= wanted) return []
     if (wanted === 0) return found
+    const spelled = this.spelledOf(key, found, inTexts)
+    if (found.length <= wanted || spelled.length > 0) return spelled
     // The same construct stands in the tree too: the one at another type of node is the new one, else the one before other
     // letters, else the last one.
     const elsewhere = found.filter(({ node }) => !this.typed.has(`${node.type} ${key}`))
@@ -303,6 +420,18 @@ class Expected {
 
 function sinkKeys({ id, classes, keyValues, lang }: Attributes): string[] {
   return attributeKeys({ attrs: { classes, keyValues, ...(id === null ? {} : { id }) }, ...(lang === null ? {} : { lang }) })
+}
+
+type Spelled = ReadonlyMap<string, number>
+
+/** The attributes, raw formats and targets that `text` can read as, each with its place, in the order of the text. */
+function spelledKeys(text: string): [string, number][] {
+  const found = attributeBlocks(text, 0, text.length).flatMap(({ at, keys }) => keys.map((key): [string, number] => [key, at]))
+  for (const { 1: format = '', index } of text.matchAll(/[`{]=([^}\s]+)/gu)) found.push([`raw ${format}`, index])
+  for (const { 1: target = '', index } of text.matchAll(/(?:\]\(|<)([^)>\s]*)/gu)) {
+    found.push([`target ${target}`, index], [`image ${target}`, index])
+  }
+  return found.sort(([, a], [, b]) => a - b)
 }
 
 interface AttributeBlock {
@@ -365,10 +494,13 @@ function attributePlaces(source: string, start: number, end: number): Places {
  */
 type LinkMark = 'open' | 'close' | 'bang'
 
-function linkPlaces(source: string, placed: Placed, mark: LinkMark): number[] {
+function linkPlaces(source: string, placed: Placed, mark: LinkMark, expected: Expected): number[] {
   if (mark === 'bang' && placed.construct.node.type === 'image') return [placed.start]
   const text = source.slice(placed.start, placed.end + 1)
-  const at = mark === 'close' ? Math.max(text.lastIndexOf(']('), text.lastIndexOf('][')) : text.indexOf(BRACKET_OPEN)
+  const close = Math.max(text.lastIndexOf(']('), text.lastIndexOf(']['))
+  // The brackets of a copied source stay, so the one behind them takes the backslash.
+  const isCopied = close >= 0 && expected.isCopiedTail(text.slice(text.lastIndexOf(BRACKET_OPEN, close), close + 1))
+  const at = isCopied ? close + 1 : mark === 'close' ? close : text.indexOf(BRACKET_OPEN)
   return at < 0 ? [] : inside(placed.start + at, placed)
 }
 
@@ -380,10 +512,10 @@ function openerPlaces(source: string, { start, end }: Placed): number[] {
 }
 
 /** Where `placed`, which has a range of its own, takes a backslash. */
-function placesOf(source: string, placed: Placed, mark: LinkMark): number[] {
+function placesOf(source: string, placed: Placed, mark: LinkMark, expected: Expected): number[] {
   const { part, node } = placed.construct
   if (part === 'raw') return inside(source.lastIndexOf('{=', placed.end - 1), placed)
-  return node.type === 'link' || node.type === 'image' ? linkPlaces(source, placed, mark) : openerPlaces(source, placed)
+  return node.type === 'link' || node.type === 'image' ? linkPlaces(source, placed, mark, expected) : openerPlaces(source, placed)
 }
 
 interface BacktickRun {
@@ -453,7 +585,9 @@ interface Reading {
 }
 
 function readingOf(source: string, expected: Expected): Reading {
-  const { live: found, missing } = expected.compare(constructs(buildSource(source, true).document))
+  const inTexts = new Map<string, number>()
+  const value = (text: string): void => { for (const [key] of spelledKeys(text)) inTexts.set(key, (inTexts.get(key) ?? 0) + 1) }
+  const { live: found, missing } = expected.compare(constructs(buildSource(source, true).document, { value }), inTexts)
   const cursor = new ByteCursor(source)
   const live = found.filter((construct) => {
     const { active, range } = construct
@@ -479,7 +613,7 @@ function escapedReading(source: string, live: readonly Construct[], expected: Ex
     const start = cursor.stringOffset(range.startOffset)
     const end = cursor.stringOffset(range.endOffset)
     const hasOwnRange = node.pos !== undefined
-    if (hasOwnRange && part !== 'attribute') return placesOf(source, { construct, start, end }, mark)
+    if (hasOwnRange && part !== 'attribute') return placesOf(source, { construct, start, end }, mark, expected)
     const known = hasOwnRange ? onHosts : inRows
     const places = known.get(range) ?? (hasOwnRange ? attributePlaces : placesByKey)(source, start, end)
     known.set(range, places)
@@ -546,14 +680,15 @@ function unescaped(value: string): string {
   return value.replaceAll(/[\\\s]+/gu, '')
 }
 
-/** The value, or the key of a node, that each of `diagnostics` reports as lost. */
+/** The value or the key of a node that each of `diagnostics` reports as lost. A text that lost a line feed keeps its escapes. */
 function lostTexts(document: DocumentNode, diagnostics: readonly Diagnostic[]): string[] {
   return diagnostics.flatMap(({ path }) => {
     if (path === undefined) return []
     const node = nodeAt(document, path)
     if (node !== null) return 'key' in node && node.key !== undefined ? [unescaped(node.key)] : []
     const host = path.endsWith('/value') ? nodeAt(document, path.slice(0, -'/value'.length)) : null
-    return host !== null && 'value' in host ? [unescaped(String(host.value))] : []
+    if (host === null || !('value' in host) || (host.type === 'text' && host.value.includes('\n'))) return []
+    return [unescaped(String(host.value))]
   })
 }
 
