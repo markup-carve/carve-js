@@ -42,6 +42,27 @@ describe('a text behind the same letters as a lost node', () => {
   })
 })
 
+describe('attributes that the parse joins', () => {
+  const classed = (node: Inline, name: string): Inline => ({ ...node, attrs: { classes: [name] } }) as Inline
+
+  it('stay apart from a text behind them', () => {
+    const lost = paragraph(classed(text('z'), 'x'))
+    expect(write(lost, paragraph(code('a'), classed(code('b'), 'k'), text('{.x}')))[0]).toBe('z\n\n`ab`{.k}\\{.x}\n')
+    expect(write(lost, paragraph(classed(text('abc'), 'k'), code('!'), code('?'), text('{.x}')))[0]).toBe('z\n\nabc`!?`\\{.x}\n')
+  })
+})
+
+describe('a lost title', () => {
+  it('says nothing about the raw node behind it', () => {
+    const div: Block = { type: 'div', title: [text('abcdefgh{=html}\n')], children: [paragraph(text('intro'))] }
+    expect(write(div, paragraph(raw('abcdefgh')))[0]).toBe(':::\nintro\n:::\n\n`abcdefgh`{=html}\n')
+  })
+
+  it('needs no alt text of an image', () => {
+    expect(write(paragraph({ type: 'image', src: 'u' }))[0]).toBe('![](u)\n')
+  })
+})
+
 describe('a node beside its twin in one paragraph', () => {
   const lost = paragraph(text('x', 'z'))
   const spelled = [code('a'), code('b'), text('{=html}')]

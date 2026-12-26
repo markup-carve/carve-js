@@ -4,21 +4,87 @@
 /** The lengths of the groups of letters that two texts are matched by: the shorter ones fill the gaps of the longer ones. */
 const GROUPS = [32, 16, 8, 4, 2]
 
+/** The first and the number of the characters that stand for constructs between the letters. */
+const FIRST_SIGN = 0xE000
+const SIGNS = 0x1900
+
 /** An attribute, raw format or target, whose sign stands at `at`. A text that spells it has no `owner`. */
 export interface Mark<Owner> {
   at: number
   owner: Owner | undefined
 }
 
+/** The letters of a slot, as of a title: from `start` up to `end`. */
+export interface SlotRange {
+  start: number
+  end: number
+}
+
+/** The sign of a construct: the same for a node and a text, and mostly another one for another construct. */
+function signOf(name: string): string {
+  let sum = 0
+  for (let at = 0; at < name.length; at++) sum = (sum * 31 + name.charCodeAt(at)) % SIGNS
+  return String.fromCharCode(FIRST_SIGN + sum)
+}
+
+export function withoutSigns(letters: string): string {
+  return letters.replaceAll(/[\uE000-\uF8FF]+/gu, '')
+}
+
 /** The letters of a tree with a sign for each construct, and the marks of the constructs by their keys. */
 export class Order<Owner> {
   letters = ''
+  /** The slots beside the children of a node. A write can lose one with its text. */
+  readonly slots: SlotRange[] = []
   private readonly marks = new Map<string, Mark<Owner>[]>()
+  private waiting: { sign: string, marks: Mark<Owner>[] }[] = []
 
-  mark(key: string, at: number, owner?: Owner): void {
-    const known = this.marks.get(key)
-    if (known === undefined) this.marks.set(key, [{ at, owner }])
-    else known.push({ at, owner })
+  /** Adds a construct with one sign for its `keys`. The part of a target that tells it is `name`. */
+  mark(name: string, keys: readonly string[], owner?: Owner): void {
+    const marks = keys.map((key) => {
+      const mark = { at: 0, owner }
+      const known = this.marks.get(key)
+      if (known === undefined) this.marks.set(key, [mark])
+      else known.push(mark)
+      return mark
+    })
+    this.waiting.push({ sign: signOf(name), marks })
+  }
+
+  add(letters: string): void {
+    if (letters === '') return
+    this.settle()
+    this.letters += letters
+  }
+
+  /** Writes the signs since the last letter in one order: the parse joins the attributes of a node and those behind it. */
+  settle(): void {
+    if (this.waiting.length === 0) return
+    for (const { sign, marks } of this.waiting.sort((a, b) => a.sign < b.sign ? -1 : Number(a.sign > b.sign))) {
+      for (const mark of marks) mark.at = this.letters.length
+      this.letters += sign
+    }
+    this.waiting = []
+  }
+
+  startSlot(): SlotRange {
+    const slot = { start: -1, end: -1 }
+    this.slots.push(slot)
+    return slot
+  }
+
+  /** Enters a node of `slot`. */
+  settleSlot(slot: SlotRange | undefined): void {
+    if (slot === undefined || slot.start >= 0) return
+    this.settle()
+    slot.start = this.letters.length
+    slot.end = slot.start
+  }
+
+  /** Leaves a node of `slot`. */
+  endSlot(slot: SlotRange): void {
+    this.settle()
+    slot.end = this.letters.length
   }
 
   of(key: string): readonly Mark<Owner>[] {
@@ -28,6 +94,43 @@ export class Order<Owner> {
   isSpelled(key: string): boolean {
     return this.of(key).some(({ owner }) => owner === undefined)
   }
+
+  /** The slots that `source` lacks, in order and apart: what a lost title spells is no text of the source. */
+  lostIn(source: Order<Owner>): SlotRange[] {
+    if (this.slots.length === 0) return []
+    const textOf = ({ letters }: Order<Owner>, { start, end }: SlotRange): string => withoutSigns(letters.slice(start, end))
+    const kept = new Set(source.slots.map((slot) => textOf(source, slot)))
+    const lost: SlotRange[] = []
+    for (const slot of this.slots.filter((one) => !kept.has(textOf(this, one))).sort((a, b) => a.start - b.start)) {
+      const start = Math.max(slot.start, lost.at(-1)?.end ?? 0)
+      if (slot.end > start) lost.push({ start, end: slot.end })
+    }
+    return lost
+  }
+
+  /** The order without the ranges `lost`. */
+  without(lost: readonly SlotRange[]): Order<Owner> {
+    if (lost.length === 0) return this
+    const order = new Order<Owner>()
+    let from = 0
+    for (const { start, end } of lost) {
+      order.letters += this.letters.slice(from, start)
+      from = end
+    }
+    order.letters += this.letters.slice(from)
+    for (const [key, marks] of this.marks) order.marks.set(key, marksWithout(marks, lost))
+    return order
+  }
+}
+
+/** `marks` where the ranges `lost` are taken out of the letters. */
+function marksWithout<Owner>(marks: readonly Mark<Owner>[], lost: readonly SlotRange[]): Mark<Owner>[] {
+  let passed = 0
+  let next = 0
+  return [...marks].sort((a, b) => a.at - b.at).flatMap(({ at, owner }) => {
+    for (let range = lost[next]; range !== undefined && range.end <= at; range = lost[++next]) passed += range.end - range.start
+    return at >= (lost[next]?.start ?? Infinity) ? [] : [{ at: at - passed, owner }]
+  })
 }
 
 /** Part of the letters of both texts: `from` up to `to` in the left one, `start` up to `end` in the right one. */
@@ -137,7 +240,7 @@ class SharedLetters {
   }
 }
 
-/** The marks between the same shared letters, by the number of letters before them. */
+/** The marks between the same shared letters, by the number of those before them. */
 function byPlace<Owner>(marks: readonly Mark<Owner>[], shared: Int32Array): Map<number, Mark<Owner>[]> {
   const places = new Map<number, Mark<Owner>[]>()
   for (const mark of marks) {
@@ -179,7 +282,7 @@ export class OrderPair<Owner> {
   private readonly known = new Map<string, ReadonlySet<Owner>>()
 
   constructor(tree: Order<Owner>, source: Order<Owner>) {
-    this.tree = tree
+    this.tree = tree.without(tree.lostIn(source))
     this.source = source
   }
 
