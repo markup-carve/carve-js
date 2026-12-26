@@ -382,7 +382,7 @@ function* include(r: Render, node: IncludeNode, level: number): BlockWriter {
   const paragraph = includeParagraph(r, node, false)
   // C2-N-074, C2-H-165: its caption follows as one more paragraph of its plain text.
   const caption = node.caption?.children[0]
-  const text = caption?.type === 'paragraph' ? degradedInlines(r, caption.children) : ''
+  const text = caption?.type === 'paragraph' ? degradedInlines(r, caption.children, false) : ''
   // C2-H-091: the backlinks of a note close the last paragraph.
   const back = r.backlinkHost === node ? r.backlinks : ''
   line(r, level, text === '' ? `${paragraph.slice(0, -'</p>'.length)}${back}</p>` : paragraph)
