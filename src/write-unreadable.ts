@@ -44,9 +44,17 @@ function isBlankLeaf(node: Node): boolean {
 function holdsUnreadableChildren(type: string, children: readonly Node[], inLine: boolean): boolean {
   // A description needs a term above it.
   if (!holdsInlines(type)) return type === 'definition_list' && children[0]?.type === 'definition_description'
+  const end = type === 'line' ? lastInLine(children) : children.length
   return (TRIMMED.has(type) && trimsEdge(type, children)) ||
     children.some((child, at) => neverFollows(type, child, children[at + 1])) ||
-    (inLine && children.some((child, at) => breaksLine(child, type === 'line' && at === children.length - 1)))
+    (inLine && children.some((child, at) => breaksLine(child, at >= end)))
+}
+
+/** The place of the last node that a line keeps. */
+function lastInLine(children: readonly Node[]): number {
+  let end = children.length - 1
+  for (let last = children[end]; last !== undefined && isBlankText(last); last = children[end]) end--
+  return end
 }
 
 /** A text that a trimmed line end can leave out, so what stands beside it can meet. */

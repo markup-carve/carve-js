@@ -72,9 +72,12 @@ it.each([
 })
 
 it('C2-W-151: a blank that the writer leaves out hides no line end', () => {
-  const block = paragraph(text('a'), comment, text(' '), soft, text('b'))
-  expect(holdsUnreadable([block])).toBe(false)
-  expect(writeTreeWithStats(tree(block), undefined).output.diagnostics).toEqual([])
+  const line = { type: 'line', children: [text('a'), { type: 'hard_break' }, text(' ')] }
+  const stanza = { type: 'line_block', children: [line, { type: 'line', children: [text('b')] }] } as Node
+  for (const block of [paragraph(text('a'), comment, text(' '), soft, text('b')), stanza]) {
+    expect(holdsUnreadable([block])).toBe(false)
+    expect(writeTreeWithStats(tree(block), undefined).output.diagnostics).toEqual([])
+  }
 })
 
 it('C2-W-010: a mode that differs only in switches the last write did not need takes its result', () => {
