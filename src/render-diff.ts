@@ -341,13 +341,16 @@ function captionInlines(caption: CaptionNode): Inline[] | null {
   return child?.type === 'paragraph' ? child.children : null
 }
 
-/** The content of the caption of `node` in its HTML: that of a table stands before its cells, any other behind the content. */
+/**
+ * The content of the caption of `node` in its HTML: that of a table stands before its cells, any other last in its figure,
+ * on a line of its own. A figure or raw HTML in it stands deeper or within a line.
+ */
 function ownCaption(node: Node, html: string): { at: number, text: string } | null {
-  const tag = node.type === 'table' ? 'caption' : 'figcaption'
-  const open = node.type === 'table' ? html.indexOf(`<${tag}`) : html.lastIndexOf(`<${tag}`)
+  const table = node.type === 'table'
+  const open = table ? html.indexOf('<caption') : html.lastIndexOf('\n  <figcaption')
   const at = open < 0 ? 0 : html.indexOf('>', open) + 1
-  const end = at === 0 ? -1 : html.indexOf(`</${tag}>`, at)
-  return end < 0 ? null : { at, text: html.slice(at, end) }
+  const end = at === 0 ? -1 : table ? html.indexOf('</caption>', at) : html.lastIndexOf('</figcaption>')
+  return end < at ? null : { at, text: html.slice(at, end) }
 }
 
 function captionSlotDiff(html: string, old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,

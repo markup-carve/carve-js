@@ -45,6 +45,12 @@ describe('renderDiff of a container with one paragraph on each side (carve#8833)
       .toEqual([changed('in', 'inn'), changed('out', 'outer')])
   })
 
+  it('finds the caption around a figcaption in its own raw HTML', () => {
+    const quote = (word: string): string => `> q\n^ ${word} \`<figure><figcaption>\`{=html}in\`</figcaption></figure>\`{=html}`
+    expect(renderDiff(parse(quote('a')), parse(quote('b')), { rawHtml: true })).toContain(
+      `\n  <figcaption>${DEL}a</del>${INS}b</ins> <figure><figcaption>in</figcaption></figure></figcaption>\n</figure>`)
+  })
+
   it('keeps the attributes of a lone image', () => {
     expect(diff('- {.k}\n  ![a](x)', '- {.k}\n  ![b](x)')).toBe(`<ul>
   <li>
