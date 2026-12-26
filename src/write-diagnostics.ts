@@ -1,7 +1,7 @@
 // Attribute source losses to the written tree.
 import { CODE_MARK, OPEN_BRACE } from './write-tables.ts'
 import {
-  copyOccurrences, nodeAt, onlyLineFeedLeaf, writeWithDiagnostics, type WriterStats, type LossBudget,
+  copyOccurrences, nodeAt, writeProbe, type WriterStats, type LossBudget,
 } from './write.ts'
 import { childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { crossesLineBoundary, shortenProbeText, survivingLines } from './write-stanza-loss.ts'
@@ -16,7 +16,7 @@ import { parseWritten } from './write-check.ts'
 import { holdsLostBlocks, writesNoAttrs } from './write-flatten.ts'
 import { replaceSpans, withIndependentLosses } from './write-independent-losses.ts'
 import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
-import { rootMetadataLosses } from './write-text-losses.ts'
+import { onlyLineFeedLeaf, rootMetadataLosses } from './write-text-losses.ts'
 
 type DiagnosticWriter = RepairWriter & ReadbackWriter & Pick<Writer, 'alignTables' | 'captionParts' | 'lineFeedValues'>
 
@@ -124,7 +124,7 @@ function reattributeInterruptedLeaves(document: DocumentNode, w: DiagnosticWrite
   const control = copyOccurrences(document, true)
   const spans = replaceSpans(control, located)
   shortenProbeText(control)
-  const { source: controlSource, diagnostics: controlLosses } = writeWithDiagnostics(control,
+  const { source: controlSource, diagnostics: controlLosses } = writeProbe(control,
     { extensions: w.extensions, alignTables: w.alignTables })
   const leafPaths = new Set(located.map(entry => entry.path ?? ''))
   const ancestors = ancestorPaths(located)

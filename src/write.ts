@@ -17,8 +17,8 @@ import { buildSource } from './ast-blocks.ts'
 import { copySlotTree, positionSensitive } from './write-slot-copy.ts'
 import { validateTree } from './ast-validate.ts'
 import {
-  childNodes, type CommentNode, forEachSlot, type DocumentNode,
-  type InlineExtensionNode, isRecord, type Node, type TextNode,
+  type CommentNode, forEachSlot, type DocumentNode,
+  type InlineExtensionNode, isRecord, type Node,
 } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
@@ -42,7 +42,7 @@ import { clearGroupChoices } from './write-plan-group.ts'
 import { attributedAtom, resetRewriteCache } from './write-plan-readback.ts'
 import { groupNodes, WORK_FACTOR, WORK_FLOOR, writeShieldedGroup } from './write-repair-state.ts'
 import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
-import { coreReadback } from './write-extension-source.ts'
+import { coreReadback, sourceSpelling } from './write-extension-source.ts'
 import { PlacedFallbacks, refusePlaces } from './write-source-places.ts'
 import { isInlineSourceAt, unreadSources } from './write-source-readback.ts'
 import { addSpanMarks } from './write-spans.ts'
@@ -53,6 +53,7 @@ import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writ
 import { tableFormat } from './write-table.ts'
 import { joinOf, loseChangedTexts, loseLineEnds, losePartsAsOne, placesNamed } from './write-text-losses.ts'
 import { needsSnippetCopy, spaceSnippetBreaks } from './write-snippet-lines.ts'
+import { withoutLiveText } from './write-live-text.ts'
 import { type LineEndLosses, trimLineEnds } from './write-trim.ts'
 import { withFilledBodies } from './write-empty-bodies.ts'
 import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
@@ -152,21 +153,6 @@ export const spellClaimedNode: ClaimSpeller = (node, scope, authoredSource) => {
   const { source } = output
   const settled = stats.repaired === 0 && stats.unsettledLint !== true
   return { source, readBack: settled ? () => buildSource(source, true).document.children : null }
-}
-
-/** A wrapper whose only written content is one plain line-feed text. */
-export function onlyLineFeedLeaf(wrapper: Node): TextNode | null {
-  if (wrapper.type === 'document' && wrapper.children.length !== 1) return null
-  let at = wrapper
-  while (at.type !== 'text') {
-    if (!['document', 'paragraph', 'line', 'line_block'].includes(at.type)) return null
-    if (Object.keys(at).some(key => !['type', 'children', 'pos', 'astVersion'].includes(key))) return null
-    const children = childNodes(at)
-    if (children.length !== 1) return null
-    at = children[0]!
-  }
-  if (Object.keys(at).some(key => !['type', 'value', 'pos'].includes(key))) return null
-  return at.value.trim() === '' ? null : at
 }
 
 /** How far the wraps of one text node have been read: a byte offset of its value and the string offset of it. */
@@ -521,7 +507,12 @@ type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined
   abbreviations?: ReadonlyMap<string, string>, authoredSource?: AuthoredSource, repairCode?: boolean]
 
 /** Writes a tree that is known to be valid. A field of a text that source has no place for never reaches the writer. */
-export function writeTreeWithStats(...[document, options, ...rest]: WriteArguments): { output: WriteOutput, stats: WriterStats } {
+export function writeTreeWithStats(...args: WriteArguments): Written {
+  return withoutLiveText(args[0], writeAsPlaced(...args), sourceSpelling)
+}
+
+/** The write alone: where a loss moves text, the text can read back as a construct (write-live-text.ts). */
+function writeAsPlaced(...[document, options, ...rest]: WriteArguments): Written {
   const unwritten = unwrittenFields(document, document.extensions)
   // The comments go first: a mark that is empty without them gives way.
   const write = (tree: DocumentNode, settings: WriteOptions | undefined) =>
@@ -529,6 +520,11 @@ export function writeTreeWithStats(...[document, options, ...rest]: WriteArgumen
   const writeLines = (tree: DocumentNode, settings: WriteOptions | undefined) =>
     unwritten.lineBlockComments ? withoutLineComments(tree, settings, write) : write(tree, settings)
   return unwritten.blankBodies ? withFilledBodies(document, options, writeLines) : writeLines(document, options)
+}
+
+/** The write of a changed copy whose losses are compared with those of the tree. */
+export function writeProbe(document: DocumentNode, options: WriteOptions | undefined): WriteOutput {
+  return writeAsPlaced(writableTree(document), options).output
 }
 
 function writeInRounds(unwritten: Unwritten, [document, options, ...rest]: WriteArguments): Written {
