@@ -37,6 +37,8 @@ describe('GFM import: a fragment that is the GitHub anchor of a heading (carve#8
     ['a reference to a control character', '<h1>a&#150;</h1>\n\n# a\n\n[b](#a-1)\n', '[b](#a)'],
     ['a reference to a null character', '<h1>&#0;a</h1>\n\n# a\n\n[b](#a-1)\n', '[b](#a)'],
     ['a single heading that composes without its mark', '# e!\u0301\n\n[b](#\u00e9)\n', '[b](#e-\u0301)'],
+    ['a comment in a raw HTML heading', '<h1>X\n\n<!-- c -->\n\n# X\n\n[b](#x-1)\n', '[b](#X)'],
+    ['a `<` before a letter that is not ASCII', '<h2>x<\u017f></h2>\n\n# X\n\n# X\n\n[b](#x-1)\n', '[b](#X-2)'],
     ['a tag name that goes on', '<div>\n<h1\u00a0>a</h1><h1\u000b>a</h1>\n</div>\n\n# a\n\n[b](#a-1)\n', '[b](#a-1)'],
     ['a raw HTML heading that holds a block', '<h1><p>X</p></h1>\n\n# X\n\n# X\n\n[b](#x-1)\n', '[b](#X)'],
     ['a text that composes only in lower case', '# J\u030c\n\n# J\u030c\n\n[b](#\u01f0-1)\n', '[b](#J\u030c-2)'],

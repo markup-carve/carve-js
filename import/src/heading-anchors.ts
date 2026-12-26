@@ -27,11 +27,11 @@ function markupEnd(html: string, start: number): number {
     const end = html.indexOf('-->', start + 4)
     return end < 0 ? -1 : end + 3
   }
-  return /[a-z/]/iu.test(html[start + 1] ?? '') ? tagEnd(html, start) : start + 1
+  return /[A-Za-z/]/u.test(html[start + 1] ?? '') ? tagEnd(html, start) : start + 1
 }
 
-/** What a heading holds besides text on GitHub: an image, a line end and a note reference add nothing to its anchor. */
-const SILENT: ReadonlySet<string> = new Set(['image', 'soft_break', 'hard_break', 'footnote_ref', 'inline_footnote'])
+/** What a heading holds besides text on GitHub: an image, a comment, a line end and a note reference add nothing to its anchor. */
+const SILENT: ReadonlySet<string> = new Set(['image', 'comment', 'soft_break', 'hard_break', 'footnote_ref', 'inline_footnote'])
 
 function ownText(node: Node): string {
   if (node.type === 'symbol') return node.name
