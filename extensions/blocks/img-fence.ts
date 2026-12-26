@@ -59,7 +59,8 @@ const NAMING = ['role', 'aria-label', 'aria-labelledby', 'aria-hidden']
 function altAttrs(alt: string, authored: readonly OutputAttribute[]): OutputAttribute[] {
   if (alt === '') return []
   const own = (name: string): string | true | undefined => authored.find(([key]) => key.toLowerCase() === name)?.[1]
-  return [...(own('role') === undefined ? [['role', 'img'] as const] : []), ['aria-label', own('aria-label') || alt]]
+  const role: OutputAttribute[] = own('role') === undefined ? [['role', 'img']] : []
+  return [...role, ['aria-label', own('aria-label') || alt]]
 }
 
 function failure(node: ExtensionNode, host: ExtensionHost, reportFailure: boolean, message: string): OutputNode {
