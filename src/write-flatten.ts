@@ -7,7 +7,7 @@ import {
 } from './ast.ts'
 import { pushAll } from './arrays.ts'
 import { isLostWhole, lose, type RepairWriter, type Writer } from './write-state.ts'
-import { omittedPair } from './write-pairs.ts'
+import { omittedPair, writesFallback } from './write-pairs.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { breaksPastLimit } from './write-cell-limit.ts'
 import { rowStart } from './write-cell-breaks.ts'
@@ -102,6 +102,7 @@ function isBlank(node: Inline): boolean {
   if (node.type === 'text') return node.attrs === undefined && /^[ \t\r\n]*$/u.test(node.value)
   if (node.type === 'soft_break') return node.attrs === undefined
   if (node.type === 'small_caps') return node.children.every(isBlank)
+  if (node.type === 'inline_extension') return writesFallback(node) && (node.fallback ?? node.children).every(isBlank)
   return omittedPair(node)
 }
 

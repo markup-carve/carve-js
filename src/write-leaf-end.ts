@@ -1,7 +1,7 @@
 // C2-W-020, C2-W-022: the end of the content of a text leaf. The line ending of the leaf ends its last line, so a break or
 // an empty text there adds no line of its own.
 import type { Node } from './ast.ts'
-import { omittedPair } from './write-pairs.ts'
+import { omittedPair, writesFallback } from './write-pairs.ts'
 import { HARD_BREAK_END } from './write-tables.ts'
 import { BARE_BREAKS, CLASS_BREAKS, HELD_BREAKS, IN_CELL, SPACE, TAB } from './write-inline-flags.ts'
 
@@ -15,7 +15,16 @@ function writesNoText(node: Node): boolean {
 
 /** Whether a leaf of `nodes` has no content to write, as one with no children has none (C2-W-117). */
 export function isEmptyLeaf(nodes: readonly Node[]): boolean {
-  return nodes.every((node) => node.type === 'small_caps' ? isEmptyLeaf(node.children) : writesNoText(node) || omittedPair(node))
+  return nodes.every((node) => {
+    if (node.type === 'small_caps') return isEmptyLeaf(node.children)
+    if (node.type === 'inline_extension') return writesFallback(node) && isEmptyLeaf(node.fallback ?? node.children)
+    return writesNoText(node) || omittedPair(node)
+  })
+}
+
+/** Whether `nodes` hold a node that is left out for its content (C2-W-117), and nothing that is written. */
+export function holdsOnlyLeftOut(nodes: readonly Node[]): boolean {
+  return nodes.some((node) => node.type !== 'text' && node.type !== 'soft_break') && isEmptyLeaf(nodes)
 }
 
 /** The number of `nodes` before the soft breaks and the empty texts at their end. */

@@ -47,6 +47,11 @@ export function isEmptyBody(node: Node): node is BodyHost {
   return node.type === 'definition_term' ? node.children.every(isBlank) : node.children.every(isBare)
 }
 
+/** Whether `node` is a footnote without content, whose marker alone reads back as text. */
+export function isEmptyNote(node: Node): boolean {
+  return node.type === 'footnote' && node.children.every(isBare)
+}
+
 /** The first `count` nodes of the list `nodes`, which stands in the slot `step` below a body. */
 interface Lead<Nodes> {
   nodes: readonly Nodes[]
@@ -98,11 +103,11 @@ function openingBreaks(nodes: readonly Inline[], step: string, inCaps: boolean):
 }
 
 /**
- * What stands before the first content of the item or description `node`: the bare blocks, also those in a section or an
+ * What stands before the first content of the item, description or footnote `node`: the bare blocks, also those in a section or an
  * extension that gives that content, and the line breaks that open it. None where the body is empty.
  */
 export function blankLeads(node: Node): BlankLead[] {
-  if (!isHost(node) || node.type === 'definition_term') return []
+  if (node.type !== 'list_item' && node.type !== 'definition_description' && node.type !== 'footnote') return []
   const leads: BlankLead[] = []
   let nodes: readonly Block[] = node.children
   let step = 'children'

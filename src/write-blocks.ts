@@ -14,7 +14,7 @@ import {
   type FigureGroupNode, type FootnoteNode,
   forEachSlot,
   type HeadingNode, type IncludeNode,
-  isInlineParent,
+  isInlineParent, isQualifiedExtension,
   type LeafExtensionNode,
   type LineBlockNode, type LinkReferenceDefinitionNode, type ListItemNode, type ListNode, type Node, type NodeOfType,
   type ParagraphNode,
@@ -72,11 +72,24 @@ export function attributeLine(w: PlanWriter & Pick<Writer, 'prewrittenAttributes
   if (block !== '') emit(w, prefix, block)
 }
 
+/** The loss of a heading that is left out names no extension in it and nothing in a fallback. */
+function loseHeldExtensions(w: Writer, nodes: readonly Node[], inFallback: boolean): void {
+  for (const node of nodes) {
+    const isExtension = isQualifiedExtension(node)
+    if (isExtension || (inFallback && node.type !== 'text')) lose(w, node, null)
+    const content = node.type === 'inline_extension' ? node.fallback ?? node.children : childNodes(node)
+    loseHeldExtensions(w, content, isExtension || (inFallback && node.type === 'small_caps'))
+  }
+}
+
 function textLeaf(
   w: Writer, node: ParagraphNode | HeadingNode | DefinitionTermNode, prefix: string, flags: number, mark: string, indent: string,
 ): void {
   // C2-W-117: a marker without content reads back as text. A paragraph has no marker and keeps its blank line.
-  if (node.type === 'paragraph' ? node.children.length === 0 : isEmptyLeaf(node.children)) return lose(w, node, null)
+  if (node.type === 'paragraph' ? node.children.length === 0 : isEmptyLeaf(node.children)) {
+    if (node.type === 'heading') loseHeldExtensions(w, node.children, false)
+    return lose(w, node, null)
+  }
   const above = w.lines.length
   // C2-W-117: below another entry of its list, the attribute line of a term reads back as text or ends the list.
   if (node.type !== 'definition_term' || w.openingTerm === node) attributeLine(w, node, prefix)
