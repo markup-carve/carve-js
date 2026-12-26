@@ -10,7 +10,7 @@ import {
 import {
   contentCells, type FormRow, type FormTable, type Group, isGroup, missingContent, missingInside, sameRow, sameWrapper,
 } from './write-form-tables.ts'
-import { isLostWhole, lose, type RepairWriter } from './write-state.ts'
+import { isLostWhole, lose, loseToComments, type RepairWriter } from './write-state.ts'
 
 /** The fields that hold the content of a leaf. */
 const CONTENT_FIELDS: readonly string[] = ['value', 'href', 'src']
@@ -44,6 +44,8 @@ export class TableReports {
   private readonly given = new Map<Node, number>()
   /** The cells with a report, each with the index of its table and its cell in the source. */
   private readonly cells = new Map<Node, { readonly at: number, readonly back: TableCellNode }>()
+  /** The tables with comments in front that leave them in the source; true where a report named the whole table. */
+  private readonly split = new Map<TableNode, boolean>()
 
   constructor(w: RepairWriter, forms: CellForms, readForms: CellForms, childrenOf: (node: Node) => Node[]) {
     this.w = w
@@ -63,6 +65,7 @@ export class TableReports {
    * loses beside that: a report can stand for the loss of another node.
    */
   settle(document: DocumentNode, wanted: readonly FormTable[], now: readonly FormTable[], changed: RowIndexes): void {
+    this.splitTables(wanted, now)
     this.settleCaptions(document, wanted, now)
     const known = this.knownLosses()
     const rows = this.withReported(wanted, this.withComments(wanted, now, changed), known)
@@ -93,6 +96,35 @@ export class TableReports {
     for (const [at, indexes] of rows) {
       const table = wanted[at]
       if (table !== undefined && !isLostWhole(this.w, table.table)) this.nameRows(table, now[at], indexes, known, hidden)
+    }
+  }
+
+  /** Takes back the report of a table whose first comments leave it in the source, so that each loss in it gets its own. */
+  private splitTables(wanted: readonly FormTable[], now: readonly FormTable[]): void {
+    wanted.forEach(({ table, rows }, at) => {
+      const back = now[at]
+      if (back === undefined || !leavesTable(table, back.table) || rows.length === 0 || rows.length !== back.rows.length) return
+      this.split.set(table, this.split.get(table) === true || isLostWhole(this.w, table))
+    })
+    if (this.split.size === 0) return
+    this.takeBack((node, field) => field === null && node.type === 'table' && this.split.has(node) ? 0 : undefined)
+  }
+
+  /**
+   * The last step of a write, which has reported the breaks and blanks of its cells by now. A comment in front of a table
+   * is reported beside another loss in it; on its own, the report of the whole table stands for it.
+   */
+  finish(): void {
+    if (this.split.size === 0) return
+    const lossy = new Set(this.w.losses.nodes)
+    for (const [table, wasWhole] of this.split) {
+      const comments = table.children.slice(0, table.children.findIndex(isGroup)).filter((node) => node.type === 'comment')
+      const inFront = new Set<Node>(comments)
+      if (this.holdsReport(table, (node) => lossy.has(node) && !inFront.has(node))) for (const comment of comments) lose(this.w, comment, null)
+      else if (wasWhole) {
+        this.takeBack((node) => inFront.has(node) ? 0 : undefined)
+        loseToComments(this.w, table, comments)
+      }
     }
   }
 

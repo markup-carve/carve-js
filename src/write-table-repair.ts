@@ -205,6 +205,11 @@ export class TableRepair {
     return result
   }
 
+  /** Names each loss of a table once, after the last report of the write. */
+  finish(): void {
+    this.reports.finish()
+  }
+
   /**
    * `source`, which reads as `now`, as the write ends: where one of the rows `failed` still does not read back, the texts
    * behind it are escaped before a report names them. A row whose reports name all that it loses gets no further one.

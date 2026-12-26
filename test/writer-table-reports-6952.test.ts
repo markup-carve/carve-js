@@ -73,7 +73,7 @@ describe('carve-js#6952: forms that stand in the source', () => {
 
   it('takes back the report of a text in front of a note', () => {
     expect(written(1, [comment('d'), body(row([inline('strong', text('`` ` ``'), inline('inline_footnote', link('a b')))]))])).toEqual([
-      '%% d\n| *\\`\\` ` ``^[[](a b)]* |\n', ['structure ']])
+      '%% d\n| *\\`\\` ` ``^[[](a b)]* |\n', ['structure /0', 'structure /1/0/0/0/0/1/0']])
   })
 
   it('reports a row by its own loss, where a comment ends the group', () => {
@@ -203,5 +203,16 @@ describe('carve-js#6952: beside a line feed in an attribute', () => {
     const tree = { type: 'document', astVersion: '3.0', children: [inline('paragraph', text(' '), text('b'), code('x', broken))] }
     expect(writeWithDiagnostics(tree as unknown as DocumentNode).diagnostics.map(({ path }) => path)).toEqual([
       '/children/0/children/0/value', '/children/0/children/2/attrs/keyValues/0/1'])
+  })
+})
+
+describe('carve-js#6952: joined cells beside a block that is written in part', () => {
+  it('names the joined cell and keeps the escapes of the other blocks', () => {
+    const description = (...children: Json[]): Json => inline('definition_list', inline('definition_description', ...children))
+    const { source, diagnostics } = writeWithDiagnostics(document(
+      description(table(1, row([text('a')]), row([text('b')]))), table(2, row([link('a`b')], [text('x`')])),
+      description(inline('paragraph', text('``[z](u)`c`')))))
+    expect(source).toBe(': | a |\n  | b |\n\n| [](a`b) | x\\` |\n\n: \\`\\`\\[z](u)\\`c\\`\n')
+    expect(diagnostics.map(({ path }) => path?.replaceAll('/children', ''))).toEqual(['/0', '/1/columns', '/1/0/0/1', '/2'])
   })
 })

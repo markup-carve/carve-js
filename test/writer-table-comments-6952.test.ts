@@ -1,0 +1,125 @@
+// carve-js#6952: beside a table row that is written again, a report names exactly what the source does not give back
+// (C2-W-117).
+import { describe, expect, it } from 'vitest'
+import { type DocumentNode, writeWithDiagnostics } from '../src/index.ts'
+
+type Json = { type: string, [key: string]: unknown }
+
+const text = (value: string): Json => ({ type: 'text', value })
+const code = (value: string, fields: object = {}): Json => ({ type: 'code', value, ...fields })
+const comment = (value: string): Json => ({ type: 'comment', form: 'line', value })
+const emphasis = (children: Json[], fields: object = {}): Json => ({ type: 'emphasis', children, ...fields })
+const soft: Json = { type: 'soft_break' }
+const nbsp: Json = { type: 'non_breaking_space', dir: 'rtl' }
+const cell = (...children: Json[]): Json => ({ type: 'table_cell', header: false, children: [{ type: 'cell_paragraph', children }] })
+const row = (...children: Json[]): Json => ({ type: 'table_row', children })
+const body = (...children: Json[]): Json => ({ type: 'table_body', children })
+const caption = (...children: Json[]): object => ({ caption: { type: 'caption', children: [{ type: 'paragraph', children }] } })
+
+/** The source of a table, and the place of each loss below the table without its `children` steps. */
+function written(columns: number, children: Json[], fields: object = {}): { source: string, losses: string[] } {
+  const tree = { type: 'document', astVersion: '3.0', children: [
+    { type: 'table', columns: Array.from({ length: columns }, () => ({ type: 'table_column' })), children, ...fields }] }
+  const { source, diagnostics } = writeWithDiagnostics(tree as unknown as DocumentNode)
+  return { source, losses: diagnostics.map((loss) =>
+    `${loss.code.split('-')[0]} ${loss.path?.replace('/children/0', '').replaceAll('/children', '')}`) }
+}
+
+const x = cell(text('`x`'))
+
+describe('carve-js#6952: a report of something that the source holds', () => {
+  it('names the direction of a link and not the link, beside a lost emphasis', () => {
+    const link = { type: 'link', href: 'a`b', children: [text('x')], dir: 'rtl' }
+    const { source, losses } = written(2, [body(row(cell(link), cell(emphasis([code('`z')], { dir: 'rtl' }))))])
+    expect(source).toBe('| [x](a`b) | /`` `z``/ |\n')
+    expect(losses).toContain('field /0/0/0/0/0/dir')
+    expect(losses).not.toContain('structure /0/0/0/0')
+    expect(losses).not.toContain('structure /0/0/0/0/0')
+  })
+
+  it('names the comment and the break and not the table', () => {
+    expect(written(2, [comment('c'), body(row(x, cell(text('a'), soft, text('b'))))])).toEqual({
+      source: '%% c\n| \\`x\\` | a b |\n', losses: ['structure /0', 'structure /1/0/1/0/1'] })
+  })
+})
+
+describe('carve-js#6952: a whole node reported for a part of it', () => {
+  it('names the value of a text and the comment', () => {
+    expect(written(1, [comment('c'), body(row(cell(text('a\0b'))))])).toEqual({
+      source: '%% c\n| a\0b |\n', losses: ['structure /0', 'field /1/0/0/0/0/value'] })
+  })
+
+  it('names a class that no cell can have', () => {
+    const bad = { ...cell(text('a')), attrs: { classes: ['a b'] } }
+    expect(written(1, [comment('c'), body(row(bad))])).toEqual({
+      source: '%% c\n|{class="a b"} a |\n', losses: ['structure /0', 'field /1/0/0/attrs'] })
+  })
+
+  it('names the alt of an image and not the content of its cell', () => {
+    const image = { type: 'image', src: 'u', alt: 'a\nb' }
+    const link = { type: 'link', href: 'a`b', children: [text('t')] }
+    expect(written(2, [body(row(cell(image, link), x))]).losses).toEqual(
+      ['field /columns', 'field /0/0/0/0/0/alt', 'structure /0/0/1'])
+  })
+
+  it('names the lost field in a caption', () => {
+    expect(written(1, [comment('c'), body(row(cell(text('a'))))], caption(code('v', { dir: 'rtl' })))).toEqual({
+      source: '%% c\n| a |\n^ `v`\n', losses: ['structure /0', 'field /caption/0/0/dir'] })
+  })
+})
+
+describe('carve-js#6952: a comment that stands in front of the table in the source', () => {
+  it.each([
+    ['a soft break', [text('a'), soft, text('b')], '| a b |', 'structure /1/0/0/0/1'],
+    ['a leading blank', [text(' a')], '|  a |', 'field /1/0/0/0/0/value'],
+    ['the direction of a no-break space', [nbsp, text('a')], '| \\ a |', 'field /1/0/0/0/0/dir']
+  ])('is reported beside %s', (_, content, line, loss) => {
+    expect(written(1, [comment('c'), body(row(cell(...content)))])).toEqual({
+      source: `%% c\n${line}\n`, losses: ['structure /0', loss] })
+  })
+
+  it('is reported for each of two comments beside a comment behind the rows', () => {
+    expect(written(1, [comment('c'), comment('d'), body(row(cell(text('a')))), comment('e ')])).toEqual({
+      source: '%% c\n%% d\n| a |\n%% e\n', losses: ['structure /0', 'structure /1', 'field /3/value'] })
+  })
+
+  it('stands for a report of the table where nothing else is lost', () => {
+    expect(written(1, [comment('c'), body(row(cell(text('a'))))], caption(text('v')))).toEqual({
+      source: '%% c\n| a |\n^ v\n', losses: ['structure '] })
+  })
+})
+
+describe('carve-js#6952: a whole node is reported without its fields', () => {
+  it('reports a mention that the text in front takes in', () => {
+    expect(written(1, [body(row(cell(text('@me{% z'), { type: 'mention', kind: 'user', target: 'me', dir: 'rtl' })))])).toEqual({
+      source: '| \\@me{% z@me |\n', losses: ['structure /0/0/0/0/1'] })
+  })
+
+  it('reports a mention that is lost with a line feed in its attributes', () => {
+    const mention = { type: 'mention', kind: 'user', target: 'me', attrs: { keyValues: [['k', 'a\nb']] } }
+    expect(written(1, [body(row(cell(text('@me{% z'), mention)))]).losses).toEqual(['structure /0/0/0/0/1'])
+  })
+
+  it('reports each field of a no-break space, which hosts none, also beside the space at the end of a cell', () => {
+    expect(written(1, [body(row(cell(text('a'), nbsp)))])).toEqual({
+      source: '| a\\  |\n', losses: ['structure /0/0/0/0/1', 'field /0/0/0/0/1/dir'] })
+  })
+
+  it('reports a soft break with attributes', () => {
+    expect(written(1, [body(row(cell(text('a'), { ...soft, attrs: { id: 'z' } }, text('b'))))])).toEqual({
+      source: '| a b |\n', losses: ['structure /0/0/0/0/1'] })
+  })
+
+  it('still reports the field of a no-break space that stands in the source', () => {
+    expect(written(1, [body(row(cell(text('a'), nbsp, text('b'))))])).toEqual({ source: '| a\\ b |\n', losses: ['field /0/0/0/0/1/dir'] })
+  })
+})
+
+describe('carve-js#6952: a text loss beside a line feed in an attribute', () => {
+  const key = code('c', { attrs: { keyValues: [['k', 'a\nb']] } })
+
+  it.each([['a blank', ' a '], ['a NUL', 'a\0 ']])('names the text of two that loses %s', (_, value) => {
+    expect(written(1, [body(row(cell(text(value), text('b'), key)))]).losses).toEqual(
+      ['field /0/0/0/0/0/value', 'field /0/0/0/0/2/attrs/keyValues/0/1'])
+  })
+})

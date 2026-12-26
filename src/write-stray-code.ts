@@ -177,7 +177,7 @@ function mark({ texts, joined }: Leaf, slash: string, tick: string): void {
 interface EscapedWrite<Written> {
   readonly second: Written
   /** The reports of the cells that the escapes join, where `back` is the read of the write. */
-  readonly joinedIn: (back: DocumentNode) => Diagnostic[] | undefined
+  readonly joinedIn: (back: DocumentNode) => Diagnostic[]
 }
 
 /**
@@ -196,7 +196,7 @@ function writeEscaped<Written extends LossyWrite>(document: DocumentNode, first:
   const source = written.output.source.replaceAll(slash, ESCAPE_MARK).replaceAll(tick, CODE_MARK)
   const clean = (text: string): string => text.replaceAll(slash, '').replaceAll(tick, CODE_MARK).replaceAll(ESCAPE_MARK + ESCAPE_MARK, '')
   const known = new Set(written.output.diagnostics.map(({ path }) => path))
-  const joinedIn = (back: DocumentNode): Diagnostic[] | undefined => joinedCellLosses(document, () => readOf(written), back, known, clean)
+  const joinedIn = (back: DocumentNode): Diagnostic[] => joinedCellLosses(document, () => readOf(written), back, known, clean)
   return { second: { ...written, output: { ...written.output, source } }, joinedIn }
 }
 
@@ -226,8 +226,7 @@ export function withoutStrayCode<Written extends LossyWrite>(document: DocumentN
     if (otherLosses(second) > otherLosses(first)) return undefined
     const back = readOf(second)
     const left = straysOf(leaves, second, back)
-    const joined = left.count < strayed.count ? joinedIn(back) : undefined
-    return joined === undefined ? undefined : [withReports(document, second, joined), left]
+    return left.count < strayed.count ? [withReports(document, second, joinedIn(back)), left] : undefined
   }
   const second = escaped((leaf) => strayed.leaves.has(leaf))
   if (second === undefined) return first

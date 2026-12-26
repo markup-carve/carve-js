@@ -63,45 +63,59 @@ function isCovered(path: string, known: ReadonlySet<string | undefined>): boolea
   return false
 }
 
-/** The reports of a row that reads as `now` in place of `was`. Undefined where the join does not show. */
+/** The reports of a row that reads as `now` in place of `was`. None where the join does not show. */
 function rowLosses(placed: PlacedRow | undefined, was: PlacedRow, now: PlacedRow, known: ReadonlySet<string | undefined>,
-  clean: Clean): Diagnostic[] | undefined {
+  clean: Clean): Diagnostic[] {
   const wanted = contentCells(was.row)
   const read = contentCells(now.row)
-  if (read.length >= wanted.length) return []
-  if (placed === undefined) return undefined
-  if (isCovered(placed.path, known)) return []
+  if (placed === undefined || isCovered(placed.path, known)) return []
   const cells = standing(cellLosses(placed), wanted.length, known)
   const keysOf = (nodes: readonly Node[]): string[] => nodes.map((node) => clean(treeKey(node)))
   const taken = takenCells(keysOf(wanted), keysOf(read))
-  if (taken === undefined || cells === undefined) return undefined
+  if (taken === undefined || cells === undefined) return []
   const { table, tablePath } = placed
   const isKept = was.table.columns.length === now.table.columns.length
   const columns = isKept ? [] : [{ ...lossOf(table, 'columns'), path: `${tablePath}/columns` }]
   return [...columns, ...taken.flatMap((at) => cells[at] ?? [])]
 }
 
+function rowsByKey(rows: readonly PlacedRow[], clean: Clean): Map<string, PlacedRow[]> {
+  const found = new Map<string, PlacedRow[]>()
+  for (const placed of rows) {
+    const key = clean(treeKey(placed.row))
+    const same = found.get(key)
+    if (same === undefined) found.set(key, [placed])
+    else same.push(placed)
+  }
+  return found
+}
+
 /**
  * The reports of the cells of `document` that are cells of `written` and no more of `read`, and of the columns that went
  * with them. `known` holds the paths reported so far, and `clean` takes the escapes and stand-ins out of a key of either.
- * Undefined where the rows do not show which cells they are.
+ * A row that does not show which cells they are has none.
  */
 export function joinedCellLosses(document: DocumentNode, written: () => DocumentNode, read: DocumentNode,
-  known: ReadonlySet<string | undefined>, clean: Clean): Diagnostic[] | undefined {
+  known: ReadonlySet<string | undefined>, clean: Clean): Diagnostic[] {
   const held = rowsOf(document)
   const after = rowsOf(read)
   const open = held.filter(({ path }) => !isCovered(path, known))
   if (open.length === 0 || hasSameCells(held, after)) return []
   const before = rowsOf(written())
-  if (before.length !== after.length) return undefined
-  if (hasSameCells(before, after)) return []
+  if (before.length !== after.length || hasSameCells(before, after)) return []
   const own = standing(held, before.length, known) ?? standing(open, before.length, known)
+  // A reported block can hold rows in the tree that the source has none for. Then a row stands for the only equal one.
+  const byKey = own === undefined ? rowsByKey(open, clean) : undefined
+  const placedRow = (at: number, { row }: PlacedRow): PlacedRow | undefined => {
+    if (byKey === undefined) return own?.[at]
+    const [only, ...others] = byKey.get(clean(treeKey(row))) ?? []
+    return others.length === 0 ? only : undefined
+  }
   const losses = new Map<string | undefined, Diagnostic>()
   for (const [at, now] of after.entries()) {
     const was = before[at]
-    const found = was && rowLosses(own?.[at], was, now, known, clean)
-    if (found === undefined) return undefined
-    for (const loss of found) losses.set(loss.path, loss)
+    if (was === undefined || contentCells(now.row).length >= contentCells(was.row).length) continue
+    for (const loss of rowLosses(placedRow(at, was), was, now, known, clean)) losses.set(loss.path, loss)
   }
   return [...losses.values()]
 }
