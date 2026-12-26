@@ -44,6 +44,8 @@ export class TableReports {
   private readonly given = new Map<Node, number>()
   /** The cells with a report, each with the index of its table and its cell in the source. */
   private readonly cells = new Map<Node, { readonly at: number, readonly back: TableCellNode }>()
+  /** The nodes with a report of a field that are reported as a whole after it. */
+  private readonly lostLater = new Set<Node>()
   /** The tables with comments in front that leave them in the source; true where a report named the whole table. */
   private readonly split = new Map<TableNode, boolean>()
 
@@ -97,6 +99,8 @@ export class TableReports {
       const table = wanted[at]
       if (table !== undefined && !isLostWhole(this.w, table.table)) this.nameRows(table, now[at], indexes, known, hidden)
     }
+    // The loss of a node takes in those of its fields.
+    if (this.lostLater.size > 0) this.takeBack((node, field) => field !== null && this.lostLater.has(node) ? 0 : undefined)
   }
 
   /** Takes back the report of a table whose first comments leave it in the source, so that each loss in it gets its own. */
@@ -418,10 +422,10 @@ export class TableReports {
         pending.push(child)
       }
     }
+    if (this.given.has(wanted.row)) return
     for (const [node, field] of this.unnamed(wanted, back, above)) {
       if (this.isLost(node, field, above)) continue
-      // The loss of a node takes in those of its fields.
-      if (field === null) this.takeBack((each, own) => each === node && own !== null ? 0 : undefined)
+      if (field === null && this.w.lost.has(node)) this.lostLater.add(node)
       lose(this.w, node, field)
     }
   }
