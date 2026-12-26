@@ -1,6 +1,8 @@
 // C2-W-117: the reports of a write whose table rows are written again (write-table-repair.ts). A report is only taken
 // back where the source holds the thing it names again, with its value.
-import { type CommentNode, type Inline, isInlineParent, type Node, type TableCellNode, type TableNode, type TableRowNode } from './ast.ts'
+import {
+  type CommentNode, type DocumentNode, type Inline, isInlineParent, type Node, type TableCellNode, type TableNode, type TableRowNode,
+} from './ast.ts'
 import { treeKey, treesEqual } from './ast-json.ts'
 import {
   type CellForms, type CellItem, type NodeLoss, readAttributes, sameCell, sameField, splitsClass,
@@ -60,8 +62,8 @@ export class TableReports {
    * Takes back the reports of what the source, which reads as `now`, gives back of the tables `wanted`, and names what it
    * loses beside that: a report can stand for the loss of another node.
    */
-  settle(wanted: readonly FormTable[], now: readonly FormTable[], changed: RowIndexes): void {
-    this.settleCaptions(wanted, now)
+  settle(document: DocumentNode, wanted: readonly FormTable[], now: readonly FormTable[], changed: RowIndexes): void {
+    this.settleCaptions(document, wanted, now)
     const known = this.knownLosses()
     const rows = this.withReported(wanted, this.withComments(wanted, now, changed), known)
     // The compare of a write ends at a table with other columns or a lost field, and an empty group has no line of its own.
@@ -75,7 +77,9 @@ export class TableReports {
       if (table !== undefined && back !== undefined) this.addGiven(at, table, back, indexes)
     }
     const columns = new Map(wanted.flatMap(({ table }, at) => sameColumns(table, now[at]?.table) ? [[table, at]] : []))
+    const outside = this.outsideRows(document)
     const taken = this.takeBack((node, field) => {
+      if (outside.has(node)) return undefined
       if (field === 'columns') return node.type === 'table' ? columns.get(node) : undefined
       const cell = this.cells.get(node)
       if (cell !== undefined && field !== null && sameField(node, cell.back, field)) return cell.at
@@ -93,7 +97,7 @@ export class TableReports {
   }
 
   /** Takes back the report of a form in a caption that stands in the source, but for losses that have reports of their own. */
-  private settleCaptions(wanted: readonly FormTable[], now: readonly FormTable[]): void {
+  private settleCaptions(document: DocumentNode, wanted: readonly FormTable[], now: readonly FormTable[]): void {
     wanted.forEach(({ table }, at) => {
       const [own, ...others] = table.caption?.children ?? []
       const back = now[at]?.table.caption?.children[0]
@@ -103,7 +107,7 @@ export class TableReports {
     if (this.given.size === 0) return
     // The form of a caption is without the nodes that no source holds.
     const dropped = new Set(this.readForms.losses.map(([node]) => node))
-    const repeated = this.repeatedIn(wanted.flatMap(({ table }) => table.caption ?? []))
+    const repeated = this.repeatedIn(document)
     const isUnclear = (node: Node): boolean => dropped.has(node) || repeated.has(node) || (node.type === 'text' && node.value === '')
     this.takeBack((node, field) => field === null && !isUnclear(node) ? this.given.get(node) : undefined)
     this.given.clear()
@@ -167,17 +171,32 @@ export class TableReports {
     return false
   }
 
-  /** The nodes that stand more than once below `roots`. A source can hold one of the places and not the other. */
-  private repeatedIn(roots: readonly Node[]): Set<Node> {
+  /** The nodes that stand more than once in `document`. A source can hold one of the places and not the other. */
+  private repeatedIn(document: DocumentNode): Set<Node> {
     const seen = new Set<Node>()
     const repeated = new Set<Node>()
-    const pending = [...roots]
+    const pending: Node[] = [document]
     for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
       if (seen.has(node)) repeated.add(node)
       seen.add(node)
       for (const child of this.childrenOf(node)) pending.push(child)
     }
     return repeated
+  }
+
+  /** The nodes of `document` that stand outside of the rows of its tables. A report of one can be for that place. */
+  private outsideRows(document: DocumentNode): Set<Node> {
+    const found = new Set<Node>()
+    const pending: Node[] = [document]
+    for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+      if (node.type === 'table') {
+        if (node.caption !== undefined) pending.push(node.caption)
+        continue
+      }
+      found.add(node)
+      for (const child of this.childrenOf(node)) pending.push(child)
+    }
+    return found
   }
 
   private knownLosses(): Map<Node, Set<string | null>> {

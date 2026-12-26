@@ -173,11 +173,22 @@ describe('carve-js#6952: a blank at an end', () => {
   })
 })
 
-describe('carve-js#6952: a caption', () => {
+describe('carve-js#6952: a shared node and an empty text', () => {
   const mention = { type: 'mention', kind: 'user', target: 'q' }
 
   it('keeps the report of a node that stands twice in the tree', () => {
     expect(written(1, [body(row([text('a')]))], mention, mention)).toEqual(['| a |\n^ @q@q\n', ['structure /caption/0/0']])
+  })
+
+  it('keeps the report of a node that a table shares with a paragraph', () => {
+    const paragraph = inline('paragraph', text('a'), mention)
+    const paths = (...children: Json[]): (string | undefined)[] =>
+      writeWithDiagnostics(document(...children)).diagnostics.map(({ path }) => path)
+    const captioned = { ...table(1, row([text('a')])), caption: { type: 'caption', children: [inline('paragraph', mention)] } }
+    expect(paths(paragraph, captioned)).toEqual(['/children/0/children/1'])
+    const cells = '/children/1/children/0/children/0/children'
+    expect(paths(paragraph, table(2, row([mention], [text('x '), { type: 'soft_break' }])))).toEqual([
+      `${cells}/0/children/0/children/0`, `${cells}/1/children/0/children/1`])
   })
 
   it('keeps the report of an empty text', () => {

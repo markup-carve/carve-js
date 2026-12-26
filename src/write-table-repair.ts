@@ -189,7 +189,7 @@ export class TableRepair {
       if (rows !== null && rows.size > 0) failed.set(at, rows)
     })
     if (failed.size === 0) {
-      this.reports.settle(this.wanted, read, new Map())
+      this.reports.settle(document, this.wanted, read, new Map())
       return source
     }
     const lines = new RowLines(source)
@@ -201,7 +201,7 @@ export class TableRepair {
     const [result, now] = this.escaped(document, placed, placedTables, failed)
     const settled = new Map<number, Set<number>>()
     for (const rows of [failed, kept]) for (const [at, found] of rows) settled.set(at, new Set([...settled.get(at) ?? [], ...found.keys()]))
-    this.reports.settle(this.wanted, now, settled)
+    this.reports.settle(document, this.wanted, now, settled)
     return result
   }
 
