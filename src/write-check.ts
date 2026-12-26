@@ -17,14 +17,14 @@ import { sourceCoreEquivalent } from './write-extension-source.ts'
 import { treesEqual } from './ast-json.ts'
 import { stringOffsetOfByte, utf8Length } from './positions.ts'
 import { AT_PAIRED_END, IN_CELL, joinsNextCode, withoutLostCrs, writeInline, writeInlines } from './write-inline.ts'
-import { isWrittenAs, spacesWithin, withCellSpaces } from './write-check-cells.ts'
+import { withCellSpaces } from './write-check-cells.ts'
 import { isLostWhole, type Writer } from './write-state.ts'
 import { titleQuotes } from './write-attributes.ts'
 import { isAttributeLine } from './lines.ts'
 import { parseChunk } from './write-readback.ts'
 export { parseChunk, readbackParse, chargeReadback, chargeParse, parseWritten, exhausted, readbackAhead } from './write-readback.ts'
 import { type Check, changes, createCheck, standIn } from './write-check-state.ts'
-import { comparePlaced, holdsBlankLine } from './write-check-placed.ts'
+import { comparePlaced, holdsBlankLine, resumeByPlace } from './write-check-placed.ts'
 import { holdsUnknownForm, readBlocks } from './write-check-unopened.ts'
 export { type Check, createCheck } from './write-check-state.ts'
 
@@ -104,7 +104,7 @@ function spelledAt(c: Check, offset: number, spelled: string): boolean {
   const bytes = c.bytes ??= ENCODER.encode(c.source)
   const want = ENCODER.encode(spelled)
   if (offset + want.length > bytes.length) return false
-  return want.every((byte, k) => isWrittenAs(c, byte, bytes[offset + k]))
+  return want.every((byte, k) => bytes[offset + k] === byte)
 }
 
 const ENCODER = new TextEncoder()
@@ -318,7 +318,7 @@ export function nodeBreaks(c: Check, node: Node): number {
   const spelled = writeInline(c.w, node, c.flags)
   let breaks = 0
   for (let at = spelled.indexOf('\n'); at >= 0; at = spelled.indexOf('\n', at + 1)) breaks++
-  return breaks === 0 ? 0 : breaks - spacesWithin(c, node)
+  return breaks
 }
 
 /** The line ends written before node `upto` of one list, counted forward so that the list is walked once. */
@@ -483,14 +483,15 @@ const BOX_LENGTH = 3
  * again where they align, so that one round repairs every place (C2-W-088, carve#7899).
  */
 function resumeBehind(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor, lines: LineCount): boolean {
-  if (!resync(c, es, as, at) && !stepOverLostText(c, es, as, at) &&
+  if (!(at.hasPlaces && stepOverLostText(c, es, as, at)) && !resumeByPlace(c, es, as, at) &&
+    !resync(c, es, as, at) && !stepOverLostText(c, es, as, at) &&
     !(c.rescueRound && resyncRescueLine(c, es, as, at, lines)) && !resyncNextConstructLine(c, es, as, at)) return false
   if (c.rescueRound) c.cut = false
   return true
 }
 
 function compareWritten(c: Check, es: readonly Node[], as: readonly Node[], owner: Node): void {
-  const at: Cursor = { i: 0, vi: 0, j: 0, aj: 0, anchor: -1, anchorByte: 0 }
+  const at: Cursor = { i: 0, vi: 0, j: 0, aj: 0, anchor: -1, anchorByte: 0, hasPlaces: c.places !== null }
   const lines: LineCount = { upto: 0, breaks: 0 }
   if (c.boxed !== null && es[0] === c.boxed) stepOverBox(es, at)
   while (at.i < es.length) {

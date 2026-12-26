@@ -9,6 +9,7 @@ import {
 import { titleQuotes } from './write-attributes.ts'
 import type { Check } from './write-check-state.ts'
 import { utf8Length } from './positions.ts'
+import type { Cursor } from './write-inline-compare.ts'
 import { withoutEndBreaks } from './write-leaf-end.ts'
 import { IN_CELL } from './write-inline-flags.ts'
 
@@ -24,6 +25,8 @@ interface PlacedLine {
   readonly nodes: readonly Inline[]
   readonly start: number
   readonly end: number
+  /** The first byte of its nodes, as far as known. */
+  readonly places: readonly [Node, number][]
 }
 
 /** Where a line of the tree stands, and so what follows it in the source. */
@@ -178,9 +181,30 @@ function placeLines(tools: Tools, region: string, blocks: readonly Node[], from:
     const start = byte + utf8Length(region.slice(cursor, found.start))
     byte = start + utf8Length(region.slice(found.start, found.end))
     cursor = found.end
-    if (typeof line !== 'string') placed.push({ nodes: line.slot === 'cell' ? withoutEndBreaks(line.nodes) : line.nodes, start, end: byte })
+    if (typeof line === 'string') continue
+    const nodes = line.slot === 'cell' ? withoutEndBreaks(line.nodes) : line.nodes
+    placed.push({ nodes, start, end: byte, places: nodePlaces(tools, line, region.slice(found.start, found.end), start) })
   }
   return placed
+}
+
+/** The places of the nodes of `line`, whose source `text` starts at the byte `start`: all of a cell, or the first. */
+function nodePlaces(tools: Tools, line: LinePart, text: string, start: number): [Node, number][] {
+  const [first] = line.nodes
+  if (line.slot !== 'cell' || line.nodes.length < 2) return first === undefined ? [] : [[first, start]]
+  const places: [Node, number][] = []
+  let cursor = 0
+  let byte = start
+  for (const node of line.nodes) {
+    const spelled = spelledLine(tools, wholeLine([node], 'cell'))
+    const at = spelled === '' ? -1 : text.indexOf(spelled, cursor)
+    if (at < 0) continue
+    byte += utf8Length(text.slice(cursor, at))
+    places.push([node, byte])
+    byte += utf8Length(spelled)
+    cursor = at + spelled.length
+  }
+  return places
 }
 
 function behindLine(line: TreeLine): RegExp {
@@ -274,6 +298,8 @@ class PlacedComparison {
   private next = 0
   /** The nodes that only the parse has. */
   readonly standIns = new Set<Node>()
+  /** The first byte of the nodes that start a line or stand between two. */
+  readonly places = new Map<Node, number>()
 
   constructor(tools: Tools, bytes: Uint8Array, lines: readonly PlacedLine[]) {
     this.tools = tools
@@ -315,25 +341,56 @@ class PlacedComparison {
       const { startOffset, endOffset } = child.pos
       end = Math.max(end, startOffset)
       for (let line = lines[at]; line !== undefined && line.start < endOffset; line = lines[++at]) {
-        if (line.start > end) nodes.push(this.sourceText(end, line.start))
-        pushAll(nodes, line.nodes)
+        pushAll(nodes, this.sourceText(end, line.start))
+        pushAll(nodes, this.placed(line))
         end = line.end
       }
-      if (end === startOffset) nodes.push(this.standIn(child))
-      else if (end < endOffset) nodes.push(this.sourceText(end, endOffset))
+      if (end === startOffset) nodes.push(this.place(this.standIn(child), end))
+      else pushAll(nodes, this.sourceText(end, endOffset))
       end = Math.max(end, endOffset)
     }
     return nodes
   }
 
-  private sourceText(from: number, to: number): Inline {
-    return this.standIn({ type: 'text', value: DECODER.decode(this.bytes.subarray(from, to)) })
+  private sourceText(from: number, to: number): Inline[] {
+    if (from >= to) return []
+    return [this.place(this.standIn({ type: 'text', value: DECODER.decode(this.bytes.subarray(from, to)) }), from)]
+  }
+
+  private placed({ nodes, places }: PlacedLine): readonly Inline[] {
+    for (const [node, start] of places) this.place(node, start)
+    return nodes
+  }
+
+  private place<T extends Node>(node: T, start: number): T {
+    if (!this.places.has(node)) this.places.set(node, start)
+    return node
   }
 
   private standIn<T extends Node>(node: T): T {
     this.standIns.add(node)
     return node
   }
+}
+
+/**
+ * Moves the cursor behind a difference to the next node of a known place where a node of the parse starts too. False where
+ * there is none, and then there is none for a later difference of these lists either.
+ */
+export function resumeByPlace(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor): boolean {
+  const failed = as[at.j]?.pos
+  if (!at.hasPlaces || c.places === null || failed === undefined) return false
+  let j = at.j
+  for (let i = at.i + 1; i < es.length; i++) {
+    const place = c.places.get(es[i]!)
+    if (place === undefined || place < failed.endOffset) continue
+    while (j < as.length && (as[j]!.pos?.startOffset ?? -1) < place) j++
+    if (as[j]?.pos?.startOffset !== place) continue
+    Object.assign(at, { i, j, vi: 0, aj: 0 })
+    return true
+  }
+  at.hasPlaces = false
+  return false
 }
 
 /**
@@ -351,9 +408,9 @@ export function comparePlaced(c: Check, es: readonly Node[], as: readonly Node[]
   const { losses, misaligned } = c
   const before = { escapes: c.escapes.length, forms: c.forms.length }
   c.losses = []
-  c.isPlaced = true
+  c.places = comparison.places
   for (const leaf of parsedLeaves(as)) comparison.leaf(leaf)
-  c.isPlaced = false
+  c.places = null
   c.losses = losses
   c.misaligned = misaligned
   const { standIns } = comparison

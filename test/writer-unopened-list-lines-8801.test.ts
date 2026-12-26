@@ -13,6 +13,7 @@ const comment: Inline = { type: 'comment', form: 'line', value: 'c' }
 const paragraph = (...children: Inline[]): Block => ({ type: 'paragraph', children })
 const term = (...children: Inline[]): Entry => ({ type: 'definition_term', children })
 const description = (...children: Block[]): Entry => ({ type: 'definition_description', children })
+const quote = (...children: Block[]): Entry => description({ type: 'block_quote', children })
 const list = (...children: Entry[]): Block => ({ type: 'definition_list', children })
 const code = (value: string): Block => ({ type: 'code_block', value })
 const cell = (...children: Inline[]): TableCellNode => ({ type: 'table_cell', header: false, children: [{ type: 'cell_paragraph', children }] })
@@ -54,12 +55,20 @@ describe('a soft break in a table cell', () => {
     expect(write(list(description(bullet('q'), table([cell(strong, text(' *c*'))]))))[0]).toBe(': - q\n\n  | *a`x  y`* \\*c* |\n')
   })
 
-  it('counts the lines behind a cell whose node holds the break', () => {
-    const quote = (...children: Block[]): Entry => description({ type: 'block_quote', children })
-    const strong: Inline = { type: 'strong', children: [text('x'), soft, text('y')] }
+  it.each<[string, Inline, string]>([
+    ['a soft break in a node', { type: 'strong', children: [text('x'), soft, text('y')] }, '*x y*'],
+    ['a line feed in a nested text', { type: 'strong', children: [text('x\ny')] }, '*x y*'],
+    ['a line feed in an image', { type: 'image', src: 'u', alt: 'x\ny' }, '![x y](u)'],
+  ])('compares the texts behind %s of a cell', (_, node, spelled) => {
     const texts = ['`c', '*b*', '`c'].map((value) => paragraph(text(value)))
-    expect(write(list(quote(table([cell(text('`c')), cell(strong)])), quote(...texts)))[0])
-      .toBe(': > | \\`c | *x y* |\n: > \\`c\n  >\n  > \\*b*\n  >\n  > `c\n')
+    expect(write(list(quote(table([cell(text('`c')), cell(node)])), quote(...texts)))[0])
+      .toBe(`: > | \\\`c | ${spelled} |\n: > \\\`c\n  >\n  > \\*b*\n  >\n  > \`c\n`)
+  })
+
+  it('compares the texts behind a lost break in a cell', () => {
+    const caps: Inline = { type: 'small_caps', children: [soft, text('q'), hard] }
+    expect(write(list(description(table([cell(caps, text('a *c* d'))]))))[0]).toBe(': |  q\\ |\n  + a \\*c* d |\n')
+    expect(write(list(quote(table([cell(comment, soft, text('k'))]), paragraph(text('[a](u)')))))[0]).toMatch(/\n {2}> \\\[a\]\(u\)\n$/)
   })
 
   it('finds the content of a cell across rows', () => {

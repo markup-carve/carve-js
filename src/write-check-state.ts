@@ -37,8 +37,11 @@ export interface Check {
   misaligned: boolean
   /** C2-B-067, C2-W-124: the blocks hold a lost list or node that other blocks are read from, so the texts alone tell what to repair. */
   settlesByText: boolean
-  /** C2-W-088: the lines under comparison are those of a list that no term opens, found by their text (`comparePlaced`). */
-  isPlaced: boolean
+  /**
+   * C2-W-088: the first byte of the nodes under comparison where these are the lines of a list that no term opens, found
+   * by their text (`comparePlaced`). Null elsewhere.
+   */
+  places: ReadonlyMap<Node, number> | null
   /** What no change repairs. It is reported when a round asks for no change. */
   losses: [Node, string | null][]
   /** Cached shape comparison for this readback; text fields are judged only after its nodes survive. */
@@ -162,7 +165,7 @@ export interface Check {
 export function createCheck(w: Writer, stageB = false, rescueRound = false): Check {
   return {
     w, stageB, rescueRound, readsBack: false, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(),
-    misaligned: false, settlesByText: false, isPlaced: false, losses: [], structureMatches: null, group: null, readback: null, flags: 0,
+    misaligned: false, settlesByText: false, places: null, losses: [], structureMatches: null, group: null, readback: null, flags: 0,
     spanMarks: false, owner: null, chains: [], source: null, bytes: null, ascii: null,
     lineEscapes: new Map(), ownEscapes: new Map(),
     boxed: null, openedLines: [],
