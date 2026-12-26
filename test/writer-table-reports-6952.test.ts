@@ -39,6 +39,12 @@ describe('carve-js#6952: a comment in front of the rows', () => {
       '%% z\n| @m@me |\n', ['structure /0', 'structure /1/0/0/0/1']])
   })
 
+  it('names a class with a blank of the table behind it', () => {
+    const tree = { type: 'document', astVersion: '3.0', children: [{ type: 'table', columns: [{ type: 'table_column' }],
+      attrs: { classes: ['a b'] }, children: [comment('\n'), body(row())] }] }
+    expect(writeWithDiagnostics(tree as unknown as DocumentNode).diagnostics.map(({ path }) => path)).toContain('/children/0/attrs')
+  })
+
   it('names a row without cells, which reads as one with an empty cell', () => {
     expect(written(1, [comment('c'), body(row()), comment('c ')])).toEqual([
       '%% c\n||\n%% c\n', ['structure /0', 'structure /1/0', 'field /2/value']])
@@ -79,13 +85,33 @@ describe('carve-js#6952: forms that stand in the source', () => {
 
 describe('carve-js#6952: nodes that do not stand in the source', () => {
   it('names a lost node once, without its fields', () => {
-    expect(written(1, [body(row([text('`c`]'), code('v', { attrs: { classes: ['a b'] } })]))])).toEqual([
-      '| \\`c`]`v`{class="a b"} |\n', ['field /0/0/0/0/0/value', 'structure /0/0/0/0/1']])
+    expect(written(2, [body(row([comment('q'), { type: 'mention', kind: 'user', target: 'me', ...id }], [text('w')]))])).toEqual([
+      '| %% q@me | w |\n', ['field /0/0/0/0/0/value', 'structure /0/0/0/0/1']])
   })
 
-  it('names a comment that a code span takes in', () => {
+  it('names a comment and the text it takes in by their values', () => {
     expect(written(2, [body(row([text('`c`'), comment('q'), text('`c')], [text('`')]))])).toEqual([
-      '| \\`c` %% q`c | ` |\n', ['field /0/0/0/0/0/value', 'structure /0/0/0/0/1', 'field /0/0/0/0/2/value']])
+      '| \\`c\\` %% q\\`c | ` |\n', ['field /0/0/0/0/1/value', 'field /0/0/0/0/2/value']])
+  })
+
+  it('names the cells that a backtick in a target joins', () => {
+    expect(written(3, [body(row([link('a`b')], [text('`'), comment('q'), text('`')]))])).toEqual([
+      '| [](a`b) | \\` %% q\\` |\n', ['field /columns', 'structure /0/0/1', 'field /0/0/1/0/1/value', 'field /0/0/1/0/2/value']])
+  })
+
+  it('names no cell below a reported block', () => {
+    const rows = [row([text('$`m`')], [text('``[z](u)`c`')]), row([link('a`b', [text('c` d')])], [inline('strong', text('`c` ^[n]'))])]
+    const table = { type: 'table', columns: [{ type: 'table_column' }, { type: 'table_column' }], children: [body(...rows)] }
+    const list = inline('definition_list', inline('definition_description', table))
+    const { source, diagnostics } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [list] } as unknown as DocumentNode)
+    expect(source).toBe(': | $\\`m\\` | \\`\\`\\[z](u)\\`c\\` |\n  | [c\\` d](a`b) | *\\`c\\` ^\\[n]* |\n')
+    expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0'])
+  })
+
+  it('names an empty group beside a lost node in a cell', () => {
+    const foot = { type: 'table_foot', children: [] }
+    expect(written(3, [body(row([text('`'), inline('small_caps', text('*q*'))], [text('`')])), foot])).toEqual([
+      '| \\`\\*q* | ` |\n', ['field /columns', 'structure /0/0/0/0/1', 'structure /1']])
   })
 
   it('names a lost comment without its attributes', () => {
@@ -124,5 +150,14 @@ describe('carve-js#6952: a blank at an end', () => {
   })
   it('keeps the report of a blank before a line comment', () => {
     expect(written(1, [body(row([text('c '), comment('y')]))])).toEqual(['| c  %% y |\n', ['field /0/0/0/0/0/value']])
+  })
+})
+
+describe('carve-js#6952: beside a line feed in an attribute', () => {
+  it('names a joined text at its own place', () => {
+    const broken = { attrs: { keyValues: [['k', 'a\nb']] } }
+    const tree = { type: 'document', astVersion: '3.0', children: [inline('paragraph', text(' '), text('b'), code('x', broken))] }
+    expect(writeWithDiagnostics(tree as unknown as DocumentNode).diagnostics.map(({ path }) => path)).toEqual([
+      '/children/0/children/0/value', '/children/0/children/2/attrs/keyValues/0/1'])
   })
 })

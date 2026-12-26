@@ -2,7 +2,9 @@
 // back where the source holds the thing it names again, with its value.
 import { type CommentNode, type Inline, isInlineParent, type Node, type TableCellNode, type TableNode, type TableRowNode } from './ast.ts'
 import { treeKey, treesEqual } from './ast-json.ts'
-import { type CellForms, type CellItem, type NodeLoss, readAttributes, sameCell, sameField } from './write-cell-forms.ts'
+import {
+  type CellForms, type CellItem, type NodeLoss, readAttributes, sameCell, sameField, splitsClass,
+} from './write-cell-forms.ts'
 import {
   contentCells, type FormRow, type FormTable, type Group, isGroup, missingContent, missingInside, sameRow, sameWrapper,
 } from './write-form-tables.ts'
@@ -62,7 +64,10 @@ export class TableReports {
     this.settleCaptions(wanted, now)
     const known = this.knownLosses()
     const rows = this.withReported(wanted, this.withComments(wanted, now, changed), known)
-    if (rows.size === 0 && !wanted.some(({ table }) => this.w.lost.holds(table, 'columns'))) return
+    // The compare of a write ends at a table with other columns or a lost field, and an empty group has no line of its own.
+    const uneven = wanted.flatMap(({ table }, at) =>
+      this.w.lost.holds(table, 'columns') || table.children.some((child) => isGroup(child) && child.children.length === 0) ? [at] : [])
+    if (rows.size === 0 && uneven.length === 0) return
     this.forms.intact.clear()
     for (const [at, indexes] of rows) {
       const table = wanted[at]
@@ -77,7 +82,7 @@ export class TableReports {
       return this.isMissing(node, field) || known.get(node)?.has(field) === true ? undefined : this.given.get(node)
     })
     const hidden = new Set(taken.flatMap(([node, field]) => field === null ? [node] : []))
-    for (const at of new Set([...rows.keys(), ...taken.map(([, , table]) => table)])) {
+    for (const at of new Set([...rows.keys(), ...taken.map(([, , table]) => table), ...uneven])) {
       const back = now[at]
       if (wanted[at] !== undefined && back !== undefined) this.nameParts(wanted[at].table, back.table)
     }
@@ -313,7 +318,8 @@ export class TableReports {
     // A line feed in an attribute has a report of its own.
     const form = part.type === 'comment' || part.attrs === undefined ? part : { ...part, attrs: readAttributes(part.attrs) }
     for (const field of part.type === 'comment' ? COMMENT_FIELDS : PART_FIELDS) {
-      if (Object.hasOwn(part, field) && !sameField(form, back, field)) lose(this.w, part, field)
+      const isSame = sameField(form, back, field) && !(field === 'attrs' && splitsClass(part))
+      if (Object.hasOwn(part, field) && !isSame) lose(this.w, part, field)
     }
   }
 

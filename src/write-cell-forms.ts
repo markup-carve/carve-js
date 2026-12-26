@@ -38,7 +38,7 @@ const isPlain = (node: Inline): node is TextNode =>
 const endsLine = (node: Node): boolean => node.type === 'hard_break' || (node.type === 'comment' && node.form === 'line')
 
 /** C2-W-050: a class with a blank reads back as one class for each of its words. */
-const splitsClass = ({ attrs }: Node): boolean => attrs?.classes?.some((name) => /\s/u.test(name)) === true
+export const splitsClass = ({ attrs }: Node): boolean => attrs?.classes?.some((name) => /\s/u.test(name)) === true
 
 const onOneLine = (values: [string, string][]): [string, string][] => values.map(([key, value]) => [key, value.replaceAll('\n', ' ')])
 

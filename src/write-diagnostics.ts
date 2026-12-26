@@ -249,7 +249,7 @@ function asksCandidates(w: DiagnosticWriter): boolean {
  * `attributeValueLosses`, then `locatedLosses` and `inDocumentOrder`, in one walk of the tree that places each line-feed
  * loss where it meets its node, so no loss is looked up by its node or entry. Null where the walk could place an entry
  * elsewhere: the losses ask for the line-feed candidates, a line-feed loss is about a comment, or a node with a loss or
- * a line feed in a value stands in the tree twice.
+ * a line feed in a value stands in the tree twice, or not at all, as a text that the writer joined.
  *
  * With `budget`, the line-feed losses come in document order, so those behind the first `keep` are only counted in
  * `stats`, and none is spelled when the import leaves their code out.
@@ -268,7 +268,7 @@ function placedLineFeedLosses(document: DocumentNode, w: DiagnosticWriter, stats
     const keyValues = frame.node.attrs?.keyValues
     if (keyValues !== undefined && holdsLineFeed(keyValues)) meetLineFeeds(walk, frame, ordinal, keyValues)
   })
-  if (walk.refused) return null
+  if (walk.refused || walk.found.size < walk.wanted.size) return null
   const places: (FindingPlace | undefined)[] = []
   const entries = [...placeFindings(w.losses, walk.found, (_, place) => { places.push(place) })]
   for (let at = 0; at < walk.added.length; at++) {
