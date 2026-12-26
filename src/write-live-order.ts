@@ -21,7 +21,9 @@ export interface SlotRange {
 }
 
 /** The sign of a construct: the same for a node and a text, and mostly another one for another construct. */
-function signOf(name: string): string {
+function signOf(key: string): string {
+  // A target and the source of an image have one sign.
+  const name = key.replace(/^(?:target|image) /u, '')
   let sum = 0
   for (let at = 0; at < name.length; at++) sum = (sum * 31 + name.charCodeAt(at)) % SIGNS
   return String.fromCharCode(FIRST_SIGN + sum)
@@ -39,8 +41,8 @@ export class Order<Owner> {
   private readonly marks = new Map<string, Mark<Owner>[]>()
   private waiting: { sign: string, marks: Mark<Owner>[] }[] = []
 
-  /** Adds a construct with one sign for its `keys`. The part of a target that tells it is `name`. */
-  mark(name: string, keys: readonly string[], owner?: Owner): void {
+  /** Adds a construct with one sign for its `keys`. */
+  mark(keys: readonly string[], owner?: Owner): void {
     const marks = keys.map((key) => {
       const mark = { at: 0, owner }
       const known = this.marks.get(key)
@@ -48,7 +50,7 @@ export class Order<Owner> {
       else known.push(mark)
       return mark
     })
-    this.waiting.push({ sign: signOf(name), marks })
+    this.waiting.push({ sign: signOf(keys[0] ?? ''), marks })
   }
 
   add(letters: string): void {
@@ -258,7 +260,7 @@ function withoutNodes<Owner>(marks: readonly Mark<Owner>[], count: number): Mark
   return marks.filter(({ owner }) => owner === undefined || left-- <= 0)
 }
 
-function textCount(marks: readonly Mark<unknown>[]): number {
+function textCount<Owner>(marks: readonly Mark<Owner>[]): number {
   return marks.filter(({ owner }) => owner === undefined).length
 }
 

@@ -186,11 +186,6 @@ function isSpellable({ part }: Construct): boolean {
   return part === 'attribute' || part === 'raw' || part === 'target'
 }
 
-/** What a target and the source of an image have in common, or the key itself. */
-function nameOfKey(key: string): string {
-  return key.replace(/^(?:target|image) /u, '')
-}
-
 function lettersOf(value: string): string {
   return value.replaceAll(/[^\p{L}\p{N}]+/gu, '')
 }
@@ -198,14 +193,17 @@ function lettersOf(value: string): string {
 /** Stands in a run of texts for a construct that it spells: read as markup it has no letters. */
 const SPELLED = '\uE000'
 
+/** What each spelled construct holds. */
+const MAY_SPELL = /[<{]|\]\(|`=/u
+
 /** The letters of a tree in document order, and where those of each node start and end. */
 class Letters {
   readonly order = new Order<Construct>()
   /** The last letters, kept apart: a slice of a long text that still grows copies all of it. */
   tail = ''
   private readonly open: { place: Place, before: string, found: Construct[] }[] = []
-  /** What is left of the run of texts, and of the constructs that it spells. */
-  private run = ''
+  /** What is left of a run of texts that can spell a construct, and of the constructs that it spells. */
+  private run: string | undefined
   private spelled: SpelledKeys[] = []
 
   /** Enters the node at `place`, which gives `found`. */
@@ -218,10 +216,10 @@ class Letters {
     if (node.type !== 'text') {
       const shown = shownOf(node)
       this.read(shown)
-      this.add(shown.length)
+      this.add(shown)
     } else {
       if (place.run !== '') this.read(place.run)
-      this.add(node.value.length)
+      this.add(node.value)
     }
   }
 
@@ -238,40 +236,48 @@ class Letters {
 
   /** Attributes stand behind an inline node and before a block. */
   private mark(found: readonly Construct[]): void {
-    for (const construct of found.filter(isSpellable)) {
-      const key = spellingOf(construct)
-      this.order.mark(nameOfKey(key), [key], construct)
-    }
+    for (const construct of found) if (isSpellable(construct)) this.order.mark([spellingOf(construct)], construct)
   }
 
   /** Reads what `value`, which starts here, spells. */
   private read(value: string): void {
-    this.run = ''
+    this.run = undefined
     this.spelled = []
+    if (!MAY_SPELL.test(value)) return
+    let run = ''
     let from = 0
     for (const spelled of spelledKeys(value)) {
       if (spelled.at < from) {
         this.spelled.at(-1)?.keys.push(...spelled.keys)
         continue
       }
-      this.run += value.slice(from, spelled.at).replaceAll(SPELLED, ' ') + SPELLED.padEnd(spelled.end - spelled.at)
+      run += value.slice(from, spelled.at).replaceAll(SPELLED, ' ') + SPELLED.padEnd(spelled.end - spelled.at)
       this.spelled.push(spelled)
       from = spelled.end
     }
-    this.run += value.slice(from).replaceAll(SPELLED, ' ')
+    this.run = run + value.slice(from).replaceAll(SPELLED, ' ')
     this.spelled.reverse()
   }
 
-  /** Adds the next `length` characters of the run. */
-  private add(length: number): void {
-    this.run.slice(0, length).split(SPELLED).forEach((part, index) => {
+  /** Adds `value`, the next part of the run. */
+  private add(value: string): void {
+    if (this.run === undefined) {
+      this.addLetters(value)
+      return
+    }
+    this.run.slice(0, value.length).split(SPELLED).forEach((part, index) => {
       const spelled = index === 0 ? undefined : this.spelled.pop()
-      for (const keys of spelled?.keys ?? []) this.order.mark(nameOfKey(keys[0] ?? ''), keys)
-      const letters = lettersOf(part)
-      this.order.add(letters)
-      this.tail = (this.tail + letters.slice(-CONTEXT)).slice(-CONTEXT)
+      for (const keys of spelled?.keys ?? []) this.order.mark(keys)
+      this.addLetters(part)
     })
-    this.run = this.run.slice(length)
+    this.run = this.run.slice(value.length)
+  }
+
+  private addLetters(value: string): void {
+    const letters = lettersOf(value)
+    if (letters === '') return
+    this.order.add(letters)
+    this.tail = (this.tail + letters.slice(-CONTEXT)).slice(-CONTEXT)
   }
 }
 
