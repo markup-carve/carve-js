@@ -1,5 +1,6 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
+import { hasAdjacentTexts, joinedTexts } from './adjacent-texts.ts'
 import { pushAll } from './arrays.ts'
 import {
   BRACE_OPEN, BRACKETED, CLOSE_BRACE, COMMENT_OPEN, ESCAPE_MARK, OPEN_BRACE, QUALIFIED_SEPARATOR, SLASH, STAR, canOpenBare,
@@ -295,15 +296,7 @@ export function needsPairProtection(node: InlineParent, flags: number, mark: num
 
 /** C2-A-040: adjacent texts are one text, so a mark is judged with the neighbors it has across their boundary. */
 function withJoinedTexts<T extends InlineParent>(node: T): T {
-  const children = node.children
-  if (!children.some((child, at) => child.type === 'text' && children[at + 1]?.type === 'text')) return node
-  const joined: T['children'][number][] = []
-  for (const child of children) {
-    const last = joined[joined.length - 1]
-    if (child.type === 'text' && last?.type === 'text') joined[joined.length - 1] = { type: 'text', value: last.value + child.value }
-    else joined.push(child)
-  }
-  return { ...node, children: joined }
+  return hasAdjacentTexts(node.children) ? { ...node, children: joinedTexts(node.children) } : node
 }
 
 /** C2-I-007: the content of a node written in brackets pairs only within them. C2-W-116: a qualified extension can write its fallback. */

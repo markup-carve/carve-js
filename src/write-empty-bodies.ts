@@ -1,12 +1,13 @@
 // C2-W-057: an item, a description or a term without content is written as its marker and an empty line comment. The comment
 // stands in for the content before the write, so the read-back compares the list around it as it is written. The blank blocks
-// that open any other body are taken out before the write, so its first content takes the place behind the marker (C2-W-117).
+// and line breaks that open any other body are taken out before the write, so its first content takes the place behind the
+// marker (C2-W-117).
 import {
   type Block, type CommentNode, type DocumentNode, forEachSlot, isQualifiedExtension, type Node, nodeAt, type ParagraphNode,
 } from './ast.ts'
 import { type Diagnostic, inDocumentOrder, type Place, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { pushAll, spliceAll } from './arrays.ts'
-import { type BlankLead, blankLeads, type BodyHost, isEmptyBody } from './write-blank-content.ts'
+import { type BlankLead, blankLeads, type BodyHost, type BreakLead, isEmptyBody } from './write-blank-content.ts'
 import { MovedLists, owned } from './write-moved-lists.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { isWrittenSlot, withoutSources } from './write-source-places.ts'
@@ -42,13 +43,16 @@ function eachBlankBody(node: Node, path: string, found: BodyVisitor): void {
   if (leads.length > 0) found.opened(leads, path)
 }
 
-/** The paths of the empty bodies and of the blank blocks that open a body. */
+/** The paths of the empty bodies, and of the blank blocks and line breaks that open a body. */
 function blankPlaces(document: DocumentNode): ReadonlySet<string> {
   const paths = new Set<string>()
   eachBlankBody(document, '', {
     empty: (_, path) => { paths.add(path) },
     opened: (leads, path) => {
-      for (const { step, count } of leads) for (let at = 0; at < count; at++) paths.add(`${path}/${step}/${at}`)
+      for (const lead of leads) {
+        for (let at = 0; at < lead.count; at++) paths.add(`${path}/${lead.step}/${at}`)
+        if ('text' in lead && lead.text !== null) paths.add(`${path}/${lead.step}/${lead.count}/value`)
+      }
     },
   })
   return paths
@@ -91,6 +95,15 @@ function heldBy(block: Block, path: string, inEmptyBody: boolean): string[] {
   return [...(losesInline && inEmptyBody ? [] : [path]), ...heldInline(block.children, `${path}/children`, losesInline)]
 }
 
+/** The paths of the texts in the inline `nodes` at `slot` that hold a line feed. */
+function brokenTexts(nodes: readonly Node[], slot: string): string[] {
+  return nodes.flatMap((node, at) => {
+    if (node.type === 'text') return node.value.includes('\n') ? [`${slot}/${at}`] : []
+    if (node.type === 'inline_extension' && node.fallback !== undefined) return brokenTexts(node.fallback, `${slot}/${at}/fallback`)
+    return node.type === 'inline_extension' || node.type === 'small_caps' ? brokenTexts(node.children, `${slot}/${at}/children`) : []
+  })
+}
+
 /** A copy of a tree in which each empty body holds an empty line comment, and any other body starts with its content. */
 class FilledBodies {
   readonly document: DocumentNode
@@ -101,6 +114,8 @@ class FilledBodies {
   private readonly removed = new Set<string>()
   /** The paths of the empty bodies and of what they held, and of the blocks that are taken out with what they held. */
   private readonly lost = new Set<string>()
+  /** The paths of the texts that lost a line feed. */
+  private readonly broken = new Set<string>()
   /** The paths that stand for the comments, which the supplied tree does not have. */
   private readonly comments = new Set<string>()
 
@@ -127,14 +142,28 @@ class FilledBodies {
     this.lists.add(list, slot, [''])
   }
 
-  private open({ nodes, count }: BlankLead, slot: string): void {
+  private open(lead: BlankLead, slot: string): void {
+    const { nodes, count } = lead
     const steps = nodes.map((_, at) => `${at}`)
-    for (let at = 0; at < count; at++) {
-      this.removed.add(`${slot}/${at}`)
-      for (const held of heldBy(nodes[at]!, `${slot}/${at}`, false)) this.lost.add(held)
+    for (let at = 0; at < count; at++) this.removed.add(`${slot}/${at}`)
+    if ('text' in lead) this.loseBreaks(lead, slot)
+    else {
+      lead.nodes.slice(0, count).forEach((node, at) => {
+        for (const held of heldBy(node, `${slot}/${at}`, false)) this.lost.add(held)
+      })
     }
     spliceAll(owned(nodes), 0, count, [])
     this.lists.add(nodes, slot, steps.slice(count))
+  }
+
+  private loseBreaks({ nodes, count, text, inCaps }: BreakLead, slot: string): void {
+    const taken = nodes.slice(0, count)
+    heldInline(taken, slot, true).forEach((path) => { this.lost.add(path) })
+    if (inCaps) taken.forEach(({ type }, at) => { if (type === 'soft_break') this.lost.delete(`${slot}/${at}`) })
+    for (const path of brokenTexts(taken, slot)) this.broken.add(path)
+    if (text === null) return
+    this.broken.add(`${slot}/${count}`)
+    owned(nodes)[count] = text
   }
 
   /** `options` with the layout facts of the nodes that the copy holds. */
@@ -152,8 +181,10 @@ class FilledBodies {
   /** The located `diagnostics` with the losses of the blank content in place of any entry at it or at a comment. */
   losses(diagnostics: readonly Diagnostic[]): Diagnostic[] {
     const kept = diagnostics.filter(({ code, path = '' }) =>
-      !(code === 'structure-unspellable' && this.lost.has(path)) && !this.comments.has(path.replace(/\/value$/u, '')))
+      !(code === 'structure-unspellable' && this.lost.has(path)) && !this.comments.has(path.replace(/\/value$/u, '')) &&
+      !(path.endsWith('/value') && this.broken.has(path.slice(0, -'/value'.length))))
     const lost: Diagnostic[] = []
+    const values: Diagnostic[] = []
     walkPlaces(this.source, (frame, ordinal) => {
       const place: Place = placeOf(frame, ordinal)
       const { above } = frame
@@ -161,12 +192,15 @@ class FilledBodies {
         (above?.mark === true && isWritten(above.node, frame.step.replace(/\/\d+$/u, '')))
       frame.mark = isHeld || this.hosts.has(place.pointer)
       if (isHeld) pushAll(lost, unhostedLosses(frame.node, place))
-      if (!this.lost.has(place.pointer)) return
-      const entry = lossOf(frame.node, null)
-      placeAt(entry, frame.node, place, '')
-      lost.push(entry)
+      const lose = (list: Diagnostic[], field: string | null, step: string): void => {
+        const entry = lossOf(frame.node, field)
+        placeAt(entry, frame.node, place, step)
+        list.push(entry)
+      }
+      if (this.lost.has(place.pointer)) lose(lost, null, '')
+      if (this.broken.has(place.pointer)) lose(values, 'value', '/value')
     })
-    return inDocumentOrder(this.source, [...lost, ...kept])
+    return inDocumentOrder(this.source, [...lost, ...kept, ...values])
   }
 }
 

@@ -21,9 +21,9 @@ import { type ParseOptions, readOptions, type RenderOptions, type Settings } fro
 import type { Node } from './ast.ts'
 import { ContentLines } from './content-lines.ts'
 import { utf8Length } from './positions.ts'
-import { chargeDerived, startDerivedBudget } from './derived-text.ts'
+import { chargeDerived, type DerivedBudget, startDerivedBudget } from './derived-text.ts'
 import { escapeText } from './html-attributes.ts'
-import { admitsType, applyProfile, liveResolution } from './profile.ts'
+import { admitsType, applyProfile, liveResolution, type XrefCharge } from './profile.ts'
 import { checkLength, NO_PROFILE, plainParagraph, profileRule } from './render-input.ts'
 export { CarveInputError, checkLength } from './render-input.ts'
 import { carryTransformMarks, transformView, withFallbacks } from './resolve-extension.ts'
@@ -70,6 +70,8 @@ export interface ResolvedTree {
   readonly source?: string | number
   /** The labels of task items whose blocks a profile degraded before the render, read from the authored items. */
   readonly taskLabels?: ReadonlyMap<ListItemNode, string>
+  /** Whether the tree is already in the form the profile writes, so the render does not degrade it. */
+  readonly profiled?: boolean
 }
 
 export interface RenderResult {
@@ -202,7 +204,7 @@ function inputStage(input: string | Uint8Array | DocumentNode, settings: Setting
 }
 
 /** C2-H-078, C2-X-075: runs `run` with plain text writing smart punctuation as this render writes it. */
-function withRenderText<T>(settings: Settings, run: () => T): T {
+export function withRenderText<T>(settings: Settings, run: () => T): T {
   return withTextTypography(settings.smartTypography, settings.quotes, () => withRenderOutput(settings, run))
 }
 
@@ -247,20 +249,18 @@ function renderProfiled(resolved: ResolvedTree, reportShift: boolean, fragments?
     withRenderText(resolved.settings, () => renderProfiledText(resolved, reportShift, fragments, sourceOwners)))
 }
 
-function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragments?: string[], sourceOwners?: readonly number[]):
-  RenderedDocument {
-  const { document, settings } = resolved
-  const losses: Findings = { entries: [...resolved.losses.entries], nodes: [...resolved.losses.nodes] }
-  if (reportShift && settings.headingShift !== 0 && !losses.entries.some(e => e.code === HEADING_SHIFT_CODE)) {
-    reportShiftAboveSix(document, settings.headingShift, losses)
-  }
-  const rule = profileRule(settings)
-  if (rule === NO_PROFILE) return renderDocument(document, settings, resolved.resolution, losses, resolved.bidi,
-    resolved.source, undefined, fragments, sourceOwners)
-  const xrefTexts = settings.xrefDisplay ? new Map(resolved.resolution.xrefText) : resolved.resolution.xrefText
+interface ProfileTexts {
+  xrefTexts: ReadonlyMap<Node, string>
+  derived: DerivedBudget
+  charge: (losses: Findings) => XrefCharge
+}
+
+/** The texts a profile writes for cross-references, and the budget they draw on. */
+export function profileTexts({ document, settings, resolution, source }: ResolvedTree): ProfileTexts {
+  const xrefTexts = settings.xrefDisplay ? new Map(resolution.xrefText) : resolution.xrefText
   if (settings.xrefDisplay) {
     for (const node of xrefTexts.keys()) {
-      if (node.type === 'xref') xrefTexts.set(node, xrefDisplayText(resolved.resolution, node, true))
+      if (node.type === 'xref') xrefTexts.set(node, xrefDisplayText(resolution, node, true))
     }
   }
   // C2-H-201: a degraded cross-reference draws on the budget where its text stands; the render goes on from what it left.
@@ -275,10 +275,25 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
     derived.reported = reported
     // A list read again draws nothing, but its copy can be the one that is written, so it reports the overrun too.
     const cost = known === false ? Infinity : utf8Length(escapeText(text))
-    const fits = chargeDerived(derived, found, node, cost, document, resolved.source)
+    const fits = chargeDerived(derived, found, node, cost, document, source)
     decided.set(node, fits)
     return fits
   }
+  return { xrefTexts, derived, charge }
+}
+
+function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragments?: string[], sourceOwners?: readonly number[]):
+  RenderedDocument {
+  const { document, settings } = resolved
+  const losses: Findings = { entries: [...resolved.losses.entries], nodes: [...resolved.losses.nodes] }
+  if (reportShift && settings.headingShift !== 0 && !losses.entries.some(e => e.code === HEADING_SHIFT_CODE)) {
+    reportShiftAboveSix(document, settings.headingShift, losses)
+  }
+  const rule = profileRule(settings)
+  if (rule === NO_PROFILE || resolved.profiled) return renderDocument(document, settings, resolved.resolution, losses,
+    resolved.bidi, resolved.source, resolved.taskLabels, fragments, sourceOwners)
+  const { xrefTexts, derived, charge } = profileTexts(resolved)
+  const { reported } = derived
   const placement = resolved.resolution.notes.length === 0 ? undefined : firstNotesDirective(document.children)
   let placed = true
   const run = applyProfile(document, settings.profile, rule, xrefTexts, settings, {
