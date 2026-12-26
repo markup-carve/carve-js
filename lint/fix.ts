@@ -600,7 +600,8 @@ function excludeCause(sites: readonly Site[], excluded: Set<string>, chosen: rea
     if (previous !== undefined && laterSite(previous, site) === 0) continue
     previous = site
     while (at < edits.length && laterSite(edits[at]!, site) < 0) at++
-    for (const end = Math.min(edits.length, at + count); at < end; at++) excluded.add(edits[at]!.key)
+    for (const { key } of edits.slice(at, at + count)) excluded.add(key)
+    at = Math.min(edits.length, at + count)
   }
   return excluded.size > before
 }
@@ -692,7 +693,7 @@ class ClosedPass {
     const starts = lineStarts(bytes)
     return lost.map((use) => {
       const line = lineAt(starts, use.at)
-      return { line, column: use.at - starts[line - 1]! }
+      return { line, column: use.at - (starts[line - 1] ?? 0) }
     })
   }
 
