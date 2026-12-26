@@ -82,6 +82,17 @@ describe('backticks beside a node that has no spelling (carve#8862)', () => {
     expect(losses.filter((loss) => loss.endsWith('/key'))).toEqual([])
   })
 
+  it('escapes them in the label of a full reference', () => {
+    const link: Inline = { type: 'link', href: '/u', key: 'a', namespace: 'link', refForm: 'full', children: [text(FENCED)] }
+    const definition: DocumentNode['children'][number] = { type: 'link_reference_definition', key: 'a', namespace: 'link', href: '/u' }
+    // The writer escapes the inner closer too.
+    expect(written(paragraph(link, LOST), definition)[0].replace('\\]', ']')).toContain(`[${ESCAPED}][a]{% q %} r %}\n`)
+  })
+
+  it('is not held back by the report of another text', () => {
+    expect(written(paragraph(text(FENCED), LOST, text('```')))[0]).toMatch(`${ESCAPED}{% q %} r %}`)
+  })
+
   it('is not held back by the report of another block', () => {
     const line = paragraph(text(FENCED), { type: 'soft_break' })
     expect(written(line, paragraph(text('a'), braced('q `` %} r')))[0]).toMatch(`${ESCAPED}\n\n`)

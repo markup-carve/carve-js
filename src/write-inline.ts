@@ -465,7 +465,7 @@ function visibleLast(node: Node, part: string, last: number, before: number): nu
   const behind = behindComment(node)
   if (part === '' || behind === '') return before
   // A comment inside the value can stand last.
-  if (behind !== undefined) return [...behind.slice(-2)].pop()!.codePointAt(0)!
+  if (behind !== undefined) return [...behind.slice(-2)].pop()?.codePointAt(0) ?? before
   return last === BRACE_CLOSE && UNMARKED.has(node.type) ? lastBeforeComments(part, before) : last
 }
 
