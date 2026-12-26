@@ -1,10 +1,10 @@
-import { parseFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { renderTree, resolveTree, type DocumentNode } from '../../src/index.ts'
 import { plainText } from '../../src/ast-text.ts'
 import { slugify } from '../../src/slug.ts'
 import type { Inline } from '../../src/ast.ts'
 import { fragmentHeading, type FragmentMatch, type FragmentTargets, headingAnchors, singleHeadingAnchor } from './heading-anchors.ts'
 import type { ImportDiagnostic } from './kit.ts'
+import { rawHtmlElements } from './raw-html-elements.ts'
 
 const SKIPPED = new Set(['pos', 'segments', 'attrs', 'data', 'metadata'])
 const SIMPLE_TYPES = new Set(['document', 'heading', 'paragraph', 'text', 'link'])
@@ -23,14 +23,10 @@ function walk(root: unknown, visit: (node: Record<string, unknown>, path: string
   }
 }
 
-function rawIds(value: string, ids: Set<string>): void {
-  const pending: Html.ParentNode[] = [parseFragment(value)]
-  for (let node = pending.pop(); node; node = pending.pop()) {
-    for (const child of node.childNodes) {
-      if (!('tagName' in child)) continue
-      for (const attr of child.attrs) if (attr.name === 'id' || (attr.name === 'name' && child.tagName === 'a')) ids.add(attr.value)
-      pending.push(child)
-    }
+/** The ids a link fragment may name in raw or rendered HTML. */
+export function rawIds(value: string, ids: Set<string>): void {
+  for (const element of rawHtmlElements(value)) {
+    for (const attr of element.attrs) if (attr.name === 'id' || (attr.name === 'name' && element.tagName === 'a')) ids.add(attr.value)
   }
 }
 
