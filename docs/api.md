@@ -862,6 +862,8 @@ const kbd = render(':kbd[Ctrl]', {
 if (kbd !== '<p><kbd>Ctrl</kbd></p>') throw new Error(kbd)
 ```
 
+A transform may keep the claimed node in the node it makes, as a child or in a slot: that node stays core, while the nodes in it are claimed as usual. An inline or leaf extension that a transform builds is claimed too. If that never ends, the claimed node stays core and the parse reports `extension-transform-failed` with the name of the extension; the limit is 32 claims, one in the result of the other.
+
 ## Types from 0.1
 
 ### Option types of the extensions

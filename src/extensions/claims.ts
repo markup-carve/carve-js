@@ -11,6 +11,7 @@ import { NO_SCOPE, type SourceScope } from '../source-scope.ts'
 import type { AuthoredSource } from '../write-state.ts'
 import { extensionSpan } from './core-fallback.ts'
 import { ClaimLines } from './claim-lines.ts'
+import { type ClaimLink, EndlessClaim, isClaimedAround, linkClaim, refuseBuilt, repeatsClaim, sameClaim } from './claim-chain.ts'
 import type { ExtensionClaim, ExtensionDefinition, ExtensionSource } from './types.ts'
 
 /** What the document whose claims are being read defines for a content: its terms and its link keys. */
@@ -113,7 +114,7 @@ export function noteClaimed(node: Node, extension: Node): void {
  * C2-W-138: a node that a transform built itself with the position of a block it was given stands for that block. The
  * link is made here, since an expanded include later moves the positions of the blocks still in the tree.
  */
-function noteBuilt(transformed: Node, input: ExtensionClaim): void {
+function noteBuilt(transformed: Node, input: ExtensionClaim, pass: Pass): void {
   if (input.form !== 'div') return
   const built = new Map<string, Node>()
   const collect = (nodes: readonly Node[], step: string): void => {
@@ -134,7 +135,10 @@ function noteBuilt(transformed: Node, input: ExtensionClaim): void {
       const { pos } = node
       if (pos !== undefined && (node.type === 'div' || node.type === 'code_block') && claimedBy(node) === undefined) {
         const replacement = built.get(`${pos.startOffset}:${pos.endOffset}`)
-        if (replacement !== undefined) noteClaimed(node, replacement)
+        if (replacement !== undefined) {
+          noteClaimed(node, replacement)
+          pass.undo.push(() => { CLAIMED_BY.delete(node) })
+        }
       }
       forEachSlot(node, link)
     }
@@ -191,7 +195,17 @@ interface Pass {
   findings: Findings
   /** The captioned fence behind each extension node: the parse knows the line of its markup (C2-H-062). */
   captioned: Map<Node, Node>
+  /** The claims whose results hold the node being read, the innermost first. */
+  chain: ClaimLink | null
+  /** The core node behind each extension node of the pass. */
+  claimed: Map<object, Node>
+  /** What takes back the changes of the outermost claim being read, in order. */
+  undo: (() => void)[]
+  /** The claims in the outermost one whose results could not be claimed, by body: their copies have the same result. */
+  failed: Map<string, FailedClaim[]>
 }
+
+interface FailedClaim { definition: ExtensionDefinition, input: ExtensionClaim, error: Error }
 
 function createPass(definitions: readonly ExtensionDefinition[], sourceNames: ReadonlyMap<Node, string> | null,
   findings: Findings): Pass {
@@ -200,7 +214,7 @@ function createPass(definitions: readonly ExtensionDefinition[], sourceNames: Re
     required: false, slots: Object.keys(entry.slots) }))
   const validate = fragmentValidator(declarations)
   return { definitions, claimants, validate, slotRegistries: new Map(), sourceNames, findings,
-    captioned: new Map() }
+    captioned: new Map(), chain: null, claimed: new Map(), undo: [], failed: new Map() }
 }
 
 /** The definitions with a transform, by `form:name` of their matcher, in registration order. */
@@ -260,13 +274,17 @@ function registryFor(definition: ExtensionDefinition, pass: Pass, parent: Parent
   return registry
 }
 
+/** C2-X-015: a definition with a parent claims only an item of that extension slot. */
+function isPlaced({ parent: own }: ExtensionDefinition, parent: ParentSlot | undefined): boolean {
+  return own === undefined || (own.name === parent?.name && own.slot === parent.slot)
+}
+
 function validTransform(node: BlockExtensionNode | InlineExtensionNode, input: ExtensionClaim,
   definition: ExtensionDefinition, pass: Pass, parent: ParentSlot | undefined): boolean {
   if (node === undefined || typeof node !== 'object' ||
     node.type !== (input.form === 'inline' ? 'inline_extension' : 'block_extension') ||
     node.name !== definition.name || node.version !== definition.version) return false
-  if (definition.parent !== undefined && (definition.parent.name !== parent?.name ||
-    definition.parent.slot !== parent.slot)) return false
+  if (!isPlaced(definition, parent)) return false
   attachClaim(node, input, input.node)
   coreFallbacks(node)
   const registry = registryFor(definition, pass, parent)
@@ -348,35 +366,105 @@ function protectFallback(node: BlockExtensionNode, pass: Pass): void {
   if (mayReplace(node.fallback)) node.fallback = cloneExpanded(node.fallback, paths)
 }
 
-function replace(node: Node, pass: Pass, parent?: ParentSlot): Node {
-  const { sourceNames, findings } = pass
-  for (const definition of claimantsOf(node, pass.claimants, sourceNames)) {
-    let input: ExtensionClaim | null
-    let transformed: BlockExtensionNode | InlineExtensionNode | null
-    try {
-      input = claim(node, definition, sourceNames)
-      if (input === null) continue
-      transformed = definition.transform!(input)
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error)
-      addFinding(findings, node, { code: 'extension-transform-failed', severity: 'warning', channel: 'render-loss',
-        message: `The extension ${definition.name} transform failed: ${detail}; the core source node was retained` })
-      break
+interface Transformed { input: ExtensionClaim, node: BlockExtensionNode | InlineExtensionNode }
+
+/** What `definition` makes of `node`: undefined where it does not claim it, null where the node stays core. */
+function transformedBy(definition: ExtensionDefinition, node: Node, pass: Pass,
+  parent: ParentSlot | undefined): Transformed | null | undefined {
+  let failure: Error | undefined
+  try {
+    const input = claim(node, definition, pass.sourceNames)
+    if (input === null) return undefined
+    if (repeatsClaim(input, pass.chain, pass.claimed)) return null
+    if (isPlaced(definition, parent)) failure = pass.failed.get(input.source.body)
+      ?.find((entry) => entry.definition === definition && sameClaim(entry.input, input, pass.claimed))?.error
+    if (failure === undefined) {
+      const transformed = definition.transform!(input)
+      return transformed === null ? undefined : { input, node: transformed }
     }
-    if (transformed === null) continue
+  } catch (error) {
+    noteFailed(node, definition, error, pass.findings)
+    return null
+  }
+  refuseBuilt(node, pass.chain, pass.claimed)
+  noteFailed(node, definition, failure, pass.findings)
+  return null
+}
+
+function replace(node: Node, pass: Pass, parent?: ParentSlot): Node {
+  // A transform can use a node or a list twice, so the pass can meet a node that it made.
+  if (pass.claimed.has(node)) return node
+  // A claimed node that its transform keeps stays core, as a copy of it does.
+  const claimants = isClaimedAround(node, pass.chain) ? NO_CLAIMANTS : claimantsOf(node, pass.claimants, pass.sourceNames)
+  for (const definition of claimants) {
+    const made = transformedBy(definition, node, pass, parent)
+    if (made === undefined) continue
+    if (made === null) break
+    const { input, node: transformed } = made
     if (!validTransform(transformed, input, definition, pass, parent)) {
-      addFinding(findings, node, { code: 'extension-fallback-rendered', severity: 'warning', channel: 'render-loss',
+      addFinding(pass.findings, node, { code: 'extension-fallback-rendered', severity: 'warning', channel: 'render-loss',
         message: `Invalid transform of ${definition.name}; the core source node was retained` })
       break
     }
-    if (node.type === 'code_block' && node.caption !== undefined) pass.captioned.set(transformed, node)
-    noteClaimed(node, transformed)
-    noteBuilt(transformed, input)
-    replaceChildren(transformed, pass)
-    return transformed
+    const failure = replaceResult(transformed, node, input, definition, pass)
+    if (failure === null) return transformed
+    noteFailed(node, definition, failure, pass.findings)
+    break
   }
   replaceChildren(node, pass)
   return node
+}
+
+/** C2-X-050: the finding of a transform that gave no result; the core node stays. */
+function noteFailed(node: Node, definition: ExtensionDefinition, error: unknown, findings: Findings): void {
+  const detail = error instanceof Error ? error.message : String(error)
+  addFinding(findings, node, { code: 'extension-transform-failed', severity: 'warning', channel: 'render-loss',
+    message: `The extension ${definition.name} transform failed: ${detail}; the core source node was retained` })
+}
+
+/** Notes a claim and claims the nodes in its result. Returns why they cannot be claimed, with all of it taken back. */
+function replaceResult(transformed: BlockExtensionNode | InlineExtensionNode, node: Node, input: ExtensionClaim,
+  definition: ExtensionDefinition, pass: Pass): Error | null {
+  const { chain, findings, undo } = pass
+  const noted = findings.entries.length
+  const done = undo.length
+  noteReplaced(node, transformed, pass)
+  noteBuilt(transformed, input, pass)
+  const link = linkClaim(node, input, chain, pass.claimed)
+  pass.chain = link
+  try {
+    replaceChildren(transformed, pass)
+    return null
+  } catch (error) {
+    // Results in results can nest deeper than the call stack, each of them valid alone.
+    const tooDeep = chain === null && error instanceof RangeError
+    const endless = error instanceof EndlessClaim && error.link === link ? error : null
+    if (!tooDeep && endless === null) throw error
+    findings.entries.length = noted
+    findings.nodes.length = noted
+    for (const takeBack of undo.splice(done).reverse()) takeBack()
+    if (endless === null) return new Error('its result is nested too deep')
+    const failed = pass.failed.get(input.source.body) ?? []
+    pass.failed.set(input.source.body, [...failed, { definition, input, error: endless }])
+    return endless
+  } finally {
+    pass.chain = chain
+    if (chain === null) {
+      undo.length = 0
+      pass.failed.clear()
+    }
+  }
+}
+
+function noteReplaced(node: Node, transformed: Node, pass: Pass): void {
+  if (node.type === 'code_block' && node.caption !== undefined) pass.captioned.set(transformed, node)
+  noteClaimed(node, transformed)
+  pass.claimed.set(transformed, node)
+  pass.undo.push(() => {
+    pass.captioned.delete(transformed)
+    pass.claimed.delete(transformed)
+    CLAIMED_BY.delete(node)
+  })
 }
 
 /** C2-X-024: `block` without its attribute block if it is the claimed `node` or a copy of it; a div keeps the class of its name. */
@@ -439,7 +527,10 @@ function replaceChildren(node: Node, pass: Pass): void {
     if ((node.type === 'block_extension' || node.type === 'inline_extension') && step === 'fallback') return
     const parent = slotParent(node, step)
     for (const [at, child] of nodes.entries()) {
-      Reflect.set(nodes, at, replace(child, pass, parent))
+      const replacement = replace(child, pass, parent)
+      if (replacement === child) continue
+      Reflect.set(nodes, at, replacement)
+      if (pass.chain !== null) pass.undo.push(() => { Reflect.set(nodes, at, child) })
     }
   })
 }
