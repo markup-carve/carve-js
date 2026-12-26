@@ -51,6 +51,8 @@ export interface Cursor {
   /** The last node of the expected list that started where a node of the parse starts, and the byte offset of that start, or -1. */
   anchor: number
   anchorByte: number
+  /** Whether a node behind the cursor may still have a known place (`resumeByPlace`). */
+  hasPlaces: boolean
 }
 export function isPaired(node: Node): node is EmphasisNode | StrongNode {
   return node.type === 'emphasis' || node.type === 'strong'

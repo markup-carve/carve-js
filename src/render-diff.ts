@@ -1,6 +1,6 @@
 // C2-H-219 to C2-H-222: a readable HTML change view over two resolved trees.
-import { type CaptionNode, type DefinitionListNode, type DocumentNode, type Inline, type LinkNode, type ListItemNode,
-  type ListNode, type Node } from './ast.ts'
+import { type CaptionNode, type DefinitionListNode, type DocumentNode, type Inline, isInlineParent, type LinkNode,
+  type ListItemNode, type ListNode, type Node } from './ast.ts'
 import { withFallbacks } from './resolve-extension.ts'
 import { treeKey, treesEqual } from './ast-json.ts'
 import { render, renderTreeOutput, resolveDiffView, type ResolvedTree } from './api.ts'
@@ -15,14 +15,11 @@ import { closeSections, containsNestedType, headingSection, indentHtml, inside, 
 import { inert, safeRenderer } from './render-diff-inert.ts'
 import { atMargin, fragment, hasRenderers, insideContainer, keepNode, levelOf, placedFragment,
   type PlacedTree } from './render-diff-place.ts'
-import { carriedHtml, type InlineHtml, linkCarrier, LinkNoteMarks, type LinkTree } from './render-diff-link.ts'
+import { carried, carriedHtml, type InlineHtml, type InlineTree, LinkNoteMarks, writesPlainText } from './render-diff-link.ts'
+import { blockMarker, markedCell, markInline, markRowCells, replacedBlock } from './render-diff-marks.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
 import { profiledBlocks } from './profile.ts'
 
-const OPEN_INS = '<ins class="carve-diff">'
-const OPEN_DEL = '<del class="carve-diff">'
-const CLOSE_INS = '</ins>'
-const CLOSE_DEL = '</del>'
 const IGNORED = new Set(['pos', 'segments', 'srcByteLength', 'generatedId'])
 const CHILD_KEYS = new Set(['children', 'fallback', 'title', 'short', 'prefix', 'suffix'])
 
@@ -85,16 +82,14 @@ function diffNotes(old: DiffView, next: DiffView): string {
   return replacedBlock(inert(old.deletedNotes?.().noteSection ?? ''), next.noteSection)
 }
 
-function inlineFragment(document: LinkTree, node: Inline, options: RenderOptions | undefined, deleted = false): string {
+function inlineFragment(document: InlineTree, node: Inline, options: RenderOptions | undefined, deleted = false): string {
   return inlineHtml(document, node, options, deleted).html
 }
 
-function inlineHtml(document: LinkTree, node: Inline, options: RenderOptions | undefined, deleted = false): InlineHtml {
-  // Text writes no anchor and no note, so it needs no carrier.
-  const link = node.type === 'text' ? undefined : document.link
-  const wrapper = { type: 'paragraph', children: [link === undefined ? node : linkCarrier(link, node)] } as Node
+function inlineHtml(document: InlineTree, node: Inline, options: RenderOptions | undefined, deleted = false): InlineHtml {
+  const wrapper = { type: 'paragraph', children: [carried(document, node)] } as Node
   const html = inside(ownParagraph(fragment(document, wrapper, options, deleted)))
-  return link === undefined ? { html, notes: '' } : carriedHtml(html)
+  return document.link === undefined || node.type === 'text' ? { html, notes: '' } : carriedHtml(html)
 }
 
 /** Without the blocks of a long description, which stand behind the paragraph (C2-H-080). */
@@ -103,18 +98,13 @@ function ownParagraph(html: string): string {
   return end < 0 ? html : html.slice(0, end + '</p>'.length)
 }
 
-function markedFragment(kind: 'old' | 'new', document: LinkTree, node: Inline, options: RenderOptions | undefined): string {
+function markedFragment(kind: 'old' | 'new', document: InlineTree, node: Inline, options: RenderOptions | undefined): string {
   const { html, notes } = inlineHtml(document, node, options, kind === 'old')
   document.link?.notes.add(kind, notes)
   return markInline(kind, html)
 }
 
-function markInline(kind: 'old' | 'new', html: string): string {
-  if (html === '') return ''
-  return `${kind === 'old' ? OPEN_DEL : OPEN_INS}${html}${kind === 'old' ? CLOSE_DEL : CLOSE_INS}`
-}
-
-function textDiff(old: string, next: string, oldDoc: LinkTree, nextDoc: LinkTree,
+function textDiff(old: string, next: string, oldDoc: InlineTree, nextDoc: InlineTree,
   options: RenderOptions | undefined): string {
   const steps = align(tokens(old), tokens(next), TOKENS)
   let out = ''
@@ -135,24 +125,43 @@ function textDiff(old: string, next: string, oldDoc: LinkTree, nextDoc: LinkTree
   return out
 }
 
-function replacedInline(a: Inline, b: Inline, oldDoc: LinkTree, nextDoc: LinkTree, options: RenderOptions | undefined): string {
+function replacedInline(a: Inline, b: Inline, oldDoc: InlineTree, nextDoc: InlineTree, options: RenderOptions | undefined): string {
   return markedFragment('old', oldDoc, a, options) + markedFragment('new', nextDoc, b, options)
 }
 
-function pairedInline(a: Inline, b: Inline, oldDoc: LinkTree, nextDoc: LinkTree, options: RenderOptions | undefined): string {
+function pairedInline(a: Inline, b: Inline, oldDoc: InlineTree, nextDoc: InlineTree, options: RenderOptions | undefined): string {
   if (a.type === 'text' && b.type === 'text') return textDiff(a.value, b.value, oldDoc, nextDoc, options)
   // Its body stands in the endnotes; its place writes a note mark alone.
   if (a.type === 'inline_footnote' && b.type === 'inline_footnote') return sameInline(a, b, oldDoc, nextDoc, options)
   if (otherInlineSlotsDiffer(a, b) || !('children' in a && 'children' in b)) {
     return replacedInline(a, b, oldDoc, nextDoc, options)
   }
+  if (writesPlainText(nextDoc, b)) return pairedPlainText(a, b, oldDoc, nextDoc, options)
   if (a.type === 'link' && b.type === 'link') return pairedLink(a, b, oldDoc, nextDoc, options)
   return withInside(inlineFragment(nextDoc, b, options),
     inlineDiff(a.children as Inline[], b.children as Inline[], oldDoc, nextDoc, options))
 }
 
+/** C2-H-165: a node outside the profile has no element to hold the marks, so its text is marked where it stands. */
+function pairedPlainText(a: Inline, b: Inline, oldDoc: InlineTree, nextDoc: InlineTree,
+  options: RenderOptions | undefined): string {
+  // A changed definition can refuse the new destination alone.
+  if (!writesPlainText(oldDoc, a)) return replacedInline(a, b, oldDoc, nextDoc, options)
+  // A citation group holds no inline nodes, and an extension with a fallback writes that and not its children.
+  if (!isInlineParent(a) || !isInlineParent(b) || ('fallback' in b && b.fallback !== undefined)) {
+    return sameInline(a, b, oldDoc, nextDoc, options)
+  }
+  const whole = inlineFragment(nextDoc, b, options)
+  // An index entry in a refused link gives no text.
+  if (whole === '' && inlineFragment(oldDoc, a, options, true) === '') return ''
+  const text = inlineDiff(a.children, b.children, { ...oldDoc, plain: oldDoc.plain ?? a },
+    { ...nextDoc, plain: nextDoc.plain ?? b }, options)
+  // C2-H-215: a snippet use keeps the span of its carriers.
+  return whole.startsWith('<span ') ? withInside(whole, text) : text
+}
+
 /** C2-H-081, C2-H-088: link text holds no anchor, neither that of a link nor that of a note. */
-function pairedLink(a: LinkNode, b: LinkNode, oldDoc: LinkTree, nextDoc: LinkTree, options: RenderOptions | undefined): string {
+function pairedLink(a: LinkNode, b: LinkNode, oldDoc: InlineTree, nextDoc: InlineTree, options: RenderOptions | undefined): string {
   const { link: outer, ...place } = nextDoc
   const html = inlineFragment(place, b, options)
   const anchor = html.startsWith('<a ')
@@ -171,7 +180,7 @@ function pairedLink(a: LinkNode, b: LinkNode, oldDoc: LinkTree, nextDoc: LinkTre
   return `${html.slice(0, html.indexOf('>') + 1)}${text}</a>${notes.html(markInline)}`
 }
 
-function inlineStep(step: Step<Inline>, oldDoc: LinkTree, nextDoc: LinkTree, options: RenderOptions | undefined): string {
+function inlineStep(step: Step<Inline>, oldDoc: InlineTree, nextDoc: InlineTree, options: RenderOptions | undefined): string {
   const a = step.old
   const b = step.next
   if (step.kind === 'old' && a) return markedFragment('old', oldDoc, a, options)
@@ -180,7 +189,7 @@ function inlineStep(step: Step<Inline>, oldDoc: LinkTree, nextDoc: LinkTree, opt
   return a && b ? pairedInline(a, b, oldDoc, nextDoc, options) : ''
 }
 
-function sameInline(a: Inline, b: Inline, oldDoc: LinkTree, nextDoc: LinkTree, options: RenderOptions | undefined): string {
+function sameInline(a: Inline, b: Inline, oldDoc: InlineTree, nextDoc: InlineTree, options: RenderOptions | undefined): string {
   const before = inlineHtml(liveOld(oldDoc, nextDoc, options), a, options)
   const after = inlineHtml(nextDoc, b, options)
   const sameHtml = sameRendered(before.html, after.html)
@@ -202,22 +211,9 @@ function otherInlineSlotsDiffer(a: Inline, b: Inline): boolean {
   return slots.some((slot) => !equal(left[slot], right[slot]))
 }
 
-function inlineDiff(old: readonly Inline[], next: readonly Inline[], oldDoc: LinkTree, nextDoc: LinkTree,
+function inlineDiff(old: readonly Inline[], next: readonly Inline[], oldDoc: InlineTree, nextDoc: InlineTree,
   options: RenderOptions | undefined): string {
   return align(old, next, NODES).map((step) => inlineStep(step, oldDoc, nextDoc, options)).join('')
-}
-
-/** An empty side (a block that renders nothing) writes no line. */
-function replacedBlock(before: string, after: string): string {
-  return [blockMarker('old', before), blockMarker('new', after)].filter(Boolean).join('\n')
-}
-
-function blockMarker(kind: 'old' | 'new', html: string, depth = 0): string {
-  if (html === '') return ''
-  const open = kind === 'old' ? OPEN_DEL : OPEN_INS
-  const close = kind === 'old' ? CLOSE_DEL : CLOSE_INS
-  const indent = '  '.repeat(depth)
-  return `${indent}${open}\n${indentHtml(html, 1)}\n${indent}${close}`
 }
 
 /** A whole block on one side only. Its renderer sees the depth of its own document. */
@@ -247,22 +243,8 @@ function rowHtml(table: Node, group: Node, row: Node, document: ResolvedTree,
   return start < 0 || end < 5 ? '' : section.slice(start, end)
 }
 
-function markRowCells(html: string, kind: 'old' | 'new'): string {
-  return html.replace(/(<t[dh]\b[^>]*>)(.*?)(<\/t[dh]>)/gs,
-    (_whole, open: string, body: string, close: string) => open + markCellContent(kind, body) + close)
-}
-
-function markCellContent(kind: 'old' | 'new', body: string): string {
-  return body === '' ? (kind === 'old' ? OPEN_DEL + CLOSE_DEL : OPEN_INS + CLOSE_INS) : markInline(kind, body)
-}
-
 function cellHtmlParts(html: string): string[] {
   return Array.from(html.matchAll(/<t[dh]\b[^>]*>.*?<\/t[dh]>/gs), (match) => match[0])
-}
-
-function markedCell(html: string, kind: 'old' | 'new'): string {
-  return html.replace(/^(<t[dh]\b[^>]*>)(.*?)(<\/t[dh]>)$/s,
-    (_whole, open: string, body: string, close: string) => open + markCellContent(kind, body) + close)
 }
 
 function cellStep(step: Step<Node>, oldHtml: string, nextHtml: string, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
