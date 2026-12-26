@@ -43,6 +43,7 @@ export {
 } from './write-check-openers.ts'
 
 import { ITEM_BREAKERS } from './write-plan.ts'
+import { stepOverCommentedBreak, stepOverLostText } from './write-check-lost.ts'
 export { escapeContentConstruct, escapeAcrossCloser } from './write-probes.ts'
 
 import { isLeafBlock, reportUnheld } from './write-block-openers.ts'
@@ -266,35 +267,6 @@ function resync(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor):
   return false
 }
 
-/**
- * A leading space or tab of supplied text can be lost at a paragraph start while the rest of the
- * text joins the next node in the read-back parse. Continue at the surviving suffix so later
- * constructs and fields are still compared (C2-W-117).
- */
-function hasAuthoredTextFields(node: TextNode): boolean {
-  return node.lang !== undefined || node.dir !== undefined || node.metadata !== undefined ||
-    node.attrs !== undefined || node.data !== undefined
-}
-
-function stepOverLostText(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor): boolean {
-  const expected = es[at.i]
-  const actual = as[at.j]
-  if (expected?.type !== 'text' || actual?.type !== 'text' || at.vi !== 0) return false
-  const kept = expected.value.replace(/^[ \t]+/, '')
-  if (kept.length === expected.value.length || !actual.value.startsWith(kept, at.aj)) return false
-  if (hasAuthoredTextFields(expected)) {
-    const last = c.losses.length - 1
-    if (c.losses[last]?.[0] === expected) c.losses[last] = [expected, '']
-  }
-  at.i++
-  at.aj += kept.length
-  if (at.aj === actual.value.length) {
-    at.j++
-    at.aj = 0
-  }
-  return true
-}
-
 /** A failed construct on one line cannot hide constructs on following lines of the same paragraph. */
 function nextBreak(nodes: readonly Node[], from: number): number {
   for (let at = from; at < nodes.length; at++) if (isBreak(nodes[at])) return at
@@ -484,7 +456,7 @@ const BOX_LENGTH = 3
  */
 function resumeBehind(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor, lines: LineCount): boolean {
   if (!(at.hasPlaces && stepOverLostText(c, es, as, at)) && !resumeByPlace(c, es, as, at) &&
-    !resync(c, es, as, at) && !stepOverLostText(c, es, as, at) &&
+    !resync(c, es, as, at) && !stepOverLostText(c, es, as, at) && !stepOverCommentedBreak(es, as, at) &&
     !(c.rescueRound && resyncRescueLine(c, es, as, at, lines)) && !resyncNextConstructLine(c, es, as, at)) return false
   if (c.rescueRound) c.cut = false
   return true

@@ -12,6 +12,7 @@ import { CaretPairMemo } from './write-caret-memo.ts'
 import type { Snapshot } from './write-passes.ts'
 import type { SourceTableRows } from './write-layout-sidecar.ts'
 import type { LinkSpellings } from './write-link-spellings.ts'
+import type { LineBlanks } from './write-line-starts.ts'
 import { LostNodes } from './write-lost-nodes.ts'
 import type { Plan } from './write-plan.ts'
 import { ModeSwitches } from './write-switches.ts'
@@ -260,6 +261,8 @@ export interface LayoutWriter {
   wrapPoints: Map<TextNode, number[]> | null
   /** C2-L-021: the nodes of a cell whose start is the start of the fragment of a continuation row. */
   wrapStarts: Set<Node> | null
+  /** The blanks at the start of a line that are written in front of a node, although no parse reads them. */
+  lineBlanks: LineBlanks
   /** The only block of a caption written as its text (write-flatten.ts), and the source last written for that text. */
   captionParts: Map<Node, { block: Node, part: string }>
   /** The single text run of a flattened code title, or an empty list for an omitted title. */
@@ -387,7 +390,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     openColons: new Set(), starts: new Map(),
     attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),
     referenceHrefSample: new Map(), wrapPoints: null,
-    wrapStarts: null,    alignTables, blankFirst: false, losses: { entries: [], nodes: [] }, lost: new LostNodes(),
+    wrapStarts: null, lineBlanks: new Map(), alignTables, blankFirst: false, losses: { entries: [], nodes: [] }, lost: new LostNodes(),
     captionParts: new Map(), delimitedTables: new Set(), readComments: new Set(),
     lostKeys: new Map(), lineFeedValues: false,
     lossLog: [], colonRuns: new Map(), kindsBelow: new Map(), softBreakDivs: new Map(),

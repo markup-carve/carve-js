@@ -136,6 +136,19 @@ function markTable(table: TableNode, covering: Map<Node, TableCellNode>, unspell
   }
 }
 
+/** The number of cells that each row of `table` with span marks to add is written with. */
+export function writtenWidths(table: TableNode): ReadonlyMap<TableRowNode, number> {
+  const widths = new Map<TableRowNode, number>()
+  if (!hasCounts(table)) return widths
+  const undo: [TableRowNode, TableCellNode[]][] = []
+  markTable(table, new Map(), [], undo)
+  for (const [row, cells] of undo) {
+    widths.set(row, row.children.length)
+    row.children = cells
+  }
+  return widths
+}
+
 /** Adds the marks of C2-W-145 to every table of `document` whose counts lack them, or null for none. */
 export function addSpanMarks(document: Node): SpanMarks | null {
   const covering = new Map<Node, TableCellNode>()

@@ -436,7 +436,10 @@ function lineFeedsIn(c: Check, node: Node): number {
 function escapeOpenerLines(c: Check, e: ParagraphNode, place: number, starts: Starts): void {
   const { paragraphs, columns } = starts
   const top = e.children
-  if (!paragraphs.has(place) && hasOpenerShape(top, 0) && !isPending(c, top[0])) escapeLineStart(c, top, 0, e)
+  // The parse starts the paragraph behind the blanks that are written in front of its first node.
+  const blanks = top[0] === undefined ? undefined : c.w.lineBlanks.get(top[0])
+  const reads = paragraphs.has(place + (blanks?.length ?? 0))
+  if (!reads && hasOpenerShape(top, 0) && !isPending(c, top[0])) escapeLineStart(c, top, 0, e)
   let line = Math.floor(place / PLACE_COLUMNS)
   const firstLine = line
   const nested = (node: Node | undefined): void => {

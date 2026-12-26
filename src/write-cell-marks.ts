@@ -8,7 +8,7 @@ import type { LineEndLosses } from './write-trim.ts'
 type Mark = Extract<Inline, InlineParent>
 
 /** The forms that can close before a break and open again behind it. A note or an extension would become two. */
-const MARKS: ReadonlySet<string> = new Set([
+export const MARKS: ReadonlySet<string> = new Set([
   'emphasis', 'strong', 'underline', 'strike', 'highlight', 'superscript', 'subscript', 'insert', 'delete', 'span', 'link', 'small_caps',
 ])
 
