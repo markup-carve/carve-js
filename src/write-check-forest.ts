@@ -24,13 +24,12 @@ import { AT_PAIRED_END, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_STRONG, writeEnclos
 import { exhausted, parseChunk } from './write-readback.ts'
 import type { Writer } from './write-state.ts'
 
-import type { Check } from './write-check-state.ts'
+import { type Check, standIn } from './write-check-state.ts'
 
 import { escapeAt, isEscaped } from './write-compare-values.ts'
 
 import { BRACKETED, CLOSING_MARKS, contentFlag, escapeLeadingOpener, leadingTexts } from './write-check-openers.ts'
 
-import { standIn } from './write-probes.ts'
 import { textsBelow } from './write-text-nodes.ts'
 
 import { hasOpenerShape } from './write-check.ts'

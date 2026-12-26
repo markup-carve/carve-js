@@ -17,13 +17,14 @@ import { sourceCoreEquivalent } from './write-extension-source.ts'
 import { treesEqual } from './ast-json.ts'
 import { stringOffsetOfByte, utf8Length } from './positions.ts'
 import { AT_PAIRED_END, IN_CELL, joinsNextCode, withoutLostCrs, writeInline, writeInlines } from './write-inline.ts'
+import { withCellSpaces } from './write-check-cells.ts'
 import { isLostWhole, type Writer } from './write-state.ts'
 import { titleQuotes } from './write-attributes.ts'
 import { isAttributeLine } from './lines.ts'
 import { parseChunk } from './write-readback.ts'
 export { parseChunk, readbackParse, chargeReadback, chargeParse, parseWritten, exhausted, readbackAhead } from './write-readback.ts'
-import { type Check, changes, createCheck } from './write-check-state.ts'
-import { comparePlaced, holdsBlankLine } from './write-check-placed.ts'
+import { type Check, changes, createCheck, standIn } from './write-check-state.ts'
+import { comparePlaced, holdsBlankLine, resumeByPlace } from './write-check-placed.ts'
 import { holdsUnknownForm, readBlocks } from './write-check-unopened.ts'
 export { type Check, createCheck } from './write-check-state.ts'
 
@@ -42,7 +43,6 @@ export {
 } from './write-check-openers.ts'
 
 import { ITEM_BREAKERS } from './write-plan.ts'
-import { standIn } from './write-probes.ts'
 export { escapeContentConstruct, escapeAcrossCloser } from './write-probes.ts'
 
 import { isLeafBlock, reportUnheld } from './write-block-openers.ts'
@@ -104,8 +104,7 @@ function spelledAt(c: Check, offset: number, spelled: string): boolean {
   const bytes = c.bytes ??= ENCODER.encode(c.source)
   const want = ENCODER.encode(spelled)
   if (offset + want.length > bytes.length) return false
-  for (let k = 0; k < want.length; k++) if (bytes[offset + k] !== want[k]) return false
-  return true
+  return want.every((byte, k) => bytes[offset + k] === byte)
 }
 
 const ENCODER = new TextEncoder()
@@ -376,7 +375,7 @@ function noteStop(c: Check, e: Node, as: readonly Node[], at: Cursor): void {
 }
 
 function compareList(c: Check, written: readonly Node[], as: readonly Node[], owner: Node): void {
-  const es = withLostContent(c, withoutLostCrs(afterBlankCrLines(c, written, as, owner), c.flags))
+  const es = withLostContent(c, withCellSpaces(c, withoutLostCrs(afterBlankCrLines(c, written, as, owner), c.flags), owner))
   if (es === written) return compareWritten(c, es, as, owner)
   const before = c.losses.length
   compareWritten(c, es, as, owner)
@@ -484,14 +483,15 @@ const BOX_LENGTH = 3
  * again where they align, so that one round repairs every place (C2-W-088, carve#7899).
  */
 function resumeBehind(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor, lines: LineCount): boolean {
-  if (!resync(c, es, as, at) && !stepOverLostText(c, es, as, at) &&
+  if (!(at.hasPlaces && stepOverLostText(c, es, as, at)) && !resumeByPlace(c, es, as, at) &&
+    !resync(c, es, as, at) && !stepOverLostText(c, es, as, at) &&
     !(c.rescueRound && resyncRescueLine(c, es, as, at, lines)) && !resyncNextConstructLine(c, es, as, at)) return false
   if (c.rescueRound) c.cut = false
   return true
 }
 
 function compareWritten(c: Check, es: readonly Node[], as: readonly Node[], owner: Node): void {
-  const at: Cursor = { i: 0, vi: 0, j: 0, aj: 0, anchor: -1, anchorByte: 0 }
+  const at: Cursor = { i: 0, vi: 0, j: 0, aj: 0, anchor: -1, anchorByte: 0, hasPlaces: c.places !== null }
   const lines: LineCount = { upto: 0, breaks: 0 }
   if (c.boxed !== null && es[0] === c.boxed) stepOverBox(es, at)
   while (at.i < es.length) {

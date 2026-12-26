@@ -35,6 +35,15 @@ const supersededImportCases: ReadonlySet<string> = new Set<string>([
   // carve#8042: this pinned Rust-origin row expects success for the misspelled core key tabGroup.
   'test-html-c0df670900',
 ])
+/** carve#8811: the link to the second of two equal headings takes the Carve id of that heading. */
+const repeatedHeading = (id: string): Partial<Fixture['expected']> => ({
+  tree: { type: 'document', astVersion: '3.0', children: [
+    { type: 'heading', level: 1, generatedId: id, children: [{ type: 'text', value: id }] },
+    { type: 'heading', level: 1, generatedId: `${id}-2`, children: [{ type: 'text', value: id }] },
+    { type: 'paragraph', children: [{ type: 'link', href: `#${id}-2`, children: [{ type: 'text', value: 'a' }] }] },
+  ] },
+  carve: `= ${id}\n\n= ${id}\n\n[a](#${id}-2)\n`,
+})
 // Ruled expectations that correct a pinned fixture, until the spec pin moves past them.
 const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map<string, Partial<Fixture['expected']>>([
   // carve#3323: a definition follows the case of its heading like an inline link.
@@ -47,6 +56,10 @@ const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> =
     ] },
     carve: '= Install Steps\n\n[steps][go]\n\n[go]: #Install-Steps\n',
   }],
+  ['test-gfm-581a7ba594', repeatedHeading('constructoq')],
+  ['test-gfm-7363c28e14', repeatedHeading('constructor')],
+  ['test-gfm-a0d2e749d7', repeatedHeading('prototype')],
+  ['test-gfm-a1fa4c5b20', repeatedHeading('prototypq')],
 ])
 
 // Pinned djot cases whose outer list a later reading makes tight, with the Carve that reading writes.

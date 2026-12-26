@@ -25,6 +25,12 @@ export function contentLength(nodes: readonly Node[]): number {
   return end
 }
 
+/** `nodes` without the soft breaks and the empty texts at both ends. */
+export function withoutEndBreaks<T extends Node>(nodes: readonly T[]): readonly T[] {
+  const start = nodes.findIndex((node) => !writesNoText(node))
+  return start < 0 ? [] : nodes.slice(start, contentLength(nodes))
+}
+
 /** The hard break that ends the content of `nodes`, if one does. */
 export function endingHardBreak(nodes: readonly Node[]): Node | undefined {
   const last = nodes[contentLength(nodes) - 1]
