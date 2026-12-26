@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { spoiler } from '../public/extensions.ts'
-import { type LinkNode, parse, render, renderDiff } from '../public/index.ts'
+import { type LinkNode, parse, render, renderDiff, renderWithDiagnostics } from '../public/index.ts'
 import { toAnsi, toMarkdown, toPlainText } from '../src/export/index.ts'
 
 // Each node with its text in a link written as text, and its HTML under `comment` where that profile keeps it.
@@ -63,6 +63,19 @@ describe('the text of a refused link (C2-H-163, C2-H-165)', () => {
       profile: 'comment', rawHtml: true, extensions: spoiler().extensions, renderers: { 'carve.spoiler': { version: '1',
         render: (node, host) => host.inlines([{ type: 'link', href: '/u', children: node.children } as LinkNode]) } },
     })).toBe(accepted('a [img: x] &lt;b&gt;'))
+  })
+
+  it('escapes a bracket of the text inside a Markdown link label', () => {
+    expect(toMarkdown(document('[a [b [^n]](javascript:1)](/u)'), { profile: 'comment' }).output).toBe('[a b \\[^n\\]](/u)\n')
+    expect(toMarkdown(document('[b [^n]](javascript:1)'), { profile: 'comment' }).output).toBe('b [^n\\]\n')
+  })
+
+  it('reports nothing in the text of a reference to a heading that the profile takes out', () => {
+    const codes = (source: string): string[] => renderWithDiagnostics(parse(source), { profile: 'comment' }).diagnostics
+      .filter(({ code }) => code === 'profile-construct-degraded').map(({ message }) => message.replace(/^.*: /u, ''))
+    expect(codes('[a [![x](i.png)](javascript:1)][h]\n\n# h')).toEqual(['heading.'])
+    expect(codes('[a [![x](i.png)](javascript:1)][h]\n\n# h\n\n[h]: #h')).toEqual(['image.', 'heading.', 'link_reference_definition.'])
+    expect(codes('[a [![x](i.png)](javascript:1)](#h)\n\n# h')).toEqual(['image.', 'heading.'])
   })
 
   it('leaves a note out of the caption of an unexpanded include', () => {
