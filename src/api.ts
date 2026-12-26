@@ -212,8 +212,8 @@ export function withRenderText<T>(settings: Settings, run: () => T): T {
 function resolveStage(parsed: ParsedTree, settings: Settings, lint = false): ResolvedTree {
   const rule = profileRule(settings)
   const losses: Findings = { entries: [], nodes: [] }
-  const admitted = { block: admitsType(rule, 'block_extension', true), inline: admitsType(rule, 'inline_extension', false),
-    sourceReferences: lint }
+  const block = admitsType(rule, 'block_extension', true)
+  const admitted = { block, inline: admitsType(rule, 'inline_extension', false), sourceReferences: lint, listTableCaptions: !block }
   const selectedRenderers = Object.fromEntries(Object.entries(settings.renderers).filter(([, renderer]) =>
     settings.mode === 'static' ? renderer.buildTime !== undefined : renderer.render !== undefined))
   const resolution = withRenderText(settings, () =>

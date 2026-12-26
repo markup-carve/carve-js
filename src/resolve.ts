@@ -388,7 +388,7 @@ export interface Admitted {
   block: boolean
   inline: boolean
   sourceReferences?: boolean
-  /** An export writes the caption of a claimed list table with the fallback, which does not hold it. */
+  /** An export or a degraded form writes the caption of a claimed list table with the fallback, which does not hold it. */
   listTableCaptions?: boolean
   /** The value under which the `parse` mode gives an id to a heading that has none. */
   missingIds?: HeadingIds | undefined
