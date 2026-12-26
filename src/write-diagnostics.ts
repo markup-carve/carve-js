@@ -126,8 +126,7 @@ function interruptedVerbatimLeaves(document: DocumentNode, w: DiagnosticWriter, 
     const crosses = crossesLineBoundary(frame)
     if ((!splits && !crosses) || !writtenAt(w, frame)) return
     leaves.push(structureLoss(frame, ordinal, order))
-    // CC-8310: the marks around math are not reported.
-    if (node.type === 'math' || (!crosses && !standsInLine(frame))) return
+    if (!crosses && !standsInLine(frame)) return
     for (const mark of marksAround(frame)) {
       const { pointer } = placeOf(mark, ordinal)
       if (!marks.has(pointer)) marks.set(pointer, structureLoss(mark, ordinals.get(mark) ?? ordinal, order))

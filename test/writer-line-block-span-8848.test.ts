@@ -1,4 +1,4 @@
-// C2-A-069, C2-W-117: a span with a line feed in a line block takes the marks around it, which are reported too (carve#8848).
+// C2-A-069, C2-W-117: a span with a line feed in a line block takes the marks around it, which are reported too (carve#8848, carve#8855).
 import { describe, expect, it } from 'vitest'
 import type { Block, Inline } from '../src/ast.ts'
 import { writeWithDiagnostics } from '../src/index.ts'
@@ -50,8 +50,31 @@ describe('a span with a line feed in a line block', () => {
     expect(losses).toEqual(lost('/children/0', '/children/0/children/0'))
   })
 
-  it.each(['c\nd', 'c\n\nd'])('loses math alone, as CC-8310 has it: %j', (value) => {
-    expect(write({ type: 'emphasis', children: [{ type: 'math', display: false, value }] })[1]).toEqual(lost('/children/0/children/0'))
+  it.each(['c\nd', 'c\n\nd'])('loses the emphasis around math: %j', (value) => {
+    expect(write({ type: 'emphasis', children: [{ type: 'math', display: false, value }] })).toEqual(
+      [`::: |\n/$\`${value}\`/\n:::\n`, lost('/children/0', '/children/0/children/0')])
+  })
+
+  it.each(['c\nd', 'c\n\nd'])('loses math alone without a mark: %j', (value) => {
+    expect(write(text('x '), { type: 'math', display: true, value })[1]).toEqual(lost('/children/1'))
+  })
+
+  it.each(['code', 'math'] as const)('keeps a link behind a fence in a %s span, which ends the line block', (type) => {
+    const span: Inline = type === 'code' ? { type, value: 'a\n:::\nb' } : { type, display: false, value: 'a\n:::\nb' }
+    const link: Inline = { type: 'link', href: 'u', children: [text('x')] }
+    expect(write({ type: 'emphasis', children: [span, text('q '), link] })[1]).toEqual(lost('/children/0', '/children/0/children/0'))
+  })
+
+  it('loses a span whose marks pair with those of the math before it', () => {
+    const math: Inline = { type: 'math', display: false, value: 'c\nd' }
+    expect(write({ type: 'strong', children: [math, math, { type: 'code', value: 'm' }] })[1]).toEqual(
+      lost('/children/0', '/children/0/children/0', '/children/0/children/1', '/children/0/children/2'))
+  })
+
+  it('keeps the emphasis around math in a paragraph', () => {
+    const block: Block = { type: 'paragraph', children: [{ type: 'emphasis', children: [{ type: 'math', display: false, value: 'c\nd' }] }] }
+    const { source, diagnostics } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [block] })
+    expect([source, diagnostics]).toEqual(['/$`c\nd`/\n', []])
   })
 
   it('loses the span alone without a mark', () => {
