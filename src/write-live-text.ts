@@ -179,30 +179,34 @@ function runsOf(nodes: readonly Node[]): string[] {
 /** The letters of a tree in document order, and where those of each node start and end. */
 class Letters {
   text = ''
-  private readonly open: { place: Place, start: number, found: Construct[] }[] = []
+  /** The last letters of `text`, kept apart: a slice of a long text that still grows copies all of it. */
+  tail = ''
+  private readonly open: { place: Place, before: string, found: Construct[] }[] = []
 
   /** Enters the node at `place`, which gives `found`. */
   enter(place: Place, found: Construct[]): void {
     this.leave(place.above)
-    this.open.push({ place, start: this.text.length, found })
+    this.open.push({ place, before: this.tail, found })
     const { node } = place
-    if (node.type === 'citation_group') this.text += lettersOf(node.raw)
-    else if (node.type === 'mention') this.text += lettersOf(node.target)
-    else if (node.type === 'tag' || node.type === 'symbol') this.text += lettersOf(node.name)
-    else if ('value' in node && node.type !== 'comment') this.text += lettersOf(String(node.value))
+    if (node.type === 'citation_group') this.add(node.raw)
+    else if (node.type === 'mention') this.add(node.target)
+    else if (node.type === 'tag' || node.type === 'symbol') this.add(node.name)
+    else if ('value' in node && node.type !== 'comment') this.add(String(node.value))
   }
 
   /** Leaves each open node below `above`. */
   leave(above: Place | undefined): void {
     for (let last = this.open.at(-1); last !== undefined && last.place !== above; last = this.open.at(-1)) {
       this.open.pop()
-      const trail = this.before(INLINE_TYPES.has(last.place.node.type) ? this.text.length : last.start)
+      const trail = INLINE_TYPES.has(last.place.node.type) ? this.tail : last.before
       for (const construct of last.found) construct.trail = trail
     }
   }
 
-  before(end: number): string {
-    return this.text.slice(Math.max(0, end - CONTEXT), end)
+  private add(value: string): void {
+    const letters = lettersOf(value)
+    this.text += letters
+    this.tail = (this.tail + letters.slice(-CONTEXT)).slice(-CONTEXT)
   }
 }
 
@@ -223,9 +227,9 @@ function constructs(root: DocumentNode, watch?: Watch): Construct[] {
     if (inCell && (node.type === 'hard_break' || node.type === 'soft_break')) markSplit(place)
     const hasSource = !isCopied && watch?.sources?.add(place) === true
     const found = constructsOf(place)
-    const start = letters.text.length
+    const { tail, text: { length: start } } = letters
     letters.enter(place, found)
-    watch?.value(valueOf(place), letters.before(start))
+    watch?.value(valueOf(place), tail)
     for (const construct of found) {
       all.push(construct)
       starts.push(start)
