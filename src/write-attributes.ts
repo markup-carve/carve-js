@@ -2,7 +2,7 @@
 import {
   ATTR_QUOTE, CELL_PIPE, CLOSE_BRACE, CODE_MARK, ESCAPE_MARK, NONBARE_KEY_STARTS, OPEN_BRACE, needsAttributeQuote,
 } from './write-tables.ts'
-import { forEachSlot, type Node } from './ast.ts'
+import { forEachSlot, isQualifiedExtension, type Node } from './ast.ts'
 import { BACKSLASH, QUOTE_MARK, UNDERSCORE } from './chars.ts'
 import { isAsciiLetter, isAsciiNameCharacter, isAsciiPunctuation } from './unicode.ts'
 
@@ -105,7 +105,27 @@ export function braceBlock(node: Node, extra?: BlockParts): string {
   return extra === undefined && keysOnly(node) ? keysBlock(node.attrs?.keyValues ?? NONE) : partsBlock(node, extra)
 }
 
-function partsBlock(node: Node, extra: BlockParts | undefined): string {
+/** C2-I-030: a language tag is empty or runs of letters and digits joined by single hyphens. */
+const LANGUAGE = /^(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?$/u
+
+/**
+ * C2-W-050, C2-W-117: `node` as an attribute block of one line can hold it. Another block would read as text and take the
+ * source of the extension with it, so a line feed is a space, and a language that is no language tag is left out.
+ */
+function onOneLine(node: Node): Node {
+  const { attrs, lang, ...rest } = node
+  const host: Node = rest
+  if (attrs !== undefined) {
+    host.attrs = { ...attrs }
+    if (attrs.id !== undefined) host.attrs.id = spelledValue(attrs.id)
+    if (attrs.classes !== undefined) host.attrs.classes = attrs.classes.map(spelledValue)
+  }
+  if (lang !== undefined && LANGUAGE.test(lang)) host.lang = lang
+  return host
+}
+
+function partsBlock(supplied: Node, extra: BlockParts | undefined): string {
+  const node = isQualifiedExtension(supplied) ? onOneLine(supplied) : supplied
   const attrs = node.attrs
   const parts: string[] = []
   if (attrs !== undefined) idPart(attrs.id, parts, extra?.pipes === true)
