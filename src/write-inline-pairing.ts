@@ -63,11 +63,6 @@ export function edgeMark(node: InlineParent, mark: number): boolean {
   return last.value.charCodeAt(end) === mark && last.value.charCodeAt(end - 1) !== BRACE_OPEN
 }
 
-// C2-I-036: the atoms that are no host of an attribute block.
-export const NO_HOSTS: ReadonlySet<string> = new Set([
-  'mention', 'tag', 'xref', 'comment', 'raw_inline', 'smart_punctuation', 'soft_break', 'hard_break',
-])
-
 /** C2-W-117: reports the attributes of an atom in NO_HOSTS, which every path that writes the atom leaves out. */
 export function loseAtomAttributes(w: RepairWriter, node: Node): void {
   const field = node.attrs !== undefined ? 'attrs' : 'lang' in node && node.lang !== undefined ? 'lang'

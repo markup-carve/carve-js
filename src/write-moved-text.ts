@@ -6,7 +6,7 @@ import { pushAll } from './arrays.ts'
 import { captionedFence, type CommentNode, forEachSlot, isBreak, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
 import { addFinding, type Diagnostic } from './diagnostics.ts'
 import { isWrittenSlot } from './write-source-places.ts'
-import { parseWritten } from './write-readback.ts'
+import { parseRepaired } from './write-readback.ts'
 import { LINE_HOLDERS } from './write-trim.ts'
 import { loseUnread, trimEnd, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
 
@@ -304,7 +304,7 @@ export function reportMovedText(w: MovedWriter, group: readonly Node[], first: b
     node !== null && w.losses.entries[from + at]?.code === 'structure-unspellable')
   // The loss of the document stands for all of it.
   if (structural.some(({ type }) => type === 'document')) return 0
-  const parsed = parseWritten(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
+  const parsed = parseRepaired(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
   const read = new CharacterRun(parsed.children, readCore)
   const written = new CharacterRun(group, readCore, new Set(structural), omittedFields(w, from), read.snippets)
   if (written.full || read.full) return 0

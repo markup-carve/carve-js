@@ -249,6 +249,17 @@ export function parseWritten(w: ReadbackWriter, src: string): DocumentNode {
     w.spellClaimed).document
 }
 
+/** `parseWritten`, with the tree that the repair of its only block kept where that read nothing but the same source. */
+export function parseRepaired(w: ReadbackWriter, src: string): DocumentNode {
+  if (!plainParse(w, w.linkKeys)) return parseWritten(w, src)
+  const { trees, recent, kept } = w.parseCache
+  for (const source of [src, src.replace(/\n$/u, '')]) {
+    const tree = trees.get(source) ?? kept.parsed.get(source) ?? recent.find((entry) => entry[0] === source)?.[1]
+    if (tree !== undefined) return tree
+  }
+  return parseWritten(w, src)
+}
+
 /** C2-W-133: whether the repair of the group has parsed more than its limit. */
 export function exhausted(w: ReadbackWriter): boolean {
   const reached = w.work.chars > w.work.limit
