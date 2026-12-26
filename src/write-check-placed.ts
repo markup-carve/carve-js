@@ -373,6 +373,11 @@ class PlacedComparison {
   }
 }
 
+/** Where `node` of the parse starts, or infinity behind its last node. */
+function firstByte(node: Node | undefined): number {
+  return node === undefined ? Infinity : node.pos?.startOffset ?? -1
+}
+
 /**
  * Moves the cursor behind a difference to the next node of a known place where a node of the parse starts too. False where
  * there is none, and then there is none for a later difference of these lists either.
@@ -382,10 +387,11 @@ export function resumeByPlace(c: Check, es: readonly Node[], as: readonly Node[]
   if (!at.hasPlaces || c.places === null || failed === undefined) return false
   let j = at.j
   for (let i = at.i + 1; i < es.length; i++) {
-    const place = c.places.get(es[i]!)
+    const node = es[i]
+    const place = node && c.places.get(node)
     if (place === undefined || place < failed.endOffset) continue
-    while (j < as.length && (as[j]!.pos?.startOffset ?? -1) < place) j++
-    if (as[j]?.pos?.startOffset !== place) continue
+    while (firstByte(as[j]) < place) j++
+    if (firstByte(as[j]) !== place) continue
     Object.assign(at, { i, j, vi: 0, aj: 0 })
     return true
   }
