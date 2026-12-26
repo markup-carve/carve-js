@@ -2,8 +2,8 @@
 // of the nodes whose output does not depend on the target.
 import { CarveError } from '../error.ts'
 import {
-  type BlockExtensionNode, captionOf, type DocumentNode, type FootnoteNode, type FootnoteRefNode, type ImageNode, type IncludeNode,
-  type Inline, isInlineParent, type LinkNode, type Node,
+  type BlockExtensionNode, captionOf, type DocumentNode, type FootnoteNode, type FootnoteRefNode, type HeadingNode, type ImageNode,
+  type IncludeNode, type Inline, isInlineParent, type LinkNode, type Node,
   type NodeHandlers, type SmartPunctuationNode,
 } from '../ast.ts'
 import { type TreeSummary, validateTree } from '../ast-validate.ts'
@@ -22,7 +22,7 @@ import {
 import { admitsType, applyProfile, inlinesText, liveResolution, type ProfileRun } from '../profile.ts'
 import type { Written } from '../profile-losses.ts'
 import type { ExtensionView } from '../rendered-extensions.ts'
-import { isListTableDiv, listTableAsTable, listTableDivAsTable, listTableSource } from './list-table.ts'
+import { isListTableDiv, listTableAsTable, listTableCaption, listTableDivAsTable, listTableSource } from './list-table.ts'
 import type { NoteLabels } from './note-labels.ts'
 import { COUNT_DEFAULTS } from '../option-tables.ts'
 import { PROFILES } from '../render-tables.ts'
@@ -215,8 +215,10 @@ export function startExport(
   const smartTypography = options?.smartTypography !== false
   const quotes = smartTypography ? extensionQuotes(extensionsValue(options?.extensions)) : null
   // The Markdown list-table writer also consumes the row slots of a fallback-resolved table.
+  const { ids, missingIds } = exportHeadingIds(document, summary)
+  const admitted = { block: true, inline: true, sourceReferences: true, listTableCaptions: true, missingIds }
   const resolution = withTextTypography(smartTypography, quotes, () =>
-    resolve(copy, exportHeadingIds(document, summary), null, {}, {}, { block: true, inline: true, sourceReferences: true }))
+    resolve(copy, ids, null, {}, {}, admitted))
   const derivedBudget = snippetBudget?.budget ?? derivedTextBudget(document, undefined)
   return {
     target, profile: options?.profile ?? 'full', document: copy, resolution,
@@ -231,20 +233,49 @@ export function startExport(
 /**
  * C2-H-022, C2-H-131: a resolved tree keeps the heading ids of its parse, so a reference resolves where its HTML resolves
  * it. Those ids predate snippet expansion, so a tree with snippet uses regenerates them under the value it was resolved
- * with while its ids still carry it; otherwise an id that fits several values takes the first.
+ * with while its ids still carry it; otherwise an id that fits several values takes the first. The parse gave no id to the
+ * headings of a note that only the caption of a claimed list table refers to (C2-X-032), so `missingIds` generates those.
  */
-function exportHeadingIds(document: DocumentNode, summary: TreeSummary): IdMode {
-  if (document.stages?.includes('referenceResolution') !== true) return 'keep-case'
-  if (!summary.snippetUses) return 'parse'
+function exportHeadingIds(document: DocumentNode, summary: TreeSummary): { ids: IdMode, missingIds?: HeadingIds } {
+  if (document.stages?.includes('referenceResolution') !== true) return { ids: 'keep-case' }
   const headings = (summary.headings ?? []).filter((heading) => heading.attrs?.id === undefined)
+  if (summary.snippetUses) return { ids: parseHeadingIds(document, headings) }
+  const lacksId = headings.some((heading) => heading.generatedId === undefined) && captionRefersToNote(document)
+  return lacksId ? { ids: 'parse', missingIds: parseHeadingIds(document, headings) } : { ids: 'parse' }
+}
+
+/** The value the parse of `document` resolved it with, as far as its headings without an authored id tell. */
+function parseHeadingIds(document: DocumentNode, headings: readonly HeadingNode[]): HeadingIds {
   if (headings.length === 0) return 'keep-case'
-  if (headings.every((heading) => heading.generatedId === undefined)) return 'off'
+  const resolved = RESOLVED_HEADING_IDS.get(document)
+  if (headings.every((heading) => heading.generatedId === undefined)) {
+    if (!captionRefersToNote(document)) return 'off'
+    return resolved ?? (hasHeadingOutsideNotes(document, headings) ? 'off' : 'keep-case')
+  }
   const carries = (mode: HeadingIds): boolean => headings.every((heading) =>
     heading.generatedId === undefined || carriesSlug(heading.generatedId, slugify(plainText(heading.children), mode)))
   // A tree edited after its resolve may no longer carry the value it was resolved with.
-  const resolved = RESOLVED_HEADING_IDS.get(document)
   if (resolved !== undefined && resolved !== 'off' && carries(resolved)) return resolved
   return SLUG_MODES.find(carries) ?? 'keep-case'
+}
+
+function hasHeadingOutsideNotes(document: DocumentNode, headings: readonly HeadingNode[]): boolean {
+  const inNotes = new Set<Node>()
+  eachNode(document, (node) => {
+    if (node.type === 'footnote') eachNode(node, (below) => { inNotes.add(below) })
+  })
+  return headings.some((heading) => !inNotes.has(heading))
+}
+
+/** Whether the caption of a list-table extension holds a footnote reference. */
+function captionRefersToNote(document: DocumentNode): boolean {
+  if (document.extensions?.some(({ name }) => name === 'carve.listTable') !== true) return false
+  let refers = false
+  eachNode(document, (node) => {
+    if (node.type !== 'block_extension') return
+    for (const inline of listTableCaption(node)) eachNode(inline, (below) => { refers ||= below.type === 'footnote_ref' })
+  })
+  return refers
 }
 
 const SLUG_MODES: readonly HeadingIds[] = ['keep-case', 'lower', 'ascii', 'ascii-lower', 'ascii-strict', 'ascii-strict-lower']
@@ -263,7 +294,10 @@ function linkSettings(options: (ExportOptions & MarkdownSocialOptions) | undefin
   return { social: options?.social ?? null, linksAllowed }
 }
 
-/** C2-X-036: an export writes the fallback of an extension, its `children` where that is empty, and Markdown the rows of a list table. */
+/**
+ * C2-X-036: an export writes the fallback of an extension, its `children` where that is empty. Of a list table, Markdown writes
+ * the rows and the caption, and the others the caption and the fallback.
+ */
 function extensionLists({ target }: Exporter, before: ProfileRun['before']): Written['locate'] {
   const tables = new Map<Node, boolean>()
   const writes = ({ extension, step }: ExtensionView): boolean => {
@@ -273,6 +307,9 @@ function extensionLists({ target }: Exporter, before: ProfileRun['before']): Wri
       tables.set(extension, table)
     }
     if (table) return step !== 'fallback'
+    if (step === 'slots/caption') {
+      return target !== 'markdown' && extension.type === 'block_extension' && listTableCaption(extension).length > 0
+    }
     const { fallback } = extension
     if (extension.type === 'inline_extension') return step === (fallback === undefined ? 'children' : 'fallback')
     // Where the profile left nothing of a fallback, the export writes the children too.
