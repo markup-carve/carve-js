@@ -139,8 +139,18 @@ class SourcePlaces {
       const place = node.type === 'caption' ? path : `${path}/${at}`
       if (givesWay(node) && !holders.has(node)) this.refused.add(place)
       closed = this.sibling(node, place, closed)
+      if (this.refused.size > 0 && needsContent(node) && !holders.has(node) && this.isEmptied(node, place)) this.refused.add(place)
     })
     return closed
+  }
+
+  /** Whether `node` writes nothing once the sources in it that are refused give way. */
+  private isEmptied(node: Node, path: string): boolean {
+    if (hasInlineSource(node)) {
+      const step = node.fallback === undefined ? 'children' : 'fallback'
+      return this.refused.has(path) && (node.fallback ?? node.children).every((child, at) => this.isEmptied(child, `${path}/${step}/${at}`))
+    }
+    return needsContent(node) ? childNodes(node).every((child, at) => this.isEmptied(child, `${path}/children/${at}`)) : holdsNothing(node)
   }
 
   private sibling(node: Node, path: string, before: boolean): boolean {
@@ -200,10 +210,13 @@ function isLeftOut(node: Node): boolean {
   return omittedPair(node) || ((node.type === 'heading' || node.type === 'definition_term') && isEmptyLeaf(node.children))
 }
 
-/** Whether a node around the one of `frame` is left out, whose loss covers what it holds. `known` has the answers by parent. */
+/**
+ * Whether a node around the one of `frame` is left out, whose loss covers what it holds but an extension and the
+ * fallback of that. `known` has the answers by parent.
+ */
 function inOmitted(frame: Frame, known: Map<Frame, boolean>): boolean {
   const { above } = frame
-  if (above === null) return false
+  if (above === null || isQualifiedExtension(above.node)) return false
   let omitted = known.get(above)
   if (omitted === undefined) known.set(above, omitted = isLeftOut(above.node) || inOmitted(above, known))
   return omitted
@@ -271,10 +284,11 @@ export class PlacedFallbacks {
     const covered = new Set<string | undefined>()
     const omitted = new Map<Frame, boolean>()
     walkPlaces(this.source, (frame, ordinal) => {
-      if (!hasInlineSource(frame.node) && !givesWay(frame.node)) return
+      if (!hasInlineSource(frame.node) && !givesWay(frame.node) && !needsContent(frame.node)) return
       const place = placeOf(frame, ordinal)
       if (!this.refused.has(place.pointer)) return
-      if (inOmitted(frame, omitted)) covered.add(place.pointer)
+      if (Object.hasOwn(MARK, frame.node.type)) omitted.set(frame, true)
+      if (!isQualifiedExtension(frame.node) && inOmitted(frame, omitted)) covered.add(place.pointer)
       if (covered.has(place.pointer) || reported.has(place.pointer)) return
       const entry = isQualifiedExtension(frame.node) ? fallbackLoss(frame.node) : lossOf(frame.node, null)
       placeAt(entry, frame.node, place, '')

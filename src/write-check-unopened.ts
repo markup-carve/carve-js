@@ -7,7 +7,7 @@ import {
 } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
 import type { Check } from './write-check-state.ts'
-import { contentLength, isEmptyLeaf } from './write-leaf-end.ts'
+import { contentLength, holdsOnlyLeftOut, isEmptyLeaf } from './write-leaf-end.ts'
 import { lose, type RepairWriter } from './write-state.ts'
 
 type Entry = DefinitionListNode['children'][number]
@@ -35,6 +35,7 @@ const READ_FORMS = new WeakMap<object, ReadForms>()
 const CONTAINERS: ReadonlySet<string> = new Set(['list', 'block_quote', 'definition_list'])
 
 function isLeftOut(c: Check, node: Node): boolean {
+  if (node.type === 'paragraph') return holdsOnlyLeftOut(node.children) && braceBlock(node) === ''
   return (node.type === 'heading' || node.type === 'definition_term') && isEmptyLeaf(node.children) && c.w.lost.has(node)
 }
 

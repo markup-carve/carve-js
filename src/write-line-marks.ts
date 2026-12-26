@@ -3,6 +3,7 @@
 import { type DocumentNode, forEachSlot, isBreak, type LineBlockNode, type Node } from './ast.ts'
 import { pushAll } from './arrays.ts'
 import { standIn } from './diagnostics.ts'
+import { joinBlankLines } from './write-code-span.ts'
 import { parseWritten } from './write-readback.ts'
 import { holdsBreak, inlineLists, isUnmarked, staysBare, writtenLines } from './write-split-lines.ts'
 import { lose, type ReadbackWriter, type RepairWriter } from './write-state.ts'
@@ -12,9 +13,21 @@ type LossWriter = ReadbackWriter & RepairWriter
 /** A text that a line changes on its own: a control character, half a surrogate pair or a blank at an edge. */
 const CHANGED_ALONE = /[\p{Cc}\p{Cs}]|^[ \t]|[ \t]$/u
 
-/** Whether a text in `node` holds a line feed, which ends the line like a break does. */
+/**
+ * Whether `node` is written as one span with a line feed in it: a code span takes a space for the line feeds at a blank line.
+ * CC-8310: math is reported alone.
+ */
+function isBrokenSpan(node: Node): boolean {
+  if (node.type === 'code') return joinBlankLines(node.value).includes('\n')
+  const isSpan = node.type === 'literal_inline' || node.type === 'raw_inline' || node.type === 'critic_comment' ||
+    (node.type === 'comment' && node.form === 'braced')
+  return isSpan && node.value.includes('\n')
+}
+
+/** Whether a text or a span in `node` holds a line feed, which ends the line like a break does. */
 function holdsLineFeed(node: Node): boolean {
   if (node.type === 'text') return node.value.includes('\n')
+  if (isBrokenSpan(node)) return true
   // Its source is written in place of its content.
   if (node.type === 'inline_extension' && node.source !== undefined) return false
   return inlineLists(node).some((list) => list.some(holdsLineFeed))
@@ -27,6 +40,8 @@ function holdsLineFeed(node: Node): boolean {
 function crossedNodes(nodes: readonly Node[], marked: boolean): Node[] {
   return nodes.flatMap((node, at): Node[] => {
     if (isBreak(node)) return marked && (node.type === 'soft_break' || staysBare(nodes, at)) ? [node] : []
+    // The write reports a code span alone in its line.
+    if (isBrokenSpan(node)) return marked || node.type !== 'code' ? [node] : []
     if (node.type === 'text' || node.type === 'comment') return []
     const unmarked = isUnmarked(node)
     const inside = inlineLists(node).flatMap((list) => crossedNodes(list, marked || !unmarked))
@@ -158,7 +173,10 @@ export function loseCrossedMarks(w: LossWriter, document: DocumentNode, source: 
   })
   blocks.forEach((block, at) => { crossed.add(block, at) })
   if (crossed.nodes.size === 0) return
-  const stays = nodes.map((node) => node === null || !crossed.kept.has(standIn(node)))
+  // The loss of a span covers that of its value.
+  const isCovered = (node: Node, at: number): boolean =>
+    entries[at]?.code === 'field-unspellable' && isBrokenSpan(node) && crossed.nodes.has(node)
+  const stays = nodes.map((node, at) => node === null || !(crossed.kept.has(standIn(node)) || isCovered(standIn(node), at)))
   w.losses.entries = entries.filter((_, at) => stays[at])
   w.losses.nodes = nodes.filter((_, at) => stays[at])
   for (const node of crossed.nodes) lose(w, node, null)
@@ -166,6 +184,13 @@ export function loseCrossedMarks(w: LossWriter, document: DocumentNode, source: 
   for (const node of crossed.split) lose(w, node, 'value')
 }
 
+/** The line blocks of `document`. Those in a caption or a cell are written as its text. */
 function lineBlocks(document: Node): LineBlockNode[] {
-  return nodesBelow(document).filter((node) => node.type === 'line_block')
+  const found: LineBlockNode[] = []
+  const pending: Node[] = [document]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'line_block') found.push(node)
+    if (node.type !== 'caption' && node.type !== 'table_cell') forEachSlot(node, (children) => pushAll(pending, children))
+  }
+  return found
 }

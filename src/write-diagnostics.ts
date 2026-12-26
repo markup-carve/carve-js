@@ -3,8 +3,10 @@ import { CODE_MARK, OPEN_BRACE } from './write-tables.ts'
 import {
   copyOccurrences, nodeAt, writeProbe, type WriterStats, type LossBudget,
 } from './write.ts'
-import { childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
-import { crossesLineBoundary, shortenProbeText, survivingLines } from './write-stanza-loss.ts'
+import {
+  childNodes, type DocumentNode, forEachSlot, isQualifiedExtension, type Node, type ParagraphNode, type TextNode,
+} from './ast.ts'
+import { crossesLineBoundary, shortenProbeText, standsInLine, survivingLines } from './write-stanza-loss.ts'
 import { treesEqual } from './ast-json.ts'
 import {
   addFinding, byPlaces, type Diagnostic, type FindingOrder, type FindingPlace, type Frame, inDocumentOrder,
@@ -15,6 +17,8 @@ import { codeAttrsEqual, matchingCodeIndex, splitCodeSegments } from './write-co
 import { parseWritten } from './write-check.ts'
 import { holdsLostBlocks, writesNoAttrs } from './write-flatten.ts'
 import { replaceSpans, withIndependentLosses } from './write-independent-losses.ts'
+import { isInlineNode } from './write-inline.ts'
+import { isUnmarked } from './write-split-lines.ts'
 import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
 import { onlyLineFeedLeaf, rootMetadataLosses } from './write-text-losses.ts'
 
@@ -87,20 +91,48 @@ function writtenAt(w: DiagnosticWriter, frame: Frame): boolean {
   return true
 }
 
-function interruptedVerbatimLeaves(document: DocumentNode, w: DiagnosticWriter, order: FindingOrder): Diagnostic[] {
+interface InterruptedLeaves {
+  leaves: Diagnostic[]
+  /** The marks, links and notes around them, whose two ends stand in different blocks or lines. */
+  marks: Map<string, Diagnostic>
+}
+
+function structureLoss(frame: Frame, ordinal: number, order: FindingOrder): Diagnostic {
+  const entry: Diagnostic = { code: 'structure-unspellable', severity: 'warning', channel: 'render-loss',
+    message: `Carve source cannot spell a ${frame.node.type} node here` }
+  order.set(entry, placeAt(entry, frame.node, placeOf(frame, ordinal), ''))
+  return entry
+}
+
+/** The inline nodes around `leaf`, which a line end of its line block splits, that write marks of their own. */
+function marksAround(leaf: Frame): Frame[] {
+  const marks: Frame[] = []
+  for (let at = leaf.above; at !== null && (isInlineNode(at.node) || at.node.type === 'ruby_pair'); at = at.above) {
+    if (at.node.type !== 'ruby_pair' && !isUnmarked(at.node) && !isQualifiedExtension(at.node)) marks.push(at)
+  }
+  return marks
+}
+
+function interruptedVerbatimLeaves(document: DocumentNode, w: DiagnosticWriter, order: FindingOrder): InterruptedLeaves {
   const leaves: Diagnostic[] = []
+  const marks = new Map<string, Diagnostic>()
+  const ordinals = new Map<Frame, number>()
   walkPlaces(document, (frame, ordinal) => {
     const node = frame.node
+    if (childNodes(node).length > 0 && isInlineNode(node)) ordinals.set(frame, ordinal)
     // A blank line in a code span is written as spaces.
     const splits = (node.type === 'literal_inline' || node.type === 'math') && /\r?\n[ \t]*\r?\n/u.test(node.value)
-    if ((!splits && !crossesLineBoundary(frame)) || !writtenAt(w, frame)) return
-    const entry: Diagnostic = { code: 'structure-unspellable', severity: 'warning', channel: 'render-loss',
-      message: `Carve source cannot spell a ${node.type} node here` }
-    const place = placeAt(entry, node, placeOf(frame, ordinal), '')
-    order.set(entry, place)
-    leaves.push(entry)
+    const crosses = crossesLineBoundary(frame)
+    if ((!splits && !crosses) || !writtenAt(w, frame)) return
+    leaves.push(structureLoss(frame, ordinal, order))
+    // CC-8310: the marks around math are not reported.
+    if (node.type === 'math' || (!crosses && !standsInLine(frame))) return
+    for (const mark of marksAround(frame)) {
+      const { pointer } = placeOf(mark, ordinal)
+      if (!marks.has(pointer)) marks.set(pointer, structureLoss(mark, ordinals.get(mark) ?? ordinal, order))
+    }
   })
-  return leaves
+  return { leaves, marks }
 }
 
 function ancestorPaths(entries: readonly Diagnostic[]): Set<string> {
@@ -119,7 +151,7 @@ function ancestorPaths(entries: readonly Diagnostic[]): Set<string> {
 function reattributeInterruptedLeaves(document: DocumentNode, w: DiagnosticWriter, diagnostics: Diagnostic[],
   order: FindingOrder, source: string): Diagnostic[] {
   if (diagnostics.length === 0) return diagnostics
-  const located = interruptedVerbatimLeaves(document, w, order)
+  const { leaves: located, marks } = interruptedVerbatimLeaves(document, w, order)
   if (located.length === 0) return diagnostics
   const control = copyOccurrences(document, true)
   const spans = replaceSpans(control, located)
@@ -141,7 +173,7 @@ function reattributeInterruptedLeaves(document: DocumentNode, w: DiagnosticWrite
       !ancestors.has(entry.path ?? '')
   })
   const keptStructural = new Set(kept.filter(entry => entry.code === 'structure-unspellable').map(entry => entry.path ?? ''))
-  for (const entry of located) if (!keptStructural.has(entry.path ?? '')) {
+  for (const entry of [...marks.values(), ...located]) if (!keptStructural.has(entry.path ?? '')) {
     kept.push(entry)
     keptStructural.add(entry.path ?? '')
   }
