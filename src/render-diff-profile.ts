@@ -171,7 +171,7 @@ export function profiledView(tree: ResolvedTree, carriers: boolean): ProfiledVie
       },
     })
     const losses: Findings = { entries: [], nodes: [] }
-    const text = (nodes: readonly Inline[]): string => inlinesText(nodes, xrefTexts, settings.smartTypography,
+    const text = (nodes: readonly Inline[]): string => inlinesText(nodes, true, xrefTexts, settings.smartTypography,
       (node, label) => charge(losses)(node, label, true))
     const inlines = new InlineView(tree, carriers, text, lost, run.goneTargets)
     inlines.rewrite()
@@ -183,7 +183,7 @@ export function profiledView(tree: ResolvedTree, carriers: boolean): ProfiledVie
       return profiledView({ ...tree, settings: { ...settings, strictLosses: false } }, carriers)
     }
     return {
-      view: { profiled: true, taskLabels: run.taskLabels, resolution: liveResolution(tree.resolution, run.gone, run.goneTargets) },
+      view: { profiled: true, taskLabels: run.taskLabels, resolution: liveResolution(tree.resolution, run) },
       restore,
     }
   })

@@ -6,7 +6,7 @@ import { pushReversed } from './arrays.ts'
 import {
   type Block, type BlockQuoteNode, type CaptionNode, captionOf, DEFINITION_TYPES, type DocumentNode, type ExtensionDeclaration,
   type FootnoteRefNode, forEachSlot, type HeadingNode, type Inline,
-  isBlockParent, isInlineParent, isQualifiedExtension, type ListItemNode,
+  isBlockParent, isInlineParent, isQualifiedExtension, type LinkNode, type ListItemNode,
   type Node, type NodeHandlers, type NodeOfType, type ParagraphNode, SOURCE_ORDER,
   type TableCellNode, type TableNode, type TableRowNode, titleOf, type XrefNode,
 } from './ast.ts'
@@ -54,6 +54,10 @@ interface Filter {
   goneTargets: Set<string>
   /** C2-H-163: whether a link the profile keeps is written as the plain text of its children, so nothing in it degrades. */
   writesAsText: (node: Node) => boolean
+  /** Whether the walk is in the text of a link, where C2-H-081 unwraps every link. */
+  inLink: boolean
+  textLinks: Set<Node>
+  references: ReferenceTargets
   rootOwners?: number[]
   rootList?: DocumentNode['children']
   output: ProfileOutput
@@ -95,6 +99,8 @@ export interface ProfileRun {
   readonly gone: ReadonlySet<Node>
   /** C2-H-177: the targets of the headings that the profile degraded. */
   readonly goneTargets: ReadonlySet<string>
+  /** The refused links whose children the profile left as they are, since the render writes their text. */
+  readonly textLinks: ReadonlySet<Node>
   /** Source indexes of the blocks left by profile degradation, when requested. */
   readonly rootOwners?: readonly number[]
   /** What `list` held before the profile. */
@@ -167,9 +173,12 @@ function viewOf(node: Inline & { children: Inline[] }): readonly Inline[] {
   return node.type === 'inline_extension' && node.name.includes('.') ? node.fallback ?? node.children : node.children
 }
 
-/** The block-level text of `nodes`; `texts` gives the link texts of the cross-references where the caller has them. */
+/**
+ * The text of `nodes`, in the inline forms of C2-H-165 (a link written as text) or the block forms; `texts` gives the link
+ * texts of the cross-references where the caller has them.
+ */
 export function inlinesText(
-  nodes: readonly Inline[], texts?: XrefTexts, typography?: boolean, charge?: XrefCharge,
+  nodes: readonly Inline[], inline: boolean, texts?: XrefTexts, typography?: boolean, charge?: XrefCharge,
 ): string {
   const outer = xrefTexts
   const outerTypography = smartTypography
@@ -178,7 +187,7 @@ export function inlinesText(
   if (typography !== undefined) smartTypography = typography
   if (charge !== undefined) chargeXref = charge
   try {
-    return degradedText(nodes, false)
+    return degradedText(nodes, inline)
   } finally {
     xrefTexts = outer
     smartTypography = outerTypography
@@ -205,7 +214,7 @@ function containerText(node: Node): string {
   const caption = captionOf(node)
   const rest = [node.type === 'block_extension' ? joined(node.fallback, '') : 'children' in node ? joined(node.children, '') : '',
     caption === undefined ? '' : blockText(caption)]
-  return [title === undefined ? '' : inlinesText(title), ...rest].filter((part) => part !== '').join(' ')
+  return [title === undefined ? '' : inlinesText(title, false), ...rest].filter((part) => part !== '').join(' ')
 }
 
 /** A quote whose blocks leave no text leaves none either. */
@@ -215,7 +224,7 @@ function quoteText(node: BlockQuoteNode): string {
 }
 
 function headingText(node: HeadingNode): string {
-  return `${'#'.repeat(node.level)} ${inlinesText(node.children)}`
+  return `${'#'.repeat(node.level)} ${inlinesText(node.children, false)}`
 }
 
 function rowText(node: TableRowNode): string {
@@ -252,7 +261,7 @@ function blockText(node: Node): string {
 function ownText(node: Node): string {
   const marked = markedText(node.type, node)
   if (marked !== undefined) return marked
-  return isInlineParent(node) ? inlinesText(node.children) : containerText(node)
+  return isInlineParent(node) ? inlinesText(node.children, false) : containerText(node)
 }
 
 /** C2-A-082: the caption of an image paragraph, a math block, a code block or a quote, which HTML writes as a `<figure>`. */
@@ -451,9 +460,10 @@ function filterList<N extends Node>(
       rememberRoot(filter, list, index, out.length)
       degraded.push(out)
       return
-    } else if (filter.writesAsText(node)) {
+    } else if (!filter.inLink && filter.writesAsText(node)) {
       keepTextLink(filter, node)
     } else {
+      enterLink(filter, node)
       notePlacement(filter, list, node)
       placeBlockDescriptions(filter, owner, node, index, nodes)
       filterNode(filter, node, depth + containerLevel(node))
@@ -540,11 +550,54 @@ function outermost(view: ExtensionView, outer: ExtensionView | null): ExtensionV
   return around
 }
 
+/** C2-H-177: finds the references that lose their target because the profile takes out the heading. */
+class ReferenceTargets {
+  private readonly headings = new Set<string>()
+  private readonly definedKeys = new Set<string>()
+  /** The nodes in the note bodies that the profile leaves unwritten. */
+  private readonly unwritten = new Set<Node>()
+  private readonly keepsHeadings: boolean
+  private readonly keepsNotes: boolean
+  private readonly declarations: readonly ExtensionDeclaration[]
+
+  constructor(rule: ProfileRule, declarations: readonly ExtensionDeclaration[]) {
+    this.keepsHeadings = admitsType(rule, 'heading', true)
+    this.keepsNotes = admitsType(rule, 'footnote', true)
+    this.declarations = declarations
+  }
+
+  /** Takes every node of the document, a parent before its children. */
+  meet(node: Node): void {
+    if (node.type === 'link_reference_definition') this.definedKeys.add(node.key)
+    if (this.keepsHeadings) return
+    if (this.unwritten.has(node) || (!this.keepsNotes && node.type === 'footnote')) {
+      forEachSlot(node, (nodes) => { for (const child of nodes) this.unwritten.add(child) }, undefined, this.declarations)
+    } else if (node.type === 'heading') {
+      const id = node.attrs?.id ?? node.generatedId
+      if (id !== undefined) this.headings.add(`#${id}`)
+    }
+  }
+
+  loses(node: LinkNode, href: string): boolean {
+    return node.key !== undefined && !this.definedKeys.has(node.key) && this.headings.has(href)
+  }
+}
+
+/** C2-H-085, C2-H-177: an unresolved reference is no link, nor is a reference to a heading that the profile takes out. */
+function enterLink(filter: Filter, node: Node): void {
+  if (node.type !== 'link' || filter.inLink) return
+  const href = linkDestination(node)
+  if (href === undefined || filter.references.loses(node, href)) return
+  filter.pending.push(() => { filter.inLink = false })
+  filter.inLink = true
+}
+
 function keepTextLink(filter: Filter, node: Node): void {
   // A text-only link writes no nested references, so they cannot keep notes live.
   noteGone(filter, node)
+  filter.textLinks.add(node)
   // C2-H-201: its cross-reference labels draw on the budget here, in output order, and the render reuses the result.
-  if (chargeXref !== undefined && isInlineParent(node)) inlinesText(node.children)
+  if (chargeXref !== undefined && isInlineParent(node)) inlinesText(node.children, true)
   filter.losses.settle({ owner: node, nodes: [node], visit: filter.losses.reached })
 }
 
@@ -576,10 +629,14 @@ function rememberRoot(filter: Filter, list: Node[], index: number, count: number
   for (let at = 0; at < count; at++) filter.rootOwners.push(index)
 }
 
+function linkDestination(node: LinkNode): string | undefined {
+  return node.key === undefined ? node.href : renderDestination(node).href
+}
+
 /** C2-H-163: a resolved link whose destination fails the URL policy; an unresolved reference keeps its brackets. */
 function isDeniedLink(node: Node, policy: Pick<Settings, 'allowed' | 'denied'>): boolean {
   if (node.type !== 'link') return false
-  const href = node.key === undefined ? node.href : renderDestination(node).href
+  const href = linkDestination(node)
   return href !== undefined && !passesPolicy(policy, href)
 }
 
@@ -691,14 +748,17 @@ export function applyProfile(
   { captureRootOwners = false, output = 'html', titleLast = () => undefined, charge, degradeInline = degradedInline }: ProfileOptions = {},
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
+  const references = new ReferenceTargets(rule, document.extensions ?? [])
   let describes = false
   walkPlaces(document, ({ node }) => {
+    references.meet(node)
     if (node.type === 'image' && node.longDescription !== undefined) describes = true
     if (node.type === 'list_item' && node.task !== undefined) taskLabels.set(node, taskText(node.children, document.extensions ?? []))
   })
   const filter: Filter = {
     pending: [], name, rule, losses: new ProfileLosses(), topLists: new Set(output === 'html' ? [document.children] : []),
     declarations: document.extensions ?? [], undo: new Map(), gone: new Set(), goneTargets: new Set(),
+    inLink: false, textLinks: new Set(), references,
     writesAsText: (node) => writesLinkText(name, node, policy), output, titleLast, degradeInline, panels: new Set(),
     descriptions: describes && output === 'html' ? { around: null, waiting: [] } : null, openings: new Map(),
     ...(captureRootOwners ? { rootOwners: [], rootList: document.children } : {}),
@@ -721,6 +781,7 @@ export function applyProfile(
     taskLabels,
     gone: filter.gone,
     goneTargets: filter.goneTargets,
+    textLinks: filter.textLinks,
     ...(filter.rootOwners === undefined ? {} : { rootOwners: filter.rootOwners }),
     before: (list) => filter.undo.get(list as Node[])?.before ?? list,
     restore: () => {
@@ -737,7 +798,7 @@ export function applyProfile(
  * The resolution as the render sees it under a profile: a note keeps its number, and only the
  * references that the degraded forms left write a backlink. A note with none writes nothing.
  */
-export function liveResolution(resolution: Resolution, gone: ReadonlySet<Node>, goneTargets: ReadonlySet<string>): Resolution {
-  if (gone.size === 0 && goneTargets.size === 0) return resolution
-  return { ...resolution, notes: writtenNotes(resolution.notes, gone), goneTargets }
+export function liveResolution(resolution: Resolution, { gone, goneTargets, textLinks }: ProfileRun): Resolution {
+  if (gone.size === 0 && goneTargets.size === 0) return textLinks.size === 0 ? resolution : { ...resolution, textLinks }
+  return { ...resolution, notes: writtenNotes(resolution.notes, gone), goneTargets, textLinks }
 }

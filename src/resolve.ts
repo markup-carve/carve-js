@@ -79,6 +79,8 @@ export interface Resolution {
   diagnostics: Diagnostic[]
   /** C2-H-177: for a render under a profile, the `#id` targets of the degraded headings. */
   goneTargets?: ReadonlySet<string>
+  /** C2-H-163: for a render under a profile, the refused links with unfiltered children, written as text wherever they stand. */
+  textLinks?: ReadonlySet<Node>
   /** C2-H-062: the line of the own markup of each captioned block of a parse that took attribute lines. */
   markupLines: Map<Node, number>
   /** The grid of each table with span marks in a supplied tree (C2-A-093); a parse places cells by their index. */

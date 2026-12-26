@@ -309,7 +309,7 @@ export function isEmptyDroppedLink(r: Render, node: LinkNode): boolean {
   const key = node.key
   const href = key === undefined ? node.href : renderDestination(node).href
   if (key !== undefined && isUnresolvedLink(r, href, definitionFor(r, node, key))) return false
-  return deniesUrl(r, href ?? '') && inlinesText(node.children, displayTexts(r)) === ''
+  return deniesUrl(r, href ?? '') && inlinesText(node.children, true, displayTexts(r)) === ''
 }
 
 /** C2-H-165: a link written as text writes each cross-reference as its link text, in the form `xrefDisplay` selects. */
@@ -317,8 +317,8 @@ function displayTexts(r: Render): XrefTexts {
   return { get: (node) => (node.type === 'xref' ? xrefDisplayText(r.resolution, node, r.settings.xrefDisplay) : undefined) }
 }
 
-/** C2-H-165: render plain inline content with the same cross-reference display and budget as a link. */
-export function degradedInlines(r: Render, nodes: readonly Inline[]): string {
+/** C2-H-165: render plain inline content, in the inline or the block forms, with the same cross-reference display and budget as a link. */
+export function degradedInlines(r: Render, nodes: readonly Inline[], inline: boolean): string {
   const later = deferredOutput(r)
   // Resolve the spelling while the renderer's fallback is active. Only the
   // budget decision for an actual cross-reference waits for output order.
@@ -326,7 +326,7 @@ export function degradedInlines(r: Render, nodes: readonly Inline[]): string {
     const escaped = escapeText(text)
     return later ? later.add(() => xrefLabel(r, xref, escaped, undefined)) : drawDerivedText(r, xref, escaped)
   }
-  return escapeText(inlinesText(nodes, displayTexts(r), r.settings.smartTypography, charge))
+  return escapeText(inlinesText(nodes, inline, displayTexts(r), r.settings.smartTypography, charge))
 }
 
 function link(node: LinkNode, r: Render): ParentWriter {
@@ -354,6 +354,11 @@ function* profileLink(node: LinkNode, r: Render): ParentWriter {
   return yield* linkHtml(node, r)
 }
 
+/** Whether `node` is written as text. Inside link text only a link the profile pass left for that, which a renderer placed there. */
+function isTextLink(r: Render, href: string, node: LinkNode): boolean {
+  return r.linkDepth > 0 ? r.resolution.textLinks?.has(rendererOrigin(node)) === true : isDroppedLink(r, href, node)
+}
+
 export function* linkHtml(node: LinkNode, r: Render): ParentWriter {
   const key = node.key
   const { href, tooltip } = node.key === undefined ? node : renderDestination(node)
@@ -363,9 +368,9 @@ export function* linkHtml(node: LinkNode, r: Render): ParentWriter {
     const html = singleText(r, node.children) ?? (yield node.children)
     return `[${html}]${unresolvedLabel(node, key)}`
   }
+  if (isTextLink(r, href ?? '', node)) return degradedInlines(r, node.children, true)
   // C2-H-081: a link inside link text writes its content and no element.
   if (r.linkDepth > 0) return yield node.children
-  if (isDroppedLink(r, href ?? '', node)) return degradedInlines(r, node.children)
   const title = tooltip ?? definition?.tooltip
   const structural: Pair[] = [['href', destination(r, href ?? '', node)]]
   if (title !== undefined) structural.push(['title', title])

@@ -701,7 +701,7 @@ export function link(m: MarkdownState, node: LinkNode): string {
   if (key !== undefined && isUnresolved(node)) return `[${inlines(m, node.children)}\\]${escapeText(referenceLabel(node, key))}`
   if (commentDeniedLink(m.x, node)) {
     allowedDestination(m.x, node.href ?? '', node)
-    return escapeText(commentLinkText(m.x, node))
+    return escapeText(commentLinkText(m.x, node), m.x.linkDepth > 0)
   }
   if (m.x.linkDepth > 0) return inlines(m, node.children)
   const destination = linkDestination(m, node.href ?? '', node)

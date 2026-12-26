@@ -304,7 +304,7 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
   })
   try {
     derived.reported = reported
-    const resolution = liveResolution(resolved.resolution, run.gone, run.goneTargets)
+    const resolution = liveResolution(resolved.resolution, run)
     const labels = resolved.taskLabels
     const taskLabels = labels === undefined || labels.size === 0 ? run.taskLabels : new Map([...run.taskLabels, ...labels])
     const from = losses.entries.length

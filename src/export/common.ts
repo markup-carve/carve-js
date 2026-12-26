@@ -346,7 +346,7 @@ export function applyExportProfile(x: Exporter, options: ExportOptions | undefin
       ? () => listTableDivAsTable(node) !== undefined : undefined,
   })
   const before = x.resolution.notes
-  x.resolution = liveResolution(x.resolution, run.gone, run.goneTargets)
+  x.resolution = liveResolution(x.resolution, run)
   const from = x.losses.entries.length
   x.finishProfile = () => {
     const written = {
@@ -436,7 +436,7 @@ export function commentDeniedLink(x: Exporter, node: LinkNode): boolean {
 
 /** The same degraded child text the HTML comment profile writes for a denied link. */
 export function commentLinkText(x: Exporter, node: LinkNode): string {
-  return inlinesText(node.children, x.resolution.xrefText, x.smartTypography)
+  return inlinesText(node.children, true, x.resolution.xrefText, x.smartTypography)
 }
 
 /** Whether a definition that stayed in the resolved tree may be written under this profile. */
