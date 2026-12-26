@@ -73,7 +73,7 @@ function textsBehindBlanks(w: Pick<Writer, 'lost'>, group: readonly Node[]): Set
 
 /** The places in the texts of `nodes`, all nodes below `group`, whose percent signs open a line comment where they stand bare. */
 export function commentOpeners(w: Pick<Writer, 'lost'>, group: readonly Node[], nodes: readonly Node[]): [TextNode, number][] {
-  const texts = nodes.filter((node) => node.type === 'text' && node.value.includes(LINE_COMMENT)) as TextNode[]
+  const texts = nodes.filter((node): node is TextNode => node.type === 'text' && node.value.includes(LINE_COMMENT))
   const behindBlanks = texts.some(({ value }) => value.startsWith(LINE_COMMENT)) ? textsBehindBlanks(w, group) : null
   return texts.flatMap((node) => {
     const { value } = node
