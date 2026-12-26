@@ -114,6 +114,20 @@ describe('text before other blocks', () => {
   it('gives no include beside a lost one', () => {
     expect(written({ type: 'include', path: 'a\nb' }, paragraph(text('a\n\n{{ x.crv }}')))).toBe('{{ a\nb }}\n\na\n\n\\{{ x.crv }}\n')
   })
+
+  it.each([
+    { type: 'link_reference_definition', key: 'n', namespace: 'link', href: '/n' },
+    { type: 'link_reference_definition', href: '/n', key: 'n', namespace: 'link' },
+  ] as const)('keeps a definition beside a lost node, whatever the order of its fields', (definition) => {
+    expect(written(paragraph(text('a'), { type: 'soft_break' }), definition)).toBe('a\n\n[n]: /n\n')
+  })
+
+  it.each([
+    { type: 'link_reference_definition', key: 'n]', namespace: 'link', href: '/n' },
+    { type: 'link_reference_definition', href: '/n', key: 'n]', namespace: 'link' },
+  ] as const)('gives no definition with the target of a lost one', (definition) => {
+    expect(written(definition, paragraph(text('a\n\n[b]: /n')))).toContain('\n\\[b]: /n')
+  })
 })
 
 describe('what the tree holds stays', () => {
