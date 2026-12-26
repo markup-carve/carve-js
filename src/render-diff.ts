@@ -1,5 +1,5 @@
 // C2-H-219 to C2-H-222: a readable HTML change view over two resolved trees.
-import { type CaptionNode, type DefinitionListNode, type DocumentNode, type Inline, isInlineParent, type LinkNode,
+import { type CaptionNode, type DefinitionListNode, type DocumentNode, type Inline, type LinkNode,
   type ListItemNode, type ListNode, type Node } from './ast.ts'
 import { withFallbacks } from './resolve-extension.ts'
 import { treeKey, treesEqual } from './ast-json.ts'
@@ -15,10 +15,10 @@ import { closeSections, containsNestedType, headingSection, indentHtml, inside, 
 import { inert, safeRenderer } from './render-diff-inert.ts'
 import { atMargin, fragment, hasRenderers, insideContainer, keepNode, levelOf, placedFragment,
   type PlacedTree } from './render-diff-place.ts'
-import { carried, carriedHtml, type InlineHtml, type InlineTree, LinkNoteMarks, writesPlainText } from './render-diff-link.ts'
-import { blockMarker, markedCell, markInline, markRowCells, replacedBlock } from './render-diff-marks.ts'
+import { carried, carriedHtml, type InlineHtml, type InlineTree, LinkNoteMarks } from './render-diff-link.ts'
+import { blockMarker, hasMarks, markedCell, markInline, markRowCells, replacedBlock } from './render-diff-marks.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
-import { profiledBlocks } from './profile.ts'
+import { inlineSteps, profiledView } from './render-diff-profile.ts'
 
 const IGNORED = new Set(['pos', 'segments', 'srcByteLength', 'generatedId'])
 const CHILD_KEYS = new Set(['children', 'fallback', 'title', 'short', 'prefix', 'suffix'])
@@ -106,23 +106,27 @@ function markedFragment(kind: 'old' | 'new', document: InlineTree, node: Inline,
 
 function textDiff(old: string, next: string, oldDoc: InlineTree, nextDoc: InlineTree,
   options: RenderOptions | undefined): string {
-  const steps = align(tokens(old), tokens(next), TOKENS)
   let out = ''
-  let pendingOld = ''
-  let pendingNew = ''
+  let [removed, added, kept] = ['', '', '']
+  const write = (document: InlineTree, value: string, deleted = false): string =>
+    value === '' ? '' : inlineFragment(document, { type: 'text', value }, options, deleted)
   const flush = (): void => {
-    out += markInline('old', pendingOld) + markInline('new', pendingNew)
-    pendingOld = ''; pendingNew = ''
+    out += markInline('old', write(oldDoc, removed, true)) + markInline('new', write(nextDoc, added))
+    removed = ''; added = ''
   }
-  for (const step of steps) {
+  for (const step of align(tokens(old), tokens(next), TOKENS)) {
     if (step.kind === 'same') {
       flush()
-      out += inlineFragment(nextDoc, { type: 'text', value: step.next! }, options)
-    } else if (step.kind === 'old') pendingOld += inlineFragment(oldDoc, { type: 'text', value: step.old! }, options, true)
-    else if (step.kind === 'new') pendingNew += inlineFragment(nextDoc, { type: 'text', value: step.next! }, options)
+      kept += step.next ?? ''
+      continue
+    }
+    out += write(nextDoc, kept)
+    kept = ''
+    if (step.kind === 'old') removed += step.old ?? ''
+    else added += step.next ?? ''
   }
   flush()
-  return out
+  return out + write(nextDoc, kept)
 }
 
 function replacedInline(a: Inline, b: Inline, oldDoc: InlineTree, nextDoc: InlineTree, options: RenderOptions | undefined): string {
@@ -136,28 +140,9 @@ function pairedInline(a: Inline, b: Inline, oldDoc: InlineTree, nextDoc: InlineT
   if (otherInlineSlotsDiffer(a, b) || !('children' in a && 'children' in b)) {
     return replacedInline(a, b, oldDoc, nextDoc, options)
   }
-  if (writesPlainText(nextDoc, b)) return pairedPlainText(a, b, oldDoc, nextDoc, options)
   if (a.type === 'link' && b.type === 'link') return pairedLink(a, b, oldDoc, nextDoc, options)
   return withInside(inlineFragment(nextDoc, b, options),
     inlineDiff(a.children as Inline[], b.children as Inline[], oldDoc, nextDoc, options))
-}
-
-/** C2-H-165: a node outside the profile has no element to hold the marks, so its text is marked where it stands. */
-function pairedPlainText(a: Inline, b: Inline, oldDoc: InlineTree, nextDoc: InlineTree,
-  options: RenderOptions | undefined): string {
-  // A changed definition can refuse the new destination alone.
-  if (!writesPlainText(oldDoc, a)) return replacedInline(a, b, oldDoc, nextDoc, options)
-  // A citation group holds no inline nodes, and an extension with a fallback writes that and not its children.
-  if (!isInlineParent(a) || !isInlineParent(b) || ('fallback' in b && b.fallback !== undefined)) {
-    return sameInline(a, b, oldDoc, nextDoc, options)
-  }
-  const whole = inlineFragment(nextDoc, b, options)
-  // An index entry in a refused link gives no text.
-  if (whole === '' && inlineFragment(oldDoc, a, options, true) === '') return ''
-  const text = inlineDiff(a.children, b.children, { ...oldDoc, plain: oldDoc.plain ?? a },
-    { ...nextDoc, plain: nextDoc.plain ?? b }, options)
-  // C2-H-215: a snippet use keeps the span of its carriers.
-  return whole.startsWith('<span ') ? withInside(whole, text) : text
 }
 
 /** C2-H-081, C2-H-088: link text holds no anchor, neither that of a link nor that of a note. */
@@ -213,7 +198,7 @@ function otherInlineSlotsDiffer(a: Inline, b: Inline): boolean {
 
 function inlineDiff(old: readonly Inline[], next: readonly Inline[], oldDoc: InlineTree, nextDoc: InlineTree,
   options: RenderOptions | undefined): string {
-  return align(old, next, NODES).map((step) => inlineStep(step, oldDoc, nextDoc, options)).join('')
+  return inlineSteps(old, next, NODES, nextDoc.settings).map((step) => inlineStep(step, oldDoc, nextDoc, options)).join('')
 }
 
 /** A whole block on one side only. Its renderer sees the depth of its own document. */
@@ -356,24 +341,36 @@ function captionInlines(caption: CaptionNode): Inline[] | null {
   return child?.type === 'paragraph' ? child.children : null
 }
 
+/**
+ * The content of the caption of `node` in its HTML: that of a table stands before its cells, any other last in its figure,
+ * on a line of its own. A figure or raw HTML in it stands deeper or within a line.
+ */
+function ownCaption(node: Node, html: string): { at: number, text: string } | null {
+  const table = node.type === 'table'
+  const open = table ? html.indexOf('<caption') : html.lastIndexOf('\n  <figcaption')
+  const at = open < 0 ? 0 : html.indexOf('>', open) + 1
+  const end = at === 0 ? -1 : table ? html.indexOf('</caption>', at) : html.lastIndexOf('</figcaption>')
+  return end < at ? null : { at, text: html.slice(at, end) }
+}
+
 function captionSlotDiff(html: string, old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
   const a = captionOf(old)
   const b = captionOf(next)
   if (a === undefined || b === undefined) return html
-  const found = /(<(?:caption|figcaption)\b[^>]*>)([\s\S]*?)(<\/(?:caption|figcaption)>)/.exec(html)
+  const found = ownCaption(next, html)
   if (found === null) return html
   const liveOldHtml = fragment(liveOld(oldDoc, nextDoc, options), old, options)
-  const liveOldCaption = /<(?:caption|figcaption)\b[^>]*>([\s\S]*?)<\/(?:caption|figcaption)>/.exec(liveOldHtml)
-  if (equal(a, b) && liveOldCaption !== null && sameRendered(liveOldCaption[1]!, found[2]!)) return html
+  const liveOldCaption = ownCaption(old, liveOldHtml)
+  if (equal(a, b) && liveOldCaption !== null && sameRendered(liveOldCaption.text, found.text)) return html
   const oldHtml = fragment(oldDoc, old, options, true)
-  const oldFound = /<(?:caption|figcaption)\b[^>]*>([\s\S]*?)<\/(?:caption|figcaption)>/.exec(oldHtml)
+  const oldFound = ownCaption(old, oldHtml)
   const oldText = captionInlines(a)
   const nextText = captionInlines(b)
   const content = oldText !== null && nextText !== null
     ? inlineDiff(oldText, nextText, oldDoc, nextDoc, options)
-    : markInline('old', oldFound?.[1] ?? '') + markInline('new', found[2]!)
-  return html.replace(found[0], found[1]! + content + found[3]!)
+    : markInline('old', oldFound?.text ?? '') + markInline('new', found.text)
+  return html.slice(0, found.at) + content + html.slice(found.at + found.text.length)
 }
 
 function definitionElement(list: DefinitionListNode, child: DefinitionListNode['children'][number], document: ResolvedTree,
@@ -389,21 +386,35 @@ function markedDefinition(html: string, kind: 'old' | 'new'): string {
   return withInside(html, markInline(kind, inside(html)))
 }
 
-function definitionInlines(node: DefinitionListNode['children'][number]): Inline[] | null {
-  if (node.type === 'definition_term') return node.children
-  if (node.type !== 'definition_description') return null
-  const child = node.children.length === 1 ? node.children[0] : undefined
-  return child?.type === 'paragraph' ? child.children : null
+/**
+ * The marked text of two containers that hold one paragraph each, or null where those are compared as blocks: a caption
+ * stands outside the text, and so do changed attributes, which no mark in the text would show.
+ */
+function loneText(a: readonly Node[], b: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string | null {
+  const [old, next] = [a[0], b[0]]
+  if (a.length !== 1 || b.length !== 1 || old?.type !== 'paragraph' || next?.type !== 'paragraph') return null
+  if (old.caption !== undefined || next.caption !== undefined) return null
+  // An image or equation alone writes no element that would hold the attributes.
+  if ((old.role ?? next.role) !== undefined && (old.attrs ?? next.attrs) !== undefined) return null
+  const text = inlineDiff(old.children, next.children, oldDoc, nextDoc, options)
+  return equal([old.attrs, old.lang], [next.attrs, next.lang]) || hasMarks(text) ? text : null
+}
+
+function definitionText(a: DefinitionListNode['children'][number], b: DefinitionListNode['children'][number],
+  oldDoc: ResolvedTree, nextDoc: ResolvedTree, options: RenderOptions | undefined): string | null {
+  if (a.type === 'definition_term' && b.type === 'definition_term') {
+    return inlineDiff(a.children, b.children, oldDoc, nextDoc, options)
+  }
+  return a.type === 'definition_description' && b.type === 'definition_description'
+    ? loneText(a.children, b.children, oldDoc, nextDoc, options) : null
 }
 
 function pairedDefinition(a: DefinitionListNode['children'][number], b: DefinitionListNode['children'][number],
   oldHtml: string, nextHtml: string, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string[] {
-  const oldText = definitionInlines(a)
-  const nextText = definitionInlines(b)
-  if (oldText !== null && nextText !== null && !/<p[\s>]/.test(nextHtml)) {
-    return [withInside(nextHtml, inlineDiff(oldText, nextText, oldDoc, nextDoc, options))]
-  }
+  const text = /<p[\s>]/.test(nextHtml) ? null : definitionText(a, b, oldDoc, nextDoc, options)
+  if (text !== null) return [withInside(nextHtml, text)]
   if (a.type === 'definition_description' && b.type === 'definition_description') {
     return [nestedBlocksDiff(a.children, b.children, false, nextHtml, oldDoc, nextDoc, options)]
   }
@@ -423,7 +434,7 @@ function definitionStep(step: Step<DefinitionListNode['children'][number]>, old:
   if (a === undefined && b === undefined) return []
   const oldHtml = a === undefined ? '' : definitionElement(old, a, oldDoc, options, true)
   const nextHtml = b === undefined ? '' : definitionElement(next, b, nextDoc, options)
-  if (step.kind === 'same' && a && b) {
+  if ((step.kind === 'same' || isProfiled(nextDoc)) && a && b) {
     const before = definitionElement(old, a, liveOld(oldDoc, nextDoc, options), options)
     return sameRendered(before, nextHtml) ? [nextHtml] : pairedDefinition(a, b, oldHtml, nextHtml, oldDoc, nextDoc, options)
   }
@@ -440,12 +451,6 @@ function definitionDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Re
   const body = align(old.children, next.children, NODES)
     .flatMap((step) => definitionStep(step, old, next, oldDoc, nextDoc, options))
   return withInside(html, `\n${body.map((item) => indentHtml(item, 1)).join('\n')}\n`)
-}
-
-function itemText(node: Node | undefined): Inline[] | null {
-  if (node?.type !== 'list_item') return null
-  const first = node.children[0]
-  return first?.type === 'paragraph' ? first.children : null
 }
 
 function listItemHtml(list: Node, item: Node, document: ResolvedTree, options: RenderOptions | undefined,
@@ -539,20 +544,17 @@ function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, o
   if (step.kind === 'new' && b) {
     return [markedBlocks('new', b.children, b.task !== undefined, listItemHtml(next, b, nextDoc, options), nextDoc, options)]
   }
-  if (step.kind === 'same' && a && b) {
+  if ((step.kind === 'same' || isProfiled(nextDoc)) && a && b) {
     const before = listItemHtml(old, a, liveOld(oldDoc, nextDoc, options), options)
     const after = listItemHtml(next, b, nextDoc, options)
     if (sameRendered(before, after)) return [after]
   }
   if (!a || !b) return []
-  const oldText = itemText(a)
-  const newText = itemText(b)
-  if (a.children.length > 1 || b.children.length > 1 || oldText === null || newText === null) {
-    return [nestedBlocksDiff(a.children, b.children, b.task !== undefined, listItemHtml(next, b, nextDoc, options), oldDoc,
-      nextDoc, options)]
-  }
-  return [replaceItemText(listItemHtml(next, b, nextDoc, options), inlineDiff(oldText, newText, oldDoc, nextDoc, options),
-    b.task !== undefined)]
+  const html = listItemHtml(next, b, nextDoc, options)
+  const task = b.task !== undefined
+  const text = loneText(a.children, b.children, oldDoc, nextDoc, options)
+  return [text === null ? nestedBlocksDiff(a.children, b.children, task, html, oldDoc, nextDoc, options)
+    : replaceItemText(html, text, task)]
 }
 
 function listItemsHtml(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -593,12 +595,9 @@ function quoteDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resolve
   options: RenderOptions | undefined): string {
   const html = fragment(nextDoc, next, options)
   if (old.type !== 'block_quote' || next.type !== 'block_quote') return html
-  const a = old.children[0]
-  const b = next.children[0]
-  if (old.children.length === 1 && next.children.length === 1 &&
-    a?.type === 'paragraph' && b?.type === 'paragraph' && /^<blockquote\b[^>]*><p\b/.test(html)) {
-    return replaceTextElement(html, inlineDiff(a.children, b.children, oldDoc, nextDoc, options))
-  }
+  const text = /^<blockquote\b[^>]*><p\b/.test(html)
+    ? loneText(old.children, next.children, oldDoc, nextDoc, options) : null
+  if (text !== null) return replaceTextElement(html, text)
   const level = quoteLevel(html)
   return replaceQuoteBody(html, blockSteps(old.children, next.children, insideContainer(oldDoc, level + 1),
     insideContainer(nextDoc, level + 1), options), level)
@@ -620,12 +619,17 @@ function changedBlock(old: Node, next: Node, oldDoc: PlacedTree, nextDoc: Placed
   return [markedBlock('old', old, oldDoc, depth), markedBlock('new', next, nextDoc, depth)].filter(Boolean).join('\n')
 }
 
+/** C2-H-219: a pair that the profile writes the same is no change, whatever differs in the nodes. */
+function isProfiled(document: ResolvedTree): boolean {
+  return document.settings.profile !== 'full'
+}
+
 function renderBlockStep({ kind, old, next }: Step<Node>, oldDoc: PlacedTree, nextDoc: PlacedTree,
   options: RenderOptions | undefined): string {
   if (kind === 'old' && old) return markedBlock('old', old, oldDoc, nextDoc.depth ?? 0)
   if (kind === 'new' && next) return markedBlock('new', next, nextDoc, nextDoc.depth ?? 0)
   if (!old || !next) return ''
-  return (kind === 'same' ? sameBlock : changedBlock)(old, next, oldDoc, nextDoc, options)
+  return (kind === 'same' || isProfiled(nextDoc) ? sameBlock : changedBlock)(old, next, oldDoc, nextDoc, options)
 }
 
 function blockSteps(old: readonly Node[], next: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -773,12 +777,13 @@ function oldNoteView(source: ResolvedTree, old: ResolvedTree): DiffView {
 }
 
 function resolvedDiff(oldResolved: DiffView, next: DiffView, canonical: string, options?: RenderOptions): string {
-  // C2-H-219: the blocks are compared in the form the profile writes them (C2-H-165).
-  const oldForm = profiledBlocks(oldResolved.document, oldResolved.resolution, oldResolved.settings)
-  const nextForm = profiledBlocks(next.document, next.resolution, next.settings)
+  // C2-H-219: the trees are compared in the form the profile writes them (C2-H-165).
+  const carriers = next.settings.roundtrip
+  const oldForm = profiledView(oldResolved, carriers)
+  const nextForm = profiledView(next, carriers)
   try {
-    const nextResolved = { ...next, taskLabels: nextForm.taskLabels }
-    const oldDoc = { ...oldResolved, taskLabels: oldForm.taskLabels }
+    const nextResolved = { ...next, ...nextForm.view }
+    const oldDoc = { ...oldResolved, ...oldForm.view }
     const oldChildren = topBlocks(oldResolved, next.settings.sections)
     const children = topBlocks(next, next.settings.sections)
     const notes = children.some(notesDirective) ? '' : diffNotes(oldResolved, next)

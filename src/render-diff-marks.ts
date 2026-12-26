@@ -11,6 +11,10 @@ export function markInline(kind: 'old' | 'new', html: string): string {
   return `${kind === 'old' ? OPEN_DEL : OPEN_INS}${html}${kind === 'old' ? CLOSE_DEL : CLOSE_INS}`
 }
 
+export function hasMarks(html: string): boolean {
+  return html.includes(OPEN_INS) || html.includes(OPEN_DEL)
+}
+
 /** An empty side (a block that renders nothing) writes no line. */
 export function replacedBlock(before: string, after: string): string {
   return [blockMarker('old', before), blockMarker('new', after)].filter(Boolean).join('\n')

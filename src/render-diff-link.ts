@@ -1,7 +1,6 @@
-// renderDiff: a changed node whose text the ordinary render writes in another form: that of a link without anchors and
-// with its note marks behind it, that of a node outside the profile as plain text.
+// renderDiff: the text of a changed link, which the ordinary render writes without anchors and with its note marks
+// behind it.
 import { type Inline, type LinkNode, type Node } from './ast.ts'
-import { admitsInline, writesInlineText } from './profile.ts'
 import { type PlacedTree } from './render-diff-place.ts'
 import { SNIPPET_MARKS } from './snippet-marks.ts'
 
@@ -39,22 +38,11 @@ export interface LinkPlace {
   notes: LinkNoteMarks
 }
 
-/** `plain` is the node around a fragment that the profile writes as plain text (C2-H-165). */
-export type InlineTree = PlacedTree & { link?: LinkPlace, plain?: Inline }
+export type InlineTree = PlacedTree & { link?: LinkPlace }
 
-/** Whether `node` writes no element: every node inside one outside the profile is text as well. */
-export function writesPlainText(document: InlineTree, node: Inline): boolean {
-  if (document.plain !== undefined) return true
-  // C2-H-081: link text unwraps a link, whatever its destination.
-  if (node.type === 'link' && document.link !== undefined) return !admitsInline(document.settings, node.type)
-  return writesInlineText(document.settings, node)
-}
-
-/** `node` inside the nodes around it that decide its form. Text has one form, so it needs none. */
+/** `node` inside the link around it, which decides its form. Text has one form, so it needs none. */
 export function carried(document: InlineTree, node: Inline): Node {
-  if (node.type === 'text') return node
-  const inner = document.plain === undefined ? node : { ...document.plain, children: [node] } as Inline
-  return document.link === undefined ? inner : linkCarrier(document.link, inner)
+  return node.type === 'text' || document.link === undefined ? node : linkCarrier(document.link, node)
 }
 
 export interface InlineHtml {
