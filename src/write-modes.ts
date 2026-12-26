@@ -4,6 +4,7 @@ import { startsWithCaret } from './write-pending-note.ts'
 import type { Writer } from './write-state.ts'
 import type { ModeSwitches } from './write-switches.ts'
 import { ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, NOTE_PREFIX, OPEN_BRACE } from './write-tables.ts'
+import { holdsUnreadable } from './write-unreadable.ts'
 import type { WriterRun } from './write.ts'
 
 export interface Mode extends Pick<ModeSwitches, 'attributeShields' | 'noteShields' | 'bareCarets' | 'noteRounds'> {
@@ -22,6 +23,16 @@ export function setMode({ switches }: Pick<Writer, 'switches'>, mode: Mode): voi
 
 export const FIRST: Mode = {
   attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false, anyCaret: false, rounds: false,
+}
+
+/**
+ * The forms to try after the first one lost something. None can settle a group that holds a shape no source gives, unless
+ * the group is read without a lost node or a CR (`keepsContent`): that can take the shape away.
+ */
+export function formsToTry(modes: readonly Mode[], group: readonly Node[], nodes: readonly Node[]): readonly Mode[] {
+  const reduced = nodes.some((node) => node.type === 'ruby' || node.type === 'small_caps' ||
+    (node.type === 'text' && node.value.includes('\r')))
+  return !reduced && holdsUnreadable(group) ? [] : modes
 }
 
 /** The forms that can differ from the first one for the source written last. */

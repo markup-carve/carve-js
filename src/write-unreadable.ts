@@ -18,7 +18,7 @@ const INLINES: ReadonlySet<string> = new Set([
 
 const BLANK_LINE = /\n[ \t]*\r?\n/u
 
-/** Whether `group` holds a shape that no parse gives. */
+/** Whether `group` holds a shape that no parse gives, so that no write of it is free of losses. */
 export function holdsUnreadable(group: readonly Node[]): boolean {
   const pending: [node: Node, inLine: boolean][] = group.map((node) => [node, false])
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
@@ -49,13 +49,18 @@ function holdsUnreadableChildren(type: string, children: readonly Node[], inLine
     (inLine && children.some((child, at) => breaksLine(child, type === 'line' && at === children.length - 1)))
 }
 
+/** A text that a trimmed line end can leave out, so what stands beside it can meet. */
+function isBlankText(node: Node): boolean {
+  return node.type === 'text' && /^[ \t\r]*$/.test(node.value)
+}
+
 /** The parser drops a line end at either edge and the blanks in front, and a comment line that starts a paragraph is a block. */
 function trimsEdge(type: string, children: readonly Node[]): boolean {
   const first = children[0]
   if (first === undefined) return false
   if (first.type === 'soft_break' || children[children.length - 1]!.type === 'soft_break') return true
   // A line keeps its blanks, and so does a cell of a delimited table.
-  if (first.type === 'text') return type !== 'line' && type !== 'cell_paragraph' && /^[ \t]/.test(first.value)
+  if (first.type === 'text') return type !== 'line' && type !== 'cell_paragraph' && !isBlankText(first) && /^[ \t]/.test(first.value)
   return type === 'paragraph' && first.type === 'comment' && first.form === 'line'
 }
 
@@ -66,7 +71,8 @@ function trimsEdge(type: string, children: readonly Node[]): boolean {
 function neverFollows(type: string, node: Node, next: Node | undefined): boolean {
   if (next === undefined) return false
   if (node.type === 'comment' && node.form === 'line') {
-    return TRIMMED.has(type) && type !== 'cell_paragraph' && next.type !== 'soft_break' && next.type !== 'hard_break'
+    return TRIMMED.has(type) && type !== 'cell_paragraph' && next.type !== 'soft_break' && next.type !== 'hard_break' &&
+      !isBlankText(next)
   }
   if (node.type === 'code') return next.type === 'code' && node.attrs === undefined
   return node.type === 'soft_break' && next.type === 'soft_break'

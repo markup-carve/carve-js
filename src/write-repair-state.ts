@@ -37,8 +37,7 @@ import { nameAltForms } from './write-note-alts.ts'
 import type { WriterRun } from './write.ts'
 import { noteBudget, unrepeatable, WORK_FLOOR } from './write-readback.ts'
 import { memoMode, type ModeMemo } from './write-mode-memo.ts'
-import { FIRST, type Mode, otherModes, setMode } from './write-modes.ts'
-import { holdsUnreadable } from './write-unreadable.ts'
+import { FIRST, formsToTry, type Mode, otherModes, setMode } from './write-modes.ts'
 import { restoreEarlyState, saveEarlyState, writeGroup } from './write-plan-group.ts'
 import { ATTRIBUTE_SHIELDS, BARE_CARETS, ModeSwitches, NOTE_ROUNDS } from './write-switches.ts'
 
@@ -562,7 +561,8 @@ function writeGroupModes(w: Writer, run: WriterRun, document: DocumentNode, from
   const end = writeGroup(w, run, document, from, first)
   if (w.losses.entries.length === before || refused(w)) return end
   const group = document.children.slice(from, end)
-  const modes = otherModes(w, run, groupNodes(group))
+  const nodes = groupNodes(group)
+  const modes = otherModes(w, run, nodes)
   if (modes.length === 0 || keepsContent(w, group, first, before)) return end
   const allowed = Math.max(RETRY_FLOOR, RETRY_FACTOR * (w.work.spent - spent))
   // C2-W-133: the retries and a last write have to fit, or a refusal would replace the result already here.
@@ -586,8 +586,7 @@ function writeGroupModes(w: Writer, run: WriterRun, document: DocumentNode, from
     // The rounds read some results back without a charge.
     w.work.spent = Math.max(w.work.spent, charged + w.work.chars - chars)
   }
-  // No mode can end the loop for a shape that no source gives.
-  for (const mode of holdsUnreadable(group) ? [] : modes) {
+  for (const mode of formsToTry(modes, group, nodes)) {
     w.work.cap = cap
     write(mode)
     w.work.cap = Infinity

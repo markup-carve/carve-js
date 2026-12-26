@@ -24,7 +24,6 @@ interface KindBlock {
   leaves: Leaf[]
   /** C2-W-075 may restore a reference after the kind rounds, changing which closer escapes remain needed. */
   reference: boolean
-  /** Whether a quoted attribute value hides its brackets from the kind `[` (C2-I-033). */
   /** The switches of the writer, whose `attributeShields` decides whether brackets in quoted values count; null where they do. */
   switches: ModeSwitches | null
   /** The place of each text node in `leaves`. */

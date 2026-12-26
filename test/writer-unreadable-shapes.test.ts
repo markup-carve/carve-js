@@ -56,6 +56,27 @@ it('C2-W-088: a shape that no source gives does not try the other forms', () => 
   expect(stats.parses).toBeLessThan(10)
 })
 
+// A lost ruby or small caps is read as its content and a CR at a line end is dropped, which can take the shape away.
+const caps = { type: 'small_caps', children: [soft, text('b')] } as Node
+const ruby = { type: 'ruby', pairs: [{ type: 'ruby_pair', base: [soft, text('b')], annotation: [text('x')] }] } as Node
+const caret = (link: object): Node => ({ type: 'link', ...link, children: [text('^')] }) as Node
+
+it.each([
+  ['small caps', caps, 'a %% c\nb\n'],
+  ['a ruby', ruby, 'a %% c\nb(x)\n'],
+  ['a CR', text('\r'), 'a %% c\r\n'],
+])('C2-A-175: a group beside %s that is lost is still written so that the rest reads back', (_, lost, lead) => {
+  const marks = [soft, text('^[[{k="]"}]'), caret({ href: '' }), caret({ key: '^', namespace: 'link', refForm: 'collapsed' })]
+  const { output } = writeTreeWithStats(tree(paragraph(text('a'), comment, lost, ...marks)), undefined)
+  expect(output.source.replace('%%  c', '%% c')).toBe(`${lead}^[\\[{k="]"}\\][\\^]()[^][]\n`)
+})
+
+it('C2-W-151: a blank that the writer leaves out hides no line end', () => {
+  const block = paragraph(text('a'), comment, text(' '), soft, text('b'))
+  expect(holdsUnreadable([block])).toBe(false)
+  expect(writeTreeWithStats(tree(block), undefined).output.diagnostics).toEqual([])
+})
+
 it('C2-W-010: a mode that differs only in switches the last write did not need takes its result', () => {
   const w = createWriter(null, false)
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
