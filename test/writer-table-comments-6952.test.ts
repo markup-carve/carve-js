@@ -78,6 +78,10 @@ describe('carve-js#6952: a comment that stands in front of the table in the sour
       source: `%% c\n${line}\n`, losses: ['structure /0', loss] })
   })
 
+  it('is reported without the blank that its value loses', () => {
+    expect(written(1, [comment('c '), body(row(cell(text('a'), soft, text('b'))))]).losses).toEqual(['structure /0', 'structure /1/0/0/0/1'])
+  })
+
   it('is reported for each of two comments beside a comment behind the rows', () => {
     expect(written(1, [comment('c'), comment('d'), body(row(cell(text('a')))), comment('e ')])).toEqual({
       source: '%% c\n%% d\n| a |\n%% e\n', losses: ['structure /0', 'structure /1', 'field /3/value'] })

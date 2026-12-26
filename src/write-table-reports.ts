@@ -120,11 +120,11 @@ export class TableReports {
     for (const [table, wasWhole] of this.split) {
       const comments = table.children.slice(0, table.children.findIndex(isGroup)).filter((node) => node.type === 'comment')
       const inFront = new Set<Node>(comments)
-      if (this.holdsReport(table, (node) => lossy.has(node) && !inFront.has(node))) for (const comment of comments) lose(this.w, comment, null)
-      else if (wasWhole) {
-        this.takeBack((node) => inFront.has(node) ? 0 : undefined)
-        loseToComments(this.w, table, comments)
-      }
+      const isAlone = !this.holdsReport(table, (node) => lossy.has(node) && !inFront.has(node))
+      if (isAlone && !wasWhole) continue
+      this.takeBack((node) => inFront.has(node) ? 0 : undefined)
+      if (isAlone) loseToComments(this.w, table, comments)
+      else for (const comment of comments) lose(this.w, comment, null)
     }
   }
 
