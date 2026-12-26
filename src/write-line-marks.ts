@@ -2,6 +2,7 @@
 // break inside a line reads back as text. That node and the break are the loss. The rest of the block reads back.
 import { type DocumentNode, forEachSlot, isBreak, type LineBlockNode, type Node } from './ast.ts'
 import { pushAll } from './arrays.ts'
+import { treeKey } from './ast-json.ts'
 import { standIn } from './diagnostics.ts'
 import { joinBlankLines } from './write-code-span.ts'
 import { parseWritten } from './write-readback.ts'
@@ -13,13 +14,10 @@ type LossWriter = ReadbackWriter & RepairWriter
 /** A text that a line changes on its own: a control character, half a surrogate pair or a blank at an edge. */
 const CHANGED_ALONE = /[\p{Cc}\p{Cs}]|^[ \t]|[ \t]$/u
 
-/**
- * Whether `node` is written as one span with a line feed in it: a code span takes a space for the line feeds at a blank line.
- * CC-8310: math is reported alone.
- */
+/** Whether `node` is written as one span with a line feed in it: a code span takes a space for the line feeds at a blank line. */
 function isBrokenSpan(node: Node): boolean {
   if (node.type === 'code') return joinBlankLines(node.value).includes('\n')
-  const isSpan = node.type === 'literal_inline' || node.type === 'raw_inline' || node.type === 'critic_comment' ||
+  const isSpan = node.type === 'math' || node.type === 'literal_inline' || node.type === 'raw_inline' || node.type === 'critic_comment' ||
     (node.type === 'comment' && node.form === 'braced')
   return isSpan && node.value.includes('\n')
 }
@@ -40,8 +38,8 @@ function holdsLineFeed(node: Node): boolean {
 function crossedNodes(nodes: readonly Node[], marked: boolean): Node[] {
   return nodes.flatMap((node, at): Node[] => {
     if (isBreak(node)) return marked && (node.type === 'soft_break' || staysBare(nodes, at)) ? [node] : []
-    // The write reports a code span alone in its line.
-    if (isBrokenSpan(node)) return marked || node.type !== 'code' ? [node] : []
+    // The write reports a code or math span alone in its line.
+    if (isBrokenSpan(node)) return marked || (node.type !== 'code' && node.type !== 'math') ? [node] : []
     if (node.type === 'text' || node.type === 'comment') return []
     const unmarked = isUnmarked(node)
     const inside = inlineLists(node).flatMap((list) => crossedNodes(list, marked || !unmarked))
@@ -76,6 +74,11 @@ function typeCounts(nodes: readonly Node[]): Map<Node['type'], number> {
   return counts
 }
 
+/** Whether `values` lacks the value of the span `node`: the marks of a broken span can pair again and make spans of their own. */
+function isGone(node: Node, values: ReadonlySet<string>): boolean {
+  return (node.type === 'code' || node.type === 'math') && !/[\p{Cc}\p{Cs}]/u.test(node.value) && !values.has(`${node.type} ${node.value}`)
+}
+
 /** What the marks over a line end take in a document. */
 class CrossedLines {
   /** The lost nodes. */
@@ -106,8 +109,7 @@ class CrossedLines {
       this.kept.add(line)
       if ((crossed[index] ?? []).length > 0) this.keepTexts(line, crossed[index] ?? [])
     })
-    const others = nodesBelow(block).filter((node) => !this.nodes.has(node))
-    if (others.some((node) => this.reported.has(node))) this.keepLines(block, this.read(at))
+    this.keepLines(block, this.read(at))
   }
 
   /**
@@ -150,14 +152,18 @@ class CrossedLines {
 
   /** The outermost nodes of `lines` of which the parse `back` holds fewer than the tree. */
   private findUnread(lines: readonly Node[], back: readonly Node[]): void {
-    const left = typeCounts(back.flatMap(nodesBelow))
+    const below = back.flatMap(nodesBelow)
+    const left = typeCounts(below)
+    const values = new Set(below.flatMap((node) => node.type === 'code' || node.type === 'math' ? [`${node.type} ${node.value}`] : []))
     for (const node of lines.flatMap(nodesBelow)) if (!this.nodes.has(node)) left.set(node.type, (left.get(node.type) ?? 0) - 1)
     const pending = [...lines]
     for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
       const isUnread = !this.nodes.has(node) && !this.kept.has(node) && !this.reported.has(node) && node.type !== 'text' &&
-        (left.get(node.type) ?? 0) < 0
+        ((left.get(node.type) ?? 0) < 0 || isGone(node, values))
       if (isUnread) this.unread.add(node)
-      else if (!this.reported.has(node) || this.kept.has(node)) forEachSlot(node, (children) => pushAll(pending, children))
+      else if (this.nodes.has(node) || this.kept.has(node) || !this.reported.has(node)) {
+        forEachSlot(node, (children) => pushAll(pending, children))
+      }
     }
   }
 }
@@ -165,10 +171,12 @@ class CrossedLines {
 /** Puts the losses of each line that a mark crosses at the mark and its breaks, and takes those of nodes that read back. */
 export function loseCrossedMarks(w: LossWriter, document: DocumentNode, source: string): void {
   const blocks = lineBlocks(document)
+  let tree: DocumentNode | undefined
   let read: LineBlockNode[] | undefined
   const { entries, nodes } = w.losses
   const crossed = new CrossedLines(new Set(nodes.map((node) => node === null ? null : standIn(node))), (at) => {
-    read ??= lineBlocks(parseWritten(w, source))
+    tree ??= parseWritten(w, source)
+    read ??= lineBlocks(tree)
     return read.length === blocks.length ? read[at] ?? null : null
   })
   blocks.forEach((block, at) => { crossed.add(block, at) })
@@ -180,8 +188,21 @@ export function loseCrossedMarks(w: LossWriter, document: DocumentNode, source: 
   w.losses.entries = entries.filter((_, at) => stays[at])
   w.losses.nodes = nodes.filter((_, at) => stays[at])
   for (const node of crossed.nodes) lose(w, node, null)
-  for (const node of crossed.unread) lose(w, node, null)
+  for (const node of lostIn(document, tree, crossed.unread)) lose(w, node, null)
   for (const node of crossed.split) lose(w, node, 'value')
+}
+
+/** Those of `nodes` that all of `back` holds fewer of than `document`: a fence in a span ends the block, so its rest stands behind it. */
+function lostIn(document: DocumentNode, back: DocumentNode | undefined, nodes: ReadonlySet<Node>): Node[] {
+  if (back === undefined || nodes.size === 0) return []
+  const types = new Set([...nodes].map(({ type }) => type))
+  const counts = (root: Node): Map<string, number> => {
+    const found = new Map<string, number>()
+    for (const node of nodesBelow(root)) if (types.has(node.type)) found.set(treeKey(node), (found.get(treeKey(node)) ?? 0) + 1)
+    return found
+  }
+  const [written, read] = [counts(document), counts(back)]
+  return [...nodes].filter((node) => (read.get(treeKey(node)) ?? 0) < (written.get(treeKey(node)) ?? 1))
 }
 
 /** The line blocks of `document`. Those in a caption or a cell are written as its text. */
