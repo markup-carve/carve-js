@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Block, DocumentNode, Inline } from '../src/ast.ts'
+import type { Block, DocumentNode, Inline, TableRowNode } from '../src/ast.ts'
 import { writeWithDiagnostics } from '../src/write.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
@@ -100,6 +100,22 @@ describe('backticks beside a node that has no spelling (carve#8862)', () => {
       .toMatch(`${ESCAPED}{% q %} r %}\n\n`)
   })
 
+  it('leaves a block as it is whose stray span stays', () => {
+    const line = [{ type: 'code', value: 'q' }, { type: 'code', value: 'z' }, text(' a `b')] as const
+    expect(written(paragraph(...line), paragraph(text(FENCED), { type: 'soft_break' }))[0]).toBe(`\`qz\` a \`b\n\n${ESCAPED}\n`)
+  })
+
+  it.each([
+    ['x\\', 'a', 'x\\a'],
+    ['x\\', '`a', 'x\\\\\\`a'],
+    ['x\\', '\\`a', 'x\\\\\\\\\\`a'],
+    ['x\\\\', 'a', 'x\\\\\\a'],
+  ])('writes a split text as the whole one: %s, %s', (before, after, source) => {
+    for (const texts of [[`${FENCED}${before}${after}`], [FENCED, before, after]]) {
+      expect(written(paragraph(...texts.map(text), { type: 'soft_break' }))[0]).toBe(`${ESCAPED}${source}\n`)
+    }
+  })
+
   it('keeps a code span of the tree', () => {
     expect(written(paragraph({ type: 'code', value: 'x' }, text(` ${FENCED}`), LOST))[0]).toBe(`\`x\` ${ESCAPED}{% q %} r %}\n`)
   })
@@ -112,4 +128,29 @@ it.each([
   ['no closer', 'q', '{*m*}{% q %}c\n'],
 ])('takes the form of a pair from what the comment leaves as text: %s (C2-W-069)', (_, value, source) => {
   expect(written(paragraph(strong(text('m')), braced(value), text('c')))[0]).toBe(source)
+})
+
+describe('a table cell beside a node that has no spelling', () => {
+  const row = (...children: Inline[]): TableRowNode =>
+    ({ type: 'table_row', children: [{ type: 'table_cell', header: false, children: [{ type: 'cell_paragraph', children }] }] })
+  const document = (...rows: TableRowNode[]): DocumentNode => ({ type: 'document', astVersion: '3.0', children: [
+    { type: 'table', columns: [{ type: 'table_column' }], children: [{ type: 'table_body', children: rows }] }] })
+
+  it('escapes the backticks', () => {
+    expect(writeWithDiagnostics(document(row(text(FENCED), LOST), row(text('x')))).source).toBe(`| ${ESCAPED}{% q %} r %} |\n| x |\n`)
+  })
+
+  it('keeps the columns aligned (C2-W-068)', () => {
+    const { source } = writeWithDiagnostics(document(row(text(FENCED), LOST), row(text('x'))), { alignTables: true })
+    const [first, second] = source.split('\n')
+    expect(second).toHaveLength(first?.length ?? 0)
+  })
+
+  it('keeps a recorded wrap (C2-L-020)', () => {
+    const path = '/children/0/children/0/children/0'
+    const wraps = [{ line: 1, path: `${path}/children/0/children/0/children/0`, offset: FENCED.length + 1 }]
+    const nodes = [{ path, startOffset: 0, endOffset: 21, continuationLines: 1 }, { path: `${path}/children/0`, startOffset: 1, endOffset: 20, wraps }]
+    const { source } = writeWithDiagnostics(document(row(text(`${FENCED} b`), LOST)), { layout: { nodes } })
+    expect(source).toMatch(/ \|\n\+ b\{% q %\} r %\} \|\n$/u)
+  })
 })

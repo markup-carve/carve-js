@@ -512,7 +512,11 @@ type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined
 /** Writes a tree that is known to be valid. A field of a text that source has no place for never reaches the writer. */
 export function writeTreeWithStats(...args: WriteArguments): Written {
   const [document, ...rest] = args
-  return withoutStrayCode(document, (tree) => withoutLiveText(tree, writeAsPlaced(tree, ...rest), sourceSpelling))
+  return withoutStrayCode(document, (tree) => writeEscaped(tree, ...rest))
+}
+
+function writeEscaped(...args: WriteArguments): Written {
+  return withoutLiveText(args[0], writeAsPlaced(...args), sourceSpelling)
 }
 
 /** The write alone: where a loss moves text, the text can read back as a construct (write-live-text.ts). */
@@ -615,10 +619,13 @@ function writeOnce(document: DocumentNode, options: WriteOptions | undefined, pa
   document = withSourceAlts(w, document)
   prepareDocumentWriter(w, document, layout, linkKeys, abbreviations)
   w.work.source = original?.length ?? 0
+  // The padding and the recorded wraps of a cell fit the row that this write gives.
+  const keepsRows = w.alignTables || layout?.nodes.some(({ wraps }) => wraps !== undefined && wraps.length > 0) === true
   // The `repair` path is taken only where it loses nothing.
   const tables = check && repairTables && path === 'plan' ? new TableRepair(w, inputDocument.extensions, {
-    alone: (tree, pipes) => writeTreeWithStats(writableTree(tree), { extensions: w.extensions, alignTables: w.alignTables,
-      layout: pipes }, 'plan', true, w.linkKeys, null, undefined, undefined, w.abbreviations, undefined, true, false).output.source,
+    alone: (tree, pipes) => (keepsRows ? writeEscaped : writeTreeWithStats)(writableTree(tree), {
+      extensions: w.extensions, alignTables: w.alignTables, layout: pipes,
+    }, 'plan', true, w.linkKeys, null, undefined, undefined, w.abbreviations, undefined, true, false).output.source,
     escapeLive: (tree, written, lost) => escapeLiveText(tree, written, lost, sourceSpelling),
   }) : null
   const source = writeTrimmed(w, run, document, original, apart, tables)
