@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type ExtensionDefinition, parse, writeWithDiagnostics } from '../src/index.ts'
+import { type ExtensionDefinition, parse, wikiExtension, writeWithDiagnostics } from '../src/index.ts'
 
 const above = (block: string): string => block === '' ? '' : `${block}\n`
 
@@ -101,8 +101,8 @@ describe('an extension that loses a field', () => {
   })
 
   it.each([{ dir: 'rtl' }, { metadata: { title: [text('m')] } }] as const)('loses nothing where its matcher gives the field (C2-X-049)', (fields) => {
-    const extensions: ExtensionDefinition[] = [{ name: 'x.y', version: '1', matcher: { form: 'inline', name: 'foo' },
-      transform: () => ({ type: 'inline_extension', name: 'x.y', version: '1', children: [], fallback: [{ type: 'text', value: 'f' }], ...fields }) as never }]
+    const extensions = [{ ...wikiExtension, name: 'x.y', matcher: { ...wikiExtension.matcher, name: 'foo' },
+      transform: () => ({ type: 'inline_extension', name: 'x.y', version: '1', children: [], fallback: [text('f')], ...fields }) } as ExtensionDefinition]
     const { source, diagnostics } = writeWithDiagnostics(parse('a :foo[A] b\n', { extensions }), { extensions })
     expect({ source, diagnostics }).toEqual({ source: 'a :foo[A] b\n', diagnostics: [] })
   })
