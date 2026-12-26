@@ -34,6 +34,8 @@ and writes its own data URL directly to the image source. An authored data URL s
 If sanitization fails, the source appears as a code block. `imgFenceExtensions` exposes the definitions separately and
 `imgFence().renderers` the renderers; `sanitizeSvg` exposes the sanitizer for hosts that need it. With
 `imgFence({ allowInline: true })`, a fence that carries `{inline}` writes the sanitized `<svg>` element itself.
+A non-empty `alt` becomes `role="img"` and an `aria-label` on it. Turn the option on for trusted documents only: the
+page's CSS reaches the SVG, and its ids are written without `idPrefix`.
 
 ```ts
 import { render } from '@markup-carve/carve'
