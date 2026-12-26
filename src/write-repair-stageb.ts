@@ -6,13 +6,12 @@ import {
 import {
   childNodes, forEachSlot, inlineTitleOf, isBlockParent, isBreak, isInlineParent, type DocumentNode, type Node, type TextNode,
 } from './ast.ts'
-import { escaped as isEscapedAt } from './pair-marks.ts'
-import { isBoundarySpace } from './unicode.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
 import { repairedBracketBelow, repairedLineBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
 import { escapeCaretLabels } from './write-check-brackets.ts'
 import { pairedBackticks } from './write-cell-backticks.ts'
+import { commentOpeners } from './write-comment-openers.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { changes, createCheck } from './write-check-state.ts'
@@ -206,13 +205,7 @@ function holdsText(root: Node, texts: ReadonlySet<TextNode>): boolean {
 /** A line comment can erase its containing link before the comparison reaches its text opener. */
 function escapeCommentText(check: Check, group: readonly Node[]): void {
   if (!check.source?.includes(LINE_COMMENT)) return
-  for (const node of groupNodes(group)) {
-    if (node.type !== 'text') continue
-    const value = node.value
-    for (let at = value.indexOf(LINE_COMMENT); at >= 0; at = value.indexOf(LINE_COMMENT, at + LINE_COMMENT.length)) {
-      if (at > 0 && isBoundarySpace(value.charCodeAt(at - 1)) && !isEscapedAt(value, at)) check.escapes.push([node, at])
-    }
-  }
+  pushAll(check.escapes, commentOpeners(check.w, group, groupNodes(group)))
 }
 
 /** Literal note content can need its own closer repair beside a text-note case-eight repair. */
