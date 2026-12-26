@@ -12,9 +12,13 @@ export function crossesLineBoundary(frame: Frame): boolean {
   const node = frame.node
   if (node.type !== 'code' && node.type !== 'math') return false
   const value = node.type === 'code' ? joinBlankLines(node.value) : node.value
-  if (!value.includes('\n') || STANZA_FENCE.test(value)) return false
+  return value.includes('\n') && !STANZA_FENCE.test(value) && standsInLine(frame)
+}
+
+/** Whether the node of `frame` is written in a line of a line block. */
+export function standsInLine(frame: Frame): boolean {
   for (let at = frame; at.above !== null; at = at.above) {
-    if (!at.step.startsWith('children/') && !at.step.startsWith('fallback/')) return false
+    if (!/^(?:children|fallback|pairs|base|annotation)\//u.test(at.step)) return false
     if (at.above.node.type === 'line') return stanzaIsWritten(at.above)
   }
   return false
