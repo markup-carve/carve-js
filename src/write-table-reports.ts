@@ -103,7 +103,9 @@ export class TableReports {
     if (this.given.size === 0) return
     // The form of a caption is without the nodes that no source holds.
     const dropped = new Set(this.readForms.losses.map(([node]) => node))
-    this.takeBack((node, field) => field === null && !dropped.has(node) ? this.given.get(node) : undefined)
+    const repeated = this.repeatedIn(wanted.flatMap(({ table }) => table.caption ?? []))
+    const isUnclear = (node: Node): boolean => dropped.has(node) || repeated.has(node) || (node.type === 'text' && node.value === '')
+    this.takeBack((node, field) => field === null && !isUnclear(node) ? this.given.get(node) : undefined)
     this.given.clear()
   }
 
@@ -163,6 +165,19 @@ export class TableReports {
       for (const child of this.childrenOf(node)) pending.push(child)
     }
     return false
+  }
+
+  /** The nodes that stand more than once below `roots`. A source can hold one of the places and not the other. */
+  private repeatedIn(roots: readonly Node[]): Set<Node> {
+    const seen = new Set<Node>()
+    const repeated = new Set<Node>()
+    const pending = [...roots]
+    for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+      if (seen.has(node)) repeated.add(node)
+      seen.add(node)
+      for (const child of this.childrenOf(node)) pending.push(child)
+    }
+    return repeated
   }
 
   private knownLosses(): Map<Node, Set<string | null>> {

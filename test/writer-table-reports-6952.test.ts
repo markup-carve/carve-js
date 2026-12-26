@@ -18,6 +18,10 @@ const braced = { form: 'braced' }
 const rightToLeft = { dir: 'rtl' }
 const id = { attrs: { id: 'z' } }
 
+const document = (...children: Json[]): DocumentNode => ({ type: 'document', astVersion: '3.0', children }) as unknown as DocumentNode
+const table = (columns: number, ...rows: Json[]): Json =>
+  ({ type: 'table', columns: Array.from({ length: columns }, () => ({ type: 'table_column' })), children: [body(...rows)] })
+
 /** The source of a table, and the place of each loss below the table without its `children` steps. */
 function written(columns: number, children: Json[], ...caption: Json[]): [string, string[]] {
   const own = caption.length === 0 ? {} : { caption: { type: 'caption', children: [inline('paragraph', ...caption)] } }
@@ -108,6 +112,22 @@ describe('carve-js#6952: nodes that do not stand in the source', () => {
     expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0'])
   })
 
+  it('names no cell below a reported block beside another table', () => {
+    const joined = table(2, row([link('a`b')], [text('`'), comment('q'), text('`')]))
+    const list = inline('definition_list', inline('definition_description', inline('paragraph', text('x')), joined))
+    const values = ['/children/0', '/1/children/0/children/0/children/1/children/0/children/1/value',
+      '/1/children/0/children/0/children/1/children/0/children/2/value']
+    const { diagnostics } = writeWithDiagnostics(document(list, table(1, row([text('a')]))))
+    expect(diagnostics.map(({ path }) => path?.replace('/children/0/children/0/children/1', '/1'))).toEqual(values)
+  })
+
+  it('escapes a backtick beside the table of an include', () => {
+    const include = { type: 'include', path: 'x.crv', file: 'x.crv', children: [table(1, row([text('a')]))] }
+    const fenced = inline('paragraph', text('``[z](u)`c`'), { type: 'soft_break' })
+    const { source } = writeWithDiagnostics(document(include, table(1, row([text('b')])), fenced))
+    expect(source).toBe('{{ x.crv }}\n\n| b |\n\n\\`\\`\\[z](u)\\`c\\`\n')
+  })
+
   it('names an empty group beside a lost node in a cell', () => {
     const foot = { type: 'table_foot', children: [] }
     expect(written(3, [body(row([text('`'), inline('small_caps', text('*q*'))], [text('`')])), foot])).toEqual([
@@ -150,6 +170,19 @@ describe('carve-js#6952: a blank at an end', () => {
   })
   it('keeps the report of a blank before a line comment', () => {
     expect(written(1, [body(row([text('c '), comment('y')]))])).toEqual(['| c  %% y |\n', ['field /0/0/0/0/0/value']])
+  })
+})
+
+describe('carve-js#6952: a caption', () => {
+  const mention = { type: 'mention', kind: 'user', target: 'q' }
+
+  it('keeps the report of a node that stands twice in the tree', () => {
+    expect(written(1, [body(row([text('a')]))], mention, mention)).toEqual(['| a |\n^ @q@q\n', ['structure /caption/0/0']])
+  })
+
+  it('keeps the report of an empty text', () => {
+    expect(written(1, [body(row([text('a')]))], inline('strong', text('x'), { type: 'hard_break' }, text('')))).toEqual([
+      '| a |\n^ {*x\\\n  *}\n', ['structure /caption/0/0/2']])
   })
 })
 
