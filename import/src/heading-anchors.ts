@@ -35,7 +35,9 @@ const SILENT: ReadonlySet<string> = new Set(['image', 'soft_break', 'hard_break'
 
 function ownText(node: Node): string {
   if (node.type === 'symbol') return node.name
-  return plainText([node as Inline]) || ('value' in node && typeof node.value === 'string' ? node.value : '')
+  if (node.type === 'abbreviation' || node.type === 'autolink' || node.type === 'mention' || node.type === 'tag' ||
+    node.type === 'non_breaking_space' || node.type === 'smart_punctuation') return plainText([node])
+  return 'value' in node && typeof node.value === 'string' ? node.value : ''
 }
 
 /** Reads the headings of the body or of one note. The tags of a raw HTML heading may lie in several nodes. */
