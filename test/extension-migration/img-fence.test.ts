@@ -185,7 +185,7 @@ describe('imgFence — the alt of an inline SVG (C2-X-090)', () => {
   const RECT = '<rect width="1" height="1"/>'
   const inline = (attrs: string, root = ''): string =>
     carveToHtml(fence(` {inline${attrs}}`, `<svg${root}>${RECT}</svg>`), { extensions: extInline })
-  const svg = (attrs: string): string => `<svg xmlns="http://www.w3.org/2000/svg"${attrs}>${RECT}</svg>`
+  const svg = (attrs: string, rest = ''): string => `<svg${attrs} xmlns="http://www.w3.org/2000/svg"${rest}>${RECT}</svg>`
 
   it('writes alt as role and aria-label, escaped', () => {
     expect(inline(' alt="A & <B>"')).toContain(svg(' role="img" aria-label="A &amp; &lt;B&gt;"'))
@@ -197,13 +197,20 @@ describe('imgFence — the alt of an inline SVG (C2-X-090)', () => {
   })
 
   it('replaces the names of the root', () => {
-    expect(inline(' alt="New"', ' role="presentation" aria-label="Old" aria-labelledby="t"'))
+    expect(inline(' alt="New"', ' role="presentation" aria-label="Old" aria-labelledby="t" aria-hidden="true"'))
       .toContain(svg(' role="img" aria-label="New"'))
   })
 
   it('keeps an authored role and aria-label of the fence', () => {
-    expect(inline(' alt="A" aria-label="B"')).toContain(svg(' aria-label="B" role="img"'))
-    expect(inline(' alt="A" role="presentation"')).toContain(svg(' role="presentation" aria-label="A"'))
+    expect(inline(' alt="A" aria-label="B"')).toContain(svg(' role="img" aria-label="B"'))
+    expect(inline(' alt="A" role="presentation"')).toContain(svg(' aria-label="A"', ' role="presentation"'))
+    expect(inline(' alt="A" aria-hidden="true"')).toContain(svg(' role="img" aria-label="A"', ' aria-hidden="true"'))
+  })
+
+  it('keeps a label that looks like a URL', () => {
+    expect(inline(' alt="Data: quarterly sales"')).toContain(svg(' role="img" aria-label="Data: quarterly sales"'))
+    // C2-H-161 empties the authored key, so the alt names the image.
+    expect(inline(' alt="A" aria-label="Data: B"')).toContain(svg(' role="img" aria-label="A"'))
   })
 
   it('names the SVG in the figure of a captioned fence', () => {

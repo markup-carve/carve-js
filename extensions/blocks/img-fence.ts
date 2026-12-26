@@ -36,7 +36,7 @@ const ROOT_ATTRIBUTE = /\s+([^\s=>/"']+)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/g
 
 /** The authored attributes merged into the root of an inline SVG, in place of its own of the same names and of `dropped`. */
 function mergeRoot(svg: string, attrs: readonly OutputAttribute[], dropped: readonly string[] = []): string {
-  if (attrs.length === 0) return svg
+  if (attrs.length === 0 && dropped.length === 0) return svg
   const names = new Set([...dropped, ...attrs.map(([name]) => name.toLowerCase())])
   return svg.replace(/^<svg((?:"[^"]*"|'[^']*'|[^>])*?)(\/?)>/i, (_whole, root: string, slash: string) => {
     const kept = root.replace(ROOT_ATTRIBUTE, (attribute, name: string) => names.has(name.toLowerCase()) ? '' : attribute)
@@ -52,11 +52,14 @@ function imageAttrs(node: ExtensionNode, host: ExtensionHost): OutputAttribute[]
   return host.attributes(kept.length === keyValues.length ? node : restyled(node, { ...node.attrs, keyValues: kept }))
 }
 
+/** The attributes of the root that would hide or outrank the name `alt` gives. */
+const NAMING = ['role', 'aria-label', 'aria-labelledby', 'aria-hidden']
+
 /** C2-X-090: the authored `alt` names an inline SVG, unless the fence sets its own `role` or `aria-label`. */
-function altAttrs(alt: string, attrs: readonly OutputAttribute[]): OutputAttribute[] {
+function altAttrs(alt: string, authored: readonly OutputAttribute[]): OutputAttribute[] {
   if (alt === '') return []
-  const named: OutputAttribute[] = [['role', 'img'], ['aria-label', alt]]
-  return named.filter(([name]) => !attrs.some(([key]) => key.toLowerCase() === name))
+  const own = (name: string): string | true | undefined => authored.find(([key]) => key.toLowerCase() === name)?.[1]
+  return [...(own('role') === undefined ? [['role', 'img'] as const] : []), ['aria-label', own('aria-label') || alt]]
 }
 
 function failure(node: ExtensionNode, host: ExtensionHost, reportFailure: boolean, message: string): OutputNode {
@@ -78,13 +81,12 @@ export function createImgFence(options: ImgFenceOptions = {}, reportFailure = fa
     if (options.allowInline === true && attrValue(node.attrs, 'inline') !== undefined) {
       // Inline SVG is an opt-in host renderer output (C2-X-086, C2-X-090). Its references keep the ids of its sanitized payload.
       const authored = attributeOutput(node.attrs, ['inline', 'alt', 'sandbox', 'src', 'srcset'], node)
-      const attrs = [...authored, ...altAttrs(alt, authored)]
-      const rootName = alt === '' ? [] : ['aria-labelledby']
-      const merged = sanitizeSvg(mergeRoot(sanitized.svg, attrs, rootName), { ...options, urlPolicy: host.urlPolicy })
+      const merged = sanitizeSvg(mergeRoot(sanitized.svg, authored, alt === '' ? [] : NAMING), { ...options, urlPolicy: host.urlPolicy })
       if (!merged.ok) return failure(node, host, reportFailure, 'the SVG attributes cannot be sanitized')
       reportReserved(node, host)
-      // The sanitizer removes `lang` and `dir`, so both go on the sanitized root.
-      return raw(mergeRoot(merged.svg, attrs.filter(([name]) => name === 'lang' || name === 'dir')))
+      // The sanitizer removes `lang` and `dir` and reads a label such as `Data: sales` as a URL, so they go on its result.
+      const direction = authored.filter(([name]) => name === 'lang' || name === 'dir')
+      return raw(mergeRoot(merged.svg, [...direction, ...altAttrs(alt, authored)]))
     }
     const src = `data:image/svg+xml,${encodeURIComponent(sanitized.svg)}`
     if (src.length > 8 * 1024 * 1024) return failure(node, host, reportFailure, 'the sanitized SVG URL is above 8 MiB')
