@@ -53,6 +53,7 @@ import { TableRepair } from './write-table-repair.ts'
 import { joinOf, loseChangedTexts, loseLineEnds, losePartsAsOne, placesNamed } from './write-text-losses.ts'
 import { spaceSnippetBreaks } from './write-snippet-lines.ts'
 import { escapeLiveText, withoutLiveText } from './write-live-text.ts'
+import { withoutStrayCode } from './write-stray-code.ts'
 import { type LineEndLosses, trimLineEnds } from './write-trim.ts'
 import { writableTree } from './write-writable.ts'
 import { withFilledBodies } from './write-empty-bodies.ts'
@@ -510,7 +511,8 @@ type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined
 
 /** Writes a tree that is known to be valid. A field of a text that source has no place for never reaches the writer. */
 export function writeTreeWithStats(...args: WriteArguments): Written {
-  return withoutLiveText(args[0], writeAsPlaced(...args), sourceSpelling)
+  const [document, ...rest] = args
+  return withoutStrayCode(document, (tree) => withoutLiveText(tree, writeAsPlaced(tree, ...rest), sourceSpelling))
 }
 
 /** The write alone: where a loss moves text, the text can read back as a construct (write-live-text.ts). */

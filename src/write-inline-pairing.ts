@@ -19,8 +19,18 @@ import { braceAnyway } from './write-link-spellings.ts'
 import { parseChunk } from './write-readback.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
 
-
 const COMMENT_CLOSE = '%}'
+
+/**
+ * What the source of a braced comment gives as text: all behind the first closer in its value, without the comments
+ * there (C2-W-059). Undefined for another node.
+ */
+export function behindComment(node: Node): string | undefined {
+  if (node.type !== 'comment' || node.form !== 'braced') return undefined
+  const at = node.value.indexOf(COMMENT_CLOSE)
+  return at < 0 ? '' : `${node.value.slice(at + COMMENT_CLOSE.length)} ${COMMENT_CLOSE}`.replaceAll(/\{%[^]*?%\}/gu, '')
+}
+
 /** C2-I-011: an escaped no-break space is white space for a delimiter. */
 const ESCAPED_SPACE = '\\ '
 
