@@ -206,6 +206,11 @@ class Letters {
   }
 }
 
+/** What `place` holds as text: its run of texts, or the value of a node that is no text. */
+function valueOf({ node, run }: Place): string {
+  return node.type !== 'text' && 'value' in node ? String(node.value) : run
+}
+
 /** The constructs below `root` in document order. */
 function constructs(root: DocumentNode, watch?: Watch): Construct[] {
   const all: Construct[] = []
@@ -220,7 +225,7 @@ function constructs(root: DocumentNode, watch?: Watch): Construct[] {
     const found = constructsOf(place)
     const start = letters.text.length
     letters.enter(place, found)
-    watch?.value(node.type !== 'text' && 'value' in node ? String(node.value) : place.run, letters.before(start))
+    watch?.value(valueOf(place), letters.before(start))
     for (const construct of found) {
       all.push(construct)
       starts.push(start)
@@ -671,14 +676,15 @@ function unescaped(value: string): string {
   return value.replaceAll(/[\\\s]+/gu, '')
 }
 
-/** The value of a node that is no text, or the key of a node, that each of `diagnostics` reports as lost. */
+/** The value or the key of a node that each of `diagnostics` reports as lost. A text that lost a line feed keeps its escapes. */
 function lostTexts(document: DocumentNode, diagnostics: readonly Diagnostic[]): string[] {
   return diagnostics.flatMap(({ path }) => {
     if (path === undefined) return []
     const node = nodeAt(document, path)
     if (node !== null) return 'key' in node && node.key !== undefined ? [unescaped(node.key)] : []
     const host = path.endsWith('/value') ? nodeAt(document, path.slice(0, -'/value'.length)) : null
-    return host !== null && host.type !== 'text' && 'value' in host ? [unescaped(String(host.value))] : []
+    if (host === null || !('value' in host) || (host.type === 'text' && host.value.includes('\n'))) return []
+    return [unescaped(String(host.value))]
   })
 }
 
