@@ -34,10 +34,10 @@ export const imgFenceExtensions: readonly ExtensionDefinition[] = [definition('i
 // Each match takes a whole attribute, so the text of a quoted value is never read as a name.
 const ROOT_ATTRIBUTE = /\s+([^\s=>/"']+)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/g
 
-/** The authored attributes merged into the root of an inline SVG, in place of its own of the same names. */
-function mergeRoot(svg: string, attrs: readonly OutputAttribute[]): string {
+/** The authored attributes merged into the root of an inline SVG, in place of its own of the same names and of `dropped`. */
+function mergeRoot(svg: string, attrs: readonly OutputAttribute[], dropped: readonly string[] = []): string {
   if (attrs.length === 0) return svg
-  const names = new Set(attrs.map(([name]) => name.toLowerCase()))
+  const names = new Set([...dropped, ...attrs.map(([name]) => name.toLowerCase())])
   return svg.replace(/^<svg((?:"[^"]*"|'[^']*'|[^>])*?)(\/?)>/i, (_whole, root: string, slash: string) => {
     const kept = root.replace(ROOT_ATTRIBUTE, (attribute, name: string) => names.has(name.toLowerCase()) ? '' : attribute)
     return `<svg${attributeText(attrs)}${kept}${slash}>`
@@ -50,6 +50,13 @@ function imageAttrs(node: ExtensionNode, host: ExtensionHost): OutputAttribute[]
   if (keyValues === undefined) return host.attributes(node)
   const kept = keyValues.filter(([key]) => !STRUCTURAL.has(key.toLowerCase()))
   return host.attributes(kept.length === keyValues.length ? node : restyled(node, { ...node.attrs, keyValues: kept }))
+}
+
+/** C2-X-090: the authored `alt` names an inline SVG, unless the fence sets its own `role` or `aria-label`. */
+function altAttrs(alt: string, attrs: readonly OutputAttribute[]): OutputAttribute[] {
+  if (alt === '') return []
+  const named: OutputAttribute[] = [['role', 'img'], ['aria-label', alt]]
+  return named.filter(([name]) => !attrs.some(([key]) => key.toLowerCase() === name))
 }
 
 function failure(node: ExtensionNode, host: ExtensionHost, reportFailure: boolean, message: string): OutputNode {
@@ -66,11 +73,14 @@ export function createImgFence(options: ImgFenceOptions = {}, reportFailure = fa
     const value = node.payload?.[0]?.value
     const source = typeof value === 'string' ? value : ''
     const sanitized = sanitizeSvg(source, { ...options, urlPolicy: host.urlPolicy })
+    const alt = attrValue(node.attrs, 'alt') ?? ''
     if (!sanitized.ok) return failure(node, host, reportFailure, 'the SVG is not a single well-formed safe image')
     if (options.allowInline === true && attrValue(node.attrs, 'inline') !== undefined) {
-      // Inline SVG is an opt-in host renderer output (C2-X-086). Its references keep the ids of its sanitized payload.
-      const attrs = attributeOutput(node.attrs, ['inline', 'alt', 'sandbox', 'src', 'srcset'], node)
-      const merged = sanitizeSvg(mergeRoot(sanitized.svg, attrs), { ...options, urlPolicy: host.urlPolicy })
+      // Inline SVG is an opt-in host renderer output (C2-X-086, C2-X-090). Its references keep the ids of its sanitized payload.
+      const authored = attributeOutput(node.attrs, ['inline', 'alt', 'sandbox', 'src', 'srcset'], node)
+      const attrs = [...authored, ...altAttrs(alt, authored)]
+      const rootName = alt === '' ? [] : ['aria-labelledby']
+      const merged = sanitizeSvg(mergeRoot(sanitized.svg, attrs, rootName), { ...options, urlPolicy: host.urlPolicy })
       if (!merged.ok) return failure(node, host, reportFailure, 'the SVG attributes cannot be sanitized')
       reportReserved(node, host)
       // The sanitizer removes `lang` and `dir`, so both go on the sanitized root.
@@ -79,7 +89,6 @@ export function createImgFence(options: ImgFenceOptions = {}, reportFailure = fa
     const src = `data:image/svg+xml,${encodeURIComponent(sanitized.svg)}`
     if (src.length > 8 * 1024 * 1024) return failure(node, host, reportFailure, 'the sanitized SVG URL is above 8 MiB')
     // C2-X-060: this sink alone admits its own sanitized SVG URL; authored data URLs stay under C2-H-159.
-    const alt = attrValue(node.attrs, 'alt') ?? ''
     return element('img', [['src', src], ['alt', alt], ...imageAttrs(node, host)])
   }
   const renderer = admitSvgDataSource({ version: '1', render: renderImage, buildTime: renderImage,

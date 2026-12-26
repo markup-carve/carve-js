@@ -181,6 +181,38 @@ describe('imgFence — inline attribute merge (allowInline)', () => {
   })
 })
 
+describe('imgFence — the alt of an inline SVG (C2-X-090)', () => {
+  const RECT = '<rect width="1" height="1"/>'
+  const inline = (attrs: string, root = ''): string =>
+    carveToHtml(fence(` {inline${attrs}}`, `<svg${root}>${RECT}</svg>`), { extensions: extInline })
+  const svg = (attrs: string): string => `<svg xmlns="http://www.w3.org/2000/svg"${attrs}>${RECT}</svg>`
+
+  it('writes alt as role and aria-label, escaped', () => {
+    expect(inline(' alt="A & <B>"')).toContain(svg(' role="img" aria-label="A &amp; &lt;B&gt;"'))
+  })
+
+  it('writes neither for an empty or missing alt', () => {
+    expect(inline(' alt=""')).toContain(svg(''))
+    expect(inline('')).toContain(svg(''))
+  })
+
+  it('replaces the names of the root', () => {
+    expect(inline(' alt="New"', ' role="presentation" aria-label="Old" aria-labelledby="t"'))
+      .toContain(svg(' role="img" aria-label="New"'))
+  })
+
+  it('keeps an authored role and aria-label of the fence', () => {
+    expect(inline(' alt="A" aria-label="B"')).toContain(svg(' aria-label="B" role="img"'))
+    expect(inline(' alt="A" role="presentation"')).toContain(svg(' role="presentation" aria-label="A"'))
+  })
+
+  it('names the SVG in the figure of a captioned fence', () => {
+    const html = carveToHtml(`${fence(' {inline alt="A"}', `<svg>${RECT}</svg>`).trimEnd()}\n^ Cap\n`, { extensions: extInline })
+    expect(html).toContain('<figure>')
+    expect(html).toContain(svg(' role="img" aria-label="A"'))
+  })
+})
+
 describe('imgFence — fallback + off-by-default', () => {
   it('non-svg body degrades to an escaped code block, never raw', () => {
     const out = carveToHtml(fence('', 'not an svg <b>x</b>'), { extensions: ext })
