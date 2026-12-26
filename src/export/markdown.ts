@@ -18,7 +18,9 @@ import {
 
 import { write } from '../write.ts'
 
-import { flattenedCaptionHosts, numberRowCaptions, listTableAsTable, listTableDivAsTable, listTableSpanSource } from './list-table.ts'
+import {
+  flattenedCaptionHosts, listTableAsTable, listTableCaption, listTableDivAsTable, listTableRows, listTableSpanSource, numberRowCaptions,
+} from './list-table.ts'
 
 import { isCandidate } from './markdown-autolinks.ts'
 
@@ -705,17 +707,20 @@ function collectKeys(document: DocumentNode): {
   let includes = false
   let numbered = false
   const extensions: BlockExtensionNode[] = []
-  eachNode(document, (node) => {
+  const visit = (node: Node): void => {
     if (node.type === 'footnote') {
       footnotes.add(node.key)
       reservedFootnoteKeys.add(node.key)
     } else if (node.type === 'footnote_ref') reservedFootnoteKeys.add(node.key)
     else if (node.type === 'include') includes ||= node.children !== undefined
-    else if (node.type === 'block_extension') extensions.push(node)
-    else if (node.type === 'caption_number') numbered = true
+    else if (node.type === 'block_extension') {
+      extensions.push(node)
+      if (listTableRows(node) !== undefined) for (const inline of listTableCaption(node)) eachNode(inline, visit)
+    } else if (node.type === 'caption_number') numbered = true
     else if ((node.type === 'link' || node.type === 'image') && node.key !== undefined && !isUnresolved(node)) referenced.add(node.key)
     else if (!autolinkCandidates) autolinkCandidates = mayAutolink(node as Inline)
-  })
+  }
+  eachNode(document, visit)
   return { footnotes, reservedFootnoteKeys, referenced, autolinkCandidates, includes, numbered, extensions }
 }
 

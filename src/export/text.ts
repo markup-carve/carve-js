@@ -13,6 +13,7 @@ import {
   isSkippedBreak, isUnresolved, loss, nested, noteLabel, profileAdmitsBlock, rawDropped, referenceLabel, slotsHoldInclude, smartText,
   standingFor, stripBidi, unexpandedInclude, xrefText,
 } from './common.ts'
+import { listTableCaption, listTableLabel } from './list-table.ts'
 import { collectNoteLabels } from './note-labels.ts'
 import { displayWidth, toSubscript, toSuperscript } from './terminal.ts'
 
@@ -198,7 +199,8 @@ const BLOCKS: NodeHandlers<string, TextState> = {
     if (node.children === undefined) return captioned(s, `${clean(s, unexpandedInclude(s.x, node))}\n\n`, node.caption)
     return blocks(s, node.children)
   },
-  block_extension: (node, s) => blocks(s, node.fallback.length > 0 ? node.fallback : node.children),
+  block_extension: (node, s) =>
+    `${titleLine(s, listTableCaption(node), listTableLabel(node))}${blocks(s, node.fallback.length > 0 ? node.fallback : node.children)}`,
   raw_block: (node, s) => {
     // The payload without the line end that closes its last line.
     if (s.ansi) return `${style(s, `[raw:${clean(s, node.format)}] ${clean(s, node.value.replace(/\n$/u, ''))}`, DIM)}\n\n`
@@ -562,13 +564,16 @@ function collectKeys(document: DocumentNode): {
   let abbreviations = false
   let includes = false
   const extensions: BlockExtensionNode[] = []
-  eachNode(document, (node) => {
+  const visit = (node: Node): void => {
     if (node.type === 'footnote') footnotes.add(node.key)
     else if (node.type === 'include') includes ||= node.children !== undefined
-    else if (node.type === 'block_extension') extensions.push(node)
-    else if (node.type === 'abbreviation_def') abbreviations = true
+    else if (node.type === 'block_extension') {
+      extensions.push(node)
+      for (const inline of listTableCaption(node)) eachNode(inline, visit)
+    } else if (node.type === 'abbreviation_def') abbreviations = true
     else if ((node.type === 'link' || node.type === 'image') && node.key !== undefined && !isUnresolved(node)) referenced.add(node.key)
-  })
+  }
+  eachNode(document, visit)
   return { footnotes, referenced, abbreviations, includes: includes || slotsHoldInclude(extensions) }
 }
 

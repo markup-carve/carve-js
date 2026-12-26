@@ -157,6 +157,13 @@ function shiftList(walk: ShiftWalk, nodes: readonly Node[]): void {
   for (const node of nodes) shiftNode(walk, node)
 }
 
+/** No section is selected from a footnote body (C2-N-029) or a slot of an extension, but each is a container that is shifted. */
+function shiftedLists(node: Node): readonly (readonly Node[])[] {
+  if (node.type === 'footnote') return [node.children]
+  if (node.type !== 'block_extension') return innerLists(node)
+  return [...new Set([node.children, ...Object.values(node.slots ?? {})])]
+}
+
 /** C2-N-050: include by include in tree order, an include before the includes inside it. An include is no container. */
 function shiftNode(walk: ShiftWalk, node: Node): void {
   if (node.type === 'heading') {
@@ -169,8 +176,7 @@ function shiftNode(walk: ShiftWalk, node: Node): void {
     shiftList(walk, node.children ?? [])
     return
   }
-  // A footnote body is a container of its own; no section is selected from one (C2-N-029), but it is shifted.
-  for (const list of node.type === 'footnote' ? [node.children] : innerLists(node)) {
+  for (const list of shiftedLists(node)) {
     walk.levels.push(0)
     shiftList(walk, list)
     walk.levels.pop()

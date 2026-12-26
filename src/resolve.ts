@@ -382,12 +382,24 @@ function visitClaimedCaption(node: BlockExtensionNode, caption: CaptionNode, pan
 }
 
 type Renderers = Readonly<Record<string, { version: string }>>
-export interface Admitted { block: boolean, inline: boolean, sourceReferences?: boolean }
+export interface Admitted {
+  block: boolean
+  inline: boolean
+  sourceReferences?: boolean
+  /** An export writes the caption of a claimed list table with the fallback, which does not hold it. */
+  listTableCaptions?: boolean
+  /** The value under which the `parse` mode gives an id to a heading that has none. */
+  missingIds?: HeadingIds | undefined
+}
 const ALL_ADMITTED: Admitted = { block: true, inline: true }
+
+function isListTable(node: BlockExtensionNode | InlineExtensionNode): boolean {
+  return node.name === 'carve.listTable' && node.version === '1'
+}
 
 /** C2-H-087: the caption of a list table is the title of its div, so its notes are numbered before those of the rows. */
 function forEachNumberedSlot(node: BlockExtensionNode | InlineExtensionNode, walk: Walk, visit: SlotVisitor): void {
-  const title = node.name === 'carve.listTable' && node.version === '1' ? node.slots?.['caption'] : undefined
+  const title = isListTable(node) ? node.slots?.['caption'] : undefined
   if (title !== undefined) visit(title, 'slots/caption', false)
   forEachSlot(node, (nodes, step, single) => { if (nodes !== title) visit(nodes, step, single) }, SOURCE_ORDER, walk.declarations)
 }
@@ -406,6 +418,8 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
   forEachNumberedSlot(node, walk, (nodes, step) => {
     if (node.type === 'inline_extension' && !node.name.includes('.')) {
       if (step !== 'children') return
+    } else if (step === 'slots/caption' && walk.admitted.listTableCaptions && isListTable(node)) {
+      // Visited with the fallback, in front of it.
     } else if ((step === 'fallback') === rendered || (step === 'fallback' && fence !== undefined)) {
       visitInactiveExtensionSlot(node, nodes, step, rendered, walk)
       return
@@ -442,18 +456,31 @@ function visitInactiveReferences(nodes: readonly Node[], walk: Walk, refs?: Refe
     if (node.type === 'text') continue
     const origin = COPY_SCOPE.get(node)
     const scope = origin === undefined ? parentScope : scopeForCopy(walk, origin, parentScope, false)
-    if (node.type === 'link' || node.type === 'image') {
-      if (node.key !== undefined) refs?.push(node)
-      const saved = walk.scope
-      walk.scope = scope
-      visitReference(node, walk)
-      walk.scope = saved
-    }
+    if (node.type === 'link' || node.type === 'image') visitInactiveReference(node, scope, walk, refs)
+    else if (refs === undefined) visitInactiveUse(node, scope, walk)
     if (slotShape(node) === NO_SLOTS) continue
     const childScope = node.type === 'include' && node.children !== undefined
       ? walk.scopes.get(node) ?? fileScope(walk, node, scope, false) : scope
     forEachSlot(node, (children) => { for (const child of children) pending.push([child, childScope]) }, SOURCE_ORDER, walk.declarations)
   }
+}
+
+/** An export writes the other uses of the inactive view too. */
+function visitInactiveUse(node: Node, scope: Scope, walk: Walk): void {
+  if (node.type === 'xref') walk.xrefs.push(node)
+  if (node.type !== 'abbreviation') return
+  const saved = walk.scope
+  walk.scope = scope
+  visitAbbreviation(node, walk)
+  walk.scope = saved
+}
+
+function visitInactiveReference(node: Reference, scope: Scope, walk: Walk, refs: Reference[] | undefined): void {
+  if (node.key !== undefined) refs?.push(node)
+  const saved = walk.scope
+  walk.scope = scope
+  visitReference(node, walk)
+  walk.scope = saved
 }
 
 /**

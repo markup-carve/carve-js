@@ -1,6 +1,6 @@
 import {
-  type Attrs, type Block, type BlockExtensionNode, type CaptionNumberNode, captionOf, type DivNode, forEachSlot, type Inline,
-  type ListItemNode, type ListNode, type Node, SOURCE_ORDER,
+  type Attrs, type Block, type BlockExtensionNode, type CaptionNumberNode, captionOf, type DivNode,
+  forEachSlot, type Inline, type ListItemNode, type ListNode, type Node, SOURCE_ORDER,
   type TableCellNode, type TableNode, type TableRowNode,
 } from '../ast.ts'
 
@@ -184,6 +184,12 @@ function isListTableExtension(node: BlockExtensionNode): boolean {
 export function listTableAsTable(node: BlockExtensionNode): TableNode | undefined {
   if (!isListTableExtension(node)) return undefined
   return gridTable(node.slots?.['rows']?.[0], node.attrs, listTableCaption(node))
+}
+
+/** The label of a list-table extension, which its fallback does not hold. */
+export function listTableLabel(node: BlockExtensionNode): string | undefined {
+  const label = isListTableExtension(node) ? node.props?.['label'] : undefined
+  return typeof label === 'string' ? label : undefined
 }
 
 /** The caption of a list-table extension, which its fallback does not hold. */

@@ -4,6 +4,7 @@ import { DEFINITION_TYPES, type DocumentNode, forEachSlot, type IncludeNode, typ
 import { type OuterScope, type ParseFacts, type ParsedTree } from './ast-blocks.ts'
 import { addFinding, type Findings } from './diagnostics.ts'
 import { isDiagnosticCode, type DiagnosticCode } from './diagnostic-codes.ts'
+import { expandFallbacks } from './expand-fallbacks.ts'
 import { INCLUDE_KEY_REPEATED, INCLUDE_KEY_UNKNOWN, INCLUDE_VALUE_MISSING, INCLUDE_VALUE_SHAPE, optionProblem } from './include.ts'
 import { codeChildren, isTableInclude } from './include-code.ts'
 import { type IncludeAnswer, type IncludeError, type IncludeRequest, type IncludeSettings } from './include-settings.ts'
@@ -365,5 +366,6 @@ export function expandTree(
   const frame: Frame = { file: settings.file, depth: 0, around: [], scope: facts?.scope ?? EMPTY_SCOPE }
   for (const node of facts?.includes ?? []) expandOne(exp, node, frame)
   if (exp.expanded.some((node) => node.options?.shift !== undefined)) applyShifts(document, findings)
+  if (exp.expanded.length > 0) expandFallbacks(document.children)
   return { facts: exp.facts, findings, sources: exp.sources }
 }

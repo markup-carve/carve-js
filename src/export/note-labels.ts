@@ -4,7 +4,7 @@ import {
 } from '../ast.ts'
 import { COPY_SCOPE } from '../snippet-marks.ts'
 import type { Exporter } from './common.ts'
-import { listTableRows } from './list-table.ts'
+import { listTableCaption, listTableRows } from './list-table.ts'
 
 export interface NoteLabels {
   /** The definitions the export writes, in source order. */
@@ -29,7 +29,7 @@ function extensionLists(x: Exporter, node: BlockExtensionNode | InlineExtensionN
     return [node.name.includes('.') && node.fallback !== undefined ? node.fallback : node.children]
   }
   if (x.target === 'markdown' && listTableRows(node) !== undefined) return [node.slots?.['caption'] ?? [], node.slots?.['rows'] ?? []]
-  return [node.fallback.length > 0 ? node.fallback : node.children]
+  return [x.target === 'markdown' ? [] : listTableCaption(node), node.fallback.length > 0 ? node.fallback : node.children]
 }
 
 /** The lists below a node that the export writes, in source order. */
