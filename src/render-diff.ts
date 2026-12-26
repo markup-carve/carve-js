@@ -16,7 +16,7 @@ import { inert, safeRenderer } from './render-diff-inert.ts'
 import { atMargin, fragment, hasRenderers, insideContainer, keepNode, levelOf, placedFragment,
   type PlacedTree } from './render-diff-place.ts'
 import { carried, carriedHtml, type InlineHtml, type InlineTree, LinkNoteMarks, writesPlainText } from './render-diff-link.ts'
-import { blockMarker, markedCell, markInline, markRowCells, replacedBlock } from './render-diff-marks.ts'
+import { blockMarker, hasMarks, markedCell, markInline, markRowCells, replacedBlock } from './render-diff-marks.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
 import { profiledBlocks } from './profile.ts'
 
@@ -389,21 +389,33 @@ function markedDefinition(html: string, kind: 'old' | 'new'): string {
   return withInside(html, markInline(kind, inside(html)))
 }
 
-function definitionInlines(node: DefinitionListNode['children'][number]): Inline[] | null {
-  if (node.type === 'definition_term') return node.children
-  if (node.type !== 'definition_description') return null
-  const child = node.children.length === 1 ? node.children[0] : undefined
-  return child?.type === 'paragraph' ? child.children : null
+/**
+ * The marked text of two containers that hold one paragraph each, or null where those are compared as blocks: a caption
+ * stands outside the text, and so do changed attributes, which no mark in the text would show.
+ */
+function loneText(a: readonly Node[], b: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string | null {
+  const [old, next] = [a[0], b[0]]
+  if (a.length !== 1 || b.length !== 1 || old?.type !== 'paragraph' || next?.type !== 'paragraph') return null
+  if (old.caption !== undefined || next.caption !== undefined) return null
+  const text = inlineDiff(old.children, next.children, oldDoc, nextDoc, options)
+  return equal([old.attrs, old.lang], [next.attrs, next.lang]) || hasMarks(text) ? text : null
+}
+
+function definitionText(a: DefinitionListNode['children'][number], b: DefinitionListNode['children'][number],
+  oldDoc: ResolvedTree, nextDoc: ResolvedTree, options: RenderOptions | undefined): string | null {
+  if (a.type === 'definition_term' && b.type === 'definition_term') {
+    return inlineDiff(a.children, b.children, oldDoc, nextDoc, options)
+  }
+  return a.type === 'definition_description' && b.type === 'definition_description'
+    ? loneText(a.children, b.children, oldDoc, nextDoc, options) : null
 }
 
 function pairedDefinition(a: DefinitionListNode['children'][number], b: DefinitionListNode['children'][number],
   oldHtml: string, nextHtml: string, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string[] {
-  const oldText = definitionInlines(a)
-  const nextText = definitionInlines(b)
-  if (oldText !== null && nextText !== null && !/<p[\s>]/.test(nextHtml)) {
-    return [withInside(nextHtml, inlineDiff(oldText, nextText, oldDoc, nextDoc, options))]
-  }
+  const text = /<p[\s>]/.test(nextHtml) ? null : definitionText(a, b, oldDoc, nextDoc, options)
+  if (text !== null) return [withInside(nextHtml, text)]
   if (a.type === 'definition_description' && b.type === 'definition_description') {
     return [nestedBlocksDiff(a.children, b.children, false, nextHtml, oldDoc, nextDoc, options)]
   }
@@ -440,12 +452,6 @@ function definitionDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Re
   const body = align(old.children, next.children, NODES)
     .flatMap((step) => definitionStep(step, old, next, oldDoc, nextDoc, options))
   return withInside(html, `\n${body.map((item) => indentHtml(item, 1)).join('\n')}\n`)
-}
-
-function itemText(node: Node | undefined): Inline[] | null {
-  if (node?.type !== 'list_item') return null
-  const first = node.children[0]
-  return first?.type === 'paragraph' ? first.children : null
 }
 
 function listItemHtml(list: Node, item: Node, document: ResolvedTree, options: RenderOptions | undefined,
@@ -545,14 +551,11 @@ function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, o
     if (sameRendered(before, after)) return [after]
   }
   if (!a || !b) return []
-  const oldText = itemText(a)
-  const newText = itemText(b)
-  if (a.children.length > 1 || b.children.length > 1 || oldText === null || newText === null) {
-    return [nestedBlocksDiff(a.children, b.children, b.task !== undefined, listItemHtml(next, b, nextDoc, options), oldDoc,
-      nextDoc, options)]
-  }
-  return [replaceItemText(listItemHtml(next, b, nextDoc, options), inlineDiff(oldText, newText, oldDoc, nextDoc, options),
-    b.task !== undefined)]
+  const html = listItemHtml(next, b, nextDoc, options)
+  const task = b.task !== undefined
+  const text = loneText(a.children, b.children, oldDoc, nextDoc, options)
+  return [text === null ? nestedBlocksDiff(a.children, b.children, task, html, oldDoc, nextDoc, options)
+    : replaceItemText(html, text, task)]
 }
 
 function listItemsHtml(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -593,12 +596,9 @@ function quoteDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resolve
   options: RenderOptions | undefined): string {
   const html = fragment(nextDoc, next, options)
   if (old.type !== 'block_quote' || next.type !== 'block_quote') return html
-  const a = old.children[0]
-  const b = next.children[0]
-  if (old.children.length === 1 && next.children.length === 1 &&
-    a?.type === 'paragraph' && b?.type === 'paragraph' && /^<blockquote\b[^>]*><p\b/.test(html)) {
-    return replaceTextElement(html, inlineDiff(a.children, b.children, oldDoc, nextDoc, options))
-  }
+  const text = /^<blockquote\b[^>]*><p\b/.test(html)
+    ? loneText(old.children, next.children, oldDoc, nextDoc, options) : null
+  if (text !== null) return replaceTextElement(html, text)
   const level = quoteLevel(html)
   return replaceQuoteBody(html, blockSteps(old.children, next.children, insideContainer(oldDoc, level + 1),
     insideContainer(nextDoc, level + 1), options), level)
