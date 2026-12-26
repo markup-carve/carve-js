@@ -26,7 +26,10 @@ const root = join(import.meta.dirname, '../spec/spec/0.2/conformance/import')
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T
 const manifest = readJson<Manifest>(join(root, 'manifest.json')).formats
 // Engine fixes can precede the next spec pin; omit their stale expected-failure rows until that pin moves.
-const resolvedImportCases: ReadonlySet<string> = new Set<string>()
+const resolvedImportCases: ReadonlySet<string> = new Set<string>([
+  // carve#8806: a blank line in a code span is written as spaces.
+  'ticket-carve-rs-5354',
+])
 // Pinned cases whose expected output a later ruling replaced, dropped from the ratchet until the next pin updates them.
 const supersededImportCases: ReadonlySet<string> = new Set<string>([
   // carve#8042: this pinned Rust-origin row expects success for the misspelled core key tabGroup.
@@ -44,8 +47,6 @@ const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> =
     ] },
     carve: '= Install Steps\n\n[steps][go]\n\n[go]: #Install-Steps\n',
   }],
-  // carve#8806: a blank line in a code span is written as spaces, so the span stays and only its value is lost.
-  ['ticket-carve-rs-5354', { losses: [{ code: 'field-unspellable', path: '/children/0/children/0/children/0/value' }] }],
 ])
 
 // Pinned djot cases whose outer list a later reading makes tight, with the Carve that reading writes.

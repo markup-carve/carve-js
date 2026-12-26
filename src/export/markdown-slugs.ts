@@ -123,10 +123,10 @@ function headingAnchors(x: Exporter, written: readonly HeadingNode[]): Map<Headi
  * body. An id used twice belongs to the first heading of the source (C2-H-024).
  */
 export function headingSlugs(x: Exporter): Map<string, string> {
-  const used = new Set<Node | null>(x.resolution.notes.map(({ definition }) => definition))
+  const used = new Set<Node | null>(x.notes?.referenced ?? x.resolution.notes.map(({ definition }) => definition))
   const captions: BlockExtensionNode[] = []
   let headings = slugHeadings(x, used, captions)
-  if (captions.length > 0 && addCaptionNotes(x, captions, used)) headings = slugHeadings(x, used, [])
+  if (x.notes === undefined && captions.length > 0 && addCaptionNotes(x, captions, used)) headings = slugHeadings(x, used, [])
   const { source, body, noted } = headings
   const anchors = headingAnchors(x, [...body, ...noted])
   const slugs = new Map<string, string>()

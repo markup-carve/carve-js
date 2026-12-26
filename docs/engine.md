@@ -34,7 +34,7 @@ const tree = parse('{{ chapter.crv }}', { includes: { resolver, file: 'main.crv'
 includeDependencies(tree) // [{ path: 'chapter.crv', read: true, file: 'chapter.crv' }]
 ```
 
-A resolver receives the decoded `path`, the `section`, the valid `options` and `from`, the id of the including file. It returns the whole text (a string or UTF-8 bytes) with an id, or one error: `not-found`, `outside-root`, `unreadable` or `non-text`. The object form also takes `file`, the id of the top-level document for the cycle check, and lowered `depth` (at most 16) and `bytes` (at most 8388608) limits. An expanded include keeps its node, with `file` and `children`; `fmt` and `write` write the directive, never the children. `lint(source, { includes })` lints the included files too.
+A resolver receives the decoded `path`, the `section`, the valid `options` and `from`, the id of the including file. It returns the whole text (a string or UTF-8 bytes) with an id, or one error: `not-found`, `outside-root`, `unreadable` or `non-text`. The object form also takes `file`, the id of the top-level document for the cycle check, and lowered `depth` (at most 16), `bytes` (at most 8388608) and `count` (at most 1000 includes per expansion, refused ones too) limits. An expanded include keeps its node, with `file` and `children`; `fmt` and `write` write the directive, never the children. `lint(source, { includes })` lints the included files too.
 
 ## Extension render host
 
