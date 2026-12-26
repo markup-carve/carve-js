@@ -159,13 +159,18 @@ export function unhostedLosses(node: Node, place: Place): Diagnostic[] {
   return FIELDS.filter((field) => isLoss(node, field)).map((field) => fieldLoss(node, field, place))
 }
 
-/** The losses of the writer on the stripped tree together with one per field that was taken out of `document`. */
-export function withUnhostedLosses(document: DocumentNode, diagnostics: readonly Diagnostic[]): Diagnostic[] {
+/**
+ * The losses of the writer on the stripped tree together with one per field that was taken out of `document`. The extensions
+ * at the paths `kept` read back with their own fields.
+ */
+export function withUnhostedLosses(document: DocumentNode, diagnostics: readonly Diagnostic[],
+  kept: readonly string[]): Diagnostic[] {
   const pathsOf = (matches: (entry: Diagnostic) => boolean): Set<string> =>
     new Set(diagnostics.flatMap((entry) => matches(entry) && entry.path !== undefined ? [entry.path] : []))
   const fallbacks = pathsOf(holdsFallback)
   const fields = pathsOf(({ code }) => code === 'field-unspellable')
-  const lost = pathsOf(({ code }) => code === 'structure-unspellable')
+  const covered = pathsOf(({ code }) => code === 'structure-unspellable')
+  for (const path of kept) covered.add(path)
   const losses: Diagnostic[] = []
   walkPlaces(document, (frame, ordinal) => {
     const { node, above, step } = frame
@@ -174,7 +179,7 @@ export function withUnhostedLosses(document: DocumentNode, diagnostics: readonly
     if (!frame.mark || !holdsUnhostedField(node)) return
     const place = placeOf(frame, ordinal)
     // The loss of an extension covers its fields.
-    if (!lost.has(place.pointer) || isUnhosted(node)) pushAll(losses, unhostedLosses(node, place))
+    if (!covered.has(place.pointer) || isUnhosted(node)) pushAll(losses, unhostedLosses(node, place))
   })
   return inDocumentOrder(document, [...losses, ...diagnostics])
 }

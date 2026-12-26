@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { writeWithDiagnostics } from '../src/index.ts'
+import { type ExtensionDefinition, parse, writeWithDiagnostics } from '../src/index.ts'
 
 const above = (block: string): string => block === '' ? '' : `${block}\n`
 
@@ -98,6 +98,13 @@ describe('an extension that loses a field', () => {
         source: `a :foo[q]${block}${spelled}\n`, reports: [`field-unspellable /children/0/children/1/${lost}`],
       })
     }
+  })
+
+  it.each([{ dir: 'rtl' }, { metadata: { title: [text('m')] } }] as const)('loses nothing where its matcher gives the field (C2-X-049)', (fields) => {
+    const extensions: ExtensionDefinition[] = [{ name: 'x.y', version: '1', matcher: { form: 'inline', name: 'foo' },
+      transform: () => ({ type: 'inline_extension', name: 'x.y', version: '1', children: [], fallback: [{ type: 'text', value: 'f' }], ...fields }) as never }]
+    const { source, diagnostics } = writeWithDiagnostics(parse('a :foo[A] b\n', { extensions }), { extensions })
+    expect({ source, diagnostics }).toEqual({ source: 'a :foo[A] b\n', diagnostics: [] })
   })
 
   it('is not refused for a body that has its spelling without the last line feed', () => {
