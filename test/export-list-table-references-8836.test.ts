@@ -1,7 +1,7 @@
 // carve#8836
 import { describe, expect, it } from 'vitest'
 import { listTable } from '../extensions/blocks/list-table.ts'
-import { parse } from '../src/api.ts'
+import { parse, parseWithDiagnostics } from '../src/api.ts'
 import type { ExtensionDefinition } from '../src/extensions/types.ts'
 import { decodeTree, encodeTree } from '../src/ast-json.ts'
 import { toAnsi, toMarkdown, toPlainText } from '../src/export/index.ts'
@@ -54,6 +54,15 @@ describe('the references of a list table in the exports, with and without its ex
     const fallback = JSON.stringify(table.type === 'block_extension' ? table.fallback : [])
     expect(fallback).toContain('deep')
     expect(fallback).not.toContain('block_extension')
+  })
+
+  it('reports no finding of an included file again from the fallback', () => {
+    files['d'] = '{{ e }}\n\n[r]: /1\n[r]: /2\n'
+    files['e'] = '[q]: /1\n[q]: /2\n'
+    const { diagnostics } = parseWithDiagnostics('::: list-table\n- - {{ d }}\n:::\n', {
+      extensions: listTable().extensions, includes: ({ path }) => ({ id: path, text: files[path] ?? '' }),
+    })
+    expect(diagnostics).toEqual([])
   })
 
   it('reports what a profile takes from the caption', () => {

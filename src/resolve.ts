@@ -25,6 +25,7 @@ import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
 import { type HeadingIds } from './options.ts'
 import { attributesAct } from './include.ts'
 import { alignColumns } from './resolve-columns.ts'
+import { FALLBACK_COPIES } from './expand-fallbacks.ts'
 import { isNote, rendersSlots } from './resolve-views.ts'
 import { visitReference, visitSnippetDefinition, visitUnwritten } from './resolve-unwritten.ts'
 import {
@@ -281,14 +282,15 @@ function fileScope(walk: Walk, node: IncludeNode, outer: Scope, reportDuplicates
   if (known !== undefined) return known
   const scope: Scope = { outer, definitions: new Map(), footnotes: new Map(), abbreviations: new Map() }
   if (reportDuplicates) walk.scopes.set(node, scope)
+  const reports = reportDuplicates && !FALLBACK_COPIES.has(node)
   for (const child of node.children ?? []) {
     if (child.type === 'abbreviation_def') {
-      define(walk, scope.abbreviations, child, 'duplicate-abbreviation-definition', ABBREVIATION_DUPLICATE, reportDuplicates)
+      define(walk, scope.abbreviations, child, 'duplicate-abbreviation-definition', ABBREVIATION_DUPLICATE, reports)
     }
     if (child.type === 'link_reference_definition') {
-      define(walk, scope.definitions, child, 'duplicate-link-reference-definition', LINK_DUPLICATE, reportDuplicates)
+      define(walk, scope.definitions, child, 'duplicate-link-reference-definition', LINK_DUPLICATE, reports)
     } else if (child.type === 'footnote') {
-      define(walk, scope.footnotes, child, 'duplicate-footnote-definition', footnoteDuplicate(null), reportDuplicates)
+      define(walk, scope.footnotes, child, 'duplicate-footnote-definition', footnoteDuplicate(null), reports)
       if (reportDuplicates) walk.scopes.set(child, scope)
     }
   }
