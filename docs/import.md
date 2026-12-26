@@ -139,7 +139,7 @@ The remaining differences are known losses of the 0.2 language, not of the hub:
 |---|---|---|
 | A loose list with one item | tight | A list of one item is tight (C2-B-062, C2-M-033). |
 | A Djot definition list with paragraphs | the description is written bare | `definition_list` has no spacing. |
-| An empty heading | dropped | It needs content (C2-M-069, C2-W-116). |
+| An empty heading | dropped; Markdown and GFM report `import-structure-repaired`, Djot reports `structure-unspellable` at the root | It needs content (C2-M-069, C2-W-116). |
 | A paragraph after the first block of an item in a tight list | `<p>` | A paragraph is bare only as the first block of a tight item (C2-H-034). |
 | A link title that holds a line break | the line breaks become spaces, reported `import-whitespace-normalized` | A link tail stands on one line (C2-I-069). |
 | A code span whose value starts with a space and a backtick, as ``` `  ``  ` ``` | the edge spaces are lost, reported `field-unspellable` | A space between the delimiter and a backtick is padding (C2-I-016, C2-W-077). |
@@ -148,7 +148,7 @@ The remaining differences are known losses of the 0.2 language, not of the hub:
 | Djot reference links and definitions | inline links with the same target and title | HTML holds the resolved link (C2-M-050). Markdown and GFM keep the reference form. |
 | A code fence info string after the language | dropped, reported `import-attribute-dropped` with its range (carve#7851) | HTML keeps the language only (C2-M-030). |
 | Djot smart punctuation | the glyph as text | HTML holds the glyph, not the kind or the source (C2-A-098). |
-| A Djot ordered list delimiter `(1)` | `.` | Carve has no such delimiter; `)` is kept. |
+| A Djot ordered list delimiter `(1)` | `.`, reported `import-element-mapped` once per list | Carve has no such delimiter; `)` is kept. |
 
 ## BBCode
 

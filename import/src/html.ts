@@ -253,11 +253,16 @@ function simpleBlockElement(node: Html.Element, context: HtmlContext): Block[] |
   }
 }
 
-/** C2-M-069: a paragraph, heading or term with no content is dropped; a drop that loses an attribute is reported. */
+/**
+ * C2-M-069: a paragraph, heading or term with no content is dropped; a drop that loses an attribute is reported. So is
+ * a Markdown or GFM heading (carve-js#6958): its author wrote a heading, where empty HTML tags carry nothing.
+ */
 export function withContent<T extends Block | DefinitionEntry>(node: T, element: Html.Element, context: HtmlContext): T[] {
   if (!('children' in node) || node.children.length > 0) return [node]
   if (node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined) {
     report(context, element, 'import-structure-repaired', `Empty HTML ${element.tagName} with attributes dropped`)
+  } else if (node.type === 'heading' && context.markdownEdges === true) {
+    report(context, element, 'import-structure-repaired', 'Empty heading dropped')
   }
   return []
 }
