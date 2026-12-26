@@ -528,7 +528,7 @@ export function writeTreeWithStats(...[document, options, ...rest]: WriteArgumen
     writeInRounds(tree === document ? unwritten : unwrittenFields(tree, tree.extensions), [tree, settings, ...rest])
   const writeLines = (tree: DocumentNode, settings: WriteOptions | undefined) =>
     unwritten.lineBlockComments ? withoutLineComments(tree, settings, write) : write(tree, settings)
-  return unwritten.emptyBodies ? withFilledBodies(document, options, writeLines) : writeLines(document, options)
+  return unwritten.blankBodies ? withFilledBodies(document, options, writeLines) : writeLines(document, options)
 }
 
 function writeInRounds(unwritten: Unwritten, [document, options, ...rest]: WriteArguments): Written {

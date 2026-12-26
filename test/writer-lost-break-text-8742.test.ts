@@ -59,7 +59,7 @@ describe('a description list that a break ends', () => {
     expect(write(list(term(text('a')), description(paragraph(soft, text('*c*'))), next())))
       .toEqual([':: a\n:\n  \\*c*\n:: \\*b*\n', ['/0/1', '/0/2']])
     expect(write(list(term(text('a')), description(paragraph(soft), paragraph(text('*c*'))), next())))
-      .toEqual([':: a\n:\n\n  \\*c*\n:: \\*b*\n', ['/0/1', '/0/1/0/0', '/0/2']])
+      .toEqual([':: a\n: \\*c*\n:: \\*b*\n', ['/0/1/0', '/0/1/0/0']])
   })
 
   it('goes on behind the empty comment of a description', () => {
