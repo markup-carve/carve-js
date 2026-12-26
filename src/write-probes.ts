@@ -9,7 +9,7 @@ import { writeInlines } from './write-inline.ts'
 import type { Writer } from './write-state.ts'
 import { openersBefore } from './write-bracket-chain.ts'
 import { escapeKinds, escapePartnerClosers } from './write-kinds.ts'
-import { parseChunk, exhausted } from './write-readback.ts'
+import { parseChunk, exhausted, unrepeatable } from './write-readback.ts'
 
 import { type Check, createCheck, standIn } from './write-check-state.ts'
 
@@ -146,6 +146,7 @@ export function batchProbeBrackets(c: Check, w: Writer, e: Node, expected: reado
     }
     c.w.parses += size + 1
     c.w.work.chars += attempt.charged
+    unrepeatable(c.w)
     if (c.w.pass !== null) {
       c.w.pass.skipped[0] += size + 1
       c.w.pass.skipped[1] += attempt.charged
@@ -215,7 +216,7 @@ export function forwardProbeOpeners(w: Pick<Writer, 'escapes'>,
 
 /** A trial may use the writer's fixed options, but none of its mutable readback stores. */
 export function isolatedProbeWriter(w: Writer): Writer {
-  return { ...w, work: { ...w.work, limit: Infinity }, parses: 0, pass: null,
+  return { ...w, work: { ...w.work, limit: Infinity, log: null }, parses: 0, pass: null,
     parseCache: { trees: new Map(), version: 0, treeChars: 0, recent: [], ahead: null,
       kept: { parsed: new Map(), bare: new Map(), chars: 0 } },
     probes: new Map(w.probes), nodeIds: new Map(w.nodeIds), standIns: new Map(w.standIns),

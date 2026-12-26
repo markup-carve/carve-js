@@ -10,9 +10,15 @@ import type { KeptTrees, ParseCache, ReadbackWriter } from './write-state.ts'
 export class RecoveryLimit extends Error {}
 
 function chargeWork(w: ReadbackWriter, size: number): void {
-  if (w.work.recoveryLimit !== undefined && w.work.chars + size > w.work.recoveryLimit) throw new RecoveryLimit()
+  if (w.work.recoveryLimit !== undefined && w.work.chars + size > w.work.recoveryLimit) {
+    unrepeatable(w)
+    throw new RecoveryLimit()
+  }
   w.work.chars += size
 }
+
+/** What the repairs of a document may parse at least, however small it is (C2-W-133). */
+export const WORK_FLOOR = 24_000_000
 
 /** A link spelling that asked for a parse is not kept: its next writing has to charge the parse again. */
 function noteParse(w: ReadbackWriter): void {
@@ -33,7 +39,7 @@ export function parseChunk(w: ReadbackWriter, src: string, linkKeys: ReadonlySet
   const cacheable = plain && src.length <= 8192
   const cache = w.parseCache
   const cached = cacheable ? cache.trees.get(src) : undefined
-  if (cached !== undefined && cached !== null) return cached
+  if (cached !== undefined && cached !== null) return logged(w, src, cached)
   const charge = noteCharge(w, src, cacheable)
   if (cached === undefined) {
     chargeWork(w, src.length)
@@ -47,6 +53,12 @@ export function parseChunk(w: ReadbackWriter, src: string, linkKeys: ReadonlySet
   else if (plain) rememberRecent(cache, src, parsed)
   keepCharged(charge, cacheable, parsed)
   return parsed
+}
+
+/** A kept tree is logged too: a second write is charged its parse where the tree is no longer kept. */
+function logged(w: ReadbackWriter, src: string, tree: DocumentNode): DocumentNode {
+  w.work.log?.charges.push([src, tree, true])
+  return tree
 }
 
 function recentTree(cache: ParseCache, src: string): DocumentNode | undefined {
@@ -112,14 +124,17 @@ function keepCharged(charge: [string, DocumentNode | null, boolean] | null, cach
 
 /** Records a parse that a pass of the repair makes, for a pass that stands in for it (write-passes.ts). */
 function noteCharge(w: ReadbackWriter, src: string, cacheable: boolean): [string, DocumentNode | null, boolean] | null {
-  if (w.pass === null) return null
+  const { log } = w.work
+  if (w.pass === null && log === null) return null
   const charge: [string, DocumentNode | null, boolean] = [src, null, cacheable]
-  w.pass.charges.push(charge)
+  w.pass?.charges.push(charge)
+  log?.charges.push(charge)
   return charge
 }
 
 /** C2-W-133: what `parseChunk` charges for `src` where a replayed pass of the repair stands for the parse. */
 export function chargeParse(w: ReadbackWriter, src: string, tree: DocumentNode | null, cacheable: boolean): void {
+  w.work.log?.charges.push([src, tree, cacheable])
   const cached = cacheable ? w.parseCache.trees.get(src) : undefined
   if (cached !== undefined && cached !== null) return
   if (cached === undefined) {
@@ -236,5 +251,25 @@ export function parseWritten(w: ReadbackWriter, src: string): DocumentNode {
 
 /** C2-W-133: whether the repair of the group has parsed more than its limit. */
 export function exhausted(w: ReadbackWriter): boolean {
-  return w.work.chars > w.work.limit
+  const reached = w.work.chars > w.work.limit
+  if (reached) unrepeatable(w)
+  return reached
+}
+
+/** Charges the characters of a short text that is read without a parse of the group. */
+export function chargeText(work: ReadbackWriter['work'], size: number): void {
+  work.chars += size
+  work.log?.charges.push(size)
+}
+
+/** Notes that a second write of the group would be charged in another way (write-mode-memo.ts). */
+export function unrepeatable(w: Pick<ReadbackWriter, 'work'>): void {
+  if (w.work.log !== null) w.work.log.unrepeatable = true
+}
+
+/** Notes what a test of the budget asked for beside the charges. */
+export function noteBudget(w: Pick<ReadbackWriter, 'work'>, size: number, spent: boolean): void {
+  if (w.work.log === null) return
+  w.work.log.reserve = Math.max(w.work.log.reserve, size)
+  if (spent) w.work.log.unrepeatable = true
 }

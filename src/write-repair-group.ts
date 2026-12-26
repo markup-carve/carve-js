@@ -387,7 +387,7 @@ function repairRounds(w: Writer, document: DocumentNode, from: number, first: bo
   w.cappedRuns = []
   w.contentKeys.clear()
   const history: RepairHistory = {
-    ids: new Map(), end: -1, nodes: [], deep: false, recent: [], seen: new Set(), rounds: 0, budget: 0, limited: false,
+    ids: new Map(), end: -1, nodes: [], deep: false, recent: [], seen: new Set(), rounds: 0, written: 0, budget: 0, limited: false,
   }
   w.linkFallback = false
   w.sawLink = false

@@ -14,6 +14,7 @@ import type { SourceTableRows } from './write-layout-sidecar.ts'
 import type { LinkSpellings } from './write-link-spellings.ts'
 import { LostNodes } from './write-lost-nodes.ts'
 import type { Plan } from './write-plan.ts'
+import { ModeSwitches } from './write-switches.ts'
 
 /**
  * The sources `parseChunk` has seen since the last clear, with the tree of each short or repeated one. A tree is not held
@@ -192,14 +193,8 @@ export interface RepairChoices {
   notePairs: readonly (LinkNode | SpanNode)[]
   /** What `holdsCaretPair` found, by node; null where the test of a pending note lost a node, so every caret pair counts. */
   caretPairs: CaretPairMemo | null
-  /** C2-I-033: whether the bracket repairs skip a quoted attribute value, as only the second write of a group does. */
-  attributeShields: boolean
-  /** The same for the scan that finds the note a label may keep its caret bare in. */
-  noteShields: boolean
-  /** C2-I-089: whether a pending text note may leave a caret or its own bracket bare; false where that lost a node. */
-  bareCarets: boolean
-  /** C2-I-089: whether a failed fallback goes on beside a bare `^[`, after every other form lost a node. */
-  noteRounds: boolean
+  /** What the writes of one group switch, shared with the probes. */
+  switches: ModeSwitches
   /** C2-W-123: the colon containers written without their closer, which a comment line ends with their last fence. */
   openColons: Set<Node>
   /** C2-I-118: the escapes the comparison placed at once behind capped openers, in the order the rounds would place them. */
@@ -281,6 +276,16 @@ export interface LayoutWriter {
   kindsBelow: Map<Node, number>
 }
 
+/** The charges of one write of a group (C2-W-133), in order. */
+export interface WorkLog {
+  /** Each parse with its source and tree, also where a kept tree stood in and nothing was charged; a number for characters without one. */
+  charges: ([string, DocumentNode | null, boolean] | number)[]
+  /** The most characters a test of the budget asked for beside what was charged. */
+  reserve: number
+  /** Whether a limit was reached, or a batch stood in for rounds that a second write would parse. */
+  unrepeatable: boolean
+}
+
 /** Definitions, parse cache, and budget shared by the readback phase. */
 export interface ReadbackState {
   /** Only the test writer skips local spelling probes. No public option maps to this field. */
@@ -305,6 +310,8 @@ export interface ReadbackState {
   /** Shared parse budget and charge counters for every group in the document. */
   work: {
     chars: number, limit: number, recoveryLimit?: number, spent: number, cap: number, source: number, written: number, rewritten: number
+    /** What a write of a group charges, while a later write can take its result (write-mode-memo.ts). */
+    log: WorkLog | null
     /** Whether a group kept a text whose lint escapes did not read back or fit the budget. */
     unsettledLint?: boolean
   }
@@ -376,7 +383,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     forms: new Map(), glued: new Set(),
     bracedAnyway: new Set(), caseEightLinks: new Set(), noteCarets: new Set(), noteGroup: null, notePairs: [],
     caretPairs: new CaretPairMemo([], () => false),
-    attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false,
+    switches: new ModeSwitches(),
     openColons: new Set(), starts: new Map(),
     attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),
     referenceHrefSample: new Map(), wrapPoints: null,
@@ -400,7 +407,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     trialSpellings: null, plusRejected: false, collapsedLabels: new Map(),
     labelReads: new Map(), linkSpellings: null, readBacks: new Map(), readTrees: new Map(), readTreeVersion: 0,
     probes: new Map(), nodeIds: new Map(), standIns: new Map(), lostContent: new Set(), lineOpens: new Map(), edge: null,
-    work: { chars: 0, limit: Infinity, spent: 0, cap: Infinity, source: 0, written: 0, rewritten: 0 },
+    work: { chars: 0, limit: Infinity, spent: 0, cap: Infinity, source: 0, written: 0, rewritten: 0, log: null },
     leadingFrontmatter: null, pass: null,
   }
 }
