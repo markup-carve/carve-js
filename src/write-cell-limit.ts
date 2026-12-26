@@ -16,8 +16,11 @@ interface Place {
   readonly at: number
 }
 
-/** Where the walk stands: in the row itself, in a mark that a break splits, or in a fallback, whose marks no break splits. */
-type Host = 'row' | 'mark' | 'fallback'
+/**
+ * Where the walk stands: in the row itself, in small caps, which write no mark, in a mark that a break splits, or in a
+ * form whose marks no break splits: a fallback, or a ruby in small caps.
+ */
+type Host = 'row' | 'caps' | 'mark' | 'whole'
 
 /** The hard breaks of one cell that start a continuation row no record holds. */
 class RowBreaks {
@@ -43,25 +46,25 @@ class RowBreaks {
   /** Reads the content of a form that a break can stand in. False for any other node. */
   private enter(node: Node, host: Host): boolean {
     if (omittedPair(node)) return true
-    if (host !== 'fallback' && MARKS.has(node.type) && isInlineParent(node)) {
+    if (node.type === 'small_caps') {
+      this.read(node.children, host === 'row' ? 'caps' : host)
+      return true
+    }
+    if (host !== 'whole' && MARKS.has(node.type) && isInlineParent(node)) {
       this.read(node.children, 'mark')
       return true
     }
     if (host === 'mark') return false
     if (node.type === 'ruby') {
       for (const pair of node.pairs) {
-        this.read(pair.base, host)
+        this.read(pair.base, host === 'caps' ? 'whole' : host)
         // The parentheses around the annotation are content.
         this.close()
       }
       return true
     }
-    if (node.type === 'small_caps') {
-      this.read(node.children, 'fallback')
-      return true
-    }
     if (node.type !== 'inline_extension' || !isQualifiedExtension(node) || !writesFallback(node)) return false
-    this.read(node.fallback ?? node.children, 'fallback')
+    this.read(node.fallback ?? node.children, 'whole')
     return true
   }
 

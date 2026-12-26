@@ -70,6 +70,8 @@ function readContent(node: Node, held: boolean, found: Found): void {
 export function lostBreaks(nodes: Node[]): LostBreak[] {
   const found: Found = { breaks: [], before: 0 }
   readList(nodes, false, found)
-  found.breaks.length = found.before
-  return found.breaks.length > 0 && holdsLineComment(nodes) ? [] : found.breaks
+  // Those that start the content stay too: the parse drops their spaces.
+  const start = nodes.findIndex((node) => node.type !== 'soft_break')
+  const breaks = start < 0 ? [] : found.breaks.slice(start, found.before)
+  return breaks.length > 0 && holdsLineComment(nodes) ? [] : breaks
 }

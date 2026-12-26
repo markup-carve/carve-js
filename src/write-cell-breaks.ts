@@ -2,6 +2,7 @@
 import { pushAll } from './arrays.ts'
 import { type Inline, forEachSlot, isBreak, isQualifiedExtension, type Node, type TableCellNode } from './ast.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
+import { isSpanMark } from './write-tables.ts'
 
 export type Wraps = Pick<Writer, 'wrapStarts' | 'wrapPoints'>
 
@@ -195,12 +196,17 @@ export function keepsCommentRows(w: RepairWriter & Wraps & Pick<Writer, 'facts'>
   return parts.length - 1 === wraps.length + addedRows(w, block.children, w)
 }
 
+/** C2-W-063: a first line that is only a mark, with or without the space of a break, takes the escape. */
+function textMark(line: string): string {
+  return isSpanMark(line.trim()) ? line.replace(/[<^]/u, '\\$&') : line
+}
+
 /** C2-L-035, C2-I-102: `parts` with a space between two of them, but a new line behind a part that ends in a hard break. */
 export function brokenLines(parts: readonly string[]): string[] {
   const out: string[] = []
   let line: string[] = []
   // The spaces that start a fragment are padding of the cell, and the text that holds them is reported.
-  const fragment = (): string => out.length === 0 ? line.join(' ') : line.join(' ').replace(/^[ \t]+/u, '')
+  const fragment = (): string => out.length === 0 ? textMark(line.join(' ')) : line.join(' ').replace(/^[ \t]+/u, '')
   parts.forEach((part, at) => {
     line.push(part)
     if (at === parts.length - 1 || !endsInBreak(part)) return

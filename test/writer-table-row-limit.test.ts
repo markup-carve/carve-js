@@ -68,6 +68,15 @@ describe('C2-L-035: the limit of a table row', () => {
     expect(lost).toBeGreaterThanOrEqual(200)
   })
 
+  it.each([
+    ['small caps', (ruby: Json): Json => ({ type: 'small_caps', children: [ruby] }), 0],
+    ['small caps in small caps', (ruby: Json): Json => ({ type: 'small_caps', children: [{ type: 'small_caps', children: [ruby] }] }), 0],
+    ['a strong in small caps', (ruby: Json): Json => ({ type: 'small_caps', children: [strong(ruby)] }), 0],
+  ])('counts the breaks of a ruby in %s', (_, wrap, rows) => {
+    const ruby = { type: 'ruby', pairs: [{ type: 'ruby_pair', base: breaks(101), annotation: [text('r')] }] }
+    expect(codes(table([[wrap(ruby)], ...empty(200)]))[0]).toBe(rows)
+  })
+
   it('counts the breaks of an extension that is written as its fallback', () => {
     const extension = { type: 'inline_extension', name: 'a.b', version: '1', children: [], fallback: breaks(101) }
     const write = (columns: number): number => codes(Object.assign(table([[extension], ...empty(columns)]), {
@@ -147,6 +156,33 @@ describe('C2-W-088: the texts behind a lost break or blank', () => {
     const commented = writeWithDiagnostics(table([[text('B'), { type: 'comment', form: 'line', value: 'c' }, hard(), text('#a *b* c')]]))
     expect(commented.source).toBe('| B %% c\\ |\n+ \\#a \\*b* c |\n')
     expect(commented.diagnostics.map((entry) => entry.code)).toEqual(['field-unspellable', 'structure-unspellable'])
+  })
+
+  it.each<[string, Json[], string]>([
+    ['the start of a cell', [soft(), text("'q'")], "|  \\'q\\' | y |\n"],
+    ['the start of a cell and a blank', [soft(), text(' /e/ '), text('[z](u)')], '|   \\/e/ \\[z](u) | y |\n'],
+    ['the start of a line behind a hard break', [text('a'), hard(), soft(), text("'q' *x*")], "| a\\ | y |\n+ \\'q\\' \\*x* | |\n"],
+    ['the start of small caps', [{ type: 'small_caps', children: [soft(), text("'q' *x*")] }], "|  \\'q\\' \\*x* | y |\n"],
+    ['the start of the first of two lines', [soft(), { type: 'non_breaking_space' }, text('a'), hard(), text('/e/')], '|  \\ a\\ | y |\n+ \\/e/ | |\n'],
+  ])('keeps the escapes of the texts behind a soft break at %s', (_, children, source) => {
+    expect(writeWithDiagnostics(table([children, [text('y')]])).source.replace(/ +\|/gu, ' |')).toBe(source)
+  })
+
+  it('escapes the texts behind a break that the limit turns into a space at the start of a cell', () => {
+    const { source } = writeWithDiagnostics(table([[hard(), text(' /e/ '), text('[z](u)')], ...empty(10_001)]))
+    expect(source).toMatch(/^\|   \\\/e\/ \\\[z\]\(u\) \|/u)
+  })
+
+  it.each(['^', '<'])('escapes a text %s behind a space that a break leaves', (mark) => {
+    const { source, diagnostics } = writeWithDiagnostics(table([[text('x')], [text('x')]], [[text('x')], [soft(), text(mark)]]))
+    expect(source).toBe(`| x | x |\n| x |  \\${mark} |\n`)
+    expect(diagnostics.map((entry) => entry.code)).toEqual(['structure-unspellable'])
+  })
+
+  it('reports only the blank and the soft break around a paragraph text that needs an escape', () => {
+    const { source, diagnostics } = writeWithDiagnostics(hosts.paragraph!([text(' '), text('*x*'), hard(), soft()]))
+    expect(source).toBe(' \\*x*\\\n')
+    expect(diagnostics.map((entry) => entry.path)).toEqual(['/children/0/children/0/value', '/children/0/children/3'])
   })
 
   it.each([

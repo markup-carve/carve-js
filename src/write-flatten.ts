@@ -10,6 +10,7 @@ import { isLostWhole, lose, type RepairWriter, type Writer } from './write-state
 import { omittedPair } from './write-pairs.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { breaksPastLimit } from './write-cell-limit.ts'
+import { rowStart } from './write-cell-breaks.ts'
 import { lostBreaks } from './write-cell-read.ts'
 import { dropLineStarts, lineStarts } from './write-line-starts.ts'
 import { splitCellMarks, type SplitMarks } from './write-cell-marks.ts'
@@ -214,9 +215,12 @@ function flattenSlot(w: FlattenWriter, run: Run, slot: Slot, marks: SplitMarks):
   else {
     const block = slot.children[0]
     const content: Node[] = block !== undefined && isInlineParent(block) ? block.children : slot.children
-    // A text alone has neither, and may stand in a delimited table, which keeps its blanks.
+    // A text alone holds no break and no node to split, and it may stand in a delimited table, which keeps its blanks.
     if (content.length === 1 && content[0]?.type === 'text') return
-    if (!run.broken.has(slot)) return trimLineStarts(w, run, content, true)
+    if (!run.broken.has(slot)) {
+      trimLineStarts(w, run, content, true)
+      return
+    }
     const restore = splitCellMarks(marks, slot)
     if (restore !== null) run.undo.push(restore)
     const split = block?.type === 'cell_paragraph' ? block.children : content
@@ -240,11 +244,14 @@ function trimLineStarts(w: FlattenWriter, run: Run, nodes: Node[], inCell: boole
   // Outside cells a text that keeps something takes the form of the reported openers instead (C2-W-088).
   const found = lineStarts(nodes, inCell)
   if (found.length === 0) return
-  const starts = found.filter(({ text, kept }) => (inCell || kept === '') && w.wrapPoints?.has(text) !== true)
+  const starts = found.filter(({ node, kept }) => (inCell || kept === '') && rowStart(w, node) === undefined)
   if (starts.length === 0) return
-  for (const { text } of starts) if (!run.origins.has(text)) run.lost.push([text, 'value'])
-  run.undo.push(...dropLineStarts(starts, inCell ? null : w.lineBlanks,
-    (node, as) => made(run, as, run.origins.get(node) ?? node)))
+  for (const { node } of starts) if (!run.origins.has(node)) run.lost.push([node, node.type === 'text' ? 'value' : null])
+  run.undo.push(...dropLineStarts(starts, w.lineBlanks, (node, as) => {
+    if (w.wrapStarts?.has(node) === true) w.wrapStarts.add(as)
+    const origin = run.origins.get(node)
+    return made(run, as, origin === undefined ? node : origin)
+  }))
 }
 
 /** Replaces the blocks of each cell that needs it before its breaks are counted: a ruby or an extension among them keeps its own. */

@@ -3,7 +3,8 @@ import type { Cursor } from './write-inline-compare.ts'
 import type { Check } from './write-check-state.ts'
 import type { Node, TextNode } from './ast.ts'
 
-function hasAuthoredTextFields(node: TextNode): boolean {
+/** Whether `node` has a field besides its value. */
+export function hasAuthoredTextFields(node: TextNode): boolean {
   return node.lang !== undefined || node.dir !== undefined || node.metadata !== undefined ||
     node.attrs !== undefined || node.data !== undefined
 }
