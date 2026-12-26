@@ -1,5 +1,5 @@
 // HTML numeric attributes and caller input budgets used by the importer.
-import { defaultTreeAdapter, type DefaultTreeAdapterTypes as Html } from 'parse5'
+import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { attr, content, isElement, report, type HtmlContext } from './html-dom.ts'
 import { ImportLimitError } from './kit.ts'
 
@@ -29,7 +29,8 @@ export function extraCellCount(node: Html.Element, rows: number): number {
 
 function queueChildren(node: Html.Element, pending: Html.ChildNode[]): void {
   for (const child of content(node)) pending.push(child)
-  if (node.tagName === 'template') {
+  // Only an HTML template has content of its own.
+  if (node.tagName === 'template' && node.namespaceURI === html.NS.HTML) {
     for (const child of defaultTreeAdapter.getTemplateContent(node as Html.Template).childNodes) pending.push(child)
   }
 }
