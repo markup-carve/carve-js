@@ -66,7 +66,8 @@ interface Place {
 /** The attributes of `node`, one key each. */
 function attributeKeys({ attrs, lang }: Pick<Node, 'attrs' | 'lang'>): string[] {
   const keys = (attrs?.classes ?? []).flatMap((name) => name.split(/\s+/u).map((part) => `.${part}`))
-  if (attrs?.id !== undefined) keys.push(`#${attrs.id}`)
+  // C2-W-050: a line feed is written as a space.
+  if (attrs?.id !== undefined) keys.push(`#${attrs.id.replaceAll('\n', ' ')}`)
   for (const [key, value] of attrs?.keyValues ?? []) keys.push(verbatimKey(`${key}=`, value))
   if (lang !== undefined) keys.push(`:${lang}`)
   return keys

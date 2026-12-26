@@ -1,6 +1,6 @@
 import { CODE_FENCE_MARK, CODE_MIN, COLON_MARK, DIV_FENCE, DIV_MIN } from './write-tables.ts'
 import { type Attrs, type BlockExtensionNode, captionedFence, captionOf, childNodes,
-  type DocumentNode, type Inline, type InlineExtensionNode, type Node } from './ast.ts'
+  type DocumentNode, type Inline, type InlineExtensionNode, isQualifiedExtension, type Node } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
 import { isClaimableName } from './ast-validate.ts'
 import { readCore, readCoreWithLayout } from './core-read.ts'
@@ -100,13 +100,12 @@ export function ownsExtension(w: Pick<Writer, 'extensions'>, node: BlockExtensio
   return w.extensions.some((extension) => extension.name === node.name && extension.matcher !== undefined)
 }
 
-/** Whether the read core node has the attributes, language and direction of `expected`; the class of a div is its name. */
-export function sameHostFields(expected: Node, actual: Node | undefined): boolean {
-  const host = (attrs: Attrs | undefined, node: Node | undefined): Node => ({ type: 'span', children: [],
-    ...(attrs === undefined ? {} : { attrs }),
-    ...(node?.lang === undefined ? {} : { lang: node.lang }), ...(node?.dir === undefined ? {} : { dir: node.dir }) })
-  const attrs = actual?.type === 'div' && actual.attrs !== undefined ? remainingAttrs(actual.attrs) : actual?.attrs
-  return treesEqual(host(expected.attrs, expected), host(attrs, actual))
+/** Whether the read core node has the common fields of `expected`; the first class of a div is its name. */
+function sameHostFields(expected: Node, actual: Node): boolean {
+  const host = (node: Node, attrs: Attrs | undefined): Node => ({ type: 'span', children: [],
+    ...(attrs === undefined ? {} : { attrs }), ...hostFields(node) })
+  const attrs = actual.type === 'div' && actual.attrs !== undefined ? remainingAttrs(actual.attrs) : actual.attrs
+  return treesEqual(host(expected, expected.attrs), host(actual, attrs))
 }
 
 /** The last values read from source texts: a readback asks for one text many times. */
@@ -135,13 +134,20 @@ export function isCanonicalInline(form: string, scope: SourceScope): boolean {
   })
 }
 
-/** C2-X-023: a core readback of the source form is allowed only for its canonical content. */
-export function sourceCoreEquivalent(expected: Node, actual: Node | undefined, scope: SourceScope = NO_SCOPE): boolean {
-  if (actual === undefined) return false
-  if (expected.type === 'inline_extension') return inlineSourceEquivalent(expected, actual, scope)
-  if (expected.type !== 'block_extension') return false
-  const core = coreBlock(expected, scope)
-  return core !== undefined && sameCoreNode(core, actual, expected.source!.name) && sameCaption(core, actual)
+/** Whether `actual` is what the source form of `expected` reads back as, with every field of `expected`. */
+export function sourceCoreEquivalent(expected: Node, actual: Node, scope: SourceScope = NO_SCOPE): boolean {
+  return coreOfSource(expected, actual, scope) !== undefined && sameHostFields(expected, actual)
+}
+
+/**
+ * C2-X-023: the core node that the source form of `expected` stands for, where `actual` has its form, name and content.
+ * The other fields may differ: one that source cannot spell is lost alone (C2-W-117).
+ */
+export function coreOfSource(expected: Node, actual: Node | undefined, scope: SourceScope): Node | undefined {
+  if (actual === undefined || !isQualifiedExtension(expected)) return undefined
+  const core = coreReadback(expected, scope)
+  if (core === undefined || !sameCoreNode(core, actual, expected.source!.name) || !sameCaption(core, actual)) return undefined
+  return core
 }
 
 const BLOCKS = new Recent<Node | undefined>()
@@ -150,7 +156,8 @@ const BLOCKS = new Recent<Node | undefined>()
 function coreBlock(node: BlockExtensionNode, scope: SourceScope): Node | undefined {
   const source = node.source
   const spelling = source === undefined ? null : sourceSpelling(source)
-  if (source === undefined || spelling === null) return undefined
+  // Bodies with and without a last line feed have one spelling, so only the read one may ask for it.
+  if (source === undefined || spelling === null || !endsItsLines(source)) return undefined
   const core = BLOCKS.read(spelling, scope, (read) => {
     if (!isCanonical(source, read)) return undefined
     const [first, ...rest] = readInScope(spelling, read).children
@@ -159,13 +166,17 @@ function coreBlock(node: BlockExtensionNode, scope: SourceScope): Node | undefin
   if (core === undefined || !holdsOpener(core, source)) return undefined
   const attrs = core.type === 'div' ? { ...node.attrs, classes: [source.name, ...node.attrs?.classes ?? []] } : node.attrs
   const caption = captionedFence(node)?.caption
-  return { ...core, ...(attrs === undefined ? {} : { attrs }), ...langOf(node), ...(caption === undefined ? {} : { caption }) } as Node
+  return { ...core, ...(attrs === undefined ? {} : { attrs }), ...hostFields(node), ...(caption === undefined ? {} : { caption }) } as Node
+}
+
+/** Whether the body of `source` ends as the content of a div or a fence does. */
+function endsItsLines({ form, body }: ExtensionSource): boolean {
+  return form === 'leaf' || body === '' || body.endsWith('\n')
 }
 
 /** Whether the read `core` has the fields of `source`: a title or label with a line feed, for one, ends the opener. */
 function holdsOpener(core: Node, source: ExtensionSource): boolean {
-  if (core.type === 'div') return (source.body === '' || source.body.endsWith('\n')) &&
-    (core.title === undefined) === (source.title === undefined) && core.groupLabel === source.groupLabel
+  if (core.type === 'div') return (core.title === undefined) === (source.title === undefined) && core.groupLabel === source.groupLabel
   if (core.type !== 'code_block') return source.form !== 'fence' && source.title === undefined && source.groupLabel === undefined
   const title = core.title?.map((node) => node.type === 'text' ? node.value : '').join('')
   return core.syntax === source.name && core.value === source.body && title === source.title && core.groupLabel === source.groupLabel
@@ -176,13 +187,10 @@ export function coreReadback(node: BlockExtensionNode | InlineExtensionNode, sco
   return node.type === 'inline_extension' ? coreInline(node, scope) : coreBlock(node, scope)
 }
 
-function langOf(node: BlockExtensionNode | InlineExtensionNode): { lang?: string } {
-  return node.lang === undefined ? {} : { lang: node.lang }
-}
-
-function inlineSourceEquivalent(expected: InlineExtensionNode, actual: Node, scope: SourceScope): boolean {
-  const core = coreInline(expected, scope)
-  return core !== undefined && treesEqual(core, actual)
+/** The common fields of `node` beside its attributes, which it has in common with a core node. */
+function hostFields(node: Node): Pick<Node, 'lang' | 'dir' | 'metadata' | 'data'> {
+  return { ...(node.lang === undefined ? {} : { lang: node.lang }), ...(node.dir === undefined ? {} : { dir: node.dir }),
+    ...(node.metadata === undefined ? {} : { metadata: node.metadata }), ...(node.data === undefined ? {} : { data: node.data }) }
 }
 
 /** The inline source form reads back as the core inline extension of that name, with the attributes and the body. */
@@ -192,7 +200,7 @@ function coreInline(node: InlineExtensionNode, scope: SourceScope): InlineExtens
   const children = formInlines(`:${source.name}[${source.body}]`, scope)
   if (children === undefined) return undefined
   return { type: 'inline_extension', name: source.name, children, ...(node.attrs === undefined ? {} : { attrs: node.attrs }),
-    ...langOf(node) }
+    ...hostFields(node) }
 }
 
 /** `tree` with each extension that has a source form replaced by its core readback, if there is one. */
@@ -237,7 +245,7 @@ function soleExtension({ children: [first, ...rest] }: DocumentNode): InlineExte
 function sameCoreNode(core: Node, actual: Node, name: string): boolean {
   if (core.type !== actual.type) return false
   if (core.type === 'code_block') return actual.type === 'code_block' && actual.syntax === name && actual.value === core.value
-  if (actual.type === 'leaf_extension' ? actual.name !== name
+  if (actual.type === 'leaf_extension' || actual.type === 'inline_extension' ? actual.name !== name
     : actual.type !== 'div' || actual.attrs?.classes?.includes(name) !== true) return false
   const children = childNodes(core)
   const others = childNodes(actual)

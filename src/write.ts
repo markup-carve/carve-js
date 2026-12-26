@@ -537,7 +537,7 @@ function writeInRounds(unwritten: Unwritten, [document, options, ...rest]: Write
     const refused = lostPlaces(output.diagnostics).filter((path) => kept.includes(path) && !isInlineSourceAt(document, path))
     if (unwritten.places) pushAll(refused, unreadAfter(round, document, output, failed, documentScope(document, rest[2], rest[6])))
     if (refused.length === 0) {
-      if (unwritten.fields) output.diagnostics = withUnhostedLosses(document, output.diagnostics)
+      if (unwritten.fields) output.diagnostics = withUnhostedLosses(document, output.diagnostics, kept)
       return { output, stats }
     }
     for (const path of refused) failed.add(path)

@@ -13,7 +13,7 @@ import {
   isBreak, isInlineParent, isRecord, type Node, type TableNode, type TableRowNode,
   type TextNode, titleOf,
 } from './ast.ts'
-import { sourceCoreEquivalent } from './write-extension-source.ts'
+import { coreOfSource } from './write-extension-source.ts'
 import { treesEqual } from './ast-json.ts'
 import { stringOffsetOfByte, utf8Length } from './positions.ts'
 import { AT_PAIRED_END, IN_CELL, joinsNextCode, withoutLostCrs, writeInline, writeInlines } from './write-inline.ts'
@@ -501,8 +501,19 @@ function compareOtherFields(c: Check, e: Node, a: Node): void {
   for (const field of differingFields(c, e, a)) if (!c.w.lost.holds(e, field)) c.losses.push([e, field])
 }
 
+/** C2-X-023, C2-W-117: whether the source of the extension `e` reads as `a`. A field of `e` it cannot spell is lost alone. */
+function compareSource(c: Check, e: Node, a: Node, expected = e): boolean {
+  const core = coreOfSource(expected, a, c.w)
+  if (core === undefined) return false
+  // A field that only `a` has, or another language, comes from the text behind the source, which takes the escape.
+  for (const field of differingFields(c, core, a)) {
+    if (Object.hasOwn(e, field) && (field !== 'lang' || a.lang === undefined)) c.losses.push([e, field])
+  }
+  return true
+}
+
 export function compareInline(c: Check, e: Node, a: Node): void {
-  if (sourceCoreEquivalent(e, a, c.w)) return
+  if (compareSource(c, e, a)) return
   if ('key' in e && e.key !== undefined && hasOtherForm(c, e)) return compareRaw(c, e, a)
   compareFields(c, e, a)
   if (!('children' in e)) return
@@ -674,7 +685,7 @@ function compareClaimedFence(c: Check, e: Node, a: Node): boolean {
   if (caption === undefined) return false
   const fence = withoutCaption(e)
   const read = withoutCaption(a)
-  if (!treesEqual(fence, read) && !sourceCoreEquivalent(fence, read, c.w)) return false
+  if (!treesEqual(fence, read) && !compareSource(c, e, read, fence)) return false
   const parsed = writtenCaption(a)
   if (parsed === undefined) c.losses.push([caption, null])
   else compareBlock(c, caption, parsed)
@@ -687,7 +698,7 @@ function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
     return true
   }
   if (compareClaimedFence(c, e, a)) return true
-  if (sourceCoreEquivalent(e, a, c.w)) return true
+  if (compareSource(c, e, a)) return true
   if (e.type !== a.type) {
     // A line-block line can be read as a comment fence instead of as text.
     // Its text opener, rather than the line node, takes the repair escape.

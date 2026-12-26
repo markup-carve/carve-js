@@ -15,11 +15,11 @@ import {
 } from './ast.ts'
 import { snippetUseSpelling } from './snippets.ts'
 import { isAsciiPunctuation, isWordCharacter } from './unicode.ts'
-import { braceBlock, withSpelledValues } from './write-attributes.ts'
+import { braceBlock } from './write-attributes.ts'
 import { parseChunk } from './write-check.ts'
 import { cellPipes, cellValue, commentValue } from './write-cell-values.ts'
 import { codeSpan, codeValue, joinBlankLines } from './write-code-span.ts'
-import { isCanonicalInline, ownsExtension, sameHostFields } from './write-extension-source.ts'
+import { isCanonicalInline, ownsExtension } from './write-extension-source.ts'
 import { imageNode } from './write-inline-image.ts'
 import { BARE_CARETS } from './write-switches.ts'
 import { containsCaretLabel, scanTextNoteClosers } from './write-check-openers.ts'
@@ -214,9 +214,7 @@ function readsAsCore(w: Writer, node: InlineExtensionNode, form: string): boolea
 /** C2-X-049: whether no registered matcher takes `form` with the attribute block of `node`. */
 function staysCore(w: Writer, node: InlineExtensionNode, form: string): boolean {
   const read = soleInline(w, `${form}${braceBlock(node)}\n`)
-  return read?.type === 'inline_extension' && read.name === node.source?.name &&
-    // C2-W-050: a value with a line feed reads back with the spaces it is written with.
-    sameHostFields((w.lineFeedValues ? withSpelledValues(node) : undefined) ?? node, read)
+  return read?.type === 'inline_extension' && read.name === node.source?.name
 }
 
 function soleInline(w: Writer, source: string): Node | undefined {

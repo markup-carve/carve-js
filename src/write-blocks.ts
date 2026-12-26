@@ -38,7 +38,7 @@ import { writeCaption as caption } from './write-caption.ts'
 import { parseChunk } from './write-check.ts'
 import { matchingFence } from './write-fences.ts'
 import { divName, isHardBreakDiv, usesHardBreakOpener } from './write-hard-break-div.ts'
-import { canonicalExtensionBody, ownsExtension, sameHostFields, sourceCoreEquivalent, sourceSpelling } from './write-extension-source.ts'
+import { canonicalExtensionBody, coreOfSource, ownsExtension, sourceSpelling } from './write-extension-source.ts'
 import { labelText } from './write-inline-links.ts'
 import { loseAtomAttributes } from './write-inline-pairing.ts'
 import { escapeOffsets } from './write-inline-text.ts'
@@ -679,7 +679,7 @@ function sourceFormReadsBack(w: Writer, node: BlockExtensionNode, spelling: stri
     const parsed = parseChunk(w, probe).children[0]
     // C2-W-050: a value with a line feed reads back with the spaces it is written with.
     const expected = withoutCaption((w.lineFeedValues ? withSpelledValues(node) : undefined) ?? node)
-    if (!ownsExtension(w, node)) return sourceCoreEquivalent(expected, parsed, w) && sameHostFields(expected, parsed)
+    if (!ownsExtension(w, node)) return coreOfSource(expected, parsed, w) !== undefined
     return parsed !== undefined && treesEqual(expected, parsed)
   } catch { return false }
 }
