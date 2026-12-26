@@ -379,11 +379,14 @@ function* include(r: Render, node: IncludeNode, level: number): BlockWriter {
     yield* contentBlocks(r, children, level)
     return
   }
-  line(r, level, includeParagraph(r, node, false))
+  const paragraph = includeParagraph(r, node, false)
   // C2-N-074, C2-H-165: its caption follows as one more paragraph of its plain text.
   const caption = node.caption?.children[0]
   const text = caption?.type === 'paragraph' ? degradedInlines(r, caption.children) : ''
-  if (text !== '') line(r, level, `<p>${text}</p>`)
+  // C2-H-091: the backlinks of a note close the last paragraph.
+  const back = r.backlinkHost === node ? r.backlinks : ''
+  line(r, level, text === '' ? `${paragraph.slice(0, -'</p>'.length)}${back}</p>` : paragraph)
+  if (text !== '') line(r, level, `<p>${text}${back}</p>`)
 }
 
 function* leafExtension(r: Render, node: LeafExtensionNode, level: number): BlockWriter {

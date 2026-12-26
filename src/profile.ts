@@ -590,7 +590,9 @@ function keep<N extends Node>(node: N): N[] {
 function filterChildren(filter: Filter, node: Node, depth: number): void {
   if (isInlineParent(node)) filterList<Inline>(filter, node, node.children, false, depth, degradedInline)
   else if (node.type === 'list') filterList(filter, node, node.children, true, depth, degradedItem)
-  else if (node.type === 'document') filterList<DocumentNode['children'][number]>(filter, node, node.children, true, depth, degradedBlocks)
+  else if (node.type === 'document' || node.type === 'include') {
+    filterList<DocumentNode['children'][number]>(filter, node, node.children ?? [], true, depth, degradedBlocks)
+  }
   else if (isBlockParent(node)) filterList<Block>(filter, node, node.children, true, depth, degradedBlocks)
   else if (node.type === 'table_cell') {
     filterList<TableCellNode['children'][number]>(filter, node, node.children, true, depth, degradedBlocks)

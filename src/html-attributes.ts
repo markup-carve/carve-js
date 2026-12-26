@@ -8,7 +8,7 @@ import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
   type Block, type BlockExtensionNode, type DocumentNode, type FootnoteNode, type Inline,
   type InlineExtensionNode, type InlineFootnoteNode,
-  type ListItemNode, type Node, type ParagraphNode,
+  type IncludeNode, type ListItemNode, type Node, type ParagraphNode,
 } from './ast.ts'
 import type { BodyReplay, DeferredOutput, DirectiveBody, NotePlacement } from './html-placement.ts'
 import { type DerivedBudget } from './derived-text.ts'
@@ -73,7 +73,7 @@ export interface Render {
   noteBodies?: (InlineFootnoteNode | FootnoteNode)[]
   abbrDepth: number
   /** The paragraph that takes the backlinks of the note that is written, and their text (C2-H-091). */
-  backlinkHost: ParagraphNode | null
+  backlinkHost: ParagraphNode | IncludeNode | null
   backlinks: string
   /** C2-H-172: false where the text nodes are known to hold no bidirectional control. */
   bidi: boolean

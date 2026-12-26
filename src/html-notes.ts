@@ -2,7 +2,7 @@
 import { type Block, type DirectiveNode, type FootnoteNode, type InlineFootnoteNode, isBreak, type Node } from './ast.ts'
 import { escapeAttribute, type Render } from './html-attributes.ts'
 import {
-  attr, finishBlock, isTextParagraph, isVisible, line, rawLine, tag, titleLines, writeBlocks,
+  attr, expandedBlocks, finishBlock, isTextParagraph, isVisible, line, rawLine, tag, titleLines, writeBlocks,
 } from './html-block-core.ts'
 import { onlyComments } from './comment-lines.ts'
 import { DeferredOutput, type DirectiveContent, SegmentLosses } from './html-placement.ts'
@@ -71,11 +71,19 @@ function rendersInNote(r: Render, node: Node): boolean {
   return isVisible(r, node) && (node.type !== 'raw_block' || node.format === 'html')
 }
 
-function writeNote(r: Render, note: Note, level: number, blocks: Block[]): void {
-  const visible = blocks.filter((block) => rendersInNote(r, block))
+/** C2-H-091: the block that takes the backlinks, the last one that renders when it is written as `<p>`. */
+function backlinkHost(r: Render, blocks: Block[]): Render['backlinkHost'] {
+  // C2-N-075: the blocks of an expanded include stand in its place.
+  const visible = expandedBlocks(blocks).filter((block) => rendersInNote(r, block))
   const last = visible[visible.length - 1]
+  // C2-H-133: an include that was not expanded is a paragraph.
+  if (last?.type === 'include') return last
+  return isTextParagraph(last) && last.children.length > 0 && !onlyComments(last.children) ? last : null
+}
+
+function writeNote(r: Render, note: Note, level: number, blocks: Block[]): void {
   r.backlinks = backlinksHtml(r, note)
-  r.backlinkHost = isTextParagraph(last) && last.children.length > 0 && !onlyComments(last.children) ? last : null
+  r.backlinkHost = backlinkHost(r, blocks)
   line(r, level, `<li id="${attr(r, 'id', note.id)}"${noteCarriers(r, note)}>`)
   finishBlock(r, writeBlocks(r, blocks, level + 1))
   if (r.backlinkHost === null) line(r, level + 1, `<p>${r.backlinks}</p>`)
