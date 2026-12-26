@@ -10,6 +10,9 @@ import { LINE_COMMENT } from './write-tables.ts'
 /** What stands in front of a node in its list. In a comment, everything up to the next hard break is no text. */
 type Before = 'blank' | 'comment' | 'other'
 
+/** What a cell writes as a space, and the no-break space, whose source ends in one. */
+const BLANKS: ReadonlySet<Node['type']> = new Set(['soft_break', 'hard_break', 'non_breaking_space'])
+
 /** The content that `node` writes with no mark in front of it, else null. */
 function unmarkedContent(node: Node): readonly Node[] | null {
   if (node.type === 'small_caps') return node.children
@@ -29,9 +32,10 @@ function markedLists(node: Node, unmarked: readonly Node[] | null): (readonly No
 function behind(w: Pick<Writer, 'lost'>, node: Node | null, before: Before): Before {
   if (node === null) return before === 'comment' ? before : 'other'
   if (node.type === 'comment' && node.form === 'line') return 'comment'
-  if (node.type === 'hard_break') return 'other'
+  if (node.type === 'hard_break' && !w.lost.has(node)) return 'other'
   if (before === 'comment') return before
-  if (node.type === 'soft_break') return w.lost.has(node) ? 'blank' : 'other'
+  if (node.type === 'soft_break' && !w.lost.has(node)) return 'other'
+  if (BLANKS.has(node.type)) return 'blank'
   if (node.type !== 'text') return 'other'
   if (node.value === '') return before
   return isBoundarySpace(node.value.charCodeAt(node.value.length - 1)) ? 'blank' : 'other'

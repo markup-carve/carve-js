@@ -36,6 +36,8 @@ describe('carve#8837: percent signs behind a lost break of a cell', () => {
       { type: 'ruby_pair', base: [text('%% z')], annotation: [text('r')] }] })], '| /x \\%% z(r)/ |'],
     ['a braced comment, behind which the signs are text', [node('emphasis', text('x'), soft, braced, text('%% z'))], '| /x {% c %}%% z/ |'],
     ['a mark, behind which the signs are text', [text('x'), soft, node('emphasis', text('%% z'))], '| x /%% z/ |'],
+    ['a no-break space', [node('inline_footnote', { type: 'non_breaking_space' }, text('%%')), soft, soft], '| ^[\\ \\%%]   |'],
+    ['a hard break that no row can start behind', [node('inline_footnote', { type: 'hard_break' }, text('%%')), soft, soft], '| ^[\\ \\%%]   |'],
   ])('%s', (_, content, source) => {
     const written = writeWithDiagnostics(cell(...content)).source
     expect(written).toBe(`${source}\n`)
