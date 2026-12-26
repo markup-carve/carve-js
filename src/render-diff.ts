@@ -704,6 +704,24 @@ function nestedBlockChange(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc:
   return replacedBlock(fragment(oldDoc, old, options, true), fragment(nextDoc, next, options))
 }
 
+type TextBlock = Extract<Node, { type: 'paragraph' | 'heading' | 'cell_paragraph' }>
+
+function isTextBlock(node: Node): node is TextBlock {
+  return node.type === 'paragraph' || node.type === 'heading' || node.type === 'cell_paragraph'
+}
+
+function pairedText(old: TextBlock, next: TextBlock, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string {
+  const html = fragment(nextDoc, next, options)
+  // C2-H-019: a paragraph that writes nothing has no element for the marks.
+  if (html === '' || ((html.startsWith('<figure') || html.startsWith('<img')) && !equal(old.children, next.children))) {
+    return replacedBlock(fragment(oldDoc, old, options, true), html)
+  }
+  const body = html.startsWith('<figure') ? html : replaceTextElement(html,
+    inlineDiff(old.children, next.children, oldDoc, nextDoc, options))
+  return captionSlotDiff(body, old, next, oldDoc, nextDoc, options)
+}
+
 function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
   const nested = nestedBlockChange(old, next, oldDoc, nextDoc, options)
@@ -714,17 +732,7 @@ function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resol
   if (next.type === 'definition_list') return definitionDiff(old, next, oldDoc, nextDoc, options)
   if (next.type === 'block_quote') return captionSlotDiff(quoteDiff(old, next, oldDoc, nextDoc, options),
     old, next, oldDoc, nextDoc, options)
-  if ('children' in old && 'children' in next &&
-    (next.type === 'paragraph' || next.type === 'heading' || next.type === 'cell_paragraph')) {
-    const html = fragment(nextDoc, next, options)
-    // C2-H-019: a paragraph that writes nothing has no element for the marks.
-    if (html === '' || ((html.startsWith('<figure') || html.startsWith('<img')) && !equal(old.children, next.children))) {
-      return replacedBlock(fragment(oldDoc, old, options, true), html)
-    }
-    const body = html.startsWith('<figure') ? html : replaceTextElement(html,
-      inlineDiff(old.children as Inline[], next.children as Inline[], oldDoc, nextDoc, options))
-    return captionSlotDiff(body, old, next, oldDoc, nextDoc, options)
-  }
+  if (isTextBlock(old) && isTextBlock(next)) return pairedText(old, next, oldDoc, nextDoc, options)
   return replacedBlock(fragment(oldDoc, old, options, true), fragment(nextDoc, next, options))
 }
 
