@@ -3,11 +3,11 @@
 // and line breaks that open any other body are taken out before the write, so its first content takes the place behind the
 // marker (C2-W-117).
 import {
-  type Block, type CommentNode, type DocumentNode, forEachSlot, isQualifiedExtension, type Node, nodeAt, type ParagraphNode,
+  type Block, childNodes, type CommentNode, type DocumentNode, forEachSlot, isQualifiedExtension, type Node, nodeAt, type ParagraphNode,
 } from './ast.ts'
 import { type Diagnostic, inDocumentOrder, type Place, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { pushAll, spliceAll } from './arrays.ts'
-import { type BlankLead, blankLeads, type BodyHost, type BreakLead, isEmptyBody } from './write-blank-content.ts'
+import { type BlankLead, blankLeads, type BodyHost, type BreakLead, isEmptyBody, isEmptyNote } from './write-blank-content.ts'
 import { MovedLists, owned } from './write-moved-lists.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { isWrittenSlot, withoutSources } from './write-source-places.ts'
@@ -28,6 +28,7 @@ function isWritten(node: Node, step: string): boolean {
 
 interface BodyVisitor {
   empty: (node: BodyHost, path: string) => void
+  emptyNote: (path: string) => void
   /** Called after the visit of what stands below the body, so it may change the lists of `leads`. */
   opened: (leads: readonly BlankLead[], path: string) => void
 }
@@ -35,6 +36,7 @@ interface BodyVisitor {
 /** Calls `found` with the path of each empty body below `node`, and of each body that blank blocks open. */
 function eachBlankBody(node: Node, path: string, found: BodyVisitor): void {
   if (isEmptyBody(node)) return found.empty(node, path)
+  if (isEmptyNote(node)) found.emptyNote(path)
   forEachSlot(node, (nodes, step, single) => {
     if (!isWritten(node, step)) return
     nodes.forEach((child, at) => { eachBlankBody(child, single ? `${path}/${step}` : `${path}/${step}/${at}`, found) })
@@ -48,6 +50,7 @@ function blankPlaces(document: DocumentNode): ReadonlySet<string> {
   const paths = new Set<string>()
   eachBlankBody(document, '', {
     empty: (_, path) => { paths.add(path) },
+    emptyNote: (path) => { paths.add(path) },
     opened: (leads, path) => {
       for (const lead of leads) {
         for (let at = 0; at < lead.count; at++) paths.add(`${path}/${lead.step}/${at}`)
@@ -77,7 +80,7 @@ function heldInline(nodes: readonly Node[], slot: string, all: boolean): string[
       return [path, ...heldInline(held, `${path}/${step}`, true)]
     }
     const own = all && node.type !== 'text' ? [path] : []
-    if (node.type !== 'small_caps') return own
+    if (node.type !== 'small_caps') return [...own, ...heldInline(childNodes(node), `${path}/children`, false)]
     // The loss of small caps names the breaks in them.
     const breaks = new Set(node.children.flatMap(({ type }, place) => type === 'soft_break' ? [`${path}/children/${place}`] : []))
     return [...own, ...heldInline(node.children, `${path}/children`, all).filter((held) => !breaks.has(held))]
@@ -124,6 +127,7 @@ class FilledBodies {
     this.document = copySlotTree(source, false)
     eachBlankBody(this.document, '', {
       empty: (node, path) => { this.fill(node, path) },
+      emptyNote: (path) => { this.lost.add(path) },
       opened: (leads, path) => { for (const lead of leads) this.open(lead, `${path}/${lead.step}`) },
     })
   }

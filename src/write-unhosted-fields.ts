@@ -11,7 +11,7 @@ import { pushAll } from './arrays.ts'
 import { type Diagnostic, type Frame, inDocumentOrder, type Place, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { LANGUAGE } from './write-attributes.ts'
 import { isLineComment } from './write-authored-content.ts'
-import { blankLeads, isEmptyBody } from './write-blank-content.ts'
+import { blankLeads, isEmptyBody, isEmptyNote } from './write-blank-content.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { givesWay, hasInlineSource } from './write-source-places.ts'
 import { ownData } from './write-compare-values.ts'
@@ -76,7 +76,7 @@ export function unwrittenFields(root: Node, declarations: readonly ExtensionDecl
     if (hasInlineSource(node) || givesWay(node)) found.places = true
     lineBlock ||= node.type === 'line_block'
     lineComment ||= isLineComment(node)
-    found.blankBodies ||= isEmptyBody(node) || blankLeads(node).length > 0 ||
+    found.blankBodies ||= isEmptyBody(node) || isEmptyNote(node) || blankLeads(node).length > 0 ||
       (isQualifiedExtension(node) && node.source !== undefined)
     forEachSlot(node, (children) => { for (const child of children) visit(child) }, SPEC_ORDER, declarations)
   }

@@ -321,9 +321,10 @@ export function writesFallback(node: InlineExtensionNode): boolean {
   return node.source === undefined && node.name.includes('.')
 }
 
-/** Whether `node` is an empty text, or small caps or a pair around nothing else. */
+/** Whether `node` is an empty text, or small caps, a pair or the written fallback of an extension around nothing else. */
 export function holdsNothing(node: Node): boolean {
   if (node.type === 'text') return node.value === ''
+  if (node.type === 'inline_extension') return writesFallback(node) && (node.fallback ?? node.children).every(holdsNothing)
   return node.type === 'small_caps' ? node.children.every(holdsNothing) : omittedPair(node)
 }
 
@@ -338,7 +339,11 @@ const EMPTY_FORMS: ReadonlySet<string> = new Set(['small_caps', ...Object.keys(M
 /** Whether the first leaf below the pair `node` is written: a short test for deeply nested marks. */
 function startsWritten(node: Node): boolean {
   let first: Node | undefined = node
-  while (first !== undefined && EMPTY_FORMS.has(first.type)) first = childNodes(first)[0]
+  while (first !== undefined) {
+    if (first.type === 'inline_extension' && writesFallback(first)) first = (first.fallback ?? first.children)[0]
+    else if (EMPTY_FORMS.has(first.type)) first = childNodes(first)[0]
+    else break
+  }
   return first !== undefined && (first.type !== 'text' || first.value !== '')
 }
 
