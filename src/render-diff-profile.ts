@@ -1,8 +1,9 @@
 // renderDiff: a resolved tree in the form its profile writes it (C2-H-219, C2-H-165), so nodes that the profile writes
 // as text are compared as that text.
+import { hasAdjacentTexts, joinedTexts } from './adjacent-texts.ts'
 import { append } from './append.ts'
 import { type ResolvedTree, profileTexts, withRenderText } from './api.ts'
-import { forEachSlot, type Inline, isBreak, type LinkNode, type Node } from './ast.ts'
+import { DEFINITION_TYPES, forEachSlot, type Inline, isBreak, type LinkNode, type Node } from './ast.ts'
 import { isSkippedBreak, onlyComments } from './comment-lines.ts'
 import type { Findings } from './diagnostics.ts'
 import { align, type Matcher, type Step } from './diff-align.ts'
@@ -33,7 +34,7 @@ class InlineView {
   private readonly lost: Inline[]
   private readonly goneTargets: ReadonlySet<string>
   private readonly seen = new Set<readonly Node[]>()
-  private readonly undo: { list: Node[], before: Node[] }[] = []
+  private readonly undo: (() => void)[] = []
 
   constructor(tree: ResolvedTree, carriers: boolean, text: (nodes: readonly Inline[]) => string,
     lost: Inline[], goneTargets: ReadonlySet<string>) {
@@ -51,7 +52,10 @@ class InlineView {
     for (let visit = pending.pop(); visit !== undefined; visit = pending.pop()) {
       const { node, inline } = visit
       const link = visit.link || (node.type === 'link' && !this.isUnresolved(node))
+      this.dropRole(node)
       const holdsInline = inline || node.type === 'paragraph'
+      // Such a node writes nothing at its place, and its source is quoted as it stands.
+      if (DEFINITION_TYPES.includes(node.type)) continue
       forEachSlot(node, (nodes, _step, single) => {
         if (this.seen.has(nodes)) return
         this.seen.add(nodes)
@@ -62,16 +66,25 @@ class InlineView {
   }
 
   restore(): void {
-    for (const { list, before } of this.undo.reverse()) fill(list, before)
+    for (const undo of this.undo.reverse()) undo()
   }
 
   private rewriteList(list: Node[], { node, inline, link }: Visit): void {
     let out = list
-    if (!link) out = out.flatMap((child) => this.refused(child))
+    out = link ? out.map((child) => this.labeled(child)) : out.flatMap((child) => this.refused(child))
     if (this.dropsComments && (inline || node.type === 'paragraph')) out = withoutComments(out, inline)
     if (out.length === list.length && out.every((child, at) => child === list[at])) return
-    this.undo.push({ list, before: [...list] })
+    const before = [...list]
+    this.undo.push(() => fill(list, before))
     fill(list, out)
+  }
+
+  /** A lone image or equation that the profile writes as text makes no paragraph of its role. */
+  private dropRole(node: Node): void {
+    if (node.type !== 'paragraph' || node.role === undefined || node.children.some((child) => child.type === node.role)) return
+    const { role } = node
+    this.undo.push(() => { node.role = role })
+    delete node.role
   }
 
   /** C2-H-081: an unresolved reference writes its text outside any link. */
@@ -79,6 +92,13 @@ class InlineView {
     if (node.key === undefined) return false
     const { href } = renderDestination(node)
     return href === undefined || this.goneTargets.has(href)
+  }
+
+  /** C2-H-081: a cross-reference in link text is its generated text. */
+  private labeled(node: Node): Node {
+    if (node.type !== 'xref' || admitsInline(this.tree.settings, 'xref')) return node
+    this.lost.push(node)
+    return { type: 'text', value: this.text([node]) }
   }
 
   /** C2-H-163: a refused link is the text of its children. One that carries a snippet use keeps the span of its carriers. */
@@ -108,24 +128,6 @@ function withoutComments(list: Node[], nested: boolean): Node[] {
     (!isBreak(node) || !isSkippedBreak(list, at, nested)))
 }
 
-function hasJoints(list: readonly Inline[]): boolean {
-  return list.some((node, at) => node.type === 'text' && list[at + 1]?.type === 'text')
-}
-
-function joinedTexts(list: readonly Inline[]): readonly Inline[] {
-  if (!hasJoints(list)) return list
-  const out: Inline[] = []
-  let parts: string[] = []
-  for (const [at, node] of list.entries()) {
-    if (node.type !== 'text') { out.push(node); continue }
-    parts.push(node.value)
-    if (list[at + 1]?.type === 'text') continue
-    out.push(parts.length === 1 ? node : { type: 'text', value: parts.join('') })
-    parts = []
-  }
-  return out
-}
-
 /**
  * Aligns inline nodes (C2-H-221). Under a profile adjacent texts read as one, so what the profile left out of them is no
  * change: lists with the same text are the same, and between two anchors the texts are joined before they pair.
@@ -134,7 +136,7 @@ export function inlineSteps(old: readonly Inline[], next: readonly Inline[], mat
   settings: Settings): Step<Inline>[] {
   const steps = align<Inline>(old, next, matcher)
   if (settings.profile === 'full' || steps.every((step) => step.kind === 'same')) return steps
-  if (!hasJoints(old) && !hasJoints(next)) return steps
+  if (!hasAdjacentTexts(old) && !hasAdjacentTexts(next)) return steps
   const joined = align(joinedTexts(old), joinedTexts(next), matcher)
   if (joined.every((step) => step.kind === 'same')) return joined
   const out: Step<Inline>[] = []
@@ -142,7 +144,7 @@ export function inlineSteps(old: readonly Inline[], next: readonly Inline[], mat
   const closeGap = (): void => {
     const removed = gap.flatMap((step) => step.old ?? [])
     const added = gap.flatMap((step) => step.next ?? [])
-    append(out, hasJoints(removed) || hasJoints(added) ? align(joinedTexts(removed), joinedTexts(added), matcher) : gap)
+    append(out, hasAdjacentTexts(removed) || hasAdjacentTexts(added) ? align(joinedTexts(removed), joinedTexts(added), matcher) : gap)
     gap = []
   }
   for (const step of steps) {

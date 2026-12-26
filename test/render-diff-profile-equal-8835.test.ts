@@ -41,6 +41,24 @@ describe('renderDiff of text that the profile writes the same (carve#8835)', () 
     expect(diff('see [h][] one\n\n= h', 'see [h][] two\n\n= h', COMMENT)).toBe(`<p>see [h][] ${ONE_TWO}</p>\n<p># h</p>`)
   })
 
+  it('leaves a definition that writes nothing as it is', () => {
+    const definition = '{$u}: [t](javascript:x)'
+    expect(diff(`one\n\n${definition}`, `two\n\n${definition}`, { ...COMMENT, roundtrip: true }))
+      .toBe(`<p>${ONE_TWO}</p>\n<template data-carve-snippets>${definition}</template>`)
+    const allowed: RenderOptions = { ...COMMENT, strictLosses: true, allowLosses: ['profile-construct-degraded'] }
+    expect(diff('one\n\n[^n]: [t](javascript:x)', 'two\n\n[^n]: [t](javascript:x)', allowed)).toBe(`<p>${ONE_TWO}</p>`)
+  })
+
+  it('reads a lone image that the profile writes as text as a plain paragraph', () => {
+    expect(diff('- ![i](i.png)', '- ![i](i.png)\n  ^ x', { profile: 'minimal' })).toBe(`<ul>
+  <li>[img: i]
+    <ins class="carve-diff">
+      <p>x</p>
+    </ins>
+  </li>
+</ul>`)
+  })
+
   it('still marks the authored change without a profile', () => {
     expect(diff('a [x]{.p}', 'a [x]{.q}')).toBe('<p>a <del class="carve-diff"><span class="p">x</span></del>' +
       '<ins class="carve-diff"><span class="q">x</span></ins></p>')
