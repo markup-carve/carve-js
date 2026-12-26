@@ -251,10 +251,9 @@ function trimLineStarts(w: FlattenWriter, run: Run, nodes: Node[], inCell: boole
 function flattenCells(w: FlattenWriter, run: Run, table: TableNode): void {
   const outer = run.table
   run.table = table
-  for (const group of table.children) {
-    for (const row of group.type === 'comment' ? [] : group.children) {
-      if (row.type === 'table_row') for (const cell of row.children) if (!isSpelled(cell)) replaceBlocks(w, run, cell)
-    }
+  const rows = table.children.flatMap((group) => group.type === 'comment' ? [] : group.children)
+  for (const row of rows) {
+    if (row.type === 'table_row') for (const cell of row.children) if (!isSpelled(cell)) replaceBlocks(w, run, cell)
   }
   run.table = outer
 }

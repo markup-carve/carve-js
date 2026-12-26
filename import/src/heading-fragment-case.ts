@@ -2,6 +2,8 @@ import { parseFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { renderTree, resolveTree, type DocumentNode } from '../../src/index.ts'
 import { plainText } from '../../src/ast-text.ts'
 import { slugify } from '../../src/slug.ts'
+import type { Inline } from '../../src/ast.ts'
+import { fragmentHeading, type FragmentMatch, type FragmentTargets, headingAnchors, singleHeadingAnchor } from './heading-anchors.ts'
 import type { ImportDiagnostic } from './kit.ts'
 
 const SKIPPED = new Set(['pos', 'segments', 'attrs', 'data', 'metadata'])
@@ -73,18 +75,21 @@ function sites(document: DocumentNode): { links: LinkSite[], heading: Record<str
   return { links, heading, complex }
 }
 
-function singleHeadingTarget(heading?: Record<string, unknown>): { aliases: Map<string, string | null>, ids: Set<string> } {
+interface Targets extends FragmentTargets { ids: ReadonlySet<string> }
+
+function singleHeadingTarget(heading?: Record<string, unknown>): Targets {
   const aliases = new Map<string, string | null>()
   const ids = new Set<string>()
+  let anchors = new Map<string, string>()
   if (heading !== undefined) {
-    const text = heading['children'] as Parameters<typeof plainText>[0]
+    const text = heading['children'] as Inline[]
     const id = slugify(plainText(text), 'keep-case')
-    if (id) { aliases.set(id.toLowerCase(), id); ids.add(id) }
+    if (id) { aliases.set(id.toLowerCase(), id); ids.add(id); anchors = singleHeadingAnchor(text, id) }
   }
-  return { aliases, ids }
+  return { aliases, anchors, ids }
 }
 
-function headingTargets(document: DocumentNode): { aliases: Map<string, string | null>, ids: Set<string> } {
+function headingTargets(document: DocumentNode): Targets {
   const aliases = new Map<string, string | null>()
   const ids = new Set<string>()
   const resolved = resolveTree(document)
@@ -96,8 +101,9 @@ function headingTargets(document: DocumentNode): { aliases: Map<string, string |
     }
     addHeading(node, resolved.settings.headingIds, aliases, ids)
   })
-  try { rawIds(renderTree(resolved), ids) } catch { aliases.clear() }
-  return { aliases, ids }
+  const anchors = headingAnchors(resolved)
+  try { rawIds(renderTree(resolved), ids) } catch { aliases.clear(); anchors.clear() }
+  return { aliases, anchors, ids }
 }
 
 function encodeFragment(fragment: string): string {
@@ -112,11 +118,10 @@ function decoded(href: string): string | undefined {
   try { return decodeURIComponent(href.slice(1)) } catch { return undefined }
 }
 
-/** The heading id for a local destination that only differs from it in case. */
-function headingFor(href: string, aliases: Map<string, string | null>, ids: Set<string>): string | undefined {
+/** The heading for a local destination that is its GitHub anchor or differs from its id in case only. */
+function headingFor(href: string, targets: Targets): FragmentMatch | undefined {
   const fragment = href.length < 2 ? undefined : decoded(href)
-  if (fragment === undefined || ids.has(fragment)) return undefined
-  return aliases.get(fragment.toLowerCase()) ?? undefined
+  return fragment === undefined || targets.ids.has(fragment) ? undefined : fragmentHeading(fragment, targets)
 }
 
 /** A link, image or definition with its local destination; a use counts only where it has the one of its definition. */
@@ -131,19 +136,19 @@ function destination(node: Record<string, unknown>, definitions: Map<unknown, un
   return use && definitions.get(node['key']) !== href ? undefined : { field, href, use }
 }
 
-/** The 0.1 single-file fixup: only a unique, case-only heading match can change a local fragment. */
+/** The single-file fixup: a local fragment that is no id takes the id of the heading it names on GitHub (carve#8811). */
 export function rewriteHeadingFragmentCase(document: DocumentNode): ImportDiagnostic[] {
   const found = sites(document)
   if (found.links.length === 0) return []
-  const { aliases, ids } = found.complex ? headingTargets(document) : singleHeadingTarget(found.heading)
+  const targets = found.complex ? headingTargets(document) : singleHeadingTarget(found.heading)
   const diagnostics: ImportDiagnostic[] = []
   const definitions = new Map(found.links.filter(({ node }) => node['type'] === 'link_reference_definition')
     .map(({ node }) => [node['key'], node['href']]))
   for (const { node, path } of found.links) {
     const site = destination(node, definitions)
-    const target = site === undefined ? undefined : headingFor(site.href, aliases, ids)
+    const target = site === undefined ? undefined : headingFor(site.href, targets)
     if (site === undefined || target === undefined) continue
-    const to = encodeFragment(target)
+    const to = encodeFragment(target.id)
     node[site.field] = `#${to}`
     // A reference use follows its definition, which reports the destination.
     if (site.use) continue
@@ -151,7 +156,7 @@ export function rewriteHeadingFragmentCase(document: DocumentNode): ImportDiagno
       try { return decodeURIComponent(run) } catch { return run }
     })
     diagnostics.push({ code: 'link-fragment-case-rewritten', severity: 'hint', channel: 'parse', path,
-      message: `Rewrote link fragment #${from} to #${to}, the one heading id it matches without regard to case.` })
+      message: `Rewrote link fragment #${from} to #${to}, ${target.reason}.` })
   }
   return diagnostics
 }

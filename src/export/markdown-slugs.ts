@@ -2,6 +2,7 @@
 import { type BlockExtensionNode, captionOf, type HeadingNode, type Node, type NodeHandlers } from '../ast.ts'
 import { eachNode, type Exporter, footnoteDefinitions, plainInlineText } from './common.ts'
 import { listTableCaption, listTableRows } from './list-table.ts'
+import { gfmAnchor, GfmAnchorNumbers } from '../gfm-anchors.ts'
 
 const SLUG_CONTAINERS: ReadonlySet<string> = new Set([
   'section', 'include', 'block_quote', 'div', 'admonition', 'directive', 'list', 'list_item', 'figure_group',
@@ -14,14 +15,12 @@ const GFM_HEADING_TEXT: NodeHandlers<string, Exporter> = {
   hard_break: () => '', non_breaking_space: () => '\u00a0', symbol: () => '', footnote_ref: () => '', inline_footnote: () => '',
 }
 
-/** GFM's slug of the text of a heading: lower case, punctuation dropped, spaces as hyphens. */
 function gfmSlug(x: Exporter, heading: HeadingNode, cache: Map<string, string>): string {
   const text = heading.children.length === 1 && heading.children[0]?.type === 'text'
     ? heading.children[0].value : plainInlineText(x, heading.children, GFM_HEADING_TEXT)
   const known = cache.get(text)
   if (known !== undefined) return known
-  const slug = text.normalize('NFC').replace(/^[ \t\n]+|[ \t\n]+$/gu, '').toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /gu, '-')
+  const slug = gfmAnchor(text.replace(/^[ \t\n]+|[ \t\n]+$/gu, ''))
   cache.set(text, slug)
   return slug
 }
@@ -97,22 +96,13 @@ function addCaptionNotes(x: Exporter, captions: readonly BlockExtensionNode[], u
   return used.size > before
 }
 
-/** The anchor of each heading in written order. A repeat counts up until the anchor is free, as in 0.1 (carve#8794). */
+/** The anchor of each heading in written order. */
 function headingAnchors(x: Exporter, written: readonly HeadingNode[]): Map<HeadingNode, string> {
   const anchors = new Map<HeadingNode, string>()
-  const taken = new Set<string>()
-  const counts = new Map<string, number>()
+  const numbers = new GfmAnchorNumbers()
   const cache = new Map<string, string>()
   for (const heading of written) {
-    const base = gfmSlug(x, heading, cache)
-    let anchor = base
-    if (taken.has(base)) {
-      let count = counts.get(base) ?? 0
-      do anchor = `${base}-${++count}`
-      while (taken.has(anchor))
-      counts.set(base, count)
-    }
-    taken.add(anchor)
+    const anchor = numbers.next(gfmSlug(x, heading, cache))
     if (!anchors.has(heading)) anchors.set(heading, anchor)
   }
   return anchors
@@ -123,10 +113,10 @@ function headingAnchors(x: Exporter, written: readonly HeadingNode[]): Map<Headi
  * body. An id used twice belongs to the first heading of the source (C2-H-024).
  */
 export function headingSlugs(x: Exporter): Map<string, string> {
-  const used = new Set<Node | null>(x.resolution.notes.map(({ definition }) => definition))
+  const used = new Set<Node | null>(x.notes?.referenced ?? x.resolution.notes.map(({ definition }) => definition))
   const captions: BlockExtensionNode[] = []
   let headings = slugHeadings(x, used, captions)
-  if (captions.length > 0 && addCaptionNotes(x, captions, used)) headings = slugHeadings(x, used, [])
+  if (x.notes === undefined && captions.length > 0 && addCaptionNotes(x, captions, used)) headings = slugHeadings(x, used, [])
   const { source, body, noted } = headings
   const anchors = headingAnchors(x, [...body, ...noted])
   const slugs = new Map<string, string>()

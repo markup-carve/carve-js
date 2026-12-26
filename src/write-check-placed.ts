@@ -2,10 +2,15 @@
 // depend on more than its paragraphs, each line of the tree is found in the written source and compared with what the
 // parse holds there. What stands between these lines, as the marker of a list or a quote, is taken as the parse has it.
 import { pushAll, pushReversed } from './arrays.ts'
-import { childNodes, type Inline, inlineTitleOf, isBreak, isInlineParent, type Node, type ParagraphNode, writtenCaption } from './ast.ts'
+import {
+  captionedFence, type CellParagraphNode, childNodes, type Inline, inlineTitleOf, isBreak, isInlineParent, type Node, type ParagraphNode,
+  type TableRowNode, writtenCaption,
+} from './ast.ts'
 import { titleQuotes } from './write-attributes.ts'
 import type { Check } from './write-check-state.ts'
 import { utf8Length } from './positions.ts'
+import type { Cursor } from './write-inline-compare.ts'
+import { withoutEndBreaks } from './write-leaf-end.ts'
 import { IN_CELL } from './write-inline-flags.ts'
 
 /** What the comparison takes from the writer. */
@@ -20,6 +25,8 @@ interface PlacedLine {
   readonly nodes: readonly Inline[]
   readonly start: number
   readonly end: number
+  /** The first byte of its nodes, as far as known. */
+  readonly places: readonly [Node, number][]
 }
 
 /** Where a line of the tree stands, and so what follows it in the source. */
@@ -27,7 +34,8 @@ type Slot = 'line' | 'cell' | 'title'
 
 const BEHIND: Readonly<Record<Slot, RegExp>> = {
   line: /[ \t]*\\?\n/y,
-  cell: /[ \t]*[|\n]/y,
+  // C2-L-035: a hard break leaves a backslash at the end of its cell.
+  cell: /[ \t]*(?:\\[ \t]*)?[|\n]/y,
   title: /"/y,
 }
 
@@ -41,7 +49,7 @@ const DECODER = new TextDecoder()
 const ENCODER = new TextEncoder()
 
 /** What the source holds in one line, or a part of it beside a node over a blank line. */
-interface TreeLine {
+interface LinePart {
   readonly nodes: readonly Inline[]
   readonly slot: Slot
   /** Whether it goes on behind another part of its line, and whether another part follows it there. */
@@ -49,7 +57,10 @@ interface TreeLine {
   readonly beforePart: boolean
 }
 
-/** The lines of `blocks` in the order of the source, each with its slot. */
+/** A line of the tree, or the text of a block that holds no inlines, which is only passed over. */
+type TreeLine = LinePart | string
+
+/** The lines of `blocks` in the order of the source. */
 function treeLines(blocks: readonly Node[]): TreeLine[] {
   const lines: TreeLine[] = []
   const pending: [Node, Slot][] = []
@@ -60,19 +71,62 @@ function treeLines(blocks: readonly Node[]): TreeLine[] {
     // C2-N-081: the source does not hold the children of an include.
     if (node.type === 'include') continue
     const title = inlineTitleOf(node)
-    if (title !== undefined) lines.push({ nodes: title, slot: 'title', behindPart: false, beforePart: false })
+    if (title !== undefined) lines.push(wholeLine(title, 'title'))
     const caption = writtenCaption(node)
     if (caption !== undefined) addAll([caption], 'line')
-    if (isInlineParent(node)) pushAll(lines, brokenLines(node.children).flatMap((line) => lineParts(line, slot)))
-    else addAll(childNodes(node), node.type === 'table_cell' ? 'cell' : slot)
+    const own = ownLines(node, slot)
+    if (own === null) addAll(childNodes(node), node.type === 'table_cell' ? 'cell' : slot)
+    else pushAll(lines, own)
   }
   return lines
 }
 
-function brokenLines(nodes: readonly Inline[]): Inline[][] {
+/** The lines of `node`, or null where it holds blocks that have their own. */
+function ownLines(node: Node, slot: Slot): TreeLine[] | null {
+  const opaque = opaqueText(node)
+  if (opaque !== undefined) return [opaque]
+  if (node.type === 'table_row' && node.children.every((cell) => cell.children.every(isCellText))) return rowLines(node)
+  return isInlineParent(node) ? brokenLines(node.children, isBreak).flatMap((line) => lineParts(line, slot)) : null
+}
+
+/** The text of a block that the parse reads no inlines in. */
+function opaqueText(node: Node): string | undefined {
+  const block = captionedFence(node) ?? node
+  if (block.type === 'comment') {
+    if (block.form === 'braced') return undefined
+    return block.form === 'line' ? block.value.replaceAll('\n', ' ') : block.value
+  }
+  return block.type === 'code_block' || block.type === 'raw_block' ? block.value : undefined
+}
+
+function isCellText(block: Node): block is CellParagraphNode {
+  return block.type === 'cell_paragraph'
+}
+
+/**
+ * C2-L-035: a cell breaks only at a hard break, and what follows the break stands in the next row of the source. A blank
+ * line in a node is written as spaces, so it parts nothing.
+ */
+function rowLines(row: TableRowNode): TreeLine[] {
+  const cells = row.children.map((cell) => cell.children.filter(isCellText).flatMap((block) =>
+    brokenLines(block.children, isRowEnd)))
+  const rows = Math.max(0, ...cells.map((lines) => lines.length))
+  return Array.from({ length: rows }, (_, at) =>
+    cells.flatMap(({ [at]: line }) => line === undefined ? [] : [wholeLine(line, 'cell')])).flat()
+}
+
+function wholeLine(nodes: readonly Inline[], slot: Slot): LinePart {
+  return { nodes, slot, behindPart: false, beforePart: false }
+}
+
+function isRowEnd(node: Inline): boolean {
+  return node.type === 'hard_break'
+}
+
+function brokenLines(nodes: readonly Inline[], isLineEnd: (node: Inline) => boolean): Inline[][] {
   const lines: Inline[][] = [[]]
   for (const node of nodes) {
-    if (isBreak(node)) lines.push([])
+    if (isLineEnd(node)) lines.push([])
     else lines.at(-1)?.push(node)
   }
   return lines
@@ -80,9 +134,9 @@ function brokenLines(nodes: readonly Inline[]): Inline[][] {
 
 const BLANK_LINE = /\n[ \t\r]*\n/
 
-/** Whether the source of `node` holds a blank line, which ends the block there. */
+/** Whether the source of `node` holds a blank line, which ends the block there. A code span has none (C2-W-016). */
 export function holdsBlankLine(node: Node): boolean {
-  if ('value' in node && node.type !== 'text' && BLANK_LINE.test(node.value)) return true
+  if ('value' in node && node.type !== 'text' && node.type !== 'code' && BLANK_LINE.test(node.value)) return true
   return isInlineParent(node) && node.children.some(holdsBlankLine)
 }
 
@@ -90,7 +144,7 @@ export function holdsBlankLine(node: Node): boolean {
  * The parts of a line: a node over a blank line stands alone, since the parse has what follows it in another block. So
  * the marks of a node around it read as text, and its content is part of the line.
  */
-function lineParts(line: readonly Inline[], slot: Slot): TreeLine[] {
+function lineParts(line: readonly Inline[], slot: Slot): LinePart[] {
   const parts: Inline[][] = [[]]
   const add = (nodes: readonly Inline[]): void => {
     for (const node of nodes) {
@@ -112,22 +166,58 @@ function placeLines(tools: Tools, region: string, blocks: readonly Node[], from:
   const placed: PlacedLine[] = []
   let byte = from
   let cursor = 0
-  let misses = 0
-  for (const { nodes, slot, behindPart, beforePart } of treeLines(blocks)) {
-    const written = tools.write(nodes, slot === 'cell' ? IN_CELL : 0)
-    const spelled = withoutBlankEnds(slot === 'title' ? titleQuotes(written) : written, behindPart, beforePart)
-    if (spelled === '') continue
-    const found = findSpelled(region, spelled, cursor, beforePart ? ANYTHING : BEHIND[slot])
+  // A body that is not found does not end the search: the texts behind it can still be found.
+  const misses = { body: 0, line: 0 }
+  for (const line of treeLines(blocks)) {
+    const kind = typeof line === 'string' ? 'body' : 'line'
+    if (misses[kind] === MAX_MISSES) continue
+    const spelled = spelledLine(tools, line)
+    if (spelled.trim() === '') continue
+    const found = findSpelled(region, spelled, cursor, behindLine(line))
     if (found === null) {
-      if (++misses === MAX_MISSES) break
+      misses[kind]++
       continue
     }
     const start = byte + utf8Length(region.slice(cursor, found.start))
     byte = start + utf8Length(region.slice(found.start, found.end))
     cursor = found.end
-    placed.push({ nodes, start, end: byte })
+    if (typeof line === 'string') continue
+    const nodes = line.slot === 'cell' ? withoutEndBreaks(line.nodes) : line.nodes
+    placed.push({ nodes, start, end: byte, places: nodePlaces(tools, line, region.slice(found.start, found.end), start) })
   }
   return placed
+}
+
+/** The places of the nodes of `line`, whose source `text` starts at the byte `start`: all of a cell, or the first. */
+function nodePlaces(tools: Tools, line: LinePart, text: string, start: number): [Node, number][] {
+  const [first] = line.nodes
+  if (line.slot !== 'cell' || line.nodes.length < 2) return first === undefined ? [] : [[first, start]]
+  const places: [Node, number][] = []
+  let cursor = 0
+  let byte = start
+  for (const node of line.nodes) {
+    const spelled = spelledLine(tools, wholeLine([node], 'cell'))
+    const at = spelled === '' ? -1 : text.indexOf(spelled, cursor)
+    if (at < 0) continue
+    byte += utf8Length(text.slice(cursor, at))
+    places.push([node, byte])
+    byte += utf8Length(spelled)
+    cursor = at + spelled.length
+  }
+  return places
+}
+
+function behindLine(line: TreeLine): RegExp {
+  if (typeof line === 'string') return BEHIND.line
+  return line.beforePart ? ANYTHING : BEHIND[line.slot]
+}
+
+function spelledLine(tools: Tools, line: TreeLine): string {
+  if (typeof line === 'string') return withoutBlankEnds(line)
+  const written = tools.write(line.nodes, line.slot === 'cell' ? IN_CELL : 0)
+  // C2-L-035: a cell writes a soft break as a space.
+  const spelled = line.slot === 'cell' ? written.replaceAll('\n', ' ') : written
+  return withoutBlankEnds(line.slot === 'title' ? titleQuotes(spelled) : spelled, line.behindPart, line.beforePart)
 }
 
 /** `line` without the spaces and tabs around it, which the source or its parse may not hold (C2-B-027), beside no other part. */
@@ -181,16 +271,23 @@ function parsedLeaves(blocks: readonly Node[]): ParsedLeaf[] {
   const pending = [...blocks].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     const title = inlineTitleOf(node) ?? []
-    const [start, end] = [title[0]?.pos?.startOffset, title.at(-1)?.pos?.endOffset]
-    if (start !== undefined && end !== undefined) leaves.push({ content: title, start, end })
+    pushAll(leaves, spannedLeaf(title))
     const caption = writtenCaption(node)
     if (caption !== undefined) pending.push(caption)
     const content = isInlineParent(node) ? node.children : []
     const blocks = content.length === 0 ? childNodes(node) : []
     if (blocks.length > 0) pushReversed(pending, blocks)
     else if (node.pos !== undefined) leaves.push({ content, start: node.pos.startOffset, end: node.pos.endOffset })
+    // C2-L-035: a cell across rows has no position, and the lines of the next cell stand between its own.
+    else pushAll(leaves, brokenLines(content, isRowEnd).flatMap(spannedLeaf))
   }
-  return leaves
+  return leaves.sort((one, other) => one.start - other.start)
+}
+
+/** The leaf that `content` takes by the positions of its nodes. */
+function spannedLeaf(content: readonly Inline[]): ParsedLeaf[] {
+  const [start, end] = [content[0]?.pos?.startOffset, content.at(-1)?.pos?.endOffset]
+  return start === undefined || end === undefined ? [] : [{ content, start, end }]
 }
 
 /** One comparison of placed lines with the leaves of the parse. */
@@ -201,6 +298,8 @@ class PlacedComparison {
   private next = 0
   /** The nodes that only the parse has. */
   readonly standIns = new Set<Node>()
+  /** The first byte of the nodes that start a line or stand between two. */
+  readonly places = new Map<Node, number>()
 
   constructor(tools: Tools, bytes: Uint8Array, lines: readonly PlacedLine[]) {
     this.tools = tools
@@ -242,25 +341,62 @@ class PlacedComparison {
       const { startOffset, endOffset } = child.pos
       end = Math.max(end, startOffset)
       for (let line = lines[at]; line !== undefined && line.start < endOffset; line = lines[++at]) {
-        if (line.start > end) nodes.push(this.sourceText(end, line.start))
-        pushAll(nodes, line.nodes)
+        pushAll(nodes, this.sourceText(end, line.start))
+        pushAll(nodes, this.placed(line))
         end = line.end
       }
-      if (end === startOffset) nodes.push(this.standIn(child))
-      else if (end < endOffset) nodes.push(this.sourceText(end, endOffset))
+      if (end === startOffset) nodes.push(this.place(this.standIn(child), end))
+      else pushAll(nodes, this.sourceText(end, endOffset))
       end = Math.max(end, endOffset)
     }
     return nodes
   }
 
-  private sourceText(from: number, to: number): Inline {
-    return this.standIn({ type: 'text', value: DECODER.decode(this.bytes.subarray(from, to)) })
+  private sourceText(from: number, to: number): Inline[] {
+    if (from >= to) return []
+    return [this.place(this.standIn({ type: 'text', value: DECODER.decode(this.bytes.subarray(from, to)) }), from)]
+  }
+
+  private placed({ nodes, places }: PlacedLine): readonly Inline[] {
+    for (const [node, start] of places) this.place(node, start)
+    return nodes
+  }
+
+  private place<T extends Node>(node: T, start: number): T {
+    if (!this.places.has(node)) this.places.set(node, start)
+    return node
   }
 
   private standIn<T extends Node>(node: T): T {
     this.standIns.add(node)
     return node
   }
+}
+
+/** Where `node` of the parse starts, or infinity behind its last node. */
+function firstByte(node: Node | undefined): number {
+  return node === undefined ? Infinity : node.pos?.startOffset ?? -1
+}
+
+/**
+ * Moves the cursor behind a difference to the next node of a known place where a node of the parse starts too. False where
+ * there is none, and then there is none for a later difference of these lists either.
+ */
+export function resumeByPlace(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor): boolean {
+  const failed = as[at.j]?.pos
+  if (!at.hasPlaces || c.places === null || failed === undefined) return false
+  let j = at.j
+  for (let i = at.i + 1; i < es.length; i++) {
+    const node = es[i]
+    const place = node && c.places.get(node)
+    if (place === undefined || place < failed.endOffset) continue
+    while (firstByte(as[j]) < place) j++
+    if (firstByte(as[j]) !== place) continue
+    Object.assign(at, { i, j, vi: 0, aj: 0 })
+    return true
+  }
+  at.hasPlaces = false
+  return false
 }
 
 /**
@@ -278,7 +414,9 @@ export function comparePlaced(c: Check, es: readonly Node[], as: readonly Node[]
   const { losses, misaligned } = c
   const before = { escapes: c.escapes.length, forms: c.forms.length }
   c.losses = []
+  c.places = comparison.places
   for (const leaf of parsedLeaves(as)) comparison.leaf(leaf)
+  c.places = null
   c.losses = losses
   c.misaligned = misaligned
   const { standIns } = comparison

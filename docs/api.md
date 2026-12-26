@@ -609,6 +609,9 @@ const tree = parse('{{ chapter.crv }}', { includes: { resolver, file: 'main.crv'
 if (includeDependencies(tree)[0]?.file !== 'chapter.crv') throw new Error('no dependency')
 ```
 
+The object also takes lowered limits: `depth` (16), `bytes` (8388608) and `count` (1000), the number of includes one
+expansion tests, refused ones too. Past `bytes` or `count` an include stays unexpanded and reports `include-budget`.
+
 On Node, `fileSystemResolver(root, options)` from `@markup-carve/carve/node` reads files below `root`, as the
 command line does. `root` must be an absolute path: a relative, empty or blank root is refused with
 `CarveOptionError`, so expansion stays off until the host names a root (C2-N-014). `maxFileBytes` makes a larger file `unreadable` (it can lower the 8 MiB cap, not raise it), and

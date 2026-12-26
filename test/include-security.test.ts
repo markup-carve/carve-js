@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { render, renderWithDiagnostics } from '../src/index.ts'
+import { lint } from  '../lint/lint.ts'
 import { INCLUDE_BYTES } from '../src/include-tables.ts'
 import { type IncludeRequest } from '../src/include-settings.ts'
 import { fileResolver } from '../cli/include-fs.ts'
@@ -83,6 +84,44 @@ describe('limits', () => {
   it('C2-N-065: a single text past the cap is refused', () => {
     const output = renderWithDiagnostics('{{ big }}', { includes: includes({ big: 'x'.repeat(INCLUDE_BYTES + 1) }) })
     expect(output.diagnostics.map((entry) => entry.code)).toEqual(['include-budget', 'include-unresolved'])
+  })
+
+  it('C2-N-067: include 1,000 is the last that calls the resolver, the same file each time', () => {
+    const run = (places: number) => {
+      const calls: IncludeRequest[] = []
+      const output = renderWithDiagnostics('{{ a }}\n\n'.repeat(places), { includes: virtualResolver({ a: 'x\n' }, calls) })
+      return { calls: calls.length, codes: output.diagnostics.map((entry) => entry.code), message: output.diagnostics[0]?.message }
+    }
+    expect(run(1000)).toEqual({ calls: 1000, codes: [], message: undefined })
+    expect(run(1001)).toEqual({ calls: 1000, codes: ['include-budget', 'include-unresolved'],
+      message: 'Include "a" was not expanded: the document reaches the cap of 1000 includes.' })
+  })
+
+  it('C2-N-067: refused includes and the includes of included files count, and an earlier cause keeps its code', () => {
+    const calls: IncludeRequest[] = []
+    const resolver = virtualResolver({ a: '{{ b }}\n\n{{ gone }}\n', b: 'x\n' }, calls)
+    const source = '{{ a @lines:5-2 }}\n\n{{ a }}\n\n{{ a @lines:5-2 }}\n\n{{ b }}'
+    const output = renderWithDiagnostics(source, { includes: { resolver, count: 4 } })
+    expect(calls.map((call) => call.path)).toEqual(['a', 'b', 'gone'])
+    expect(output.diagnostics.filter((entry) => entry.channel === 'parse').map((entry) => entry.code))
+      .toEqual(['include-option-invalid', 'include-not-found', 'include-option-invalid', 'include-budget'])
+    expect(renderWithDiagnostics('{{ b }}', { includes: { resolver, count: 0 } }).html).toBe('<p>{{ b }}</p>')
+  })
+
+  it('C2-N-067: files that include each other end at the cap', () => {
+    const names = Array.from({ length: 12 }, (_, at) => `f${at}`)
+    const all = Object.fromEntries(names.map((name) => [name, `x\n\n${names.map((other) => `{{ ${other} }}\n\n`).join('')}`]))
+    const chain = Object.fromEntries(names.map((name, at) => [name, `x\n\n${`{{ f${at + 1} }}\n\n`.repeat(8)}`]))
+    for (const files of [all, chain]) {
+      const calls: IncludeRequest[] = []
+      render('{{ f0 }}', { includes: virtualResolver(files, calls) })
+      expect(calls.length).toBeLessThanOrEqual(1000)
+    }
+  })
+
+  it('C2-N-067: lint takes a lowered count', () => {
+    const found = lint('{{ a }}\n\n{{ a }}', { includes: { ...includes({ a: 'x\n' }), count: 1 } })
+    expect(found.map((entry) => [entry.code, entry.range?.startOffset])).toEqual([['include-budget', 9]])
   })
 
   it('C2-N-011: a file that is not text is refused, and no byte is replaced', () => {
