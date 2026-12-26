@@ -137,10 +137,17 @@ export function sameClaim(a: ExtensionClaim, b: ExtensionClaim, claimed: Claimed
 
 /** A copy of `node` as it was before the pass replaced nodes below it. */
 function unclaimed(node: Node, claimed: Claimed): Node {
-  const copy = (value: unknown): unknown => {
-    if (typeof value !== 'object' || value === null) return value
-    if (Array.isArray(value)) return value.map(copy)
-    return Object.fromEntries(Object.entries(claimed.get(value) ?? value).map(([key, field]) => [key, copy(field)]))
+  const copy = { ...(claimed.get(node) ?? node) }
+  copyBelow(copy, claimed)
+  return copy
+}
+
+function copyBelow(copy: object, claimed: Claimed): void {
+  for (const key of Object.keys(copy)) {
+    const value: unknown = Reflect.get(copy, key)
+    if (typeof value !== 'object' || value === null) continue
+    const inner: object = Array.isArray(value) ? value.slice() : { ...(claimed.get(value) ?? value) }
+    copyBelow(inner, claimed)
+    Reflect.set(copy, key, inner)
   }
-  return copy(node) as Node
 }

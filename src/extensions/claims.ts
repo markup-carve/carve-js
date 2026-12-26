@@ -438,14 +438,15 @@ function replaceResult(transformed: BlockExtensionNode | InlineExtensionNode, no
   } catch (error) {
     // Results in results can nest deeper than the call stack, each of them valid alone.
     const tooDeep = chain === null && error instanceof RangeError
-    if (!tooDeep && !(error instanceof EndlessClaim && error.link === link)) throw error
+    const endless = error instanceof EndlessClaim && error.link === link ? error : null
+    if (!tooDeep && endless === null) throw error
     findings.entries.length = noted
     findings.nodes.length = noted
     for (const takeBack of undo.splice(done).reverse()) takeBack()
-    if (tooDeep) return new Error('its result is nested too deep')
+    if (endless === null) return new Error('its result is nested too deep')
     const failed = pass.failed.get(input.source.body) ?? []
-    pass.failed.set(input.source.body, [...failed, { definition, input, error: error as EndlessClaim }])
-    return error as EndlessClaim
+    pass.failed.set(input.source.body, [...failed, { definition, input, error: endless }])
+    return endless
   } finally {
     pass.chain = chain
     if (chain === null) {
