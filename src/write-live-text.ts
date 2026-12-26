@@ -2,14 +2,17 @@
 // that the tree does not hold. Such a construct takes a backslash. Only a write with a loss is read here.
 import { type Attributes, attributeSink, emptyAttributes } from './ast-attributes.ts'
 import { buildSource } from './ast-blocks.ts'
-import { type DocumentNode, forEachSlot, type Node, nodeAt } from './ast.ts'
+import {
+  type BlockExtensionNode, type DocumentNode, forEachSlot, type InlineExtensionNode, type Node, nodeAt, SOURCE_ORDER, SPEC_ORDER,
+} from './ast.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ExtensionSource } from './extensions/types.ts'
 import { NODE_TABLE } from './ast-validate.ts'
 import { ByteCursor } from './positions.ts'
 import { isAsciiPunctuation } from './unicode.ts'
-import { Order, OrderPair, type SlotRange } from './write-live-order.ts'
+import { attributeKeys, type Construct, constructsOf, type Place, Reported, verbatimKey } from './write-live-constructs.ts'
+import { Order, OrderPair } from './write-live-order.ts'
 import { sourceForm } from './write-source-places.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, CODE_MARK, ESCAPE_MARK, OPEN_BRACE } from './write-tables.ts'
 
@@ -23,104 +26,6 @@ const ROUNDS = 8
 
 /** How many letters tell two equal constructs apart. */
 const CONTEXT = 8
-
-/** Types that give no construct of their own: text, breaks, the parts of a construct, and what the parse derives. */
-const PLAIN: ReadonlySet<string> = new Set([
-  'document', 'paragraph', 'text', 'soft_break', 'hard_break', 'non_breaking_space', 'smart_punctuation', 'comment', 'abbreviation',
-  'cell_paragraph', 'line', 'list', 'definition_list', 'table_head', 'table_body', 'table_foot', 'table_row',
-  'table_cell', 'table_column', 'caption', 'caption_number', 'citation', 'ruby_pair', 'section', 'small_caps', 'ruby',
-])
-
-/** Types that act on the page or take content over: they weigh more than an element that only shows text. */
-const ACTIVE: ReadonlySet<string> = new Set([
-  'raw_block', 'include', 'directive', 'snippet_use', 'snippet_definition', 'frontmatter', 'link_reference_definition',
-  'admonition', 'div', 'footnote', 'abbreviation_def',
-])
-
-/** The fields that name an active node. The first one it has counts, whatever the order of its fields. */
-const NAMES = ['name', 'path', 'kind', 'key', 'href']
-
-type Part = 'attribute' | 'raw' | 'code' | 'target' | 'node'
-
-/** One thing the parse gave a meaning: an attribute, a raw value, a target, or a node of a type. */
-interface Construct {
-  key: string
-  part: Part
-  active: boolean
-  node: Node
-  /** The nearest range around the node: its own, or that of a node above it (C2-A-158). */
-  range: Node['pos']
-  place: Place
-  /** The first letters at and behind the node, which tell equal constructs apart. */
-  context: string
-  /** The last letters up to where the attributes of the node stand. They lead to the same place in the tree. */
-  trail: string
-}
-
-/** A node on the walk. */
-interface Place {
-  node: Node
-  range: Node['pos']
-  above: Place | undefined
-  isCopied: boolean
-  /** Whether a cell holds the node, and a break below it can split it over two lines of the row (C2-W-098). */
-  inCell: boolean
-  isSplit: boolean
-  /** The text of the run of texts that the node starts. */
-  run: string
-  /** The slot that the node stands in, unless it is one of the children. */
-  slot?: SlotRange | undefined
-}
-
-/** The attributes of `node`, one key each. */
-function attributeKeys({ attrs, lang }: Pick<Node, 'attrs' | 'lang'>): string[] {
-  const keys = (attrs?.classes ?? []).flatMap((name) => name.split(/\s+/u).map((part) => `.${part}`))
-  // C2-W-050: a line feed is written as a space.
-  if (attrs?.id !== undefined) keys.push(`#${attrs.id.replaceAll('\n', ' ')}`)
-  for (const [key, value] of attrs?.keyValues ?? []) keys.push(verbatimKey(`${key}=`, value))
-  if (lang !== undefined) keys.push(`:${lang}`)
-  return keys
-}
-
-/** A verbatim value without what a line end or a blank line changes in it. */
-function verbatimKey(kind: string, value: string): string {
-  return `${kind} ${value.replaceAll(/\s+/gu, '')}`
-}
-
-/** The key of a target. A reference that is not resolved has none, an image without a source an empty one. */
-function targetKey(node: Node): string | undefined {
-  if (node.type === 'image') return node.src === undefined && node.key !== undefined ? undefined : verbatimKey('image', node.src ?? '')
-  if (node.type !== 'link' && node.type !== 'autolink' && node.type !== 'link_reference_definition') return undefined
-  return node.href === undefined ? undefined : verbatimKey('target', node.href)
-}
-
-/** What tells an active node from another one of its type. */
-function nameOf(node: Node): string {
-  const fields = new Map<string, unknown>(Object.entries(node))
-  for (const name of NAMES) {
-    const value = fields.get(name)
-    if (typeof value === 'string') return value.toLowerCase()
-  }
-  return ''
-}
-
-/** The constructs of `node` alone. */
-function constructsOf(place: Place): Construct[] {
-  const { node, range } = place
-  const base = { node, range, place, context: '', trail: '' }
-  const found: Construct[] = attributeKeys(node).map((key) => ({ key, part: 'attribute', active: true, ...base }))
-  const target = targetKey(node)
-  if (target !== undefined) found.push({ key: target, part: 'target', active: true, ...base })
-  if (node.type === 'raw_inline' || node.type === 'raw_block') {
-    found.push({ key: verbatimKey(`raw ${node.format}`, node.value), part: 'raw', active: true, ...base })
-  }
-  if (node.type === 'code') found.push({ key: verbatimKey('code', node.value), part: 'code', active: false, ...base })
-  else if (node.type !== 'raw_inline' && !PLAIN.has(node.type)) {
-    const active = ACTIVE.has(node.type) || node.type.endsWith('_extension')
-    found.push({ ...base, key: active ? verbatimKey(node.type, nameOf(node)) : node.type, part: 'node', active })
-  }
-  return found
-}
 
 /** The block source form of an extension, passed in because its module imports the writer. */
 type BlockSpelling = (source: ExtensionSource) => string | null
@@ -172,9 +77,26 @@ function runsOf(nodes: readonly Node[]): string[] {
     if (node.type === 'text') {
       first ??= at
       runs[first] += node.value
-    } else if (node.type !== 'comment' && !('children' in node && node.children.length === 0)) first = undefined
+    } else if (!showsNothing(node)) first = undefined
   })
   return runs
+}
+
+function showsNothing(node: Node): boolean {
+  if (node.type === 'comment') return true
+  if (!('children' in node) || node.children.length > 0) return false
+  return !isExtension(node) || (node.source === undefined && (node.fallback ?? []).length === 0)
+}
+
+function isExtension(node: Node): node is InlineExtensionNode | BlockExtensionNode {
+  return node.type === 'inline_extension' || node.type === 'block_extension'
+}
+
+/** The only slot of `node` that is written: an extension that has no source gives way to its fallback (C2-A-175, C2-X-023). */
+function onlySlot(node: Node, reported: Reported | undefined): string | undefined {
+  if (!isExtension(node) || !(reported?.has(node) === true || node.source === undefined)) return undefined
+  if (node.type === 'inline_extension' && !node.name.includes('.')) return undefined
+  return node.fallback === undefined ? 'children' : 'fallback'
 }
 
 /** `raw html` of the key `raw html <b>`, of which a text only spells the format. */
@@ -213,16 +135,20 @@ class Letters {
     this.open.push({ place, before: this.tail, found })
     const { node } = place
     if (!INLINE_TYPES.has(node.type)) this.mark(found)
-    if (node.type !== 'text') {
-      const shown = shownOf(node)
-      // A run of texts goes on behind a node that shows nothing.
-      if (shown !== '') this.read(shown)
-      // The writer copies the source of a citation, so what it spells is no text.
-      this.add(shown, node.type === 'citation_group' ? found[0] : undefined)
-    } else {
-      if (place.run !== '') this.read(place.run)
-      this.add(node.value)
+    this.tail = (this.tail + this.show(place, found).slice(-CONTEXT)).slice(-CONTEXT)
+  }
+
+  /** Adds what the node at `place` shows, and gives its letters. */
+  private show({ node, run }: Place, found: readonly Construct[]): string {
+    if (node.type === 'text') {
+      if (run !== '') this.read(run)
+      return this.add(node.value)
     }
+    const shown = shownOf(node)
+    if (node.type !== 'citation_group') return this.addValue(shown)
+    this.read(shown)
+    // The writer copies the source of a citation, so what it spells is no text.
+    return this.add(shown, found[0])
   }
 
   /** Leaves each open node below `above`. */
@@ -238,7 +164,22 @@ class Letters {
 
   /** Attributes stand behind an inline node and before a block. */
   private mark(found: readonly Construct[]): void {
-    for (const construct of found) if (isSpellable(construct)) this.order.mark(spellingOf(construct), construct)
+    for (const construct of found) {
+      const isText = construct.part === 'attribute' && construct.place.isBlank
+      if (isSpellable(construct)) this.order.mark(spellingOf(construct), isText ? undefined : construct)
+    }
+  }
+
+  /** Adds the value of a node. It keeps all its letters: the writer joins values, and then they spell something else. */
+  private addValue(value: string): string {
+    let from = 0
+    let letters = ''
+    for (const { at, keys } of MAY_SPELL.test(value) ? spelledKeys(value) : []) {
+      letters += this.addLetters(value.slice(from, at))
+      for (const key of keys) this.order.mark(key)
+      from = Math.max(from, at)
+    }
+    return letters + this.addLetters(value.slice(from))
   }
 
   /** Reads what `value`, which starts here, spells. */
@@ -262,24 +203,21 @@ class Letters {
   }
 
   /** Adds `value`, the next part of the run. What it spells belongs to `owner`, or to the text. */
-  private add(value: string, owner?: Construct): void {
-    if (this.run === undefined) {
-      this.addLetters(value)
-      return
-    }
+  private add(value: string, owner?: Construct): string {
+    if (this.run === undefined) return this.addLetters(value)
     this.run.slice(0, value.length).split(SPELLED).forEach((part, index) => {
       const spelled = index === 0 ? undefined : this.spelled.pop()
       for (const key of spelled?.keys ?? []) this.order.mark(key, owner)
       this.addLetters(part)
     })
     this.run = this.run.slice(value.length)
+    return lettersOf(value)
   }
 
-  private addLetters(value: string): void {
+  private addLetters(value: string): string {
     const letters = lettersOf(value)
-    if (letters === '') return
     this.order.letters += letters
-    this.tail = (this.tail + letters.slice(-CONTEXT)).slice(-CONTEXT)
+    return letters
   }
 }
 
@@ -292,15 +230,41 @@ function shownOf(node: Node): string {
   return 'value' in node && node.type !== 'comment' ? String(node.value) : ''
 }
 
+/** Whether the code or math span at `at` is empty, and no other one stands beside it: the writer joins those. */
+function isBlankSpan(nodes: readonly Node[], at: number): boolean {
+  const node = nodes[at]
+  if ((node?.type !== 'code' && node?.type !== 'math') || node.value !== '') return false
+  return nodes[at - 1]?.type !== node.type && nodes[at + 1]?.type !== node.type
+}
+
+/** Whether the slot `name` of the node at `place` is written apart from its children, and not as a part of one text. */
+function isApart({ node: { type }, isInline }: Place, name: string): boolean {
+  return name !== 'children' && !isInline && type !== 'ruby' && type !== 'ruby_pair' && !type.endsWith('_extension')
+}
+
+/** What the nodes in the node at `place` have in common. */
+function sharedBelow(place: Place, isCopied: boolean): Omit<Place, 'node' | 'run' | 'isBlank'> {
+  const { node: { type }, range, isReported, inCell, isInline } = place
+  const isCell = type === 'table_cell'
+  return {
+    range, above: place, isReported, isCopied, isSplit: false,
+    inCell: inCell || isCell, isInline: isInline || isCell || type === 'caption',
+  }
+}
+
 /** The constructs below `root` in document order, and the order of its letters. */
-function constructs(root: DocumentNode, watch?: Watch): { all: Construct[], order: Order<Construct> } {
+function constructs(root: DocumentNode, watch?: Watch, reported?: Reported): { all: Construct[], order: Order<Construct> } {
   const all: Construct[] = []
   const starts: number[] = []
   const letters = new Letters()
-  const pending: Place[] = [{ node: root, range: undefined, above: undefined, isCopied: false, inCell: false, isSplit: false, run: '' }]
+  const pending: Place[] = [{
+    node: root, range: undefined, above: undefined, isCopied: false, inCell: false, isSplit: false,
+    isReported: reported?.hasMore === true, run: '', isInline: false, isBlank: false,
+  }]
   for (let place = pending.pop(); place !== undefined; place = pending.pop()) {
     const { node, isCopied, inCell } = place
     place.range = node.pos ?? place.range
+    place.isReported ||= reported?.has(node) === true
     if (inCell && (node.type === 'hard_break' || node.type === 'soft_break')) markSplit(place)
     const hasSource = !isCopied && watch?.sources.add(place) === true
     const found = constructsOf(place)
@@ -311,14 +275,18 @@ function constructs(root: DocumentNode, watch?: Watch): { all: Construct[], orde
       starts.push(start)
     }
     const below: Place[] = []
-    const shared = { range: place.range, above: place, isCopied: isCopied || hasSource, inCell: inCell || node.type === 'table_cell' }
+    const shared = sharedBelow(place, isCopied || hasSource)
+    const only = onlySlot(node, reported)
     forEachSlot(node, (children, name) => {
+      if (children.length === 0 || (only !== undefined && name !== only)) return
       watch?.list(children)
       const runs = runsOf(children)
-      // The writer can spell a slot of an extension as its children.
-      const slot = name === 'children' || node.type.endsWith('_extension') ? undefined : letters.order.startSlot()
-      children.forEach((child, at) => { below.push({ node: child, ...shared, isSplit: false, run: runs[at] ?? '', slot }) })
-    }, undefined, root.extensions)
+      const isLosable = place.isReported || reported?.hasField(node, name) === true
+      const slot = isApart(place, name) ? letters.order.startSlot(isLosable) : undefined
+      children.forEach((child, at) => {
+        below.push({ node: child, ...shared, run: runs[at] ?? '', slot, isBlank: isBlankSpan(children, at) })
+      })
+    }, place.isInline ? SOURCE_ORDER : SPEC_ORDER, root.extensions)
     for (const child of below.reverse()) pending.push(child)
   }
   letters.leave(undefined)
@@ -360,10 +328,10 @@ class Expected {
   private readonly lost: string
   private readonly spelling: BlockSpelling
 
-  constructor(document: DocumentNode, lost: string, spelling: BlockSpelling) {
-    this.lost = lost
+  constructor(document: DocumentNode, { texts, reported }: Losses, spelling: BlockSpelling) {
+    this.lost = texts.join('\n')
     this.spelling = spelling
-    const { sources, order } = this.add(document)
+    const { sources, order } = this.add(document, reported)
     this.order = order
     for (const source of sources) {
       this.add(buildSource(source, false).document)
@@ -377,9 +345,9 @@ class Expected {
   }
 
   /** Adds what `root` holds, and gives its order and the sources that the writer copies for its nodes. */
-  private add(root: DocumentNode): { sources: string[], order: Order<Construct> } {
+  private add(root: DocumentNode, reported?: Reported): { sources: string[], order: Order<Construct> } {
     const sources = new CopiedSources(this.spelling)
-    const { all, order } = constructs(root, { list: (nodes) => { this.quote(nodes) }, sources })
+    const { all, order } = constructs(root, { list: (nodes) => { this.quote(nodes) }, sources }, reported)
     for (const { key, part, node, place, context, trail } of all) {
       this.counts.set(key, this.count(key) + 1)
       if (part === 'code') this.codeEnds.add(trail)
@@ -541,7 +509,8 @@ function attributePlaces(source: string, start: number, end: number): Places {
   }
   for (const { at, keys } of blocks) {
     if (at >= from) break
-    for (const key of keys) if (!places.has(key)) places.set(key, [at])
+    // What starts a block is its own; the block at its end belongs to its last inline node.
+    for (const key of keys) if (at === start || !places.has(key)) places.set(key, [at])
   }
   return places
 }
@@ -752,23 +721,39 @@ export function lostText(node: Node, field: 'value' | null): string[] {
   return [unescaped(String(node.value))]
 }
 
-/** The value or the key of a node that each of `diagnostics` reports as lost. */
-function lostTexts(document: DocumentNode, diagnostics: readonly Diagnostic[]): string[] {
-  return diagnostics.flatMap(({ path }) => {
+/** What a write reports as lost. */
+export interface Losses {
+  /** The value or the key of each node with a report. */
+  texts: readonly string[]
+  reported: Reported
+}
+
+/** The nearest node of `path` with the rest of the path behind it. */
+function hostAt(document: DocumentNode, path: string): [Node, string] {
+  for (let end = path.length; end > 0; end = path.lastIndexOf('/', end - 1)) {
+    const node = nodeAt(document, path.slice(0, end))
+    if (node !== null) return [node, path.slice(end + 1)]
+  }
+  return [document, path.slice(1)]
+}
+
+function lossesOf(document: DocumentNode, diagnostics: readonly Diagnostic[], hasMore: boolean): Losses {
+  const reported = new Reported(hasMore)
+  const texts = diagnostics.flatMap(({ path }) => {
     if (path === undefined) return []
-    const node = nodeAt(document, path)
-    if (node !== null) return lostText(node, null)
-    const host = path.endsWith('/value') ? nodeAt(document, path.slice(0, -'/value'.length)) : null
-    return host === null ? [] : lostText(host, 'value')
+    const [node, step] = hostAt(document, path)
+    reported.add(node, step === '' ? undefined : step)
+    return step === '' || step === 'value' ? lostText(node, step === '' ? null : step) : []
   })
+  return { texts, reported }
 }
 
 /**
- * `source` with a backslash where a text or value reads back as a construct that `document` does not hold. `lost` holds
- * the texts that the write reports.
+ * `source` with a backslash where a text or value reads back as a construct that `document` does not hold. `losses` is
+ * what the write reports.
  */
-export function escapeLiveText(document: DocumentNode, source: string, lost: readonly string[], spelling: BlockSpelling): string {
-  const expected = new Expected(document, lost.join('\n'), spelling)
+export function escapeLiveText(document: DocumentNode, source: string, losses: Losses, spelling: BlockSpelling): string {
+  const expected = new Expected(document, losses, spelling)
   return safestReading(readingOf(source, expected), expected).source
 }
 
@@ -784,7 +769,8 @@ interface LossyWrite {
 export function withoutLiveText<Write extends LossyWrite>(
   document: DocumentNode, written: Write, spelling: BlockSpelling): Write {
   const { output, stats } = written
-  if (output.diagnostics.length === 0 && (stats.droppedLosses ?? 0) === 0) return written
-  const source = escapeLiveText(document, output.source, lostTexts(document, output.diagnostics), spelling)
+  const hasMore = (stats.droppedLosses ?? 0) > 0
+  if (output.diagnostics.length === 0 && !hasMore) return written
+  const source = escapeLiveText(document, output.source, lossesOf(document, output.diagnostics, hasMore), spelling)
   return source === output.source ? written : { ...written, output: { ...output, source } }
 }
