@@ -20,6 +20,8 @@ type Span = Extract<Node, { type: 'code' | 'raw_inline' | 'literal_inline' | 'ma
 interface Leaf {
   /** The texts that can take an escape. The label of a collapsed or shortcut reference is its key. */
   texts: TextNode[]
+  /** Those that stand right behind another text. */
+  joined: Set<TextNode>
   spans: Span[]
   /** The spelling of each text that the write reports. It keeps the escapes of the reported openers. */
   lost: string[]
@@ -34,13 +36,14 @@ function isSpan(node: Node): node is Span {
 /** The leaves of `document` by the path of their list, in document order. */
 function leavesOf(document: DocumentNode): Map<string, Leaf> {
   const leaves = new Map<string, Leaf>()
-  function visitInline(node: Node, leaf: Leaf, keyed: boolean): void {
+  function visitInline(node: Node, leaf: Leaf, keyed: boolean, before?: Node): void {
     if (node.type === 'text') {
       if (!keyed) leaf.texts.push(node)
+      if (before?.type === 'text') leaf.joined.add(node)
     } else if (isSpan(node)) leaf.spans.push(node)
     const isKeyed = keyed || ('refForm' in node && (node.refForm === 'collapsed' || node.refForm === 'shortcut'))
     forEachSlot(node, (children) => {
-      for (const child of children) visitInline(child, leaf, isKeyed)
+      for (const [at, child] of children.entries()) visitInline(child, leaf, isKeyed, children[at - 1])
     })
   }
   function visitBlock(node: Node, path: string): void {
@@ -48,9 +51,9 @@ function leavesOf(document: DocumentNode): Map<string, Leaf> {
       if (step.startsWith('metadata')) return
       const list = `${path}/${step}`
       if (isInlineParent(node) || step === 'title') {
-        const leaf: Leaf = { texts: [], spans: [], lost: [], kept: '' }
+        const leaf: Leaf = { texts: [], joined: new Set(), spans: [], lost: [], kept: '' }
         leaves.set(list, leaf)
-        for (const child of children) visitInline(child, leaf, false)
+        for (const [at, child] of children.entries()) visitInline(child, leaf, false, children[at - 1])
       } else {
         for (const [at, child] of children.entries()) visitBlock(child, single ? list : `${list}/${at}`)
       }
@@ -67,6 +70,12 @@ function leafAt(leaves: ReadonlyMap<string, Leaf>, path: string): Leaf | undefin
     if (leaf !== undefined) return leaf
   }
   return undefined
+}
+
+/** The leaf that holds the node or field at `path`, or the leaves below it. */
+function leavesAt(leaves: ReadonlyMap<string, Leaf>, path: string): Leaf[] {
+  const leaf = leafAt(leaves, path)
+  return leaf !== undefined ? [leaf] : [...leaves].flatMap(([list, below]) => list.startsWith(`${path}/`) ? [below] : [])
 }
 
 /** The spans `read` of `source` that the leaf `held` of the tree does not hold and no report of it names. */
@@ -86,8 +95,14 @@ function strays(held: Pick<Leaf, 'spans' | 'lost' | 'kept'>, read: readonly Span
   }).length
 }
 
-/** How many spans the output reads as that the tree does not hold, and the leaves with one. */
-function straysOf(leaves: ReadonlyMap<string, Leaf>, { output: { source, diagnostics } }: LossyWrite): [number, Set<Leaf>] {
+interface Strays {
+  count: number
+  /** The leaves with one, with their count where the leaves read are those of the tree. */
+  leaves: ReadonlyMap<Leaf, number | undefined>
+}
+
+/** The spans that the output reads as and the tree does not hold. */
+function straysOf(leaves: ReadonlyMap<string, Leaf>, { output: { source, diagnostics } }: LossyWrite): Strays {
   const held = [...leaves.values()]
   const read = [...leavesOf(buildSource(source, true).document).values()]
   const cursor = new ByteCursor(source)
@@ -96,17 +111,17 @@ function straysOf(leaves: ReadonlyMap<string, Leaf>, { output: { source, diagnos
     const whole = {
       spans: held.flatMap(({ spans }) => spans), lost: held.flatMap(({ lost }) => lost), kept: held.map(({ kept }) => kept).join('\n'),
     }
-    const lossy = diagnostics.flatMap(({ path }) => path === undefined ? [] : leafAt(leaves, path) ?? [])
-    return [strays(whole, read.flatMap(({ spans }) => spans), cursor), new Set(lossy)]
+    const lossy = diagnostics.flatMap(({ path }) => path === undefined ? [] : leavesAt(leaves, path))
+    return { count: strays(whole, read.flatMap(({ spans }) => spans), cursor), leaves: new Map(lossy.map((leaf) => [leaf, undefined])) }
   }
   let count = 0
-  const strayed = new Set<Leaf>()
+  const strayed = new Map<Leaf, number>()
   for (const [at, leaf] of held.entries()) {
     const found = strays(leaf, read[at]?.spans ?? [], cursor)
     count += found
-    if (found > 0) strayed.add(leaf)
+    if (found > 0) strayed.set(leaf, found)
   }
-  return [count, strayed]
+  return { count, leaves: strayed }
 }
 
 /** Adds each text that `diagnostics` report to its leaf. A text that lost a line feed keeps its escapes. */
@@ -140,25 +155,36 @@ function unusedCharacter(source: string, code: number): string {
 }
 
 /**
- * The write of `document` with every backtick of the texts in the leaves `chosen` escaped. A character that is no markup
- * stands for each of them in the write, so the escapes of the other characters are those of the text without a span.
+ * Puts the characters `slash` and `tick` for every backtick of the texts of `leaf`, and `slash` twice for a backslash in
+ * front of one, which is written as two.
  */
-function writeEscaped<Write extends LossyWrite>(document: DocumentNode, first: Write, chosen: ReadonlySet<string>,
-  write: (tree: DocumentNode) => Write): Write {
+function mark({ texts, joined }: Leaf, slash: string, tick: string): void {
+  let beforeTick = false
+  for (const text of [...texts].reverse()) {
+    const { value } = text
+    let end = value.length
+    while (value[end - 1] === ESCAPE_MARK) end--
+    text.value = value.slice(0, end).replace(/\\*`|\\+/gu, (run) =>
+      run.endsWith(CODE_MARK) ? slash.repeat(2 * run.length - 1) + tick : run) +
+      (beforeTick ? slash.repeat(2 * (value.length - end)) : value.slice(end))
+    beforeTick = joined.has(text) && (end === 0 ? beforeTick : /^\\*`/u.test(value))
+  }
+}
+
+/**
+ * The write of `document` with every backtick of the texts in the leaves `chosen` escaped. Two characters that are no
+ * markup stand for each of them in the write, so the escapes of the other characters are those of the text without a span.
+ */
+function writeEscaped<Written extends LossyWrite>(document: DocumentNode, first: Written, chosen: ReadonlySet<string>,
+  write: (tree: DocumentNode) => Written): Written {
   const copy = copySlotTree(document)
-  const texts = [...leavesOf(copy)].flatMap(([path, leaf]) => chosen.has(path) ? leaf.texts : [])
-  const held = first.output.source + texts.map(({ value }) => value).join('')
+  const marked = [...leavesOf(copy)].flatMap(([path, leaf]) => chosen.has(path) ? [leaf] : [])
+  const held = first.output.source + marked.flatMap(({ texts }) => texts.map(({ value }) => value)).join('')
   const tick = unusedCharacter(held, FIRST_PRIVATE)
   const slash = unusedCharacter(held + tick, FIRST_PRIVATE)
-  for (const text of texts) {
-    // A backslash in front of an escaped backtick is written as two.
-    text.value = text.value.replace(/\\+/gu, (run, at: number) => {
-      const next = text.value[at + run.length]
-      return next === undefined || next === CODE_MARK ? slash.repeat(run.length) : run
-    }).replaceAll(CODE_MARK, tick)
-  }
+  for (const leaf of marked) mark(leaf, slash, tick)
   const written = write(copy)
-  const source = written.output.source.replaceAll(slash, ESCAPE_MARK + ESCAPE_MARK).replaceAll(tick, ESCAPE_MARK + CODE_MARK)
+  const source = written.output.source.replaceAll(slash, ESCAPE_MARK).replaceAll(tick, CODE_MARK)
   return { ...written, output: { ...written.output, source } }
 }
 
@@ -166,14 +192,24 @@ function writeEscaped<Write extends LossyWrite>(document: DocumentNode, first: W
  * The write of `document`. Where it reads as a span the tree does not hold, the leaves with one are written with every
  * backtick of their texts escaped, if that gives fewer such spans and loses no more nodes.
  */
-export function withoutStrayCode<Write extends LossyWrite>(document: DocumentNode, write: (tree: DocumentNode) => Write): Write {
+export function withoutStrayCode<Written extends LossyWrite>(document: DocumentNode, write: (tree: DocumentNode) => Written): Written {
   const first = write(document)
   if (first.output.diagnostics.length === 0 || !first.output.source.includes(CODE_MARK)) return first
   const leaves = leavesOf(document)
   addLostTexts(document, leaves, first.output.diagnostics)
-  const [count, strayed] = straysOf(leaves, first)
-  const chosen = [...leaves].filter(([, leaf]) => strayed.has(leaf) && leaf.texts.some(({ value }) => value.includes(CODE_MARK)))
-  if (chosen.length === 0) return first
-  const second = writeEscaped(document, first, new Set(chosen.map(([path]) => path)), write)
-  return otherLosses(second) <= otherLosses(first) && straysOf(leaves, second)[0] < count ? second : first
+  const strayed = straysOf(leaves, first)
+  const escaped = (wanted: (leaf: Leaf) => boolean): [Written, Strays] | undefined => {
+    const chosen = [...leaves].filter(([, leaf]) => wanted(leaf) && leaf.texts.some(({ value }) => value.includes(CODE_MARK)))
+    if (chosen.length === 0) return undefined
+    const second = writeEscaped(document, first, new Set(chosen.map(([path]) => path)), write)
+    const left = straysOf(leaves, second)
+    return left.count < strayed.count && otherLosses(second) <= otherLosses(first) ? [second, left] : undefined
+  }
+  const second = escaped((leaf) => strayed.leaves.has(leaf))
+  if (second === undefined) return first
+  // A leaf that keeps its stray spans keeps its spelling too.
+  const isImproved = (leaf: Leaf): boolean => (second[1].leaves.get(leaf) ?? 0) < (strayed.leaves.get(leaf) ?? 0)
+  const isCounted = [...strayed.leaves.values(), ...second[1].leaves.values()].every((count) => count !== undefined)
+  if (!isCounted || [...strayed.leaves.keys()].every(isImproved)) return second[0]
+  return escaped(isImproved)?.[0] ?? second[0]
 }
