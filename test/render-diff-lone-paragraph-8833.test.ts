@@ -37,6 +37,27 @@ describe('renderDiff of a container with one paragraph on each side (carve#8833)
 </dl>`)
   })
 
+  it('marks each caption in its own figure', () => {
+    const captions = (html: string): string[] => [...html.matchAll(/<figcaption>(.*?)<\/figcaption>/g)].map((found) => found[1] ?? '')
+    const changed = (old: string, next: string): string => `${DEL}${old}</del>${INS}${next}</ins>`
+    expect(captions(diff(`> ${IMAGE}\n> ^ inner\n^ outer`, `> ${IMAGE}\n> ^ inner2\n^ outer`))).toEqual([changed('inner', 'inner2'), 'outer'])
+    expect(captions(diff(`> - ${IMAGE}\n>   ^ in\n^ out`, `> - ${IMAGE}\n>   ^ inn\n^ outer`)))
+      .toEqual([changed('in', 'inn'), changed('out', 'outer')])
+  })
+
+  it('keeps the attributes of a lone image', () => {
+    expect(diff('- {.k}\n  ![a](x)', '- {.k}\n  ![b](x)')).toBe(`<ul>
+  <li>
+    ${DEL}
+      <img src="x" alt="a" class="k">
+    </del>
+    ${INS}
+      <img src="x" alt="b" class="k">
+    </ins>
+  </li>
+</ul>`)
+  })
+
   it('compares a paragraph as a block when its attributes alone changed', () => {
     expect(diff('- {.k}\n  one\n', '- one\n')).toBe(`<ul>
   <li>${INS}one</ins>

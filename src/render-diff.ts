@@ -341,24 +341,33 @@ function captionInlines(caption: CaptionNode): Inline[] | null {
   return child?.type === 'paragraph' ? child.children : null
 }
 
+/** The content of the caption of `node` in its HTML: that of a table stands before its cells, any other behind the content. */
+function ownCaption(node: Node, html: string): { at: number, text: string } | null {
+  const tag = node.type === 'table' ? 'caption' : 'figcaption'
+  const open = node.type === 'table' ? html.indexOf(`<${tag}`) : html.lastIndexOf(`<${tag}`)
+  const at = open < 0 ? 0 : html.indexOf('>', open) + 1
+  const end = at === 0 ? -1 : html.indexOf(`</${tag}>`, at)
+  return end < 0 ? null : { at, text: html.slice(at, end) }
+}
+
 function captionSlotDiff(html: string, old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
   const a = captionOf(old)
   const b = captionOf(next)
   if (a === undefined || b === undefined) return html
-  const found = /(<(?:caption|figcaption)\b[^>]*>)([\s\S]*?)(<\/(?:caption|figcaption)>)/.exec(html)
+  const found = ownCaption(next, html)
   if (found === null) return html
   const liveOldHtml = fragment(liveOld(oldDoc, nextDoc, options), old, options)
-  const liveOldCaption = /<(?:caption|figcaption)\b[^>]*>([\s\S]*?)<\/(?:caption|figcaption)>/.exec(liveOldHtml)
-  if (equal(a, b) && liveOldCaption !== null && sameRendered(liveOldCaption[1]!, found[2]!)) return html
+  const liveOldCaption = ownCaption(old, liveOldHtml)
+  if (equal(a, b) && liveOldCaption !== null && sameRendered(liveOldCaption.text, found.text)) return html
   const oldHtml = fragment(oldDoc, old, options, true)
-  const oldFound = /<(?:caption|figcaption)\b[^>]*>([\s\S]*?)<\/(?:caption|figcaption)>/.exec(oldHtml)
+  const oldFound = ownCaption(old, oldHtml)
   const oldText = captionInlines(a)
   const nextText = captionInlines(b)
   const content = oldText !== null && nextText !== null
     ? inlineDiff(oldText, nextText, oldDoc, nextDoc, options)
-    : markInline('old', oldFound?.[1] ?? '') + markInline('new', found[2]!)
-  return html.replace(found[0], found[1]! + content + found[3]!)
+    : markInline('old', oldFound?.text ?? '') + markInline('new', found.text)
+  return html.slice(0, found.at) + content + html.slice(found.at + found.text.length)
 }
 
 function definitionElement(list: DefinitionListNode, child: DefinitionListNode['children'][number], document: ResolvedTree,
@@ -383,6 +392,8 @@ function loneText(a: readonly Node[], b: readonly Node[], oldDoc: ResolvedTree, 
   const [old, next] = [a[0], b[0]]
   if (a.length !== 1 || b.length !== 1 || old?.type !== 'paragraph' || next?.type !== 'paragraph') return null
   if (old.caption !== undefined || next.caption !== undefined) return null
+  // An image or equation alone writes no element that would hold the attributes.
+  if ((old.role ?? next.role) !== undefined && (old.attrs ?? next.attrs) !== undefined) return null
   const text = inlineDiff(old.children, next.children, oldDoc, nextDoc, options)
   return equal([old.attrs, old.lang], [next.attrs, next.lang]) || hasMarks(text) ? text : null
 }
