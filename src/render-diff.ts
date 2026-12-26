@@ -1,5 +1,5 @@
 // C2-H-219 to C2-H-222: a readable HTML change view over two resolved trees.
-import { type CaptionNode, type DefinitionListNode, type DocumentNode, type Inline, isInlineParent, type LinkNode,
+import { type CaptionNode, type DefinitionListNode, type DocumentNode, type Inline, type LinkNode,
   type ListItemNode, type ListNode, type Node } from './ast.ts'
 import { withFallbacks } from './resolve-extension.ts'
 import { treeKey, treesEqual } from './ast-json.ts'
@@ -15,10 +15,10 @@ import { closeSections, containsNestedType, headingSection, indentHtml, inside, 
 import { inert, safeRenderer } from './render-diff-inert.ts'
 import { atMargin, fragment, hasRenderers, insideContainer, keepNode, levelOf, placedFragment,
   type PlacedTree } from './render-diff-place.ts'
-import { carried, carriedHtml, type InlineHtml, type InlineTree, LinkNoteMarks, writesPlainText } from './render-diff-link.ts'
+import { carried, carriedHtml, type InlineHtml, type InlineTree, LinkNoteMarks } from './render-diff-link.ts'
 import { blockMarker, hasMarks, markedCell, markInline, markRowCells, replacedBlock } from './render-diff-marks.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
-import { profiledBlocks } from './profile.ts'
+import { inlineSteps, profiledView } from './render-diff-profile.ts'
 
 const IGNORED = new Set(['pos', 'segments', 'srcByteLength', 'generatedId'])
 const CHILD_KEYS = new Set(['children', 'fallback', 'title', 'short', 'prefix', 'suffix'])
@@ -106,23 +106,27 @@ function markedFragment(kind: 'old' | 'new', document: InlineTree, node: Inline,
 
 function textDiff(old: string, next: string, oldDoc: InlineTree, nextDoc: InlineTree,
   options: RenderOptions | undefined): string {
-  const steps = align(tokens(old), tokens(next), TOKENS)
   let out = ''
-  let pendingOld = ''
-  let pendingNew = ''
+  let [removed, added, kept] = ['', '', '']
+  const write = (document: InlineTree, value: string, deleted = false): string =>
+    value === '' ? '' : inlineFragment(document, { type: 'text', value }, options, deleted)
   const flush = (): void => {
-    out += markInline('old', pendingOld) + markInline('new', pendingNew)
-    pendingOld = ''; pendingNew = ''
+    out += markInline('old', write(oldDoc, removed, true)) + markInline('new', write(nextDoc, added))
+    removed = ''; added = ''
   }
-  for (const step of steps) {
+  for (const step of align(tokens(old), tokens(next), TOKENS)) {
     if (step.kind === 'same') {
       flush()
-      out += inlineFragment(nextDoc, { type: 'text', value: step.next! }, options)
-    } else if (step.kind === 'old') pendingOld += inlineFragment(oldDoc, { type: 'text', value: step.old! }, options, true)
-    else if (step.kind === 'new') pendingNew += inlineFragment(nextDoc, { type: 'text', value: step.next! }, options)
+      kept += step.next ?? ''
+      continue
+    }
+    out += write(nextDoc, kept)
+    kept = ''
+    if (step.kind === 'old') removed += step.old ?? ''
+    else added += step.next ?? ''
   }
   flush()
-  return out
+  return out + write(nextDoc, kept)
 }
 
 function replacedInline(a: Inline, b: Inline, oldDoc: InlineTree, nextDoc: InlineTree, options: RenderOptions | undefined): string {
@@ -136,28 +140,9 @@ function pairedInline(a: Inline, b: Inline, oldDoc: InlineTree, nextDoc: InlineT
   if (otherInlineSlotsDiffer(a, b) || !('children' in a && 'children' in b)) {
     return replacedInline(a, b, oldDoc, nextDoc, options)
   }
-  if (writesPlainText(nextDoc, b)) return pairedPlainText(a, b, oldDoc, nextDoc, options)
   if (a.type === 'link' && b.type === 'link') return pairedLink(a, b, oldDoc, nextDoc, options)
   return withInside(inlineFragment(nextDoc, b, options),
     inlineDiff(a.children as Inline[], b.children as Inline[], oldDoc, nextDoc, options))
-}
-
-/** C2-H-165: a node outside the profile has no element to hold the marks, so its text is marked where it stands. */
-function pairedPlainText(a: Inline, b: Inline, oldDoc: InlineTree, nextDoc: InlineTree,
-  options: RenderOptions | undefined): string {
-  // A changed definition can refuse the new destination alone.
-  if (!writesPlainText(oldDoc, a)) return replacedInline(a, b, oldDoc, nextDoc, options)
-  // A citation group holds no inline nodes, and an extension with a fallback writes that and not its children.
-  if (!isInlineParent(a) || !isInlineParent(b) || ('fallback' in b && b.fallback !== undefined)) {
-    return sameInline(a, b, oldDoc, nextDoc, options)
-  }
-  const whole = inlineFragment(nextDoc, b, options)
-  // An index entry in a refused link gives no text.
-  if (whole === '' && inlineFragment(oldDoc, a, options, true) === '') return ''
-  const text = inlineDiff(a.children, b.children, { ...oldDoc, plain: oldDoc.plain ?? a },
-    { ...nextDoc, plain: nextDoc.plain ?? b }, options)
-  // C2-H-215: a snippet use keeps the span of its carriers.
-  return whole.startsWith('<span ') ? withInside(whole, text) : text
 }
 
 /** C2-H-081, C2-H-088: link text holds no anchor, neither that of a link nor that of a note. */
@@ -213,7 +198,7 @@ function otherInlineSlotsDiffer(a: Inline, b: Inline): boolean {
 
 function inlineDiff(old: readonly Inline[], next: readonly Inline[], oldDoc: InlineTree, nextDoc: InlineTree,
   options: RenderOptions | undefined): string {
-  return align(old, next, NODES).map((step) => inlineStep(step, oldDoc, nextDoc, options)).join('')
+  return inlineSteps(old, next, NODES, nextDoc.settings).map((step) => inlineStep(step, oldDoc, nextDoc, options)).join('')
 }
 
 /** A whole block on one side only. Its renderer sees the depth of its own document. */
@@ -435,7 +420,7 @@ function definitionStep(step: Step<DefinitionListNode['children'][number]>, old:
   if (a === undefined && b === undefined) return []
   const oldHtml = a === undefined ? '' : definitionElement(old, a, oldDoc, options, true)
   const nextHtml = b === undefined ? '' : definitionElement(next, b, nextDoc, options)
-  if (step.kind === 'same' && a && b) {
+  if ((step.kind === 'same' || isProfiled(nextDoc)) && a && b) {
     const before = definitionElement(old, a, liveOld(oldDoc, nextDoc, options), options)
     return sameRendered(before, nextHtml) ? [nextHtml] : pairedDefinition(a, b, oldHtml, nextHtml, oldDoc, nextDoc, options)
   }
@@ -545,7 +530,7 @@ function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, o
   if (step.kind === 'new' && b) {
     return [markedBlocks('new', b.children, b.task !== undefined, listItemHtml(next, b, nextDoc, options), nextDoc, options)]
   }
-  if (step.kind === 'same' && a && b) {
+  if ((step.kind === 'same' || isProfiled(nextDoc)) && a && b) {
     const before = listItemHtml(old, a, liveOld(oldDoc, nextDoc, options), options)
     const after = listItemHtml(next, b, nextDoc, options)
     if (sameRendered(before, after)) return [after]
@@ -620,12 +605,17 @@ function changedBlock(old: Node, next: Node, oldDoc: PlacedTree, nextDoc: Placed
   return [markedBlock('old', old, oldDoc, depth), markedBlock('new', next, nextDoc, depth)].filter(Boolean).join('\n')
 }
 
+/** C2-H-219: a pair that the profile writes the same is no change, whatever differs in the nodes. */
+function isProfiled(document: ResolvedTree): boolean {
+  return document.settings.profile !== 'full'
+}
+
 function renderBlockStep({ kind, old, next }: Step<Node>, oldDoc: PlacedTree, nextDoc: PlacedTree,
   options: RenderOptions | undefined): string {
   if (kind === 'old' && old) return markedBlock('old', old, oldDoc, nextDoc.depth ?? 0)
   if (kind === 'new' && next) return markedBlock('new', next, nextDoc, nextDoc.depth ?? 0)
   if (!old || !next) return ''
-  return (kind === 'same' ? sameBlock : changedBlock)(old, next, oldDoc, nextDoc, options)
+  return (kind === 'same' || isProfiled(nextDoc) ? sameBlock : changedBlock)(old, next, oldDoc, nextDoc, options)
 }
 
 function blockSteps(old: readonly Node[], next: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -773,12 +763,13 @@ function oldNoteView(source: ResolvedTree, old: ResolvedTree): DiffView {
 }
 
 function resolvedDiff(oldResolved: DiffView, next: DiffView, canonical: string, options?: RenderOptions): string {
-  // C2-H-219: the blocks are compared in the form the profile writes them (C2-H-165).
-  const oldForm = profiledBlocks(oldResolved.document, oldResolved.resolution, oldResolved.settings)
-  const nextForm = profiledBlocks(next.document, next.resolution, next.settings)
+  // C2-H-219: the trees are compared in the form the profile writes them (C2-H-165).
+  const carriers = next.settings.roundtrip
+  const oldForm = profiledView(oldResolved, carriers)
+  const nextForm = profiledView(next, carriers)
   try {
-    const nextResolved = { ...next, taskLabels: nextForm.taskLabels }
-    const oldDoc = { ...oldResolved, taskLabels: oldForm.taskLabels }
+    const nextResolved = { ...next, ...nextForm.view }
+    const oldDoc = { ...oldResolved, ...oldForm.view }
     const oldChildren = topBlocks(oldResolved, next.settings.sections)
     const children = topBlocks(next, next.settings.sections)
     const notes = children.some(notesDirective) ? '' : diffNotes(oldResolved, next)
