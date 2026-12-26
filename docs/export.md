@@ -19,7 +19,7 @@ if (!toAnsi(tree).output.includes('\x1b[1mthis\x1b[0m')) throw new Error('ansi')
 
 ## Options
 
-All three calls take the same options, `toMarkdown` also takes `headingShift`, and `toAnsi` also takes `useColors`.
+All three calls take the same options, `toMarkdown` also takes `headingShift`, `social` and `roundtrip`, and `toAnsi` also takes `useColors`.
 An unknown option is refused with
 `CarveOptionError`.
 
@@ -32,6 +32,8 @@ An unknown option is refused with
 | `profile` | `full` | `article`, `comment`, or `minimal` degrades constructs outside the profile before export and reports each degradation. This works for all three targets. |
 | `extensions` | `[]` | Registered extension definitions, as the render option takes them. The quote glyphs of `smartQuotes()` apply while `smartTypography` is on: `{ extensions: withExtensions(smartQuotes({ openDoubleQuote: '"', closeDoubleQuote: '"', openSingleQuote: "'", closeSingleQuote: "'" })).extensions }` writes straight quotes and keeps the other substitutions. The CLI passes its `--extensions` here. |
 | `headingShift` | `0` | Markdown only: moves every heading down by 0 to 5 levels, as the render option does. A level above 6 is written as `######` and reported once as `heading-shift-above-6`. `toPlainText` and `toAnsi` refuse it, whatever its value (C2-H-209). |
+| `social` | none | Markdown only: writes a mention or a tag as a link where the option gives it a URL, as the render option does. |
+| `roundtrip` | `false` | Markdown only: carries flattened containers in HTML comments ([below](#differences-to-the-01-writers)). |
 | `useColors` | `true` | ANSI only: `false` keeps terminal layout, including heading rules and table borders, without SGR color or style sequences. The CLI spelling is `render --to ansi --no-color`. |
 
 ## Losses
@@ -61,8 +63,10 @@ tree has positions, its byte `range`. The codes:
 
 The Markdown target is CommonMark with the GFM tables, task lists, strikethrough and footnotes, as in 0.1.
 
-- Underline, superscript, subscript, highlight, insertions, deletions, small caps, ruby and abbreviations are inline
-  HTML: `<u>`, `<sup>`, `<sub>`, `<mark>`, `<ins>`, `<del>`, `<span class="smallcaps">`, `<ruby>`, `<abbr>`.
+- Underline, superscript, subscript, highlight, insertions, small caps, ruby and abbreviations are inline
+  HTML: `<u>`, `<sup>`, `<sub>`, `<mark>`, `<ins>`, `<span class="smallcaps">`, `<ruby>`, `<abbr>`.
+- Deletions are written `~~d~~`, as strikethrough is. Either becomes `<del>` where the tildes would not read back, such
+  as beside another deletion.
 - Admonitions and directives write their title as a bold line and then their blocks; a div does the same and is
   reported. A definition list writes each term as a bold paragraph followed by its descriptions.
 - Headings have no ids. A link or cross-reference to a heading uses the slug GFM derives from the heading text. Some
@@ -79,7 +83,8 @@ The exports register on the writer registry under the reserved targets `markdown
 writer may take those names. `toMarkdown`, `toPlainText` and `toAnsi` are the direct export calls.
 For a dynamic target, `registerExports(createWriterRegistry())` gives the writer registry the three exports,
 and its `write` call refuses an unknown target with a message listing the known ones. The command line uses
-those same targets (`carve render --to markdown|plain|ansi`). `EXPORT_TARGETS` lists the three export formats.
+those same targets (`carve render --to markdown|plain|ansi`). `EXPORT_TARGETS` lists the three export formats,
+and `exportWriters` holds their writers for a host that registers one of them.
 
 ```ts
 import { createWriterRegistry, parse } from '@markup-carve/carve'

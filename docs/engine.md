@@ -7,7 +7,7 @@ The engine is in `src`. The package publishes it as `@markup-carve/carve`, built
 The conformance gate is the corpus of the specification (`spec/0.2/conformance` and `spec/0.2/trees` of `markup-carve/carve`), copied to `data/conformance` and `data/trees` at the commit that `data/spec-pin.json` names. `node scripts/pin-spec.ts <carve checkout>` refreshes the copies, the data files and the pin; run the generate scripts after a data file changes.
 
 - `test/corpus.test.ts` runs every Carve example (render, write, lint and include), every clause case, every refused and positive tree and every layout sidecar. `import/test/corpus.test.ts` runs the HTML import examples.
-- An example whose stated result departs from its clause is held by name in `scripts/corpus-held.ts` or the import test, with the entry of `_EXAMPLE_FIXES.md` that gives the clause-correct result. A held field must keep failing.
+- An example whose stated result departs from its clause is held by name in `scripts/corpus-held.ts` or the import test, with the ticket that decides it. A held field must keep failing.
 - `npm run conformance` prints the table per kind and document. With `CARVE_SPEC_DIR` set to a checkout at the pin, the corpus test also checks that the copies equal the specification.
 
 ## Byte input

@@ -43,7 +43,7 @@ there: the error is `ImportLimitError` when the part read by then exceeds a budg
 from `@markup-carve/carve/import` instead.
 
 Strict Markdown import may escape text that GFM import leaves bare. For example, the strict Markdown rendering
-of strike-like text can yield `\\~\\~gone~~ https://example.com` in Carve source; GFM recognizes the strike
+of strike-like text can yield `\~\~gone~~ https://example.com` in Carve source; GFM recognizes the strike
 construct and has different output. Compare the returned `source` bytes when updating old import snapshots.
 
 Attributes on a Djot footnote definition have no Carve spelling. djot.js drops them, and each one is reported as
@@ -129,8 +129,8 @@ by its own engine and compared with the suite's HTML (`import/scripts/hub-gaps.t
 
 | Suite | Same as reference, 0.1 | Same as reference, 0.2 |
 |---|---:|---:|
-| CommonMark | 574 | 578 |
-| GFM | 561 | 548 |
+| CommonMark | 574 | 568 |
+| GFM | 561 | 546 |
 | Djot | 191 | 190 |
 
 The remaining differences are known losses of the 0.2 language, not of the hub:
@@ -139,16 +139,16 @@ The remaining differences are known losses of the 0.2 language, not of the hub:
 |---|---|---|
 | A loose list with one item | tight | A list of one item is tight (C2-B-062, C2-M-033). |
 | A Djot definition list with paragraphs | the description is written bare | `definition_list` has no spacing. |
-| An empty heading or an empty link `[](url)` | dropped | They need content (C2-M-069, C2-W-116). |
+| An empty heading | dropped | It needs content (C2-M-069, C2-W-116). |
 | A paragraph after the first block of an item in a tight list | `<p>` | A paragraph is bare only as the first block of a tight item (C2-H-034). |
-| A link title that holds a line break | the line breaks become spaces, reported `field-unspellable` | A link tail stands on one line (C2-I-069). |
+| A link title that holds a line break | the line breaks become spaces, reported `import-whitespace-normalized` | A link tail stands on one line (C2-I-069). |
 | A code span whose value starts with a space and a backtick, as ``` `  ``  ` ``` | the edge spaces are lost, reported `field-unspellable` | A space between the delimiter and a backtick is padding (C2-I-016, C2-W-077). |
 | An unclosed Djot verbatim at the end of a paragraph | one backtick stays as text, a longer run is dropped | A code span needs content (C2-M-069, C2-W-116). |
 | Spaces at the start or end of a Djot paragraph | removed | A paragraph holds no edge whitespace (C2-M-018, C2-I-002). |
 | Djot reference links and definitions | inline links with the same target and title | HTML holds the resolved link (C2-M-050). Markdown and GFM keep the reference form. |
 | A code fence info string after the language | dropped, reported `import-attribute-dropped` with its range (carve#7851) | HTML keeps the language only (C2-M-030). |
 | Djot smart punctuation | the glyph as text | HTML holds the glyph, not the kind or the source (C2-A-098). |
-| A Djot ordered list delimiter `)` or `(1)` | `.` | HTML has no delimiter. |
+| A Djot ordered list delimiter `(1)` | `.` | Carve has no such delimiter; `)` is kept. |
 
 ## BBCode
 

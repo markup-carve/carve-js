@@ -32,7 +32,8 @@ fallback and reports `extension-fallback-rendered` (C2-X-035).
 sanitizer keeps a single well-formed SVG root, drops scripts, foreign content, event handlers and unsafe references,
 and writes its own data URL directly to the image source. An authored data URL still follows the ordinary URL policy.
 If sanitization fails, the source appears as a code block. `imgFenceExtensions` exposes the definitions separately and
-`imgFence().renderers` the renderers; `sanitizeSvg` exposes the sanitizer for hosts that need it.
+`imgFence().renderers` the renderers; `sanitizeSvg` exposes the sanitizer for hosts that need it. With
+`imgFence({ allowInline: true })`, a fence that carries `{inline}` writes the sanitized `<svg>` element itself.
 
 ```ts
 import { render } from '@markup-carve/carve'

@@ -60,7 +60,7 @@ Without a `build` function no build-time renderer is registered, so static mode 
 
 ## Display math: `mathBlock`
 
-`mathBlock(options)` renders a `math` fence as `<div class="math display">\[…\]</div>`, the delimiters KaTeX and
+`mathBlock(options)` renders a `math` fence as `<div class="math display" role="math">\[…\]</div>`, the delimiters KaTeX and
 MathJax read. `language` changes the fence word; `build(tex, display)` supplies MathML or HTML for static mode. The
 extension is `carve.mathBlock`.
 
