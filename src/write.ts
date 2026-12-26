@@ -14,10 +14,9 @@ import { BLANK_IN_CONTAINERS, NEXT_LINE_CONTROL, QUOTE_CHAIN } from './write-tab
 import { CarveError } from './error.ts'
 import { treesEqual } from './ast-json.ts'
 import { buildSource } from './ast-blocks.ts'
-import { copySlotTree, positionSensitive } from './write-slot-copy.ts'
 import { validateTree } from './ast-validate.ts'
 import {
-  type CommentNode, forEachSlot, type DocumentNode,
+  type CommentNode, type DocumentNode,
   type InlineExtensionNode, isRecord, type Node,
 } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
@@ -31,7 +30,6 @@ import { CaretPairMemo } from './write-caret-memo.ts'
 import { parseWritten } from './write-check.ts'
 import { writerDiagnostics } from './write-diagnostics.ts'
 import { combineStats, repairCodeLineFeeds } from './write-code-line-feed.ts'
-import { isFixedSlot, needsLineEndCopy } from './write-fixed-slots.ts'
 import type { SplitMarks } from './write-cell-marks.ts'
 import { holdsUnreadable } from './write-unreadable.ts'
 import { flattenSlots } from './write-flatten.ts'
@@ -39,7 +37,7 @@ import { groupEnd } from './write-group-shape.ts'
 import { validateLayout } from './layout-validate.ts'
 import { readAbbreviations, readLayout, SourceTableRows } from './write-layout-sidecar.ts'
 import { clearGroupChoices } from './write-plan-group.ts'
-import { attributedAtom, resetRewriteCache } from './write-plan-readback.ts'
+import { resetRewriteCache } from './write-plan-readback.ts'
 import { groupNodes, WORK_FACTOR, WORK_FLOOR, writeShieldedGroup } from './write-repair-state.ts'
 import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
 import { coreReadback, sourceSpelling } from './write-extension-source.ts'
@@ -51,10 +49,12 @@ import { hasNestedBracketText } from './write-pairs.ts'
 import { splitLineBlocks } from './write-split-lines.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
+import { TableRepair } from './write-table-repair.ts'
 import { joinOf, loseChangedTexts, loseLineEnds, losePartsAsOne, placesNamed } from './write-text-losses.ts'
-import { needsSnippetCopy, spaceSnippetBreaks } from './write-snippet-lines.ts'
-import { withoutLiveText } from './write-live-text.ts'
+import { spaceSnippetBreaks } from './write-snippet-lines.ts'
+import { escapeLiveText, withoutLiveText } from './write-live-text.ts'
 import { type LineEndLosses, trimLineEnds } from './write-trim.ts'
+import { writableTree } from './write-writable.ts'
 import { withFilledBodies } from './write-empty-bodies.ts'
 import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
@@ -422,7 +422,8 @@ function writeWithSpanMarks(w: Writer, run: WriterRun, document: DocumentNode, o
 }
 
 /** C2-W-151: the document written without the spaces and tabs that would end a line of text, then restored. */
-function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, original: string | null, apart: readonly string[]): string {
+function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, original: string | null, apart: readonly string[],
+  tables: TableRepair | null): string {
   resetRewriteCache()
   const lost: LineEndLosses = []
   const broken = new Set<Node>()
@@ -436,7 +437,8 @@ function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, origina
     source = writeFlattened(w, document, { lost, made: parts }, () => {
       const unsplit = broken.size === 0 ? null : splitLineBlocks(document, lost, parts)
       try {
-        return writeWithSpanMarks(w, run, document, original)
+        const written = writeWithSpanMarks(w, run, document, original)
+        return tables === null ? written : tables.repair(document, written)
       } finally {
         unsplit?.()
       }
@@ -504,7 +506,7 @@ const SOURCE_CHARACTERS = 1 << 15
 type Written = { output: WriteOutput, stats: WriterStats }
 type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined, path?: WriterPath, check?: boolean, linkKeys?:
   ReadonlySet<string>, original?: string | null, verifiedSourceBytes?: Uint8Array, budget?: LossBudget,
-  abbreviations?: ReadonlyMap<string, string>, authoredSource?: AuthoredSource, repairCode?: boolean]
+  abbreviations?: ReadonlyMap<string, string>, authoredSource?: AuthoredSource, repairCode?: boolean, repairTables?: boolean]
 
 /** Writes a tree that is known to be valid. A field of a text that source has no place for never reaches the writer. */
 export function writeTreeWithStats(...args: WriteArguments): Written {
@@ -584,9 +586,10 @@ function lostPlaces(diagnostics: readonly Diagnostic[]): string[] {
  * where those texts on their own give the same source, the losses of that write name the text that changed (C2-W-124).
  */
 function writeSpellableTree(...[document, options, path = 'plan', check = options?.check !== false, linkKeys,
-  original = layoutSource(options?.layout), bytes, budget, abbreviations, authored, repairCode = true]: WriteArguments): Written {
+  original = layoutSource(options?.layout), bytes, budget, abbreviations, authored, repairCode = true,
+  repairTables = true]: WriteArguments): Written {
   const write = (apart: readonly string[]) =>
-    writeOnce(document, options, path, check, linkKeys, original, bytes, budget, abbreviations, authored, repairCode, apart)
+    writeOnce(document, options, path, check, linkKeys, original, bytes, budget, abbreviations, authored, repairCode, repairTables, apart)
   const joined = write([])
   if (!joined.stats.joinedTexts?.length) return joined
   const apart = write(joined.stats.joinedTexts)
@@ -596,7 +599,7 @@ function writeSpellableTree(...[document, options, path = 'plan', check = option
 function writeOnce(document: DocumentNode, options: WriteOptions | undefined, path: WriterPath, check: boolean,
   linkKeys: ReadonlySet<string> | undefined, original: string | null, verifiedSourceBytes: Uint8Array | undefined,
   budget: LossBudget | undefined, abbreviations: ReadonlyMap<string, string> | undefined,
-  authoredSource: AuthoredSource | undefined, repairCode: boolean, apart: readonly string[]): Written {
+  authoredSource: AuthoredSource | undefined, repairCode: boolean, repairTables: boolean, apart: readonly string[]): Written {
   const inputDocument = document
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
   const run: WriterRun & { compared: Set<Node> } = { path, check, stats, compared: new Set() }
@@ -610,7 +613,13 @@ function writeOnce(document: DocumentNode, options: WriteOptions | undefined, pa
   document = withSourceAlts(w, document)
   prepareDocumentWriter(w, document, layout, linkKeys, abbreviations)
   w.work.source = original?.length ?? 0
-  const source = writeTrimmed(w, run, document, original, apart)
+  // The `repair` path is taken only where it loses nothing.
+  const tables = check && repairTables && path === 'plan' ? new TableRepair(w, inputDocument.extensions, {
+    alone: (tree, pipes) => writeTreeWithStats(writableTree(tree), { extensions: w.extensions, alignTables: w.alignTables,
+      layout: pipes }, 'plan', true, w.linkKeys, null, undefined, undefined, w.abbreviations, undefined, true, false).output.source,
+    escapeLive: (tree, written, lost) => escapeLiveText(tree, written, lost, sourceSpelling),
+  }) : null
+  const source = writeTrimmed(w, run, document, original, apart, tables)
   referenceHrefLosses(w, document, source, linkKeys)
   if (check) loseChangedTexts(w, document, source, run.compared)
   const diagnostics = writerDiagnostics(document, w, stats, source, budget, check)
@@ -619,11 +628,11 @@ function writeOnce(document: DocumentNode, options: WriteOptions | undefined, pa
   stats.unsettledLint = w.work.unsettledLint === true
   const first = { output: { source, diagnostics }, stats }
   const retryCode = (tree: DocumentNode) => writeOnce(tree, options, path, check, linkKeys, original,
-    verifiedSourceBytes, budget, abbreviations, authoredSource, false, apart)
+    verifiedSourceBytes, budget, abbreviations, authoredSource, false, repairTables, apart)
   const result = repairCodeLineFeeds(document, first, repairCode, check, retryCode)
   return recoverStructuralLoss(result, {
     document: inputDocument, options, path, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations,
-    authoredSource, repairCode, apart,
+    authoredSource, repairCode, repairTables, apart,
   })
 }
 
@@ -639,6 +648,7 @@ interface RecoveryRequest {
   abbreviations: ReadonlyMap<string, string> | undefined
   authoredSource: AuthoredSource | undefined
   repairCode: boolean
+  repairTables: boolean
   apart: readonly string[]
 }
 
@@ -652,9 +662,9 @@ function recoverStructuralLoss(result: Written, request: RecoveryRequest): Writt
     entry.code !== 'structure-unspellable' && writerHasLoss([entry])).length > (result.stats.movedLosses ?? 0) ||
     holdsUnreadable(request.document.children)) return result
   const { document, options, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode,
-    apart } = request
+    repairTables, apart } = request
   const repaired = writeOnce(document, options, 'repair', check, linkKeys, original,
-    verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode, apart)
+    verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode, repairTables, apart)
   const stats = combineStats([result.stats, repaired.stats])
   return writerHasLoss(repaired.output.diagnostics) ? { ...result, stats } : { ...repaired, stats }
 }
@@ -677,57 +687,6 @@ function repairReadsBack(document: DocumentNode, output: WriteOutput): boolean {
   } catch {
     return false
   }
-}
-
-export function copyOccurrences(document: DocumentNode, copyText = false): DocumentNode {
-  return copySlotTree(document, copyText)
-}
-
-/** Attribute warnings must be resolved independently at every written position, and so must what ends a line. */
-function occurrenceSensitive(node: Node): boolean {
-  if (node.type === 'hard_break' || node.type === 'soft_break' || node.type === 'non_breaking_space') return true
-  if (node.type === 'text') return positionSensitive(node.value)
-  if (node.type === 'code') return node.value.includes('\n')
-  return attributedAtom(node)
-}
-
-function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {
-  if (!occurrenceSensitive(node)) return false
-  if (seen.has(node) || (node.type === 'text' && Object.isFrozen(node))) return true
-  seen.add(node)
-  return false
-}
-
-/** C2-W-067: the split of the marks around a hard break replaces the children of the paragraph of a cell. */
-function isFixedCell(node: Node): boolean {
-  return node.type === 'cell_paragraph' && Object.isFrozen(node)
-}
-
-/** Escape maps use node identity. A caller can reuse text at positions with different line rules. */
-function writableTree(document: DocumentNode): DocumentNode {
-  const seen = new Set<Node>()
-  const spaced = new Set<readonly Node[]>()
-  const pending: Node[] = [document]
-  const met = new Set<Node>()
-  let fixedSlot = false
-  let reused = false
-  let commented = false
-  while (pending.length > 0) {
-    const node = pending.pop()
-    if (node === undefined) break
-    // A line comment takes what stands behind it at one place only (C2-I-024).
-    reused ||= met.size === met.add(node).size
-    commented ||= node.type === 'comment' && node.form === 'line'
-    if ((reused && commented) || isFixedCell(node)) return copyOccurrences(document)
-    if (needsOccurrenceCopy(node, seen) || needsSnippetCopy(node)) return copyOccurrences(document)
-    if (node.type === 'text' && node.metadata === undefined) continue
-    forEachSlot(node, children => {
-      fixedSlot ||= isFixedSlot(children) || needsLineEndCopy(children, spaced)
-      for (const child of children) pending.push(child)
-    }, undefined, document.extensions)
-    if (fixedSlot) return copyOccurrences(document)
-  }
-  return Object.isFrozen(document) ? copySlotTree(document) : document
 }
 
 /** The canonical Carve source of a tree, with what could not be written (C2-W-011). The tree is validated first. */

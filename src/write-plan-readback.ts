@@ -18,6 +18,7 @@ import { joinedTrace, parseRecovery } from './write-readback.ts'
 import { authoredGroupSource, authoredSlot, cellFragments, restoreLazyPrefixes } from './write-authored-content.ts'
 import type { Asked } from './write-pairs.ts'
 import { QUALIFIED_SEPARATOR } from './write-tables.ts'
+import { attributedAtom, NO_HOSTS } from './write-writable.ts'
 import { withSpelledValues } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { IN_CELL } from './write-inline.ts'
@@ -25,7 +26,7 @@ import { escapeKinds } from './write-kinds.ts'
 import { chargeReadback, compareInlines, createCheck, parseChunk, readbackAhead, readbackParse } from './write-check.ts'
 import { counterReadsBack } from './write-counter-model.ts'
 import { sourceCoreEquivalent, withCoreSources } from './write-extension-source.ts'
-import { loseAtomAttributes, NO_HOSTS } from './write-inline-pairing.ts'
+import { loseAtomAttributes } from './write-inline-pairing.ts'
 import { plainParagraph } from './write-plain.ts'
 import { createPlan, notePlaces, type Plan } from './write-plan.ts'
 import { groupNodes, resetLines } from './write-repair-state.ts'
@@ -71,12 +72,6 @@ function uncovered(nodes: readonly Node[], plan: Plan): boolean {
     if (node.type === 'text' && !plan.covered.has(node)) return true
     forEachSlot(node, (children) => { for (const child of children) pending.push(child) })
   }
-}
-
-/** Reusing an atom with a field loss must not merge two readback positions. */
-export function attributedAtom(node: Node): boolean {
-  return NO_HOSTS.has(node.type) && (('attrs' in node && node.attrs !== undefined) ||
-    ('lang' in node && node.lang !== undefined) || ('dir' in node && node.dir !== undefined))
 }
 
 /** C2-I-036, C2-W-117: attributes on an atom without a host cannot be recovered by spelling it differently. */

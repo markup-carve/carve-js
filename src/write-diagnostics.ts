@@ -1,8 +1,9 @@
 // Attribute source losses to the written tree.
 import { CODE_MARK, OPEN_BRACE } from './write-tables.ts'
 import {
-  copyOccurrences, nodeAt, writeProbe, type WriterStats, type LossBudget,
+  nodeAt, writeProbe, type WriterStats, type LossBudget,
 } from './write.ts'
+import { copyOccurrences } from './write-writable.ts'
 import {
   childNodes, type DocumentNode, forEachSlot, isQualifiedExtension, type Node, type ParagraphNode, type TextNode,
 } from './ast.ts'

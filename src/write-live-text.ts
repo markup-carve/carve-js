@@ -680,16 +680,31 @@ function unescaped(value: string): string {
   return value.replaceAll(/[\\\s]+/gu, '')
 }
 
-/** The value or the key of a node that each of `diagnostics` reports as lost. A text that lost a line feed keeps its escapes. */
+/** The key of `node`, or its value, where a report names the node or that field. A text that lost a line feed keeps its escapes. */
+export function lostText(node: Node, field: 'value' | null): string[] {
+  if (field === null) return 'key' in node && node.key !== undefined ? [unescaped(node.key)] : []
+  if (!('value' in node) || (node.type === 'text' && node.value.includes('\n'))) return []
+  return [unescaped(String(node.value))]
+}
+
+/** The value or the key of a node that each of `diagnostics` reports as lost. */
 function lostTexts(document: DocumentNode, diagnostics: readonly Diagnostic[]): string[] {
   return diagnostics.flatMap(({ path }) => {
     if (path === undefined) return []
     const node = nodeAt(document, path)
-    if (node !== null) return 'key' in node && node.key !== undefined ? [unescaped(node.key)] : []
+    if (node !== null) return lostText(node, null)
     const host = path.endsWith('/value') ? nodeAt(document, path.slice(0, -'/value'.length)) : null
-    if (host === null || !('value' in host) || (host.type === 'text' && host.value.includes('\n'))) return []
-    return [unescaped(String(host.value))]
+    return host === null ? [] : lostText(host, 'value')
   })
+}
+
+/**
+ * `source` with a backslash where a text or value reads back as a construct that `document` does not hold. `lost` holds
+ * the texts that the write reports.
+ */
+export function escapeLiveText(document: DocumentNode, source: string, lost: readonly string[], spelling: BlockSpelling): string {
+  const expected = new Expected(document, lost.join('\n'), spelling)
+  return safestReading(readingOf(source, expected), expected).source
 }
 
 interface LossyWrite {
@@ -705,7 +720,6 @@ export function withoutLiveText<Write extends LossyWrite>(
   document: DocumentNode, written: Write, spelling: BlockSpelling): Write {
   const { output, stats } = written
   if (output.diagnostics.length === 0 && (stats.droppedLosses ?? 0) === 0) return written
-  const expected = new Expected(document, lostTexts(document, output.diagnostics).join('\n'), spelling)
-  const reading = safestReading(readingOf(output.source, expected), expected)
-  return reading.source === output.source ? written : { ...written, output: { ...output, source: reading.source } }
+  const source = escapeLiveText(document, output.source, lostTexts(document, output.diagnostics), spelling)
+  return source === output.source ? written : { ...written, output: { ...output, source } }
 }
