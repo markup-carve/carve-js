@@ -11,22 +11,24 @@ import { trimEndLine, trimLine } from './markdown-line.ts'
 import { trimSpaceTabEnd } from '../source.ts'
 
 import {
-  type Block, type CaptionNode, type CodeBlockNode, type DocumentNode, type HeadingNode, type Inline,
+  type Block, type BlockExtensionNode, type CaptionNode, type CodeBlockNode, type DocumentNode, type HeadingNode, type Inline,
   type InlineFootnoteNode, type ListNode, type Node, type NodeHandlers, SOURCE_ORDER, type TableCellNode, type TableNode,
   type TableRowNode, forEachSlot
 } from '../ast.ts'
 
 import { write } from '../write.ts'
 
-import { listTableAsTable, listTableDivAsTable, listTableSpanSource } from './list-table.ts'
+import { flattenedCaptionHosts, numberRowCaptions, listTableAsTable, listTableDivAsTable, listTableSpanSource } from './list-table.ts'
 
 import { isCandidate } from './markdown-autolinks.ts'
 
 import { headingSlugs } from './markdown-slugs.ts'
+import { collectNoteLabels } from './note-labels.ts'
 
 import {
-  allowedDestination, dispatch, eachNode, type Exporter, footnoteDefinitions, isUnresolved, loss, nested, plainInlineText,
-  profileAdmitsBlock, rawDropped, standingFor, stripBidi, unexpandedInclude
+  allowedDestination, dispatch, eachNode, type Exporter, footnoteDefinitions, isUnresolved, loss, nested,
+  plainInlineText,
+  profileAdmitsBlock, rawDropped, slotsHoldInclude, standingFor, stripBidi, unexpandedInclude
 } from './common.ts'
 
 export interface MarkdownState {
@@ -547,6 +549,7 @@ function itemContent(m: MarkdownState, children: readonly Block[], tight: boolea
 }
 
 function cellText(m: MarkdownState, cell: TableCellNode): string {
+  for (const host of flattenedCaptionHosts(cell)) loss(m.x, host, 'markdown-caption-flattened', 'Flattened a caption in Markdown')
   const text = singleLine(m, () => cell.children.map((child) =>
     child.type === 'cell_paragraph' ? inlines(m, child.children) : cellBlockText(m, child)).join(' '))
   return escapePipes(trimLine(text.replace(/[\r\n]/gu, ' ')))
@@ -555,7 +558,10 @@ function cellText(m: MarkdownState, cell: TableCellNode): string {
 function cellBlockText(m: MarkdownState, child: Block): string {
   if (child.type === 'code_block') {
     const content = child.value.replace(/\r\n|\r|\n/gu, ' ')
-    return trimLine(/[\\`*~\[\]_<&]/u.test(content) ? escapeText(content) : clean(content))
+    const code = trimLine(/[\\`*~\[\]_<&]/u.test(content) ? escapeText(content) : clean(content))
+    if (child.caption === undefined) return code
+    loss(m.x, child, 'markdown-caption-flattened', 'Flattened a caption in Markdown')
+    return [code, captionText(m, child.caption)].filter((part) => part !== '').join(' ')
   }
   return trimLine(blocks(m, [child])).replace(/\n+/gu, ' ')
 }
@@ -663,7 +669,7 @@ function footnoteSection(m: MarkdownState): string {
     const depth = m.x.linkDepth
     m.x.linkDepth = 0
     try {
-      definitions.set(child, withMarker(`[^${escapeHtml(child.key)}]: `, blocks(m, child.children), 4))
+      definitions.set(child, withMarker(`[^${escapeHtml(m.x.notes?.labelOf(child) ?? child.key)}]: `, blocks(m, child.children), 4))
     } finally {
       m.x.linkDepth = depth
     }
@@ -689,21 +695,28 @@ function frontmatter(x: Exporter): string {
 }
 
 function collectKeys(document: DocumentNode): {
-  footnotes: Set<string>, reservedFootnoteKeys: Set<string>, referenced: Set<string>, autolinkCandidates: boolean
+  footnotes: Set<string>, reservedFootnoteKeys: Set<string>, referenced: Set<string>
+  autolinkCandidates: boolean, includes: boolean, numbered: boolean, extensions: BlockExtensionNode[]
 } {
   const footnotes = new Set<string>()
   const reservedFootnoteKeys = new Set<string>()
   const referenced = new Set<string>()
   let autolinkCandidates = false
+  let includes = false
+  let numbered = false
+  const extensions: BlockExtensionNode[] = []
   eachNode(document, (node) => {
     if (node.type === 'footnote') {
       footnotes.add(node.key)
       reservedFootnoteKeys.add(node.key)
     } else if (node.type === 'footnote_ref') reservedFootnoteKeys.add(node.key)
+    else if (node.type === 'include') includes ||= node.children !== undefined
+    else if (node.type === 'block_extension') extensions.push(node)
+    else if (node.type === 'caption_number') numbered = true
     else if ((node.type === 'link' || node.type === 'image') && node.key !== undefined && !isUnresolved(node)) referenced.add(node.key)
     else if (!autolinkCandidates) autolinkCandidates = mayAutolink(node as Inline)
   })
-  return { footnotes, reservedFootnoteKeys, referenced, autolinkCandidates }
+  return { footnotes, reservedFootnoteKeys, referenced, autolinkCandidates, includes, numbered, extensions }
 }
 
 /** Whether a node's text could take part in a bare autolink; an inline extension's fallback is no child of the walk. */
@@ -716,7 +729,12 @@ function mayAutolink(node: Inline): boolean {
 
 /** The Markdown of a resolved tree. */
 export function exportMarkdown(x: Exporter, roundtrip = false): string {
-  const keys = collectKeys(x.document)
+  const { includes, numbered, extensions, ...keys } = collectKeys(x.document)
+  if (numbered) extensions.forEach(numberRowCaptions)
+  if (includes || slotsHoldInclude(extensions)) {
+    x.notes = collectNoteLabels(x)
+    for (const { key } of x.notes.definitions) keys.reservedFootnoteKeys.add(key)
+  }
   const m: MarkdownState = {
     x, slugs: headingSlugs(x), abbrDepth: 0, inlineLevel: 0, open: [], starSeparated: false, htmlBoundary: false,
     starChildren: undefined, combinedStrong: false, singleLine: 0, quoteDepth: 0, roundtrip, carrierDepth: 0, admonitionDepth: 0,
