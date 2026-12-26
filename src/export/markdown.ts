@@ -19,7 +19,7 @@ import {
 import { write } from '../write.ts'
 
 import {
-  flattenedCaptionHosts, listTableAsTable, listTableCaption, listTableDivAsTable, listTableRows, listTableSpanSource, numberRowCaptions,
+  fillRows, flattenedCaptionHosts, listTableAsTable, listTableCaption, listTableDivAsTable, listTableRows, listTableSpanSource,
 } from './list-table.ts'
 
 import { isCandidate } from './markdown-autolinks.ts'
@@ -735,7 +735,7 @@ function mayAutolink(node: Inline): boolean {
 /** The Markdown of a resolved tree. */
 export function exportMarkdown(x: Exporter, roundtrip = false): string {
   const { includes, numbered, extensions, ...keys } = collectKeys(x.document)
-  if (numbered) extensions.forEach(numberRowCaptions)
+  if (numbered || includes) extensions.forEach(fillRows)
   if (includes || slotsHoldInclude(extensions)) {
     x.notes = collectNoteLabels(x)
     for (const { key } of x.notes.definitions) keys.reservedFootnoteKeys.add(key)

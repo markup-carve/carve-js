@@ -10,7 +10,7 @@ const HEAD = '|  |  |\n| --- | --- |\n'
 const TAIL = '\n[ref]: https://example.com\n\n= H\n'
 const UNUSED = '\n[ref]: https://example.com\n'
 
-const files: Record<string, string> = { b: '[x][ref]\n\n[ref]: /in\n', t: '::: list-table\n- - {{ b }}\n  - y\n:::\n' }
+const files: Record<string, string> = { m: 'x[^m]\n\n[^m]: = Q\n', b: '[x][ref]\n\n[ref]: /in\n', t: '::: list-table\n- - {{ b }}\n  - y\n:::\n' }
 
 function trees(source: string) {
   return [listTable().extensions, []].map((extensions) => parse(source, {
@@ -35,6 +35,8 @@ describe('the references of a list table in the exports, with and without its ex
       `${HEAD}| q See [H](#h) | [H](#h) |\n${UNUSED}\n# H\n`, undefined],
     ['a reference beside an include', '::: list-table\n- - </#H> [site][ref]\n  - {{ b }}\n:::\n',
       `${HEAD}| [H](#h) [site](https://example.com) | [x](/in) |\n\n# H\n`, '- - H site\n  - x\n\nH\n'],
+    ['a heading in a note of an include in a cell', '::: list-table\n- - {{ m }}\n  - </#Q>\n:::\n',
+      `${HEAD}| x[^m] | [Q](#q) |\n${UNUSED}\n# H\n\n[^m]: # Q\n`, `- - x[m]\n  - Q\n${UNUSED}\nH\n\n[^m]: Q\n`],
     ['a table in an included file', '{{ t }}\n', `${HEAD}| [x](/in) | y |\n\n# H\n`, '- - x\n  - y\n\nH\n'],
   ])('writes %s', (_, table, markdown, plain) => {
     const [claimed, core] = trees(table + TAIL)
