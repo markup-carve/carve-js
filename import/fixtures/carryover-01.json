@@ -249,7 +249,11 @@
     "input": "(1) decimal\n(2) second\n\n(a) alpha\n(b) beta\n\n(i) roman\n(ii) second\n",
     "expectedSource": ". decimal\n. second\na. alpha\n\nb. beta\n\nc. roman\nii. second\n",
     "expectedHtml": "<ol>\n  <li>decimal</li>\n  <li>second</li>\n</ol>\n<ol type=\"a\">\n  <li><p>alpha</p></li>\n  <li><p>beta</p></li>\n  <li><p>roman</p></li>\n</ol>\n<ol type=\"i\" start=\"2\">\n  <li>second</li>\n</ol>",
-    "expectedDiagnostics": []
+    "expectedDiagnostics": [
+      "import-element-mapped",
+      "import-element-mapped",
+      "import-element-mapped"
+    ]
   },
   {
     "id": "corpus/39-djot-native-structure-sweep",

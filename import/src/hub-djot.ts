@@ -475,6 +475,12 @@ function prepareDjot(input: string, sink: Sink): PreparedDjot {
   return { input, doc, altCarrier, headingRefs, unresolved, unmatched, marks, separated: quotedParagraphs(doc) }
 }
 
+/** Carve has the delimiters `.` and `)`; the third one of Djot is written as `.` (carve-js#6958). */
+function reportParenthesizedMarker(style: string, sink: Sink): void {
+  (sink.losses ??= []).push({ code: 'import-element-mapped', severity: 'warning', channel: 'render-loss',
+    foreignType: 'djot', message: `Djot list delimiter ${style} has no counterpart in Carve` })
+}
+
 /** The djot.js renderer with the overrides that shape what the 0.2 HTML importer reads. */
 function djotRenderer(prepared: PreparedDjot, sink: Sink): HTMLRenderer {
   const { input, altCarrier, headingRefs, unresolved, unmatched, marks, separated } = prepared
@@ -510,12 +516,15 @@ function djotRenderer(prepared: PreparedDjot, sink: Sink): HTMLRenderer {
     bullet_list: (node, renderer) => (renderer as unknown as InTags).inTags('ul', node, 2, djotTight(node)),
     task_list: (node, renderer) => (renderer as unknown as InTags).inTags('ul', node, 2, { class: 'task-list', ...djotTight(node) }),
     // djot.js leaves out `start="0"`, which C2-B-041 keeps.
-    ordered_list: (node, renderer) => (renderer as unknown as InTags).inTags('ol', node, 2, {
-      ...djotTight(node),
-      ...(node.start !== undefined && node.start !== 1 ? { start: String(node.start) } : {}),
-      ...(node.style && !/1/u.test(node.style) ? { type: node.style.replace(/[().]/gu, '') } : {}),
-      ...(node.style?.endsWith(')') && !node.style.startsWith('(') ? { 'data-delim': ')' } : {}),
-    }),
+    ordered_list: (node, renderer) => {
+      if (node.style?.startsWith('(')) reportParenthesizedMarker(node.style, sink)
+      return (renderer as unknown as InTags).inTags('ol', node, 2, {
+        ...djotTight(node),
+        ...(node.start !== undefined && node.start !== 1 ? { start: String(node.start) } : {}),
+        ...(node.style && !/1/u.test(node.style) ? { type: node.style.replace(/[().]/gu, '') } : {}),
+        ...(node.style?.endsWith(')') && !node.style.startsWith('(') ? { 'data-delim': ')' } : {}),
+      })
+    },
   } })
 }
 
