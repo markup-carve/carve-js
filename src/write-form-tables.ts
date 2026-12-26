@@ -4,8 +4,8 @@ import { pushAll } from './arrays.ts'
 import {
   type CommentNode, type Inline, isInlineParent, type Node, type Position, type TableCellNode, type TableNode, type TableRowNode,
 } from './ast.ts'
-import { treeKey } from './ast-json.ts'
-import { type CellForms, type CellItem, isBlank, type NodeLoss, sameCell } from './write-cell-forms.ts'
+import { treeKey, treesEqual } from './ast-json.ts'
+import { type CellForms, type CellItem, isBlank, type NodeLoss, readAttributes, sameCell, sameField } from './write-cell-forms.ts'
 import { columnOffset } from './write-state.ts'
 import { CELL_PIPE } from './write-tables.ts'
 
@@ -20,9 +20,9 @@ export interface FormTable {
   readonly rows: readonly FormRow[]
 }
 
-type Group = Exclude<TableNode['children'][number], CommentNode>
+export type Group = Exclude<TableNode['children'][number], CommentNode>
 
-const isGroup = (node: TableNode['children'][number]): node is Group => node.type !== 'comment'
+export const isGroup = (node: TableNode['children'][number]): node is Group => node.type !== 'comment'
 const isMark = (cell: TableCellNode): boolean => cell.span !== undefined && cell.children.length === 0
 const isRow = (node: Node): node is TableRowNode => node.type === 'table_row'
 
@@ -48,7 +48,7 @@ export function sameRow(a: FormRow, b: FormRow): boolean {
 }
 
 /** The rows of `a`, by index, that `b` holds in another form; every row where the numbers of rows differ. */
-export function differingRows(a: FormTable, b: FormTable | undefined): Map<number, FormRow> {
+function differingRows(a: FormTable, b: FormTable | undefined): Map<number, FormRow> {
   const others = b?.rows.length === a.rows.length ? b.rows : []
   const rows = new Map<number, FormRow>()
   for (const [at, row] of a.rows.entries()) {
@@ -64,24 +64,24 @@ export function crossesRows(table: TableNode): boolean {
     row.children.some((cell) => cell.rowspan !== undefined || cell.span === 'rowspan')))
 }
 
-/** Whether the groups of `table` and its source `back` have the same numbers of rows, with the same comments between them. */
-export function sameGroups(table: TableNode, back: TableNode | undefined): boolean {
-  return back?.children.length === table.children.length && table.children.every((group, at) => {
-    const other = back.children[at]
-    return other?.type === group.type && (!isGroup(group) || !isGroup(other) || other.children.length === group.children.length)
-  })
-}
-
 type IsFieldLost = (node: Node, field: string) => boolean
 
 /** The counts of a span place the cells of other rows, also where the source holds less of them. */
 const SPAN_FIELDS: ReadonlySet<string> = new Set(['colspan', 'rowspan'])
 
-/** `node` without the fields that a report names, since each of them would be a loss of its own again. */
+/** The fields that no pipe table holds, and those that it does not hold at a group. */
+const UNWRITTEN: ReadonlySet<string> = new Set(['dir', 'scope'])
+const UNWRITTEN_GROUP: ReadonlySet<string> = new Set(['attrs', 'lang'])
+
+/** `node` without what no source holds or a report names, which would be a loss of its own again. */
 function spelled<T extends TableCellNode | TableRowNode | Group>(node: T, isFieldLost: IsFieldLost): T {
   const copy = { ...node }
+  const isGroupNode = node.type !== 'table_cell' && node.type !== 'table_row'
   for (const field of Object.keys(node)) {
-    if (!SPAN_FIELDS.has(field) && isFieldLost(node, field)) Reflect.deleteProperty(copy, field)
+    const isUnwritten = UNWRITTEN.has(field) || (isGroupNode && UNWRITTEN_GROUP.has(field))
+    if (!isUnwritten && (SPAN_FIELDS.has(field) || !isFieldLost(node, field))) continue
+    if (!isUnwritten && field === 'attrs' && copy.attrs !== undefined) copy.attrs = readAttributes(copy.attrs)
+    else Reflect.deleteProperty(copy, field)
   }
   return copy
 }
@@ -107,16 +107,15 @@ export function partsOf(source: FormTable, forms: ReadonlyMap<number, FormRow>, 
   let at = 0
   for (const supplied of source.table.children.filter(isGroup)) {
     const group = spelled(supplied, isFieldLost)
-    const rows: TableRowNode[] = []
-    for (const row of group.children.filter(isRow)) {
+    const rows = group.children.filter(isRow).flatMap((row) => {
       const index = at++
       const form = forms.get(index) ?? (whole ? source.rows[index] : undefined)
-      if (form === undefined) continue
-      const written = rowWith({ row, cells: form.cells }, isFieldLost)
-      if (whole) rows.push(written)
-      else parts.push({ table: tableOf([{ ...group, children: [written] }], columnsOf(row)), indexes: [index] })
-    }
-    groups.push({ ...group, children: rows })
+      return form === undefined ? [] : [{ index, columns: columnsOf(row), row: rowWith({ row, cells: form.cells }, isFieldLost) }]
+    })
+    if (rows.length === 0) continue
+    if (whole) groups.push({ ...group, children: rows.map(({ row }) => row) })
+    else pushAll(parts, rows.map(({ index, columns, row }) =>
+      ({ table: tableOf([{ ...group, children: [row] }], columns), indexes: [index] })))
   }
   return whole ? [{ table: tableOf(groups, source.table.columns.length), indexes: source.rows.map((_, index) => index) }] : parts
 }
@@ -151,19 +150,12 @@ export function cellTable(items: readonly CellItem[]): TableNode {
 
 /**
  * What of `items`, the content of a cell, its source `back` does not hold. Of two equal nodes the one that `isNamed` is
- * the missing one.
+ * the missing one. `own` are the forms of the tree, `forms` those of a source.
  */
-export function missingContent(forms: CellForms, items: readonly CellItem[], back: readonly CellItem[],
+export function missingContent(own: CellForms, forms: CellForms, items: readonly CellItem[], back: readonly CellItem[],
   isNamed: (node: Node) => boolean): NodeLoss[] {
   const texts = back.flatMap(({ node }) => node.type === 'text' ? [node.value] : []).join('\n')
-  const others = new Map<string, Inline[]>()
-  for (const { node } of back) {
-    if (node.type === 'text') continue
-    const key = treeKey(node)
-    const same = others.get(key)
-    if (same === undefined) others.set(key, [node])
-    else same.push(node)
-  }
+  const others = nodesByKey(back)
   const losses: NodeLoss[] = []
   const open: CellItem[] = []
   const named = (item: CellItem): boolean => item.from.some(isNamed)
@@ -171,18 +163,89 @@ export function missingContent(forms: CellForms, items: readonly CellItem[], bac
     if (item.node.type === 'text') pushAll(losses, missingTexts(item, texts))
     else if (others.get(treeKey(item.node))?.shift() === undefined) open.push(item)
   }
-  const left = [...others.values()].flat()
-  for (const { node, from } of open) {
-    const at = left.findIndex((other) => other.type === node.type && isInlineParent(other))
+  pushAll(losses, missingNodes(own, forms, open, [...others.values()].flat(), isNamed))
+  return losses
+}
+
+/** What the nodes of `open` lose that no node of `left`, the rest of the source, is equal to. */
+function missingNodes(own: CellForms, forms: CellForms, open: readonly CellItem[], left: Inline[],
+  isNamed: (node: Node) => boolean): NodeLoss[] {
+  const losses: NodeLoss[] = []
+  // Two passes, so that a node with another content takes none that is the rest of another one.
+  const others = open.filter(({ node }) => !takeAsRead(own, node, left))
+  for (const { node, from } of others) {
+    const at = left.findIndex((other) => other.type === node.type && (isInlineParent(other) || sameContent(node, other)))
     const [other] = at < 0 ? [] : left.splice(at, 1)
-    for (const source of from) pushAll(losses, missingInside(forms, source, other, isNamed))
+    if (other === undefined) {
+      pushAll(losses, from.map((source) => [source, null]))
+      continue
+    }
+    const fields = differingFields(own.nodeAsRead(node, other), other)
+    const isWhole = sameContent(node, other)
+    for (const source of from) {
+      const missing: NodeLoss[] = fields.map((field) => [source, field])
+      if (!isWhole) pushAll(missing, missingInside(own, forms, source, other, isNamed))
+      pushAll(losses, missing.length === 0 ? [[source, null]] : missing)
+    }
   }
   return losses
 }
 
-function missingInside(forms: CellForms, node: Inline, other: Inline | undefined, isNamed: (node: Node) => boolean): NodeLoss[] {
-  if (other === undefined || !isInlineParent(node) || !isInlineParent(other) || node.children.length === 0) return [[node, null]]
-  const inside = missingContent(forms, forms.cell(node.children), forms.cell(other.children), isNamed)
+/** The nodes of `items` that are no text, by their key. */
+function nodesByKey(items: readonly CellItem[]): Map<string, Inline[]> {
+  const nodes = new Map<string, Inline[]>()
+  for (const { node } of items) {
+    if (node.type === 'text') continue
+    const key = treeKey(node)
+    const same = nodes.get(key)
+    if (same === undefined) nodes.set(key, [node])
+    else same.push(node)
+  }
+  return nodes
+}
+
+/** The fields that can be lost while their node stands in the source. */
+const OWN_FIELDS: readonly string[] = ['form', 'alt', 'tooltip', 'attrs', 'lang', 'dir']
+
+function withoutFields(node: Inline): Inline {
+  const copy = { ...node }
+  for (const field of OWN_FIELDS) Reflect.deleteProperty(copy, field)
+  return copy
+}
+
+/** The field of a tag or a mention that takes in the text behind it in the source `back`. */
+function grownField(node: Inline, back: Inline): 'name' | 'target' | null {
+  if (node.type === 'tag' && back.type === 'tag') return isLonger(back.name, node.name) ? 'name' : null
+  if (node.type === 'mention' && back.type === 'mention') return isLonger(back.target, node.target) ? 'target' : null
+  return null
+}
+
+const isLonger = (value: string, start: string): boolean => value !== start && value.startsWith(start)
+
+/** Whether the source holds `node` as `back`, but for the fields that it can lose. */
+const sameContent = (node: Inline, back: Inline): boolean =>
+  grownField(node, back) !== null || treesEqual(withoutFields(node), withoutFields(back))
+
+function differingFields(node: Inline, back: Inline): string[] {
+  const grown = grownField(node, back)
+  const fields = OWN_FIELDS.filter((field) => !sameField(node, back, field))
+  return grown === null ? fields : [grown, ...fields]
+}
+
+/** Takes the node of `left` that is `node` but for the fields that a report names. */
+function takeAsRead(own: CellForms, node: Inline, left: Inline[]): boolean {
+  const at = left.findIndex((other) => {
+    const read = own.nodeAsRead(node, other)
+    return read !== node && treesEqual(read, other)
+  })
+  if (at >= 0) left.splice(at, 1)
+  return at >= 0
+}
+
+function missingInside(own: CellForms, forms: CellForms, node: Inline, other: Inline,
+  isNamed: (node: Node) => boolean): NodeLoss[] {
+  if (!isInlineParent(node) || !isInlineParent(other) || node.children.length === 0) return [[node, null]]
+  const inside = missingContent(own, forms, forms.cell(node.children), forms.cell(other.children), isNamed)
   return inside.length === 0 ? [[node, null]] : inside
 }
 
@@ -213,7 +276,8 @@ export class RowLines {
 
   /** The place of each row of `table`, which is read from the source; empty for a delimited table. */
   private places({ table, rows }: FormTable): RowPlace[] {
-    const start = table.children[0]?.pos
+    // An empty group has no place.
+    const start = table.children.find(({ pos }) => pos !== undefined)?.pos
     if (start === undefined) return []
     const places: RowPlace[] = []
     let next = start.startLine - 1

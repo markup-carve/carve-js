@@ -4,17 +4,17 @@
 import {
   DEFINITION_TYPES, type DocumentNode, forEachSlot, isInlineParent, isQualifiedExtension, type Node, type TableNode, type TableRowNode,
 } from './ast.ts'
-import { treeKey, treesEqual } from './ast-json.ts'
-import { CellForms, type CellItem, type NodeLoss, sameCell } from './write-cell-forms.ts'
+import { treeKey } from './ast-json.ts'
+import { CellForms, type CellItem } from './write-cell-forms.ts'
 import {
-  cellTable, contentCells, crossesRows, differingRows, type FormRow, type FormTable, formTable, lossyRows, missingContent, partsOf,
-  RowLines, sameGroups, sameRow, type TablePart,
+  cellTable, contentCells, crossesRows, type FormRow, type FormTable, formTable, lossyRows, partsOf, RowLines, sameRow, type TablePart,
 } from './write-form-tables.ts'
 import { lostText } from './write-live-text.ts'
 import { parseRepaired } from './write-readback.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { CELL_PIPE } from './write-tables.ts'
-import { isLostWhole, lose, type RepairWriter, type ReadbackWriter, type Writer } from './write-state.ts'
+import { isLostWhole, type RepairWriter, type ReadbackWriter, type Writer } from './write-state.ts'
+import { TableReports } from './write-table-reports.ts'
 
 type TableWriter = RepairWriter & ReadbackWriter & Pick<Writer, 'alignTables' | 'delimitedTables'>
 
@@ -31,9 +31,6 @@ type Definition = Extract<Content, { type: 'footnote' | 'link_reference_definiti
   'citation_definition' }>
 
 const isDefinition = (node: Node): node is Definition => DEFINITION_TYPES.includes(node.type)
-
-/** The field that holds the content of a leaf. */
-const CONTENT_FIELDS: readonly string[] = ['value', 'href', 'src']
 
 /** The rows of the tables, by table and row index. */
 type Rows<T> = Map<number, Map<number, T>>
@@ -114,6 +111,47 @@ class WrittenTables {
   }
 }
 
+/** The definitions by the first word of their name, so that a part is written with those alone that it can use. */
+class WordIndex {
+  private readonly definitions: readonly Definition[]
+  private readonly byWord = new Map<string, Definition[]>()
+  /** The definitions with a name that holds no word. */
+  private readonly nameless: Definition[] = []
+
+  constructor(definitions: readonly Definition[]) {
+    this.definitions = definitions
+    for (const definition of definitions) {
+      const [word] = wordsOf('name' in definition ? definition.name : definition.key)
+      const known = word === undefined ? this.nameless : this.byWord.get(word)
+      if (known !== undefined) known.push(definition)
+      else if (word !== undefined) this.byWord.set(word, [definition])
+    }
+  }
+
+  /** The definitions whose first word stands in `nodes`, or in another one of them. */
+  usedIn(nodes: readonly Node[]): Definition[] {
+    if (this.definitions.length === 0) return []
+    const used = new Set<Definition>()
+    const met = new Set<string>()
+    const pending: Node[] = [...nodes, ...this.nameless]
+    for (const definition of this.nameless) used.add(definition)
+    for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+      for (const word of wordsOf(JSON.stringify(node).replaceAll(JSON_ESCAPE, ' '))) {
+        if (met.size === met.add(word).size) continue
+        for (const definition of this.byWord.get(word) ?? []) {
+          if (used.size !== used.add(definition).size) pending.push(definition)
+        }
+      }
+    }
+    return this.definitions.filter((definition) => used.has(definition))
+  }
+}
+
+/** An escape of a JSON string, whose letter is part of no word. */
+const JSON_ESCAPE = /\\(?:u[\da-f]{4}|.)/gu
+
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
+
 export class TableRepair {
   private readonly w: TableWriter
   private readonly extensions: DocumentNode['extensions']
@@ -121,14 +159,16 @@ export class TableRepair {
   private readonly forms: CellForms
   /** The forms of a source, whose losses are none of the tree. */
   private readonly readForms = new CellForms(null)
-  private definitions: readonly Definition[] = []
+  private readonly reports: TableReports
+  private definitions = new WordIndex([])
   private wanted: FormTable[] = []
 
   constructor(w: TableWriter, extensions: DocumentNode['extensions'], steps: RepairSteps) {
     this.w = w
     this.extensions = extensions
     this.steps = steps
-    this.forms = new CellForms((node) => isLostWhole(w, node))
+    this.forms = new CellForms(w.lost)
+    this.reports = new TableReports(w, this.forms, this.readForms, (node) => writtenChildren(w, node))
   }
 
   /** `source`, the written `document`, with the rows that now read back. Reports what its tables still lose. */
@@ -137,7 +177,7 @@ export class TableRepair {
     if (entries.length === 0 || entries.some(({ code }) => code === 'writer-refused')) return source
     const written = new WrittenTables(this.w, document)
     if (!written.hasLoss) return source
-    this.definitions = written.definitions
+    this.definitions = new WordIndex(written.definitions)
     const read = this.tablesOf(source)
     if (read.length !== written.tables.length) return source
     this.wanted = written.tables.map((table, at) => this.w.delimitedTables.has(table) ? { table, rows: [] }
@@ -149,30 +189,30 @@ export class TableRepair {
       if (rows !== null && rows.size > 0) failed.set(at, rows)
     })
     if (failed.size === 0) {
-      this.settleColumns(read)
+      this.reports.settle(this.wanted, read, new Map())
       return source
     }
     const lines = new RowLines(source)
     // The padding of a cell is that of its column.
     const open: Rows<FormRow> = new Map(failed)
     if (this.w.alignTables) for (const at of failed.keys()) open.set(at, new Map(this.wanted[at]?.rows.entries()))
-    const rows = this.better(this.rewrittenOnce(open), read)
+    const rows = this.rewrittenOnce(open, read)
     const [placed, placedTables, kept] = this.placed(lines, source, read, rows)
     const [result, now] = this.escaped(document, placed, placedTables, failed)
-    this.settle(kept, now)
-    this.settleColumns(now)
-    this.report(failed, now)
+    const settled = new Map<number, Set<number>>()
+    for (const rows of [failed, kept]) for (const [at, found] of rows) settled.set(at, new Set([...settled.get(at) ?? [], ...found.keys()]))
+    this.reports.settle(this.wanted, now, settled)
     return result
   }
 
   /**
    * `source`, which reads as `now`, as the write ends: where one of the rows `failed` still does not read back, the texts
-   * behind it are escaped before a report names them.
+   * behind it are escaped before a report names them. A row whose reports name all that it loses gets no further one.
    */
   private escaped(document: DocumentNode, source: string, now: FormTable[], failed: Rows<FormRow>): [string, FormTable[]] {
     const open = mapRows(failed, (row, table, index) => {
       const back = now[table]?.rows[index]
-      return back !== undefined && sameRow(row, back) ? undefined : row
+      return back !== undefined && (this.holds(row, back) || !this.reports.losesUnnamed(row, back)) ? undefined : row
     })
     if (open.size === 0) return [source, now]
     const { entries, nodes, steps } = this.w.losses
@@ -207,29 +247,53 @@ export class TableRepair {
   private read(tables: readonly TableNode[]): { source: RowLines, tables: FormTable[] } {
     if (tables.length === 0) return { source: new RowLines(''), tables: [] }
     const nodes = tables.map((_, at) => ({ path: `/children/${at}`, sourceFormat: 'pipe' }))
-    const source = this.steps.alone(this.documentOf([...tables, ...this.definitions]), { nodes })
+    const source = this.steps.alone(this.documentOf([...tables, ...this.definitions.usedIn(tables)]), { nodes })
     const found = this.tablesOf(source).slice(0, tables.length)
     return { source: new RowLines(source), tables: found.length === tables.length ? found : [] }
   }
 
-  /** `rewritten`, where equal rows that are written on their own share one write. */
-  private rewrittenOnce(open: Rows<FormRow>): Rows<NewRow> {
+  /**
+   * `rewritten`, where it gives back more than the first source, `read`, does. Equal rows that are written on their own
+   * share one write, and rows that only differ in their words are not tried where the first of them gains nothing.
+   */
+  private rewrittenOnce(open: Rows<FormRow>, read: readonly FormTable[]): Rows<NewRow> {
     const isShared = this.wanted.map(({ table }) => !this.w.alignTables && !crossesRows(table))
+    /** The row that each one shares its lines with, by its key, and the first row of each shape. */
     const first = new Map<string, FormRow>()
-    const written = new Map<FormRow, NewRow>()
-    const distinct = mapRows(open, (form, table) => {
-      const key = isShared[table] === true ? treeKey(form.row) : null
-      if (key === null) return form
-      if (first.has(key)) return undefined
+    const source = new Map<FormRow, FormRow>()
+    const shapes = new Map<string, FormRow>()
+    const later: Rows<FormRow> = new Map()
+    const waitsFor = new Map<FormRow, FormRow>()
+    const tried = mapRows(open, (form, table, index) => {
+      if (isShared[table] !== true) return form
+      const key = treeKey(form.row)
+      const same = first.get(key)
+      if (same !== undefined) {
+        source.set(form, same)
+        return undefined
+      }
       first.set(key, form)
-      return form
+      const shape = shapeOf(key)
+      const known = shapes.get(shape)
+      if (known === undefined) {
+        shapes.set(shape, form)
+        return form
+      }
+      waitsFor.set(form, known)
+      put(later, table, index, form)
+      return undefined
     })
-    mapRows(this.rewritten(distinct), (row, table, index) => {
-      const form = rowAt(distinct, table, index)
-      if (form !== undefined) written.set(form, row)
-    })
-    return mapRows(open, (form, table) => {
-      const found = written.get((isShared[table] === true ? first.get(treeKey(form.row)) : undefined) ?? form)
+    const written = new Map<FormRow, NewRow>()
+    const add = (rows: Rows<FormRow>): void => {
+      mapRows(this.better(this.rewritten(rows), read), (row, table, index) => {
+        const form = rowAt(rows, table, index)
+        if (form !== undefined) written.set(form, row)
+      })
+    }
+    add(tried)
+    add(mapRows(later, (form) => written.has(waitsFor.get(form) ?? form) ? form : undefined))
+    return mapRows(open, (form) => {
+      const found = written.get(source.get(form) ?? form)
       return found === undefined ? undefined : { form: { row: form.row, cells: found.form.cells }, lines: found.lines }
     })
   }
@@ -288,7 +352,9 @@ export class TableRepair {
         if (form === undefined || back === undefined) return
         put(read, at, index, back)
         const written = lines[row]
-        if (written !== undefined && sameRow(form, back) && sameFields(form, back)) put(done, at, index, { form, lines: written })
+        if (written !== undefined && this.holds(form, back) && this.sameFields(form, back)) {
+          put(done, at, index, { form: { row: form.row, cells: back.cells }, lines: written })
+        }
       })
     })
     return read
@@ -320,7 +386,8 @@ export class TableRepair {
     })
     const found: Rows<NewRow> = new Map()
     if (lines.length === 0) return found
-    const definitions = this.definitions.length === 0 ? '' : this.steps.alone(this.documentOf([...this.definitions]), { nodes: [] })
+    const used = this.definitions.usedIn(lines.map(({ form }) => form.row))
+    const definitions = used.length === 0 ? '' : this.steps.alone(this.documentOf(used), { nodes: [] })
     const tables = this.tablesOf(`${lines.map(({ line }) => `${line}\n`).join('\n')}\n${definitions}`)
     if (tables.length < lines.length) return found
     lines.forEach(({ table, index, form, line }, at) => {
@@ -336,16 +403,25 @@ export class TableRepair {
       const wanted = this.wanted[table]?.rows[index]
       const before = read[table]?.rows[index]
       if (wanted === undefined || before === undefined) return undefined
-      return sameRow(wanted, row.form) || this.missing(wanted, row.form).length < this.missing(wanted, before).length ? row : undefined
+      const { reports } = this
+      return this.holds(wanted, row.form) || reports.missing(wanted, row.form).length < reports.missing(wanted, before).length ? row
+        : undefined
     })
   }
 
-  private missing(wanted: FormRow, read: FormRow): NodeLoss[] {
-    return wanted.cells.flatMap((items, at) => this.missingOf(items, read.cells[at] ?? []))
+  /** Whether `read` is the row `wanted`, but for the fields that a report names. */
+  private holds(wanted: FormRow, read: FormRow): boolean {
+    return wanted.cells.length === read.cells.length && sameRow(read, { row: wanted.row,
+      cells: wanted.cells.map((items, at) => this.forms.asRead(items, read.cells[at])) })
   }
 
-  private missingOf(items: readonly CellItem[], back: readonly CellItem[]): NodeLoss[] {
-    return missingContent(this.readForms, items, back, (node) => this.w.lost.has(node))
+  /** Whether the cells of `read` have the fields of `wanted` that a source holds beside the content. */
+  private sameFields(wanted: FormRow, read: FormRow): boolean {
+    const cells = contentCells(read.row)
+    return contentCells(wanted.row).every((cell, at) => {
+      const other = cells[at]
+      return other === undefined || SOURCE_FIELDS.every((field) => cell[field] === other[field] || this.w.lost.holds(cell, field))
+    })
   }
 
   /** The source with the lines of `rows`, without those of a table that then does not read back as before or as wanted. */
@@ -355,7 +431,7 @@ export class TableRepair {
       const next = lines.with(read, mapRows(kept, (row) => row.lines))
       const now = this.tablesOf(next)
       const isHeld = ([at, found]: [number, Map<number, NewRow>]): boolean =>
-        now.length === read.length && holdsRows(read[at], now[at], found)
+        now.length === read.length && this.holdsRows(at, read[at], now[at], found)
       const holds: Rows<NewRow> = new Map([...kept].filter(isHeld))
       if (holds.size === kept.size) return [next, now, kept]
       kept = holds
@@ -363,99 +439,17 @@ export class TableRepair {
     return [source, read, new Map<number, Map<number, NewRow>>()]
   }
 
-  /** Takes back the losses that the first write reported in the cells and tables that the new rows give back. */
-  private settle(rows: Rows<NewRow>, now: readonly FormTable[]): void {
-    const settled = new Set<Node>()
-    for (const [at, found] of rows) {
-      const wanted = this.wanted[at]
-      if (wanted === undefined) continue
-      for (const [index, row] of wanted.rows.entries()) {
-        const form = found.get(index)?.form
-        if (form !== undefined) this.addSettled(settled, row, form)
-      }
-      if (differingRows(wanted, now[at]).size > 0 || !sameGroups(wanted.table, now[at]?.table)) continue
-      for (const node of [wanted.table, ...wanted.table.children]) settled.add(node)
-    }
-    const known = new Set(this.forms.losses.map(([node]) => node))
-    this.takeBack((node, field) => settled.has(node) && !known.has(node) && (field === null || field === 'value'))
-  }
-
-  /** Takes back the loss of the columns of each table whose source, which reads as `now`, has the same ones. */
-  private settleColumns(now: readonly FormTable[]): void {
-    const settled = new Set<Node>()
-    this.wanted.forEach(({ table }, at) => {
-      const columns = now[at]?.table.columns ?? []
-      if (this.w.lost.holds(table, 'columns') && table.columns.length === columns.length &&
-        columns.every((column, index) => treesEqual(column, table.columns[index] ?? table))) settled.add(table)
+  /** Whether `now` holds the new rows `rows` of the table `at`, and each other row as `before` or as the tree does. */
+  private holdsRows(at: number, before: FormTable | undefined, now: FormTable | undefined, rows: ReadonlyMap<number, NewRow>): boolean {
+    if (before === undefined || now === undefined || before.rows.length !== now.rows.length) return false
+    return before.rows.every((row, index) => {
+      const next = now.rows[index]
+      const added = rows.get(index)
+      if (next === undefined) return false
+      if (added !== undefined) return sameRow(added.form, next) && this.sameFields(added.form, next)
+      const wanted = this.wanted[at]?.rows[index]
+      return sameRow(row, next) || (wanted !== undefined && this.holds(wanted, next))
     })
-    if (settled.size > 0) this.takeBack((node, field) => settled.has(node) && field === 'columns')
-  }
-
-  private takeBack(isSettled: (node: Node, field: string | null) => boolean): void {
-    const { losses, lost } = this.w
-    const stays = losses.entries.map((entry, at) => {
-      const node = losses.nodes[at] ?? null
-      const field = losses.steps?.get(entry)?.slice(1) ?? null
-      if (node === null || !isSettled(node, field)) return true
-      lost.drop(node, field)
-      return false
-    })
-    losses.entries = losses.entries.filter((_, at) => stays[at])
-    losses.nodes = losses.nodes.filter((_, at) => stays[at])
-  }
-
-  private addSettled(settled: Set<Node>, wanted: FormRow, form: FormRow): void {
-    if (sameRow(wanted, form)) settled.add(wanted.row)
-    contentCells(wanted.row).forEach((cell, at) => {
-      if (!sameCell(wanted.cells[at] ?? [], form.cells[at] ?? [])) return
-      const pending: Node[] = [cell]
-      for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-        settled.add(node)
-        for (const child of writtenChildren(this.w, node)) pending.push(child)
-      }
-    })
-  }
-
-  /** Reports what the rows `failed` of the first write lose in the source, which reads as `now`. */
-  private report(failed: Rows<FormRow>, now: readonly FormTable[]): void {
-    const known = new Map<Node, NodeLoss[]>()
-    for (const loss of this.forms.losses) known.set(loss[0], [...known.get(loss[0]) ?? [], loss])
-    mapRows(failed, (wanted, at, index) => {
-      const back = now[at]?.rows[index]
-      const above = new Map<Node, Node>()
-      this.placeNodes(wanted.row, above, (node) => { for (const [, field] of known.get(node) ?? []) lose(this.w, node, field) })
-      if (back === undefined || this.isLost(wanted.row, above)) return
-      const cells = contentCells(wanted.row)
-      wanted.cells.forEach((items, column) => {
-        const read = back.cells[column] ?? []
-        const cell = cells[column]
-        if (cell === undefined || sameCell(items, read)) return
-        const missing = this.missingOf(items, read)
-        // A cell that takes in more than its content does not read back itself.
-        if (missing.length === 0) missing.push([cell.children[0] ?? cell, null])
-        for (const [node, field] of missing) {
-          if (!this.isLost(node, above)) lose(this.w, node, field)
-        }
-      })
-    })
-  }
-
-  private placeNodes(root: Node, above: Map<Node, Node>, visit: (node: Node) => void): void {
-    const pending: Node[] = [root]
-    for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-      visit(node)
-      for (const child of writtenChildren(this.w, node)) {
-        above.set(child, node)
-        pending.push(child)
-      }
-    }
-  }
-
-  /** Whether a report names `node`, the field of its content, or a node of its row that it stands in. */
-  private isLost(node: Node, above: ReadonlyMap<Node, Node>): boolean {
-    if (isLostWhole(this.w, node) || CONTENT_FIELDS.some((field) => this.w.lost.holds(node, field))) return true
-    for (let at = above.get(node); at !== undefined; at = above.get(at)) if (isLostWhole(this.w, at)) return true
-    return false
   }
 }
 
@@ -465,6 +459,13 @@ function asRead(row: TableRowNode, form: FormRow, read: FormRow | undefined): Fo
   return { row, cells: form.cells.map((_, at) => read.cells[at] ?? []) }
 }
 
+/** The key of a row without the words of its values, which decide nothing about its escapes. The names of its fields stay. */
+function shapeOf(key: string): string {
+  return key.replaceAll(/"type":"[a-z_]+"|"[a-z_]+":|[\p{L}\p{N}]+/giu, (found) => found.startsWith('"') ? found : 'a')
+}
+
+const SOURCE_FIELDS: readonly ('header' | 'align' | 'valign')[] = ['header', 'align', 'valign']
+
 const CELL_FIELDS: ReadonlySet<string> = new Set(['type', 'header', 'children', 'pos'])
 
 /** Whether nothing but the content of its cells is written for `row`. */
@@ -472,22 +473,3 @@ function isBare(row: TableRowNode): boolean {
   return row.attrs === undefined && row.children.every((cell) => !cell.header && Object.keys(cell).every((field) => CELL_FIELDS.has(field)))
 }
 
-/** Whether the cells of `read` have the fields of `wanted` that their source writes beside the content. */
-function sameFields(wanted: FormRow, read: FormRow): boolean {
-  const cells = contentCells(read.row)
-  return contentCells(wanted.row).every((cell, at) => {
-    const other = cells[at]
-    return other === undefined || (cell.header === other.header && cell.align === other.align && cell.valign === other.valign)
-  })
-}
-
-/** Whether `now` holds the new rows, and each other row as `before` does. */
-function holdsRows(before: FormTable | undefined, now: FormTable | undefined, rows: ReadonlyMap<number, NewRow>): boolean {
-  if (before === undefined || now === undefined || before.rows.length !== now.rows.length) return false
-  return before.rows.every((row, at) => {
-    const next = now.rows[at]
-    const added = rows.get(at)
-    if (next === undefined) return false
-    return added === undefined ? sameRow(row, next) : sameRow(added.form, next) && sameFields(added.form, next)
-  })
-}
