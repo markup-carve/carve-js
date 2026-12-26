@@ -717,7 +717,8 @@ function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resol
   if ('children' in old && 'children' in next &&
     (next.type === 'paragraph' || next.type === 'heading' || next.type === 'cell_paragraph')) {
     const html = fragment(nextDoc, next, options)
-    if ((html.startsWith('<figure') || html.startsWith('<img')) && !equal(old.children, next.children)) {
+    // C2-H-019: a paragraph that writes nothing has no element for the marks.
+    if (html === '' || ((html.startsWith('<figure') || html.startsWith('<img')) && !equal(old.children, next.children))) {
       return replacedBlock(fragment(oldDoc, old, options, true), html)
     }
     const body = html.startsWith('<figure') ? html : replaceTextElement(html,
