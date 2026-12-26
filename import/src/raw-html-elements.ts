@@ -1,6 +1,7 @@
 // The elements of raw HTML whose ids and URLs an import checks.
 import { defaultTreeAdapter, html, Parser, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as Html, type Token } from 'parse5'
 import { MAX_TREE_DEPTH } from '../../src/ast-validate-schema.ts'
+import { ManyAttributesTokenizer } from './html-tokenizer.ts'
 
 export type RawHtmlElement = Pick<Html.Element, 'tagName' | 'attrs'>
 
@@ -24,6 +25,11 @@ class ElementReader extends Parser<DefaultTreeAdapterMap> {
   private isDeep = false
   /** The index of the first open element that can be dropped. */
   private bottom = 1
+
+  constructor(...args: ConstructorParameters<typeof Parser<DefaultTreeAdapterMap>>) {
+    super(...args)
+    this.tokenizer = new ManyAttributesTokenizer(this)
+  }
 
   override onStartTag(token: Token.TagToken): void {
     const { stackTop } = this.openElements

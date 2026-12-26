@@ -1,7 +1,9 @@
 // C2-M-002: the HTML Standard removed the "in select" insertion modes; parse5 still runs them and drops tags inside
 // `<select>`. This parser follows the current in-body rules instead (html5ever, which carve-rs uses, is the reference).
 import { defaultTreeAdapter, html, Parser, Token, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as Html } from 'parse5'
+import { openElementsClass } from './html-open-elements.ts'
 import { settledDepth } from './html-settled-depth.ts'
+import { ManyAttributesTokenizer } from './html-tokenizer.ts'
 
 const $ = html.TAG_ID
 
@@ -12,64 +14,11 @@ const IN_TABLE_BODY = 12
 const IN_ROW = 13
 
 type TagToken = Token.TagToken
-type Stack = Parser<DefaultTreeAdapterMap>['openElements']
 
 /** The token that popped an element inserted without a source tag. */
 export const impliedClose: WeakMap<Html.Element, number> = new WeakMap()
 
-// The current default scope adds `select` to the elements parse5 stops at.
-const SCOPE = new Set([$.APPLET, $.CAPTION, $.HTML, $.MARQUEE, $.OBJECT, $.SELECT, $.TABLE, $.TD, $.TEMPLATE, $.TH])
-const LIST_SCOPE = new Set([...SCOPE, $.OL, $.UL])
-const BUTTON_SCOPE = new Set([...SCOPE, $.BUTTON])
-const MATHML_SCOPE = new Set([$.ANNOTATION_XML, $.MI, $.MN, $.MO, $.MS, $.MTEXT])
-const SVG_SCOPE = new Set([$.DESC, $.FOREIGN_OBJECT, $.TITLE])
 const SELECT_RULES = new Set([$.SELECT, $.OPTION, $.OPTGROUP, $.HR, $.INPUT])
-const HEADINGS = new Set([$.H1, $.H2, $.H3, $.H4, $.H5, $.H6])
-
-/** parse5's scope walk with `scope` as the HTML boundary set. */
-function inScope(stack: Stack, target: html.TAG_ID | ReadonlySet<html.TAG_ID>, scope: ReadonlySet<html.TAG_ID>): boolean {
-  for (let i = stack.stackTop; i >= 0; i--) {
-    const tag = stack.tagIDs[i]!
-    const namespace = defaultTreeAdapter.getNamespaceURI(stack.items[i] as Html.Element)
-    if (namespace === html.NS.HTML) {
-      if (typeof target === 'number' ? tag === target : target.has(tag)) return true
-      if (scope.has(tag)) return false
-    } else if (foreignBoundary(namespace, tag)) return false
-  }
-  return true
-}
-
-function foreignBoundary(namespace: html.NS, tag: html.TAG_ID): boolean {
-  if (namespace === html.NS.SVG) return SVG_SCOPE.has(tag)
-  return namespace === html.NS.MATHML && MATHML_SCOPE.has(tag)
-}
-
-type StackClass = new (document: Html.ParentNode, adapter: typeof defaultTreeAdapter, handler: Parser<DefaultTreeAdapterMap>) => Stack
-let selectStack: StackClass | undefined
-
-/** parse5's open element stack with the current scopes; built once from the class parse5 does not export. */
-function selectStackClass(base: Stack): StackClass {
-  if (selectStack !== undefined) return selectStack
-  const Base = base.constructor as StackClass
-  selectStack = class extends Base {
-    override hasInScope(tag: html.TAG_ID): boolean {
-      return inScope(this, tag, SCOPE)
-    }
-
-    override hasInListItemScope(tag: html.TAG_ID): boolean {
-      return inScope(this, tag, LIST_SCOPE)
-    }
-
-    override hasInButtonScope(tag: html.TAG_ID): boolean {
-      return inScope(this, tag, BUTTON_SCOPE)
-    }
-
-    override hasNumberedHeaderInScope(): boolean {
-      return inScope(this, HEADINGS, SCOPE)
-    }
-  }
-  return selectStack
-}
 
 function isHtmlSelect(node: Html.ParentNode): boolean {
   const element = node as Html.Element
@@ -90,7 +39,8 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
 
   constructor(...args: ConstructorParameters<typeof Parser<DefaultTreeAdapterMap>>) {
     super(...args)
-    this.openElements = new (selectStackClass(this.openElements))(this.document, defaultTreeAdapter, this)
+    this.tokenizer = new ManyAttributesTokenizer(this)
+    this.openElements = new (openElementsClass(this.openElements))(this.document, defaultTreeAdapter, this)
   }
 
   override onItemPush(node: Html.ParentNode, tid: number, isTop: boolean): void {
@@ -102,8 +52,8 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
   }
 
   /**
-   * parse5 walks its open elements for each block start tag, so deep nesting costs quadratic time. Stops the parse
-   * with the tree built so far, which is already too deep, when nothing that follows can make it shallower.
+   * The import refuses a tree that is deeper than the limit. Stops the parse with the tree built so far, which is
+   * already too deep, when nothing that follows can make it shallower.
    */
   limitDepth(limit: number): this {
     this.depthLimit = limit
