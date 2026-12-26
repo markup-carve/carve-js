@@ -1,0 +1,62 @@
+// C2-W-088: where the same letters stand before a lost node and a text that spells it, their order tells them apart (carve#8861).
+import { describe, expect, it } from 'vitest'
+import type { Block, DocumentNode, Inline } from '../src/ast.ts'
+import { writeWithDiagnostics } from '../src/index.ts'
+
+const text = (value: string, onclick?: string): Inline =>
+  ({ type: 'text', value, ...(onclick === undefined ? {} : { attrs: { keyValues: [['onclick', onclick]] } }) })
+const code = (value: string, onclick?: string): Inline =>
+  ({ type: 'code', value, ...(onclick === undefined ? {} : { attrs: { keyValues: [['onclick', onclick]] } }) })
+const raw = (value: string): Inline => ({ type: 'raw_inline', format: 'html', value })
+const paragraph = (...children: Inline[]): Block => ({ type: 'paragraph', children })
+
+/** The source of the blocks, and its losses. */
+function write(...children: Block[]): [string, string[]] {
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', children }
+  const { source, diagnostics } = writeWithDiagnostics(tree)
+  return [source, diagnostics.map(({ code: kind, path }) => `${kind} ${path}`)]
+}
+
+describe('a text behind the same letters as a lost node', () => {
+  it('stays text beside a lost raw node', () => {
+    const lost = paragraph(code('q'), raw('<script>alert(1)</script>'))
+    expect(write(lost, paragraph(code('<script>'), code('alert(1)</script>'), text('{=html}')))).toEqual([
+      '`q``<script>alert(1)</script>`\\{=html}\n\n`<script>alert(1)</script>`\\{=html}\n',
+      ['structure-unspellable /children/0/children/0', 'structure-unspellable /children/1/children/1'],
+    ])
+  })
+
+  it('stays text beside a lost attribute', () => {
+    const lost = paragraph(text('click here now', 'y'))
+    expect(write(lost, paragraph(text('click here '), code('no'), code('w'), text('{onclick=y}')))).toEqual([
+      'click here now\n\nclick here `now`\\{onclick=y}\n',
+      ['field-unspellable /children/0/children/0/attrs', 'structure-unspellable /children/1/children/2'],
+    ])
+  })
+
+  it('stays text where the title before it is lost', () => {
+    const title = [text('a\nb'), code('c', 'z')]
+    const div: Block = { type: 'div', title, children: [paragraph(code('d', 'y'))] }
+    expect(write(div, paragraph(code('d'), code('e'), text('{onclick=y}')), paragraph(code('d', 'y')))[0])
+      .toBe(':::\n`d`{onclick=y}\n:::\n\n`de`\\{onclick=y}\n\n`d`{onclick=y}\n')
+  })
+})
+
+describe('a node beside its twin in one paragraph', () => {
+  const lost = paragraph(text('x', 'z'))
+  const spelled = [code('a'), code('b'), text('{=html}')]
+
+  it('stays raw in either order', () => {
+    expect(write(lost, paragraph(raw('ab'), text(' '), ...spelled))[0]).toBe('x\n\n`ab`{=html} `ab`\\{=html}\n')
+    expect(write(lost, paragraph(...spelled, text(' '), raw('ab')))[0]).toBe('x\n\n`ab`\\{=html} `ab`{=html}\n')
+  })
+
+  it('stays raw where empty paragraphs are dropped', () => {
+    expect(write(lost, paragraph(), paragraph(...spelled, text(' '), raw('ab')), paragraph())[0]).toBe('x\n\n`ab`\\{=html} `ab`{=html}\n')
+  })
+
+  it('keeps its attribute beside a text that spells it', () => {
+    const twins = [code('a', 'y'), text(' '), code('a'), text('{onclick=y}')]
+    expect(write(paragraph(text('a', 'y')), paragraph(...twins))[0]).toBe('a\n\n`a`{onclick=y} `a`\\{onclick=y}\n')
+  })
+})
