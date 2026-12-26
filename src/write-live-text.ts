@@ -36,8 +36,8 @@ const ACTIVE: ReadonlySet<string> = new Set([
   'admonition', 'div', 'footnote', 'abbreviation_def',
 ])
 
-/** The fields that name an active node. */
-const NAMES: ReadonlySet<string> = new Set(['name', 'path', 'kind', 'href', 'key'])
+/** The fields that name an active node. The first one it has counts, whatever the order of its fields. */
+const NAMES = ['name', 'path', 'kind', 'key', 'href']
 
 type Part = 'attribute' | 'raw' | 'code' | 'target' | 'node'
 
@@ -93,7 +93,11 @@ function targetKey(node: Node): string | undefined {
 
 /** What tells an active node from another one of its type. */
 function nameOf(node: Node): string {
-  for (const [field, value] of Object.entries(node)) if (NAMES.has(field) && typeof value === 'string') return value.toLowerCase()
+  const fields = new Map<string, unknown>(Object.entries(node))
+  for (const name of NAMES) {
+    const value = fields.get(name)
+    if (typeof value === 'string') return value.toLowerCase()
+  }
   return ''
 }
 
