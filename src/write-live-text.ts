@@ -9,7 +9,7 @@ import type { ExtensionSource } from './extensions/types.ts'
 import { NODE_TABLE } from './ast-validate.ts'
 import { ByteCursor } from './positions.ts'
 import { isAsciiPunctuation } from './unicode.ts'
-import { Order, OrderPair, type SlotRange, withoutSigns } from './write-live-order.ts'
+import { Order, OrderPair, type SlotRange } from './write-live-order.ts'
 import { sourceForm } from './write-source-places.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, CODE_MARK, ESCAPE_MARK, OPEN_BRACE } from './write-tables.ts'
 
@@ -204,19 +204,21 @@ class Letters {
   private readonly open: { place: Place, before: string, found: Construct[] }[] = []
   /** What is left of a run of texts that can spell a construct, and of the constructs that it spells. */
   private run: string | undefined
-  private spelled: SpelledKeys[] = []
+  private spelled: Spelled[] = []
 
   /** Enters the node at `place`, which gives `found`. */
   enter(place: Place, found: Construct[]): void {
     this.leave(place.above)
-    this.order.settleSlot(place.slot)
+    if (place.slot !== undefined) this.order.enterSlot(place.slot)
     this.open.push({ place, before: this.tail, found })
     const { node } = place
     if (!INLINE_TYPES.has(node.type)) this.mark(found)
     if (node.type !== 'text') {
       const shown = shownOf(node)
-      this.read(shown)
-      this.add(shown)
+      // A run of texts goes on behind a node that shows nothing.
+      if (shown !== '') this.read(shown)
+      // The writer copies the source of a citation, so what it spells is no text.
+      this.add(shown, node.type === 'citation_group' ? found[0] : undefined)
     } else {
       if (place.run !== '') this.read(place.run)
       this.add(node.value)
@@ -230,13 +232,13 @@ class Letters {
       const isInline = INLINE_TYPES.has(last.place.node.type)
       for (const construct of last.found) construct.trail = isInline ? this.tail : last.before
       if (isInline) this.mark(last.found)
-      if (last.place.slot !== undefined) this.order.endSlot(last.place.slot)
+      if (last.place.slot !== undefined) this.order.leaveSlot(last.place.slot)
     }
   }
 
   /** Attributes stand behind an inline node and before a block. */
   private mark(found: readonly Construct[]): void {
-    for (const construct of found) if (isSpellable(construct)) this.order.mark([spellingOf(construct)], construct)
+    for (const construct of found) if (isSpellable(construct)) this.order.mark(spellingOf(construct), construct)
   }
 
   /** Reads what `value`, which starts here, spells. */
@@ -259,15 +261,15 @@ class Letters {
     this.spelled.reverse()
   }
 
-  /** Adds `value`, the next part of the run. */
-  private add(value: string): void {
+  /** Adds `value`, the next part of the run. What it spells belongs to `owner`, or to the text. */
+  private add(value: string, owner?: Construct): void {
     if (this.run === undefined) {
       this.addLetters(value)
       return
     }
     this.run.slice(0, value.length).split(SPELLED).forEach((part, index) => {
       const spelled = index === 0 ? undefined : this.spelled.pop()
-      for (const keys of spelled?.keys ?? []) this.order.mark(keys)
+      for (const key of spelled?.keys ?? []) this.order.mark(key, owner)
       this.addLetters(part)
     })
     this.run = this.run.slice(value.length)
@@ -276,7 +278,7 @@ class Letters {
   private addLetters(value: string): void {
     const letters = lettersOf(value)
     if (letters === '') return
-    this.order.add(letters)
+    this.order.letters += letters
     this.tail = (this.tail + letters.slice(-CONTEXT)).slice(-CONTEXT)
   }
 }
@@ -313,16 +315,16 @@ function constructs(root: DocumentNode, watch?: Watch): { all: Construct[], orde
     forEachSlot(node, (children, name) => {
       watch?.list(children)
       const runs = runsOf(children)
-      const slot = name === 'children' ? undefined : letters.order.startSlot()
+      // The writer can spell a slot of an extension as its children.
+      const slot = name === 'children' || node.type.endsWith('_extension') ? undefined : letters.order.startSlot()
       children.forEach((child, at) => { below.push({ node: child, ...shared, isSplit: false, run: runs[at] ?? '', slot }) })
     }, undefined, root.extensions)
     for (const child of below.reverse()) pending.push(child)
   }
   letters.leave(undefined)
-  letters.order.settle()
   all.forEach((construct, index) => {
     const start = starts[index] ?? 0
-    construct.context = withoutSigns(letters.order.letters.slice(start, start + 2 * CONTEXT)).slice(0, CONTEXT)
+    construct.context = letters.order.letters.slice(start, start + CONTEXT)
   })
   return { all, order: letters.order }
 }
@@ -456,7 +458,7 @@ class Expected {
   private spelledOf(found: readonly Construct[], orders: OrderPair<Construct>): readonly Construct[] {
     const [first] = found
     if (first === undefined || !isSpellable(first)) return []
-    const spelled = orders.atTexts(spellingOf(first), first.part === 'raw')
+    const spelled = orders.atTexts(spellingOf(first), first.part)
     return found.filter((construct) => spelled.has(construct))
   }
 
@@ -478,33 +480,27 @@ function sinkKeys({ id, classes, keyValues, lang }: Attributes): string[] {
   return attributeKeys({ attrs: { classes, keyValues, ...(id === null ? {} : { id }) }, ...(lang === null ? {} : { lang }) })
 }
 
-interface SpelledKeys {
-  /** The keys of each construct. */
-  keys: string[][]
-  at: number
-  end: number
-}
-
 /** The attributes, raw formats and targets that `text` can read as, in the order of the text. */
-function spelledKeys(text: string): SpelledKeys[] {
-  const found = attributeBlocks(text, 0, text.length).map(({ at, end, keys }): SpelledKeys => ({ keys: keys.map((key) => [key]), at, end }))
+function spelledKeys(text: string): Spelled[] {
+  const found = attributeBlocks(text, 0, text.length)
   const add = (kinds: readonly string[], { index: at, 0: { length }, 1: value = '' }: RegExpExecArray): void => {
-    found.push({ keys: [kinds.map((kind) => `${kind} ${value}`)], at, end: at + length })
+    found.push({ keys: kinds.map((kind) => `${kind} ${value}`), at, end: at + length })
   }
   for (const match of text.matchAll(/[`{]=([^}\s]+)/gu)) add(['raw'], match)
   for (const match of text.matchAll(/(?:\]\(|<)([^)>\s]*)/gu)) add(['target', 'image'], match)
   return found.sort((a, b) => a.at - b.at)
 }
 
-interface AttributeBlock {
+/** Source or text from `at` up to `end` that gives the constructs `keys`. */
+interface Spelled {
   at: number
   end: number
   keys: string[]
 }
 
-function attributeBlocks(source: string, from: number, to: number): AttributeBlock[] {
+function attributeBlocks(source: string, from: number, to: number): Spelled[] {
   const memo = emptyMemo()
-  const blocks: AttributeBlock[] = []
+  const blocks: Spelled[] = []
   for (let at = source.indexOf(OPEN_BRACE, from); at >= 0 && at < to;) {
     const attributes = emptyAttributes()
     const end = readAttributeBlock(source, at, to, memo, attributeSink(attributes))
