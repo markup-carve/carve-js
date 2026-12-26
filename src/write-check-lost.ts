@@ -35,14 +35,30 @@ export function stepOverLostText(c: Check, es: readonly Node[], as: readonly Nod
   return true
 }
 
-/** C2-W-059: a line comment takes the backslash of the hard break behind it in a cell, whose row then joins with a space. */
+/** Whether a line comment stands in front of `es[i]` in its row. */
+function standsBehindLineComment(es: readonly Node[], i: number): boolean {
+  for (let at = i - 1; at >= 0; at--) {
+    const node = es[at]
+    if (node?.type === 'hard_break') return false
+    if (node?.type === 'comment' && node.form === 'line') return true
+  }
+  return false
+}
+
+/**
+ * C2-W-059: a line comment of a cell takes the rest of its row, up to the backslash of the next hard break, and that row
+ * joins with a space. What it takes has reports of its own.
+ */
 export function stepOverCommentedBreak(es: readonly Node[], as: readonly Node[], at: Cursor): boolean {
-  const comment = es[at.i - 1]
   const taken = as[at.j - 1]
   const actual = as[at.j]
-  if (es[at.i]?.type !== 'hard_break' || comment?.type !== 'comment' || taken?.type !== 'comment' || at.aj !== 0 ||
-    comment.form !== 'line' || !taken.value.endsWith('\\') || actual?.type !== 'text' || !actual.value.startsWith(' ')) return false
-  at.i++
+  if (taken?.type !== 'comment' || !taken.value.endsWith('\\') || at.aj !== 0 ||
+    actual?.type !== 'text' || !actual.value.startsWith(' ')) return false
+  if (!standsBehindLineComment(es, at.i)) return false
+  let end = at.i
+  while (end < es.length && es[end]?.type !== 'hard_break') end++
+  if (end === es.length) return false
+  at.i = end + 1
   at.vi = 0
   if (actual.value === ' ') at.j++
   else at.aj = 1

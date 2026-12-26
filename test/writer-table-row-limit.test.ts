@@ -159,6 +159,13 @@ describe('C2-W-088: the texts behind a lost break or blank', () => {
   })
 
   it.each<[string, Json[], string]>([
+    ['a text', [text('a'), hard(), text('[z](u)')], '| %% ca\\ |\n+ \\[z](u) |\n'],
+    ['a split strong', [strong(text('a'), hard(), text('b')), text('[z](u)')], '| %% c{*a*}\\ |\n+ *b*\\[z](u) |\n'],
+  ])('keeps the escapes of the row behind a line comment that takes %s', (_, children, source) => {
+    expect(writeWithDiagnostics(table([[{ type: 'comment', form: 'line', value: 'c' }, ...children]])).source).toBe(source)
+  })
+
+  it.each<[string, Json[], string]>([
     ['the start of a cell', [soft(), text("'q'")], "|  \\'q\\' | y |\n"],
     ['the start of a cell and a blank', [soft(), text(' /e/ '), text('[z](u)')], '|   \\/e/ \\[z](u) | y |\n'],
     ['the start of a line behind a hard break', [text('a'), hard(), soft(), text("'q' *x*")], "| a\\ | y |\n+ \\'q\\' \\*x* | |\n"],
