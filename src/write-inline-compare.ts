@@ -485,7 +485,7 @@ export function readsBracketConstruct(c: Check, e: Node): boolean {
 export function endsOnReadBlankLabel(c: Check, owner: Node): boolean {
   if (!readsBracketConstruct(c, owner)) return false
   const open: [TextNode, number][] = []
-  const closers = contentClosers(owner, () => true, c.w.attributeShields, null, open)
+  const closers = contentClosers(owner, () => true, c.w.switches, null, open)
   return closers.every(([, , partner]) => partner !== null) && open.some(([text, at]) => endsInBlankLabel(owner, text, at))
 }
 

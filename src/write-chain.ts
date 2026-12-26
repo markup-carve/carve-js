@@ -9,6 +9,7 @@ import type { Node, TextNode } from './ast.ts'
 import { openersBefore } from './write-bracket-chain.ts'
 import { progression, type TextOrder, textOrder } from './write-chain-progression.ts'
 import { logTrials, restore, sameBesideRound, type Snapshot, snapshot, snapshotEscapes } from './write-passes.ts'
+import { unrepeatable } from './write-readback.ts'
 import type { Writer } from './write-state.ts'
 
 type Escape = [TextNode, number]
@@ -241,6 +242,7 @@ function startBatch(w: Writer, chain: Chain, history: ChainHistory, step: RoundS
   history.rounds += size
   w.parses += size
   w.work.chars += charge(size, source)
+  unrepeatable(w)
   w.work.rewritten += charge(size, source - margin)
   // The skipped sources were never parsed, so no cache holds them: a pass that stands in for this one charges them all.
   pass.skipped[0] += size

@@ -28,7 +28,7 @@ const FIELDS: Record<keyof Writer, 'state' | 'loss' | 'added' | 'mode' | 'cache'
   escapeTrace: 'cache', prunedFrom: 'cache',
   reportedBraceKinds: 'state', reportedStarEscapes: 'state', forms: 'state', glued: 'state', bracedAnyway: 'state',
   caseEightLinks: 'state', noteCarets: 'state', noteGroup: 'state', notePairs: 'state', caretPairs: 'mode',
-  attributeShields: 'mode', noteShields: 'mode', bareCarets: 'mode', noteRounds: 'mode',
+  switches: 'mode',
   openColons: 'state', starts: 'state', attempts: 'state', facts: 'fixed', verbatimRefs: 'state',
   treeReferences: 'state', rawReferences: 'fixed', keyedLinkHrefs: 'cache', referenceHrefSample: 'cache',
   wrapPoints: 'state', wrapStarts: 'state', lineBlanks: 'fixed',
@@ -267,7 +267,7 @@ export function snapshot(w: Writer): Snapshot {
   return taken
 }
 
-function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
+export function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
   for (let at = 0; at < STATE.length; at++) if (!same(a[at], b[at])) return false
   return true
 }
@@ -398,6 +398,7 @@ function runWholeTests(w: Writer, tests: WholeTest[] | null): Charge[] | null {
       w.parses = test.parses
       w.parseCache = { trees: new Map(), version: parseCache.version, treeChars: 0, recent: [], ahead: null, kept: parseCache.kept }
       w.pass = emptyTrace()
+      w.work.log = null
       const idle = !test.gives() && !exhausted(w) && sameBeside(test.state, snapshot(w), TRIAL_FIELDS) &&
         samePlaced(test.linkPlaced, w.linkPlaced)
       if (!idle) return null

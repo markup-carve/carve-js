@@ -1,5 +1,5 @@
 // Settle readback repairs and track repeated group attempts.
-import { ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK, MARK, NOTE_PREFIX, OPEN_BRACE } from './write-tables.ts'
+import { BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK, MARK, NOTE_PREFIX, OPEN_BRACE } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
 import { captionOf, childNodes, type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, type TextNode } from './ast.ts'
 import { addFinding } from './diagnostics.ts'
@@ -13,7 +13,7 @@ import {
 } from './write-check.ts'
 import { lineEndCrs, withoutLineEndCrs } from './write-line-end-cr.ts'
 import { readLineEnds, withContent } from './write-inline.ts'
-import { holdsCaretPair, startsWithCaret } from './write-pending-note.ts'
+import { countsCaretPair } from './write-pending-note.ts'
 import { protectedPartners } from './write-bracket-run.ts'
 import { contentClosers } from './write-bracket-run.ts'
 import { repairLoneClosers } from './write-check-stageb.ts'
@@ -30,12 +30,16 @@ import {
 } from './write-state.ts'
 import { groupEqual, readsBack } from './write-plan-readback.ts'
 import { compareGroup, dropEscapes, restoreGroup, saveGroup } from './write-repair-group.ts'
-import { restoreEarlyState, saveEarlyState, writeGroup } from './write-plan-group.ts'
 import { coreReadback } from './write-extension-source.ts'
 import { reportMovedText } from './write-moved-text.ts'
 import { altForms, altInPlace } from './write-inline-image.ts'
 import { nameAltForms } from './write-note-alts.ts'
 import type { WriterRun } from './write.ts'
+import { noteBudget, unrepeatable, WORK_FLOOR } from './write-readback.ts'
+import { memoMode, type ModeMemo } from './write-mode-memo.ts'
+import { FIRST, formsToTry, type Mode, otherModes, setMode } from './write-modes.ts'
+import { restoreEarlyState, saveEarlyState, writeGroup } from './write-plan-group.ts'
+import { ATTRIBUTE_SHIELDS, BARE_CARETS, ModeSwitches, NOTE_ROUNDS } from './write-switches.ts'
 
 export function settle(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, initial: boolean,
   step: RoundStep | null = null): boolean {
@@ -114,7 +118,7 @@ function asksNothing(check: Check): boolean {
  */
 function reportsConstruct(check: Check, group: readonly Node[]): boolean {
   if (check.constructs.size === 0) return false
-  if (!group.some((node) => holdsCaretPair(check.w.caretPairs, node))) return true
+  if (!group.some((node) => countsCaretPair(check.w, node))) return true
   for (const [node, at] of check.constructs) if (node.value[at] === BRACKET_OPEN && node.value[at - 1] !== NOTE_PREFIX) return true
   return false
 }
@@ -460,6 +464,8 @@ export interface RepairHistory {
   recent: string[]
   seen: Set<string>
   rounds: number
+  /** The writes before the first round. */
+  written: number
   /** What the writes of all rounds may reach (C2-W-133). */
   budget: number
   /** Whether a limit of C2-W-133 stopped the rounds. */
@@ -470,7 +476,7 @@ export interface RepairHistory {
 // it has. The floor is above the 20 million characters that the slowest of 20,000 property documents needs (four
 // kilobytes of unclosed braced openers past the depth cap).
 export const WORK_FACTOR = 1000
-export const WORK_FLOOR = 24_000_000
+export { WORK_FLOOR } from './write-readback.ts'
 
 /** C2-W-133: what the repair of the document may charge, less where a retry has a limit of its own. */
 export function repairBudget(w: Pick<Writer, 'work'>, size: number): number {
@@ -480,7 +486,9 @@ export function repairBudget(w: Pick<Writer, 'work'>, size: number): number {
 /** C2-W-133: count the pending spelling before each additional parse; the size of the group sets the budget. */
 export function withinRepairBudget(w: Pick<Writer, 'lines' | 'work'>, start: number, group?: number): boolean {
   const size = sourceSize(w.lines)
-  return w.work.spent + w.work.chars - start + size <= repairBudget(w, group ?? size)
+  const fits = w.work.spent + w.work.chars - start + size <= repairBudget(w, group ?? size)
+  noteBudget(w, size, !fits)
+  return fits
 }
 
 export function sourceSize(lines: readonly string[]): number {
@@ -499,13 +507,16 @@ export function repeatedRepair(w: Writer, group: readonly Node[], history: Repai
     w.work.limit = w.work.chars + left
     spent = left <= 0
     // The limit of a retry counts from where the retry starts, for the writes as for the parses.
+    history.written = w.work.rewritten
     history.budget = w.work.cap === Infinity ? budget : w.work.rewritten + left
   }
   history.rounds++
   // The writes of the rounds draw on a pool of the same size, so a round whose parse is cached still counts.
   w.work.rewritten += chars
+  noteBudget(w, w.work.rewritten - history.written, false)
   if (spent || history.rounds > 8192 || w.work.rewritten > history.budget || exhausted(w)) {
     history.limited = true
+    unrepeatable(w)
     const host = group[0]
     if (host !== undefined) refuseRepair(w, host)
     return true
@@ -539,16 +550,54 @@ export function resetLines(w: PlanWriter & RepairChoices): void {
   w.authoredStarts.clear()
 }
 
-interface Mode extends Pick<Writer, 'attributeShields' | 'noteShields' | 'bareCarets' | 'noteRounds'> {
-  /** Whether every caret pair counts for a pending note, not only one that it lets form. */
-  anyCaret: boolean
-  /** Whether the repair rounds write the group, as they do for a document that lost a node (C2-W-088). */
-  rounds: boolean
-}
-
 /** What all retries together may charge: a multiple of the first write, or this many characters for a small group. */
 const RETRY_FACTOR = 3
 const RETRY_FLOOR = 20_000
+
+function writeGroupModes(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean): number {
+  const saved = saveEarlyState(w)
+  const before = saved.losses.entries
+  const spent = w.work.spent
+  const end = writeGroup(w, run, document, from, first)
+  if (w.losses.entries.length === before || refused(w)) return end
+  const group = document.children.slice(from, end)
+  const nodes = groupNodes(group)
+  const modes = otherModes(w, run, nodes)
+  if (modes.length === 0 || keepsContent(w, group, first, before)) return end
+  const allowed = Math.max(RETRY_FLOOR, RETRY_FACTOR * (w.work.spent - spent))
+  // C2-W-133: the retries and a last write have to fit, or a refusal would replace the result already here.
+  if (!withinRepairBudget(w, w.work.chars - 2 * allowed)) return end
+  const cap = w.work.spent + allowed
+  const memo: ModeMemo = []
+  const write = (mode: Mode): void => {
+    restoreEarlyState(w, saved)
+    const { chars, spent: charged } = w.work
+    setMode(w, mode)
+    const { caretPairs } = w
+    if (mode.anyCaret) {
+      w.switches.heldPairs = caretPairs
+      w.caretPairs = null
+    }
+    const own: WriterRun = mode.rounds ? { ...run, path: 'repair' } : run
+    memoMode(w, own, memo, () => { writeGroup(w, own, document, from, first) })
+    setMode(w, FIRST)
+    w.switches.heldPairs = null
+    w.caretPairs ??= caretPairs
+    // The rounds read some results back without a charge.
+    w.work.spent = Math.max(w.work.spent, charged + w.work.chars - chars)
+  }
+  for (const mode of formsToTry(modes, group, nodes)) {
+    w.work.cap = cap
+    write(mode)
+    w.work.cap = Infinity
+    if (!refused(w) && (w.losses.entries.length === before || keepsContent(w, group, first, before))) return end
+  }
+  // Fewer reported losses can hide one, so only a form that keeps the content replaces the first. The last
+  // write counts every caret pair, since no form is known to keep one with fewer escapes.
+  write({ ...FIRST, anyCaret: true })
+  spellPendingNotes(w, document, group, first && !w.blankFirst, end, saved.losses, true)
+  return end
+}
 
 /**
  * A bracket inside a quoted attribute value is opaque (C2-I-033), and a pending note lets a label keep its caret bare
@@ -577,74 +626,7 @@ function nameAlts(w: Writer, first: boolean): void {
   w.work.spent += w.work.chars - start
 }
 
-function writeGroupModes(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean): number {
-  const saved = saveEarlyState(w)
-  const before = saved.losses.entries
-  const spent = w.work.spent
-  const end = writeGroup(w, run, document, from, first)
-  if (w.losses.entries.length === before || refused(w)) return end
-  const group = document.children.slice(from, end)
-  const modes = otherModes(w, run, group)
-  if (modes.length === 0 || keepsContent(w, group, first, before)) return end
-  const allowed = Math.max(RETRY_FLOOR, RETRY_FACTOR * (w.work.spent - spent))
-  // C2-W-133: the retries and a last write have to fit, or a refusal would replace the result already here.
-  if (!withinRepairBudget(w, w.work.chars - 2 * allowed)) return end
-  const cap = w.work.spent + allowed
-  const write = (mode: Mode): void => {
-    restoreEarlyState(w, saved)
-    const { chars, spent: charged } = w.work
-    w.attributeShields = mode.attributeShields
-    w.noteShields = mode.noteShields
-    w.bareCarets = mode.bareCarets
-    w.noteRounds = mode.noteRounds
-    const { caretPairs } = w
-    if (mode.anyCaret) w.caretPairs = null
-    writeGroup(w, mode.rounds ? { ...run, path: 'repair' } : run, document, from, first)
-    w.attributeShields = FIRST.attributeShields
-    w.noteShields = FIRST.noteShields
-    w.bareCarets = FIRST.bareCarets
-    w.noteRounds = FIRST.noteRounds
-    w.caretPairs ??= caretPairs
-    // The rounds read some results back without a charge.
-    w.work.spent = Math.max(w.work.spent, charged + w.work.chars - chars)
-  }
-  for (const mode of modes) {
-    w.work.cap = cap
-    write(mode)
-    w.work.cap = Infinity
-    if (!refused(w) && (w.losses.entries.length === before || keepsContent(w, group, first, before))) return end
-  }
-  // Fewer reported losses can hide one, so only a form that keeps the content replaces the first. The last
-  // write counts every caret pair, since no form is known to keep one with fewer escapes.
-  write({ ...FIRST, anyCaret: true })
-  spellPendingNotes(w, document, group, first && !w.blankFirst, end, saved.losses, true)
-  return end
-}
-
-const FIRST: Mode = { attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false, anyCaret: false, rounds: false }
-
-/** The forms that can differ from the first one for the source written last. */
-function otherModes(w: Pick<Writer, 'lines' | 'lostContent'>, run: WriterRun, group: readonly Node[]): Mode[] {
-  const source = w.lines.join('\n')
-  if (!source.includes(BRACKET_OPEN) && !source.includes(BRACKET_CLOSE)) return []
-  const modes: Mode[] = []
-  const nodes = groupNodes(group)
-  const texts = nodes.filter(node => node.type === 'text')
-  const carets = texts.some(node => node.value.includes(NOTE_PREFIX))
-  if (carets) modes.push({ ...FIRST, bareCarets: false })
-  if (texts.some(node => w.lostContent.has(node)) || (source.includes(OPEN_BRACE) && source.includes(ATTR_EQUALS))) {
-    modes.push({ ...FIRST, attributeShields: true })
-    if (carets) modes.push({ ...FIRST, attributeShields: true, bareCarets: false }, { ...FIRST, noteShields: false })
-  }
-  // Late, since the rounds can take all that the retries may charge.
-  if (carets && run.path === 'plan' && run.check) modes.push({ ...FIRST, rounds: true })
-  // Last, since these rounds keep escapes that the forms above do without.
-  if (carets) modes.push({ ...FIRST, bareCarets: false, noteRounds: true })
-  if (!nodes.some(startsWithCaret)) return modes
-  return [FIRST, ...modes].map((mode): Mode => ({ ...mode, anyCaret: true })).concat(modes)
-}
-
-function refused(w: Pick<Writer, 'losses'>): boolean {
+export function refused(w: Pick<Writer, 'losses'>): boolean {
   return w.losses.entries.at(-1)?.code === 'writer-refused'
 }
 
@@ -661,7 +643,7 @@ function withReadEnds(node: Node, lost: Set<Node>): Node {
 }
 
 /** C2-A-175: a node without a spelling is lost in every form, so the content it held decides. */
-function keepsContent(w: Writer, written: readonly Node[], first: boolean, before: number): boolean {
+export function keepsContent(w: Writer, written: readonly Node[], first: boolean, before: number): boolean {
   const ends = new Set(lineEndCrs(written, new Set()))
   const group = withoutLineEndCrs(w, written.map((node) => withReadEnds(node, ends)))
   if (!w.losses.nodes.slice(before).every(node => node !== null && (ends.has(node) || hasNoSpelling(w, node)))) return false
@@ -677,13 +659,30 @@ function keepsContent(w: Writer, written: readonly Node[], first: boolean, befor
 // A newly reported opener can leave its partner free to end an enclosing label.
 export function repairFallbackPartners(w: Writer, group: readonly Node[], reported: readonly [TextNode, number][]): void {
   if (!reported.some(([text, at]) => text.value[at] === BRACKET_OPEN)) return
-  if (w.attributeShields) repairShieldedPartners(w, group)
+  w.switches.note(ATTRIBUTE_SHIELDS)
+  if (w.switches.attributeShields) repairShieldedPartners(w, group)
   // An escaped opener leaves its closer to a pending text note. The first write keeps the escapes of an authored form.
-  if (!w.bareCarets) {
+  if (w.switches.bareCarets) {
+    if (w.switches.tests(BARE_CARETS) && holdsEarlyClosers(w, group)) w.switches.note(BARE_CARETS)
+  } else {
+    w.switches.note(BARE_CARETS)
     const closers = earlyTextNoteClosers(group, w, true)
     dropEscapes(w, openersOfNotes(group, closers))
     addEscapes(w, closers)
   }
+}
+
+/** Whether the scan of a write without bare carets finds a closer or takes a link up. */
+function holdsEarlyClosers(w: Writer, group: readonly Node[]): boolean {
+  const switches = new ModeSwitches()
+  switches.tracked = true
+  switches.heldPairs = w.switches.heldPairs
+  switches.noteShields = w.switches.noteShields
+  switches.bareCarets = false
+  const scanned = { ...w, switches, caseEightLinks: new Set(w.caseEightLinks) }
+  if (earlyTextNoteClosers(group, scanned, true).length > 0) return true
+  w.switches.effects |= switches.effects & ~BARE_CARETS
+  return scanned.caseEightLinks.size !== w.caseEightLinks.size || [...scanned.caseEightLinks].some((link) => !w.caseEightLinks.has(link))
 }
 
 /** C2-W-125 case eight: the text `^[` openers that `closers` close. The closer takes the backslash, not the opener. */
@@ -714,7 +713,7 @@ function repairShieldedPartners(w: Writer, group: readonly Node[]): void {
  * Tells whether an escape changes the key of the label in `labels` that holds its text. That of a closer does only where
  * the key holds it bare behind its opener (C2-W-075). A pending note reads the caret of the label bare.
  */
-export function labelKeyChanges(w: Pick<Writer, 'noteRounds'>, labels: ReadonlyMap<TextNode, string>):
+export function labelKeyChanges(w: Pick<Writer, 'switches'>, labels: ReadonlyMap<TextNode, string>):
   (escape: [TextNode, number]) => boolean {
   const paired = new Map<string, boolean>()
   const pairs = (key: string): boolean => {
@@ -726,8 +725,10 @@ export function labelKeyChanges(w: Pick<Writer, 'noteRounds'>, labels: ReadonlyM
     const key = labels.get(text)
     if (key === undefined) return false
     const char = text.value[at]
-    return char === BRACKET_OPEN || (char === BRACKET_CLOSE && pairs(key)) ||
-      (w.noteRounds && at === 0 && char === NOTE_PREFIX)
+    if (char === BRACKET_OPEN || (char === BRACKET_CLOSE && pairs(key))) return true
+    if (at !== 0 || char !== NOTE_PREFIX) return false
+    w.switches.note(NOTE_ROUNDS)
+    return w.switches.noteRounds
   }
 }
 
@@ -758,6 +759,8 @@ const MAX_NOTE_ROUNDS = 4
 export function settlePendingNote(w: Writer, group: readonly Node[], failed: Check, trial: () => Check | null): boolean {
   const labels = collapsedReferenceTexts(group)
   if (![...labels.keys()].some(text => text.value.startsWith(NOTE_PREFIX))) return false
+  w.switches.note(NOTE_ROUNDS)
+  if (!w.switches.noteRounds) return false
   const saved = saveGroup(w, 0)
   let check = failed
   for (let round = 0; round < MAX_NOTE_ROUNDS; round++) {

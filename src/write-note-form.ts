@@ -2,7 +2,7 @@
 // reference ordinary. The key of that reference spells its caret, so only the text around it can take a backslash.
 import { childNodes, type Node, type TextNode } from './ast.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
-import { holdsCaretPair } from './write-pending-note.ts'
+import { countsCaretPair } from './write-pending-note.ts'
 import type { Writer } from './write-state.ts'
 import { textsBelow } from './write-text-nodes.ts'
 import { BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, NOTE_OPEN, isBracketMark } from './write-tables.ts'
@@ -125,8 +125,7 @@ function holdsNoteEscape(w: Writer, leaf: Node): boolean {
 function leafForm(w: Writer, leaf: Node, keep: KeptNotes): NoteForm | null {
   if (!holdsNoteEscape(w, leaf)) return null
   const children = childNodes(leaf)
-  const pairs = w.caretPairs
-  const isPair = (child: Node): boolean => isLabel(child) && holdsCaretPair(pairs, child)
+  const isPair = (child: Node): boolean => isLabel(child) && countsCaretPair(w, child)
   const bare = keptNotes(children, isPair, keep)
   // Where every opener stays bare, the bare parse reports none, and the rounds place the escapes of the others.
   if (bare.size === 0 || !opensLateNote(children, isPair)) return null

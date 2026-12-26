@@ -10,9 +10,7 @@ export {
 } from './write-repair-group.ts'
 export { refuseRepair, resetLines } from './write-repair-state.ts'
 import { pushAll } from './arrays.ts'
-import {
-  BLANK_IN_CONTAINERS, NEXT_LINE_CONTROL, QUOTE_CHAIN,
-} from './write-tables.ts'
+import { BLANK_IN_CONTAINERS, NEXT_LINE_CONTROL, QUOTE_CHAIN } from './write-tables.ts'
 import { CarveError } from './error.ts'
 import { treesEqual } from './ast-json.ts'
 import { buildSource } from './ast-blocks.ts'
@@ -35,6 +33,7 @@ import { writerDiagnostics } from './write-diagnostics.ts'
 import { combineStats, repairCodeLineFeeds } from './write-code-line-feed.ts'
 import { isFixedSlot, needsLineEndCopy } from './write-fixed-slots.ts'
 import type { SplitMarks } from './write-cell-marks.ts'
+import { holdsUnreadable } from './write-unreadable.ts'
 import { flattenSlots } from './write-flatten.ts'
 import { groupEnd } from './write-group-shape.ts'
 import { validateLayout } from './layout-validate.ts'
@@ -649,12 +648,13 @@ interface RecoveryRequest {
 
 /**
  * C2-W-088: try the existing repair path when Stage B leaves only a structural loss. A field that `reportMovedText`
- * added follows from that loss.
+ * added follows from that loss. A shape that no source gives is lost on that path too.
  */
 function recoverStructuralLoss(result: Written, request: RecoveryRequest): Written {
   if (request.path !== 'plan' || !request.check || !result.output.diagnostics.some((entry) =>
     entry.code === 'structure-unspellable') || result.output.diagnostics.filter((entry) =>
-    entry.code !== 'structure-unspellable' && writerHasLoss([entry])).length > (result.stats.movedLosses ?? 0)) return result
+    entry.code !== 'structure-unspellable' && writerHasLoss([entry])).length > (result.stats.movedLosses ?? 0) ||
+    holdsUnreadable(request.document.children)) return result
   const { document, options, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode,
     apart } = request
   const repaired = writeOnce(document, options, 'repair', check, linkKeys, original,
