@@ -729,6 +729,7 @@ export function fixSource(source: string, options: LintOptions): FixResult {
   // A plus fix rewrites a whole block, so it runs before the fixes that must keep the labels in it.
   if (findings.some((finding) => finding.code === 'plus-attach')) step('plus-attach')
   for (let pass = 0; pass < MAX_PASSES; pass++) if (step()) break
+  if (applied.size > 0) output = output.replace(/^\uFEFF/, '')
   return { output, applied: Object.freeze(Object.fromEntries(applied)) }
 }
 
