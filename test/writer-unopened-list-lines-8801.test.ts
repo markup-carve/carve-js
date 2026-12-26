@@ -107,9 +107,9 @@ describe('a term whose blank line stands above a line comment', () => {
     expect(source).toBe(':: a\n\n%% c\n   b\n: \\*z*\n')
   })
 
-  it('ends the list at a bare marker behind the comment', () => {
+  it('keeps the list open where a break opens the description', () => {
     expect(write(list(term(text('a'), soft, soft, comment), description(paragraph(soft, text('*z*'))))))
-      .toEqual([':: a\n\n%% c\n:\n  \\*z*\n', ['/0/0/2', '/0/0/3', '/0/1']])
+      .toEqual([':: a\n\n%% c\n: \\*z*\n', ['/0/0/2', '/0/0/3', '/0/1/0/0']])
   })
 
   it('reports no entry above another comment', () => {
@@ -123,11 +123,11 @@ describe('a term whose blank line stands above a line comment', () => {
     expect(write(list(...entries))).toEqual([': q\n\n  ```\n  q\n  ```\n:: a\n\n%% c\n: z\n', ['/0', '/0/1/2', '/0/1/3']])
   })
 
-  it('compares the blocks that do not read back in the open list', () => {
+  it('keeps the texts of a list in the open list', () => {
     const items = [[paragraph(soft, text('b'))], [paragraph(text('*z*'))]]
     const bullets: Block = {
       type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: items.map((children) => ({ type: 'list_item', children })),
     }
-    expect(write(list(term(text('a'), soft, soft, comment), description(bullets)))[0]).toBe(':: a\n\n%% c\n: -\n    b\n  - \\*z*\n')
+    expect(write(list(term(text('a'), soft, soft, comment), description(bullets)))[0]).toBe(':: a\n\n%% c\n: - b\n  - \\*z*\n')
   })
 })

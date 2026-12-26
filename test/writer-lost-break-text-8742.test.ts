@@ -57,7 +57,7 @@ describe('a description list that a break ends', () => {
     expect(write(list(term(text('a')), description(paragraph(text(''))), next()))).toEqual([written, ['/0/1', '/0/1/0']])
     expect(write(list(term(text('a')), description(), next()))).toEqual([written, ['/0/1']])
     expect(write(list(term(text('a')), description(paragraph(soft, text('*c*'))), next())))
-      .toEqual([':: a\n:\n  \\*c*\n:: \\*b*\n', ['/0/1', '/0/2']])
+      .toEqual([':: a\n: \\*c*\n:: \\*b*\n', ['/0/1/0/0']])
     expect(write(list(term(text('a')), description(paragraph(soft), paragraph(text('*c*'))), next())))
       .toEqual([':: a\n: \\*c*\n:: \\*b*\n', ['/0/1/0', '/0/1/0/0']])
   })
@@ -77,12 +77,12 @@ describe('a description list that a break ends', () => {
     expect(write(list(term(soft, text('*a*')), b(), comment, b()))[0]).toBe('::\n   \\*a*\n: \\*b*\n\n%% c\n: \\*b*\n')
     expect(write(list(quote(), b()))[0]).toBe(': > \\*q*\n: \\*b*\n')
     expect(write(list(term(text('a')), quote(), description(paragraph(soft, text('*c*'))), b()))[0])
-      .toBe(':: a\n: > \\*q*\n:\n  \\*c*\n: \\*b*\n')
+      .toBe(':: a\n: > \\*q*\n: \\*c*\n: \\*b*\n')
   })
 
-  it('keeps the text behind a blank line in a description that the list takes', () => {
+  it('keeps the text behind two breaks that open a description', () => {
     expect(write(list(term(text('a')), b(), description(paragraph(soft, soft, text('*c*'))), term(text('*d*')))))
-      .toEqual([':: a\n: \\*b*\n:\n\n  \\*c*\n:: \\*d*\n', ['/0/2', '/0/2/0/1']])
+      .toEqual([':: a\n: \\*b*\n: \\*c*\n:: \\*d*\n', ['/0/2/0/0', '/0/2/0/1']])
   })
 
   it('leaves out the soft breaks at the end of an entry', () => {

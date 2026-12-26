@@ -1,4 +1,4 @@
-// C2-W-117: the first block that is written takes the place behind the marker of an item or a description (carve#8831).
+// C2-W-117: the first block that is written takes the place behind the marker of an item or a description (carve#8831, carve#8838).
 import { describe, expect, it } from 'vitest'
 import type { Block, DefinitionListNode, DocumentNode, Inline, ListItemNode, ListNode } from '../src/ast.ts'
 import { format, writeWithDiagnostics } from '../src/index.ts'
@@ -117,4 +117,68 @@ it('leaves a blank paragraph behind content, and one outside such a body, as it 
   const source = (...children: Block[]): string => writeWithDiagnostics({ type: 'document', astVersion: '3.0', children }).source
   expect(source(list([item(b, paragraph(pair), z)]))).toBe('- b\n\n\n\n  z\n')
   expect(source(paragraph(pair), b)).toBe('\n\nb\n')
+})
+
+const caps = (...children: Inline[]): Inline => ({ type: 'small_caps', children })
+const inline = (...fallback: Inline[]): Inline => ({ type: 'inline_extension', name: 'x.y', version: '1', children: [], fallback })
+
+/** Inline content that starts with line breaks, what is written of it, and the paths below its block that are reported. */
+const BREAKS: [string, Inline[], string, string[]][] = [
+  ['a soft break', [soft, text('a')], 'a', ['/0']],
+  ['two soft breaks', [soft, soft, text('a')], 'a', ['/0', '/1']],
+  ['a line feed', [text('\na')], 'a', ['field-unspellable /0/value']],
+  ['two line feeds', [text(' \n\na')], 'a', ['field-unspellable /0/value']],
+  ['a text of a line feed', [text('\n'), text('a')], 'a', ['field-unspellable /0/value']],
+  ['a soft break and a line feed', [soft, text('\na')], 'a', ['/0', 'field-unspellable /1/value']],
+  ['a blank and a soft break', [text(' '), soft, text('a')], 'a', ['/1']],
+  ['an empty pair and a soft break', [pair, soft, text('a')], 'a', ['/0', '/1']],
+  ['a soft break and an empty pair', [soft, pair, text('a')], 'a', ['/0', '/1']],
+  ['a soft break before a mark', [soft, { type: 'strong', children: [text('a')] }], '*a*', ['/0']],
+  ['a soft break before a text to escape', [soft, text('*b*')], '\\*b*', ['/0']],
+  ['a line feed before a text to escape', [text('\n*b*')], '\\*b*', ['field-unspellable /0/value']],
+  ['a soft break in small caps', [caps(soft, text('a'))], 'a', ['/0']],
+  ['a soft break in small caps before a text', [caps(soft), text('a')], 'a', ['/0']],
+  ['a line feed in small caps', [caps(text('\na'))], 'a', ['/0', 'field-unspellable /0/0/value']],
+  ['a line feed in an extension before a text', [inline(text('\n')), text('a')], 'a', ['/0', 'field-unspellable /0/fallback/0/value']],
+  ['a soft break in an extension', [inline(soft, text('a'))], 'a', ['/0', '/0/fallback/0']],
+]
+
+describe.each(BREAKS)('a body whose first content starts with %s', (_, content, written, lost) => {
+  const at = (path: string): string[] => lost.map((below) => below.replace(/^(\S+ )?/u, `$1${path}`))
+
+  it('keeps its place as an item, an ordered and a task item, and a description', () => {
+    const ordered = { marker: { kind: 'ordered', style: '1', delimiter: ')', start: 2 } } as const
+    expect(write(list([item(paragraph(...content)), item(z)]))).toEqual([`- ${written}\n- z\n`, at('/0/0/0')])
+    expect(write(list([item(paragraph(...content)), item(z)], ordered))).toEqual([`2) ${written}\n3) z\n`, at('/0/0/0')])
+    expect(write(list([{ ...item(paragraph(...content)), task: { mark: 'x' } }, item(z)])))
+      .toEqual([`- [x] ${written}\n- z\n`, at('/0/0/0')])
+    expect(write(definitions(term('t'), description(paragraph(...content)), term('u'), description(z))))
+      .toEqual([`:: t\n: ${written}\n:: u\n: z\n`, at('/0/1/0')])
+  })
+
+  it('keeps its place as a heading, in a nested list and behind a blank block', () => {
+    expect(write(list([item(heading(...content)), item(z)]))).toEqual([`- == ${written}\n- z\n`, at('/0/0/0')])
+    expect(write(list([item(list([item(paragraph(...content))])), item(z)]))).toEqual([`- - ${written}\n- z\n`, at('/0/0/0/0/0')])
+    expect(write(list([item(paragraph(), paragraph(...content)), item(z)])))
+      .toEqual([`- ${written}\n- z\n`, ['/0/0/0', ...at('/0/0/1')]])
+  })
+})
+
+it('keeps a break further in, one inside a mark and a hard break', () => {
+  expect(write(list([item(paragraph(soft, text('a'), soft, text('b'))), item(z)]))).toEqual(['- a\n  b\n- z\n', ['/0/0/0/0']])
+  expect(write(list([item(paragraph({ type: 'strong', children: [soft, text('a')] }))]))).toEqual(['- {*\n  a*}\n', []])
+  expect(write(list([item(paragraph({ type: 'hard_break' }, text('a')))]))).toEqual(['- \\\n  a\n', []])
+})
+
+it('names the losses and fields behind and in what is left out where the supplied tree has them', () => {
+  const marked: Inline = { type: 'text', value: '\n', attrs: { id: 'k' } }
+  expect(write(list([item(paragraph(marked, soft, text('a'), pair), list([item()]))]))).toEqual(['- a\n  - %%\n',
+    ['field-unspellable /0/0/0/0/attrs', 'field-unspellable /0/0/0/0/value', '/0/0/0/1', '/0/0/0/3', '/0/0/1/0']])
+})
+
+it('takes the breaks out once the source of an extension gives way', () => {
+  const own = (...fallback: Inline[]): Inline => ({ type: 'inline_extension', name: 'x.y', version: '1', children: [], fallback,
+    source: { form: 'inline', name: 'kbd', body: 'a]' } })
+  expect(write(list([item(paragraph(own(soft, text('a')))), item(z)]))).toEqual(['- a\n- z\n', ['/0/0/0/0', '/0/0/0/0/fallback/0']])
+  expect(write(list([item(paragraph(), paragraph(own())), item(z)]))).toEqual(['- %%\n- z\n', ['/0/0', '/0/0/0', '/0/0/1/0']])
 })
