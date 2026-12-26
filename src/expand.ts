@@ -212,7 +212,8 @@ function movePositions(nodes: readonly Node[], lines: number, bytes: number): vo
 /** C2-N-036: the lines of `range` parsed as a document, positioned in the file. */
 function parseLines(exp: Expansion, text: string, lines: FileLines, range: LineRange, scope: OuterScope): ParsedTree {
   if (range.from >= range.to) return exp.parse('', scope)
-  const start = lines.starts[range.from]!
+  // A slice from line 1 holds the U+FEFF too, and stands where the file starts.
+  const start = range.from === 0 ? 0 : lines.starts[range.from]!
   const slice = text.slice(start, lines.nexts[range.to - 1])
   // C2-N-020: frontmatter belongs to the file, so only a selection from its line 1 opens it.
   const parsed = exp.parse(slice, scope, false, range.from === 0)
@@ -220,10 +221,8 @@ function parseLines(exp: Expansion, text: string, lines: FileLines, range: LineR
   const startOfFile = slice.charCodeAt(0) === 0xfeff ? slice.slice(1) : slice
   if (range.from === 0 && first?.type === 'frontmatter' &&
     (startOfFile.startsWith('---') || startOfFile.startsWith('{'))) leadingIncludedFrontmatter.add(first)
-  // A slice from line 1 holds the U+FEFF too, and stands where the file starts.
-  const from = range.from === 0 ? 0 : start
-  if (from === 0) return parsed
-  const bytes = utf8Length(text.slice(0, from))
+  if (start === 0) return parsed
+  const bytes = utf8Length(text.slice(0, start))
   if (exp.positions) movePositions(parsed.document.children, range.from, bytes)
   return { ...parsed, facts: parsed.facts === null ? null : movedFindings(parsed.facts, range.from, bytes) }
 }
