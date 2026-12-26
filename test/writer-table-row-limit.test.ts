@@ -54,6 +54,29 @@ describe('C2-L-035: the limit of a table row', () => {
     expect(continuations(importDocument(html(102), { from: 'html' }).source)).toBe(0)
   })
 
+  it('counts a soft break as no content behind a hard break', () => {
+    expect(codes(table([[...breaks(99), hard(), soft()], ...empty(101)]))).toEqual([99, 1])
+  })
+
+  it('counts the breaks of a ruby in a cell with blocks', () => {
+    const ruby = { type: 'ruby', pairs: [{ type: 'ruby_pair', base: breaks(200), annotation: [text('r')] }] }
+    const tree = table([[text('x')], ...empty(200)]) as unknown as { children: { children: { children: { children: Json[] }[] }[] }[] }
+    tree.children[0]!.children[0]!.children[0]!.children[0]!.children = [
+      { type: 'paragraph', children: [ruby] }, { type: 'paragraph', children: [text('y')] }]
+    const [rows, lost] = codes(tree as unknown as DocumentNode)
+    expect(rows).toBe(0)
+    expect(lost).toBeGreaterThanOrEqual(200)
+  })
+
+  it('counts the breaks of an extension that is written as its fallback', () => {
+    const extension = { type: 'inline_extension', name: 'a.b', version: '1', children: [], fallback: breaks(101) }
+    const write = (columns: number): number => codes(Object.assign(table([[extension], ...empty(columns)]), {
+      extensions: [{ name: 'a.b', version: '1', required: false, slots: [] }],
+    }))[0]
+    expect(write(99)).toBe(101)
+    expect(write(100)).toBe(0)
+  })
+
   it('leaves the other rows, a break at the end and an unsplit strong alone', () => {
     const { source } = writeWithDiagnostics(table(
       [[...breaks(100), strong(text('b'), hard(), text('c')), hard()], ...empty(101)], [[text('d'), hard(), text('e')], ...empty(101)]))
@@ -124,6 +147,16 @@ describe('C2-W-088: the texts behind a lost break or blank', () => {
     const commented = writeWithDiagnostics(table([[text('B'), { type: 'comment', form: 'line', value: 'c' }, hard(), text('#a *b* c')]]))
     expect(commented.source).toBe('| B %% c\\ |\n+ \\#a \\*b* c |\n')
     expect(commented.diagnostics.map((entry) => entry.code)).toEqual(['field-unspellable', 'structure-unspellable'])
+  })
+
+  it.each([
+    ['a soft break alone', [soft()], '|   | y |\n'],
+    ['a soft break at the end', [text('a'), soft()], '| a  | y |\n'],
+    ['a soft break in front of a text', [soft(), text('x')], '|  x | y |\n'],
+  ])('reports %s once and keeps the pipe form', (_, children, source) => {
+    const written = writeWithDiagnostics(table([children, [text('y')]]))
+    expect(written.source).toBe(source)
+    expect(written.diagnostics.map((entry) => entry.code)).toEqual(['structure-unspellable'])
   })
 
   it('writes a blank once where a tree holds one node twice', () => {

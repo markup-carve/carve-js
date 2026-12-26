@@ -247,8 +247,21 @@ function trimLineStarts(w: FlattenWriter, run: Run, nodes: Node[], inCell: boole
     (node, as) => made(run, as, run.origins.get(node) ?? node)))
 }
 
+/** Replaces the blocks of each cell that needs it before its breaks are counted: a ruby or an extension among them keeps its own. */
+function flattenCells(w: FlattenWriter, run: Run, table: TableNode): void {
+  const outer = run.table
+  run.table = table
+  for (const group of table.children) {
+    for (const row of group.type === 'comment' ? [] : group.children) {
+      if (row.type === 'table_row') for (const cell of row.children) if (!isSpelled(cell)) replaceBlocks(w, run, cell)
+    }
+  }
+  run.table = outer
+}
+
 /** C2-L-035: a soft break, which a cell writes as a space, in place of each hard break of a row past its limit. */
 function limitRows(w: FlattenWriter, run: Run, table: TableNode): void {
+  flattenCells(w, run, table)
   for (const { list, at } of breaksPastLimit(w, table, run.broken)) {
     const node = list[at]!
     // The loss is that of the hard break, so the one of the node in its place is dropped.

@@ -20,34 +20,56 @@ function holdsLineComment(nodes: readonly Node[]): boolean {
   })
 }
 
+/** The breaks found, and how many of them have content behind them. */
+interface Found {
+  readonly breaks: LostBreak[]
+  before: number
+}
+
 /** A hard break with `held` stands where no row can start; its backslash and the space behind it read as a no-break space. */
-function readList(list: Node[], held: boolean, found: LostBreak[]): void {
+function readList(list: Node[], held: boolean, found: Found): void {
   list.forEach((node, at) => {
-    if (node.type === 'soft_break') found.push({ list, at, reads: { type: 'text', value: ' ' } })
+    if (node.type === 'soft_break') found.breaks.push({ list, at, reads: { type: 'text', value: ' ' } })
     else if (node.type === 'hard_break') {
-      if (held) found.push({ list, at, reads: { type: 'non_breaking_space' } })
-    } else if (node.type !== 'text') readContent(node, held, found)
+      if (held) found.breaks.push({ list, at, reads: { type: 'non_breaking_space' } })
+    } else if (node.type === 'text') {
+      if (/[^ \t]/u.test(node.value)) found.before = found.breaks.length
+    } else if (!readUnmarked(node, held, found)) {
+      readContent(node, held, found)
+      found.before = found.breaks.length
+    }
   })
 }
 
-function readContent(node: Node, held: boolean, found: LostBreak[]): void {
+/** Reads a form that is written as its content. False for any other node. */
+function readUnmarked(node: Node, held: boolean, found: Found): boolean {
+  if (node.type === 'small_caps') readList(node.children, held, found)
+  else if (node.type === 'inline_extension' && isQualifiedExtension(node) && writesFallback(node)) {
+    readList(node.fallback ?? node.children, held, found)
+  } else return false
+  return true
+}
+
+function readContent(node: Node, held: boolean, found: Found): void {
   if (node.type === 'ruby') {
     for (const pair of node.pairs) {
       readList(pair.base, held, found)
       readList(pair.annotation, true, found)
     }
-  } else if (node.type === 'inline_extension' && isQualifiedExtension(node)) {
-    if (writesFallback(node)) readList(node.fallback ?? node.children, held, found)
-  } else {
+  } else if (node.type !== 'inline_extension' || !isQualifiedExtension(node)) {
     forEachSlot(node, (children, _, single) => {
-      if (!single) readList(children as Node[], held || node.type !== 'small_caps', found)
+      if (!single) readList(children as Node[], true, found)
     })
   }
 }
 
-/** The breaks of the content `nodes` of a pipe table cell that have no spelling, once its marks are split. */
+/**
+ * The breaks of the content `nodes` of a pipe table cell that have no spelling, once its marks are split. Those that end
+ * the content are left out: the comparison has nothing to find behind them.
+ */
 export function lostBreaks(nodes: Node[]): LostBreak[] {
-  const found: LostBreak[] = []
+  const found: Found = { breaks: [], before: 0 }
   readList(nodes, false, found)
-  return found.length > 0 && holdsLineComment(nodes) ? [] : found
+  found.breaks.length = found.before
+  return found.breaks.length > 0 && holdsLineComment(nodes) ? [] : found.breaks
 }

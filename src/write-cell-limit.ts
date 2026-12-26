@@ -71,8 +71,9 @@ class RowBreaks {
   }
 }
 
-/** C2-L-035: an empty text and a text of only spaces and tabs are no content behind a break. */
+/** C2-L-035: an empty text, a text of only spaces and tabs, and a soft break are no content behind a break. */
 function holdsContent(node: Node): boolean {
+  if (node.type === 'soft_break') return false
   return node.type !== 'text' || node.attrs !== undefined || !/^[ \t]*$/u.test(node.value)
 }
 
