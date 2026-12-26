@@ -27,7 +27,7 @@ import { containsCaretLabel, scanTextNoteClosers } from './write-check-openers.t
 import { escapeLeadingCaret, labelText, linkNode } from './write-inline-links.ts'
 import { setBracedForm, setEscapes } from './write-link-spellings.ts'
 import { caretStaysBare, startsWithCaret } from './write-pending-note.ts'
-import { braced, bracedPair, lastBeforeComments, loseAtomAttributes, paired } from './write-inline-pairing.ts'
+import { behindComment, braced, bracedPair, lastBeforeComments, loseAtomAttributes, paired } from './write-inline-pairing.ts'
 import { textNode } from './write-inline-text.ts'
 import { omittedPair } from './write-pairs.ts'
 import { breakFlags, withoutLineEnds } from './write-leaf-end.ts'
@@ -436,8 +436,7 @@ function followingCode(w: Writer, nodes: readonly Node[], at: number, edge: Edge
 function firstCode(w: Writer, nodes: readonly Node[], start: number, pastComments: boolean): number {
   for (let at = start; at < nodes.length; at++) {
     const node = nodes[at]!
-    if (pastComments && node.type === 'comment' && node.form === 'braced') continue
-    const value = node.type === 'text' ? node.value : atomSource(node)
+    const value = pastComments ? behindComment(node) ?? atomSource(node) : atomSource(node)
     if (value === '') continue
     if (value !== undefined) return value.codePointAt(0)!
     const inside = unmarkedContent(w, node)
@@ -448,7 +447,7 @@ function firstCode(w: Writer, nodes: readonly Node[], start: number, pastComment
 }
 
 function atomSource(node: Node): string | undefined {
-  return node.type === 'abbreviation' ? node.key : node.type === 'citation_group' ? node.raw : undefined
+  return node.type === 'text' ? node.value : node.type === 'abbreviation' ? node.key : node.type === 'citation_group' ? node.raw : undefined
 }
 
 /** The nodes written in the place of `node`, where it has no marks of its own. */
@@ -463,7 +462,10 @@ const UNMARKED: ReadonlySet<string> = new Set(['small_caps', 'ruby', 'inline_ext
 
 /** The character that `part`, the source of `node`, puts before the next delimiter: a braced comment leaves `before` (C2-I-026). */
 function visibleLast(node: Node, part: string, last: number, before: number): number {
-  if (part === '' || (node.type === 'comment' && node.form === 'braced')) return before
+  const behind = behindComment(node)
+  if (part === '' || behind === '') return before
+  // A comment inside the value can stand last.
+  if (behind !== undefined) return [...behind.slice(-2)].pop()!.codePointAt(0)!
   return last === BRACE_CLOSE && UNMARKED.has(node.type) ? lastBeforeComments(part, before) : last
 }
 

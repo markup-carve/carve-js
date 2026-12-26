@@ -680,7 +680,7 @@ function safestReading(first: Reading, expected: Expected): Reading {
 }
 
 /** `value` without the backslashes and blanks that its spelling can add. */
-function unescaped(value: string): string {
+export function unescaped(value: string): string {
   return value.replaceAll(/[\\\s]+/gu, '')
 }
 
