@@ -37,7 +37,8 @@ const { tree, source, diagnostics } = importDocument('# Hello *world*\n', { from
 The result holds `tree` (the validated tree), `source` (the writer's Carve text) and `diagnostics`. An input
 the importer cannot read throws `ImportInputError`; exceeding `maxNodes` or `maxDepth` throws `ImportLimitError`
 before returning a tree: `option` names the budget (`maxNodes` or `maxDepth`) and `limit` is the number the caller
-gave (C2-M-114, C2-T-080). An unknown option throws `CarveOptionError`. The package root `@markup-carve/carve` accepts
+gave (C2-M-114, C2-T-080). HTML nested past the engine's own depth limit (616) is always refused, and the parse stops
+there: the error is `ImportLimitError` when the part read by then exceeds a budget, else `ImportInputError`. An unknown option throws `CarveOptionError`. The package root `@markup-carve/carve` accepts
 `from: 'html'` and `from: 'bbcode'` (C2-T-076). For `markdown`, `gfm` or `djot`, import `importDocument`
 from `@markup-carve/carve/import` instead.
 

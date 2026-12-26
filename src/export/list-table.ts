@@ -1,6 +1,6 @@
 import {
-  type Attrs, type Block, type BlockExtensionNode, type CaptionNumberNode, captionOf, type DivNode, forEachSlot, type Inline,
-  type ListItemNode, type ListNode, type Node, SOURCE_ORDER,
+  type Attrs, type Block, type BlockExtensionNode, captionOf, type DivNode,
+  forEachSlot, type Inline, isNodeOfType, type ListItemNode, type ListNode, type Node, type NodeOfType, SOURCE_ORDER,
   type TableCellNode, type TableNode, type TableRowNode,
 } from '../ast.ts'
 
@@ -147,33 +147,46 @@ function gridTable(outer: Node | undefined, attrs: Attrs | undefined, title: rea
     ...(caption === undefined ? {} : { caption }) }
 }
 
-/** The caption numbers below `nodes` in source order, in the rows of the list tables or in their fallback. */
-function captionNumbers(nodes: readonly Node[], inRows: boolean, inIncludes: boolean): CaptionNumberNode[] {
-  return nodes.flatMap((node): CaptionNumberNode[] => {
-    if (node.type === 'caption_number') return [node]
-    if (node.type === 'include' && !inIncludes) return []
+/** The caption numbers or headings below `nodes` in source order, in the rows of the list tables or in their fallback. */
+function resolvedNodes<T extends 'caption_number' | 'heading'>(
+  type: T, nodes: readonly Node[], inRows: boolean, inIncludes: boolean,
+): NodeOfType[T][] {
+  const found: NodeOfType[T][] = []
+  const visit = (node: Node): void => {
+    if (isNodeOfType(node, type)) found.push(node)
+    if (node.type === 'include' && !inIncludes) return
     if (node.type === 'block_extension') {
       const rows = inRows ? listTableRows(node) : undefined
-      return captionNumbers(rows !== undefined ? [rows] : node.fallback.length > 0 ? node.fallback : node.children, inRows, inIncludes)
+      const read: readonly Node[] = rows !== undefined ? [rows] : node.fallback.length > 0 ? node.fallback : node.children
+      read.forEach(visit)
+      return
     }
-    const found: CaptionNumberNode[] = []
-    forEachSlot(node, (children) => { found.push(...captionNumbers(children, inRows, inIncludes)) }, SOURCE_ORDER)
-    return found
-  })
+    forEachSlot(node, (children) => { children.forEach(visit) }, SOURCE_ORDER)
+  }
+  nodes.forEach(visit)
+  return found
 }
 
-/** Resolution numbers the captions of the fallback; the rows, which the Markdown export writes, take the same numbers. */
-export function numberRowCaptions(node: BlockExtensionNode): void {
-  const rows = listTableRows(node)
-  if (rows === undefined) return
-  // The fallback can hold an include of the rows unexpanded; the captions outside it pair up all the same.
+/** Calls `take` with each node of `type` in the rows and its twin in the fallback, where the two views hold the same. */
+function pairRows<T extends 'caption_number' | 'heading'>(
+  type: T, rows: ListNode, node: BlockExtensionNode, take: (written: NodeOfType[T], resolved: NodeOfType[T]) => void,
+): void {
+  // The fallback can hold an include of the rows unexpanded; the nodes outside it pair up all the same.
   for (const inIncludes of [true, false]) {
-    const written = captionNumbers([rows], true, inIncludes)
-    const resolved = captionNumbers(node.fallback, false, inIncludes)
+    const written = resolvedNodes(type, [rows], true, inIncludes)
+    const resolved = resolvedNodes(type, node.fallback, false, inIncludes)
     if (written.length !== resolved.length) continue
-    written.forEach((number, at) => { const n = resolved[at]?.n; if (n !== undefined) number.n = n })
+    written.forEach((one, at) => { const twin = resolved[at]; if (twin !== undefined) take(one, twin) })
     return
   }
+}
+
+/** Resolution reads the fallback; the rows, which the Markdown export writes, take its caption numbers and heading ids. */
+export function fillRows(node: BlockExtensionNode): void {
+  const rows = listTableRows(node)
+  if (rows === undefined) return
+  pairRows('caption_number', rows, node, (written, { n }) => { if (n !== undefined) written.n = n })
+  pairRows('heading', rows, node, (written, { generatedId }) => { if (generatedId !== undefined) written.generatedId = generatedId })
 }
 
 function isListTableExtension(node: BlockExtensionNode): boolean {
@@ -184,6 +197,12 @@ function isListTableExtension(node: BlockExtensionNode): boolean {
 export function listTableAsTable(node: BlockExtensionNode): TableNode | undefined {
   if (!isListTableExtension(node)) return undefined
   return gridTable(node.slots?.['rows']?.[0], node.attrs, listTableCaption(node))
+}
+
+/** The label of a list-table extension, which its fallback does not hold. */
+export function listTableLabel(node: BlockExtensionNode): string | undefined {
+  const label = isListTableExtension(node) ? node.props?.['label'] : undefined
+  return typeof label === 'string' ? label : undefined
 }
 
 /** The caption of a list-table extension, which its fallback does not hold. */

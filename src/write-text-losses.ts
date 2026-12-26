@@ -1,6 +1,6 @@
 // C2-W-117, C2-W-124: losses that no comparison names on its own: texts that read back changed beside another loss, and
 // what a line end takes. Only nodes that stand in the source are reported.
-import { type DocumentNode, forEachSlot, inlineTitleOf, isBreak, isInlineParent, isQualifiedExtension, type Node, pointerToken,
+import { childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isBreak, isInlineParent, isQualifiedExtension, type Node, pointerToken,
   type TableNode, type TextNode, writtenCaption } from './ast.ts'
 import { nodeAtPointer } from './annotation-text.ts'
 import { pushAll } from './arrays.ts'
@@ -262,4 +262,19 @@ export function joinOf(document: DocumentNode, apart: readonly string[], run: { 
     for (const text of texts) (run.joined ??= new Set()).add(text)
     return true
   }
+}
+
+/** A wrapper whose only written content is one plain line-feed text. */
+export function onlyLineFeedLeaf(wrapper: Node): TextNode | null {
+  if (wrapper.type === 'document' && wrapper.children.length !== 1) return null
+  let at = wrapper
+  while (at.type !== 'text') {
+    if (!['document', 'paragraph', 'line', 'line_block'].includes(at.type)) return null
+    if (Object.keys(at).some(key => !['type', 'children', 'pos', 'astVersion'].includes(key))) return null
+    const children = childNodes(at)
+    if (children.length !== 1) return null
+    at = children[0]!
+  }
+  if (Object.keys(at).some(key => !['type', 'value', 'pos'].includes(key))) return null
+  return at.value.trim() === '' ? null : at
 }

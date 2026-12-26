@@ -11,6 +11,7 @@ import { attributesAct } from './include.ts'
 import { inDocumentOrder, type Place } from './resolve-views.ts'
 import { slugify } from './slug.ts'
 import { trimEndWhitespace } from './source.ts'
+import type { HeadingIds } from './options.ts'
 import type { CaptionHost, IdMode, Reference, Resolution, Scope, Walk } from './resolve.ts'
 
 export function report(resolution: Resolution, node: Node, code: DiagnosticCode, message: string): void {
@@ -137,10 +138,17 @@ export function generateIds(walk: Walk, mode: IdMode, taken: Set<string>, publis
     for (const heading of walk.headings) {
       if (heading.attrs?.id === undefined && heading.generatedId !== undefined) taken.add(heading.generatedId)
     }
+    const { missingIds } = walk.admitted
+    if (missingIds !== undefined) generateNewIds(walk.headings.filter((heading) => heading.generatedId === undefined), missingIds, taken)
     return
   }
+  generateNewIds(walk.headings, mode, taken, published)
+}
+
+function generateNewIds(headings: readonly HeadingNode[], mode: HeadingIds, taken: Set<string>,
+  published?: ReadonlyMap<HeadingNode, string>): void {
   const suffixes = new Map<string, number>()
-  for (const heading of walk.headings) {
+  for (const heading of headings) {
     dropGeneratedId(heading)
     if (mode === 'off' || heading.attrs?.id !== undefined) continue
     const slug = slugify(plainText(heading.children), mode)

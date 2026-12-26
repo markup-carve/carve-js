@@ -1,6 +1,7 @@
 // C2-M-002: the HTML Standard removed the "in select" insertion modes; parse5 still runs them and drops tags inside
 // `<select>`. This parser follows the current in-body rules instead (html5ever, which carve-rs uses, is the reference).
 import { defaultTreeAdapter, html, Parser, Token, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as Html } from 'parse5'
+import { settledDepth } from './html-settled-depth.ts'
 
 const $ = html.TAG_ID
 
@@ -82,6 +83,10 @@ function isHiddenInput(token: TagToken): boolean {
 class SelectParser extends Parser<DefaultTreeAdapterMap> {
   /** Open HTML selects, so tags outside one skip the scope walk. */
   private selects = 0
+  /** The parse stops once an element is certain to stay deeper than this. */
+  private depthLimit = Infinity
+  /** The stack size past which the depth is looked at next. */
+  private depthCheck = Infinity
 
   constructor(...args: ConstructorParameters<typeof Parser<DefaultTreeAdapterMap>>) {
     super(...args)
@@ -93,6 +98,33 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
       this.selects++
     }
     super.onItemPush(node, tid, isTop)
+    if (this.openElements.stackTop > this.depthCheck) this.checkDepth(node)
+  }
+
+  /**
+   * parse5 walks its open elements for each block start tag, so deep nesting costs quadratic time. Stops the parse
+   * with the tree built so far, which is already too deep, when nothing that follows can make it shallower.
+   */
+  limitDepth(limit: number): this {
+    this.depthLimit = limit
+    this.depthCheck = limit
+    return this
+  }
+
+  private checkDepth(node: Html.ParentNode): void {
+    const { items, stackTop } = this.openElements
+    const root = this.fragmentContext === null ? this.document : items[0]!
+    const depth = settledDepth(root, node, items.slice(0, stackTop + 1), (element, tag) => this._isSpecialElement(element, tag))
+    this.depthCheck = Math.ceil(stackTop * 9 / 8)
+    if (depth > this.depthLimit && !this.mayDropBody()) this.tokenizer.pause()
+  }
+
+  /**
+   * A `<frameset>` start tag replaces the body of a document and all that is in it. The whole source is searched: the
+   * tokenizer can be past that tag when it hands over the white space before it.
+   */
+  private mayDropBody(): boolean {
+    return this.fragmentContext === null && this.framesetOk && /<frameset/iu.test(this.tokenizer.preprocessor.html)
   }
 
   override onItemPop(node: Html.ParentNode, isTop: boolean): void {
@@ -198,12 +230,20 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
   }
 }
 
-/** A full document, as `parse5.parse` builds it but with the current select rules. */
-export function parseHtmlDocument(input: string, sourceCodeLocationInfo: boolean): Html.Document {
-  return SelectParser.parse<DefaultTreeAdapterMap>(input, { sourceCodeLocationInfo })
+/**
+ * A full document, as `parse5.parse` builds it but with the current select rules. Past `depthLimit` the parse may stop
+ * early; the tree is then deeper than the limit.
+ */
+export function parseHtmlDocument(input: string, sourceCodeLocationInfo: boolean, depthLimit = Infinity): Html.Document {
+  const parser = new SelectParser({ sourceCodeLocationInfo }).limitDepth(depthLimit)
+  parser.tokenizer.write(input, true)
+  return parser.document
 }
 
 /** A fragment parser for `context`, as `Parser.getFragmentParser` builds it but with the current select rules. */
-export function htmlFragmentParser(context: Html.Element, sourceCodeLocationInfo: boolean): Parser<DefaultTreeAdapterMap> {
-  return SelectParser.getFragmentParser<DefaultTreeAdapterMap>(context, { sourceCodeLocationInfo })
+export function htmlFragmentParser(
+  context: Html.Element, sourceCodeLocationInfo: boolean, depthLimit = Infinity,
+): Parser<DefaultTreeAdapterMap> {
+  const parser = SelectParser.getFragmentParser<DefaultTreeAdapterMap>(context, { sourceCodeLocationInfo }) as SelectParser
+  return parser.limitDepth(depthLimit)
 }
