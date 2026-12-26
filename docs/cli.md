@@ -25,7 +25,7 @@ npx carve diff old.crv new.crv
 npx carve merge base.crv ours.crv theirs.crv
 ```
 
-`carve upgrade` rewrites a Carve 0.1 document into 0.2 so it renders the same. `carve fix` rewrites Markdown and Djot habits such as `**b**` to their Carve spelling. `carve flatten` writes a document with its includes expanded in place. `carve diff` writes the JSON Patch between the trees of two files.
+`carve upgrade` rewrites a Carve 0.1 document into 0.2 so it renders the same. `carve fix` rewrites Markdown and Djot habits such as `**b**` to their Carve spelling. `carve flatten` writes a document with its includes expanded in place. `carve diff` writes the JSON Patch between the trees of two files. `carve git diff` and `carve git merge` are the Git drivers that the [README](../README.md#semantic-git-diffs-and-merges-with-carve-js) sets up.
 
 `carve merge [--json | --keep-layout] BASE OURS THEIRS` merges three source files through `mergeTree`. A clean merge writes canonical
 Carve and exits 0. A structural conflict exits 1 with `carve[merge-conflict]:` on standard error; plain mode writes
@@ -80,6 +80,7 @@ A file fails with status 1 and the run goes on with the next file when:
 | `heading-closing-hashes` | `# Title ##` | `# Title` |
 | `thematic-break-spelling` | `---` | `***` |
 | `plus-attach` | `- +` above `text` | `- text` |
+| `deprecated-semantic-name-form` | `:kbd[Ctrl]` | `[Ctrl]{kbd}` |
 
 `plus-attach` (C2-W-162) is off by default. Enable it with `carve fix --rules '{"plus-attach":"on"}' doc.crv`. It rewrites a column-0 plus (C2-B-240 to C2-B-253) to the plus-free form it reads as. A `+` alone on a line directly below a list item or a quote becomes a blank line, and the block below it is indented by the item's content column or prefixed with the quote mark. `- +` (or `- [ ] +`) is joined with the line below it. The replacement covers the plus line through the last line of the attached block, so `- a`, `+`, ```` ```sh ````, `make`, ```` ``` ```` becomes `- a`, a blank line, then the fence indented by two spaces. A `+` that the parser refuses stays as written; `plus-refused` reports why.
 
@@ -182,23 +183,17 @@ The `carve` program of 0.1.x took the commands and flags below, which 0.2 remove
 | `portability`, `trace` | none; Djot portability checks and the decision trace are not part of 0.2 |
 | `-h`, `-V` | accepted aliases for `--help`, `--version` |
 
-A first operand that is an existing regular file named `migrate`, `merge`, `portability`, or `trace` is a filename,
-so the default render command opens it. Before the next patch, each bare name was rejected as a removed command.
-For example, with a file named `trace` containing `A word.`:
+A first operand `migrate`, `merge`, `portability` or `trace` is always the command word, even when a file of that name
+exists. The removed commands are refused with migration guidance and status 2. Name the command to open such a file:
+with a file named `trace` containing `A word.`:
 
 ```text
-# Before
 $ carve trace
 carve[usage]: command trace was removed; the parser trace command was removed in Carve 0.2
 
-# After
-$ carve trace
+$ carve render trace
 <p>A word.</p>
 ```
-
-The same before/after rule applies to `migrate`, `merge`, and `portability`. A missing file still gets migration
-guidance for removed commands. When a file named `merge` exists and three operands follow it
-(`carve merge BASE OURS THEIRS`), the merge command wins. `--json` may precede the three operands.
 
 The removed lint switches and output aliases produce a usage error with migration guidance.
 An old Action tag still defaults to npm `latest`: set its `version` input to the matching 0.1 release. From Action
