@@ -156,7 +156,8 @@ const BLOCKS = new Recent<Node | undefined>()
 function coreBlock(node: BlockExtensionNode, scope: SourceScope): Node | undefined {
   const source = node.source
   const spelling = source === undefined ? null : sourceSpelling(source)
-  if (source === undefined || spelling === null) return undefined
+  // Bodies with and without a last line feed have one spelling, so only the read one may ask for it.
+  if (source === undefined || spelling === null || !endsItsLines(source)) return undefined
   const core = BLOCKS.read(spelling, scope, (read) => {
     if (!isCanonical(source, read)) return undefined
     const [first, ...rest] = readInScope(spelling, read).children
@@ -168,10 +169,14 @@ function coreBlock(node: BlockExtensionNode, scope: SourceScope): Node | undefin
   return { ...core, ...(attrs === undefined ? {} : { attrs }), ...hostFields(node), ...(caption === undefined ? {} : { caption }) } as Node
 }
 
+/** Whether the body of `source` ends as the content of a div or a fence does. */
+function endsItsLines({ form, body }: ExtensionSource): boolean {
+  return form === 'leaf' || body === '' || body.endsWith('\n')
+}
+
 /** Whether the read `core` has the fields of `source`: a title or label with a line feed, for one, ends the opener. */
 function holdsOpener(core: Node, source: ExtensionSource): boolean {
-  if (core.type === 'div') return (source.body === '' || source.body.endsWith('\n')) &&
-    (core.title === undefined) === (source.title === undefined) && core.groupLabel === source.groupLabel
+  if (core.type === 'div') return (core.title === undefined) === (source.title === undefined) && core.groupLabel === source.groupLabel
   if (core.type !== 'code_block') return source.form !== 'fence' && source.title === undefined && source.groupLabel === undefined
   const title = core.title?.map((node) => node.type === 'text' ? node.value : '').join('')
   return core.syntax === source.name && core.value === source.body && title === source.title && core.groupLabel === source.groupLabel

@@ -91,6 +91,24 @@ describe('an extension that loses a field', () => {
     expect(write(table)).toEqual({ source: '| a :foo[q] b |\n', reports: [`field-unspellable ${path}/lang`, `field-unspellable ${path}/dir`] })
   })
 
+  it.each([['{:de}', '\\{\\:de\\}'], ['{}', '\\{\\}']])('keeps the text %s behind its source', (value, spelled) => {
+    for (const [fields, block, lost] of [[{ dir: 'rtl' }, '', 'dir'], [{ lang: 'fr', dir: 'rtl' }, '{:fr}', 'dir'], [{ lang: 'a b' }, '', 'lang']] as const) {
+      const { children } = extension('inline', fields) as { children: object[] }
+      expect(write({ type: 'paragraph', children: [children[0], children[1], text(value)] })).toEqual({
+        source: `a :foo[q]${block}${spelled}\n`, reports: [`field-unspellable /children/0/children/1/${lost}`],
+      })
+    }
+  })
+
+  it('is not refused for a body that has its spelling without the last line feed', () => {
+    const source = { form: 'div', name: 'foo', body: '```\n:::\n```' }
+    const fallback = [{ type: 'paragraph', children: [text('f')] }]
+    const spelled = { ...source, body: `${source.body}\n` }
+    expect(write(extension('div', { source, fallback }), extension('div', { source: spelled, fallback }))).toEqual({
+      source: 'f\n\n:::: foo\n```\n:::\n```\n::::\n', reports: ['structure-unspellable /children/0'],
+    })
+  })
+
   it('is lost as a whole where its source reads as something else', () => {
     const source = { form: 'fence', name: 'foo', body: 'q' }
     expect(write(extension('fence', { dir: 'rtl', source }))).toEqual({ source: '\n', reports: ['structure-unspellable /children/0'] })

@@ -505,8 +505,10 @@ function compareOtherFields(c: Check, e: Node, a: Node): void {
 function compareSource(c: Check, e: Node, a: Node, expected = e): boolean {
   const core = coreOfSource(expected, a, c.w)
   if (core === undefined) return false
-  // A field that only `a` has comes from the spelling of one that differs.
-  for (const field of differingFields(c, core, a)) if (Object.hasOwn(e, field)) c.losses.push([e, field])
+  // A field that only `a` has, or another language, comes from the text behind the source, which takes the escape.
+  for (const field of differingFields(c, core, a)) {
+    if (Object.hasOwn(e, field) && (field !== 'lang' || a.lang === undefined)) c.losses.push([e, field])
+  }
   return true
 }
 

@@ -106,12 +106,10 @@ export function braceBlock(node: Node, extra?: BlockParts): string {
 }
 
 /** C2-I-030: a language tag is empty or runs of letters and digits joined by single hyphens. */
-const LANGUAGE = /^(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?$/u
+export const LANGUAGE = /^(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?$/u
 
-/**
- * C2-W-050, C2-W-117: `node` as an attribute block of one line can hold it. Another block would read as text and take the
- * source of the extension with it, so a line feed is a space, and a language that is no language tag is left out.
- */
+/** C2-W-050, C2-W-117: `node` as an attribute block of one line can hold it. Another block would read as text and take the
+ * source of an extension with it. */
 function onOneLine(node: Node): Node {
   const { attrs, lang, ...rest } = node
   const host: Node = rest

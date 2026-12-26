@@ -1,12 +1,15 @@
 // C2-W-117: `text` and `non_breaking_space` host no attribute block (C2-I-036), so their `attrs`, `lang` and `dir`
 // are left out before the writer runs and each one is reported at its own path, as are `data` and `metadata`.
+// So are those of an extension with a source that no attribute block holds: a loss beside a node would keep the text
+// behind it from its escapes.
 // Adjacent texts read back as one node, so the comparison would name the paragraph (carve#8565).
 import {
-  captionedFence, type DocumentNode, type ExtensionDeclaration, forEachSlot, isQualifiedExtension, type Node, type NonBreakingSpaceNode,
-  SPEC_ORDER, type TextNode,
+  type BlockExtensionNode, captionedFence, type DocumentNode, type ExtensionDeclaration, forEachSlot, type InlineExtensionNode,
+  isQualifiedExtension, type Node, type NonBreakingSpaceNode, SPEC_ORDER, type TextNode,
 } from './ast.ts'
 import { pushAll } from './arrays.ts'
 import { type Diagnostic, type Frame, inDocumentOrder, type Place, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
+import { LANGUAGE } from './write-attributes.ts'
 import { isLineComment } from './write-authored-content.ts'
 import { blankLeads, isEmptyBody } from './write-blank-content.ts'
 import { copySlotTree } from './write-slot-copy.ts'
@@ -17,6 +20,8 @@ import { holdsFallback } from './write-state.ts'
 const FIELDS = ['attrs', 'lang', 'dir', 'data', 'metadata'] as const
 
 type Unhosted = TextNode | NonBreakingSpaceNode
+
+type Claimed = BlockExtensionNode | InlineExtensionNode
 
 /** What of a supplied tree has no place in source and is taken out of the tree the writer sees. */
 export interface Unwritten {
@@ -36,13 +41,25 @@ function isUnhosted(node: Node): node is Unhosted {
   return node.type === 'text' || node.type === 'non_breaking_space'
 }
 
+function isClaimed(node: Node): node is Claimed {
+  return isQualifiedExtension(node) && node.source !== undefined
+}
+
+/** C2-X-023: whether a field of `node` has no spelling beside its source. Its other fields are in the attribute block. */
+function losesClaimedField(node: Claimed): boolean {
+  return node.dir !== undefined || node.metadata !== undefined || (node.lang !== undefined && !LANGUAGE.test(node.lang)) ||
+    (node.data !== undefined && ownData(node).length > 0)
+}
+
 function holdsUnhostedField(node: Node): boolean {
+  if (isClaimed(node)) return losesClaimedField(node)
   return isUnhosted(node) && (node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined ||
     node.data !== undefined || node.metadata !== undefined)
 }
 
 /** C2-A-193: `data` with standard namespaces alone is no loss. */
-function isLoss(node: Unhosted, field: typeof FIELDS[number]): boolean {
+function isLoss(node: Unhosted | Claimed, field: typeof FIELDS[number]): boolean {
+  if (isClaimed(node) && (field === 'attrs' || (field === 'lang' && LANGUAGE.test(node.lang ?? '')))) return false
   return field === 'data' ? ownData(node).length > 0 : node[field] !== undefined
 }
 
@@ -74,6 +91,10 @@ export interface Spellable {
   kept: readonly string[]
 }
 
+function stripFields(node: Node): void {
+  for (const field of FIELDS) if (!isClaimed(node) || isLoss(node, field)) delete node[field]
+}
+
 /**
  * A copy of `document` without the fields of `unwritten`. A `registered` extension with a source record keeps them, as its
  * transform may produce them (C2-X-049), unless the writer already wrote its fallback: `failed` holds the paths of those.
@@ -88,15 +109,15 @@ export function withoutUnwritten(document: DocumentNode, unwritten: Unwritten, r
     if (unwritten.ids) delete node.id
     // The mark is set where the fields go.
     frame.mark = above === null || above.mark || isClaimedCaption(frame)
+    const isRegistered = isClaimed(node) && registered.has(node.name)
+    const hasFailed = isRegistered && failed.has(placeOf(frame, 0).pointer)
     if (holdsUnhostedField(node)) {
-      if (frame.mark) for (const field of FIELDS) delete node[field]
+      if (frame.mark && (!isRegistered || hasFailed)) stripFields(node)
       else kept.add(keptBy(frame))
     }
-    if (!frame.mark || !isQualifiedExtension(node) || node.source === undefined || !registered.has(node.name)) return
-    if (failed.has(placeOf(frame, 0).pointer)) {
-      if (!hasInlineSource(node)) delete node.source
-    }
-    else frame.mark = false
+    if (!frame.mark || !isRegistered) return
+    if (!hasFailed) frame.mark = false
+    else if (!hasInlineSource(node)) delete node.source
   })
   return { document: copy, kept: [...kept] }
 }
@@ -107,7 +128,7 @@ function isClaimedCaption({ step, above }: Frame): boolean {
   return step === 'caption' && claim !== undefined && captionedFence(claim) === above?.node
 }
 
-/** The path of the outermost extension above `frame` that keeps its fields. */
+/** The path of the outermost extension at or above `frame` that keeps its fields. */
 function keptBy(frame: Frame): string {
   let at = frame
   while (at.above !== null && !at.above.mark) at = at.above
@@ -125,7 +146,7 @@ function writesSlot(parent: Frame, step: string, fallbacks: ReadonlySet<string>,
   return !fields.has(`${path}/${slot}`)
 }
 
-function fieldLoss(node: Unhosted, field: string, place: Place): Diagnostic {
+function fieldLoss(node: Unhosted | Claimed, field: string, place: Place): Diagnostic {
   const entry: Diagnostic = { code: 'field-unspellable', severity: 'warning', channel: 'render-loss',
     message: `Carve source cannot spell the field ${field} of a ${node.type} node here` }
   placeAt(entry, node, place, `/${field}`)
@@ -134,7 +155,8 @@ function fieldLoss(node: Unhosted, field: string, place: Place): Diagnostic {
 
 /** The losses of the fields of `node`, which stands at `place`. */
 export function unhostedLosses(node: Node, place: Place): Diagnostic[] {
-  return isUnhosted(node) ? FIELDS.filter((field) => isLoss(node, field)).map((field) => fieldLoss(node, field, place)) : []
+  if (!isUnhosted(node) && !isClaimed(node)) return []
+  return FIELDS.filter((field) => isLoss(node, field)).map((field) => fieldLoss(node, field, place))
 }
 
 /** The losses of the writer on the stripped tree together with one per field that was taken out of `document`. */
@@ -143,13 +165,16 @@ export function withUnhostedLosses(document: DocumentNode, diagnostics: readonly
     new Set(diagnostics.flatMap((entry) => matches(entry) && entry.path !== undefined ? [entry.path] : []))
   const fallbacks = pathsOf(holdsFallback)
   const fields = pathsOf(({ code }) => code === 'field-unspellable')
+  const lost = pathsOf(({ code }) => code === 'structure-unspellable')
   const losses: Diagnostic[] = []
   walkPlaces(document, (frame, ordinal) => {
     const { node, above, step } = frame
     frame.mark = above === null || (above.mark && writesSlot(above, step, fallbacks, fields)) ||
       (above.above?.mark === true && isClaimedCaption(frame))
-    if (!frame.mark || !isUnhosted(node) || !holdsUnhostedField(node)) return
-    pushAll(losses, unhostedLosses(node, placeOf(frame, ordinal)))
+    if (!frame.mark || !holdsUnhostedField(node)) return
+    const place = placeOf(frame, ordinal)
+    // The loss of an extension covers its fields.
+    if (!lost.has(place.pointer) || isUnhosted(node)) pushAll(losses, unhostedLosses(node, place))
   })
   return inDocumentOrder(document, [...losses, ...diagnostics])
 }
