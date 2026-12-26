@@ -595,6 +595,7 @@ function filterChildren(filter: Filter, node: Node, depth: number): void {
   else if (node.type === 'table_cell') {
     filterList<TableCellNode['children'][number]>(filter, node, node.children, true, depth, degradedBlocks)
   }
+  else if (node.type === 'include') filterList<Block>(filter, node, node.children ?? [], true, depth, degradedBlocks)
   else if ('children' in node) filterList<Node>(filter, node, node.children, true, depth, keep)
 }
 

@@ -152,6 +152,19 @@ describe('included content is treated as the including document is', () => {
     expect(raw).toContain('<script>alert(1)</script>')
   })
 
+  it('C2-N-069, C2-H-165: a profile degrades the raw HTML that stands directly in an include', () => {
+    const files = { a: '```=html\n<script>1</script>\n```\n', b: '{{ a }}\n' }
+    const text = '<p>&lt;script&gt;1&lt;/script&gt;</p>'
+    for (const source of ['{{ a }}', '{{ b }}', '::: x\n{{ a }}\n:::', '> {{ a }}\n>\n> x', 'x[^n]\n\n[^n]: {{ a }}\n\n    y']) {
+      for (const rawHtml of [true, false]) {
+        const { html, diagnostics } = renderWithDiagnostics(source, { profile: 'article', rawHtml, includes: includes(files) })
+        expect(html).toContain(text)
+        expect(html).not.toContain('<script>')
+        expect(diagnostics.map((entry) => entry.code)).toEqual(['profile-construct-degraded'])
+      }
+    }
+  })
+
   it('C2-N-077: a profile tests an include like any block: under minimal it degrades', () => {
     const output = renderWithDiagnostics('{{ x.crv }}', { includes: includes(files), profile: 'minimal' })
     expect(output.html).toBe('<p>{{ x.crv }}</p>')
