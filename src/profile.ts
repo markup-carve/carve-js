@@ -567,6 +567,20 @@ function isDeniedLink(node: Node, policy: Pick<Settings, 'allowed' | 'denied'>):
   return href !== undefined && !passesPolicy(policy, href)
 }
 
+/** Whether the profile writes `node` as its plain text: a type outside it, or a refused link under `comment`. */
+export function writesInlineText(settings: Settings, node: Inline): boolean {
+  return !admitsInline(settings, node.type) || writesLinkText(settings.profile, node, settings)
+}
+
+export function admitsInline(settings: Settings, type: Inline['type']): boolean {
+  const rule = PROFILES.get(settings.profile)
+  return rule === undefined || admitsType(rule, type, false)
+}
+
+function writesLinkText(name: string, node: Node, policy: Pick<Settings, 'allowed' | 'denied'>): boolean {
+  return name === 'comment' && isDeniedLink(node, policy)
+}
+
 /** A member keeps its place: every profile allows the members of the constructs it allows. */
 function keep<N extends Node>(node: N): N[] {
   return [node]
@@ -666,7 +680,7 @@ export function applyProfile(
   const filter: Filter = {
     pending: [], name, rule, losses: new ProfileLosses(), topLists: new Set(output === 'html' ? [document.children] : []),
     declarations: document.extensions ?? [], undo: new Map(), gone: new Set(), goneTargets: new Set(),
-    writesAsText: (node) => name === 'comment' && isDeniedLink(node, policy), blocksOnly, output, titleLast, panels: new Set(),
+    writesAsText: (node) => writesLinkText(name, node, policy), blocksOnly, output, titleLast, panels: new Set(),
     descriptions: describes && output === 'html' ? { around: null, waiting: [] } : null, openings: new Map(),
     ...(captureRootOwners ? { rootOwners: [], rootList: document.children } : {}),
   }

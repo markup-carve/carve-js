@@ -26,14 +26,17 @@ const root = join(import.meta.dirname, '../spec/spec/0.2/conformance/import')
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T
 const manifest = readJson<Manifest>(join(root, 'manifest.json')).formats
 // Engine fixes can precede the next spec pin; omit their stale expected-failure rows until that pin moves.
-const resolvedImportCases: ReadonlySet<string> = new Set<string>()
+const resolvedImportCases: ReadonlySet<string> = new Set<string>([
+  // carve#8806: a blank line in a code span is written as spaces.
+  'ticket-carve-rs-5354',
+])
 // Pinned cases whose expected output a later ruling replaced, dropped from the ratchet until the next pin updates them.
 const supersededImportCases: ReadonlySet<string> = new Set<string>([
   // carve#8042: this pinned Rust-origin row expects success for the misspelled core key tabGroup.
   'test-html-c0df670900',
 ])
 // Ruled expectations that correct a pinned fixture, until the spec pin moves past them.
-const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map([
+const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map<string, Partial<Fixture['expected']>>([
   // carve#3323: a definition follows the case of its heading like an inline link.
   ['test-gfm-a8f0db2a02', {
     tree: { type: 'document', astVersion: '3.0', children: [

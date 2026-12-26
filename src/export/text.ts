@@ -1,15 +1,19 @@
 // The plain-text and ANSI exports. They share one walk; the ANSI target adds SGR styling, box tables and a quote bar.
 import { maxOf } from '../arrays.ts'
 import {
-  type Block, type CaptionNode, type DocumentNode, type Inline, type ImageNode, type LinkNode, type ListNode, type Node,
+  type Block, type BlockExtensionNode, type CaptionNode, type DocumentNode,
+  type FootnoteRefNode, type Inline, type InlineFootnoteNode, type ImageNode,
+  type LinkNode, type ListNode, type Node,
   type NodeHandlers, type TableCellNode, type TableNode, type TableRowNode,
 } from '../ast.ts'
 import { braceBlock } from '../write-attributes.ts'
 import {
-  allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink,
-  isSkippedBreak, isUnresolved, loss, nested, noteNumber, profileAdmitsBlock, rawDropped, referenceLabel, smartText, standingFor, stripBidi,
-  unexpandedInclude, xrefText,
+  allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions,
+  insideLink,
+  isSkippedBreak, isUnresolved, loss, nested, noteLabel, profileAdmitsBlock, rawDropped, referenceLabel, slotsHoldInclude, smartText,
+  standingFor, stripBidi, unexpandedInclude, xrefText,
 } from './common.ts'
+import { collectNoteLabels } from './note-labels.ts'
 import { displayWidth, toSubscript, toSuperscript } from './terminal.ts'
 
 const RESET = '\x1b[0m'
@@ -408,9 +412,7 @@ function image(s: TextState, node: ImageNode): string {
   return `${style(s, '[img:', FG_MAGENTA)}${alt === '' ? '' : ` ${alt}`}${style(s, ']', FG_MAGENTA)}`
 }
 
-type NoteReference = Node & ({ type: 'footnote_ref', key: string } | { type: 'inline_footnote', children: Inline[] })
-
-function noteRef(s: TextState, node: NoteReference): string {
+function noteRef(s: TextState, node: FootnoteRefNode | InlineFootnoteNode): string {
   if (node.type === 'inline_footnote') {
     const depth = s.x.linkDepth
     s.x.linkDepth = 0
@@ -420,10 +422,10 @@ function noteRef(s: TextState, node: NoteReference): string {
       s.x.linkDepth = depth
     }
   }
-  const key = clean(s, node.key)
   // An unresolved reference stays as typed and unstyled: the construct did not form.
-  if (noteNumber(s.x, node) === undefined && !s.footnotes.has(node.key)) return `[^${key}]${clean(s, braceBlock(node))}`
-  return style(s, `[${key}]`, FG_CYAN + BOLD)
+  const label = noteLabel(s.x, node, s.footnotes)
+  if (label === undefined) return `[^${clean(s, node.key)}]${clean(s, braceBlock(node))}`
+  return style(s, `[${clean(s, label)}]`, FG_CYAN + BOLD)
 }
 
 function inline(s: TextState, node: Inline): string {
@@ -545,23 +547,29 @@ function footnoteSection(s: TextState): string {
       } finally {
         s.x.linkDepth = depth
       }
-      const key = clean(s, child.key)
+      const key = clean(s, s.x.notes?.labelOf(child) ?? child.key)
       out += s.ansi ? `${style(s, `[^${key}]`, FG_CYAN + DIM)} ${body}\n` : `[^${key}]: ${body}\n`
     }
   }
   return out
 }
 
-function collectKeys(document: DocumentNode): { footnotes: Set<string>, referenced: Set<string>, abbreviations: boolean } {
+function collectKeys(document: DocumentNode): {
+  footnotes: Set<string>, referenced: Set<string>, abbreviations: boolean, includes: boolean
+} {
   const footnotes = new Set<string>()
   const referenced = new Set<string>()
   let abbreviations = false
+  let includes = false
+  const extensions: BlockExtensionNode[] = []
   eachNode(document, (node) => {
     if (node.type === 'footnote') footnotes.add(node.key)
+    else if (node.type === 'include') includes ||= node.children !== undefined
+    else if (node.type === 'block_extension') extensions.push(node)
     else if (node.type === 'abbreviation_def') abbreviations = true
     else if ((node.type === 'link' || node.type === 'image') && node.key !== undefined && !isUnresolved(node)) referenced.add(node.key)
   })
-  return { footnotes, referenced, abbreviations }
+  return { footnotes, referenced, abbreviations, includes: includes || slotsHoldInclude(extensions) }
 }
 
 type Keys = ReturnType<typeof collectKeys>
@@ -582,6 +590,7 @@ function run(
 /** The text of a resolved tree: plain, or styled for a terminal. */
 export function exportText(x: Exporter, ansi: boolean, useColors = true): string {
   const keys = collectKeys(x.document)
+  if (keys.includes) x.notes = collectNoteLabels(x)
   // A definition's line depends on whether the occurrences after it wrote its expansion, so a document with one
   // runs twice, the first time only to learn that, with its losses and budget thrown away.
   if (!keys.abbreviations) return run(x, ansi, useColors, keys, new Set()).text

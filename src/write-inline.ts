@@ -18,7 +18,7 @@ import { isAsciiPunctuation, isWordCharacter } from './unicode.ts'
 import { braceBlock, withSpelledValues } from './write-attributes.ts'
 import { parseChunk } from './write-check.ts'
 import { cellPipes, cellValue, commentValue } from './write-cell-values.ts'
-import { codeSpan } from './write-code-span.ts'
+import { codeSpan, codeValue, joinBlankLines } from './write-code-span.ts'
 import { isCanonicalInline, ownsExtension, sameHostFields } from './write-extension-source.ts'
 import { imageNode } from './write-inline-image.ts'
 import { BARE_CARETS } from './write-switches.ts'
@@ -264,7 +264,7 @@ const WRITERS: InlineWriters = {
   inline_footnote: (w, node, flags) => `^[${writeEnclosed(w, node.children, flags | IN_NOTE)}]`,
   inline_extension: inlineExtension,
   footnote_ref: (_w, node) => `[^${labelText(node.key)}]`,
-  code: (w, node, flags) => spanValue(w, node, node.value, flags),
+  code: (w, node, flags) => spanValue(w, node, codeValue(w, node), flags),
   literal_inline: (w, node, flags) => `!${spanValue(w, node, node.value, flags)}`,
   math: (w, node, flags) => `${node.display ? '$$' : '$'}${spanValue(w, node, node.value, flags)}`,
   raw_inline: (w, node, flags) => `${spanValue(w, node, node.value, flags)}{=${node.format}}`,
@@ -329,7 +329,7 @@ function writePart(w: Writer, nodes: readonly Node[], at: number, end: number, f
   if (ended !== null) return ended
   // C2-W-117, C2-W-124: two line endings make a blank line, so each soft break behind a break is lost.
   if (node.type === 'soft_break' && isBreak(nodes[at - 1])) lose(w, node, null)
-  const part = end > at + 1 ? codeRun(nodes, at, end) : writeInline(w, node, flags)
+  const part = end > at + 1 ? codeRun(w, nodes, at, end) : writeInline(w, node, flags)
   // C2-W-022: no space or tab of text stands at the end of a line. Before the backslash of a hard break it is text.
   if (nodes[at + 1]?.type === 'soft_break' && node.type === 'text') return trimEnd(part)
   return endsWithFold(node) && startsWithBreak(w, nodes, at + 1) ? trimEnd(part) : part
@@ -791,14 +791,15 @@ function codeRunEnd(w: RepairWriter, nodes: readonly Node[], from: number): numb
 }
 
 /** C2-W-112: code spans with nothing between them have no spelling, so their content is written as one span. */
-function codeRun(nodes: readonly Node[], from: number, end: number): string {
+function codeRun(w: RepairWriter, nodes: readonly Node[], from: number, end: number): string {
   let value = ''
   for (let at = from; at < end; at++) {
     const node = nodes[at]
-    if (node?.type === 'code') value += node.value
+    // The spans behind the first are reported as a whole.
+    if (node?.type === 'code') value += at === from ? codeValue(w, node) : node.value
   }
   // Only the last span of the run can have an attribute block, which then stands behind the run.
-  return codeSpan(value) + braceBlock(nodes[end - 1]!)
+  return codeSpan(joinBlankLines(value)) + braceBlock(nodes[end - 1]!)
 }
 
 // Keep the narrow helper import used by existing writer tests.

@@ -3,14 +3,16 @@ import { childNodes, type DocumentNode, type LineBlockNode, type Node } from './
 import { treesEqual } from './ast-json.ts'
 import type { Frame } from './diagnostics.ts'
 import { nodeAtPointer as nodeAt } from './annotation-text.ts'
+import { joinBlankLines } from './write-code-span.ts'
 import { parseWritten } from './write-readback.ts'
 import type { ReadbackWriter } from './write-state.ts'
 
 /** C2-A-069: a stanza line has its own inline children. C2-B-123 still recognizes fences. */
 export function crossesLineBoundary(frame: Frame): boolean {
   const node = frame.node
-  if ((node.type !== 'code' && node.type !== 'math') || !node.value.includes('\n')) return false
-  if (STANZA_FENCE.test(node.value)) return false
+  if (node.type !== 'code' && node.type !== 'math') return false
+  const value = node.type === 'code' ? joinBlankLines(node.value) : node.value
+  if (!value.includes('\n') || STANZA_FENCE.test(value)) return false
   for (let at = frame; at.above !== null; at = at.above) {
     if (!at.step.startsWith('children/') && !at.step.startsWith('fallback/')) return false
     if (at.above.node.type === 'line') return stanzaIsWritten(at.above)

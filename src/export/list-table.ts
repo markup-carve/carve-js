@@ -1,5 +1,6 @@
 import {
-  type Attrs, type Block, type BlockExtensionNode, type DivNode, type Inline, type ListItemNode, type ListNode, type Node,
+  type Attrs, type Block, type BlockExtensionNode, type CaptionNumberNode, captionOf, type DivNode, forEachSlot, type Inline,
+  type ListItemNode, type ListNode, type Node, SOURCE_ORDER,
   type TableCellNode, type TableNode, type TableRowNode,
 } from '../ast.ts'
 
@@ -47,39 +48,56 @@ function cell(item: ListItemNode, blocks: Block[], header: boolean): TableCellNo
     spanSources.set(converted, item)
     return converted
   }
-  return { type: 'table_cell', header, children: flatCell(blocks) }
+  return flatCell(header, blocks)
 }
 
-function flatBlocks(children: readonly Block[]): Inline[] | undefined {
+const captionHosts = new WeakMap<TableCellNode, readonly Block[]>()
+
+/** The blocks of a flattened cell whose caption stands behind them in the line, in source order. */
+export function flattenedCaptionHosts(cell: TableCellNode): readonly Block[] {
+  return captionHosts.get(cell) ?? []
+}
+
+/** The blocks as one line of inlines, a caption behind its block; `hosts` takes the blocks that have one. */
+function flatBlocks(children: readonly Block[], hosts: Block[]): Inline[] | undefined {
   const inlines: Inline[] = []
-  for (const child of children) {
-    const part = flatBlock(child)
-    if (part === undefined) return undefined
-    if (part.length === 0) continue
-    if (inlines.length > 0) inlines.push({ type: 'text', value: ' ' })
+  const add = (part: readonly Inline[] | undefined): boolean => {
+    if (part === undefined) return false
+    if (part.length > 0 && inlines.length > 0) inlines.push({ type: 'text', value: ' ' })
     inlines.push(...part)
+    return true
+  }
+  for (const child of children) {
+    const caption = captionOf(child)
+    if (caption !== undefined) hosts.push(child)
+    if (!add(flatBlock(child, hosts))) return undefined
+    if (caption !== undefined && !add(flatBlocks(caption.children, hosts))) return undefined
   }
   return inlines
 }
 
-function flatBlock(block: Block): Inline[] | undefined {
+function flatBlock(block: Block, hosts: Block[]): Inline[] | undefined {
   if (block.type === 'paragraph' || block.type === 'heading') return block.children
   if (block.type === 'code_block') {
     // The closing line ending writes no space before the next block of the cell, as 0.1.17.
     return [{ type: 'text', value: block.value.replace(/(?:\r\n|\r|\n)$/u, '').replace(/\r\n|\r|\n/gu, ' ') }]
   }
   if (block.type === 'list') {
-    const items = block.children.map(item => flatBlocks(item.children))
+    const items = block.children.map(item => flatBlocks(item.children, hosts))
     if (items.some(item => item === undefined)) return undefined
     return items.flatMap((item, index) => index === 0 ? item! : [{ type: 'text', value: ' ' }, ...item!])
   }
-  if (block.type === 'block_quote' || block.type === 'div' || block.type === 'section') return flatBlocks(block.children)
+  if (block.type === 'block_quote' || block.type === 'div' || block.type === 'section') return flatBlocks(block.children, hosts)
   return undefined
 }
 
-function flatCell(children: Block[]): TableCellNode['children'] {
-  const inlines = flatBlocks(children)
-  return inlines !== undefined && inlines.length > 0 ? [{ type: 'cell_paragraph', children: inlines }] : children
+function flatCell(header: boolean, children: Block[]): TableCellNode {
+  const hosts: Block[] = []
+  const inlines = flatBlocks(children, hosts)
+  if (inlines === undefined || inlines.length === 0) return { type: 'table_cell', header, children }
+  const flat: TableCellNode = { type: 'table_cell', header, children: [{ type: 'cell_paragraph', children: inlines }] }
+  if (hosts.length > 0) captionHosts.set(flat, hosts)
+  return flat
 }
 
 /** Every list in a row gives cells; any other block joins the cell before it (0.1.17). */
@@ -127,6 +145,35 @@ function gridTable(outer: Node | undefined, attrs: Attrs | undefined, title: rea
     children: [{ type: 'paragraph' as const, children: [...title] }] }
   return { type: 'table', columns, children: [{ type: 'table_body', children: grid.rows }],
     ...(caption === undefined ? {} : { caption }) }
+}
+
+/** The caption numbers below `nodes` in source order, in the rows of the list tables or in their fallback. */
+function captionNumbers(nodes: readonly Node[], inRows: boolean, inIncludes: boolean): CaptionNumberNode[] {
+  return nodes.flatMap((node): CaptionNumberNode[] => {
+    if (node.type === 'caption_number') return [node]
+    if (node.type === 'include' && !inIncludes) return []
+    if (node.type === 'block_extension') {
+      const rows = inRows ? listTableRows(node) : undefined
+      return captionNumbers(rows !== undefined ? [rows] : node.fallback.length > 0 ? node.fallback : node.children, inRows, inIncludes)
+    }
+    const found: CaptionNumberNode[] = []
+    forEachSlot(node, (children) => { found.push(...captionNumbers(children, inRows, inIncludes)) }, SOURCE_ORDER)
+    return found
+  })
+}
+
+/** Resolution numbers the captions of the fallback; the rows, which the Markdown export writes, take the same numbers. */
+export function numberRowCaptions(node: BlockExtensionNode): void {
+  const rows = listTableRows(node)
+  if (rows === undefined) return
+  // The fallback can hold an include of the rows unexpanded; the captions outside it pair up all the same.
+  for (const inIncludes of [true, false]) {
+    const written = captionNumbers([rows], true, inIncludes)
+    const resolved = captionNumbers(node.fallback, false, inIncludes)
+    if (written.length !== resolved.length) continue
+    written.forEach((number, at) => { const n = resolved[at]?.n; if (n !== undefined) number.n = n })
+    return
+  }
 }
 
 function isListTableExtension(node: BlockExtensionNode): boolean {
