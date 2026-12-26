@@ -238,7 +238,10 @@ class Letters {
 
   /** Attributes stand behind an inline node and before a block. */
   private mark(found: readonly Construct[]): void {
-    for (const construct of found) if (isSpellable(construct)) this.order.mark(nameOfKey(spellingOf(construct)), [spellingOf(construct)], construct)
+    for (const construct of found.filter(isSpellable)) {
+      const key = spellingOf(construct)
+      this.order.mark(nameOfKey(key), [key], construct)
+    }
   }
 
   /** Reads what `value`, which starts here, spells. */
