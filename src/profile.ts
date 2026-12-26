@@ -57,8 +57,7 @@ interface Filter {
   /** Whether the walk is in the text of a link, where C2-H-081 unwraps every link. */
   inLink: boolean
   textLinks: Set<Node>
-  /** C2-H-177: the targets of the headings that the profile does not allow, wherever they stand. */
-  headingTargets: ReadonlySet<string>
+  references: ReferenceTargets
   rootOwners?: number[]
   rootList?: DocumentNode['children']
   output: ProfileOutput
@@ -551,11 +550,44 @@ function outermost(view: ExtensionView, outer: ExtensionView | null): ExtensionV
   return around
 }
 
+/** C2-H-177: finds the references that lose their target because the profile takes out the heading. */
+class ReferenceTargets {
+  private readonly headings = new Set<string>()
+  private readonly definedKeys = new Set<string>()
+  /** The nodes in the note bodies that the profile leaves unwritten. */
+  private readonly unwritten = new Set<Node>()
+  private readonly keepsHeadings: boolean
+  private readonly keepsNotes: boolean
+  private readonly declarations: readonly ExtensionDeclaration[]
+
+  constructor(rule: ProfileRule, declarations: readonly ExtensionDeclaration[]) {
+    this.keepsHeadings = admitsType(rule, 'heading', true)
+    this.keepsNotes = admitsType(rule, 'footnote', true)
+    this.declarations = declarations
+  }
+
+  /** Takes every node of the document, a parent before its children. */
+  meet(node: Node): void {
+    if (node.type === 'link_reference_definition') this.definedKeys.add(node.key)
+    if (this.keepsHeadings) return
+    if (this.unwritten.has(node) || (!this.keepsNotes && node.type === 'footnote')) {
+      forEachSlot(node, (nodes) => { for (const child of nodes) this.unwritten.add(child) }, undefined, this.declarations)
+    } else if (node.type === 'heading') {
+      const id = node.attrs?.id ?? node.generatedId
+      if (id !== undefined) this.headings.add(`#${id}`)
+    }
+  }
+
+  loses(node: LinkNode, href: string): boolean {
+    return node.key !== undefined && !this.definedKeys.has(node.key) && this.headings.has(href)
+  }
+}
+
 /** C2-H-085, C2-H-177: an unresolved reference is no link, nor is a reference to a heading that the profile takes out. */
 function enterLink(filter: Filter, node: Node): void {
   if (node.type !== 'link' || filter.inLink) return
   const href = linkDestination(node)
-  if (href === undefined || (node.key !== undefined && filter.headingTargets.has(href))) return
+  if (href === undefined || filter.references.loses(node, href)) return
   filter.pending.push(() => { filter.inLink = false })
   filter.inLink = true
 }
@@ -716,25 +748,17 @@ export function applyProfile(
   { captureRootOwners = false, output = 'html', titleLast = () => undefined, charge, degradeInline = degradedInline }: ProfileOptions = {},
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
-  const headingTargets = new Set<string>()
-  const definedTargets = new Set<string>()
-  const keepsHeadings = admitsType(rule, 'heading', true)
+  const references = new ReferenceTargets(rule, document.extensions ?? [])
   let describes = false
   walkPlaces(document, ({ node }) => {
-    if (!keepsHeadings && node.type === 'heading') {
-      const id = node.attrs?.id ?? node.generatedId
-      if (id !== undefined) headingTargets.add(`#${id}`)
-    }
-    if (node.type === 'link_reference_definition') definedTargets.add(node.href)
+    references.meet(node)
     if (node.type === 'image' && node.longDescription !== undefined) describes = true
     if (node.type === 'list_item' && node.task !== undefined) taskLabels.set(node, taskText(node.children, document.extensions ?? []))
   })
-  // A definition can name the same target, and a reference to it stays a link.
-  for (const target of definedTargets) headingTargets.delete(target)
   const filter: Filter = {
     pending: [], name, rule, losses: new ProfileLosses(), topLists: new Set(output === 'html' ? [document.children] : []),
     declarations: document.extensions ?? [], undo: new Map(), gone: new Set(), goneTargets: new Set(),
-    inLink: false, textLinks: new Set(), headingTargets,
+    inLink: false, textLinks: new Set(), references,
     writesAsText: (node) => writesLinkText(name, node, policy), output, titleLast, degradeInline, panels: new Set(),
     descriptions: describes && output === 'html' ? { around: null, waiting: [] } : null, openings: new Map(),
     ...(captureRootOwners ? { rootOwners: [], rootList: document.children } : {}),

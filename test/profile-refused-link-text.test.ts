@@ -75,6 +75,9 @@ describe('the text of a refused link (C2-H-163, C2-H-165)', () => {
       .filter(({ code }) => code === 'profile-construct-degraded').map(({ message }) => message.replace(/^.*: /u, ''))
     expect(codes('[a [![x](i.png)](javascript:1)][h]\n\n# h')).toEqual(['heading.'])
     expect(codes('[a [![x](i.png)](javascript:1)][h]\n\n# h\n\n[h]: #h')).toEqual(['image.', 'heading.', 'link_reference_definition.'])
+    expect(codes('[a [![x](i.png)](javascript:1)][h]\n\n# h\n\n[other]: #h')).toEqual(['heading.', 'link_reference_definition.'])
+    expect(render('q[^f] [a [*b*](javascript:1)][h]\n\n[^f]: # h', { profile: 'comment' }))
+      .toBe('<p>q[^f] <a href="#h" rel="nofollow ugc">a <strong>b</strong></a></p>')
     expect(codes('[a [![x](i.png)](javascript:1)](#h)\n\n# h')).toEqual(['image.', 'heading.'])
   })
 
