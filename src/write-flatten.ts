@@ -12,7 +12,7 @@ import { isWrittenSlot } from './write-source-places.ts'
 import { breaksPastLimit } from './write-cell-limit.ts'
 import { rowStart } from './write-cell-breaks.ts'
 import { lostBreaks } from './write-cell-read.ts'
-import { dropLineStarts, lineStarts } from './write-line-starts.ts'
+import { dropLineStarts, isPlainLines, lineStarts } from './write-line-starts.ts'
 import { splitCellMarks, type SplitMarks } from './write-cell-marks.ts'
 import { isInlineNode } from './write-inline.ts'
 
@@ -215,8 +215,8 @@ function flattenSlot(w: FlattenWriter, run: Run, slot: Slot, marks: SplitMarks):
   else {
     const block = slot.children[0]
     const content: Node[] = block !== undefined && isInlineParent(block) ? block.children : slot.children
-    // A text alone holds no break and no node to split, and it may stand in a delimited table, which keeps its blanks.
-    if (content.length === 1 && content[0]?.type === 'text') return
+    // A text alone may stand in a delimited table, which keeps its blanks.
+    if ((content.length === 1 && content[0]?.type === 'text') || isPlainLines(content)) return
     if (!run.broken.has(slot)) {
       trimLineStarts(w, run, content, true)
       return
@@ -229,13 +229,19 @@ function flattenSlot(w: FlattenWriter, run: Run, slot: Slot, marks: SplitMarks):
   }
 }
 
+/** Puts `as` in place of the break `list[at]`. The loss is that of the break, so the one of `as` is dropped. */
+function replace(run: Run, list: Node[], at: number, as: Node): void {
+  const node = list[at]
+  if (node === undefined) return
+  list[at] = made(run, as, null)
+  if (!run.origins.has(node)) run.lost.push([node, null])
+  run.undo.push(() => { list[at] = node })
+}
+
 /** C2-W-067: puts what the source reads as in place of each break of a cell that has no spelling. */
 function readLostBreaks(run: Run, content: Node[]): void {
   for (const { list, at, reads } of lostBreaks(content)) {
-    const node = list[at]!
-    list[at] = made(run, reads, null)
-    if (!run.origins.has(node)) run.lost.push([node, null])
-    run.undo.push(() => { list[at] = node })
+    replace(run, list, at, reads)
   }
 }
 
@@ -269,11 +275,7 @@ function flattenCells(w: FlattenWriter, run: Run, table: TableNode): void {
 function limitRows(w: FlattenWriter, run: Run, table: TableNode): void {
   flattenCells(w, run, table)
   for (const { list, at } of breaksPastLimit(w, table, run.broken)) {
-    const node = list[at]!
-    // The loss is that of the hard break, so the one of the node in its place is dropped.
-    list[at] = made<Node>(run, { type: 'soft_break' }, null)
-    run.lost.push([node, null])
-    run.undo.push(() => { list[at] = node })
+    replace(run, list, at, { type: 'soft_break' })
   }
 }
 

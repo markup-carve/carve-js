@@ -30,6 +30,14 @@ function startsBlank(value: string): boolean {
   return first === SPACE || first === TAB
 }
 
+/** Whether `nodes` are texts that start with no blank and hard breaks, of which a cell loses nothing. */
+export function isPlainLines(nodes: readonly Node[]): boolean {
+  for (const node of nodes) {
+    if (node.type !== 'hard_break' && (node.type !== 'text' || startsBlank(node.value))) return false
+  }
+  return true
+}
+
 /** Reads the starts of the lines of a paragraph or of a cell. */
 class LineReader {
   readonly found: LineStart[] = []
