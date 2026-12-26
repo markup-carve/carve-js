@@ -78,9 +78,7 @@ export function sameCell(a: readonly CellItem[], b: readonly CellItem[]): boolea
 /** Reads the forms of cells and collects what they leave out. */
 export class CellForms {
   readonly losses: NodeLoss[] = []
-  /** The texts whose form is without a blank at the end of a line, or with another character for a NUL. */
-  readonly uneven = new Set<Node>()
-  /** Those of `uneven` that lost a blank at the start of a line or a NUL. The writer cuts a blank at an end unreported. */
+  /** The texts that lost a blank at the start of a line or before a comment, or a NUL. One at an end is no loss (C2-W-151). */
   readonly cut = new Set<Node>()
   /** The fields that a report names and the source that was compared last gives back. */
   readonly intact = new Map<Node, Set<string>>()
@@ -159,6 +157,11 @@ export class CellForms {
       ((isSplit && field === 'attrs') || this.lost?.holds(origin, field) === true))
   }
 
+  /** Whether a report names `field` of `node`. */
+  losesField(node: Node, field: string): boolean {
+    return this.lost?.holds(node, field) === true
+  }
+
   private noteIntact(node: Node, field: string): void {
     const fields = this.intact.get(node)
     if (fields === undefined) this.intact.set(node, new Set([field]))
@@ -182,26 +185,23 @@ export class CellForms {
       if (last === undefined || last.type === 'hard_break') value = value.replace(/^[ \t]+/u, '')
       // The row behind a line comment starts with one blank.
       else if (endsLine(last)) value = value.replace(/^[ \t]+/u, ' ')
-      this.noteUneven(item.from, item.node.value.length - value.length, this.cut)
-      const { length } = value
+      this.noteCut(item.from, item.node.value.length - value.length)
       const next = items[at + 1]?.node
+      const { length } = value
       if (next === undefined || endsLine(next)) value = value.replace(/[ \t]+$/u, '')
-      this.noteUneven([...item.from].reverse(), length - value.length)
+      if (next?.type === 'comment') this.noteCut([...item.from].reverse(), length - value.length)
       if (value === '') return []
       return value === item.node.value ? [item] : [{ node: text(value), from: item.from }]
     })
   }
 
   /** Notes the texts of `nodes`, from the first on, that `count` blanks were taken from. */
-  private noteUneven(nodes: readonly Inline[], count: number, also?: Set<Node>): void {
+  private noteCut(nodes: readonly Inline[], count: number): void {
     let left = count
     for (const node of nodes) {
       if (left <= 0) return
       const length = node.type === 'text' ? node.value.length : 1
-      if (node.type === 'text' && length > 0) {
-        this.uneven.add(node)
-        also?.add(node)
-      }
+      if (node.type === 'text' && length > 0) this.cut.add(node)
       left -= length
     }
   }
@@ -244,7 +244,6 @@ export class CellForms {
     }
     if (node.type === 'text') {
       if (node.value.includes('\0')) {
-        this.uneven.add(node)
         this.cut.add(node)
       }
       const value = this.line(node, node.value.replaceAll('\0', '\uFFFD'))

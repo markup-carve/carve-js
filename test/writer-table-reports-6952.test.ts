@@ -1,0 +1,128 @@
+// carve-js#6952: beside a lossy row, a report stays only where the source lacks the named thing, and names the part that
+// it lacks (C2-W-117). A blank at the end of a cell is no loss (C2-W-151).
+import { describe, expect, it } from 'vitest'
+import { type DocumentNode, writeWithDiagnostics } from '../src/index.ts'
+
+type Json = { type: string, [key: string]: unknown }
+
+const text = (value: string): Json => ({ type: 'text', value })
+const code = (value: string, fields: object = {}): Json => ({ type: 'code', value, ...fields })
+const comment = (value: string, fields: object = {}): Json => ({ type: 'comment', form: 'line', value, ...fields })
+const inline = (type: string, ...children: Json[]): Json => ({ type, children })
+const link = (href: string, children: Json[] = [], fields: object = {}): Json => ({ type: 'link', href, children, ...fields })
+const image: Json = { type: 'image', src: 'u', alt: 'a\nb' }
+const row = (...cells: Json[][]): Json => ({ type: 'table_row', children: cells.map((children) =>
+  ({ type: 'table_cell', header: false, children: [{ type: 'cell_paragraph', children }] })) })
+const body = (...children: Json[]): Json => ({ type: 'table_body', children })
+const braced = { form: 'braced' }
+const rightToLeft = { dir: 'rtl' }
+const id = { attrs: { id: 'z' } }
+
+/** The source of a table, and the place of each loss below the table without its `children` steps. */
+function written(columns: number, children: Json[], ...caption: Json[]): [string, string[]] {
+  const own = caption.length === 0 ? {} : { caption: { type: 'caption', children: [inline('paragraph', ...caption)] } }
+  const tree = { type: 'document', astVersion: '3.0', children: [
+    { type: 'table', columns: Array.from({ length: columns }, () => ({ type: 'table_column' })), children, ...own }] }
+  const { source, diagnostics } = writeWithDiagnostics(tree as unknown as DocumentNode)
+  return [source, diagnostics.map((loss) =>
+    `${loss.code.split('-')[0]} ${loss.path?.replace('/children/0', '').replaceAll('/children', '')}`)]
+}
+
+describe('carve-js#6952: a comment in front of the rows', () => {
+  it('names the comment and not the whole table beside a loss in a cell', () => {
+    expect(written(1, [comment('z'), body(row([{ type: 'soft_break' }]))])).toEqual([
+      '%% z\n|   |\n', ['structure /0', 'structure /1/0/0/0/0']])
+  })
+
+  it('names the comment beside the field of a cell', () => {
+    expect(written(1, [comment('z'), body(row([text('@m'), { type: 'mention', kind: 'user', target: 'me', ...rightToLeft }]))])).toEqual([
+      '%% z\n| @m@me |\n', ['structure /0', 'structure /1/0/0/0/1']])
+  })
+
+  it('names a row without cells, which reads as one with an empty cell', () => {
+    expect(written(1, [comment('c'), body(row()), comment('c ')])).toEqual([
+      '%% c\n||\n%% c\n', ['structure /0', 'structure /1/0', 'field /2/value']])
+  })
+})
+
+describe('carve-js#6952: forms that stand in the source', () => {
+  it('takes back the report of a link beside a lost direction', () => {
+    expect(written(2, [body(row([link('a`b', [], rightToLeft)], [code('z')]))])).toEqual([
+      '| [](a`b) | `z` |\n', ['field /columns', 'field /0/0/0/0/0/dir', 'structure /0/0/1']])
+  })
+
+  it('names only the comment that a span holds with another value', () => {
+    expect(written(4, [body(row([text('`x`')], [text('`')], [inline('span', comment('%}', braced)), { type: 'raw_inline', format: 'html', value: '>' }], [text('`')]))])).toEqual([
+      '| \\`x\\` | \\` | [{%%} %}]{}`>`{=html} | \\` |\n', ['field /0/0/2/0/0/0/value']])
+  })
+
+  it('takes back the report of a text behind an image that loses its line feed', () => {
+    expect(written(2, [body(row([text('``')], [inline('highlight', image, text('`` ` ``'))]))])).toEqual([
+      '| \\`\\` | {=![a b](u)\\`\\` \\` \\`\\`=} |\n', ['field /0/0/1/0/0/0/alt']])
+  })
+
+  it('takes back the report of a text in front of a note', () => {
+    expect(written(1, [comment('d'), body(row([inline('strong', text('`` ` ``'), inline('inline_footnote', link('a b')))]))])).toEqual([
+      '%% d\n| *\\`\\` ` ``^[[](a b)]* |\n', ['structure ']])
+  })
+
+  it('reports a row by its own loss, where a comment ends the group', () => {
+    expect(written(1, [body(row([{ type: 'non_breaking_space', ...id }])), comment('c'), body(row([text('a')]))])).toEqual([
+      '{body-rows=1,1}\n| \\  |\n%% c\n| a |\n', ['structure /0/0/0/0/0', 'field /0/0/0/0/0/attrs', 'structure /1']])
+  })
+
+  it('takes back the report of a cell beside its text', () => {
+    expect(written(3, [body(row([link('a`b')], [text('`')], [text('x`')]))])).toEqual([
+      '| [](a`b) | \\` | x` |\n', ['field /columns', 'structure /0/0/0/0', 'field /0/0/1/0/0/value', 'structure /0/0/2']])
+  })
+})
+
+describe('carve-js#6952: nodes that do not stand in the source', () => {
+  it('names a lost node once, without its fields', () => {
+    expect(written(1, [body(row([text('`c`]'), code('v', { attrs: { classes: ['a b'] } })]))])).toEqual([
+      '| \\`c`]`v`{class="a b"} |\n', ['field /0/0/0/0/0/value', 'structure /0/0/0/0/1']])
+  })
+
+  it('names a comment that a code span takes in', () => {
+    expect(written(2, [body(row([text('`c`'), comment('q'), text('`c')], [text('`')]))])).toEqual([
+      '| \\`c` %% q`c | ` |\n', ['field /0/0/0/0/0/value', 'structure /0/0/0/0/1', 'field /0/0/0/0/2/value']])
+  })
+
+  it('names a lost comment without its attributes', () => {
+    expect(written(1, [body(row([inline('emphasis', comment(' ')), comment('}', { ...braced, attrs: { classes: ['a b'] } })]))])).toEqual([
+      '| {/ %%/}{% } %} |\n', ['structure /0/0/0/0/0', 'field /0/0/0/0/0/0/value', 'structure /0/0/0/0/1']])
+  })
+})
+
+describe('carve-js#6952: a caption', () => {
+  it('takes back the report of a form that stands', () => {
+    expect(written(1, [body(row([text('a')]))], inline('emphasis', comment('%}', braced)))).toEqual([
+      '| a |\n^ {/{% %} %}/}\n', ['field /caption/0/0/0/value']])
+  })
+
+  it('names what it loses below a comment in front of the rows', () => {
+    expect(written(1, [comment('y'), body(row([{ type: 'soft_break' }]))], code('`', rightToLeft), text('a\0b'))).toEqual([
+      '%% y\n|   |\n^ `` ` ``a\0b\n', ['structure /0', 'structure /1/0/0/0/0', 'field /caption/0/0/dir', 'field /caption/0/1/value']])
+  })
+
+  it('reports no break and no line feed that it holds', () => {
+    const raw = { type: 'raw_inline', format: 'html', value: 'a\nb' }
+    expect(written(1, [comment('y'), body(row([{ type: 'soft_break' }]))], text('a'), { type: 'soft_break' }, raw)).toEqual([
+      '%% y\n|   |\n^ a\n  `a\n  b`{=html}\n', ['structure /0', 'structure /1/0/0/0/0']])
+  })
+
+  it('keeps the report of a form that no source holds', () => {
+    expect(written(1, [body(row([text('a')]))], inline('highlight', inline('small_caps', text('b'))))).toEqual([
+      '| a |\n^ {=b=}\n', ['structure /caption/0/0/0']])
+  })
+})
+
+describe('carve-js#6952: a blank at an end', () => {
+  it('reports nothing for the blank at the end of a cell beside a repaired row', () => {
+    expect(written(2, [body(row([text('`x`')], [text('`')]), row([text('a ')], [text('b')]))])).toEqual([
+      '{table header-rows=0}\n```csv\n`x`,`\na ,b\n```\n', []])
+  })
+  it('keeps the report of a blank before a line comment', () => {
+    expect(written(1, [body(row([text('c '), comment('y')]))])).toEqual(['| c  %% y |\n', ['field /0/0/0/0/0/value']])
+  })
+})

@@ -174,21 +174,34 @@ function missingNodes(own: CellForms, forms: CellForms, open: readonly CellItem[
   // Two passes, so that a node with another content takes none that is the rest of another one.
   const others = open.filter(({ node }) => !takeAsRead(own, node, left))
   for (const { node, from } of others) {
-    const at = left.findIndex((other) => other.type === node.type && (isInlineParent(other) || sameContent(node, other)))
+    const at = left.findIndex((other) => other.type === node.type &&
+      (isInlineParent(other) || changedField(own, node, from, other) !== undefined || sameContent(node, other)))
     const [other] = at < 0 ? [] : left.splice(at, 1)
     if (other === undefined) {
       pushAll(losses, from.map((source) => [source, null]))
       continue
     }
-    const fields = differingFields(own.nodeAsRead(node, other), other)
-    const isWhole = sameContent(node, other)
-    for (const source of from) {
+    const changed = changedField(own, node, from, other)
+    const fields = [...differingFields(own.nodeAsRead(node, other), other), ...changed === undefined ? [] : [changed]]
+    const isWhole = changed !== undefined || sameContent(node, other)
+    pushAll(losses, from.flatMap((source) => {
       const missing: NodeLoss[] = fields.map((field) => [source, field])
       if (!isWhole) pushAll(missing, missingInside(own, forms, source, other, isNamed))
-      pushAll(losses, missing.length === 0 ? [[source, null]] : missing)
-    }
+      return missing.length === 0 ? [[source, null]] : missing
+    }))
   }
   return losses
+}
+
+/** The field that holds the content of a leaf. */
+const LEAF_FIELDS: readonly string[] = ['value', 'href', 'src']
+
+/** The content that the leaf `node`, made of `from`, has with another value in the source: a line comment takes in what follows. */
+function changedField(own: CellForms, node: Inline, from: readonly Inline[], back: Inline): string | undefined {
+  if (node.type !== back.type || isInlineParent(node)) return undefined
+  const isComment = node.type === 'comment' && back.type === 'comment' && node.form === back.form
+  return LEAF_FIELDS.find((field) => Object.hasOwn(node, field) && !sameField(node, back, field) &&
+    (isComment || from.some((source) => own.losesField(source, field))))
 }
 
 /** The nodes of `items` that are no text, by their key. */
@@ -242,7 +255,17 @@ function takeAsRead(own: CellForms, node: Inline, left: Inline[]): boolean {
   return at >= 0
 }
 
-function missingInside(own: CellForms, forms: CellForms, node: Inline, other: Inline,
+function withoutContent(node: Inline): Inline {
+  const copy = { ...node }
+  Reflect.set(copy, 'children', [])
+  return copy
+}
+
+/** Whether the source holds `node` as `back`, but for its content and the fields that a report names. */
+export const sameWrapper = (own: CellForms, node: Inline, back: Inline): boolean => node.type === back.type &&
+  isInlineParent(node) && isInlineParent(back) && treesEqual(withoutContent(own.nodeAsRead(node, back)), withoutContent(back))
+
+export function missingInside(own: CellForms, forms: CellForms, node: Node, other: Node,
   isNamed: (node: Node) => boolean): NodeLoss[] {
   if (!isInlineParent(node) || !isInlineParent(other) || node.children.length === 0) return [[node, null]]
   const inside = missingContent(own, forms, forms.cell(node.children), forms.cell(other.children), isNamed)
