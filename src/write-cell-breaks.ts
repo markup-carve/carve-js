@@ -72,8 +72,7 @@ export function rowStart(wraps: Wraps | null, node: Node): number | undefined {
 
 /** Whether a break may stand in `nodes`: false only where none does. */
 export function mayHoldBreak(nodes: readonly Node[]): boolean {
-  for (let at = 0; at < nodes.length; at++) {
-    const node = nodes[at]!
+  for (const node of nodes) {
     if (node.type === 'text') continue
     if (isBreak(node) || node.type === 'ruby' || node.type === 'inline_extension') return true
     if ('children' in node && mayHoldBreak(node.children)) return true

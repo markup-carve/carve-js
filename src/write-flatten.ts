@@ -220,8 +220,8 @@ function flattenSlot(w: FlattenWriter, run: Run, slot: Slot, marks: SplitMarks):
     const restore = splitCellMarks(marks, slot)
     if (restore !== null) run.undo.push(restore)
     const split = block?.type === 'cell_paragraph' ? block.children : content
-    readLostBreaks(run, split)
     trimLineStarts(w, run, split, true)
+    readLostBreaks(run, split)
   }
 }
 

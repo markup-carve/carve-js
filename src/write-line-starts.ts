@@ -46,12 +46,12 @@ function readList(list: Node[], starts: boolean, inCell: boolean, found: LineSta
 }
 
 /**
- * The texts of `nodes` that start a line with blanks: at the start, and behind a break. A cell of text alone is left
- * out, since it may stand in a delimited table, which keeps the blanks.
+ * The texts of `nodes` that start a line with blanks: at the start, and behind a break. A cell of texts and soft breaks
+ * is left out, since a cell of text alone may stand in a delimited table, which keeps the blanks.
  */
 export function lineStarts(nodes: Node[], inCell: boolean): LineStart[] {
   const found: LineStart[] = []
-  readList(nodes, !inCell || nodes.some((node) => node.type !== 'text'), inCell, found)
+  readList(nodes, !inCell || nodes.some((node) => node.type !== 'text' && node.type !== 'soft_break'), inCell, found)
   return found
 }
 
