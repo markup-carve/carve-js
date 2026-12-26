@@ -287,8 +287,22 @@ function selectionWithDefinitions(exp: Expansion, text: string, lines: FileLines
     const line = (node.pos?.startLine ?? 0) - 1
     return DEFINITION_TYPES.includes(node.type) && (line < range.from || line >= range.to)
   })
+  const includes = [...selected.includes, ...includesIn(outside, whole.facts?.includes ?? [])]
   if (!exp.positions) dropPositions(outside)
-  return { ...selected, children: [...selected.children, ...outside], facts: withOutsideSnippets(selected.facts, whole.facts, outside) }
+  const facts = withOutsideSnippets(selected.facts, whole.facts, outside)
+  return { ...selected, children: [...selected.children, ...outside], facts, includes }
+}
+
+/** C2-N-018: the includes among `includes` that stand inside `nodes`. */
+function includesIn(nodes: readonly Node[], includes: readonly IncludeNode[]): readonly IncludeNode[] {
+  if (includes.length === 0) return includes
+  const held = new Set<Node>()
+  const pending: Node[] = [...nodes]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    held.add(node)
+    forEachSlot(node, (list) => { for (const child of list) pending.push(child) })
+  }
+  return includes.filter((node) => held.has(node))
 }
 
 /** The appended definitions may hold snippet definitions and uses the selected lines do not. */
