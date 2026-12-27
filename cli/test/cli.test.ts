@@ -89,7 +89,7 @@ describe('carve process', () => {
     for (const flag of FLAGS) {
       const value = flag.kind === 'enum' ? `=${flag.values?.[0]}` : sample[flag.kind] ?? ''
       for (const command of flag.commands) {
-        expect(cli([command, '--help']).stdout).toContain(`--${flag.name}`)
+        if (command !== 'fix' || flag.name !== 'llms') expect(cli([command, '--help']).stdout).toContain(`--${flag.name}`)
         if (flag.name === 'from-ast' || flag.name === 'write') continue
         const result = cli([command, `--${flag.name}${value}`, '--help'])
         expect(result.status, `${command} --${flag.name}`).toBe(0)
@@ -131,12 +131,25 @@ Flags:
 A flag without a value, except --help and --version, also has a --no- form that turns it off,
 such as --no-align-tables.
 
-Commands: ast, diagnostics, fix, flatten, fmt, import, lint, merge, migrate-ast, render, upgrade, diff
+Commands: ast, diagnostics, fix, flatten, fmt, import, lint, merge, migrate-ast, render, upgrade, diff, git
 `)
     expect(help('lint')).toContain('--write                 With --fix, replace the files instead of printing the result\n')
     expect(help('fix')).toContain('--write                 Replace the files instead of printing the result\n')
     expect(help('merge')).toContain('--json                  Print the merge result as JSON\n')
     expect(help('diff')).toMatch(/^Usage: carve diff \[--json\] OLD NEW\n/)
+  })
+
+  it('C2-T-062: lint --help lists --llms, and fix --help leaves out the flag that fix refuses', () => {
+    expect(listedFlags(cli(['lint', '--help']).stdout)).toContain('llms')
+    expect(listedFlags(cli(['fix', '--help']).stdout)).not.toContain('llms')
+    expect(cli(['fix', '--llms'], 'x\n')).toEqual({ status: 2, stdout: '',
+      stderr: 'carve[usage]: --llms cannot be combined with --json or --fix\n' })
+  })
+
+  it('C2-T-003: the command list of the help names git, which runs', () => {
+    const commands = /^Commands: (.*)$/m.exec(cli(['--help']).stdout)?.[1]?.split(', ')
+    expect(commands).toContain('git')
+    expect(cli(['git', '--help'])).toMatchObject({ status: 0, stderr: '' })
   })
 
   it('C2-T-007: help lists exactly the long flags accepted by the parser', () => {
