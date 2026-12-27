@@ -93,6 +93,12 @@ function leavesAt(leaves: ReadonlyMap<string, Leaf>, path: string): Leaf[] {
 
 const holdsMark = ({ texts }: Leaf): boolean => texts.some(({ value }) => value.includes(CODE_MARK))
 
+/** Whether a backtick of a text stands behind a line comment, which takes it. */
+function hasMarkInComment({ nodes }: Leaf): boolean {
+  const at = nodes.findIndex((node) => node.type === 'comment' && node.form === 'line')
+  return at >= 0 && nodes.slice(at).some((node) => node.type === 'text' && node.value.includes(CODE_MARK))
+}
+
 /**
  * `lossy` with the other cells of the rows where one of them has a backtick: a span can join a cell with one that has no
  * report. The table repair escapes the other rows.
@@ -266,9 +272,8 @@ type Attempt<Written> = readonly [written: Written, left: Strays, held: number]
 
 /**
  * The write of `document`. Where it reads as a span the tree does not hold, the leaves with one are written with every
- * backtick of their texts escaped, if that gives fewer such spans and no fewer of the nodes, or as many spans and more
- * nodes. Of two that hold as many nodes, the one with fewer reports stands. With `whole`, no table repair follows, so the
- * other cells of a row count too.
+ * backtick of their texts escaped, if that gives fewer such spans and no fewer of the nodes. Of two that hold as many
+ * nodes, the one with fewer reports stands. With `whole`, no table repair follows, so the other cells of a row count too.
  */
 export function withoutStrayCode<Written extends LossyWrite>(document: DocumentNode, whole: boolean,
   write: (tree: DocumentNode) => Written): Written {
@@ -281,7 +286,7 @@ export function withoutStrayCode<Written extends LossyWrite>(document: DocumentN
   const read = readOf(first)
   const strayed = straysOf(leaves, first, read)
   const held = heldNodes(leaves, read)
-  const escaped = (wanted: (leaf: Leaf) => boolean): Attempt<Written> | undefined => {
+  const escaped = (wanted: (leaf: Leaf) => boolean, inComment = false): Attempt<Written> | undefined => {
     const chosen = [...leaves].filter(([, leaf]) => wanted(leaf) && holdsMark(leaf))
     if (chosen.length === 0) return undefined
     const { second, joinedIn } = writeEscaped(document, first, new Set(chosen.map(([path]) => path)), write)
@@ -289,8 +294,7 @@ export function withoutStrayCode<Written extends LossyWrite>(document: DocumentN
     const kept = heldNodes(leaves, back)
     if (kept < held || (kept === held && otherLosses(second) > otherLosses(first))) return undefined
     const left = straysOf(leaves, second, back)
-    // A comment can take a span with the cells it joins, which leaves no span to count.
-    const isBetter = left.count < strayed.count || (left.count === strayed.count && kept > held)
+    const isBetter = left.count < strayed.count || (inComment && left.count === strayed.count && kept > held)
     return isBetter ? [withReports(document, second, joinedIn(back)), left, kept] : undefined
   }
   // Where the source splits or joins leaves, the ones with a report stand for those with a stray span.
@@ -301,9 +305,12 @@ export function withoutStrayCode<Written extends LossyWrite>(document: DocumentN
     const wide = cells.size > lossy.size ? escaped((leaf) => cells.has(leaf)) : undefined
     return wide !== undefined && wide[2] > atLeast ? wide : undefined
   }
+  // A comment can take a span with the cells it joins, which leaves no span to count.
+  const besideComments = (): Written =>
+    escaped((leaf) => strayed.leaves.has(leaf) && hasMarkInComment(leaf), true)?.[0] ?? first
   const near = escaped((leaf) => strayed.leaves.has(leaf))
   const second = !whole || near?.[1].count === 0 ? near : escapedRows(near?.[2] ?? held) ?? near
-  if (second === undefined) return first
+  if (second === undefined) return besideComments()
   // A leaf that keeps its stray spans keeps its spelling too.
   const isImproved = (leaf: Leaf): boolean => (second[1].leaves.get(leaf) ?? 0) < (strayed.leaves.get(leaf) ?? 0)
   const isCounted = [...strayed.leaves.values(), ...second[1].leaves.values()].every((count) => count !== undefined)

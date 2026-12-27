@@ -1,7 +1,7 @@
 // carve-js#6952: beside a table row that is written again, a report names exactly what the source does not give back
 // (C2-W-117).
 import { describe, expect, it } from 'vitest'
-import { type DocumentNode, writeWithDiagnostics } from '../src/index.ts'
+import { type DocumentNode, parse, writeWithDiagnostics } from '../src/index.ts'
 
 type Json = { type: string, [key: string]: unknown }
 
@@ -214,6 +214,13 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
   ])('keeps the cell behind a comment and a backtick, %s', (_, lead, start) => {
     const cells = [cell(text('a')), cell(comment('k'), text('`')), cell(code('e'))]
     expect(written(3, [...lead, body(row(...cells))]).source).toBe(start + '| a | %% k\\` | `e` |\n')
+  })
+
+  it('keeps the cells of the other rows as they are there', () => {
+    const link: Json = { type: 'link', href: 'a`b', children: [text('x')] }
+    const rows = [row(cell(comment('k'), text('`')), cell(code('e'), text('z'))), row(cell(link), cell(text('``'), soft))]
+    const { children } = parse(written(2, [body(...rows)]).source)
+    expect(JSON.stringify(children).match(/"type":"table_cell"/gu)).toHaveLength(4)
   })
 
   it('names an emphasis of the caption that is lost beside an empty text', () => {
