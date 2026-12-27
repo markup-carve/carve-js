@@ -65,7 +65,8 @@ function textRanges(source: string, root: DocumentNode, live: ReadonlySet<Node>,
     }
     forEachSlot(node, (children) => {
       const first = children[0]?.pos
-      const isInside = isBracketed || (first !== undefined && source[cursor.stringOffset(first.startOffset) - 1] === BRACKET_OPEN)
+      const isInside = isBracketed ||
+        (first !== undefined && !live.has(node) && source[cursor.stringOffset(first.startOffset) - 1] === BRACKET_OPEN)
       for (const child of [...children].reverse()) pending.push({ node: child, isBracketed: isInside })
     }, SOURCE_ORDER, root.extensions)
   }

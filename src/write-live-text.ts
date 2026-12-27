@@ -304,6 +304,8 @@ function isReferenceTarget({ part, node }: Construct): boolean {
 class Expected {
   private readonly counts = new Map<string, number>()
   private readonly typed = new Set<string>()
+  /** The targets that the nodes of the tree spell themselves, by their types. A reference leaves its target to a definition. */
+  private readonly direct = new Set<string>()
   private readonly contexts = new Set<string>()
   private readonly order: Order<Construct>
   /** The last letters up to the end of each code span of the tree. */
@@ -346,7 +348,9 @@ class Expected {
   private add(root: DocumentNode, reported?: Reported, read?: DocumentNode): { sources: string[], order: Order<Construct> } {
     const sources = new CopiedSources(this.spelling)
     const { all, order } = constructs(root, { list: (nodes) => { this.quote(nodes) }, sources }, reported, read)
-    for (const { key, part, node, place, context, trail } of all) {
+    for (const construct of all) {
+      const { key, part, node, place, context, trail } = construct
+      if (part === 'target' && !isReferenceTarget(construct)) this.direct.add(`${node.type} ${key}`)
       this.counts.set(key, this.count(key) + 1)
       if (part === 'code') this.codeEnds.add(trail)
       this.typed.add(`${node.type} ${key}`)
@@ -414,7 +418,8 @@ class Expected {
     const isTarget = ([, [first]]: [string, Construct[]]): boolean => first?.part === 'target'
     const targets = [...byKey].filter(isTarget)
     const live = targets.flatMap(([key, found]) => this.surplus(key, found, orders))
-    const isHeld = new Map(targets.flatMap(([, found]) => found.map(({ node }): [Node, boolean] => [node, true])))
+    const isHeld = new Map(targets.flatMap(([key, found]) =>
+      found.map(({ node }): [Node, boolean] => [node, this.direct.has(`${node.type} ${key}`)])))
     for (const { node } of live) isHeld.set(node, false)
     for (const entry of byKey) if (!isTarget(entry)) pushAll(live, this.surplus(...entry, orders, isHeld))
     return { live, missing }
@@ -434,7 +439,7 @@ class Expected {
     return found.filter((construct) => spelled.has(construct))
   }
 
-  /** The constructs of `found` that the tree does not hold. `isHeld` tells whether it holds the target of a node. */
+  /** The constructs of `found` that the tree does not hold. `isHeld` tells whether a node of the tree spells the target of a node. */
   private surplus(
     key: string, found: readonly Construct[], orders: OrderPair<Construct>, isHeld?: ReadonlyMap<Node, boolean>): readonly Construct[] {
     const wanted = this.allowed(key)
@@ -662,14 +667,16 @@ function nextReading({ source, live }: Reading, expected: Expected): Reading | u
 }
 
 /**
- * `reading` with a backslash at each opener that a text holds in the paragraphs of its active constructs: brackets that
+ * `reading` with a backslash at each opener that a text holds in the paragraphs of its live constructs: brackets that
  * nest deeper than a parse reads only show once those above them are escaped. The openers of what the tree holds stay.
  */
 function blanketReading({ source, live, read }: Reading, expected: Expected): Reading | undefined {
   const cursor = new ByteCursor(source)
-  const starts = live.flatMap(({ active, range }) => active && range !== undefined ? [cursor.stringOffset(range.startOffset)] : [])
+  const starts = live.flatMap(({ range }) => range !== undefined ? [cursor.stringOffset(range.startOffset)] : [])
   const marks = textMarks(source, read, new Set(live.map(({ node }) => node)), starts, cursor)
-  const offsets = [...marks, ...livePlaces(source, live, expected, 'open')]
+  // The `[` behind an escaped `^` could still open a footnote reference.
+  const openers = livePlaces(source, live, expected, 'open').map((at) => source.startsWith('^[', at) ? at + 1 : at)
+  const offsets = [...marks, ...openers]
   return offsets.length === 0 ? undefined : readingOf(withBackslashes(source, offsets), expected)
 }
 
@@ -689,7 +696,7 @@ function repeated(first: Reading, next: (reading: Reading) => Reading | undefine
 
 function safestReading(first: Reading, expected: Expected): Reading {
   const best = repeated(first, (reading) => nextReading(reading, expected))
-  return repeated(best, (reading) => reading.active === 0 ? undefined : blanketReading(reading, expected))
+  return repeated(best, (reading) => blanketReading(reading, expected))
 }
 
 /** `value` without the backslashes and blanks that its spelling can add. */

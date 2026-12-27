@@ -117,6 +117,20 @@ describe('a node of the tree beside a text of nested brackets', () => {
     expect(source).toBe('\\```=1\n\\[z](x(y))\n\\```\n\n[OK][r]\n\n[r]: x(y)\n')
   })
 
+  it('stays a reference before a text with the same target', () => {
+    const [ok, definition] = parse('[OK][r]\n\n[r]: x(y)').children
+    if (ok === undefined || definition === undefined) throw new Error('no reference')
+    expect(write(ok, raw('1', '[z](x(y))\n'), definition)[0])
+      .toBe('[OK][r]\n\n\\```=1\n\\[z](x(y))\n\\```\n\n[r]: x(y)\n')
+  })
+
+  it('gives no image or footnote where the text nests only those', () => {
+    const { children } = parse('[r]: ref')
+    const references: Inline = { type: 'text', value: '!['.repeat(4) + 'x' + '][r]'.repeat(4) }
+    expect(render(write({ type: 'paragraph', children: [...lost, references] }, ...children)[0])).not.toContain('<img')
+    expect(line(...lost, { type: 'text', value: '^['.repeat(4) + 'x' + ']'.repeat(4) })[0]).toBe('`ab`' + '^\\['.repeat(4) + 'x]]]]\n')
+  })
+
   it('gives no image where the text also nests references', () => {
     const { children } = parse('[r]: ref')
     const [source] = write({ type: 'paragraph', children: [
