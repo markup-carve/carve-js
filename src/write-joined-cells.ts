@@ -4,7 +4,7 @@ import { type DocumentNode, forEachSlot, type Node, type TableCellNode, type Tab
 import { treeKey } from './ast-json.ts'
 import { type Diagnostic, placeAt } from './diagnostics.ts'
 import { contentCells, contentPlaces } from './write-form-tables.ts'
-import { holdsColumnSpans, type RowLayout, rowLayouts } from './write-spans.ts'
+import { lostColumnMarks, type RowLayout, rowLayouts } from './write-spans.ts'
 import { lossOf } from './write-state.ts'
 import { SPAN_MARKS } from './write-tables.ts'
 
@@ -87,7 +87,7 @@ class Layouts {
 
 /** The places in the row `read` of a source of the content cells of the tree's row, whose own places are `own`. */
 function placesIn(read: TableRowNode, own: readonly number[], layout: RowLayout | undefined): number[] {
-  return layout?.width === read.children.length ? own.flatMap((at) => layout.places[at] ?? []) : contentPlaces(read)
+  return layout?.cells.length === read.children.length ? own.flatMap((at) => layout.places[at] ?? []) : contentPlaces(read)
 }
 
 /** The report of the cell at `at` in a row, or of its `field`. */
@@ -138,7 +138,7 @@ function rowLosses(placed: PlacedRow | undefined, was: PlacedRow, now: PlacedRow
   const { table, tablePath } = placed
   const isKept = was.table.columns.length === now.table.columns.length
   const columns = isKept ? [] : [lossAt(table, 'columns', tablePath)]
-  const spans = layout?.width === was.row.children.length ? columnSpanLosses(placed, layout, new Set(taken)) : []
+  const spans = layout?.cells.length === was.row.children.length ? columnSpanLosses(placed, layout, new Set(taken)) : []
   return [...columns, ...taken.flatMap((at) => cells[written.indexOf(at)] ?? []), ...spans]
 }
 
@@ -186,8 +186,14 @@ function spanLosses({ before, after, placedAt }: ReadRows, index: number, known:
   })
 }
 
-/** The place of the report of a column span: its row, its cell and the field. */
-const SPAN_PLACE = /^(.+)\/children\/(\d+)\/(colspan|span)$/u
+/** The place of the report of a column span: its row and its cell. */
+const SPAN_PLACE = /^(.+)\/children\/(\d+)\/(?:colspan|span)$/u
+
+/** Whether `read` holds the column span mark at `cell` of the tree's row, or all marks of the cell there. */
+function hasStandingSpan(layout: RowLayout, cell: number, read: TableRowNode): boolean {
+  return layout.columnSpans.some(({ at, marks }) => at === cell || marks.includes(cell)) &&
+    !lostColumnMarks(layout, read).some(({ at, place }) => at === cell || place === cell)
+}
 
 /** The `reports` without those of column spans that stand in `read`: an escape can give a row back the marks it had lost. */
 export function withoutStandingSpans(document: DocumentNode, read: DocumentNode, reports: readonly Diagnostic[]): readonly Diagnostic[] {
@@ -198,12 +204,11 @@ export function withoutStandingSpans(document: DocumentNode, read: DocumentNode,
   const layouts = new Layouts()
   const indexes = new Map(held.map(({ path }, at) => [path, at]))
   return reports.filter(({ path }) => {
-    const [, row = '', cell = '', field] = SPAN_PLACE.exec(path ?? '') ?? []
+    const [, row = '', cell] = SPAN_PLACE.exec(path ?? '') ?? []
     const at = indexes.get(row) ?? -1
     const [placed, now] = [held[at], after[at]]
-    if (placed === undefined || now === undefined) return true
-    if (field === 'span' && placed.row.children[Number(cell)]?.span !== 'colspan') return true
-    return !holdsColumnSpans(layouts.of(placed)?.columnSpans ?? [], now.row)
+    const layout = placed === undefined ? undefined : layouts.of(placed)
+    return layout === undefined || now === undefined || !hasStandingSpan(layout, Number(cell), now.row)
   })
 }
 

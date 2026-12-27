@@ -36,6 +36,13 @@ describe('carve-js#6998: a column span in a joined cell', () => {
       .toEqual({ line, losses: ['field 0/1/span', 'structure 0/2'] })
   })
 
+  it.each([['CC-9465, the count', [link({ colspan: 2 })], ['field 0/0/colspan', 'structure 0/1', 'structure 1/1']],
+    ['CC-9466, the mark', [link({ colspan: 2 }), less()], ['field 0/1/span', 'structure 0/2', 'structure 1/1']]])(
+    'reports a row beside another joined one: %s', (_, first, losses) => {
+      expect(written(4, [...first, note(), words('a`b')], [link(), note(), words('a`b'), words('p')], plain('p', 'q', 'p', 'q')))
+        .toEqual({ line, losses })
+    })
+
   it('reports each mark of a wider span, and its count once', () => {
     const wide = [...below, words('u')]
     expect(written(5, [link(), less(), less(), note(), words('a`b')], wide).losses).toEqual(['field 0/1/span', 'field 0/2/span', 'structure 0/3'])
@@ -75,5 +82,22 @@ describe('carve-js#6998: a column span in a cell that is joined without an escap
     const { line, losses } = written(5, [link(), words('x'), note({ colspan: 2 }), link()])
     expect(line).toBe('| [x](a`b) | x | \\`c\\` \\^[n] | < | [x](a`b) |')
     expect(losses.filter((loss) => /colspan|span/u.test(loss))).toEqual([])
+  })
+  it('names each mark on its own in a row with two joins', () => {
+    const spans = (losses: string[]): string[] => losses.filter((loss) => loss.endsWith('span'))
+    const two = [1, 2, 3, 4].flatMap(() => [link({ colspan: 2 }), less()])
+    const below = plain('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h')
+    expect(spans(written(8, two, below).losses)).toEqual(['field 0/1/span'])
+    expect(spans(written(8, [1, 2, 3, 4].map(() => link({ colspan: 2 })), below).losses)).toEqual(['field 0/0/colspan'])
+  })
+
+  it('keeps the report of the mark that an escape does not give back', () => {
+    const { losses } = written(6, [link(), less(), words('x'), note(), less(), link()])
+    expect(losses).toContain('structure 0/1')
+    expect(losses).not.toContain('field 0/4/span')
+  })
+
+  it('keeps the report of a mark that joins nothing beside a row with an escape', () => {
+    expect(written(3, [less(), words('x'), words('y')], [link(), note(), words('a`b')]).losses).toContain('field 0/0/span')
   })
 })

@@ -12,7 +12,7 @@ import {
 import {
   contentCells, contentPlaces, type FormRow, type FormTable, type Group, isGroup, missingContent, missingInside, sameRow, sameWrapper,
 } from './write-form-tables.ts'
-import { type CellSpan, holdsColumnSpans, rowLayouts, spanColumns } from './write-spans.ts'
+import { type CellSpan, type RowLayout, lostColumnMarks, rowLayouts } from './write-spans.ts'
 import { isLostWhole, lose, loseToComments, type RepairWriter } from './write-state.ts'
 
 /** The fields that hold the content of a leaf. */
@@ -500,7 +500,8 @@ export class TableReports {
   /** Reports the spans of `wanted` that its source `back` holds less rows or columns of. */
   private nameSpans({ table, rows }: FormTable, back: FormTable): void {
     if (isLostWhole(this.w, table) || rows.length !== back.rows.length) return
-    rowLayouts(table).forEach(({ group, rowSpans, columnSpans }, index) => {
+    rowLayouts(table).forEach((layout, index) => {
+      const { group, rowSpans, columnSpans } = layout
       const part = table.children[group]
       const [own, read] = [rows[index], back.rows[index]]
       if (rowSpans.length + columnSpans.length === 0 || own === undefined || read === undefined) return
@@ -509,7 +510,7 @@ export class TableReports {
       const places = contentPlaces(own.row)
       const columns = readColumns(own, read)
       for (const span of rowSpans) this.nameSpan(rows, index, span, cells[columns[places.indexOf(span.at)] ?? -1]?.rowspan ?? 1)
-      this.nameColumnSpans(own.row, columnSpans, read.row, columns)
+      this.nameColumnSpans(own.row, layout, read.row)
     })
   }
 
@@ -529,20 +530,14 @@ export class TableReports {
     })
   }
 
-  /** Reports the marks of the column spans `spans` of `row` that `read` lost, or the count of a cell without them. */
-  private nameColumnSpans(row: TableRowNode, spans: readonly CellSpan[], read: TableRowNode,
-    columns: ReturnType<typeof readColumns>): void {
-    if (holdsColumnSpans(spans, read)) return
-    const [cells, places, spanning] = [contentCells(read), contentPlaces(row), spanColumns(columns)]
-    for (const { at, marks } of spans) {
+  /** Reports the marks of the column spans of `row` that `read` lost, or the count of a cell without them. */
+  private nameColumnSpans(row: TableRowNode, layout: RowLayout, read: TableRowNode): void {
+    for (const { at, place } of lostColumnMarks(layout, read)) {
       const cell = row.children[at]
+      const mark = place === undefined ? undefined : row.children[place]
       if (cell === undefined || this.named.has(cell)) continue
-      const kept = cells[spanning[places.indexOf(at)] ?? -1]?.colspan ?? 1
-      for (const place of marks.slice(kept - 1)) {
-        const mark = place === undefined ? undefined : row.children[place]
-        if (mark === undefined) lose(this.w, cell, 'colspan')
-        else if (!this.w.lost.has(mark)) lose(this.w, mark, 'span')
-      }
+      if (mark === undefined) lose(this.w, cell, 'colspan')
+      else if (!this.w.lost.has(mark)) lose(this.w, mark, 'span')
     }
   }
 
