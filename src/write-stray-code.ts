@@ -11,7 +11,7 @@ import { unescaped } from './write-live-text.ts'
 import { ByteCursor } from './positions.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 
-const FIRST_PRIVATE = 0xe100
+export const FIRST_PRIVATE = 0xe100
 
 interface LossyWrite {
   output: { source: string, diagnostics: readonly Diagnostic[] }
@@ -203,9 +203,10 @@ function otherLosses({ output: { diagnostics } }: LossyWrite): number {
 }
 
 /** The first private-use character from `code` on that `source` does not hold. */
-function unusedCharacter(source: string, code: number): string {
+export function unusedCharacter(source: string, code: number): string {
+  const used = new Set(source.match(/[\u{e000}-\u{10ffff}]/gu))
   let at = code
-  while (source.includes(String.fromCodePoint(at))) at++
+  while (used.has(String.fromCodePoint(at))) at++
   return String.fromCodePoint(at)
 }
 
