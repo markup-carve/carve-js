@@ -5,6 +5,7 @@
 //   node scripts/port-include-vectors.ts <0.1 vector directory> <_VECTORS.md>
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isMain } from './is-main.mjs'
 import { format } from '../src/format.ts'
 import { includeSource, readInclude } from '../src/include.ts'
 
@@ -418,7 +419,7 @@ function withChecks(old: OldVector, out: NewVector): NewVector {
   return out
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const [from, table] = process.argv.slice(2)
   if (from === undefined || table === undefined) throw new Error('usage: port-include-vectors.ts <0.1 vectors> <_VECTORS.md>')
   const rows = verdicts(readFileSync(table, 'utf8'))

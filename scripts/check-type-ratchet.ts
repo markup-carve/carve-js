@@ -7,9 +7,10 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import { isMain } from './is-main.mjs'
 
 interface Counts {
   unknown: number
@@ -72,7 +73,7 @@ export function exceeded(counts: Counts, baseline: Counts, base?: Counts): (keyo
   return KEYS.filter((key) => counts[key] > baseline[key] && (base === undefined || counts[key] > base[key]))
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === SCRIPT) {
+if (isMain(import.meta.url)) {
   const counts = typeCounts()
   console.log(`Type ratchet: ${JSON.stringify(counts)}`)
   if (!process.argv.includes('--print')) {

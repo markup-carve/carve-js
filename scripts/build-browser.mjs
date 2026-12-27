@@ -23,6 +23,7 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { isMain } from './is-main.mjs'
 
 /** Pinned exactly: the artifact is reproducible only if the bundler is. */
 export const ESBUILD_VERSION = '0.28.2'
@@ -74,6 +75,6 @@ export function buildBrowserBundle({ outfile = BUNDLE, sourcemap = false, extraA
   return fileURLToPath(new URL(outfile, root))
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url)) {
   buildBrowserBundle()
 }

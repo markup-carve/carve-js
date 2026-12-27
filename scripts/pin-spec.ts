@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isMain } from './is-main.mjs'
 import { clauseCaseFiles } from './clause-cases.ts'
 import { writePackageInfo } from './generate-package-info.ts'
 
@@ -45,7 +46,7 @@ export function copyClauseCases(from: string, to: string): number {
   return files.length
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const checkout = process.argv[2]
   if (checkout === undefined) throw new Error('usage: pin-spec.ts <path to a checkout of markup-carve/carve>')
   const spec = join(checkout, 'spec/0.2')

@@ -3,6 +3,7 @@
 //   node scripts/generate-package-info.ts [--check]
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isMain } from './is-main.mjs'
 import { wrapJson } from './wrap-literal.ts'
 
 const root = join(import.meta.dirname, '..')
@@ -46,7 +47,7 @@ function currentPackageInfo(): string {
   return generatePackageInfo(read('package.json'), read('data/spec-pin.json'), read('data/ast-schema.json'))
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   if (!process.argv.includes('--check')) writePackageInfo()
   else if (read('src/package-info.ts') !== currentPackageInfo()) {
     throw new Error('src/package-info.ts is out of date: run `node scripts/generate-package-info.ts` and commit it')

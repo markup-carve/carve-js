@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isMain } from '../scripts/is-main.mjs'
 import { modelPattern, type RuleId } from './model-pattern.ts'
 import { hasLinearMatcher, isAttributeBlockPattern } from './linear-patterns.ts'
 type Expr = unknown
@@ -807,7 +808,7 @@ export function generateOperatorMatrix(json: string, matrixJson: string): string
     ...functions, `export const MATRIX_RUNS = [${functions.map((_, index) => `matrix${index}`).join(', ')}]`, ''].join('\n')
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const root = join(import.meta.dirname, '..')
   const path = join(import.meta.dirname, 'data-tables.ts')
   const generated = generateDataTables(readFileSync(join(root, 'data/lint-model.json'), 'utf8'),
