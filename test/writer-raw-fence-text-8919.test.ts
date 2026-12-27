@@ -1,7 +1,7 @@
 // C2-W-117: a raw block written as text keeps its fences text, so none takes in the blocks behind it (carve#8919).
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
-import { render, writeWithDiagnostics } from '../src/index.ts'
+import { parse, render, writeWithDiagnostics } from '../src/index.ts'
 
 const raw = (format: string, value: string): Block => ({ type: 'raw_block', format, value })
 const code = (value: string): Block => ({ type: 'code_block', value })
@@ -77,6 +77,125 @@ describe('text beside a link that is escaped as a whole', () => {
       link, { type: 'text', value: ' ' }, { type: 'code', value: 'a' }, { type: 'code', value: 'b' }, images,
     ] })
     expect(render(source)).not.toContain('<img')
+  })
+})
+
+describe('a node of the tree beside a text of nested brackets', () => {
+  const nested = (count: number): Inline => ({ type: 'text', value: '!['.repeat(count) + 'z' + '](u)'.repeat(count) })
+  const escaped = (count: number): string => '!\\['.repeat(count) + 'z' + '](u)'.repeat(count)
+  const lost: Inline[] = [{ type: 'code', value: 'a' }, { type: 'code', value: 'b' }]
+  const link: Inline = { type: 'link', href: 'legit', children: [{ type: 'text', value: 'OK' }] }
+  const image: Inline = { type: 'image', src: 'pic', alt: 'i' }
+  const line = (...children: Inline[]): [string, string[]] => write({ type: 'paragraph', children })
+
+  it('stays a link, with its attributes', () => {
+    expect(line({ ...link, attrs: { classes: ['k'] } }, ...lost, nested(9)))
+      .toEqual([`[OK](legit){.k}\`ab\`${escaped(9)}\n`, ['structure-unspellable /children/0/children/2']])
+  })
+
+  it('stays a link that holds brackets', () => {
+    const outer: Inline = { type: 'link', href: 'legit', children: [{ type: 'link', href: 'u v', children: [{ type: 'code', value: 'c' }] }] }
+    const [source] = line(outer, ...lost, nested(6))
+    expect(source).toBe(`[\\[\`c\`\\](u v)](legit)\`ab\`${escaped(6)}\n`)
+    expect(render(source)).toContain('<a href="legit">[<code>c</code>](u v)</a>')
+  })
+
+  it('stays an image, behind the text, before it and between two', () => {
+    expect(line(...lost, nested(6), image)[0]).toBe(`\`ab\`${escaped(6)}![i](pic)\n`)
+    expect(line(...lost, image, nested(6))[0]).toBe(`\`ab\`![i](pic)${escaped(6)}\n`)
+    expect(line(...lost, nested(3), image, nested(3))[0]).toBe(`\`ab\`${escaped(3)}![i](pic)${escaped(3)}\n`)
+  })
+
+  it('stays an inline footnote that holds brackets', () => {
+    const note: Inline = { type: 'inline_footnote', children: [{ type: 'text', value: 'note [x] ok' }] }
+    expect(line(note, ...lost, nested(4))[0]).toBe(`^[note \\[x\\] ok]\`ab\`${escaped(4)}\n`)
+  })
+
+  it('stays a reference behind a text with the same target', () => {
+    const { children } = parse('[OK][r]\n\n[r]: x(y)')
+    const [source] = write(raw('1', '[z](x(y))\n'), ...children)
+    expect(source).toBe('\\```=1\n\\[z](x(y))\n\\```\n\n[OK][r]\n\n[r]: x(y)\n')
+  })
+
+  it('stays a reference before a text with the same target', () => {
+    const [ok, definition] = parse('[OK][r]\n\n[r]: x(y)').children
+    if (ok === undefined || definition === undefined) throw new Error('no reference')
+    expect(write(ok, raw('1', '[z](x(y))\n'), definition)[0])
+      .toBe('[OK][r]\n\n\\```=1\n\\[z](x(y))\n\\```\n\n[r]: x(y)\n')
+  })
+
+  it('gives no image or footnote where the text nests only those', () => {
+    const { children } = parse('[r]: ref')
+    const references: Inline = { type: 'text', value: '!['.repeat(4) + 'x' + '][r]'.repeat(4) }
+    expect(render(write({ type: 'paragraph', children: [...lost, references] }, ...children)[0])).not.toContain('<img')
+    expect(line(...lost, { type: 'text', value: '^['.repeat(4) + 'x' + ']'.repeat(4) })[0]).toBe('`ab`' + '^\\['.repeat(4) + 'x]]]]\n')
+  })
+
+  it('stays a reference before such a text and beside a link with that target', () => {
+    const [first, definition] = parse('[OK][r] [KO](x(y))\n\n[r]: x(y)').children
+    if (first === undefined || definition === undefined) throw new Error('no reference')
+    expect(write(first, raw('1', '[z](x(y))\n'), definition)[0])
+      .toBe('[OK][r] [KO](x(y))\n\n\\```=1\n\\[z](x(y))\n\\```\n\n[r]: x(y)\n')
+  })
+
+  it('gives no reference from a text where another link is lost', () => {
+    const { children } = parse('[r]: ref')
+    const unspellable: Inline = { type: 'link', href: 'u v', children: [{ type: 'text', value: 'l' }] }
+    const [source] = write({ type: 'paragraph', children: [unspellable, ...lost, { type: 'text', value: '[z][r]' }, nested(6)] }, ...children)
+    expect(render(source)).not.toContain('<a href="ref"')
+  })
+
+  it('gives no reference from nested ones of a text where another link is lost', () => {
+    const { children } = parse('[r]: ref')
+    const unspellable: Inline = { type: 'link', href: 'u v', children: [{ type: 'text', value: 'l' }] }
+    const [source] = write({ type: 'paragraph', children: [unspellable, ...lost, { type: 'text', value: '[[[z][r]][r]' }] }, ...children)
+    expect(render(source)).not.toContain('<a href="ref"')
+  })
+
+  it('stays a reference behind a raw block that spells one', () => {
+    const { children } = parse('=== [ref][r]\n\n[r]: dd')
+    const [heading, definition] = children
+    if (heading?.type !== 'heading' || definition === undefined) throw new Error('no heading')
+    const unspellable: Inline = { type: 'link', href: 'u v', children: [{ type: 'code', value: 'c' }] }
+    const [source] = write(raw('=1', '[r]: x\n'), { ...heading, children: [...heading.children, unspellable] }, definition)
+    expect(source).toBe('\\```==1\n\\[r]: x\n\\```\n\n=== [ref][r][`c`](u v)\n\n[r]: dd\n')
+  })
+
+  it('gives no image or reference in a block quote with a lone backtick', () => {
+    const { children } = parse('[r]: ref')
+    const span: Inline = { type: 'span', attrs: { classes: ['k'] }, children: [{ type: 'text', value: 's' }] }
+    const link: Inline = { type: 'link', href: 'legit', attrs: { classes: ['x'] }, children: [
+      { type: 'text', value: '![['.repeat(5) + 'z' + '](v)](u)'.repeat(5) },
+    ] }
+    const [source] = write({ type: 'block_quote', children: [
+      { type: 'paragraph', children: [
+        span, { type: 'text', value: ' ' }, ...lost, { type: 'text', value: '['.repeat(10) + 'z' + ']{.x}'.repeat(3) }, { type: 'text', value: '`' }, link,
+      ] },
+      { type: 'paragraph', children: [span, ...lost, { type: 'text', value: '![['.repeat(4) + 'z' + '][r]'.repeat(3) }] },
+    ] }, ...children)
+    expect(render(source)).not.toContain('"ref"')
+  })
+
+  it('gives no image where the text also nests references', () => {
+    const { children } = parse('[r]: ref')
+    const [source] = write({ type: 'paragraph', children: [
+      ...lost, nested(4), { type: 'text', value: ' ' + '!['.repeat(3) + 'x' + '][r]'.repeat(3) },
+    ] }, ...children)
+    expect(render(source)).not.toContain('<img')
+  })
+
+  it('stays a comment, a footnote reference and an autolink', () => {
+    const [source] = line({ type: 'footnote_ref', key: 'q', namespace: 'footnote' }, { type: 'comment', form: 'braced', value: 'c' },
+      { type: 'autolink', href: 'https://e.x' }, ...lost, nested(7))
+    expect(source).toBe(`[^q]{% c %}<https://e.x>\`ab\`${escaped(7)}\n`)
+  })
+})
+
+describe('a definition in the value of a raw block written as text', () => {
+  it('stays text', () => {
+    const [source] = write(raw('1', '[a]: x\n\n[a]: x\n[^b]: y\n'), paragraph('[a]'))
+    expect(source).toBe('\\```=1\n\\[a]: x\n\n\\[a]: x\n\\[^b]: y\n\\```\n\n\\[a]\n')
+    expect(render(source).trim()).toBe('<p>```=1\n[a]: x</p>\n<p>[a]: x\n[^b]: y\n```</p>\n<p>[a]</p>')
   })
 })
 

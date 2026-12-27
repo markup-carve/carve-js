@@ -12,8 +12,10 @@ import type { ExtensionSource } from './extensions/types.ts'
 import { ByteCursor } from './positions.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import {
-  attributeKeys, type Construct, constructsOf, CONTEXT, INLINE_TYPES, lettersOf, type Place, Reported, shownOf, verbatimKey,
+  attributeKeys, type Construct, constructsOf, CONTEXT, INLINE_TYPES, isReferenceTarget, lettersOf, type Place, pointerOf, referenceKey,
+  Reported, shownOf, verbatimKey,
 } from './write-live-constructs.ts'
+import { openRanges, textMarks } from './write-live-marks.ts'
 import { Order, OrderPair } from './write-live-order.ts'
 import { TakenLines } from './write-live-taken.ts'
 import { sourceForm } from './write-source-places.ts'
@@ -23,11 +25,11 @@ const DIV_FENCE = ':::'
 const CODE_FENCE = CODE_MARK.repeat(3)
 const NOTE_MARK = '^'
 
-/** A label at the start of a line, with its colon. */
-const DEFINITION = /^\[[^\]\n]*\]:/gmu
-
 /** Each round reads the whole source once, so the cost stays linear. */
 const ROUNDS = 8
+
+/** How many letters behind a construct still tell it where a loss changes the later ones. */
+const NEAR = 2
 
 /** The block source form of an extension, passed in because its module imports the writer. */
 type BlockSpelling = (source: ExtensionSource) => string | null
@@ -297,15 +299,12 @@ function constructs(root: DocumentNode, watch?: Watch, reported?: Reported, read
   return { all, order: letters.order }
 }
 
-/** Whether `construct` is the target of a reference, which its definition gives. */
-function isReferenceTarget({ part, node }: Construct): boolean {
-  return part === 'target' && (node.type === 'link' || node.type === 'image') && node.key !== undefined
-}
-
 /** How often the tree holds each construct. */
 class Expected {
   private readonly counts = new Map<string, number>()
   private readonly typed = new Set<string>()
+  /** How often the nodes of the tree point at each thing. */
+  private readonly pointers = new Map<string, number>()
   private readonly contexts = new Set<string>()
   private readonly order: Order<Construct>
   /** The last letters up to the end of each code span of the tree. */
@@ -348,12 +347,15 @@ class Expected {
   private add(root: DocumentNode, reported?: Reported, read?: DocumentNode): { sources: string[], order: Order<Construct> } {
     const sources = new CopiedSources(this.spelling)
     const { all, order } = constructs(root, { list: (nodes) => { this.quote(nodes) }, sources }, reported, read)
-    for (const { key, part, node, place, context, trail } of all) {
+    for (const construct of all) {
+      const { key, part, node, place, context, trail } = construct
+      const pointer = pointerOf(construct)
+      if (pointer !== undefined) this.pointers.set(pointer, (this.pointers.get(pointer) ?? 0) + 1)
       this.counts.set(key, this.count(key) + 1)
       if (part === 'code') this.codeEnds.add(trail)
       this.typed.add(`${node.type} ${key}`)
       this.hasFootnote ||= node.type === 'footnote'
-      this.contexts.add(`${context} ${key}`)
+      this.contexts.add(`${context} ${key}`).add(`${context.slice(0, NEAR)} ${key}`)
       if (place.isSplit) this.split.add(key)
     }
     return { sources: sources.all, order }
@@ -405,6 +407,8 @@ class Expected {
     const byKey = new Map<string, Construct[]>()
     for (const construct of read) {
       if (isReferenceTarget(construct)) continue
+      // Its target acts on the page, and that one is not counted.
+      construct.active ||= this.isDefined(construct)
       const same = byKey.get(construct.key)
       if (same === undefined) byKey.set(construct.key, [construct])
       else same.push(construct)
@@ -413,7 +417,38 @@ class Expected {
     let missing = 0
     for (const [key, wanted] of this.counts) missing += Math.max(0, wanted - (byKey.get(key)?.length ?? 0))
     const orders = new OrderPair(this.order, order)
-    return { live: [...byKey].flatMap(([key, found]) => this.surplus(key, found, orders)), missing }
+    const isTarget = ([, [first]]: [string, Construct[]]): boolean => first?.part === 'target'
+    const targets = [...byKey].filter(isTarget)
+    const live = targets.flatMap(([key, found]) => this.surplus(key, found, orders))
+    const isHeld = this.heldNodes(read, new Set(live))
+    for (const entry of byKey) if (!isTarget(entry)) pushAll(live, this.surplus(...entry, orders, isHeld))
+    return { live, missing }
+  }
+
+  /** Whether `construct` is a reference to a definition of the tree. One without a definition is shown as text. */
+  private isDefined(construct: Construct): boolean {
+    const key = referenceKey(construct)
+    return key !== undefined && this.count(verbatimKey('link_reference_definition', key.toLowerCase())) > 0
+  }
+
+  /** For each node of `read` that points at something, whether it is one that the tree holds. Those in `live` come last. */
+  private heldNodes(read: readonly Construct[], live: ReadonlySet<Construct>): Map<Node, boolean> {
+    const groups = new Map<string, Construct[][]>()
+    for (const construct of read) {
+      const pointer = pointerOf(construct)
+      if (pointer === undefined) continue
+      const ranks = groups.get(pointer) ?? [[], [], [], []]
+      groups.set(pointer, ranks)
+      ranks[live.has(construct) ? 3 : this.distance(construct)]?.push(construct)
+    }
+    return new Map([...groups].flatMap(([pointer, ranks]) =>
+      ranks.flat().map(({ node }, at): [Node, boolean] => [node, at < (this.pointers.get(pointer) ?? 0)])))
+  }
+
+  /** 0 where the tree holds `construct` before the same letters, 1 where only the first ones are the same, else 2. */
+  private distance({ context, key }: Construct): number {
+    if (this.contexts.has(`${context} ${key}`)) return 0
+    return this.contexts.has(`${context.slice(0, NEAR)} ${key}`) ? 1 : 2
   }
 
   /** How many constructs of `key` can stay. A fence in a math span gives a code block that stays; an escape gives none. */
@@ -430,17 +465,26 @@ class Expected {
     return found.filter((construct) => spelled.has(construct))
   }
 
-  private surplus(key: string, found: readonly Construct[], orders: OrderPair<Construct>): readonly Construct[] {
+  /** The constructs of `found` that the tree does not hold. `isHeld` tells it of the nodes that point at something. */
+  private surplus(
+    key: string, found: readonly Construct[], orders: OrderPair<Construct>, isHeld?: ReadonlyMap<Node, boolean>): readonly Construct[] {
     const wanted = this.allowed(key)
     if (wanted === 0) return found
     const spelled = this.spelledOf(found, orders)
-    if (found.length <= wanted || spelled.length > 0) return spelled
-    // The same construct stands in the tree too: the one at another type of node is the new one, else the one before other
-    // letters, else the last one.
+    if (spelled.length > 0) return spelled
+    // The tree can have lost another node of the type, and then a reference that a text spells stands in its place.
+    if (found.length <= wanted) return found.filter((construct) => this.isDefined(construct) && isHeld?.get(construct.node) === false)
+    // The same construct stands in the tree too: the one at another type of node is the new one, else the one with another
+    // target, else the one before other letters, else the last one.
     const elsewhere = found.filter(({ node }) => !this.typed.has(`${node.type} ${key}`))
     if (elsewhere.length > 0) return elsewhere
-    const isKnown = ({ context }: Construct): boolean => this.contexts.has(`${context} ${key}`)
-    return [...found.filter(isKnown), ...found.filter((construct) => !isKnown(construct))].slice(wanted)
+    const rank = (construct: Construct): number => {
+      const isTargetHeld = isHeld?.get(construct.node)
+      if (isTargetHeld === false) return 4
+      const distance = this.distance(construct)
+      return distance === 0 ? 0 : isTargetHeld === true ? 1 : distance + 1
+    }
+    return [0, 1, 2, 3, 4].flatMap((wantedRank) => found.filter((construct) => rank(construct) === wantedRank)).slice(wanted)
   }
 }
 
@@ -545,34 +589,6 @@ function placesOf(source: string, placed: Placed, mark: LinkMark, expected: Expe
   return node.type === 'link' || node.type === 'image' ? linkPlaces(source, placed, mark, expected) : openerPlaces(source, placed)
 }
 
-interface BacktickRun {
-  at: number
-  length: number
-  closer: BacktickRun | undefined
-}
-
-/** The ranges of `source[start, end)` outside its code spans, each with the content of the span before it. */
-function openRanges(source: string, start: number, end: number): { from: number, to: number, code: string | null }[] {
-  const runs = [...source.slice(start, end).matchAll(/`+/gu)]
-    .map(({ index, 0: { length } }): BacktickRun => ({ at: start + index, length, closer: undefined }))
-  const nextOfLength = new Map<number, BacktickRun>()
-  for (const run of [...runs].reverse()) {
-    run.closer = nextOfLength.get(run.length)
-    nextOfLength.set(run.length, run)
-  }
-  const ranges = []
-  let from = start
-  let code: string | null = null
-  for (const { at, length, closer } of runs) {
-    if (closer === undefined || at < from || source[at - 1] === ESCAPE_MARK) continue
-    ranges.push({ from, to: at, code })
-    from = closer.at + length
-    code = source.slice(at + length, closer.at).replaceAll('\\|', '|')
-  }
-  ranges.push({ from, to: end, code })
-  return ranges
-}
-
 function addTarget(places: Map<string, number[]>, target: string, at: number): void {
   addPlace(places, `target ${target}`, at)
   addPlace(places, `image ${target}`, at)
@@ -609,6 +625,7 @@ interface Reading {
   active: number
   /** How many constructs of the tree it does not give. */
   missing: number
+  read: DocumentNode
 }
 
 function readingOf(source: string, expected: Expected, read = buildSource(source, true).document): Reading {
@@ -620,7 +637,7 @@ function readingOf(source: string, expected: Expected, read = buildSource(source
     return active || range === undefined
       || !expected.isReported(construct, source.slice(cursor.stringOffset(range.startOffset), cursor.stringOffset(range.endOffset)))
   })
-  return { source, live, active: live.filter(({ active }) => active).length, missing }
+  return { source, live, active: live.filter(({ active }) => active).length, missing, read }
 }
 
 function isSafer(next: Reading, than: Reading): boolean {
@@ -637,11 +654,12 @@ function escapable(places: readonly number[], isHost: boolean, count: number): r
   return count > 0 && places.length > 1 ? places.slice(0, -1) : places
 }
 
-function escapedReading(source: string, live: readonly Construct[], expected: Expected, mark: LinkMark): Reading | undefined {
+/** Where the constructs of `live` take a backslash. */
+function livePlaces(source: string, live: readonly Construct[], expected: Expected, mark: LinkMark): number[] {
   const cursor = new ByteCursor(source)
   const onHosts = new Map<Node['pos'], Places>()
   const inRows = new Map<Node['pos'], Places>()
-  const offsets = live.flatMap((construct): readonly number[] => {
+  return live.flatMap((construct): readonly number[] => {
     const { range, node, key, part } = construct
     if (range === undefined) return []
     const start = cursor.stringOffset(range.startOffset)
@@ -656,6 +674,10 @@ function escapedReading(source: string, live: readonly Construct[], expected: Ex
     places.delete(key)
     return found
   })
+}
+
+function escapedReading(source: string, live: readonly Construct[], expected: Expected, mark: LinkMark): Reading | undefined {
+  const offsets = livePlaces(source, live, expected, mark)
   return offsets.length === 0 ? undefined : readingOf(withBackslashes(source, offsets), expected)
 }
 
@@ -673,49 +695,37 @@ function nextReading({ source, live }: Reading, expected: Expected): Reading | u
   return best
 }
 
-/** The openers of `source[from, to)` that no backslash escapes. */
-function bareOpeners(source: string, { from, to }: { from: number, to: number }): number[] {
-  return [...source.slice(from, to).matchAll(/\\.|[[{<]/gsu)].filter(({ 0: found }) => found.length === 1).map(({ index }) => from + index)
-}
-
-/** Where the definitions of the tree start: `live` holds the starts of the others. A footnote can hold a live construct. */
-function keptLabels(source: string, live: ReadonlySet<number>): Set<number> {
-  return new Set([...source.matchAll(DEFINITION)].map(({ index }) => index).filter((at) => !live.has(at)))
-}
-
 /**
- * `reading` with a backslash at each opener in the paragraphs of its active constructs: brackets that nest deeper than
- * a parse reads only show once those above them are escaped.
+ * `reading` with a backslash at each opener that a text holds in the paragraphs of its live constructs: brackets that
+ * nest deeper than a parse reads only show once those above them are escaped. The openers of what the tree holds stay.
  */
-function blanketReading({ source, live }: Reading, expected: Expected): Reading | undefined {
+function blanketReading({ source, live, read }: Reading, expected: Expected): Reading | undefined {
   const cursor = new ByteCursor(source)
-  const starts = live.flatMap(({ active, range }) => active && range !== undefined ? [cursor.stringOffset(range.startOffset)] : [])
-  const labels = keptLabels(source, new Set(starts))
-  const offsets: number[] = []
-  let end = 0
-  for (const at of starts.sort((a, b) => a - b)) {
-    if (at < end) continue
-    const start = Math.max(end, source.lastIndexOf('\n\n', at))
-    const next = source.indexOf('\n\n', at)
-    end = next < 0 ? source.length : next
-    for (const range of openRanges(source, start, end)) pushAll(offsets, bareOpeners(source, range).filter((opener) => !labels.has(opener)))
-  }
+  const starts = live.flatMap(({ range }) => range !== undefined ? [cursor.stringOffset(range.startOffset)] : [])
+  const marks = textMarks(source, read, new Set(live.map(({ node }) => node)), starts, cursor)
+  // The `[` behind an escaped `^` could still open a footnote reference.
+  const openers = livePlaces(source, live, expected, 'open').map((at) => source.startsWith('^[', at) ? at + 1 : at)
+  const offsets = [...marks, ...openers]
   return offsets.length === 0 ? undefined : readingOf(withBackslashes(source, offsets), expected)
 }
 
 /** An escaped construct can uncover another one, so a round that gains nothing is followed by one more. */
-function safestReading(first: Reading, expected: Expected): Reading {
+function repeated(first: Reading, next: (reading: Reading) => Reading | undefined): Reading {
   let best = first
   let reading: Reading | undefined = first
   for (let round = 0, idle = 0; round < ROUNDS && idle < 2 && reading !== undefined && best.live.length > 0; round++) {
-    reading = nextReading(reading, expected)
+    reading = next(reading)
     if (reading !== undefined && isSafer(reading, best)) {
       best = reading
       idle = 0
     } else idle++
   }
-  const blanket = best.active === 0 ? undefined : blanketReading(best, expected)
-  return blanket !== undefined && isSafer(blanket, best) ? blanket : best
+  return best
+}
+
+function safestReading(first: Reading, expected: Expected): Reading {
+  const best = repeated(first, (reading) => nextReading(reading, expected))
+  return repeated(best, (reading) => blanketReading(reading, expected))
 }
 
 /** `value` without the backslashes and blanks that its spelling can add. */
