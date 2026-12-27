@@ -1,6 +1,7 @@
 // What one run of the writer holds (spec/0.2/writer.md): the lines written so far, the escapes
 // and spellings the reparse asked for (C2-W-089), the facts of the sidecar and the losses.
 import { pushAll } from './arrays.ts'
+import type { SpanCuts } from './write-span-limit.ts'
 import { LINE_COMMENT } from './write-tables.ts'
 import type {
   CodeBlockNode, CommentNode, DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, SpanNode, TextNode
@@ -228,6 +229,8 @@ export type LoggedLoss = readonly [node: Node, map: 'place', place: string | nul
 
 /** Losses and trace data recorded across repair rounds. */
 export interface RepairWriter {
+  /** C2-W-145: the counts past the limit, which the tree holds cut while it is written. */
+  spanCuts: SpanCuts | null
   /** C2-W-011: what could not be written, one entry per node and field. */
   losses: Findings
   /** The places each node with a loss was reported at: null for the node, or a field it has. */
@@ -380,6 +383,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
   extensions: readonly ExtensionDefinition[] = []): Writer {
   return {
     directSpelling: false,
+    spanCuts: null,
     extensions,
     spellClaimed,
     lines: [], lead: null, leadSkip: 0, bareDotLead: null, escapes: new Map(), escapeTrace: null, prunedFrom: new Map(),

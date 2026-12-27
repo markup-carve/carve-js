@@ -72,7 +72,7 @@ function mapRows<T, U>(rows: Rows<T>, change: (value: T, table: number, index: n
 }
 
 /** The nodes that the source of `node` holds: an extension writes its source, or its fallback where it is lost. */
-function writtenChildren(w: TableWriter, node: Node): Node[] {
+export function writtenChildren(w: Pick<RepairWriter, 'lost'>, node: Node): Node[] {
   if (isQualifiedExtension(node)) return isLostWhole(w, node) ? [...node.fallback ?? node.children ?? []] : []
   const found: Node[] = []
   if (node.type === 'include') return found

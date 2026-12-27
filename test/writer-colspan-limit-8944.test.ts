@@ -1,6 +1,7 @@
 // C2-W-145, carve#8944: a supplied column span is written as at most 1,000 columns, whatever its count is.
 import { describe, expect, it } from 'vitest'
 import type { DocumentNode } from '../src/ast.ts'
+import type { ExtensionDefinition } from '../src/extensions/types.ts'
 import { CarveWriteError, parse, render, write, writeWithDiagnostics } from '../src/index.ts'
 
 type Fields = Record<string, unknown>
@@ -76,6 +77,52 @@ describe('a supplied colspan past 1,000', () => {
     const extension = { type: 'block_extension', name: 'test.box', version: '1', children: [], fallback: [wide(COUNT)], ...fields }
     const document = { ...doc(extension), extensions: [{ name: 'test.box', version: '1', required: false, slots: [] }] } as unknown as DocumentNode
     expect(written(document)[1].filter((report) => report.endsWith('/colspan'))).toEqual(expected)
+  })
+
+  it('compares the source of a registered extension with the supplied count', () => {
+    const box: ExtensionDefinition = {
+      name: 'test.box', version: '1', props: {}, slots: {}, matcher: { form: 'div', name: 'box' },
+      transform: (claim) => claim.form === 'div'
+        ? { type: 'block_extension', name: 'test.box', version: '1', children: [], fallback: claim.body } : null,
+    }
+    const source = `::: box\n| a |${' < |'.repeat(999)}\n:::\n`
+    const document = parse(source, { extensions: [box] }) as DocumentNode
+    expect(writeWithDiagnostics(document, { extensions: [box] })).toEqual({ source, diagnostics: [] })
+    const edited = JSON.parse(JSON.stringify(document), (_, value) => value?.colspan === 1000 ? { ...value, colspan: COUNT }
+      : Array.isArray(value) ? value.filter((node) => node?.span !== 'colspan') : value)
+    const { diagnostics } = writeWithDiagnostics(edited, { extensions: [box] })
+    expect(diagnostics.map(({ path }) => path)).toContain('/children/0/fallback/0/children/0/children/0/children/0/colspan')
+  })
+
+  it('reports a cell whose blocks are written as text for both', () => {
+    const blocks = ['a', 'b'].map((value) => ({ type: 'paragraph', children: [text(value)] }))
+    const [source, reports] = written(doc(table([[{ ...cell('', { colspan: COUNT }), children: blocks }]], 1000)))
+    expect(source).toBe(`| a b |${' < |'.repeat(999)}\n`)
+    expect(reports).toEqual([`structure-unspellable ${CELL}`, `field-unspellable ${CELL}/colspan`])
+  })
+
+  it('names a cell at each of its places by the marks behind it there', () => {
+    const shared = cell('a', { colspan: 1001 })
+    const marks = Array.from({ length: 1000 }, () => ({ type: 'table_cell', header: false, span: 'colspan', children: [] }))
+    expect(written(doc(table([[shared], [shared, ...marks], [shared]], 1001)))).toEqual([
+      `| a |${' < |'.repeat(999)}\n| a |${' < |'.repeat(1000)}\n| a |${' < |'.repeat(999)}\n`,
+      [0, 2].map((row) => `field-unspellable /children/0/children/0/children/${row}/children/0/colspan`)])
+  })
+
+  it('names a comment in front of the rows and not the table', () => {
+    const holder = table([[cell('a', { colspan: COUNT })]], 1000)
+    const [source, reports] = written(doc({ ...holder,
+      children: [{ type: 'comment', form: 'line', value: 'c' }, ...holder['children'] as Fields[]] }))
+    expect(source).toBe(`%% c\n| a |${' < |'.repeat(999)}\n`)
+    expect(reports).toEqual(['structure-unspellable /children/0/children/0',
+      'field-unspellable /children/0/children/1/children/0/children/0/colspan'])
+  })
+
+  // The texts need an escape that the writer finds after the row, so it writes the row again.
+  it.each([['a|b `c', 'd` e'], ['`', '`'], ['*a', 'b*'], ['a\nb', 'c'], ['a\0', '%%']])('writes %j beside %j as with 1,000 columns', (one, other) => {
+    const holder = (count: number): DocumentNode => doc(table([[cell(one, { colspan: count }), cell(other)]], 1001))
+    const [source, reports] = written(holder(1000))
+    expect(written(holder(COUNT))).toEqual([source, [`field-unspellable ${CELL}/colspan`, ...reports]])
   })
 
   it('leaves the supplied tree as it is and throws from `write`', () => {

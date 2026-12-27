@@ -3,6 +3,7 @@ import { type DocumentNode, forEachSlot, type Node } from './ast.ts'
 import { isFixedSlot, needsLineEndCopy } from './write-fixed-slots.ts'
 import { copySlotTree, positionSensitive } from './write-slot-copy.ts'
 import { needsSnippetCopy } from './write-snippet-lines.ts'
+import { isWideCell } from './write-span-limit.ts'
 
 export function copyOccurrences(document: DocumentNode, copyText = false): DocumentNode {
   return copySlotTree(document, copyText)
@@ -65,7 +66,8 @@ export function writableTree(document: DocumentNode): DocumentNode {
   }
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     commented ||= node.type === 'comment' && node.form === 'line'
-    if (isFixedNode(node)) return copyOccurrences(document)
+    // A count past the limit is cut for a time, which another place of the cell or its table must not see.
+    if (isFixedNode(node) || isWideCell(node)) return copyOccurrences(document)
     if (needsOccurrenceCopy(node, seen) || needsSnippetCopy(node)) return copyOccurrences(document)
     if (node.type === 'text' && node.metadata === undefined) continue
     forEachSlot(node, enter, undefined, document.extensions)

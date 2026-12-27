@@ -1,70 +1,76 @@
 // C2-W-145: a column span that no mark cell of the tree gives is written as at most 1,000 columns, so that a small tree
-// gives no source that grows with the count. The counts are cut in a copy before any other part of the writer reads them.
-import type { DocumentNode, TableCellNode, TableRowNode } from './ast.ts'
-import { type Diagnostic, type Frame, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
-import { copySlotTree } from './write-slot-copy.ts'
+// gives no source that grows with the count. The cells hold the cut count while one write runs, before any step reads it.
+import type { DocumentNode, Node, TableCellNode, TableRowNode } from './ast.ts'
 import { eachBlock, markedColumns } from './write-spans.ts'
-import { holdsFallback, lossOf } from './write-state.ts'
-import { isClaimedCaption, writesSlot } from './write-unhosted-fields.ts'
-import type { WriteOutput } from './write.ts'
+import { lose, type Writer } from './write-state.ts'
 
 /** `written_colspan` in `data/limits.json` of the specification. */
 const WRITTEN_COLSPAN = 1000
 
-/** The cells of `row` past the limit. */
-function wideCells({ children }: TableRowNode): TableCellNode[] {
-  return children.filter(({ span, colspan = 1 }, at) =>
-    colspan > WRITTEN_COLSPAN && span === undefined && !markedColumns(children, at, colspan))
+/** Whether the count of `node` can be past the limit. Marks behind it can still give the count. */
+export function isWideCell(node: Node): node is TableCellNode & { colspan: number } {
+  return node.type === 'table_cell' && node.colspan !== undefined && node.colspan > WRITTEN_COLSPAN
 }
 
-/** Every cell past the limit in the block skeleton of `document`. */
-function wideCellsIn(document: DocumentNode): TableCellNode[] {
-  // Most documents of prose hold no table, and the walk of their skeleton is not needed to know it.
-  if (document.children.every(({ type }) => type === 'paragraph' || type === 'heading')) return []
-  const cells: TableCellNode[] = []
-  eachBlock(document, (node) => { if (node.type === 'table_row') for (const cell of wideCells(node)) cells.push(cell) })
-  return cells
+/** The cells of a tree whose count is past the limit, with the counts that the tree gives them. */
+export class SpanCuts {
+  private readonly counts = new Map<TableCellNode, number>()
+
+  constructor(document: DocumentNode) {
+    // The writer adds no marks to a document made of prose leaves either (write.ts).
+    if (document.children.every(({ type }) => type === 'paragraph' || type === 'heading')) return
+    eachBlock(document, (node) => { if (node.type === 'table_row') this.read(node) })
+  }
+
+  private read({ children }: TableRowNode): void {
+    children.forEach((cell, at) => {
+      if (isWideCell(cell) && cell.span === undefined && !markedColumns(children, at, cell.colspan)) this.counts.set(cell, cell.colspan)
+    })
+  }
+
+  has(node: Node): boolean {
+    return node.type === 'table_cell' && this.counts.has(node)
+  }
+
+  get size(): number {
+    return this.counts.size
+  }
+
+  /** Runs `action` on the tree with the cut counts. */
+  whileCut<T>(action: () => T): T {
+    if (this.size === 0) return action()
+    for (const cell of this.counts.keys()) cell.colspan = WRITTEN_COLSPAN
+    try {
+      return action()
+    } finally {
+      for (const [cell, count] of this.counts) cell.colspan = count
+    }
+  }
+
+  /** Runs `action`, a part of a write, on the tree with the supplied counts. */
+  whileSupplied<T>(action: () => T): T {
+    if (this.size === 0) return action()
+    for (const [cell, count] of this.counts) cell.colspan = count
+    try {
+      return action()
+    } finally {
+      for (const cell of this.counts.keys()) cell.colspan = WRITTEN_COLSPAN
+    }
+  }
 }
 
-/** Whether a table below `frame` can be in the source: a cell and a caption are written as text (C2-W-012). */
-function holdsTables({ node }: Frame): boolean {
-  return node.type !== 'table_cell' && node.type !== 'caption'
-}
-
-/** The losses `diagnostics` of the write with cut counts, and one for each count that the source shows cut. */
-function withCutCounts(document: DocumentNode, diagnostics: readonly Diagnostic[]): Diagnostic[] {
-  const pathsOf = (matches: (entry: Diagnostic) => boolean): Set<string> =>
-    new Set(diagnostics.flatMap((entry) => matches(entry) && entry.path !== undefined ? [entry.path] : []))
-  const fallbacks = pathsOf(holdsFallback)
-  const fields = pathsOf(({ code }) => code === 'field-unspellable')
-  const lost = pathsOf(({ code }) => code === 'structure-unspellable')
-  const wide = new Set<unknown>()
-  const cuts: Diagnostic[] = []
-  walkPlaces(document, (frame, ordinal) => {
-    const { node, above, step } = frame
-    frame.mark = above === null || (above.mark && holdsTables(above) && writesSlot(above, step, fallbacks, fields)) ||
-      (above.above?.mark === true && isClaimedCaption(frame))
-    if (!frame.mark) return
-    if (node.type === 'table_row') for (const cell of wideCells(node)) wide.add(cell)
-    if (!wide.has(node)) return
-    const place = placeOf(frame, ordinal)
-    // A lost cell covers its count, and a mark that the source lost already names it.
-    if (lost.has(place.pointer) || fields.has(`${place.pointer}/colspan`)) return
-    const cut = lossOf(node, 'colspan')
-    placeAt(cut, node, place, '/colspan')
-    cuts.push(cut)
-  })
-  // C2-W-158 does not order two fields of one node: the count stands in front, as in the order of the fields.
-  return inDocumentOrder(document, [...cuts, ...diagnostics])
-}
-
-/** Writes `document` with `write`, with each count past the limit cut to it and reported (C2-W-117). */
-export function withinSpanLimit<Written extends { readonly output: WriteOutput }>(document: DocumentNode,
-  write: (document: DocumentNode) => Written): Written {
-  if (wideCellsIn(document).length === 0) return write(document)
-  const limited = copySlotTree(document)
-  for (const cell of wideCellsIn(limited)) cell.colspan = WRITTEN_COLSPAN
-  const written = write(limited)
-  written.output.diagnostics = withCutCounts(document, written.output.diagnostics)
-  return written
+/** C2-W-117: reports each cut count that the source of `document` holds. `childrenOf` gives what the source holds of a node. */
+export function loseSpanCuts(w: Writer, document: DocumentNode, childrenOf: (node: Node) => readonly Node[]): void {
+  const cuts = w.spanCuts
+  if (cuts === null || cuts.size === 0) return
+  const { losses } = w
+  const before = losses.entries.length
+  const pending: Node[] = [document]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (cuts.has(node)) lose(w, node, 'colspan')
+    for (const child of childrenOf(node)) pending.push(child)
+  }
+  // The losses of one node keep this order. The checks of the write can have named another field of the cell by now.
+  losses.entries = [...losses.entries.slice(before), ...losses.entries.slice(0, before)]
+  losses.nodes = [...losses.nodes.slice(before), ...losses.nodes.slice(0, before)]
 }

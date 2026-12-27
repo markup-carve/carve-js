@@ -44,14 +44,14 @@ import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
 import { coreReadback, sourceSpelling } from './write-extension-source.ts'
 import { PlacedFallbacks, refusePlaces } from './write-source-places.ts'
 import { isInlineSourceAt, unreadSources } from './write-source-readback.ts'
-import { withinSpanLimit } from './write-span-limit.ts'
+import { loseSpanCuts, SpanCuts } from './write-span-limit.ts'
 import { addSpanMarks } from './write-spans.ts'
 import { withoutLineComments } from './write-line-block-comments.ts'
 import { hasNestedBracketText } from './write-pairs.ts'
 import { splitLineBlocks } from './write-split-lines.ts'
 import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
-import { TableRepair } from './write-table-repair.ts'
+import { TableRepair, writtenChildren } from './write-table-repair.ts'
 import { joinOf, loseChangedTexts, loseLineEnds, losePartsAsOne, placesNamed } from './write-text-losses.ts'
 import { spaceSnippetBreaks } from './write-snippet-lines.ts'
 import { escapeLiveText, withoutLiveText } from './write-live-text.ts'
@@ -444,6 +444,7 @@ function writeWithSpanMarks(w: Writer, run: WriterRun, document: DocumentNode, o
   }
   if (spans === null) return source
   loseAtCounts(w, spans.covering)
+  loseSpanCuts(w, document, (node) => writtenChildren(w, node))
   for (const cell of spans.unspelled) lose(w, cell, 'rowspan')
   return source
 }
@@ -540,8 +541,7 @@ type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined
 export function writeTreeWithStats(...args: WriteArguments): Written {
   const [document, ...rest] = args
   const repairTables = args[11]
-  return withinSpanLimit(document, (limited) =>
-    withoutStrayCode(limited, repairTables !== false, (tree) => writeEscaped(tree, ...rest)))
+  return withoutStrayCode(document, repairTables !== false, (tree) => writeEscaped(tree, ...rest))
 }
 
 function writeEscaped(...args: WriteArguments): Written {
@@ -659,9 +659,12 @@ function writeOnce(document: DocumentNode, options: WriteOptions | undefined, pa
     }, 'plan', true, w.linkKeys, null, undefined, undefined, w.abbreviations, undefined, true, false).output.source,
     escapeLive: (tree, written, losses) => escapeLiveText(tree, written, losses, sourceSpelling),
   }) : null
-  const source = writeTrimmed(w, run, document, original, apart, tables)
-  referenceHrefLosses(w, document, source, linkKeys)
-  if (check) loseChangedTexts(w, document, source, run.compared)
+  const source = (w.spanCuts = new SpanCuts(document)).whileCut(() => {
+    const written = writeTrimmed(w, run, document, original, apart, tables)
+    referenceHrefLosses(w, document, written, linkKeys)
+    if (check) loseChangedTexts(w, document, written, run.compared)
+    return written
+  })
   const diagnostics = writerDiagnostics(document, w, stats, source, budget, check)
   stats.joinedTexts = placesNamed(document, diagnostics, run.joined)
   stats.parses = w.parses

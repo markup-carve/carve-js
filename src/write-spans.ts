@@ -152,7 +152,7 @@ export function writtenWidths(table: TableNode): ReadonlyMap<TableRowNode, numbe
   return widths
 }
 
-/** Calls `visit` for each node of the block skeleton: an inline parent cannot contain a table. */
+/** Calls `visit` for each node of the block skeleton of `root`. An inline parent cannot contain a table. */
 export function eachBlock(root: Node, visit: (node: Node) => void): void {
   const stack: Node[] = [root]
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {

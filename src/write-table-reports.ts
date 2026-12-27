@@ -100,6 +100,8 @@ export class TableReports {
       if (outside.has(node)) return undefined
       if (field === 'columns') return node.type === 'table' ? columns.get(node) : undefined
       const cell = this.cells.get(node)
+      // The source gives a cut count back as it is written, and not as the tree supplies it (C2-W-145).
+      if (field === 'colspan' && this.w.spanCuts?.has(node) === true) return undefined
       if (cell !== undefined && field !== null && sameField(node, cell.back, field)) return cell.at
       return this.isMissing(node, field) || known.get(node)?.has(field) === true ? undefined : this.given.get(node)
     })
