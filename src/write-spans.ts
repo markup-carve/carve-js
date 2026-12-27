@@ -41,7 +41,7 @@ function mark(span: 'colspan' | 'rowspan', cell: TableCellNode, covering: Map<No
 }
 
 /** Whether the `colspan - 1` cells behind `cells[at]` are its marks. */
-function markedColumns(cells: readonly TableCellNode[], at: number, colspan: number): boolean {
+export function markedColumns(cells: readonly TableCellNode[], at: number, colspan: number): boolean {
   for (let k = 1; k < colspan; k++) if (cells[at + k]?.span !== 'colspan') return false
   return true
 }
@@ -152,17 +152,23 @@ export function writtenWidths(table: TableNode): ReadonlyMap<TableRowNode, numbe
   return widths
 }
 
+/** Calls `visit` for each node of the block skeleton: an inline parent cannot contain a table. */
+export function eachBlock(root: Node, visit: (node: Node) => void): void {
+  const stack: Node[] = [root]
+  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+    visit(node)
+    if (!INLINE_ONLY.has(node.type)) forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
+  }
+}
+
 /** Adds the marks of C2-W-145 to every table of `document` whose counts lack them, or null for none. */
 export function addSpanMarks(document: Node): SpanMarks | null {
   const covering = new Map<Node, TableCellNode>()
   const unspelled: TableCellNode[] = []
   const undo: [TableRowNode, TableCellNode[]][] = []
-  const stack: Node[] = [document]
-  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+  eachBlock(document, (node) => {
     if (node.type === 'table' && hasCounts(node)) markTable(node, covering, unspelled, undo)
-    // An inline parent cannot contain a table. This keeps span discovery on the block skeleton.
-    if (!INLINE_ONLY.has(node.type)) forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
-  }
+  })
   if (undo.length === 0 && unspelled.length === 0) return null
   return { covering, unspelled, restore: () => { for (const [row, cells] of undo) row.children = cells } }
 }

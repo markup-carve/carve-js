@@ -135,7 +135,7 @@ export function withoutUnwritten(document: DocumentNode, unwritten: Unwritten, r
 }
 
 /** C2-X-082: whether `frame` holds the caption of a claimed code block, which the host writes beside the source of its claim. */
-function isClaimedCaption({ step, above }: Frame): boolean {
+export function isClaimedCaption({ step, above }: Frame): boolean {
   const claim = above?.above?.node
   return step === 'caption' && claim !== undefined && captionedFence(claim) === above?.node
 }
@@ -148,7 +148,7 @@ function keptBy(frame: Frame): string {
 }
 
 /** Whether the source spells what stands below `parent` through `step`. `fallbacks` and `fields` are paths of losses. */
-function writesSlot(parent: Frame, step: string, fallbacks: ReadonlySet<string>,
+export function writesSlot(parent: Frame, step: string, fallbacks: ReadonlySet<string>,
   fields: ReadonlySet<string>): boolean {
   const slot = step.replace(/\/\d+$/u, '')
   if (slot.startsWith('metadata')) return false

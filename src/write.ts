@@ -44,6 +44,7 @@ import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
 import { coreReadback, sourceSpelling } from './write-extension-source.ts'
 import { PlacedFallbacks, refusePlaces } from './write-source-places.ts'
 import { isInlineSourceAt, unreadSources } from './write-source-readback.ts'
+import { withinSpanLimit } from './write-span-limit.ts'
 import { addSpanMarks } from './write-spans.ts'
 import { withoutLineComments } from './write-line-block-comments.ts'
 import { hasNestedBracketText } from './write-pairs.ts'
@@ -539,7 +540,8 @@ type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined
 export function writeTreeWithStats(...args: WriteArguments): Written {
   const [document, ...rest] = args
   const repairTables = args[11]
-  return withoutStrayCode(document, repairTables !== false, (tree) => writeEscaped(tree, ...rest))
+  return withinSpanLimit(document, (limited) =>
+    withoutStrayCode(limited, repairTables !== false, (tree) => writeEscaped(tree, ...rest)))
 }
 
 function writeEscaped(...args: WriteArguments): Written {
