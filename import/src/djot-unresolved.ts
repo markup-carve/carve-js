@@ -150,7 +150,8 @@ export function needsSourcePositions(root: object, input: string): boolean {
 function spelling(node: DjotNode, input: string): Reference | undefined {
   if (node.pos === undefined) return ambiguous(node) ? undefined : { key: node.reference!, collapsed: false }
   const { start, end } = node.pos
-  const collapsed = input[end.offset - 1] === '['
+  // A label can end in an escaped bracket, as in `[a][b \[]`.
+  const collapsed = input.slice(end.offset - 2, end.offset) === ']['
   // Carve keys a collapsed link by its label as written and a collapsed image by its alt text.
   const label = node.tag === 'image' ? plainText(node) : input.slice(start.offset + 1, end.offset - 2)
   const key = collapsed ? foldLabel(label) : node.reference!
