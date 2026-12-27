@@ -1,7 +1,9 @@
 // C2-W-145: a span count that no mark cell covers, as an import or a bridge gives it (C2-A-093), is
 // written with the marks a parse reads back as that count. Marks the tree already holds stay as they
 // are. The rows hold the added mark cells while the writer runs and get their own cells back after it.
+import { treeKey } from './ast-json.ts'
 import { forEachSlot, INLINE_PARENTS, type Node, type TableCellNode, type TableNode, type TableRowNode } from './ast.ts'
+import { CELL_PIPE } from './write-tables.ts'
 
 const INLINE_ONLY: ReadonlySet<string> = new Set(INLINE_PARENTS)
 
@@ -166,11 +168,11 @@ export function addSpanMarks(document: Node): SpanMarks | null {
   return { covering, unspelled, restore: () => { for (const [row, cells] of undo) row.children = cells } }
 }
 
-/** A cell of a row that spans further rows. */
-export interface RowSpan {
+/** A cell of a row that spans further rows or columns. */
+export interface CellSpan {
   /** Its place among the cells of the tree's row. */
   readonly at: number
-  /** For each further row, the place of its mark among the cells of that row, undefined for one that only the count gives. */
+  /** For each further row or column, the place of its mark among the cells of its row, undefined where only the count gives it. */
   readonly marks: readonly (number | undefined)[]
 }
 
@@ -179,10 +181,43 @@ export interface RowLayout {
   /** The places of its group in the table and of the row in that group. */
   readonly group: number
   readonly row: number
-  /** The place in the written row of each cell of the tree's row, and the number of cells written. */
+  /** The place in the written row of each cell of the tree's row, and the cells written. */
   readonly places: readonly number[]
-  readonly width: number
-  readonly spans: readonly RowSpan[]
+  readonly cells: readonly TableCellNode[]
+  readonly rowSpans: readonly CellSpan[]
+  readonly columnSpans: readonly CellSpan[]
+}
+
+const pipesIn = (cell: TableCellNode | undefined): number => cell === undefined ? 0 : treeKey(cell).split(CELL_PIPE).length - 1
+
+/**
+ * The places of the `<` marks of a written row that are marks in its source `read` too. A cell of `read` that joins others
+ * holds the pipes between them as content, which tells how many it takes in.
+ */
+function standingMarks(cells: readonly TableCellNode[], read: TableRowNode): ReadonlySet<number> {
+  const standing = new Set<number>()
+  let place = 0
+  for (const cell of read.children) {
+    if (cell.span === 'colspan' && cells[place]?.span === 'colspan') standing.add(place)
+    let pipes = pipesIn(cell) - pipesIn(cells[place++])
+    while (pipes > 0 && place < cells.length) pipes -= 1 + pipesIn(cells[place++])
+  }
+  if (place === cells.length) return standing
+  // The pipes do not show the joins where a cell lost content. A source holds no mark more, so as many are the same ones.
+  const marksOf = (row: readonly TableCellNode[]): number[] => row.flatMap(({ span }, at) => span === 'colspan' ? [at] : [])
+  const marks = marksOf(cells)
+  return new Set(marksOf(read.children).length < marks.length ? [] : marks)
+}
+
+/** The `<` marks of a row that its source `read` lost: the place of the cell that has each, and its own as in `CellSpan`. */
+export function lostColumnMarks({ columnSpans, places, cells }: RowLayout,
+  read: TableRowNode): { at: number, place: number | undefined }[] {
+  if (columnSpans.length === 0) return []
+  const standing = standingMarks(cells, read)
+  return columnSpans.flatMap(({ at, marks }) => {
+    const first = (places[at] ?? 0) + 1
+    return marks.flatMap((place, step) => standing.has(first + step) ? [] : [{ at, place }])
+  })
 }
 
 interface MarkedRow {
@@ -199,6 +234,22 @@ function marksBelow(rows: readonly MarkedRow[], index: number, place: number): (
   return marks
 }
 
+/** The marks behind the cell at `place`, up to the first cell that is none. */
+function marksBehind({ cells, own }: MarkedRow, place: number): (number | undefined)[] {
+  let end = place + 1
+  while (cells[end]?.span === 'colspan') end++
+  return own.slice(place + 1, end)
+}
+
+/** The cells of a row that have marks. */
+function spansIn({ cells, own }: MarkedRow, marksOf: (place: number) => (number | undefined)[]): CellSpan[] {
+  return cells.flatMap((cell, place) => {
+    const at = own[place]
+    const marks = cell.span !== undefined || at === undefined ? [] : marksOf(place)
+    return at === undefined || marks.length === 0 ? [] : [{ at, marks }]
+  })
+}
+
 /** The rows of `table` as they are written, in their order. */
 export function rowLayouts(table: Groups): RowLayout[] {
   const covering = new Map<Node, TableCellNode>()
@@ -211,14 +262,11 @@ export function rowLayouts(table: Groups): RowLayout[] {
       let next = 0
       return [{ at, cells: row.children, own: row.children.map((cell) => covering.has(cell) ? undefined : next++) }]
     })
-    return rows.map(({ at: row, cells, own }, index): RowLayout => ({
-      group, row, width: cells.length,
-      places: own.flatMap((at, place) => at === undefined ? [] : [place]),
-      spans: cells.flatMap((cell, place): RowSpan[] => {
-        const at = own[place]
-        const marks = cell.span !== undefined || at === undefined ? [] : marksBelow(rows, index, place)
-        return at === undefined || marks.length === 0 ? [] : [{ at, marks }]
-      }),
+    return rows.map((marked, index): RowLayout => ({
+      group, row: marked.at, cells: marked.cells,
+      places: marked.own.flatMap((at, place) => at === undefined ? [] : [place]),
+      rowSpans: spansIn(marked, (place) => marksBelow(rows, index, place)),
+      columnSpans: spansIn(marked, (place) => marksBehind(marked, place)),
     }))
   })
   // A tree can hold one row node twice.

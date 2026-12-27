@@ -12,7 +12,7 @@ import {
 import {
   contentCells, contentPlaces, type FormRow, type FormTable, type Group, isGroup, missingContent, missingInside, sameRow, sameWrapper,
 } from './write-form-tables.ts'
-import { type RowSpan, rowLayouts } from './write-spans.ts'
+import { type CellSpan, type RowLayout, lostColumnMarks, rowLayouts } from './write-spans.ts'
 import { isLostWhole, lose, loseToComments, type RepairWriter } from './write-state.ts'
 
 /** The fields that hold the content of a leaf. */
@@ -56,8 +56,9 @@ export class TableReports {
   private readonly cells = new Map<Node, { readonly at: number, readonly back: TableCellNode }>()
   /** The nodes with a report of a field that are reported as a whole after it. */
   private readonly lostLater = new Set<Node>()
-  /** The cells whose row span has a report, which can name a mark that only the write held. */
+  /** The cells whose row span or column span has a report, which can name a mark that only the write held. */
   private spans: ReadonlySet<Node | null> = new Set()
+  private named: ReadonlySet<Node | null> = new Set()
   /** The tables with comments in front that leave them in the source; true where a report named the whole table. */
   private readonly split = new Map<TableNode, boolean>()
 
@@ -484,28 +485,32 @@ export class TableReports {
     })
   }
 
-  /** Reports the row spans that the source loses of the tables at `tables`, once the loss of each whole cell has a report. */
+  /** Reports the spans that the source loses of the tables at `tables`, once the loss of each whole cell has a report. */
   private nameLostSpans(wanted: readonly FormTable[], now: readonly FormTable[], tables: ReadonlySet<number>): void {
     const { losses } = this.w
-    this.spans = new Set(losses.nodes.filter((_, at) => {
+    const nodesAt = (steps: ReadonlySet<string | undefined>): ReadonlySet<Node | null> => new Set(losses.nodes.filter((_, at) => {
       const entry = losses.entries[at]
-      return entry !== undefined && SPAN_STEPS.has(losses.steps?.get(entry))
+      return entry !== undefined && steps.has(losses.steps?.get(entry))
     }))
+    this.spans = nodesAt(SPAN_STEPS)
+    this.named = nodesAt(new Set([undefined, '/span']))
     for (const at of tables) if (wanted[at] !== undefined && now[at] !== undefined) this.nameSpans(wanted[at], now[at])
   }
 
-  /** Reports the row spans of `wanted` that its source `back` holds less rows of. */
+  /** Reports the spans of `wanted` that its source `back` holds less rows or columns of. */
   private nameSpans({ table, rows }: FormTable, back: FormTable): void {
     if (isLostWhole(this.w, table) || rows.length !== back.rows.length) return
-    rowLayouts(table).forEach(({ group, spans }, index) => {
+    rowLayouts(table).forEach((layout, index) => {
+      const { group, rowSpans, columnSpans } = layout
       const part = table.children[group]
       const [own, read] = [rows[index], back.rows[index]]
-      if (spans.length === 0 || own === undefined || read === undefined) return
+      if (rowSpans.length + columnSpans.length === 0 || own === undefined || read === undefined) return
       if (isLostWhole(this.w, own.row) || (part !== undefined && isLostWhole(this.w, part))) return
       const cells = contentCells(read.row)
       const places = contentPlaces(own.row)
       const columns = readColumns(own, read)
-      for (const span of spans) this.nameSpan(rows, index, span, cells[columns[places.indexOf(span.at)] ?? -1]?.rowspan ?? 1)
+      for (const span of rowSpans) this.nameSpan(rows, index, span, cells[columns[places.indexOf(span.at)] ?? -1]?.rowspan ?? 1)
+      this.nameColumnSpans(own.row, layout, read.row)
     })
   }
 
@@ -513,7 +518,7 @@ export class TableReports {
    * Reports the row span `marks` of the cell at `at` in the row `index`, of which the source holds `kept` rows: at the
    * marks it lost, or at the count where the tree holds no marks.
    */
-  private nameSpan(rows: readonly FormRow[], index: number, { at, marks }: RowSpan, kept: number): void {
+  private nameSpan(rows: readonly FormRow[], index: number, { at, marks }: CellSpan, kept: number): void {
     const { lost } = this.w
     const cell = rows[index]?.row.children[at]
     if (cell === undefined || marks.length < kept || lost.holds(cell, 'rowspan') || this.spans.has(cell)) return
@@ -523,6 +528,17 @@ export class TableReports {
       if (mark === undefined) lose(this.w, cell, 'rowspan')
       else if (row !== undefined && !lost.has(mark) && !isLostWhole(this.w, row)) lose(this.w, mark, 'span')
     })
+  }
+
+  /** Reports the marks of the column spans of `row` that `read` lost, or the count of a cell without them. */
+  private nameColumnSpans(row: TableRowNode, layout: RowLayout, read: TableRowNode): void {
+    for (const { at, place } of lostColumnMarks(layout, read)) {
+      const cell = row.children[at]
+      const mark = place === undefined ? undefined : row.children[place]
+      if (cell === undefined || this.named.has(cell)) continue
+      if (mark === undefined) lose(this.w, cell, 'colspan')
+      else if (!this.w.lost.has(mark)) lose(this.w, mark, 'span')
+    }
   }
 
   private nameFields(part: Part | CommentNode, back: Part | CommentNode | undefined): void {

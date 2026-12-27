@@ -5,7 +5,7 @@ import { treeKey } from './ast-json.ts'
 import { type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, nodeAt, type TableRowNode, type TextNode } from './ast.ts'
 import { type Diagnostic, inDocumentOrder } from './diagnostics.ts'
 import { formKey } from './write-form-tables.ts'
-import { joinedCellLosses, rowsOf } from './write-joined-cells.ts'
+import { joinedCellLosses, rowsOf, withoutStandingSpans } from './write-joined-cells.ts'
 import { CODE_LIKE, CODE_MARK, ESCAPE_MARK } from './write-tables.ts'
 import { isLineComment } from './write-authored-content.ts'
 import { unescaped } from './write-live-text.ts'
@@ -314,10 +314,11 @@ function writeEscaped<Written extends LossyWrite>(document: DocumentNode, first:
   return { second: { ...written, output: { ...written.output, source } }, joinedIn }
 }
 
-/** The write with the reports `joined` added. */
-function withReports<Written extends LossyWrite>(document: DocumentNode, written: Written, joined: readonly Diagnostic[]): Written {
-  if (joined.length === 0) return written
-  const { diagnostics } = written.output
+/** The write, which reads as `back`, with the reports `joined` added and without those of column spans that stand in it. */
+function withReports<Written extends LossyWrite>(document: DocumentNode, written: Written, back: DocumentNode,
+  joined: readonly Diagnostic[]): Written {
+  const diagnostics = withoutStandingSpans(document, back, written.output.diagnostics)
+  if (joined.length === 0 && diagnostics === written.output.diagnostics) return written
   const known = new Set(diagnostics.map(({ path }) => path))
   const added = joined.filter(({ path }) => !known.has(path))
   return { ...written, output: { ...written.output, diagnostics: inDocumentOrder(document, [...diagnostics, ...added]) } }
@@ -353,7 +354,7 @@ export function withoutStrayCode<Written extends LossyWrite>(document: DocumentN
     if (gains?.(back) === false || kept < held || (kept === held && othersOf(second) > othersOf(first))) return undefined
     const left = straysOf(leaves, second, back)
     const isBetter = left.count < strayed.count || (gains !== undefined && left.count === strayed.count && kept > held)
-    return isBetter ? [withReports(document, second, joinedIn(back)), left, kept] : undefined
+    return isBetter ? [withReports(document, second, back, joinedIn(back)), left, kept] : undefined
   }
   // Where the source splits or joins leaves, the ones with a report stand for those with a stray span.
   // The other cells of their rows are escaped too where the source then holds more.
