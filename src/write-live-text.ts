@@ -6,6 +6,7 @@ import {
   type BlockExtensionNode, type DocumentNode, forEachSlot, type InlineExtensionNode, type Node, nodeAt, SOURCE_ORDER, SPEC_ORDER,
 } from './ast.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
+import { pushAll } from './arrays.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ExtensionSource } from './extensions/types.ts'
 import { ByteCursor } from './positions.ts'
@@ -672,6 +673,11 @@ function nextReading({ source, live }: Reading, expected: Expected): Reading | u
   return best
 }
 
+/** The openers of `source[from, to)` that no backslash escapes. */
+function bareOpeners(source: string, { from, to }: { from: number, to: number }): number[] {
+  return [...source.slice(from, to).matchAll(/\\.|[[{<]/gsu)].filter(({ 0: found }) => found.length === 1).map(({ index }) => from + index)
+}
+
 /** Where the definitions of the tree start: `live` holds the starts of the others. A footnote can hold a live construct. */
 function keptLabels(source: string, live: ReadonlySet<number>): Set<number> {
   return new Set([...source.matchAll(DEFINITION)].map(({ index }) => index).filter((at) => !live.has(at)))
@@ -692,11 +698,7 @@ function blanketReading({ source, live }: Reading, expected: Expected): Reading 
     const start = Math.max(end, source.lastIndexOf('\n\n', at))
     const next = source.indexOf('\n\n', at)
     end = next < 0 ? source.length : next
-    for (const { from, to } of openRanges(source, start, end)) {
-      for (const { 0: found, index } of source.slice(from, to).matchAll(/\\.|[[{<]/gsu)) {
-        if (found.length === 1 && !labels.has(from + index)) offsets.push(from + index)
-      }
-    }
+    for (const range of openRanges(source, start, end)) pushAll(offsets, bareOpeners(source, range).filter((opener) => !labels.has(opener)))
   }
   return offsets.length === 0 ? undefined : readingOf(withBackslashes(source, offsets), expected)
 }
