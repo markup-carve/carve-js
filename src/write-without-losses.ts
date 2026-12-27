@@ -85,14 +85,18 @@ function linelessParts(w: Writer, parent: Node): LostPart[] {
   const children = childNodes(parent)
   const isLeaf = LEAVES.has(parent.type)
   if (!isWrittenBelow(parent, 'children') || (!isLeaf && isInlineParent(parent))) return []
-  // One report stands for a run of breaks, and so does the one of the block that they break.
+  // One report stands for a run of breaks. The report of a block that they break gives way to one of the run.
   const [leading, trailing] = isLeaf
     ? edgeBreaks(children).map((run) => isLostWhole(w, parent) || run.some((node) => isLostWhole(w, node)) ? run : []) : []
   const empty = isLeaf ? [] : children.filter((node) => emptyLosses(w, parent, node).length > 0)
   const gone = new Set([...leading ?? [], ...trailing ?? [], ...empty])
   const front = new Set(leading)
+  const named = (run: Breaks = []): Breaks => {
+    const lost = run.filter((node) => isLostWhole(w, node))
+    return lost.length > 0 ? lost : run.slice(0, 1)
+  }
   const holder = parent as Node & { children: Node[] }
-  const reported = isLeaf ? [...gone] : empty.flatMap((node) => emptyLosses(w, parent, node))
+  const reported = isLeaf ? [...named(leading), ...named(trailing)] : empty.flatMap((node) => emptyLosses(w, parent, node))
   // The first edit takes out all of them, and each has a report of its own.
   return reported.map((node, at) => ({
     node, field: null, isLeading: parent.type !== 'heading' && front.has(node),
