@@ -83,6 +83,8 @@ describe('C2-H-052: the raw HTML line of render', () => {
     const result = carve('render', flag, 'missing/file', 'span.crv')
     expect([result.status, result.stdout, notices(result.stderr)]).toEqual([2, flag === '--output' ? '' : SPAN_HTML, 1])
     expect(result.stderr).toMatch(/^carve\[output-unwritable\]: /)
+    expect(carve('render', '--report-includes', '-', '--report-losses', 'missing/file', 'span.crv').stderr)
+      .toMatch(/^carve\[output-unwritable\]: /)
   })
 
   it('is written once for a raw block, a raw span and several inputs', () => {

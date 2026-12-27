@@ -750,8 +750,10 @@ function emitLintSummary(collected: Collected, fileCount: number): void {
 }
 
 function finishRun(args: ParsedArgs, collected: Collected, fileCount: number): void {
-  report(args.values['report-includes'], { files: collected.includes })
-  report(args.values['report-losses'], { files: collected.losses })
+  const reports: [unknown, object[]][] = [[args.values['report-includes'], collected.includes], [args.values['report-losses'], collected.losses]]
+  // C2-T-039: a file that cannot be written fails before a report opens standard error.
+  reports.sort(([a], [b]) => Number(a === '-') - Number(b === '-'))
+  for (const [destination, files] of reports) report(destination, { files })
   if (args.command === 'upgrade' && args.values['json'] !== true) {
     process.stderr.write(`${HOST_OPTIONS_NOTICE.entry} report: ${HOST_OPTIONS_NOTICE.message}\nread with the 0.1 engine ${ENGINE_01_VERSION}\n`)
   }
