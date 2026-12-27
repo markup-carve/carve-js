@@ -814,8 +814,10 @@ export function rowClosingPipe(src: string, pos: number, end: number): number {
 function quotedPipeRowEnd(src: string, from: number, last: number, end: number): number {
   // A line of `|{` without a `}` scanned to its end from every pipe.
   const scans = new Map<number, number>()
-  for (const p of separatorPipes(src, from, last)) {
-    if (rowAttributeStart(src, p, end, scans) >= 0 && rowTailValid(src, p, end)) return p
+  for (let p = src.indexOf('|', from); p >= 0 && p < last; p = src.indexOf('|', p + 1)) {
+    if (rowAttributeStart(src, p, end, scans) < 0 || !rowTailValid(src, p, end)) continue
+    // C2-B-169: an escaped pipe closes no row, and the cells are split up to this pipe alone.
+    if (lastPipe(src, from, p + 1) === p) return p
   }
   return -1
 }

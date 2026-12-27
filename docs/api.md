@@ -753,9 +753,9 @@ by rule id, as a frozen record. Includes are not read: a fix rewrites only the s
 
 `fixEdits(source, diagnostic)` returns the edits for one finding of `lint(source)`: each is a `SourceEdit` with
 `startOffset` and `endOffset` (UTF-8 bytes, as in the diagnostic) and its `replacement`. It returns null where the rule has no
-fix, where the fix would not hold, or where it would end a reference that resolves. Where two rules report one range
-with different replacements (`~x~` under `djot-subscript-tilde` and `deprecated-bare-strike`), `fix` leaves the range as
-written, while `fixEdits` gives each finding its own edits, so an editor can offer both choices.
+fix, where the fix would not hold, or where it would end a reference that resolves under the default options. Where two
+rules report one range with different replacements (`~x~` under `djot-subscript-tilde` and `deprecated-bare-strike`),
+`fix` leaves the range as written, while `fixEdits` gives each finding its own edits, so an editor can offer both choices.
 
 ```js
 import { fix, fixEdits, lint } from '@markup-carve/carve'

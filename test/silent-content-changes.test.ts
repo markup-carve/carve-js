@@ -1,18 +1,24 @@
 // Content that a render, a write or a fix dropped or changed without a report.
 import { expect, it } from 'vitest'
 import { fix, fixEdits, lint, render, summarizeTreeChanges } from '../public/index.ts'
-import { type DocumentNode, parse, writeWithDiagnostics } from '../src/index.ts'
+import { type DocumentNode, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
 
 it.each([
   ['|x\\| {title="a|b"}', '<p>|x| {title="a|b"}</p>'],
   ['|x|y\\| {title="a|b"}', '<p>|x|y| {title="a|b"}</p>'],
-  ['|a ` b| {title="x`|y"}', '<p>|a <code> b| {title="x</code>|y”}</p>'],
 ])('C2-B-166, C2-B-169: %s has no closing pipe before its brace block', (source, html) => {
   expect(render(source).trim()).toBe(html)
 })
 
 it('C2-B-166: an escaped pipe in a cell leaves the later closing pipe', () => {
   expect(render('|x\\|y| {title="a|b"}')).toContain('<tr title="a|b"><td>x|y</td></tr>')
+})
+
+it('C2-W-005: a row whose cell and attribute each hold a backtick is still written', () => {
+  const tree = parse('| [txt](url "\\`") |{title="x`|y"}')
+  const { source, diagnostics } = writeWithDiagnostics(tree)
+  expect(diagnostics).toEqual([])
+  expect(treesEqual(parse(source), tree)).toBe(true)
 })
 
 it.each(['[x][]', '[x][ ]', '[x]'])('C2-I-079: a definition with a blank label takes no reference, %s', (use) => {
@@ -34,7 +40,7 @@ it.each(['', '> ', '  '])('C2-B-137: a comment between attribute lines gives no 
 
 it('C2-W-117: the attributes and the resources of the document are reported', () => {
   const document: DocumentNode = {
-    ...parse('a'), attrs: { id: 'book' }, lang: 'de',
+    ...parse('a'), attrs: { id: 'book', classes: ['a b'], keyValues: [['title', 'a\nb']] }, lang: 'de',
     resources: [{ id: 'map', mediaType: 'image/png', digest: `sha256:${'0'.repeat(64)}` }],
   }
   const { source, diagnostics } = writeWithDiagnostics(document)
