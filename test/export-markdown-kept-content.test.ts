@@ -12,19 +12,22 @@ const html = (source: string): string => render(importDocument(markdown(source),
 
 describe('footnote labels', () => {
   it('keeps notes apart whose labels GFM takes for one', () => {
-    expect(markdown('A[^a] B[^A]\n\n[^a]: alpha\n\n[^A]: beta')).toBe('A[^a] B[^A_2]\n\n[^a]: alpha\n[^A_2]: beta\n')
+    expect(markdown('A[^a] B[^A]\n\n[^a]: alpha\n\n[^A]: beta')).toBe('A[^a] B[^note_1]\n\n[^a]: alpha\n[^note_1]: beta\n')
     expect(html('A[^a] B[^A]\n\n[^a]: alpha\n\n[^A]: beta')).toMatch(/alpha[\s\S]*beta/u)
   })
 
-  it.each([['a b', 'a_b'], ['a\\]b', 'a_b'], ['a&b', 'a_b'], ['a\\*b', 'a_*b'], ['a`b', 'a_b'], ['<', '_'], ['*a|_é_', '*a|_é_']])(
-    'writes the label %s as %s', (label, own) => {
-      expect(markdown(`A[^${label}]\n\n[^${label}]: Hi`)).toBe(`A[^${own}]\n\n[^${own}]: Hi\n`)
-      expect(html(`A[^${label}]\n\n[^${label}]: Hi`)).toContain('<sup')
-    })
+  it.each(['a b', 'a\\]b', 'a&b', 'a`b', '<', '\u202a', 'a\u202a'])('writes another label for %j', (label) => {
+    expect(markdown(`A[^${label}]\n\n[^${label}]: Hi`)).toBe('A[^note_1]\n\n[^note_1]: Hi\n')
+    expect(html(`A[^${label}]\n\n[^${label}]: Hi`)).toContain('<sup')
+  })
+
+  it('keeps a label GFM reads', () => {
+    expect(markdown('A[^*a|_é_]\n\n[^*a|_é_]: Hi')).toBe('A[^*a|_é_]\n\n[^*a|_é_]: Hi\n')
+  })
 
   it('gives no label twice', () => {
-    expect(markdown('x[^a b] y[^A_B] z[^a_b_2] n^[inline]\n\n[^a b]: 1\n\n[^A_B]: 2\n\n[^a_b_2]: 3'))
-      .toBe('x[^a_b_3] y[^A_B] z[^a_b_2] n[^1]\n\n[^1]: inline\n[^a_b_3]: 1\n[^A_B]: 2\n[^a_b_2]: 3\n')
+    expect(markdown('x[^a b] y[^Note_1] z[^note__2-2] n^[inline]\n\n[^a b]: 1\n\n[^Note_1]: 2\n\n[^note__2-2]: 3'))
+      .toBe('x[^note___1] y[^Note_1] z[^note__2-2] n[^1]\n\n[^1]: inline\n[^note___1]: 1\n[^Note_1]: 2\n[^note__2-2]: 3\n')
   })
 
   const gfmPage = (source: string): string =>
@@ -33,15 +36,13 @@ describe('footnote labels', () => {
   it.each([
     'x[^a] y[^a] z[^A] w[^a b]\n\n[^a]: 1\n\n[^A]: 2\n\n[^a b]: 3',
     'x[^a] y[^A] z[^A] w[^a_2-2]\n\n[^a]: 1\n\n[^A]: 2\n\n[^a_2-2]: 3',
+    'x[^a b] y[^a b] z[^note_1-2] w[^c]\n\n[^a b]: 1\n\n[^note_1-2]: 2\n\n[^c]: 3',
+    'x[^%&] y[^%_-2] z[^%25__2] w[^%&]\n\n[^%&]: 1\n\n[^%_-2]: 2\n\n[^%25__2]: 3',
     'x[^a_] y[^a_] z[^a b] w[^a&-2]\n\n[^a_]: 1\n\n[^a b]: 2\n\n[^a&-2]: 3',
   ])('gives no two references one id in %j', (source) => {
     const ids = [...gfmPage(source).matchAll(/ id="([^"]*fnref[^"]*)"/gu)].map(([, id]) => id)
     expect(ids).toHaveLength(4)
     expect(new Set(ids).size).toBe(4)
-  })
-
-  it.each([['\u202a'.repeat(999) + 'a', 'a'], ['\u202a', '_']])('measures a label without the characters it drops (%#)', (label, own) => {
-    expect(markdown(`A[^${label}]\n\n[^${label}]: Hi`)).toBe(`A[^${own}]\n\n[^${own}]: Hi\n`)
   })
 
   it.each([998, 999, 1200])('keeps two notes whose labels have %d characters', (length) => {
