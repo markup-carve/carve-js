@@ -15,6 +15,7 @@ import { Reported } from './write-live-constructs.ts'
 import { type Losses, lostText } from './write-live-text.ts'
 import { parseRepaired } from './write-readback.ts'
 import { isWrittenSlot } from './write-source-places.ts'
+import { writtenWidths } from './write-spans.ts'
 import { CELL_PIPE } from './write-tables.ts'
 import { isLostWhole, type RepairWriter, type ReadbackWriter, type Writer } from './write-state.ts'
 import { TableReports } from './write-table-reports.ts'
@@ -87,8 +88,11 @@ class WrittenTables {
   readonly definitions: Definition[] = []
   /** Whether a block of the document holds both a table and a loss. */
   hasLoss = false
+  /** The nodes with a report. The loss of an added mark is reported at the cell that it belongs to. */
+  private readonly reported: ReadonlySet<Node | null>
 
   constructor(w: TableWriter, document: DocumentNode) {
+    this.reported = new Set(w.losses.nodes)
     for (const block of document.children) {
       const before = this.tables.length
       const lost = this.add(w, block)
@@ -101,7 +105,7 @@ class WrittenTables {
     let lost = false
     const pending = [block]
     for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-      lost ||= w.lost.has(node)
+      lost ||= w.lost.has(node) || this.reported.has(node)
       if (isDefinition(node)) this.definitions.push(node)
       if (node.type === 'table') {
         this.tables.push(node)
@@ -433,9 +437,12 @@ export class TableRepair {
   /** The rows of `rows` without fields or spans that the sources `cells`, side by side, read as. */
   private joined(rows: Rows<FormRow>, cells: ReadonlyMap<string, CellSource>): Rows<NewRow> {
     const lines: { table: number, index: number, form: FormRow, line: string }[] = []
+    // A row that takes the `^` of a row span is written with it.
+    const spanned = new Map([...rows.keys()].map((at) => [at, this.spannedRows(at)]))
     mapRows(rows, (form, table, index) => {
       const sources = form.cells.map((items) => cells.get(keyOf(items))?.line)
-      if (this.w.alignTables || !isBare(form.row) || sources.some((line) => typeof line !== 'string')) return
+      const isSpanned = spanned.get(table)?.has(form.row) === true
+      if (this.w.alignTables || isSpanned || !isBare(form.row) || sources.some((line) => typeof line !== 'string')) return
       lines.push({ table, index, form, line: `${CELL_PIPE} ${sources.join(` ${CELL_PIPE} `)} ${CELL_PIPE}` })
     })
     const found: Rows<NewRow> = new Map()
@@ -449,6 +456,12 @@ export class TableRepair {
       if (read !== undefined) put(found, table, index, { form: read, lines: [line] })
     })
     return found
+  }
+
+  /** The rows of the table `at` that are written with more cells than the tree has. */
+  private spannedRows(at: number): ReadonlyMap<TableRowNode, number> {
+    const table = this.wanted[at]?.table
+    return table === undefined ? new Map<TableRowNode, number>() : writtenWidths(table)
   }
 
   /** Those of `rows` that give back more than the first source, `read`, does. */

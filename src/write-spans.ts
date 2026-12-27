@@ -21,7 +21,9 @@ interface Pending {
   marked: boolean | undefined
 }
 
-function hasCounts(table: TableNode): boolean {
+type Groups = Pick<TableNode, 'children'>
+
+function hasCounts(table: Groups): boolean {
   for (const group of table.children) {
     if (group.type === 'comment') continue
     for (const row of group.children) {
@@ -121,7 +123,7 @@ class GroupMarks {
   }
 }
 
-function markTable(table: TableNode, covering: Map<Node, TableCellNode>, unspelled: TableCellNode[],
+function markTable(table: Groups, covering: Map<Node, TableCellNode>, unspelled: TableCellNode[],
   undo: [TableRowNode, TableCellNode[]][]): void {
   for (const group of table.children) {
     if (group.type === 'comment') continue
@@ -162,4 +164,64 @@ export function addSpanMarks(document: Node): SpanMarks | null {
   }
   if (undo.length === 0 && unspelled.length === 0) return null
   return { covering, unspelled, restore: () => { for (const [row, cells] of undo) row.children = cells } }
+}
+
+/** A cell of a row that spans further rows. */
+export interface RowSpan {
+  /** Its place among the cells of the tree's row. */
+  readonly at: number
+  /** For each further row, the place of its mark among the cells of that row, undefined for one that only the count gives. */
+  readonly marks: readonly (number | undefined)[]
+}
+
+/** A row of a table as it is written, with the marks of its counts. */
+export interface RowLayout {
+  /** The places of its group in the table and of the row in that group. */
+  readonly group: number
+  readonly row: number
+  /** The place in the written row of each cell of the tree's row, and the number of cells written. */
+  readonly places: readonly number[]
+  readonly width: number
+  readonly spans: readonly RowSpan[]
+}
+
+interface MarkedRow {
+  readonly at: number
+  readonly cells: readonly TableCellNode[]
+  /** The place of each cell in the tree's row, undefined for an added mark. */
+  readonly own: readonly (number | undefined)[]
+}
+
+/** The marks below the cell at `place` of the row `index`, down to the first row without one. */
+function marksBelow(rows: readonly MarkedRow[], index: number, place: number): (number | undefined)[] {
+  const marks: (number | undefined)[] = []
+  for (let at = index + 1; rows[at]?.cells[place]?.span === 'rowspan'; at++) marks.push(rows[at]?.own[place])
+  return marks
+}
+
+/** The rows of `table` as they are written, in their order. */
+export function rowLayouts(table: Groups): RowLayout[] {
+  const covering = new Map<Node, TableCellNode>()
+  const undo: [TableRowNode, TableCellNode[]][] = []
+  if (hasCounts(table)) markTable(table, covering, [], undo)
+  const layouts = table.children.flatMap((part, group) => {
+    if (part.type === 'comment') return []
+    const rows = part.children.flatMap((row, at): MarkedRow[] => {
+      if (row.type !== 'table_row') return []
+      let next = 0
+      return [{ at, cells: row.children, own: row.children.map((cell) => covering.has(cell) ? undefined : next++) }]
+    })
+    return rows.map(({ at: row, cells, own }, index): RowLayout => ({
+      group, row, width: cells.length,
+      places: own.flatMap((at, place) => at === undefined ? [] : [place]),
+      spans: cells.flatMap((cell, place): RowSpan[] => {
+        const at = own[place]
+        const marks = cell.span !== undefined || at === undefined ? [] : marksBelow(rows, index, place)
+        return at === undefined || marks.length === 0 ? [] : [{ at, marks }]
+      }),
+    }))
+  })
+  // A tree can hold one row node twice.
+  for (const [row, cells] of undo.reverse()) row.children = cells
+  return layouts
 }

@@ -36,6 +36,17 @@ export function contentCells(row: TableRowNode): TableCellNode[] {
   return row.children.filter((cell) => !isMark(cell))
 }
 
+/** The places of the content cells of a row among its cells: a row can hold one node object twice. */
+export function contentPlaces(row: TableRowNode): number[] {
+  const cells = contentCells(row)
+  let next = 0
+  return row.children.flatMap((cell, at) => {
+    if (cell !== cells[next]) return []
+    next++
+    return [at]
+  })
+}
+
 /** The rows of `table`, which its source reads as `back`. */
 export function formTable(forms: CellForms, table: TableNode, back?: FormTable): FormTable {
   const rows = table.children.filter(isGroup).flatMap((group) => group.children.filter(isRow))
