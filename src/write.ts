@@ -450,6 +450,7 @@ function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, origina
   }
   losePartsAsOne(w, parts)
   loseLineEnds(w, document, lost)
+  tables?.finish(document, source)
   return source
 }
 
@@ -512,7 +513,8 @@ type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined
 /** Writes a tree that is known to be valid. A field of a text that source has no place for never reaches the writer. */
 export function writeTreeWithStats(...args: WriteArguments): Written {
   const [document, ...rest] = args
-  return withoutStrayCode(document, (tree) => writeEscaped(tree, ...rest))
+  const repairTables = args[11]
+  return withoutStrayCode(document, repairTables !== false, (tree) => writeEscaped(tree, ...rest))
 }
 
 function writeEscaped(...args: WriteArguments): Written {

@@ -2,7 +2,9 @@
 // and spellings the reparse asked for (C2-W-089), the facts of the sidecar and the losses.
 import { pushAll } from './arrays.ts'
 import { LINE_COMMENT } from './write-tables.ts'
-import type { CodeBlockNode, DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, SpanNode, TextNode } from './ast.ts'
+import type {
+  CodeBlockNode, CommentNode, DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, SpanNode, TextNode
+} from './ast.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
 import { isSecondHalf } from './positions.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
@@ -576,6 +578,21 @@ export function fallbackLoss(node: Node): Diagnostic {
 
 export function holdsFallback(entry: Diagnostic): boolean {
   return FALLBACK_LOSSES.has(entry)
+}
+
+// The report of a whole table that stands for the comments in front of it, which are named where something else is lost too.
+const COMMENTS_IN_FRONT = new WeakMap<Diagnostic, readonly CommentNode[]>()
+
+/** Reports `table` as a whole for the `comments` that its source holds in front of it. */
+export function loseToComments(w: RepairWriter, table: Node, comments: readonly CommentNode[]): void {
+  const before = w.losses.entries.length
+  lose(w, table, null)
+  const entry = w.losses.entries[before]
+  if (entry !== undefined) COMMENTS_IN_FRONT.set(entry, comments)
+}
+
+export function commentsInFront(entry: Diagnostic): readonly CommentNode[] | undefined {
+  return COMMENTS_IN_FRONT.get(entry)
 }
 
 /** A point in the losses of `w` that `rollBackLosses` returns to. */

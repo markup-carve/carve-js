@@ -190,7 +190,7 @@ export class TableRepair {
       if (rows !== null && rows.size > 0) failed.set(at, rows)
     })
     if (failed.size === 0) {
-      this.reports.settle(this.wanted, read, new Map())
+      this.reports.settle(document, this.wanted, read, new Map())
       return source
     }
     const lines = new RowLines(source)
@@ -202,8 +202,14 @@ export class TableRepair {
     const [result, now] = this.escaped(document, placed, placedTables, failed)
     const settled = new Map<number, Set<number>>()
     for (const rows of [failed, kept]) for (const [at, found] of rows) settled.set(at, new Set([...settled.get(at) ?? [], ...found.keys()]))
-    this.reports.settle(this.wanted, now, settled)
+    this.reports.settle(document, this.wanted, now, settled)
     return result
+  }
+
+  /** Names each loss of a table once, after the last report of the write. */
+  finish(document: DocumentNode, source: string): void {
+    this.reports.finish(document, this.wanted, [
+      () => this.tablesOf(source), () => this.tablesOf(this.steps.escapeLive(document, source, this.reportedLosses()))])
   }
 
   /**
@@ -216,6 +222,12 @@ export class TableRepair {
       return back !== undefined && (this.holds(row, back) || !this.reports.losesUnnamed(row, back)) ? undefined : row
     })
     if (open.size === 0) return [source, now]
+    const escaped = this.steps.escapeLive(document, source, this.reportedLosses())
+    const tables = escaped === source ? now : this.tablesOf(escaped)
+    return tables.length === now.length ? [escaped, tables] : [source, now]
+  }
+
+  private reportedLosses(): Losses {
     const { entries, nodes, steps } = this.w.losses
     const reported = new Reported()
     const texts = entries.flatMap((entry, at) => {
@@ -224,9 +236,7 @@ export class TableRepair {
       if (node !== null) reported.add(node, step?.slice(1))
       return node === null || (step !== undefined && step !== '/value') ? [] : lostText(node, step === undefined ? null : 'value')
     })
-    const escaped = this.steps.escapeLive(document, source, { texts, reported })
-    const tables = escaped === source ? now : this.tablesOf(escaped)
-    return tables.length === now.length ? [escaped, tables] : [source, now]
+    return { texts, reported }
   }
 
   private tablesOf(source: string): FormTable[] {

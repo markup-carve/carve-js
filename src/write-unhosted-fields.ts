@@ -15,7 +15,7 @@ import { blankLeads, isEmptyBody, isEmptyNote } from './write-blank-content.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { givesWay, hasInlineSource } from './write-source-places.ts'
 import { ownData } from './write-compare-values.ts'
-import { holdsFallback } from './write-state.ts'
+import { commentsInFront, holdsFallback, lossOf } from './write-state.ts'
 
 const FIELDS = ['attrs', 'lang', 'dir', 'data', 'metadata'] as const
 
@@ -181,5 +181,19 @@ export function withUnhostedLosses(document: DocumentNode, diagnostics: readonly
     // The loss of an extension covers its fields.
     if (!covered.has(place.pointer) || isUnhosted(node)) pushAll(losses, unhostedLosses(node, place))
   })
-  return inDocumentOrder(document, [...losses, ...diagnostics])
+  return inDocumentOrder(document, [...losses, ...withCommentsInFront(diagnostics, losses)])
+}
+
+/** `diagnostics` with the comments in front of a table in place of its report, where one of `added` names a loss in it. */
+function withCommentsInFront(diagnostics: readonly Diagnostic[], added: readonly Diagnostic[]): Diagnostic[] {
+  return diagnostics.flatMap((entry) => {
+    const comments = commentsInFront(entry)
+    const { path } = entry
+    if (comments === undefined || path === undefined || !added.some((loss) => loss.path?.startsWith(`${path}/`))) return [entry]
+    return comments.map((node, at) => {
+      const loss = lossOf(node, null)
+      placeAt(loss, node, { pointer: `${path}/children/${at}`, ordinal: 0, file: undefined, includedBy: [] }, '')
+      return loss
+    })
+  })
 }
