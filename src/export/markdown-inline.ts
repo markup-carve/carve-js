@@ -17,7 +17,7 @@ import {
   loss, nested, noteLabel, rawDropped, referenceLabel, smartText, stripBidi, xrefText
 } from './common.ts'
 
-import { withMarker, paragraphText, type MarkdownState } from './markdown.ts'
+import { gfmLabel, withMarker, paragraphText, type MarkdownState } from './markdown.ts'
 
 /** Drops what the target cannot carry: CR, DEL and the C1 range. The other C0 controls are content. */
 export function clean(text: string): string {
@@ -203,8 +203,8 @@ export function destinationText(url: string): string {
   const pipes = value.includes('|')
   return value.replace(/[ ()<>\\|\n]/gu, (ch, at: number) => {
     switch (ch) {
-      // A backslash before punctuation would escape it, so it is escaped itself there.
-      case '\\': return pipes ? '%5C' : at + 1 < value.length && isAsciiPunctuation(value.charCodeAt(at + 1)) ? '\\\\' : ch
+      // A backslash before punctuation, or before the parenthesis that closes the destination, is escaped itself.
+      case '\\': return pipes ? '%5C' : at + 1 === value.length || isAsciiPunctuation(value.charCodeAt(at + 1)) ? '\\\\' : ch
       case '|': return '%7C'
       case ' ': return '%20'
       case '\n': return '%0A'
@@ -793,7 +793,7 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
   footnote_ref: (node, m) => {
     const label = noteLabel(m.x, node, m.footnotes)
     if (label === undefined) return `\\[^${escapeHtml(node.key).replaceAll('\\', '\\\\')}\\]`
-    return `[^${escapeHtml(label)}]`
+    return `[^${escapeHtml(gfmLabel(m, label))}]`
   },
   inline_footnote: (node, m) => {
     const written = m.inlineNotes.get(node)
