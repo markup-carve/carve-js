@@ -22,6 +22,9 @@ describe('GFM import: a fragment that is the GitHub anchor of a heading (carve#8
     ['a heading `X-1` between two headings `X`', '# X\n\n# X-1\n\n# X\n\n[a](#x-1) [b](#x-2)\n', '[a](#X-1) [b](#X-2)'],
     ['an equal id of another heading (carve#8832)', '# x\n\n# x\n\n# x-1\n\n[a](#x-1) [b](#x-1-1)\n', '[a](#x-2) [b](#x-1)'],
     ['a raw HTML id', '# X\n\n# X\n\n<a id="x-1"></a>\n\n[b](#x-1)\n', '[b](#x-1)'],
+    ['an id on an element that becomes a node', '# X\n\n# X\n\n<strong id="x-1">Hi</strong>\n\n[b](#x-1)\n', '[b](#x-1)'],
+    ['a heading in a raw HTML template', '# x\n\n# x\n\n<template>\n\n# x\n\n</template>\n\n[b](#x-2)\n', '[b](#x-2)'],
+    ['two anchors that compose to one', '# \u00e9\n\n# e!\u0301\n\n[b](#\u00e9)\n', '[b](#\u00e9)'],
     ['dots, code and a link', '# v1.2 `a.b` [Li.nk](u)\n\n[x](#v12-ab-link)\n', '[x](#v1-2-a-b-Li-nk)'],
     ['an emoji and umlauts', '# 🚀 Über uns!\n\n# 🚀 Über uns!\n\n[x](#-über-uns) [y](#-%C3%BCber-uns-1)\n',
       '[x](#🚀-Über-uns) [y](#🚀-Über-uns-2)'],
@@ -46,6 +49,11 @@ describe('GFM import: a fragment that is the GitHub anchor of a heading (carve#8
     ['ids that differ in case only', '# Foo\n\n# FOO\n\n[a](#foo) [b](#foo-1)\n', '[a](#Foo) [b](#FOO)'],
   ])('%s', (_name, input, expected) => {
     expect(links(input)).toBe(expected)
+  })
+
+  it('does not keep a raw HTML id in a note that is not written (carve#8832)', () => {
+    const input = '# X\n\n# X\n\n[b](#x-1)\n\n[^u]: <a id="x-1"></a>\n'
+    expect(importDocument(input, { from: 'gfm' }).source).toContain('[b](#X-2)')
   })
 
   it('counts the headings of notes behind those of the body', () => {

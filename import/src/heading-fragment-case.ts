@@ -31,13 +31,12 @@ export function rawIds(value: string, ids: Set<string>): void {
 }
 
 function addHeading(node: Record<string, unknown>, mode: Parameters<typeof slugify>[1],
-  aliases: Map<string, string | null>, ids: Set<string>): void {
+  aliases: Map<string, string | null>): void {
   if (node['type'] !== 'heading') return
   const authored = (node['attrs'] as { id?: string } | undefined)?.id
   const generated = node['generatedId']
   const id = authored ?? (typeof generated === 'string' ? generated : undefined)
   if (!id) return
-  ids.add(id)
   const text = node['children'] as Parameters<typeof plainText>[0]
   if (authored === undefined && id !== slugify(plainText(text), mode)) return
   const key = id.toLowerCase()
@@ -83,10 +82,12 @@ function singleHeadingTarget(heading?: Record<string, unknown>): FragmentTargets
   return { aliases, anchors, ids, authored: new Set() }
 }
 
-/** The ids and anchor names in the raw HTML of a tree. */
+/** The ids an author wrote in HTML, which stand in raw HTML or on the node that a tag became. */
 export function authoredIds(document: DocumentNode): Set<string> {
   const ids = new Set<string>()
   walk(document, (node) => {
+    const id = (node['attrs'] as { id?: string } | undefined)?.id
+    if (id) ids.add(id)
     if ((node['type'] === 'raw_inline' || node['type'] === 'raw_block') && node['format'] === 'html') {
       rawIds(String(node['value'] ?? ''), ids)
     }
@@ -96,14 +97,10 @@ export function authoredIds(document: DocumentNode): Set<string> {
 
 function headingTargets(document: DocumentNode): FragmentTargets {
   const aliases = new Map<string, string | null>()
-  const resolved = resolveTree(document)
+  const ids = new Set<string>()
+  const resolved = resolveTree(document, { rawHtml: true })
   const authored = authoredIds(resolved.document)
-  const ids = new Set(authored)
-  walk(resolved.document, (node) => {
-    const attrs = node['attrs'] as { id?: string } | undefined
-    if (attrs?.id) ids.add(attrs.id)
-    addHeading(node, resolved.settings.headingIds, aliases, ids)
-  })
+  walk(resolved.document, (node) => addHeading(node, resolved.settings.headingIds, aliases))
   const anchors = headingAnchors(resolved)
   try { rawIds(renderTree(resolved), ids) } catch { aliases.clear(); anchors.clear() }
   return { aliases, anchors, ids, authored }

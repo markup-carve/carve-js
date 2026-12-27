@@ -129,7 +129,12 @@ function anchorIds(headings: readonly Numbered[]): Map<string, string> {
   const numbers = new GfmAnchorNumbers()
   for (const { text, id } of headings) {
     const anchor = numbers.next(gfmAnchor(text))
-    if (anchor && id) anchors.set(anchor.normalize('NFC'), id)
+    if (anchor && id) anchors.set(anchor, id)
+  }
+  // The exact spelling of an anchor wins over one that only composes to it.
+  for (const [anchor, id] of [...anchors]) {
+    const composed = anchor.normalize('NFC')
+    if (!anchors.has(composed)) anchors.set(composed, id)
   }
   return anchors
 }
@@ -143,8 +148,9 @@ export function singleHeadingAnchor(children: Inline[], id: string): Map<string,
 
 /** What a fragment can name in one document. */
 export interface FragmentTargets {
+  /** The ids of the rendered page, which can lack that of a heading: one inside a raw `<template>`. */
   ids: ReadonlySet<string>
-  /** The ids among them that the author wrote in raw HTML. */
+  /** The ids that the author wrote in HTML, those of a part that is not rendered included. */
   authored: ReadonlySet<string>
   /** The one id by its lower case, or null where several ids differ in case only: those stay as written (carve#3323). */
   aliases: ReadonlyMap<string, string | null>
@@ -155,12 +161,10 @@ export interface FragmentMatch { id: string, reason: string }
 
 /** The heading a decoded fragment has to be respelled for. Its GitHub anchor wins over an equal Carve id (carve#8832). */
 export function fragmentHeading(fragment: string, { ids, authored, aliases, anchors }: FragmentTargets): FragmentMatch | undefined {
-  if (authored.has(fragment)) return undefined
-  const anchored = anchors.get(fragment.normalize('NFC'))
-  if (anchored === undefined && ids.has(fragment)) return undefined
+  const anchored = anchors.get(fragment) ?? anchors.get(fragment.normalize('NFC'))
+  if (ids.has(fragment) && (anchored === undefined || authored.has(fragment))) return undefined
   const alias = aliases.get(fragment.toLowerCase())
   const id = anchored ?? alias ?? undefined
-  // The rendered page can lack the id of a heading: one inside a raw `<template>`.
   if (id === undefined || id === fragment || !ids.has(id)) return undefined
   const caseOnly = id === alias
   return { id, reason: caseOnly ? 'the one heading id it matches without regard to case' : 'the id of the heading with that GitHub anchor' }
