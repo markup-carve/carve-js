@@ -175,7 +175,7 @@ function missingNodes(own: CellForms, forms: CellForms, open: readonly CellItem[
   const others = open.filter(({ node }) => !takeAsRead(own, node, left))
   for (const { node, from } of others) {
     const at = left.findIndex((other) => other.type === node.type &&
-      (isInlineParent(other) || changedField(own, node, from, other) !== undefined || sameContent(node, other)))
+      (sameForm(own, node, from, other) || changedField(own, node, from, other) !== undefined || sameContent(node, other)))
     const [other] = at < 0 ? [] : left.splice(at, 1)
     if (other === undefined) {
       pushAll(losses, from.map((source) => [source, null]))
@@ -253,6 +253,13 @@ function takeAsRead(own: CellForms, node: Inline, left: Inline[]): boolean {
   })
   if (at >= 0) left.splice(at, 1)
   return at >= 0
+}
+
+/** Whether the source holds the form `node`, made of `from`, as `back`, but for its content. A link to another place is another one. */
+function sameForm(own: CellForms, node: Inline, from: readonly Inline[], back: Inline): boolean {
+  if (!isInlineParent(back)) return false
+  return LEAF_FIELDS.some((field) => from.some((source) => own.losesField(source, field))) ||
+    treesEqual(withoutFields(withoutContent(node)), withoutFields(withoutContent(back)))
 }
 
 function withoutContent(node: Inline): Inline {

@@ -174,6 +174,16 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
       source: '%% c\n| a |\n^ w\n', losses: ['structure /0', ...places.map((at) => `structure /caption/0/${at}`)] })
   })
 
+  it('names a link that reads as text and not its content, beside another link', () => {
+    const tree = { type: 'document', astVersion: '3.0', children: [
+      { type: 'table', columns: [{ type: 'table_column' }], children: lines, ...caption(text('[k][] '), { ...link, children: [text('$`m`')] }) },
+      { type: 'link_reference_definition', namespace: 'link', key: 'k', href: '/u' }] }
+    const { source, diagnostics } = writeWithDiagnostics(tree as unknown as DocumentNode)
+    expect(source).toBe('%% c\n|   |\n^ [k][] [\\$\\`m`](a b)\n\n[k]: /u\n')
+    expect(diagnostics.map(({ path }) => path?.replaceAll('/children', ''))).toEqual(
+      ['/0/0', '/0/1/0/0/0/0', '/0/caption/0/0/value', '/0/caption/0/1'])
+  })
+
   it('names the field of a break that stands in the caption', () => {
     expect(written(1, [comment('c'), body(row(cell(text('a'))))], caption(text('v'), styled, text('w'))).losses).toEqual(
       ['structure /0', 'field /caption/0/1/attrs'])
