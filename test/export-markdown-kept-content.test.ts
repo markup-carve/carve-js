@@ -21,13 +21,18 @@ describe('footnote labels', () => {
     expect(html(`A[^${label}]\n\n[^${label}]: Hi`)).toContain('<sup')
   })
 
+  it('labels a note of a supplied tree whose key is empty', () => {
+    const tree = JSON.parse(JSON.stringify(parse('A[^k]\n\n[^k]: Hi')).replaceAll('"key":"k"', '"key":""')) as DocumentNode
+    expect(toMarkdown(tree, { strictLosses: true }).output).toBe('A[^note_1]\n\n[^note_1]: Hi\n')
+  })
+
   it('keeps a label GFM reads', () => {
     expect(markdown('A[^*a|_é_]\n\n[^*a|_é_]: Hi')).toBe('A[^*a|_é_]\n\n[^*a|_é_]: Hi\n')
   })
 
   it('gives no label twice', () => {
-    expect(markdown('x[^a b] y[^Note_1] z[^note__2-2] n^[inline]\n\n[^a b]: 1\n\n[^Note_1]: 2\n\n[^note__2-2]: 3'))
-      .toBe('x[^note___1] y[^Note_1] z[^note__2-2] n[^1]\n\n[^1]: inline\n[^note___1]: 1\n[^Note_1]: 2\n[^note__2-2]: 3\n')
+    expect(markdown('x[^a b] y[^Note_1] z[^note2_2-2] n^[inline]\n\n[^a b]: 1\n\n[^Note_1]: 2\n\n[^note2_2-2]: 3'))
+      .toBe('x[^note3_1] y[^Note_1] z[^note2_2-2] n[^1]\n\n[^1]: inline\n[^note3_1]: 1\n[^Note_1]: 2\n[^note2_2-2]: 3\n')
   })
 
   const gfmPage = (source: string): string =>

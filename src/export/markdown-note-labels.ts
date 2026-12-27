@@ -8,7 +8,7 @@ const LONGEST_LABEL = 999
 
 /** Whether GFM reads the label, and the export writes all of it. */
 function isSpellable(label: string): boolean {
-  return label.length <= LONGEST_LABEL && !UNSPELLABLE.test(label) && stripBidi(clean(label)) === label
+  return label !== '' && label.length <= LONGEST_LABEL && !UNSPELLABLE.test(label) && stripBidi(clean(label)) === label
 }
 
 /**
@@ -18,8 +18,8 @@ function isSpellable(label: string): boolean {
 export function gfmNoteLabels(labels: readonly string[]): Map<string, string> {
   const written = new Map<string, string>()
   const kept = new Set<string>()
-  /** How many underscores stand between `note` and a digit in the kept labels. */
-  const used = new Set<number>()
+  /** What stands between `note` and `_1` in the kept labels: nothing or a number. */
+  const used = new Set<string>()
   const others: string[] = []
   for (const label of labels) {
     const key = label.toLowerCase().toUpperCase()
@@ -29,12 +29,12 @@ export function gfmNoteLabels(labels: readonly string[]): Map<string, string> {
     }
     kept.add(key)
     written.set(label, label)
-    const run = /^NOTE(_+)\d/u.exec(key)?.[1]
-    if (run !== undefined) used.add(run.length)
+    const series = /^NOTE(\d*)_\d/u.exec(key)?.[1]
+    if (series !== undefined) used.add(series)
   }
   // No kept label starts like a generated one, so none equals it or the id `note_1-2` GFM gives its second reference.
-  let underscores = 1
-  while (used.has(underscores)) underscores++
-  others.forEach((label, at) => written.set(label, `note${'_'.repeat(underscores)}${at + 1}`))
+  let series = ''
+  for (let next = 2; used.has(series); next++) series = String(next)
+  others.forEach((label, at) => written.set(label, `note${series}_${at + 1}`))
   return written
 }
