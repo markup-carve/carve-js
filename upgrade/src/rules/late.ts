@@ -1,5 +1,6 @@
 import { ancestor, isInside, quotesOf } from '../blocks.ts'
 import { change, type Context, type Visit } from '../context.ts'
+import { type Edit } from '../edits.ts'
 import { type Node01 } from '../engines.ts'
 import { indentOf, isBlank, lineStart, lineText } from '../source.ts'
 import { quotePrefix } from './blank-lines.ts'
@@ -175,10 +176,22 @@ function spanOf(src: string, node: Node01): Braced | null {
   return { width: 1, open: `{${mark}`, close: `${mark}}`, inner: node, entry: 'U-273' }
 }
 
+/** A brace or backslash another rule puts at the edge of the paragraph, where a planned edit spells the same delimiter. */
+function respelledEdge(edit: Edit, from: number, to: number, planned: readonly Planned[]): boolean {
+  if (edit.start !== edit.end || !/^[{}\\]$/u.test(edit.text)) return false
+  if (edit.start === from) return planned.some(({ start }) => start === from)
+  return edit.start === to && planned.some(({ end }) => end === to)
+}
+
+/** Whether the explicit spelling of the paragraph `from` to `to` takes the place of `edit`. */
+function respelled(edit: Edit, from: number, to: number, planned: readonly Planned[]): boolean {
+  return edit.end > from && edit.start < to || respelledEdge(edit, from, to, planned)
+}
+
 /**
  * C2-I-011, C2-I-049 to C2-I-052: a paragraph of text and plain strong, emphasis and underline spans is written with
  * braced spans and every delimiter character of its text escaped, so 0.2 pairs exactly the spans 0.1 read.
- * It replaces the edits other rules made inside the paragraph, except the quotes of U-451, which it does not spell;
+ * It replaces the edits other rules made in the paragraph, except the quotes of U-451, which it does not spell;
  * the self-check decides whether it is kept.
  */
 export function explicitInline(ctx: Context): void {
@@ -190,7 +203,7 @@ export function explicitInline(ctx: Context): void {
     const { startOffset: from, endOffset: to } = node.pos
     for (let at = ctx.findings.length - 1; at >= 0; at--) {
       const { edit } = ctx.findings[at]!
-      if (edit !== null && edit.end > from && edit.start < to && edit.entry !== 'U-451') ctx.findings.splice(at, 1)
+      if (edit !== null && edit.entry !== 'U-451' && respelled(edit, from, to, planned)) ctx.findings.splice(at, 1)
     }
     for (const edit of planned) change(ctx, edit.entry, edit.start, edit.end, edit.text, EXPLICIT_MESSAGE)
   }
