@@ -246,7 +246,7 @@ function writeRepeatedGroup(w: Writer, run: WriterRun, document: DocumentNode, f
   const losses = w.losses.entries.length
   const parseVersion = w.parseCache.version
   const readVersion = w.readTreeVersion
-  const result = writeGroupBesideLosses(w, { steps: GROUP_STEPS, run, document, from, first: false })
+  const result = writeGroupBesideLosses(w, { steps: groupSteps(), run, document, from, first: false })
   // A new kept source can change the charge of a later repair even when the group source is the same.
   if (w.parseCache.version !== parseVersion || w.readTreeVersion !== readVersion) repeated.clear()
   if (result === end && losses === w.losses.entries.length && !w.blankFirst &&
@@ -261,9 +261,10 @@ function writeRepeatedGroup(w: Writer, run: WriterRun, document: DocumentNode, f
   return result
 }
 
-const GROUP_STEPS: GroupSteps = {
+// Read when a group is written: the import cycle of these modules can still be loading here.
+const groupSteps = (): GroupSteps => ({
   groupNodes, readsBack, refused, repairBudget, restoreEarlyState, restoreGroup, saveEarlyState, saveGroup, writeShieldedGroup,
-}
+})
 
 function writeDocumentGroup(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
   lastSourceStart: number, repeated: Map<string, RepeatedGroup>): number {
@@ -272,7 +273,7 @@ function writeDocumentGroup(w: Writer, run: WriterRun, document: DocumentNode, f
   if (run.path !== 'plan' || nodes.length < 3 || from === 0 || nodes[from]?.type !== 'paragraph' ||
     start === undefined || start <= lastSourceStart) {
     repeated.clear()
-    return writeGroupBesideLosses(w, { steps: GROUP_STEPS, run, document, from, first })
+    return writeGroupBesideLosses(w, { steps: groupSteps(), run, document, from, first })
   }
   return writeRepeatedGroup(w, run, document, from, repeated)
 }
