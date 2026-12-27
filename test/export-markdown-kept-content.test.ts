@@ -30,10 +30,18 @@ describe('footnote labels', () => {
   const gfmPage = (source: string): string =>
     micromark(markdown(source), { extensions: [gfm()], htmlExtensions: [gfmHtml()] })
 
-  it('gives no two references one id', () => {
-    const ids = [...gfmPage('x[^a] y[^a] z[^A] w[^a b]\n\n[^a]: 1\n\n[^A]: 2\n\n[^a b]: 3').matchAll(/ id="([^"]*fnref[^"]*)"/gu)].map(([, id]) => id)
+  it.each([
+    'x[^a] y[^a] z[^A] w[^a b]\n\n[^a]: 1\n\n[^A]: 2\n\n[^a b]: 3',
+    'x[^a] y[^A] z[^A] w[^a_2-2]\n\n[^a]: 1\n\n[^A]: 2\n\n[^a_2-2]: 3',
+    'x[^a_] y[^a_] z[^a b] w[^a&-2]\n\n[^a_]: 1\n\n[^a b]: 2\n\n[^a&-2]: 3',
+  ])('gives no two references one id in %j', (source) => {
+    const ids = [...gfmPage(source).matchAll(/ id="([^"]*fnref[^"]*)"/gu)].map(([, id]) => id)
     expect(ids).toHaveLength(4)
     expect(new Set(ids).size).toBe(4)
+  })
+
+  it.each([['\u202a'.repeat(999) + 'a', 'a'], ['\u202a', '_']])('measures a label without the characters it drops (%#)', (label, own) => {
+    expect(markdown(`A[^${label}]\n\n[^${label}]: Hi`)).toBe(`A[^${own}]\n\n[^${own}]: Hi\n`)
   })
 
   it.each([998, 999, 1200])('keeps two notes whose labels have %d characters', (length) => {
