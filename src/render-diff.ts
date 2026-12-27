@@ -2,7 +2,7 @@
 import { type CaptionNode, type DefinitionListNode, type DocumentNode, type Inline, type LinkNode,
   type ListItemNode, type ListNode, type Node } from './ast.ts'
 import { withFallbacks } from './resolve-extension.ts'
-import { treeKey, treesEqual } from './ast-json.ts'
+import { treeKey, TreeKeys, treesEqual } from './ast-json.ts'
 import { render, renderTreeOutput, resolveDiffView, type ResolvedTree } from './api.ts'
 import { align, type Matcher, type Step } from './diff-align.ts'
 import { tokens } from './diff-tokens.ts'
@@ -17,7 +17,9 @@ import { atMargin, fragment, hasRenderers, insideContainer, keepNode, levelOf, p
   type PlacedTree } from './render-diff-place.ts'
 import { carried, carriedHtml, type InlineHtml, type InlineTree, LinkNoteMarks } from './render-diff-link.ts'
 import { blockMarker, hasMarks, markedCell, markInline, markRowCells, replacedBlock } from './render-diff-marks.ts'
+import { type NestedWriter, writeNested } from './nested-writer.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
+import { carryNodeMarks } from './snippet-marks.ts'
 import { inlineSteps, profiledView } from './render-diff-profile.ts'
 
 const IGNORED = new Set(['pos', 'segments', 'srcByteLength', 'generatedId'])
@@ -49,7 +51,18 @@ function compatible(a: Node, b: Node): boolean {
   return a.type === b.type && treesEqual(pairShape(a), pairShape(b))
 }
 
-const NODES: Matcher<Node> = { same: equal, key: treeKey, canPair: compatible, pairKey: (node) => treeKey(pairShape(node)) }
+/** The keys of the diff under way, whose trees stay as they are while it compares them. */
+let treeKeys = new TreeKeys()
+
+function withTreeKeys<T>(run: () => T): T {
+  const outer = treeKeys
+  treeKeys = new TreeKeys()
+  try { return run() } finally { treeKeys = outer }
+}
+
+const NODES: Matcher<Node> = {
+  same: equal, key: (node) => treeKeys.key(node), canPair: compatible, pairKey: (node) => treeKey(pairShape(node)),
+}
 const TOKENS: Matcher<string> = { same: (a, b) => a === b, key: (token) => token, canPair: () => false }
 
 function oldOptions(options: RenderOptions | undefined, highlights?: DiffHighlights): RenderOptions {
@@ -133,20 +146,37 @@ function replacedInline(a: Inline, b: Inline, oldDoc: InlineTree, nextDoc: Inlin
   return markedFragment('old', oldDoc, a, options) + markedFragment('new', nextDoc, b, options)
 }
 
-function pairedInline(a: Inline, b: Inline, oldDoc: InlineTree, nextDoc: InlineTree, options: RenderOptions | undefined): string {
+/** The marks whose element does not depend on their content. */
+const PLAIN_MARKS = new Set(['emphasis', 'strong', 'strike', 'underline', 'subscript', 'superscript', 'highlight', 'insert', 'delete',
+  'small_caps', 'span'])
+
+/** `node` for its element alone: content that is replaced anyway is not rendered at every level of a deep nesting. */
+function emptied(node: Inline): Inline {
+  if (!PLAIN_MARKS.has(node.type) && (node.type !== 'inline_extension' || node.name.includes('.'))) return node
+  const copy = { ...node, children: [] } as Inline
+  carryNodeMarks([node], [copy])
+  return copy
+}
+
+/** Two inline lists to compare, each in its place. */
+interface InlinePair { old: readonly Inline[], next: readonly Inline[], oldDoc: InlineTree, nextDoc: InlineTree }
+
+function* pairedInline(a: Inline, b: Inline, oldDoc: InlineTree, nextDoc: InlineTree,
+  options: RenderOptions | undefined): NestedWriter<InlinePair> {
   if (a.type === 'text' && b.type === 'text') return textDiff(a.value, b.value, oldDoc, nextDoc, options)
   // Its body stands in the endnotes; its place writes a note mark alone.
   if (a.type === 'inline_footnote' && b.type === 'inline_footnote') return sameInline(a, b, oldDoc, nextDoc, options)
   if (otherInlineSlotsDiffer(a, b) || !('children' in a && 'children' in b)) {
     return replacedInline(a, b, oldDoc, nextDoc, options)
   }
-  if (a.type === 'link' && b.type === 'link') return pairedLink(a, b, oldDoc, nextDoc, options)
-  return withInside(inlineFragment(nextDoc, b, options),
-    inlineDiff(a.children as Inline[], b.children as Inline[], oldDoc, nextDoc, options))
+  if (a.type === 'link' && b.type === 'link') return yield* pairedLink(a, b, oldDoc, nextDoc, options)
+  return withInside(inlineFragment(nextDoc, emptied(b), options),
+    yield { old: a.children as Inline[], next: b.children as Inline[], oldDoc, nextDoc })
 }
 
 /** C2-H-081, C2-H-088: link text holds no anchor, neither that of a link nor that of a note. */
-function pairedLink(a: LinkNode, b: LinkNode, oldDoc: InlineTree, nextDoc: InlineTree, options: RenderOptions | undefined): string {
+function* pairedLink(a: LinkNode, b: LinkNode, oldDoc: InlineTree, nextDoc: InlineTree,
+  options: RenderOptions | undefined): NestedWriter<InlinePair> {
   const { link: outer, ...place } = nextDoc
   const html = inlineFragment(place, b, options)
   const anchor = html.startsWith('<a ')
@@ -155,17 +185,18 @@ function pairedLink(a: LinkNode, b: LinkNode, oldDoc: InlineTree, nextDoc: Inlin
     const whole = inlineFragment(nextDoc, b, options)
     const spanned = whole.startsWith('<span ') && whole.slice(whole.indexOf('>') + 1) === `${inner}</span>`
     if (!anchor && whole !== inner && !spanned) return replacedInline(a, b, oldDoc, nextDoc, options)
-    const text = inlineDiff(a.children, b.children, oldDoc, nextDoc, options)
+    const text = yield { old: a.children, next: b.children, oldDoc, nextDoc }
     // C2-H-215: a snippet use writes a span around its text, or around the source of a reference that stays unresolved.
     return spanned ? withInside(whole, text) : text
   }
   const notes = new LinkNoteMarks()
-  const text = inlineDiff(a.children, b.children, { ...oldDoc, link: { node: a, notes } },
-    { ...nextDoc, link: { node: b, notes } }, options)
+  const text = yield { old: a.children, next: b.children, oldDoc: { ...oldDoc, link: { node: a, notes } },
+    nextDoc: { ...nextDoc, link: { node: b, notes } } }
   return `${html.slice(0, html.indexOf('>') + 1)}${text}</a>${notes.html(markInline)}`
 }
 
-function inlineStep(step: Step<Inline>, oldDoc: InlineTree, nextDoc: InlineTree, options: RenderOptions | undefined): string {
+function inlineStep(step: Step<Inline>, oldDoc: InlineTree, nextDoc: InlineTree,
+  options: RenderOptions | undefined): string | NestedWriter<InlinePair> {
   const a = step.old
   const b = step.next
   if (step.kind === 'old' && a) return markedFragment('old', oldDoc, a, options)
@@ -198,7 +229,16 @@ function otherInlineSlotsDiffer(a: Inline, b: Inline): boolean {
 
 function inlineDiff(old: readonly Inline[], next: readonly Inline[], oldDoc: InlineTree, nextDoc: InlineTree,
   options: RenderOptions | undefined): string {
-  return inlineSteps(old, next, NODES, nextDoc.settings).map((step) => inlineStep(step, oldDoc, nextDoc, options)).join('')
+  return writeNested<InlinePair>({ old, next, oldDoc, nextDoc }, (pair) => writeInlinePair(pair, options))
+}
+
+function* writeInlinePair({ old, next, oldDoc, nextDoc }: InlinePair, options: RenderOptions | undefined): NestedWriter<InlinePair> {
+  let out = ''
+  for (const step of inlineSteps(old, next, NODES, nextDoc.settings)) {
+    const written = inlineStep(step, oldDoc, nextDoc, options)
+    out += typeof written === 'string' ? written : yield* written
+  }
+  return out
 }
 
 /** A whole block on one side only. Its renderer sees the depth of its own document. */
@@ -787,7 +827,7 @@ function resolvedDiff(oldResolved: DiffView, next: DiffView, canonical: string, 
     const oldChildren = topBlocks(oldResolved, next.settings.sections)
     const children = topBlocks(next, next.settings.sections)
     const notes = children.some(notesDirective) ? '' : diffNotes(oldResolved, next)
-    const blocks = documentSteps(oldChildren, children, oldDoc, nextResolved, options)
+    const blocks = withTreeKeys(() => documentSteps(oldChildren, children, oldDoc, nextResolved, options))
     return reconcileLiveAttributes([blocks, notes].filter(Boolean).join('\n'), canonical)
   } finally {
     nextForm.restore()
