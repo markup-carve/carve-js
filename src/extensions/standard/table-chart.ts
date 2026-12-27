@@ -144,15 +144,17 @@ function refusalOf(table: TableNode, type: string): Refusal | undefined {
 }
 
 function chartNode(table: TableNode): BlockExtensionNode {
-  const copy = [cloneTree(table)]
-  carryNodeMarks([table], copy)
+  const copy = cloneTree(table)
+  carryNodeMarks([table], [copy])
   // C2-A-224: the id a host gave a node stays unique.
-  walkLists({ type: 'document', children: copy }, (nodes, at) => {
-    delete nodes[at]!.id
+  delete copy.id
+  walkLists(copy, (nodes, at) => {
+    const node = nodes[at]
+    if (node !== undefined) delete node.id
     return true
   }, [], true)
   const node: BlockExtensionNode = { type: 'block_extension', name: NAME, version: '1', children: [], slots: { table: [table] },
-    fallback: coreFallback(copy, true) }
+    fallback: coreFallback([copy], true) }
   if (table.pos !== undefined) node.pos = table.pos
   return node
 }
