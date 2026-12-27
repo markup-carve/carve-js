@@ -2,8 +2,8 @@
 // spell falls back to inline HTML (escaped where it is author content) or flattens, and the flattening is reported.
 
 import {
-  type Attrs, isBreak, type EmphasisNode, type ImageNode, type Inline, type LinkNode, type MentionNode, type Node, type NodeHandlers,
-  type StrongNode, type TagNode
+  type Attrs, type AutolinkNode, isBreak, type EmphasisNode, type ImageNode, type Inline, type LinkNode, type MentionNode, type Node,
+  type NodeHandlers, type StrongNode, type TagNode
 } from '../ast.ts'
 
 import { socialUrl } from '../social.ts'
@@ -11,7 +11,7 @@ import { isAsciiPunctuation } from '../unicode.ts'
 
 import { verseLeadTextIndex, verseSpacing } from '../verse.ts'
 
-import { autolinkEscapes, pushReversed } from './markdown-autolinks.ts'
+import { autolinkEscapes, childrenOf, type LineWriter, pushReversed } from './markdown-autolinks.ts'
 
 import {
   allowedDestination, commentDeniedLink, commentLinkText, descend, dispatch, drawDerived, isSkippedBreak, isUnresolved,
@@ -123,7 +123,7 @@ export function inlineLiteral(node: Inline): string | undefined {
 }
 
 /** A view of literal text across flattened nodes, with each underscore mapped back to its node. */
-function inlineUnderscorePairs(list: readonly Inline[]): Map<Inline, ReadonlySet<number>> | undefined {
+function inlineUnderscorePairs(m: MarkdownState, list: readonly Inline[]): Map<Inline, ReadonlySet<number>> | undefined {
   const marks: { node: Inline, local: number, global: number }[] = []
   let view = ''
   const pending: (Inline | string)[] = []
@@ -131,16 +131,14 @@ function inlineUnderscorePairs(list: readonly Inline[]): Map<Inline, ReadonlySet
     if (node.type === 'soft_break' || node.type === 'hard_break') view += '\n'
     else if (node.type === 'raw_inline') view += node.format === 'html' ? escapeRawHtml(node.value).replace(/\\_/gu, '~') : ''
     else if (node.type === 'comment') return
-    else if ('children' in node && Array.isArray(node.children)) {
-      const flattened = flattenedInlines(node) !== undefined
-      if (!flattened) {
-        view += '~'
-        pending.push('~')
-      }
-      pushReversed(pending, node.children as Inline[])
+    else {
+      const flattened = flattenedInlines(node)
+      const children = flattened ?? childrenOf(node)
+      // A generated inline may end in punctuation. Treat its unknown edge as punctuation so literal marks cannot pair.
+      if (flattened === undefined) view += '~'
+      if (flattened === undefined && children !== undefined) pending.push('~')
+      if (children !== undefined) pushReversed(pending, children)
     }
-    // A generated inline may end in punctuation. Treat its unknown edge as punctuation so literal marks cannot pair.
-    else view += '~'
   }
   const literal = (node: Inline, value: string): void => {
     for (let at = value.indexOf('_'); at !== -1; at = value.indexOf('_', at + 1)) {
@@ -154,7 +152,7 @@ function inlineUnderscorePairs(list: readonly Inline[]): Map<Inline, ReadonlySet
       view += node
       continue
     }
-    const value = inlineLiteral(node)
+    const value = writtenLiteral(m, node)
     if (value === undefined) nonliteral(node)
     else literal(node, value)
   }
@@ -258,8 +256,44 @@ export function delimited(inner: string, delimiter: string, tag: string): string
 function enterAutolinkLine(m: MarkdownState, list: readonly Inline[]): boolean {
   if (!m.autolinkCandidates || m.autolinkLine || m.x.linkDepth > 0) return false
   m.autolinkLine = true
-  m.autolinks = autolinkEscapes(list, inlineLiteral, flattenedInlines)
+  m.autolinks = autolinkEscapes(list, {
+    literal: (node) => writtenLiteral(m, node), flattened: flattenedInlines, underscores: escapedUnderscores(m, list),
+  })
   return true
+}
+
+/** The underscores the writer escapes in a node of `list`: `writeInlines` pairs them in each nested list as well. */
+function escapedUnderscores(m: MarkdownState, list: readonly Inline[]): LineWriter['underscores'] {
+  let pairs: Map<Inline, ReadonlySet<number>> | undefined
+  return (node, value) => {
+    const nested = (pairs ??= nestedUnderscorePairs(m, list)).get(node)
+    const outer = m.underscorePairs?.get(node)
+    return nested && outer ? new Set([...outer, ...nested]) : nested ?? outer ?? pairedUnderscores(value)
+  }
+}
+
+function nestedUnderscorePairs(m: MarkdownState, list: readonly Inline[]): Map<Inline, ReadonlySet<number>> {
+  const joined = new Map<Inline, ReadonlySet<number>>()
+  const pending: (readonly Inline[])[] = [list]
+  for (let nodes = pending.pop(); nodes !== undefined; nodes = pending.pop()) {
+    for (const [node, positions] of (nodes.length > 1 ? inlineUnderscorePairs(m, nodes) : undefined) ?? []) {
+      joined.set(node, new Set([...joined.get(node) ?? [], ...positions]))
+    }
+    for (const node of nodes) {
+      const nested = flattenedInlines(node) ?? childrenOf(node)
+      if (nested !== undefined) pending.push(nested)
+    }
+  }
+  return joined
+}
+
+/** In link text an autolink is text and a nested link writes its text alone. */
+function linkTextEscapes(m: MarkdownState, list: readonly Inline[]): MarkdownState['autolinks'] {
+  return autolinkEscapes(list, {
+    literal: (node) => node.type === 'autolink' ? clean(node.text ?? node.href) : writtenLiteral(m, node),
+    flattened: (node) => node.type === 'link' && !isUnresolved(node) ? node.children : flattenedInlines(node),
+    underscores: escapedUnderscores(m, list),
+  }, true)
 }
 
 function leaveAutolinkLine(m: MarkdownState): void {
@@ -279,7 +313,7 @@ function* writeInlines(m: MarkdownState, list: readonly Inline[]): InlineWriter 
   const inside = m.inlineLevel > 0
   const leadText = lineLeadText(m, list, inside)
   const previousPairs = m.underscorePairs
-  if (list.length > 1) m.underscorePairs = mergedUnderscorePairs(previousPairs, inlineUnderscorePairs(list))
+  if (list.length > 1) m.underscorePairs = mergedUnderscorePairs(previousPairs, inlineUnderscorePairs(m, list))
   const autolinkRoot = enterAutolinkLine(m, list)
   let out = ''
   // The end of the text so far. Only this part is read back: a read of `out` would copy all of it for every inline.
@@ -505,9 +539,15 @@ function firstCharacter(m: MarkdownState, list: readonly Inline[], from: number,
   return ''
 }
 
-/** The text of a link that `comment` refuses, or undefined for every other node. */
+/** The text of a link or an autolink that `comment` refuses, or undefined for every other node. */
 function refusedText(m: MarkdownState, node: Inline): string | undefined {
-  return node.type === 'link' && commentDeniedLink(m.x, node) ? clean(commentLinkText(m.x, node)) : undefined
+  if (node.type !== 'link' && node.type !== 'autolink') return undefined
+  return commentDeniedLink(m.x, node) ? clean(commentLinkText(m.x, node)) : undefined
+}
+
+/** The literal text of an inline under the profile of this export. */
+function writtenLiteral(m: MarkdownState, node: Inline): string | undefined {
+  return inlineLiteral(node) ?? refusedText(m, node)
 }
 
 function leadingCharacter(m: MarkdownState, node: Inline): string {
@@ -751,16 +791,22 @@ function linkTitle(m: MarkdownState, node: LinkNode | ImageNode, key: string | u
 
 function* link(m: MarkdownState, node: LinkNode): InlineWriter {
   const key = node.key
-  if (key !== undefined && isUnresolved(node)) return `[${yield node.children}\\]${escapeText(referenceLabel(node, key))}`
+  if (key !== undefined && isUnresolved(node)) {
+    const inLink = m.x.linkDepth > 0
+    return `${inLink ? '\\[' : '['}${yield node.children}\\]${escapeText(referenceLabel(node, key), inLink)}`
+  }
   if (commentDeniedLink(m.x, node)) {
     allowedDestination(m.x, node.href ?? '', node)
-    return escapeText(commentLinkText(m.x, node), m.x.linkDepth > 0)
+    return escapeText(commentLinkText(m.x, node), m.x.linkDepth > 0, m.underscorePairs?.get(node), autolinksOf(m, node))
   }
   if (m.x.linkDepth > 0) return yield node.children
   const destination = linkDestination(m, node.href ?? '', node)
+  const outer = m.autolinks
+  m.autolinks = linkTextEscapes(m, node.children)
   m.x.linkDepth++
   const text = linkText(yield node.children)
   m.x.linkDepth--
+  m.autolinks = outer
   const title = linkTitle(m, node, key)
   return title === undefined ? `[${text}](${destination})` : `[${text}](${destination} "${escapeTitle(title)}")`
 }
@@ -774,10 +820,11 @@ export function image(m: MarkdownState, node: ImageNode): string {
   return title === undefined ? `![${alt}](${src})` : `![${alt}](${src} "${escapeTitle(title)}")`
 }
 
-export function autolink(m: MarkdownState, node: Node & { type: 'autolink', href: string, text?: string }): string {
+export function autolink(m: MarkdownState, node: AutolinkNode): string {
   const label = clean(node.text ?? node.href)
-  if (m.x.linkDepth > 0) return escapeText(label)
+  if (m.x.linkDepth > 0) return escapeText(label, false, m.underscorePairs?.get(node), autolinksOf(m, node))
   const href = allowedDestination(m.x, stripBidi(clean(node.href)), node)
+  if (commentDeniedLink(m.x, node)) return escapeText(label, false, m.underscorePairs?.get(node), autolinksOf(m, node))
   const title = node.attrs?.keyValues?.find(([name]) => name === 'title')?.[1]
   if (title !== undefined) return `[${linkText(escapeText(label))}](${destinationText(href)} "${escapeTitle(title)}")`
   if (href === label && /^[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s\\]+$/u.test(label)) return `<${label}>`
@@ -786,7 +833,7 @@ export function autolink(m: MarkdownState, node: Node & { type: 'autolink', href
 }
 
 function autolinksOf(m: MarkdownState, node: Inline): ReadonlySet<number> | undefined {
-  return m.x.linkDepth > 0 ? undefined : m.autolinks?.get(node)
+  return m.autolinks?.get(node)
 }
 
 /** C2-H-126: a mention or a tag is a link where `social` gives a URL for it, as in the HTML render. */

@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { parse, render } from '../src/api.ts'
 import { toAnsi, toMarkdown, toPlainText } from '../src/export/index.ts'
+import { importDocument } from '../import/src/index.ts'
 
 describe('export profiles (carve#7064)', () => {
   it.each([
@@ -30,6 +31,81 @@ describe('export profiles (carve#7064)', () => {
     ['*a.*[b](/u)', '**a.**[b](/u)\n'],
   ])('closes a mark in front of the text of a refused link in %s', (source, expected) => {
     expect(toMarkdown(parse(source), { profile: 'comment' }).output).toBe(expected)
+  })
+
+  it('writes the visible text of a refused autolink in Markdown (C2-H-163)', () => {
+    const run = (source: string, deny = ['javascript']) => toMarkdown(parse(source), { profile: 'comment', urlPolicy: { deny } })
+    expect(run('<javascript:2>').output).toBe('javascript:2\n')
+    expect(run('<javascript:2>').diagnostics.map(({ code }) => code)).toEqual(['destination-denied'])
+    expect(run('*a.*<javascript:b*c*>').output).toBe('<strong>a.</strong>javascript:b\\*c\\*\n')
+    expect(run('<https://a.b>', ['https']).output).toBe('https\\://a.b\n')
+    expect(toMarkdown(parse('<javascript:2>'), { profile: 'article' }).output).toBe('[javascript:2]()\n')
+  })
+
+  it.each([
+    ['<https:/>/example.com', 'https\\://example.com\n'],
+    ['<https:/>[/example.com](javascript:1)', 'https\\://example.com\n'],
+    ['[<https:/>](javascript:1)/example.com', 'https\\://example.com\n'],
+    ['<https:/>:kbd[/example.com]', 'https\\://example.com\n'],
+    ['<https:/>{% c %}/example.com', 'https\\://example.com\n'],
+    ['*<https:/>/example.com*', '**https\\://example.com**\n'],
+    ['[<https:/>/example.com][nope]', '[https\\://example.com\\][nope\\]\n'],
+    ['[a](/u)<https:/>/example.com', '[a](/u)https\\://example.com\n'],
+    ['h<ttps://e.co>', 'https\\://e.co\n'],
+    ['<mailto:a@b>.co', 'mailto:a<!---->@b.co\n'],
+    ['_<mailto:a@b>.co_', '\\_mailto:a<!---->@b.co\\_\n'],
+    ['foo@ex<ample.co:x>', 'foo<!---->@example.co:x\n'],
+    ['<https:/>`/example.com`', 'https:/`/example.com`\n'],
+  ])('keeps a refused autolink and the text beside it from one address in %s', (source, expected) => {
+    expect(toMarkdown(parse(source), { profile: 'comment', urlPolicy: { deny: ['https', 'mailto', 'ample.co', 'ttps', 'javascript'] } }).output)
+      .toBe(expected)
+  })
+
+  it.each([
+    ['_see <https://x/foo_>', '\\_see https\\://x/foo\\_\n'],
+    ['<https://x/_foo> a_', 'https\\://x/\\_foo a\\_\n'],
+    ['_see [a_](javascript:1)', '\\_see a\\_\n'],
+    ['_see *b <https://x/foo_>*', '\\_see **b https\\://x/foo\\_**\n'],
+    ['[_see <https://x/foo_>](/u)', '[\\_see https://x/foo\\_](/u)\n'],
+    ['see <https://x/foo_>', 'see https\\://x/foo_\n'],
+  ])('keeps the underscores of a refused autolink and of the text beside it in %s', (source, expected) => {
+    expect(toMarkdown(parse(source), { profile: 'comment', urlPolicy: { deny: ['https', 'javascript'] } }).output).toBe(expected)
+  })
+
+  it.each([
+    ['<<https:foo>>', '\\<https:foo>\n'],
+    ['[<](javascript:1)<https:foo>>', '\\<https:foo>\n'],
+    ['<{% c %}<https:foo>>', '\\<https:foo>\n'],
+    ['<:kbd[<https:foo>]>', '\\<https:foo>\n'],
+    ['<*<https:foo>*>', '<**https:foo**>\n'],
+    ['<[a href=https:foo](javascript:1)>', '\\<a href=https:foo>\n'],
+    ['<[1a@b](javascript:1)>', '\\<1a@b>\n'],
+    ['\\<1[a@b](javascript:1)>', '\\<1a@b>\n'],
+    ['[<<https:foo>>](/u)', '[\\<https:foo>](/u)\n'],
+    ['[[<foo@ex.co>][w]](/u)', '[\\[foo@ex.co\\]\\[w\\]](/u)\n'],
+    ['foo&[commat;](javascript:1)example.com', 'foo\\&commat;example.com\n'],
+    ['[foo@ex](javascript:1)<ample.co:x>', 'foo<!---->@example.co:x\n'],
+    ['[`foo@ex`](javascript:1)<ample.co:x>', 'foo<!---->@example.co:x\n'],
+    ['[{*foo*}@ex](javascript:1)<ample.co:x>', 'foo<!---->@example.co:x\n'],
+    ['[`foo@ex`][r]<ample.co:x>\n\n[r]: javascript:1', 'foo<!---->@example.co:x\n'],
+    ['foo@ex[`ample.co`](javascript:1)', 'foo<!---->@example.co\n'],
+    ['[`https:/`](javascript:1)[`/example.com`](javascript:1)', 'https\\://example.com\n'],
+    ['[`www`](javascript:1)[`.example.com`](javascript:1)', 'www\\.example.com\n'],
+    ['[WWW.example.com](https://example.com)', 'WWW\\.example.com\n'],
+    ['foo@[`.ample.co`](javascript:1)', 'foo<!---->@.ample.co\n'],
+    ['<foo@ex.co>[`._`](javascript:1)', 'foo<!---->@ex.co._\n'],
+    ['_<foo@ex.co>._', '\\_foo<!---->@ex.co.\\_\n'],
+    [':kbd[<foo@ex.co>:kbd[_[`x`](/u)_]]', 'foo<!---->@ex.co\\_[`x`](/u)\\_\n'],
+  ])('leaves no link to a denied destination after an import of the Markdown for %s', (source, expected) => {
+    const deny = ['https', 'mailto', 'ample.co', 'javascript']
+    const { output } = toMarkdown(parse(source), { profile: 'comment', urlPolicy: { deny } })
+    expect(output).toBe(expected)
+    expect(render(importDocument(output, { from: 'gfm' }).source)).not.toMatch(/<a (?!href="\/u")/u)
+  })
+
+  it.each(['article', 'full'] as const)('leaves an autolink in link text as text under the %s profile', (profile) => {
+    const { output } = toMarkdown(parse('[<<javascript:foo>>](/u)'), { profile })
+    expect(output).toBe('[\\<javascript:foo>](/u)\n')
   })
 
   it('keeps five punctuation forms across 500 inline and column variants in every export', () => {

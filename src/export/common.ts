@@ -2,8 +2,8 @@
 // of the nodes whose output does not depend on the target.
 import { CarveError } from '../error.ts'
 import {
-  type BlockExtensionNode, captionOf, type DocumentNode, type FootnoteNode, type FootnoteRefNode, type HeadingNode, type ImageNode,
-  type IncludeNode, type Inline, isInlineParent, type LinkNode, type Node,
+  type AutolinkNode, type BlockExtensionNode, captionOf, type DocumentNode, type FootnoteNode, type FootnoteRefNode, type HeadingNode,
+  type ImageNode, type IncludeNode, type Inline, isInlineParent, type LinkNode, type Node,
   type NodeHandlers, type SmartPunctuationNode,
 } from '../ast.ts'
 import { type TreeSummary, validateTree } from '../ast-validate.ts'
@@ -452,13 +452,14 @@ export function allowedDestination(x: Exporter, url: string, node: Node): string
 }
 
 /** A denied link under the comment profile keeps only its label text. */
-export function commentDeniedLink(x: Exporter, node: LinkNode): boolean {
-  if (x.profile !== 'comment' || (node.key !== undefined && node.href === undefined)) return false
+export function commentDeniedLink(x: Exporter, node: LinkNode | AutolinkNode): boolean {
+  if (x.profile !== 'comment' || (node.type === 'link' && isUnresolved(node))) return false
   return !isUrlAllowed(node.href ?? '', x.urlPolicy)
 }
 
-/** The same degraded child text the HTML comment profile writes for a denied link. */
-export function commentLinkText(x: Exporter, node: LinkNode): string {
+/** The same text the HTML comment profile writes for a denied link or autolink. */
+export function commentLinkText(x: Exporter, node: LinkNode | AutolinkNode): string {
+  if (node.type === 'autolink') return node.text ?? node.href
   return inlinesText(node.children, true, x.resolution.xrefText, x.smartTypography)
 }
 
