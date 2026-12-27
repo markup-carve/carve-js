@@ -225,6 +225,23 @@ describe('the marks of a written row that its source lost', () => {
     expect(lost([a, mark, pipe, mark, mark, z], [a, mark, joined({ type: 'tag', name: 'a' }), b, mark, mark, z])).toEqual([])
   })
 
+  it('counts the marks of a head row that a joined cell holds', () => {
+    expect(lost([z, mark, a, mark, b, mark, x], [z, mark, joined(code('a |= < |= b')), mark, x])).toEqual([3])
+  })
+
+  it('names a lost mark in a row where one cell adds a mark and another loses one', () => {
+    const loses = cell([{ type: 'tag', name: 'a|<' }, { type: 'text', value: ' b' }])
+    const adds = cell([{ type: 'tag', name: 'a|' }, { type: 'text', value: ' <' }])
+    const read = [z, joined({ type: 'tag', name: 'a' }), words('< b'), joined(code('a | < | < | b')), words('#a'), mark]
+    expect(lost([z, loses, a, mark, mark, b, adds], read)).toEqual([3, 4])
+  })
+
+  it('takes no mark of a split cell for one that a join took in where the row has as many cells', () => {
+    const adds = cell([{ type: 'tag', name: 'a|<|b' }])
+    const read = [z, joined(code('a | < | x')), joined({ type: 'tag', name: 'a' }), mark, b]
+    expect(lost([z, a, cell([{ type: 'tag', name: 'q|<' }]), mark, adds], read)).toEqual([3])
+  })
+
   it('keeps the marks around a split cell that lost a part of its own', () => {
     const split = cell([{ type: 'tag', name: 'a|<|<|b' }])
     expect(lost([a, mark, split, z, mark, b], [a, mark, cell([{ type: 'tag', name: 'a' }]), mark, z, mark, b])).toEqual([])

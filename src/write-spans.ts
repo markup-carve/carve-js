@@ -3,6 +3,7 @@
 // are. The rows hold the added mark cells while the writer runs and get their own cells back after it.
 import { treeKey } from './ast-json.ts'
 import { forEachSlot, INLINE_PARENTS, type Node, type TableCellNode, type TableNode, type TableRowNode } from './ast.ts'
+import { CELL_PIPE } from './write-tables.ts'
 
 const INLINE_ONLY: ReadonlySet<string> = new Set(INLINE_PARENTS)
 
@@ -187,44 +188,55 @@ export interface RowLayout {
   readonly columnSpans: readonly CellSpan[]
 }
 
-/** A `<` in the content of a cell that has a pipe or an end of a string on both sides, and a pipe on one. */
-const MARK_IN_CONTENT = /\| *< *(?=[|"])|(?<!\\)" *< *(?=\|)/gu
+/** A `<` that stands alone between pipes or the ends of a text, as a mark that a joined cell holds does. A head row has `|= <`. */
+const HELD_MARK = /(?:\|=?|(?<!\\)") *(?:\\\\)?< *(?=(?:\\\\)?\||")/gu
 
-/** The marks of a row in its order: the place of each, and undefined for one in the content of a cell. */
-const marksIn = (cells: readonly TableCellNode[]): (number | undefined)[] => cells.flatMap((cell, at) => {
-  if (cell.span === 'colspan') return [at]
-  return cell.span === undefined ? Array<undefined>((treeKey(cell).match(MARK_IN_CONTENT) ?? []).length).fill(undefined) : []
+/** A `<` that can stand alone in the source of a cell with a pipe, also where another node begins behind it. */
+const OPEN_MARK = /(?<=[|" \\=])<(?=[|" \\])/gu
+
+const countIn = (text: string, pattern: RegExp): number => text.match(pattern)?.length ?? 0
+
+/** The marks of the source `read` of a row in their order: true for one that stands, and false for one in the content of a cell. */
+const heldMarks = (read: readonly TableCellNode[]): boolean[] => read.flatMap((cell) => {
+  if (cell.span !== undefined) return cell.span === 'colspan' ? [true] : []
+  return Array<boolean>(countIn(treeKey(cell), HELD_MARK)).fill(false)
 })
 
-/** For each index up to the length of `items`, how many of those in front of it `counts` takes. */
-function countsBefore<Item>(items: readonly Item[], counts: (item: Item) => boolean): number[] {
-  const sums = [0]
-  for (const [at, item] of items.entries()) sums.push((sums[at] ?? 0) + (counts(item) ? 1 : 0))
-  return sums
+/** The most marks that the content of a cell can give its source. */
+function contentMarks(cell: TableCellNode): number {
+  if (cell.span !== undefined) return 0
+  const key = treeKey(cell)
+  return countIn(key, key.includes(CELL_PIPE) ? OPEN_MARK : HELD_MARK)
 }
 
 /**
  * The places of the `<` marks of a written row that are marks in its source `read` too. A cell that joins others holds
  * their marks in its content, so the source has each mark of the row in either form and in the same order. The content of
- * a cell can lose marks of its own, so a mark can have more than one place in the source. It stands where all of them do.
+ * a cell can give more of them or none, so a mark can have more than one place in the source. It stands where all of them do.
  */
 function standingMarks(cells: readonly TableCellNode[], { children: read }: TableRowNode): ReadonlySet<number> {
-  const written = marksIn(cells)
-  const held = marksIn(read)
-  const extra = held.length - written.length
-  const isCellMark = (at: number | undefined): boolean => at !== undefined
-  const marksBefore = countsBefore(written, isCellMark)
-  const heldBefore = countsBefore(held, isCellMark)
-  const all = marksBefore.at(-1) ?? 0
-  return new Set(written.flatMap((at, place) => {
-    if (at === undefined) return []
-    const before = marksBefore[place] ?? 0
-    const ends = [Math.max(before, place + extra), Math.min(place, held.length - all + before)]
-    const [from, to] = [Math.min(...ends), Math.max(...ends)]
-    const standing = (heldBefore[to + 1] ?? 0) - (heldBefore[from] ?? 0)
-    const isUnclear = standing > 0 && standing <= to - from
-    return standing > to - from || (isUnclear && cells.length === read.length && read[at]?.span === 'colspan') ? [at] : []
-  }))
+  const held = heldMarks(read)
+  const standsBefore = [0]
+  for (const stands of held) standsBefore.push((standsBefore.at(-1) ?? 0) + (stands ? 1 : 0))
+  const content = cells.map(contentMarks)
+  let marksLeft = cells.filter(({ span }) => span === 'colspan').length
+  let contentLeft = content.reduce((sum, count) => sum + count, 0)
+  let [marks, others] = [0, 0]
+  const standing = new Set<number>()
+  for (const [at, cell] of cells.entries()) {
+    others += content[at] ?? 0
+    contentLeft -= content[at] ?? 0
+    if (cell.span !== 'colspan') continue
+    marksLeft--
+    const last = held.length - 1 - marksLeft
+    const [from, to] = [Math.max(marks, last - contentLeft), Math.min(marks + others, last)]
+    marks++
+    // A row that the writer gave copies of its marks has more than its cells can give. There the place in the row counts.
+    const stands = from > to ? cells.length === read.length && read[at]?.span === 'colspan'
+      : (standsBefore[to + 1] ?? 0) - (standsBefore[from] ?? 0) === to - from + 1
+    if (stands) standing.add(at)
+  }
+  return standing
 }
 
 /** The `<` marks of a row that its source `read` lost: the place of the cell that has each, and its own as in `CellSpan`. */
