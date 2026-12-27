@@ -56,9 +56,9 @@ export class TableReports {
   private readonly cells = new Map<Node, { readonly at: number, readonly back: TableCellNode }>()
   /** The nodes with a report of a field that are reported as a whole after it. */
   private readonly lostLater = new Set<Node>()
-  /** The cells whose row span has a report, which can name a mark that only the write held. */
+  /** The cells whose row span or column span has a report, which can name a mark that only the write held. */
   private spans: ReadonlySet<Node | null> = new Set()
-  private whole: ReadonlySet<Node | null> = new Set()
+  private named: ReadonlySet<Node | null> = new Set()
   /** The tables with comments in front that leave them in the source; true where a report named the whole table. */
   private readonly split = new Map<TableNode, boolean>()
 
@@ -493,7 +493,7 @@ export class TableReports {
       return entry !== undefined && steps.has(losses.steps?.get(entry))
     }))
     this.spans = nodesAt(SPAN_STEPS)
-    this.whole = nodesAt(new Set([undefined]))
+    this.named = nodesAt(new Set([undefined, '/span']))
     for (const at of tables) if (wanted[at] !== undefined && now[at] !== undefined) this.nameSpans(wanted[at], now[at])
   }
 
@@ -536,7 +536,7 @@ export class TableReports {
     const [cells, places, spanning] = [contentCells(read), contentPlaces(row), spanColumns(columns)]
     for (const { at, marks } of spans) {
       const cell = row.children[at]
-      if (cell === undefined || this.whole.has(cell)) continue
+      if (cell === undefined || this.named.has(cell)) continue
       const kept = cells[spanning[places.indexOf(at)] ?? -1]?.colspan ?? 1
       for (const place of marks.slice(kept - 1)) {
         const mark = place === undefined ? undefined : row.children[place]
