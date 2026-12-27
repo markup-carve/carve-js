@@ -72,12 +72,17 @@ function guardScriptClose(value: string): string {
   return value.replace(/<\//g, '<\\/').replace(/<!--/g, '<\\u0021--')
 }
 
+/** The body of a json marker: the configuration as inert data for the client library. */
+export function jsonScript(source: string): OutputNode {
+  return raw(`<script type="application/json">${guardScriptClose(source)}</script>`)
+}
+
 function authored(attrs: Attrs | undefined, name: string): boolean {
   return attrs?.keyValues?.some(([key]) => key.toLowerCase() === name) === true
 }
 
 /** The css class ahead of the author's classes; `role="img"` never without a name, the author's own winning. */
-function namedAttrs(attrs: Attrs | undefined, cssClass: string, label: string): Attrs {
+export function namedAttrs(attrs: Attrs | undefined, cssClass: string, label: string): Attrs {
   const authoredName = authored(attrs, 'aria-label') || authored(attrs, 'aria-labelledby')
   const writeName = label !== '' && !authoredName
   const writeRole = !authored(attrs, 'role') && (authoredName || label !== '')
@@ -160,8 +165,7 @@ export function fencedRender(options: FencedRenderOptions): ExtensionBundle {
     trustedRaw: true,
     render(node, host) {
       const source = sourceOf(node)
-      const body = mode === 'json' ? raw(`<script type="application/json">${guardScriptClose(source)}</script>`)
-        : raw(escapeSource(source))
+      const body = mode === 'json' ? jsonScript(source) : raw(escapeSource(source))
       return figure(element(tag, attributes(node, host), [body]), host)
     },
     ...(build === undefined ? {} : {

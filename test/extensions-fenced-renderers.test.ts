@@ -377,7 +377,7 @@ describe('docs/fenced-renderers.md', () => {
     const extensions = JSON.stringify(pathToFileURL(join(root, 'public/extensions.ts')).href)
     const dir = mkdtempSync(join(tmpdir(), 'carve-fenced-'))
     const examples = [...guide.matchAll(/^```ts\n([\s\S]*?)^```$/gmu)].map((match) => match[1] ?? '')
-    expect(examples).toHaveLength(3)
+    expect(examples).toHaveLength(4)
     for (const [index, example] of examples.entries()) {
       const file = join(dir, `example-${index}.ts`)
       writeFileSync(file, example.replaceAll("'@markup-carve/carve/extensions'", extensions).replaceAll("'@markup-carve/carve'", core))
