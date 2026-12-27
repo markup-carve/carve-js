@@ -74,6 +74,16 @@ it.each([
   }
 })
 
+it('prints the help of diff and merge, and takes any other single path of diff as unmerged', () => {
+  const { driver } = repository()
+  for (const args of [['--help'], ['-h'], ['diff', '--help'], ['diff', '-h'], ['merge', '--help'], ['merge', '-h']]) {
+    const { status, stdout, stderr } = driver(...args)
+    expect({ status, stderr }, args.join(' ')).toEqual({ status: 0, stderr: '' })
+    expect(stdout).toMatch(/^Usage: carve git diff PATH /)
+  }
+  expect(driver('diff', file).stdout).toBe(`Unmerged path ${JSON.stringify(file)}\n`)
+})
+
 it('preserves our bytes on no-op, conflict and driver failure', () => {
   const { driver, save, read } = repository()
   save('a\n', 'base')
