@@ -19,7 +19,7 @@ import { isAsciiPunctuation, isWordCharacter } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
 import { parseChunk } from './write-check.ts'
 import { cellPipes, cellValue, commentValue } from './write-cell-values.ts'
-import { codeSpan, codeValue, joinBlankLines } from './write-code-span.ts'
+import { codeSpan, codeValue, joinBlankLines, joinsNextCode } from './write-code-span.ts'
 import { isCanonicalInline, ownsExtension } from './write-extension-source.ts'
 import { imageNode } from './write-inline-image.ts'
 import { BARE_CARETS } from './write-switches.ts'
@@ -314,12 +314,6 @@ export function writeInline(w: Writer, node: Node, flags: number): string {
 /** The end of the part that starts at `nodes[at]`: a run of code spans, or the node alone. */
 function partEnd(w: RepairWriter, nodes: readonly Node[], at: number): number {
   return joinsNextCode(nodes, at) ? codeRunEnd(w, nodes, at) : at + 1
-}
-
-/** C2-W-112: the code span `nodes[at]` has the code span behind it glued to it, with no attribute block between. */
-export function joinsNextCode(nodes: readonly Node[], at: number): boolean {
-  const node = nodes[at]!
-  return node.type === 'code' && braceBlock(node) === '' && nodes[at + 1]?.type === 'code'
 }
 
 /** The written form of the part `nodes[at..end)`. */

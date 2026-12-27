@@ -13,8 +13,9 @@ import { rawReference, target } from './write-inline-links.ts'
 import { startsWithCaret } from './write-pending-note.ts'
 import { edgeComment, edgeSpace, kindsBelow, loseAtomAttributes, pairingMark } from './write-inline-pairing.ts'
 import { escapeOffsets } from './write-inline-text.ts'
+import { joinsNextCode } from './write-code-span.ts'
 import {
-  BARE_BREAKS, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_NOTE, IN_STRONG, joinsNextCode, lineStartBreak, TICKED_CELL,
+  BARE_BREAKS, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_NOTE, IN_STRONG, lineStartBreak, TICKED_CELL,
   writeInline,
 } from './write-inline.ts'
 import { breakFlags, contentLength, endingHardBreak } from './write-leaf-end.ts'

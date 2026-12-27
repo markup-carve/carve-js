@@ -772,9 +772,13 @@ function lossesOf(document: DocumentNode, diagnostics: readonly Diagnostic[], ha
  * what the write reports.
  */
 export function escapeLiveText(document: DocumentNode, source: string, losses: Losses, spelling: BlockSpelling): string {
+  return withoutLive(document, source, losses, spelling).source
+}
+
+function withoutLive(document: DocumentNode, source: string, losses: Losses, spelling: BlockSpelling): Reading {
   const read = buildSource(source, true).document
   const expected = new Expected(document, losses, spelling, read)
-  return safestReading(readingOf(source, expected, read), expected).source
+  return safestReading(readingOf(source, expected, read), expected)
 }
 
 interface LossyWrite {
@@ -787,10 +791,10 @@ interface LossyWrite {
  * without a loss reads back as its tree and stays as it is.
  */
 export function withoutLiveText<Write extends LossyWrite>(
-  document: DocumentNode, written: Write, spelling: BlockSpelling): Write {
+  document: DocumentNode, written: Write, spelling: BlockSpelling): Write & { read?: DocumentNode } {
   const { output, stats } = written
   const hasMore = (stats.droppedLosses ?? 0) > 0
   if (output.diagnostics.length === 0 && !hasMore) return written
-  const source = escapeLiveText(document, output.source, lossesOf(document, output.diagnostics, hasMore), spelling)
-  return source === output.source ? written : { ...written, output: { ...output, source } }
+  const { source, read } = withoutLive(document, output.source, lossesOf(document, output.diagnostics, hasMore), spelling)
+  return source === output.source ? { ...written, read } : { ...written, output: { ...output, source }, read }
 }

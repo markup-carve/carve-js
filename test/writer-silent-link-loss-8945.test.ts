@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest'
+import type { Block, DocumentNode, Inline } from '../src/ast.ts'
+import { parse, writeWithDiagnostics } from '../src/index.ts'
+
+type Top = DocumentNode['children'][number]
+
+const text = (value: string): Inline => ({ type: 'text', value })
+const code = (value: string): Inline => ({ type: 'code', value })
+const link = (href: string, ...children: Inline[]): Inline => ({ type: 'link', href, children })
+const image = (src: string, alt = ''): Inline => ({ type: 'image', src, alt })
+const reference = (key: string, href: string, ...children: Inline[]): Inline =>
+  ({ type: 'link', key, namespace: 'link', refForm: 'full', href, children })
+const definition = (key: string, href: string): Top => ({ type: 'link_reference_definition', key, namespace: 'link', href })
+const note: Top = { type: 'footnote', key: 'q', namespace: 'footnote', children: [{ type: 'paragraph', children: [text('fn')] }] }
+const paragraph = (...children: Inline[]): Block => ({ type: 'paragraph', children })
+const tree = (...children: Top[]): DocumentNode => ({ type: 'document', astVersion: '3.0', children })
+
+function write(document: DocumentNode): [source: string, losses: string[]] {
+  const { source, diagnostics } = writeWithDiagnostics(document)
+  return [source, diagnostics.map(({ code: name, path }) => `${name} ${path}`)]
+}
+
+const lost = (...paths: string[]): string[] => paths.map((path) => `structure-unspellable ${path}`)
+const both = [code('a'), code('b')]
+const nested = text('![![![![z](u)](u)](u)](u)')
+
+describe('C2-W-117: a link beside two code spans that no source keeps apart', () => {
+  it.each<[string, DocumentNode, string, string[]]>([
+    ['behind a text that ends in a label (carve#8945)', tree(paragraph(...both, text('[z][a]'), link('legit', text('OK')))),
+      '`ab`\\[z]\\[a][OK](legit)\n', lost('/children/0/children/1')],
+    ['that holds an image', tree(paragraph(...both, text('[z][a]'), link('legit', image('p', 'q')))),
+      '`ab`\\[z]\\[a][![q](p)](legit)\n', lost('/children/0/children/1')],
+    ['behind a text that nests images', tree(paragraph(...both, text('![![![![z][a]'), link('legit', text('OK')))),
+      '`ab`!\\[!\\[!\\[!\\[z]\\[a][OK](legit)\n', lost('/children/0/children/1')],
+    ['that is an image with the target of a text (carve#8940)', tree(paragraph(...both, text('[[z](u)'), image('u'))),
+      '`ab`\\[\\[z](u)![](u)\n', lost('/children/0/children/1')],
+    ['whose definition has the target of a text (carve#8940)',
+      tree(paragraph(reference('r', 'u', text('OK')), ...both, nested), definition('r', 'u')),
+      '[OK][r]`ab`!\\[!\\[!\\[!\\[z](u)](u)](u)](u)\n\n[r]: u\n', lost('/children/0/children/2')],
+    ['whose text holds a footnote label (carve#8941)', tree(paragraph(...both, link('legit', text('[^q] ]'))), note),
+      '`ab`[\\[^q\\] \\]](legit)\n\n[^q]: fn\n', lost('/children/0/children/1')],
+    ['whose text holds a footnote label, behind nested images (carve#8941)',
+      tree(paragraph(nested, ...both, link('legit', text('[^q] ]'))), note),
+      '!\\[!\\[!\\[!\\[z](u)](u)](u)](u)`ab`[\\[^q\\] \\]](legit)\n\n[^q]: fn\n', lost('/children/0/children/2')],
+  ])('keeps the one %s', (_, document, source, losses) => {
+    expect(write(document)).toEqual([source, losses])
+  })
+
+  it.each(['shortcut', 'collapsed'] as const)('keeps the text of a %s reference behind such a text', (refForm) => {
+    const node: Inline = { type: 'link', key: 'OK', namespace: 'link', refForm, href: 'u', children: [text('OK')] }
+    const [source, losses] = write(tree(paragraph(...both, text('[z][a]'), node), definition('OK', 'u')))
+    expect(source).toBe(`\`ab\`\\[z]\\[a][OK]${refForm === 'shortcut' ? '' : '[]'}\n\n[OK]: u\n`)
+    expect(losses).toEqual(lost('/children/0/children/1'))
+  })
+
+  const label = [...both, text('[z][a]'), link('legit', text('OK'))]
+  it.each<[string, Block, string, string]>([
+    ['a heading', { type: 'heading', level: 2, children: label }, '== `ab`\\[z]\\[a][OK](legit)\n', '/children/0/children/1'],
+    ['a quote', { type: 'block_quote', children: [paragraph(...label)] }, '> `ab`\\[z]\\[a][OK](legit)\n',
+      '/children/0/children/0/children/1'],
+    ['a strong', paragraph({ type: 'strong', children: label }), '*`ab`\\[z]\\[a][OK](legit)*\n', '/children/0/children/0/children/1'],
+    ['a title', { type: 'admonition', kind: 'note', title: label, children: [paragraph(text('x'))] },
+      '::: note "`ab`\\[z]\\[a][OK](legit)"\nx\n:::\n', '/children/0/title/1'],
+  ])('keeps it in %s', (_, block, source, path) => {
+    expect(write(tree(block))).toEqual([source, lost(path)])
+  })
+
+  it('names each of three spans, and the last one for its attributes too', () => {
+    const last: Inline = { type: 'code', value: 'c', attrs: { keyValues: [['k', 'x\ny']] } }
+    const [source, losses] = write(tree(paragraph(...both, last, text('[z][a]'), link('legit', text('OK')))))
+    expect(source).toBe('`abc`{k="x y"}\\[z]\\[a][OK](legit)\n')
+    expect(losses).toEqual(lost('/children/0/children/1', '/children/0/children/2'))
+  })
+})
+
+describe('C2-W-117, C2-W-124: a link without a spelling beside another loss', () => {
+  it.each<[string, Inline[], string, string[]]>([
+    ['two code spans', [link('u v', text('c')), ...both], '[c](u v)`ab`\n', lost('/children/0/children/0', '/children/0/children/2')],
+    ['two code spans behind a text', [link('u v', text('c')), text('x'), ...both], '[c](u v)x`ab`\n',
+      lost('/children/0/children/0', '/children/0/children/3')],
+    ['an image without a spelling', [image('u v', 'k'), code('a'), link('v w', text('c'))], '![k](u v)`a`[c](v w)\n',
+      lost('/children/0/children/0', '/children/0/children/2')],
+  ])('is reported beside %s (carve-js#7009)', (_, children, source, losses) => {
+    expect(write(tree(paragraph(...children)))).toEqual([source, losses])
+  })
+
+  it('is the one of several with the same target that the source lacks', () => {
+    const same = (value: string): Inline => link('u', text(value))
+    const [source, losses] = write(tree(paragraph(same('one'), text(' and '), same('two'), text(' or '), link('u v', text('c')), ...both)))
+    expect(source).toBe('[one](u) and [two](u) or [c](u v)`ab`\n')
+    expect(losses).toEqual(lost('/children/0/children/4', '/children/0/children/6'))
+  })
+
+  it('is reported where another key takes its text, beside losses that no spelling avoids (carve#8940)', () => {
+    const quote: Block = { type: 'block_quote', children: [
+      paragraph(text('[[]'), reference('foo bar', 'fb', text('t'))),
+      paragraph(text('[[[][r]][K'), reference('R', 'ref'), ...both, text('ndthe')),
+      { type: 'raw_block', format: '1', value: '[z](u)' },
+    ] }
+    expect(write(tree(quote, definition('r', 'ref'), definition('foo bar', 'fb')))[1])
+      .toContain('structure-unspellable /children/0/children/0/children/1')
+  })
+
+  it('is not reported where its text has the loss', () => {
+    const [, losses] = write(tree(paragraph(link('u', code('a\n\nb'), text('c')))))
+    expect(losses).toEqual(['field-unspellable /children/0/children/0/children/0/value'])
+  })
+
+  it('is not reported around a value that ends the block', () => {
+    const math: Inline = { type: 'math', display: false, value: 'a\n\nb' }
+    expect(write(tree(paragraph(link('u', math))))[1]).toEqual(lost('/children/0/children/0/children/0'))
+  })
+})
+
+it('reports each link of generated trees that the source lacks', () => {
+  const bits = ['[', ']', '[z]', '[z][a]', '(u)', '![', '[^q]', '^[', '{', ' ', 'x']
+  const keyOf = (node: { type: string, href?: string, src?: string }): string => `${node.type} ${node.href ?? node.src ?? ''}`
+  let seed = 7
+  const next = (below: number): number => (seed = (seed * 48271) % 2147483647) % below
+  const shown: string[] = []
+  for (let round = 0; round < 25; round++) {
+    const words = (): Inline => text(Array.from({ length: 1 + next(3) }, () => bits[next(bits.length)]).join(''))
+    const losses = [both, [link('u v', text('c'))], [image('u v', 'k')]][next(3)] ?? []
+    const children = [words(), ...losses, words(), [link('legit', words()), image('p', 'alt')][next(2)] ?? words(), words()]
+    const { source, diagnostics } = writeWithDiagnostics(tree(paragraph(...children), note, definition('a', 'dd')))
+    const [read] = parse(source).children
+    const back = new Set((read?.type === 'paragraph' ? read.children : []).map(keyOf))
+    children.forEach((node, at) => {
+      if ((node.type !== 'link' && node.type !== 'image') || back.has(keyOf(node))) return
+      if (!diagnostics.some(({ path }) => path === `/children/0/children/${at}`)) shown.push(`${round}: ${source}`)
+    })
+  }
+  expect(shown).toEqual([])
+})
