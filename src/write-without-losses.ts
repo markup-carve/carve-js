@@ -71,7 +71,10 @@ const isEmptyText = (node: Node): boolean => node.type === 'text' && node.value 
 /** What was lost of a `block` that stands for no line: itself, the empty texts in it, or both. */
 function emptyLosses(w: Writer, block: Node): Node[] {
   const children = childNodes(block)
-  return LEAVES.has(block.type) && children.every(isEmptyText) ? [block, ...children].filter((node) => isLostWhole(w, node)) : []
+  if (!LEAVES.has(block.type) || !children.every(isEmptyText)) return []
+  const lost = [block, ...children].filter((node) => isLostWhole(w, node))
+  // No source holds such a paragraph, and the loss of a field above it hides that.
+  return lost.length === 0 && block.type === 'paragraph' && block.attrs === undefined ? [block] : lost
 }
 
 /** The edits that take out the lost children of `parent` that stand for no line, so that the others read back without them. */
@@ -79,15 +82,16 @@ function linelessParts(w: Writer, parent: Node): LostPart[] {
   const children = childNodes(parent)
   const isLeaf = LEAVES.has(parent.type)
   if (!isLeaf && isInlineParent(parent)) return []
-  // One report stands for a run of breaks.
-  const [leading, trailing] = isLeaf ? edgeBreaks(children).map((run) => run.some((node) => isLostWhole(w, node)) ? run : []) : []
+  // One report stands for a run of breaks, and so does the one of the block that they break.
+  const [leading, trailing] = isLeaf
+    ? edgeBreaks(children).map((run) => isLostWhole(w, parent) || run.some((node) => isLostWhole(w, node)) ? run : []) : []
   const empty = isLeaf ? [] : children.filter((node) => emptyLosses(w, node).length > 0)
   const gone = new Set([...leading ?? [], ...trailing ?? [], ...empty])
   const holder = parent as Node & { children: Node[] }
   const reported = isLeaf ? [...gone] : empty.flatMap((node) => emptyLosses(w, node))
   // The first edit takes out all of them, and each has a report of its own.
   return reported.map((node, at) => ({
-    node, field: null, isLeading: leading?.includes(node) === true,
+    node, field: null, isLeading: parent.type !== 'heading' && leading?.includes(node) === true,
     remove: at > 0 ? () => () => {} : () => replaced(holder, 'children', holder.children.filter((child) => !gone.has(child))),
   }))
 }
@@ -225,7 +229,7 @@ function writeSettled(w: Writer, group: Attempt): { end: number, isSettled: bool
     const isTaken = writes > 1 && needsWrite(reading, parts) && writeAgain(w, group, start, end, parts.length)
     return { isRead: reading === 'same', isTaken }
   })
-  if (isTaken) {
+  if (isRead || isTaken) {
     for (const { node, field } of parts) lose(w, node, field)
     orderAs(w, mark, ranks)
   }

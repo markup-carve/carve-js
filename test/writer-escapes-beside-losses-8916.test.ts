@@ -61,6 +61,24 @@ describe('a text beside a loss that no spelling avoids', () => {
 })
 
 describe('several losses in one group', () => {
+  it('reads back in a heading below the last level that starts with a soft break', () => {
+    expect(write(documentOf(heading(9, softBreak, text('<===>')))))
+      .toEqual([`====== ${ARROW}\n`, [field('/children/0/level'), node('/children/0/children/0')]])
+  })
+
+  it('reads back in a loose list that an empty text splits', () => {
+    const item = (...children: Block[]) => ({ type: 'list_item' as const, children })
+    const list: Block = { type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'loose',
+      children: [item(arrow(), paragraph(text(''))), item(arrow())] }
+    expect(write(documentOf(list))[0]).toBe(`- ${ARROW}\n- ${ARROW}\n`)
+    expect(write(documentOf(quote(list)))[0]).toBe(`> - ${ARROW}\n> - ${ARROW}\n`)
+  })
+
+  it('reads back at both places of a block that stands twice in the tree', () => {
+    const shared = loose(arrow())
+    expect(write(documentOf(shared, paragraph(text('a')), shared))[0]).toBe(`- ${ARROW}\n\na\n\n- ${ARROW}\n`)
+  })
+
   it('a loss below a lost field is found by the next write', () => {
     expect(write(documentOf(quote(heading(7, text('<===>'), softBreak)))))
       .toEqual([`> ====== ${ARROW}\n`, [field('/children/0/children/0/level'), node('/children/0/children/0/children/1')]])
