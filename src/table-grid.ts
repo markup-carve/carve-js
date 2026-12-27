@@ -183,7 +183,7 @@ export class MarkedTableGrid<Cell extends GridCell = TableCellNode> {
   private placeRows(): void {
     const cellCount = this.rows.reduce((sum, row) => sum + row.children.length, 0)
     const placement: Placement = {
-      covered: new CoveredColumns(), widest: Math.floor(Number.MAX_SAFE_INTEGER / (cellCount + 1)), waiting: [],
+      covered: new CoveredColumns(), limit: Number.MAX_SAFE_INTEGER - 2 * cellCount, waiting: [],
     }
     this.rows.forEach(({ children }, r) => {
       const row = new RowPlacement(r, placement)
@@ -196,8 +196,8 @@ export class MarkedTableGrid<Cell extends GridCell = TableCellNode> {
 /** What the rows placed so far leave to the next one. */
 interface Placement {
   readonly covered: CoveredColumns
-  /** The most columns one cell takes, so that every column of the table is a safe integer. */
-  readonly widest: number
+  /** A count reaches at most this column, and a cell behind it takes one slot: every column stays a safe integer. */
+  readonly limit: number
   /** The row spans of the last row, by column, which the next one decides. */
   waiting: readonly RowSpan[]
 }
@@ -229,7 +229,7 @@ class RowPlacement {
       return from
     }
     const marked = markedColumns(cells, at)
-    const width = marked > 0 ? 1 : Math.min(Math.floor(count(colspan)), this.placement.widest)
+    const width = marked > 0 ? 1 : Math.max(1, Math.min(Math.floor(count(colspan)), this.placement.limit - from))
     const rows = count(rowspan)
     if (rows > 1) this.own.push({ from, to: from + (marked > 0 ? marked + 1 : width), lastRow: this.row + rows - 1 })
     this.column = from + width

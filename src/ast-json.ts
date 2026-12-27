@@ -268,10 +268,15 @@ function listOf(node: unknown, name: string): unknown[] {
   return Array.isArray(list) ? list : []
 }
 
+/** Equality reads own fields only. */
+function ownField(node: Fields, name: string): Fields[string] {
+  return Object.hasOwn(node, name) ? node[name] : undefined
+}
+
 /** C2-A-093: whether a cell of the rows of `table` carries span marks, read from the `span` field of each cell. */
 function hasSpanMarks(table: Fields): boolean {
   return listOf(table, 'children').some((group) => listOf(group, 'children').some((row) => listOf(row, 'children').some(
-    (cell) => isRecord(cell) && cell['type'] === 'table_cell' && cell['span'] !== undefined,
+    (cell) => isRecord(cell) && cell['type'] === 'table_cell' && ownField(cell, 'span') !== undefined,
   )))
 }
 
@@ -282,8 +287,11 @@ function isRow(row: unknown): row is Fields {
 /** What the grid reads of a cell; anything else holds a slot without a count. */
 function gridCell(cell: unknown): GridCell {
   if (!isRecord(cell) || cell['type'] !== 'table_cell') return {}
-  const { span, colspan, rowspan } = cell
-  return { ...((span === 'colspan' || span === 'rowspan') && { span }), colspan: gridCount(colspan), rowspan: gridCount(rowspan) }
+  const span = ownField(cell, 'span')
+  return {
+    ...((span === 'colspan' || span === 'rowspan') && { span }),
+    colspan: gridCount(ownField(cell, 'colspan')), rowspan: gridCount(ownField(cell, 'rowspan')),
+  }
 }
 
 /** A value that is no number stays apart from a missing count. */

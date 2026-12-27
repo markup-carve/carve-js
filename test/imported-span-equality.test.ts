@@ -92,9 +92,26 @@ describe('span counts in tree equality', () => {
 
   it('tells columns apart behind counts that differ far above 2^30', () => {
     const rows = (first: number, second: number, count: string): DocumentNode => table([`a:${first} b${count}`, `c:${second} ^`, 'd <'])
-    const wide = 2 ** 40
-    expect(treesEqual(rows(wide, wide, ':0,2'), rows(wide, wide, ''))).toBe(true)
-    expect(treesEqual(rows(wide, wide + 1, ':0,2'), rows(wide, wide + 1, ''))).toBe(false)
+    for (const wide of [2 ** 40, 2 ** 51, 2 ** 53 - 100]) {
+      expect(treesEqual(rows(wide, wide, ':0,2'), rows(wide, wide, ''))).toBe(true)
+      expect(treesEqual(rows(wide, wide + 1, ':0,2'), rows(wide, wide + 1, ''))).toBe(false)
+    }
+  })
+
+  it('reads no inherited count', () => {
+    const rows = ['a b:0,2', 'c ^']
+    const tree = table(rows)
+    const node = tree.children[0]
+    const row = node?.type === 'table' && node.children[0]?.type === 'table_body' ? node.children[0].children[0] : undefined
+    if (row?.type !== 'table_row') throw new Error('no row')
+    Object.setPrototypeOf(row.children[0], { colspan: 2 })
+    expect(treesEqual(tree, table(bare(rows)))).toBe(true)
+  })
+
+  it('places every cell behind counts past the safe integers', () => {
+    const rows = [`a:${2 ** 53} b:${2 ** 53} c < d:0,2`, `e:${2 ** 53} f`]
+    expect(treesEqual(table(rows), table(rows))).toBe(true)
+    expect(treesEqual(table([`${rows[0]}`, 'e f']), table(rows))).toBe(false)
   })
 
   it.each<[string, (lists: Record<'groups' | 'rows' | 'cells', Fields[]>) => void]>([
