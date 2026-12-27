@@ -767,10 +767,10 @@ export function fixEditsFor(source: string, diagnostic: Diagnostic): SourceEdit[
   const found = candidates(bytes, [diagnostic])
   if (found.length === 0 || verified(bytes, found).length === 0) return null
   // The one edit alone must keep each reference, as `[**N**]` whose definition keeps its label.
-  const before = readReferences(parse(bytes, { positions: true }), bytes)
+  const before = readReferences(parse(bytes, { positions: true }), bytes, true)
   if (before.uses.length > 0) {
     const fixed = apply(bytes, found)
-    if (lostUses(before, readReferences(parse(fixed, { positions: true }), fixed), [editMap(found)]).length > 0) return null
+    if (lostUses(before, readReferences(parse(fixed, { positions: true }), fixed, true), [editMap(found)]).length > 0) return null
   }
   return found[0]!.plan.edits.map((edit) => ({ startOffset: edit.start, endOffset: edit.end, replacement: edit.text }))
 }

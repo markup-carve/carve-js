@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fixSource } from '../lint/fix.ts'
-import { fix, lint, render } from '../public/index.ts'
+import { fix, fixEdits, lint, render } from '../public/index.ts'
 
 const plusOn = { rules: { 'plus-attach': 'on' } } as Parameters<typeof lint>[1]
 
@@ -32,6 +32,14 @@ describe('a reference that resolves before a fix resolves after it (carve#8817)'
   it('leaves only the heading alone that a link names by its id', () => {
     const options = { rules: { 'djot-intraword-underscore': 'on' } } as Parameters<typeof fix>[1]
     expect(fix('# a_N_b\n\n~~old~~\n\n[t](#a-N-b)\n', options).output).toBe('# a_N_b\n\n{~old~}\n\n[t](#a-N-b)\n')
+  })
+
+  it('gives no edit of a heading that a definition in use names by its id', () => {
+    const edits = (source: string): unknown => fixEdits(source, lint(source).find(({ code }) => code.startsWith('markdown-str'))!)
+    expect(edits('# a~~N~~b\n\n[t][x]\n\n[x]: #a-N-b\n')).toBeNull()
+    expect(edits('[x]: #a-N-b\n\n# a~~N~~b\n\n[t][x]\n')).toBeNull()
+    expect(edits('# a~~N~~b\n\n[x]: #a-N-b\n')).toHaveLength(2)
+    expect(edits('# **N**\n\n[t][x]\n\n[x]: #N\n')).toHaveLength(2)
   })
 
   it('still fixes a label that changes in every place', () => {

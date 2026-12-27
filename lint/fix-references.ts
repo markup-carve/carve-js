@@ -162,6 +162,15 @@ function readUse(node: Node, anchors: Anchors, bytes: Uint8Array): { use: Use, t
   return { use: { type, group, at, label, whole, target: target && place(target) }, target }
 }
 
+/** The heading that the destination of a definition names. */
+function definitionUse(node: Node, anchors: Anchors): Use | null {
+  const at = place(node)
+  const id = node.type === 'link_reference_definition' ? fragment(node.href) : undefined
+  const target = anchors.headings.get(id ?? '')
+  if (at === undefined || target === undefined) return null
+  return { type: node.type, group: `id:${id}`, at, label: undefined, whole: region(node), target: place(target) }
+}
+
 /** Makes a link inside a link a nested one, or notes the use as the link around the nodes in it. */
 function nest(node: Node, use: Use, linkAround: Map<Node, Use>, extensions: DocumentNode['extensions']): void {
   const around = linkAround.get(node)
@@ -173,12 +182,14 @@ function nest(node: Node, use: Use, linkAround: Map<Node, Use>, extensions: Docu
   }
 }
 
-export function readReferences(document: DocumentNode, bytes: Uint8Array): References {
+/** With `throughDefinitions`, a definition that a link takes is a use of the heading it names; those uses stand last. */
+export function readReferences(document: DocumentNode, bytes: Uint8Array, throughDefinitions = false): References {
   const all = inOrder(subtree(document, document.extensions).filter(({ type }) => READ.has(type)))
   const anchors = readAnchors(all)
   const uses: Use[] = []
   const targets = new Map<string, Region>()
   const linkAround = new Map<Node, Use>()
+  const taken = new Set<Node>()
   for (const node of all) {
     const read = readUse(node, anchors, bytes)
     if (read === null) continue
@@ -186,7 +197,9 @@ export function readReferences(document: DocumentNode, bytes: Uint8Array): Refer
     nest(node, use, linkAround, document.extensions)
     uses.push(use)
     if (read.target !== undefined) setFirst(targets, use.group, anchorRegion(read.target))
+    if (throughDefinitions && node.type === 'link' && read.target !== undefined) taken.add(read.target)
   }
+  uses.push(...[...taken].map((node) => definitionUse(node, anchors)).filter((use) => use !== null))
   return { uses, targets, anchors: anchors.ranges }
 }
 
