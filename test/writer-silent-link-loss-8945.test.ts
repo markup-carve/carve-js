@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
-import { parse, writeWithDiagnostics } from '../src/index.ts'
+import { parse, wikiExtension, write as writeSource, writeWithDiagnostics } from '../src/index.ts'
 
 type Top = DocumentNode['children'][number]
 
@@ -109,6 +109,54 @@ describe('C2-W-117, C2-W-124: a link without a spelling beside another loss', ()
   it('is not reported around a value that ends the block', () => {
     const math: Inline = { type: 'math', display: false, value: 'a\n\nb' }
     expect(write(tree(paragraph(link('u', math))))[1]).toEqual(lost('/children/0/children/0/children/0'))
+  })
+})
+
+describe('C2-W-117: which link of a source is that of the tree', () => {
+  const shortcut = (key: string): Inline => ({ type: 'link', key, namespace: 'link', refForm: 'shortcut', href: 'u', children: [text(key)] })
+
+  it.each<[string, string, Inline, string, Top[]]>([
+    ['another case in its key', '[z][a]', reference('A', 'right', text('a')), '\\[z]\\[a][a][A]',
+      [definition('A', 'right'), definition('a', 'wrong')]],
+    ['a space in its key', '[z][ab]', reference('a b', 'right', text('ab')), '\\[z]\\[ab][ab][a b]',
+      [definition('a b', 'right'), definition('ab', 'wrong')]],
+    ['another letter in the middle', '[z][abcdefghQabcdefgh]', shortcut('abcdefghRabcdefgh'),
+      '\\[z]\\[abcdefghQabcdefgh][abcdefghRabcdefgh]', [definition('abcdefghRabcdefgh', 'u')]],
+    ['no mark at its end', '[z][OK!]', shortcut('OK'), '\\[z]\\[OK!][OK]', [definition('OK', 'u')]],
+  ])('tells apart a reference with %s', (_, before, node, line, definitions) => {
+    const [source, losses] = write(tree(paragraph(...both, text(before), node), ...definitions))
+    expect(source.split('\n')[0]).toBe(`\`ab\`${line}`)
+    expect(losses).toEqual(lost('/children/0/children/1'))
+  })
+
+  it('takes a link around the source of an extension for the same one', () => {
+    const document = parse('[:wiki[a]](u) ![](p)\n', { extensions: [wikiExtension] })
+    const [block] = document.children
+    const last = block?.type === 'paragraph' ? block.children.at(-1) : undefined
+    if (last?.type === 'image') delete last.alt
+    expect(write(document)).toEqual(['[:wiki[a]](u) ![](p)\n', ['image-alt-unknown /children/0/children/2']])
+    expect(writeSource(document)).toBe('[:wiki[a]](u) ![](p)\n')
+  })
+})
+
+describe('C2-W-117: the reports beside that of a lost link', () => {
+  it('names a link around two code spans too', () => {
+    expect(write(tree(paragraph(link('u v', ...both))))[1]).toEqual(lost('/children/0/children/0', '/children/0/children/0/children/1'))
+  })
+
+  it('names an image that is lost, whatever is known of its alt text', () => {
+    const unknown: Inline = { type: 'image', src: 'u v' }
+    expect(write(tree(paragraph(...both, unknown)))[1]).toEqual(
+      ['structure-unspellable /children/0/children/1', 'image-alt-unknown /children/0/children/2', 'structure-unspellable /children/0/children/2'])
+  })
+
+  it('names no field of a lost link, and those of the nodes in it', () => {
+    const attrs = { keyValues: [['k', 'a\nb'] as [string, string]] }
+    const node: Inline = { type: 'link', href: 'u v', attrs, children: [{ type: 'code', value: 'c', attrs }] }
+    const inner = 'field-unspellable /children/0/children/0/children/0/attrs/keyValues/0/1'
+    expect(write(tree(paragraph(node)))[1]).toEqual([...lost('/children/0/children/0'), inner])
+    expect(write(tree(paragraph(node, text('x'), ...both)))[1])
+      .toEqual([...lost('/children/0/children/0'), inner, ...lost('/children/0/children/3')])
   })
 })
 

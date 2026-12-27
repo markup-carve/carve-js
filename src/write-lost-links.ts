@@ -1,12 +1,14 @@
 // C2-W-117: beside another loss the writer can leave a link as text without a report. The nodes that point at something are
 // compared with those of the parse of the source, and each lost one that no report covers gets its own.
-import { type DocumentNode, forEachSlot, type Node, nodeAt, SOURCE_ORDER } from './ast.ts'
+import { type DocumentNode, forEachSlot, isBreak, isQualifiedExtension, type Node, nodeAt, SOURCE_ORDER } from './ast.ts'
+import { foldLabel } from './ast-attributes.ts'
 import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { buildSource } from './ast-blocks.ts'
+import { holdsBlankLine } from './write-check-placed.ts'
 import { combineStats } from './write-code-line-feed.ts'
 import { withJoinedCode, writesSlotOf } from './write-code-runs.ts'
 import { CODE_LIKE } from './write-tables.ts'
-import { CONTEXT, lettersOf, shownOf, verbatimKey } from './write-live-constructs.ts'
+import { CONTEXT, lettersOf, shownOf } from './write-live-constructs.ts'
 import { lossOf } from './write-state.ts'
 import type { WriteOptions, WriteOutput, WriterStats } from './write.ts'
 
@@ -18,13 +20,15 @@ interface Pointer {
   path: string
   /** Whether some source can hold its target. */
   isSpellable: boolean
+  /** What it shows, or undefined where an extension writes its own source for a part of it. */
+  text: string | undefined
   /** The number of letters in front of the node, and up to its end. */
   start: number
   end: number
 }
 
 interface Pointers {
-  /** What the tree shows: with paths its letters, else the texts of the pointers alone. */
+  /** The letters that the tree shows, or none without paths. */
   letters: string
   byKey: Map<string, Pointer[]>
 }
@@ -37,11 +41,11 @@ function hasNoSpelling(node: Node): boolean {
 
 /** What `node` points at, by its type. */
 function keyOf(node: Node): string | undefined {
-  if (node.type === 'autolink') return verbatimKey('autolink', node.href)
-  if (node.type === 'footnote_ref' || node.type === 'link_reference_definition') return verbatimKey(node.type, node.key.toLowerCase())
+  if (node.type === 'autolink') return `autolink ${node.href}`
+  if (node.type === 'footnote_ref' || node.type === 'link_reference_definition') return `${node.type} ${foldLabel(node.key)}`
   if (node.type !== 'link' && node.type !== 'image') return undefined
-  if (node.key !== undefined) return verbatimKey(`${node.type} to`, node.key.toLowerCase())
-  return verbatimKey(node.type, (node.type === 'link' ? node.href : node.src) ?? '')
+  if (node.key !== undefined) return `${node.type} to ${foldLabel(node.key)}`
+  return `${node.type} ${(node.type === 'link' ? node.href : node.src) ?? ''}`
 }
 
 /** The pointers of `root`. Without `isPlaced` they have no paths, and what stands beside them is not read. */
@@ -49,31 +53,35 @@ function pointersOf(root: DocumentNode, isPlaced: boolean): Pointers {
   const byKey = new Map<string, Pointer[]>()
   const steps: (string | number)[] = ['']
   let letters = ''
-  let depth = 0
-  const visitSlots = (node: Node): void => {
+  const visitSlots = (node: Node): string | undefined => {
+    let text: string | undefined = ''
     forEachSlot(node, (nodes, step, single) => {
       if (nodes.length === 0 || !writesSlotOf(node, step)) return
       steps.push(step)
       nodes.forEach((child, at) => {
         if (!single) steps.push(at)
-        visit(child)
+        const shown = visit(child)
+        text = text === undefined || shown === undefined ? undefined : text + shown
         if (!single) steps.pop()
       })
       steps.pop()
     }, SOURCE_ORDER, root.extensions)
+    return text
   }
-  const visit = (node: Node): void => {
+  /** Returns what `node` shows. */
+  const visit = (node: Node): string | undefined => {
     const key = keyOf(node)
-    if (key !== undefined) depth++
     const start = letters.length
-    if (isPlaced) letters += lettersOf(shownOf(node))
-    else if (depth > 0) letters += shownOf(node)
-    if (node.type !== 'text') visitSlots(node)
-    if (key === undefined) return
-    depth--
+    const own = isBreak(node) ? ' ' : shownOf(node)
+    if (isPlaced) letters += lettersOf(own)
+    const inner = node.type === 'text' ? '' : visitSlots(node)
+    const text = inner === undefined || (isQualifiedExtension(node) && node.source !== undefined) ? undefined : own + inner
+    if (key === undefined) return text
     const pointers = byKey.get(key) ?? []
     if (pointers.length === 0) byKey.set(key, pointers)
-    pointers.push({ path: isPlaced ? steps.join('/') : '', isSpellable: !hasNoSpelling(node), start, end: letters.length })
+    pointers.push({ path: isPlaced ? steps.join('/') : '', isSpellable: !hasNoSpelling(node),
+      text: text === undefined ? undefined : foldLabel(text), start, end: letters.length })
+    return text
   }
   visit(root)
   return { letters, byKey }
@@ -91,11 +99,6 @@ function lettersAt(letters: string, { start, end }: Pointer, side: Side): string
   return side === 'before' ? letters.slice(Math.max(0, start - CONTEXT), start) : letters.slice(end, end + CONTEXT)
 }
 
-/** What tells the text of a node from another one: its length, and the letters at both ends. */
-function shownBy(letters: string, { start, end }: Pointer): string {
-  return `${end - start} ${letters.slice(start, Math.min(end, start + CONTEXT))} ${letters.slice(Math.max(start, end - CONTEXT), end)}`
-}
-
 /** The letters beside a node that tell which node of a source is that of a tree, the surest first. */
 const BESIDE: readonly (readonly Side[])[] = [['before', 'behind'], ['before'], ['behind'], []]
 
@@ -111,7 +114,7 @@ function matched(wanted: readonly Pointer[], tree: string, found: readonly Point
   let rest = found
   const pair = (sides: readonly Side[], hasText: boolean): void => {
     const contextOf = (letters: string, pointer: Pointer): string =>
-      [hasText ? shownBy(letters, pointer) : '', ...sides.map((side) => lettersAt(letters, pointer, side))].join('|')
+      [...sides.map((side) => lettersAt(letters, pointer, side)), hasText ? pointer.text ?? '' : ''].join('|')
     const counts = new Map<string, number>()
     for (const pointer of rest) counts.set(contextOf(source, pointer), (counts.get(contextOf(source, pointer)) ?? 0) + 1)
     const taken = new Map<string, number>()
@@ -130,7 +133,7 @@ function matched(wanted: readonly Pointer[], tree: string, found: readonly Point
     })
   }
   for (const sides of BESIDE) pair(sides, true)
-  const unlike = left
+  const unlike = left.filter(({ text }) => text !== undefined)
   for (const sides of BESIDE) pair(sides, false)
   const lost = new Set(left)
   return { lost: left, changed: unlike.filter((pointer) => !lost.has(pointer)) }
@@ -165,11 +168,12 @@ function coveredPaths(document: DocumentNode, diagnostics: readonly Diagnostic[]
   const above = new Set<string>()
   const around = new Set<string>()
   for (const { code, path } of diagnostics) {
-    if (path === undefined) continue
+    // An image without a known alt text is written, so that report covers no loss of it.
+    if (path === undefined || code === 'image-alt-unknown') continue
     reported.add(path)
     addAbove(path, above)
     const node = code === 'structure-unspellable' ? nodeAt(document, path) : null
-    if (node !== null && CODE_LIKE.has(node.type)) addAbove(path, around)
+    if (node !== null && CODE_LIKE.has(node.type) && holdsBlankLine(node)) addAbove(path, around)
   }
   return { reported, above, around }
 }
@@ -188,7 +192,7 @@ function changedKeys(wanted: Pointers, found: Pointers): string[] {
     const back = found.byKey.get(key) ?? []
     const isSame = pointers.length === back.length && pointers.every((pointer, at) => {
       const other = back[at]
-      return other !== undefined && shownBy(wanted.letters, pointer) === shownBy(found.letters, other)
+      return other !== undefined && (pointer.text === undefined || pointer.text === other.text)
     })
     return isSame ? [] : [key]
   })
@@ -219,6 +223,16 @@ function lostLinks(document: DocumentNode, { output: { source, diagnostics }, re
   return { count, silent }
 }
 
+/** Whether `entry` is about a field of one of the nodes at `paths`. All of these have their nodes in `children`. */
+function isFieldOf({ code, path = '' }: Diagnostic, paths: ReadonlySet<string>): boolean {
+  if (code !== 'field-unspellable') return false
+  for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1)) {
+    if (path.startsWith('/children/', end)) return false
+    if (paths.has(path.slice(0, end))) return true
+  }
+  return false
+}
+
 /** `written` with a report for each node of `document` at the paths `silent`. */
 function withReports(document: DocumentNode, written: Written, silent: ReadonlySet<string>): Written {
   if (silent.size === 0) return written
@@ -231,7 +245,9 @@ function withReports(document: DocumentNode, written: Written, silent: ReadonlyS
     placeAt(entry, frame.node, place, '')
     added.push(entry)
   })
-  return { ...written, output: { ...output, diagnostics: inDocumentOrder(document, [...output.diagnostics, ...added]) } }
+  // C2-W-117: a node that is lost as a whole has no report for its fields.
+  const kept = output.diagnostics.filter((entry) => !isFieldOf(entry, silent))
+  return { ...written, output: { ...output, diagnostics: inDocumentOrder(document, [...kept, ...added]) } }
 }
 
 /**
