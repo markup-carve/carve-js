@@ -96,21 +96,16 @@ function withRows(leaves: ReadonlyMap<string, Leaf>, lossy: ReadonlySet<Leaf>): 
   return new Set([...lossy, ...cells])
 }
 
-const keysIn = (leaves: ReadonlyMap<string, Leaf>): string[] =>
-  [...leaves.values()].flatMap(({ children }) => children.map((node) => treeKey(node)))
-
-/** How many of the nodes in the leaves of a tree those of its source, `back`, hold unchanged. */
+/** How many of the nodes in the leaves of a tree its source, `back`, holds unchanged. */
 function heldNodes(leaves: ReadonlyMap<string, Leaf>, back: DocumentNode): number {
   const left = new Map<string, number>()
-  for (const key of keysIn(leavesOf(back))) left.set(key, (left.get(key) ?? 0) + 1)
-  let held = 0
-  for (const key of keysIn(leaves)) {
+  const keysOf = (each: ReadonlyMap<string, Leaf>): string[] => [...each.values()].flatMap(({ children }) => children.map(treeKey))
+  for (const key of keysOf(leavesOf(back))) left.set(key, (left.get(key) ?? 0) + 1)
+  return keysOf(leaves).filter((key) => {
     const count = left.get(key) ?? 0
-    if (count === 0) continue
-    left.set(key, count - 1)
-    held++
-  }
-  return held
+    if (count > 0) left.set(key, count - 1)
+    return count > 0
+  }).length
 }
 
 /** The spans `read` of `source` that the leaf `held` of the tree does not hold and no report of it names. */
@@ -244,41 +239,43 @@ function withReports<Written extends LossyWrite>(document: DocumentNode, written
   return { ...written, output: { ...written.output, diagnostics: inDocumentOrder(document, [...diagnostics, ...added]) } }
 }
 
-/** The one of two writes that leaves fewer stray spans, or `near`. */
-function fewerStrays<Written>(near: [Written, Strays] | undefined, wide: [Written, Strays] | undefined): [Written, Strays] | undefined {
-  return wide === undefined || (near !== undefined && near[1].count <= wide[1].count) ? near : wide
-}
+/** A write with escapes, the stray spans that it leaves and how many nodes of the tree its source holds. */
+type Attempt<Written> = readonly [written: Written, left: Strays, held: number]
 
 /**
  * The write of `document`. Where it reads as a span the tree does not hold, the leaves with one are written with every
  * backtick of their texts escaped, if that gives fewer such spans and no fewer of the nodes. Of two that hold as many
- * nodes, the one with fewer reports stands.
+ * nodes, the one with fewer reports stands. With `whole`, no table repair follows, so the other cells of a row count too.
  */
-export function withoutStrayCode<Written extends LossyWrite>(document: DocumentNode, write: (tree: DocumentNode) => Written): Written {
+export function withoutStrayCode<Written extends LossyWrite>(document: DocumentNode, whole: boolean,
+  write: (tree: DocumentNode) => Written): Written {
   const first = write(document)
   if (first.output.diagnostics.length === 0 || !first.output.source.includes(CODE_MARK)) return first
   const leaves = leavesOf(document)
   addLostTexts(document, leaves, first.output.diagnostics)
   const read = readOf(first)
   const strayed = straysOf(leaves, first, read)
-  const escaped = (wanted: (leaf: Leaf) => boolean): [Written, Strays] | undefined => {
+  const held = heldNodes(leaves, read)
+  const escaped = (wanted: (leaf: Leaf) => boolean): Attempt<Written> | undefined => {
     const chosen = [...leaves].filter(([, leaf]) => wanted(leaf) && holdsMark(leaf))
     if (chosen.length === 0) return undefined
     const { second, joinedIn } = writeEscaped(document, first, new Set(chosen.map(([path]) => path)), write)
     const back = readOf(second)
-    const gain = heldNodes(leaves, back) - heldNodes(leaves, read)
-    if (gain < 0 || (gain === 0 && otherLosses(second) > otherLosses(first))) return undefined
+    const kept = heldNodes(leaves, back)
+    if (kept < held || (kept === held && otherLosses(second) > otherLosses(first))) return undefined
     const left = straysOf(leaves, second, back)
-    return left.count < strayed.count ? [withReports(document, second, joinedIn(back)), left] : undefined
+    return left.count < strayed.count ? [withReports(document, second, joinedIn(back)), left, kept] : undefined
   }
   // Where the source splits or joins leaves, the ones with a report stand for those with a stray span.
-  const escapedRows = (): [Written, Strays] | undefined => {
+  // The other cells of their rows are escaped too where the source then holds more.
+  const escapedRows = (atLeast: number): Attempt<Written> | undefined => {
     const lossy = new Set([...strayed.leaves].flatMap(([leaf, count]) => count === undefined ? [leaf] : []))
     const cells = withRows(leaves, lossy)
-    return cells.size > lossy.size ? escaped((leaf) => cells.has(leaf)) : undefined
+    const wide = cells.size > lossy.size ? escaped((leaf) => cells.has(leaf)) : undefined
+    return wide !== undefined && wide[2] > atLeast ? wide : undefined
   }
   const near = escaped((leaf) => strayed.leaves.has(leaf))
-  const second = near?.[1].count === 0 ? near : fewerStrays(near, escapedRows())
+  const second = !whole || near?.[1].count === 0 ? near : escapedRows(near?.[2] ?? held) ?? near
   if (second === undefined) return first
   // A leaf that keeps its stray spans keeps its spelling too.
   const isImproved = (leaf: Leaf): boolean => (second[1].leaves.get(leaf) ?? 0) < (strayed.leaves.get(leaf) ?? 0)
