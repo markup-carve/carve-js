@@ -31,7 +31,7 @@ interface LostPart {
   readonly node: Node
   readonly field: string | null
   readonly remove: () => () => void
-  /** Whether it is a soft break in front of its block, which no other spelling of the block helps (C2-W-088). */
+  /** Whether it is a soft break in front of its block. */
   readonly isLeading?: boolean
   /** Whether it is a soft break at an edge of a block that is still one with it, as a heading with one in front is not. */
   readonly isOutside?: boolean
@@ -219,8 +219,7 @@ function readingOf(w: Writer, { readsBack }: GroupSteps, blocks: readonly Node[]
 
 /** Whether another write can help. The write of `write-stray-code.ts` escapes the backticks of a leaf that holds a loss. */
 function needsWrite(reading: Reading, parts: readonly LostPart[]): boolean {
-  return reading !== 'same' && parts.some(({ isLeading, isOutside }) =>
-    reading === 'other' ? isLeading !== true : isOutside !== true)
+  return reading === 'other' || (reading === 'stray code' && parts.some(({ isOutside }) => isOutside !== true))
 }
 
 /** How often a group is written at most: a loss can hide another one below it, which only the next write reports. */
@@ -256,7 +255,9 @@ function writeSettled(w: Writer, group: Attempt): { end: number, isSettled: bool
   const ranks = lossRanks(w, mark)
   const { isRead, isTaken } = withoutParts(w, parts, () => {
     const reading = readingOf(w, steps, blocks, first && !w.blankFirst)
-    const isTaken = writes > 1 && needsWrite(reading, parts) && writeAgain(w, group, start, end, ranks)
+    // The write beside leading breaks alone drops their blank lines, so it is taken only where the group then reads back.
+    const known = parts.every(({ isLeading }) => isLeading === true) ? null : ranks
+    const isTaken = writes > 1 && needsWrite(reading, parts) && writeAgain(w, group, start, end, known)
     return { isRead: reading === 'same', isTaken }
   })
   if (isRead || isTaken) {
@@ -268,9 +269,9 @@ function writeSettled(w: Writer, group: Attempt): { end: number, isSettled: bool
 
 /**
  * Writes the group again from `start`. False, with the first write back, where the new one is not settled and has a loss
- * that is not `known` from the first.
+ * that is not `known` from the first, or `known` is null.
  */
-function writeAgain(w: Writer, group: Attempt, start: EarlyState, end: number, known: Ranks): boolean {
+function writeAgain(w: Writer, group: Attempt, start: EarlyState, end: number, known: Ranks | null): boolean {
   const { steps, run: { stats } } = group
   const mark = start.losses
   const { movedLosses = 0 } = stats
@@ -278,7 +279,7 @@ function writeAgain(w: Writer, group: Attempt, start: EarlyState, end: number, k
   const report = keepLosses(w, mark)
   steps.restoreEarlyState(w, start)
   const again = writeSettled(w, { ...group, writes: group.writes - 1 })
-  if (again.end === end && !steps.refused(w) && (again.isSettled || losesNoMore(w, mark, known))) return true
+  if (again.end === end && !steps.refused(w) && (again.isSettled || (known !== null && losesNoMore(w, mark, known)))) return true
   rollBackLosses(w, mark)
   report()
   steps.restoreGroup(w, { ...saved, losses: markLosses(w) })

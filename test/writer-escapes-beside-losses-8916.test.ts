@@ -34,6 +34,28 @@ describe('a text beside a loss that no spelling avoids', () => {
     expect(write(documentOf(heading(2, text('<===>'), softBreak)))).toEqual([`== ${ARROW}\n`, [node('/children/0/children/1')]])
   })
 
+  it('reads back behind a soft break at the start of its paragraph', () => {
+    const lost = paragraph(softBreak, text('<===>'))
+    expect(write(documentOf(lost))).toEqual([`${ARROW}\n`, [node('/children/0/children/0')]])
+    expect(write(documentOf(paragraph(softBreak, softBreak, text('<===>'))))).toEqual([`${ARROW}\n`, [node('/children/0/children/1')]])
+    expect(write(documentOf(paragraph(softBreak, { type: 'strong', children: [text('<===>')] }))))
+      .toEqual([`*${ARROW}*\n`, [node('/children/0/children/0')]])
+    expect(write(documentOf(quote(paragraph(text('x')), lost))))
+      .toEqual([`> x\n>\n> ${ARROW}\n`, [node('/children/0/children/1/children/0')]])
+    expect(write(documentOf({ type: 'div', children: [lost] })))
+      .toEqual([`:::\n${ARROW}\n:::\n`, [node('/children/0/children/0/children/0')]])
+  })
+
+  it('keeps the attributes of a paragraph that starts with a soft break', () => {
+    expect(write(documentOf({ ...paragraph(softBreak, text('<===>')), attrs: { id: 'a' } })))
+      .toEqual([`{#a}\n${ARROW}\n`, [node('/children/0/children/0')]])
+  })
+
+  it('keeps the blank line of a leading soft break where the text needs no more escapes', () => {
+    expect(write(documentOf(paragraph(softBreak, text('... a')))))
+      .toEqual(['\n\\... a\n', [node('/children/0/children/0')]])
+  })
+
   it('reads back in a loose list of one item', () => {
     expect(write(documentOf(loose(arrow())))).toEqual([`- ${ARROW}\n`, [field('/children/0/spacing')]])
   })

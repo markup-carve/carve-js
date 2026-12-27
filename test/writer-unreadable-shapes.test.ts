@@ -51,7 +51,9 @@ it('C2-W-088: a shape that no source gives does not try the other forms', () => 
   // The quoted bracket, the bare caret and the note give every form something to change; trying them took 45 parses.
   const span = { type: 'span', attrs: { keyValues: [['k', 'v']] }, children: [text('^{t="^["}^[a]')] } as Node
   const { output, stats } = writeTreeWithStats(tree(paragraph(soft, span, text('{k=\\"{a_b_'))), undefined)
-  expect(output.source).toBe('\n[\\^{t="^["}^[a\\]]{k=v}{k=\\\\\\"{a_b_\n')
+  // The texts keep the escapes that they take without the break, so they read back (C2-W-002).
+  expect(output.source).toBe('[\\^{t=\\"^\\[\\"}^\\[a\\]]{k=v}{k=\\\\\\"{a_b_\n')
+  expect(parse(output.source).children).toMatchObject([{ children: [span, text('{k=\\"{a_b_')] }])
   expect(output.diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0'])
   expect(stats.parses).toBeLessThan(10)
 })
