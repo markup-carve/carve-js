@@ -289,6 +289,25 @@ function isRow(row: unknown): row is Fields {
   return isRecord(row) && ownField(row, 'type') === 'table_row' && Array.isArray(ownField(row, 'children'))
 }
 
+function sameItems<Item>(a: readonly Item[], b: readonly Item[], same: (left: Item | undefined, right: Item | undefined) => boolean): boolean {
+  if (a.length !== b.length) return false
+  for (let index = 0; index < a.length; index++) if (!same(a[index], b[index])) return false
+  return true
+}
+
+function sameCellSpans<Cell>(a: Cell, b: Cell): boolean {
+  if (!isRecord(a) || !isRecord(b)) return !isRecord(a) && !isRecord(b)
+  return ownField(a, 'span') === ownField(b, 'span') && ownField(a, 'colspan') === ownField(b, 'colspan') &&
+    ownField(a, 'rowspan') === ownField(b, 'rowspan')
+}
+
+/** Whether the cells of two tables agree in marks and counts place by place: then the marks spell the same counts in both. */
+function sameSpans(a: Fields, b: Fields): boolean {
+  return sameItems(listOf(a, 'children'), listOf(b, 'children'), (group, otherGroup) =>
+    sameItems(listOf(group, 'children'), listOf(otherGroup, 'children'), (row, otherRow) =>
+      sameItems(listOf(row, 'children'), listOf(otherRow, 'children'), sameCellSpans)))
+}
+
 /** What the grid reads of a cell; anything else holds a slot without a count. */
 function gridCell(cell: unknown): GridCell {
   if (!isRecord(cell) || ownField(cell, 'type') !== 'table_cell') return {}
@@ -364,6 +383,7 @@ function equalObjects(a: Fields, b: Fields, context: ComparisonContext): boolean
     const keys = new TreeKeys()
     return keys.key(a) === keys.key(b)
   }
+  if (a['type'] !== 'table' || b['type'] !== 'table' || sameSpans(a, b)) return equalRecords(a, b, context)
   return equalRecords(withoutSpelledCounts(a), withoutSpelledCounts(b), context)
 }
 
