@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../src/index.ts'
+import { rawHtmlElements } from '../src/raw-html-elements.ts'
 
 function read(html: string, rawHtml = true): string {
   return importDocument(html, { from: 'html', rawHtml }).source
@@ -26,6 +27,29 @@ describe('carve-js#6062: select content follows the current HTML parsing rules (
     ['<p>a<select><hr>b</select></p>', 'a`<select><hr>b</select>`{=html}\n'],
   ] as const)('reads %s', (html, source) => {
     expect(read(html)).toBe(source)
+  })
+
+  it.each([
+    ['in a shallow tree', ''],
+    ['past the depth limit', '<div>'.repeat(1000)],
+  ])('finds the ids and links inside a select %s', (_name, before) => {
+    const found = rawHtmlElements(`${before}<select><p id=x>y</p><a href=/u>t</a></select>`)
+    expect(found.map(({ tagName }) => tagName).sort()).toEqual(['a', 'p'])
+  })
+
+  it.each<[string, boolean]>([
+    ['<object>', true], ['<applet>', true], ['<marquee>', true], ['<table><tr><td>', true], ['<table><tr><th>', true],
+    ['<table><caption>', true], ['<ul>', false], ['<ol>', false], ['<button>', false],
+    ...['desc', 'foreignObject', 'title'].map((name): [string, boolean] => [`<svg><${name}><svg>`, true]),
+    ...['mi', 'mn', 'mo', 'ms', 'mtext', 'annotation-xml encoding=text/html']
+      .map((name): [string, boolean] => [`<math><${name}><svg>`, true]),
+    ['<math><annotation-xml><math>', false],
+  ])('keeps the scope that ends at %s when outer elements are dropped', (boundary, opens) => {
+    for (const depth of [8, 800]) {
+      const inner = boundary.endsWith('<svg>') || boundary.endsWith('<math>') ? '<g>' : '<div>'
+      const found = rawHtmlElements(`<select>${boundary}${inner.repeat(depth)}<p></p><textarea></textarea><select id=x>`)
+      expect(found.filter(({ attrs }) => attrs[0]?.value === 'x')).toHaveLength(opens ? 1 : 0)
+    }
   })
 
   it('still drops the select whole with rawHtml off', () => {

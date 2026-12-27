@@ -1,13 +1,15 @@
 // C2-M-002: the HTML Standard removed the "in select" insertion modes; parse5 still runs them and drops tags inside
 // `<select>`. This parser follows the current in-body rules instead (html5ever, which carve-rs uses, is the reference).
 import { defaultTreeAdapter, html, Parser, Token, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as Html } from 'parse5'
-import { openElementsClass } from './html-open-elements.ts'
+import { type FormattingElements, formattingElementsClass } from './html-formatting-elements.ts'
+import { type OpenElements, openElementsClass } from './html-open-elements.ts'
 import { settledDepth } from './html-settled-depth.ts'
 import { ManyAttributesTokenizer } from './html-tokenizer.ts'
 
 const $ = html.TAG_ID
 
 // parse5 does not export `InsertionMode`; these are its values.
+const IN_BODY = 6
 const IN_TABLE = 8
 const IN_TABLE_TEXT = 9
 const IN_TABLE_BODY = 12
@@ -29,7 +31,9 @@ function isHiddenInput(token: TagToken): boolean {
   return Token.getTokenAttr(token, html.ATTRS.TYPE)?.toLowerCase() === 'hidden'
 }
 
-class SelectParser extends Parser<DefaultTreeAdapterMap> {
+export class SelectParser extends Parser<DefaultTreeAdapterMap> {
+  declare openElements: OpenElements
+  declare activeFormattingElements: FormattingElements
   /** Open HTML selects, so tags outside one skip the scope walk. */
   private selects = 0
   /** The parse stops once an element is certain to stay deeper than this. */
@@ -41,6 +45,7 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
     super(...args)
     this.tokenizer = new ManyAttributesTokenizer(this)
     this.openElements = new (openElementsClass(this.openElements))(this.document, defaultTreeAdapter, this)
+    this.activeFormattingElements = new (formattingElementsClass(this.activeFormattingElements))(defaultTreeAdapter)
   }
 
   override onItemPush(node: Html.ParentNode, tid: number, isTop: boolean): void {
@@ -79,6 +84,7 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
 
   override onItemPop(node: Html.ParentNode, isTop: boolean): void {
     if (this.selects > 0 && isHtmlSelect(node)) this.selects--
+    this.openElements.closed(node)
     const token = this.currentToken
     if (defaultTreeAdapter.isElementNode(node) && !node.sourceCodeLocation && token?.location) {
       const close = token.type === Token.TokenType.END_TAG && token.tagName === node.tagName
@@ -131,6 +137,21 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
     super._startTagOutsideForeignContent(token)
   }
 
+  /** parse5 walks the open SVG and MathML elements for each end tag among them; the stack knows the one it closes. */
+  override onEndTag(token: TagToken): void {
+    if (!this.currentNotInHTML || token.tagID === $.P || token.tagID === $.BR) {
+      super.onEndTag(token)
+      return
+    }
+    this.skipNextNewLine = false
+    this.currentToken = token
+    const closed = this.openElements.foreignElement(token.tagName)
+    if (closed !== undefined) {
+      token.tagName = closed.tagName
+      this.openElements.shortenToLength(closed.at)
+    } else if (this.openElements.htmlIndex() > 0) this._endTagOutsideForeignContent(token)
+  }
+
   override _endTagOutsideForeignContent(token: TagToken): void {
     if (token.tagID === $.SELECT && this.selects > 0 && this.insertionMode !== IN_TABLE_TEXT && this.openElements.hasInScope($.SELECT)) {
       this.openElements.generateImpliedEndTags()
@@ -149,11 +170,16 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
   }
 
   /** The reset skips a select and goes on with the elements below it. */
-  override _resetInsertionModeForSelect(selectIdx: number): void {
+  override _resetInsertionMode(): void {
     const top = this.openElements.stackTop
-    this.openElements.stackTop = selectIdx - 1
-    this._resetInsertionMode()
+    this.openElements.stackTop = this.openElements.modeIndex()
+    super._resetInsertionMode()
     this.openElements.stackTop = top
+  }
+
+  /** Only the context of a fragment gets here. */
+  override _resetInsertionModeForSelect(): void {
+    this.insertionMode = IN_BODY
   }
 
   /** The steps a start tag takes while a select is in scope; true when the token is consumed. */

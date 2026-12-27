@@ -143,6 +143,16 @@ it('rewrites verified document links and reports missing files, fragments, and a
   ]))
 })
 
+it('finds a fragment on an element inside a raw select', () => {
+  const root = mkdtempSync(join(tmpdir(), 'carve-links-'))
+  roots.push(root)
+  const source = join(root, 'source')
+  mkdirSync(source)
+  writeFileSync(join(source, 'a.md'), '[x](#x)\n\n<div><select><p id="x">y</p></select></div>\n')
+  const report = reportOf(migrateMarkdownDirectory(source, join(root, 'output')).report)
+  expect(fileOf(report, 'a.md').links).toEqual([{ target: '#x', status: 'valid' }])
+})
+
 it('does not treat data-id as an anchor', () => {
   const root = mkdtempSync(join(tmpdir(), 'carve-links-'))
   roots.push(root)
@@ -415,7 +425,7 @@ it('keeps template, SVG and text content apart past the depth limit (carve#8840)
     'templates': [`<div>${'<template>'.repeat(700)}${deep}${'</template>'.repeat(699)}<i id="x"></i>`, false],
     'templates-closed': [`<div>${'<template>'.repeat(700)}${deep}${'</template>'.repeat(700)}<i id="x"></i>`, true],
     'templates-left-open': [`<div>${'<template>'.repeat(700)}${deep}${'</template>'.repeat(200)}<i id="x"></i>`, false],
-    'select': [`<select><template>${deep}${'</div>'.repeat(700)}</template><i id="x">`, false],
+    'select': [`<select><template>${deep}${'</div>'.repeat(700)}</template><i id="x">`, true],
     'form-in-form': [`<form>${deep}<form id="x">`, false],
     'row-without-table': [`${deep}<tr id="x">`, false],
     // The text, or the tag of the template, opens the elements that pass the limit.

@@ -1,7 +1,8 @@
 // The elements of raw HTML whose ids and URLs an import checks.
-import { defaultTreeAdapter, html, Parser, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as Html, type Token } from 'parse5'
+import { defaultTreeAdapter, html, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as Html, type Token } from 'parse5'
 import { MAX_TREE_DEPTH } from '../../src/ast-validate-schema.ts'
-import { ManyAttributesTokenizer } from './html-tokenizer.ts'
+import { foreignBoundary } from './html-open-elements.ts'
+import { SelectParser } from './html-parser.ts'
 
 export type RawHtmlElement = Pick<Html.Element, 'tagName' | 'attrs'>
 
@@ -11,25 +12,22 @@ const KEPT = 64
 const SIZE = 192
 
 const KEPT_HTML: ReadonlySet<string> = new Set([
-  'template', 'select', 'table', 'caption', 'colgroup', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th',
+  'template', 'select', 'table', 'caption', 'colgroup', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'applet', 'marquee', 'object',
 ])
 
 /**
  * parse5 walks its open elements for each block start tag, so deep nesting costs quadratic time. Only the elements
  * count here and not their tree, so past `MAX_TREE_DEPTH` open elements this parser drops the outer ones. It keeps
- * those that decide how a later tag is read: templates, tables, and where SVG or MathML starts or ends.
+ * those that decide how a later tag is read: templates, tables, the elements that end a scope, and where SVG or MathML
+ * starts or ends.
  */
-class ElementReader extends Parser<DefaultTreeAdapterMap> {
+class ElementReader extends SelectParser {
   /** The elements in the order of their start tags, once outer ones were dropped. */
   private readonly found: RawHtmlElement[] = []
   private isDeep = false
   /** The index of the first open element that can be dropped. */
   private bottom = 1
-
-  constructor(...args: ConstructorParameters<typeof Parser<DefaultTreeAdapterMap>>) {
-    super(...args)
-    this.tokenizer = new ManyAttributesTokenizer(this)
-  }
+  private readonly dropped = new WeakSet<Html.ParentNode>()
 
   override onStartTag(token: Token.TagToken): void {
     const { stackTop } = this.openElements
@@ -61,27 +59,26 @@ class ElementReader extends Parser<DefaultTreeAdapterMap> {
     if (!this.isDeep) this.readTree()
     this.isDeep = true
     const { items, tagIDs, stackTop } = this.openElements
-    const dropped = new Set<Html.ParentNode>()
     // The root or what was kept last, then the elements to look at.
     const open = items.slice(this.bottom - 1, stackTop + 1)
     let to = this.bottom
     for (let from = 1; from < open.length; from++) {
       const item = open[from]!
-      if (from < open.length - KEPT && !isKeptHtml(item) && !isForeignBoundary(open, from)) {
-        dropped.add(item)
-        continue
-      }
+      const tag = tagIDs[this.bottom - 1 + from]!
       // The tree is not read any more; without these links it does not outlive the open elements.
       item.childNodes = []
       if ('parentNode' in item) item.parentNode = null
+      if (from < open.length - KEPT && !isKeptHtml(item) && !isForeignBoundary(open, from) && !endsForeignScope(item, tag)) {
+        this.dropped.add(item)
+        continue
+      }
       items[to] = item
-      tagIDs[to] = tagIDs[this.bottom - 1 + from]!
+      tagIDs[to] = tag
       to++
     }
     this.openElements.stackTop = to - 1
     this.bottom = to - KEPT
-    const formatting = this.activeFormattingElements
-    formatting.entries = formatting.entries.filter((entry) => !('element' in entry && dropped.has(entry.element)))
+    this.activeFormattingElements.drop(this.dropped)
   }
 
   private readTree(): void {
@@ -114,6 +111,10 @@ function isKeptHtml(node: Html.ParentNode): boolean {
 function isForeignBoundary(open: readonly Html.ParentNode[], at: number): boolean {
   const here = isHtml(open[at])
   return here !== isHtml(open[at - 1]) || here !== isHtml(open[at + 1])
+}
+
+function endsForeignScope(node: Html.ParentNode, tag: html.TAG_ID): boolean {
+  return 'tagName' in node && foreignBoundary(node.namespaceURI, tag)
 }
 
 /** The elements of an HTML fragment that have attributes, without the content of a template. */

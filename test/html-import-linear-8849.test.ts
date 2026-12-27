@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
 import { rawHtmlElements } from '../import/src/raw-html-elements.ts'
+import { LINEARITY_LIMIT, linearityExcess } from './support/linearity.ts'
 
 const MANY = 100_000
 const MANY_ATTRIBUTES = 30_000
@@ -34,6 +35,29 @@ describe('HTML import in linear time (carve#8849)', () => {
   it('refuses blocks between runs in bold', () => {
     expect(() => result(`<b>${`${'<span>'.repeat(20)}<div>`.repeat(MANY / 20)}`))
       .toThrow('Foreign input exceeds the engine tree depth limit of 616')
+  })
+
+  it('resets the insertion mode below very many selects', () => {
+    expect(rawHtmlElements(`${'<select><object>'.repeat(MANY)}<table></table><i id=x>`)).toHaveLength(1)
+  })
+
+  it.each([
+    ['tables', '', '<select><object>', '<table></table>'],
+    ['end tags of a header cell', '<table><tr><td>', '<object>', '</th>'],
+  ])('reads %s in very many open scopes', (_name, before, open, inside) => {
+    const read = (count: number) => () => rawHtmlElements(before + open.repeat(count) + inside.repeat(count * 4))
+    expect(linearityExcess(read(500), read(4000), 8)).toBeLessThan(LINEARITY_LIMIT)
+  })
+
+  it.each([
+    ['objects in a select', '<select>', '<object>', ''],
+    ['objects and marks in a select', '<select>', '<object><b>', ''],
+    ['closed objects in a select', '<select>', '<object>', '</object>'],
+    ['objects that their select closes', '', '<select><object></select>', ''],
+    ['end tags in SVG descriptions', '', '<svg><desc>', '</x><svg>'],
+  ])('nests very many %s', (_name, before, open, after) => {
+    const read = (count: number) => () => rawHtmlElements(before + open.repeat(count) + after.repeat(count))
+    expect(linearityExcess(read(5000), read(40_000), 8)).toBeLessThan(LINEARITY_LIMIT)
   })
 
   it('knows what is in scope after an element left the middle of the stack', () => {
