@@ -33,6 +33,8 @@ interface LostPart {
   readonly remove: () => () => void
   /** Whether it is a soft break in front of its block, which no other spelling of the block helps (C2-W-088). */
   readonly isLeading?: boolean
+  /** Whether it is a soft break at an edge of a block that is still one with it, as a heading with one in front is not. */
+  readonly isOutside?: boolean
 }
 
 function replaced<T extends object, K extends keyof T>(node: T, field: K, value: T[K]): () => void {
@@ -92,6 +94,7 @@ function linelessParts(w: Writer, parent: Node): LostPart[] {
   // The first edit takes out all of them, and each has a report of its own.
   return reported.map((node, at) => ({
     node, field: null, isLeading: parent.type !== 'heading' && leading?.includes(node) === true,
+    isOutside: isLeaf && (parent.type !== 'heading' || leading?.includes(node) !== true),
     remove: at > 0 ? () => () => {} : () => replaced(holder, 'children', holder.children.filter((child) => !gone.has(child))),
   }))
 }
@@ -189,8 +192,8 @@ function readingOf(w: Writer, { groupNodes, readsBack }: GroupSteps, blocks: rea
 
 /** Whether another write can help. The write of `write-stray-code.ts` escapes the backticks of a leaf that holds a loss. */
 function needsWrite(reading: Reading, parts: readonly LostPart[]): boolean {
-  return reading !== 'same' && parts.some(({ node, isLeading }) =>
-    reading === 'other' ? isLeading !== true : node.type !== 'soft_break')
+  return reading !== 'same' && parts.some(({ isLeading, isOutside }) =>
+    reading === 'other' ? isLeading !== true : isOutside !== true)
 }
 
 /** How often a group is written at most: a loss can hide another one below it, which only the next write reports. */
