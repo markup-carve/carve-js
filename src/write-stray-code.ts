@@ -84,9 +84,14 @@ function leavesAt(leaves: ReadonlyMap<string, Leaf>, path: string): Leaf[] {
   return leaf !== undefined ? [leaf] : [...leaves].flatMap(([list, below]) => list.startsWith(`${path}/`) ? [below] : [])
 }
 
-/** `lossy` with the other cells of their rows: a span can join a cell with one that has no report. */
-function withRows(leaves: ReadonlyMap<string, Leaf>, lossy: readonly Leaf[]): Set<Leaf> {
-  const rows = new Set(lossy.flatMap(({ row }) => row === undefined ? [] : [row]))
+const holdsMark = ({ texts }: Leaf): boolean => texts.some(({ value }) => value.includes(CODE_MARK))
+
+/**
+ * `lossy` with the other cells of the rows where one of them has a backtick: a span can join a cell with one that has no
+ * report. The table repair escapes the other rows.
+ */
+function withRows(leaves: ReadonlyMap<string, Leaf>, lossy: ReadonlySet<Leaf>): Set<Leaf> {
+  const rows = new Set([...lossy].flatMap((leaf) => leaf.row === undefined || !holdsMark(leaf) ? [] : [leaf.row]))
   const cells = rows.size === 0 ? [] : [...leaves.values()].filter(({ row }) => row !== undefined && rows.has(row))
   return new Set([...lossy, ...cells])
 }
@@ -145,7 +150,7 @@ function straysOf(leaves: ReadonlyMap<string, Leaf>, { output: { source, diagnos
     }
     const lossy = diagnostics.flatMap(({ path }) => path === undefined ? [] : leavesAt(leaves, path))
     const count = strays(whole, read.flatMap(({ spans }) => spans), cursor)
-    return { count, leaves: new Map([...withRows(leaves, lossy)].map((leaf) => [leaf, undefined])) }
+    return { count, leaves: new Map(lossy.map((leaf) => [leaf, undefined])) }
   }
   let count = 0
   const strayed = new Map<Leaf, number>()
@@ -239,6 +244,11 @@ function withReports<Written extends LossyWrite>(document: DocumentNode, written
   return { ...written, output: { ...written.output, diagnostics: inDocumentOrder(document, [...diagnostics, ...added]) } }
 }
 
+/** The one of two writes that leaves fewer stray spans, or `near`. */
+function fewerStrays<Written>(near: [Written, Strays] | undefined, wide: [Written, Strays] | undefined): [Written, Strays] | undefined {
+  return wide === undefined || (near !== undefined && near[1].count <= wide[1].count) ? near : wide
+}
+
 /**
  * The write of `document`. Where it reads as a span the tree does not hold, the leaves with one are written with every
  * backtick of their texts escaped, if that gives fewer such spans and no fewer of the nodes. Of two that hold as many
@@ -252,7 +262,7 @@ export function withoutStrayCode<Written extends LossyWrite>(document: DocumentN
   const read = readOf(first)
   const strayed = straysOf(leaves, first, read)
   const escaped = (wanted: (leaf: Leaf) => boolean): [Written, Strays] | undefined => {
-    const chosen = [...leaves].filter(([, leaf]) => wanted(leaf) && leaf.texts.some(({ value }) => value.includes(CODE_MARK)))
+    const chosen = [...leaves].filter(([, leaf]) => wanted(leaf) && holdsMark(leaf))
     if (chosen.length === 0) return undefined
     const { second, joinedIn } = writeEscaped(document, first, new Set(chosen.map(([path]) => path)), write)
     const back = readOf(second)
@@ -261,7 +271,14 @@ export function withoutStrayCode<Written extends LossyWrite>(document: DocumentN
     const left = straysOf(leaves, second, back)
     return left.count < strayed.count ? [withReports(document, second, joinedIn(back)), left] : undefined
   }
-  const second = escaped((leaf) => strayed.leaves.has(leaf))
+  // Where the source splits or joins leaves, the ones with a report stand for those with a stray span.
+  const escapedRows = (): [Written, Strays] | undefined => {
+    const lossy = new Set([...strayed.leaves].flatMap(([leaf, count]) => count === undefined ? [leaf] : []))
+    const cells = withRows(leaves, lossy)
+    return cells.size > lossy.size ? escaped((leaf) => cells.has(leaf)) : undefined
+  }
+  const near = escaped((leaf) => strayed.leaves.has(leaf))
+  const second = near?.[1].count === 0 ? near : fewerStrays(near, escapedRows())
   if (second === undefined) return first
   // A leaf that keeps its stray spans keeps its spelling too.
   const isImproved = (leaf: Leaf): boolean => (second[1].leaves.get(leaf) ?? 0) < (strayed.leaves.get(leaf) ?? 0)
