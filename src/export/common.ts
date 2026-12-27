@@ -134,8 +134,8 @@ function checkPolicy(value: unknown): void {
 }
 
 /** The output of the handler of `node`'s type, or undefined where the table has none. */
-export function dispatch<C>(table: NodeHandlers<string, C>, node: Node, context: C): string | undefined {
-  const handler = table[node.type] as ((node: Node, context: C) => string) | undefined
+export function dispatch<R, C>(table: NodeHandlers<R, C>, node: Node, context: C): R | undefined {
+  const handler = table[node.type] as ((node: Node, context: C) => R) | undefined
   return handler?.(node, context)
 }
 
@@ -383,14 +383,37 @@ export function loss(x: Exporter, node: Node | null, code: DiagnosticCode, messa
 }
 
 /** Descends one level of the tree, refusing a supplied tree nested past `MAX_EXPORT_DEPTH`. */
-export function nested<T>(x: Exporter, run: () => T): T {
+export function descend(x: Exporter): void {
   if (x.depth >= MAX_EXPORT_DEPTH) throw new CarveOptionError('document', `nested deeper than ${MAX_EXPORT_DEPTH} levels`)
   x.depth++
+}
+
+/** Runs `run` one level down the tree. */
+export function nested<T>(x: Exporter, run: () => T): T {
+  descend(x)
   try {
     return run()
   } finally {
     x.depth--
   }
+}
+
+/** A copy of `nodes` with the content of each strong that `unwraps` accepts in its place. A node that `keeps` accepts stays as it is. */
+export function withoutStrong(nodes: readonly Inline[], unwraps: (node: Inline) => boolean = () => true,
+  keeps: (node: Inline) => boolean = () => false): Inline[] {
+  const result: Inline[] = []
+  const pending = [{ nodes, at: 0, out: result }]
+  for (let list = pending.at(-1); list !== undefined; list = pending.at(-1)) {
+    const node = list.nodes[list.at++]
+    if (node === undefined) pending.pop()
+    else if (node.type === 'strong' && unwraps(node)) pending.push({ nodes: node.children, at: 0, out: list.out })
+    else if (!keeps(node) && 'children' in node && Array.isArray(node.children)) {
+      const children: Inline[] = []
+      list.out.push(standingFor(node, { ...node, children } as Inline))
+      pending.push({ nodes: node.children as Inline[], at: 0, out: children })
+    } else list.out.push(node)
+  }
+  return result
 }
 
 export function insideLink<T>(x: Exporter, run: () => T): T {

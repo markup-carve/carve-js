@@ -11,7 +11,7 @@ import {
   allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions,
   insideLink,
   isSkippedBreak, isUnresolved, loss, nested, noteLabel, profileAdmitsBlock, rawDropped, referenceLabel, slotsHoldInclude, smartText,
-  standingFor, stripBidi, unexpandedInclude, xrefText,
+  stripBidi, unexpandedInclude, withoutStrong, xrefText,
 } from './common.ts'
 import { listTableCaption, listTableLabel } from './list-table.ts'
 import { collectNoteLabels } from './note-labels.ts'
@@ -161,7 +161,8 @@ function captioned(s: TextState, host: string, caption: CaptionNode | undefined,
 function titleLine(s: TextState, title: readonly Inline[] | undefined, groupLabel: string | undefined): string {
   let out = ''
   if (title !== undefined && title.length > 0) {
-    const text = inlines(s, s.ansi ? unwrapStrong(title) : title)
+    // Bold in a bold title line is a no-op, and its reset would end the title's styling early.
+    const text = inlines(s, s.ansi ? withoutStrong(title) : title)
     if (text !== '') out += `${style(s, text, BOLD)}\n\n`
   }
   if (groupLabel !== undefined && groupLabel !== '') out += `${style(s, clean(s, groupLabel), BOLD)}\n\n`
@@ -532,17 +533,6 @@ function withoutCaption<T>(node: Block & { caption?: CaptionNode }, write: () =>
   } finally {
     if (caption !== undefined) node.caption = caption
   }
-}
-
-/** Bold in a bold title line is a no-op, and its reset would end the title's styling early. */
-function unwrapStrong(nodes: readonly Inline[]): Inline[] {
-  return nodes.flatMap((node): Inline[] => {
-    if (node.type === 'strong') return unwrapStrong(node.children)
-    if ('children' in node && Array.isArray(node.children)) {
-      return [standingFor(node, { ...node, children: unwrapStrong(node.children as Inline[]) } as Inline)]
-    }
-    return [node]
-  })
 }
 
 function footnoteSection(s: TextState): string {
