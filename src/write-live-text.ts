@@ -8,24 +8,22 @@ import {
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ExtensionSource } from './extensions/types.ts'
-import { NODE_TABLE } from './ast-validate.ts'
 import { ByteCursor } from './positions.ts'
 import { isAsciiPunctuation } from './unicode.ts'
-import { attributeKeys, type Construct, constructsOf, type Place, Reported, verbatimKey } from './write-live-constructs.ts'
+import {
+  attributeKeys, type Construct, constructsOf, CONTEXT, INLINE_TYPES, lettersOf, type Place, Reported, shownOf, verbatimKey,
+} from './write-live-constructs.ts'
 import { Order, OrderPair } from './write-live-order.ts'
+import { TakenLines } from './write-live-taken.ts'
 import { sourceForm } from './write-source-places.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, CODE_MARK, ESCAPE_MARK, OPEN_BRACE } from './write-tables.ts'
 
-const INLINE_TYPES: ReadonlySet<string> = new Set(NODE_TABLE.INLINES)
 const DIV_FENCE = ':::'
 const CODE_FENCE = CODE_MARK.repeat(3)
 const NOTE_MARK = '^'
 
 /** Each round reads the whole source once, so the cost stays linear. */
 const ROUNDS = 8
-
-/** How many letters tell two equal constructs apart. */
-const CONTEXT = 8
 
 /** The block source form of an extension, passed in because its module imports the writer. */
 type BlockSpelling = (source: ExtensionSource) => string | null
@@ -108,10 +106,6 @@ function isSpellable({ part }: Construct): boolean {
   return part === 'attribute' || part === 'raw' || part === 'target'
 }
 
-function lettersOf(value: string): string {
-  return value.replaceAll(/[^\p{L}\p{N}]+/gu, '')
-}
-
 /** Stands in a run of texts for a construct that it spells: read as markup it has no letters. */
 const SPELLED = '\uE000'
 
@@ -123,26 +117,29 @@ class Letters {
   readonly order = new Order<Construct>()
   /** The last letters, kept apart: a slice of a long text that still grows copies all of it. */
   tail = ''
-  private readonly open: { place: Place, before: string, found: Construct[] }[] = []
+  private readonly open: { place: Place, before: string, found: Construct[], isGone: boolean }[] = []
   /** What is left of a run of texts that can spell a construct, and of the constructs that it spells. */
   private run: string | undefined
   private spelled: Spelled[] = []
 
-  /** Enters the node at `place`, which gives `found`. */
-  enter(place: Place, found: Construct[]): void {
+  /** Enters the node at `place`, which gives `found`. A line comment takes its first `taken` characters. */
+  enter(place: Place, found: Construct[], taken: number): void {
     this.leave(place.above)
     if (place.slot !== undefined) this.order.enterSlot(place.slot)
-    this.open.push({ place, before: this.tail, found })
+    const isGone = taken === Infinity
+    this.open.push({ place, before: this.tail, found, isGone })
     const { node } = place
-    if (!INLINE_TYPES.has(node.type)) this.mark(found)
-    this.tail = (this.tail + this.show(place, found).slice(-CONTEXT)).slice(-CONTEXT)
+    if (!INLINE_TYPES.has(node.type) && !isGone) this.mark(found)
+    if (isGone && node.type !== 'text') return
+    this.tail = (this.tail + this.show(place, found, taken).slice(-CONTEXT)).slice(-CONTEXT)
   }
 
   /** Adds what the node at `place` shows, and gives its letters. */
-  private show({ node, run }: Place, found: readonly Construct[]): string {
+  private show({ node, run }: Place, found: readonly Construct[], taken: number): string {
     if (node.type === 'text') {
       if (run !== '') this.read(run)
-      return this.add(node.value)
+      this.skip(node.value.slice(0, taken))
+      return this.add(node.value.slice(taken))
     }
     const shown = shownOf(node)
     if (node.type !== 'citation_group') return this.addValue(shown)
@@ -157,7 +154,7 @@ class Letters {
       this.open.pop()
       const isInline = INLINE_TYPES.has(last.place.node.type)
       for (const construct of last.found) construct.trail = isInline ? this.tail : last.before
-      if (isInline) this.mark(last.found)
+      if (isInline && !last.isGone) this.mark(last.found)
       if (last.place.slot !== undefined) this.order.leaveSlot(last.place.slot)
     }
   }
@@ -202,6 +199,12 @@ class Letters {
     this.spelled.reverse()
   }
 
+  /** Passes `value`, the next part of the run, without what it spells. */
+  private skip(value: string): void {
+    for (const letter of this.run?.slice(0, value.length) ?? '') if (letter === SPELLED) this.spelled.pop()
+    this.run = this.run?.slice(value.length)
+  }
+
   /** Adds `value`, the next part of the run. What it spells belongs to `owner`, or to the text. */
   private add(value: string, owner?: Construct): string {
     if (this.run === undefined) return this.addLetters(value)
@@ -219,15 +222,6 @@ class Letters {
     this.order.letters += letters
     return letters
   }
-}
-
-/** What `node` shows by itself. */
-function shownOf(node: Node): string {
-  if (node.type === 'citation_group') return node.raw
-  if (node.type === 'image') return node.alt ?? ''
-  if (node.type === 'mention') return node.target
-  if (node.type === 'tag' || node.type === 'symbol') return node.name
-  return 'value' in node && node.type !== 'comment' ? String(node.value) : ''
 }
 
 /** Whether the code or math span at `at` is empty, and no other one stands beside it: the writer joins those. */
@@ -252,11 +246,13 @@ function sharedBelow(place: Place, isCopied: boolean): Omit<Place, 'node' | 'run
   }
 }
 
-/** The constructs below `root` in document order, and the order of its letters. */
-function constructs(root: DocumentNode, watch?: Watch, reported?: Reported): { all: Construct[], order: Order<Construct> } {
+/** The constructs below `root` in document order, and the order of its letters. The source of a tree reads as `read`. */
+function constructs(root: DocumentNode, watch?: Watch, reported?: Reported, read?: DocumentNode):
+  { all: Construct[], order: Order<Construct> } {
   const all: Construct[] = []
   const starts: number[] = []
   const letters = new Letters()
+  const lines = new TakenLines(read)
   const pending: Place[] = [{
     node: root, range: undefined, above: undefined, isCopied: false, inCell: false, isSplit: false,
     isReported: reported?.hasMore === true, run: '', isInline: false, isBlank: false,
@@ -269,7 +265,7 @@ function constructs(root: DocumentNode, watch?: Watch, reported?: Reported): { a
     const hasSource = !isCopied && watch?.sources.add(place) === true
     const found = constructsOf(place)
     const { order: { letters: { length: start } } } = letters
-    letters.enter(place, found)
+    letters.enter(place, found, lines.read(place, letters.tail))
     for (const construct of found) {
       all.push(construct)
       starts.push(start)
@@ -328,10 +324,10 @@ class Expected {
   private readonly lost: string
   private readonly spelling: BlockSpelling
 
-  constructor(document: DocumentNode, { texts, reported }: Losses, spelling: BlockSpelling) {
+  constructor(document: DocumentNode, { texts, reported }: Losses, spelling: BlockSpelling, read: DocumentNode) {
     this.lost = texts.join('\n')
     this.spelling = spelling
-    const { sources, order } = this.add(document, reported)
+    const { sources, order } = this.add(document, reported, read)
     this.order = order
     for (const source of sources) {
       this.add(buildSource(source, false).document)
@@ -345,9 +341,9 @@ class Expected {
   }
 
   /** Adds what `root` holds, and gives its order and the sources that the writer copies for its nodes. */
-  private add(root: DocumentNode, reported?: Reported): { sources: string[], order: Order<Construct> } {
+  private add(root: DocumentNode, reported?: Reported, read?: DocumentNode): { sources: string[], order: Order<Construct> } {
     const sources = new CopiedSources(this.spelling)
-    const { all, order } = constructs(root, { list: (nodes) => { this.quote(nodes) }, sources }, reported)
+    const { all, order } = constructs(root, { list: (nodes) => { this.quote(nodes) }, sources }, reported, read)
     for (const { key, part, node, place, context, trail } of all) {
       this.counts.set(key, this.count(key) + 1)
       if (part === 'code') this.codeEnds.add(trail)
@@ -611,8 +607,8 @@ interface Reading {
   missing: number
 }
 
-function readingOf(source: string, expected: Expected): Reading {
-  const { live: found, missing } = expected.compare(constructs(buildSource(source, true).document))
+function readingOf(source: string, expected: Expected, read = buildSource(source, true).document): Reading {
+  const { live: found, missing } = expected.compare(constructs(read))
   const cursor = new ByteCursor(source)
   const live = found.filter((construct) => {
     const { active, range } = construct
@@ -753,8 +749,9 @@ function lossesOf(document: DocumentNode, diagnostics: readonly Diagnostic[], ha
  * what the write reports.
  */
 export function escapeLiveText(document: DocumentNode, source: string, losses: Losses, spelling: BlockSpelling): string {
-  const expected = new Expected(document, losses, spelling)
-  return safestReading(readingOf(source, expected), expected).source
+  const read = buildSource(source, true).document
+  const expected = new Expected(document, losses, spelling, read)
+  return safestReading(readingOf(source, expected, read), expected).source
 }
 
 interface LossyWrite {

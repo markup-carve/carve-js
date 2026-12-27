@@ -1,6 +1,9 @@
 // What a node of a tree gives a meaning by itself, and where a write names losses (write-live-text.ts).
+import { NODE_TABLE } from './ast-validate.ts'
 import type { Node } from './ast.ts'
 import type { SlotRange } from './write-live-order.ts'
+
+export const INLINE_TYPES: ReadonlySet<string> = new Set(NODE_TABLE.INLINES)
 
 /** Types that give no construct of their own: text, breaks, the parts of a construct, and what the parse derives. */
 const PLAIN: ReadonlySet<string> = new Set([
@@ -138,4 +141,21 @@ export function constructsOf(place: Place): Construct[] {
     found.push({ ...base, key: active ? verbatimKey(node.type, nameOf(node)) : node.type, part: 'node', active })
   }
   return found
+}
+
+/** How many letters tell two equal constructs apart. */
+export const CONTEXT = 8
+
+/** What stands for text in `value`: its letters and digits. */
+export function lettersOf(value: string): string {
+  return value.replaceAll(/[^\p{L}\p{N}]+/gu, '')
+}
+
+/** What `node` shows by itself. */
+export function shownOf(node: Node): string {
+  if (node.type === 'citation_group') return node.raw
+  if (node.type === 'image') return node.alt ?? ''
+  if (node.type === 'mention') return node.target
+  if (node.type === 'tag' || node.type === 'symbol') return node.name
+  return 'value' in node && node.type !== 'comment' ? String(node.value) : ''
 }
