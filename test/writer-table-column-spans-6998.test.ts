@@ -1,6 +1,8 @@
 // carve-js#6998: each column span whose `<` a joined cell takes in has a report (C2-W-117).
 import { describe, expect, it } from 'vitest'
-import { type DocumentNode, writeWithDiagnostics } from '../src/index.ts'
+import type { TableCellNode } from '../src/ast.ts'
+import { type DocumentNode, parse, writeWithDiagnostics } from '../src/index.ts'
+import { rowsOf, withoutStandingSpans } from '../src/write-joined-cells.ts'
 
 type Json = { type: string, [key: string]: unknown }
 
@@ -99,5 +101,45 @@ describe('carve-js#6998: a column span in a cell that is joined without an escap
 
   it('keeps the report of a mark that joins nothing beside a row with an escape', () => {
     expect(written(3, [less(), words('x'), words('y')], [link(), note(), words('a`b')]).losses).toContain('field 0/0/span')
+  })
+})
+
+describe('the reports of the column spans of a joined row', () => {
+  const tag = (): Json => cell([{ type: 'tag', name: 'a|b' }])
+  const below = plain('p', 'q', 'r', 's', 't', 'u', 'v', 'w')
+
+  it.each([['count', []], ['mark', [less()]]])('leaves out a %s behind a join with a cell that lost a pipe', (_, marks) => {
+    const row = [link(), less(), tag(), note(), words('a`b'), words('z', { colspan: 2 }), ...marks, words('w')]
+    expect(written(8, row, below)).toEqual({ line: '| [x](a`b) | < | #a | \\`c\\` ^\\[n] | a\\`b | z | < | w |',
+      losses: ['field 0/1/span', 'structure 0/2', 'field 0/2/0/0/name', 'structure 0/3'] })
+  })
+
+  it('names each mark in a join with a cell that lost a pipe, and none behind it', () => {
+    const row = [link(), less(), tag(), less(), note(), words('a`b'), words('z'), less(), words('y'), less()]
+    const { losses } = written(10, row, [...below, words('x'), words('y')])
+    expect(losses.filter((loss) => loss.endsWith('/span'))).toEqual(['field 0/1/span', 'field 0/3/span'])
+  })
+
+  it('names a count once where the source loses more than one of its marks', () => {
+    const { line, losses } = written(8, [link({ colspan: 4 }), link(), words('w'), link(), words('w')], below)
+    expect(line).toBe('| [x](a`b) | < | < | < | [x](a`b) | w | [x](a`b) | w |')
+    expect(losses.filter((loss) => loss.endsWith('span'))).toEqual(['field 0/0/span'])
+  })
+
+  it('compares a row once for all of its reports', () => {
+    const marks = Array.from({ length: 50 }, less)
+    const row = [link(), ...marks, note(), words('a`b')]
+    const document = { type: 'document', astVersion: '3.0', children: [
+      { type: 'table', columns: row.map(() => ({ type: 'table_column' })), children: [
+        { type: 'table_body', children: [{ type: 'table_row', children: row }] }] }] } as unknown as DocumentNode
+    const { source, diagnostics } = writeWithDiagnostics(document)
+    const read = parse(source) as DocumentNode
+    const joined = rowsOf(read)[0]?.row.children[0]
+    let reads = 0
+    const content = joined?.children ?? []
+    Object.defineProperty(joined, 'children', { get: (): TableCellNode['children'] => { reads++; return content } })
+    expect(diagnostics.filter(({ path }) => path?.endsWith('/span'))).toHaveLength(marks.length)
+    expect(withoutStandingSpans(document, read, diagnostics)).toHaveLength(diagnostics.length)
+    expect(reads).toBeLessThan(10)
   })
 })

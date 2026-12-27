@@ -189,10 +189,14 @@ function spanLosses({ before, after, placedAt }: ReadRows, index: number, known:
 /** The place of the report of a column span: its row and its cell. */
 const SPAN_PLACE = /^(.+)\/children\/(\d+)\/(?:colspan|span)$/u
 
-/** Whether `read` holds the column span mark at `cell` of the tree's row, or all marks of the cell there. */
-function hasStandingSpan(layout: RowLayout, cell: number, read: TableRowNode): boolean {
-  return layout.columnSpans.some(({ at, marks }) => at === cell || marks.includes(cell)) &&
-    !lostColumnMarks(layout, read).some(({ at, place }) => at === cell || place === cell)
+/** The cells of the tree's row whose column span stands in `read`: each mark there, and each cell with all of its marks. */
+function standingSpans(layout: RowLayout, read: TableRowNode): ReadonlySet<number | undefined> {
+  const standing = new Set(layout.columnSpans.flatMap(({ at, marks }) => [at, ...marks]))
+  for (const { at, place } of lostColumnMarks(layout, read)) {
+    standing.delete(at)
+    standing.delete(place)
+  }
+  return standing
 }
 
 /** The `reports` without those of column spans that stand in `read`: an escape can give a row back the marks it had lost. */
@@ -203,12 +207,19 @@ export function withoutStandingSpans(document: DocumentNode, read: DocumentNode,
   if (held.length !== after.length) return reports
   const layouts = new Layouts()
   const indexes = new Map(held.map(({ path }, at) => [path, at]))
-  return reports.filter(({ path }) => {
-    const [, row = '', cell] = SPAN_PLACE.exec(path ?? '') ?? []
+  // Each mark of a row can have a report, so a row is compared once.
+  const standing = new Map<string, ReadonlySet<number | undefined>>()
+  const standingIn = (row: string): ReadonlySet<number | undefined> => {
     const at = indexes.get(row) ?? -1
     const [placed, now] = [held[at], after[at]]
     const layout = placed === undefined ? undefined : layouts.of(placed)
-    return layout === undefined || now === undefined || !hasStandingSpan(layout, Number(cell), now.row)
+    const found = layout === undefined || now === undefined ? new Set<number>() : standingSpans(layout, now.row)
+    standing.set(row, found)
+    return found
+  }
+  return reports.filter(({ path }) => {
+    const [, row, cell] = SPAN_PLACE.exec(path ?? '') ?? []
+    return row === undefined || !(standing.get(row) ?? standingIn(row)).has(Number(cell))
   })
 }
 
