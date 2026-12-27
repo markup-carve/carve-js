@@ -222,6 +222,27 @@ export function withoutStandingSpans(document: DocumentNode, read: DocumentNode,
   })
 }
 
+/**
+ * The reports of the column spans that `read` lost and that no path in `known` names. The escapes that give a row back one
+ * joined cell can join others, which leaves as many cells as before.
+ */
+export function unnamedSpanLosses(document: DocumentNode, read: DocumentNode, known: ReadonlySet<string | undefined>): Diagnostic[] {
+  const held = rowsOf(document)
+  const after = rowsOf(read)
+  if (held.length !== after.length) return []
+  const layouts = new Layouts()
+  return held.flatMap((placed, at) => {
+    const now = after[at]
+    const layout = layouts.of(placed)
+    if (now === undefined || layout === undefined || isCovered(`${placed.path}/span`, known)) return []
+    return lostColumnMarks(layout, now.row).flatMap(({ at: cell, place }) => {
+      const path = `${placed.path}/children/${place ?? cell}`
+      if (known.has(`${placed.path}/children/${cell}`) || known.has(path)) return []
+      return cellLoss(placed, place ?? cell, place === undefined ? 'colspan' : 'span')
+    })
+  })
+}
+
 function rowsByKey(rows: readonly PlacedRow[], clean: Clean): Map<string, PlacedRow[]> {
   const found = new Map<string, PlacedRow[]>()
   for (const placed of rows) {
