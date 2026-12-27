@@ -57,6 +57,8 @@ function fieldEdit(node: Node, field: string): LostPart['remove'] | null {
 
 const LEAVES: ReadonlySet<Node['type']> = new Set(['paragraph', 'heading', 'definition_term'])
 
+const isEmptyText = (node: Node): boolean => node.type === 'text' && node.value === ''
+
 type Breaks = readonly Node[]
 
 /** The soft breaks in front of and behind the content of `children`, which are blank lines beside the block. */
@@ -65,10 +67,9 @@ function edgeBreaks(children: readonly Node[]): [leading: Breaks, trailing: Brea
   while (children[first]?.type === 'soft_break') first++
   let last = children.length
   while (last > first && children[last - 1]?.type === 'soft_break') last--
-  return first === last ? [[], []] : [children.slice(0, first), children.slice(last)]
+  // A block of empty texts has no text to keep.
+  return children.slice(first, last).every(isEmptyText) ? [[], []] : [children.slice(0, first), children.slice(last)]
 }
-
-const isEmptyText = (node: Node): boolean => node.type === 'text' && node.value === ''
 
 /** What was lost of a `block` of `parent` that stands for no line: itself, the empty texts in it, or both. */
 function emptyLosses(w: Writer, parent: Node, block: Node): Node[] {
@@ -172,6 +173,18 @@ function lossRanks(w: Writer, mark: LossMark): Ranks {
   return ranks
 }
 
+/** What the first write of a group lost, and the parts that the next one goes without. */
+interface FirstLosses {
+  readonly ranks: Ranks
+  readonly parts: readonly LostPart[]
+}
+
+/** Whether the write behind `mark` hides a loss of the first one. The report of a leaf that a lost break splits is that of the break. */
+function hidesLoss(w: Writer, mark: LossMark, { ranks, parts }: FirstLosses): boolean {
+  const seen = new Set([...w.losses.nodes.slice(mark.entries), ...parts.map(({ node }) => node)])
+  return [...ranks.keys()].some((node) => node !== null && !seen.has(node) && !LEAVES.has(node.type))
+}
+
 /** Whether each loss behind `mark` is one of `known`, so that the write behind it lost nothing else. */
 function losesNoMore(w: Writer, mark: LossMark, known: Ranks): boolean {
   return w.losses.entries.slice(mark.entries).every((entry, at) =>
@@ -260,7 +273,7 @@ function writeSettled(w: Writer, group: Attempt): { end: number, isSettled: bool
   const { isRead, isTaken } = withoutParts(w, parts, () => {
     const reading = readingOf(w, steps, blocks, first && !w.blankFirst)
     // The write beside leading breaks alone drops their blank lines, so it is taken only where the group then reads back.
-    const known = parts.every(({ isLeading }) => isLeading === true) ? null : ranks
+    const known = parts.every(({ isLeading }) => isLeading === true) ? null : { ranks, parts }
     const isTaken = writes > 1 && needsWrite(reading, parts) && writeAgain(w, group, start, end, known)
     return { isRead: reading === 'same', isTaken }
   })
@@ -273,9 +286,9 @@ function writeSettled(w: Writer, group: Attempt): { end: number, isSettled: bool
 
 /**
  * Writes the group again from `start`. False, with the first write back, where the new one is not settled and has a loss
- * that is not `known` from the first, or `known` is null.
+ * that is not `known` from the first, or hides one of those, or `known` is null.
  */
-function writeAgain(w: Writer, group: Attempt, start: EarlyState, end: number, known: Ranks | null): boolean {
+function writeAgain(w: Writer, group: Attempt, start: EarlyState, end: number, known: FirstLosses | null): boolean {
   const { steps, run: { stats } } = group
   const mark = start.losses
   const { movedLosses = 0 } = stats
@@ -283,7 +296,8 @@ function writeAgain(w: Writer, group: Attempt, start: EarlyState, end: number, k
   const report = keepLosses(w, mark)
   steps.restoreEarlyState(w, start)
   const again = writeSettled(w, { ...group, writes: group.writes - 1 })
-  if (again.end === end && !steps.refused(w) && (again.isSettled || (known !== null && losesNoMore(w, mark, known)))) return true
+  const isKept = again.isSettled || (known !== null && losesNoMore(w, mark, known.ranks) && !hidesLoss(w, mark, known))
+  if (again.end === end && !steps.refused(w) && isKept) return true
   rollBackLosses(w, mark)
   report()
   steps.restoreGroup(w, { ...saved, losses: markLosses(w) })

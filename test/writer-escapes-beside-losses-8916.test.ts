@@ -158,6 +158,21 @@ describe('the write beside a loss', () => {
     expect(read?.type === 'block_quote' && read.children.at(-1)).toMatchObject({ children: [{ type: 'text', value: '...a...' }] })
   })
 
+  it('hides no report of a block that still does not read back', () => {
+    const term = { type: 'definition_term' as const, children: [softBreak, softBreak, text('`c')] }
+    const named: Block = { ...paragraph(text('')), attrs: { id: 'a' } }
+    const last = paragraph(text('`c'), { type: 'soft_break', attrs: { id: 'b' } })
+    const list: Block = { type: 'definition_list', children: [term,
+      { type: 'definition_description', children: [paragraph(text('... a')), named, last] }] }
+    expect(write(documentOf(list))[1]).toContain(node('/children/0'))
+  })
+
+  it('reports an empty text with attributes beside a lost break once', () => {
+    const empty: Inline = { type: 'text', value: '', attrs: { id: 'a' } }
+    expect(write(documentOf(quote(paragraph(softBreak, empty))))[1])
+      .toEqual([node('/children/0/children/0/children/0'), field('/children/0/children/0/children/1/attrs')])
+  })
+
   it('writes a frozen block', () => {
     const top = heading(9, text('<===>'))
     const tree = documentOf(top, Object.freeze(heading(9, text('<===>'))))
