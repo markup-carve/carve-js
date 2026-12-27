@@ -1,14 +1,13 @@
 // The footnote labels of the Markdown export, where GFM reads fewer labels than Carve.
 import { stripBidi } from './common.ts'
-import { clean } from './markdown-inline.ts'
 
-/** What GitHub or CommonMark does not read inside a footnote label: spaces, brackets, code, escapes and HTML. */
-const UNSPELLABLE = /[ \t\r\n[\]\\`&<>]/u
+/** What GitHub or CommonMark does not read inside a footnote label, and the controls the export drops. */
+const UNSPELLABLE = /[ \t\r\n[\]\\`&<>\u007f-\u009f]/u
 const LONGEST_LABEL = 999
 
 /** Whether GFM reads the label, and the export writes all of it. */
 function isSpellable(label: string): boolean {
-  return label !== '' && label.length <= LONGEST_LABEL && !UNSPELLABLE.test(label) && stripBidi(clean(label)) === label
+  return label !== '' && label.length <= LONGEST_LABEL && !UNSPELLABLE.test(label) && stripBidi(label) === label
 }
 
 /**

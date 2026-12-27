@@ -16,7 +16,7 @@ describe('footnote labels', () => {
     expect(html('A[^a] B[^A]\n\n[^a]: alpha\n\n[^A]: beta')).toMatch(/alpha[\s\S]*beta/u)
   })
 
-  it.each(['a b', 'a\\]b', 'a&b', 'a`b', '<', '\u202a', 'a\u202a'])('writes another label for %j', (label) => {
+  it.each(['a b', 'a\\]b', 'a&b', 'a`b', '<', '\u202a', 'a\u202a', 'a\u0085'])('writes another label for %j', (label) => {
     expect(markdown(`A[^${label}]\n\n[^${label}]: Hi`)).toBe('A[^note_1]\n\n[^note_1]: Hi\n')
     expect(html(`A[^${label}]\n\n[^${label}]: Hi`)).toContain('<sup')
   })
