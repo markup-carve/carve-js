@@ -75,6 +75,12 @@ describe('rows that differ only in words', () => {
     expect(cellTexts(source)).toEqual(Array.from({ length: 30 }, (_, at) => [`a${at} b`, '`c` ^[n]']).flat())
   })
 
+  it('can hold more words than a call takes arguments', () => {
+    const lines = ['a', 'b'].map((word) => row(cell(text('`x`')), cell(text('`')), cell(text(` ${word}`.repeat(130_000)))))
+    const { source } = writeWithDiagnostics(tree(table(lines, comment)))
+    expect(source.match(/ b/gu)).toHaveLength(130_000)
+  })
+
   it('are read again where a word has a definition', () => {
     const lines = ['foo', 'bar', 'baz'].map((word) => row(cell(text(word), soft, text('b')), cell(text('`c`'))))
     const { source } = writeWithDiagnostics(tree(table(lines), { type: 'abbreviation_def', key: 'bar', expansion: 'B', namespace: 'abbr' }))

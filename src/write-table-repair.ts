@@ -1,6 +1,7 @@
 // C2-W-067, C2-W-088, C2-W-117: the escape rounds judge a whole group, so a loss in one cell of a table hides a missing
 // escape in another one. The rows of a written table that do not read back as their cells can are written again on their
 // own, and content that is still gone is reported.
+import { pushAll } from './arrays.ts'
 import {
   childNodes, DEFINITION_TYPES, type DocumentNode, forEachSlot, isInlineParent, isQualifiedExtension, type Node, type TableNode,
   type TableRowNode,
@@ -535,7 +536,7 @@ function wordsAndShape({ row }: FormRow): { words: string[], shape: string } | u
   const isPlain = (node: Node): boolean => {
     types.push(node.type)
     if (!PLAIN_TYPES.has(node.type) || !Object.keys(node).every((field) => PLAIN_FIELDS.has(field))) return false
-    if (node.type === 'text' || node.type === 'code') words.push(...node.value.match(WORDS) ?? [])
+    if (node.type === 'text' || node.type === 'code') pushAll(words, node.value.match(WORDS) ?? [])
     return childNodes(node).every(isPlain)
   }
   const isPlainCell = (cell: Node): boolean => {
