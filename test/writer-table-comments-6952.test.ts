@@ -114,6 +114,16 @@ describe('carve-js#6952: a whole node is reported without its fields', () => {
       source: '| a b |\n', losses: ['structure /0/0/0/0/1'] })
   })
 
+  it('reports a soft break that stands alone in its cell and has a direction', () => {
+    expect(written(2, [body(row(cell(text('_u_')), cell({ ...soft, dir: 'rtl' })))])).toEqual({
+      source: '| \\_u_ |   |\n', losses: ['structure /0/0/1/0/0'] })
+  })
+
+  it('reports a comment in front of the rows that also loses a blank', () => {
+    expect(written(1, [comment('a '), body(row(cell(text('<'))), row(cell(text('a '), text(' '), text('`x`'))))])).toEqual({
+      source: '%% a\n| \\< |\n| a  \\`x\\` |\n', losses: ['structure /0'] })
+  })
+
   it('still reports the field of a no-break space that stands in the source', () => {
     expect(written(1, [body(row(cell(text('a'), nbsp, text('b'))))])).toEqual({ source: '| a\\ b |\n', losses: ['field /0/0/0/0/1/dir'] })
   })

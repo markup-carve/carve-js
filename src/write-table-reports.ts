@@ -35,6 +35,8 @@ type RowIndexes = ReadonlyMap<number, ReadonlySet<number>>
 /** What the forms of the cells leave out, by node: null for the node itself, or its fields. */
 type KnownLosses = ReadonlyMap<Node, ReadonlySet<string | null>>
 
+const KEEPS_FIELDS: ReadonlySet<string> = new Set(['table_cell', 'text', 'non_breaking_space'])
+
 export class TableReports {
   private readonly w: RepairWriter
   private readonly forms: CellForms
@@ -118,12 +120,22 @@ export class TableReports {
     })
   }
 
-  /**
-   * The last step of a write, which has reported the breaks and blanks of its cells by now. A comment in front of a table
-   * is reported beside another loss in it; on its own, the report of the whole table stands for it. `reads` gives the tables
-   * of the source, and then those of the source with the escapes that its texts still get.
-   */
+  /** The last step of a write, which has reported the breaks and blanks of its cells by now. */
   finish(wanted: readonly FormTable[], reads: readonly (() => readonly FormTable[])[]): void {
+    if (wanted.length === 0) return
+    this.nameInFront(wanted, reads)
+    // The loss of a node takes in those of its fields. A cell reports content that moved, and a text or a no-break space
+    // hosts no field at all.
+    const { entries, nodes } = this.w.losses
+    const lost = new Set(nodes.filter((_, at) => entries[at]?.code === 'structure-unspellable'))
+    this.takeBack((node, field) => field !== null && lost.has(node) && !KEEPS_FIELDS.has(node.type) ? 0 : undefined)
+  }
+
+  /**
+   * A comment in front of a table is reported beside another loss in it; on its own, the report of the whole table stands
+   * for it. `reads` gives the tables of the source, and then those of the source with the escapes that its texts still get.
+   */
+  private nameInFront(wanted: readonly FormTable[], reads: readonly (() => readonly FormTable[])[]): void {
     if (this.split.size === 0) return
     if ([...this.split.keys()].some(({ caption }) => caption !== undefined)) this.nameLostCaptions(wanted, reads)
     const lossy = new Set(this.w.losses.nodes)
