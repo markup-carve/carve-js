@@ -166,11 +166,11 @@ export function addSpanMarks(document: Node): SpanMarks | null {
   return { covering, unspelled, restore: () => { for (const [row, cells] of undo) row.children = cells } }
 }
 
-/** A cell of a row that spans further rows. */
-export interface RowSpan {
+/** A cell of a row that spans further rows or columns. */
+export interface CellSpan {
   /** Its place among the cells of the tree's row. */
   readonly at: number
-  /** For each further row, the place of its mark among the cells of that row, undefined for one that only the count gives. */
+  /** For each further row or column, the place of its mark among the cells of its row, undefined where only the count gives it. */
   readonly marks: readonly (number | undefined)[]
 }
 
@@ -182,7 +182,24 @@ export interface RowLayout {
   /** The place in the written row of each cell of the tree's row, and the number of cells written. */
   readonly places: readonly number[]
   readonly width: number
-  readonly spans: readonly RowSpan[]
+  readonly rowSpans: readonly CellSpan[]
+  readonly columnSpans: readonly CellSpan[]
+}
+
+/** Whether the row `read` of a source holds as many `<` marks as `spans`. It never holds more, so then each of them stands. */
+export function holdsColumnSpans(spans: readonly CellSpan[], read: TableRowNode): boolean {
+  return spans.reduce((sum, { marks }) => sum + marks.length, 0) <=
+    read.children.reduce((sum, { colspan }) => sum + (colspan ?? 1) - 1, 0)
+}
+
+/**
+ * The place in a source of the cell that holds the `<` marks of each cell of a row. `columns` has the place of each cell,
+ * undefined for one joined to a cell in front. The marks of a joined cell are those of the last cell in it.
+ */
+export function spanColumns(columns: readonly (number | undefined)[]): (number | undefined)[] {
+  const first = columns.indexOf(undefined) - 1
+  const last = columns.lastIndexOf(undefined)
+  return columns.map((column, at) => at === last ? first : at === first ? undefined : column)
 }
 
 interface MarkedRow {
@@ -199,6 +216,22 @@ function marksBelow(rows: readonly MarkedRow[], index: number, place: number): (
   return marks
 }
 
+/** The marks behind the cell at `place`, up to the first cell that is none. */
+function marksBehind({ cells, own }: MarkedRow, place: number): (number | undefined)[] {
+  let end = place + 1
+  while (cells[end]?.span === 'colspan') end++
+  return own.slice(place + 1, end)
+}
+
+/** The cells of a row that have marks. */
+function spansIn({ cells, own }: MarkedRow, marksOf: (place: number) => (number | undefined)[]): CellSpan[] {
+  return cells.flatMap((cell, place) => {
+    const at = own[place]
+    const marks = cell.span !== undefined || at === undefined ? [] : marksOf(place)
+    return at === undefined || marks.length === 0 ? [] : [{ at, marks }]
+  })
+}
+
 /** The rows of `table` as they are written, in their order. */
 export function rowLayouts(table: Groups): RowLayout[] {
   const covering = new Map<Node, TableCellNode>()
@@ -211,14 +244,11 @@ export function rowLayouts(table: Groups): RowLayout[] {
       let next = 0
       return [{ at, cells: row.children, own: row.children.map((cell) => covering.has(cell) ? undefined : next++) }]
     })
-    return rows.map(({ at: row, cells, own }, index): RowLayout => ({
-      group, row, width: cells.length,
-      places: own.flatMap((at, place) => at === undefined ? [] : [place]),
-      spans: cells.flatMap((cell, place): RowSpan[] => {
-        const at = own[place]
-        const marks = cell.span !== undefined || at === undefined ? [] : marksBelow(rows, index, place)
-        return at === undefined || marks.length === 0 ? [] : [{ at, marks }]
-      }),
+    return rows.map((marked, index): RowLayout => ({
+      group, row: marked.at, width: marked.cells.length,
+      places: marked.own.flatMap((at, place) => at === undefined ? [] : [place]),
+      rowSpans: spansIn(marked, (place) => marksBelow(rows, index, place)),
+      columnSpans: spansIn(marked, (place) => marksBehind(marked, place)),
     }))
   })
   // A tree can hold one row node twice.

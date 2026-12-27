@@ -4,7 +4,7 @@ import { type DocumentNode, forEachSlot, type Node, type TableCellNode, type Tab
 import { treeKey } from './ast-json.ts'
 import { type Diagnostic, placeAt } from './diagnostics.ts'
 import { contentCells, contentPlaces } from './write-form-tables.ts'
-import { type RowLayout, rowLayouts } from './write-spans.ts'
+import { holdsColumnSpans, type RowLayout, rowLayouts } from './write-spans.ts'
 import { lossOf } from './write-state.ts'
 import { SPAN_MARKS } from './write-tables.ts'
 
@@ -110,19 +110,36 @@ function isCovered(path: string, known: ReadonlySet<string | undefined>): boolea
   return false
 }
 
+/**
+ * The reports of the column spans whose marks are among the cells `taken` of the written row: each at its mark, or at the
+ * count of a cell whose marks the tree does not hold. The report of a whole cell counts for its span.
+ */
+function columnSpanLosses(placed: PlacedRow, { columnSpans, places }: RowLayout, taken: ReadonlySet<number>): Diagnostic[] {
+  return columnSpans.flatMap(({ at, marks }) => {
+    const place = places[at]
+    if (place === undefined || taken.has(place)) return []
+    return marks.flatMap((mark, step) => {
+      if (!taken.has(place + 1 + step)) return []
+      return mark === undefined ? cellLoss(placed, at, 'colspan') : cellLoss(placed, mark, 'span')
+    })
+  })
+}
+
 /** The reports of a row that reads as `now` in place of `was`. None where the join does not show. */
 function rowLosses(placed: PlacedRow | undefined, was: PlacedRow, now: PlacedRow, known: ReadonlySet<string | undefined>,
   clean: Clean, layouts: Layouts): Diagnostic[] {
   if (placed === undefined || isCovered(placed.path, known)) return []
   const own = contentPlaces(placed.row)
-  const written = placesIn(was.row, own, layouts.of(placed))
+  const layout = layouts.of(placed)
+  const written = placesIn(was.row, own, layout)
   const cells = standing(own.flatMap((at) => cellLoss(placed, at, null)), written.length, known)
   const taken = takenCells(keysOf(was.row, clean), keysOf(now.row, clean))
   if (taken === undefined || cells === undefined) return []
   const { table, tablePath } = placed
   const isKept = was.table.columns.length === now.table.columns.length
   const columns = isKept ? [] : [lossAt(table, 'columns', tablePath)]
-  return [...columns, ...taken.flatMap((at) => cells[written.indexOf(at)] ?? [])]
+  const spans = layout?.width === was.row.children.length ? columnSpanLosses(placed, layout, new Set(taken)) : []
+  return [...columns, ...taken.flatMap((at) => cells[written.indexOf(at)] ?? []), ...spans]
 }
 
 /** The place in `now` of each cell of `was`, undefined for one that another cell took in. */
@@ -149,13 +166,13 @@ function spanLosses({ before, after, placedAt }: ReadRows, index: number, known:
   const was = before[index]?.row
   const now = after[index]?.row
   const layout = placed === undefined ? undefined : layouts.of(placed)
-  if (placed === undefined || was === undefined || now === undefined || layout === undefined || layout.spans.length === 0) return []
+  if (placed === undefined || was === undefined || now === undefined || layout === undefined || layout.rowSpans.length === 0) return []
   const own = contentPlaces(placed.row)
   const written = placesIn(was, own, layout)
   const held = standing(own.map((at) => ({ at, path: `${placed.path}/children/${at}` })), written.length, known) ?? []
   const writtenAt = new Map(held.map(({ at }, cell) => [at, written[cell]]))
   const places = placesAfter(was, now, clean)
-  return layout.spans.flatMap(({ at, marks }) => {
+  return layout.rowSpans.flatMap(({ at, marks }) => {
     const from = writtenAt.get(at)
     if (from === undefined) return []
     const place = places[from]
@@ -166,6 +183,27 @@ function spanLosses({ before, after, placedAt }: ReadRows, index: number, known:
       if (mark !== undefined) return below === undefined ? [] : cellLoss(below, mark, 'span')
       return isNamed ? [] : cellLoss(placed, at, 'rowspan')
     })
+  })
+}
+
+/** The place of the report of a column span: its row, its cell and the field. */
+const SPAN_PLACE = /^(.+)\/children\/(\d+)\/(colspan|span)$/u
+
+/** The `reports` without those of column spans that stand in `read`: an escape can give a row back the marks it had lost. */
+export function withoutStandingSpans(document: DocumentNode, read: DocumentNode, reports: readonly Diagnostic[]): readonly Diagnostic[] {
+  if (!reports.some(({ path }) => path !== undefined && SPAN_PLACE.test(path))) return reports
+  const held = rowsOf(document)
+  const after = rowsOf(read)
+  if (held.length !== after.length) return reports
+  const layouts = new Layouts()
+  const indexes = new Map(held.map(({ path }, at) => [path, at]))
+  return reports.filter(({ path }) => {
+    const [, row = '', cell = '', field] = SPAN_PLACE.exec(path ?? '') ?? []
+    const at = indexes.get(row) ?? -1
+    const [placed, now] = [held[at], after[at]]
+    if (placed === undefined || now === undefined) return true
+    if (field === 'span' && placed.row.children[Number(cell)]?.span !== 'colspan') return true
+    return !holdsColumnSpans(layouts.of(placed)?.columnSpans ?? [], now.row)
   })
 }
 
@@ -181,7 +219,7 @@ function rowsByKey(rows: readonly PlacedRow[], clean: Clean): Map<string, Placed
 }
 
 /**
- * The reports of the cells of `document` that are cells of `written` and no more of `read`, and of the columns and row
+ * The reports of the cells of `document` that are cells of `written` and no more of `read`, and of the columns and
  * spans that went with them. `known` holds the paths reported so far, and `clean` takes the escapes and stand-ins out of
  * a key of either.
  * A row that does not show which cells they are has none.
