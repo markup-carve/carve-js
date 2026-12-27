@@ -94,6 +94,8 @@ function bareSpans(bare: Bare): string[] {
  */
 export function escapeBacktickKind(w: BacktickRepair, nodes: readonly Node[]): void {
   if (!w.kindRounds) return
+  // A text alone stands behind no code.
+  if (nodes.length === 1 && nodes[0]?.type === 'text') return
   const bare: Bare = { text: '', fromText: [], leaves: [], spans: [], glued: false, gluedBefore: false,
     gluedBeforeLeaves: new Set() }
   flatten(nodes, bare)

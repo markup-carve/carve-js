@@ -261,6 +261,8 @@ function withReports<Written extends LossyWrite>(document: DocumentNode, written
   return { ...written, output: { ...written.output, diagnostics: inDocumentOrder(document, [...diagnostics, ...added]) } }
 }
 
+const holdsMark = (leaf: Leaf): boolean => leaf.texts.some(({ value }) => value.includes(CODE_MARK))
+
 /** A write with escapes, the stray spans that it leaves and how many nodes of the tree its source holds. */
 type Attempt<Written> = readonly [written: Written, left: Strays, held: number]
 
@@ -275,6 +277,8 @@ export function withoutStrayCode<Written extends LossyWrite>(document: DocumentN
   if (first.output.diagnostics.length === 0 || !first.output.source.includes(CODE_MARK)) return first
   const leaves = leavesOf(document)
   addLostTexts(document, leaves, first.output.diagnostics)
+  // Only a leaf with a backtick in a text can be written again.
+  if (![...leaves.values()].some(holdsMark)) return first
   const read = readOf(first)
   const strayed = straysOf(leaves, first, read)
   const held = heldNodes(leaves, read)

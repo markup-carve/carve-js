@@ -19,6 +19,7 @@ import { dropStandIns } from './write-check-unopened.ts'
 import { counterPairs, counterReadsBack, counterReportedKinds, treePairs } from './write-counter-model.ts'
 import { groupEnd, onlyUnspelledLost } from './write-group-shape.ts'
 import { withLinkSpellings } from './write-link-spellings.ts'
+import { withLeadingComments } from './write-leading-comments.ts'
 import { addAsked, addEscapes } from './write-layout-sidecar.ts'
 import { breaksAlone } from './write-lint-alone.ts'
 import { addMissingCaretEscapes, askForText, hasTextMark, lintCandidates } from './write-lint.ts'
@@ -635,7 +636,7 @@ export function compareGroup(w: Writer, document: DocumentNode, group: readonly 
   const check = createCheck(w, stageB, rescueRound)
   check.source = source
   check.group = group
-  const parsed = parsedGroup ?? parseChunk(w, source)
+  const parsed = withLeadingComments(group, parsedGroup ?? parseChunk(w, source))
   w.parsed = parsed
   check.readback = parsed.children
   roundSources.set(parsed, source)

@@ -191,7 +191,7 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
 
   it('keeps the escapes of a caption whose text reads as math', () => {
     const { source, losses } = written(1, lines, caption(text('$`m`')))
-    expect(source).toBe('%% c\n|   |\n^ \\$\\`m`\n')
+    expect(source).toBe('%% c\n|   |\n^ $\\`m`\n')
     expect(losses).toEqual(['structure /0', 'structure /1/0/0/0/0'])
   })
 

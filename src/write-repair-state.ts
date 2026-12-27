@@ -28,6 +28,7 @@ import {
   isBracedAnyway, recordedRaw, type PlanWriter, type ReadbackWriter, type RepairChoices, type RepairWriter,
   type Writer,
 } from './write-state.ts'
+import { loseLeadingComments } from './write-leading-comments.ts'
 import { groupEqual, readsBack } from './write-plan-readback.ts'
 import { compareGroup, dropEscapes, restoreGroup, saveGroup } from './write-repair-group.ts'
 import { coreReadback } from './write-extension-source.ts'
@@ -608,6 +609,7 @@ function writeGroupModes(w: Writer, run: WriterRun, document: DocumentNode, from
 export function writeShieldedGroup(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean): number {
   const before = w.losses.entries.length
   const end = writeGroupModes(w, run, document, from, first)
+  if (run.check && !refused(w)) loseLeadingComments(w, document.children.slice(from, end))
   if (!refused(w)) nameAlts(w, first && !w.blankFirst)
   if (run.check && w.losses.entries.length > before && !refused(w)) {
     run.stats.movedLosses = (run.stats.movedLosses ?? 0) +

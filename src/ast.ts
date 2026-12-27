@@ -264,6 +264,8 @@ export function slotShape(node: Node): 0 | 1 | 2 {
  */
 export function forEachSlot(node: Node, visit: SlotVisitor, order = SPEC_ORDER,
   declarations: readonly ExtensionDeclaration[] = []): void {
+  // Most nodes are texts, whose only slots are those of the metadata.
+  if (node.type === 'text' && node.metadata === undefined) return
   const row = slotRow(node)
   if (row === undefined) return
   if (row.childrenOnly) {

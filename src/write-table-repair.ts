@@ -129,6 +129,10 @@ class WordIndex {
     }
   }
 
+  get isEmpty(): boolean {
+    return this.definitions.length === 0
+  }
+
   /** The definitions whose first word stands in `nodes`, or in another one of them. */
   usedIn(nodes: readonly Node[]): Definition[] {
     if (this.definitions.length === 0) return []
@@ -304,11 +308,42 @@ export class TableRepair {
       })
     }
     add(tried)
-    add(mapRows(later, (form) => written.has(waitsFor.get(form) ?? form) ? form : undefined))
+    const waiting = mapRows(later, (form) => written.has(waitsFor.get(form) ?? form) ? form : undefined)
+    const alike = this.alike(waiting, (form) => {
+      const known = waitsFor.get(form)
+      const row = known === undefined ? undefined : written.get(known)
+      return known === undefined || row === undefined ? undefined : withWordsOf(row.lines, known, form)
+    })
+    mapRows(alike, (row, table, index) => {
+      const form = rowAt(waiting, table, index)
+      if (form !== undefined) written.set(form, row)
+    })
+    add(mapRows(waiting, (form) => written.has(form) ? undefined : form))
     return mapRows(open, (form) => {
       const found = written.get(source.get(form) ?? form)
       return found === undefined ? undefined : { form: { row: form.row, cells: found.form.cells }, lines: found.lines }
     })
+  }
+
+  /** Those of `rows` that read back from the lines `linesOf` gives, which are read together instead of written one by one. */
+  private alike(rows: Rows<FormRow>, linesOf: (form: FormRow) => string[] | undefined): Rows<NewRow> {
+    const found: Rows<NewRow> = new Map()
+    // A definition gives single words a meaning.
+    if (!this.definitions.isEmpty) return found
+    const tried: { table: number, index: number, form: FormRow, lines: string[] }[] = []
+    mapRows(rows, (form, table, index) => {
+      const lines = linesOf(form)
+      if (lines !== undefined) tried.push({ table, index, form, lines })
+    })
+    if (tried.length === 0) return found
+    const tables = this.tablesOf(tried.map(({ lines }) => `${lines.join('\n')}\n`).join('\n'))
+    if (tables.length !== tried.length) return found
+    tried.forEach(({ table, index, form, lines }, at) => {
+      const back = tables[at]?.rows.length === 1 ? tables[at].rows[0] : undefined
+      if (back === undefined || !this.holds(form, back) || !this.sameFields(form, back)) return
+      put(found, table, index, { form: { row: form.row, cells: back.cells }, lines })
+    })
+    return found
   }
 
   /**
@@ -475,6 +510,26 @@ function asRead(row: TableRowNode, form: FormRow, read: FormRow | undefined): Fo
 /** The key of a row without the words of its values, which decide nothing about its escapes. The names of its fields stay. */
 function shapeOf(key: string): string {
   return key.replaceAll(/"type":"[a-z_]+"|"[a-z_]+":|[\p{L}\p{N}]+/giu, (found) => found.startsWith('"') ? found : 'a')
+}
+
+const WORDS = /[\p{L}\p{N}]+/gu
+
+/** What of a word may decide about an escape: where it holds letters and digits, and their case. */
+const kindOf = (word: string): string =>
+  word.replaceAll(/\p{Lu}+/gu, 'A').replaceAll(/\p{N}+/gu, '0').replaceAll(/[^A0]+/gu, 'a')
+
+/** `lines`, written for the row `from`, with the words of `to`; undefined where the words of the two do not pair up. */
+function withWordsOf(lines: readonly string[], from: FormRow, to: FormRow): string[] | undefined {
+  const own = treeKey(from.row).match(WORDS) ?? []
+  const others = treeKey(to.row).match(WORDS) ?? []
+  if (own.length !== others.length) return undefined
+  const words = new Map<string, string>()
+  for (const [at, word] of own.entries()) {
+    const other = others[at] ?? word
+    if ((words.get(word) ?? other) !== other || (word !== other && kindOf(word) !== kindOf(other))) return undefined
+    words.set(word, other)
+  }
+  return lines.map((line) => line.replaceAll(WORDS, (word) => words.get(word) ?? word))
 }
 
 const SOURCE_FIELDS: readonly ('header' | 'align' | 'valign')[] = ['header', 'align', 'valign']

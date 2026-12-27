@@ -47,7 +47,7 @@ function needsContent(node: Node): boolean {
 
 /** Whether the writer puts nothing or other nodes in the place of `node`, whatever stands beside it. */
 export function givesWay(node: Node): boolean {
-  return lacksInlineSource(node) || (childNodes(node).every(holdsNothing) && needsContent(node))
+  return lacksInlineSource(node) || (needsContent(node) && childNodes(node).every(holdsNothing))
 }
 
 function endsInWord(text: string, before: boolean): boolean {

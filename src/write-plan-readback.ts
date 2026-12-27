@@ -1,4 +1,5 @@
 // Compare planned source with readback and retain authored choices.
+import { withLeadingComments } from './write-leading-comments.ts'
 import { withoutLineEndCrs } from './write-line-end-cr.ts'
 import { countCrEnds } from './write-trim.ts'
 import { treeKey, treesEqual } from './ast-json.ts'
@@ -599,7 +600,7 @@ function cachedReadback(w: Writer, group: readonly Node[], first: boolean, sourc
     chargeReadback(w, source)
     return checkedReadback(w, group, first, kept.result)
   }
-  const result = groupEqual(w, group, parse(w, source).children)
+  const result = groupEqual(w, group, withLeadingComments(group, parse(w, source)).children)
   if (w.readBacks.size >= MAX_READ_BACKS) w.readBacks.clear()
   const entries = w.readBacks.get(source) ?? []
   // Groups of the same source each add one, so the list keeps the last few and its scan stays short.

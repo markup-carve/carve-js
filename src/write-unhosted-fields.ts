@@ -21,6 +21,13 @@ const FIELDS = ['attrs', 'lang', 'dir', 'data', 'metadata'] as const
 
 type Unhosted = TextNode | NonBreakingSpaceNode
 
+/** The nodes that `isEmptyBody`, `isEmptyNote` and `blankLeads` look at. */
+const BODIES: ReadonlySet<Node['type']> = new Set(['list_item', 'definition_description', 'definition_term', 'footnote'])
+
+function isBlankBody(node: Node): boolean {
+  return isEmptyBody(node) || isEmptyNote(node) || blankLeads(node).length > 0
+}
+
 type Claimed = BlockExtensionNode | InlineExtensionNode
 
 /** What of a supplied tree has no place in source and is taken out of the tree the writer sees. */
@@ -70,16 +77,21 @@ export function unwrittenFields(root: Node, declarations: readonly ExtensionDecl
   let lineComment = false
   const visit = (node: Node): void => {
     if (node.id !== undefined) found.ids = true
-    if (holdsUnhostedField(node)) found.fields = true
-    // The only slots of a text are those of its metadata.
-    if (isUnhosted(node) && node.metadata === undefined) return
-    if (hasInlineSource(node) || givesWay(node)) found.places = true
+    if (isUnhosted(node)) {
+      if (holdsUnhostedField(node)) found.fields = true
+      // The only slots of a text are those of its metadata.
+      if (node.metadata === undefined) return
+    } else if (isQualifiedExtension(node)) {
+      if (holdsUnhostedField(node)) found.fields = true
+      if (hasInlineSource(node)) found.places = true
+      if (node.source !== undefined) found.blankBodies = true
+    } else if (BODIES.has(node.type)) found.blankBodies ||= isBlankBody(node)
+    if (givesWay(node)) found.places = true
     lineBlock ||= node.type === 'line_block'
     lineComment ||= isLineComment(node)
-    found.blankBodies ||= isEmptyBody(node) || isEmptyNote(node) || blankLeads(node).length > 0 ||
-      (isQualifiedExtension(node) && node.source !== undefined)
-    forEachSlot(node, (children) => { for (const child of children) visit(child) }, SPEC_ORDER, declarations)
+    forEachSlot(node, visitAll, SPEC_ORDER, declarations)
   }
+  const visitAll = (children: readonly Node[]): void => { for (const child of children) visit(child) }
   visit(root)
   found.lineBlockComments = lineBlock && lineComment
   return found
