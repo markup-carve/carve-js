@@ -1,5 +1,6 @@
 // The program of spec/0.2/tooling.md ("Commands" to "Exit codes"), and the engine's upgrade command (C2-T-003).
-import { writeFileSync } from 'node:fs'
+import { statSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { CarveInputError, CarveTreeError, CarveWriteError,
   decodeTree, encodeEnvelope, encodeTree, format, parse, parseWithDiagnostics, renderView,
   type Diagnostic,
@@ -775,34 +776,59 @@ export function run(args: ParsedArgs): number {
   const collected: Collected = { diagnostics: [], losses: [], includes: [] }
   const output = args.values['output']
   product = typeof output === 'string' ? [] : null
+  const hadProduct: boolean[] = []
   let status = 1
   try {
-    status = runFiles(files, args, collected)
+    status = runFiles(files, args, collected, hadProduct)
     return status
   } finally {
     // C2-T-017: what the files before a failure produced stays written; a failed run that produced nothing keeps the file.
     const held = product
     product = null
-    if (held !== null && (status === 0 || held.length > 0)) writeOut(output as string, held.join(''))
+    // C2-T-053: an input that the run has no result for stays.
+    if (held !== null && typeof output === 'string' && (status === 0 || held.length > 0)
+      && !holdsPath(files.filter((_, at) => hadProduct[at] !== true), output)) writeOut(output, held.join(''))
   }
 }
 
-function runFiles(files: readonly string[], args: ParsedArgs, collected: Collected): number {
+/** The file at `path` past its links, or its absolute path where there is none that can be looked up. */
+function identity(path: string): string {
+  try {
+    const { dev, ino } = statSync(path, { bigint: true })
+    return `${dev}:${ino}`
+  } catch { return resolve(path) }
+}
+
+/** Whether one of `files` is the file at `path`. */
+function holdsPath(files: readonly string[], path: string): boolean {
+  const target = identity(path)
+  return files.some((file) => file !== '-' && identity(file) === target)
+}
+
+function runFile(file: string, args: ParsedArgs): FileResult {
+  try { return executeFile(file, args) }
+  catch (error) {
+    if (!(error instanceof FileFailure)) throw error
+    process.stderr.write(`carve[${error.category}]: ${error.message}\n`)
+    if (error.details !== '') process.stderr.write(error.details)
+    return error.result
+  }
+}
+
+/** Runs `files` in order; `hadProduct` takes for each one that did not stop the run whether it added to the product. */
+function runFiles(files: readonly string[], args: ParsedArgs, collected: Collected, hadProduct: boolean[]): number {
   let status = 0
-  for (const file of files) {
-    let result: FileResult
-    try { result = executeFile(file, args) }
-    catch (error) {
-      if (!(error instanceof FileFailure)) {
-        if (args.command === 'lint' && args.values['llms'] === true && collected.diagnostics.length > 0) emitLintSummary(collected, files.length)
-        throw error
-      }
-      process.stderr.write(`carve[${error.category}]: ${error.message}\n`)
-      if (error.details !== '') process.stderr.write(error.details)
-      result = error.result
+  try {
+    for (const file of files) {
+      const before = product?.length
+      const result = runFile(file, args)
+      hadProduct.push(product?.length !== before)
+      collect(collected, result)
+      status = Math.max(status, result.status)
     }
-    collect(collected, result)
-    status = Math.max(status, result.status)
+  } catch (error) {
+    if (args.command === 'lint' && args.values['llms'] === true && collected.diagnostics.length > 0) emitLintSummary(collected, files.length)
+    throw error
   }
   finishRun(args, collected, files.length)
   return status

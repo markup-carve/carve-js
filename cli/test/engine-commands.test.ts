@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -164,6 +164,33 @@ describe('--output, --strict, --ignore and upgrade --migrate', () => {
     }
     expect(cli(['render', '--strict-losses', 'a.crv', 'lossy.crv', '-o', 'out'], '', dir).status).toBe(1)
     expect(readFileSync(join(dir, 'out'), 'utf8')).toBe('<p>a</p>\n')
+  })
+
+  it('C2-T-053: a run leaves an input that it has no result for, and writes any other output', () => {
+    const run = (output: string, ...inputs: string[]): [number | null, string] => {
+      const dir = temp({ 'a.crv': 'a\n', 'z.crv': 'z\n', 'out': 'KEEP\n' })
+      symlinkSync('z.crv', join(dir, 'link.crv'))
+      const { status } = cli(['fmt', '-o', output, ...inputs], '', dir)
+      return [status, readFileSync(join(dir, output), 'utf8')]
+    }
+    expect(run('z.crv', 'a.crv', 'missing.crv', 'z.crv')).toEqual([2, 'z\n'])
+    expect(run('link.crv', 'a.crv', 'missing.crv', './z.crv')).toEqual([2, 'z\n'])
+    expect(run('z.crv', 'a.crv', 'z.crv', 'missing.crv')).toEqual([2, 'a\nz\n'])
+    expect(run('out', 'a.crv', 'missing.crv', 'z.crv')).toEqual([2, 'a\n'])
+    expect(run('z.crv', 'z.crv', 'missing.crv', 'z.crv')).toEqual([2, 'z\n'])
+    expect(run('z.crv', 'a.crv', 'z.crv')).toEqual([0, 'a\nz\n'])
+    const dir = temp({ 'a.crv': 'a\n', 'lossy.crv': '[x](javascript:x)\n', 'include.crv': '{{ missing.crv }}\n', 'empty.crv': '' })
+    for (const [name, status, ...command] of [
+      ['lossy.crv', 1, 'render', '--strict-losses'], ['include.crv', 1, 'flatten'],
+    ] as const) {
+      const text = readFileSync(join(dir, name), 'utf8')
+      expect([name, cli([...command, '-o', name, 'a.crv', name], '', dir).status]).toEqual([name, status])
+      expect(readFileSync(join(dir, name), 'utf8')).toBe(text)
+    }
+    expect(cli(['fmt', '-o', 'empty.crv', 'a.crv', 'empty.crv'], '', dir).status).toBe(0)
+    expect(readFileSync(join(dir, 'empty.crv'), 'utf8')).toBe('a\n\n')
+    expect(cli(['fmt', '-o', 'new.crv', 'a.crv', './new.crv'], '', dir).status).toBe(2)
+    expect(existsSync(join(dir, 'new.crv'))).toBe(false)
   })
 
   it('--strict fails a file that wrote any entry: a render loss, or a lint hint', () => {
