@@ -96,6 +96,10 @@ A fix is applied only when it holds:
 
 Without `--write`, the fixed source goes to standard output, and `FILE: fixed RULE COUNT, ...` and the entries that remain go to standard error. With `--write` (`-w`), each changed file is replaced and the remaining entries are the product, as lines or with `--json` as a report. The status is that of `lint` on the fixed source. `--write` without `--fix`, and `--json` without `--write`, are refused with `usage`.
 
+## `carve upgrade --write`
+
+A file is written only when its 0.2 HTML matches the 0.1 HTML, or differs only by documented changes. Otherwise the whole file stays as it was, including rewrites that are listed in its records, the status is 1, and standard error has the line `carve: FILE not written: its HTML would change`. With `--json` that line is left out; `check` is `mismatch`, or `explained` for a loss that has no 0.2 spelling, such as an attachment boundary of U-439.
+
 ## `carve upgrade --migrate`
 
 `--migrate` is the `fmt --migrate` of 0.1. Before the upgrade reads a 0.1 file, a cross-reference `</#id>` or a reference label that misses its target only by case is respelled to that target, when exactly one target matches it. Each respelled line gets a `case-reference` record of class `rewrite`. A reference with several candidates is left for `lint`.

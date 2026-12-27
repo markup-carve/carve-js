@@ -28,6 +28,7 @@ describe('C2-W-100: upgrade command record and exit parity', () => {
         writeFileSync(file, bytes)
         const done = writeRun(file, integrated, true)
         expect(done.status).toBe(1)
+        expect(done.stderr.toString()).toContain('case.crv not written: its HTML would change\n')
         expect(readFileSync(file)).toEqual(bytes)
       }
     } finally { rmSync(dir, { recursive: true }) }
@@ -42,6 +43,7 @@ describe('C2-W-100: upgrade command record and exit parity', () => {
         writeFileSync(file, bytes)
         const done = writeRun(file, integrated)
         expect(done.status).toBe(0)
+        expect(done.stderr.toString()).not.toContain('not written')
         const output = readFileSync(file).toString('utf8')
         expect(output.startsWith('\ufeff')).toBe(true)
         expect(output).toContain('\r\n')
