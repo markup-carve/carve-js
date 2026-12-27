@@ -266,6 +266,8 @@ export function inlines(m: MarkdownState, list: readonly Inline[]): string {
     if (list.length > 1) m.underscorePairs = mergedUnderscorePairs(previousPairs, inlineUnderscorePairs(list))
     const autolinkRoot = enterAutolinkLine(m, list)
     let out = ''
+    // The end of the text so far. Only this part is read back: a read of `out` would copy all of it for every inline.
+    let tail = ''
     let lastBreak = -1
     m.inlineLevel++
     try {
@@ -273,19 +275,35 @@ export function inlines(m: MarkdownState, list: readonly Inline[]): string {
         const node = list[at]!
         if ((node.type === 'soft_break' || node.type === 'hard_break') && isSkippedBreak(list, at, inside)) continue
         const own = inlineAt(m, list, at, inside, leadText)
-        const written = MARK_DELIMITERS[node.type] === undefined ? own : seamSafe(node, own, out, list, at)
-        if (node.type === 'hard_break' && written === '\\\n') lastBreak = out.length
-        const safe = flankingSafe(node, written, out, () => firstCharacter(m, list, at + 1, node))
-        out = bangBeforeLink(out, safe)
-        out += node.type === 'delete' || node.type === 'strike' ? adjacentTildeFallback(node, out, safe) : safe
+        const written = MARK_DELIMITERS[node.type] === undefined ? own : seamSafe(node, own, tail, list, at)
+        if (node.type === 'hard_break' && written === '\\\n') lastBreak = out.length + tail.length
+        const safe = flankingSafe(node, written, tail, () => firstCharacter(m, list, at + 1, node))
+        tail = bangBeforeLink(tail, safe)
+        tail += node.type === 'delete' || node.type === 'strike' ? adjacentTildeFallback(node, tail, safe) : safe
+        const settled = settledLength(tail)
+        out += tail.slice(0, settled)
+        tail = tail.slice(settled)
       }
     } finally {
       m.inlineLevel--
       m.underscorePairs = previousPairs
       if (autolinkRoot) leaveAutolinkLine(m)
     }
+    out += tail
     return lastBreak < 0 ? out : terminalBreak(out, lastBreak)
   })
+}
+
+/** The most characters a check against the next inline reads back, past a run of backslashes. */
+const SEAM = 8
+
+/** How much of `tail` no later inline reads; a run of backslashes is cut behind an even number, which keeps its meaning. */
+function settledLength(tail: string): number {
+  const at = tail.length - SEAM
+  if (at <= 0) return 0
+  let backslashes = 0
+  while (tail[at - 1 - backslashes] === '\\') backslashes++
+  return backslashes % 2 === 0 ? at : at - 1
 }
 
 /** A literal `!` right before a link would turn the pair into an image, so it takes an escape. */

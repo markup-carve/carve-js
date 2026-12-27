@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
 import { toMarkdown } from '../src/export/index.ts'
-import { parse, render } from '../src/index.ts'
+import { type DocumentNode, parse, render } from '../src/index.ts'
+import { expectScansLinearly, perfIt } from './helpers/scaling.ts'
 
 const markdown = (source: string): string => toMarkdown(parse(source), { strictLosses: true }).output
 const html = (source: string): string => render(importDocument(markdown(source), { from: 'gfm' }).source)
@@ -38,4 +39,22 @@ it.each([['[f](dir\\\\)', '[f](dir\\\\)'], ['![f](dir\\\\)', '![f](dir\\\\)'], [
 it('keeps list items past the nine digits of a marker', () => {
   expect(markdown('999999999. one\n. two\n. three')).toBe('999999999. one\n1. two\n1. three\n')
   expect(html('999999999. one\n. two').match(/<li>/gu)).toHaveLength(2)
+})
+
+it.each([[0, '\\!'], [2, '\\\\\\\\\\!'], [9, `${'\\\\'.repeat(9)}\\!`]])(
+  'escapes a mark behind %i literal backslashes in nodes of their own', (count, written) => {
+    const slash = { type: 'text' as const, value: '\\' }
+    const link = { type: 'link' as const, href: 'u', children: [{ type: 'text' as const, value: 'x' }] }
+    const children = [...Array.from({ length: count }, () => slash), { type: 'text' as const, value: '!' }, link]
+    const tree: DocumentNode = { ...parse(''), children: [{ type: 'paragraph', children }] }
+    expect(toMarkdown(tree).output).toBe(`${written}[x](u)\n`)
+  })
+
+perfIt('writes a long paragraph with marks in linear time', () => {
+  const trees = new Map<string, DocumentNode>()
+  expectScansLinearly((source) => {
+    let tree = trees.get(source)
+    if (tree === undefined) trees.set(source, tree = parse(source))
+    toMarkdown(tree)
+  }, 'A paragraph with *one* mark in each line.\n', { smallRepeats: 4000 })
 })
