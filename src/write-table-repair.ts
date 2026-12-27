@@ -309,10 +309,14 @@ export class TableRepair {
     }
     add(tried)
     const waiting = mapRows(later, (form) => written.has(waitsFor.get(form) ?? form) ? form : undefined)
+    const templates = new Map([...new Set(waitsFor.values())].map((known) => {
+      const row = written.get(known)
+      return [known, row === undefined ? undefined : templateOf(row.lines, known)]
+    }))
     const alike = this.alike(waiting, (form) => {
       const known = waitsFor.get(form)
-      const row = known === undefined ? undefined : written.get(known)
-      return known === undefined || row === undefined ? undefined : withWordsOf(row.lines, known, form)
+      const template = known === undefined ? undefined : templates.get(known)
+      return template === undefined ? undefined : withWordsOf(template, form)
     })
     mapRows(alike, (row, table, index) => {
       const form = rowAt(waiting, table, index)
@@ -518,18 +522,36 @@ const WORDS = /[\p{L}\p{N}]+/gu
 const kindOf = (word: string): string =>
   word.replaceAll(/\p{Lu}+/gu, 'A').replaceAll(/\p{N}+/gu, '0').replaceAll(/[^A0]+/gu, 'a')
 
-/** `lines`, written for the row `from`, with the words of `to`; undefined where the words of the two do not pair up. */
-function withWordsOf(lines: readonly string[], from: FormRow, to: FormRow): string[] | undefined {
-  const own = treeKey(from.row).match(WORDS) ?? []
-  const others = treeKey(to.row).match(WORDS) ?? []
-  if (own.length !== others.length) return undefined
-  const words = new Map<string, string>()
-  for (const [at, word] of own.entries()) {
-    const other = others[at] ?? word
-    if ((words.get(word) ?? other) !== other || (word !== other && kindOf(word) !== kindOf(other))) return undefined
-    words.set(word, other)
-  }
-  return lines.map((line) => line.replaceAll(WORDS, (word) => words.get(word) ?? word))
+const VALUES = /"value":"(?:[^"\\]|\\.)*"/gu
+
+/** The words in the values of the nodes of `row`, and the row without those values. */
+function valueWords({ row }: FormRow): { words: string[], rest: string } {
+  const key = treeKey(row)
+  return { words: (key.match(VALUES) ?? []).flatMap((value) => value.match(WORDS) ?? []), rest: key.replaceAll(VALUES, '') }
+}
+
+/** The lines of a written row, taken apart at the words of its values. */
+interface RowTemplate {
+  /** What stands around the words, one more than there are words. */
+  between: string[]
+  kinds: string[]
+  rest: string
+}
+
+/** The template of `lines`, written for `form`; undefined where they hold other words than its values, such as a field name. */
+function templateOf(lines: readonly string[], form: FormRow): RowTemplate | undefined {
+  const { words, rest } = valueWords(form)
+  const source = lines.join('\n')
+  const written = source.match(WORDS) ?? []
+  if (written.length !== words.length || written.some((word, at) => word !== words[at])) return undefined
+  return { between: source.split(WORDS), kinds: words.map(kindOf), rest }
+}
+
+/** The lines of `template` with the words of `form`; undefined where the two rows differ in more than words. */
+function withWordsOf({ between, kinds, rest }: RowTemplate, form: FormRow): string[] | undefined {
+  const own = valueWords(form)
+  if (own.rest !== rest || own.words.length !== kinds.length || own.words.some((word, at) => kindOf(word) !== kinds[at])) return undefined
+  return between.map((part, at) => part + (own.words[at] ?? '')).join('').split('\n')
 }
 
 const SOURCE_FIELDS: readonly ('header' | 'align' | 'valign')[] = ['header', 'align', 'valign']

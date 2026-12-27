@@ -2,12 +2,13 @@
 // comparison puts them back, so that they do not make the rest of the group look changed; the loss is reported apart.
 import { childNodes, type DocumentNode, isBlockParent, type Node, type TableNode } from './ast.ts'
 import { withContent } from './write-inline.ts'
-import { isLostWhole, lose, type RepairWriter, type Writer } from './write-state.ts'
+import { isLostWhole, lose, loseToComments, type RepairWriter, type Writer } from './write-state.ts'
 
 const leading = (table: TableNode): number => Math.max(0, table.children.findIndex(({ type }) => type !== 'comment'))
 
-const holdsBlocks = (node: Node): boolean =>
-  isBlockParent(node) || node.type === 'list' || node.type === 'definition_list'
+/** Whether the source holds the children of `node` as blocks. An extension can be written without them. */
+const holdsBlocks = (node: Node): boolean => node.type === 'list' || node.type === 'definition_list' ||
+  (isBlockParent(node) && node.type !== 'block_extension')
 
 /** The tables of `group` that start with a comment. */
 function commentedTables(group: readonly Node[]): TableNode[] {
@@ -25,11 +26,11 @@ function putBack(expected: readonly Node[], read: readonly Node[]): Node[] {
   let at = 0
   for (const node of expected) {
     const count = node.type === 'table' ? leading(node) : 0
-    const comments = read.slice(at, at + count)
     const next = read[at + count]
     if (next === undefined) break
-    if (next.type === 'table' && count > 0 && comments.every(({ type }) => type === 'comment')) {
-      out.push(withContent(next, [...comments, ...next.children]))
+    if (next.type === 'table' && count > 0 && read.slice(at, at + count).every(({ type }) => type === 'comment')) {
+      // Those of the tree, as a report names each of them with all that its line loses.
+      out.push(withContent(next, [...childNodes(node).slice(0, count), ...next.children]))
       at += count + 1
       continue
     }
@@ -50,5 +51,11 @@ export function withLeadingComments(group: readonly Node[], parsed: DocumentNode
 
 /** Reports each table of the written `group` whose first comments its source holds in front of it. */
 export function loseLeadingComments(w: RepairWriter & Pick<Writer, 'delimitedTables'>, group: readonly Node[]): void {
-  for (const table of commentedTables(group)) if (!w.delimitedTables.has(table) && !isLostWhole(w, table)) lose(w, table, null)
+  for (const table of commentedTables(group)) {
+    if (w.delimitedTables.has(table) || isLostWhole(w, table)) continue
+    const comments = table.children.slice(0, leading(table)).filter((node) => node.type === 'comment')
+    // The report of a comment that also loses a blank names the comment.
+    if (comments.some((comment) => w.lost.has(comment))) for (const comment of comments) lose(w, comment, null)
+    else loseToComments(w, table, comments)
+  }
 }

@@ -58,6 +58,15 @@ describe('a table that starts with a comment', () => {
   })
 })
 
+describe('a commented table in an extension', () => {
+  it('is not reported where the source of the extension is written', () => {
+    const value = { type: 'document', astVersion: '3.0', extensions: [{ name: 'ex.box', version: '1', required: false, slots: [] }],
+      children: [{ type: 'block_extension', name: 'ex.box', version: '1', children: [table(rows('plain', 1), comment)], fallback: [],
+        source: { form: 'div', name: 'box', body: 'x\n' } }] } as unknown as DocumentNode
+    expect(writeWithDiagnostics(value)).toMatchObject({ source: '::: box\nx\n:::\n', diagnostics: [] })
+  })
+})
+
 describe('rows that differ only in words', () => {
   it('keep their own words and escapes', () => {
     const { source } = writeWithDiagnostics(tree(table(rows('lossy', 30), comment)))
@@ -69,6 +78,24 @@ describe('rows that differ only in words', () => {
     const { source } = writeWithDiagnostics(tree(table(lines), { type: 'abbreviation_def', key: 'bar', expansion: 'B', namespace: 'abbr' }))
     expect(source).toContain('| foo b |')
     expect(source).toContain('| baz b |')
+  })
+
+  const code = [cell(text('`x`')), cell(text('`'))]
+  const alone = (line: Json, columns: number): string => writeWithDiagnostics(tree(wide([line], columns))).source
+  const wide = (lines: Json[], columns: number): Json =>
+    ({ ...table(lines), columns: Array.from({ length: columns }, () => ({ type: 'table_column' })) })
+
+  it('keep their own column spans', () => {
+    const lines = [2, 3].map((span) => row(code[0]!, { ...code[1]!, colspan: span }, { ...cell(text(' a')), colspan: 5 - span }))
+    const { source } = writeWithDiagnostics(tree(wide(lines, 6)))
+    expect(source).toBe(lines.map((line) => alone(line, 6)).join(''))
+  })
+
+  it('keep a field name that is also a word of the first row', () => {
+    const lines = [' class', ' foo'].map((last) => ({ ...row(...code, cell(text(last))), attrs: { classes: ['e.f'] } }))
+    const { source } = writeWithDiagnostics(tree(wide(lines, 3)))
+    expect(source.match(/class="e\.f"/gu)).toHaveLength(2)
+    expect(source).toBe(lines.map((line) => alone(line, 3)).join(''))
   })
 })
 
@@ -83,6 +110,14 @@ describe('the cost of a table', () => {
   perfIt.each([['plain', []], ['lossy', [comment]], ['joined', []]] as const)('grows with its rows: %s', (shape, lead) => {
     expectBuiltInputScansLinearly(write, (count) => built(' '.repeat(count), tree(table(rows(shape, count), ...lead))),
       { label: `${shape} table`, smallRepeats: 100, largeRepeats: 400, minSampleMs: 50 })
+  })
+
+  perfIt('grows with its text where the first row holds a long word', () => {
+    const line = (word: string): Json => row(cell(text(word), soft, text('b')), cell(text('`c` ^[n]')))
+    const short = (at: number): string => at.toString(2).replaceAll('0', 'x').replaceAll('1', 'y')
+    expectBuiltInputScansLinearly(write, (count) => built(' '.repeat(count),
+      tree(table([line('z'.repeat(count * 20)), ...Array.from({ length: count }, (_, at) => line(short(at)))]))),
+      { label: 'table with a long word', smallRepeats: 100, largeRepeats: 400, minSampleMs: 50 })
   })
 
   // It was 2.5 times that of the table without the comment.
