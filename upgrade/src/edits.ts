@@ -9,6 +9,8 @@ export interface Edit {
   sequence: number
   /** The 0.2 engine reports the span this edit removes, so the edit stays when it changes no HTML. */
   diagnosed?: boolean
+  /** The old key of a collapsed reference, written because another edit changes its text. */
+  label?: boolean
 }
 
 const isLineBreaks = (text: string): boolean => text !== '' && /^\n+$/u.test(text)
@@ -56,6 +58,9 @@ export function selectEdits(edits: Edit[]): Edit[] {
   }
   return ordered.filter((edit) => !dropped.has(edit))
 }
+
+/** What `edit` does to the source, whichever entry asked for it. */
+export const changeOf = (edit: Edit): string => `${edit.start} ${edit.end} ${edit.text}`
 
 /** Applies ordered, nonoverlapping edits while copying each source span once. */
 export function applyEdits(src: string, edits: Edit[]): string {

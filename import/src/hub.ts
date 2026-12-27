@@ -214,5 +214,5 @@ function restoreTableFootnotes(result: ImportResult, keys: Map<string, string>):
     if (node.type === 'footnote_ref' || node.type === 'footnote') node.key = keys.get(node.key) ?? node.key
     pending.push(...childNodes(node))
   }
-  for (const [temporary, key] of keys) result.source = result.source.replaceAll(temporary, key)
+  for (const [temporary, key] of keys) result.source = result.source.replaceAll(temporary, () => key)
 }

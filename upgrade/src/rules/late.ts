@@ -267,25 +267,12 @@ function untouchedNodes(paragraph: Node01): Node01[] {
   return found
 }
 
-const sameEdit = (edit: Edit): string => `${edit.start} ${edit.end} ${edit.text}`
-
-/**
- * Drops a backslash that a replacement before it already ends with, and all but one of the replacements that write
- * the same text. The lowest entry stays, as in `selectEdits`.
- */
-function dropRepeated(ctx: Context): void {
-  const replacements = ctx.findings.flatMap(({ edit }) => edit !== null && edit.end > edit.start ? [edit] : [])
-  const escaped = new Set(replacements.flatMap(({ text, end }) => text.endsWith('\\') ? [end] : []))
-  const first = new Map<string, Edit>()
-  for (const edit of replacements) {
-    const other = first.get(sameEdit(edit))
-    if (other === undefined || edit.entry < other.entry) first.set(sameEdit(edit), edit)
-  }
-  ctx.findings = ctx.findings.filter(({ edit }) => {
-    if (edit === null) return true
-    if (edit.start === edit.end) return edit.text !== '\\' || !escaped.has(edit.start)
-    return first.get(sameEdit(edit)) === edit
-  })
+/** Drops a backslash that a replacement before it already ends with. */
+function dropRepeatedEscapes(ctx: Context): void {
+  const escaped = new Set(ctx.findings.flatMap(({ edit }) =>
+    edit !== null && edit.end > edit.start && edit.text.endsWith('\\') ? [edit.end] : []))
+  ctx.findings = ctx.findings.filter(({ edit }) =>
+    edit === null || edit.start !== edit.end || edit.text !== '\\' || !escaped.has(edit.start))
 }
 
 /**
@@ -299,7 +286,7 @@ export function explicitInlineAround(ctx: Context): void {
     const spans = spansOf(untouchedNodes(paragraph))
     return (edit) => edit.entry === 'U-451' || edit.entry === 'U-103' || within(spans, edit)
   })
-  dropRepeated(ctx)
+  dropRepeatedEscapes(ctx)
 }
 
 function columnOf(ctx: Context, visit: Visit): number {
