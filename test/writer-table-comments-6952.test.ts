@@ -216,11 +216,14 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
     expect(written(3, [...lead, body(row(...cells))]).source).toBe(start + '| a | %% k\\` | `e` |\n')
   })
 
-  it('keeps the cells of the other rows as they are there', () => {
+  it.each([
+    ['without a comment', cell(text('``'), soft)],
+    ['with a comment', cell(comment('k'), text('``'))]
+  ])('keeps the cells of the other rows as they are there, %s', (_, second) => {
     const link: Json = { type: 'link', href: 'a`b', children: [text('x')] }
-    const rows = [row(cell(comment('k'), text('`')), cell(code('e'), text('z'))), row(cell(link), cell(text('``'), soft))]
+    const rows = [row(cell(comment('k'), text('`')), cell(code('e'), text('z'))), row(cell(link), second), row(cell(link), cell(text('``'), soft))]
     const { children } = parse(written(2, [body(...rows)]).source)
-    expect(JSON.stringify(children).match(/"type":"table_cell"/gu)).toHaveLength(4)
+    expect(JSON.stringify(children).match(/"type":"table_cell"/gu)).toHaveLength(6)
   })
 
   it('names an emphasis of the caption that is lost beside an empty text', () => {
