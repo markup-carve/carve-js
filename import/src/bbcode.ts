@@ -85,17 +85,30 @@ class BbcodeReader {
 
   read(): Item[] {
     const pattern = new RegExp(TAG.source, TAG.flags)
-    for (let match = pattern.exec(this.input); match !== null; match = pattern.exec(this.input)) this.tag(match)
+    for (let match = pattern.exec(this.input); match !== null; match = pattern.exec(this.input)) {
+      this.tag(match)
+      if (!this.toProtectedCloser(pattern)) break
+    }
     this.text(this.input.slice(this.at))
     this.unwindUnclosed()
     this.reportFlattenedBlocks()
     return this.root.children
   }
 
+  /** C2-T-077: nothing in a protected tag is a tag, so the scan goes on at its closer; false where it has none. */
+  private toProtectedCloser(pattern: RegExp): boolean {
+    const { name } = this.top
+    if (!VERBATIM.has(name)) return true
+    const closer = new RegExp(`\\[/${name}(?:=[^\\]]*|[ \\t]+[^\\]]*)?\\]`, 'giu')
+    closer.lastIndex = this.at
+    const found = closer.exec(this.input)
+    if (found !== null) pattern.lastIndex = found.index
+    return found !== null
+  }
+
   private tag(match: RegExpExecArray): void {
     const [whole, slash, rawName] = match
     const name = (rawName ?? '').toLowerCase()
-    if (VERBATIM.has(this.top.name) && !(slash && name === this.top.name)) return
     this.text(this.input.slice(this.at, match.index))
     this.at = match.index + whole.length
     if (!slash && this.strayStructure(name)) {
