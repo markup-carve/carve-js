@@ -1,3 +1,8 @@
+/** The written text of a link. GFM reads `[^a]` as a note before it looks for a destination, so the caret is escaped. */
+export function linkText(written: string): string {
+  return /^\^[^ \t\n]+$/u.test(written) ? `\\${written}` : written
+}
+
 function isLineSpace(code: number): boolean {
   return code === 32 || code === 9 || code === 10
 }

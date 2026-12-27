@@ -63,6 +63,19 @@ describe('footnote labels', () => {
   })
 })
 
+it.each([
+  ['[\\^note_1](/u) x[^a&b]\n\n[^a&b]: hi', '[\\^note_1](/u) x[^note_1]\n\n[^note_1]: hi\n'],
+  ['[\\^A][r] x[^a]\n\n[^a]: hi\n\n[r]: /u "t"', '[\\^A](/u "t") x[^a]\n\n[^a]: hi\n'],
+  ['[\\^1](/u) x^[hi]', '[\\^1](/u) x[^1]\n\n[^1]: hi\n'],
+  ['# \\^a\n\n</#a> x[^a]\n\n[^a]: hi', '# ^a\n\n[\\^a](#a) x[^a]\n\n[^a]: hi\n'],
+  ['[\\^a b](/u) x[^a]\n\n[^a]: hi', '[^a b](/u) x[^a]\n\n[^a]: hi\n'],
+])('keeps a link whose text reads as a footnote label: %j', (source, written) => {
+  expect(markdown(source)).toBe(written)
+  const page = micromark(written, { extensions: [gfm()], htmlExtensions: [gfmHtml()] })
+  expect(page).toMatch(/<a href="(?:\/u|#a)"[^>]*>\^/u)
+  expect(page.match(/<sup>/gu)).toHaveLength(1)
+})
+
 it.each([['[f](dir\\\\)', '[f](dir\\\\)'], ['![f](dir\\\\)', '![f](dir\\\\)'], ['[f](dir\\\\ "t")', '[f](dir\\\\ "t")']])(
   'closes a destination that ends in a backslash: %s', (source, written) => {
     expect(markdown(source)).toBe(`${written}\n`)
