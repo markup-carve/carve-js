@@ -498,9 +498,16 @@ function firstCharacter(m: MarkdownState, list: readonly Inline[], from: number,
     if (node.type === 'comment' || (node.type === 'text' && node.value === '')) continue
     // The right of two adjacent marks on one delimiter character takes its HTML element where the run fails (`seamSafe`).
     if (MARK_DELIMITERS[node.type] !== undefined && sharesRun(node, previous)) return '<'
-    return leadingCharacter(m, node)
+    const refused = refusedText(m, node)
+    if (refused === '') continue
+    return refused === undefined ? leadingCharacter(m, node) : codePointAt(refused, 0)
   }
   return ''
+}
+
+/** The text of a link that `comment` refuses, or undefined for every other node. */
+function refusedText(m: MarkdownState, node: Inline): string | undefined {
+  return node.type === 'link' && commentDeniedLink(m.x, node) ? clean(commentLinkText(m.x, node)) : undefined
 }
 
 function leadingCharacter(m: MarkdownState, node: Inline): string {
