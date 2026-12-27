@@ -128,25 +128,27 @@ function escapeText(src: string, node: Node01, out: Planned[]): boolean {
 }
 
 const UNTOUCHED = /^(code|verbatim|math|raw_inline|link|image|span|footnote_reference|symbol|smart_punctuation)$/u
+/** The same, with the footnote mark by its 0.1 type. */
+const KEPT = new RegExp(UNTOUCHED.source.replace('footnote_reference', 'footnote_ref'), 'u')
 const BREAK = /^(soft_break|hard_break)$/u
 
 /** The edits for one inline node, or false when it is a form the explicit spelling does not cover. */
-function explicitNode(src: string, child: Node01, out: Planned[]): boolean {
+function explicitNode(src: string, child: Node01, out: Planned[], untouched: RegExp): boolean {
   const pos = child.pos
   if (pos === undefined) return false
   if (BREAK.test(child.type)) return true
   if (child.type === 'text') return escapeText(src, child, out)
-  if (bracedSpan(src, child)) return explicitEdits(src, child, out)
+  if (bracedSpan(src, child)) return explicitEdits(src, child, out, untouched)
   const span = spanOf(src, child)
-  if (span === null) return UNTOUCHED.test(child.type)
+  if (span === null) return untouched.test(child.type)
   out.push({ start: pos.startOffset, end: pos.startOffset + span.width, text: span.open, entry: span.entry })
   out.push({ start: pos.endOffset - span.width, end: pos.endOffset, text: span.close, entry: span.entry })
-  return explicitEdits(src, span.inner, out)
+  return explicitEdits(src, span.inner, out, untouched)
 }
 
 /** The edits that spell the inline tree under `node` explicitly: spans braced, text escaped, UNTOUCHED forms kept. */
-function explicitEdits(src: string, node: Node01, out: Planned[]): boolean {
-  return (node.children ?? []).every((child) => explicitNode(src, child, out))
+function explicitEdits(src: string, node: Node01, out: Planned[], untouched: RegExp): boolean {
+  return (node.children ?? []).every((child) => explicitNode(src, child, out, untouched))
 }
 
 /** A strong, emphasis or underline span 0.1 already read in its braced form, which 0.2 pairs the same way. */
@@ -188,25 +190,116 @@ function respelled(edit: Edit, from: number, to: number, planned: readonly Plann
   return edit.end > from && edit.start < to || respelledEdge(edit, from, to, planned)
 }
 
+interface Span { start: number; end: number }
+
+interface Spelled extends Span { planned: Planned[]; kept: (edit: Edit) => boolean }
+
+/** The index of the first of `spans` that ends at or after `at`; they are in source order and do not overlap. */
+function firstEndingAt(spans: readonly Span[], at: number): number {
+  let low = 0
+  let high = spans.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (spans[middle]!.end < at) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
+/** Whether one of the paragraphs `spelled` takes the place of `edit`. */
+function replaced(edit: Edit, spelled: readonly Spelled[]): boolean {
+  for (let at = firstEndingAt(spelled, edit.start); at < spelled.length && spelled[at]!.start <= edit.end; at++) {
+    const { start, end, planned, kept } = spelled[at]!
+    if (!kept(edit) && respelled(edit, start, end, planned)) return true
+  }
+  return false
+}
+
 /**
  * C2-I-011, C2-I-049 to C2-I-052: a paragraph of text and plain strong, emphasis and underline spans is written with
  * braced spans and every delimiter character of its text escaped, so 0.2 pairs exactly the spans 0.1 read.
- * It replaces the edits other rules made in the paragraph, except the quotes of U-451, which it does not spell;
+ * It replaces the edits other rules made in the paragraph, except those it keeps;
  * the self-check decides whether it is kept.
  */
-export function explicitInline(ctx: Context): void {
-  for (const visit of ctx.visits) {
-    const node = visit.node
+function explicitParagraphs(ctx: Context, untouched: RegExp, keeps: (paragraph: Node01) => (edit: Edit) => boolean): void {
+  const spelled: Spelled[] = []
+  for (const { node } of ctx.visits) {
     if (node.type !== 'paragraph' || node.pos === undefined) continue
     const planned: Planned[] = []
-    if (!explicitEdits(ctx.src, node, planned) || !planned.some((edit) => edit.text !== '\\')) continue
-    const { startOffset: from, endOffset: to } = node.pos
-    for (let at = ctx.findings.length - 1; at >= 0; at--) {
-      const { edit } = ctx.findings[at]!
-      if (edit !== null && edit.entry !== 'U-451' && respelled(edit, from, to, planned)) ctx.findings.splice(at, 1)
-    }
+    if (!explicitEdits(ctx.src, node, planned, untouched) || !planned.some((edit) => edit.text !== '\\')) continue
+    spelled.push({ start: node.pos.startOffset, end: node.pos.endOffset, planned, kept: keeps(node) })
+  }
+  const inOrder = [...spelled].sort((a, b) => a.start - b.start)
+  ctx.findings = ctx.findings.filter(({ edit }) => edit === null || !replaced(edit, inOrder))
+  for (const { planned } of spelled) {
     for (const edit of planned) change(ctx, edit.entry, edit.start, edit.end, edit.text, EXPLICIT_MESSAGE)
   }
+}
+
+/** The explicit spelling, with the quotes of U-451 as their own rule wrote them. */
+export function explicitInline(ctx: Context): void {
+  explicitParagraphs(ctx, UNTOUCHED, () => (edit) => edit.entry === 'U-451')
+}
+
+/** Forms that show a backslash as written. An ordinary comment is not one: it renders nothing, and its lines can need the escape. */
+const LITERAL = /^(code|verbatim|math|raw_inline|literal_inline|critic_comment)$/u
+
+/** Whether `edit` belongs to one of `spans`: it starts inside, or replaces text from the first character on. */
+function within(spans: readonly Span[], edit: Edit): boolean {
+  const span = spans[firstEndingAt(spans, edit.start + 1)]
+  return span !== undefined && (span.start < edit.start || span.start === edit.start && edit.end > edit.start)
+}
+
+function spansOf(nodes: readonly Node01[]): Span[] {
+  return nodes.flatMap(({ pos }) => pos === undefined ? [] : [{ start: pos.startOffset, end: pos.endOffset }])
+    .sort((a, b) => a.start - b.start)
+}
+
+/** The outermost forms of `paragraph` that the explicit spelling leaves as written, such as a link or a footnote mark. */
+function untouchedNodes(paragraph: Node01): Node01[] {
+  const found: Node01[] = []
+  const stack = [...paragraph.children ?? []]
+  while (stack.length > 0) {
+    const node = stack.pop()!
+    if (KEPT.test(node.type)) found.push(node)
+    else for (const child of node.children ?? []) stack.push(child)
+  }
+  return found
+}
+
+const sameEdit = (edit: Edit): string => `${edit.start} ${edit.end} ${edit.text}`
+
+/**
+ * Drops a backslash that a replacement before it already ends with, and all but one of the replacements that write
+ * the same text. The lowest entry stays, as in `selectEdits`.
+ */
+function dropRepeated(ctx: Context): void {
+  const replacements = ctx.findings.flatMap(({ edit }) => edit !== null && edit.end > edit.start ? [edit] : [])
+  const escaped = new Set(replacements.flatMap(({ text, end }) => text.endsWith('\\') ? [end] : []))
+  const first = new Map<string, Edit>()
+  for (const edit of replacements) {
+    const other = first.get(sameEdit(edit))
+    if (other === undefined || edit.entry < other.entry) first.set(sameEdit(edit), edit)
+  }
+  ctx.findings = ctx.findings.filter(({ edit }) => {
+    if (edit === null) return true
+    if (edit.start === edit.end) return edit.text !== '\\' || !escaped.has(edit.start)
+    return first.get(sameEdit(edit)) === edit
+  })
+}
+
+/**
+ * carve-js#6965: the last attempt at the explicit spelling. It also takes a paragraph with a footnote mark, and keeps
+ * what it does not write itself: the list marks of U-103, and the edits inside the forms it leaves as written.
+ */
+export function explicitInlineAround(ctx: Context): void {
+  const literals = spansOf(ctx.visits.flatMap(({ node }) => LITERAL.test(node.type) ? [node] : []))
+  ctx.findings = ctx.findings.filter(({ edit }) => edit?.entry !== 'U-103' || !within(literals, edit))
+  explicitParagraphs(ctx, KEPT, (paragraph) => {
+    const spans = spansOf(untouchedNodes(paragraph))
+    return (edit) => edit.entry === 'U-451' || edit.entry === 'U-103' || within(spans, edit)
+  })
+  dropRepeated(ctx)
 }
 
 function columnOf(ctx: Context, visit: Visit): number {
