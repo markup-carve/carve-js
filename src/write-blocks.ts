@@ -673,7 +673,7 @@ function extensionSource(w: Writer, node: BlockExtensionNode, prefix: string): b
 /** The source of an extension has no limit, so it is compared with the supplied counts. */
 function readsBackAsSupplied(w: Writer, node: BlockExtensionNode, spelling: string): boolean {
   const readsBack = (): boolean => sourceFormReadsBack(w, node, spelling)
-  return w.spanCuts === null ? readsBack() : w.spanCuts.whileSupplied(readsBack)
+  return w.spanCuts === null ? readsBack() : w.spanCuts.whileSupplied(node, readsBack)
 }
 
 function sourceFormReadsBack(w: Writer, node: BlockExtensionNode, spelling: string): boolean {

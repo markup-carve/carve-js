@@ -4,6 +4,9 @@
 import { treeKey } from './ast-json.ts'
 import { forEachSlot, INLINE_PARENTS, type Node, type TableCellNode, type TableNode, type TableRowNode } from './ast.ts'
 
+/** C2-W-145: the columns written for a count that no mark cell gives, `written_colspan` in `data/limits.json` of the specification. */
+export const WRITTEN_COLSPAN = 1000
+
 const INLINE_ONLY: ReadonlySet<string> = new Set(INLINE_PARENTS)
 
 export interface SpanMarks {
@@ -97,8 +100,10 @@ class GroupMarks {
     this.out.push(cell)
     const held = this.pending[this.column]
     if (cell.span === 'rowspan' && held?.marked === true) held.rows--
-    const colspan = cell.colspan ?? 1
-    const marked = cell.span !== undefined || colspan === 1 || markedColumns(cells, at, colspan)
+    const supplied = cell.colspan ?? 1
+    const marked = cell.span !== undefined || supplied === 1 || markedColumns(cells, at, supplied)
+    // A step behind the write lays out the rows of the tree with its supplied counts.
+    const colspan = marked ? supplied : Math.min(supplied, WRITTEN_COLSPAN)
     if (!marked) {
       for (let k = 1; k < colspan; k++) this.out.push(mark('colspan', cell, this.covering))
       this.added = true

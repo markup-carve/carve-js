@@ -125,6 +125,24 @@ describe('a supplied colspan past 1,000', () => {
     expect(written(holder(COUNT))).toEqual([source, [`field-unspellable ${CELL}/colspan`, ...reports]])
   })
 
+  // An escape for a stray code span compares the rows of the tree with the source once more, after the write.
+  it('does not read the count where a text outside the table is written again', () => {
+    const beside = { type: 'paragraph', children: [text('``[z](u)`c`'), { type: 'comment', form: 'braced', value: 'q %} r' }, text('y')] }
+    const [source, reports] = written(doc(beside, wide(1000)))
+    const [cut, cutReports] = written(doc(beside, wide(COUNT)))
+    expect(cut).toBe(source)
+    expect(cutReports).toEqual([...reports, 'field-unspellable /children/1/children/0/children/0/children/0/colspan'])
+  })
+
+  it('adds no report for another span of a row that is written again', () => {
+    const link = { type: 'link', href: 'a`b', children: [text('x')] }
+    const row = (count: number): DocumentNode => doc(table([[{ ...cell(''), children: [{ type: 'cell_paragraph', children: [link] }] },
+      cell('`c` ^[n]'), cell('a`b'), cell('p', { colspan: 2 }), cell('w', { colspan: count })]], 1005))
+    const [source, reports] = written(row(1000))
+    expect(written(row(COUNT))).toEqual([source,
+      [...reports, 'field-unspellable /children/0/children/0/children/0/children/4/colspan']])
+  })
+
   it('leaves the supplied tree as it is and throws from `write`', () => {
     const document = doc(wide(COUNT))
     const before = JSON.stringify(document)

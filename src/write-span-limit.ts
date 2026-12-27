@@ -1,11 +1,8 @@
 // C2-W-145: a column span that no mark cell of the tree gives is written as at most 1,000 columns, so that a small tree
 // gives no source that grows with the count. The cells hold the cut count while one write runs, before any step reads it.
 import type { DocumentNode, Node, TableCellNode, TableRowNode } from './ast.ts'
-import { eachBlock, markedColumns } from './write-spans.ts'
+import { eachBlock, markedColumns, WRITTEN_COLSPAN } from './write-spans.ts'
 import { lose, type Writer } from './write-state.ts'
-
-/** `written_colspan` in `data/limits.json` of the specification. */
-const WRITTEN_COLSPAN = 1000
 
 /** Whether the count of `node` can be past the limit. Marks behind it can still give the count. */
 export function isWideCell(node: Node): node is TableCellNode & { colspan: number } {
@@ -47,14 +44,16 @@ export class SpanCuts {
     }
   }
 
-  /** Runs `action`, a part of a write, on the tree with the supplied counts. */
-  whileSupplied<T>(action: () => T): T {
+  /** Runs `action`, a part of a write, with the supplied counts in `node`. */
+  whileSupplied<T>(node: Node, action: () => T): T {
     if (this.size === 0) return action()
-    for (const [cell, count] of this.counts) cell.colspan = count
+    const cells: TableCellNode[] = []
+    eachBlock(node, (below) => { if (below.type === 'table_cell' && this.counts.has(below)) cells.push(below) })
+    for (const cell of cells) cell.colspan = this.counts.get(cell) ?? WRITTEN_COLSPAN
     try {
       return action()
     } finally {
-      for (const cell of this.counts.keys()) cell.colspan = WRITTEN_COLSPAN
+      for (const cell of cells) cell.colspan = WRITTEN_COLSPAN
     }
   }
 }
