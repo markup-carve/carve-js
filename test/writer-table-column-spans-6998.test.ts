@@ -247,9 +247,9 @@ describe('the marks of a written row that its source lost', () => {
     expect(lost([z, less, mark, held, a, b], [z, less, mark, held, joined(code('a | b'))])).toEqual([])
   })
 
-  it('counts a mark behind a tab', () => {
-    const tabbed = cell([{ type: 'tag', name: 'a|' }, { type: 'text', value: '\t<' }])
-    expect(lost([z, tabbed, a, mark, b], [z, words('#a'), mark, joined(code('a | < | b'))])).toEqual([3])
+  it.each(['\t<', '=<', '= <'])('counts the mark that the text %j gives behind a pipe', (value) => {
+    const adds = cell([{ type: 'tag', name: 'a|' }, { type: 'text', value }])
+    expect(lost([z, adds, a, mark, b], [z, words('#a'), mark, joined(code('a | < | b'))])).toEqual([3])
   })
 
   it('keeps the marks around a split cell that lost a part of its own', () => {

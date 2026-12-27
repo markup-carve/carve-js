@@ -188,7 +188,7 @@ export interface RowLayout {
 }
 
 /** A `<` that stands alone between pipes or the ends of a text, as a mark that a joined cell holds does. A head row has `|= <`. */
-const HELD_MARK = /(?:\|=?|(?<!\\)")(?: |\\t)*(?:\\\\)?<(?: |\\t)*(?=(?:\\\\)?\||")/gu
+const HELD_MARK = /(?:\||(?<!\\)")=?(?: |\\t)*(?:\\\\)?<(?: |\\t)*(?=(?:\\\\)?\||")/gu
 
 /** The number of marks that the content of a cell holds. */
 const contentMarks = (cell: TableCellNode): number => cell.span === undefined ? treeKey(cell).match(HELD_MARK)?.length ?? 0 : 0
