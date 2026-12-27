@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { spoiler } from '../public/extensions.ts'
 import { type LinkNode, parse, render, renderDiff, renderWithDiagnostics } from '../public/index.ts'
 import { toAnsi, toMarkdown, toPlainText } from '../src/export/index.ts'
+import { includes } from './support/includes.ts'
 
 // Each node with its text in a link written as text, and its HTML under `comment` where that profile keeps it.
 const NODES: [source: string, text: string, kept?: string][] = [
@@ -79,6 +80,15 @@ describe('the text of a refused link (C2-H-163, C2-H-165)', () => {
     expect(render('q[^f] [a [*b*](javascript:1)][h]\n\n[^f]: # h', { profile: 'comment' }))
       .toBe('<p>q[^f] <a href="#h" rel="nofollow ugc">a <strong>b</strong></a></p>')
     expect(codes('[a [![x](i.png)](javascript:1)](#h)\n\n# h')).toEqual(['image.', 'heading.'])
+  })
+
+  it('selects the definition of the reference in its own file, and the headings of a refused include', () => {
+    const codes = (source: string, a: string): string[] => renderWithDiagnostics(source, { profile: 'comment', includes: includes({ a }) })
+      .diagnostics.filter(({ code }) => code === 'profile-construct-degraded').map(({ message }) => message.replace(/^.*: /u, ''))
+    const link = '[a [![x](i.png)](javascript:1)][h]'
+    expect(codes(`${link}\n\n# h\n\n{{ a }}`, '[h]: /child')).toEqual(['heading.', 'include.'])
+    expect(codes(`${link}\n\n{{ a }}`, 'q[^f]\n\n[^f]: # h')).toEqual(['include.'])
+    expect(codes(`${link}\n\n# h\n\n{{ a }}\n\n[h]: /u`, 'q')).toEqual(['image.', 'heading.', 'include.', 'link_reference_definition.'])
   })
 
   it('leaves a note out of the caption of an unexpanded include', () => {

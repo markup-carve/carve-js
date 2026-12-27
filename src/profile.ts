@@ -1,7 +1,7 @@
 // The profiles of C2-H-129 and C2-H-163: a node outside the profile is written in its degraded form
 // (C2-H-165). The profile is a render option and changes no tree (C2-H-121): the render applies it to the
 // resolved tree, writes it, and puts every list back, so resolution has seen the whole tree.
-import { renderDestination, unresolvedFallback } from './resolve-extension.ts'
+import { definitionOf, renderDestination, unresolvedFallback } from './resolve-extension.ts'
 import { pushReversed } from './arrays.ts'
 import {
   type Block, type BlockQuoteNode, type CaptionNode, captionOf, DEFINITION_TYPES, type DocumentNode, type ExtensionDeclaration,
@@ -553,33 +553,44 @@ function outermost(view: ExtensionView, outer: ExtensionView | null): ExtensionV
 /** C2-H-177: finds the references that lose their target because the profile takes out the heading. */
 class ReferenceTargets {
   private readonly headings = new Set<string>()
-  private readonly definedKeys = new Set<string>()
   /** The nodes in the note bodies that the profile leaves unwritten. */
   private readonly unwritten = new Set<Node>()
+  /** The nodes in the includes that the profile takes out, their notes among them. */
+  private readonly degraded = new Set<Node>()
   private readonly keepsHeadings: boolean
   private readonly keepsNotes: boolean
+  private readonly keepsIncludes: boolean
+  private readonly resolution: Resolution
   private readonly declarations: readonly ExtensionDeclaration[]
 
-  constructor(rule: ProfileRule, declarations: readonly ExtensionDeclaration[]) {
+  constructor(rule: ProfileRule, resolution: Resolution, declarations: readonly ExtensionDeclaration[]) {
     this.keepsHeadings = admitsType(rule, 'heading', true)
     this.keepsNotes = admitsType(rule, 'footnote', true)
+    this.keepsIncludes = admitsType(rule, 'include', true)
+    this.resolution = resolution
     this.declarations = declarations
   }
 
   /** Takes every node of the document, a parent before its children. */
   meet(node: Node): void {
-    if (node.type === 'link_reference_definition') this.definedKeys.add(node.key)
     if (this.keepsHeadings) return
-    if (this.unwritten.has(node) || (!this.keepsNotes && node.type === 'footnote')) {
-      forEachSlot(node, (nodes) => { for (const child of nodes) this.unwritten.add(child) }, undefined, this.declarations)
-    } else if (node.type === 'heading') {
+    if (this.unwritten.has(node) || (!this.keepsNotes && node.type === 'footnote' && !this.degraded.has(node))) {
+      this.markBelow(node, this.unwritten)
+      return
+    }
+    if (!this.keepsIncludes && node.type === 'include') this.markBelow(node, this.degraded)
+    if (node.type === 'heading') {
       const id = node.attrs?.id ?? node.generatedId
       if (id !== undefined) this.headings.add(`#${id}`)
     }
   }
 
+  private markBelow(node: Node, marked: Set<Node>): void {
+    forEachSlot(node, (nodes) => { for (const child of nodes) marked.add(child) }, undefined, this.declarations)
+  }
+
   loses(node: LinkNode, href: string): boolean {
-    return node.key !== undefined && !this.definedKeys.has(node.key) && this.headings.has(href)
+    return node.key !== undefined && this.headings.has(href) && definitionOf(this.resolution, node) === undefined
   }
 }
 
@@ -743,12 +754,12 @@ function filterSlot(filter: Filter, node: Node, depth: number, list: Node[], ste
  * render calls `restore` when it has written the tree (C2-H-121).
  */
 export function applyProfile(
-  document: DocumentNode, name: string, rule: ProfileRule, texts: ReadonlyMap<Node, string>,
+  document: DocumentNode, name: string, rule: ProfileRule, resolution: Resolution, texts: ReadonlyMap<Node, string>,
   policy: Pick<Settings, 'allowed' | 'denied' | 'smartTypography'>,
   { captureRootOwners = false, output = 'html', titleLast = () => undefined, charge, degradeInline = degradedInline }: ProfileOptions = {},
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
-  const references = new ReferenceTargets(rule, document.extensions ?? [])
+  const references = new ReferenceTargets(rule, resolution, document.extensions ?? [])
   let describes = false
   walkPlaces(document, ({ node }) => {
     references.meet(node)

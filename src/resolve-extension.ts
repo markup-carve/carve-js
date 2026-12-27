@@ -2,7 +2,7 @@ import { rendersSlots } from './resolve-views.ts'
 import { pushAll, pushReversed } from './arrays.ts'
 import {
   type BlockExtensionNode, cloneExpanded, type DocumentNode, forEachSlot, type HeadingNode, type IncludeNode,
-  type ImageNode, type InlineExtensionNode, type Node, type NodeOfType, sourceNode, SOURCE_ORDER,
+  type ImageNode, type InlineExtensionNode, type LinkReferenceDefinitionNode, type Node, type NodeOfType, sourceNode, SOURCE_ORDER,
 } from './ast.ts'
 import { carryAuthoredList, setStandIn, standIn } from './diagnostics.ts'
 import { carryNodeMarks, carrySnippetMarks, DEEP_VIEWS, includeOrigin } from './snippet-marks.ts'
@@ -27,6 +27,12 @@ const PRIVATE = new WeakMap<Resolution, PrivateView>()
 
 // Temporary destinations never touch the public tree, even when a renderer freezes its input.
 const READ_ONLY = new Map<Reference, Destination>()
+
+/** C2-N-054: the definition that resolution chose for `ref`, or undefined where it found none or a heading. */
+export function definitionOf(resolution: Resolution, ref: Reference): LinkReferenceDefinitionNode | undefined {
+  if (ref.key === undefined) return undefined
+  return resolution.definitionOf.get(rendererOrigin(ref)) ?? resolution.definitions.get(ref.key)
+}
 
 export function renderDestination(ref: Reference): Destination {
   return READ_ONLY.get(ref) ?? destination(ref)

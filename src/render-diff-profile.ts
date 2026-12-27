@@ -164,7 +164,7 @@ export function profiledView(tree: ResolvedTree, carriers: boolean): ProfiledVie
   return withRenderText(settings, () => {
     const { xrefTexts, charge } = profileTexts(tree)
     const lost: Inline[] = []
-    const run: ProfileRun = applyProfile(document, settings.profile, rule, xrefTexts, settings, {
+    const run: ProfileRun = applyProfile(document, settings.profile, rule, tree.resolution, xrefTexts, settings, {
       charge, degradeInline: (node) => {
         lost.push(node)
         return node.type === 'critic_comment' ? [{ type: 'comment', form: 'braced', value: node.value }] : degradedParts(node)

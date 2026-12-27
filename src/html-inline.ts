@@ -16,7 +16,7 @@ import { quotedGlyph } from './ast-text.ts'
 import { socialUrl } from './social.ts'
 import { deferredOutput } from './html-placement.ts'
 import { drawDerivedText } from './derived-text.ts'
-import { renderDestination, rendererOrigin, unresolveFallback, unresolvedFallback } from './resolve-extension.ts'
+import { definitionOf, renderDestination, rendererOrigin, unresolveFallback, unresolvedFallback } from './resolve-extension.ts'
 import { xrefDisplayText } from './resolve.ts'
 import { utf8Length } from './positions.ts'
 import { verseLeadTextIndex, verseSpacing } from './verse.ts'
@@ -284,12 +284,6 @@ function withRel<N extends Node>(r: Render, node: N, structural: Pair[]): N {
   return authored === undefined ? node : withoutKeys(node, ['rel'], true)
 }
 
-/** C2-N-054: a reference in an included file takes the definition resolution chose for it. */
-function definitionFor(r: Render, node: LinkNode | ImageNode, key: string | undefined): LinkReferenceDefinitionNode | undefined {
-  if (key === undefined) return undefined
-  return r.resolution.definitionOf.get(rendererOrigin(node)) ?? r.resolution.definitions.get(key)
-}
-
 /** C2-H-163, C2-H-165: under `comment` a link the policy denies is the plain text of its children, and no `<a>`. */
 function isDroppedLink(r: Render, href: string, node: Node): boolean {
   return r.settings.profile === 'comment' && isDenied(r, href, node)
@@ -308,7 +302,7 @@ export function isEmptyDroppedLink(r: Render, node: LinkNode): boolean {
   if (r.settings.profile !== 'comment') return false
   const key = node.key
   const href = key === undefined ? node.href : renderDestination(node).href
-  if (key !== undefined && isUnresolvedLink(r, href, definitionFor(r, node, key))) return false
+  if (key !== undefined && isUnresolvedLink(r, href, definitionOf(r.resolution, node))) return false
   return deniesUrl(r, href ?? '') && inlinesText(node.children, true, displayTexts(r)) === ''
 }
 
@@ -362,7 +356,7 @@ function isTextLink(r: Render, href: string, node: LinkNode): boolean {
 export function* linkHtml(node: LinkNode, r: Render): ParentWriter {
   const key = node.key
   const { href, tooltip } = node.key === undefined ? node : renderDestination(node)
-  const definition = definitionFor(r, node, key)
+  const definition = definitionOf(r.resolution, node)
   // C2-H-081, C2-H-085: an unresolved reference writes its ordinary text, inside link text too.
   if (key !== undefined && isUnresolvedLink(r, href, definition)) {
     const html = singleText(r, node.children) ?? (yield node.children)
@@ -394,7 +388,7 @@ function image(node: ImageNode, r: Render): string {
   const src = target === undefined ? node.src : target.href
   const alt = node.alt ?? ''
   if (key !== undefined && src === undefined) return `![${escapeText(alt)}]${unresolvedLabel(node, key)}`
-  const definition = definitionFor(r, node, key)
+  const definition = definitionOf(r.resolution, node)
   const title = (target === undefined ? node.tooltip : target.tooltip) ?? definition?.tooltip
   const structural: Pair[] = [['src', destination(r, src ?? '', node)]]
   // C2-H-080: an unknown alt text, neither alt nor decorative, writes no alt attribute.
