@@ -3,6 +3,7 @@
 import { buildSource } from './ast-blocks.ts'
 import { treeKey } from './ast-json.ts'
 import { type DocumentNode, forEachSlot, isInlineParent, type Node, nodeAt, type TableRowNode, type TextNode } from './ast.ts'
+import { pushAll } from './arrays.ts'
 import { type Diagnostic, inDocumentOrder } from './diagnostics.ts'
 import { formKey } from './write-form-tables.ts'
 import { joinedCellLosses } from './write-joined-cells.ts'
@@ -93,9 +94,12 @@ function leavesAt(leaves: ReadonlyMap<string, Leaf>, path: string): Leaf[] {
 
 const holdsMark = ({ texts }: Leaf): boolean => texts.some(({ value }) => value.includes(CODE_MARK))
 
-/** The table rows that `leaves` stand in, in document order. */
-const rowsOf = (leaves: ReadonlyMap<string, Leaf>): TableRowNode[] =>
-  [...new Set([...leaves.values()].flatMap(({ row }) => row === undefined ? [] : [row]))]
+/** The table rows in `node`, in document order. */
+function rowsOf(node: Node): TableRowNode[] {
+  const rows: TableRowNode[] = node.type === 'table_row' ? [node] : []
+  if (!isInlineParent(node)) forEachSlot(node, (children) => { for (const child of children) pushAll(rows, rowsOf(child)) })
+  return rows
+}
 
 /** Whether a backtick of a text stands behind a line comment, which takes it. */
 function hasMarkInComment({ nodes }: Leaf): boolean {
@@ -312,15 +316,15 @@ export function withoutStrayCode<Written extends LossyWrite>(document: DocumentN
   // A comment can take a span with the cells it joins, which leaves no span to count.
   const besideComments = (): Written => {
     const isTaken = (leaf: Leaf): boolean => strayed.leaves.has(leaf) && hasMarkInComment(leaf)
-    const rows = rowsOf(leaves)
-    const before = rowsOf(leavesOf(read))
+    const rows = rowsOf(document)
+    const before = rowsOf(read)
     const gained = new Set<TableRowNode | undefined>()
     // An escape can also join the cells of its row, so only the rows that gain a cell keep theirs.
     const gains = (back: DocumentNode): boolean => {
-      const after = rowsOf(leavesOf(back))
-      if (after.length !== rows.length || before.length !== rows.length) return false
+      const after = rowsOf(back)
+      if (after.length !== before.length) return false
       const change = after.map((row, at) => row.children.length - (before[at]?.children.length ?? 0))
-      for (const [at, cells] of change.entries()) if (cells > 0) gained.add(rows[at])
+      if (after.length === rows.length) for (const [at, cells] of change.entries()) if (cells > 0) gained.add(rows[at])
       return change.every((cells) => cells >= 0)
     }
     return (escaped(isTaken, gains) ?? escaped((leaf) => gained.has(leaf.row) && isTaken(leaf), gains))?.[0] ?? first
