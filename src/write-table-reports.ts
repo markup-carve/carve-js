@@ -10,8 +10,9 @@ import {
   type CellForms, type CellItem, type NodeLoss, readAttributes, sameCell, sameField, splitsClass,
 } from './write-cell-forms.ts'
 import {
-  contentCells, type FormRow, type FormTable, type Group, isGroup, missingContent, missingInside, sameRow, sameWrapper,
+  contentCells, contentPlaces, type FormRow, type FormTable, type Group, isGroup, missingContent, missingInside, sameRow, sameWrapper,
 } from './write-form-tables.ts'
+import { type RowSpan, rowLayouts } from './write-spans.ts'
 import { isLostWhole, lose, loseToComments, type RepairWriter } from './write-state.ts'
 
 /** The fields that hold the content of a leaf. */
@@ -38,6 +39,9 @@ type RowIndexes = ReadonlyMap<number, ReadonlySet<number>>
 /** What the forms of the cells leave out, by node: null for the node itself, or its fields. */
 type KnownLosses = ReadonlyMap<Node, ReadonlySet<string | null>>
 
+/** The fields whose report names a lost row span, and undefined for a whole cell. */
+const SPAN_STEPS: ReadonlySet<string | undefined> = new Set([undefined, '/span', '/rowspan'])
+
 const KEEPS_FIELDS: ReadonlySet<string> = new Set(['table_cell', 'text', 'non_breaking_space'])
 
 export class TableReports {
@@ -52,6 +56,8 @@ export class TableReports {
   private readonly cells = new Map<Node, { readonly at: number, readonly back: TableCellNode }>()
   /** The nodes with a report of a field that are reported as a whole after it. */
   private readonly lostLater = new Set<Node>()
+  /** The cells whose row span has a report, which can name a mark that only the write held. */
+  private spans: ReadonlySet<Node | null> = new Set()
   /** The tables with comments in front that leave them in the source; true where a report named the whole table. */
   private readonly split = new Map<TableNode, boolean>()
 
@@ -97,7 +103,8 @@ export class TableReports {
       return this.isMissing(node, field) || known.get(node)?.has(field) === true ? undefined : this.given.get(node)
     })
     const hidden = new Set(taken.flatMap(([node, field]) => field === null ? [node] : []))
-    for (const at of new Set([...rows.keys(), ...taken.map(([, , table]) => table), ...uneven])) {
+    const tables = new Set([...rows.keys(), ...taken.map(([, , table]) => table), ...uneven])
+    for (const at of tables) {
       const back = now[at]
       if (wanted[at] !== undefined && back !== undefined) this.nameParts(wanted[at].table, back.table)
     }
@@ -105,6 +112,7 @@ export class TableReports {
       const table = wanted[at]
       if (table !== undefined && !isLostWhole(this.w, table.table)) this.nameRows(table, now[at], indexes, known, hidden)
     }
+    this.nameLostSpans(wanted, now, tables)
     // The loss of a node takes in those of its fields.
     if (this.lostLater.size > 0) this.takeBack((node, field) => field !== null && this.lostLater.has(node) ? 0 : undefined)
   }
@@ -476,6 +484,47 @@ export class TableReports {
     })
   }
 
+  /** Reports the row spans that the source loses of the tables at `tables`, once the loss of each whole cell has a report. */
+  private nameLostSpans(wanted: readonly FormTable[], now: readonly FormTable[], tables: ReadonlySet<number>): void {
+    const { losses } = this.w
+    this.spans = new Set(losses.nodes.filter((_, at) => {
+      const entry = losses.entries[at]
+      return entry !== undefined && SPAN_STEPS.has(losses.steps?.get(entry))
+    }))
+    for (const at of tables) if (wanted[at] !== undefined && now[at] !== undefined) this.nameSpans(wanted[at], now[at])
+  }
+
+  /** Reports the row spans of `wanted` that its source `back` holds less rows of. */
+  private nameSpans({ table, rows }: FormTable, back: FormTable): void {
+    if (isLostWhole(this.w, table) || rows.length !== back.rows.length) return
+    rowLayouts(table).forEach(({ group, spans }, index) => {
+      const part = table.children[group]
+      const [own, read] = [rows[index], back.rows[index]]
+      if (spans.length === 0 || own === undefined || read === undefined) return
+      if (isLostWhole(this.w, own.row) || (part !== undefined && isLostWhole(this.w, part))) return
+      const cells = contentCells(read.row)
+      const places = contentPlaces(own.row)
+      const columns = readColumns(own, read)
+      for (const span of spans) this.nameSpan(rows, index, span, cells[columns[places.indexOf(span.at)] ?? -1]?.rowspan ?? 1)
+    })
+  }
+
+  /**
+   * Reports the row span `marks` of the cell at `at` in the row `index`, of which the source holds `kept` rows: at the
+   * marks it lost, or at the count where the tree holds no marks.
+   */
+  private nameSpan(rows: readonly FormRow[], index: number, { at, marks }: RowSpan, kept: number): void {
+    const { lost } = this.w
+    const cell = rows[index]?.row.children[at]
+    if (cell === undefined || marks.length < kept || lost.holds(cell, 'rowspan') || this.spans.has(cell)) return
+    marks.slice(kept - 1).forEach((place, step) => {
+      const row = rows[index + kept + step]?.row
+      const mark = place === undefined ? undefined : row?.children[place]
+      if (mark === undefined) lose(this.w, cell, 'rowspan')
+      else if (row !== undefined && !lost.has(mark) && !isLostWhole(this.w, row)) lose(this.w, mark, 'span')
+    })
+  }
+
   private nameFields(part: Part | CommentNode, back: Part | CommentNode | undefined): void {
     if (back === undefined || isLostWhole(this.w, part) || this.w.lostKeys.has(part)) return
     // A line feed in an attribute has a report of its own.
@@ -601,6 +650,21 @@ function splitItems(items: readonly CellItem[], back: readonly CellItem[],
     else given.push(...item.from)
   }
   return [given, open, [...nodes.values()].flat()]
+}
+
+/**
+ * The place in the source `read` of each content cell of `own`. Where cells were joined, the ones in front of and behind
+ * them are those that read back, and the first of the others is the joined cell.
+ */
+function readColumns(own: FormRow, read: FormRow): (number | undefined)[] {
+  const joined = own.cells.length - read.cells.length
+  const isRead = (cell: number, at: number): boolean => sameCell(own.cells[cell] ?? [], read.cells[at] ?? [])
+  let first = 0
+  if (joined > 0) while (first < read.cells.length && isRead(first, first)) first++
+  return own.cells.map((_, at) => {
+    if (joined <= 0 || at <= first) return at
+    return at - joined > first ? at - joined : undefined
+  })
 }
 
 function groupsOf(table: TableNode): Map<Node, Group> {

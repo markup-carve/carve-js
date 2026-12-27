@@ -1,10 +1,12 @@
 // C2-W-117: the reports of cells that a code span joins. A backslash does not keep a backtick from closing a span, so an
 // escape put into a written source (write-stray-code.ts) can close one that starts in the cell before it.
-import { type DocumentNode, forEachSlot, type Node, type TableNode, type TableRowNode } from './ast.ts'
+import { type DocumentNode, forEachSlot, type Node, type TableCellNode, type TableNode, type TableRowNode } from './ast.ts'
 import { treeKey } from './ast-json.ts'
 import { type Diagnostic, placeAt } from './diagnostics.ts'
-import { contentCells } from './write-form-tables.ts'
+import { contentCells, contentPlaces } from './write-form-tables.ts'
+import { type RowLayout, rowLayouts } from './write-spans.ts'
 import { lossOf } from './write-state.ts'
+import { SPAN_MARKS } from './write-tables.ts'
 
 interface PlacedRow {
   readonly row: TableRowNode
@@ -33,6 +35,21 @@ export function rowsOf(document: DocumentNode): PlacedRow[] {
 
 type Clean = (text: string) => string
 
+/** Whether `cell` is the mark of a row span, also where it joins nothing and reads as its text. */
+function isRowMark({ span, children }: TableCellNode): boolean {
+  if (span !== undefined) return span === 'rowspan'
+  const [only, ...others] = children[0]?.type === 'cell_paragraph' ? children[0].children : []
+  return only?.type === 'text' && only.value === SPAN_MARKS.rowspan && others.length === 0
+}
+
+/** The keys of the cells of `row` without their row spans: a cell that moves off the column of its `^` is still the same one. */
+const keysOf = (row: TableRowNode, clean: Clean): string[] => row.children.map((cell) => {
+  if (isRowMark(cell)) return SPAN_MARKS.rowspan
+  const copy = { ...cell }
+  Reflect.deleteProperty(copy, 'rowspan')
+  return clean(treeKey(copy))
+})
+
 /** The indexes of the cells `wanted` that one cell of `read` took in. Undefined where more than one cell did. */
 function takenCells(wanted: readonly string[], read: readonly string[]): number[] | undefined {
   const count = wanted.length - read.length
@@ -54,20 +71,37 @@ function lossAt(node: Node, field: string | null, pointer: string): Diagnostic {
   return loss
 }
 
-/** The report of each content cell of a row, by the place of the cell: a row can hold one node object twice. */
-function cellLosses({ row, path }: PlacedRow): Diagnostic[] {
-  const cells = contentCells(row)
-  let next = 0
-  return row.children.flatMap((cell, at) => {
-    if (cell !== cells[next]) return []
-    next++
-    return [lossAt(cell, null, `${path}/children/${at}`)]
-  })
+/** The layouts of the rows of the tree by the paths of the rows. */
+class Layouts {
+  private readonly rows = new Map<string, RowLayout>()
+  private readonly tables = new Set<string>()
+
+  of({ path, table, tablePath }: PlacedRow): RowLayout | undefined {
+    if (!this.tables.has(tablePath)) {
+      this.tables.add(tablePath)
+      for (const layout of rowLayouts(table)) this.rows.set(`${tablePath}/children/${layout.group}/children/${layout.row}`, layout)
+    }
+    return this.rows.get(path)
+  }
 }
 
+/** The places in the row `read` of a source of the content cells of the tree's row, whose own places are `own`. */
+function placesIn(read: TableRowNode, own: readonly number[], layout: RowLayout | undefined): number[] {
+  return layout?.width === read.children.length ? own.flatMap((at) => layout.places[at] ?? []) : contentPlaces(read)
+}
+
+/** The report of the cell at `at` in a row, or of its `field`. */
+function cellLoss({ row, path }: PlacedRow, at: number, field: string | null): Diagnostic[] {
+  const cell = row.children[at]
+  return cell === undefined ? [] : [lossAt(cell, field, `${path}/children/${at}`)]
+}
+
+/** Whether the rows `others` of a source hold as many cells as `rows`, and no mark of a span that joins nothing. */
 function hasSameCells(rows: readonly PlacedRow[], others: readonly PlacedRow[]): boolean {
-  return rows.length === others.length &&
-    rows.every(({ row }, at) => contentCells(row).length === contentCells(others[at]?.row ?? row).length)
+  return rows.length === others.length && rows.every(({ row }, at) => {
+    const cells = contentCells(others[at]?.row ?? row)
+    return contentCells(row).length === cells.length && !cells.some(isRowMark)
+  })
 }
 
 /** Whether a report names a node around `path`: it counts for what is below it. */
@@ -78,18 +112,61 @@ function isCovered(path: string, known: ReadonlySet<string | undefined>): boolea
 
 /** The reports of a row that reads as `now` in place of `was`. None where the join does not show. */
 function rowLosses(placed: PlacedRow | undefined, was: PlacedRow, now: PlacedRow, known: ReadonlySet<string | undefined>,
-  clean: Clean): Diagnostic[] {
-  const wanted = contentCells(was.row)
-  const read = contentCells(now.row)
+  clean: Clean, layouts: Layouts): Diagnostic[] {
   if (placed === undefined || isCovered(placed.path, known)) return []
-  const cells = standing(cellLosses(placed), wanted.length, known)
-  const keysOf = (nodes: readonly Node[]): string[] => nodes.map((node) => clean(treeKey(node)))
-  const taken = takenCells(keysOf(wanted), keysOf(read))
+  const own = contentPlaces(placed.row)
+  const written = placesIn(was.row, own, layouts.of(placed))
+  const cells = standing(own.flatMap((at) => cellLoss(placed, at, null)), written.length, known)
+  const taken = takenCells(keysOf(was.row, clean), keysOf(now.row, clean))
   if (taken === undefined || cells === undefined) return []
   const { table, tablePath } = placed
   const isKept = was.table.columns.length === now.table.columns.length
   const columns = isKept ? [] : [lossAt(table, 'columns', tablePath)]
-  return [...columns, ...taken.flatMap((at) => cells[at] ?? [])]
+  return [...columns, ...taken.flatMap((at) => cells[written.indexOf(at)] ?? [])]
+}
+
+/** The place in `now` of each cell of `was`, undefined for one that another cell took in. */
+function placesAfter(was: TableRowNode, now: TableRowNode, clean: Clean): (number | undefined)[] {
+  const taken = new Set(now.children.length < was.children.length ? takenCells(keysOf(was, clean), keysOf(now, clean)) : [])
+  let next = 0
+  return was.children.map((_, at) => taken.has(at) ? undefined : next++)
+}
+
+/** The rows of a source before and after its cells were joined, with those of the tree. */
+interface ReadRows {
+  readonly before: readonly PlacedRow[]
+  readonly after: readonly PlacedRow[]
+  readonly placedAt: (at: number) => PlacedRow | undefined
+}
+
+/**
+ * The reports of the row spans that the tree has in the row `index` and a join cut short: each at its mark, or at the
+ * count of a cell whose marks the tree does not hold.
+ */
+function spanLosses({ before, after, placedAt }: ReadRows, index: number, known: ReadonlySet<string | undefined>,
+  clean: Clean, layouts: Layouts): Diagnostic[] {
+  const placed = placedAt(index)
+  const was = before[index]?.row
+  const now = after[index]?.row
+  const layout = placed === undefined ? undefined : layouts.of(placed)
+  if (placed === undefined || was === undefined || now === undefined || layout === undefined || layout.spans.length === 0) return []
+  const own = contentPlaces(placed.row)
+  const written = placesIn(was, own, layout)
+  const held = standing(own.map((at) => ({ at, path: `${placed.path}/children/${at}` })), written.length, known) ?? []
+  const writtenAt = new Map(held.map(({ at }, cell) => [at, written[cell]]))
+  const places = placesAfter(was, now, clean)
+  return layout.spans.flatMap(({ at, marks }) => {
+    const from = writtenAt.get(at)
+    if (from === undefined) return []
+    const place = places[from]
+    const kept = place === undefined ? 1 : now.children[place]?.rowspan ?? 1
+    const isNamed = place === undefined || known.has(`${placed.path}/children/${at}/span`)
+    return marks.slice(kept - 1).flatMap((mark, step) => {
+      const below = placedAt(index + kept + step)
+      if (mark !== undefined) return below === undefined ? [] : cellLoss(below, mark, 'span')
+      return isNamed ? [] : cellLoss(placed, at, 'rowspan')
+    })
+  })
 }
 
 function rowsByKey(rows: readonly PlacedRow[], clean: Clean): Map<string, PlacedRow[]> {
@@ -104,8 +181,9 @@ function rowsByKey(rows: readonly PlacedRow[], clean: Clean): Map<string, Placed
 }
 
 /**
- * The reports of the cells of `document` that are cells of `written` and no more of `read`, and of the columns that went
- * with them. `known` holds the paths reported so far, and `clean` takes the escapes and stand-ins out of a key of either.
+ * The reports of the cells of `document` that are cells of `written` and no more of `read`, and of the columns and row
+ * spans that went with them. `known` holds the paths reported so far, and `clean` takes the escapes and stand-ins out of
+ * a key of either.
  * A row that does not show which cells they are has none.
  */
 export function joinedCellLosses(document: DocumentNode, written: () => DocumentNode, read: DocumentNode,
@@ -125,10 +203,23 @@ export function joinedCellLosses(document: DocumentNode, written: () => Document
     return others.length === 0 ? only : undefined
   }
   const losses = new Map<string | undefined, Diagnostic>()
+  const joined = new Set<TableNode>()
+  const layouts = new Layouts()
   for (const [at, now] of after.entries()) {
     const was = before[at]
-    if (was === undefined || contentCells(now.row).length >= contentCells(was.row).length) continue
-    for (const loss of rowLosses(placedRow(at, was), was, now, known, clean)) losses.set(loss.path, loss)
+    if (was === undefined || now.row.children.length >= was.row.children.length) continue
+    const found = rowLosses(placedRow(at, was), was, now, known, clean, layouts)
+    if (found.length > 0) joined.add(was.table)
+    for (const loss of found) losses.set(loss.path, loss)
+  }
+  const placedAt = (at: number): PlacedRow | undefined => {
+    const row = before[at]
+    const placed = row === undefined ? undefined : placedRow(at, row)
+    return placed === undefined || isCovered(placed.path, known) ? undefined : placed
+  }
+  for (const [at, { table }] of before.entries()) {
+    if (!joined.has(table)) continue
+    for (const loss of spanLosses({ before, after, placedAt }, at, known, clean, layouts)) losses.set(loss.path, loss)
   }
   return [...losses.values()]
 }
