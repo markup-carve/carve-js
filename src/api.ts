@@ -815,6 +815,12 @@ function isCallerTree<T extends ReadonlyDocumentNode>(input: string | Uint8Array
   return typeof input !== 'string' && !(input instanceof Uint8Array) && !RENDER_COPIES.has(input)
 }
 
+/** `plainRender` on the tree that `render` makes, whose callbacks see no positions. */
+function positionlessRender(input: string | Uint8Array | DocumentNode, settings: Settings): RenderResult {
+  return plainRender(input, settings, false, settings.headingShift, true, false,
+    expandStage(input, inputStage(input, settings), settings))
+}
+
 /**
  * The HTML of a strict render with extensions. A failed claim transform is an entry of the parse, so the record decides,
  * made without a cap: a cap of 0 would hide that a loss occurred.
@@ -823,7 +829,7 @@ function strictHtml(input: string | Uint8Array | ReadonlyDocumentNode, transform
   settings: Settings): string {
   const uncapped = { ...settings, maxLosses: Infinity }
   const { html, diagnostics } = transforms.length > 0 ? transformedRender(input, transforms, uncapped, false)
-    : plainRender(writableRenderInput(input, uncapped), uncapped)
+    : positionlessRender(writableRenderInput(input, uncapped), uncapped)
   const lost = diagnostics.filter((entry) => entry.channel === 'render-loss')
   if (lost.length > 0) throw new CarveRenderError(lost.slice(0, settings.maxLosses))
   return html

@@ -51,4 +51,11 @@ describe('strictLosses with extensions', () => {
     expect(result).toMatchObject({ diagnostics: [], suppressedDiagnostics: 0 })
     expect(render(source, options)).toBe(result.html)
   })
+
+  it('hands the callbacks of a render without losses the same nodes', () => {
+    const options: RenderOptions = { extensions: [extensions['failing claim']!],
+      codeBlockRenderer: (code) => `<pre>${JSON.stringify(code)}</pre>` }
+    const source = '```js\nx\n```\n'
+    expect(render(source, { ...options, strictLosses: true })).toBe(render(source, options))
+  })
 })
