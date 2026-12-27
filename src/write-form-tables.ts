@@ -201,7 +201,13 @@ function changedField(own: CellForms, node: Inline, from: readonly Inline[], bac
   if (node.type !== back.type || isInlineParent(node)) return undefined
   const isComment = node.type === 'comment' && back.type === 'comment' && node.form === back.form
   return LEAF_FIELDS.find((field) => Object.hasOwn(node, field) && !sameField(node, back, field) &&
-    (isComment || from.some((source) => own.losesField(source, field))))
+    (isComment || readsZero(node, back, field) || from.some((source) => own.losesField(source, field))))
+}
+
+/** Whether `back` holds the `field` of `node` but for a NUL, which reads as another character. */
+function readsZero(node: Node, back: Node, field: string): boolean {
+  const value: unknown = Reflect.get(node, field)
+  return typeof value === 'string' && value.includes('\0') && value.replaceAll('\0', '\uFFFD') === Reflect.get(back, field)
 }
 
 /** The nodes of `items` that are no text, by their key. */

@@ -223,3 +223,46 @@ describe('carve-js#6952: cells that read as one', () => {
       ['/0', '/1/columns', '/1/0/0/2', '/1/0/0/3', '/2'])
   })
 })
+
+describe('carve-js#6952: fields that are lost beside a comment in front', () => {
+  const lines = [comment('c'), body(row(cell(soft)))]
+  const beside = ['structure /0', 'structure /1/0/0/0/0']
+  const values: [string, unknown][] = [['lang', 'de'], ['dir', 'rtl'], ['attrs', { id: 'q' }]]
+
+  it.each(values)('names the columns where one has the field %s', (field, value) => {
+    expect(written(1, lines, { columns: [{ type: 'table_column', [field]: value }] })).toEqual(
+      { source: '%% c\n|   |\n', losses: ['field /columns', ...beside] })
+  })
+
+  it.each(values)('names the field %s of the paragraph of the caption', (field, value) => {
+    const paragraph = { type: 'paragraph', children: [text('v')], [field]: value }
+    expect(written(1, lines, { caption: { type: 'caption', children: [paragraph] } })).toEqual(
+      { source: '%% c\n|   |\n^ v\n', losses: [...beside, `field /caption/0/${field}`] })
+  })
+
+  it.each(values)('names the field %s of a comment behind the rows', (field, value) => {
+    expect(written(1, [...lines, { ...comment('e'), [field]: value }])).toEqual(
+      { source: '%% c\n|   |\n%% e\n', losses: [...beside, `field /2/${field}`] })
+  })
+
+  it('names the value of a code with a NUL', () => {
+    expect(written(1, lines, caption(code('a\0b'))).losses).toEqual([...beside, 'field /caption/0/0/value'])
+    expect(written(2, [comment('c'), body(row(cell(code('a\0b')), cell(soft)))]).losses).toContain('field /1/0/0/0/0/value')
+  })
+
+  it('names a lost link and not the one in it, which stands', () => {
+    const inner = { type: 'link', href: 'v', children: [text('in')] }
+    const outer = { type: 'link', href: 'u b', children: [inner] }
+    expect(written(1, lines, caption(outer))).toEqual(
+      { source: '%% c\n|   |\n^ [[in](v)](u b)\n', losses: [...beside, 'structure /caption/0/0'] })
+    expect(written(1, [comment('c'), body(row(cell(outer)))]).losses).toEqual(beside)
+  })
+
+  it('names no comment of a table in a list that is lost itself', () => {
+    const same = body(row(cell(text('a'))))
+    const table = { type: 'table', columns: [{ type: 'table_column' }], children: [comment('c'), same, comment('e'), same, comment('f')] }
+    const list = { type: 'definition_list', children: [{ type: 'definition_description', children: [table] }] }
+    const tree = { type: 'document', astVersion: '3.0', children: [list] }
+    expect(writeWithDiagnostics(tree as unknown as DocumentNode).diagnostics.map(({ path }) => path)).toEqual(['/children/0'])
+  })
+})

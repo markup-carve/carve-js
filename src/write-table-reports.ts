@@ -26,7 +26,9 @@ const NAME_FIELDS: readonly string[] = ['name', 'target']
 /** The fields of a table and its parts that can be lost while the part stands in the source. */
 const PART_FIELDS: readonly string[] = ['header', 'align', 'valign', 'scope', 'attrs', 'lang', 'dir']
 
-const COMMENT_FIELDS: readonly string[] = ['form', 'value']
+const COMMENT_FIELDS: readonly string[] = ['form', 'value', 'attrs', 'lang', 'dir']
+
+const PARAGRAPH_FIELDS: readonly string[] = ['attrs', 'lang', 'dir']
 
 type Part = TableNode | Group | TableRowNode | TableCellNode
 
@@ -117,7 +119,7 @@ export class TableReports {
     if (this.split.size === 0) return
     this.takeBack((node, field) => field === null && node.type === 'table' && this.split.has(node) ? 0 : undefined)
     wanted.forEach(({ table }, at) => {
-      if (this.split.has(table) && table.columns.length !== now[at]?.table.columns.length) lose(this.w, table, 'columns')
+      if (this.split.has(table) && !sameColumns(table, now[at]?.table)) lose(this.w, table, 'columns')
     })
   }
 
@@ -140,21 +142,39 @@ export class TableReports {
     if (this.split.size === 0) return
     if ([...this.split.keys()].some(({ caption }) => caption !== undefined)) this.nameLostCaptions(document, wanted, reads)
     const lossy = new Set(this.w.losses.nodes)
-    const leading = new Set<Node>()
+    const hidden = new Set<Node>()
     const later: (() => void)[] = []
+    const covered = this.coveredTables(document)
     for (const [table, wasWhole] of this.split) {
+      if (covered.has(table)) {
+        for (const child of table.children) hidden.add(child)
+        continue
+      }
       const comments = table.children.slice(0, table.children.findIndex(isGroup)).filter((node) => node.type === 'comment')
       const inFront = new Set<Node>(comments)
       const isAlone = !this.holdsReport(table, (node) => lossy.has(node) && !inFront.has(node))
       if (isAlone && !wasWhole) continue
-      for (const comment of comments) leading.add(comment)
+      for (const comment of comments) hidden.add(comment)
       later.push(() => {
         if (isAlone) loseToComments(this.w, table, comments)
         else for (const comment of comments) lose(this.w, comment, null)
       })
     }
-    this.takeBack((node) => leading.has(node) ? 0 : undefined)
+    this.takeBack((node) => hidden.has(node) ? 0 : undefined)
     for (const report of later) report()
+  }
+
+  /** The tables of `document` in a node that is reported as a whole, whose report stands for those of their parts. */
+  private coveredTables(document: DocumentNode): Set<Node> {
+    const covered = new Set<Node>()
+    const pending: [Node, boolean][] = [[document, false]]
+    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+      const [node, isCovered] = next
+      if (isCovered && node.type === 'table') covered.add(node)
+      const isLost = isCovered || isLostWhole(this.w, node)
+      for (const child of this.childrenOf(node)) pending.push([child, isLost])
+    }
+    return covered
   }
 
   /** Names the content that the captions of split tables lose in the source. A text that an escape keeps is no loss. */
@@ -173,7 +193,8 @@ export class TableReports {
       const items = this.readForms.cell(own.children)
       const read = this.readForms.cell(back.children)
       const missing = missingContent(this.readForms, this.readForms, items, read, (node) => this.w.lost.has(node))
-      for (const [node, field] of [...missing, ...lostEdges(own, back)]) {
+      const fields = PARAGRAPH_FIELDS.flatMap((field): NodeLoss[] => sameField(own, back, field) ? [] : [[own, field]])
+      for (const [node, field] of [...fields, ...missing, ...lostEdges(own, back)]) {
         if (this.isLost(node, field, above)) continue
         lose(this.w, node, field)
         if (field === null) pushAll(gone, this.childrenOf(node))
