@@ -2,7 +2,7 @@
 // C2-W-035 to C2-W-060. A block writes its lines behind `prefix`, the prefix of its containers.
 import {
   BRACKET_CLOSE, CODE_FENCE_CODE, CODE_FENCE_MARK, CODE_MARK, CODE_MIN, COLON_MARK, COMMENT_CODE, COMMENT_MARK, COMMENT_MIN,
-  DIV_MIN, DIV_PREFIX, ESCAPE_MARK, FRONTMATTER_CLOSE, FRONTMATTER_OPEN,
+  DIV_MIN, DIV_PREFIX, FRONTMATTER_CLOSE, FRONTMATTER_OPEN,
 } from './write-tables.ts'
 import { plainText } from './ast-text.ts'
 import {
@@ -25,7 +25,7 @@ import {
   lineCommentText
 } from './write-inline.ts'
 import { backslash } from './write-inline-text.ts'
-import { isAsciiLetter } from './unicode.ts'
+import { opensRaw, rawTextLines } from './write-raw-text.ts'
 import { columns, emit, emitLines, lose, type RepairWriter, type Writer } from './write-state.ts'
 
 type FenceFacts = Pick<Writer, 'facts'>
@@ -185,26 +185,6 @@ function rememberTitle(w: Writer, node: CodeBlockNode, title: string | null): vo
   }
 }
 
-/** A line that opens a code block, a div or a comment block, or that closes one. A backtick behind its run makes it text. */
-const FENCE_LINE = /^[ \t]*(?=`{3,}[^`]*$|:{3}|%{3})/u
-
-/** C2-B-116, C2-B-118: whether a fence with `format` opens a raw block, if only of the first word of the format. */
-function opensRaw(format: string): boolean {
-  const [first = ''] = format.split('\n', 1)
-  return isAsciiLetter(first.charCodeAt(0)) && !first.includes(CODE_MARK)
-}
-
-/**
- * C2-W-117: a raw block whose format opens none, as text. Each fence line takes its backslash here: a live one takes
- * in the blocks behind it, up to the next fence.
- */
-function rawText(w: Writer, prefix: string, text: string): void {
-  for (const line of text.split('\n')) {
-    const indent = FENCE_LINE.exec(line)?.[0]
-    emit(w, prefix, indent === undefined ? line : indent + ESCAPE_MARK + line.slice(indent.length))
-  }
-}
-
 /** C2-W-037, C2-W-038, C2-W-040: a code block, and a raw block as the fence with `=` and its format. */
 export function codeBlock(w: Writer, node: CodeBlockNode | RawBlockNode, prefix: string): void {
   attributeLine(w, node, prefix)
@@ -219,7 +199,8 @@ export function codeBlock(w: Writer, node: CodeBlockNode | RawBlockNode, prefix:
     info += openerTail(w, node, title, title === null ? '' : spelledCodeTitle(w, node, title))
   }
   if (node.type === 'raw_block' && !opensRaw(node.format)) {
-    rawText(w, prefix, [run + info, ...lines, ...isLeftOpen(w, node) ? [] : [run]].join('\n'))
+    const source = [run + info, ...lines, ...isLeftOpen(w, node) ? [] : [run]].join('\n')
+    for (const line of rawTextLines(source)) emit(w, prefix, line)
     return
   }
   const inner = bodyPrefix(w, prefix, lines)

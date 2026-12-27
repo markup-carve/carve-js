@@ -1,13 +1,15 @@
 // C2-W-117: a raw block written as text keeps its fences text, so none takes in the blocks behind it (carve#8919).
 import { describe, expect, it } from 'vitest'
-import type { Block, DocumentNode } from '../src/ast.ts'
+import type { Block, DocumentNode, Inline } from '../src/ast.ts'
 import { render, writeWithDiagnostics } from '../src/index.ts'
 
 const raw = (format: string, value: string): Block => ({ type: 'raw_block', format, value })
 const code = (value: string): Block => ({ type: 'code_block', value })
 const paragraph = (value: string): Block => ({ type: 'paragraph', children: [{ type: 'text', value }] })
 
-function write(...children: Block[]): [string, string[]] {
+type TopBlock = DocumentNode['children'][number]
+
+function write(...children: TopBlock[]): [string, string[]] {
   const tree: DocumentNode = { type: 'document', astVersion: '3.0', children }
   const { source, diagnostics } = writeWithDiagnostics(tree)
   return [source, diagnostics.map(({ code, path }) => `${code} ${path}`)]
@@ -45,8 +47,36 @@ describe('a raw block written as text', () => {
 
   it('does so where the format holds a backtick', () => {
     const [source, reports] = write(raw('a`', 'x\n'), paragraph('b'), code('a\n'))
-    expect(source).toBe('```=a`\nx\n\\```\n\nb\n\n```\na\n```\n')
+    expect(source).toBe('\\```=a\\`\nx\n\\```\n\nb\n\n```\na\n```\n')
     expect(reports).toEqual([lost('/children/0')])
+  })
+})
+
+describe('the value of a raw block written as text', () => {
+  const page = (value: string): string => render(write(raw('1', value))[0]).trim()
+
+  it('keeps its backticks as text', () => {
+    expect(write(raw('1', '```\n'))[0]).toBe('\\`\\`\\`\\`=1\n\\```\n\\`\\`\\`\\`\n')
+    expect(page('```\n')).toBe('<p>````=1\n```\n````</p>')
+    expect(page('x `` y\n')).toBe('<p>```=1\nx `` y\n```</p>')
+    expect(page('x ``` y\n')).toBe('<p>```=1\nx ``` y\n```</p>')
+    expect(page('\\` z `\n')).toBe('<p>```=1\n` z `\n```</p>')
+  })
+
+  it('keeps its comments as text', () => {
+    expect(page('```js\n%% gone\nx %% gone\n')).toBe('<p>```=1\n```js\n%% gone\nx %% gone\n```</p>')
+    expect(page('a {% b %} c\n')).toBe('<p>```=1\na {% b %} c\n```</p>')
+  })
+})
+
+describe('text beside a link that is escaped as a whole', () => {
+  it('gives no image', () => {
+    const link: Inline = { type: 'link', href: 'legit', children: [{ type: 'text', value: 'OK' }] }
+    const images = { type: 'text' as const, value: '!['.repeat(4) + 'z' + '](u)'.repeat(4) }
+    const [source] = write({ type: 'paragraph', children: [
+      link, { type: 'text', value: ' ' }, { type: 'code', value: 'a' }, { type: 'code', value: 'b' }, images,
+    ] })
+    expect(render(source)).not.toContain('<img')
   })
 })
 
@@ -56,7 +86,7 @@ describe('a raw block whose format reads back as its first word', () => {
   })
 
   it('leaves the footnote that holds it', () => {
-    const footnote: Block = { type: 'footnote', key: 'q', namespace: 'footnote', children: [raw('a b', 'x\n'), paragraph('b')] }
+    const footnote: TopBlock = { type: 'footnote', key: 'q', namespace: 'footnote', children: [raw('a b', 'x\n'), paragraph('b')] }
     expect(write(paragraph('n'), footnote)).toEqual(['n\n\n[^q]: ```=a b\n  x\n  ```\n\n  b\n', [lost('/children/1/children/0')]])
   })
 

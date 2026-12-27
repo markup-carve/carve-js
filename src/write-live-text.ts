@@ -22,6 +22,9 @@ const DIV_FENCE = ':::'
 const CODE_FENCE = CODE_MARK.repeat(3)
 const NOTE_MARK = '^'
 
+/** A label at the start of a line, with its colon. */
+const DEFINITION = /^\[[^\]\n]*\]:/gmu
+
 /** Each round reads the whole source once, so the cost stays linear. */
 const ROUNDS = 8
 
@@ -669,6 +672,11 @@ function nextReading({ source, live }: Reading, expected: Expected): Reading | u
   return best
 }
 
+/** Where the definitions of the tree start: `live` holds the starts of the others. A footnote can hold a live construct. */
+function keptLabels(source: string, live: ReadonlySet<number>): Set<number> {
+  return new Set([...source.matchAll(DEFINITION)].map(({ index }) => index).filter((at) => !live.has(at)))
+}
+
 /**
  * `reading` with a backslash at each opener in the paragraphs of its active constructs: brackets that nest deeper than
  * a parse reads only show once those above them are escaped.
@@ -676,6 +684,7 @@ function nextReading({ source, live }: Reading, expected: Expected): Reading | u
 function blanketReading({ source, live }: Reading, expected: Expected): Reading | undefined {
   const cursor = new ByteCursor(source)
   const starts = live.flatMap(({ active, range }) => active && range !== undefined ? [cursor.stringOffset(range.startOffset)] : [])
+  const labels = keptLabels(source, new Set(starts))
   const offsets: number[] = []
   let end = 0
   for (const at of starts.sort((a, b) => a - b)) {
@@ -684,7 +693,9 @@ function blanketReading({ source, live }: Reading, expected: Expected): Reading 
     const next = source.indexOf('\n\n', at)
     end = next < 0 ? source.length : next
     for (const { from, to } of openRanges(source, start, end)) {
-      for (const { 0: found, index } of source.slice(from, to).matchAll(/\\.|[[{<]/gsu)) if (found.length === 1) offsets.push(from + index)
+      for (const { 0: found, index } of source.slice(from, to).matchAll(/\\.|[[{<]/gsu)) {
+        if (found.length === 1 && !labels.has(from + index)) offsets.push(from + index)
+      }
     }
   }
   return offsets.length === 0 ? undefined : readingOf(withBackslashes(source, offsets), expected)
@@ -702,8 +713,7 @@ function safestReading(first: Reading, expected: Expected): Reading {
     } else idle++
   }
   const blanket = best.active === 0 ? undefined : blanketReading(best, expected)
-  // An opener of the tree can stand in those paragraphs too, as that of a footnote, and it stays.
-  return blanket !== undefined && blanket.missing <= best.missing && isSafer(blanket, best) ? blanket : best
+  return blanket !== undefined && isSafer(blanket, best) ? blanket : best
 }
 
 /** `value` without the backslashes and blanks that its spelling can add. */
