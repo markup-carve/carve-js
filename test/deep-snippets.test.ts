@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { colorSwatch } from '../public/extensions.ts'
-import { parse, renderDiff, text } from '../src/index.ts'
+import { type Node, parse, renderDiff, text, treesEqual } from '../src/index.ts'
 
 /** `count` snippets, each used inside `levels` spans of the one before it. */
 const nested = (count: number, levels: number, inner: string): string =>
@@ -36,6 +36,28 @@ console.log(JSON.stringify([parse(nested(16, 198, "X")), parse(nested(16, 198, "
     expect(same).toEqual([`<p>See ${spans('X')}</p>`, `<p>See ${spans('<del class="carve-diff">X</del><ins class="carve-diff">Y</ins>')}</p>`,
       `<p>See<del class="carve-diff"> </del><del class="carve-diff">${spans('X')}</del></p>`])
   }, 60_000)
+
+  it('are compared by treesEqual and in the title of a highlighted code block', () => {
+    expect(JSON.parse(fresh(`import { renderView, treesEqual } from './src/index.ts'
+const view = (inner) => renderView(nested(16, 198, inner))
+const code = (value) => {
+  const tree = parse(nested(16, 198, 'X'))
+  tree.children.push({ type: 'code_block', value, title: parse('a {{ $s0 }}').children[0].children })
+  return tree
+}
+const diff = renderDiff(code('a'), code('b'), { codeBlockRenderer: (_node, html) => html })
+console.log(JSON.stringify([treesEqual(view('X'), view('X')), treesEqual(view('X'), view('Y')), diff.includes('<ins')]))`)))
+      .toEqual([true, false, true])
+  }, 60_000)
+
+  it('refuses to compare trees that hold themselves', () => {
+    const cycle = (): Node => {
+      const node: Node & { self?: Node } = { type: 'text', value: 'a' }
+      node.self = node
+      return node
+    }
+    expect(() => treesEqual(cycle(), cycle())).toThrow(RangeError)
+  })
 
   it.each(['{.x}', '{k=v}'])('render unchanged content once per diff, not once per level (%s)', (attributes) => {
     const calls = (levels: number): number => {

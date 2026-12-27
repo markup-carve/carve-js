@@ -298,11 +298,15 @@ function equalLists(a: unknown[], b: unknown[], spanMarks: boolean, context: Com
 }
 
 function equalObjects(a: Record<string, unknown>, b: Record<string, unknown>, spanMarks: boolean, context: ComparisonContext): boolean {
+  if (context >= DEEP_COMPARISON) {
+    const keys = new TreeKeys()
+    return keys.key(a, spanMarks) === keys.key(b, spanMarks)
+  }
   const inner = a['type'] === 'table' ? hasSpanMarks(a) || hasSpanMarks(b) : spanMarks
   const left = resultsOf(a)
   const right = resultsOf(b)
-  return context === OWN_KEYS_SAFE && plainRecord(a) && plainRecord(b)
-    ? equalPlainFields(a, b, left, right, inner, context) : equalFields(a, b, left, right, inner, context)
+  return (context & OWN_KEYS_SAFE) !== 0 && plainRecord(a) && plainRecord(b)
+    ? equalPlainFields(a, b, left, right, inner, context + ONE_RECORD) : equalFields(a, b, left, right, inner, context + ONE_RECORD)
 }
 
 type Results = ReadonlyMap<string, string | undefined> | null
@@ -339,12 +343,16 @@ function equalFields(a: Record<string, unknown>, b: Record<string, unknown>, lef
 }
 
 /**
- * Whether the comparison under way may walk plain records with `for in`: `Object.prototype` had no enumerable key when
- * it started, so `for in` over a record with that prototype or none gives the keys `Object.keys` gives.
+ * The records open around the current one, times `ONE_RECORD`, plus whether the comparison may walk plain records with
+ * `for in`: `Object.prototype` had no enumerable key when it started, so `for in` over a record with that prototype or
+ * none gives the keys `Object.keys` gives.
  */
-type ComparisonContext = 0 | 1
-const OWN_KEYS_SAFE: ComparisonContext = 1
-const OWN_KEYS_UNSAFE: ComparisonContext = 0
+type ComparisonContext = number
+const OWN_KEYS_UNSAFE = 0
+const OWN_KEYS_SAFE = 1
+const ONE_RECORD = 2
+/** Copies of snippets nest deeper than the stack is sure to hold: below 200 records a comparison goes on by `TreeKeys`. */
+const DEEP_COMPARISON = 200 * ONE_RECORD
 
 function prototypeKeysFree(): boolean {
   for (const _name in Object.prototype) return false
@@ -394,17 +402,25 @@ interface KeySlot { value: object, spanMarks: boolean }
  * costs no stack. The trees must not change meanwhile.
  */
 export class TreeKeys {
-  private readonly numbers = new Map<string, string>()
+  private readonly numbers: Map<string, string>
+  /** An empty key: the value is open, so reading it again would never end. */
   private readonly known = [new WeakMap<object, string>(), new WeakMap<object, string>()] as const
 
-  key(node: ReadonlyNode<Node>): string {
-    return writeNested<KeySlot>({ value: node, spanMarks: false }, (slot) => this.write(slot))
+  /** Keys that share `numbers` compare across instances, for trees that change between the calls. */
+  constructor(numbers = new Map<string, string>()) {
+    this.numbers = numbers
+  }
+
+  key(node: object, spanMarks = false): string {
+    return writeNested<KeySlot>({ value: node, spanMarks }, (slot) => this.write(slot))
   }
 
   private* write({ value, spanMarks }: KeySlot): NestedWriter<KeySlot> {
     const known = this.known[spanMarks ? 1 : 0]
     const before = known.get(value)
+    if (before === '') throw new RangeError('a tree holds itself')
     if (before !== undefined) return before
+    known.set(value, '')
     let content = ''
     if (Array.isArray(value)) content = yield* this.list(value, spanMarks)
     else if (isRecord(value)) content = yield* this.record(value, spanMarks)

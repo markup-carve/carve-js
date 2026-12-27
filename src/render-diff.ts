@@ -19,7 +19,7 @@ import { carried, carriedHtml, type InlineHtml, type InlineTree, LinkNoteMarks }
 import { blockMarker, hasMarks, markedCell, markInline, markRowCells, replacedBlock } from './render-diff-marks.ts'
 import { type NestedWriter, writeNested } from './nested-writer.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
-import { carryNodeMarks, DEEP_VIEWS } from './snippet-marks.ts'
+import { carryNodeMarks } from './snippet-marks.ts'
 import { inlineSteps, profiledView } from './render-diff-profile.ts'
 
 const IGNORED = new Set(['pos', 'segments', 'srcByteLength', 'generatedId'])
@@ -780,18 +780,11 @@ function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resol
   return replacedBlock(fragment(oldDoc, old, options, true), fragment(nextDoc, next, options))
 }
 
-/** A comparison that stops at the first difference, unless expanded snippets nest too deep for it. */
-function sameDocument(a: DocumentNode, b: DocumentNode): boolean {
-  if (!DEEP_VIEWS.has(a) || !DEEP_VIEWS.has(b)) return treesEqual(a, b)
-  const keys = new TreeKeys()
-  return keys.key(a) === keys.key(b)
-}
-
 /** Write the change from two trees as an HTML fragment under ordinary render options. */
 export function renderDiff(before: DocumentNode, after: DocumentNode, options?: RenderOptions): string {
   let oldResolved = resolveDiffView(before, options)
   let next = resolveDiffView(after, options)
-  if (sameDocument(oldResolved.document, next.document)) return render(after, options)
+  if (treesEqual(oldResolved.document, next.document)) return render(after, options)
   let highlights: DiffHighlights | undefined
   if (options?.codeBlockRenderer) {
     highlights = new DiffHighlights(options.codeBlockRenderer, inert)
