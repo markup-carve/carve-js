@@ -775,16 +775,15 @@ export function run(args: ParsedArgs): number {
   const collected: Collected = { diagnostics: [], losses: [], includes: [] }
   const output = args.values['output']
   product = typeof output === 'string' ? [] : null
-  let finished = false
+  let status = 1
   try {
-    const status = runFiles(files, args, collected)
-    finished = true
+    status = runFiles(files, args, collected)
     return status
   } finally {
-    // C2-T-017: what the files before a failure produced stays written; a run that produced nothing keeps the file.
+    // C2-T-017: what the files before a failure produced stays written; a failed run that produced nothing keeps the file.
     const held = product
     product = null
-    if (held !== null && (finished || held.length > 0)) writeOut(output as string, held.join(''))
+    if (held !== null && (status === 0 || held.length > 0)) writeOut(output as string, held.join(''))
   }
 }
 

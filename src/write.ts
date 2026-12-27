@@ -57,6 +57,7 @@ import { withoutStrayCode } from './write-stray-code.ts'
 import { type LineEndLosses, trimLineEnds } from './write-trim.ts'
 import { writableTree } from './write-writable.ts'
 import { withFilledBodies } from './write-empty-bodies.ts'
+import { withoutLostTitles } from './write-lost-titles.ts'
 import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
 export interface LayoutEntry extends WriterFacts {
@@ -529,7 +530,9 @@ function writeAsPlaced(...[document, options, ...rest]: WriteArguments): Written
     writeInRounds(tree === document ? unwritten : unwrittenFields(tree, tree.extensions), [tree, settings, ...rest])
   const writeLines = (tree: DocumentNode, settings: WriteOptions | undefined) =>
     unwritten.lineBlockComments ? withoutLineComments(tree, settings, write) : write(tree, settings)
-  return unwritten.blankBodies ? withFilledBodies(document, options, writeLines) : writeLines(document, options)
+  const writeBodies = (tree: DocumentNode, settings: WriteOptions | undefined) =>
+    unwritten.blankBodies ? withFilledBodies(tree, settings, writeLines) : writeLines(tree, settings)
+  return withoutLostTitles(document, options, writeBodies)
 }
 
 /** The write of a changed copy whose losses are compared with those of the tree. */

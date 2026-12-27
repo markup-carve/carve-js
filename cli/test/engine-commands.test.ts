@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -146,6 +146,24 @@ describe('--output, --strict, --ignore and upgrade --migrate', () => {
     expect(() => parseArgs(['fmt', '-o', 'x', '--check'])).toThrow('--output cannot be combined')
     expect(() => parseArgs(['render', '-o', 'x', '--report-losses', 'x'])).toThrow('cannot write the same path')
     expect(() => parseArgs(['ast', '-o', 'x'])).toThrow('unknown flag -o')
+  })
+
+  it('a refused run leaves the file of --output as it was', () => {
+    const files = { 'lossy.crv': '[x](javascript:x)\n', 'lossy.html': '<canvas>z</canvas>', 'a.crv': 'a\n', 'out': 'KEEP\n' }
+    const dir = temp(files)
+    for (const [status, ...command] of [
+      [1, 'import', '--from=html', '--strict-losses', 'lossy.html'], [1, 'render', '--strict-losses', 'lossy.crv'],
+      [1, 'render', '--to=markdown', '--strict-losses', 'lossy.crv'], [2, 'import', '--from=html', 'missing.html'],
+      [2, 'fmt', 'missing.crv'], [2, 'flatten', 'missing.crv'], [2, 'fmt', '--from-ast', 'a.crv'],
+    ] as const) {
+      for (const target of ['out', 'new']) {
+        expect([command, cli([...command, '-o', target], '', dir).status]).toEqual([command, status])
+        expect(readdirSync(dir).sort()).toEqual(Object.keys(files).sort())
+        expect(readFileSync(join(dir, 'out'), 'utf8')).toBe('KEEP\n')
+      }
+    }
+    expect(cli(['render', '--strict-losses', 'a.crv', 'lossy.crv', '-o', 'out'], '', dir).status).toBe(1)
+    expect(readFileSync(join(dir, 'out'), 'utf8')).toBe('<p>a</p>\n')
   })
 
   it('--strict fails a file that wrote any entry: a render loss, or a lint hint', () => {

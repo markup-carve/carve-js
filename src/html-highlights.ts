@@ -1,6 +1,6 @@
 // Match code by the structure the writer receives, including renderer-produced
 // copies. Each emitted occurrence still has its own callback and default HTML.
-import { treeKey } from './ast-json.ts'
+import { TreeKeys } from './ast-json.ts'
 import { CarveOptionError, type CodeBlockRenderer } from './options.ts'
 import { escapeText } from './html-attributes.ts'
 import { displayValues } from './html-diff-values.ts'
@@ -20,6 +20,7 @@ export function comparableCode(html: string): string {
 export class DiffHighlights {
   private readonly prefix = (marker ??= '<carve-slot-' + outputKey() + '-') + outputKey() + '-'
   private readonly keys = new Map<string, number>()
+  private readonly numbers = new Map<string, string>()
   private readonly calls: (() => string)[] = []
   readonly live: CodeBlockRenderer
   readonly deleted: CodeBlockRenderer
@@ -31,7 +32,7 @@ export class DiffHighlights {
 
   private channel(render: CodeBlockRenderer, inert?: (html: string) => string): CodeBlockRenderer {
     return (node, html) => {
-      const key = treeKey(node)
+      const key = new TreeKeys(this.numbers).key(node)
       const id = this.keys.get(key) ?? this.keys.size
       this.keys.set(key, id)
       const index = this.calls.push(() => highlight(render, node, html, inert)) - 1

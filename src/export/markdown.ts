@@ -31,7 +31,7 @@ import { collectNoteLabels } from './note-labels.ts'
 import {
   allowedDestination, dispatch, eachNode, type Exporter, footnoteDefinitions, isUnresolved, loss, nested,
   plainInlineText,
-  profileAdmitsBlock, rawDropped, slotsHoldInclude, standingFor, stripBidi, unexpandedInclude
+  profileAdmitsBlock, rawDropped, slotsHoldInclude, stripBidi, unexpandedInclude, withoutStrong
 } from './common.ts'
 
 export interface MarkdownState {
@@ -662,15 +662,8 @@ function withoutCaption<T>(node: Block & { caption?: CaptionNode }, write: () =>
 
 /** Bold in a bold title line would close the run early. */
 function unwrapStrong(nodes: readonly Inline[]): Inline[] {
-  return nodes.flatMap((node): Inline[] => {
-    if (node.type === 'strong' && !hasAttributes(node.attrs)) return unwrapStrong(node.children)
-    // Its text goes to the footnote section, outside the strong line; footnoteSection looks the node up by identity.
-    if (node.type === 'inline_footnote') return [node]
-    if ('children' in node && Array.isArray(node.children)) {
-      return [standingFor(node, { ...node, children: unwrapStrong(node.children as Inline[]) } as Inline)]
-    }
-    return [node]
-  })
+  // The text of an inline note goes to the footnote section, outside the strong line; footnoteSection looks the node up by identity.
+  return withoutStrong(nodes, (node) => !hasAttributes(node.attrs), (node) => node.type === 'inline_footnote')
 }
 
 export function gfmLabel(m: MarkdownState, label: string): string {

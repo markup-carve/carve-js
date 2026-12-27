@@ -212,5 +212,13 @@ export function recursiveBlock(type: Node['type']): boolean {
 }
 
 export function containsNestedType(node: Node, type: Node['type']): boolean {
-  return 'children' in node && node.children.some((child) => child.type === type || containsNestedType(child, type))
+  const pending = [node]
+  for (let parent = pending.pop(); parent !== undefined; parent = pending.pop()) {
+    if (!('children' in parent)) continue
+    for (const child of parent.children) {
+      if (child.type === type) return true
+      pending.push(child)
+    }
+  }
+  return false
 }
