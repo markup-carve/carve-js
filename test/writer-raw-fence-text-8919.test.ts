@@ -131,6 +131,20 @@ describe('a node of the tree beside a text of nested brackets', () => {
     expect(line(...lost, { type: 'text', value: '^['.repeat(4) + 'x' + ']'.repeat(4) })[0]).toBe('`ab`' + '^\\['.repeat(4) + 'x]]]]\n')
   })
 
+  it('stays a reference before such a text and beside a link with that target', () => {
+    const [first, definition] = parse('[OK][r] [KO](x(y))\n\n[r]: x(y)').children
+    if (first === undefined || definition === undefined) throw new Error('no reference')
+    expect(write(first, raw('1', '[z](x(y))\n'), definition)[0])
+      .toBe('[OK][r] [KO](x(y))\n\n\\```=1\n\\[z](x(y))\n\\```\n\n[r]: x(y)\n')
+  })
+
+  it('gives no reference from a text where another link is lost', () => {
+    const { children } = parse('[r]: ref')
+    const unspellable: Inline = { type: 'link', href: 'u v', children: [{ type: 'text', value: 'l' }] }
+    const [source] = write({ type: 'paragraph', children: [unspellable, ...lost, { type: 'text', value: '[z][r]' }, nested(6)] }, ...children)
+    expect(render(source)).not.toContain('<a href="ref"')
+  })
+
   it('gives no image where the text also nests references', () => {
     const { children } = parse('[r]: ref')
     const [source] = write({ type: 'paragraph', children: [

@@ -159,3 +159,21 @@ export function shownOf(node: Node): string {
   if (node.type === 'tag' || node.type === 'symbol') return node.name
   return 'value' in node && node.type !== 'comment' ? String(node.value) : ''
 }
+
+/** Whether `construct` is the target of a reference, which its definition gives. */
+export function isReferenceTarget({ part, node }: Construct): boolean {
+  return part === 'target' && (node.type === 'link' || node.type === 'image') && node.key !== undefined
+}
+
+/** The key of a link or an image that refers to a definition. */
+export function referenceKey({ part, node }: Construct): string | undefined {
+  return part === 'node' && (node.type === 'link' || node.type === 'image') ? node.key : undefined
+}
+
+/** What a node points at, by its type: the key of a reference, else the target that it spells itself. */
+export function pointerOf(construct: Construct): string | undefined {
+  const { key, part, node } = construct
+  const reference = referenceKey(construct)
+  if (reference !== undefined) return verbatimKey(`${node.type} to`, reference.toLowerCase())
+  return part === 'target' && !isReferenceTarget(construct) ? `${node.type} ${key}` : undefined
+}

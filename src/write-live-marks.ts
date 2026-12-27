@@ -53,15 +53,18 @@ function bareMarks(source: string, { from, to }: Range): number[] {
     .filter(({ 0: found }) => found.length === 1).map(({ index }) => from + index)
 }
 
-/** The ranges of the texts in `root` and of its `live` nodes without children, as images, in the order of the source. */
+/** The ranges of the texts in `root`, of its `live` nodes without children, as images, and of the labels of its `live` links. */
 function textRanges(source: string, root: DocumentNode, live: ReadonlySet<Node>, cursor: ByteCursor): TextRange[] {
   const ranges: TextRange[] = []
   const pending: { node: Node, isBracketed: boolean }[] = [{ node: root, isBracketed: false }]
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const { node, isBracketed } = next
-    const from = node.pos === undefined ? undefined : cursor.stringOffset(node.pos.startOffset)
-    if (node.pos !== undefined && from !== undefined && (node.type === 'text' || (live.has(node) && !('children' in node)))) {
-      ranges.push({ from, to: cursor.stringOffset(node.pos.endOffset), isBracketed })
+    if (node.pos !== undefined && (node.type === 'text' || live.has(node))) {
+      const to = cursor.stringOffset(node.pos.endOffset)
+      const label = source.lastIndexOf('][', to) + 1
+      const start = cursor.stringOffset(node.pos.startOffset)
+      if (node.type === 'text' || !('children' in node)) ranges.push({ from: start, to, isBracketed })
+      else if (node.type === 'link' && node.key !== undefined && label > start) ranges.push({ from: label, to, isBracketed })
     }
     forEachSlot(node, (children) => {
       const first = children[0]?.pos

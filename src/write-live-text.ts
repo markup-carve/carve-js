@@ -12,7 +12,8 @@ import type { ExtensionSource } from './extensions/types.ts'
 import { ByteCursor } from './positions.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import {
-  attributeKeys, type Construct, constructsOf, CONTEXT, INLINE_TYPES, lettersOf, type Place, Reported, shownOf, verbatimKey,
+  attributeKeys, type Construct, constructsOf, CONTEXT, INLINE_TYPES, isReferenceTarget, lettersOf, type Place, pointerOf, referenceKey,
+  Reported, shownOf, verbatimKey,
 } from './write-live-constructs.ts'
 import { openRanges, textMarks } from './write-live-marks.ts'
 import { Order, OrderPair } from './write-live-order.ts'
@@ -295,17 +296,12 @@ function constructs(root: DocumentNode, watch?: Watch, reported?: Reported, read
   return { all, order: letters.order }
 }
 
-/** Whether `construct` is the target of a reference, which its definition gives. */
-function isReferenceTarget({ part, node }: Construct): boolean {
-  return part === 'target' && (node.type === 'link' || node.type === 'image') && node.key !== undefined
-}
-
 /** How often the tree holds each construct. */
 class Expected {
   private readonly counts = new Map<string, number>()
   private readonly typed = new Set<string>()
-  /** The targets that the nodes of the tree spell themselves, by their types. A reference leaves its target to a definition. */
-  private readonly direct = new Set<string>()
+  /** How often the nodes of the tree point at each thing. */
+  private readonly pointers = new Map<string, number>()
   private readonly contexts = new Set<string>()
   private readonly order: Order<Construct>
   /** The last letters up to the end of each code span of the tree. */
@@ -350,7 +346,8 @@ class Expected {
     const { all, order } = constructs(root, { list: (nodes) => { this.quote(nodes) }, sources }, reported, read)
     for (const construct of all) {
       const { key, part, node, place, context, trail } = construct
-      if (part === 'target' && !isReferenceTarget(construct)) this.direct.add(`${node.type} ${key}`)
+      const pointer = pointerOf(construct)
+      if (pointer !== undefined) this.pointers.set(pointer, (this.pointers.get(pointer) ?? 0) + 1)
       this.counts.set(key, this.count(key) + 1)
       if (part === 'code') this.codeEnds.add(trail)
       this.typed.add(`${node.type} ${key}`)
@@ -418,11 +415,29 @@ class Expected {
     const isTarget = ([, [first]]: [string, Construct[]]): boolean => first?.part === 'target'
     const targets = [...byKey].filter(isTarget)
     const live = targets.flatMap(([key, found]) => this.surplus(key, found, orders))
-    const isHeld = new Map(targets.flatMap(([key, found]) =>
-      found.map(({ node }): [Node, boolean] => [node, this.direct.has(`${node.type} ${key}`)])))
-    for (const { node } of live) isHeld.set(node, false)
+    const isHeld = this.heldNodes(read, new Set(live))
     for (const entry of byKey) if (!isTarget(entry)) pushAll(live, this.surplus(...entry, orders, isHeld))
     return { live, missing }
+  }
+
+  /** Whether `construct` is a reference to a definition of the tree. One without a definition is shown as text. */
+  private isDefined(construct: Construct): boolean {
+    const key = referenceKey(construct)
+    return key !== undefined && this.count(verbatimKey('link_reference_definition', key.toLowerCase())) > 0
+  }
+
+  /** For each node of `read` that points at something, whether it is one that the tree holds. Those in `live` come last. */
+  private heldNodes(read: readonly Construct[], live: ReadonlySet<Construct>): Map<Node, boolean> {
+    const groups = new Map<string, Construct[][]>()
+    for (const construct of read) {
+      const pointer = pointerOf(construct)
+      if (pointer === undefined) continue
+      const ranks = groups.get(pointer) ?? [[], [], []]
+      groups.set(pointer, ranks)
+      ranks[live.has(construct) ? 2 : this.contexts.has(`${construct.context} ${construct.key}`) ? 0 : 1]?.push(construct)
+    }
+    return new Map([...groups].flatMap(([pointer, ranks]) =>
+      ranks.flat().map(({ node }, at): [Node, boolean] => [node, at < (this.pointers.get(pointer) ?? 0)])))
   }
 
   /** How many constructs of `key` can stay. A fence in a math span gives a code block that stays; an escape gives none. */
@@ -439,15 +454,17 @@ class Expected {
     return found.filter((construct) => spelled.has(construct))
   }
 
-  /** The constructs of `found` that the tree does not hold. `isHeld` tells whether a node of the tree spells the target of a node. */
+  /** The constructs of `found` that the tree does not hold. `isHeld` tells it of the nodes that point at something. */
   private surplus(
     key: string, found: readonly Construct[], orders: OrderPair<Construct>, isHeld?: ReadonlyMap<Node, boolean>): readonly Construct[] {
     const wanted = this.allowed(key)
     if (wanted === 0) return found
     const spelled = this.spelledOf(found, orders)
-    if (found.length <= wanted || spelled.length > 0) return spelled
+    if (spelled.length > 0) return spelled
+    // The tree can have lost another node of the type, and then a reference that a text spells stands in its place.
+    if (found.length <= wanted) return found.filter((construct) => this.isDefined(construct) && isHeld?.get(construct.node) === false)
     // The same construct stands in the tree too: the one at another type of node is the new one, else the one with another
-    // target, else the one before other letters, else the last one. A reference has no target here.
+    // target, else the one before other letters, else the last one.
     const elsewhere = found.filter(({ node }) => !this.typed.has(`${node.type} ${key}`))
     if (elsewhere.length > 0) return elsewhere
     const rank = ({ context, node }: Construct): number => {
