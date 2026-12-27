@@ -80,6 +80,47 @@ describe('text beside a link that is escaped as a whole', () => {
   })
 })
 
+describe('a node of the tree beside a text of nested brackets', () => {
+  const nested = (count: number): Inline => ({ type: 'text', value: '!['.repeat(count) + 'z' + '](u)'.repeat(count) })
+  const escaped = (count: number): string => '!\\['.repeat(count) + 'z' + '](u)'.repeat(count)
+  const lost: Inline[] = [{ type: 'code', value: 'a' }, { type: 'code', value: 'b' }]
+  const link: Inline = { type: 'link', href: 'legit', children: [{ type: 'text', value: 'OK' }] }
+  const image: Inline = { type: 'image', src: 'pic', alt: 'i' }
+  const line = (...children: Inline[]): [string, string[]] => write({ type: 'paragraph', children })
+
+  it('stays a link, with its attributes', () => {
+    expect(line({ ...link, attrs: { classes: ['k'] } }, ...lost, nested(9)))
+      .toEqual([`[OK](legit){.k}\`ab\`${escaped(9)}\n`, ['structure-unspellable /children/0/children/2']])
+  })
+
+  it('stays a link that holds brackets', () => {
+    const outer: Inline = { type: 'link', href: 'legit', children: [{ type: 'link', href: 'u v', children: [{ type: 'code', value: 'c' }] }] }
+    const [source] = line(outer, ...lost, nested(6))
+    expect(source).toBe(`[\\[\`c\`\\](u v)](legit)\`ab\`${escaped(6)}\n`)
+    expect(render(source)).toContain('<a href="legit">[<code>c</code>](u v)</a>')
+  })
+
+  it('stays an image, behind the text, before it and between two', () => {
+    expect(line(...lost, nested(6), image)[0]).toBe(`\`ab\`${escaped(6)}![i](pic)\n`)
+    expect(line(...lost, image, nested(6))[0]).toBe(`\`ab\`![i](pic)${escaped(6)}\n`)
+    expect(line(...lost, nested(3), image, nested(3))[0]).toBe(`\`ab\`${escaped(3)}![i](pic)${escaped(3)}\n`)
+  })
+
+  it('stays a comment, a footnote reference and an autolink', () => {
+    const [source] = line({ type: 'footnote_ref', key: 'q', namespace: 'footnote' }, { type: 'comment', form: 'braced', value: 'c' },
+      { type: 'autolink', href: 'https://e.x' }, ...lost, nested(7))
+    expect(source).toBe(`[^q]{% c %}<https://e.x>\`ab\`${escaped(7)}\n`)
+  })
+})
+
+describe('a definition in the value of a raw block written as text', () => {
+  it('stays text', () => {
+    const [source] = write(raw('1', '[a]: x\n\n[a]: x\n[^b]: y\n'), paragraph('[a]'))
+    expect(source).toBe('\\```=1\n\\[a]: x\n\n\\[a]: x\n\\[^b]: y\n\\```\n\n\\[a]\n')
+    expect(render(source).trim()).toBe('<p>```=1\n[a]: x</p>\n<p>[a]: x\n[^b]: y\n```</p>\n<p>[a]</p>')
+  })
+})
+
 describe('a raw block whose format reads back as its first word', () => {
   it('stays a raw block', () => {
     expect(write(raw('a b', 'x\n'), paragraph('b'))[0]).toBe('```=a b\nx\n```\n\nb\n')

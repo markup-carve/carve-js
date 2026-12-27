@@ -14,6 +14,7 @@ import { isAsciiPunctuation } from './unicode.ts'
 import {
   attributeKeys, type Construct, constructsOf, CONTEXT, INLINE_TYPES, lettersOf, type Place, Reported, shownOf, verbatimKey,
 } from './write-live-constructs.ts'
+import { openRanges, textMarks } from './write-live-marks.ts'
 import { Order, OrderPair } from './write-live-order.ts'
 import { TakenLines } from './write-live-taken.ts'
 import { sourceForm } from './write-source-places.ts'
@@ -22,9 +23,6 @@ import { BRACKET_CLOSE, BRACKET_OPEN, CODE_MARK, ESCAPE_MARK, OPEN_BRACE } from 
 const DIV_FENCE = ':::'
 const CODE_FENCE = CODE_MARK.repeat(3)
 const NOTE_MARK = '^'
-
-/** A label at the start of a line, with its colon. */
-const DEFINITION = /^\[[^\]\n]*\]:/gmu
 
 /** Each round reads the whole source once, so the cost stays linear. */
 const ROUNDS = 8
@@ -413,7 +411,13 @@ class Expected {
     let missing = 0
     for (const [key, wanted] of this.counts) missing += Math.max(0, wanted - (byKey.get(key)?.length ?? 0))
     const orders = new OrderPair(this.order, order)
-    return { live: [...byKey].flatMap(([key, found]) => this.surplus(key, found, orders)), missing }
+    const isTarget = ([, [first]]: [string, Construct[]]): boolean => first?.part === 'target'
+    const targets = [...byKey].filter(isTarget)
+    const live = targets.flatMap(([key, found]) => this.surplus(key, found, orders))
+    const held = new Set(targets.flatMap(([, found]) => found.map(({ node }) => node)))
+    for (const { node } of live) held.delete(node)
+    for (const entry of byKey) if (!isTarget(entry)) pushAll(live, this.surplus(...entry, orders, held))
+    return { live, missing }
   }
 
   /** How many constructs of `key` can stay. A fence in a math span gives a code block that stays; an escape gives none. */
@@ -430,17 +434,19 @@ class Expected {
     return found.filter((construct) => spelled.has(construct))
   }
 
-  private surplus(key: string, found: readonly Construct[], orders: OrderPair<Construct>): readonly Construct[] {
+  /** The constructs of `found` that the tree does not hold. It holds the target of each node in `held`. */
+  private surplus(
+    key: string, found: readonly Construct[], orders: OrderPair<Construct>, held?: ReadonlySet<Node>): readonly Construct[] {
     const wanted = this.allowed(key)
     if (wanted === 0) return found
     const spelled = this.spelledOf(found, orders)
     if (found.length <= wanted || spelled.length > 0) return spelled
-    // The same construct stands in the tree too: the one at another type of node is the new one, else the one before other
-    // letters, else the last one.
+    // The same construct stands in the tree too: the one at another type of node is the new one, else the one with another
+    // target, else the one before other letters, else the last one.
     const elsewhere = found.filter(({ node }) => !this.typed.has(`${node.type} ${key}`))
     if (elsewhere.length > 0) return elsewhere
-    const isKnown = ({ context }: Construct): boolean => this.contexts.has(`${context} ${key}`)
-    return [...found.filter(isKnown), ...found.filter((construct) => !isKnown(construct))].slice(wanted)
+    const rank = ({ context, node }: Construct): number => held?.has(node) === true ? 0 : this.contexts.has(`${context} ${key}`) ? 1 : 2
+    return [0, 1, 2].flatMap((wantedRank) => found.filter((construct) => rank(construct) === wantedRank)).slice(wanted)
   }
 }
 
@@ -545,34 +551,6 @@ function placesOf(source: string, placed: Placed, mark: LinkMark, expected: Expe
   return node.type === 'link' || node.type === 'image' ? linkPlaces(source, placed, mark, expected) : openerPlaces(source, placed)
 }
 
-interface BacktickRun {
-  at: number
-  length: number
-  closer: BacktickRun | undefined
-}
-
-/** The ranges of `source[start, end)` outside its code spans, each with the content of the span before it. */
-function openRanges(source: string, start: number, end: number): { from: number, to: number, code: string | null }[] {
-  const runs = [...source.slice(start, end).matchAll(/`+/gu)]
-    .map(({ index, 0: { length } }): BacktickRun => ({ at: start + index, length, closer: undefined }))
-  const nextOfLength = new Map<number, BacktickRun>()
-  for (const run of [...runs].reverse()) {
-    run.closer = nextOfLength.get(run.length)
-    nextOfLength.set(run.length, run)
-  }
-  const ranges = []
-  let from = start
-  let code: string | null = null
-  for (const { at, length, closer } of runs) {
-    if (closer === undefined || at < from || source[at - 1] === ESCAPE_MARK) continue
-    ranges.push({ from, to: at, code })
-    from = closer.at + length
-    code = source.slice(at + length, closer.at).replaceAll('\\|', '|')
-  }
-  ranges.push({ from, to: end, code })
-  return ranges
-}
-
 function addTarget(places: Map<string, number[]>, target: string, at: number): void {
   addPlace(places, `target ${target}`, at)
   addPlace(places, `image ${target}`, at)
@@ -609,6 +587,7 @@ interface Reading {
   active: number
   /** How many constructs of the tree it does not give. */
   missing: number
+  read: DocumentNode
 }
 
 function readingOf(source: string, expected: Expected, read = buildSource(source, true).document): Reading {
@@ -620,7 +599,7 @@ function readingOf(source: string, expected: Expected, read = buildSource(source
     return active || range === undefined
       || !expected.isReported(construct, source.slice(cursor.stringOffset(range.startOffset), cursor.stringOffset(range.endOffset)))
   })
-  return { source, live, active: live.filter(({ active }) => active).length, missing }
+  return { source, live, active: live.filter(({ active }) => active).length, missing, read }
 }
 
 function isSafer(next: Reading, than: Reading): boolean {
@@ -637,11 +616,12 @@ function escapable(places: readonly number[], isHost: boolean, count: number): r
   return count > 0 && places.length > 1 ? places.slice(0, -1) : places
 }
 
-function escapedReading(source: string, live: readonly Construct[], expected: Expected, mark: LinkMark): Reading | undefined {
+/** Where the constructs of `live` take a backslash. */
+function livePlaces(source: string, live: readonly Construct[], expected: Expected, mark: LinkMark): number[] {
   const cursor = new ByteCursor(source)
   const onHosts = new Map<Node['pos'], Places>()
   const inRows = new Map<Node['pos'], Places>()
-  const offsets = live.flatMap((construct): readonly number[] => {
+  return live.flatMap((construct): readonly number[] => {
     const { range, node, key, part } = construct
     if (range === undefined) return []
     const start = cursor.stringOffset(range.startOffset)
@@ -656,6 +636,10 @@ function escapedReading(source: string, live: readonly Construct[], expected: Ex
     places.delete(key)
     return found
   })
+}
+
+function escapedReading(source: string, live: readonly Construct[], expected: Expected, mark: LinkMark): Reading | undefined {
+  const offsets = livePlaces(source, live, expected, mark)
   return offsets.length === 0 ? undefined : readingOf(withBackslashes(source, offsets), expected)
 }
 
@@ -673,49 +657,36 @@ function nextReading({ source, live }: Reading, expected: Expected): Reading | u
   return best
 }
 
-/** The openers of `source[from, to)` that no backslash escapes. */
-function bareOpeners(source: string, { from, to }: { from: number, to: number }): number[] {
-  return [...source.slice(from, to).matchAll(/\\.|[[{<]/gsu)].filter(({ 0: found }) => found.length === 1).map(({ index }) => from + index)
-}
-
-/** Where the definitions of the tree start: `live` holds the starts of the others. A footnote can hold a live construct. */
-function keptLabels(source: string, live: ReadonlySet<number>): Set<number> {
-  return new Set([...source.matchAll(DEFINITION)].map(({ index }) => index).filter((at) => !live.has(at)))
-}
-
 /**
- * `reading` with a backslash at each opener in the paragraphs of its active constructs: brackets that nest deeper than
- * a parse reads only show once those above them are escaped.
+ * `reading` with a backslash at each opener that a text holds in the paragraphs of its active constructs: brackets that
+ * nest deeper than a parse reads only show once those above them are escaped. The openers of what the tree holds stay.
  */
-function blanketReading({ source, live }: Reading, expected: Expected): Reading | undefined {
+function blanketReading({ source, live, read }: Reading, expected: Expected): Reading | undefined {
   const cursor = new ByteCursor(source)
-  const starts = live.flatMap(({ active, range }) => active && range !== undefined ? [cursor.stringOffset(range.startOffset)] : [])
-  const labels = keptLabels(source, new Set(starts))
-  const offsets: number[] = []
-  let end = 0
-  for (const at of starts.sort((a, b) => a - b)) {
-    if (at < end) continue
-    const start = Math.max(end, source.lastIndexOf('\n\n', at))
-    const next = source.indexOf('\n\n', at)
-    end = next < 0 ? source.length : next
-    for (const range of openRanges(source, start, end)) pushAll(offsets, bareOpeners(source, range).filter((opener) => !labels.has(opener)))
-  }
+  const acting = live.filter(({ active }) => active)
+  const starts = acting.flatMap(({ range }) => range === undefined ? [] : [cursor.stringOffset(range.startOffset)])
+  const marks = textMarks(source, read, new Set(acting.map(({ node }) => node)), starts, cursor)
+  const offsets = [...marks, ...livePlaces(source, acting, expected, 'open')]
   return offsets.length === 0 ? undefined : readingOf(withBackslashes(source, offsets), expected)
 }
 
 /** An escaped construct can uncover another one, so a round that gains nothing is followed by one more. */
-function safestReading(first: Reading, expected: Expected): Reading {
+function repeated(first: Reading, next: (reading: Reading) => Reading | undefined): Reading {
   let best = first
   let reading: Reading | undefined = first
   for (let round = 0, idle = 0; round < ROUNDS && idle < 2 && reading !== undefined && best.live.length > 0; round++) {
-    reading = nextReading(reading, expected)
+    reading = next(reading)
     if (reading !== undefined && isSafer(reading, best)) {
       best = reading
       idle = 0
     } else idle++
   }
-  const blanket = best.active === 0 ? undefined : blanketReading(best, expected)
-  return blanket !== undefined && isSafer(blanket, best) ? blanket : best
+  return best
+}
+
+function safestReading(first: Reading, expected: Expected): Reading {
+  const best = repeated(first, (reading) => nextReading(reading, expected))
+  return repeated(best, (reading) => reading.active === 0 ? undefined : blanketReading(reading, expected))
 }
 
 /** `value` without the backslashes and blanks that its spelling can add. */
