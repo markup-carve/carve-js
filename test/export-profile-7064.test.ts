@@ -23,6 +23,15 @@ describe('export profiles (carve#7064)', () => {
     expect(toPlainText(link, { profile: 'comment', smartTypography: false }).output).toBe('a --- b\n')
   })
 
+  it.each([
+    ['*a.*[/b/](javascript:1)', '<strong>a.</strong>b\n'],
+    ['/a./[](javascript:1)c', '<em>a.</em>c\n'],
+    ['*a.*[!](javascript:1)', '**a.**!\n'],
+    ['*a.*[b](/u)', '**a.**[b](/u)\n'],
+  ])('closes a mark in front of the text of a refused link in %s', (source, expected) => {
+    expect(toMarkdown(parse(source), { profile: 'comment' }).output).toBe(expected)
+  })
+
   it('keeps five punctuation forms across 500 inline and column variants in every export', () => {
     const marks = ['---', '--', '...', '"word"', "'word'"]
     const wrap = [
