@@ -25,8 +25,8 @@ export function openTable(state: BlockState, end: number): boolean {
   let headLimit = -1
   let endsAtFoot = false
   if (above.takeAttributes) {
-    const [footer, header, bodyRows, bodyHeaderRows, bodyHeaderCols] = attributeKeyValues(src, above.attributesStart,
-      above.attributesEnd, TABLE_COUNT_KEYS)
+    const [footer, header, bodyRows, bodyHeaderRows, bodyHeaderCols] = attributeKeyValues(src, above.attributeSpans,
+      TABLE_COUNT_KEYS)
     // C2-B-210: a value that is no count has no effect.
     footerRows = Math.max(0, countValue(footer!))
     headLimit = countValue(header!)

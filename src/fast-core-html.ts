@@ -164,6 +164,8 @@ function definitionsOf(lines: readonly string[]): Map<string, Definition> | unde
     if (match === null || (at > 0 && lines[at - 1] !== '' && !/^\[[^\]]+\]: /.test(lines[at - 1]!)) ||
       (at + 1 < lines.length && lines[at + 1] !== '' && !/^\[[^\]]+\]: /.test(lines[at + 1]!))) return undefined
     const key = foldLabel(match[1]!)
+    // C2-I-079: a label of only spaces is no label, and `[]` behind a text would look up its empty key.
+    if (key === '') return undefined
     if (!definitions.has(key)) definitions.set(key, { href: match[2]! })
   }
   return definitions

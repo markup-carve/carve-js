@@ -658,15 +658,15 @@ export function isWord(src: string, pos: number, end: number, word: string): boo
 const MAX_COUNT_DIGITS = 9
 
 /**
- * The value of the key `key` on the attribute lines between `pos` and `end`, or null when no block
- * there holds it. The last one written counts (C2-A-035), and a bare key has the empty value.
+ * The value of the key `key` on the attribute lines at `spans`, or null when no block there holds it.
+ * The last one written counts (C2-A-035), and a bare key has the empty value.
  */
-export function attributeKeyValue(src: string, pos: number, end: number, key: string): string | null {
-  return attributeKeyValues(src, pos, end, [key])[0]!
+export function attributeKeyValue(src: string, spans: readonly number[], key: string): string | null {
+  return attributeKeyValues(src, spans, [key])[0]!
 }
 
-/** The values of `keys` on the attribute lines between `pos` and `end`, read in one pass, as `attributeKeyValue` gives each. */
-export function attributeKeyValues(src: string, pos: number, end: number, keys: readonly string[]): (string | null)[] {
+/** The values of `keys` on the attribute lines at `spans`, start and end of each in turn, as `attributeKeyValue` gives each. */
+export function attributeKeyValues(src: string, spans: readonly number[], keys: readonly string[]): (string | null)[] {
   const found: (string | null)[] = keys.map(() => null)
   const ignore = (): void => undefined
   const sink: AttributeSink = {
@@ -676,11 +676,14 @@ export function attributeKeyValues(src: string, pos: number, end: number, keys: 
       if (at >= 0) found[at] = value
     },
   }
-  const memo = emptyMemo()
-  let p = pos
-  while (p < end) {
-    const after = src.charCodeAt(p) === BRACE_OPEN ? readAttributeBlock(src, p, end, memo, sink) : -1
-    p = after < 0 ? p + 1 : after
+  for (let at = 0; at < spans.length; at += 2) {
+    const end = spans[at + 1]!
+    const memo = emptyMemo()
+    let p = spans[at]!
+    while (p < end) {
+      const after = src.charCodeAt(p) === BRACE_OPEN ? readAttributeBlock(src, p, end, memo, sink) : -1
+      p = after < 0 ? p + 1 : after
+    }
   }
   return found
 }
@@ -811,7 +814,7 @@ export function rowClosingPipe(src: string, pos: number, end: number): number {
 function quotedPipeRowEnd(src: string, from: number, last: number, end: number): number {
   // A line of `|{` without a `}` scanned to its end from every pipe.
   const scans = new Map<number, number>()
-  for (let p = src.indexOf('|', from); p >= 0 && p < last; p = src.indexOf('|', p + 1)) {
+  for (const p of separatorPipes(src, from, last)) {
     if (rowAttributeStart(src, p, end, scans) >= 0 && rowTailValid(src, p, end)) return p
   }
   return -1
