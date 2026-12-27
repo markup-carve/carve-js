@@ -59,7 +59,7 @@ builds deliberately wrong artifacts and asserts the check reports them.
 
 The slower gates (enumerators, stress shapes, writer gates, property tests, the
 AST schema cross-check) run in `.github/workflows/engine.yml` on `main` every four
-hours; each has an `npm run` script of the same name.
+hours. `node scripts/engine-gate.mjs full <gate>` runs one of them locally.
 
 ## Writing tests
 
