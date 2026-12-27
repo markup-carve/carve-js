@@ -59,6 +59,9 @@ export function selectEdits(edits: Edit[]): Edit[] {
   return ordered.filter((edit) => !dropped.has(edit))
 }
 
+/** What `edit` does to the source, whichever entry asked for it. */
+export const changeOf = (edit: Edit): string => `${edit.start} ${edit.end} ${edit.text}`
+
 /** Applies ordered, nonoverlapping edits while copying each source span once. */
 export function applyEdits(src: string, edits: Edit[]): string {
   if (edits.length === 0) return src

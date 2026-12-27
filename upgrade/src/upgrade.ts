@@ -1,6 +1,6 @@
 import { compareHtml, compareHtmlExact, dropOnlyItemParagraphs, keepImageParagraphs } from './compare.ts'
 import { type Context, type Finding, makeContext, type Rule } from './context.ts'
-import { applyEdits, type Edit, offsetAfter, offsetBefore, selectEdits } from './edits.ts'
+import { applyEdits, changeOf, type Edit, offsetAfter, offsetBefore, selectEdits } from './edits.ts'
 import { ENGINE_01_VERSION, html01, html02, withUpgradeSession, type Node01 } from './engines.ts'
 import { ENTRIES, needsPerson, recordOf, type ReportRecord } from './report.ts'
 import { readWithoutPlusForms } from '../../src/plus.ts'
@@ -59,11 +59,12 @@ function rewrite(input: string, rules: readonly Rule[] = RULES, late = false, pa
   const rawHtml = ctx.findings.some((finding) => finding.record.entry === 'U-076' || finding.record.entry === 'U-077')
   const edits = removeNoEffectEntries(input, selected, rawHtml, referenceKeys(ctx))
   const kept = new Set(edits)
-  const accepted = new Set(selected)
+  const made = new Set(selected.map(changeOf))
   const records: ReportRecord[] = [...failures]
   for (const finding of ctx.findings) {
     if (finding.edit === null || kept.has(finding.edit)) records.push(finding.record)
-    else if (!accepted.has(finding.edit)) records.push(conflict(finding))
+    // Two entries that write the same text at the same place agree.
+    else if (!made.has(changeOf(finding.edit))) records.push(conflict(finding))
   }
   for (const { entry, start } of edits.filter((edit) => edit.label === true)) {
     records.push(recordOf(entry, lineOf(ctx.lines, start), 'key of a collapsed reference written out, since its text changes'))
