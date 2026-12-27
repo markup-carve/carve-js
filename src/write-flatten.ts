@@ -351,7 +351,7 @@ function relocateLosses(w: FlattenWriter, origins: ReadonlyMap<Node, Node | null
 
 /** Whether the report of `node` stands for its attributes too. A cell keeps them, unless a slot around it is flattened. */
 export function writesNoAttrs(w: Pick<RepairWriter, 'lost'>, node: Node, flattened?: ReadonlySet<Node>): boolean {
-  if (w.lost.holds(node, 'attrs')) return true
+  if (node.type === 'document' || w.lost.holds(node, 'attrs')) return true
   return isLostWhole(w, node) && (node.type !== 'table_cell' || flattened?.has(node) === true)
 }
 

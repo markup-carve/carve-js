@@ -75,9 +75,11 @@ export interface LinesAbove {
   captionDepth: number
   /** C2-B-090, C2-B-092: stack depth at which attribute lines are pending, or NO_DEPTH. */
   attributesDepth: number
-  /** Source range of the pending attribute lines, for the keys the block pass reads (C2-B-180, C2-B-187). */
-  attributesStart: number
-  attributesEnd: number
+  /**
+   * Start and end of each pending attribute line, for the keys the block pass reads (C2-B-180, C2-B-187). A comment
+   * line between two of them stands in no span (C2-B-137).
+   */
+  attributeSpans: [start: number, end: number][]
   /** C2-B-091: the next enter event of the line takes the pending attribute lines. */
   takeAttributes: boolean
   /** C2-B-113: first of the blank lines at the end of an open opaque body that no later line has claimed yet. */
@@ -202,7 +204,7 @@ function createState(): BlockState {
       tableWidths: [],
     },
     above: {
-      blankCount: 0, captionDepth: NO_DEPTH, attributesDepth: NO_DEPTH, attributesStart: 0, attributesEnd: 0, takeAttributes: false,
+      blankCount: 0, captionDepth: NO_DEPTH, attributesDepth: NO_DEPTH, attributeSpans: [], takeAttributes: false,
       heldBlankLine: NO_LINE,
     },
     cursor: { pos: 0, column: 0, origin: 0, prefixEnd: 0, prefixColumn: 0 },

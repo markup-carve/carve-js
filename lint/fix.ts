@@ -4,6 +4,7 @@ import { forEachSlot, sameTree, type Node } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { parse, type ParseOptions } from '../src/index.ts'
 import { plusForms, plusFormStart, plusFreeSlice } from '../src/plus-free.ts'
+import { type PlusRecord } from '../src/state.ts'
 import { planHeadingIds } from './fix-heading-ids.ts'
 import { type Edit, type EditMap, type Region } from './fix-map.ts'
 import { KeptLabels, lostUses, ProtectedText, readReferences, type References } from './fix-references.ts'
@@ -18,7 +19,10 @@ import { fenceLineOptions, fenceLineAttributeParts } from '../src/fence-line-opt
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
-type Fixer = (bytes: Uint8Array, start: number, end: number, codeBlocks?: readonly FenceSpan[]) => Plan | null
+type Fixer = (bytes: Uint8Array, start: number, end: number, prepared: Prepared) => Plan | null
+
+/** What the fixers of one pass read of the whole source, built once for all its findings. */
+interface Prepared { codeBlocks: readonly FenceSpan[], plus: PlusSource | null }
 
 function pair(open: string, close: string, replaceOpen: string, replaceClose: string, node: Node['type']): Fixer {
   return (bytes, start, end) => {
@@ -47,18 +51,32 @@ const plusBullet: Fixer = (bytes, start) => (bytes[start] === 0x2b
   ? { edits: [{ start, end: start + 1, text: '-' }], at: start, node: 'list_item', starts: true }
   : null)
 
-/** C2-W-162: the region of an effective plus form is replaced by its exact plus-free slice (C2-B-252). */
-const plusAttach: Fixer = (bytes, start) => {
+/** The decoded source and its first effective plus form at each line start, by byte offset. */
+interface PlusSource { text: string, forms: ReadonlyMap<number, PlusRecord> }
+
+function plusSource(bytes: Uint8Array): PlusSource {
   const text = decoder.decode(bytes)
-  const at = decoder.decode(bytes.subarray(0, start)).length
-  const record = plusForms(text).find((form) => form.regionEnd >= 0 && plusFormStart(text, form) === at)
-  if (record === undefined) return null
-  const slice = plusFreeSlice(text, record)
+  const starts = plusForms(text).filter((form) => form.regionEnd >= 0).map((form) => ({ form, at: plusFormStart(text, form) }))
+  const forms = new Map<number, PlusRecord>()
+  let at = 0
+  let offset = 0
+  for (const start of starts.sort((a, b) => a.at - b.at)) {
+    offset += encoder.encode(text.slice(at, start.at)).length
+    at = start.at
+    if (!forms.has(offset)) forms.set(offset, start.form)
+  }
+  return { text, forms }
+}
+
+/** C2-W-162: the region of an effective plus form is replaced by its exact plus-free slice (C2-B-252). */
+const plusAttach: Fixer = (_bytes, start, _end, { plus }) => {
+  const record = plus?.forms.get(start)
+  if (plus === null || record === undefined) return null
+  const slice = plusFreeSlice(plus.text, record)
   if (slice === null) return null
-  const from = encoder.encode(text.slice(0, slice.start)).length
-  const to = from + encoder.encode(text.slice(slice.start, slice.end)).length
+  const end = start + encoder.encode(plus.text.slice(slice.start, slice.end)).length
   const node = record.marker || !record.prefix.endsWith('> ') ? 'list_item' : 'block_quote'
-  return { edits: [{ start: from, end: to, text: slice.text }], at: from, node, starts: record.marker }
+  return { edits: [{ start, end, text: slice.text }], at: start, node, starts: record.marker }
 }
 
 const thematicBreak: Fixer = (_bytes, start, end) => ({ edits: [{ start, end, text: '***' }], at: start, node: 'thematic_break', starts: true })
@@ -111,7 +129,7 @@ function fenceSuffixStart(bytes: Uint8Array, lineStart: number, start: number): 
 }
 
 /** A complete foreign option suffix can become attributes on the same parsed code block. */
-const fenceTitleOptions: Fixer = (bytes, start, end, codeBlocks) => {
+const fenceTitleOptions: Fixer = (bytes, start, end, { codeBlocks }) => {
   const options = fenceLineOptions(decoder.decode(bytes.subarray(start, end)))
   if (options === null) return null
   let lineStart = start
@@ -123,7 +141,7 @@ const fenceTitleOptions: Fixer = (bytes, start, end, codeBlocks) => {
   const marker = lineStart + encoder.encode(prefix).length
   const previous = previousFenceLine(bytes, lineStart)
   const listEdit = listFenceContinuation(prefix, lineStart)
-  const attached = codeBlocks?.find(span => span.start < lineStart && span.end > marker)
+  const attached = codeBlocks.find(span => span.start < lineStart && span.end > marker)
   const parts = fenceLineAttributeParts(options, attached?.keys)
   const suffixStart = fenceSuffixStart(bytes, lineStart, start)
   const edits: Edit[] = [{ start: suffixStart, end, text: '' }]
@@ -331,12 +349,12 @@ function onDelimitedTable(entry: Diagnostic, spans: readonly FenceSpan[]): boole
 }
 
 function planForEntry(bytes: Uint8Array, entry: Diagnostic, headingPlans: ReadonlyMap<number, Plan>,
-  semanticPlans: SemanticFixContext, codeBlocks: readonly FenceSpan[]): Plan | null {
+  semanticPlans: SemanticFixContext, prepared: Prepared): Plan | null {
   if (!fixableEntry(entry) || entry.range === undefined) return null
   if (entry.code === 'deprecated-semantic-name-form' && semanticPlans.withheld.has(entry.range.startOffset)) return null
   const plan = entry.code === 'snippet-in-heading-id' ? headingPlans.get(entry.range.startOffset) ?? null
-    : FIXES_BY_CODE.get(entry.code)?.(bytes, entry.range.startOffset, entry.range.endOffset, codeBlocks) ?? null
-  if (plan !== null && onDelimitedTable(entry, codeBlocks)) return null
+    : FIXES_BY_CODE.get(entry.code)?.(bytes, entry.range.startOffset, entry.range.endOffset, prepared) ?? null
+  if (plan !== null && onDelimitedTable(entry, prepared.codeBlocks)) return null
   if (plan !== null && entry.code === 'deprecated-semantic-name-form') {
     plan.edits.push(...(semanticPlans.brackets.get(entry.range.startOffset) ?? []))
   }
@@ -352,10 +370,12 @@ function candidates(bytes: Uint8Array, entries: readonly Diagnostic[], settings?
     ? planHeadingIds(bytes, settings) : new Map<number, Plan>()
   const semanticPlans = entries.some(entry => entry.code === 'deprecated-semantic-name-form')
     ? semanticBracketEdits(bytes) : { brackets: new Map<number, Edit[]>(), withheld: new Set<number>() }
-  const codeBlocks = entries.some(entry => hasPriorFenceAttributeShape(bytes, entry))
-    ? fenceSpans(bytes) : []
+  const prepared: Prepared = {
+    codeBlocks: entries.some(entry => hasPriorFenceAttributeShape(bytes, entry)) ? fenceSpans(bytes) : [],
+    plus: entries.some(entry => entry.code === 'plus-attach') ? plusSource(bytes) : null,
+  }
   for (const entry of entries) {
-    const plan = planForEntry(bytes, entry, headingPlans, semanticPlans, codeBlocks)
+    const plan = planForEntry(bytes, entry, headingPlans, semanticPlans, prepared)
     if (plan === null || entry.range === undefined) continue
     const key = `${entry.range.startOffset}:${entry.range.endOffset}`
     const line = lineAt(starts, entry.range.startOffset)
@@ -730,7 +750,8 @@ export function fixSource(source: string, options: LintOptions): FixResult {
   // A plus fix rewrites a whole block, so it runs before the fixes that must keep the labels in it.
   if (findings.some((finding) => finding.code === 'plus-attach')) step('plus-attach')
   for (let pass = 0; pass < MAX_PASSES; pass++) if (step()) break
-  if (applied.size > 0) output = output.replace(/^\uFEFF/, '')
+  // C2-B-165: a second U+FEFF is content, and without the first one it would be the mark.
+  if (applied.size > 0) output = output.replace(/^\uFEFF(?!\uFEFF)/, '')
   return { output, applied: Object.freeze(Object.fromEntries(applied)) }
 }
 
@@ -747,5 +768,11 @@ export function fixEditsFor(source: string, diagnostic: Diagnostic): SourceEdit[
   if (diagnostic.range === undefined || diagnostic.range.endOffset > bytes.length) return null
   const found = candidates(bytes, [diagnostic])
   if (found.length === 0 || verified(bytes, found).length === 0) return null
+  // The one edit alone must keep each reference, as `[**N**]` whose definition keeps its label.
+  const before = readReferences(parse(bytes, { positions: true }), bytes)
+  if (before.uses.length > 0) {
+    const fixed = apply(bytes, found)
+    if (lostUses(before, readReferences(parse(fixed, { positions: true }), fixed), [editMap(found)]).length > 0) return null
+  }
   return found[0]!.plan.edits.map((edit) => ({ startOffset: edit.start, endOffset: edit.end, replacement: edit.text }))
 }
