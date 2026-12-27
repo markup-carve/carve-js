@@ -505,6 +505,7 @@ derived-text budget (C2-H-096).
 break (`br`), for output such as chat that shows no source line break (C2-H-203). `allowLosses` lists render-loss
 codes the host accepts: they are left out of the diagnostics and never fail a `strictLosses` render (C2-H-204).
 `maxLosses` keeps the first losses, 100 by default, and counts the rest in `suppressedDiagnostics` (C2-H-205).
+`strictLosses` counts every loss that is not allowed, also those `maxLosses` does not keep and failed extension transforms.
 The render option `symbols` maps symbol names to replacement text. It defaults to an empty map. On the CLI, pass the map as JSON with `carve render --symbols`.
 
 The HTML `importDocument` of the root entry and the `importDocument` of `@markup-carve/carve/import` read `allowLosses`, `maxLosses` and `labels` too. Supply the same `labels` map used to render HTML so generated accessible names are recognized during import. `lint` reads `headingIds` so fragment checks use the ids the renderer generates; the CLI flag is `carve lint --heading-ids lower`.
