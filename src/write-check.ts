@@ -9,12 +9,13 @@ export { contentClosers } from './write-bracket-run.ts'
 import { escapeUnclosedBrackets } from './write-check-brackets.ts'
 import { pushAll } from './arrays.ts'
 import {
-  captionedFence, captionOf, childNodes, withoutCaption, writtenCaption, type CommentNode,
+  captionedFence, captionOf, childNodes, withoutCaption, writtenCaption,
   isBreak, isInlineParent, isRecord, type Node, type TableNode, type TableRowNode,
   type TextNode, titleOf,
 } from './ast.ts'
 import { coreOfSource } from './write-extension-source.ts'
 import { treesEqual } from './ast-json.ts'
+import { SpelledCells } from './table-grid.ts'
 import { stringOffsetOfByte, utf8Length } from './positions.ts'
 import { AT_PAIRED_END, IN_CELL, joinsNextCode, withoutLostCrs, writeInline, writeInlines } from './write-inline.ts'
 import { withCellSpaces } from './write-check-cells.ts'
@@ -546,15 +547,10 @@ function missingBlock(c: Check, e: Node): void {
   else c.losses.push([e, null])
 }
 
-function hasSpanMarks(table: TableNode): boolean {
-  for (const group of table.children) {
-    if (group.type !== 'comment' && group.children.some(rowHasSpanMarks)) return true
-  }
-  return false
-}
-
-function rowHasSpanMarks(row: TableRowNode | CommentNode): boolean {
-  return row.type === 'table_row' && row.children.some((cell) => cell.span !== undefined)
+function readSpelledCounts(c: Check, e: Node, a: Node): void {
+  if (e.type !== 'table' || a.type !== 'table') return
+  c.spelled = new SpelledCells(e)
+  c.parsedSpelled = new SpelledCells(a)
 }
 
 function tableRows(table: TableNode): TableRowNode[] {
@@ -706,9 +702,9 @@ function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
     else blockMismatch(c, e)
     return false
   }
-  const marks = c.spanMarks
+  const { spelled, parsedSpelled } = c
   const flags = c.flags
-  if (e.type === 'table' && a.type === 'table') c.spanMarks = hasSpanMarks(e) || hasSpanMarks(a)
+  readSpelledCounts(c, e, a)
   if (e.type === 'table_cell') c.flags |= IN_CELL
   const consumed = reportConsumedAttributeLine(c, e, a)
   if (!escapeTaskBox(c, e, a)) compareFields(c, e, a)
@@ -717,7 +713,8 @@ function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
   if (isInlineParent(e)) compareContent(c, e, a, consumed)
   else compareChildren(c, e, a, absorbed)
   compareSlots(c, e, a)
-  c.spanMarks = marks
+  c.spelled = spelled
+  c.parsedSpelled = parsedSpelled
   c.flags = flags
   return true
 }

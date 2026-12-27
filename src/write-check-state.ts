@@ -2,6 +2,7 @@
 import type { Node, TextNode } from './ast.ts'
 import type { AttributeMemo } from './attributes.ts'
 import type { SignRun } from './write-sign-runs.ts'
+import type { SpelledCells } from './table-grid.ts'
 import type { Writer } from './write-state.ts'
 
 /** The last brace of a parsed text read up to `offset`, and where its attribute block ends. */
@@ -52,8 +53,9 @@ export interface Check {
   readback: readonly Node[] | null
   /** The flags the content under comparison was written with: in a table cell, inside emphasis, inside strong. */
   flags: number
-  /** C2-A-093: the counts of a cell are a resolution result in a table that has span marks. */
-  spanMarks: boolean
+  /** C2-A-093: the counts that the marks of the table under comparison spell, in the tree and in its parse. */
+  spelled: SpelledCells | null
+  parsedSpelled: SpelledCells | null
   /** The run of smart punctuation that was read last. */
   signRun?: SignRun
   /** The node whose inline content is under comparison. */
@@ -166,7 +168,7 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
   return {
     w, stageB, rescueRound, readsBack: false, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(),
     misaligned: false, settlesByText: false, places: null, losses: [], structureMatches: null, group: null, readback: null, flags: 0,
-    spanMarks: false, owner: null, chains: [], source: null, bytes: null, ascii: null,
+    spelled: null, parsedSpelled: null, owner: null, chains: [], source: null, bytes: null, ascii: null,
     lineEscapes: new Map(), ownEscapes: new Map(),
     boxed: null, openedLines: [],
     cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), labelBrackets: new Map(), textStarts: new Map(),
