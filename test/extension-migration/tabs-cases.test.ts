@@ -12,6 +12,8 @@ describe('every captured 0.1 tabs render on the 0.2 registration', () => {
     'TB-071': '<div id="g" class="tabs" role="navigation" aria-label="Tabs">',
     'TB-072': '<div id="g" class="tabs foo" role="group" aria-label="Tabs">',
   }
+  // C2-X-047 (carve#8878): the panel of a tab keeps the authored id, which these captures lost.
+  const ruledPanels = new Set(['TB-047', 'TB-048', 'TB-049', 'TB-050'])
   for (const entry of cases) {
     it(`${entry.id}: ${entry.origin}`, () => {
       const options: RenderOptions = { extensions: tabsExtensions, renderers: { 'carve.tabs': tabsRenderer } }
@@ -24,8 +26,9 @@ describe('every captured 0.1 tabs render on the 0.2 registration', () => {
       if (entry.html01 !== entry.html02) expect(entry.clauses.length).toBeGreaterThan(0)
       if ('rewrittenInput' in entry) {
         const opening = '<div class="tabs" role="group" aria-label="Tabs">'
-        const expected = ruledWrappers[entry.id] === undefined ? entry.rewrittenHtml
+        const wrapped = ruledWrappers[entry.id] === undefined ? entry.rewrittenHtml
           : entry.rewrittenHtml!.replace(opening, ruledWrappers[entry.id]!)
+        const expected = ruledPanels.has(entry.id) ? wrapped!.replace(/<(div|section) class="(tabs?-panel)"/, '<$1 id="mytab" class="$2"') : wrapped
         expect(render(entry.rewrittenInput, options)).toBe(expected)
         expect(entry.rewrittenHtml === entry.html01).toBe(entry.sourceRewrite)
       }
