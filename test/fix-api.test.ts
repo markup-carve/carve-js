@@ -127,6 +127,42 @@ describe('fix', () => {
     expect(fix(source).output).toBe(source)
   })
 
+  it.each([
+    ['a:kbd[b]:kbd[c]', 'a:kbd\\[b\\][c]{kbd}'],
+    ['[q]:kbd[c]', '\\[q\\][c]{kbd}'],
+    ['[*q*]:kbd[c]', '\\[*q*\\][c]{kbd}'],
+    ['*[q]:kbd[c]*', '*\\[q\\][c]{kbd}*'],
+    [':kbd[[q]:kbd[c]]', '[\\[q\\][c]{kbd}]{kbd}'],
+    ['a]:kbd[c]', 'a][c]{kbd}'],
+  ])('escapes the brackets before a former semantic name that would make a reference of it, in %s', (source, expected) => {
+    expect(fix(source, { upgrade: true }).output).toBe(expected)
+  })
+
+  it.each([
+    ['[[*q*]:kbd[c]]{.x}', '[\\[*q*\\][c]{kbd}]{.x}'],
+    ['[[*q*]:kbd[c]](/u)', '[\\[*q*\\][c]{kbd}](/u)'],
+    ['*[[/q/]:kbd[c]]{.x}*', '*[\\[/q/\\][c]{kbd}]{.x}*'],
+    ['[[q[z]{.y}]:kbd[c]]{.x}', '[\\[q[z]{.y}\\][c]{kbd}]{.x}'],
+    ['[[q[z](/v)]:kbd[c]]{.x}', '[\\[q[z](/v)\\][c]{kbd}]{.x}'],
+    ['[{+[q+} b]:kbd[c]]{.x}', '[{+\\[q+} b\\][c]{kbd}]{.x}'],
+    ['[[a {+q]:kbd[c]+}]{.x}', '[\\[a {+q\\][c]{kbd}+}]{.x}'],
+  ])('escapes both brackets of a pair that a mark, a span or a link splits, in %s', (source, expected) => {
+    expect(fix(source, { upgrade: true }).output).toBe(expected)
+  })
+
+  it.each([
+    ['[foo] and [bar]:kbd[c]', '[foo] and \\[bar\\][c]{kbd}'],
+    ['[a [b] c]:kbd[d]', '\\[a [b] c\\][d]{kbd}'],
+    ['[a\n\nb]:kbd[c]', '[a\n\nb][c]{kbd}'],
+  ])('leaves the other brackets before a former semantic name, in %s', (source, expected) => {
+    expect(fix(source, { upgrade: true }).output).toBe(expected)
+  })
+
+  it('escapes the brackets behind very many others', () => {
+    const before = ']'.repeat(140_000)
+    expect(fix(`${before} [q]:kbd[c]`, { upgrade: true }).output).toBe(`${before} \\[q\\][c]{kbd}`)
+  })
+
   it('matches the CLI fix pass on each habit', () => {
     for (const source of ['**a**\n', '~~a~~\n', 'a _b_ c\n', 'snake_case_name\n', 'H~2~O\n', 'x^2^\n', 'a =b= c\n', '+ a\n+ b\n',
       '# Title ##  \n', 'a\n\n---\n', 'Text\n+ x\n']) {

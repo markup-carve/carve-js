@@ -1,6 +1,7 @@
 // The fix pass of `carve lint --fix`, `carve fix` and the `fix` call: each lint finding whose catalog message documents
 // one replacement is rewritten to that replacement. Engine behavior, outside the specification (C2-T-003).
-import { forEachSlot, sameTree, type Node } from '../src/ast.ts'
+import { forEachSlot, sameTree, SOURCE_ORDER, type Node } from '../src/ast.ts'
+import { INLINES } from '../src/ast-validate-schema.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { parse, type ParseOptions } from '../src/index.ts'
 import { plusForms, plusFormStart, plusFreeSlice } from '../src/plus-free.ts'
@@ -218,27 +219,55 @@ const semanticName: Fixer = (bytes, start, end) => {
     at: start, node: 'span', starts: true }
 }
 
-function adjacentSemanticText(node: Node, index: number, bytes: Uint8Array): Node | undefined {
-  if (node.type !== 'inline_extension') return undefined
-  const text = node.children[index]
-  const next = node.children[index + 1]
-  return text?.type === 'text' && text.pos !== undefined && next?.type === 'inline_extension'
-    && next.pos !== undefined && FORMER_SEMANTIC_NAMES.has(next.name)
-    && text.pos.endOffset === next.pos.startOffset && bytes[text.pos.endOffset - 1] === 0x5d ? text : undefined
-}
-
-function bracketEscapes(bytes: Uint8Array, text: Node): Edit[] {
-  if (text.pos === undefined) return []
-  const edits: Edit[] = []
-  for (let at = text.pos.startOffset; at < text.pos.endOffset; at++) {
+/** The offsets of the brackets in a text that no backslash escapes. */
+function literalBrackets(bytes: Uint8Array, start: number, end: number): number[] {
+  const found: number[] = []
+  for (let at = start; at < end; at++) {
     if (bytes[at] !== 0x5b && bytes[at] !== 0x5d) continue
     let before = at - 1
     while (bytes[before] === 0x5c) before--
-    if ((at - 1 - before) % 2 === 0) edits.push({ start: at, end: at, text: '\\' })
+    if ((at - 1 - before) % 2 === 0) found.push(at)
   }
-  return edits
+  return found
 }
 
+/** The bracket pairs of the text of one block, read in source order across its marks. */
+class BracketPairs {
+  private open: number[] = []
+  /** The last pair, while no bracket follows it. */
+  private last: { open: number, close: number } | undefined
+
+  clear(): void {
+    this.open = []
+    this.last = undefined
+  }
+
+  read(bytes: Uint8Array, start: number, end: number): void {
+    for (const at of literalBrackets(bytes, start, end)) {
+      const open = bytes[at] === 0x5b ? undefined : this.open.pop()
+      this.last = open === undefined ? undefined : { open, close: at }
+      if (bytes[at] === 0x5b) this.open.push(at)
+    }
+  }
+
+  /** The escapes of the pair that ends at `at`, where a form whose new spelling is `[c]{name}` would make `[b][c]` of it. */
+  escapesBefore(at: number): Edit[] {
+    if (this.last?.close !== at - 1) return []
+    return [this.last.open, this.last.close].map((start) => ({ start, end: start, text: '\\' }))
+  }
+}
+
+const INLINE_TYPES: ReadonlySet<string> = new Set(INLINES)
+
+function readPairs(bytes: Uint8Array, node: Node, pairs: BracketPairs, found: Map<number, Edit[]>): void {
+  if (!INLINE_TYPES.has(node.type)) pairs.clear()
+  if (node.pos === undefined) return
+  const { startOffset, endOffset } = node.pos
+  if (node.type === 'text') pairs.read(bytes, startOffset, endOffset)
+  if (node.type === 'inline_extension' && FORMER_SEMANTIC_NAMES.has(node.name)) found.set(startOffset, pairs.escapesBefore(startOffset))
+}
+
+/** By the start of the form that a finding reports. */
 interface SemanticFixContext { brackets: Map<number, Edit[]>, withheld: Set<number> }
 
 function startsWithSemanticFootnote(node: Node): boolean {
@@ -259,6 +288,7 @@ function footnoteOwners(node: Node, owners: WeakSet<Node>): boolean {
 function semanticBracketEdits(bytes: Uint8Array): SemanticFixContext {
   const result: SemanticFixContext = { brackets: new Map(), withheld: new Set() }
   const root = parse(bytes, { positions: true })
+  const pairs = new BracketPairs()
   const owners = new WeakSet<Node>()
   footnoteOwners(root, owners)
   const pending: { node: Node, withheld: boolean }[] = [{ node: root, withheld: false }]
@@ -266,15 +296,11 @@ function semanticBracketEdits(bytes: Uint8Array): SemanticFixContext {
     const { node } = item
     const withheld = item.withheld || (node.type === 'link' && node.refForm !== undefined && node.href === undefined)
       || owners.has(node)
-    if (node.type === 'inline_extension' && node.pos !== undefined) {
-      if (withheld) result.withheld.add(node.pos.startOffset)
-      const edits = node.children.flatMap((_, index) => {
-        const text = adjacentSemanticText(node, index, bytes)
-        return text === undefined ? [] : bracketEscapes(bytes, text)
-      })
-      if (edits.length > 0) result.brackets.set(node.pos.startOffset, edits)
-    }
-    forEachSlot(node, children => pending.push(...children.map(child => ({ node: child, withheld }))))
+    if (withheld && node.type === 'inline_extension' && node.pos !== undefined) result.withheld.add(node.pos.startOffset)
+    readPairs(bytes, node, pairs, result.brackets)
+    const below: Node[] = []
+    forEachSlot(node, children => { for (const child of children) below.push(child) }, SOURCE_ORDER)
+    for (const child of below.reverse()) pending.push({ node: child, withheld })
   }
   return result
 }
