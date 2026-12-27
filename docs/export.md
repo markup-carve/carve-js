@@ -79,7 +79,7 @@ The Markdown target is CommonMark with the GFM tables, task lists, strikethrough
 - An item number past 999999999 is written as `1`: a marker holds nine digits, and Markdown counts from the first item.
 - A footnote label keeps its spelling where GFM reads it. One with a space, a bracket, a backslash, a backtick, `&`,
   `<` or `>`, one longer than 999 characters, and one GFM would take for another, such as `A` beside `a`, is written
-  as `note_1`, `note_2` and so on.
+  as `note_1`, `note_2` and so on. Of two such labels the note that is referenced first keeps its own (C2-N-098).
 
 ## The writer registry
 

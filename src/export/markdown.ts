@@ -753,7 +753,7 @@ export function exportMarkdown(x: Exporter, roundtrip = false): string {
     x.notes = collectNoteLabels(x)
     for (const { key } of x.notes.definitions) keys.reservedFootnoteKeys.add(key)
   }
-  const noteLabels = gfmNoteLabels(footnoteDefinitions(x).map((note) => x.notes?.labelOf(note) ?? note.key))
+  const noteLabels = gfmNoteLabels(x)
   for (const label of noteLabels.values()) keys.reservedFootnoteKeys.add(label)
   const m: MarkdownState = {
     x, slugs: headingSlugs(x), abbrDepth: 0, inlineLevel: 0, open: [], starSeparated: false, htmlBoundary: false,
