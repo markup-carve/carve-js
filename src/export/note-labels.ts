@@ -9,6 +9,8 @@ import { listTableCaption, listTableRows } from './list-table.ts'
 export interface NoteLabels {
   /** The definitions the export writes, in source order. */
   definitions: readonly FootnoteNode[]
+  /** The definitions in the order they take their labels: the referenced ones by first reference, then the others. */
+  ordered: readonly FootnoteNode[]
   /** The definitions that a reference reaches. */
   referenced: ReadonlySet<Node>
   /** The label of a definition or of a reference, undefined for a reference that finds no note. */
@@ -76,9 +78,10 @@ class NoteCollector {
       this.walkQueue()
     }
     const definitions = this.inDocumentOrder()
-    const labels = noteLabels([...referenced], definitions)
+    const ordered = [...new Set([...referenced, ...definitions])]
+    const labels = noteLabels(ordered)
     return {
-      definitions, referenced,
+      definitions, ordered, referenced,
       labelOf: (node) => {
         const definition = node.type === 'footnote' ? node : this.targets.get(node)
         return definition === undefined ? undefined : labels.get(definition)
@@ -189,12 +192,12 @@ class NoteCollector {
 }
 
 /** The first note keeps its label; a later one takes the first of `-2`, `-3`, ... that no note has, written or generated. */
-function noteLabels(referenced: readonly FootnoteNode[], definitions: readonly FootnoteNode[]): Map<Node, string> {
-  const authored = new Set(definitions.map((definition) => definition.key))
+function noteLabels(ordered: readonly FootnoteNode[]): Map<Node, string> {
+  const authored = new Set(ordered.map((definition) => definition.key))
   const counts = new Map<string, number>()
   const generated = new Set<string>()
   const labels = new Map<Node, string>()
-  for (const definition of new Set([...referenced, ...definitions])) {
+  for (const definition of ordered) {
     const { key } = definition
     let count = counts.get(key) ?? 0
     let label = key
