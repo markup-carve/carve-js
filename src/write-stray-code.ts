@@ -5,7 +5,7 @@ import { treeKey } from './ast-json.ts'
 import { type DocumentNode, forEachSlot, isInlineParent, type Node, nodeAt, type TableRowNode, type TextNode } from './ast.ts'
 import { type Diagnostic, inDocumentOrder } from './diagnostics.ts'
 import { formKey } from './write-form-tables.ts'
-import { joinedCellLosses } from './write-joined-cells.ts'
+import { joinedCellLosses, rowsOf } from './write-joined-cells.ts'
 import { CODE_LIKE, CODE_MARK, ESCAPE_MARK } from './write-tables.ts'
 import { unescaped } from './write-live-text.ts'
 import { ByteCursor } from './positions.ts'
@@ -92,6 +92,12 @@ function leavesAt(leaves: ReadonlyMap<string, Leaf>, path: string): Leaf[] {
 }
 
 const holdsMark = ({ texts }: Leaf): boolean => texts.some(({ value }) => value.includes(CODE_MARK))
+
+/** Whether a backtick of a text stands behind a line comment, which takes it. */
+function hasMarkInComment({ nodes }: Leaf): boolean {
+  const at = nodes.findIndex((node) => node.type === 'comment' && node.form === 'line')
+  return at >= 0 && nodes.slice(at).some((node) => node.type === 'text' && node.value.includes(CODE_MARK))
+}
 
 /**
  * `lossy` with the other cells of the rows where one of them has a backtick: a span can join a cell with one that has no
@@ -276,18 +282,21 @@ export function withoutStrayCode<Written extends LossyWrite>(document: DocumentN
   if (first.output.diagnostics.length === 0 || !first.output.source.includes(CODE_MARK)) return first
   const leaves = leavesOf(document)
   addLostTexts(document, leaves, first.output.diagnostics)
+  // Only a leaf with a backtick in a text can be written again.
+  if (![...leaves.values()].some(holdsMark)) return first
   const read = readOf(first)
   const strayed = straysOf(leaves, first, read)
   const held = heldNodes(leaves, read)
-  const escaped = (wanted: (leaf: Leaf) => boolean): Attempt<Written> | undefined => {
+  const escaped = (wanted: (leaf: Leaf) => boolean, gains?: (back: DocumentNode) => boolean): Attempt<Written> | undefined => {
     const chosen = [...leaves].filter(([, leaf]) => wanted(leaf) && holdsMark(leaf))
     if (chosen.length === 0) return undefined
     const { second, joinedIn } = writeEscaped(document, first, new Set(chosen.map(([path]) => path)), write)
     const back = readOf(second)
     const kept = heldNodes(leaves, back)
-    if (kept < held || (kept === held && otherLosses(second) > otherLosses(first))) return undefined
+    if (gains?.(back) === false || kept < held || (kept === held && otherLosses(second) > otherLosses(first))) return undefined
     const left = straysOf(leaves, second, back)
-    return left.count < strayed.count ? [withReports(document, second, joinedIn(back)), left, kept] : undefined
+    const isBetter = left.count < strayed.count || (gains !== undefined && left.count === strayed.count && kept > held)
+    return isBetter ? [withReports(document, second, joinedIn(back)), left, kept] : undefined
   }
   // Where the source splits or joins leaves, the ones with a report stand for those with a stray span.
   // The other cells of their rows are escaped too where the source then holds more.
@@ -297,9 +306,25 @@ export function withoutStrayCode<Written extends LossyWrite>(document: DocumentN
     const wide = cells.size > lossy.size ? escaped((leaf) => cells.has(leaf)) : undefined
     return wide !== undefined && wide[2] > atLeast ? wide : undefined
   }
+  // A comment can take a span with the cells it joins, which leaves no span to count.
+  const besideComments = (): Written => {
+    const isTaken = (leaf: Leaf): boolean => strayed.leaves.has(leaf) && hasMarkInComment(leaf)
+    const rows = rowsOf(document)
+    const before = rowsOf(read)
+    const gained = new Set<TableRowNode | undefined>()
+    // An escape can also join the cells of its row, so only the rows that gain a cell keep theirs.
+    const gains = (back: DocumentNode): boolean => {
+      const after = rowsOf(back)
+      if (after.length !== before.length) return false
+      const change = after.map(({ row }, at) => row.children.length - (before[at]?.row.children.length ?? 0))
+      if (after.length === rows.length) for (const [at, cells] of change.entries()) if (cells > 0) gained.add(rows[at]?.row)
+      return change.every((cells) => cells >= 0)
+    }
+    return (escaped(isTaken, gains) ?? escaped((leaf) => gained.has(leaf.row) && isTaken(leaf), gains))?.[0] ?? first
+  }
   const near = escaped((leaf) => strayed.leaves.has(leaf))
   const second = !whole || near?.[1].count === 0 ? near : escapedRows(near?.[2] ?? held) ?? near
-  if (second === undefined) return first
+  if (second === undefined) return besideComments()
   // A leaf that keeps its stray spans keeps its spelling too.
   const isImproved = (leaf: Leaf): boolean => (second[1].leaves.get(leaf) ?? 0) < (strayed.leaves.get(leaf) ?? 0)
   const isCounted = [...strayed.leaves.values(), ...second[1].leaves.values()].every((count) => count !== undefined)

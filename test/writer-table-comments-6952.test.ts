@@ -1,7 +1,7 @@
 // carve-js#6952: beside a table row that is written again, a report names exactly what the source does not give back
 // (C2-W-117).
 import { describe, expect, it } from 'vitest'
-import { type DocumentNode, writeWithDiagnostics } from '../src/index.ts'
+import { type DocumentNode, parse, writeWithDiagnostics } from '../src/index.ts'
 
 type Json = { type: string, [key: string]: unknown }
 
@@ -160,8 +160,7 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
 
   it('names a lost form of the caption without what stands in it', () => {
     expect(written(1, [comment('c'), body(row(cell(text('a'))))], caption(text('[k]'), span, styled))).toEqual({
-      source: '%% c\n| a |\n^ [k][ a ]{.q}\n',
-      losses: ['structure /0', 'field /caption/0/0/value', 'structure /caption/0/1', 'structure /caption/0/2'] })
+      source: '%% c\n| a |\n^ \\[k][ a ]{.q}\n', losses: ['structure /0', 'structure /caption/0/2'] })
   })
 
   it.each([
@@ -179,9 +178,9 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
       { type: 'table', columns: [{ type: 'table_column' }], children: lines, ...caption(text('[k][] '), { ...link, children: [text('$`m`')] }) },
       { type: 'link_reference_definition', namespace: 'link', key: 'k', href: '/u' }] }
     const { source, diagnostics } = writeWithDiagnostics(tree as unknown as DocumentNode)
-    expect(source).toBe('%% c\n| |\n^ [k][] [\\$\\`m`](a b)\n\n[k]: /u\n')
+    expect(source).toBe('%% c\n| |\n^ \\[k][] [$\\`m`](a b)\n\n[k]: /u\n')
     expect(diagnostics.map(({ path }) => path?.replaceAll('/children', ''))).toEqual(
-      ['/0/0', '/0/1/0/0/0/0', '/0/caption/0/0/value', '/0/caption/0/1'])
+      ['/0/0', '/0/1/0/0/0/0', '/0/caption/0/1'])
   })
 
   it('names the field of a break that stands in the caption', () => {
@@ -191,7 +190,7 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
 
   it('keeps the escapes of a caption whose text reads as math', () => {
     const { source, losses } = written(1, lines, caption(text('$`m`')))
-    expect(source).toBe('%% c\n| |\n^ \\$\\`m`\n')
+    expect(source).toBe('%% c\n| |\n^ $\\`m`\n')
     expect(losses).toEqual(['structure /0', 'structure /1/0/0/0/0'])
   })
 
@@ -207,6 +206,39 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
     const cells = [cell(text('``[z](u)`w`'), code('v`')), cell(comment('k'), text('`')), cell(code('e'))]
     expect(written(3, [comment('c'), body(row(...cells))]).source).toBe(
       '%% c\n| \\`\\`\\[z](u)\\`w\\```v` `` | %% k\\` | `e` |\n')
+  })
+
+  it.each([
+    ['without a comment in front', [], ''],
+    ['with a comment in front', [comment('c')], '%% c\n']
+  ])('keeps the cell behind a comment and a backtick, %s', (_, lead, start) => {
+    const cells = [cell(text('a')), cell(comment('k'), text('`')), cell(code('e'))]
+    expect(written(3, [...lead, body(row(...cells))]).source).toBe(start + '| a | %% k\\` | `e` |\n')
+  })
+
+  it.each([
+    ['without a comment', cell(text('``'), soft)],
+    ['with a comment', cell(comment('k'), text('``'))]
+  ])('keeps the cells of the other rows as they are there, %s', (_, second) => {
+    const link: Json = { type: 'link', href: 'a`b', children: [text('x')] }
+    const rows = [row(cell(comment('k'), text('`')), cell(code('e'), text('z'))), row(cell(link), second), row(cell(link), cell(text('``'), soft))]
+    const { children } = parse(written(2, [body(...rows)]).source)
+    expect(JSON.stringify(children).match(/"type":"table_cell"/gu)).toHaveLength(6)
+  })
+
+  it('keeps the cells of the other rows behind an include with a table', () => {
+    const link: Json = { type: 'link', href: 'a`b', children: [text('x')] }
+    const table = (...rows: Json[]): Json => ({ type: 'table', columns: [{ type: 'table_column' }, { type: 'table_column' }], children: [body(...rows)] })
+    const included = { type: 'include', path: 'a.crv', file: 'a.crv', children: [table(row(cell(text('p')), cell(text('q'))))] }
+    const own = table(row(cell(comment('k'), text('`')), cell(code('e'))), row(cell(link), cell(comment('k'), text('``'))))
+    const tree = { type: 'document', astVersion: '3.0', children: [included, own] } as unknown as DocumentNode
+    expect(JSON.stringify(parse(writeWithDiagnostics(tree).source)).match(/"type":"table_cell"/gu)).toHaveLength(4)
+  })
+
+  it('keeps the cell behind a comment beside a row of blocks', () => {
+    const block: Json = { type: 'table_cell', header: false, children: [{ type: 'code_block', value: 'q\n' }] }
+    const { source } = written(2, [body(row(cell(comment('k'), text('`')), cell(code('e'))), row(block, block))])
+    expect(source.split('\n')[0]).toBe('| %% k\\` | `e` |')
   })
 
   it('names an emphasis of the caption that is lost beside an empty text', () => {

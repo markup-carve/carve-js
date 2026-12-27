@@ -11,7 +11,8 @@ import {
   type InlineParent, isBreak,
   type MentionNode, type Node, type NodeOfType,
   type RubyNode, type TextNode,
-  writtenInlines
+  writtenInlines,
+  withContent
 } from './ast.ts'
 import { snippetUseSpelling } from './snippets.ts'
 import { isAsciiPunctuation, isWordCharacter } from './unicode.ts'
@@ -733,12 +734,6 @@ function unspelledTail(nodes: readonly Node[], flags: number): number {
 export function withSpelledEnd(nodes: readonly Node[], flags: number): readonly Node[] {
   const tail = unspelledTail(nodes, flags)
   return tail === 0 ? nodes : [...nodes.slice(0, -tail), UNSPELLED_SPACE]
-}
-
-/** `node` with `children` in place of its own, or `node` itself where they are the same nodes. */
-export function withContent(node: Node, children: Node[]): Node {
-  const own = childNodes(node)
-  return children.length === own.length && children.every((child, at) => child === own[at]) ? node : { ...node, children } as Node
 }
 
 /** Adds the U+00A0 of a line end to `read`: it joins the text before it. */

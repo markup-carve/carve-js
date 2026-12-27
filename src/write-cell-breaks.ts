@@ -197,7 +197,7 @@ export function keepsCommentRows(w: RepairWriter & Wraps & Pick<Writer, 'facts'>
 }
 
 /** C2-W-063: a first line that is only a mark, with or without the space of a break, takes the escape. */
-function textMark(line: string): string {
+export function textMark(line: string): string {
   return isSpanMark(line.trim()) ? line.replace(/[<^]/u, '\\$&') : line
 }
 

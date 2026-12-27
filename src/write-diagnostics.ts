@@ -5,7 +5,8 @@ import {
 } from './write.ts'
 import { copyOccurrences } from './write-writable.ts'
 import {
-  childNodes, type DocumentNode, forEachSlot, isQualifiedExtension, type Node, type ParagraphNode, type TextNode,
+  childNodes, type DocumentNode, type ExtensionDeclaration, forEachSlot, isQualifiedExtension, type Node, type ParagraphNode,
+  SPEC_ORDER, type TextNode,
 } from './ast.ts'
 import { crossesLineBoundary, shortenProbeText, standsInLine, survivingLines } from './write-stanza-loss.ts'
 import { treesEqual } from './ast-json.ts'
@@ -788,6 +789,15 @@ function reportCodeLoss(parent: string, supplied: { node: Node; at: number }, fi
 }
 
 /** A marker has no attribute line of its own; a term's line is read as attributes of its list. */
+/** Whether a term, a description or a caption has a field that `markerFieldLosses` reports: a short test, as few trees have one. */
+function holdsMarkerField(node: Node, declarations?: readonly ExtensionDeclaration[]): boolean {
+  if ((node.type === 'definition_term' || node.type === 'definition_description' || node.type === 'caption') &&
+    (node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined)) return true
+  let found = false
+  forEachSlot(node, (children) => { found ||= children.some((child) => holdsMarkerField(child, declarations)) }, SPEC_ORDER, declarations)
+  return found
+}
+
 function markerFieldLosses(document: DocumentNode, w: DiagnosticWriter, diagnostics: Diagnostic[], order: FindingOrder): Diagnostic[] {
   const moved = new Set<Diagnostic>()
   w.losses.entries.forEach((entry, at) => {
@@ -797,6 +807,7 @@ function markerFieldLosses(document: DocumentNode, w: DiagnosticWriter, diagnost
       entry.code === 'field-unspellable' && entry.message.includes('field attrs of a definition_list')) moved.add(entry)
   })
   const kept = diagnostics.filter(entry => !moved.has(entry))
+  if (!holdsMarkerField(document, document.extensions)) return kept
   const paths = new Set(kept.filter(entry => entry.code === 'field-unspellable').map(entry => entry.path))
   walkPlaces(document, (frame, ordinal) => {
     const node = frame.node

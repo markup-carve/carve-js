@@ -70,6 +70,7 @@ function textRun(nodes: readonly Node[], start: number): [number, boolean] {
 }
 
 export function needsCoalescing(nodes: readonly Node[]): boolean {
+  if (nodes.length === 1) return nodes[0]?.type === 'text' && nodes[0].value === ''
   let text = false
   for (const node of nodes) {
     if (node.type === 'text' && (text || node.value === '')) return true
@@ -343,6 +344,7 @@ function trimCells(table: TableNode, groups: Node[], run: Trimming, delimited: (
   if (delimited(table)) return
   const cells: Trimming = { ...run, pending: [...groups].reverse(), values: [], removed: [], lost: null }
   drain(cells, delimited)
+  if (cells.values.length === 0 && cells.removed.length === 0) return
   if (delimited(table)) {
     restore(cells)
     return

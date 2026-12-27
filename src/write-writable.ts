@@ -28,10 +28,10 @@ function occurrenceSensitive(node: Node): boolean {
 }
 
 function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {
-  if (!occurrenceSensitive(node)) return false
-  if (seen.has(node) || (node.type === 'text' && Object.isFrozen(node))) return true
-  seen.add(node)
-  return false
+  if (node.type !== 'text' && node.type !== 'code' && !NO_HOSTS.has(node.type) && node.type !== 'non_breaking_space') return false
+  // Most nodes stand at one place, so what they hold is read only behind this test.
+  const reused = seen.size === seen.add(node).size
+  return (reused || (node.type === 'text' && Object.isFrozen(node))) && occurrenceSensitive(node)
 }
 
 /** C2-W-067: the split of the marks around a hard break replaces the children of the paragraph of a cell. */
@@ -39,29 +39,39 @@ function isFixedCell(node: Node): boolean {
   return node.type === 'cell_paragraph' && Object.isFrozen(node)
 }
 
+/** Whether a node stands at more than one place of the tree. */
+function reusesNode(document: DocumentNode): boolean {
+  const met = new Set<Node>()
+  const pending: Node[] = [document]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (met.size === met.add(node).size) return true
+    if (node.type !== 'text' || node.metadata !== undefined) {
+      forEachSlot(node, (children) => { for (const child of children) pending.push(child) }, undefined, document.extensions)
+    }
+  }
+  return false
+}
+
 /** Escape maps use node identity. A caller can reuse text at positions with different line rules. */
 export function writableTree(document: DocumentNode): DocumentNode {
   const seen = new Set<Node>()
   const spaced = new Set<readonly Node[]>()
   const pending: Node[] = [document]
-  const met = new Set<Node>()
   let fixedSlot = false
-  let reused = false
   let commented = false
-  while (pending.length > 0) {
-    const node = pending.pop()
-    if (node === undefined) break
-    // A line comment takes what stands behind it at one place only (C2-I-024).
-    reused ||= met.size === met.add(node).size
+  const enter = (children: readonly Node[]): void => {
+    fixedSlot ||= isFixedSlot(children) || needsLineEndCopy(children, spaced)
+    for (const child of children) pending.push(child)
+  }
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     commented ||= node.type === 'comment' && node.form === 'line'
-    if ((reused && commented) || isFixedCell(node)) return copyOccurrences(document)
+    if (isFixedCell(node)) return copyOccurrences(document)
     if (needsOccurrenceCopy(node, seen) || needsSnippetCopy(node)) return copyOccurrences(document)
     if (node.type === 'text' && node.metadata === undefined) continue
-    forEachSlot(node, children => {
-      fixedSlot ||= isFixedSlot(children) || needsLineEndCopy(children, spaced)
-      for (const child of children) pending.push(child)
-    }, undefined, document.extensions)
+    forEachSlot(node, enter, undefined, document.extensions)
     if (fixedSlot) return copyOccurrences(document)
   }
+  // A line comment takes what stands behind it at one place only (C2-I-024).
+  if (commented && reusesNode(document)) return copyOccurrences(document)
   return Object.isFrozen(document) ? copySlotTree(document) : document
 }

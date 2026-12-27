@@ -1,8 +1,10 @@
 // C2-W-067, C2-W-088, C2-W-117: the escape rounds judge a whole group, so a loss in one cell of a table hides a missing
 // escape in another one. The rows of a written table that do not read back as their cells can are written again on their
 // own, and content that is still gone is reported.
+import { pushAll } from './arrays.ts'
 import {
-  DEFINITION_TYPES, type DocumentNode, forEachSlot, isInlineParent, isQualifiedExtension, type Node, type TableNode, type TableRowNode,
+  childNodes, DEFINITION_TYPES, type DocumentNode, forEachSlot, isInlineParent, isQualifiedExtension, type Node, type TableNode,
+  type TableRowNode,
 } from './ast.ts'
 import { treeKey } from './ast-json.ts'
 import { CellForms, type CellItem } from './write-cell-forms.ts'
@@ -127,6 +129,10 @@ class WordIndex {
       if (known !== undefined) known.push(definition)
       else if (word !== undefined) this.byWord.set(word, [definition])
     }
+  }
+
+  get isEmpty(): boolean {
+    return this.definitions.length === 0
   }
 
   /** The definitions whose first word stands in `nodes`, or in another one of them. */
@@ -304,11 +310,46 @@ export class TableRepair {
       })
     }
     add(tried)
-    add(mapRows(later, (form) => written.has(waitsFor.get(form) ?? form) ? form : undefined))
+    const waiting = mapRows(later, (form) => written.has(waitsFor.get(form) ?? form) ? form : undefined)
+    const templates = new Map([...new Set(waitsFor.values())].map((known) => {
+      const row = written.get(known)
+      return [known, row === undefined ? undefined : templateOf(row.lines, known)]
+    }))
+    const alike = this.alike(waiting, (form) => {
+      const known = waitsFor.get(form)
+      const template = known === undefined ? undefined : templates.get(known)
+      return template === undefined ? undefined : withWordsOf(template, form)
+    })
+    mapRows(alike, (row, table, index) => {
+      const form = rowAt(waiting, table, index)
+      if (form !== undefined) written.set(form, row)
+    })
+    add(mapRows(waiting, (form) => written.has(form) ? undefined : form))
     return mapRows(open, (form) => {
       const found = written.get(source.get(form) ?? form)
       return found === undefined ? undefined : { form: { row: form.row, cells: found.form.cells }, lines: found.lines }
     })
+  }
+
+  /** Those of `rows` that read back from the lines `linesOf` gives, which are read together instead of written one by one. */
+  private alike(rows: Rows<FormRow>, linesOf: (form: FormRow) => string[] | undefined): Rows<NewRow> {
+    const found: Rows<NewRow> = new Map()
+    // A definition gives single words a meaning.
+    if (!this.definitions.isEmpty) return found
+    const tried: { table: number, index: number, form: FormRow, lines: string[] }[] = []
+    mapRows(rows, (form, table, index) => {
+      const lines = linesOf(form)
+      if (lines !== undefined) tried.push({ table, index, form, lines })
+    })
+    if (tried.length === 0) return found
+    const tables = this.tablesOf(tried.map(({ lines }) => `${lines.join('\n')}\n`).join('\n'))
+    if (tables.length !== tried.length) return found
+    tried.forEach(({ table, index, form, lines }, at) => {
+      const back = tables[at]?.rows.length === 1 ? tables[at].rows[0] : undefined
+      if (back === undefined || !this.holds(form, back) || !this.sameFields(form, back)) return
+      put(found, table, index, { form: { row: form.row, cells: back.cells }, lines })
+    })
+    return found
   }
 
   /**
@@ -475,6 +516,61 @@ function asRead(row: TableRowNode, form: FormRow, read: FormRow | undefined): Fo
 /** The key of a row without the words of its values, which decide nothing about its escapes. The names of its fields stay. */
 function shapeOf(key: string): string {
   return key.replaceAll(/"type":"[a-z_]+"|"[a-z_]+":|[\p{L}\p{N}]+/giu, (found) => found.startsWith('"') ? found : 'a')
+}
+
+const WORDS = /[\p{L}\p{N}]+/gu
+
+/** What of a word may decide about an escape: where it holds letters and digits, and their case. */
+const kindOf = (word: string): string =>
+  word.replaceAll(/\p{Lu}+/gu, 'A').replaceAll(/\p{N}+/gu, '0').replaceAll(/[^A0]+/gu, 'a')
+
+const PLAIN_TYPES: ReadonlySet<string> = new Set(['cell_paragraph', 'text', 'code', 'soft_break', 'hard_break'])
+
+const PLAIN_FIELDS: ReadonlySet<string> = new Set(['type', 'value', 'children', 'pos'])
+
+/** The words of `row` and the types of its nodes; undefined where it holds more than words, breaks and code, such as a language. */
+function wordsAndShape({ row }: FormRow): { words: string[], shape: string } | undefined {
+  if (!isBare(row) || !Object.keys(row).every((field) => PLAIN_FIELDS.has(field))) return undefined
+  const words: string[] = []
+  const types: string[] = []
+  const isPlain = (node: Node): boolean => {
+    types.push(node.type)
+    if (!PLAIN_TYPES.has(node.type) || !Object.keys(node).every((field) => PLAIN_FIELDS.has(field))) return false
+    if (node.type === 'text' || node.type === 'code') pushAll(words, node.value.match(WORDS) ?? [])
+    return childNodes(node).every(isPlain)
+  }
+  const isPlainCell = (cell: Node): boolean => {
+    types.push('|')
+    return childNodes(cell).every(isPlain)
+  }
+  return row.children.every(isPlainCell) ? { words, shape: types.join(' ') } : undefined
+}
+
+/** The lines of a written row, taken apart at the words of its values. */
+interface RowTemplate {
+  /** What stands around the words, one more than there are words. */
+  between: string[]
+  kinds: string[]
+  shape: string
+}
+
+/** The template of `lines`, written for `form`; undefined where they hold other words than its values, such as a field name. */
+function templateOf(lines: readonly string[], form: FormRow): RowTemplate | undefined {
+  const own = wordsAndShape(form)
+  if (own === undefined) return undefined
+  const { words, shape } = own
+  const source = lines.join('\n')
+  const written = source.match(WORDS) ?? []
+  if (written.length !== words.length || written.some((word, at) => word !== words[at])) return undefined
+  return { between: source.split(WORDS), kinds: words.map(kindOf), shape }
+}
+
+/** The lines of `template` with the words of `form`; undefined where the two rows differ in more than words. */
+function withWordsOf({ between, kinds, shape }: RowTemplate, form: FormRow): string[] | undefined {
+  const own = wordsAndShape(form)
+  if (own?.shape !== shape) return undefined
+  if (own.words.length !== kinds.length || own.words.some((word, at) => kindOf(word) !== kinds[at])) return undefined
+  return between.map((part, at) => part + (own.words[at] ?? '')).join('').split('\n')
 }
 
 const SOURCE_FIELDS: readonly ('header' | 'align' | 'valign')[] = ['header', 'align', 'valign']

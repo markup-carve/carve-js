@@ -40,7 +40,7 @@ describe('carve-js#6952: a comment in front of the rows', () => {
 
   it('names the comment beside the field of a cell', () => {
     expect(written(1, [comment('z'), body(row([text('@m'), { type: 'mention', kind: 'user', target: 'me', ...rightToLeft }]))])).toEqual([
-      '%% z\n| @m@me |\n', ['structure /0', 'structure /1/0/0/0/1']])
+      '%% z\n| \\@m@me |\n', ['structure /0', 'structure /1/0/0/0/1']])
   })
 
   it('names a class with a blank of the table behind it', () => {
