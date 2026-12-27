@@ -141,3 +141,107 @@ describe('what stands between two letters', () => {
     expect(write(lost, paragraph(citation))[0]).toBe('xyz\n\n[link](u)\n')
   })
 })
+
+describe('what the write keeps of a tree', () => {
+  const classed = (node: Inline): Inline => ({ ...node, attrs: { classes: ['x'] } }) as Inline
+  const lost = paragraph(classed(text('xyz')))
+  const div = (title: Inline[]): Block => ({ type: 'div', title, children: [paragraph(text('!'))] })
+  const writeExtension = (children: Inline[], fallback: Inline[], ...behind: Inline[]): string => {
+    const extension = { type: 'inline_extension', name: 'x.y', version: '1', props: { k: 'v' }, children, fallback } as Inline
+    return writeWithDiagnostics({
+      type: 'document', astVersion: '3.0', extensions: [{ name: 'x.y', version: '1', required: false, slots: [] }],
+      children: [lost, paragraph(text('a'), extension, ...behind)],
+    }).source
+  }
+
+  it('is a title with joined code spans', () => {
+    expect(write(lost, div([code('<'), code('b>'), text('{.x}')]))[0]).toBe('xyz\n\n::: "`<b>`\\{.x}"\n!\n:::\n')
+  })
+
+  it('is the title without a report of two with the same letters', () => {
+    expect(write(div([text('b{.x}\n')]), div([classed(code('b'))]))[0]).toBe(':::\n!\n:::\n\n::: "`b`{.x}"\n!\n:::\n')
+  })
+
+  it('is a caption that goes on as a paragraph', () => {
+    const caption = { type: 'caption', children: [paragraph(text('hey\n\n{.x}\nyo'))] }
+    expect(write(lost, { type: 'block_quote', children: [paragraph(text('i'))], caption } as Block)[0]).toContain('\\{.x}')
+  })
+
+  it('is no empty title', () => {
+    const children = [paragraph(code('a'), code('b'), text('{.x}')), lost]
+    expect(writeWithDiagnostics({ type: 'document', astVersion: '3.0', metadata: { title: [] }, children }).source)
+      .toBe('`ab`\\{.x}\n\nxyz\n')
+  })
+
+  it('is each letter of joined code spans', () => {
+    expect(write(lost, paragraph(code('<'), code('b>'), text('{.x}')), paragraph(text('b')))[0]).toBe('xyz\n\n`<b>`\\{.x}\n\nb\n')
+    expect(write(paragraph(code('<'), code('ab'), text('{.x}')), paragraph(classed(code('ab'))))[0]).toBe('`<ab`\\{.x}\n\n`ab`{.x}\n')
+  })
+
+  it('is a code span in a text behind another one', () => {
+    expect(write(paragraph(code('a'), text('\n\n`<foo>`')))[0]).toBe('`a`\n\n\\`<foo>`\n')
+  })
+
+  it('is the text of a ruby', () => {
+    const pair = { type: 'ruby_pair', base: [text('a')], annotation: [text('bc')] }
+    const ruby = { type: 'ruby', pairs: [pair] } as Inline
+    expect(write(lost, paragraph(ruby, code('a'), code('b'), text('{.x}')), paragraph(text('c')))[0])
+      .toBe('xyz\n\na(bc)`ab`\\{.x}\n\nc\n')
+  })
+
+  it('is the fallback of an extension, not its children', () => {
+    expect(writeExtension([text('[Read more](u)')], [{ type: 'link', href: 'u', children: [text('Read more')] }])).toBe('xyz\n\na[Read more](u)\n')
+    expect(writeExtension([text('abcdefgh{.x}')], [classed(code('abcdefgh'))])).toBe('xyz\n\na`abcdefgh`{.x}\n')
+  })
+
+  it('is a fallback between two texts', () => {
+    expect(writeExtension([], [text('q')], text('abcdefgh\n\n{.x}\nyo'))).toBe('xyz\n\naqabcdefgh\n\n\\{.x}\nyo\n')
+  })
+
+  it('is the class behind an empty code span as text', () => {
+    const twice = paragraph(code('a'), code('b'), text('{.x}{.x}'))
+    expect(write(twice, paragraph(classed(code(''))))[0]).toBe('`ab`\\{.x}\\{.x}\n\n``{.x}\n')
+  })
+
+  it('is the class of the last code span, not a line that spells it', () => {
+    expect(write(paragraph(text('g\n\n{.x}\njk'), code('l'), classed(code('n'))))[0]).toBe('g\n\n\\{.x}\njk`ln`{.x}\n')
+  })
+
+  it('is the caption of a block that a cell or a caption takes in as text', () => {
+    const quote = (...children: Block[]): Block =>
+      ({ type: 'block_quote', children: [paragraph(text('i'))], caption: { type: 'caption', children } }) as Block
+    const inner = quote(paragraph(code('a'), code('b'), text('{.x}')))
+    expect(write(lost, quote(inner))[0]).toBe('xyz\n\n> i\n^ i `ab`\\{.x}\n')
+    const image = { type: 'image', src: 'u', alt: 'a' } as Inline
+    expect(write(quote({ type: 'div', title: [text('a')], children: [paragraph(image, text('![a](u)'))] }))[0])
+      .toBe('> i\n^ a ![a](u)!\\[a](u)\n')
+    const row = { type: 'table_row', children: [{ type: 'table_cell', header: false, children: [inner] }] }
+    const table = { type: 'table', columns: [], children: [{ type: 'table_body', children: [row] }] } as unknown as Block
+    expect(write(lost, table)[0]).toBe('xyz\n\n| i `ab`\\{.x} |\n')
+  })
+
+  it('is no title in the metadata, and no short caption', () => {
+    const q = classed(paragraph(text('q')) as never) as unknown as Block
+    const kept = '{.x}\nq\n'
+    for (const metadata of [{ title: [text('{.x}')] }, { bibliography: { title: [text('{.x}')] } }]) {
+      expect(write({ ...paragraph(text('a')), metadata }, q)[0]).toBe(`a\n\n${kept}`)
+    }
+    const caption = { type: 'caption', children: [paragraph(text('i'))], short: [text('{.x}')] }
+    expect(write({ type: 'block_quote', children: [paragraph(text('i'))], caption } as Block, q)[0]).toBe(`> i\n^ i\n\n${kept}`)
+  })
+
+  it('is the class of a block behind an empty value', () => {
+    const q = classed(paragraph(text('q')) as never) as unknown as Block
+    const raw = { type: 'raw_inline', format: 'html', value: '' } as Inline
+    expect(write(paragraph(classed(raw)), q)[0]).toBe('``{=html}\n\n{.x}\nq\n')
+    expect(write(paragraph(code('a'), classed(code(''))), q)[0]).toBe('`a`{.x}\n\n{.x}\nq\n')
+    const block = classed({ type: 'code_block', value: '' } as never) as unknown as Block
+    const caption = { type: 'caption', children: [block] }
+    expect(write({ type: 'block_quote', children: [paragraph(text('i'))], caption } as Block, q)[0]).toBe('> i\n\n{.x}\nq\n')
+  })
+
+  it('is an id before two texts that spell it', () => {
+    const node: Inline = { type: 'emphasis', attrs: { id: 'i' }, children: [text('b')] }
+    expect(write(paragraph(text('\nabc'), node, text('{#i}{#i}')))[0]).toContain('{/b/}{#i}')
+  })
+})
