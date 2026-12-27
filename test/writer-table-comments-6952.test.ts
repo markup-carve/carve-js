@@ -116,7 +116,7 @@ describe('carve-js#6952: a whole node is reported without its fields', () => {
 
   it('reports a soft break that stands alone in its cell and has a direction', () => {
     expect(written(2, [body(row(cell(text('_u_')), cell({ ...soft, dir: 'rtl' })))])).toEqual({
-      source: '| \\_u_ |   |\n', losses: ['structure /0/0/1/0/0'] })
+      source: '| \\_u_ | |\n', losses: ['structure /0/0/1/0/0'] })
   })
 
   it('reports a comment in front of the rows that also loses a blank', () => {
@@ -144,7 +144,7 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
 
   it('names the columns that the rows do not give back', () => {
     expect(written(2, lines)).toEqual({
-      source: '%% c\n|   |\n', losses: ['field /columns', 'structure /0', 'structure /1/0/0/0/0'] })
+      source: '%% c\n| |\n', losses: ['field /columns', 'structure /0', 'structure /1/0/0/0/0'] })
   })
 
   it.each([
@@ -152,7 +152,7 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
     ['between texts', [text('x '), link, text(' y')], 'x [hi](a b) y', 'structure /caption/0/1']
   ])('names a link of the caption that reads back as text, %s', (_, content, line, loss) => {
     expect(written(1, lines, caption(...content))).toEqual({
-      source: `%% c\n|   |\n^ ${line}\n`, losses: ['structure /0', 'structure /1/0/0/0/0', loss] })
+      source: `%% c\n| |\n^ ${line}\n`, losses: ['structure /0', 'structure /1/0/0/0/0', loss] })
   })
 
   const span: Json = { type: 'span', children: [text(' a ')], attrs: { classes: ['q'] } }
@@ -179,7 +179,7 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
       { type: 'table', columns: [{ type: 'table_column' }], children: lines, ...caption(text('[k][] '), { ...link, children: [text('$`m`')] }) },
       { type: 'link_reference_definition', namespace: 'link', key: 'k', href: '/u' }] }
     const { source, diagnostics } = writeWithDiagnostics(tree as unknown as DocumentNode)
-    expect(source).toBe('%% c\n|   |\n^ [k][] [\\$\\`m`](a b)\n\n[k]: /u\n')
+    expect(source).toBe('%% c\n| |\n^ [k][] [\\$\\`m`](a b)\n\n[k]: /u\n')
     expect(diagnostics.map(({ path }) => path?.replaceAll('/children', ''))).toEqual(
       ['/0/0', '/0/1/0/0/0/0', '/0/caption/0/0/value', '/0/caption/0/1'])
   })
@@ -191,7 +191,7 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
 
   it('keeps the escapes of a caption whose text reads as math', () => {
     const { source, losses } = written(1, lines, caption(text('$`m`')))
-    expect(source).toBe('%% c\n|   |\n^ \\$\\`m`\n')
+    expect(source).toBe('%% c\n| |\n^ \\$\\`m`\n')
     expect(losses).toEqual(['structure /0', 'structure /1/0/0/0/0'])
   })
 
@@ -200,7 +200,7 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
     expect(written(1, [comment('c'), body(row(cell(text('a'))))], fields)).toEqual(
       { source: '%% c\n| a |\n^ \\`w\\`/`v`/\n', losses: ['structure '] })
     expect(written(1, lines, fields)).toEqual(
-      { source: '%% c\n|   |\n^ \\`w\\`/`v`/\n', losses: ['structure /0', 'structure /1/0/0/0/0'] })
+      { source: '%% c\n| |\n^ \\`w\\`/`v`/\n', losses: ['structure /0', 'structure /1/0/0/0/0'] })
   })
 
   it('keeps the escapes of a cell text beside a code, where the next cell loses its comment', () => {
@@ -245,18 +245,18 @@ describe('carve-js#6952: fields that are lost beside a comment in front', () => 
 
   it.each(values)('names the columns where one has the field %s', (field, value) => {
     expect(written(1, lines, { columns: [{ type: 'table_column', [field]: value }] })).toEqual(
-      { source: '%% c\n|   |\n', losses: ['field /columns', ...beside] })
+      { source: '%% c\n| |\n', losses: ['field /columns', ...beside] })
   })
 
   it.each(values)('names the field %s of the paragraph of the caption', (field, value) => {
     const paragraph = { type: 'paragraph', children: [text('v')], [field]: value }
     expect(written(1, lines, { caption: { type: 'caption', children: [paragraph] } })).toEqual(
-      { source: '%% c\n|   |\n^ v\n', losses: [...beside, `field /caption/0/${field}`] })
+      { source: '%% c\n| |\n^ v\n', losses: [...beside, `field /caption/0/${field}`] })
   })
 
   it.each(values)('names the field %s of a comment behind the rows', (field, value) => {
     expect(written(1, [...lines, { ...comment('e'), [field]: value }])).toEqual(
-      { source: '%% c\n|   |\n%% e\n', losses: [...beside, `field /2/${field}`] })
+      { source: '%% c\n| |\n%% e\n', losses: [...beside, `field /2/${field}`] })
   })
 
   it('names the value of a code with a NUL', () => {
@@ -268,7 +268,7 @@ describe('carve-js#6952: fields that are lost beside a comment in front', () => 
     const inner = { type: 'link', href: 'v', children: [text('in')] }
     const outer = { type: 'link', href: 'u b', children: [inner] }
     expect(written(1, lines, caption(outer))).toEqual(
-      { source: '%% c\n|   |\n^ [[in](v)](u b)\n', losses: [...beside, 'structure /caption/0/0'] })
+      { source: '%% c\n| |\n^ [[in](v)](u b)\n', losses: [...beside, 'structure /caption/0/0'] })
     expect(written(1, [comment('c'), body(row(cell(outer)))]).losses).toEqual(beside)
   })
 
