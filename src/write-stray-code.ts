@@ -314,7 +314,10 @@ function writeEscaped<Written extends LossyWrite>(document: DocumentNode, first:
   return { second: { ...written, output: { ...written.output, source } }, joinedIn }
 }
 
-/** The write, which reads as `back`, with the reports `joined` and those of its lost column spans added, and without those of spans that stand in it. */
+/**
+ * The write, which reads as `back`, with the reports `joined` and those of its lost column spans added, and without those
+ * of column spans that stand in it.
+ */
 function withReports<Written extends LossyWrite>(document: DocumentNode, written: Written, back: DocumentNode,
   joined: readonly Diagnostic[]): Written {
   const diagnostics = withoutStandingSpans(document, back, written.output.diagnostics)

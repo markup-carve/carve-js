@@ -3,8 +3,6 @@
 // are. The rows hold the added mark cells while the writer runs and get their own cells back after it.
 import { treeKey } from './ast-json.ts'
 import { forEachSlot, INLINE_PARENTS, type Node, type TableCellNode, type TableNode, type TableRowNode } from './ast.ts'
-import { gapsBetween } from './write-row-match.ts'
-import { CELL_PIPE, SPAN_MARKS } from './write-tables.ts'
 
 const INLINE_ONLY: ReadonlySet<string> = new Set(INLINE_PARENTS)
 
@@ -189,70 +187,44 @@ export interface RowLayout {
   readonly columnSpans: readonly CellSpan[]
 }
 
-/** What a cell holds: a join can cut its counts short and take in its attributes. */
-const contentKey = ({ span, children }: TableCellNode): string => span ?? children.map(treeKey).join('')
+/** A `<` in the content of a cell that has a pipe or an end of a string on both sides, and a pipe on one. */
+const MARK_IN_CONTENT = /\| *< *(?=[|"])|(?<!\\)" *< *(?=\|)/gu
 
-const pipesIn = (cell: TableCellNode | undefined): number => cell === undefined ? 0 : treeKey(cell).split(CELL_PIPE).length - 1
+/** The marks of a row in its order: the place of each, and undefined for one in the content of a cell. */
+const marksIn = (cells: readonly TableCellNode[]): (number | undefined)[] => cells.flatMap((cell, at) => {
+  if (cell.span === 'colspan') return [at]
+  return cell.span === undefined ? Array<undefined>((treeKey(cell).match(MARK_IN_CONTENT) ?? []).length).fill(undefined) : []
+})
 
-/** The part of a written row between two cells that its source holds, and the part of the source between them. */
-interface CellGap {
-  readonly cells: readonly TableCellNode[]
-  readonly read: readonly TableCellNode[]
+/** For each index up to the length of `items`, how many of those in front of it `counts` takes. */
+function countsBefore<Item>(items: readonly Item[], counts: (item: Item) => boolean): number[] {
+  const sums = [0]
+  for (const [at, item] of items.entries()) sums.push((sums[at] ?? 0) + (counts(item) ? 1 : 0))
+  return sums
 }
-
-const isMark = (cell: TableCellNode | undefined): boolean => cell?.span === 'colspan'
-
-/** The number of places from `at` on, in steps of `step`, that both rows hold a mark at. */
-function sharedMarks({ cells, read }: CellGap, step: 1 | -1): number {
-  const [start, other] = step === 1 ? [0, 0] : [cells.length - 1, read.length - 1]
-  let count = 0
-  while (isMark(cells[start + count * step]) && isMark(read[other + count * step])) count++
-  return count
-}
-
-const markPlaces = (cells: readonly TableCellNode[]): number[] => cells.flatMap((cell, at) => isMark(cell) ? [at] : [])
-
-/** The most marks that the source of a cell can add: one that is split at its own pipes gives a mark for each `<` between them. */
-const addedMarks = (cell: TableCellNode): number => pipesIn(cell) === 0 ? 0 : treeKey(cell).split(SPAN_MARKS.colspan).length - 1
 
 /**
- * The places of the marks between two joined or split cells. A cell that joins others holds the pipes between them. Where
- * these do not lead to the end of the gap, a cell lost a pipe of its own, and nothing shows which marks stand.
+ * The places of the `<` marks of a written row that are marks in its source `read` too. A cell that joins others holds
+ * their marks in its content, so the source has each mark of the row in either form and in the same order. The content of
+ * a cell can lose marks of its own, so a mark can have more than one place in the source. It stands where all of them do.
  */
-function marksByPipes({ cells, read }: CellGap): number[] {
-  const marks = markPlaces(cells)
-  const added = cells.reduce((sum, cell) => sum + addedMarks(cell), 0)
-  if (markPlaces(read).length >= marks.length + added) return marks
-  if (cells.length === read.length) return marks.filter((at) => isMark(read[at]))
-  const held: number[] = []
-  let place = 0
-  for (const cell of read) {
-    if (isMark(cell) && isMark(cells[place])) held.push(place)
-    let pipes = pipesIn(cell) - pipesIn(cells[place++])
-    while (pipes > 0 && place < cells.length) pipes -= 1 + pipesIn(cells[place++])
-  }
-  return place === cells.length ? held : []
-}
-
-/** The places of the marks of a gap that stand in the source: those beside a cell that it holds, and those that the pipes show. */
-function marksInGap(gap: CellGap): number[] {
-  const front = sharedMarks(gap, 1)
-  const cells = gap.cells.slice(front)
-  const read = gap.read.slice(front)
-  const back = sharedMarks({ cells, read }, -1)
-  const between = marksByPipes({ cells: cells.slice(0, cells.length - back), read: read.slice(0, read.length - back) })
-  return [...gap.cells.slice(0, front).keys(), ...between.map((at) => front + at),
-    ...cells.slice(cells.length - back).map((_, at) => gap.cells.length - back + at)]
-}
-
-/** The places of the `<` marks of a written row that are marks in its source `read` too. A cell that is split can add marks. */
 function standingMarks(cells: readonly TableCellNode[], { children: read }: TableRowNode): ReadonlySet<number> {
-  const standing = new Set<number>()
-  const keysOf = (row: readonly TableCellNode[]): (string | undefined)[] => row.map((cell) => isMark(cell) ? undefined : contentKey(cell))
-  for (const { written, read: held } of gapsBetween(keysOf(cells), keysOf(read))) {
-    for (const mark of marksInGap({ cells: cells.slice(...written), read: read.slice(...held) })) standing.add(written[0] + mark)
-  }
-  return standing
+  const written = marksIn(cells)
+  const held = marksIn(read)
+  const extra = held.length - written.length
+  const isCellMark = (at: number | undefined): boolean => at !== undefined
+  const marksBefore = countsBefore(written, isCellMark)
+  const heldBefore = countsBefore(held, isCellMark)
+  const all = marksBefore.at(-1) ?? 0
+  return new Set(written.flatMap((at, place) => {
+    if (at === undefined) return []
+    const before = marksBefore[place] ?? 0
+    const ends = [Math.max(before, place + extra), Math.min(place, held.length - all + before)]
+    const [from, to] = [Math.min(...ends), Math.max(...ends)]
+    const standing = (heldBefore[to + 1] ?? 0) - (heldBefore[from] ?? 0)
+    const isUnclear = standing > 0 && standing <= to - from
+    return standing > to - from || (isUnclear && cells.length === read.length && read[at]?.span === 'colspan') ? [at] : []
+  }))
 }
 
 /** The `<` marks of a row that its source `read` lost: the place of the cell that has each, and its own as in `CellSpan`. */

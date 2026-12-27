@@ -164,6 +164,23 @@ describe('the reports of the column spans of a joined row', () => {
     expect(losses.filter((loss) => loss.endsWith('span'))).toEqual(['field 0/5/span'])
   })
 
+  const spansOf = (losses: string[]): string[] => losses.filter((loss) => loss.endsWith('span'))
+
+  it('takes no cell in a join for the one behind it that reads the same', () => {
+    const row = [link(), words('x'), less(), link(), words('x\n'), less()]
+    expect(spansOf(written(6, row, below.slice(0, 6)).losses)).toEqual(['field 0/2/span'])
+  })
+
+  it('takes no part of a split cell with more than a mark for one', () => {
+    const row = [cell([{ type: 'tag', name: 'a|<b' }]), less(), link(), link()]
+    expect(spansOf(written(4, row, [link(), note(), words('a`b'), words('z')], below.slice(0, 4)).losses)).toEqual([])
+  })
+
+  it('finds the mark behind a join that lost a pipe between cells that read the same', () => {
+    const row = [link(), less(), tag(), words('z'), note(), words('z'), less(), words('z'), words('a`b')]
+    expect(spansOf(written(9, row, [...below, words('x')]).losses)).toEqual(['field 0/1/span'])
+  })
+
   it('compares a row once for all of its reports', () => {
     const marks = Array.from({ length: 50 }, less)
     const row = [link(), ...marks, note(), words('a`b')]
@@ -206,5 +223,10 @@ describe('the marks of a written row that its source lost', () => {
 
   it('keeps the marks beside a cell that both rows hold', () => {
     expect(lost([a, mark, pipe, mark, mark, z], [a, mark, joined({ type: 'tag', name: 'a' }), b, mark, mark, z])).toEqual([])
+  })
+
+  it('keeps the marks around a split cell that lost a part of its own', () => {
+    const split = cell([{ type: 'tag', name: 'a|<|<|b' }])
+    expect(lost([a, mark, split, z, mark, b], [a, mark, cell([{ type: 'tag', name: 'a' }]), mark, z, mark, b])).toEqual([])
   })
 })
