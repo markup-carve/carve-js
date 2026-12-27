@@ -208,7 +208,7 @@ export class TableRepair {
 
   /** Names each loss of a table once, after the last report of the write. */
   finish(document: DocumentNode, source: string): void {
-    this.reports.finish(this.wanted, [
+    this.reports.finish(document, this.wanted, [
       () => this.tablesOf(source), () => this.tablesOf(this.steps.escapeLive(document, source, this.reportedLosses()))])
   }
 

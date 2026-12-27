@@ -206,6 +206,25 @@ describe('carve-js#6952: beside a line feed in an attribute', () => {
   })
 })
 
+describe('carve-js#6952: the spelling of a stray backtick', () => {
+  it('escapes the backticks of each cell that a span joins', () => {
+    const mark = { type: 'table_cell', header: false, span: 'rowspan', children: [] }
+    const first = row([text('b `t`')], [], [code('a`'), text(' b `t`')]) as Json & { children: Json[] }
+    const second = row([], [code(' `z')]) as Json & { children: Json[] }
+    const rows = [
+      { ...first, children: first.children.map((cell, at) => at === 2 ? { ...cell, rowspan: 2 } : cell) },
+      { ...second, children: [...second.children, mark] }]
+    const [source, losses] = written(3, [body(...rows)], { type: 'soft_break' })
+    expect(source).toBe('| b \\`t\\` | | ``a` `` b \\`t\\` |\n| | `` `z`` | ^ |\n')
+    expect(losses).toEqual(['field /0/1/1/0/0/value', 'structure /caption'])
+  })
+
+  it('escapes the backticks where the source then holds more of the cells', () => {
+    const [source] = written(3, [body(row([link('a`b', [text('``[z](u)`c`')])], [link('a`b')], [code('v')]))])
+    expect(source).toBe('| [\\`\\`\\[z\\](u)\\`c\\`](a`b) | [](a`b) | `v` |\n')
+  })
+})
+
 describe('carve-js#6952: joined cells beside a block that is written in part', () => {
   it('names the joined cell and keeps the escapes of the other blocks', () => {
     const description = (...children: Json[]): Json => inline('definition_list', inline('definition_description', ...children))

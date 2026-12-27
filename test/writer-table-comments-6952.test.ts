@@ -155,6 +155,30 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
       source: `%% c\n|   |\n^ ${line}\n`, losses: ['structure /0', 'structure /1/0/0/0/0', loss] })
   })
 
+  const span: Json = { type: 'span', children: [text(' a ')], attrs: { classes: ['q'] } }
+  const styled: Json = { ...soft, dir: 'rtl', attrs: { classes: ['x'] } }
+
+  it('names a lost form of the caption without what stands in it', () => {
+    expect(written(1, [comment('c'), body(row(cell(text('a'))))], caption(text('[k]'), span, styled))).toEqual({
+      source: '%% c\n| a |\n^ [k][ a ]{.q}\n',
+      losses: ['structure /0', 'field /caption/0/0/value', 'structure /caption/0/1', 'structure /caption/0/2'] })
+  })
+
+  it.each([
+    ['at the end', [text('w'), soft], ['1']],
+    ['with fields at the end', [text('w'), styled], ['1']],
+    ['at the start', [styled, text('w')], ['0']],
+    ['at the end, twice', [text('w'), styled, soft], ['1', '2']]
+  ])('names a break of the caption %s', (_, content, places) => {
+    expect(written(1, [comment('c'), body(row(cell(text('a'))))], caption(...content))).toEqual({
+      source: '%% c\n| a |\n^ w\n', losses: ['structure /0', ...places.map((at) => `structure /caption/0/${at}`)] })
+  })
+
+  it('names the field of a break that stands in the caption', () => {
+    expect(written(1, [comment('c'), body(row(cell(text('a'))))], caption(text('v'), styled, text('w'))).losses).toEqual(
+      ['structure /0', 'field /caption/0/1/attrs'])
+  })
+
   it('keeps the escapes of a caption whose text reads as math', () => {
     const { source, losses } = written(1, lines, caption(text('$`m`')))
     expect(source).toBe('%% c\n|   |\n^ \\$\\`m`\n')

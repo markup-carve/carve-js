@@ -1,7 +1,8 @@
 // C2-W-088: a loss ends the escape rounds of a block, and the backticks of its texts keep the escapes of the last round.
 // Two of them can form a span. Such a block is written again with a backslash at every backtick of its texts.
 import { buildSource } from './ast-blocks.ts'
-import { type DocumentNode, forEachSlot, isInlineParent, type Node, nodeAt, type TextNode } from './ast.ts'
+import { treeKey } from './ast-json.ts'
+import { type DocumentNode, forEachSlot, isInlineParent, type Node, nodeAt, type TableRowNode, type TextNode } from './ast.ts'
 import { type Diagnostic, inDocumentOrder } from './diagnostics.ts'
 import { joinedCellLosses } from './write-joined-cells.ts'
 import { CODE_LIKE, CODE_MARK, ESCAPE_MARK } from './write-tables.ts'
@@ -19,6 +20,9 @@ type Span = Extract<Node, { type: 'code' | 'raw_inline' | 'literal_inline' | 'ma
 
 /** The inline content of a block, or its title. */
 interface Leaf {
+  children: readonly Node[]
+  /** The table row that it stands in. */
+  row: TableRowNode | undefined
   /** The texts that can take an escape. The label of a collapsed or shortcut reference is its key. */
   texts: TextNode[]
   /** Those that stand right behind another text. */
@@ -47,16 +51,17 @@ function leavesOf(document: DocumentNode): Map<string, Leaf> {
       for (const [at, child] of children.entries()) visitInline(child, leaf, isKeyed, children[at - 1])
     })
   }
-  function visitBlock(node: Node, path: string): void {
+  function visitBlock(node: Node, path: string, above?: TableRowNode): void {
+    const row = node.type === 'table_row' ? node : above
     forEachSlot(node, (children, step, single) => {
       if (step.startsWith('metadata')) return
       const list = `${path}/${step}`
       if (isInlineParent(node) || step === 'title') {
-        const leaf: Leaf = { texts: [], joined: new Set(), spans: [], lost: [], kept: '' }
+        const leaf: Leaf = { children, row, texts: [], joined: new Set(), spans: [], lost: [], kept: '' }
         leaves.set(list, leaf)
         for (const [at, child] of children.entries()) visitInline(child, leaf, false, children[at - 1])
       } else {
-        for (const [at, child] of children.entries()) visitBlock(child, single ? list : `${list}/${at}`)
+        for (const [at, child] of children.entries()) visitBlock(child, single ? list : `${list}/${at}`, row)
       }
     })
   }
@@ -77,6 +82,30 @@ function leafAt(leaves: ReadonlyMap<string, Leaf>, path: string): Leaf | undefin
 function leavesAt(leaves: ReadonlyMap<string, Leaf>, path: string): Leaf[] {
   const leaf = leafAt(leaves, path)
   return leaf !== undefined ? [leaf] : [...leaves].flatMap(([list, below]) => list.startsWith(`${path}/`) ? [below] : [])
+}
+
+/** `lossy` with the other cells of their rows: a span can join a cell with one that has no report. */
+function withRows(leaves: ReadonlyMap<string, Leaf>, lossy: readonly Leaf[]): Set<Leaf> {
+  const rows = new Set(lossy.flatMap(({ row }) => row === undefined ? [] : [row]))
+  const cells = rows.size === 0 ? [] : [...leaves.values()].filter(({ row }) => row !== undefined && rows.has(row))
+  return new Set([...lossy, ...cells])
+}
+
+const keysIn = (leaves: ReadonlyMap<string, Leaf>): string[] =>
+  [...leaves.values()].flatMap(({ children }) => children.map((node) => treeKey(node)))
+
+/** How many of the nodes in the leaves of a tree those of its source, `back`, hold unchanged. */
+function heldNodes(leaves: ReadonlyMap<string, Leaf>, back: DocumentNode): number {
+  const left = new Map<string, number>()
+  for (const key of keysIn(leavesOf(back))) left.set(key, (left.get(key) ?? 0) + 1)
+  let held = 0
+  for (const key of keysIn(leaves)) {
+    const count = left.get(key) ?? 0
+    if (count === 0) continue
+    left.set(key, count - 1)
+    held++
+  }
+  return held
 }
 
 /** The spans `read` of `source` that the leaf `held` of the tree does not hold and no report of it names. */
@@ -115,7 +144,8 @@ function straysOf(leaves: ReadonlyMap<string, Leaf>, { output: { source, diagnos
       spans: held.flatMap(({ spans }) => spans), lost: held.flatMap(({ lost }) => lost), kept: held.map(({ kept }) => kept).join('\n'),
     }
     const lossy = diagnostics.flatMap(({ path }) => path === undefined ? [] : leavesAt(leaves, path))
-    return { count: strays(whole, read.flatMap(({ spans }) => spans), cursor), leaves: new Map(lossy.map((leaf) => [leaf, undefined])) }
+    const count = strays(whole, read.flatMap(({ spans }) => spans), cursor)
+    return { count, leaves: new Map([...withRows(leaves, lossy)].map((leaf) => [leaf, undefined])) }
   }
   let count = 0
   const strayed = new Map<Leaf, number>()
@@ -211,20 +241,23 @@ function withReports<Written extends LossyWrite>(document: DocumentNode, written
 
 /**
  * The write of `document`. Where it reads as a span the tree does not hold, the leaves with one are written with every
- * backtick of their texts escaped, if that gives fewer such spans and loses no more nodes than the cells it joins.
+ * backtick of their texts escaped, if that gives fewer such spans and no fewer of the nodes. Of two that hold as many
+ * nodes, the one with fewer reports stands.
  */
 export function withoutStrayCode<Written extends LossyWrite>(document: DocumentNode, write: (tree: DocumentNode) => Written): Written {
   const first = write(document)
   if (first.output.diagnostics.length === 0 || !first.output.source.includes(CODE_MARK)) return first
   const leaves = leavesOf(document)
   addLostTexts(document, leaves, first.output.diagnostics)
-  const strayed = straysOf(leaves, first, readOf(first))
+  const read = readOf(first)
+  const strayed = straysOf(leaves, first, read)
   const escaped = (wanted: (leaf: Leaf) => boolean): [Written, Strays] | undefined => {
     const chosen = [...leaves].filter(([, leaf]) => wanted(leaf) && leaf.texts.some(({ value }) => value.includes(CODE_MARK)))
     if (chosen.length === 0) return undefined
     const { second, joinedIn } = writeEscaped(document, first, new Set(chosen.map(([path]) => path)), write)
-    if (otherLosses(second) > otherLosses(first)) return undefined
     const back = readOf(second)
+    const gain = heldNodes(leaves, back) - heldNodes(leaves, read)
+    if (gain < 0 || (gain === 0 && otherLosses(second) > otherLosses(first))) return undefined
     const left = straysOf(leaves, second, back)
     return left.count < strayed.count ? [withReports(document, second, joinedIn(back)), left] : undefined
   }

@@ -5,6 +5,7 @@ import {
   type TableRowNode,
 } from './ast.ts'
 import { treeKey, treesEqual } from './ast-json.ts'
+import { pushAll } from './arrays.ts'
 import {
   type CellForms, type CellItem, type NodeLoss, readAttributes, sameCell, sameField, splitsClass,
 } from './write-cell-forms.ts'
@@ -121,9 +122,9 @@ export class TableReports {
   }
 
   /** The last step of a write, which has reported the breaks and blanks of its cells by now. */
-  finish(wanted: readonly FormTable[], reads: readonly (() => readonly FormTable[])[]): void {
+  finish(document: DocumentNode, wanted: readonly FormTable[], reads: readonly (() => readonly FormTable[])[]): void {
     if (wanted.length === 0) return
-    this.nameInFront(wanted, reads)
+    this.nameInFront(document, wanted, reads)
     // The loss of a node takes in those of its fields. A cell reports content that moved, and a text or a no-break space
     // hosts no field at all.
     const { entries, nodes } = this.w.losses
@@ -135,9 +136,9 @@ export class TableReports {
    * A comment in front of a table is reported beside another loss in it; on its own, the report of the whole table stands
    * for it. `reads` gives the tables of the source, and then those of the source with the escapes that its texts still get.
    */
-  private nameInFront(wanted: readonly FormTable[], reads: readonly (() => readonly FormTable[])[]): void {
+  private nameInFront(document: DocumentNode, wanted: readonly FormTable[], reads: readonly (() => readonly FormTable[])[]): void {
     if (this.split.size === 0) return
-    if ([...this.split.keys()].some(({ caption }) => caption !== undefined)) this.nameLostCaptions(wanted, reads)
+    if ([...this.split.keys()].some(({ caption }) => caption !== undefined)) this.nameLostCaptions(document, wanted, reads)
     const lossy = new Set(this.w.losses.nodes)
     const leading = new Set<Node>()
     const later: (() => void)[] = []
@@ -157,21 +158,38 @@ export class TableReports {
   }
 
   /** Names the content that the captions of split tables lose in the source. A text that an escape keeps is no loss. */
-  private nameLostCaptions(wanted: readonly FormTable[], [read, ...later]: readonly (() => readonly FormTable[])[]): void {
+  private nameLostCaptions(document: DocumentNode, wanted: readonly FormTable[],
+    [read, ...later]: readonly (() => readonly FormTable[])[]): void {
     const now = read?.() ?? []
     const changed = wanted.length === now.length ? this.changedCaptions(wanted, now) : []
     if (changed.length === 0) return
     if (later.length > 0) {
-      this.nameLostCaptions(wanted, later)
+      this.nameLostCaptions(document, wanted, later)
       return
     }
+    const gone: Node[] = []
     for (const [own, back] of changed) {
       const above = this.parentsIn(own)
       const items = this.readForms.cell(own.children)
       const read = this.readForms.cell(back.children)
       const missing = missingContent(this.readForms, this.readForms, items, read, (node) => this.w.lost.has(node))
-      for (const [node, field] of missing) if (!this.isLost(node, field, above)) lose(this.w, node, field)
+      for (const [node, field] of [...missing, ...lostEdges(own, back)]) {
+        if (this.isLost(node, field, above)) continue
+        lose(this.w, node, field)
+        if (field === null) pushAll(gone, this.childrenOf(node))
+      }
     }
+    this.dropBelow(document, gone)
+  }
+
+  /** Takes back the reports of the nodes `gone` and those in them, whose loss a report above them names. */
+  private dropBelow(document: DocumentNode, gone: readonly Node[]): void {
+    if (gone.length === 0) return
+    const below = new Set(gone)
+    for (const node of below) for (const child of this.childrenOf(node)) below.add(child)
+    if (!this.w.losses.nodes.some((node) => node !== null && below.has(node))) return
+    const repeated = this.repeatedIn(document)
+    this.takeBack((node) => below.has(node) && !repeated.has(node) ? 0 : undefined)
   }
 
   /** The captions of split tables that do not read back, each with what the source holds. */
@@ -605,6 +623,19 @@ function holdsTable(table: TableNode, back: TableNode, same: ReadonlySet<Node>):
 
 function sameCaption({ caption }: TableNode, { caption: other }: TableNode): boolean {
   return caption === undefined || other === undefined ? caption === other : treesEqual(caption, other)
+}
+
+/** The soft breaks at the edges of the caption `own`, where its source `back` holds none. */
+function lostEdges(own: InlineParent, back: InlineParent): NodeLoss[] {
+  return [
+    ...back.children[0]?.type === 'soft_break' ? [] : leadingBreaks(own.children),
+    ...back.children.at(-1)?.type === 'soft_break' ? [] : leadingBreaks([...own.children].reverse())]
+}
+
+/** The soft breaks in front of the first of `nodes` that is no blank. */
+function leadingBreaks(nodes: readonly Inline[]): NodeLoss[] {
+  const end = nodes.findIndex((node) => node.type !== 'soft_break' && !(node.type === 'text' && /^[ \t]*$/u.test(node.value)))
+  return nodes.slice(0, end < 0 ? nodes.length : end).flatMap((node): NodeLoss[] => node.type === 'soft_break' ? [[node, null]] : [])
 }
 
 type TablePart = Group | CommentNode
