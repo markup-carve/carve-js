@@ -40,7 +40,7 @@ type RowIndexes = ReadonlyMap<number, ReadonlySet<number>>
 type KnownLosses = ReadonlyMap<Node, ReadonlySet<string | null>>
 
 /** The fields whose report names a lost row span, and undefined for a whole cell. */
-const SPAN_STEPS: ReadonlySet<string | undefined> = new Set([undefined, '/span', '/rowspan'])
+const SPAN_STEPS: ReadonlySet<string | undefined> = new Set([undefined, '/rowspan'])
 
 const KEEPS_FIELDS: ReadonlySet<string> = new Set(['table_cell', 'text', 'non_breaking_space'])
 
@@ -56,7 +56,7 @@ export class TableReports {
   private readonly cells = new Map<Node, { readonly at: number, readonly back: TableCellNode }>()
   /** The nodes with a report of a field that are reported as a whole after it. */
   private readonly lostLater = new Set<Node>()
-  /** The cells whose row span or column span has a report, which can name a mark that only the write held. */
+  /** The cells with a report of their own or of their row span, and those with one of their own. */
   private spans: ReadonlySet<Node | null> = new Set()
   private named: ReadonlySet<Node | null> = new Set()
   /** The tables with comments in front that leave them in the source; true where a report named the whole table. */
@@ -493,7 +493,7 @@ export class TableReports {
       return entry !== undefined && steps.has(losses.steps?.get(entry))
     }))
     this.spans = nodesAt(SPAN_STEPS)
-    this.named = nodesAt(new Set([undefined, '/span']))
+    this.named = nodesAt(new Set([undefined]))
     for (const at of tables) if (wanted[at] !== undefined && now[at] !== undefined) this.nameSpans(wanted[at], now[at])
   }
 

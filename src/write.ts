@@ -403,6 +403,23 @@ function layoutSource(layout: WriteOptions['layout']): string | null {
   return layout?.encoding === 'base64' ? null : layout?.source ?? null
 }
 
+/**
+ * Reports the losses of the marks that `covering` holds, which are no nodes of the tree, at the cells whose counts give
+ * them. The `span` of a mark is that count.
+ */
+function loseAtCounts(w: Writer, covering: ReadonlyMap<Node, Node>): void {
+  const { entries, nodes, steps } = w.losses
+  const cells = nodes.map((node) => node === null ? undefined : covering.get(node))
+  if (cells.every((cell) => cell === undefined)) return
+  w.losses.entries = entries.filter((_, at) => cells[at] === undefined)
+  w.losses.nodes = nodes.filter((_, at) => cells[at] === undefined)
+  for (const [at, entry] of entries.entries()) {
+    const [cell, mark] = [cells[at], nodes[at]]
+    if (cell === undefined || mark?.type !== 'table_cell') continue
+    lose(w, cell, steps?.get(entry) === '/span' ? mark.span ?? null : null)
+  }
+}
+
 /** C2-W-145: the document written with the marks of its span counts, its losses at the cells of the supplied tree. */
 function writeWithSpanMarks(w: Writer, run: WriterRun, document: DocumentNode, original: string | null): string {
   // A document made of prose leaves cannot hold a table. Avoid a second walk through every inline
@@ -418,7 +435,7 @@ function writeWithSpanMarks(w: Writer, run: WriterRun, document: DocumentNode, o
     spans?.restore()
   }
   if (spans === null) return source
-  w.losses.nodes = w.losses.nodes.map((node) => (node === null ? null : spans.covering.get(node) ?? node))
+  loseAtCounts(w, spans.covering)
   for (const cell of spans.unspelled) lose(w, cell, 'rowspan')
   return source
 }
