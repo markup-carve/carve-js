@@ -9,6 +9,8 @@ export interface Edit {
   sequence: number
   /** The 0.2 engine reports the span this edit removes, so the edit stays when it changes no HTML. */
   diagnosed?: boolean
+  /** The old key of a collapsed reference, written because another edit changes its text. */
+  label?: boolean
 }
 
 const isLineBreaks = (text: string): boolean => text !== '' && /^\n+$/u.test(text)
