@@ -91,13 +91,20 @@ function merge(basePath: string, oursPath: string, theirsPath: string, path: str
   return 0
 }
 
+function asksHelp(args: readonly string[]): boolean {
+  // Git runs the diff driver with the path alone for an unmerged file, and that file can be named `--help`.
+  if (args[0] === 'diff' && process.env['GIT_DIFF_PATH_COUNTER'] !== undefined) return false
+  const [flag, ...rest] = args[0] === 'diff' || args[0] === 'merge' ? args.slice(1) : args
+  return rest.length === 0 && (flag === '--help' || flag === '-h')
+}
+
 export function gitDriver(args: string[]): number {
   try {
     if (args.length === 1 && (args[0] === '--version' || args[0] === '-V')) {
       process.stdout.write(`carve-js ${CARVE_VERSION}\n`)
       return 0
     }
-    if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
+    if (asksHelp(args)) {
       process.stdout.write(usage)
       return 0
     }
