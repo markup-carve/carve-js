@@ -51,6 +51,18 @@ describe('a text beside a loss that no spelling avoids', () => {
       .toEqual([`{#a}\n${ARROW}\n`, [node('/children/0/children/0')]])
   })
 
+  it('keeps the report of the attributes of a soft break', () => {
+    const named = (): Inline => ({ type: 'soft_break', attrs: { id: 'b' } })
+    const attrs = (at: number): string => field(`/children/0/children/${at}/attrs`)
+    expect(write(documentOf(paragraph(named(), softBreak, text('<===>')))))
+      .toEqual([`${ARROW}\n`, [attrs(0), node('/children/0/children/1')]])
+    expect(write(documentOf(paragraph(named(), named(), text('<===>'))))[1]).toEqual([attrs(0), node('/children/0/children/1')])
+    expect(write(documentOf(paragraph(named(), text('<===>'))))).toEqual([`${ARROW}\n`, [attrs(0)]])
+    expect(write(documentOf(paragraph(text('<===>'), named())))).toEqual([`${ARROW}\n`, [attrs(1)]])
+    expect(write(documentOf(paragraph(text('<===>'), named(), softBreak))))
+      .toEqual([`${ARROW}\n`, [attrs(1), node('/children/0/children/2')]])
+  })
+
   it('keeps the blank line of a leading soft break where the text needs no more escapes', () => {
     expect(write(documentOf(paragraph(softBreak, text('... a')))))
       .toEqual(['\n\\... a\n', [node('/children/0/children/0')]])

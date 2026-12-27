@@ -22,6 +22,11 @@ export class LostNodes implements Iterable<Node> {
     return this.places.get(node)?.includes(place) === true
   }
 
+  /** The fields of `node` whose loss is recorded. */
+  fieldsOf(node: Node): string[] {
+    return this.places.get(node)?.filter((place) => place !== null) ?? []
+  }
+
   add(node: Node, place: string | null): void {
     this.places.set(node, [...this.places.get(node) ?? [], place])
   }
