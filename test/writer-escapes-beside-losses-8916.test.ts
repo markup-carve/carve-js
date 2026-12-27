@@ -167,10 +167,23 @@ describe('the write beside a loss', () => {
     expect(write(documentOf(list))[1]).toContain(node('/children/0'))
   })
 
-  it('reports an empty text with attributes beside a lost break once', () => {
+  it('takes a write that reads back where the first one lost a whole block', () => {
+    const term = { type: 'definition_term' as const, children: [softBreak, softBreak, text('`c')] }
+    const list: Block = { type: 'definition_list', children: [term,
+      { type: 'definition_description', children: [paragraph(text('# h')), paragraph()] }] }
+    expect(write(documentOf(list))).toEqual([':: `c\n: \\# h\n',
+      [node('/children/0/children/0/children/1'), node('/children/0/children/1/children/1')]])
+    const named: Block = { ...paragraph(softBreak, text('`c'), softBreak), attrs: { id: 'a' } }
+    expect(write(documentOf({ type: 'definition_list', children: [] }, named))[0]).toBe('{#a}\n`c\n')
+    expect(write(documentOf(quote(heading(2, text('<===>')), heading(2, text(''), softBreak))))[0]).toBe(`> == ${ARROW}\n`)
+  })
+
+  it('reports an empty text with attributes beside a lost break by its attributes only', () => {
     const empty: Inline = { type: 'text', value: '', attrs: { id: 'a' } }
     expect(write(documentOf(quote(paragraph(softBreak, empty))))[1])
       .toEqual([node('/children/0/children/0/children/0'), field('/children/0/children/0/children/1/attrs')])
+    expect(write(documentOf(quote(paragraph(empty, { type: 'soft_break', attrs: { id: 'b' } }))))[1])
+      .toEqual([field('/children/0/children/0/children/0/attrs'), field('/children/0/children/0/children/1/attrs')])
   })
 
   it('writes a frozen block', () => {
