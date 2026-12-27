@@ -53,8 +53,13 @@ export const tabsExtension: ExtensionDefinition = {
 
 export const tabsExtensions: readonly ExtensionDefinition[] = [tabExtension, tabsExtension]
 
+/** Attribute names compare without regard to letter case (C2-H-013). */
+function isSelected(key: string): boolean {
+  return key.toLowerCase() === 'selected'
+}
+
 function selectedTab(tabs: readonly Node[]): number {
-  const marked = tabs.findIndex((tab) => tab.attrs?.keyValues?.some(([key]) => key === 'selected') === true)
+  const marked = tabs.findIndex((tab) => tab.attrs?.keyValues?.some(([key]) => isSelected(key)) === true)
   return marked < 0 ? 0 : marked
 }
 
@@ -95,19 +100,20 @@ function wrapper(node: BlockExtensionNode, host: ExtensionRenderHost, role: stri
 
 /** The authored keys of a tab without `selected`, which only chooses the tab (C2-X-056). */
 function panelKeys(tab: Node): [string, string][] {
-  return (tab.attrs?.keyValues ?? []).filter(([key]) => key !== 'selected')
+  return (tab.attrs?.keyValues ?? []).filter(([key]) => !isSelected(key))
 }
 
-function panelAttributes(tab: Node, host: ExtensionRenderHost, name: string, generated: Pairs = []): OutputAttribute[] {
-  const keyValues: [string, string][] = [...panelKeys(tab), ...generated.map(([key, value]): [string, string] => [key, value])]
-  return host.attributes(restyled(tab, { ...(tab.attrs ?? {}), classes: [name, ...(tab.attrs?.classes ?? [])], keyValues }))
+function panelAttributes(tab: Node, host: ExtensionRenderHost, name: string): OutputAttribute[] {
+  return host.attributes(restyled(tab,
+    { ...(tab.attrs ?? {}), classes: [name, ...(tab.attrs?.classes ?? [])], keyValues: panelKeys(tab) }))
 }
 
-/** The ARIA panel: the generated attributes keep their order, and an authored id takes the place of the generated one. */
+/** The ARIA panel: the generated attributes keep their order, and an authored id that `aria-controls` can name takes
+ * the place of the generated one. */
 function ariaPanel(tab: Node, host: ExtensionRenderHost, id: string, hidden: boolean): { id: string, attributes: OutputAttribute[] } {
   const own = panelAttributes(tab, host, 'tab-panel')
   const authoredId = own.find(([name]) => name === 'id')?.[1]
-  const panelId = typeof authoredId === 'string' ? authoredId : `${id}-panel`
+  const panelId = typeof authoredId === 'string' && /^[^\t\n\f\r ]+$/.test(authoredId) ? authoredId : `${id}-panel`
   const generated = unauthored(panelKeys(tab), 'tabpanel', ['aria-labelledby', id])
   const attributes: OutputAttribute[] = [...own.filter(([name]) => name === 'class'),
     ...generated.filter(([name]) => name === 'role'), ['id', panelId], ...generated.filter(([name]) => name !== 'role'),
@@ -142,7 +148,7 @@ function renderTab(tab: Node, at: number, selected: number, group: string, mode:
   if (at === selected) input.push(['checked', true])
   return {
     control: [element('input', input), element('label', [['for', id], ...locale(tab)], [shownTitle])],
-    panel: [element('div', panelAttributes(tab, host, 'tab-panel', unauthored(panelKeys(tab), 'group', ['aria-label', label])),
+    panel: [element('div', [...panelAttributes(tab, host, 'tab-panel'), ...unauthored(panelKeys(tab), 'group', ['aria-label', label])],
       [host.blocks(body)])],
   }
 }

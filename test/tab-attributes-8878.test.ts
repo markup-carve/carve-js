@@ -49,6 +49,31 @@ const cases: { id: string, input: string, mode?: 'aria' | 'static', html: string
     html: '<div class="tabs" role="group" aria-label="Tabs"><input type="radio" name="tabs-1" id="tabs-1-0" checked>'
       + '<label for="tabs-1-0">One</label><div class="tab-panel" href="" role="group" aria-label="One"><p>F</p></div></div>',
   },
+  {
+    id: 'CC-9430',
+    input: ':::: tabs\n{role=region aria-label=Mine}\n::: tab "One"\nF\n:::\n\n{aria-labelledby=h}\n::: tab "Two"\nS\n:::\n::::\n',
+    mode: 'aria',
+    html: '<div class="tabs" role="tablist" aria-label="Tabs">'
+      + '<button type="button" role="tab" id="tabs-1-0" aria-selected="true" aria-controls="tabs-1-0-panel">One</button>'
+      + '<button type="button" role="tab" id="tabs-1-1" aria-selected="false" aria-controls="tabs-1-1-panel" tabindex="-1">Two</button>'
+      + '<div class="tab-panel" id="tabs-1-0-panel" role="region" aria-label="Mine"><p>F</p></div>'
+      + '<div class="tab-panel" role="tabpanel" id="tabs-1-1-panel" aria-labelledby="h" hidden><p>S</p></div></div>',
+  },
+  {
+    id: 'CC-9431',
+    input: ':::: tabs\n{id="one two"}\n::: tab "One"\nF\n:::\n::::\n',
+    mode: 'aria',
+    html: '<div class="tabs" role="tablist" aria-label="Tabs">'
+      + '<button type="button" role="tab" id="tabs-1-0" aria-selected="true" aria-controls="tabs-1-0-panel">One</button>'
+      + '<div class="tab-panel" role="tabpanel" id="tabs-1-0-panel" aria-labelledby="tabs-1-0"><p>F</p></div></div>',
+  },
+  {
+    id: 'CC-9432',
+    input: ':::: tabs\n::: tab "One"\nF\n:::\n\n{Selected=x}\n::: tab "Data: Two"\nS\n:::\n::::\n',
+    html: '<div class="tabs" role="group" aria-label="Tabs"><input type="radio" name="tabs-1" id="tabs-1-0"><label for="tabs-1-0">One</label><input type="radio" name="tabs-1" id="tabs-1-1" checked><label for="tabs-1-1">Data: Two</label>'
+      + '<div class="tab-panel" role="group" aria-label="One"><p>F</p></div>'
+      + '<div class="tab-panel" role="group" aria-label="Data: Two"><p>S</p></div></div>',
+  },
 ]
 
 for (const entry of cases) {
