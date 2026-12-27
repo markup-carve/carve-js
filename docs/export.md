@@ -78,8 +78,8 @@ The Markdown target is CommonMark with the GFM tables, task lists, strikethrough
 - Two lists in a row keep apart by alternating their bullet (`-`, `*`) or delimiter (`.`, `)`).
 - An item number past 999999999 is written as `1`: a marker holds nine digits, and Markdown counts from the first item.
 - A footnote label keeps its spelling where GFM reads it. Otherwise each run of spaces, brackets, backslashes,
-  backticks, `&`, `<` and `>` becomes `-`, and a label GFM would take for another one, such as `A` beside `a`, gets
-  a number: `A-2`.
+  backticks, `&`, `<` and `>` becomes `_`, and a label GFM would take for another one, such as `A` beside `a`, gets
+  a number: `A_2`. A label longer than 999 characters is cut.
 
 ## The writer registry
 

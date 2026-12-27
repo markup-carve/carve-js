@@ -1,5 +1,7 @@
 // Content that the Markdown export lost or changed for a GFM reader without a report.
 import { describe, expect, it } from 'vitest'
+import { micromark } from 'micromark'
+import { gfm, gfmHtml } from 'micromark-extension-gfm'
 import { importDocument } from '../import/src/index.ts'
 import { toMarkdown } from '../src/export/index.ts'
 import { type DocumentNode, parse, render } from '../src/index.ts'
@@ -10,19 +12,36 @@ const html = (source: string): string => render(importDocument(markdown(source),
 
 describe('footnote labels', () => {
   it('keeps notes apart whose labels GFM takes for one', () => {
-    expect(markdown('A[^a] B[^A]\n\n[^a]: alpha\n\n[^A]: beta')).toBe('A[^a] B[^A-2]\n\n[^a]: alpha\n[^A-2]: beta\n')
+    expect(markdown('A[^a] B[^A]\n\n[^a]: alpha\n\n[^A]: beta')).toBe('A[^a] B[^A_2]\n\n[^a]: alpha\n[^A_2]: beta\n')
     expect(html('A[^a] B[^A]\n\n[^a]: alpha\n\n[^A]: beta')).toMatch(/alpha[\s\S]*beta/u)
   })
 
-  it.each([['a b', 'a-b'], ['a\\]b', 'a-b'], ['a&b', 'a-b'], ['a\\*b', 'a-*b'], ['a`b', 'a-b'], ['<', '-'], ['*a|_é_', '*a|_é_']])(
+  it.each([['a b', 'a_b'], ['a\\]b', 'a_b'], ['a&b', 'a_b'], ['a\\*b', 'a_*b'], ['a`b', 'a_b'], ['<', '_'], ['*a|_é_', '*a|_é_']])(
     'writes the label %s as %s', (label, own) => {
       expect(markdown(`A[^${label}]\n\n[^${label}]: Hi`)).toBe(`A[^${own}]\n\n[^${own}]: Hi\n`)
       expect(html(`A[^${label}]\n\n[^${label}]: Hi`)).toContain('<sup')
     })
 
   it('gives no label twice', () => {
-    expect(markdown('x[^a b] y[^A-B] z[^a-b-2] n^[inline]\n\n[^a b]: 1\n\n[^A-B]: 2\n\n[^a-b-2]: 3'))
-      .toBe('x[^a-b-3] y[^A-B] z[^a-b-2] n[^1]\n\n[^1]: inline\n[^a-b-3]: 1\n[^A-B]: 2\n[^a-b-2]: 3\n')
+    expect(markdown('x[^a b] y[^A_B] z[^a_b_2] n^[inline]\n\n[^a b]: 1\n\n[^A_B]: 2\n\n[^a_b_2]: 3'))
+      .toBe('x[^a_b_3] y[^A_B] z[^a_b_2] n[^1]\n\n[^1]: inline\n[^a_b_3]: 1\n[^A_B]: 2\n[^a_b_2]: 3\n')
+  })
+
+  const gfmPage = (source: string): string =>
+    micromark(markdown(source), { extensions: [gfm()], htmlExtensions: [gfmHtml()] })
+
+  it('gives no two references one id', () => {
+    const ids = [...gfmPage('x[^a] y[^a] z[^A] w[^a b]\n\n[^a]: 1\n\n[^A]: 2\n\n[^a b]: 3').matchAll(/ id="([^"]*fnref[^"]*)"/gu)].map(([, id]) => id)
+    expect(ids).toHaveLength(4)
+    expect(new Set(ids).size).toBe(4)
+  })
+
+  it.each([998, 999, 1200])('keeps two notes whose labels have %d characters', (length) => {
+    const a = 'a'.repeat(length)
+    const b = `A${a.slice(1)}`
+    const page = gfmPage(`x[^${a}] y[^${b}]\n\n[^${a}]: first\n\n[^${b}]: second`)
+    expect(page.match(/<sup>/gu)).toHaveLength(2)
+    expect(page).toMatch(/first[\s\S]*second/u)
   })
 
   it('leaves a reference without a note as typed', () => {
