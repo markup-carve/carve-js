@@ -76,6 +76,10 @@ The Markdown target is CommonMark with the GFM tables, task lists, strikethrough
   caption bold at the end.
 - A line block joins its lines with hard breaks. Math is `$x$` or `$$x$$`.
 - Two lists in a row keep apart by alternating their bullet (`-`, `*`) or delimiter (`.`, `)`).
+- An item number past 999999999 is written as `1`: a marker holds nine digits, and Markdown counts from the first item.
+- A footnote label keeps its spelling where GFM reads it. One with a space, a bracket, a backslash, a backtick, `&`,
+  `<` or `>`, one longer than 999 characters, and one GFM would take for another, such as `A` beside `a`, is written
+  as `note_1`, `note_2` and so on.
 
 ## The writer registry
 
