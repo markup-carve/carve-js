@@ -159,6 +159,12 @@ export function childNodes(node: NodeSlots): readonly Node[] {
   return node.children ?? NO_NODES
 }
 
+/** `node` with `children` in place of its own, or `node` itself where they are the same nodes. */
+export function withContent(node: Node, children: Node[]): Node {
+  const own = childNodes(node)
+  return children.length === own.length && children.every((child, at) => child === own[at]) ? node : { ...node, children } as Node
+}
+
 /** C2-A-175: the inline content of `node` in written order; a ruby gives each base, then its annotation. */
 export function writtenInlines(node: Node): readonly Node[] {
   if (node.type !== 'ruby') return childNodes(node)

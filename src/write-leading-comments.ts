@@ -1,7 +1,6 @@
 // The source holds the comments at the head of a table in front of it, where they read back as blocks of their own. A
 // comparison puts them back, so that they do not make the rest of the group look changed; the loss is reported apart.
-import { childNodes, type DocumentNode, isBlockParent, type Node, type TableNode } from './ast.ts'
-import { withContent } from './write-inline.ts'
+import { childNodes, type DocumentNode, isBlockParent, type Node, type TableNode, withContent } from './ast.ts'
 import { isLostWhole, lose, loseToComments, type RepairWriter, type Writer } from './write-state.ts'
 
 const leading = (table: TableNode): number => Math.max(0, table.children.findIndex(({ type }) => type !== 'comment'))

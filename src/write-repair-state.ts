@@ -1,7 +1,7 @@
 // Settle readback repairs and track repeated group attempts.
 import { BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK, MARK, NOTE_PREFIX, OPEN_BRACE } from './write-tables.ts'
 import { treesEqual } from './ast-json.ts'
-import { captionOf, childNodes, type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, type TextNode } from './ast.ts'
+import { captionOf, childNodes, type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, type TextNode, withContent } from './ast.ts'
 import { addFinding } from './diagnostics.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import type { RoundStep } from './write-chain.ts'
@@ -12,7 +12,7 @@ import {
   parseChunk,
 } from './write-check.ts'
 import { lineEndCrs, withoutLineEndCrs } from './write-line-end-cr.ts'
-import { readLineEnds, withContent } from './write-inline.ts'
+import { readLineEnds } from './write-inline.ts'
 import { countsCaretPair } from './write-pending-note.ts'
 import { protectedPartners } from './write-bracket-run.ts'
 import { contentClosers } from './write-bracket-run.ts'
