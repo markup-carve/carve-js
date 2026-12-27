@@ -36,9 +36,10 @@ import { flattenSlots } from './write-flatten.ts'
 import { groupEnd } from './write-group-shape.ts'
 import { validateLayout } from './layout-validate.ts'
 import { readAbbreviations, readLayout, SourceTableRows } from './write-layout-sidecar.ts'
-import { clearGroupChoices } from './write-plan-group.ts'
-import { resetRewriteCache } from './write-plan-readback.ts'
-import { groupNodes, WORK_FACTOR, WORK_FLOOR, writeShieldedGroup } from './write-repair-state.ts'
+import { clearGroupChoices, restoreEarlyState, saveEarlyState } from './write-plan-group.ts'
+import { readsBack, resetRewriteCache } from './write-plan-readback.ts'
+import { restoreGroup, saveGroup } from './write-repair-group.ts'
+import { groupNodes, refused, repairBudget, WORK_FACTOR, WORK_FLOOR, writeShieldedGroup } from './write-repair-state.ts'
 import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
 import { coreReadback, sourceSpelling } from './write-extension-source.ts'
 import { PlacedFallbacks, refusePlaces } from './write-source-places.ts'
@@ -58,6 +59,7 @@ import { type LineEndLosses, trimLineEnds } from './write-trim.ts'
 import { writableTree } from './write-writable.ts'
 import { withFilledBodies } from './write-empty-bodies.ts'
 import { withoutLostTitles } from './write-lost-titles.ts'
+import { type GroupSteps, writeGroupBesideLosses } from './write-without-losses.ts'
 import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
 export interface LayoutEntry extends WriterFacts {
@@ -244,7 +246,7 @@ function writeRepeatedGroup(w: Writer, run: WriterRun, document: DocumentNode, f
   const losses = w.losses.entries.length
   const parseVersion = w.parseCache.version
   const readVersion = w.readTreeVersion
-  const result = writeShieldedGroup(w, run, document, from, false)
+  const result = writeGroupBesideLosses(w, { steps: groupSteps(), run, document, from, first: false })
   // A new kept source can change the charge of a later repair even when the group source is the same.
   if (w.parseCache.version !== parseVersion || w.readTreeVersion !== readVersion) repeated.clear()
   if (result === end && losses === w.losses.entries.length && !w.blankFirst &&
@@ -259,6 +261,11 @@ function writeRepeatedGroup(w: Writer, run: WriterRun, document: DocumentNode, f
   return result
 }
 
+// Read when a group is written: the import cycle of these modules can still be loading here.
+const groupSteps = (): GroupSteps => ({
+  readsBack, refused, repairBudget, restoreEarlyState, restoreGroup, saveEarlyState, saveGroup, writeShieldedGroup,
+})
+
 function writeDocumentGroup(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
   lastSourceStart: number, repeated: Map<string, RepeatedGroup>): number {
   const nodes = document.children
@@ -266,7 +273,7 @@ function writeDocumentGroup(w: Writer, run: WriterRun, document: DocumentNode, f
   if (run.path !== 'plan' || nodes.length < 3 || from === 0 || nodes[from]?.type !== 'paragraph' ||
     start === undefined || start <= lastSourceStart) {
     repeated.clear()
-    return writeShieldedGroup(w, run, document, from, first)
+    return writeGroupBesideLosses(w, { steps: groupSteps(), run, document, from, first })
   }
   return writeRepeatedGroup(w, run, document, from, repeated)
 }

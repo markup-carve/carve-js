@@ -222,7 +222,7 @@ export function clearGroupChoices(w: GroupChoices): void {
   if (w.attempts.size > 0) w.attempts.clear()
 }
 
-interface EarlyState {
+export interface EarlyState {
   losses: LossMark
   blankFirst: boolean
   parsed: DocumentNode | null
