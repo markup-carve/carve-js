@@ -24,6 +24,7 @@ import {
 
 import { isCandidate } from './markdown-autolinks.ts'
 
+import { gfmNoteLabels } from './markdown-note-labels.ts'
 import { headingSlugs } from './markdown-slugs.ts'
 import { collectNoteLabels } from './note-labels.ts'
 
@@ -38,6 +39,8 @@ export interface MarkdownState {
   /** Heading slugs by the id the document gave each heading: GFM has no id syntax, so a link uses the GFM slug. */
   slugs: Map<string, string>
   footnotes: Set<string>
+  /** The GFM label of each note label (`gfmNoteLabels`). */
+  noteLabels: ReadonlyMap<string, string>
   reservedFootnoteKeys: Set<string>
   inlineNotes: Map<InlineFootnoteNode, { key: string, definition: string }>
   nextInlineNote: number
@@ -469,6 +472,11 @@ export function withMarker(marker: string, content: string, pad: number): string
   return `${lines.map((line, at) => (at === 0 ? trimEndLine(`${marker}${line}`) : line === '' ? '' : `${indent}${line}`)).join('\n')}\n`
 }
 
+/** CommonMark reads at most nine digits in a marker, and takes the number of the first item alone. */
+function itemNumber(count: number): number {
+  return count > 999_999_999 ? 1 : count
+}
+
 function list(m: MarkdownState, node: ListNode, mark: string): string {
   const marker = node.marker
   const ordered = marker.kind === 'ordered'
@@ -478,12 +486,12 @@ function list(m: MarkdownState, node: ListNode, mark: string): string {
   const tight = node.spacing === 'tight' && !paragraphsAllWrapped(node)
   const bullet = mark
   const delimiter = mark
-  let counter = marker.start ?? 1
+  const start = marker.start ?? 1
   let out = ''
   for (const [at, item] of node.children.entries()) {
     if (!tight && at > 0) out += '\n'
     let prefix: string
-    if (ordered) prefix = `${counter++}${delimiter} `
+    if (ordered) prefix = `${itemNumber(start + at)}${delimiter} `
     else prefix = `${bullet} `
     const pad = prefix.length
     if (item.task !== undefined) prefix += item.task.mark === 'x' || String(item.task.mark) === 'X' ? '[x] ' : '[ ] '
@@ -665,13 +673,18 @@ function unwrapStrong(nodes: readonly Inline[]): Inline[] {
   })
 }
 
+export function gfmLabel(m: MarkdownState, label: string): string {
+  return m.noteLabels.get(label) ?? label
+}
+
 function footnoteSection(m: MarkdownState): string {
   const definitions = new Map<Node, string>()
   for (const child of footnoteDefinitions(m.x)) {
     const depth = m.x.linkDepth
     m.x.linkDepth = 0
     try {
-      definitions.set(child, withMarker(`[^${escapeHtml(m.x.notes?.labelOf(child) ?? child.key)}]: `, blocks(m, child.children), 4))
+      const label = gfmLabel(m, m.x.notes?.labelOf(child) ?? child.key)
+      definitions.set(child, withMarker(`[^${escapeHtml(label)}]: `, blocks(m, child.children), 4))
     } finally {
       m.x.linkDepth = depth
     }
@@ -740,10 +753,12 @@ export function exportMarkdown(x: Exporter, roundtrip = false): string {
     x.notes = collectNoteLabels(x)
     for (const { key } of x.notes.definitions) keys.reservedFootnoteKeys.add(key)
   }
+  const noteLabels = gfmNoteLabels(footnoteDefinitions(x).map((note) => x.notes?.labelOf(note) ?? note.key))
+  for (const label of noteLabels.values()) keys.reservedFootnoteKeys.add(label)
   const m: MarkdownState = {
     x, slugs: headingSlugs(x), abbrDepth: 0, inlineLevel: 0, open: [], starSeparated: false, htmlBoundary: false,
     starChildren: undefined, combinedStrong: false, singleLine: 0, quoteDepth: 0, roundtrip, carrierDepth: 0, admonitionDepth: 0,
-    underscorePairs: undefined, autolinks: undefined, autolinkLine: false, verse: false,
+    underscorePairs: undefined, autolinks: undefined, autolinkLine: false, verse: false, noteLabels,
     inlineNotes: new Map(), nextInlineNote: 1, ...keys,
   }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`

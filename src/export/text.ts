@@ -42,10 +42,13 @@ const HEADING_COLORS = [FG_BRIGHT_MAGENTA, FG_BRIGHT_CYAN, FG_BRIGHT_BLUE, FG_BR
 // U+0000 stands for a non-breaking space until the end, so the trims leave it alone; then it is a space.
 const NBSP_HOLD = '\0'
 
+// Plain target: U+007F, which `clean` drops from author text, marks an empty code line until the end, so that neither
+// the trims nor the join of blank lines between blocks takes it.
+const BLANK_HOLD = '\x7f'
+
 interface TextState {
   x: Exporter
   ansi: boolean
-  useColors: boolean
   listDepth: number
   /** The list depth whose indentation an enclosing continuation prefix already wrote. */
   indentBase: number
@@ -63,7 +66,7 @@ interface TextState {
 }
 
 function style(s: TextState, text: string, codes: string): string {
-  return s.ansi && s.useColors ? `${codes}${text}${RESET}` : text
+  return s.ansi ? `${codes}${text}${RESET}` : text
 }
 
 /**
@@ -96,7 +99,7 @@ function trimEnd(text: string): string {
 }
 
 function prefixLines(content: string, prefix: string): string {
-  return content.split('\n').map((line) => (line === '' ? line : `${prefix}${line}`)).join('\n')
+  return content.split('\n').map((line) => (line === '' || line === BLANK_HOLD ? line : `${prefix}${line}`)).join('\n')
 }
 
 /** The content of a line of a line block, whose own line end stands for a final hard break. */
@@ -134,9 +137,14 @@ function inlines(s: TextState, list: readonly Inline[]): string {
   })
 }
 
-/** A caption on one line: its blocks with their breaks folded into spaces. */
+/** Blocks on one line: their breaks fold into spaces. */
+function oneLine(text: string): string {
+  return trim(text.replaceAll(BLANK_HOLD, '')).replace(/[ \t\r]*(?:\n[ \t\r]*)+/gu, ' ')
+}
+
+/** A caption on one line. */
 function captionLine(s: TextState, caption: CaptionNode): string {
-  return trim(blocks(s, caption.children)).replace(/[ \t\r]*(?:\n[ \t\r]*)+/gu, ' ')
+  return oneLine(blocks(s, caption.children))
 }
 
 function captionBlock(s: TextState, caption: CaptionNode): string {
@@ -246,7 +254,7 @@ function codeBlock(
   let out = ''
   if (title !== undefined && title.length > 0) out += `${style(s, inlines(s, title), BOLD)}\n\n`
   if (label !== undefined && label !== '') out += `${style(s, clean(s, label), BOLD)}\n\n`
-  if (!s.ansi) return `${out}${content}\n`
+  if (!s.ansi) return `${out}${content.replace(/^(?=\n)/gmu, BLANK_HOLD)}\n`
   if (syntax !== undefined && syntax !== '') out += `${style(s, `┌── ${clean(s, syntax)} `, DIM)}\n`
   const lines = content.endsWith('\n') ? content.slice(0, -1).split('\n') : content.split('\n')
   if (content === '') lines.length = 0
@@ -329,7 +337,7 @@ function cellText(s: TextState, cell: TableCellNode): string {
   for (const child of cell.children) {
     out += child.type === 'cell_paragraph' ? inlines(s, child.children) : `${blocks(s, [child])}\n`
   }
-  return trim(out).replace(/[ \t\r]*(?:\n[ \t\r]*)+/gu, ' ')
+  return oneLine(out)
 }
 
 function rowCells(s: TextState, row: TableRowNode): Cell[] {
@@ -580,32 +588,38 @@ function collectKeys(document: DocumentNode): {
 type Keys = ReturnType<typeof collectKeys>
 
 function run(
-  x: Exporter, ansi: boolean, useColors: boolean, keys: Keys, before: ReadonlySet<string>,
+  x: Exporter, ansi: boolean, keys: Keys, before: ReadonlySet<string>,
 ): { text: string, expanded: Set<string> } {
   const s: TextState = {
-    x, ansi, useColors, listDepth: 0, indentBase: 0, abbrDepth: 0, inlineLevel: 0, footnotes: keys.footnotes, referenced: keys.referenced,
+    x, ansi, listDepth: 0, indentBase: 0, abbrDepth: 0, inlineLevel: 0, footnotes: keys.footnotes, referenced: keys.referenced,
     expanded: new Set(), expandedBefore: before,
   }
   const body = `${blocks(s, x.document.children)}${footnoteSection(s)}`.replace(/\n{3,}/gu, '\n\n')
   // The plain target keeps the indentation of its first line, which may be code; ANSI trims both ends.
   const text = ansi ? trim(body) : trimEnd(body.replace(/^\n+/u, ''))
-  return { text: stripBidi(`${text}\n`.replaceAll(NBSP_HOLD, ' ')), expanded: s.expanded }
+  return { text: stripBidi(`${text}\n`.replaceAll(BLANK_HOLD, '').replaceAll(NBSP_HOLD, ' ')), expanded: s.expanded }
 }
 
 /** The text of a resolved tree: plain, or styled for a terminal. */
 export function exportText(x: Exporter, ansi: boolean, useColors = true): string {
+  const text = expandedText(x, ansi)
+  // `clean` keeps no escape character of the author, so every sequence is a style and the layout stays.
+  return ansi && !useColors ? stripAnsi(text) : text
+}
+
+function expandedText(x: Exporter, ansi: boolean): string {
   const keys = collectKeys(x.document)
   if (keys.includes) x.notes = collectNoteLabels(x)
   // A definition's line depends on whether the occurrences after it wrote its expansion, so a document with one
   // runs twice, the first time only to learn that, with its losses and budget thrown away.
-  if (!keys.abbreviations) return run(x, ansi, useColors, keys, new Set()).text
+  if (!keys.abbreviations) return run(x, ansi, keys, new Set()).text
   const entries = x.losses.entries.length
   const budget = x.derivedLeft
   const reported = x.derivedReported
-  const probe = run(x, ansi, useColors, keys, new Set())
+  const probe = run(x, ansi, keys, new Set())
   x.losses.entries.length = entries
   x.losses.nodes.length = entries
   x.derivedLeft = budget
   x.derivedReported = reported
-  return run(x, ansi, useColors, keys, probe.expanded).text
+  return run(x, ansi, keys, probe.expanded).text
 }

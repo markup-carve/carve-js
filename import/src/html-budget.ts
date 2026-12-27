@@ -6,7 +6,7 @@ import { ImportLimitError } from './kit.ts'
 export function htmlInteger(value: string | undefined): number | undefined {
   if (value === undefined) return undefined
   let index = 0
-  while (value[index] === ' ' || value[index] === '\t' || value[index] === '\n' || value[index] === '\r') index++
+  while (index < value.length && ' \t\n\f\r'.includes(value.charAt(index))) index++
   const start = index
   if (value[index] === '+' || value[index] === '-') index++
   const digits = index
