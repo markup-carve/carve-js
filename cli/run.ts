@@ -670,15 +670,25 @@ function upgraded(original: string, args: ParsedArgs): ReturnType<typeof upgrade
   return { ...result, changed: result.output !== original, records: [...migrated.records, ...records] }
 }
 
-/** The upgrade command of the reference engine (C2-T-003, UPGRADING.md). */
-function upgradeFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs): FileResult {
-  const result = upgraded(upgradeSource(display, bytes), args)
+/** Writes the file or the output; a result the HTML check blocks leaves the file as it is. */
+function emitUpgrade(path: string, display: string, result: ReturnType<typeof upgrade>, args: ParsedArgs): void {
+  if (args.values['check'] === true && args.values['write'] !== true) return
   const blocked = !canWriteUpgrade(result)
+  const quiet = args.values['json'] === true
   if (blocked && args.values['force'] === true && args.values['check'] !== true) {
     process.stderr.write('carve: --force cannot override the HTML check\n')
   }
-  if (args.values['write'] === true && result.changed && !blocked) writeOut(path, result.output)
-  else if (args.values['write'] !== true && args.values['check'] !== true && args.values['json'] !== true) emit(result.output)
+  if (args.values['write'] !== true) {
+    if (!quiet) emit(result.output)
+  } else if (!blocked) {
+    if (result.changed) writeOut(path, result.output)
+  } else if (!quiet) process.stderr.write(`carve: ${display} not written: its HTML would change\n`)
+}
+
+/** The upgrade command of the reference engine (C2-T-003, UPGRADING.md). */
+function upgradeFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs): FileResult {
+  const result = upgraded(upgradeSource(display, bytes), args)
+  emitUpgrade(path, display, result, args)
   if (args.values['json'] !== true) for (const entry of result.records) process.stderr.write(`${formatRecord(display, entry)}\n`)
   return { status: needsAttention(result) || (args.values['check'] === true && result.changed) ? 1 : 0,
     diagnostics: { file: display, changed: result.changed, check: result.check, records: result.records } }

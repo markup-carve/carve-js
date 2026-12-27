@@ -139,7 +139,7 @@ The remaining differences are known losses of the 0.2 language, not of the hub:
 |---|---|---|
 | A loose list with one item | tight | A list of one item is tight (C2-B-062, C2-M-033). |
 | A Djot definition list with paragraphs | the description is written bare | `definition_list` has no spacing. |
-| An empty heading | dropped; Markdown and GFM report `import-structure-repaired`, Djot reports `structure-unspellable` at the root | It needs content (C2-M-069, C2-W-116). |
+| An empty heading | dropped; reported `import-structure-repaired`; at the root of a Djot document the report is `structure-unspellable` | It needs content (C2-M-069, C2-W-116). |
 | A paragraph after the first block of an item in a tight list | `<p>` | A paragraph is bare only as the first block of a tight item (C2-H-034). |
 | A link title that holds a line break | the line breaks become spaces, reported `import-whitespace-normalized` | A link tail stands on one line (C2-I-069). |
 | A code span whose value starts with a space and a backtick, as ``` `  ``  ` ``` | the edge spaces are lost, reported `field-unspellable` | A space between the delimiter and a backtick is padding (C2-I-016, C2-W-077). |
