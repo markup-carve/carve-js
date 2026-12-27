@@ -10,6 +10,7 @@ import { CODE_LIKE, CODE_MARK, ESCAPE_MARK } from './write-tables.ts'
 import { isLineComment } from './write-authored-content.ts'
 import { unescaped } from './write-live-text.ts'
 import { ByteCursor } from './positions.ts'
+import { substringsIn } from './substrings.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 
@@ -118,10 +119,22 @@ function leafAt(leaves: ReadonlyMap<string, Leaf>, path: string): Leaf | undefin
   return undefined
 }
 
-/** The leaf that holds the node or field at `path`, or the leaves below it. */
-function leavesAt(leaves: ReadonlyMap<string, Leaf>, path: string): Leaf[] {
-  const leaf = leafAt(leaves, path)
-  return leaf !== undefined ? [leaf] : [...leaves].flatMap(([list, below]) => list.startsWith(`${path}/`) ? [below] : [])
+/** The leaves that hold the nodes or fields at `paths`, and those below them. */
+function leavesAt(leaves: ReadonlyMap<string, Leaf>, paths: ReadonlySet<string>): Set<Leaf> {
+  const found = new Set<Leaf>()
+  for (const path of paths) {
+    const leaf = leafAt(leaves, path)
+    if (leaf !== undefined) found.add(leaf)
+  }
+  for (const [list, leaf] of leaves) if (!found.has(leaf) && isBelow(list, paths)) found.add(leaf)
+  return found
+}
+
+function isBelow(list: string, paths: ReadonlySet<string>): boolean {
+  for (let end = list.lastIndexOf('/'); end >= 0; end = end === 0 ? -1 : list.lastIndexOf('/', end - 1)) {
+    if (paths.has(list.slice(0, end))) return true
+  }
+  return false
 }
 
 const holdsMark = ({ texts }: Leaf): boolean => texts.some(({ value }) => value.includes(CODE_MARK))
@@ -172,15 +185,18 @@ function strays(held: Pick<Leaf, 'spans' | 'lost' | 'kept'>, read: readonly Span
   const left = new Map<string, number>()
   const keyOf = ({ type, value }: Span): string => `${type} ${value}`
   for (const span of held.spans) left.set(keyOf(span), (left.get(keyOf(span)) ?? 0) + 1)
-  return read.filter((span) => {
+  const others = read.filter((span) => {
     const count = left.get(keyOf(span)) ?? 0
     left.set(keyOf(span), count - 1)
-    if (count > 0) return false
-    const { pos } = span
-    if (pos === undefined || held.lost.length === 0) return true
-    const written = unescaped(source.src.slice(source.stringOffset(pos.startOffset), source.stringOffset(pos.endOffset)))
-    return held.kept.includes(written) || !held.lost.some((text) => text.includes(written))
-  }).length
+    return count <= 0
+  })
+  if (others.length === 0 || held.lost.length === 0) return others.length
+  const written = others.flatMap(({ pos }) => pos === undefined ? [] :
+    [unescaped(source.src.slice(source.stringOffset(pos.startOffset), source.stringOffset(pos.endOffset)))])
+  // No spelling of a span here holds a line feed, so it stands in one of the texts.
+  const lost = substringsIn(held.lost.join('\n'), new Set(written))
+  const kept = substringsIn(held.kept, lost)
+  return others.length - written.filter((spelling) => lost.has(spelling) && !kept.has(spelling)).length
 }
 
 interface Strays {
@@ -201,9 +217,9 @@ function straysOf(leaves: ReadonlyMap<string, Leaf>, { output: { source, diagnos
     const whole = {
       spans: held.flatMap(({ spans }) => spans), lost: held.flatMap(({ lost }) => lost), kept: held.map(({ kept }) => kept).join('\n'),
     }
-    const lossy = diagnostics.flatMap(({ path }) => path === undefined ? [] : leavesAt(leaves, path))
+    const lossy = leavesAt(leaves, new Set(diagnostics.flatMap(({ path }) => path === undefined ? [] : [path])))
     const count = strays(whole, read.flatMap(({ spans }) => spans), cursor)
-    return { count, leaves: new Map(lossy.map((leaf) => [leaf, undefined])) }
+    return { count, leaves: new Map([...lossy].map((leaf) => [leaf, undefined])) }
   }
   let count = 0
   const strayed = new Map<Leaf, number>()
