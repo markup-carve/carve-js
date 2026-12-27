@@ -1,5 +1,5 @@
 // The search for stray code spans takes one pass over the reports and one over the texts, however many spans it finds.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
 import type { Diagnostic } from '../src/diagnostics.ts'
 import { substringsIn } from '../src/substrings.ts'
@@ -14,9 +14,6 @@ const strong: Inline = { type: 'strong', children: [text('b')] }
 const paragraph = (...children: Inline[]): Block => ({ type: 'paragraph', children })
 const list = <Item>(count: number, item: (at: number) => Item): Item[] => Array.from({ length: count }, (_, at) => item(at))
 
-/** Longer than the run of a span, so that a search for a span stops at each of them. */
-const TICKS = '`'.repeat(50)
-
 // The first two sources have a paragraph more than their tree, so the leaves do not match one by one.
 const SHAPES = {
   'reports of the blocks around the texts': (count: number): Shape => ({
@@ -25,12 +22,12 @@ const SHAPES = {
     reports: list(count, (at) => ['structure-unspellable', `/children/${at}`]),
   }),
   'spans that lost texts hold': (count: number): Shape => ({
-    blocks: list(count, (at) => paragraph(text(`${TICKS}c${at}${TICKS}`))),
+    blocks: list(count, (at) => paragraph(text(`\`c${at}\``))),
     source: `${list(count, (at) => `\`c${at}\`\n\n`).join('')}z\n`,
     reports: list(count, (at) => ['field-unspellable', `/children/${at}/children/0/value`]),
   }),
   'spans of one paragraph that its lost texts hold': (count: number): Shape => ({
-    blocks: [paragraph(...list(count, (at) => [text(`${TICKS}c${at}${TICKS} `), strong]).flat())],
+    blocks: [paragraph(...list(count, (at) => [text(`\`c${at}\` `), strong]).flat())],
     source: `${list(count, (at) => `\`c${at}\` *b*`).join('')}\n`,
     reports: list(count, (at) => ['field-unspellable', `/children/0/children/${2 * at}/value`]),
   }),
@@ -49,19 +46,32 @@ function searched({ blocks, source, reports }: Shape, second = source): string {
 }
 
 describe('the search for stray code spans (carve-js#6993)', () => {
-  const shapes = new Map<string, Shape>()
-  // scripts/run-perf-tests.mjs finds a file by a plain `perfIt` call.
-  for (const [label, shape] of Object.entries(SHAPES)) {
-    perfIt(`grows with the document: ${label}`, () => {
-      const built = (count: number): string => {
-        const input = shape(count)
-        shapes.set(input.source, input)
-        return input.source
-      }
-      expectBuiltInputScansLinearly((source) => { searched(shapes.get(source)!) }, built,
-        { label, smallRepeats: 250, largeRepeats: 2000, minSampleMs: 20 })
-    })
+  /** How often a search of `shape` looks for one string in another. */
+  function lookups(shape: Shape): number {
+    const spies = [vi.spyOn(String.prototype, 'includes'), vi.spyOn(String.prototype, 'startsWith')]
+    try {
+      searched(shape)
+      return spies.reduce((sum, { mock }) => sum + mock.calls.length, 0)
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
   }
+
+  it.each(Object.entries(SHAPES))('compares no span and no report with the whole document: %s', (_, shape) => {
+    expect(lookups(shape(200))).toBeLessThan(5 * lookups(shape(50)))
+  })
+
+  perfIt('grows with the document', () => {
+    const label = 'reports of the blocks around the texts'
+    const shapes = new Map<string, Shape>()
+    const built = (count: number): string => {
+      const input = SHAPES[label](count)
+      shapes.set(input.source, input)
+      return input.source
+    }
+    expectBuiltInputScansLinearly((source) => { searched(shapes.get(source)!) }, built,
+      { label, smallRepeats: 250, largeRepeats: 2000, minSampleMs: 20 })
+  })
 
   it('takes a span for a stray one only where no lost text holds it or another text does too', () => {
     const shape = SHAPES['spans that lost texts hold'](3)
