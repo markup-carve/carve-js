@@ -68,6 +68,7 @@ it.each([
   ['[\\^A][r] x[^a]\n\n[^a]: hi\n\n[r]: /u "t"', '[\\^A](/u "t") x[^a]\n\n[^a]: hi\n'],
   ['[\\^1](/u) x^[hi]', '[\\^1](/u) x[^1]\n\n[^1]: hi\n'],
   ['# \\^a\n\n</#a> x[^a]\n\n[^a]: hi', '# ^a\n\n[\\^a](#a) x[^a]\n\n[^a]: hi\n'],
+  ['[\u202a^a](/u) x[^a]\n\n[^a]: hi', '[\\^a](/u) x[^a]\n\n[^a]: hi\n'],
   ['[\\^a b](/u) x[^a]\n\n[^a]: hi', '[^a b](/u) x[^a]\n\n[^a]: hi\n'],
 ])('keeps a link whose text reads as a footnote label: %j', (source, written) => {
   expect(markdown(source)).toBe(written)
