@@ -226,6 +226,15 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
     expect(JSON.stringify(children).match(/"type":"table_cell"/gu)).toHaveLength(6)
   })
 
+  it('keeps the cells of the other rows behind an include with a table', () => {
+    const link: Json = { type: 'link', href: 'a`b', children: [text('x')] }
+    const table = (...rows: Json[]): Json => ({ type: 'table', columns: [{ type: 'table_column' }, { type: 'table_column' }], children: [body(...rows)] })
+    const included = { type: 'include', path: 'a.crv', file: 'a.crv', children: [table(row(cell(text('p')), cell(text('q'))))] }
+    const own = table(row(cell(comment('k'), text('`')), cell(code('e'))), row(cell(link), cell(comment('k'), text('``'))))
+    const tree = { type: 'document', astVersion: '3.0', children: [included, own] } as unknown as DocumentNode
+    expect(JSON.stringify(parse(writeWithDiagnostics(tree).source)).match(/"type":"table_cell"/gu)).toHaveLength(4)
+  })
+
   it('keeps the cell behind a comment beside a row of blocks', () => {
     const block: Json = { type: 'table_cell', header: false, children: [{ type: 'code_block', value: 'q\n' }] }
     const { source } = written(2, [body(row(cell(comment('k'), text('`')), cell(code('e'))), row(block, block))])

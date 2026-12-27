@@ -3,10 +3,9 @@
 import { buildSource } from './ast-blocks.ts'
 import { treeKey } from './ast-json.ts'
 import { type DocumentNode, forEachSlot, isInlineParent, type Node, nodeAt, type TableRowNode, type TextNode } from './ast.ts'
-import { pushAll } from './arrays.ts'
 import { type Diagnostic, inDocumentOrder } from './diagnostics.ts'
 import { formKey } from './write-form-tables.ts'
-import { joinedCellLosses } from './write-joined-cells.ts'
+import { joinedCellLosses, rowsOf } from './write-joined-cells.ts'
 import { CODE_LIKE, CODE_MARK, ESCAPE_MARK } from './write-tables.ts'
 import { unescaped } from './write-live-text.ts'
 import { ByteCursor } from './positions.ts'
@@ -93,13 +92,6 @@ function leavesAt(leaves: ReadonlyMap<string, Leaf>, path: string): Leaf[] {
 }
 
 const holdsMark = ({ texts }: Leaf): boolean => texts.some(({ value }) => value.includes(CODE_MARK))
-
-/** The table rows in `node`, in document order. */
-function rowsOf(node: Node): TableRowNode[] {
-  const rows: TableRowNode[] = node.type === 'table_row' ? [node] : []
-  if (!isInlineParent(node)) forEachSlot(node, (children) => { for (const child of children) pushAll(rows, rowsOf(child)) })
-  return rows
-}
 
 /** Whether a backtick of a text stands behind a line comment, which takes it. */
 function hasMarkInComment({ nodes }: Leaf): boolean {
@@ -323,8 +315,8 @@ export function withoutStrayCode<Written extends LossyWrite>(document: DocumentN
     const gains = (back: DocumentNode): boolean => {
       const after = rowsOf(back)
       if (after.length !== before.length) return false
-      const change = after.map((row, at) => row.children.length - (before[at]?.children.length ?? 0))
-      if (after.length === rows.length) for (const [at, cells] of change.entries()) if (cells > 0) gained.add(rows[at])
+      const change = after.map(({ row }, at) => row.children.length - (before[at]?.row.children.length ?? 0))
+      if (after.length === rows.length) for (const [at, cells] of change.entries()) if (cells > 0) gained.add(rows[at]?.row)
       return change.every((cells) => cells >= 0)
     }
     return (escaped(isTaken, gains) ?? escaped((leaf) => gained.has(leaf.row) && isTaken(leaf), gains))?.[0] ?? first

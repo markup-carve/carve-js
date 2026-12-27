@@ -14,7 +14,7 @@ interface PlacedRow {
 }
 
 /** The table rows that the source of `document` holds, with their paths in document order. An include is one line of it. */
-function rowsOf(document: DocumentNode): PlacedRow[] {
+export function rowsOf(document: DocumentNode): PlacedRow[] {
   const rows: PlacedRow[] = []
   const visit = (parent: Node, path: string, table: TableNode | undefined, tablePath: string): void => {
     if (parent.type === 'include') return
