@@ -34,9 +34,9 @@ function needsOccurrenceCopy(node: Node, seen: Set<Node>): boolean {
   return (reused || (node.type === 'text' && Object.isFrozen(node))) && occurrenceSensitive(node)
 }
 
-/** C2-W-067: the split of the marks around a hard break replaces the children of the paragraph of a cell. */
-function isFixedCell(node: Node): boolean {
-  return node.type === 'cell_paragraph' && Object.isFrozen(node)
+/** C2-W-067, C2-W-117: the split of the marks around a hard break and the write beside a loss change the node for a time. */
+function isFixedNode(node: Node): boolean {
+  return 'children' in node && Object.isFrozen(node)
 }
 
 /** Whether a node stands at more than one place of the tree. */
@@ -65,7 +65,7 @@ export function writableTree(document: DocumentNode): DocumentNode {
   }
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     commented ||= node.type === 'comment' && node.form === 'line'
-    if (isFixedCell(node)) return copyOccurrences(document)
+    if (isFixedNode(node)) return copyOccurrences(document)
     if (needsOccurrenceCopy(node, seen) || needsSnippetCopy(node)) return copyOccurrences(document)
     if (node.type === 'text' && node.metadata === undefined) continue
     forEachSlot(node, enter, undefined, document.extensions)

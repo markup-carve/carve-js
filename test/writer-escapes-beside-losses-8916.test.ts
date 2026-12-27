@@ -1,7 +1,7 @@
 // C2-W-002, C2-W-117: a loss that no spelling avoids is reported, and the texts beside it still take their escapes (carve#8916).
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
-import { parseWithLayout, treesEqual, writeWithDiagnostics } from '../src/index.ts'
+import { parse, parseWithLayout, treesEqual, writeWithDiagnostics } from '../src/index.ts'
 import { documentOf, paragraph } from './support/tree.ts'
 
 const ARROW = '\\<\\=\\=\\=\\>'
@@ -115,6 +115,25 @@ describe('the write beside a loss', () => {
     write(tree)
     expect(JSON.stringify(tree)).toBe(JSON.stringify(make()))
     expect(treesEqual(tree, make())).toBe(true)
+  })
+
+  it('loses no text that the first write kept', () => {
+    const middle = paragraph(text('a'), softBreak, softBreak, text('b'))
+    const { source } = writeWithDiagnostics(documentOf(quote(paragraph(), middle, paragraph(text('...a...')))))
+    const [read] = parse(source).children
+    expect(read?.type === 'block_quote' && read.children.at(-1)).toMatchObject({ children: [{ type: 'text', value: '...a...' }] })
+  })
+
+  it('writes a frozen block', () => {
+    const top = heading(9, text('<===>'))
+    const tree = documentOf(top, Object.freeze(heading(9, text('<===>'))))
+    expect(write(tree)).toEqual([`====== ${ARROW}\n\n====== ${ARROW}\n`, [field('/children/0/level'), field('/children/1/level')]])
+    expect(top).toEqual(heading(9, text('<===>')))
+  })
+
+  it('reports nothing in what an include reads in', () => {
+    const include: Block = { type: 'include', path: 'a.crv', file: 'a.crv', children: [paragraph()] }
+    expect(write(documentOf(heading(9, text('a')), include))[1]).toEqual([field('/children/0/level')])
   })
 
   it('keeps the escapes with a layout', () => {
