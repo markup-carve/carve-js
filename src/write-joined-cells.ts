@@ -177,11 +177,10 @@ function spanLosses({ before, after, placedAt }: ReadRows, index: number, known:
     if (from === undefined) return []
     const place = places[from]
     const kept = place === undefined ? 1 : now.children[place]?.rowspan ?? 1
-    const isNamed = place === undefined || known.has(`${placed.path}/children/${at}/span`)
     return marks.slice(kept - 1).flatMap((mark, step) => {
       const below = placedAt(index + kept + step)
       if (mark !== undefined) return below === undefined ? [] : cellLoss(below, mark, 'span')
-      return isNamed ? [] : cellLoss(placed, at, 'rowspan')
+      return place === undefined ? [] : cellLoss(placed, at, 'rowspan')
     })
   })
 }

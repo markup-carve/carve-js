@@ -403,21 +403,21 @@ function layoutSource(layout: WriteOptions['layout']): string | null {
   return layout?.encoding === 'base64' ? null : layout?.source ?? null
 }
 
-/** Moves the losses of the added marks to the cells that `covering` holds for them. The marks of one count share one report. */
-function loseAtCovering({ losses }: Writer, covering: ReadonlyMap<Node, Node>): void {
-  const named = new Map<Node, Set<string | undefined>>()
-  const isFirst = losses.entries.map((entry, at) => {
-    const node = losses.nodes[at] ?? null
-    const cell = node === null ? undefined : covering.get(node)
-    if (cell === undefined) return true
-    const step = losses.steps?.get(entry)
-    const steps = named.get(cell) ?? new Set()
-    if (steps.has(step)) return false
-    named.set(cell, steps.add(step))
-    return true
-  })
-  losses.nodes = losses.nodes.map((node) => (node === null ? null : covering.get(node) ?? node)).filter((_, at) => isFirst[at])
-  losses.entries = losses.entries.filter((_, at) => isFirst[at])
+/**
+ * Reports the losses of the marks that `covering` holds, which are no nodes of the tree, at the cells whose counts give
+ * them. The `span` of a mark is that count.
+ */
+function loseAtCounts(w: Writer, covering: ReadonlyMap<Node, Node>): void {
+  const { entries, nodes, steps } = w.losses
+  const cells = nodes.map((node) => node === null ? undefined : covering.get(node))
+  if (cells.every((cell) => cell === undefined)) return
+  w.losses.entries = entries.filter((_, at) => cells[at] === undefined)
+  w.losses.nodes = nodes.filter((_, at) => cells[at] === undefined)
+  for (const [at, entry] of entries.entries()) {
+    const [cell, mark] = [cells[at], nodes[at]]
+    if (cell === undefined || mark?.type !== 'table_cell') continue
+    lose(w, cell, steps?.get(entry) === '/span' ? mark.span ?? null : null)
+  }
 }
 
 /** C2-W-145: the document written with the marks of its span counts, its losses at the cells of the supplied tree. */
@@ -435,7 +435,7 @@ function writeWithSpanMarks(w: Writer, run: WriterRun, document: DocumentNode, o
     spans?.restore()
   }
   if (spans === null) return source
-  loseAtCovering(w, spans.covering)
+  loseAtCounts(w, spans.covering)
   for (const cell of spans.unspelled) lose(w, cell, 'rowspan')
   return source
 }

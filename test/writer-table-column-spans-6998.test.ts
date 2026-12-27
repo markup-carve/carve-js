@@ -123,7 +123,29 @@ describe('the reports of the column spans of a joined row', () => {
   it('names a count once where the source loses more than one of its marks', () => {
     const { line, losses } = written(8, [link({ colspan: 4 }), link(), words('w'), link(), words('w')], below)
     expect(line).toBe('| [x](a`b) | < | < | < | [x](a`b) | w | [x](a`b) | w |')
-    expect(losses.filter((loss) => loss.endsWith('span'))).toEqual(['field 0/0/span'])
+    expect(losses.filter((loss) => loss.endsWith('span'))).toEqual(['field 0/0/colspan'])
+  })
+
+  it('names a lost row span once, at the count that gives its mark', () => {
+    const { losses } = written(5, [link({ rowspan: 2 }), less(), ...plain('w', 'x', 'y')], plain('p', 'q', 'r', 's'))
+    expect(losses.filter((loss) => loss.endsWith('span'))).toEqual(['field 0/0/rowspan'])
+  })
+
+  it('counts the pipes in the attributes of a joined cell', () => {
+    const row = [link(), less(), words('x', { attrs: { id: 'a|b' } }), link(), less()]
+    expect(written(5, row, plain('p', 'q', 'r', 's', 't')).losses).not.toContain('field 0/4/span')
+  })
+
+  it('takes no cell for a joined one where the next one reads the same', () => {
+    const row = [words('z'), words('x\n'), words('x'), less(), link(), less(), link()]
+    const { losses } = written(7, row, plain('p', 'q', 'r', 's', 't', 'u', 'v'))
+    expect(losses).toEqual(['field 0/1/0/0/value', 'structure 0/4/0', 'structure 0/5', 'structure 0/6/0/0'])
+  })
+
+  it('leaves out a mark that moved with a row of as many cells', () => {
+    const { losses } = written(6, [tag(), words('x'), less(), link(), link(), words('z')],
+      [link(), note(), words('a`b'), ...plain('x', 'x', 'x')])
+    expect(losses.filter((loss) => loss.endsWith('span'))).toEqual([])
   })
 
   it('compares a row once for all of its reports', () => {
