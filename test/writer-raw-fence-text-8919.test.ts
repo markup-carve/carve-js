@@ -1,7 +1,7 @@
 // C2-W-117: a raw block written as text keeps its fences text, so none takes in the blocks behind it (carve#8919).
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
-import { render, writeWithDiagnostics } from '../src/index.ts'
+import { parse, render, writeWithDiagnostics } from '../src/index.ts'
 
 const raw = (format: string, value: string): Block => ({ type: 'raw_block', format, value })
 const code = (value: string): Block => ({ type: 'code_block', value })
@@ -104,6 +104,25 @@ describe('a node of the tree beside a text of nested brackets', () => {
     expect(line(...lost, nested(6), image)[0]).toBe(`\`ab\`${escaped(6)}![i](pic)\n`)
     expect(line(...lost, image, nested(6))[0]).toBe(`\`ab\`![i](pic)${escaped(6)}\n`)
     expect(line(...lost, nested(3), image, nested(3))[0]).toBe(`\`ab\`${escaped(3)}![i](pic)${escaped(3)}\n`)
+  })
+
+  it('stays an inline footnote that holds brackets', () => {
+    const note: Inline = { type: 'inline_footnote', children: [{ type: 'text', value: 'note [x] ok' }] }
+    expect(line(note, ...lost, nested(4))[0]).toBe(`^[note \\[x\\] ok]\`ab\`${escaped(4)}\n`)
+  })
+
+  it('stays a reference behind a text with the same target', () => {
+    const { children } = parse('[OK][r]\n\n[r]: x(y)')
+    const [source] = write(raw('1', '[z](x(y))\n'), ...children)
+    expect(source).toBe('\\```=1\n\\[z](x(y))\n\\```\n\n[OK][r]\n\n[r]: x(y)\n')
+  })
+
+  it('gives no image where the text also nests references', () => {
+    const { children } = parse('[r]: ref')
+    const [source] = write({ type: 'paragraph', children: [
+      ...lost, nested(4), { type: 'text', value: ' ' + '!['.repeat(3) + 'x' + '][r]'.repeat(3) },
+    ] }, ...children)
+    expect(render(source)).not.toContain('<img')
   })
 
   it('stays a comment, a footnote reference and an autolink', () => {

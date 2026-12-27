@@ -414,9 +414,9 @@ class Expected {
     const isTarget = ([, [first]]: [string, Construct[]]): boolean => first?.part === 'target'
     const targets = [...byKey].filter(isTarget)
     const live = targets.flatMap(([key, found]) => this.surplus(key, found, orders))
-    const held = new Set(targets.flatMap(([, found]) => found.map(({ node }) => node)))
-    for (const { node } of live) held.delete(node)
-    for (const entry of byKey) if (!isTarget(entry)) pushAll(live, this.surplus(...entry, orders, held))
+    const isHeld = new Map(targets.flatMap(([, found]) => found.map(({ node }): [Node, boolean] => [node, true])))
+    for (const { node } of live) isHeld.set(node, false)
+    for (const entry of byKey) if (!isTarget(entry)) pushAll(live, this.surplus(...entry, orders, isHeld))
     return { live, missing }
   }
 
@@ -434,19 +434,23 @@ class Expected {
     return found.filter((construct) => spelled.has(construct))
   }
 
-  /** The constructs of `found` that the tree does not hold. It holds the target of each node in `held`. */
+  /** The constructs of `found` that the tree does not hold. `isHeld` tells whether it holds the target of a node. */
   private surplus(
-    key: string, found: readonly Construct[], orders: OrderPair<Construct>, held?: ReadonlySet<Node>): readonly Construct[] {
+    key: string, found: readonly Construct[], orders: OrderPair<Construct>, isHeld?: ReadonlyMap<Node, boolean>): readonly Construct[] {
     const wanted = this.allowed(key)
     if (wanted === 0) return found
     const spelled = this.spelledOf(found, orders)
     if (found.length <= wanted || spelled.length > 0) return spelled
     // The same construct stands in the tree too: the one at another type of node is the new one, else the one with another
-    // target, else the one before other letters, else the last one.
+    // target, else the one before other letters, else the last one. A reference has no target here.
     const elsewhere = found.filter(({ node }) => !this.typed.has(`${node.type} ${key}`))
     if (elsewhere.length > 0) return elsewhere
-    const rank = ({ context, node }: Construct): number => held?.has(node) === true ? 0 : this.contexts.has(`${context} ${key}`) ? 1 : 2
-    return [0, 1, 2].flatMap((wantedRank) => found.filter((construct) => rank(construct) === wantedRank)).slice(wanted)
+    const rank = ({ context, node }: Construct): number => {
+      const isTargetHeld = isHeld?.get(node)
+      if (isTargetHeld === false) return 3
+      return this.contexts.has(`${context} ${key}`) ? 0 : isTargetHeld === true ? 1 : 2
+    }
+    return [0, 1, 2, 3].flatMap((wantedRank) => found.filter((construct) => rank(construct) === wantedRank)).slice(wanted)
   }
 }
 
@@ -663,10 +667,9 @@ function nextReading({ source, live }: Reading, expected: Expected): Reading | u
  */
 function blanketReading({ source, live, read }: Reading, expected: Expected): Reading | undefined {
   const cursor = new ByteCursor(source)
-  const acting = live.filter(({ active }) => active)
-  const starts = acting.flatMap(({ range }) => range === undefined ? [] : [cursor.stringOffset(range.startOffset)])
-  const marks = textMarks(source, read, new Set(acting.map(({ node }) => node)), starts, cursor)
-  const offsets = [...marks, ...livePlaces(source, acting, expected, 'open')]
+  const starts = live.flatMap(({ active, range }) => active && range !== undefined ? [cursor.stringOffset(range.startOffset)] : [])
+  const marks = textMarks(source, read, new Set(live.map(({ node }) => node)), starts, cursor)
+  const offsets = [...marks, ...livePlaces(source, live, expected, 'open')]
   return offsets.length === 0 ? undefined : readingOf(withBackslashes(source, offsets), expected)
 }
 

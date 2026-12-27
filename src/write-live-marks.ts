@@ -1,7 +1,6 @@
 // Where the texts of a source stand, and which of their marks take a backslash (write-live-text.ts).
 import { type DocumentNode, forEachSlot, type Node, SOURCE_ORDER } from './ast.ts'
 import type { ByteCursor } from './positions.ts'
-import { INLINE_TYPES } from './write-live-constructs.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK } from './write-tables.ts'
 
 /** A part of a source, as string offsets. */
@@ -50,7 +49,8 @@ interface TextRange extends Range {
 
 /** The openers and closing brackets of `source[from, to)` that no backslash escapes. */
 function bareMarks(source: string, { from, to }: Range): number[] {
-  return [...source.slice(from, to).matchAll(/\\.|[[\]{<]/gsu)].filter(({ 0: found }) => found.length === 1).map(({ index }) => from + index)
+  return [...source.slice(from, to).matchAll(/\\.|[[\]{<]/gsu)]
+    .filter(({ 0: found }) => found.length === 1).map(({ index }) => from + index)
 }
 
 /** The ranges of the texts in `root` and of its `live` nodes without children, as images, in the order of the source. */
@@ -63,8 +63,9 @@ function textRanges(source: string, root: DocumentNode, live: ReadonlySet<Node>,
     if (node.pos !== undefined && from !== undefined && (node.type === 'text' || (live.has(node) && !('children' in node)))) {
       ranges.push({ from, to: cursor.stringOffset(node.pos.endOffset), isBracketed })
     }
-    const isInside = isBracketed || (INLINE_TYPES.has(node.type) && from !== undefined && source[from] === BRACKET_OPEN)
     forEachSlot(node, (children) => {
+      const first = children[0]?.pos
+      const isInside = isBracketed || (first !== undefined && source[cursor.stringOffset(first.startOffset) - 1] === BRACKET_OPEN)
       for (const child of [...children].reverse()) pending.push({ node: child, isBracketed: isInside })
     }, SOURCE_ORDER, root.extensions)
   }
