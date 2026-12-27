@@ -125,6 +125,7 @@ it('rewrites verified document links and reports missing files, fragments, and a
   const summary = migrateMarkdownDirectory(source, output)
   const report = reportOf(summary.report)
   expect(readFileSync(join(output, 'index.crv'), 'utf8')).toContain('(chapters/intro.crv#Intro)')
+  expect(readFileSync(join(output, 'index.crv'), 'utf8')).toContain('[third](chapters/intro.crv#Intro-3)')
   expect(readFileSync(join(output, 'index.crv'), 'utf8')).toContain('[empty](chapters/intro.crv#)')
   expect(readFileSync(join(output, 'index.crv'), 'utf8')).toContain('[quote](chapters/intro.crv#Quote-Head)')
   expect(readFileSync(join(output, 'index.crv'), 'utf8')).toContain('(chapters/a%23b.crv#A)')
@@ -133,7 +134,7 @@ it('rewrites verified document links and reports missing files, fragments, and a
   expect(fileOf(report, 'index.md').links).toEqual(expect.arrayContaining([
     expect.objectContaining({ target: 'missing.md', status: 'unresolved' }),
     expect.objectContaining({ target: 'chapters/intro.md#intro', status: 'rewritten' }),
-    expect.objectContaining({ target: 'chapters/intro.md#intro-2', status: 'unresolved', reason: 'fragment missing from target' }),
+    expect.objectContaining({ target: 'chapters/intro.md#intro-2', status: 'rewritten' }),
     expect.objectContaining({ target: 'lost.png', status: 'unresolved' }),
     expect.objectContaining({ target: '/docs/intro', status: 'unresolved', reason: 'site-root path needs route mapping' }),
     expect.objectContaining({ target: '#Home', status: 'valid' }),
@@ -448,4 +449,70 @@ it('checks raw HTML nested 100,000 levels deep (carve#8840)', () => {
     { target: 'u.svg', status: 'unresolved', reason: 'target missing from output' },
     { target: 'image.md', status: 'unresolved', reason: 'raw HTML link needs manual rewrite' },
   ])
+})
+
+type LinkRow = [name: string, target: string, fragments: string[], expected: (string | null)[]]
+
+/** The fragment each link has after a directory import, in the target itself and from another file; null is unresolved. */
+function fragmentsAfter(from: string, target: string, fragments: string[]): { same: (string | null)[], cross: (string | null)[] } {
+  const root = tree({
+    'a.md': `${fragments.map(fragment => `[l](#${fragment})`).join(' ')}\n\n${target}`,
+    'b.md': `${fragments.map(fragment => `[l](a.md#${fragment})`).join(' ')}\n`,
+  })
+  const report = reportOf(migrateMarkdownDirectory(join(root, 'SRC'), join(root, 'DST'), from as 'gfm' | 'markdown').report)
+  const read = (name: string, prefix: string): (string | null)[] => {
+    const line = readFileSync(join(root, 'DST', `${name}.crv`), 'utf8').split('\n')[0]!
+    const { links } = fileOf(report, `${name}.md`)
+    expect(links.map(link => link.target)).toEqual(fragments.map(fragment => `${prefix}#${fragment}`))
+    return [...line.matchAll(/\]\([^#]*#([^)]*)\)/g)].map((match, at) => {
+      if (links[at]!.status !== 'unresolved') return match[1]!
+      expect([match[1], links[at]!.reason]).toEqual([fragments[at], 'fragment missing from target'])
+      return null
+    })
+  }
+  return { same: read('a', ''), cross: read('b', 'a.md') }
+}
+
+const anchorRows: LinkRow[] = [
+  ['two equal headings', '# X\n\n# X\n', ['x', 'x-1'], ['X', 'X-2']],
+  ['three equal headings', '# Intro\n\n# Intro\n\n# Intro\n', ['intro', 'intro-1', 'intro-2', 'intro-3'], ['Intro', 'Intro-2', 'Intro-3', null]],
+  ['a heading `X-1` behind two headings `X`', '# X\n\n# X\n\n# X-1\n', ['x-1', 'x-1-1'], ['X-2', 'X-1']],
+  ['a heading `X-1` between two headings `X`', '# X\n\n# X-1\n\n# X\n', ['x-1', 'x-2'], ['X-1', 'X-2']],
+  ['headings that differ by case only', '# Foo\n\n# FOO\n', ['foo', 'fOO', 'foo-1'], [null, null, 'FOO']],
+  ['non-ASCII text and percent-encoded links', '# Über uns\n\n# Über uns\n', ['über-uns', 'über-uns-1', '%C3%BCber-uns-1'],
+    ['Über-uns', 'Über-uns-2', 'Über-uns-2']],
+  ['a raw HTML id', '# X\n\n# X\n\n<a id="x-1"></a>\n', ['x-1'], ['x-1']],
+  ['a heading id written in raw HTML', '# X\n\n# X\n\n<h2 id="x-1">Raw</h2>\n', ['x-1', 'raw'], ['x-1', null]],
+  ['an id that exists', '# x\n\n# x\n\n# x\n', ['x-1', 'x-2'], ['x-2', 'x-2']],
+]
+
+it.each(anchorRows)('resolves GitHub anchors in the file and across files from gfm: %s (carve#8832)', (_name, target, fragments, expected) => {
+  expect(fragmentsAfter('gfm', target, fragments)).toEqual({ same: expected, cross: expected })
+})
+
+it.each<LinkRow>([
+  ['two equal headings', '# X\n\n# X\n', ['x', 'x-1'], ['X', null]],
+  ['a heading `X-1` behind two headings `X`', '# X\n\n# X\n\n# X-1\n', ['x-1', 'x-1-1'], ['X-1', null]],
+  ['headings that differ by case only', '# Foo\n\n# FOO\n', ['foo', 'foo-1'], [null, null]],
+])('matches by case alone from markdown: %s (carve#8832)', (_name, target, fragments, expected) => {
+  expect(fragmentsAfter('markdown', target, fragments)).toEqual({ same: expected, cross: expected })
+})
+
+it('reports a GitHub anchor with the target as written, and leaves a raw HTML link for review (carve#8832)', () => {
+  const root = tree({
+    'a.md': '# X\n\n# X\n',
+    'b.md': '[d][r]\n\n[r]: a.md#x-1\n',
+    'c.md': '<a href="a.md#x-1">d</a>\n',
+  })
+  const report = reportOf(migrateMarkdownDirectory(join(root, 'SRC'), join(root, 'DST')).report)
+  expect(readFileSync(join(root, 'DST', 'b.crv'), 'utf8')).toBe('[d][r]\n\n[r]: a.crv#X-2\n')
+  const { links, diagnostics } = fileOf(report, 'b.md')
+  expect(links).toEqual([{ target: 'a.md#x-1', status: 'rewritten' }])
+  expect(diagnostics.filter(row => row.code === 'link-fragment-case-rewritten')).toEqual([expect.objectContaining({
+    message: 'Rewrote link fragment #x-1 to #X-2, the id of the heading with that GitHub anchor.',
+  })])
+  expect(fileOf(report, 'c.md').links).toEqual([
+    { target: 'a.md#x-1', status: 'unresolved', reason: 'raw HTML link needs manual rewrite' },
+  ])
+  expect(report.review).toEqual(['c.md'])
 })
