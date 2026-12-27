@@ -76,19 +76,47 @@ export function standardTabsRenderer(options: TabsOptions = {}): ExtensionRender
   return { version: '1', render: (node, host) => renderTabs(node, host, options.mode ?? 'css'), buildTime: renderStaticTabs }
 }
 
+type Pairs = readonly (readonly [string, string])[]
+
+/** C2-X-047: the generated role and name that no authored attribute replaces. */
+function unauthored(keyValues: Pairs, role: string, name: readonly [string, string]): [string, string][] {
+  const authored = (key: string): boolean => keyValues.some(([own]) => own.toLowerCase() === key)
+  const generated: [string, string][] = authored('role') ? [] : [['role', role]]
+  if (name[1] !== '' && !authored('aria-label') && !authored('aria-labelledby')) generated.push([...name])
+  return generated
+}
+
 function wrapper(node: BlockExtensionNode, host: ExtensionRenderHost, role: string): OutputAttribute[] {
-  const keyValues: [string, string][] = [...(node.attrs?.keyValues ?? [])]
-  const authored = (key: string): boolean => keyValues.some(([name]) => name.toLowerCase() === key)
-  if (!authored('role')) keyValues.push(['role', role])
-  if (!authored('aria-label') && !authored('aria-labelledby')) {
-    const label = host.labels['tabsGroup'] ?? 'Tabs'
-    if (label !== '') keyValues.push(['aria-label', label])
-  }
+  const own: [string, string][] = [...(node.attrs?.keyValues ?? [])]
+  const keyValues = [...own, ...unauthored(own, role, ['aria-label', host.labels['tabsGroup'] ?? 'Tabs'])]
   return host.attributes(restyled(node, { ...(node.attrs ?? {}), classes: ['tabs', ...(node.attrs?.classes ?? [])], keyValues }),
     { block: true })
 }
 
-/** The language and the direction of a tab, for each element that writes a part of it. */
+/** The authored keys of a tab without `selected`, which only chooses the tab (C2-X-056). */
+function panelKeys(tab: Node): [string, string][] {
+  return (tab.attrs?.keyValues ?? []).filter(([key]) => key !== 'selected')
+}
+
+function panelAttributes(tab: Node, host: ExtensionRenderHost, name: string, generated: Pairs = []): OutputAttribute[] {
+  const keyValues: [string, string][] = [...panelKeys(tab), ...generated.map(([key, value]): [string, string] => [key, value])]
+  return host.attributes(restyled(tab, { ...(tab.attrs ?? {}), classes: [name, ...(tab.attrs?.classes ?? [])], keyValues }))
+}
+
+/** The ARIA panel: the generated attributes keep their order, and an authored id takes the place of the generated one. */
+function ariaPanel(tab: Node, host: ExtensionRenderHost, id: string, hidden: boolean): { id: string, attributes: OutputAttribute[] } {
+  const own = panelAttributes(tab, host, 'tab-panel')
+  const authoredId = own.find(([name]) => name === 'id')?.[1]
+  const panelId = typeof authoredId === 'string' ? authoredId : `${id}-panel`
+  const generated = unauthored(panelKeys(tab), 'tabpanel', ['aria-labelledby', id])
+  const attributes: OutputAttribute[] = [...own.filter(([name]) => name === 'class'),
+    ...generated.filter(([name]) => name === 'role'), ['id', panelId], ...generated.filter(([name]) => name !== 'role'),
+    ...own.filter(([name]) => name !== 'class' && name !== 'id')]
+  if (hidden && !own.some(([name]) => name.toLowerCase() === 'hidden')) attributes.push(['hidden', true])
+  return { id: panelId, attributes }
+}
+
+/** The language and the direction of a tab, for its label. */
 function locale(tab: Node): OutputAttribute[] {
   return [...(tab.lang === undefined ? [] : [['lang', tab.lang] as const]), ...(tab.dir === undefined ? [] : [['dir', tab.dir] as const])]
 }
@@ -103,22 +131,18 @@ function renderTab(tab: Node, at: number, selected: number, group: string, mode:
   const shownTitle = title.length === 0 ? text(label) : host.inlines(title)
   const id = `${group}-${at}`
   if (mode === 'aria') {
+    const panel = ariaPanel(tab, host, id, at !== selected)
     const button: OutputAttribute[] = [['type', 'button'], ['role', 'tab'], ['id', id], ['aria-selected', String(at === selected)],
-      ['aria-controls', `${id}-panel`], ...locale(tab)]
-    const panel: OutputAttribute[] = [['class', 'tab-panel'], ['role', 'tabpanel'], ['id', `${id}-panel`], ['aria-labelledby', id],
-      ...locale(tab)]
-    if (at !== selected) {
-      button.push(['tabindex', '-1'])
-      panel.push(['hidden', true])
-    }
-    return { control: [element('button', button, [shownTitle])], panel: [element('div', panel, [host.blocks(body)])] }
+      ['aria-controls', panel.id], ...locale(tab)]
+    if (at !== selected) button.push(['tabindex', '-1'])
+    return { control: [element('button', button, [shownTitle])], panel: [element('div', panel.attributes, [host.blocks(body)])] }
   }
   // C2-X-048: the host maps the generated radio name as it maps the ids.
   const input: OutputAttribute[] = [['type', 'radio'], ['name', group], ['id', id]]
   if (at === selected) input.push(['checked', true])
   return {
     control: [element('input', input), element('label', [['for', id], ...locale(tab)], [shownTitle])],
-    panel: [element('div', [['class', 'tab-panel'], ...locale(tab), ['role', 'group'], ['aria-label', label]],
+    panel: [element('div', panelAttributes(tab, host, 'tab-panel', unauthored(panelKeys(tab), 'group', ['aria-label', label])),
       [host.blocks(body)])],
   }
 }
@@ -145,7 +169,7 @@ function renderStaticTabs(node: BlockExtensionNode | InlineExtensionNode, host: 
   const sections: OutputNode[] = []
   for (const tab of node.slots?.['tabs'] ?? []) {
     if (tab.type !== 'block_extension') continue
-    sections.push(element('section', [['class', 'tabs-panel'], ...locale(tab)], [
+    sections.push(element('section', panelAttributes(tab, host, 'tabs-panel'), [
       element('h3', [['class', 'tabs-label']], [host.inlines(tab.slots?.['title'] ?? [])]),
       host.blocks(tab.slots?.['body'] ?? []),
     ]))
