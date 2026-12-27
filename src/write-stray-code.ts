@@ -26,6 +26,8 @@ interface Leaf {
   nodes: Node[]
   /** The table row that it stands in. */
   row: TableRowNode | undefined
+  /** Whether it stands in a table with a comment in front of the rows. */
+  isSplit: boolean
   /** The texts that can take an escape. The label of a collapsed or shortcut reference is its key. */
   texts: TextNode[]
   /** Those that stand right behind another text. */
@@ -55,17 +57,18 @@ function leavesOf(document: DocumentNode): Map<string, Leaf> {
       for (const [at, child] of children.entries()) visitInline(child, leaf, isKeyed, children[at - 1])
     })
   }
-  function visitBlock(node: Node, path: string, above?: TableRowNode): void {
+  function visitBlock(node: Node, path: string, above?: TableRowNode, isBelow = false): void {
     const row = node.type === 'table_row' ? node : above
+    const isSplit = isBelow || (node.type === 'table' && node.children[0]?.type === 'comment')
     forEachSlot(node, (children, step, single) => {
       if (step.startsWith('metadata')) return
       const list = `${path}/${step}`
       if (isInlineParent(node) || step === 'title') {
-        const leaf: Leaf = { children, nodes: [], row, texts: [], joined: new Set(), spans: [], lost: [], kept: '' }
+        const leaf: Leaf = { children, nodes: [], row, isSplit, texts: [], joined: new Set(), spans: [], lost: [], kept: '' }
         leaves.set(list, leaf)
         for (const [at, child] of children.entries()) visitInline(child, leaf, false, children[at - 1])
       } else {
-        for (const [at, child] of children.entries()) visitBlock(child, single ? list : `${list}/${at}`, row)
+        for (const [at, child] of children.entries()) visitBlock(child, single ? list : `${list}/${at}`, row, isSplit)
       }
     })
   }
@@ -174,15 +177,15 @@ function straysOf(leaves: ReadonlyMap<string, Leaf>, { output: { source, diagnos
 }
 
 /**
- * Adds each text that `diagnostics` report to its leaf. A text that lost a line feed keeps its escapes. No escape round
- * reads the text of a caption, so the report of one can be for its missing escape.
+ * Adds each text that `diagnostics` report to its leaf. A text that lost a line feed keeps its escapes. Where the comment
+ * in front leaves the table, each text gets a report of its own, which can be for its missing escape.
  */
 function addLostTexts(document: DocumentNode, leaves: ReadonlyMap<string, Leaf>, diagnostics: readonly Diagnostic[]): void {
   const reported = new Set<Node | null>()
   const lossy = new Set<Leaf>()
   for (const { path } of diagnostics) {
     const leaf = path?.endsWith('/value') ? leafAt(leaves, path) : undefined
-    if (path === undefined || leaf === undefined || path.includes('/caption/')) continue
+    if (path === undefined || leaf === undefined || leaf.isSplit) continue
     const node = nodeAt(document, path.slice(0, -'/value'.length))
     if (node?.type !== 'text' || node.value.includes('\n')) continue
     reported.add(node)

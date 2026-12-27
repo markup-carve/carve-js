@@ -203,6 +203,12 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
       { source: '%% c\n|   |\n^ \\`w\\`/`v`/\n', losses: ['structure /0', 'structure /1/0/0/0/0'] })
   })
 
+  it('keeps the escapes of a cell text beside a code, where the next cell loses its comment', () => {
+    const cells = [cell(text('``[z](u)`w`'), code('v`')), cell(comment('k'), text('`')), cell(code('e'))]
+    expect(written(3, [comment('c'), body(row(...cells))]).source).toBe(
+      '%% c\n| \\`\\`\\[z](u)\\`w\\```v` `` | %% k\\` | `e` |\n')
+  })
+
   it('names an emphasis of the caption that is lost beside an empty text', () => {
     expect(written(1, [body(row(cell(text('a'))))], caption(emphasis([code('z'), text('')])))).toEqual({
       source: '| a |\n^ /`z`/\n', losses: ['structure /caption/0/0'] })
