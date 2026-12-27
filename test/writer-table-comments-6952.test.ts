@@ -145,6 +145,12 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
       source: `%% c\n|   |\n^ ${line}\n`, losses: ['structure /0', 'structure /1/0/0/0/0', loss] })
   })
 
+  it('keeps the escapes of a caption whose text reads as math', () => {
+    const { source, losses } = written(1, lines, caption(text('$`m`')))
+    expect(source).toBe('%% c\n|   |\n^ \\$\\`m`\n')
+    expect(losses).toEqual(['structure /0', 'structure /1/0/0/0/0'])
+  })
+
   it('names an emphasis of the caption that is lost beside an empty text', () => {
     expect(written(1, [body(row(cell(text('a'))))], caption(emphasis([code('z'), text('')])))).toEqual({
       source: '| a |\n^ /`z`/\n', losses: ['structure /caption/0/0'] })

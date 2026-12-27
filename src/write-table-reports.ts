@@ -1,7 +1,8 @@
 // C2-W-117: the reports of a write whose table rows are written again (write-table-repair.ts). A report is only taken
 // back where the source holds the thing it names again, with its value.
 import {
-  type CommentNode, type DocumentNode, type Inline, isInlineParent, type Node, type TableCellNode, type TableNode, type TableRowNode,
+  type CommentNode, type DocumentNode, type Inline, type InlineParent, isInlineParent, type Node, type TableCellNode, type TableNode,
+  type TableRowNode,
 } from './ast.ts'
 import { treeKey, treesEqual } from './ast-json.ts'
 import {
@@ -119,12 +120,12 @@ export class TableReports {
 
   /**
    * The last step of a write, which has reported the breaks and blanks of its cells by now. A comment in front of a table
-   * is reported beside another loss in it; on its own, the report of the whole table stands for it. `read` gives the tables
-   * of the source, whose captions have their escapes by now.
+   * is reported beside another loss in it; on its own, the report of the whole table stands for it. `reads` gives the tables
+   * of the source, and then those of the source with the escapes that its texts still get.
    */
-  finish(wanted: readonly FormTable[], read: () => readonly FormTable[]): void {
+  finish(wanted: readonly FormTable[], reads: readonly (() => readonly FormTable[])[]): void {
     if (this.split.size === 0) return
-    if ([...this.split.keys()].some(({ caption }) => caption !== undefined)) this.nameLostCaptions(wanted, read())
+    if ([...this.split.keys()].some(({ caption }) => caption !== undefined)) this.nameLostCaptions(wanted, reads)
     const lossy = new Set(this.w.losses.nodes)
     const leading = new Set<Node>()
     const later: (() => void)[] = []
@@ -143,19 +144,31 @@ export class TableReports {
     for (const report of later) report()
   }
 
-  /** Names the content that the captions of split tables lose in the source, which reads as `now`. */
-  private nameLostCaptions(wanted: readonly FormTable[], now: readonly FormTable[]): void {
-    if (wanted.length !== now.length) return
-    wanted.forEach(({ table }, at) => {
-      const [own, ...others] = table.caption?.children ?? []
-      const back = now[at]?.table.caption?.children[0]
-      if (!this.split.has(table) || own === undefined || others.length > 0) return
-      if (back === undefined || !isInlineParent(own) || !isInlineParent(back) || treesEqual(own, back)) return
+  /** Names the content that the captions of split tables lose in the source. A text that an escape keeps is no loss. */
+  private nameLostCaptions(wanted: readonly FormTable[], [read, ...later]: readonly (() => readonly FormTable[])[]): void {
+    const now = read?.() ?? []
+    const changed = wanted.length === now.length ? this.changedCaptions(wanted, now) : []
+    if (changed.length === 0) return
+    if (later.length > 0) {
+      this.nameLostCaptions(wanted, later)
+      return
+    }
+    for (const [own, back] of changed) {
       const above = this.parentsIn(own)
       const items = this.readForms.cell(own.children)
       const read = this.readForms.cell(back.children)
       const missing = missingContent(this.readForms, this.readForms, items, read, (node) => this.w.lost.has(node))
       for (const [node, field] of missing) if (!this.isLost(node, field, above)) lose(this.w, node, field)
+    }
+  }
+
+  /** The captions of split tables that do not read back, each with what the source holds. */
+  private changedCaptions(wanted: readonly FormTable[], now: readonly FormTable[]): [own: InlineParent, back: InlineParent][] {
+    return wanted.flatMap(({ table }, at) => {
+      const [own, ...others] = table.caption?.children ?? []
+      const back = now[at]?.table.caption?.children[0]
+      if (!this.split.has(table) || own === undefined || back === undefined || others.length > 0) return []
+      return isInlineParent(own) && isInlineParent(back) && !treesEqual(own, back) ? [[own, back]] : []
     })
   }
 

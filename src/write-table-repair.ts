@@ -206,8 +206,9 @@ export class TableRepair {
   }
 
   /** Names each loss of a table once, after the last report of the write. */
-  finish(source: string): void {
-    this.reports.finish(this.wanted, () => this.tablesOf(source))
+  finish(document: DocumentNode, source: string): void {
+    this.reports.finish(this.wanted, [
+      () => this.tablesOf(source), () => this.tablesOf(this.steps.escapeLive(document, source, this.reportedTexts()))])
   }
 
   /**
@@ -220,15 +221,18 @@ export class TableRepair {
       return back !== undefined && (this.holds(row, back) || !this.reports.losesUnnamed(row, back)) ? undefined : row
     })
     if (open.size === 0) return [source, now]
+    const escaped = this.steps.escapeLive(document, source, this.reportedTexts())
+    const tables = escaped === source ? now : this.tablesOf(escaped)
+    return tables.length === now.length ? [escaped, tables] : [source, now]
+  }
+
+  private reportedTexts(): string[] {
     const { entries, nodes, steps } = this.w.losses
-    const lost = entries.flatMap((entry, at) => {
+    return entries.flatMap((entry, at) => {
       const node = nodes[at] ?? null
       const step = steps?.get(entry)
       return node === null || (step !== undefined && step !== '/value') ? [] : lostText(node, step === undefined ? null : 'value')
     })
-    const escaped = this.steps.escapeLive(document, source, lost)
-    const tables = escaped === source ? now : this.tablesOf(escaped)
-    return tables.length === now.length ? [escaped, tables] : [source, now]
   }
 
   private tablesOf(source: string): FormTable[] {
