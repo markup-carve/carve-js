@@ -2,14 +2,16 @@
 // Two of them can form a span. Such a block is written again with a backslash at every backtick of its texts.
 import { buildSource } from './ast-blocks.ts'
 import { treeKey } from './ast-json.ts'
-import { type DocumentNode, forEachSlot, isInlineParent, type Node, nodeAt, type TableRowNode, type TextNode } from './ast.ts'
+import { type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, nodeAt, type TableRowNode, type TextNode } from './ast.ts'
 import { type Diagnostic, inDocumentOrder } from './diagnostics.ts'
 import { formKey } from './write-form-tables.ts'
 import { joinedCellLosses, rowsOf } from './write-joined-cells.ts'
 import { CODE_LIKE, CODE_MARK, ESCAPE_MARK } from './write-tables.ts'
+import { isLineComment } from './write-authored-content.ts'
 import { unescaped } from './write-live-text.ts'
 import { ByteCursor } from './positions.ts'
 import { copySlotTree } from './write-slot-copy.ts'
+import { isWrittenSlot } from './write-source-places.ts'
 
 export const FIRST_PRIVATE = 0xe100
 
@@ -22,8 +24,10 @@ type Span = Extract<Node, { type: 'code' | 'raw_inline' | 'literal_inline' | 'ma
 /** The inline content of a block, or its title. */
 interface Leaf {
   children: readonly Node[]
-  /** All nodes in it. */
+  /** All nodes in it but those that a line comment takes. */
   nodes: Node[]
+  /** The nodes behind a line comment on its line, and those around it: no spelling keeps them (C2-I-024). */
+  taken: Set<Node>
   /** The table row that it stands in. */
   row: TableRowNode | undefined
   /** Whether it stands in a table with a comment in front of the rows. */
@@ -43,19 +47,44 @@ function isSpan(node: Node): node is Span {
   return CODE_LIKE.has(node.type)
 }
 
-/** The leaves of `document` by the path of their list, in document order. */
-function leavesOf(document: DocumentNode): Map<string, Leaf> {
+/**
+ * Whether the source line of the leaf below `block` ends in `node`. A snippet value stands on one line, and in a cell only
+ * a hard break ends the line: the other breaks are written as a space.
+ */
+function endsLine(node: Node, block: Node): boolean {
+  if (block.type === 'snippet_definition') return false
+  if (block.type === 'cell_paragraph') return node.type === 'hard_break'
+  if (isBreak(node)) return true
+  return Object.values(node).some((field) => typeof field === 'string' && field.includes('\n'))
+}
+
+/**
+ * The leaves of `document` by the path of their list, in document order. With `isRead`, it comes from a source, where a line
+ * comment holds what it took already.
+ */
+function leavesOf(document: DocumentNode, isRead = false): Map<string, Leaf> {
   const leaves = new Map<string, Leaf>()
+  /** Whether a line comment is open where the walk stands. C2-B-135: in a line block the percent signs are text. */
+  let open = false
+  let block: Node = document
   function visitInline(node: Node, leaf: Leaf, keyed: boolean, before?: Node): void {
-    leaf.nodes.push(node)
+    const isBehind = open
     if (node.type === 'text') {
       if (!keyed) leaf.texts.push(node)
       if (before?.type === 'text') leaf.joined.add(node)
     } else if (isSpan(node)) leaf.spans.push(node)
     const isKeyed = keyed || ('refForm' in node && (node.refForm === 'collapsed' || node.refForm === 'shortcut'))
-    forEachSlot(node, (children) => {
+    forEachSlot(node, (children, step) => {
+      const outside = open
+      const isWritten = isWrittenSlot(node, step)
+      if (!isWritten) open = false
       for (const [at, child] of children.entries()) visitInline(child, leaf, isKeyed, children[at - 1])
+      if (!isWritten) open = outside
     })
+    if (isBehind || open) leaf.taken.add(node)
+    else leaf.nodes.push(node)
+    if (isLineComment(node)) open = !isRead && block.type !== 'line'
+    else if (endsLine(node, block)) open = false
   }
   function visitBlock(node: Node, path: string, above?: TableRowNode, isBelow = false): void {
     const row = node.type === 'table_row' ? node : above
@@ -64,8 +93,12 @@ function leavesOf(document: DocumentNode): Map<string, Leaf> {
       if (step.startsWith('metadata')) return
       const list = `${path}/${step}`
       if (isInlineParent(node) || step === 'title') {
-        const leaf: Leaf = { children, nodes: [], row, isSplit, texts: [], joined: new Set(), spans: [], lost: [], kept: '' }
+        const leaf: Leaf = {
+          children, nodes: [], taken: new Set(), row, isSplit, texts: [], joined: new Set(), spans: [], lost: [], kept: '',
+        }
         leaves.set(list, leaf)
+        open = false
+        block = node
         for (const [at, child] of children.entries()) visitInline(child, leaf, false, children[at - 1])
       } else {
         for (const [at, child] of children.entries()) visitBlock(child, single ? list : `${list}/${at}`, row, isSplit)
@@ -94,9 +127,8 @@ function leavesAt(leaves: ReadonlyMap<string, Leaf>, path: string): Leaf[] {
 const holdsMark = ({ texts }: Leaf): boolean => texts.some(({ value }) => value.includes(CODE_MARK))
 
 /** Whether a backtick of a text stands behind a line comment, which takes it. */
-function hasMarkInComment({ nodes }: Leaf): boolean {
-  const at = nodes.findIndex((node) => node.type === 'comment' && node.form === 'line')
-  return at >= 0 && nodes.slice(at).some((node) => node.type === 'text' && node.value.includes(CODE_MARK))
+function hasMarkInComment({ taken }: Leaf): boolean {
+  return [...taken].some((node) => node.type === 'text' && node.value.includes(CODE_MARK))
 }
 
 /**
@@ -126,9 +158,10 @@ function countHeld(keys: readonly string[], back: readonly string[]): number {
  */
 function heldNodes(leaves: ReadonlyMap<string, Leaf>, back: DocumentNode): number {
   const own = [...leaves.values()]
-  const read = [...leavesOf(back).values()]
+  const read = [...leavesOf(back, true).values()]
   const forms = (each: readonly Leaf[]): string[] => each.flatMap(({ nodes }) => nodes.map(formKey))
-  const whole = (each: readonly Leaf[]): string[] => each.flatMap(({ children }) => children.map(treeKey))
+  const whole = (each: readonly Leaf[]): string[] =>
+    each.flatMap(({ children, taken }) => children.filter((node) => !taken.has(node)).map(treeKey))
   const wanted = whole(own)
   return countHeld(forms(own), forms(read)) + countHeld(wanted, whole(read)) / (wanted.length + 1)
 }
@@ -161,7 +194,7 @@ const readOf = ({ output: { source } }: LossyWrite): DocumentNode => buildSource
 /** The spans that the output reads as, in `back`, and the tree does not hold. */
 function straysOf(leaves: ReadonlyMap<string, Leaf>, { output: { source, diagnostics } }: LossyWrite, back: DocumentNode): Strays {
   const held = [...leaves.values()]
-  const read = [...leavesOf(back).values()]
+  const read = [...leavesOf(back, true).values()]
   const cursor = new ByteCursor(source)
   if (held.length !== read.length) {
     // A loss can split a leaf or join two; then the leaves with a loss stand for those with a stray span.
@@ -203,9 +236,15 @@ function addLostTexts(document: DocumentNode, leaves: ReadonlyMap<string, Leaf>,
   }
 }
 
-/** The reports of nodes and of fields other than a value, which an escape must not add to. */
-function otherLosses({ output: { diagnostics } }: LossyWrite): number {
-  return diagnostics.filter(({ code, path }) => code === 'structure-unspellable' || !path?.endsWith('/value')).length
+/**
+ * The reports of nodes and of fields other than a value, which an escape must not add to, but for those of the nodes
+ * `taken`, which a comment takes anyway.
+ */
+function otherLosses(document: DocumentNode, { output: { diagnostics } }: LossyWrite, taken: ReadonlySet<Node>): number {
+  return diagnostics.filter(({ code, path }) => {
+    const node = taken.size === 0 || path === undefined ? null : nodeAt(document, path)
+    return (node === null || !taken.has(node)) && (code === 'structure-unspellable' || !path?.endsWith('/value'))
+  }).length
 }
 
 /** The first private-use character from `code` on that `source` does not hold. */
@@ -287,13 +326,15 @@ export function withoutStrayCode<Written extends LossyWrite>(document: DocumentN
   const read = readOf(first)
   const strayed = straysOf(leaves, first, read)
   const held = heldNodes(leaves, read)
+  const taken = new Set([...leaves.values()].flatMap((leaf) => [...leaf.taken]))
+  const othersOf = (written: Written): number => otherLosses(document, written, taken)
   const escaped = (wanted: (leaf: Leaf) => boolean, gains?: (back: DocumentNode) => boolean): Attempt<Written> | undefined => {
     const chosen = [...leaves].filter(([, leaf]) => wanted(leaf) && holdsMark(leaf))
     if (chosen.length === 0) return undefined
     const { second, joinedIn } = writeEscaped(document, first, new Set(chosen.map(([path]) => path)), write)
     const back = readOf(second)
     const kept = heldNodes(leaves, back)
-    if (gains?.(back) === false || kept < held || (kept === held && otherLosses(second) > otherLosses(first))) return undefined
+    if (gains?.(back) === false || kept < held || (kept === held && othersOf(second) > othersOf(first))) return undefined
     const left = straysOf(leaves, second, back)
     const isBetter = left.count < strayed.count || (gains !== undefined && left.count === strayed.count && kept > held)
     return isBetter ? [withReports(document, second, joinedIn(back)), left, kept] : undefined
