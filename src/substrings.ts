@@ -1,18 +1,36 @@
-/** The members of `patterns` that stand in `text`, in time linear in the length of all of them (Aho-Corasick). */
+/** So many of the longest patterns are searched one by one, which needs no memory for them. */
+const SINGLE = 16
+
+/** The members of `patterns` that stand in `text`, in time near linear in the length of all of them. */
 export function substringsIn(text: string, patterns: ReadonlySet<string>): Set<string> {
-  const trie = new Trie()
-  const ends = [...patterns].map((pattern) => [pattern, trie.add(pattern)] as const)
+  const byLength = [...patterns].filter(({ length }) => length <= text.length).sort((a, b) => b.length - a.length)
+  const found = new Set(byLength.slice(0, SINGLE).filter((pattern) => text.includes(pattern)))
+  const others = byLength.slice(SINGLE)
+  if (others.length === 0) return found
+  const trie = new Trie(others.reduce((sum, { length }) => sum + length, 1))
+  const ends = others.map((pattern) => trie.add(pattern))
   const seen = trie.statesIn(text)
-  return new Set(ends.flatMap(([pattern, end]) => seen.has(end) ? [pattern] : []))
+  for (const [at, pattern] of others.entries()) if (seen[ends[at] ?? 0] === 1) found.add(pattern)
+  return found
 }
 
 /** One more than the largest UTF-16 unit: a state and a unit make one key. */
 const UNITS = 0x10000
 
+/** An Aho-Corasick automaton. State 0 is the start, and a state has a higher number than the one before it. */
 class Trie {
   private readonly next = new Map<number, number>()
-  /** The state before each state, and the unit that leads from there. A state comes behind the one before it. */
-  private readonly from: { state: number, unit: number }[] = [{ state: 0, unit: 0 }]
+  private count = 1
+  /** The state before each state, the unit that leads from there and the length of its word. */
+  private readonly before: Int32Array
+  private readonly units: Uint16Array
+  private readonly lengths: Int32Array
+
+  constructor(size: number) {
+    this.before = new Int32Array(size)
+    this.units = new Uint16Array(size)
+    this.lengths = new Int32Array(size)
+  }
 
   /** Adds `word` and returns the state at its end. */
   add(word: string): number {
@@ -21,30 +39,36 @@ class Trie {
       const unit = word.charCodeAt(at)
       let after = this.next.get(state * UNITS + unit)
       if (after === undefined) {
-        after = this.from.length
+        after = this.count++
         this.next.set(state * UNITS + unit, after)
-        this.from.push({ state, unit })
+        this.before[after] = state
+        this.units[after] = unit
+        this.lengths[after] = at + 1
       }
       state = after
     }
     return state
   }
 
-  /** The states whose word stands in `text`. */
-  statesIn(text: string): Set<number> {
-    const { order, shorter } = this.fallbacks()
-    const seen = new Set([0])
+  /** A 1 for each state whose word stands in `text`. */
+  statesIn(text: string): Uint8Array {
+    const { lengths } = this
+    const order = Int32Array.from({ length: this.count }, (_, state) => state)
+      .sort((a, b) => (lengths[a] ?? 0) - (lengths[b] ?? 0))
+    const shorter = this.fallbacks(order)
+    const seen = new Uint8Array(this.count)
+    seen[0] = 1
     let state = 0
     for (let at = 0; at < text.length; at++) {
       state = this.step(state, text.charCodeAt(at), shorter)
-      seen.add(state)
+      seen[state] = 1
     }
     // The end of a word that stands in the text also ends its shorter ones.
-    for (const longer of order.reverse()) if (seen.has(longer)) seen.add(shorter[longer] ?? 0)
+    for (const longer of order.reverse()) if (seen[longer] === 1) seen[shorter[longer] ?? 0] = 1
     return seen
   }
 
-  private step(from: number, unit: number, shorter: readonly number[]): number {
+  private step(from: number, unit: number, shorter: Int32Array): number {
     let state = from
     for (;;) {
       const after = this.next.get(state * UNITS + unit)
@@ -54,23 +78,13 @@ class Trie {
     }
   }
 
-  /** For each state the one of the longest proper end of its word, and the states by the length of their words. */
-  private fallbacks(): { order: number[], shorter: number[] } {
-    const shorter = [0]
-    const lengths = [0]
-    const byLength: number[][] = []
-    for (const [state, { state: before }] of this.from.entries()) {
-      if (state === 0) continue
-      const length = (lengths[before] ?? 0) + 1
-      lengths[state] = length
-      const same = byLength[length] ??= []
-      same.push(state)
-    }
-    const order = byLength.flat()
+  /** For each state the one of the longest proper end of its word. `order` has the states by the length of their words. */
+  private fallbacks(order: Int32Array): Int32Array {
+    const shorter = new Int32Array(this.count)
     for (const state of order) {
-      const { state: before, unit } = this.from[state] ?? { state: 0, unit: 0 }
-      shorter[state] = before === 0 ? 0 : this.step(shorter[before] ?? 0, unit, shorter)
+      const before = this.before[state] ?? 0
+      if (before !== 0) shorter[state] = this.step(shorter[before] ?? 0, this.units[state] ?? 0, shorter)
     }
-    return { order, shorter }
+    return shorter
   }
 }

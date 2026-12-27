@@ -39,7 +39,7 @@ const SHAPES = {
 /** The source that the search keeps where the first write gives that of `shape` and each later one gives `second`. */
 function searched({ blocks, source, reports }: Shape, second = source): string {
   const document: DocumentNode = { type: 'document', astVersion: '3.0', children: blocks }
-  const diagnostics = reports.map(([code, path]): Diagnostic => ({ code, path, message: '', severity: 'warning' }))
+  const diagnostics = reports.map(([code, path]): Diagnostic => ({ code, path, message: '', severity: 'warning', channel: 'render-loss' }))
   let next = source
   return withoutStrayCode<Written>(document, true, () => {
     const output = { source: next, diagnostics }
@@ -50,15 +50,18 @@ function searched({ blocks, source, reports }: Shape, second = source): string {
 
 describe('the search for stray code spans (carve-js#6993)', () => {
   const shapes = new Map<string, Shape>()
-  perfIt.each(Object.entries(SHAPES))('grows with the document: %s', (label, shape) => {
-    const built = (count: number): string => {
-      const input = shape(count)
-      shapes.set(input.source, input)
-      return input.source
-    }
-    expectBuiltInputScansLinearly((source) => { searched(shapes.get(source)!) }, built,
-      { label, smallRepeats: 250, largeRepeats: 1000, minSampleMs: 20 })
-  })
+  // scripts/run-perf-tests.mjs finds a file by a plain `perfIt` call.
+  for (const [label, shape] of Object.entries(SHAPES)) {
+    perfIt(`grows with the document: ${label}`, () => {
+      const built = (count: number): string => {
+        const input = shape(count)
+        shapes.set(input.source, input)
+        return input.source
+      }
+      expectBuiltInputScansLinearly((source) => { searched(shapes.get(source)!) }, built,
+        { label, smallRepeats: 250, largeRepeats: 2000, minSampleMs: 20 })
+    })
+  }
 
   it('takes a span for a stray one only where no lost text holds it or another text does too', () => {
     const shape = SHAPES['spans that lost texts hold'](3)
@@ -72,9 +75,17 @@ describe('the search for stray code spans (carve-js#6993)', () => {
 })
 
 describe('the search for many strings in a text', () => {
+  // The longest ones are searched one by one.
+  const long = list(16, (at) => `-${at}`.repeat(9))
+
   it('finds a string that ends another one, and one that only its start stands for', () => {
-    expect([...substringsIn('xabcy', new Set(['abc', 'bc', 'c', 'abcd', 'bcd', '']))]).toEqual(['abc', 'bc', 'c', ''])
-    expect([...substringsIn('', new Set(['a', '']))]).toEqual([''])
+    const found = substringsIn(`xabcy${' '.repeat(40)}`, new Set([...long, 'abc', 'bc', 'c', 'abcd', 'bcd', '']))
+    expect(found).toEqual(new Set(['abc', 'bc', 'c', '']))
+    expect(substringsIn('', new Set(['a', '']))).toEqual(new Set(['']))
+  })
+
+  it('finds a long string beside short ones', () => {
+    expect(substringsIn(`ab${long[3]}`, new Set([...long, 'ab', 'ba', 'z'.repeat(1_000_000)]))).toEqual(new Set([long[3], 'ab']))
   })
 
   it('finds what a search for each alone finds', () => {
