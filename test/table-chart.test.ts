@@ -83,6 +83,26 @@ describe('drawing', () => {
     expect(configs(run('{$n}: 5\n\n' + table('chart=bar', '{{ $n }}')).html)[0]?.data.datasets[0]?.data).toEqual([5])
   })
 
+  it('draws from a tree whose nodes have host ids', () => {
+    const tree = parse(`${table('chart=bar')}\nText\n`)
+    tree.children[0]!.id = 'n1'
+    const { html, diagnostics } = renderWithDiagnostics(tree, tableChart())
+    expect(diagnostics).toEqual([])
+    expect(configs(html)).toHaveLength(1)
+  })
+
+  it('draws a table in a cell of another chart table', () => {
+    const tree = parse(table('chart=bar'))
+    const outer = tree.children[0]!
+    const body = outer.type === 'table' ? outer.children[1]! : outer
+    const row = body.type === 'table_body' ? body.children[0] : undefined
+    if (row?.type !== 'table_row') throw new Error('no row')
+    row.children[1]!.children = parse(table('chart=pie')).children as never
+    const { html, diagnostics } = renderWithDiagnostics(tree, tableChart())
+    expect(configs(html).map((config) => config.type)).toEqual(['pie'])
+    expect(diagnostics.map((entry) => entry.code)).toEqual(['extension-fallback-rendered'])
+  })
+
   it('reads the value of a snippet use under roundtrip too', () => {
     expect(configs(run(`{$n}: 5\n\n${table('chart=bar', '{{ $n }}')}`, {}, { roundtrip: true }).html)[0]!.data.datasets[0]!.data).toEqual([5])
   })
@@ -163,6 +183,19 @@ describe('refusals', () => {
       message: `carve.tableChart kept the table without a chart: ${reason}` })
     const { startOffset, endOffset } = diagnostics[0]!.range!
     expect(source.slice(startOffset, endOffset).startsWith(place)).toBe(true)
+  })
+
+  it('writes a refused table in a quote and a list as the core does', () => {
+    const source = `> ${table('chart=bar', 'no').trimEnd().replace(/\n/g, '\n> ')}\n\n- a\n\n  ${table('chart=bar', 'no').trimEnd().replace(/\n/g, '\n  ')}\n`
+    expect(run(source).html).toBe(render(source))
+    expect(run(source, {}, { sourceLines: true }).html).toBe(render(source, { sourceLines: true }))
+  })
+
+  it('counts a header row of the body', () => {
+    const source = '{chart=bar body-rows=0 body-header-rows=1}\n|= a |= b |\n| x | 1 |\n'
+    expect(run(source).html).toBe(render(source))
+    expect(run(source).diagnostics.map((entry) => entry.message)).toEqual([
+      'carve.tableChart kept the table without a chart: the table has more than one header row'])
   })
 
   it('reports the first bad cell only, and draws the other tables', () => {

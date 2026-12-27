@@ -1,10 +1,12 @@
-import type { Block, BlockExtensionNode, CaptionNode, DocumentNode, Inline, InlineExtensionNode, Node, TableCellNode, TableNode,
-  TableRowNode } from '../../ast.ts'
+import {
+  type Block, type BlockExtensionNode, type CaptionNode, type DocumentNode, type Inline, type InlineExtensionNode,
+  type Node, type TableCellNode, type TableNode, type TableRowNode, walkLists,
+} from '../../ast.ts'
 import { blockText, taskText, writtenText } from '../../ast-text.ts'
 import { cloneTree } from '../../clone.ts'
 import { CarveOptionError } from '../../options.ts'
 import { carryNodeMarks, SNIPPET_CARRIERS } from '../../snippet-marks.ts'
-import { declare, walkView } from '../apparatus.ts'
+import { declare } from '../apparatus.ts'
 import { blockIndent, relativeBlocks } from '../block-indent.ts'
 import { coreFallback } from '../core-fallback.ts'
 import { pairOf } from '../navigation/common.ts'
@@ -47,7 +49,8 @@ function rowsOf(table: TableNode): Rows {
     for (const row of group.children) {
       if (row.type !== 'table_row') continue
       rows.all.push(row)
-      if (group.type === 'table_head') rows.head.push(row)
+      // `body-header-rows` makes header rows that stand in a body.
+      if (group.type === 'table_head' || group.type === 'table_body' && row.children.every((cell) => cell.header)) rows.head.push(row)
       else if (group.type === 'table_body') rows.body.push(row)
     }
   }
@@ -140,6 +143,11 @@ function refusalOf(table: TableNode, type: string): Refusal | undefined {
 function chartNode(table: TableNode): BlockExtensionNode {
   const copy = [cloneTree(table)]
   carryNodeMarks([table], copy)
+  // C2-A-224: the id a host gave a node stays unique.
+  walkLists({ type: 'document', children: copy }, (nodes, at) => {
+    delete nodes[at]!.id
+    return true
+  }, [], true)
   const node: BlockExtensionNode = { type: 'block_extension', name: NAME, version: '1', children: [], slots: { table: [table] },
     fallback: coreFallback(copy, true) }
   if (table.pos !== undefined) node.pos = table.pos
@@ -149,16 +157,19 @@ function chartNode(table: TableNode): BlockExtensionNode {
 const definition: ExtensionDefinition = { name: NAME, version: '1', props: {}, slots: { table: { kind: 'block' } }, children: 'none' }
 
 function transform(view: DocumentNode): DocumentNode {
-  let drawn = false
-  walkView(view, (node, parent) => {
-    // C2-N-090: a definition renders nothing, so its tables count where a use copies them.
-    if (node.type === 'snippet_definition') return false
+  const found: { nodes: Node[], at: number, table: TableNode }[] = []
+  walkLists(view, (nodes, at, parent) => {
+    const node = nodes[at]!
     // The letter of a panel belongs to a table that is a direct child of the group.
-    if (node.type !== 'table' || parent.type === 'figure_group' || pairOf(node, 'chart') === undefined) return undefined
-    drawn = true
-    return chartNode(node)
-  })
-  if (drawn) declare(view, [definition])
+    if (node.type === 'table' && parent.type !== 'figure_group' && pairOf(node, 'chart') !== undefined) {
+      found.push({ nodes, at, table: node })
+    }
+    // C2-N-090: a definition renders nothing, so its tables count where a use copies them.
+    return node.type !== 'snippet_definition'
+  }, view.extensions)
+  // A table can hold another one, which is replaced first.
+  for (const { nodes, at, table } of found.reverse()) nodes[at] = chartNode(table)
+  if (found.length > 0) declare(view, [definition])
   return view
 }
 
@@ -175,8 +186,9 @@ function chartJson(table: TableNode, type: string): string {
 
 /** C2-H-065: one paragraph is written bare, as in the caption of a table without the extension. */
 function captionLines(caption: CaptionNode, host: ExtensionRenderHost, indent: string): OutputNode[] {
-  const [first, ...rest] = caption.children
-  const body = first?.type === 'paragraph' && rest.length === 0 ? [host.inlines(first.children)]
+  const [first, ...rest] = caption.children.filter((block) => block.type !== 'comment')
+  const inline = first?.type === 'paragraph' && rest.length === 0 && first.caption === undefined && first.role !== 'image'
+  const body = inline ? [host.inlines(first.children)]
     : [text('\n'), relativeBlocks(host, caption.children, 2), text(`\n${indent}  `)]
   return [text(`\n${indent}  `), element('figcaption', [], body)]
 }

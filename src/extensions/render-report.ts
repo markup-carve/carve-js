@@ -7,7 +7,10 @@ export function reportWith(host: ExtensionRenderHost, report: (node: Node, messa
   REPORTERS.set(host, report)
 }
 
-/** Reports that a standard renderer writes the core output of its node, in the render order of the other losses. */
+/**
+ * Reports, in the render order of the other losses, that a standard renderer writes the core output of its node. The
+ * renderer then returns that content alone, which the core places as its own lines.
+ */
 export function reportCoreOutput(host: ExtensionRenderHost, node: Node, message: string): void {
   REPORTERS.get(host)?.(node, message)
 }

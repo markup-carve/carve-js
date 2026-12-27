@@ -18,7 +18,7 @@ import {
   attributePairs, attributes, type BlockWriter, carriesAttributes, type ContentWriter, loss, type Render,
 } from './html-attributes.ts'
 import { admitsSvgDataSource, checkOutput, serializeOutput } from './html-extension-output.ts'
-import { captionLine, line, NO_CLASSES, tag, writeBlocks, writeBody } from './html-block-core.ts'
+import { captionLine, line, NO_CLASSES, rawLine, tag, writeBlocks, writeBody } from './html-block-core.ts'
 import { captioned, LINE_KEYS, splitAttrs, withAttrs } from './html-figures.ts'
 import { attributesAct } from './include.ts'
 import { rendererOrigin, rendererView, unresolveFallback } from './resolve-extension.ts'
@@ -62,7 +62,11 @@ export function* blockExtension(r: Render, node: BlockExtensionNode, level: numb
   const fence = captionedFence(node)
   if (fence !== undefined) return yield* captionedExtension(r, node, fence, level, base)
   const rendered = yield* callRenderer(r, node, level)
-  if (rendered !== null) { line(r, level, rendered); return }
+  if (rendered !== null) {
+    if (r.coreExtension !== node) line(r, level, rendered)
+    else if (rendered !== '') rawLine(r, rendered)
+    return
+  }
   reportFallback(r, node)
   // C2-X-035: the attributes of the node go on a div around its fallback.
   function* writeFallback(): BlockWriter {
@@ -102,7 +106,6 @@ function rendererHost(r: Render, blockDepth: number, captioned: boolean, block: 
     captioned,
   }
   if (provisional) deferIndent(host, provisional.indent, blockDepth)
-  reportWith(host, (node, message) => loss(r, node, 'extension-fallback-rendered', message))
   deferGroupIds(host, (prefix, suffixes) => {
     // Count the request for public nextId immediately. The standard scheme's
     // own ordinal is assigned only where the controls are written (C2-X-048).
@@ -306,12 +309,18 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
     const known = r.bodyReplay?.takeFailure(rendererOrigin(node))
     if (known !== undefined) throw new Error(known)
     host = rendererHost(r, level, claimed !== undefined, node.type === 'block_extension')
+    let core = false
+    reportWith(host, (at, message) => {
+      core = true
+      loss(r, at, 'extension-fallback-rendered', message)
+    })
     const read = rendererView(node)
     const output = channel(read, host)
     checkOutput(output, renderer.trustedRaw === true)
     const html = yield* serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: admitsSvgDataSource(renderer) })
     r.directiveBody?.outcomes.push([rendererOrigin(node), undefined])
     returned(read)
+    if (core) r.coreExtension = node
     return html
   } catch (error) {
     restore(r, before)

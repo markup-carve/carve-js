@@ -42,6 +42,8 @@ export interface Render {
   renderInlineExtension: (node: InlineExtensionNode) => ExtensionWriter
   activeExtensions?: { nodes: Map<Node, Set<number>>, count: number }
   failedExtension: BlockExtensionNode | InlineExtensionNode | null
+  /** The block extension whose renderer returned core content, which holds its own indentation. */
+  coreExtension: Node | null
   /** C2-X-036: what the renderers wrote, which decides the losses of a profile that count. */
   extensions: RenderedExtensions
   /** Writes blocks through the writer of their type: the dispatcher of html-blocks.ts, which the block families call back. */
