@@ -1,8 +1,9 @@
 // carve-js#6998: each column span whose `<` a joined cell takes in has a report (C2-W-117).
 import { describe, expect, it } from 'vitest'
-import type { TableCellNode } from '../src/ast.ts'
+import type { TableCellNode, TableNode, TableRowNode } from '../src/ast.ts'
 import { type DocumentNode, parse, writeWithDiagnostics } from '../src/index.ts'
 import { rowsOf, withoutStandingSpans } from '../src/write-joined-cells.ts'
+import { lostColumnMarks, rowLayouts } from '../src/write-spans.ts'
 
 type Json = { type: string, [key: string]: unknown }
 
@@ -148,6 +149,21 @@ describe('the reports of the column spans of a joined row', () => {
     expect(losses.filter((loss) => loss.endsWith('span'))).toEqual([])
   })
 
+  it('names a lost mark where other cells add as many', () => {
+    const named = (name: string): Json => cell([{ type: 'tag', name }])
+    const row = [named('a|<|b'), link(), cell([{ type: 'tag', name: 'a|b' }, { type: 'text', value: ' ' }, ...(link()['children'] as Json[]).flatMap(
+      ({ children }) => children as Json[])]), named('a|<'), link(), less(), tag(), words('z'), link()]
+    const { losses } = written(9, row, [...below, words('y')])
+    expect(losses).toContain('field 0/5/span')
+  })
+
+  it('names a mark that the escapes of a row join where they give back another one', () => {
+    const row = [link(), words('a`1'), less(), words('a`2'), link(), less(), note()]
+    const { line, losses } = written(7, row, below.slice(0, 7))
+    expect(line).toBe('| [x](a`b) | a\\`1 | < | a\\`2 | [x](a`b) | < | \\`c\\` \\^[n] |')
+    expect(losses.filter((loss) => loss.endsWith('span'))).toEqual(['field 0/5/span'])
+  })
+
   it('compares a row once for all of its reports', () => {
     const marks = Array.from({ length: 50 }, less)
     const row = [link(), ...marks, note(), words('a`b')]
@@ -163,5 +179,32 @@ describe('the reports of the column spans of a joined row', () => {
     expect(diagnostics.filter(({ path }) => path?.endsWith('/span'))).toHaveLength(marks.length)
     expect(withoutStandingSpans(document, read, diagnostics)).toHaveLength(diagnostics.length)
     expect(reads).toBeLessThan(10)
+  })
+})
+
+describe('the marks of a written row that its source lost', () => {
+  const mark = less()
+  const joined = (...values: Json[]): Json => cell(values)
+  const code = (value: string): Json => ({ type: 'code', value })
+  const lost = (row: Json[], read: Json[]): (number | undefined)[] => {
+    const rowOf = (children: Json[]): TableRowNode => ({ type: 'table_row', children }) as unknown as TableRowNode
+    const [layout] = rowLayouts({ children: [{ type: 'table_body', children: [rowOf(row)] }] } as unknown as TableNode)
+    return layout === undefined ? [] : lostColumnMarks(layout, rowOf(read)).map(({ place }) => place)
+  }
+  const [a, b, x, z] = plain('a', 'b', 'x', 'z') as [Json, Json, Json, Json]
+  const pipe = cell([{ type: 'tag', name: 'a|b' }])
+
+  it('finds the cells behind a join that holds as many pipes as the joined cells lost', () => {
+    const row = [pipe, b, z, mark, a, mark, x]
+    expect(lost(row, [joined({ type: 'tag', name: 'a' }, code('q')), z, mark, joined(code('a | < | x'))])).toEqual([5])
+  })
+
+  it('takes a mark that a split cell adds for none of the row', () => {
+    const split = cell([{ type: 'tag', name: 'a|<|c' }])
+    expect(lost([split, a, mark, b], [cell([{ type: 'tag', name: 'a' }]), mark, words('c'), joined(code('a | < | b'))])).toEqual([2])
+  })
+
+  it('keeps the marks beside a cell that both rows hold', () => {
+    expect(lost([a, mark, pipe, mark, mark, z], [a, mark, joined({ type: 'tag', name: 'a' }), b, mark, mark, z])).toEqual([])
   })
 })

@@ -5,7 +5,7 @@ import { treeKey } from './ast-json.ts'
 import { type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, nodeAt, type TableRowNode, type TextNode } from './ast.ts'
 import { type Diagnostic, inDocumentOrder } from './diagnostics.ts'
 import { formKey } from './write-form-tables.ts'
-import { joinedCellLosses, rowsOf, withoutStandingSpans } from './write-joined-cells.ts'
+import { joinedCellLosses, rowsOf, unnamedSpanLosses, withoutStandingSpans } from './write-joined-cells.ts'
 import { CODE_LIKE, CODE_MARK, ESCAPE_MARK } from './write-tables.ts'
 import { isLineComment } from './write-authored-content.ts'
 import { unescaped } from './write-live-text.ts'
@@ -314,13 +314,14 @@ function writeEscaped<Written extends LossyWrite>(document: DocumentNode, first:
   return { second: { ...written, output: { ...written.output, source } }, joinedIn }
 }
 
-/** The write, which reads as `back`, with the reports `joined` added and without those of column spans that stand in it. */
+/** The write, which reads as `back`, with the reports `joined` and those of its lost column spans added, and without those of spans that stand in it. */
 function withReports<Written extends LossyWrite>(document: DocumentNode, written: Written, back: DocumentNode,
   joined: readonly Diagnostic[]): Written {
   const diagnostics = withoutStandingSpans(document, back, written.output.diagnostics)
-  if (joined.length === 0 && diagnostics === written.output.diagnostics) return written
+  const spans = unnamedSpanLosses(document, back, new Set([...diagnostics, ...joined].map(({ path }) => path)))
+  if (joined.length + spans.length === 0 && diagnostics === written.output.diagnostics) return written
   const known = new Set(diagnostics.map(({ path }) => path))
-  const added = joined.filter(({ path }) => !known.has(path))
+  const added = new Map([...joined, ...spans].filter(({ path }) => !known.has(path)).map((loss) => [loss.path, loss])).values()
   return { ...written, output: { ...written.output, diagnostics: inDocumentOrder(document, [...diagnostics, ...added]) } }
 }
 
