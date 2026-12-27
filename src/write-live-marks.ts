@@ -88,16 +88,16 @@ function placesInTexts(source: string, places: readonly number[], texts: readonl
   })
 }
 
-/** The paragraphs of `source` that hold one of `starts`, which go up. */
+/** The paragraphs of `source` that hold one of `starts`, which go up. A line of a block quote can be blank behind its `>`. */
 function paragraphsAt(source: string, starts: readonly number[]): Range[] {
   const found: Range[] = []
-  let to = 0
-  for (const at of starts) {
-    if (at < to) continue
-    const from = Math.max(to, source.lastIndexOf('\n\n', at))
-    const next = source.indexOf('\n\n', at)
-    to = next < 0 ? source.length : next
-    found.push({ from, to })
+  const ends = [...source.matchAll(/\n(?=[> \t]*\n)/gu)].map(({ index }) => index)
+  let from = 0
+  let next = 0
+  for (const to of [...ends, source.length]) {
+    if ((starts[next] ?? Infinity) < to) found.push({ from, to })
+    while ((starts[next] ?? Infinity) < to) next++
+    from = to
   }
   return found
 }

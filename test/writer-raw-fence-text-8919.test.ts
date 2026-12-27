@@ -152,6 +152,30 @@ describe('a node of the tree beside a text of nested brackets', () => {
     expect(render(source)).not.toContain('<a href="ref"')
   })
 
+  it('stays a reference behind a raw block that spells one', () => {
+    const { children } = parse('=== [ref][r]\n\n[r]: dd')
+    const [heading, definition] = children
+    if (heading?.type !== 'heading' || definition === undefined) throw new Error('no heading')
+    const unspellable: Inline = { type: 'link', href: 'u v', children: [{ type: 'code', value: 'c' }] }
+    const [source] = write(raw('=1', '[r]: x\n'), { ...heading, children: [...heading.children, unspellable] }, definition)
+    expect(source).toBe('\\```==1\n\\[r]: x\n\\```\n\n=== [ref][r][`c`](u v)\n\n[r]: dd\n')
+  })
+
+  it('gives no image or reference in a block quote with a lone backtick', () => {
+    const { children } = parse('[r]: ref')
+    const span: Inline = { type: 'span', attrs: { classes: ['k'] }, children: [{ type: 'text', value: 's' }] }
+    const link: Inline = { type: 'link', href: 'legit', attrs: { classes: ['x'] }, children: [
+      { type: 'text', value: '![['.repeat(5) + 'z' + '](v)](u)'.repeat(5) },
+    ] }
+    const [source] = write({ type: 'block_quote', children: [
+      { type: 'paragraph', children: [
+        span, { type: 'text', value: ' ' }, ...lost, { type: 'text', value: '['.repeat(10) + 'z' + ']{.x}'.repeat(3) }, { type: 'text', value: '`' }, link,
+      ] },
+      { type: 'paragraph', children: [span, ...lost, { type: 'text', value: '![['.repeat(4) + 'z' + '][r]'.repeat(3) }] },
+    ] }, ...children)
+    expect(render(source)).not.toContain('"ref"')
+  })
+
   it('gives no image where the text also nests references', () => {
     const { children } = parse('[r]: ref')
     const [source] = write({ type: 'paragraph', children: [

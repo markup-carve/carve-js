@@ -28,6 +28,9 @@ const NOTE_MARK = '^'
 /** Each round reads the whole source once, so the cost stays linear. */
 const ROUNDS = 8
 
+/** How many letters behind a construct still tell it where a loss changes the later ones. */
+const NEAR = 2
+
 /** The block source form of an extension, passed in because its module imports the writer. */
 type BlockSpelling = (source: ExtensionSource) => string | null
 
@@ -352,7 +355,7 @@ class Expected {
       if (part === 'code') this.codeEnds.add(trail)
       this.typed.add(`${node.type} ${key}`)
       this.hasFootnote ||= node.type === 'footnote'
-      this.contexts.add(`${context} ${key}`)
+      this.contexts.add(`${context} ${key}`).add(`${context.slice(0, NEAR)} ${key}`)
       if (place.isSplit) this.split.add(key)
     }
     return { sources: sources.all, order }
@@ -404,6 +407,8 @@ class Expected {
     const byKey = new Map<string, Construct[]>()
     for (const construct of read) {
       if (isReferenceTarget(construct)) continue
+      // Its target acts on the page, and that one is not counted.
+      construct.active ||= this.isDefined(construct)
       const same = byKey.get(construct.key)
       if (same === undefined) byKey.set(construct.key, [construct])
       else same.push(construct)
@@ -432,12 +437,18 @@ class Expected {
     for (const construct of read) {
       const pointer = pointerOf(construct)
       if (pointer === undefined) continue
-      const ranks = groups.get(pointer) ?? [[], [], []]
+      const ranks = groups.get(pointer) ?? [[], [], [], []]
       groups.set(pointer, ranks)
-      ranks[live.has(construct) ? 2 : this.contexts.has(`${construct.context} ${construct.key}`) ? 0 : 1]?.push(construct)
+      ranks[live.has(construct) ? 3 : this.distance(construct)]?.push(construct)
     }
     return new Map([...groups].flatMap(([pointer, ranks]) =>
       ranks.flat().map(({ node }, at): [Node, boolean] => [node, at < (this.pointers.get(pointer) ?? 0)])))
+  }
+
+  /** 0 where the tree holds `construct` before the same letters, 1 where only the first ones are the same, else 2. */
+  private distance({ context, key }: Construct): number {
+    if (this.contexts.has(`${context} ${key}`)) return 0
+    return this.contexts.has(`${context.slice(0, NEAR)} ${key}`) ? 1 : 2
   }
 
   /** How many constructs of `key` can stay. A fence in a math span gives a code block that stays; an escape gives none. */
@@ -467,12 +478,13 @@ class Expected {
     // target, else the one before other letters, else the last one.
     const elsewhere = found.filter(({ node }) => !this.typed.has(`${node.type} ${key}`))
     if (elsewhere.length > 0) return elsewhere
-    const rank = ({ context, node }: Construct): number => {
-      const isTargetHeld = isHeld?.get(node)
-      if (isTargetHeld === false) return 3
-      return this.contexts.has(`${context} ${key}`) ? 0 : isTargetHeld === true ? 1 : 2
+    const rank = (construct: Construct): number => {
+      const isTargetHeld = isHeld?.get(construct.node)
+      if (isTargetHeld === false) return 4
+      const distance = this.distance(construct)
+      return distance === 0 ? 0 : isTargetHeld === true ? 1 : distance + 1
     }
-    return [0, 1, 2, 3].flatMap((wantedRank) => found.filter((construct) => rank(construct) === wantedRank)).slice(wanted)
+    return [0, 1, 2, 3, 4].flatMap((wantedRank) => found.filter((construct) => rank(construct) === wantedRank)).slice(wanted)
   }
 }
 
