@@ -160,8 +160,7 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
 
   it('names a lost form of the caption without what stands in it', () => {
     expect(written(1, [comment('c'), body(row(cell(text('a'))))], caption(text('[k]'), span, styled))).toEqual({
-      source: '%% c\n| a |\n^ [k][ a ]{.q}\n',
-      losses: ['structure /0', 'field /caption/0/0/value', 'structure /caption/0/1', 'structure /caption/0/2'] })
+      source: '%% c\n| a |\n^ \\[k][ a ]{.q}\n', losses: ['structure /0', 'structure /caption/0/2'] })
   })
 
   it.each([
@@ -179,9 +178,9 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
       { type: 'table', columns: [{ type: 'table_column' }], children: lines, ...caption(text('[k][] '), { ...link, children: [text('$`m`')] }) },
       { type: 'link_reference_definition', namespace: 'link', key: 'k', href: '/u' }] }
     const { source, diagnostics } = writeWithDiagnostics(tree as unknown as DocumentNode)
-    expect(source).toBe('%% c\n|   |\n^ [k][] [\\$\\`m`](a b)\n\n[k]: /u\n')
+    expect(source).toBe('%% c\n|   |\n^ \\[k][] [$\\`m`](a b)\n\n[k]: /u\n')
     expect(diagnostics.map(({ path }) => path?.replaceAll('/children', ''))).toEqual(
-      ['/0/0', '/0/1/0/0/0/0', '/0/caption/0/0/value', '/0/caption/0/1'])
+      ['/0/0', '/0/1/0/0/0/0', '/0/caption/0/1'])
   })
 
   it('names the field of a break that stands in the caption', () => {
@@ -207,6 +206,14 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
     const cells = [cell(text('``[z](u)`w`'), code('v`')), cell(comment('k'), text('`')), cell(code('e'))]
     expect(written(3, [comment('c'), body(row(...cells))]).source).toBe(
       '%% c\n| \\`\\`\\[z](u)\\`w\\```v` `` | %% k\\` | `e` |\n')
+  })
+
+  it.each([
+    ['without a comment in front', [], ''],
+    ['with a comment in front', [comment('c')], '%% c\n']
+  ])('keeps the cell behind a comment and a backtick, %s', (_, lead, start) => {
+    const cells = [cell(text('a')), cell(comment('k'), text('`')), cell(code('e'))]
+    expect(written(3, [...lead, body(row(...cells))]).source).toBe(start + '| a | %% k\\` | `e` |\n')
   })
 
   it('names an emphasis of the caption that is lost beside an empty text', () => {

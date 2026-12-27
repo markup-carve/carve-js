@@ -266,8 +266,9 @@ type Attempt<Written> = readonly [written: Written, left: Strays, held: number]
 
 /**
  * The write of `document`. Where it reads as a span the tree does not hold, the leaves with one are written with every
- * backtick of their texts escaped, if that gives fewer such spans and no fewer of the nodes. Of two that hold as many
- * nodes, the one with fewer reports stands. With `whole`, no table repair follows, so the other cells of a row count too.
+ * backtick of their texts escaped, if that gives fewer such spans and no fewer of the nodes, or as many spans and more
+ * nodes. Of two that hold as many nodes, the one with fewer reports stands. With `whole`, no table repair follows, so the
+ * other cells of a row count too.
  */
 export function withoutStrayCode<Written extends LossyWrite>(document: DocumentNode, whole: boolean,
   write: (tree: DocumentNode) => Written): Written {
@@ -288,7 +289,9 @@ export function withoutStrayCode<Written extends LossyWrite>(document: DocumentN
     const kept = heldNodes(leaves, back)
     if (kept < held || (kept === held && otherLosses(second) > otherLosses(first))) return undefined
     const left = straysOf(leaves, second, back)
-    return left.count < strayed.count ? [withReports(document, second, joinedIn(back)), left, kept] : undefined
+    // A comment can take a span with the cells it joins, which leaves no span to count.
+    const isBetter = left.count < strayed.count || (left.count === strayed.count && kept > held)
+    return isBetter ? [withReports(document, second, joinedIn(back)), left, kept] : undefined
   }
   // Where the source splits or joins leaves, the ones with a report stand for those with a stray span.
   // The other cells of their rows are escaped too where the source then holds more.
