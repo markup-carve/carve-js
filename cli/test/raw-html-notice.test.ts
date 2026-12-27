@@ -79,9 +79,10 @@ describe('C2-H-052: the raw HTML line of render', () => {
     expect(readFileSync(join(dir, 'out.html'), 'utf8')).toBe(SPAN_HTML)
   })
 
-  it('is written when a loss report cannot be written', () => {
-    const result = carve('render', '--report-losses', 'missing/losses.json', 'span.crv')
-    expect([result.status, result.stdout, notices(result.stderr)]).toEqual([2, SPAN_HTML, 1])
+  it.each(['--report-losses', '--output'])('comes after the failure of a file that %s cannot write', (flag) => {
+    const result = carve('render', flag, 'missing/file', 'span.crv')
+    expect([result.status, result.stdout, notices(result.stderr)]).toEqual([2, flag === '--output' ? '' : SPAN_HTML, 1])
+    expect(result.stderr).toMatch(/^carve\[output-unwritable\]: /)
   })
 
   it('is written once for a raw block, a raw span and several inputs', () => {

@@ -721,8 +721,11 @@ function executeFile(path: string, args: ParsedArgs): FileResult {
 function report(destination: unknown, value: unknown): void {
   if (typeof destination !== 'string') return
   const json = `${JSON.stringify(value, null, 2)}\n`
-  if (destination === '-') process.stderr.write(json)
-  else writeOut(destination, json)
+  if (destination === '-') {
+    // The report ends standard error.
+    noteRawHtml()
+    process.stderr.write(json)
+  } else writeOut(destination, json)
 }
 
 interface Collected {
@@ -747,8 +750,6 @@ function emitLintSummary(collected: Collected, fileCount: number): void {
 }
 
 function finishRun(args: ParsedArgs, collected: Collected, fileCount: number): void {
-  // C2-T-015: a report on standard error ends it.
-  noteRawHtml()
   report(args.values['report-includes'], { files: collected.includes })
   report(args.values['report-losses'], { files: collected.losses })
   if (args.command === 'upgrade' && args.values['json'] !== true) {
