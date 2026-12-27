@@ -289,7 +289,9 @@ function isRow(row: unknown): row is Fields {
   return isRecord(row) && ownField(row, 'type') === 'table_row' && Array.isArray(ownField(row, 'children'))
 }
 
-function sameItems<Item>(a: readonly Item[], b: readonly Item[], same: (left: Item | undefined, right: Item | undefined) => boolean): boolean {
+/** Whether two lists have the same length, the same holes and the `same` item in each place. */
+function sameItems<Item>(a: readonly Item[], b: readonly Item[],
+  same: (left: Item | undefined, right: Item | undefined) => boolean): boolean {
   if (a.length !== b.length) return false
   for (let index = 0; index < a.length; index++) if (index in a !== index in b || !same(a[index], b[index])) return false
   return true
