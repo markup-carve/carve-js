@@ -61,10 +61,12 @@ function textRanges(source: string, root: DocumentNode, live: ReadonlySet<Node>,
     const { node, isBracketed } = next
     if (node.pos !== undefined && (node.type === 'text' || live.has(node))) {
       const to = cursor.stringOffset(node.pos.endOffset)
-      const label = source.lastIndexOf('][', to) + 1
-      const start = cursor.stringOffset(node.pos.startOffset)
-      if (node.type === 'text' || !('children' in node)) ranges.push({ from: start, to, isBracketed })
-      else if (node.type === 'link' && node.key !== undefined && label > start) ranges.push({ from: label, to, isBracketed })
+      const from = cursor.stringOffset(node.pos.startOffset)
+      if (node.type === 'text' || !('children' in node)) ranges.push({ from, to, isBracketed })
+      else if (node.type === 'link' && node.key !== undefined) {
+        const label = source.slice(from, to).lastIndexOf('][') + 1
+        if (label > 0) ranges.push({ from: from + label, to, isBracketed })
+      }
     }
     forEachSlot(node, (children) => {
       const first = children[0]?.pos

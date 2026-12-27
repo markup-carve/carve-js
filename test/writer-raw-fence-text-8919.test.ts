@@ -145,6 +145,13 @@ describe('a node of the tree beside a text of nested brackets', () => {
     expect(render(source)).not.toContain('<a href="ref"')
   })
 
+  it('gives no reference from nested ones of a text where another link is lost', () => {
+    const { children } = parse('[r]: ref')
+    const unspellable: Inline = { type: 'link', href: 'u v', children: [{ type: 'text', value: 'l' }] }
+    const [source] = write({ type: 'paragraph', children: [unspellable, ...lost, { type: 'text', value: '[[[z][r]][r]' }] }, ...children)
+    expect(render(source)).not.toContain('<a href="ref"')
+  })
+
   it('gives no image where the text also nests references', () => {
     const { children } = parse('[r]: ref')
     const [source] = write({ type: 'paragraph', children: [
