@@ -2,7 +2,7 @@
 import type { Node, TextNode } from './ast.ts'
 import type { AttributeMemo } from './attributes.ts'
 import type { SignRun } from './write-sign-runs.ts'
-import type { SpelledCounts } from './table-grid.ts'
+import type { SpelledCells } from './table-grid.ts'
 import type { Writer } from './write-state.ts'
 
 /** The last brace of a parsed text read up to `offset`, and where its attribute block ends. */
@@ -15,8 +15,6 @@ export interface AttributeText {
   repaired: boolean
   memo: AttributeMemo
 }
-
-export type SpelledCells = Map<object, SpelledCounts>
 
 /** One comparison of written blocks with their parse: what it asks the next write to change. */
 export interface Check {

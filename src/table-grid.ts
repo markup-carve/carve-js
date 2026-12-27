@@ -271,6 +271,39 @@ export interface SpelledCounts {
   readonly rowspan: boolean
 }
 
+/** The counts that the marks of a table give, read when a count of its cells is first asked for. */
+export class SpelledCells {
+  private readonly table: TableNode
+  private cells: Map<object, SpelledCounts> | null | undefined
+
+  constructor(table: TableNode) {
+    this.table = table
+  }
+
+  /** Whether a mark gives the count `name` of `cell`, or it is 1 and needs none. False in a table without marks. */
+  gives(cell: GridCell, name: 'colspan' | 'rowspan'): boolean {
+    this.cells ??= this.read()
+    return this.cells !== null && (cell[name] === 1 || this.cells.get(cell)?.[name] === true)
+  }
+
+  /** By cell; of a cell that stands in two places, the counts marks give in both. */
+  private read(): Map<object, SpelledCounts> | null {
+    const grid = MarkedTableGrid.of(this.table)
+    if (grid === undefined) return null
+    const counts = grid.spelledCounts()
+    const cells = new Map<object, SpelledCounts>()
+    grid.rows.forEach((row, r) => row.children.forEach((cell, at) => {
+      const here = counts[r]?.get(at)
+      const known = cells.get(cell) ?? here
+      cells.set(cell, {
+        colspan: here?.colspan === true && known?.colspan === true,
+        rowspan: here?.rowspan === true && known?.rowspan === true,
+      })
+    }))
+    return cells
+  }
+}
+
 /** A covering cell: the last row and column it reaches, and the axes in which a mark joins it. */
 class Cover {
   readonly cell: GridCell

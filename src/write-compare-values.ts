@@ -3,7 +3,8 @@ import { AST_RESULTS } from './ast-tables.ts'
 import { childNodes, isRecord, type Attrs, type Node, type TextNode, titleOf } from './ast.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import { spelledValue } from './write-attributes.ts'
-import type { Check, SpelledCells } from './write-check-state.ts'
+import type { SpelledCells } from './table-grid.ts'
+import type { Check } from './write-check-state.ts'
 import { firstFrom } from './write-inline-text.ts'
 
 // C2-A-162: positions and the results of resolution are not compared.
@@ -33,10 +34,9 @@ export function sameValue(a: unknown, b: unknown): boolean {
   return isRecord(a) && isRecord(b) ? sameFields(a, b) : a === b
 }
 
-/** C2-A-162: a count of 1 needs no mark. */
+/** C2-A-162: whether `name` is a count that a mark gives. */
 function isSpelled(spelled: SpelledCells | null, cell: Fields, name: string): boolean {
-  if (spelled === null || (name !== 'colspan' && name !== 'rowspan')) return false
-  return cell[name] === 1 || spelled.get(cell)?.[name] === true
+  return (name === 'colspan' || name === 'rowspan') && spelled !== null && spelled.gives(cell, name)
 }
 
 /** C2-A-162: only typed nodes have geometry and the generated resolution results. */
@@ -98,7 +98,7 @@ export function differingFields(c: Check, e: Node, a: Node): string[] {
 
 function losesField(c: Check, e: Node & Fields, a: Node & Fields, name: string): boolean {
   const value = name === 'attrs' ? writtenAttrs(c, e) : e[name]
-  return value !== undefined && isCompared(c.spelled, e, name) && !sameValue(value, a[name])
+  return value !== undefined && value !== a[name] && isCompared(c.spelled, e, name) && !sameValue(value, a[name])
 }
 
 function gainsField(c: Check, e: Node & Fields, a: Node & Fields, name: string): boolean {
