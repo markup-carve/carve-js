@@ -97,7 +97,7 @@ describe('a fix outside the label is made (carve#8818)', () => {
   })
 
   it('makes a fix behind a byte order mark', () => {
-    expect(fix('\ufeffSee [a] and **b**.\n\n[a]: /u\n').output).toMatch(/^\ufeff?See \[a\] and \*b\*\.\n\n\[a\]: \/u\n$/)
+    expect(fix('\ufeffSee [a] and **b**.\n\n[a]: /u\n').output).toBe('\ufeffSee [a] and *b*.\n\n[a]: /u\n')
   })
 
   it('rewrites a block around a kept label', () => {

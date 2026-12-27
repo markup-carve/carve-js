@@ -55,9 +55,9 @@ it('fixEdits gives no edit that ends a reference', () => {
   expect(edits('See [**N**](/u) and [a].\n\n[a]: /u\n')).toHaveLength(2)
 })
 
-it('C2-B-165: a fix keeps a byte-order mark before a second one, which is content', () => {
+it('C2-T-049: a fix keeps a byte order mark, which no finding holds', () => {
   expect(fix('\uFEFF\uFEFF%% Shown\n\n**x**\n').output).toBe('\uFEFF\uFEFF%% Shown\n\n*x*\n')
-  expect(fix('\uFEFF**x**\n').output).toBe('*x*\n')
+  expect(fix('\uFEFF**x**\n').output).toBe('\uFEFF*x*\n')
 })
 
 it('decodes the source once per pass for all plus attachments', () => {

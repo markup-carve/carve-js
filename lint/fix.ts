@@ -750,8 +750,6 @@ export function fixSource(source: string, options: LintOptions): FixResult {
   // A plus fix rewrites a whole block, so it runs before the fixes that must keep the labels in it.
   if (findings.some((finding) => finding.code === 'plus-attach')) step('plus-attach')
   for (let pass = 0; pass < MAX_PASSES; pass++) if (step()) break
-  // C2-B-165: a second U+FEFF is content, and without the first one it would be the mark.
-  if (applied.size > 0) output = output.replace(/^\uFEFF(?!\uFEFF)/, '')
   return { output, applied: Object.freeze(Object.fromEntries(applied)) }
 }
 
