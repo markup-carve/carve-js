@@ -142,6 +142,18 @@ describe('span counts in tree equality', () => {
     expect(treesEqual(tree, sparse(['b a:2 < c', 'd e', 'f g']))).toBe(false)
   })
 
+  it('tells a missing row from an empty one in both directions', () => {
+    const [sparse, dense] = [table(['a:0,2', 'x', '^']), table(['a:0,2', 'x', '^'])].map((tree) => {
+      const node = tree.children[0]
+      const rows = node?.type === 'table' && node.children[0]?.type === 'table_body' ? node.children[0].children : []
+      return { tree, rows }
+    })
+    delete sparse!.rows[1]
+    dense!.rows[1] = { type: 'table_row', children: [] }
+    expect(treesEqual(sparse!.tree, dense!.tree)).toBe(false)
+    expect(treesEqual(dense!.tree, sparse!.tree)).toBe(false)
+  })
+
   it('compares tables that are no valid tree', () => {
     const broken = { type: 'table', children: [{ children: [{ children: [{ type: 'table_cell', span: 'colspan', colspan: 'x' }, null] }, null] }, 1] }
     expect(treesEqual(broken as never, structuredClone(broken) as never)).toBe(true)

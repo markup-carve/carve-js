@@ -269,7 +269,7 @@ function listOf(node: unknown, name: string): unknown[] {
 }
 
 /** Equality reads own fields only. */
-function ownField(node: Fields, name: string): Fields[string] {
+function ownField(node: Fields, name: string): unknown {
   return Object.hasOwn(node, name) ? node[name] : undefined
 }
 
@@ -281,7 +281,7 @@ function hasSpanMarks(table: Fields): boolean {
 }
 
 /** The entries of a group that a copy of its own fields keeps with their type. */
-function groupEntries(group: unknown): Fields[string][] {
+function groupEntries(group: unknown): unknown[] {
   return isRecord(group) && Object.hasOwn(group, 'type') && Object.hasOwn(group, 'children') ? listOf(group, 'children') : []
 }
 
@@ -291,11 +291,11 @@ function isRow(row: unknown): row is Fields {
 
 function sameItems<Item>(a: readonly Item[], b: readonly Item[], same: (left: Item | undefined, right: Item | undefined) => boolean): boolean {
   if (a.length !== b.length) return false
-  for (let index = 0; index < a.length; index++) if (!same(a[index], b[index])) return false
+  for (let index = 0; index < a.length; index++) if (index in a !== index in b || !same(a[index], b[index])) return false
   return true
 }
 
-function sameCellSpans<Cell>(a: Cell, b: Cell): boolean {
+function sameCellSpans(a: unknown, b: unknown): boolean {
   if (!isRecord(a) || !isRecord(b)) return !isRecord(a) && !isRecord(b)
   return ownField(a, 'span') === ownField(b, 'span') && ownField(a, 'colspan') === ownField(b, 'colspan') &&
     ownField(a, 'rowspan') === ownField(b, 'rowspan')
