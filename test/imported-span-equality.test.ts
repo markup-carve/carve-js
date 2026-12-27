@@ -108,6 +108,16 @@ describe('span counts in tree equality', () => {
     expect(treesEqual(tree, table(bare(rows)))).toBe(true)
   })
 
+  it.each(['table', 'table_body', 'table_row', 'table_cell'])('compares no position of a %s that inherits its type', (type) => {
+    const inherited = (offset: number): DocumentNode => JSON.parse(JSON.stringify(table(['a:2 < b', 'c d e'])), (_key, value: Fields) => {
+      if (value?.['type'] !== type) return value
+      const { type: _type, ...own } = value
+      if (type === 'table_cell') delete own['colspan']
+      return Object.assign(Object.create({ type }) as object, own, { pos: { start: offset, end: offset } })
+    }) as DocumentNode
+    expect(treesEqual(inherited(1), inherited(2))).toBe(true)
+  })
+
   it('places every cell behind counts past the safe integers', () => {
     const rows = [`a:${2 ** 53} b:${2 ** 53} c < d:0,2`, `e:${2 ** 53} f`]
     expect(treesEqual(table(rows), table(rows))).toBe(true)

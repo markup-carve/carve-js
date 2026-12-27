@@ -280,13 +280,18 @@ function hasSpanMarks(table: Fields): boolean {
   )))
 }
 
+/** The entries of a group that a copy of its own fields keeps with their type. */
+function groupEntries(group: unknown): Fields[string][] {
+  return isRecord(group) && Object.hasOwn(group, 'type') && Object.hasOwn(group, 'children') ? listOf(group, 'children') : []
+}
+
 function isRow(row: unknown): row is Fields {
-  return isRecord(row) && row['type'] === 'table_row' && Array.isArray(row['children'])
+  return isRecord(row) && ownField(row, 'type') === 'table_row' && Array.isArray(ownField(row, 'children'))
 }
 
 /** What the grid reads of a cell; anything else holds a slot without a count. */
 function gridCell(cell: unknown): GridCell {
-  if (!isRecord(cell) || cell['type'] !== 'table_cell') return {}
+  if (!isRecord(cell) || ownField(cell, 'type') !== 'table_cell') return {}
   const span = ownField(cell, 'span')
   return {
     ...((span === 'colspan' || span === 'rowspan') && { span }),
@@ -305,11 +310,11 @@ function gridCount(value: unknown): number | undefined {
  * value a caller compares, so its lists can have holes.
  */
 function withoutSpelledCounts(table: Fields): Fields {
-  if (table['type'] !== 'table' || !hasSpanMarks(table)) return table
+  if (ownField(table, 'type') !== 'table' || !Object.hasOwn(table, 'children') || !hasSpanMarks(table)) return table
   const groups = listOf(table, 'children')
   const spelled = new MarkedTableGrid(Array.from(groups, (group) => ({
     head: false,
-    rows: listOf(group, 'children').filter(isRow).map((row) => ({ children: Array.from(listOf(row, 'children'), gridCell) })),
+    rows: groupEntries(group).filter(isRow).map((row) => ({ children: Array.from(listOf(row, 'children'), gridCell) })),
   }))).spelledCounts()
   let at = 0
   const bareRow = <Row>(row: Row): Row | Fields => {
@@ -318,13 +323,13 @@ function withoutSpelledCounts(table: Fields): Fields {
     return { ...row, children: listOf(row, 'children').map((cell, index) => bareCell(cell, counts?.get(index))) }
   }
   return { ...table, children: groups.map((group) => {
-    const children = listOf(group, 'children')
+    const children = groupEntries(group)
     return isRecord(group) && children.length > 0 ? { ...group, children: children.map(bareRow) } : group
   }) }
 }
 
 function bareCell<Cell>(cell: Cell, spelled: SpelledCounts | undefined): Cell | Fields {
-  if (!isRecord(cell) || cell['type'] !== 'table_cell') return cell
+  if (!isRecord(cell) || ownField(cell, 'type') !== 'table_cell') return cell
   const colspan = spelled?.colspan === true || cell['colspan'] === 1
   const rowspan = spelled?.rowspan === true || cell['rowspan'] === 1
   if (!colspan && !rowspan) return cell
