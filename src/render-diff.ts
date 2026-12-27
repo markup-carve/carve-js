@@ -310,7 +310,7 @@ function insertGroup(html: string, name: 'table_head' | 'table_body' | 'table_fo
   const anchor = name === 'table_head' ? /^  <(?:tbody|tfoot)\b/m : name === 'table_body' ? /^  <tfoot\b/m : null
   const group = renderGroup(name, rows)
   if (anchor !== null && anchor.test(html)) return html.replace(anchor, (match) => `${group}\n${match}`)
-  return html.replace('</table>', `${group}\n</table>`)
+  return html.replace('</table>', () => `${group}\n</table>`)
 }
 
 function tableDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
