@@ -8,7 +8,7 @@ import { lostColumnMarks, type RowLayout, rowLayouts } from './write-spans.ts'
 import { lossOf } from './write-state.ts'
 import { SPAN_MARKS } from './write-tables.ts'
 
-interface PlacedRow {
+export interface PlacedRow {
   readonly row: TableRowNode
   readonly path: string
   readonly table: TableNode
@@ -72,7 +72,7 @@ function lossAt(node: Node, field: string | null, pointer: string): Diagnostic {
 }
 
 /** The layouts of the rows of the tree by the paths of the rows. */
-class Layouts {
+export class Layouts {
   private readonly rows = new Map<string, RowLayout>()
   private readonly tables = new Set<string>()
 
@@ -91,7 +91,7 @@ function placesIn(read: TableRowNode, own: readonly number[], layout: RowLayout 
 }
 
 /** The report of the cell at `at` in a row, or of its `field`. */
-function cellLoss({ row, path }: PlacedRow, at: number, field: string | null): Diagnostic[] {
+export function cellLoss({ row, path }: PlacedRow, at: number, field: string | null): Diagnostic[] {
   const cell = row.children[at]
   return cell === undefined ? [] : [lossAt(cell, field, `${path}/children/${at}`)]
 }

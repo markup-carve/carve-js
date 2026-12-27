@@ -1,4 +1,4 @@
-// C2-W-117: a raw block written as text keeps its fences text, so none takes in the blocks behind it (carve#8919).
+// C2-W-117, C2-W-124: a raw block written as text keeps its fences text, so none takes in the blocks behind it (carve#8919).
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
 import { parse, render, writeWithDiagnostics } from '../src/index.ts'
@@ -15,7 +15,8 @@ function write(...children: TopBlock[]): [string, string[]] {
   return [source, diagnostics.map(({ code, path }) => `${code} ${path}`)]
 }
 
-const lost = (path: string): string => `field-unspellable ${path}/format`
+const lost = (path: string): string => `structure-unspellable ${path}`
+const lostFormat = (path: string): string => `field-unspellable ${path}/format`
 
 describe('a raw block written as text', () => {
   it('leaves the paragraph and the code block behind it', () => {
@@ -49,6 +50,32 @@ describe('a raw block written as text', () => {
     const [source, reports] = write(raw('a`', 'x\n'), paragraph('b'), code('a\n'))
     expect(source).toBe('\\```=a\\`\nx\n\\```\n\nb\n\n```\na\n```\n')
     expect(reports).toEqual([lost('/children/0')])
+  })
+})
+
+describe('the report of a raw block written as text', () => {
+  it.each(['', '1', '=1', 'a`', 'é', ' html', '1\nx'])('is one at the block for the format %j', (format) => {
+    expect(write(raw(format, 'a\n'), paragraph('b'))[1]).toEqual([lost('/children/0')])
+    expect(write({ type: 'block_quote', children: [raw(format, 'a\n')] })[1]).toEqual([lost('/children/0/children/0')])
+  })
+
+  it('takes in that of its value, which has no final line feed', () => {
+    expect(write(raw('1', 'a'))[1]).toEqual([lost('/children/0')])
+    expect(write(raw('1', 'a\n'), code('a'))[1]).toEqual([lost('/children/0'), 'field-unspellable /children/1/value'])
+  })
+
+  it('leaves no markup in a value without a final line feed', () => {
+    for (const value of ['*bold*', '/e/', 'x ^[n]', ':a:']) {
+      const [source, reports] = write(raw('1', value), paragraph('b'))
+      expect(source).toBe(write(raw('1', `${value}\n`), paragraph('b'))[0])
+      expect(render(source)).toContain(`<p>\`\`\`=1\n${value}\n\`\`\`</p>`)
+      expect(reports).toEqual([lost('/children/0')])
+    }
+  })
+
+  it('is one at the format where the block stays a raw block', () => {
+    expect(write(raw('a b', 'x\n'))[1]).toEqual([lostFormat('/children/0')])
+    expect(write(raw('html', 'x\n'))[1]).toEqual([])
   })
 })
 
@@ -206,12 +233,12 @@ describe('a raw block whose format reads back as its first word', () => {
 
   it('leaves the footnote that holds it', () => {
     const footnote: TopBlock = { type: 'footnote', key: 'q', namespace: 'footnote', children: [raw('a b', 'x\n'), paragraph('b')] }
-    expect(write(paragraph('n'), footnote)).toEqual(['n\n\n[^q]: ```=a b\n  x\n  ```\n\n  b\n', [lost('/children/1/children/0')]])
+    expect(write(paragraph('n'), footnote)).toEqual(['n\n\n[^q]: ```=a b\n  x\n  ```\n\n  b\n', [lostFormat('/children/1/children/0')]])
   })
 
   it('has a fence longer than one in a later line of the format, behind the prefix of its container', () => {
     const [source, reports] = write({ type: 'block_quote', children: [raw('a\n```', 'x\n'), paragraph('b')] })
     expect(source).toBe('> ````=a\n> ```\n> x\n> ````\n>\n> b\n')
-    expect(reports).toEqual([lost('/children/0/children/0'), 'field-unspellable /children/0/children/0/value'])
+    expect(reports).toEqual([lostFormat('/children/0/children/0'), 'field-unspellable /children/0/children/0/value'])
   })
 })

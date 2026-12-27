@@ -83,7 +83,7 @@ describe('carve-js#6952: forms that stand in the source', () => {
 
   it('takes back the report of a cell beside its text', () => {
     expect(written(3, [body(row([link('a`b')], [text('`')], [text('x`')]))])).toEqual([
-      '| [](a`b) | \\` | x` |\n', ['field /columns', 'structure /0/0/0/0', 'field /0/0/1/0/0/value', 'structure /0/0/2']])
+      '| [](a`b) | \\` | x` |\n', ['field /columns', 'structure /0/0/0/0', 'structure /0/0/1', 'field /0/0/1/0/0/value']])
   })
 })
 

@@ -6,6 +6,7 @@ import { type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, nod
 import { type Diagnostic, inDocumentOrder } from './diagnostics.ts'
 import { formKey } from './write-form-tables.ts'
 import { joinedCellLosses, rowsOf, unnamedSpanLosses, withoutStandingSpans } from './write-joined-cells.ts'
+import { withoutStandingCells } from './write-standing-cells.ts'
 import { CODE_LIKE, CODE_MARK, ESCAPE_MARK } from './write-tables.ts'
 import { isLineComment } from './write-authored-content.ts'
 import { unescaped } from './write-live-text.ts'
@@ -336,7 +337,7 @@ type Attempt<Written> = readonly [written: Written, left: Strays, held: number]
  * backtick of their texts escaped, if that gives fewer such spans and no fewer of the nodes. Of two that hold as many
  * nodes, the one with fewer reports stands. With `whole`, no table repair follows, so the other cells of a row count too.
  */
-export function withoutStrayCode<Written extends LossyWrite>(document: DocumentNode, whole: boolean,
+function writtenAgain<Written extends LossyWrite>(document: DocumentNode, whole: boolean,
   write: (tree: DocumentNode) => Written): Written {
   const first = write(document)
   if (first.output.diagnostics.length === 0 || !first.output.source.includes(CODE_MARK)) return first
@@ -392,4 +393,15 @@ export function withoutStrayCode<Written extends LossyWrite>(document: DocumentN
   const isCounted = [...strayed.leaves.values(), ...second[1].leaves.values()].every((count) => count !== undefined)
   if (!isCounted || [...strayed.leaves.keys()].every(isImproved)) return second[0]
   return escaped(isImproved)?.[0] ?? second[0]
+}
+
+/** The write of `document` without stray code spans, and without reports of table cells that stand in its source. */
+export function withoutStrayCode<Written extends LossyWrite>(document: DocumentNode, whole: boolean,
+  write: (tree: DocumentNode) => Written): Written {
+  const written = writtenAgain(document, whole, write)
+  // The reports of a part that is written on its own are left to its caller.
+  if (!whole) return written
+  const { diagnostics } = written.output
+  const left = withoutStandingCells(document, () => readOf(written), diagnostics)
+  return left === diagnostics ? written : { ...written, output: { ...written.output, diagnostics: left } }
 }

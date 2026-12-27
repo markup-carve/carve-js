@@ -1,6 +1,7 @@
 // C2-W-088: shapes that no source reads back as. A group that holds one loses something in every form, so no other
 // mode or path is tried for it after its first loss.
 import type { Node } from './ast.ts'
+import { opensRaw } from './write-raw-text.ts'
 import { STANZA_FENCE } from './write-tables.ts'
 
 /** The blocks that hold blocks, whose children are always written in their place. */
@@ -23,7 +24,7 @@ export function holdsUnreadable(group: readonly Node[]): boolean {
   const pending: [node: Node, inLine: boolean][] = group.map((node) => [node, false])
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const [node, inLine] = next
-    if (isBlankLeaf(node)) return true
+    if (isBlankLeaf(node) || isRawText(node)) return true
     if (!('children' in node) || !(BLOCKS.has(node.type) || holdsInlines(node.type))) continue
     const line = inLine || node.type === 'line'
     if (holdsUnreadableChildren(node.type, node.children, line)) return true
@@ -34,6 +35,11 @@ export function holdsUnreadable(group: readonly Node[]): boolean {
 
 function holdsInlines(type: string): boolean {
   return TRIMMED.has(type) || INLINES.has(type)
+}
+
+/** C2-W-124: a raw block whose format opens no raw fence reads back as text. */
+function isRawText(node: Node): boolean {
+  return node.type === 'raw_block' && !opensRaw(node.format)
 }
 
 /** An inline value holds no blank line, which ends the paragraph around it. */
