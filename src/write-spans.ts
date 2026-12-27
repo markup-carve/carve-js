@@ -3,7 +3,6 @@
 // are. The rows hold the added mark cells while the writer runs and get their own cells back after it.
 import { treeKey } from './ast-json.ts'
 import { forEachSlot, INLINE_PARENTS, type Node, type TableCellNode, type TableNode, type TableRowNode } from './ast.ts'
-import { CELL_PIPE } from './write-tables.ts'
 
 const INLINE_ONLY: ReadonlySet<string> = new Set(INLINE_PARENTS)
 
@@ -188,59 +187,44 @@ export interface RowLayout {
   readonly columnSpans: readonly CellSpan[]
 }
 
-/** What a cell holds: a join can cut its counts short and take in its attributes. */
-const contentKey = ({ span, children }: TableCellNode): string => span ?? children.map(treeKey).join('')
+/** A `<` that stands alone between pipes or the ends of a text, as a mark that a joined cell holds does. A head row has `|= <`. */
+const HELD_MARK = /(?:\||(?<!\\)")=?(?: |\\t)*(?:\\\\)?<(?: |\\t)*(?=(?:\\\\)?\||")/gu
 
-const pipesIn = (cell: TableCellNode | undefined): number => cell === undefined ? 0 : treeKey(cell).split(CELL_PIPE).length - 1
+/** The number of marks that the content of a cell holds. */
+const contentMarks = (cell: TableCellNode): number => cell.span === undefined ? treeKey(cell).match(HELD_MARK)?.length ?? 0 : 0
 
-/** The places of the cells with each content, the last one first. */
-function placesByContent(cells: readonly TableCellNode[]): Map<string, number[]> {
-  const places = new Map<string, number[]>()
-  for (const [at, cell] of [...cells.entries()].reverse()) {
-    const key = contentKey(cell)
-    const same = places.get(key)
-    if (same === undefined) places.set(key, [at])
-    else same.push(at)
-  }
-  return places
-}
+/** The marks of the source `read` of a row in their order: true for one that stands, and false for one in the content of a cell. */
+const heldMarks = (read: readonly TableCellNode[]): boolean[] =>
+  read.flatMap((cell) => cell.span === 'colspan' ? [true] : Array<boolean>(contentMarks(cell)).fill(false))
 
 /**
- * The place among the written `cells` of each cell of their source `read`, and the end of the row. A cell that joins
- * others holds the pipes between them. Where one of those lost a pipe of its own, that is too few, so the cell behind the
- * join is looked for by its content.
+ * The places of the `<` marks of a written row that are marks in its source `read` too. A cell that joins others holds
+ * their marks in its content, so the source has each mark of the row in either form and in the same order. The content of
+ * a cell can lose marks in the source, so a mark can have more than one place in the source. It stands where all of them do.
  */
-function writtenPlaces(cells: readonly TableCellNode[], read: readonly TableCellNode[]): number[] {
-  const later = placesByContent(cells)
-  const starts: number[] = []
-  let place = 0
-  for (const [at, cell] of read.entries()) {
-    starts.push(place)
-    let pipes = pipesIn(cell) - pipesIn(cells[place++])
-    if (pipes <= 0) continue
-    while (pipes > 0 && place < cells.length) pipes -= 1 + pipesIn(cells[place++])
-    const next = read[at + 1]
-    const same = next === undefined ? [] : later.get(contentKey(next)) ?? []
-    while ((same.at(-1) ?? place) < place) same.pop()
-    const found = same.at(-1) ?? place
-    // Each cell of the source behind this one has a place of its own.
-    if (found - at <= cells.length - read.length + 1) place = found
+function standingMarks(cells: readonly TableCellNode[], { children: read }: TableRowNode): ReadonlySet<number> {
+  const held = heldMarks(read)
+  const standsBefore = [0]
+  for (const stands of held) standsBefore.push((standsBefore.at(-1) ?? 0) + (stands ? 1 : 0))
+  const content = cells.map(contentMarks)
+  let marksLeft = cells.filter(({ span }) => span === 'colspan').length
+  let contentLeft = content.reduce((sum, count) => sum + count, 0)
+  let [marks, others] = [0, 0]
+  const standing = new Set<number>()
+  for (const [at, cell] of cells.entries()) {
+    others += content[at] ?? 0
+    contentLeft -= content[at] ?? 0
+    if (cell.span !== 'colspan') continue
+    marksLeft--
+    const last = held.length - 1 - marksLeft
+    const [from, to] = [Math.max(marks, last - contentLeft), Math.min(marks + others, last)]
+    marks++
+    // A row that the writer gave copies of its marks has more than its cells can give. There the place in the row counts.
+    const stands = from > to ? cells.length === read.length && read[at]?.span === 'colspan'
+      : (standsBefore[to + 1] ?? 0) - (standsBefore[from] ?? 0) === to - from + 1
+    if (stands) standing.add(at)
   }
-  return [...starts, place]
-}
-
-const columnMarksOf = (row: readonly TableCellNode[]): number[] => row.flatMap(({ span }, at) => span === 'colspan' ? [at] : [])
-
-/** The places of the `<` marks of a written row that are marks in its source `read` too. */
-function standingMarks(cells: readonly TableCellNode[], read: TableRowNode): ReadonlySet<number> {
-  const marks = columnMarksOf(cells)
-  const others = columnMarksOf(read.children)
-  // A source holds no mark more, so as many are the same ones, also where cells were split or joined.
-  if (others.length >= marks.length) return new Set(marks)
-  if (cells.length === read.children.length) return new Set(marks.filter((at) => read.children[at]?.span === 'colspan'))
-  const places = writtenPlaces(cells, read.children)
-  const held = new Set(places.at(-1) === cells.length ? others.map((at) => places[at]) : [])
-  return new Set(marks.filter((at) => held.has(at)))
+  return standing
 }
 
 /** The `<` marks of a row that its source `read` lost: the place of the cell that has each, and its own as in `CellSpan`. */
