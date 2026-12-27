@@ -79,7 +79,7 @@ export interface LinesAbove {
    * Start and end of each pending attribute line, for the keys the block pass reads (C2-B-180, C2-B-187). A comment
    * line between two of them stands in no span (C2-B-137).
    */
-  attributeSpans: number[]
+  attributeSpans: [start: number, end: number][]
   /** C2-B-091: the next enter event of the line takes the pending attribute lines. */
   takeAttributes: boolean
   /** C2-B-113: first of the blank lines at the end of an open opaque body that no later line has claimed yet. */

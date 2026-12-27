@@ -116,7 +116,7 @@ function openFence(state: BlockState, end: number): boolean {
   // C2-B-180: a `csv` or `tsv` fence that the `table` attribute marks is a delimited table.
   if (word === 'csv' || word === 'tsv') {
     const marked = above.takeAttributes && attributeKeyValue(src, above.attributeSpans, 'table') !== null
-    if (marked || (info.attributesStart !== undefined && attributeKeyValue(src, [info.attributesStart, end], 'table') !== null)) {
+    if (marked || (info.attributesStart !== undefined && attributeKeyValue(src, [[info.attributesStart, end]], 'table') !== null)) {
       flags = FLAG_DELIMITED
     }
   }
@@ -132,7 +132,7 @@ function openAttributeLine(state: BlockState, end: number): boolean {
   const cursor = state.cursor
   if (!isAttributeLine(state.src, cursor.pos, end)) return false
   if (!above.takeAttributes) above.attributeSpans.length = 0
-  above.attributeSpans.push(cursor.pos, end)
+  above.attributeSpans.push([cursor.pos, end])
   writeLeafLine(state, enterTag(state, ATTRIBUTES, 0), ATTRIBUTES, end)
   above.attributesDepth = state.containers.depth
   return true
@@ -145,7 +145,7 @@ function openSnippetDefinition(state: BlockState, lineStart: number, end: number
   if (state.containers.depth !== 1 || cursor.pos !== lineStart) return false
   if (snippetValueStart(src, end, readSnippetMarker(src, cursor.pos, end)) < 0) return false
   const above = state.above
-  if (above.takeAttributes && attributeLinesHoldId(src, above.attributeSpans[0]!, above.attributeSpans.at(-1)!)) return false
+  if (above.takeAttributes && above.attributeSpans.some(([start, stop]) => attributeLinesHoldId(src, start, stop))) return false
   writeLeafLine(state, enterTag(state, SNIPPET_DEFINITION, 0), SNIPPET_DEFINITION, end)
   return true
 }
