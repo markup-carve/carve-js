@@ -48,49 +48,80 @@ function keyOf(node: Node): string | undefined {
   return `${node.type} ${(node.type === 'link' ? node.href : node.src) ?? ''}`
 }
 
+/** What the pointers of a tree show, in one string, so that the text of a nested one is a part of it. */
+class Shown {
+  /** The number of extensions that write their own source. */
+  sources = 0
+  /** Whether the text ends in a space. */
+  private isApart = true
+  private text = ''
+
+  get length(): number {
+    return this.text.length
+  }
+
+  add(node: Node): void {
+    const own = isBreak(node) ? ' ' : shownOf(node)
+    if (own === '') return
+    const folded = own.replaceAll(/[ \t\r\n]+/gu, ' ')
+    this.text += this.isApart && folded.startsWith(' ') ? folded.slice(1) : folded
+    this.isApart = folded.endsWith(' ')
+  }
+
+  /** The text from `start` to `end`, without a space at its ends. */
+  part(start: number, end: number): string {
+    const from = this.text[start] === ' ' ? start + 1 : start
+    return this.text.slice(from, end > from && this.text[end - 1] === ' ' ? end - 1 : end)
+  }
+}
+
 /** The pointers of `root`. Without `isPlaced` they have no paths, and what stands beside them is not read. */
 function pointersOf(root: DocumentNode, isPlaced: boolean): Pointers {
   const byKey = new Map<string, Pointer[]>()
   const steps: (string | number)[] = ['']
+  const shown = new Shown()
+  const ranges: [pointer: Pointer, start: number, end: number][] = []
   let letters = ''
-  const visitSlots = (node: Node): string | undefined => {
-    let text: string | undefined = ''
+  let depth = 0
+  const visitSlots = (node: Node): void => {
     forEachSlot(node, (nodes, step, single) => {
       if (nodes.length === 0 || !writesSlotOf(node, step)) return
       steps.push(step)
       nodes.forEach((child, at) => {
         if (!single) steps.push(at)
-        const shown = visit(child)
-        text = text === undefined || shown === undefined ? undefined : text + shown
+        visit(child)
         if (!single) steps.pop()
       })
       steps.pop()
     }, SOURCE_ORDER, root.extensions)
-    return text
   }
-  /** Returns what `node` shows. */
-  const visit = (node: Node): string | undefined => {
+  const visit = (node: Node): void => {
     const key = keyOf(node)
-    const start = letters.length
-    const own = isBreak(node) ? ' ' : shownOf(node)
-    if (isPlaced) letters += lettersOf(own)
-    const inner = node.type === 'text' ? '' : visitSlots(node)
-    const text = inner === undefined || (isQualifiedExtension(node) && node.source !== undefined) ? undefined : own + inner
-    if (key === undefined) return text
+    if (key !== undefined) depth++
+    const [start, from, sources] = [letters.length, shown.length, shown.sources]
+    if (isPlaced) letters += lettersOf(shownOf(node))
+    if (depth > 0) shown.add(node)
+    if (isQualifiedExtension(node) && node.source !== undefined) shown.sources++
+    if (node.type !== 'text') visitSlots(node)
+    if (key === undefined) return
+    depth--
     const pointers = byKey.get(key) ?? []
     if (pointers.length === 0) byKey.set(key, pointers)
-    pointers.push({ path: isPlaced ? steps.join('/') : '', isSpellable: !hasNoSpelling(node),
-      text: text === undefined ? undefined : foldLabel(text), start, end: letters.length })
-    return text
+    const pointer: Pointer = { path: isPlaced ? steps.join('/') : '', isSpellable: !hasNoSpelling(node), text: undefined,
+      start, end: letters.length }
+    pointers.push(pointer)
+    if (shown.sources === sources) ranges.push([pointer, from, shown.length])
   }
   visit(root)
+  for (const [pointer, start, end] of ranges) pointer.text = shown.part(start, end)
   return { letters, byKey }
 }
 
-/** Whether one of `reported` is the node at `path`, its target, or what holds it. */
-function isCovered(path: string, reported: ReadonlySet<string>): boolean {
-  for (let end = path.length; end > 0; end = path.lastIndexOf('/', end - 1)) if (reported.has(path.slice(0, end))) return true
-  return [...TARGETS].some((field) => reported.has(`${path}/${field}`))
+/** Whether a report is at the node at `path` or its target, or one of `lost`, which are lost as a whole, holds it. */
+function isCovered(path: string, reported: ReadonlySet<string>, lost: ReadonlySet<string>): boolean {
+  if (reported.has(path) || [...TARGETS].some((field) => reported.has(`${path}/${field}`))) return true
+  for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1)) if (lost.has(path.slice(0, end))) return true
+  return false
 }
 
 type Side = 'before' | 'behind'
@@ -148,6 +179,8 @@ interface Written {
 
 interface Covered {
   reported: ReadonlySet<string>
+  /** The nodes that are lost with what they hold. The content of a lost link is still written. */
+  lost: ReadonlySet<string>
   /** The nodes above a report, and those of them above that of a verbatim value. */
   above: ReadonlySet<string>
   around: ReadonlySet<string>
@@ -165,6 +198,7 @@ function addAbove(path: string, above: Set<string>): void {
  */
 function coveredPaths(document: DocumentNode, diagnostics: readonly Diagnostic[]): Covered {
   const reported = new Set<string>()
+  const lost = new Set<string>()
   const above = new Set<string>()
   const around = new Set<string>()
   for (const { code, path } of diagnostics) {
@@ -173,9 +207,10 @@ function coveredPaths(document: DocumentNode, diagnostics: readonly Diagnostic[]
     reported.add(path)
     addAbove(path, above)
     const node = code === 'structure-unspellable' ? nodeAt(document, path) : null
+    if (node !== null && node.type !== 'link') lost.add(path)
     if (node !== null && CODE_LIKE.has(node.type) && holdsBlankLine(node)) addAbove(path, around)
   }
-  return { reported, above, around }
+  return { reported, lost, above, around }
 }
 
 /** What the source of a write lacks of the nodes that point at something. */
@@ -209,10 +244,10 @@ function lostLinks(document: DocumentNode, { output: { source, diagnostics }, re
   if (keys.length === 0) return { count, silent }
   const wanted = pointersOf(document, true)
   const found = pointersOf(back, true)
-  const { reported, above, around } = coveredPaths(document, diagnostics)
+  const { reported, lost: whole, above, around } = coveredPaths(document, diagnostics)
   for (const key of keys) {
     const pointers = wanted.byKey.get(key) ?? []
-    const covered = new Set(pointers.filter(({ path }) => around.has(path) || isCovered(path, reported)))
+    const covered = new Set(pointers.filter(({ path }) => around.has(path) || isCovered(path, reported, whole)))
     // Where the letters do not tell which one is lost, it is a covered one.
     const ranked = [...pointers.filter((pointer) => !covered.has(pointer)), ...covered]
     const { lost, changed } = matched(ranked, wanted.letters, found.byKey.get(key) ?? [], found.letters)
