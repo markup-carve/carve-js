@@ -91,7 +91,7 @@ describe('drawing', () => {
     expect(configs(html)).toHaveLength(1)
   })
 
-  it('draws a table in a cell of another chart table', () => {
+  it('keeps a chart table in a cell of another one as a table', () => {
     const tree = parse(table('chart=bar'))
     const outer = tree.children[0]!
     const body = outer.type === 'table' ? outer.children[1]! : outer
@@ -99,7 +99,7 @@ describe('drawing', () => {
     if (row?.type !== 'table_row') throw new Error('no row')
     row.children[1]!.children = parse(table('chart=pie')).children as never
     const { html, diagnostics } = renderWithDiagnostics(tree, tableChart())
-    expect(configs(html).map((config) => config.type)).toEqual(['pie'])
+    expect(html).toBe(render(tree))
     expect(diagnostics.map((entry) => entry.code)).toEqual(['extension-fallback-rendered'])
   })
 
@@ -196,6 +196,12 @@ describe('refusals', () => {
     expect(run(source).html).toBe(render(source))
     expect(run(source).diagnostics.map((entry) => entry.message)).toEqual([
       'carve.tableChart kept the table without a chart: the table has more than one header row'])
+  })
+
+  it('names the row of a header that is not the first row', () => {
+    const source = '{chart=pie header-rows=0 body-rows="1,1" body-header-rows="0,1"}\n| x | 1 | 2 |\n|= a |= b |= c |\n'
+    expect(run(source).diagnostics.map((entry) => entry.message)).toEqual([
+      'carve.tableChart kept the table without a chart: row 2, column 3 is a second data column of a pie chart'])
   })
 
   it('reports the first bad cell only, and draws the other tables', () => {

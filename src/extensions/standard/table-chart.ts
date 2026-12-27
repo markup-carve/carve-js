@@ -1,12 +1,13 @@
 import {
   type Block, type BlockExtensionNode, type CaptionNode, type DocumentNode, type Inline, type InlineExtensionNode,
-  type Node, type TableCellNode, type TableNode, type TableRowNode, walkLists,
+  type Node, type ParagraphNode, type TableCellNode, type TableNode, type TableRowNode, walkLists,
 } from '../../ast.ts'
 import { blockText, taskText, writtenText } from '../../ast-text.ts'
 import { cloneTree } from '../../clone.ts'
 import { CarveOptionError } from '../../options.ts'
+import { renderDestination } from '../../resolve-extension.ts'
 import { carryNodeMarks, SNIPPET_CARRIERS } from '../../snippet-marks.ts'
-import { declare } from '../apparatus.ts'
+import { declare, walkView } from '../apparatus.ts'
 import { blockIndent, relativeBlocks } from '../block-indent.ts'
 import { coreFallback } from '../core-fallback.ts'
 import { pairOf } from '../navigation/common.ts'
@@ -119,7 +120,9 @@ function shapeRefusal(table: TableNode, type: string, { head, body, all }: Rows)
   const width = header.children.length
   if (width < 2) return { node: header, reason: 'the table has no data column' }
   const second = header.children[2]
-  if (type === 'pie' && second !== undefined) return { node: second, reason: 'row 1, column 3 is a second data column of a pie chart' }
+  if (type === 'pie' && second !== undefined) {
+    return { node: second, reason: `row ${all.indexOf(header) + 1}, column 3 is a second data column of a pie chart` }
+  }
   if (body.length === 0) return { node: table, reason: 'the table has no data row' }
   const uneven = body.find((row) => row.children.length !== width)
   if (uneven === undefined) return undefined
@@ -157,19 +160,16 @@ function chartNode(table: TableNode): BlockExtensionNode {
 const definition: ExtensionDefinition = { name: NAME, version: '1', props: {}, slots: { table: { kind: 'block' } }, children: 'none' }
 
 function transform(view: DocumentNode): DocumentNode {
-  const found: { nodes: Node[], at: number, table: TableNode }[] = []
-  walkLists(view, (nodes, at, parent) => {
-    const node = nodes[at]!
-    // The letter of a panel belongs to a table that is a direct child of the group.
-    if (node.type === 'table' && parent.type !== 'figure_group' && pairOf(node, 'chart') !== undefined) {
-      found.push({ nodes, at, table: node })
-    }
+  let found = false
+  walkView(view, (node, parent) => {
     // C2-N-090: a definition renders nothing, so its tables count where a use copies them.
-    return node.type !== 'snippet_definition'
-  }, view.extensions)
-  // A table can hold another one, which is replaced first.
-  for (const { nodes, at, table } of found.reverse()) nodes[at] = chartNode(table)
-  if (found.length > 0) declare(view, [definition])
+    if (node.type === 'snippet_definition') return false
+    // The letter of a panel belongs to a table that is a direct child of the group.
+    if (node.type !== 'table' || parent.type === 'figure_group' || pairOf(node, 'chart') === undefined) return undefined
+    found = true
+    return chartNode(node)
+  })
+  if (found) declare(view, [definition])
   return view
 }
 
@@ -184,10 +184,17 @@ function chartJson(table: TableNode, type: string): string {
   return `{"type":${JSON.stringify(type)},"data":{"labels":[${labels.join(',')}],"datasets":[${datasets.join(',')}]}}`
 }
 
+/** A paragraph that the core writes as an image block; one whose reference has no definition is text. */
+function isResolvedImage({ role, dir, children }: ParagraphNode): boolean {
+  if (role !== 'image' || dir !== undefined) return false
+  const image = children.find((child) => child.type === 'image')
+  return image !== undefined && (image.key === undefined || renderDestination(image).href !== undefined)
+}
+
 /** C2-H-065: one paragraph is written bare, as in the caption of a table without the extension. */
 function captionLines(caption: CaptionNode, host: ExtensionRenderHost, indent: string): OutputNode[] {
   const [first, ...rest] = caption.children.filter((block) => block.type !== 'comment')
-  const inline = first?.type === 'paragraph' && rest.length === 0 && first.caption === undefined && first.role !== 'image'
+  const inline = first?.type === 'paragraph' && rest.length === 0 && first.caption === undefined && !isResolvedImage(first)
   const body = inline ? [host.inlines(first.children)]
     : [text('\n'), relativeBlocks(host, caption.children, 2), text(`\n${indent}  `)]
   return [text(`\n${indent}  `), element('figcaption', [], body)]

@@ -82,7 +82,7 @@ if (!html.includes('{"type":"bar","data":{"labels":["Q1"],"datasets":[{"label":"
 ```
 
 The chart and the table stand in a `<figure class="chart-figure">`, which takes the id, the language, the direction and
-the caption of the table, so `</#sales>` still works. The caption is also the accessible name of the chart.
+the caption of the table, so a link to the table still works. The caption is also the accessible name of the chart.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
