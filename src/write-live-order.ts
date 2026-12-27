@@ -1,8 +1,10 @@
 // The order of a tree: its letters, and between them the attributes, raw formats and targets of nodes and those that
 // texts only spell. Two orders side by side tell what became of each one (write-live-text.ts).
 
+const LONGEST_GROUP = 32
+
 /** The lengths of the groups of letters that two texts are matched by: the shorter ones fill the gaps of the longer ones. */
-const GROUPS = [32, 16, 8, 4, 2]
+const GROUPS = [LONGEST_GROUP, 16, 8, 4, 2]
 
 /** What a mark of a node belongs to. */
 interface Host {
@@ -24,6 +26,8 @@ export interface SlotRange {
   /** The marks in the slot: from `first` up to `last`. */
   first: number
   last: number
+  /** Whether the write names a loss at the slot or around it. Only such a slot can be lost. */
+  isReported: boolean
 }
 
 /** How many letters behind a slot tell it from another one. */
@@ -57,8 +61,8 @@ export class Order<Owner> {
     mapped(this.marks, key).push({ at: this.letters.length, index: this.count++, owner })
   }
 
-  startSlot(): SlotRange {
-    const slot = { start: -1, end: -1, first: 0, last: 0 }
+  startSlot(isReported: boolean): SlotRange {
+    const slot = { start: -1, end: -1, first: 0, last: 0, isReported }
     this.slots.push(slot)
     return slot
   }
@@ -83,7 +87,9 @@ export class Order<Owner> {
 
   /** The slots that `source` lacks, in order: what a lost title spells is no text of the source. */
   lostIn(source: Order<Owner>): SlotRange[] {
-    let left = [...this.slots]
+    // Of two slots with the same letters, the one without a report is the one in the source.
+    let left = this.slots.filter(({ isReported }) => !isReported)
+    left.push(...this.slots.filter(({ isReported }) => isReported))
     let found: readonly SlotRange[] = source.slots
     // Two slots can have the same letters, so those behind them are compared too.
     for (const textOf of left.length === 0 ? [] : [withRest, alone]) {
@@ -92,7 +98,7 @@ export class Order<Owner> {
       left = left.filter((slot) => texts.get(textOf(this.letters, slot))?.shift() === undefined)
       found = [...texts.values()].flat()
     }
-    return left.sort((a, b) => a.start - b.start)
+    return left.filter(({ isReported }) => isReported).sort((a, b) => a.start - b.start)
   }
 
   /** The order without the slots `lost`. */
@@ -102,7 +108,7 @@ export class Order<Owner> {
     const places = new Int32Array(this.letters.length + 1)
     const isLost = new Uint8Array(this.count)
     let from = 0
-    for (const { start, end, first, last } of [...lost, { start: places.length, end: 0, first: 0, last: 0 }]) {
+    for (const { start, end, first, last } of [...lost, { start: this.letters.length, end: 0, first: 0, last: 0 }]) {
       isLost.fill(1, first, last)
       for (let at = from; at <= start; at++) places[at] = order.letters.length + at - from
       order.letters += this.letters.slice(from, start)
@@ -164,9 +170,10 @@ class SharedLetters {
     this.other = other
     this.left = new Int32Array(one.length + 1)
     this.right = new Int32Array(other.length + 1)
-    let gaps: Gap[] = [{ from: 0, to: one.length, start: 0, end: other.length }]
+    let gaps = [this.shareEnd(this.shareStart({ from: 0, to: one.length, start: 0, end: other.length }), LONGEST_GROUP)]
     for (const size of GROUPS) gaps = gaps.flatMap((gap) => this.match(gap, size))
-    for (const gap of gaps) this.shareEnds(gap)
+    // Single letters come last: at the end of a gap, they often belong to a lost node.
+    for (const gap of gaps) this.shareEnd(this.shareStart(gap), 1)
     for (const counts of [this.left, this.right]) {
       let shared = 0
       counts.forEach((isShared, at) => {
@@ -188,11 +195,16 @@ class SharedLetters {
     return { ...gap, from, start }
   }
 
-  /** Shares single letters last: at the end of a gap, they often belong to a lost node. */
-  private shareEnds(gap: Gap): void {
-    const { from, start } = this.shareStart(gap)
+  /** Shares the letters that both texts of `gap` end with if there are `least` of them, and gives what is left. */
+  private shareEnd(gap: Gap, least: number): Gap {
     let { to, end } = gap
-    while (from < to && start < end && this.one[to - 1] === this.other[end - 1]) this.share(--to, --end)
+    while (gap.from < to && gap.start < end && this.one[to - 1] === this.other[end - 1]) {
+      to--
+      end--
+    }
+    if (gap.to - to < least) return gap
+    for (let at = to, place = end; at < gap.to; at++, place++) this.share(at, place)
+    return { ...gap, to, end }
   }
 
   /** Matches `gap` by groups of `size` letters, and gives the gaps that stay. */
@@ -247,10 +259,11 @@ function withoutLost<Owner extends Host>(wanted: readonly Mark<Owner>[], found: 
   const hosts = new Set(found.map(({ owner }) => owner?.node.type))
   const isLost = (isGone: boolean): boolean => isGone && surplus-- > 0
   const hosted = wanted.filter(({ owner }) => !isLost(owner !== undefined && !hosts.has(owner.node.type)))
-  // The parse joins an attribute with the same one behind it.
-  const apart = hosted.filter(({ at, owner }, index) => {
-    const before = hosted[index - 1]
-    return !isLost(part === 'attribute' && owner === undefined && before?.owner !== undefined && before.at === at)
+  // The parse joins an attribute with the same ones behind it.
+  let hostedAt = -1
+  const apart = hosted.filter(({ at, owner }) => {
+    if (owner !== undefined) hostedAt = at
+    return !isLost(part === 'attribute' && owner === undefined && hostedAt === at)
   })
   return withoutNodes(apart, surplus)
 }

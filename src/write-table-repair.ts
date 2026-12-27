@@ -9,7 +9,8 @@ import { CellForms, type CellItem } from './write-cell-forms.ts'
 import {
   cellTable, contentCells, crossesRows, type FormRow, type FormTable, formTable, lossyRows, partsOf, RowLines, sameRow, type TablePart,
 } from './write-form-tables.ts'
-import { lostText } from './write-live-text.ts'
+import { Reported } from './write-live-constructs.ts'
+import { type Losses, lostText } from './write-live-text.ts'
 import { parseRepaired } from './write-readback.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { CELL_PIPE } from './write-tables.ts'
@@ -22,8 +23,8 @@ type TableWriter = RepairWriter & ReadbackWriter & Pick<Writer, 'alignTables' | 
 interface RepairSteps {
   /** Writes a document of its own, with the facts of its tables. The losses are left to the caller. */
   alone(document: DocumentNode, facts: { nodes: { path: string, sourceFormat: string }[] }): string
-  /** Escapes what `source` reads as beside the tree and the reported texts `lost` (write-live-text.ts). */
-  escapeLive(document: DocumentNode, source: string, lost: readonly string[]): string
+  /** Escapes what `source` reads as beside the tree and its reported `losses` (write-live-text.ts). */
+  escapeLive(document: DocumentNode, source: string, losses: Losses): string
 }
 
 type Content = DocumentNode['children'][number]
@@ -208,7 +209,7 @@ export class TableRepair {
   /** Names each loss of a table once, after the last report of the write. */
   finish(document: DocumentNode, source: string): void {
     this.reports.finish(this.wanted, [
-      () => this.tablesOf(source), () => this.tablesOf(this.steps.escapeLive(document, source, this.reportedTexts()))])
+      () => this.tablesOf(source), () => this.tablesOf(this.steps.escapeLive(document, source, this.reportedLosses()))])
   }
 
   /**
@@ -221,18 +222,21 @@ export class TableRepair {
       return back !== undefined && (this.holds(row, back) || !this.reports.losesUnnamed(row, back)) ? undefined : row
     })
     if (open.size === 0) return [source, now]
-    const escaped = this.steps.escapeLive(document, source, this.reportedTexts())
+    const escaped = this.steps.escapeLive(document, source, this.reportedLosses())
     const tables = escaped === source ? now : this.tablesOf(escaped)
     return tables.length === now.length ? [escaped, tables] : [source, now]
   }
 
-  private reportedTexts(): string[] {
+  private reportedLosses(): Losses {
     const { entries, nodes, steps } = this.w.losses
-    return entries.flatMap((entry, at) => {
+    const reported = new Reported()
+    const texts = entries.flatMap((entry, at) => {
       const node = nodes[at] ?? null
       const step = steps?.get(entry)
+      if (node !== null) reported.add(node, step?.slice(1))
       return node === null || (step !== undefined && step !== '/value') ? [] : lostText(node, step === undefined ? null : 'value')
     })
+    return { texts, reported }
   }
 
   private tablesOf(source: string): FormTable[] {

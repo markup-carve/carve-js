@@ -627,7 +627,7 @@ function writeOnce(document: DocumentNode, options: WriteOptions | undefined, pa
     alone: (tree, pipes) => (keepsRows ? writeEscaped : writeTreeWithStats)(writableTree(tree), {
       extensions: w.extensions, alignTables: w.alignTables, layout: pipes,
     }, 'plan', true, w.linkKeys, null, undefined, undefined, w.abbreviations, undefined, true, false).output.source,
-    escapeLive: (tree, written, lost) => escapeLiveText(tree, written, lost, sourceSpelling),
+    escapeLive: (tree, written, losses) => escapeLiveText(tree, written, losses, sourceSpelling),
   }) : null
   const source = writeTrimmed(w, run, document, original, apart, tables)
   referenceHrefLosses(w, document, source, linkKeys)
