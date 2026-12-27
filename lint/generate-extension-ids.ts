@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isMain } from '../scripts/is-main.mjs'
 
 /** C2-X-079: the catalog rows of data/extensions.json, split by whether the row is marked `ids`. */
 export function generateExtensionIds(json: string): string {
@@ -25,7 +26,7 @@ export function generateExtensionIds(json: string): string {
     ''].join('\n')
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const root = join(import.meta.dirname, '..')
   writeFileSync(join(import.meta.dirname, 'extension-ids.ts'), generateExtensionIds(readFileSync(join(root, 'data/extensions.json'), 'utf8')))
 }

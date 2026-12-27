@@ -3,6 +3,7 @@
 //   node scripts/generate-unicode-tables.ts
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isMain } from './is-main.mjs'
 
 interface Categories {
   unicode: string
@@ -58,7 +59,7 @@ export function generateUnicodeTables(json: string): string {
   ].join('\n')
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const root = join(import.meta.dirname, '..')
   const json = readFileSync(join(root, 'data/unicode-categories.json'), 'utf8')
   writeFileSync(join(root, 'src/unicode-tables.ts'), generateUnicodeTables(json))

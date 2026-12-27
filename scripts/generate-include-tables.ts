@@ -2,6 +2,7 @@
 //   node scripts/generate-include-tables.ts
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isMain } from './is-main.mjs'
 
 interface Cause {
   rank: number
@@ -110,7 +111,7 @@ export function generateIncludeTables(includes: string, limits: string, lintRule
   return lines.join('\n')
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const root = join(import.meta.dirname, '..')
   const read = (name: string): string => readFileSync(join(root, 'data', name), 'utf8')
   const text = generateIncludeTables(read('includes.json'), read('limits.json'), read('lint-rules.json'))

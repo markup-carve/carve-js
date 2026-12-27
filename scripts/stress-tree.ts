@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs'
 import { loadavg } from 'node:os'
 import { getHeapStatistics, setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
+import { isMain } from './is-main.mjs'
 import { parse, render } from '../src/index.ts'
 import { SHAPES } from './stress-inline.ts'
 
@@ -202,7 +203,7 @@ function time(action: () => void): number {
   return best / 1000
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   console.log(`Node ${process.version}, load average ${loadavg().map((n) => n.toFixed(2)).join(' ')}`)
   const what = 'CPU milliseconds of parse (tree with positions) and of render (source to HTML)'
   console.log(`${what} at the sizes ${sizes.join(', ')}; a step is the last size over the one before it`)

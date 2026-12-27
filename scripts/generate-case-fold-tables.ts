@@ -3,6 +3,7 @@
 //   node scripts/generate-case-fold-tables.ts <path to CaseFolding.txt>
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isMain } from './is-main.mjs'
 
 /** The text of src/case-fold-tables.ts for the contents of a CaseFolding.txt. */
 export function generateCaseFoldTables(text: string): string {
@@ -33,7 +34,7 @@ export function generateCaseFoldTables(text: string): string {
   return lines.join('\n')
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const path = process.argv[2]
   if (path === undefined) throw new Error('usage: node scripts/generate-case-fold-tables.ts <CaseFolding.txt>')
   writeFileSync(join(import.meta.dirname, '..', 'src/case-fold-tables.ts'), generateCaseFoldTables(readFileSync(path, 'utf8')))

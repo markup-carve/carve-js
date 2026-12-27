@@ -2,6 +2,7 @@
 //   node scripts/generate-render-tables.ts
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isMain } from './is-main.mjs'
 import { MAX_COLUMNS, wrapJson } from './wrap-literal.ts'
 
 interface HeadingSlug {
@@ -151,7 +152,7 @@ export function generateRenderTables(slugJson: string, policyJson: string, inclu
   return lines.join('\n')
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const root = join(import.meta.dirname, '..')
   const read = (name: string): string => readFileSync(join(root, 'data', name), 'utf8')
   const text = generateRenderTables(read('heading-slug.json'), read('url-policy.json'), read('include-options.json'))

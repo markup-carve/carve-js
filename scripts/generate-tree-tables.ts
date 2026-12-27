@@ -2,6 +2,7 @@
 //   node scripts/generate-tree-tables.ts
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isMain } from './is-main.mjs'
 
 interface DivNames {
   names: { name: string, kind: string }[]
@@ -47,7 +48,7 @@ export function generateTreeTables(divJson: string, taskJson: string): string {
   return lines.join('\n')
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const root = join(import.meta.dirname, '..')
   const read = (name: string): string => readFileSync(join(root, 'data', name), 'utf8')
   writeFileSync(join(root, 'src/tree-tables.ts'), generateTreeTables(read('div-names.json'), read('task-states.json')))

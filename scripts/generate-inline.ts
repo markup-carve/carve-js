@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
+import { isMain } from './is-main.mjs'
 import { wrapJson } from './wrap-literal.ts'
 
 const ASCII = 128
@@ -215,7 +216,7 @@ export function generateInlineTables(read: DataReader): string {
   ].join('\n')
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const root = join(import.meta.dirname, '..')
   const text = generateInlineTables((file) => readFileSync(join(root, 'data', file), 'utf8'))
   writeFileSync(join(root, 'src/inline-tables.ts'), text)

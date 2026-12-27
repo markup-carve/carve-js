@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isMain } from '../scripts/is-main.mjs'
 
 interface RuleRow { id: string, channel?: string, status: string, messages?: readonly (string | { text: string })[] }
 type RuleScope = 'block' | 'neighbor' | 'document'
@@ -29,7 +30,7 @@ export function generateRuleScopes(json: string, scopesJson: string): string {
   return lines.join('\n')
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const root = join(import.meta.dirname, '..')
   const json = readFileSync(join(root, 'data/lint-rules.json'), 'utf8')
   const scopesJson = readFileSync(join(root, 'data/lint-rule-scopes.json'), 'utf8')

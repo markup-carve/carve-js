@@ -2,6 +2,7 @@
 //   node scripts/generate-option-tables.ts
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isMain } from './is-main.mjs'
 import { MAX_COLUMNS, wrapJson } from './wrap-literal.ts'
 
 interface RuleRow {
@@ -101,7 +102,7 @@ export function generateOptionTables(json: string): string {
   return lines.join('\n')
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const root = join(import.meta.dirname, '..')
   const text = generateOptionTables(readFileSync(join(root, 'data/options.json'), 'utf8'))
   writeFileSync(join(root, 'src/option-tables.ts'), text)

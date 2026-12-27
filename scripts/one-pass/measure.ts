@@ -4,6 +4,7 @@
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Ajv2020 } from 'ajv/dist/2020.js'
+import { isMain } from '../is-main.mjs'
 import { DIAGNOSTIC_CODES } from '../../src/diagnostic-codes.ts'
 import * as current from '../../public/index.ts'
 import { validateLayout, type Diagnostic, type DocumentNode, type FormatOptions, type WriteOptions } from '../../src/index.ts'
@@ -207,4 +208,4 @@ async function main(): Promise<void> {
   if (offDifferences.length > 0) process.exitCode = 1
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await main()
+if (isMain(import.meta.url)) await main()
