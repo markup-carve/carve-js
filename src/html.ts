@@ -207,7 +207,7 @@ function startPlacement(r: Render, node: DirectiveNode, level: number): void {
   const later = new DeferredOutput(r.losses)
   const previous = r.out
   const placement: NotePlacement = { node, level, offset: previous.length, lossStart: 0, deferred: later,
-    body: { html: '', losses: new SegmentLosses(r.losses, r.losses.entries.length) },
+    body: { html: '', losses: new SegmentLosses(r.losses, r.losses.entries.length), rawEscaped: false },
     notes: new NoteWriter(r, level + 2, later), canceled: false }
   r.notePlacement = placement
   const directive = r.directiveBody = new DirectiveBody(later.add(() => placement.canceled ? '  ' : ''))
@@ -225,9 +225,13 @@ function startPlacement(r: Render, node: DirectiveNode, level: number): void {
 
 function capture(r: Render, write: () => void): PendingPart {
   const start = r.losses.entries.length
+  const outer = r.rawEscaped
   r.out = ''
+  r.rawEscaped = false
   write()
-  return { html: r.out, losses: new SegmentLosses(r.losses, start) }
+  const part = { html: r.out, losses: new SegmentLosses(r.losses, start), rawEscaped: r.rawEscaped }
+  r.rawEscaped = outer
+  return part
 }
 
 // Renderers that read the depth wrote for the section, whose body stands one
@@ -254,6 +258,7 @@ function finishPlacement(r: Render, fragments?: string[]): void {
     if (placement.replay) rewriteBody(r, placement, placement.replay)
   }
   delete r.notePlacement
+  r.rawEscaped ||= placement.body.rawEscaped || placement.title?.rawEscaped === true
   r.out = ''
   writeNotes(r, level, node, fillContent(placement), notes)
   const output = r.out
@@ -399,6 +404,7 @@ export interface RenderedDocument {
   noteSection: Render['noteSection']
   html: string
   losses: Findings
+  rawEscaped: boolean
   written: Written
 }
 
@@ -416,7 +422,7 @@ export function renderDocument(
     ((rule.allowedInline?.includes('link') ?? true) && !(rule.deniedInline?.includes('link') ?? false))
   const r: Render = {
     settings, resolution, taskLabels, out: '', count: 0, losses, linkRel: rule?.linkRel ?? '', linksAllowed, linkDepth: 0,
-    linkNotes: [], abbrDepth: 0, verse: false,
+    rawEscaped: false, linkNotes: [], abbrDepth: 0, verse: false,
     backlinkHost: null, backlinks: '', bidi, longDescriptions: [], extensionIds: 0,
     document, source, snippets: SNIPPET_BUDGETS.has(document), derived, xrefTextCache: new Map(),
     silenced: new Set(),
@@ -430,7 +436,7 @@ export function renderDocument(
   writeDocument(r, document, fragments, rootOwners)
   finishPlacement(r, fragments)
   const notes = liveNotes(r).flatMap(({ definition, inline }) => definition ?? inline ?? [])
-  return { html: r.out.slice(1), losses: r.losses, noteSection: r.noteSection,
+  return { html: r.out.slice(1), losses: r.losses, rawEscaped: r.rawEscaped, noteSection: r.noteSection,
     written: { notes, locate: (...place) => r.extensions.locate(...place), nameOf: r.extensions.nameOf,
       placeInside: r.extensions.placeInside, madeAt: r.extensions.madeAt } }
 }

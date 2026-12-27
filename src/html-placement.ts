@@ -6,7 +6,7 @@ import type { NoteWriter } from './html-notes.ts'
 import type { RenderedPosition } from './rendered-extensions.ts'
 
 export interface DirectiveContent { html: string, title?: string }
-export interface PendingPart { html: string, losses: SegmentLosses }
+export interface PendingPart { html: string, losses: SegmentLosses, rawEscaped: boolean }
 
 // Keep indentation on generated lines, even when a nested buffer contributes
 // to the same output. Literal lines of code and raw HTML carry no marker.

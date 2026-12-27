@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { gitDriver } from './git-driver.ts'
 import { parseArgs, help } from './flags.ts'
-import { classifyCliError, INTERNAL_STATUS, run } from './run.ts'
+import { classifyCliError, INTERNAL_STATUS, noteRawHtml, run } from './run.ts'
 import { CarveWriteError } from '../src/index.ts'
 import { writerHasLoss } from '../src/write.ts'
 import { CARVE_VERSION } from './version.ts'
@@ -36,3 +36,4 @@ function main(): number {
 }
 
 process.exitCode = main()
+noteRawHtml()

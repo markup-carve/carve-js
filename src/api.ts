@@ -81,6 +81,15 @@ export interface RenderResult {
   suppressedDiagnostics: number
 }
 
+/** C2-H-052: the results whose HTML holds raw HTML in its escaped form, for the CLI; `RenderResult` is public. */
+export const RAW_ESCAPED = new WeakSet<RenderResult>()
+
+function renderResult(html: string, rawEscaped: boolean, capped: Omit<RenderResult, 'html'>): RenderResult {
+  const result = { html, ...capped }
+  if (rawEscaped && html !== '') RAW_ESCAPED.add(result)
+  return result
+}
+
 /** C2-H-130: a render under `strictLosses` that lost something returns no output. */
 export class CarveRenderError extends CarveError {
   override readonly name = 'CarveRenderError'
@@ -557,7 +566,7 @@ function plainRender(input: string | Uint8Array | DocumentNode, settings: Settin
   if (settings.strictLosses) for (const entry of diagnostics) {
     if (entry.channel === 'render-loss') entry.severity = 'error'
   }
-  return { html: refusesStrict(diagnostics, settings) ? '' : rendered.html, ...capDiagnostics(diagnostics, settings) }
+  return renderResult(refusesStrict(diagnostics, settings) ? '' : rendered.html, rendered.rawEscaped, capDiagnostics(diagnostics, settings))
 }
 
 /** C2-H-130, C2-H-205: whether `strictLosses` refuses the render, which the entries decide before `maxLosses` caps them. */
@@ -737,7 +746,7 @@ function unchangedViewRender(resolved: ResolvedTree, sourceDiagnostics: Diagnost
     if (entry.channel === 'render-loss') entry.severity = 'error'
   }
   const capped = capDiagnostics(diagnostics, settings)
-  return { html: refusesStrict(diagnostics, settings) ? '' : rendered.html, ...capped }
+  return renderResult(refusesStrict(diagnostics, settings) ? '' : rendered.html, rendered.rawEscaped, capped)
 }
 
 function expansionDiagnostics(resolved: ResolvedTree, findings: Findings): Diagnostic[] {
@@ -784,8 +793,8 @@ function transformedRender(
   const rendered = plainRender(final, settings, validated, 0, false, true, stage)
   const diagnostics = transformedDiagnostics(settings, sourceDiagnostics, failures, shiftDiagnostics, rendered.diagnostics)
   const capped = capDiagnostics(diagnostics, settings)
-  return { html: refusesStrict(diagnostics, settings) ? '' : rendered.html,
-    diagnostics: capped.diagnostics, suppressedDiagnostics: capped.suppressedDiagnostics + rendered.suppressedDiagnostics }
+  return renderResult(refusesStrict(diagnostics, settings) ? '' : rendered.html, RAW_ESCAPED.has(rendered),
+    { diagnostics: capped.diagnostics, suppressedDiagnostics: capped.suppressedDiagnostics + rendered.suppressedDiagnostics })
 }
 
 function writableRenderInput(input: string | Uint8Array | ReadonlyDocumentNode, settings: Settings):

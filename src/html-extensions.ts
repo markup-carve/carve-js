@@ -168,6 +168,7 @@ export const RAW_WRITTEN = new WeakSet<DocumentNode>()
 
 interface RenderCheckpoint {
   raw: boolean
+  rawEscaped: boolean
   groups: Render['groupIds']
   out: string
   count: number
@@ -191,7 +192,7 @@ interface RenderCheckpoint {
 }
 
 function checkpoint(r: Render): RenderCheckpoint {
-  return { raw: RAW_WRITTEN.has(r.document),
+  return { raw: RAW_WRITTEN.has(r.document), rawEscaped: r.rawEscaped,
     out: r.out, count: r.count, bidi: r.bidi, extensionIds: r.extensionIds, derived: { ...r.derived },
     groups: r.groupIds,
     noteRefs: r.noteRefs.position,
@@ -204,6 +205,7 @@ function checkpoint(r: Render): RenderCheckpoint {
 
 function restore(r: Render, before: RenderCheckpoint): void {
   if (!before.raw) RAW_WRITTEN.delete(r.document)
+  r.rawEscaped = before.rawEscaped
   r.out = before.out
   r.count = before.count
   r.bidi = before.bidi

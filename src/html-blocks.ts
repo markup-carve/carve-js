@@ -326,6 +326,7 @@ function rawBlock(r: Render, node: RawBlockNode, level: number): void {
     return
   }
   if (!r.settings.rawHtml) {
+    r.rawEscaped = true
     line(r, level, preHtml(r, node, 'html'))
     return
   }

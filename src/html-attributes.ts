@@ -53,6 +53,8 @@ export interface Render {
   /** The lines written so far. */
   count: number
   losses: Findings
+  /** C2-H-052: whether the output holds raw HTML in its escaped form. */
+  rawEscaped: boolean
   /** C2-H-163: the `rel` value the profile writes on every link, or the empty string. */
   linkRel: string
   /** C2-H-167: whether the profile admits a link, which a linked mention or tag is. */

@@ -5,7 +5,7 @@ import { CarveInputError, CarveTreeError, CarveWriteError,
   decodeTree, encodeEnvelope, encodeTree, format, parse, parseWithDiagnostics, renderView,
   type Diagnostic,
   type DocumentNode, type FormatOptions, type Profile, type RenderOptions, write } from '../src/index.ts'
-import { renderWithSettings } from '../src/api.ts'
+import { RAW_ESCAPED, renderWithSettings } from '../src/api.ts'
 import { readOptions, type Settings } from '../src/options.ts'
 import { writerHasLoss } from '../src/write.ts'
 import { forEachSlot, type Node } from '../src/ast.ts'
@@ -36,7 +36,7 @@ import { PROFILES } from '../src/render-tables.ts'
 import { CliError, type CliCategory } from './errors.ts'
 import { diffFiles, mergeFiles } from './tree-commands.ts'
 import { importDirectory } from './import-command.ts'
-import { holdsRawHtml, includeEntry, includedTexts, includesOf, lenientText, nameOf, readBytes, strictText } from './source-input.ts'
+import { includeEntry, includedTexts, includesOf, lenientText, nameOf, readBytes, strictText } from './source-input.ts'
 export { CliError, classifyCliError, type CliCategory, type CliFailure, INTERNAL_STATUS } from './errors.ts'
 
 /** C2-T-027: the codes of the render-loss channel, which `--allow-loss` takes. */
@@ -392,7 +392,7 @@ function renderFile(path: string, display: string, bytes: Buffer, args: ParsedAr
   if (retained.length > 0) process.stderr.write(lines(display, locationSource, retained))
   if (strictLosses) return { ...file, status: 1 }
   file.status = strictStatus(args, strict)
-  rawHtmlEscaped ||= settings.rawHtml !== true && holdsRawHtml(fromAst ? input as DocumentNode : bytes)
+  rawHtmlEscaped ||= RAW_ESCAPED.has(result)
   emit(`${result.html}\n`)
   return file
 }
@@ -747,9 +747,10 @@ function emitLintSummary(collected: Collected, fileCount: number): void {
 }
 
 function finishRun(args: ParsedArgs, collected: Collected, fileCount: number): void {
+  // C2-T-015: a report on standard error ends it.
+  noteRawHtml()
   report(args.values['report-includes'], { files: collected.includes })
   report(args.values['report-losses'], { files: collected.losses })
-  if (rawHtmlEscaped) process.stderr.write('carve: raw HTML escaped; pass --raw-html to allow it\n')
   if (args.command === 'upgrade' && args.values['json'] !== true) {
     process.stderr.write(`${HOST_OPTIONS_NOTICE.entry} report: ${HOST_OPTIONS_NOTICE.message}\nread with the 0.1 engine ${ENGINE_01_VERSION}\n`)
   }
@@ -759,6 +760,12 @@ function finishRun(args: ParsedArgs, collected: Collected, fileCount: number): v
     ? { schemaVersion: REPORT_SCHEMA_VERSION, engine01: ENGINE_01_VERSION, notices: [HOST_OPTIONS_NOTICE], files: collected.diagnostics }
     : { files: collected.diagnostics }
   emit(`${JSON.stringify(output, null, 2)}\n`)
+}
+
+/** C2-H-052: once per run, also for the files before a failure, whose own line comes first (C2-T-039). */
+export function noteRawHtml(): void {
+  if (rawHtmlEscaped) process.stderr.write('carve: raw HTML escaped; pass --raw-html to allow it\n')
+  rawHtmlEscaped = false
 }
 
 /** C2-T-011, C2-T-017: the files in order; a failure of status 2 stops the run, one of status 1 ends its file. */

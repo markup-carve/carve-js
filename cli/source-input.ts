@@ -1,7 +1,6 @@
-// Source bytes, includes and raw HTML checks shared by the CLI's file commands.
+// Source bytes and includes shared by the CLI's file commands.
 import { readFileSync } from 'node:fs'
-import { includeDependencies, parse, type DocumentNode } from '../src/index.ts'
-import { forEachSlot, type Node } from '../src/ast.ts'
+import { includeDependencies, type DocumentNode } from '../src/index.ts'
 import { type IncludeAnswer, type IncludeConfig, type IncludeRequest } from '../src/include-settings.ts'
 import { CliError } from './errors.ts'
 import { type ParsedArgs } from './flags.ts'
@@ -45,23 +44,6 @@ export function includesOf(path: string, args: ParsedArgs): { includes?: Include
     return answer
   }
   return { includes: { ...config, resolver: recorded } }
-}
-
-function hasRawHtml(document: DocumentNode): boolean {
-  const pending: Node[] = [document]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if ((node.type === 'raw_block' || node.type === 'raw_inline') && node.format === 'html') return true
-    forEachSlot(node, (nodes) => { for (const child of nodes) pending.push(child) })
-  }
-  return false
-}
-
-const RAW_HTML_FORMAT = Buffer.from('=html')
-
-// A raw format is the name right behind `=` (C2-I-021, C2-B-116), so bytes without `=html` hold no raw HTML.
-export function holdsRawHtml(input: DocumentNode | Uint8Array): boolean {
-  if (!(input instanceof Uint8Array)) return hasRawHtml(input)
-  return Buffer.from(input.buffer, input.byteOffset, input.byteLength).includes(RAW_HTML_FORMAT) && hasRawHtml(parse(input))
 }
 
 export function includeEntry(display: string, document: DocumentNode): object {
