@@ -242,6 +242,16 @@ describe('the marks of a written row that its source lost', () => {
     expect(lost([z, a, cell([{ type: 'tag', name: 'q|<' }]), mark, adds], read)).toEqual([3])
   })
 
+  it('takes no other `<` of a text with a pipe for a mark', () => {
+    const [less, held] = plain('x < y | w', '| < | r') as [Json, Json]
+    expect(lost([z, less, mark, held, a, b], [z, less, mark, held, joined(code('a | b'))])).toEqual([])
+  })
+
+  it('counts a mark behind a tab', () => {
+    const tabbed = cell([{ type: 'tag', name: 'a|' }, { type: 'text', value: '\t<' }])
+    expect(lost([z, tabbed, a, mark, b], [z, words('#a'), mark, joined(code('a | < | b'))])).toEqual([3])
+  })
+
   it('keeps the marks around a split cell that lost a part of its own', () => {
     const split = cell([{ type: 'tag', name: 'a|<|<|b' }])
     expect(lost([a, mark, split, z, mark, b], [a, mark, cell([{ type: 'tag', name: 'a' }]), mark, z, mark, b])).toEqual([])

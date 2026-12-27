@@ -3,7 +3,6 @@
 // are. The rows hold the added mark cells while the writer runs and get their own cells back after it.
 import { treeKey } from './ast-json.ts'
 import { forEachSlot, INLINE_PARENTS, type Node, type TableCellNode, type TableNode, type TableRowNode } from './ast.ts'
-import { CELL_PIPE } from './write-tables.ts'
 
 const INLINE_ONLY: ReadonlySet<string> = new Set(INLINE_PARENTS)
 
@@ -189,30 +188,19 @@ export interface RowLayout {
 }
 
 /** A `<` that stands alone between pipes or the ends of a text, as a mark that a joined cell holds does. A head row has `|= <`. */
-const HELD_MARK = /(?:\|=?|(?<!\\)") *(?:\\\\)?< *(?=(?:\\\\)?\||")/gu
+const HELD_MARK = /(?:\|=?|(?<!\\)")(?: |\\t)*(?:\\\\)?<(?: |\\t)*(?=(?:\\\\)?\||")/gu
 
-/** A `<` that can stand alone in the source of a cell with a pipe, also where another node begins behind it. */
-const OPEN_MARK = /(?<=[|" \\=])<(?=[|" \\])/gu
-
-const countIn = (text: string, pattern: RegExp): number => text.match(pattern)?.length ?? 0
+/** The number of marks that the content of a cell holds. */
+const contentMarks = (cell: TableCellNode): number => cell.span === undefined ? treeKey(cell).match(HELD_MARK)?.length ?? 0 : 0
 
 /** The marks of the source `read` of a row in their order: true for one that stands, and false for one in the content of a cell. */
-const heldMarks = (read: readonly TableCellNode[]): boolean[] => read.flatMap((cell) => {
-  if (cell.span !== undefined) return cell.span === 'colspan' ? [true] : []
-  return Array<boolean>(countIn(treeKey(cell), HELD_MARK)).fill(false)
-})
-
-/** The most marks that the content of a cell can give its source. */
-function contentMarks(cell: TableCellNode): number {
-  if (cell.span !== undefined) return 0
-  const key = treeKey(cell)
-  return countIn(key, key.includes(CELL_PIPE) ? OPEN_MARK : HELD_MARK)
-}
+const heldMarks = (read: readonly TableCellNode[]): boolean[] =>
+  read.flatMap((cell) => cell.span === 'colspan' ? [true] : Array<boolean>(contentMarks(cell)).fill(false))
 
 /**
  * The places of the `<` marks of a written row that are marks in its source `read` too. A cell that joins others holds
  * their marks in its content, so the source has each mark of the row in either form and in the same order. The content of
- * a cell can give more of them or none, so a mark can have more than one place in the source. It stands where all of them do.
+ * a cell can lose marks in the source, so a mark can have more than one place in the source. It stands where all of them do.
  */
 function standingMarks(cells: readonly TableCellNode[], { children: read }: TableRowNode): ReadonlySet<number> {
   const held = heldMarks(read)
