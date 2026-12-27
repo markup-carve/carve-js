@@ -201,8 +201,12 @@ export function textMark(line: string): string {
   return isSpanMark(line.trim()) ? line.replace(/[<^]/u, '\\$&') : line
 }
 
-/** C2-L-035, C2-I-102: `parts` with a space between two of them, but a new line behind a part that ends in a hard break. */
+/**
+ * C2-L-035, C2-I-102: `parts` with a space between two of them, but a new line behind a part that ends in a hard break.
+ * C2-W-067: a cell of soft breaks alone is an empty cell, so its breaks leave no space.
+ */
 export function brokenLines(parts: readonly string[]): string[] {
+  if (parts.every((part) => part === '')) return ['']
   const out: string[] = []
   let line: string[] = []
   // The spaces that start a fragment are padding of the cell, and the text that holds them is reported.
