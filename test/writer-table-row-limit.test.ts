@@ -193,7 +193,7 @@ describe('C2-W-088: the texts behind a lost break or blank', () => {
   })
 
   it.each([
-    ['a soft break alone', [soft()], '|   | y |\n'],
+    ['a soft break alone', [soft()], '| | y |\n'],
     ['a soft break at the end', [text('a'), soft()], '| a  | y |\n'],
     ['a soft break in front of a text', [soft(), text('x')], '|  x | y |\n'],
   ])('reports %s once and keeps the pipe form', (_, children, source) => {

@@ -35,7 +35,7 @@ function written(columns: number, children: Json[], ...caption: Json[]): [string
 describe('carve-js#6952: a comment in front of the rows', () => {
   it('names the comment and not the whole table beside a loss in a cell', () => {
     expect(written(1, [comment('z'), body(row([{ type: 'soft_break' }]))])).toEqual([
-      '%% z\n|   |\n', ['structure /0', 'structure /1/0/0/0/0']])
+      '%% z\n| |\n', ['structure /0', 'structure /1/0/0/0/0']])
   })
 
   it('names the comment beside the field of a cell', () => {
@@ -148,13 +148,13 @@ describe('carve-js#6952: a caption', () => {
 
   it('names what it loses below a comment in front of the rows', () => {
     expect(written(1, [comment('y'), body(row([{ type: 'soft_break' }]))], code('`', rightToLeft), text('a\0b'))).toEqual([
-      '%% y\n|   |\n^ `` ` ``a\0b\n', ['structure /0', 'structure /1/0/0/0/0', 'field /caption/0/0/dir', 'field /caption/0/1/value']])
+      '%% y\n| |\n^ `` ` ``a\0b\n', ['structure /0', 'structure /1/0/0/0/0', 'field /caption/0/0/dir', 'field /caption/0/1/value']])
   })
 
   it('reports no break and no line feed that it holds', () => {
     const raw = { type: 'raw_inline', format: 'html', value: 'a\nb' }
     expect(written(1, [comment('y'), body(row([{ type: 'soft_break' }]))], text('a'), { type: 'soft_break' }, raw)).toEqual([
-      '%% y\n|   |\n^ a\n  `a\n  b`{=html}\n', ['structure /0', 'structure /1/0/0/0/0']])
+      '%% y\n| |\n^ a\n  `a\n  b`{=html}\n', ['structure /0', 'structure /1/0/0/0/0']])
   })
 
   it('keeps the report of a form that no source holds', () => {
