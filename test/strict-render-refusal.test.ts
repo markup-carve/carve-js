@@ -36,8 +36,11 @@ describe('strictLosses with extensions', () => {
     expect(result.html).toBe('')
     expect(result.diagnostics.map((entry) => entry.severity)).toEqual(Array(Math.min(maxLosses, losses)).fill('error'))
     expect(result.suppressedDiagnostics).toBe(losses - result.diagnostics.length)
-    expect(refusal(() => render(source, options)).every((entry) => entry.severity === 'error')).toBe(true)
-    if (name !== 'failing claim') refusal(() => render(parse(source), options))
+    const codes = result.diagnostics.map((entry) => [entry.severity, entry.code])
+    expect(refusal(() => render(source, options)).map((entry) => [entry.severity, entry.code])).toEqual(codes)
+    if (name !== 'failing claim') {
+      expect(refusal(() => render(parse(source), options)).map((entry) => [entry.severity, entry.code])).toEqual(codes)
+    }
   })
 
   it.each(LOSSES)('%s, %j under a cap of %i is written when its losses are allowed', (name, source, maxLosses) => {

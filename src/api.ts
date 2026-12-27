@@ -825,7 +825,7 @@ function strictHtml(input: string | Uint8Array | ReadonlyDocumentNode, transform
   const { html, diagnostics } = transforms.length > 0 ? transformedRender(input, transforms, uncapped, false)
     : plainRender(writableRenderInput(input, uncapped), uncapped)
   const lost = diagnostics.filter((entry) => entry.channel === 'render-loss')
-  if (lost.length > 0) throw new CarveRenderError(transforms.length > 0 ? lost.slice(0, settings.maxLosses) : lost)
+  if (lost.length > 0) throw new CarveRenderError(lost.slice(0, settings.maxLosses))
   return html
 }
 
