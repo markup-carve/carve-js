@@ -54,11 +54,7 @@ describe('a text beside a loss that no spelling avoids', () => {
       .toEqual([':::\n1\\. n\n\n\\!=\n:::\n', [field('/children/0/groupLabel')]])
   })
 
-  it('reads back in a cell and a directive that lose a field', () => {
-    const cell: Block = { type: 'table', columns: [{ type: 'table_column' }], children: [{ type: 'table_body', children: [
-      { type: 'table_row', children: [{ type: 'table_cell', header: false, valign: 'baseline',
-        children: [{ type: 'cell_paragraph', children: [text('<===>')] }] }] }] }] }
-    expect(write(documentOf(cell))[0]).toBe(`| ${ARROW} |\n`)
+  it('reads back in a directive that loses its target', () => {
     expect(write(documentOf({ type: 'directive', kind: 'toc', tocTarget: 'figures', children: [arrow()] })))
       .toEqual([`::: toc\n${ARROW}\n:::\n`, [field('/children/0/tocTarget')]])
   })
@@ -75,6 +71,11 @@ describe('several losses in one group', () => {
     expect(source).toBe(`> :::\n> ${ARROW}\n> :::\n>\n> - > ${ARROW}\n`)
     expect(reports).toEqual([field('/children/0/children/0/groupLabel'), node('/children/0/children/0/children/0'),
       field('/children/0/children/1/spacing'), node('/children/0/children/1/children/0/children/0/children/0')])
+  })
+
+  it('a text with a stray backtick beside it reads back too', () => {
+    const line = paragraph(text('``[z](u)`c`'), softBreak)
+    expect(write(documentOf(quote(line, arrow())))[0]).toBe(`> \\\`\\\`\\[z](u)\\\`c\\\`\n>\n> ${ARROW}\n`)
   })
 
   it('a value that is lost too keeps its report', () => {

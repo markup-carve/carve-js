@@ -2,14 +2,28 @@
 // beside it. The group is then judged, and written once more where it has to be, as the tree without what was lost.
 import { childNodes, type DocumentNode, isInlineParent, type Node } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
-import { type EarlyState, restoreEarlyState, saveEarlyState } from './write-plan-group.ts'
-import { readsBack } from './write-plan-readback.ts'
-import { restoreGroup, saveGroup } from './write-repair-group.ts'
-import { groupNodes, refused, repairBudget, sourceSize, writeShieldedGroup } from './write-repair-state.ts'
+import type { EarlyState, restoreEarlyState, saveEarlyState } from './write-plan-group.ts'
+import type { readsBack } from './write-plan-readback.ts'
+import { readbackParse } from './write-readback.ts'
+import type { restoreGroup, saveGroup } from './write-repair-group.ts'
+import type { groupNodes, refused, repairBudget, writeShieldedGroup } from './write-repair-state.ts'
 import { resetRewriteCache } from './write-rewrites.ts'
 import { keepLosses, lose, type LossMark, markLosses, rollBackLosses, type Writer } from './write-state.ts'
-import { HEADING_MAX } from './write-tables.ts'
+import { CODE_LIKE, HEADING_MAX } from './write-tables.ts'
 import type { WriterRun } from './write.ts'
+
+/** The steps of a group write, which are passed in to stay out of their import cycle. */
+export interface GroupSteps {
+  readonly groupNodes: typeof groupNodes
+  readonly readsBack: typeof readsBack
+  readonly refused: typeof refused
+  readonly repairBudget: typeof repairBudget
+  readonly restoreEarlyState: typeof restoreEarlyState
+  readonly restoreGroup: typeof restoreGroup
+  readonly saveEarlyState: typeof saveEarlyState
+  readonly saveGroup: typeof saveGroup
+  readonly writeShieldedGroup: typeof writeShieldedGroup
+}
 
 /** A part of the tree that no spelling holds, with the edit that takes it out and gives the way back. */
 interface LostPart { readonly node: Node, readonly field: string | null, readonly remove: () => () => void }
@@ -29,7 +43,6 @@ function fieldEdit(node: Node, field: string): LostPart['remove'] | null {
   if (field === 'groupLabel' && 'groupLabel' in node) return () => replaced(node, 'groupLabel', undefined)
   if (field === 'tocTarget' && node.type === 'directive') return () => replaced(node, 'tocTarget', undefined)
   if (field === 'short' && node.type === 'caption') return () => replaced(node, 'short', undefined)
-  if (field === 'valign' && node.type === 'table_cell') return () => replaced(node, 'valign', undefined)
   return null
 }
 
@@ -52,8 +65,8 @@ function lineless(parent: Node, lost: ReadonlySet<Node>): Node[] {
   return found.filter((node) => lost.has(node))
 }
 
-/** The parts of `group` that the losses behind `mark` name. */
-function lostParts(w: Writer, group: readonly Node[], mark: LossMark): LostPart[] {
+/** The parts among `nodes` that the losses behind `mark` name. */
+function lostParts(w: Writer, nodes: readonly Node[], mark: LossMark): LostPart[] {
   const parts: LostPart[] = []
   const whole = new Set<Node>()
   w.losses.entries.slice(mark.entries).forEach((entry, at) => {
@@ -65,13 +78,15 @@ function lostParts(w: Writer, group: readonly Node[], mark: LossMark): LostPart[
     if (field !== undefined && remove !== null) parts.push({ node, field, remove })
   })
   if (whole.size === 0) return parts
-  for (const parent of groupNodes(group)) {
+  for (const parent of nodes) {
     const gone = new Set(lineless(parent, whole))
-    if (gone.size === 0) continue
     const holder = parent as Node & { children: Node[] }
-    const [first, ...rest] = gone
-    parts.push({ node: first!, field: null, remove: () => replaced(holder, 'children', holder.children.filter((node) => !gone.has(node))) })
-    for (const node of rest) parts.push({ node, field: null, remove: () => () => {} })
+    // The first edit takes out all of them, and each has a report of its own.
+    let remove = () => replaced(holder, 'children', holder.children.filter((node) => !gone.has(node)))
+    for (const node of gone) {
+      parts.push({ node, field: null, remove })
+      remove = () => () => {}
+    }
   }
   return parts
 }
@@ -121,41 +136,67 @@ function orderAs(w: Writer, mark: LossMark, ranks: Ranks): void {
   })
 }
 
+/** The arguments of a write of the group of blocks from `from`. */
+interface GroupWrite {
+  readonly steps: GroupSteps
+  readonly run: WriterRun
+  readonly document: DocumentNode
+  readonly from: number
+  readonly first: boolean
+}
+
 /** C2-W-133: the check and the second write are optional, so they run only where the budget has room for them. */
-function hasRoom(w: Writer, charged: number): boolean {
-  const size = sourceSize(w.lines)
+function hasRoom(w: Writer, { repairBudget }: GroupSteps, charged: number): boolean {
+  const size = w.lines.reduce((total, line) => total + line.length + 1, 1)
   return w.work.spent + 2 * Math.max(charged, size) <= repairBudget(w, size)
+}
+
+type Reading = 'same' | 'stray code' | 'other'
+
+/** How the written lines read beside the tree without the lost parts. */
+function readingOf(w: Writer, { groupNodes, readsBack }: GroupSteps, blocks: readonly Node[], first: boolean): Reading {
+  const spansIn = (nodes: readonly Node[]): number => groupNodes(nodes).filter(({ type }) => CODE_LIKE.has(type)).length
+  const before = w.work.chars
+  try {
+    if (readsBack(w, blocks, first)) return 'same'
+    const read = readbackParse(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
+    return spansIn(read.children) > spansIn(blocks) ? 'stray code' : 'other'
+  } finally {
+    w.work.spent += w.work.chars - before
+  }
+}
+
+/** Whether another write can help. The write of `write-stray-code.ts` escapes the backticks of a leaf that holds a loss. */
+function needsWrite(reading: Reading, parts: readonly LostPart[]): boolean {
+  return reading === 'other' || (reading === 'stray code' && parts.some(({ node }) => node.type !== 'soft_break'))
 }
 
 /** How often a group is written at most: a loss can hide another one below it, which only the next write reports. */
 const MAX_WRITES = 4
 
-/** The arguments of a write of the group of blocks from `from`. */
-interface GroupWrite { readonly run: WriterRun, readonly document: DocumentNode, readonly from: number, readonly first: boolean }
-
 /** Writes the group of blocks from `from` and returns its end. */
-export function writeGroupBesideLosses(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean): number {
-  return writeSettled(w, { run, document, from, first }, MAX_WRITES).end
+export function writeGroupBesideLosses(w: Writer, group: GroupWrite): number {
+  return writeSettled(w, group, MAX_WRITES).end
 }
 
 /** Writes the group, up to `writes` times. It is settled where the lines read back as the tree without the parts that were lost. */
 function writeSettled(w: Writer, group: GroupWrite, writes: number): { end: number, isSettled: boolean } {
-  const { run, document, from, first } = group
-  const start = saveEarlyState(w)
+  const { steps, run, document, from, first } = group
+  const start = steps.saveEarlyState(w)
   const { chars, spent } = w.work
   const mark = start.losses
-  const end = writeShieldedGroup(w, run, document, from, first)
+  const end = steps.writeShieldedGroup(w, run, document, from, first)
   if (w.losses.entries.length === mark.entries) return { end, isSettled: true }
-  if (!run.check || run.path !== 'plan' || refused(w)) return { end, isSettled: false }
+  if (!run.check || run.path !== 'plan' || steps.refused(w)) return { end, isSettled: false }
   const blocks = document.children.slice(from, end)
-  const parts = lostParts(w, blocks, mark)
-  if (parts.length === 0 || !hasRoom(w, Math.max(w.work.spent - spent, w.work.chars - chars))) return { end, isSettled: false }
+  const parts = lostParts(w, steps.groupNodes(blocks), mark)
+  const charged = Math.max(w.work.spent - spent, w.work.chars - chars)
+  if (parts.length === 0 || !hasRoom(w, steps, charged)) return { end, isSettled: false }
   const ranks = lossRanks(w, mark)
-  const [isRead, isTaken] = withoutParts(w, parts, () => {
-    const before = w.work.chars
-    const isRead = readsBack(w, blocks, first && !w.blankFirst)
-    w.work.spent += w.work.chars - before
-    return [isRead, !isRead && writes > 1 && writeAgain(w, group, start, end, parts.length, writes - 1)]
+  const { isRead, isTaken } = withoutParts(w, parts, () => {
+    const reading = readingOf(w, steps, blocks, first && !w.blankFirst)
+    const isTaken = writes > 1 && needsWrite(reading, parts) && writeAgain(w, group, start, end, parts.length, writes - 1)
+    return { isRead: reading === 'same', isTaken }
   })
   if (isTaken) {
     for (const { node, field } of parts) lose(w, node, field)
@@ -169,18 +210,18 @@ function writeSettled(w: Writer, group: GroupWrite, writes: number): { end: numb
  * beside the `lost` parts.
  */
 function writeAgain(w: Writer, group: GroupWrite, start: EarlyState, end: number, lost: number, writes: number): boolean {
+  const { steps, run: { stats } } = group
   const mark = start.losses
-  const { stats } = group.run
   const { movedLosses = 0 } = stats
   const count = w.losses.entries.length
-  const saved = saveGroup(w, end)
+  const saved = steps.saveGroup(w, end)
   const report = keepLosses(w, mark)
-  restoreEarlyState(w, start)
+  steps.restoreEarlyState(w, start)
   const again = writeSettled(w, group, writes)
-  if (again.end === end && !refused(w) && (again.isSettled || w.losses.entries.length + lost <= count)) return true
+  if (again.end === end && !steps.refused(w) && (again.isSettled || w.losses.entries.length + lost <= count)) return true
   rollBackLosses(w, mark)
   report()
-  restoreGroup(w, { ...saved, losses: markLosses(w) })
+  steps.restoreGroup(w, { ...saved, losses: markLosses(w) })
   stats.movedLosses = movedLosses
   return false
 }
