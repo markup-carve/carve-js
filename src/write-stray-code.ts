@@ -4,6 +4,7 @@ import { buildSource } from './ast-blocks.ts'
 import { treeKey } from './ast-json.ts'
 import { type DocumentNode, forEachSlot, isInlineParent, type Node, nodeAt, type TableRowNode, type TextNode } from './ast.ts'
 import { type Diagnostic, inDocumentOrder } from './diagnostics.ts'
+import { formKey } from './write-form-tables.ts'
 import { joinedCellLosses } from './write-joined-cells.ts'
 import { CODE_LIKE, CODE_MARK, ESCAPE_MARK } from './write-tables.ts'
 import { unescaped } from './write-live-text.ts'
@@ -21,6 +22,8 @@ type Span = Extract<Node, { type: 'code' | 'raw_inline' | 'literal_inline' | 'ma
 /** The inline content of a block, or its title. */
 interface Leaf {
   children: readonly Node[]
+  /** All nodes in it. */
+  nodes: Node[]
   /** The table row that it stands in. */
   row: TableRowNode | undefined
   /** The texts that can take an escape. The label of a collapsed or shortcut reference is its key. */
@@ -42,6 +45,7 @@ function isSpan(node: Node): node is Span {
 function leavesOf(document: DocumentNode): Map<string, Leaf> {
   const leaves = new Map<string, Leaf>()
   function visitInline(node: Node, leaf: Leaf, keyed: boolean, before?: Node): void {
+    leaf.nodes.push(node)
     if (node.type === 'text') {
       if (!keyed) leaf.texts.push(node)
       if (before?.type === 'text') leaf.joined.add(node)
@@ -57,7 +61,7 @@ function leavesOf(document: DocumentNode): Map<string, Leaf> {
       if (step.startsWith('metadata')) return
       const list = `${path}/${step}`
       if (isInlineParent(node) || step === 'title') {
-        const leaf: Leaf = { children, row, texts: [], joined: new Set(), spans: [], lost: [], kept: '' }
+        const leaf: Leaf = { children, nodes: [], row, texts: [], joined: new Set(), spans: [], lost: [], kept: '' }
         leaves.set(list, leaf)
         for (const [at, child] of children.entries()) visitInline(child, leaf, false, children[at - 1])
       } else {
@@ -96,16 +100,28 @@ function withRows(leaves: ReadonlyMap<string, Leaf>, lossy: ReadonlySet<Leaf>): 
   return new Set([...lossy, ...cells])
 }
 
-/** How many of the nodes in the leaves of a tree its source, `back`, holds unchanged. */
-function heldNodes(leaves: ReadonlyMap<string, Leaf>, back: DocumentNode): number {
+/** How many of `keys` are among `back`. */
+function countHeld(keys: readonly string[], back: readonly string[]): number {
   const left = new Map<string, number>()
-  const keysOf = (each: ReadonlyMap<string, Leaf>): string[] => [...each.values()].flatMap(({ children }) => children.map(treeKey))
-  for (const key of keysOf(leavesOf(back))) left.set(key, (left.get(key) ?? 0) + 1)
-  return keysOf(leaves).filter((key) => {
+  for (const key of back) left.set(key, (left.get(key) ?? 0) + 1)
+  return keys.filter((key) => {
     const count = left.get(key) ?? 0
     if (count > 0) left.set(key, count - 1)
     return count > 0
   }).length
+}
+
+/**
+ * How many of the nodes in the leaves of a tree its source, `back`, holds, each without its content and its attributes.
+ * The share of the nodes of the leaves that it holds unchanged decides between equal ones.
+ */
+function heldNodes(leaves: ReadonlyMap<string, Leaf>, back: DocumentNode): number {
+  const own = [...leaves.values()]
+  const read = [...leavesOf(back).values()]
+  const forms = (each: readonly Leaf[]): string[] => each.flatMap(({ nodes }) => nodes.map(formKey))
+  const whole = (each: readonly Leaf[]): string[] => each.flatMap(({ children }) => children.map(treeKey))
+  const wanted = whole(own)
+  return countHeld(forms(own), forms(read)) + countHeld(wanted, whole(read)) / (wanted.length + 1)
 }
 
 /** The spans `read` of `source` that the leaf `held` of the tree does not hold and no report of it names. */
@@ -157,13 +173,16 @@ function straysOf(leaves: ReadonlyMap<string, Leaf>, { output: { source, diagnos
   return { count, leaves: strayed }
 }
 
-/** Adds each text that `diagnostics` report to its leaf. A text that lost a line feed keeps its escapes. */
+/**
+ * Adds each text that `diagnostics` report to its leaf. A text that lost a line feed keeps its escapes. No escape round
+ * reads the text of a caption, so the report of one can be for its missing escape.
+ */
 function addLostTexts(document: DocumentNode, leaves: ReadonlyMap<string, Leaf>, diagnostics: readonly Diagnostic[]): void {
   const reported = new Set<Node | null>()
   const lossy = new Set<Leaf>()
   for (const { path } of diagnostics) {
     const leaf = path?.endsWith('/value') ? leafAt(leaves, path) : undefined
-    if (path === undefined || leaf === undefined) continue
+    if (path === undefined || leaf === undefined || path.includes('/caption/')) continue
     const node = nodeAt(document, path.slice(0, -'/value'.length))
     if (node?.type !== 'text' || node.value.includes('\n')) continue
     reported.add(node)

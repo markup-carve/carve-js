@@ -224,7 +224,7 @@ function nodesByKey(items: readonly CellItem[]): Map<string, Inline[]> {
 /** The fields that can be lost while their node stands in the source. */
 const OWN_FIELDS: readonly string[] = ['form', 'alt', 'tooltip', 'attrs', 'lang', 'dir']
 
-function withoutFields(node: Inline): Inline {
+function withoutFields<T extends Node>(node: T): T {
   const copy = { ...node }
   for (const field of OWN_FIELDS) Reflect.deleteProperty(copy, field)
   return copy
@@ -266,11 +266,14 @@ function sameForm(own: CellForms, node: Inline, from: readonly Inline[], back: I
     treesEqual(withoutFields(withoutContent(node)), withoutFields(withoutContent(back)))
 }
 
-function withoutContent(node: Inline): Inline {
+function withoutContent<T extends Node>(node: T): T {
   const copy = { ...node }
   Reflect.set(copy, 'children', [])
   return copy
 }
+
+/** The key of `node` without its content and the fields that it can lose while it stands. */
+export const formKey = (node: Node): string => treeKey(withoutFields(withoutContent(node)))
 
 /** Whether the source holds `node` as `back`, but for its content and the fields that a report names. */
 export const sameWrapper = (own: CellForms, node: Inline, back: Inline): boolean => node.type === back.type &&

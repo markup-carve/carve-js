@@ -223,6 +223,12 @@ describe('carve-js#6952: the spelling of a stray backtick', () => {
     const [source] = written(3, [body(row([link('a`b', [text('``[z](u)`c`')])], [link('a`b')], [code('v')]))])
     expect(source).toBe('| [\\`\\`\\[z\\](u)\\`c\\`](a`b) | [](a`b) | `v` |\n')
   })
+
+  it('keeps the spelling that holds a link whose direction is lost in both', () => {
+    const outer = link('a`b', [text('w `c`'), link('u')], { dir: 'rtl' })
+    expect(written(2, [body(row([outer], [text('`')]), row([link('a`b')], [text('`')]))])[0]).toBe(
+      '| [w \\`c\\`[](u)](a`b) | ` |\n| [](a`b) | \\` |\n')
+  })
 })
 
 describe('carve-js#6952: joined cells beside a block that is written in part', () => {
