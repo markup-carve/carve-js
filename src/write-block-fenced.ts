@@ -2,7 +2,7 @@
 // C2-W-035 to C2-W-060. A block writes its lines behind `prefix`, the prefix of its containers.
 import {
   BRACKET_CLOSE, CODE_FENCE_CODE, CODE_FENCE_MARK, CODE_MARK, CODE_MIN, COLON_MARK, COMMENT_CODE, COMMENT_MARK, COMMENT_MIN,
-  DIV_MIN, DIV_PREFIX, FRONTMATTER_CLOSE, FRONTMATTER_OPEN,
+  DIV_MIN, DIV_PREFIX, ESCAPE_MARK, FRONTMATTER_CLOSE, FRONTMATTER_OPEN,
 } from './write-tables.ts'
 import { plainText } from './ast-text.ts'
 import {
@@ -25,7 +25,8 @@ import {
   lineCommentText
 } from './write-inline.ts'
 import { backslash } from './write-inline-text.ts'
-import { columns, emit, lose, type RepairWriter, type Writer } from './write-state.ts'
+import { isAsciiLetter } from './unicode.ts'
+import { columns, emit, emitLines, lose, type RepairWriter, type Writer } from './write-state.ts'
 
 type FenceFacts = Pick<Writer, 'facts'>
 type ColonRuns = FenceFacts & Pick<Writer, 'colonRuns' | 'directSpelling'>
@@ -184,19 +185,45 @@ function rememberTitle(w: Writer, node: CodeBlockNode, title: string | null): vo
   }
 }
 
+/** A line that opens a code block, a div or a comment block, or that closes one. A backtick behind its run makes it text. */
+const FENCE_LINE = /^[ \t]*(?=`{3,}[^`]*$|:{3}|%{3})/u
+
+/** C2-B-116, C2-B-118: whether a fence with `format` opens a raw block, if only of the first word of the format. */
+function opensRaw(format: string): boolean {
+  const [first = ''] = format.split('\n', 1)
+  return isAsciiLetter(first.charCodeAt(0)) && !first.includes(CODE_MARK)
+}
+
+/**
+ * C2-W-117: a raw block whose format opens none, as text. Each fence line takes its backslash here: a live one takes
+ * in the blocks behind it, up to the next fence.
+ */
+function rawText(w: Writer, prefix: string, text: string): void {
+  for (const line of text.split('\n')) {
+    const indent = FENCE_LINE.exec(line)?.[0]
+    emit(w, prefix, indent === undefined ? line : indent + ESCAPE_MARK + line.slice(indent.length))
+  }
+}
+
 /** C2-W-037, C2-W-038, C2-W-040: a code block, and a raw block as the fence with `=` and its format. */
 export function codeBlock(w: Writer, node: CodeBlockNode | RawBlockNode, prefix: string): void {
   attributeLine(w, node, prefix)
   const lines = valueLines(w, node)
-  const run = CODE_FENCE_MARK.repeat(Math.max(CODE_MIN, longestBareRun(lines, CODE_FENCE_CODE) + 1))
   let info = fenceInfo(w, node)
+  // The lines of a format below its first one read as lines of the block.
+  const body = info.includes('\n') ? [...info.split('\n').slice(1), ...lines] : lines
+  const run = CODE_FENCE_MARK.repeat(Math.max(CODE_MIN, longestBareRun(body, CODE_FENCE_CODE) + 1))
   if (node.type === 'code_block') {
     const title = spellableInfo(w, node, 'title', codeTitle(w, node))
     rememberTitle(w, node, title)
     info += openerTail(w, node, title, title === null ? '' : spelledCodeTitle(w, node, title))
   }
+  if (node.type === 'raw_block' && !opensRaw(node.format)) {
+    rawText(w, prefix, [run + info, ...lines, ...isLeftOpen(w, node) ? [] : [run]].join('\n'))
+    return
+  }
   const inner = bodyPrefix(w, prefix, lines)
-  emit(w, prefix, run + info)
+  emitLines(w, prefix, '', run + info)
   for (const line of lines) emit(w, inner, line)
   if (!isLeftOpen(w, node)) emit(w, inner, run)
 }

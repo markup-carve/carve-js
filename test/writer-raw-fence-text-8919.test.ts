@@ -1,0 +1,68 @@
+// C2-W-117: a raw block written as text keeps its fences text, so none takes in the blocks behind it (carve#8919).
+import { describe, expect, it } from 'vitest'
+import type { Block, DocumentNode } from '../src/ast.ts'
+import { render, writeWithDiagnostics } from '../src/index.ts'
+
+const raw = (format: string, value: string): Block => ({ type: 'raw_block', format, value })
+const code = (value: string): Block => ({ type: 'code_block', value })
+const paragraph = (value: string): Block => ({ type: 'paragraph', children: [{ type: 'text', value }] })
+
+function write(...children: Block[]): [string, string[]] {
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', children }
+  const { source, diagnostics } = writeWithDiagnostics(tree)
+  return [source, diagnostics.map(({ code, path }) => `${code} ${path}`)]
+}
+
+const lost = (path: string): string => `field-unspellable ${path}/format`
+
+describe('a raw block written as text', () => {
+  it('leaves the paragraph and the code block behind it', () => {
+    const [source, reports] = write(raw('=1', 'a\n'), paragraph('b'), code('a\n'))
+    expect(source).toBe('\\```==1\na\n\\```\n\nb\n\n```\na\n```\n')
+    expect(reports).toEqual([lost('/children/0')])
+    expect(render(source).trim()).toBe('<p>```==1\na\n```</p>\n<p>b</p>\n<pre><code>a\n</code></pre>')
+  })
+
+  it('does so before, between and behind code blocks', () => {
+    expect(write(code('a\n'), raw('=1', 'a\n'), paragraph('b'), raw('1', ''), code('a\n'), code('c\n'))).toEqual([
+      '```\na\n```\n\n\\```==1\na\n\\```\n\nb\n\n\\```=1\n\\```\n\n```\na\n```\n\n```\nc\n```\n',
+      [lost('/children/1'), lost('/children/3')],
+    ])
+  })
+
+  it('does so in a quote and in a list item', () => {
+    const blocks = [raw('=1', 'a\n'), paragraph('b'), code('a\n')]
+    expect(write({ type: 'block_quote', children: blocks })[0]).toBe('> \\```==1\n> a\n> \\```\n>\n> b\n>\n> ```\n> a\n> ```\n')
+    expect(write({ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'loose', children: [{ type: 'list_item', children: blocks }] })[0])
+      .toBe('- \\```==1\n  a\n  \\```\n\n  b\n\n  ```\n  a\n  ```\n')
+  })
+
+  it('escapes the fences in its value', () => {
+    expect(write(raw('=1', '```js\nx\n%%%\n  :::\n'), paragraph('b'), code('a\n'))).toEqual([
+      '\\```==1\n\\```js\nx\n\\%%%\n  \\:::\n\\```\n\nb\n\n```\na\n```\n', [lost('/children/0')],
+    ])
+  })
+
+  it('does so where the format holds a backtick', () => {
+    const [source, reports] = write(raw('a`', 'x\n'), paragraph('b'), code('a\n'))
+    expect(source).toBe('```=a`\nx\n\\```\n\nb\n\n```\na\n```\n')
+    expect(reports).toEqual([lost('/children/0')])
+  })
+})
+
+describe('a raw block whose format reads back as its first word', () => {
+  it('stays a raw block', () => {
+    expect(write(raw('a b', 'x\n'), paragraph('b'))[0]).toBe('```=a b\nx\n```\n\nb\n')
+  })
+
+  it('leaves the footnote that holds it', () => {
+    const footnote: Block = { type: 'footnote', key: 'q', namespace: 'footnote', children: [raw('a b', 'x\n'), paragraph('b')] }
+    expect(write(paragraph('n'), footnote)).toEqual(['n\n\n[^q]: ```=a b\n  x\n  ```\n\n  b\n', [lost('/children/1/children/0')]])
+  })
+
+  it('has a fence longer than one in a later line of the format, behind the prefix of its container', () => {
+    const [source, reports] = write({ type: 'block_quote', children: [raw('a\n```', 'x\n'), paragraph('b')] })
+    expect(source).toBe('> ````=a\n> ```\n> x\n> ````\n>\n> b\n')
+    expect(reports).toEqual([lost('/children/0/children/0'), 'field-unspellable /children/0/children/0/value'])
+  })
+})

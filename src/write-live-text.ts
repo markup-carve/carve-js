@@ -702,7 +702,8 @@ function safestReading(first: Reading, expected: Expected): Reading {
     } else idle++
   }
   const blanket = best.active === 0 ? undefined : blanketReading(best, expected)
-  return blanket !== undefined && isSafer(blanket, best) ? blanket : best
+  // An opener of the tree can stand in those paragraphs too, as that of a footnote, and it stays.
+  return blanket !== undefined && blanket.missing <= best.missing && isSafer(blanket, best) ? blanket : best
 }
 
 /** `value` without the backslashes and blanks that its spelling can add. */
