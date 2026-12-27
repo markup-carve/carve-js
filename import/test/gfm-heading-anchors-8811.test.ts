@@ -20,7 +20,7 @@ describe('GFM import: a fragment that is the GitHub anchor of a heading (carve#8
     ['three equal headings', '# X\n\n# X\n\n# X\n\n[a](#x) [b](#x-1) [c](#x-2)\n', '[a](#X) [b](#X-2) [c](#X-3)'],
     ['a heading `X-1` behind two headings `X`', '# X\n\n# X\n\n# X-1\n\n[a](#x-1) [b](#x-1-1)\n', '[a](#X-2) [b](#X-1)'],
     ['a heading `X-1` between two headings `X`', '# X\n\n# X-1\n\n# X\n\n[a](#x-1) [b](#x-2)\n', '[a](#X-1) [b](#X-2)'],
-    ['an id of the document', '# x\n\n# x\n\n# x-1\n\n[a](#x-1) [b](#x-1-1)\n', '[a](#x-1) [b](#x-1)'],
+    ['an equal id of another heading (carve#8832)', '# x\n\n# x\n\n# x-1\n\n[a](#x-1) [b](#x-1-1)\n', '[a](#x-2) [b](#x-1)'],
     ['a raw HTML id', '# X\n\n# X\n\n<a id="x-1"></a>\n\n[b](#x-1)\n', '[b](#x-1)'],
     ['dots, code and a link', '# v1.2 `a.b` [Li.nk](u)\n\n[x](#v12-ab-link)\n', '[x](#v1-2-a-b-Li-nk)'],
     ['an emoji and umlauts', '# 🚀 Über uns!\n\n# 🚀 Über uns!\n\n[x](#-über-uns) [y](#-%C3%BCber-uns-1)\n',
@@ -43,7 +43,7 @@ describe('GFM import: a fragment that is the GitHub anchor of a heading (carve#8
     ['a raw HTML heading that holds a block', '<h1><p>X</p></h1>\n\n# X\n\n# X\n\n[b](#x-1)\n', '[b](#X)'],
     ['a text that composes only in lower case', '# J\u030c\n\n# J\u030c\n\n[b](#\u01f0-1)\n', '[b](#J\u030c-2)'],
     ['a reference definition', '# X\n\n# X\n\n[a][r]\n\n[r]: #x-1\n', '[r]: #X-2'],
-    ['ids that differ in case only', '# Foo\n\n# FOO\n\n[a](#foo) [b](#foo-1)\n', '[a](#foo) [b](#FOO)'],
+    ['ids that differ in case only', '# Foo\n\n# FOO\n\n[a](#foo) [b](#foo-1)\n', '[a](#Foo) [b](#FOO)'],
   ])('%s', (_name, input, expected) => {
     expect(links(input)).toBe(expected)
   })

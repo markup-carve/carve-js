@@ -478,12 +478,13 @@ const anchorRows: LinkRow[] = [
   ['three equal headings', '# Intro\n\n# Intro\n\n# Intro\n', ['intro', 'intro-1', 'intro-2', 'intro-3'], ['Intro', 'Intro-2', 'Intro-3', null]],
   ['a heading `X-1` behind two headings `X`', '# X\n\n# X\n\n# X-1\n', ['x-1', 'x-1-1'], ['X-2', 'X-1']],
   ['a heading `X-1` between two headings `X`', '# X\n\n# X-1\n\n# X\n', ['x-1', 'x-2'], ['X-1', 'X-2']],
-  ['headings that differ by case only', '# Foo\n\n# FOO\n', ['foo', 'fOO', 'foo-1'], [null, null, 'FOO']],
+  ['headings that differ by case only', '# Foo\n\n# FOO\n', ['foo', 'fOO', 'foo-1'], ['Foo', null, 'FOO']],
   ['non-ASCII text and percent-encoded links', '# Über uns\n\n# Über uns\n', ['über-uns', 'über-uns-1', '%C3%BCber-uns-1'],
     ['Über-uns', 'Über-uns-2', 'Über-uns-2']],
   ['a raw HTML id', '# X\n\n# X\n\n<a id="x-1"></a>\n', ['x-1'], ['x-1']],
   ['a heading id written in raw HTML', '# X\n\n# X\n\n<h2 id="x-1">Raw</h2>\n', ['x-1', 'raw'], ['x-1', null]],
-  ['an id that exists', '# x\n\n# x\n\n# x\n', ['x-1', 'x-2'], ['x-2', 'x-2']],
+  ['headings in a raw HTML template', '<template>\n\n# X\n\n# X\n\n</template>\n', ['x-1'], [null]],
+  ['an equal id of another heading', '# x\n\n# x\n\n# x\n', ['x', 'x-1', 'x-2'], ['x', 'x-2', 'x-3']],
 ]
 
 it.each(anchorRows)('resolves GitHub anchors in the file and across files from gfm: %s (carve#8832)', (_name, target, fragments, expected) => {

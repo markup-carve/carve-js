@@ -71,9 +71,7 @@ function sites(document: DocumentNode): { links: LinkSite[], heading: Record<str
   return { links, heading, complex }
 }
 
-interface Targets extends FragmentTargets { ids: ReadonlySet<string> }
-
-function singleHeadingTarget(heading?: Record<string, unknown>): Targets {
+function singleHeadingTarget(heading?: Record<string, unknown>): FragmentTargets {
   const aliases = new Map<string, string | null>()
   const ids = new Set<string>()
   let anchors = new Map<string, string>()
@@ -82,24 +80,33 @@ function singleHeadingTarget(heading?: Record<string, unknown>): Targets {
     const id = slugify(plainText(text), 'keep-case')
     if (id) { aliases.set(id.toLowerCase(), id); ids.add(id); anchors = singleHeadingAnchor(text, id) }
   }
-  return { aliases, anchors, ids }
+  return { aliases, anchors, ids, authored: new Set() }
 }
 
-function headingTargets(document: DocumentNode): Targets {
-  const aliases = new Map<string, string | null>()
+/** The ids and anchor names in the raw HTML of a tree. */
+export function authoredIds(document: DocumentNode): Set<string> {
   const ids = new Set<string>()
-  const resolved = resolveTree(document)
-  walk(resolved.document, (node) => {
-    const attrs = node['attrs'] as { id?: string } | undefined
-    if (attrs?.id) ids.add(attrs.id)
+  walk(document, (node) => {
     if ((node['type'] === 'raw_inline' || node['type'] === 'raw_block') && node['format'] === 'html') {
       rawIds(String(node['value'] ?? ''), ids)
     }
+  })
+  return ids
+}
+
+function headingTargets(document: DocumentNode): FragmentTargets {
+  const aliases = new Map<string, string | null>()
+  const resolved = resolveTree(document)
+  const authored = authoredIds(resolved.document)
+  const ids = new Set(authored)
+  walk(resolved.document, (node) => {
+    const attrs = node['attrs'] as { id?: string } | undefined
+    if (attrs?.id) ids.add(attrs.id)
     addHeading(node, resolved.settings.headingIds, aliases, ids)
   })
   const anchors = headingAnchors(resolved)
   try { rawIds(renderTree(resolved), ids) } catch { aliases.clear(); anchors.clear() }
-  return { aliases, anchors, ids }
+  return { aliases, anchors, ids, authored }
 }
 
 function encodeFragment(fragment: string): string {
@@ -115,9 +122,9 @@ function decoded(href: string): string | undefined {
 }
 
 /** The heading for a local destination that is its GitHub anchor or differs from its id in case only. */
-function headingFor(href: string, targets: Targets): FragmentMatch | undefined {
+function headingFor(href: string, targets: FragmentTargets): FragmentMatch | undefined {
   const fragment = href.length < 2 ? undefined : decoded(href)
-  return fragment === undefined || targets.ids.has(fragment) ? undefined : fragmentHeading(fragment, targets)
+  return fragment === undefined ? undefined : fragmentHeading(fragment, targets)
 }
 
 /** A link, image or definition with its local destination; a use counts only where it has the one of its definition. */
@@ -132,7 +139,7 @@ function destination(node: Record<string, unknown>, definitions: Map<unknown, un
   return use && definitions.get(node['key']) !== href ? undefined : { field, href, use }
 }
 
-/** The single-file fixup: a local fragment that is no id takes the id of the heading it names on GitHub (carve#8811). */
+/** The single-file fixup: a local fragment takes the id of the heading it names on GitHub (carve#8811). */
 export function rewriteHeadingFragmentCase(document: DocumentNode): ImportDiagnostic[] {
   const found = sites(document)
   if (found.links.length === 0) return []

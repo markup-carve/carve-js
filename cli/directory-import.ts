@@ -6,7 +6,7 @@ import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdi
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { importDocument, type ImportDiagnostic } from '../import/src/index.ts'
 import { fragmentHeading, type FragmentMatch, type FragmentTargets, headingAnchors } from '../import/src/heading-anchors.ts'
-import { rawIds } from '../import/src/heading-fragment-case.ts'
+import { authoredIds, rawIds } from '../import/src/heading-fragment-case.ts'
 import { type RawHtmlElement, rawHtmlElements } from '../import/src/raw-html-elements.ts'
 import { render, type ResolvedTree, resolveTree, write } from '../src/index.ts'
 import { plainText } from '../src/ast-text.ts'
@@ -75,13 +75,12 @@ function headingAliases(resolved: ResolvedTree): Map<string, string | null> {
   return aliases
 }
 
-/** The ids of a file and what another fragment may name: with `gfm` also the GitHub anchor of a heading (carve#8832). */
-interface FileTargets extends FragmentTargets { ids: ReadonlySet<string> }
-
-function fileTargets(document: DocumentNode, from: DirectoryFormat): FileTargets {
+/** What a fragment may name in a file: with `gfm` also the GitHub anchor of a heading (carve#8832). */
+function fileTargets(document: DocumentNode, from: DirectoryFormat): FragmentTargets {
   const ids = htmlIds(render(document, { rawHtml: true }))
   const resolved = resolveTree(document)
-  return { ids, aliases: headingAliases(resolved), anchors: from === 'gfm' ? headingAnchors(resolved) : new Map() }
+  return { ids, authored: authoredIds(document), aliases: headingAliases(resolved),
+    anchors: from === 'gfm' ? headingAnchors(resolved) : new Map() }
 }
 
 interface RawUrl { target: string, manual?: boolean }
@@ -160,7 +159,7 @@ function authoredFragment(fragment: string): string {
 interface Targets {
   outputs: Set<string>
   sources: Set<string>
-  files: Map<string, FileTargets>
+  files: Map<string, FragmentTargets>
 }
 interface Inspected { href: string, check: LinkCheck, respelled?: { from: string, to: string, reason: string } }
 /** A relative destination split as written (`path`, `query`, `hash`) and decoded (`pathname`, `fragment`). */
@@ -198,9 +197,8 @@ function inspectDestination(destination: string, source: string, targets: Target
   if (typeof found === 'string') return unresolved(destination, found)
   const { target, mapped } = found
   const file = targets.files.get(mapped)
-  const missing = local.fragment !== '' && file?.ids.has(local.fragment) !== true
-  const heading = missing && file ? fragmentHeading(local.fragment, file) : undefined
-  if (missing && !heading) return unresolved(destination, 'fragment missing from target')
+  const heading = local.fragment !== '' && file ? fragmentHeading(local.fragment, file) : undefined
+  if (local.fragment !== '' && !heading && file?.ids.has(local.fragment) !== true) return unresolved(destination, 'fragment missing from target')
   const renamed = local.pathname !== '' && mapped !== target
   if (renamed && !MARKDOWN.test(local.path)) return unresolved(destination, 'encoded extension needs manual rewrite')
   return rewritten(destination, local, renamed, heading)

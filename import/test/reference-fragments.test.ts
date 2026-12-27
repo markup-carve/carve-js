@@ -20,7 +20,7 @@ describe('GFM import: the heading fragment of a reference definition', () => {
     ['a use in a table cell',
       '# Hello\n\n| [a][r] |\n|---|\n\n[r]: #hello\n', '= Hello\n\n|= [a][r] |\n\n[r]: #Hello\n', ['/children/2']],
     ['two headings that differ in case only',
-      '# Foo\n\n# FOO\n\n[a][r]\n\n[r]: #foo\n', '= Foo\n\n= FOO\n\n[a][r]\n\n[r]: #foo\n', []],
+      '# Foo\n\n# FOO\n\n[a][r]\n\n[r]: #foo\n', '= Foo\n\n= FOO\n\n[a][r]\n\n[r]: #Foo\n', ['/children/3']],
   ])('%s', (_name, input, source, paths) => {
     expect(imported(input)).toEqual({ source, paths })
   })
@@ -32,7 +32,7 @@ describe('GFM import: the heading fragment of a reference definition', () => {
 
   it('sees inline notes and abbreviations of the finished tree', () => {
     const note = importDocument('# Fn1\n\ntext^[note] [go][r]\n\n[r]: #fn1\n', { from: 'gfm', inlineFootnotes: true })
-    expect(note.source).toBe('= Fn1\n\ntext^[note] [go][r]\n\n[r]: #fn1\n')
+    expect(note.source).toBe('= Fn1\n\ntext^[note] [go][r]\n\n[r]: #Fn1\n')
     expect(imported('# Hello\n\nABC [a](#hello)\n\n*[ABC]: x\n').paths).toEqual(['/children/1/children/2'])
   })
 })
