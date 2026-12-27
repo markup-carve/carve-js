@@ -9,8 +9,11 @@ export function opensRaw(format: string): boolean {
   return isAsciiLetter(first.charCodeAt(0)) && !first.includes(CODE_MARK)
 }
 
-/** What takes a backslash: a run of backticks, a comment in braces, a line comment or a comment fence, and a div fence. */
-const OPENERS = /(\\*)(`+|\{%)|((?:^|[ \t])%{2})|(^[ \t]*:{3})/gmu
+/**
+ * What takes a backslash: a run of backticks, a comment in braces, a line comment or a comment fence, and a div fence.
+ * Without the lookbehind, the search starts again at each backslash of a run and takes quadratic time.
+ */
+const OPENERS = /(?<!\\)(\\*)(`+|\{%)|((?:^|[ \t])%{2})|(^[ \t]*:{3})/gmu
 
 function isEscaped(slashes: string): boolean {
   return slashes.length % 2 === 1
