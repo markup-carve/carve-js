@@ -206,8 +206,8 @@ export class TableRepair {
   }
 
   /** Names each loss of a table once, after the last report of the write. */
-  finish(): void {
-    this.reports.finish()
+  finish(source: string): void {
+    this.reports.finish(this.wanted, () => this.tablesOf(source))
   }
 
   /**

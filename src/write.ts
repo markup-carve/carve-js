@@ -450,7 +450,7 @@ function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, origina
   }
   losePartsAsOne(w, parts)
   loseLineEnds(w, document, lost)
-  tables?.finish()
+  tables?.finish(source)
   return source
 }
 

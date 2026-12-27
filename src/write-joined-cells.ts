@@ -2,7 +2,7 @@
 // escape put into a written source (write-stray-code.ts) can close one that starts in the cell before it.
 import { type DocumentNode, forEachSlot, type Node, type TableNode, type TableRowNode } from './ast.ts'
 import { treeKey } from './ast-json.ts'
-import type { Diagnostic } from './diagnostics.ts'
+import { type Diagnostic, placeAt } from './diagnostics.ts'
 import { contentCells } from './write-form-tables.ts'
 import { lossOf } from './write-state.ts'
 
@@ -48,8 +48,21 @@ function standing<Placed extends { path?: string }>(placed: readonly Placed[], c
   return held.length === count ? held : undefined
 }
 
+function lossAt(node: Node, field: string | null, pointer: string): Diagnostic {
+  const loss = lossOf(node, field)
+  placeAt(loss, node, { pointer, ordinal: 0, file: undefined, includedBy: [] }, field === null ? '' : `/${field}`)
+  return loss
+}
+
+/** The report of each content cell of a row, by the place of the cell: a row can hold one node object twice. */
 function cellLosses({ row, path }: PlacedRow): Diagnostic[] {
-  return contentCells(row).map((cell) => ({ ...lossOf(cell, null), path: `${path}/children/${row.children.indexOf(cell)}` }))
+  const cells = contentCells(row)
+  let next = 0
+  return row.children.flatMap((cell, at) => {
+    if (cell !== cells[next]) return []
+    next++
+    return [lossAt(cell, null, `${path}/children/${at}`)]
+  })
 }
 
 function hasSameCells(rows: readonly PlacedRow[], others: readonly PlacedRow[]): boolean {
@@ -75,7 +88,7 @@ function rowLosses(placed: PlacedRow | undefined, was: PlacedRow, now: PlacedRow
   if (taken === undefined || cells === undefined) return []
   const { table, tablePath } = placed
   const isKept = was.table.columns.length === now.table.columns.length
-  const columns = isKept ? [] : [{ ...lossOf(table, 'columns'), path: `${tablePath}/columns` }]
+  const columns = isKept ? [] : [lossAt(table, 'columns', tablePath)]
   return [...columns, ...taken.flatMap((at) => cells[at] ?? [])]
 }
 

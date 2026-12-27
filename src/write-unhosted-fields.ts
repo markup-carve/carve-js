@@ -192,7 +192,7 @@ function withCommentsInFront(diagnostics: readonly Diagnostic[], added: readonly
     if (comments === undefined || path === undefined || !added.some((loss) => loss.path?.startsWith(`${path}/`))) return [entry]
     return comments.map((node, at) => {
       const loss = lossOf(node, null)
-      placeAt(loss, node, { pointer: `${path}/children/${at}`, ordinal: 0 }, '')
+      placeAt(loss, node, { pointer: `${path}/children/${at}`, ordinal: 0, file: undefined, includedBy: [] }, '')
       return loss
     })
   })

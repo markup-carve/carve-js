@@ -127,3 +127,49 @@ describe('carve-js#6952: a text loss beside a line feed in an attribute', () => 
       ['field /0/0/0/0/0/value', 'field /0/0/0/0/2/attrs/keyValues/0/1'])
   })
 })
+
+describe('carve-js#6952: what is lost beside a comment in front of the rows', () => {
+  const lines = [comment('c'), body(row(cell(soft)))]
+  const link: Json = { type: 'link', href: 'a b', children: [text('hi')] }
+
+  it('names the columns that the rows do not give back', () => {
+    expect(written(2, lines)).toEqual({
+      source: '%% c\n|   |\n', losses: ['field /columns', 'structure /0', 'structure /1/0/0/0/0'] })
+  })
+
+  it.each([
+    ['alone', [link], '[hi](a b)', 'structure /caption/0/0'],
+    ['between texts', [text('x '), link, text(' y')], 'x [hi](a b) y', 'structure /caption/0/1']
+  ])('names a link of the caption that reads back as text, %s', (_, content, line, loss) => {
+    expect(written(1, lines, caption(...content))).toEqual({
+      source: `%% c\n|   |\n^ ${line}\n`, losses: ['structure /0', 'structure /1/0/0/0/0', loss] })
+  })
+
+  it('names an emphasis of the caption that is lost beside an empty text', () => {
+    expect(written(1, [body(row(cell(text('a'))))], caption(emphasis([code('z'), text('')])))).toEqual({
+      source: '| a |\n^ /`z`/\n', losses: ['structure /caption/0/0'] })
+  })
+})
+
+describe('carve-js#6952: cells that read as one', () => {
+  const link: Json = { type: 'link', href: 'a`b', children: [] }
+
+  it('names the cells of a table that carries source ranges', () => {
+    const pos = { startLine: 1, startColumn: 1, endLine: 1, endColumn: 2, startOffset: 5, endOffset: 9 }
+    const second = { ...cell(text('`'), comment('q'), text('`')), pos }
+    expect(written(2, [body(row(cell(link), second))], { pos }).losses.slice(0, 2)).toEqual(['field /columns', 'structure /0/0/1'])
+  })
+
+  it('names each of two equal cells by its own place', () => {
+    const same = cell(text('s'))
+    const list = (...children: Json[]): Json => ({ type: 'definition_list', children: [{ type: 'definition_description', children }] })
+    const table = (columns: number, ...rows: Json[]): Json => ({
+      type: 'table', columns: Array.from({ length: columns }, () => ({ type: 'table_column' })), children: [body(...rows)] })
+    const tree = { type: 'document', astVersion: '3.0', children: [
+      list(table(1, row(cell(text('a'))), row(cell(text('b'))))),
+      table(4, row(same, cell(link), same, cell(text('x`')))),
+      list({ type: 'paragraph', children: [text('``[z](u)`c`')] })] }
+    expect(writeWithDiagnostics(tree as unknown as DocumentNode).diagnostics.map(({ path }) => path?.replaceAll('/children', ''))).toEqual(
+      ['/0', '/1/columns', '/1/0/0/2', '/1/0/0/3', '/2'])
+  })
+})

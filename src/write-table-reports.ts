@@ -112,24 +112,51 @@ export class TableReports {
     })
     if (this.split.size === 0) return
     this.takeBack((node, field) => field === null && node.type === 'table' && this.split.has(node) ? 0 : undefined)
+    wanted.forEach(({ table }, at) => {
+      if (this.split.has(table) && table.columns.length !== now[at]?.table.columns.length) lose(this.w, table, 'columns')
+    })
   }
 
   /**
    * The last step of a write, which has reported the breaks and blanks of its cells by now. A comment in front of a table
-   * is reported beside another loss in it; on its own, the report of the whole table stands for it.
+   * is reported beside another loss in it; on its own, the report of the whole table stands for it. `read` gives the tables
+   * of the source, whose captions have their escapes by now.
    */
-  finish(): void {
+  finish(wanted: readonly FormTable[], read: () => readonly FormTable[]): void {
     if (this.split.size === 0) return
+    if ([...this.split.keys()].some(({ caption }) => caption !== undefined)) this.nameLostCaptions(wanted, read())
     const lossy = new Set(this.w.losses.nodes)
+    const leading = new Set<Node>()
+    const later: (() => void)[] = []
     for (const [table, wasWhole] of this.split) {
       const comments = table.children.slice(0, table.children.findIndex(isGroup)).filter((node) => node.type === 'comment')
       const inFront = new Set<Node>(comments)
       const isAlone = !this.holdsReport(table, (node) => lossy.has(node) && !inFront.has(node))
       if (isAlone && !wasWhole) continue
-      this.takeBack((node) => inFront.has(node) ? 0 : undefined)
-      if (isAlone) loseToComments(this.w, table, comments)
-      else for (const comment of comments) lose(this.w, comment, null)
+      for (const comment of comments) leading.add(comment)
+      later.push(() => {
+        if (isAlone) loseToComments(this.w, table, comments)
+        else for (const comment of comments) lose(this.w, comment, null)
+      })
     }
+    this.takeBack((node) => leading.has(node) ? 0 : undefined)
+    for (const report of later) report()
+  }
+
+  /** Names the content that the captions of split tables lose in the source, which reads as `now`. */
+  private nameLostCaptions(wanted: readonly FormTable[], now: readonly FormTable[]): void {
+    if (wanted.length !== now.length) return
+    wanted.forEach(({ table }, at) => {
+      const [own, ...others] = table.caption?.children ?? []
+      const back = now[at]?.table.caption?.children[0]
+      if (!this.split.has(table) || own === undefined || others.length > 0) return
+      if (back === undefined || !isInlineParent(own) || !isInlineParent(back) || treesEqual(own, back)) return
+      const above = this.parentsIn(own)
+      const items = this.readForms.cell(own.children)
+      const read = this.readForms.cell(back.children)
+      const missing = missingContent(this.readForms, this.readForms, items, read, (node) => this.w.lost.has(node))
+      for (const [node, field] of missing) if (!this.isLost(node, field, above)) lose(this.w, node, field)
+    })
   }
 
   /** Takes back the report of a form in a caption that stands in the source, but for losses that have reports of their own. */
@@ -145,7 +172,9 @@ export class TableReports {
     const dropped = new Set(this.readForms.losses.map(([node]) => node))
     const repeated = this.repeatedIn(document)
     const isUnclear = (node: Node): boolean => dropped.has(node) || repeated.has(node) || (node.type === 'text' && node.value === '')
-    this.takeBack((node, field) => field === null && !isUnclear(node) ? this.given.get(node) : undefined)
+    const isHidden = (node: Node): boolean => isUnclear(node) && !this.w.lost.has(node)
+    const isGiven = (node: Node): boolean => !isUnclear(node) && !this.holdsReport(node, isHidden)
+    this.takeBack((node, field) => field === null && isGiven(node) ? this.given.get(node) : undefined)
     this.given.clear()
   }
 
@@ -414,9 +443,7 @@ export class TableReports {
     for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
       const parent = above.get(node)
       if (hidden.has(node) || (parent !== undefined && isHidden.has(parent))) isHidden.add(node)
-      for (const field of known.get(node) ?? []) lose(this.w, node, field)
-      // The report of a node that stands in the source again also stood for the blanks that its texts lose.
-      if (this.forms.cut.has(node)) lose(this.w, node, 'value')
+      this.loseKnown(node, known)
       for (const child of this.childrenOf(node)) {
         above.set(child, node)
         pending.push(child)
@@ -430,9 +457,15 @@ export class TableReports {
     }
   }
 
+  private loseKnown(node: Node, known: KnownLosses): void {
+    for (const field of known.get(node) ?? []) lose(this.w, node, field)
+    // The report of a node that stands in the source again also stood for the blanks that its texts lose.
+    if (this.forms.cut.has(node)) lose(this.w, node, 'value')
+  }
+
   /** Whether the row `wanted` loses something in the source, which reads as `back`, that no report names yet. */
   losesUnnamed(wanted: FormRow, back: FormRow): boolean {
-    return this.unnamed(wanted, back, this.parentsIn(wanted.row)).length > 0
+    return this.unnamed(wanted, back, this.parentsIn(wanted.row), false).length > 0
   }
 
   /** The parent of each node in `root`. */
@@ -448,8 +481,11 @@ export class TableReports {
     return above
   }
 
-  /** What a row loses beside its reports. `above` holds the parent of each of its nodes. */
-  private unnamed(wanted: FormRow, back: FormRow | undefined, above: ReadonlyMap<Node, Node>): NodeLoss[] {
+  /**
+   * What a row loses beside its reports. `above` holds the parent of each of its nodes. Before the `last` compare an escape
+   * can still keep a cell from taking in the next one.
+   */
+  private unnamed(wanted: FormRow, back: FormRow | undefined, above: ReadonlyMap<Node, Node>, last = true): NodeLoss[] {
     if (back === undefined || this.isLost(wanted.row, null, above)) return []
     const cells = contentCells(wanted.row)
     return wanted.cells.flatMap((items, column) => {
@@ -463,7 +499,7 @@ export class TableReports {
       const missing = missingContent(this.forms, this.readForms, items, read, (node) => this.w.lost.has(node))
       // A cell that takes in more than its content does not read back itself. The report of another cell that stands in it,
       // or of a name, stands for the text it takes in.
-      const isNamed = back.cells.length < cells.length ||
+      const isNamed = (last && back.cells.length < cells.length) ||
         items.some(({ from }) => from.some((node) => NAME_FIELDS.some((field) => this.w.lost.holds(node, field))))
       if (missing.length === 0 && !isNamed) missing.push([cell.children[0] ?? cell, null])
       return missing.filter(([node, field]) => !this.isLost(node, field, above))
@@ -488,12 +524,16 @@ export class TableReports {
 function splitItems(items: readonly CellItem[], back: readonly CellItem[],
   isNamed: (node: Node) => boolean): [given: Node[], open: CellItem[], left: Inline[]] {
   const nodes = new Map<string, Inline[]>()
-  for (const { node } of back) nodes.set(treeKey(node), [...nodes.get(treeKey(node)) ?? [], node])
+  for (const { node } of [...back].reverse()) {
+    const same = nodes.get(treeKey(node))
+    if (same === undefined) nodes.set(treeKey(node), [node])
+    else same.push(node)
+  }
   const named = (item: CellItem): boolean => item.from.some(isNamed)
   const given: Node[] = []
   const open: CellItem[] = []
   for (const item of [...items.filter((each) => !named(each)), ...items.filter(named)]) {
-    if (nodes.get(treeKey(item.node))?.shift() === undefined) open.push(item)
+    if (nodes.get(treeKey(item.node))?.pop() === undefined) open.push(item)
     else given.push(...item.from)
   }
   return [given, open, [...nodes.values()].flat()]
