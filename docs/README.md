@@ -3,7 +3,7 @@
 Start with the [Carve 0.2 documentation](https://markup-carve.github.io/carve/) for the language.
 
 - [Library API and migration from 0.1](api.md)
-- [Fenced renderers: diagrams, math, code groups and callouts](fenced-renderers.md)
+- [Fenced renderers: diagrams, charts, math, code groups and callouts](fenced-renderers.md)
 - [Standard extensions: blocks and inline](extensions-blocks-inline.md)
 - [Exports: Markdown, plain text and ANSI](export.md)
 - [Table preservation reports](table-preservation.md)

@@ -1,4 +1,4 @@
-# Fenced renderers: diagrams, math, code groups and callouts
+# Fenced renderers: diagrams, charts, math, code groups and callouts
 
 Standard extensions from `@markup-carve/carve/extensions`. They follow the 0.2 extension interface
 (`spec/0.2/extensions.md`), frozen as of 0.2.1. The core entry never loads them: a host registers each one it wants.
@@ -57,6 +57,49 @@ renderer writes no caption itself.
 In static mode (`mode: 'static'`) a preset writes the `build` output inside a `<div>` with the fence's attributes.
 Without a `build` function no build-time renderer is registered, so static mode writes the fallback code block
 (C2-X-052). The engine makes no network call: a diagram tool runs in the host.
+
+## Charts from tables: `tableChart`
+
+`tableChart(options)` draws a chart from each pipe table that carries the attribute `chart=bar`, `chart=line` or
+`chart=pie`. The first column gives the labels, and each further column is one series named by its header cell. The
+output is the marker element of the `chart` fence with the Chart.js configuration made from the cells, so the page
+loads Chart.js as it does for the fence.
+
+```carve
+{#sales chart=bar}
+|= Quarter |= North |= South |
+| Q1 | 120 | 98 |
+| Q2 | 135 | 104 |
+^ Sales by region
+```
+
+```ts
+import { render } from '@markup-carve/carve'
+import { tableChart } from '@markup-carve/carve/extensions'
+
+const html = render('{chart=bar}\n|= Quarter |= North |\n| Q1 | 120 |\n', tableChart())
+if (!html.includes('{"type":"bar","data":{"labels":["Q1"],"datasets":[{"label":"North","data":[120]}]}}')) throw new Error(html)
+```
+
+The chart and the table stand in a `<figure class="chart-figure">`, which takes the id, the language, the direction and
+the caption of the table, so `</#sales>` still works. The caption is also the accessible name of the chart.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `table` | `visible` | `details` puts the table in a collapsed `<details>`, which static mode writes open |
+| `summary` | `Data table` | the `<summary>` of that `<details>` |
+| `build` | none | a host function from the Chart.js JSON to self-contained HTML for static mode |
+
+A data cell holds a plain number and nothing else: `1200`, `-3` or `4.5`. A pie chart takes one data column. The rows
+of a table foot are not drawn. A table stays a table, with one `extension-fallback-rendered` diagnostic that names the
+reason and the row and column of the cell, where it has a merged, empty or non-numeric data cell, rows of different
+lengths, a label or series name without text, no data column or data row, not exactly one header row, or an unknown
+chart type. A panel of a figure group stays a table without a diagnostic. Static mode without `build` writes the plain
+table.
+
+The extension is `carve.tableChart`, a document transform like that of `codeCallouts` below. The parsed tree, the written
+Carve and the Markdown, plain text and ANSI exports stay as they are. It is a library extension: `carve render --extensions`
+takes the names of the pinned catalog, which does not list it yet.
 
 ## Display math: `mathBlock`
 

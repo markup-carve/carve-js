@@ -7,6 +7,7 @@ import { generatedValue } from './html-diff-values.ts'
 import { plainText } from './ast-text.ts'
 import { deferGroupIds } from './extensions/group-id.ts'
 import { deferIndent } from './extensions/block-indent.ts'
+import { reportWith } from './extensions/render-report.ts'
 import { deferredOutput } from './html-placement.ts'
 import { MAX_TREE_DEPTH, NODE_TABLE } from './ast-validate.ts'
 import { walkPlaces } from './diagnostics.ts'
@@ -101,6 +102,7 @@ function rendererHost(r: Render, blockDepth: number, captioned: boolean, block: 
     captioned,
   }
   if (provisional) deferIndent(host, provisional.indent, blockDepth)
+  reportWith(host, (node, message) => loss(r, node, 'extension-fallback-rendered', message))
   deferGroupIds(host, (prefix, suffixes) => {
     // Count the request for public nextId immediately. The standard scheme's
     // own ordinal is assigned only where the controls are written (C2-X-048).
