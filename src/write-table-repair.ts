@@ -2,7 +2,8 @@
 // escape in another one. The rows of a written table that do not read back as their cells can are written again on their
 // own, and content that is still gone is reported.
 import {
-  DEFINITION_TYPES, type DocumentNode, forEachSlot, isInlineParent, isQualifiedExtension, type Node, type TableNode, type TableRowNode,
+  childNodes, DEFINITION_TYPES, type DocumentNode, forEachSlot, isInlineParent, isQualifiedExtension, type Node, type TableNode,
+  type TableRowNode,
 } from './ast.ts'
 import { treeKey } from './ast-json.ts'
 import { CellForms, type CellItem } from './write-cell-forms.ts'
@@ -522,16 +523,26 @@ const WORDS = /[\p{L}\p{N}]+/gu
 const kindOf = (word: string): string =>
   word.replaceAll(/\p{Lu}+/gu, 'A').replaceAll(/\p{N}+/gu, '0').replaceAll(/[^A0]+/gu, 'a')
 
-const VALUES = /"value":"((?:[^"\\]|\\.)*)"/gu
+const PLAIN_TYPES: ReadonlySet<string> = new Set(['cell_paragraph', 'text', 'code', 'soft_break', 'hard_break'])
 
-/** Fields that can hold a value which no source shows. */
-const UNWRITTEN = /"(?:attrs|metadata)":/u
+const PLAIN_FIELDS: ReadonlySet<string> = new Set(['type', 'value', 'children', 'pos'])
 
-/** The words in the values of the nodes of `row`, and the row without those values; undefined where a value may be unwritten. */
-function valueWords({ row }: FormRow): { words: string[], rest: string } | undefined {
-  const key = treeKey(row)
-  if (UNWRITTEN.test(key)) return undefined
-  return { words: [...key.matchAll(VALUES)].flatMap(([, value]) => value?.match(WORDS) ?? []), rest: key.replaceAll(VALUES, '') }
+/** The words of `row` and the types of its nodes; undefined where it holds more than words, breaks and code, such as a language. */
+function wordsAndShape({ row }: FormRow): { words: string[], shape: string } | undefined {
+  if (!isBare(row) || !Object.keys(row).every((field) => PLAIN_FIELDS.has(field))) return undefined
+  const words: string[] = []
+  const types: string[] = []
+  const isPlain = (node: Node): boolean => {
+    types.push(node.type)
+    if (!PLAIN_TYPES.has(node.type) || !Object.keys(node).every((field) => PLAIN_FIELDS.has(field))) return false
+    if (node.type === 'text' || node.type === 'code') words.push(...node.value.match(WORDS) ?? [])
+    return childNodes(node).every(isPlain)
+  }
+  const isPlainCell = (cell: Node): boolean => {
+    types.push('|')
+    return childNodes(cell).every(isPlain)
+  }
+  return row.children.every(isPlainCell) ? { words, shape: types.join(' ') } : undefined
 }
 
 /** The lines of a written row, taken apart at the words of its values. */
@@ -539,24 +550,25 @@ interface RowTemplate {
   /** What stands around the words, one more than there are words. */
   between: string[]
   kinds: string[]
-  rest: string
+  shape: string
 }
 
 /** The template of `lines`, written for `form`; undefined where they hold other words than its values, such as a field name. */
 function templateOf(lines: readonly string[], form: FormRow): RowTemplate | undefined {
-  const own = valueWords(form)
+  const own = wordsAndShape(form)
   if (own === undefined) return undefined
-  const { words, rest } = own
+  const { words, shape } = own
   const source = lines.join('\n')
   const written = source.match(WORDS) ?? []
   if (written.length !== words.length || written.some((word, at) => word !== words[at])) return undefined
-  return { between: source.split(WORDS), kinds: words.map(kindOf), rest }
+  return { between: source.split(WORDS), kinds: words.map(kindOf), shape }
 }
 
 /** The lines of `template` with the words of `form`; undefined where the two rows differ in more than words. */
-function withWordsOf({ between, kinds, rest }: RowTemplate, form: FormRow): string[] | undefined {
-  const own = valueWords(form)
-  if (own?.rest !== rest || own.words.length !== kinds.length || own.words.some((word, at) => kindOf(word) !== kinds[at])) return undefined
+function withWordsOf({ between, kinds, shape }: RowTemplate, form: FormRow): string[] | undefined {
+  const own = wordsAndShape(form)
+  if (own?.shape !== shape) return undefined
+  if (own.words.length !== kinds.length || own.words.some((word, at) => kindOf(word) !== kinds[at])) return undefined
   return between.map((part, at) => part + (own.words[at] ?? '')).join('').split('\n')
 }
 

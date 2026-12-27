@@ -106,6 +106,15 @@ describe('rows that differ only in words', () => {
     const { source } = writeWithDiagnostics(tree(wide(lines, 3)))
     expect(source.match(/value=foo/gu)).toHaveLength(2)
   })
+
+  it.each([
+    ['the description of an image', 'en', (word: string): Json[] => [{ type: 'image', src: '/', alt: '!', longDescription: [{ type: 'paragraph', children: [text(word)] }] }], ['en', 'fr']],
+    ['the letter of an escape', 'n', (space: string): Json[] => [text(`${space} a`)], ['\n', '\t']]
+  ])('keep a language that is also %s', (_, lang, content, values) => {
+    const lines = values.map((value) => row(...code, { ...cell(...content(value)), lang }))
+    const { source } = writeWithDiagnostics(tree(table(lines, comment)))
+    expect(source.match(new RegExp(`:${lang}\\b`, 'gu'))).toHaveLength(2)
+  })
 })
 
 describe('the cost of a table', () => {
