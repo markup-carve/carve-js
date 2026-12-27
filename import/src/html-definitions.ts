@@ -40,7 +40,7 @@ function definitionEntries(nodes: Html.ChildNode[], context: HtmlContext, inGrou
   for (const child of nodes) {
     if (isElement(child) && child.nodeName === 'dt') {
       const term: DefinitionEntry = { type: 'definition_term', children: inlineChildren(child, context), ...attrs(context, child) }
-      if (term.children.length === 0 && context.commentEmptyTerms === true) term.children.push({ type: 'comment', form: 'line', value: '' })
+      if (term.children.length === 0 && context.throughHub === true) term.children.push({ type: 'comment', form: 'line', value: '' })
       children.push(...readers.withContent(term, child, context))
     } else if (isElement(child) && child.nodeName === 'dd') {
       children.push({ type: 'definition_description', children: readers.bodyBlocks(content(child), child, context),

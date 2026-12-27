@@ -102,8 +102,11 @@ export interface HtmlContext extends Context {
   dropped?: WeakSet<Html.Element>
   /** Markdown and GFM through the hub: a block's edges keep U+000C. */
   markdownEdges?: boolean
-  /** A source format through the hub: an empty term keeps an empty line comment, as an empty item does (C2-A-186). */
-  commentEmptyTerms?: boolean
+  /**
+   * Djot, Markdown and GFM through the hub: an empty term keeps an empty line comment, as an empty item does (C2-A-186),
+   * and a dropped empty heading is reported.
+   */
+  throughHub?: boolean
   /** The Djot hub carries an authored image `alt` separately from the image label. */
   djotImageAlt?: string | undefined
   /** A stanza of a line block is read: a line end inside an inline element splits the element (carve#7425). */

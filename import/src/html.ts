@@ -255,13 +255,13 @@ function simpleBlockElement(node: Html.Element, context: HtmlContext): Block[] |
 
 /**
  * C2-M-069: a paragraph, heading or term with no content is dropped; a drop that loses an attribute is reported. So is
- * a Markdown or GFM heading (carve-js#6958): its author wrote a heading, where empty HTML tags carry nothing.
+ * a heading of Djot, Markdown or GFM (carve#8879): its author wrote a heading, where empty HTML tags carry nothing.
  */
 export function withContent<T extends Block | DefinitionEntry>(node: T, element: Html.Element, context: HtmlContext): T[] {
   if (!('children' in node) || node.children.length > 0) return [node]
   if (node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined) {
     report(context, element, 'import-structure-repaired', `Empty HTML ${element.tagName} with attributes dropped`)
-  } else if (node.type === 'heading' && context.markdownEdges === true) {
+  } else if (node.type === 'heading' && context.throughHub === true) {
     report(context, element, 'import-structure-repaired', 'Empty heading dropped')
   }
   return []
@@ -562,7 +562,7 @@ export interface HubHooks {
   prepare?: (nodes: Html.ChildNode[]) => void
   finish?: (children: DocumentNode['children']) => DocumentNode['children']
   markdownEdges?: boolean
-  commentEmptyTerms?: boolean
+  throughHub?: boolean
   djotImageAlt?: string | undefined
   /** The reference forms come from the source format, which spells them its own way, not from HTML carriers. */
   sourceForms?: boolean
@@ -592,7 +592,7 @@ function htmlContext(input: string, rawHtml: boolean, hooks: HubHooks, labels: R
   if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true,
     alignmentClasses: settings.alignmentClasses })
   context.markdownEdges = hooks.markdownEdges === true
-  context.commentEmptyTerms = hooks.commentEmptyTerms === true
+  context.throughHub = hooks.throughHub === true
   context.djotImageAlt = hooks.djotImageAlt
   return context
 }
