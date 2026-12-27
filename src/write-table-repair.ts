@@ -522,12 +522,16 @@ const WORDS = /[\p{L}\p{N}]+/gu
 const kindOf = (word: string): string =>
   word.replaceAll(/\p{Lu}+/gu, 'A').replaceAll(/\p{N}+/gu, '0').replaceAll(/[^A0]+/gu, 'a')
 
-const VALUES = /"value":"(?:[^"\\]|\\.)*"/gu
+const VALUES = /"value":"((?:[^"\\]|\\.)*)"/gu
 
-/** The words in the values of the nodes of `row`, and the row without those values. */
-function valueWords({ row }: FormRow): { words: string[], rest: string } {
+/** Fields that can hold a value which no source shows. */
+const UNWRITTEN = /"(?:attrs|metadata)":/u
+
+/** The words in the values of the nodes of `row`, and the row without those values; undefined where a value may be unwritten. */
+function valueWords({ row }: FormRow): { words: string[], rest: string } | undefined {
   const key = treeKey(row)
-  return { words: (key.match(VALUES) ?? []).flatMap((value) => value.match(WORDS) ?? []), rest: key.replaceAll(VALUES, '') }
+  if (UNWRITTEN.test(key)) return undefined
+  return { words: [...key.matchAll(VALUES)].flatMap(([, value]) => value?.match(WORDS) ?? []), rest: key.replaceAll(VALUES, '') }
 }
 
 /** The lines of a written row, taken apart at the words of its values. */
@@ -540,7 +544,9 @@ interface RowTemplate {
 
 /** The template of `lines`, written for `form`; undefined where they hold other words than its values, such as a field name. */
 function templateOf(lines: readonly string[], form: FormRow): RowTemplate | undefined {
-  const { words, rest } = valueWords(form)
+  const own = valueWords(form)
+  if (own === undefined) return undefined
+  const { words, rest } = own
   const source = lines.join('\n')
   const written = source.match(WORDS) ?? []
   if (written.length !== words.length || written.some((word, at) => word !== words[at])) return undefined
@@ -550,7 +556,7 @@ function templateOf(lines: readonly string[], form: FormRow): RowTemplate | unde
 /** The lines of `template` with the words of `form`; undefined where the two rows differ in more than words. */
 function withWordsOf({ between, kinds, rest }: RowTemplate, form: FormRow): string[] | undefined {
   const own = valueWords(form)
-  if (own.rest !== rest || own.words.length !== kinds.length || own.words.some((word, at) => kindOf(word) !== kinds[at])) return undefined
+  if (own?.rest !== rest || own.words.length !== kinds.length || own.words.some((word, at) => kindOf(word) !== kinds[at])) return undefined
   return between.map((part, at) => part + (own.words[at] ?? '')).join('').split('\n')
 }
 

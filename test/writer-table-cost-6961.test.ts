@@ -13,13 +13,15 @@ const cell = (...children: Json[]): Json => ({ type: 'table_cell', header: false
 const row = (...children: Json[]): Json => ({ type: 'table_row', children })
 
 function table(rows: Json[], ...lead: Json[]): Json {
-  const columns = Array.from({ length: 2 }, () => ({ type: 'table_column' }))
+  const columns = (rows[0]?.children as Json[]).map(() => ({ type: 'table_column' }))
   return { type: 'table', columns, children: [...lead, { type: 'table_body', children: rows }] }
 }
 
 const tree = (...children: Json[]): DocumentNode => ({ type: 'document', astVersion: '3.0', children }) as unknown as DocumentNode
 
 const SHAPES = {
+  // The one whose rows take over the lines of the first.
+  apart: (at: number) => row(cell(text('`x`')), cell(text('`')), cell(text(` a${at}`))),
   plain: (at: number) => row(cell(text(`a${at}`)), cell(text(`b ${at}`))),
   lossy: (at: number) => row(cell(text(`a${at}`), soft, text('b')), cell(text('`c` ^[n]'))),
   joined: (at: number) => row(cell(text(`a${at} \``)), cell(text('b` c'))),
@@ -97,6 +99,13 @@ describe('rows that differ only in words', () => {
     expect(source.match(/class="e\.f"/gu)).toHaveLength(2)
     expect(source).toBe(lines.map((line) => alone(line, 3)).join(''))
   })
+
+  it('keep an attribute that is also a word of metadata which no source shows', () => {
+    const lines = ['foo', 'bar'].map((title) => ({ ...row(...code, cell(text(' a'))), attrs: { keyValues: [['value', 'foo']] },
+      metadata: { title: [{ type: 'text', value: title }] } }))
+    const { source } = writeWithDiagnostics(tree(wide(lines, 3)))
+    expect(source.match(/value=foo/gu)).toHaveLength(2)
+  })
 })
 
 describe('the cost of a table', () => {
@@ -107,16 +116,16 @@ describe('the cost of a table', () => {
     return key
   }
 
-  perfIt.each([['plain', []], ['lossy', [comment]], ['joined', []]] as const)('grows with its rows: %s', (shape, lead) => {
+  perfIt.each([['plain', []], ['lossy', [comment]], ['joined', []], ['apart', [comment]]] as const)('grows with its rows: %s', (shape, lead) => {
     expectBuiltInputScansLinearly(write, (count) => built(' '.repeat(count), tree(table(rows(shape, count), ...lead))),
       { label: `${shape} table`, smallRepeats: 100, largeRepeats: 400, minSampleMs: 50 })
   })
 
   perfIt('grows with its text where the first row holds a long word', () => {
-    const line = (word: string): Json => row(cell(text(word), soft, text('b')), cell(text('`c` ^[n]')))
+    const line = (word: string): Json => row(cell(text('`x`')), cell(text('`')), cell(text(` ${word}`)))
     const short = (at: number): string => at.toString(2).replaceAll('0', 'x').replaceAll('1', 'y')
     expectBuiltInputScansLinearly(write, (count) => built(' '.repeat(count),
-      tree(table([line('z'.repeat(count * 20)), ...Array.from({ length: count }, (_, at) => line(short(at)))]))),
+      tree(table([line('z'.repeat(count * 20)), ...Array.from({ length: count }, (_, at) => line(short(at)))], comment))),
       { label: 'table with a long word', smallRepeats: 100, largeRepeats: 400, minSampleMs: 50 })
   })
 
