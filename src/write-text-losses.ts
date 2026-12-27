@@ -238,7 +238,8 @@ export function rootMetadataLosses(document: DocumentNode, diagnostics: Diagnost
     if (value !== undefined) diagnostics.push(rootLoss(`root metadata.${name}`, `/metadata/${pointerToken(name)}`))
   }
   // C2-W-011, C2-M-074: no source gives the document node a language or a direction (C2-M-004 imports them).
-  for (const name of ['lang', 'dir'] as const) {
+  // C2-W-117: nor attributes (C2-A-027) or a resource manifest (C2-A-131).
+  for (const name of ['attrs', 'lang', 'dir', 'resources'] as const) {
     if (document[name] !== undefined) diagnostics.push(rootLoss(`the document ${name}`, `/${name}`))
   }
   for (const name of ownData(document).sort()) diagnostics.push(rootLoss(`root data.${name}`, `/data/${pointerToken(name)}`))
