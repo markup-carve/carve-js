@@ -1,16 +1,32 @@
 // The cell grid of a table with span marks (C2-B-172 to C2-B-174, C2-A-093): where each cell starts, and the
 // counts the marks give.
-import type { TableBodyNode, TableCellNode, TableFootNode, TableHeadNode, TableNode, TableRowNode } from './ast-nodes.ts'
+import type { TableCellNode, TableNode } from './ast-nodes.ts'
+import { CoveredColumns } from './covered-columns.ts'
 
-type TableGroupNode = TableHeadNode | TableBodyNode | TableFootNode
+/** The fields of a cell that the grid reads and derives. */
+export interface GridCell {
+  readonly span?: TableCellNode['span']
+  colspan?: number | undefined
+  rowspan?: number | undefined
+}
 
-/** A row span whose cell waits for the first row below: a `^` there spells it, otherwise it is imported. */
-interface PendingSpan {
-  column: number
-  row: number
-  rows: number
-  /** The columns the cell spans in the rows below. */
-  width: number
+export interface GridRow<Cell extends GridCell> {
+  readonly children: readonly Cell[]
+}
+
+export interface GridGroup<Cell extends GridCell> {
+  readonly head: boolean
+  readonly rows: readonly GridRow<Cell>[]
+}
+
+/**
+ * The columns `from` to before `to` that a cell covers from the next row down to `lastRow`. The first cell that reaches
+ * them there decides the span: a `^` spells it, otherwise it is imported.
+ */
+interface RowSpan {
+  readonly from: number
+  readonly to: number
+  readonly lastRow: number
 }
 
 function count(value: number | undefined): number {
@@ -30,7 +46,7 @@ export function hasMark(table: TableNode): boolean {
 }
 
 /** The columns a `<` run behind cell `at` spells. */
-function markedColumns(cells: readonly TableCellNode[], at: number): number {
+function markedColumns(cells: readonly GridCell[], at: number): number {
   let marked = 0
   while (cells[at + marked + 1]?.span === 'colspan') marked++
   return marked
@@ -66,28 +82,30 @@ export function coverBelow(covered: number[], cell: TableCellNode, column: numbe
  * import gives it, takes its slots (C2-A-093): a colspan with no `<` behind it, a rowspan with no `^` below it in the
  * next row. Only a table with a mark has a grid; without marks the counts alone place the cells.
  */
-export class MarkedTableGrid {
+export class MarkedTableGrid<Cell extends GridCell = TableCellNode> {
   /** The rows of every group in order. */
-  readonly rows: TableRowNode[] = []
+  readonly rows: GridRow<Cell>[] = []
   /** Per row, the column each cell starts in; empty when every cell starts at its own index. */
   private readonly columns: number[][] = []
-  private readonly groups: TableGroupNode[] = []
-  private readonly taken: boolean[][] = []
-  private pending: PendingSpan[] = []
+  /** Per row, its group. */
+  private readonly groups: GridGroup<Cell>[] = []
+
+  /** The cell lists have no holes. */
+  constructor(groups: readonly GridGroup<Cell>[]) {
+    for (const group of groups) {
+      for (const row of group.rows) {
+        this.rows.push(row)
+        this.groups.push(group)
+      }
+    }
+    if (!this.oneSlotEach()) this.placeRows()
+  }
 
   static of(table: TableNode): MarkedTableGrid | undefined {
     if (!hasMark(table)) return undefined
-    const grid = new MarkedTableGrid()
-    for (const group of table.children) {
-      if (group.type === 'comment') continue
-      for (const row of group.children) {
-        if (row.type !== 'table_row') continue
-        grid.rows.push(row)
-        grid.groups.push(group)
-      }
-    }
-    if (!grid.oneSlotEach()) for (let r = 0; r < grid.rows.length; r++) grid.placeRow(r)
-    return grid
+    return new MarkedTableGrid(table.children.flatMap((group) => group.type === 'comment' ? [] : [
+      { head: group.type === 'table_head', rows: group.children.filter((row) => row.type === 'table_row') },
+    ]))
   }
 
   /** The column of the cell at `at` in row `r`. */
@@ -109,7 +127,7 @@ export class MarkedTableGrid {
     return true
   }
 
-  private spelled(cells: readonly TableCellNode[], r: number, at: number): boolean {
+  private spelled(cells: readonly Cell[], r: number, at: number): boolean {
     const cell = cells[at]
     if (cell === undefined || cell.span !== undefined) return true
     const colspan = count(cell.colspan)
@@ -121,10 +139,10 @@ export class MarkedTableGrid {
   }
 
   /** The cells of the head rows, each with its column. */
-  headCells(): [TableCellNode, number][] {
-    const out: [TableCellNode, number][] = []
+  headCells(): [Cell, number][] {
+    const out: [Cell, number][] = []
     for (let r = 0; r < this.rows.length; r++) {
-      if (this.groups[r]?.type !== 'table_head') continue
+      if (this.groups[r]?.head !== true) continue
       const cells = this.rows[r]?.children ?? []
       cells.forEach((cell, at) => out.push([cell, this.column(r, at)]))
     }
@@ -136,109 +154,140 @@ export class MarkedTableGrid {
    * axis is an imported span and stays (C2-A-093). A mark joins only within its group and under the limits of C2-B-172.
    */
   deriveSpans(): void {
+    for (const cover of this.covers()) cover.writeCounts()
+  }
+
+  /** C2-A-162: per row, the counts marks give by cell index; every other count above 1 is imported. */
+  spelledCounts(): Map<number, SpelledCounts>[] {
+    const spelled = this.rows.map(() => new Map<number, SpelledCounts>())
+    for (const cover of this.covers()) {
+      if (cover.joinedColumns || cover.joinedRows) spelled[cover.row]?.set(cover.at, cover.spelled())
+    }
+    return spelled
+  }
+
+  /** The cells that no mark joins to another one, with the rows and columns their marks give them. */
+  private covers(): Cover[] {
+    const covers: Cover[] = []
     let above: SpanOwners | undefined
     for (let r = 0; r < this.rows.length; r++) {
-      const here = new SpanOwners()
+      const here = new SpanOwners(covers)
       const cells = this.rows[r]?.children ?? []
       const reach = r > 0 && this.groups[r - 1] === this.groups[r] ? above : undefined
-      cells.forEach((cell, at) => here.add(cell, this.column(r, at), r, reach))
+      cells.forEach((cell, at) => here.add(new Cover(cell, r, this.column(r, at), at), reach))
       above = here
     }
+    return covers
   }
 
-  private placeRow(r: number): void {
-    const cells = this.rows[r]?.children ?? []
-    const columns: number[] = []
-    this.columns.push(columns)
-    let c = 0
-    for (let at = 0; at < cells.length; at++) {
-      const cell = cells[at]
-      if (cell === undefined) continue
-      c = this.free(r, c, cell)
-      columns.push(c)
-      if (cell.colspan === undefined && cell.rowspan === undefined) this.take(r, c++)
-      else c = this.placeCounted(cell, cells, at, r, c)
+  private placeRows(): void {
+    const cellCount = this.rows.reduce((sum, row) => sum + row.children.length, 0)
+    const placement: Placement = {
+      covered: new CoveredColumns(), widest: Math.floor(Number.MAX_SAFE_INTEGER / (cellCount + 1)), waiting: [],
     }
-    if (this.pending.length > 0) this.settlePending(r)
+    this.rows.forEach(({ children }, r) => {
+      const row = new RowPlacement(r, placement)
+      this.columns.push(children.map((_, at) => row.place(children, at)))
+      row.finish()
+    })
+  }
+}
+
+/** What the rows placed so far leave to the next one. */
+interface Placement {
+  readonly covered: CoveredColumns
+  /** The most columns one cell takes, so that every column of the table is a safe integer. */
+  readonly widest: number
+  /** The row spans of the last row, by column, which the next one decides. */
+  waiting: readonly RowSpan[]
+}
+
+/** Places the cells of one row from left to right, past the columns that cells above cover. */
+class RowPlacement {
+  private readonly row: number
+  private readonly placement: Placement
+  private readonly above: readonly RowSpan[]
+  /** The index of the first span above that the row has not reached. */
+  private next = 0
+  /** Spans whose first column a wide cell of this row took: they cover the rows below only. */
+  private readonly passed: RowSpan[] = []
+  private readonly own: RowSpan[] = []
+  private column = 0
+
+  constructor(row: number, placement: Placement) {
+    this.row = row
+    this.placement = placement
+    this.above = placement.waiting
   }
 
-  /** A span that no cell of the first row below reached has no `^` that spells it. */
-  private settlePending(r: number): void {
-    const left: PendingSpan[] = []
-    for (const held of this.pending) {
-      if (held.row < r) this.takeImported(held, r)
-      else left.push(held)
-    }
-    this.pending = left
-  }
-
-  /** Places a cell with a count; a `<` behind it spells its colspan, so it takes one slot. Returns the next column. */
-  private placeCounted(cell: TableCellNode, cells: readonly TableCellNode[], at: number, r: number, c: number): number {
-    if (cell.span !== undefined) {
-      this.take(r, c)
-      return c + 1
+  /** The column of the cell at `at`. A `<` behind it spells its colspan, so it takes one slot. */
+  place(cells: readonly GridCell[], at: number): number {
+    const { span, colspan, rowspan } = cells[at] ?? {}
+    const from = this.free(span)
+    if (span !== undefined || (colspan === undefined && rowspan === undefined)) {
+      this.column = from + 1
+      return from
     }
     const marked = markedColumns(cells, at)
-    const cols = marked > 0 ? 1 : count(cell.colspan)
-    const rows = count(cell.rowspan)
-    if (rows > 1) this.pending.push({ column: c, row: r, rows, width: marked > 0 ? marked + 1 : cols })
-    for (let more = 0; more < cols; more++) this.take(r, c + more)
-    return c + cols
+    const width = marked > 0 ? 1 : Math.min(Math.floor(count(colspan)), this.placement.widest)
+    const rows = count(rowspan)
+    if (rows > 1) this.own.push({ from, to: from + (marked > 0 ? marked + 1 : width), lastRow: this.row + rows - 1 })
+    this.column = from + width
+    return from
   }
 
-  /**
-   * The first free column from `c`. A row span waiting at a column is decided by the first cell that reaches it:
-   * a `^` there spells it, otherwise it is imported and takes its slots.
-   */
-  private free(r: number, from: number, next: TableCellNode): number {
-    let c = from
+  /** Call it behind the last cell. */
+  finish(): void {
+    for (const span of this.passed) this.cover(span, span.from)
+    for (const span of this.above.slice(this.next)) this.cover(span, span.from)
+    this.placement.waiting = this.own
+  }
+
+  private cover({ to, lastRow }: RowSpan, from: number): void {
+    this.placement.covered.cover(from, to, lastRow)
+  }
+
+  /** The first free column for a cell with the mark `span`. */
+  private free(span: GridCell['span']): number {
     for (;;) {
-      while (this.taken[r]?.[c] === true) c++
-      const at = this.pending.length === 0 ? -1 : this.pending.findIndex((span) => span.column === c && span.row < r)
-      if (at < 0) return c
-      const [span] = this.pending.splice(at, 1)
-      if (span === undefined) return c
-      if (next.span === 'rowspan') {
-        this.takeSpelled(span, r)
-        return c
+      this.column = this.placement.covered.firstFree(this.column, this.row)
+      let above = this.above[this.next]
+      for (; above !== undefined && above.from < this.column; above = this.above[++this.next]) this.passed.push(above)
+      if (above?.from !== this.column) return this.column
+      this.next++
+      if (span === 'rowspan') {
+        // The mark itself holds the first column.
+        this.cover(above, above.from + 1)
+        return this.column
       }
-      this.takeImported(span, r)
+      this.cover(above, above.from)
     }
   }
+}
 
-  /** The `^` cells hold the first column; the other columns of the cell stay taken in the rows it spans. */
-  private takeSpelled(span: PendingSpan, r: number): void {
-    for (let row = r; row < span.row + span.rows; row++) {
-      for (let more = 1; more < span.width; more++) this.take(row, span.column + more)
-    }
-  }
-
-  /** A row span that no `^` spells takes its slots from row `r` down. */
-  private takeImported(span: PendingSpan, r: number): void {
-    for (let row = r; row < span.row + span.rows; row++) {
-      for (let more = 0; more < span.width; more++) this.take(row, span.column + more)
-    }
-  }
-
-  private take(r: number, c: number): void {
-    (this.taken[r] ??= [])[c] = true
-  }
+/** The counts of a cell that marks give. */
+export interface SpelledCounts {
+  readonly colspan: boolean
+  readonly rowspan: boolean
 }
 
 /** A covering cell: the last row and column it reaches, and the axes in which a mark joins it. */
 class Cover {
-  readonly cell: TableCellNode
+  readonly cell: GridCell
   readonly row: number
   readonly column: number
+  /** Its index in the row. */
+  readonly at: number
   lastRow: number
   lastColumn: number
   joinedRows = false
   joinedColumns = false
 
-  constructor(cell: TableCellNode, row: number, column: number) {
+  constructor(cell: GridCell, row: number, column: number, at: number) {
     this.cell = cell
     this.row = row
     this.column = column
+    this.at = at
     this.lastRow = row
     this.lastColumn = column
   }
@@ -246,6 +295,15 @@ class Cover {
   /** The columns the cell spans: those its marks join, or else its imported count. */
   width(): number {
     return this.joinedColumns ? this.lastColumn - this.column + 1 : count(this.cell.colspan)
+  }
+
+  /** A count its marks contradict, as marks added below an imported span can, is not theirs. */
+  spelled(): SpelledCounts {
+    const { colspan, rowspan } = this.cell
+    return {
+      colspan: this.joinedColumns && (colspan === undefined || colspan === this.lastColumn - this.column + 1),
+      rowspan: this.joinedRows && (rowspan === undefined || rowspan === this.lastRow - this.row + 1),
+    }
   }
 
   writeCounts(): void {
@@ -257,42 +315,47 @@ class Cover {
 
 /** The covering cell of each column of one row, and the columns a `^` joined. */
 class SpanOwners {
-  readonly owner: (Cover | undefined)[] = []
-  readonly rowJoined: boolean[] = []
+  readonly owner = new Map<number, Cover>()
+  readonly rowJoined = new Set<number>()
+  private readonly covers: Cover[]
 
-  add(cell: TableCellNode, c: number, r: number, above: SpanOwners | undefined): void {
+  /** `covers` takes each covering cell of the row. */
+  constructor(covers: Cover[]) {
+    this.covers = covers
+  }
+
+  add(own: Cover, above: SpanOwners | undefined): void {
+    const { cell, column: c, row: r } = own
     const cover = this.joined(cell, c, above)
     if (cover === undefined) {
-      const own = new Cover(cell, r, c)
-      this.owner[c] = own
-      own.writeCounts()
+      this.owner.set(c, own)
+      this.covers.push(own)
       return
     }
     if (cell.span === 'rowspan') {
       cover.lastRow = Math.max(cover.lastRow, r)
       cover.joinedRows = true
-      this.rowJoined[c] = true
+      this.rowJoined.add(c)
     } else {
       cover.lastColumn = Math.max(cover.lastColumn, c)
       cover.joinedColumns = true
     }
-    cover.writeCounts()
-    this.owner[c] = cover
+    this.owner.set(c, cover)
   }
 
   /**
    * C2-B-172: the cell a mark joins. A `<` joins nothing when the cell to its left is covered by a row span from above,
    * a `^` nothing in the first row of its group (C2-B-174) or below a cell that spans more than one column.
    */
-  private joined(cell: TableCellNode, c: number, above: SpanOwners | undefined): Cover | undefined {
+  private joined(cell: GridCell, c: number, above: SpanOwners | undefined): Cover | undefined {
     if (cell.span === undefined) return undefined
-    if (cell.span === 'colspan') return this.rowJoined[c - 1] === true ? undefined : this.owner[c - 1]
-    const cover = above?.owner[c]
+    if (cell.span === 'colspan') return this.rowJoined.has(c - 1) ? undefined : this.owner.get(c - 1)
+    const cover = above?.owner.get(c)
     return cover === undefined || cover.width() > 1 ? undefined : cover
   }
 }
 
-function setCount(cell: TableCellNode, field: 'colspan' | 'rowspan', n: number): void {
+function setCount(cell: GridCell, field: 'colspan' | 'rowspan', n: number): void {
   if (n > 1) {
     if (cell[field] !== n) cell[field] = n
   } else if (cell[field] !== undefined) delete cell[field]

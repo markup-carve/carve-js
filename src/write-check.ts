@@ -9,12 +9,13 @@ export { contentClosers } from './write-bracket-run.ts'
 import { escapeUnclosedBrackets } from './write-check-brackets.ts'
 import { pushAll } from './arrays.ts'
 import {
-  captionedFence, captionOf, childNodes, withoutCaption, writtenCaption, type CommentNode,
+  captionedFence, captionOf, childNodes, withoutCaption, writtenCaption,
   isBreak, isInlineParent, isRecord, type Node, type TableNode, type TableRowNode,
   type TextNode, titleOf,
 } from './ast.ts'
 import { coreOfSource } from './write-extension-source.ts'
 import { treesEqual } from './ast-json.ts'
+import { MarkedTableGrid } from './table-grid.ts'
 import { stringOffsetOfByte, utf8Length } from './positions.ts'
 import { AT_PAIRED_END, IN_CELL, joinsNextCode, withoutLostCrs, writeInline, writeInlines } from './write-inline.ts'
 import { withCellSpaces } from './write-check-cells.ts'
@@ -23,7 +24,7 @@ import { titleQuotes } from './write-attributes.ts'
 import { isAttributeLine } from './lines.ts'
 import { parseChunk } from './write-readback.ts'
 export { parseChunk, readbackParse, chargeReadback, chargeParse, parseWritten, exhausted, readbackAhead } from './write-readback.ts'
-import { type Check, changes, createCheck, standIn } from './write-check-state.ts'
+import { type Check, changes, createCheck, type SpelledCells, standIn } from './write-check-state.ts'
 import { comparePlaced, holdsBlankLine, resumeByPlace } from './write-check-placed.ts'
 import { holdsUnknownForm, readBlocks } from './write-check-unopened.ts'
 export { type Check, createCheck } from './write-check-state.ts'
@@ -546,15 +547,27 @@ function missingBlock(c: Check, e: Node): void {
   else c.losses.push([e, null])
 }
 
-function hasSpanMarks(table: TableNode): boolean {
-  for (const group of table.children) {
-    if (group.type !== 'comment' && group.children.some(rowHasSpanMarks)) return true
-  }
-  return false
+/** The counts marks give, by cell; of a cell that stands in two places, those they give in both. Null without marks. */
+function spelledCells(table: TableNode): SpelledCells | null {
+  const grid = MarkedTableGrid.of(table)
+  if (grid === undefined) return null
+  const counts = grid.spelledCounts()
+  const cells: SpelledCells = new Map()
+  grid.rows.forEach((row, r) => row.children.forEach((cell, at) => {
+    const here = counts[r]?.get(at)
+    const known = cells.get(cell) ?? here
+    cells.set(cell, {
+      colspan: here?.colspan === true && known?.colspan === true,
+      rowspan: here?.rowspan === true && known?.rowspan === true,
+    })
+  }))
+  return cells
 }
 
-function rowHasSpanMarks(row: TableRowNode | CommentNode): boolean {
-  return row.type === 'table_row' && row.children.some((cell) => cell.span !== undefined)
+function readSpelledCounts(c: Check, e: Node, a: Node): void {
+  if (e.type !== 'table' || a.type !== 'table') return
+  c.spelled = spelledCells(e)
+  c.parsedSpelled = spelledCells(a)
 }
 
 function tableRows(table: TableNode): TableRowNode[] {
@@ -706,9 +719,9 @@ function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
     else blockMismatch(c, e)
     return false
   }
-  const marks = c.spanMarks
+  const { spelled, parsedSpelled } = c
   const flags = c.flags
-  if (e.type === 'table' && a.type === 'table') c.spanMarks = hasSpanMarks(e) || hasSpanMarks(a)
+  readSpelledCounts(c, e, a)
   if (e.type === 'table_cell') c.flags |= IN_CELL
   const consumed = reportConsumedAttributeLine(c, e, a)
   if (!escapeTaskBox(c, e, a)) compareFields(c, e, a)
@@ -717,7 +730,8 @@ function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
   if (isInlineParent(e)) compareContent(c, e, a, consumed)
   else compareChildren(c, e, a, absorbed)
   compareSlots(c, e, a)
-  c.spanMarks = marks
+  c.spelled = spelled
+  c.parsedSpelled = parsedSpelled
   c.flags = flags
   return true
 }
