@@ -657,18 +657,16 @@ export function isWord(src: string, pos: number, end: number, word: string): boo
 
 const MAX_COUNT_DIGITS = 9
 
-type AttributeSpans = readonly (readonly [start: number, end: number])[]
-
 /**
- * The value of the key `key` on the attribute lines at `spans`, or null when no block there holds it.
- * The last one written counts (C2-A-035), and a bare key has the empty value.
+ * The value of the key `key` on the attribute lines between `pos` and `end`, or null when no block
+ * there holds it. The last one written counts (C2-A-035), and a bare key has the empty value.
  */
-export function attributeKeyValue(src: string, spans: AttributeSpans, key: string): string | null {
-  return attributeKeyValues(src, spans, [key])[0]!
+export function attributeKeyValue(src: string, pos: number, end: number, key: string): string | null {
+  return attributeKeyValues(src, pos, end, [key])[0]!
 }
 
-/** The values of `keys` on the attribute lines at `spans`, as `attributeKeyValue` gives each. */
-export function attributeKeyValues(src: string, spans: AttributeSpans, keys: readonly string[]): (string | null)[] {
+/** The values of `keys` on the attribute lines between `pos` and `end`, read in one pass, as `attributeKeyValue` gives each. */
+export function attributeKeyValues(src: string, pos: number, end: number, keys: readonly string[]): (string | null)[] {
   const found: (string | null)[] = keys.map(() => null)
   const ignore = (): void => undefined
   const sink: AttributeSink = {
@@ -678,13 +676,11 @@ export function attributeKeyValues(src: string, spans: AttributeSpans, keys: rea
       if (at >= 0) found[at] = value
     },
   }
-  for (const [start, end] of spans) {
-    const memo = emptyMemo()
-    let p = start
-    while (p < end) {
-      const after = src.charCodeAt(p) === BRACE_OPEN ? readAttributeBlock(src, p, end, memo, sink) : -1
-      p = after < 0 ? p + 1 : after
-    }
+  const memo = emptyMemo()
+  let p = pos
+  while (p < end) {
+    const after = src.charCodeAt(p) === BRACE_OPEN ? readAttributeBlock(src, p, end, memo, sink) : -1
+    p = after < 0 ? p + 1 : after
   }
   return found
 }
