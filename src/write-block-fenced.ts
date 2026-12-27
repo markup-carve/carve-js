@@ -185,23 +185,36 @@ function rememberTitle(w: Writer, node: CodeBlockNode, title: string | null): vo
   }
 }
 
+/** The shortest fence longer than each run in the block. The lines of `info` below its first one read as lines of the block. */
+function codeFence(info: string, lines: readonly string[]): string {
+  const body = info.includes('\n') ? [...info.split('\n').slice(1), ...lines] : lines
+  return CODE_FENCE_MARK.repeat(Math.max(CODE_MIN, longestBareRun(body, CODE_FENCE_CODE) + 1))
+}
+
+/** C2-W-124: a raw block whose format opens no raw fence reads back as text, so the block is lost and not only its format. */
+function rawBlockText(w: Writer, node: RawBlockNode, prefix: string): void {
+  lose(w, node, null)
+  const lines = valueLines(w, node)
+  const info = `=${node.format}`
+  const run = codeFence(info, lines)
+  const source = [run + info, ...lines, ...isLeftOpen(w, node) ? [] : [run]].join('\n')
+  for (const line of rawTextLines(source)) emit(w, prefix, line)
+}
+
 /** C2-W-037, C2-W-038, C2-W-040: a code block, and a raw block as the fence with `=` and its format. */
 export function codeBlock(w: Writer, node: CodeBlockNode | RawBlockNode, prefix: string): void {
   attributeLine(w, node, prefix)
+  if (node.type === 'raw_block' && !opensRaw(node.format)) {
+    rawBlockText(w, node, prefix)
+    return
+  }
   const lines = valueLines(w, node)
   let info = fenceInfo(w, node)
-  // The lines of a format below its first one read as lines of the block.
-  const body = info.includes('\n') ? [...info.split('\n').slice(1), ...lines] : lines
-  const run = CODE_FENCE_MARK.repeat(Math.max(CODE_MIN, longestBareRun(body, CODE_FENCE_CODE) + 1))
+  const run = codeFence(info, lines)
   if (node.type === 'code_block') {
     const title = spellableInfo(w, node, 'title', codeTitle(w, node))
     rememberTitle(w, node, title)
     info += openerTail(w, node, title, title === null ? '' : spelledCodeTitle(w, node, title))
-  }
-  if (node.type === 'raw_block' && !opensRaw(node.format)) {
-    const source = [run + info, ...lines, ...isLeftOpen(w, node) ? [] : [run]].join('\n')
-    for (const line of rawTextLines(source)) emit(w, prefix, line)
-    return
   }
   const inner = bodyPrefix(w, prefix, lines)
   emitLines(w, prefix, '', run + info)

@@ -105,6 +105,49 @@ describe('carve-js#6998: a column span in a cell that is joined without an escap
   })
 })
 
+describe('the reports of the cells behind a joined one', () => {
+  const below = plain('p', 'q', 'r', 's', 't', 'u', 'v', 'w')
+  const joined = ['structure 0/0/0', 'structure 0/1']
+
+  it('names no cell that reads back (CC-9467)', () => {
+    expect(written(8, [link({ colspan: 4 }), link(), words('w'), link(), words('w')], below).losses).toEqual(['field 0/0/colspan', ...joined])
+    expect(written(5, [link(), link(), words('w'), link(), words('w')], plain('p', 'q', 'r', 's', 't')).losses).toEqual([...joined, 'structure 0/1/0/0'])
+  })
+
+  it('names a joined cell in place of one that reads back', () => {
+    expect(written(3, [link(), words('`'), words('x`')], plain('p', 'q', 'r')).losses).toEqual([...joined, 'field 0/1/0/0/value'])
+  })
+
+  it.each([['count', []], ['mark', [less()]]])('names the cell alone where its column span is a %s', (_, marks) => {
+    const row = [link(), words('w', { colspan: 2 }), ...marks, link(), ...plain('w', 'w', 'w')]
+    const { losses } = written(7, row, plain('p', 'q', 'r', 's', 't', 'u', 'v'))
+    expect(losses).toContain('structure 0/1')
+    expect(losses.filter((loss) => loss.endsWith('span'))).toEqual([])
+  })
+
+  it('names no mark that stands behind a joined cell', () => {
+    expect(written(4, [link(), link({ colspan: 2 }), less(), words('x')], plain('q', 'r', 's', 't')).losses)
+      .toEqual(['structure 0/0/0', 'field 0/1', 'structure 0/1/0'])
+  })
+
+  it('keeps the report of a cell that gains the row span of another one', () => {
+    const { losses } = written(5, [link(), link(), words('r', { rowspan: 2 }), ...plain('v', 'u')], plain('1', '2', '5', '6'))
+    expect(losses).toEqual([...joined, 'structure 0/1/0/0', 'field 0/2/rowspan', 'field 0/3/0/0/value'])
+  })
+
+  it.each([{ align: 'right' }, { header: true }, { attrs: { id: 'q' } }])('names no field %j that reads back', (fields) => {
+    const { losses } = written(5, [link(), link(), words('w'), words('v', fields), words('u')], plain('1', '2', '3', '4', '5'))
+    expect(losses).toEqual([...joined, 'structure 0/1/0/0'])
+  })
+
+  it('names no cell between two joins', () => {
+    const { losses } = written(5, [link(), link(), words('w'), link(), link()], plain('p', 'q', 'r', 's', 't'))
+    expect(losses.filter((loss) => loss.includes(' 0/1'))).not.toEqual([])
+    expect(losses.filter((loss) => loss.includes(' 0/2'))).toEqual([])
+    expect(losses.filter((loss) => loss.includes(' 0/4'))).not.toEqual([])
+  })
+})
+
 describe('the reports of the column spans of a joined row', () => {
   const tag = (): Json => cell([{ type: 'tag', name: 'a|b' }])
   const below = plain('p', 'q', 'r', 's', 't', 'u', 'v', 'w')
