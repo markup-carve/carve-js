@@ -557,8 +557,12 @@ function plainRender(input: string | Uint8Array | DocumentNode, settings: Settin
   if (settings.strictLosses) for (const entry of diagnostics) {
     if (entry.channel === 'render-loss') entry.severity = 'error'
   }
-  return { html: settings.strictLosses && rendered.losses.entries.length > 0 ? '' : rendered.html,
-    ...capDiagnostics(diagnostics, settings) }
+  return { html: refusesStrict(diagnostics, settings) ? '' : rendered.html, ...capDiagnostics(diagnostics, settings) }
+}
+
+/** C2-H-130, C2-H-205: whether `strictLosses` refuses the render, which the entries decide before `maxLosses` caps them. */
+function refusesStrict(diagnostics: readonly Diagnostic[], settings: Settings): boolean {
+  return settings.strictLosses && diagnostics.some((entry) => entry.channel === 'render-loss' && !settings.allowLosses.has(entry.code))
 }
 
 function appendFindings(to: Findings, from: Findings): void {
@@ -733,8 +737,7 @@ function unchangedViewRender(resolved: ResolvedTree, sourceDiagnostics: Diagnost
     if (entry.channel === 'render-loss') entry.severity = 'error'
   }
   const capped = capDiagnostics(diagnostics, settings)
-  const lost = diagnostics.some((entry) => entry.channel === 'render-loss' && !settings.allowLosses.has(entry.code))
-  return { html: settings.strictLosses && lost ? '' : rendered.html, ...capped }
+  return { html: refusesStrict(diagnostics, settings) ? '' : rendered.html, ...capped }
 }
 
 function expansionDiagnostics(resolved: ResolvedTree, findings: Findings): Diagnostic[] {
@@ -781,8 +784,7 @@ function transformedRender(
   const rendered = plainRender(final, settings, validated, 0, false, true, stage)
   const diagnostics = transformedDiagnostics(settings, sourceDiagnostics, failures, shiftDiagnostics, rendered.diagnostics)
   const capped = capDiagnostics(diagnostics, settings)
-  const lost = diagnostics.some((entry) => entry.channel === 'render-loss' && !settings.allowLosses.has(entry.code))
-  return { html: settings.strictLosses && lost ? '' : rendered.html,
+  return { html: refusesStrict(diagnostics, settings) ? '' : rendered.html,
     diagnostics: capped.diagnostics, suppressedDiagnostics: capped.suppressedDiagnostics + rendered.suppressedDiagnostics }
 }
 
@@ -813,6 +815,26 @@ function isCallerTree<T extends ReadonlyDocumentNode>(input: string | Uint8Array
   return typeof input !== 'string' && !(input instanceof Uint8Array) && !RENDER_COPIES.has(input)
 }
 
+/** `plainRender` on the tree that `render` makes, whose callbacks see no positions. */
+function positionlessRender(input: string | Uint8Array | DocumentNode, settings: Settings): RenderResult {
+  return plainRender(input, settings, false, settings.headingShift, true, false,
+    expandStage(input, inputStage(input, settings), settings))
+}
+
+/**
+ * The HTML of a strict render with extensions. A failed claim transform is an entry of the parse, so the record decides,
+ * made without a cap: a cap of 0 would hide that a loss occurred.
+ */
+function strictHtml(input: string | Uint8Array | ReadonlyDocumentNode, transforms: readonly NamedDocumentTransform[],
+  settings: Settings): string {
+  const uncapped = { ...settings, maxLosses: Infinity }
+  const { html, diagnostics } = transforms.length > 0 ? transformedRender(input, transforms, uncapped, false)
+    : positionlessRender(writableRenderInput(input, uncapped), uncapped)
+  const lost = diagnostics.filter((entry) => entry.channel === 'render-loss')
+  if (lost.length > 0) throw new CarveRenderError(lost.slice(0, settings.maxLosses))
+  return html
+}
+
 export function render(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): string {
   const settings = readOptions(options, 'render')
   // Stateless tight lists can be written directly without constructing a tree.
@@ -823,12 +845,8 @@ export function render(input: string | Uint8Array | ReadonlyDocumentNode, option
     if (core !== undefined) return core
   }
   const registered = registeredTransforms(settings)
-  if (registered.length > 0) {
-    const output = transformedRender(input, registered, settings, false)
-    const lost = output.diagnostics.filter((entry) => entry.channel === 'render-loss')
-    if (settings.strictLosses && lost.length > 0) throw new CarveRenderError(lost)
-    return output.html
-  }
+  if (settings.strictLosses && settings.extensions.length > 0) return strictHtml(input, registered, settings)
+  if (registered.length > 0) return transformedRender(input, registered, settings, false).html
   const authored = writableRenderInput(input, settings)
   const expanded = expandStage(authored, inputStage(authored, settings), settings)
   const resolved = shiftedResolve(expanded.parsed, settings, isCallerTree(authored) && expanded.parsed.document === authored,

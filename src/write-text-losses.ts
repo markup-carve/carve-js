@@ -95,8 +95,9 @@ export function loseChangedTexts(w: ReadbackLosses, document: DocumentNode, sour
   const fallbacks = writtenFallbacks(w)
   const slots = (node: Node) => writtenSlots(node, fallbacks, document)
   const flattened = (node: Node) => FLATTENED.has(node.type) || fallbacks.has(node)
-  const unwritten = unwrittenComments(w)
-  const commented = (children: readonly Node[]) => new CommentedNodes(w, slots, flattened, unwritten).read(children)
+  const lostWhole = wholeComments(w)
+  const commented = (children: readonly Node[], onOneLine: boolean) =>
+    new CommentedNodes(w, slots, flattened, lostWhole, onOneLine).read(children)
   const gone = new Set(w.losses.nodes.flatMap((node, at) => node === null || holdsField(w, at) ? [] : [standIn(node)]))
   const changed: Loss[] = []
   for (const [node, depth] of writtenNodes(document, slots, (each) => gone.has(each) && !flattened(each))) {
@@ -185,18 +186,21 @@ function holdsField(w: RepairWriter, at: number): boolean {
   return entry !== undefined && w.losses.steps?.has(entry) === true
 }
 
-/** The comments that are lost as nodes, which have no source. One that only loses its value is written. */
-function unwrittenComments(w: RepairWriter): Set<Node> {
+/** The comments that are lost as nodes, and not only with their value. */
+function wholeComments(w: RepairWriter): Set<Node> {
   return new Set(w.losses.nodes.flatMap((node, at) => node?.type === 'comment' && !holdsField(w, at) ? [standIn(node)] : []))
 }
 
 /** What the inline content that the block `node` holds itself loses to its line comments and at its end. */
-function leafLosses(node: Node, slots: Slots, commented: (children: readonly Node[]) => readonly Loss[]): Loss[] {
+function leafLosses(node: Node, slots: Slots,
+  commented: (children: readonly Node[], onOneLine: boolean) => readonly Loss[]): Loss[] {
   // C2-B-135: in a line of a line block the percent signs are text, so they take nothing.
   if (node.type === 'line') return []
   const losses = endingBreaks(node)
   for (const children of slots(node)) {
-    if (isInlineParent(node) || children === inlineTitleOf(node)) pushAll(losses, commented(children))
+    if (isInlineParent(node) || children === inlineTitleOf(node)) {
+      pushAll(losses, commented(children, node.type === 'snippet_definition'))
+    }
   }
   return losses
 }
