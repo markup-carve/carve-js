@@ -101,6 +101,14 @@ describe('public imgFence extension', () => {
     expect(sanitizeSvg('<svg><script>bad</script></svg>').svg).not.toContain('<script>')
   })
 
+  it.each([['static'], ['interactive']] as const)('writes its source line as the last attribute in %s mode (C2-H-016)', (mode) => {
+    const html = (source: string): string =>
+      render(source, { ...imgFence(), mode, sourceLines: true }).replace(/src="[^"]*"/, 'src')
+    expect(html(fence('<svg/>'))).toBe('<img src alt="" data-source-line="1">')
+    expect(html(`p\n\n${fence('<svg/>', 'image', '{alt=A #i data-source-line=9 .c}')}`))
+      .toBe('<p data-source-line="1">p</p>\n<img src alt="A" id="i" class="c" data-source-line="3">')
+  })
+
   it('falls back when percent encoding would pass the existing 8 MiB payload bound', () => {
     const result = renderWithDiagnostics(fence(`<svg><text>${'é'.repeat(1_400_000)}</text></svg>`), imgFence())
     expect(result.html).toMatch(/^<pre><code class="language-img">/)

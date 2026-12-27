@@ -47,9 +47,9 @@ function mergeRoot(svg: string, attrs: readonly OutputAttribute[], dropped: read
 // C2-X-059: the other authored attributes pass the core writer; the structural `src` and `alt` replace authored keys (C2-H-013).
 function imageAttrs(node: ExtensionNode, host: ExtensionHost): OutputAttribute[] {
   const keyValues = node.attrs?.keyValues
-  if (keyValues === undefined) return host.attributes(node)
+  if (keyValues === undefined) return host.attributes(node, { block: true })
   const kept = keyValues.filter(([key]) => !STRUCTURAL.has(key.toLowerCase()))
-  return host.attributes(kept.length === keyValues.length ? node : restyled(node, { ...node.attrs, keyValues: kept }))
+  return host.attributes(kept.length === keyValues.length ? node : restyled(node, { ...node.attrs, keyValues: kept }), { block: true })
 }
 
 /** The attributes of the root that would hide or outrank the name `alt` gives. */
