@@ -25,7 +25,8 @@ import {
   lineCommentText
 } from './write-inline.ts'
 import { backslash } from './write-inline-text.ts'
-import { columns, emit, lose, type RepairWriter, type Writer } from './write-state.ts'
+import { opensRaw, rawTextLines } from './write-raw-text.ts'
+import { columns, emit, emitLines, lose, type RepairWriter, type Writer } from './write-state.ts'
 
 type FenceFacts = Pick<Writer, 'facts'>
 type ColonRuns = FenceFacts & Pick<Writer, 'colonRuns' | 'directSpelling'>
@@ -188,15 +189,22 @@ function rememberTitle(w: Writer, node: CodeBlockNode, title: string | null): vo
 export function codeBlock(w: Writer, node: CodeBlockNode | RawBlockNode, prefix: string): void {
   attributeLine(w, node, prefix)
   const lines = valueLines(w, node)
-  const run = CODE_FENCE_MARK.repeat(Math.max(CODE_MIN, longestBareRun(lines, CODE_FENCE_CODE) + 1))
   let info = fenceInfo(w, node)
+  // The lines of a format below its first one read as lines of the block.
+  const body = info.includes('\n') ? [...info.split('\n').slice(1), ...lines] : lines
+  const run = CODE_FENCE_MARK.repeat(Math.max(CODE_MIN, longestBareRun(body, CODE_FENCE_CODE) + 1))
   if (node.type === 'code_block') {
     const title = spellableInfo(w, node, 'title', codeTitle(w, node))
     rememberTitle(w, node, title)
     info += openerTail(w, node, title, title === null ? '' : spelledCodeTitle(w, node, title))
   }
+  if (node.type === 'raw_block' && !opensRaw(node.format)) {
+    const source = [run + info, ...lines, ...isLeftOpen(w, node) ? [] : [run]].join('\n')
+    for (const line of rawTextLines(source)) emit(w, prefix, line)
+    return
+  }
   const inner = bodyPrefix(w, prefix, lines)
-  emit(w, prefix, run + info)
+  emitLines(w, prefix, '', run + info)
   for (const line of lines) emit(w, inner, line)
   if (!isLeftOpen(w, node)) emit(w, inner, run)
 }
