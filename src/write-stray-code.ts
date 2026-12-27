@@ -261,8 +261,6 @@ function withReports<Written extends LossyWrite>(document: DocumentNode, written
   return { ...written, output: { ...written.output, diagnostics: inDocumentOrder(document, [...diagnostics, ...added]) } }
 }
 
-const holdsMark = (leaf: Leaf): boolean => leaf.texts.some(({ value }) => value.includes(CODE_MARK))
-
 /** A write with escapes, the stray spans that it leaves and how many nodes of the tree its source holds. */
 type Attempt<Written> = readonly [written: Written, left: Strays, held: number]
 
