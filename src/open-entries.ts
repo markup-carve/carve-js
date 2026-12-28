@@ -85,7 +85,7 @@ export class EntryList {
   }
 
   private put(at: number, entry: OpenEntry | null, brackets: number, image: number): void {
-    const before = at > 0 ? this.images[at - 1]! : NO_BRACKET
+    const before = at > 0 ? this.images[at - 1] ?? NO_BRACKET : NO_BRACKET
     this.entries[at] = entry
     this.brackets[at] = this.bracketsBelow(at) + brackets
     this.images[at] = before === NO_BRACKET ? image : before
@@ -93,12 +93,12 @@ export class EntryList {
 
   /** How many brackets are open below the entry at `at`. */
   bracketsBelow(at: number): number {
-    return at > 0 ? this.brackets[at - 1]! : 0
+    return at > 0 ? this.brackets[at - 1] ?? 0 : 0
   }
 
   /** The stack of `length` entries. */
   stack(length: number, marks: number): OpenStack {
-    const image = length > 0 ? this.images[length - 1]! : NO_BRACKET
+    const image = length > 0 ? this.images[length - 1] ?? NO_BRACKET : NO_BRACKET
     return { top: this.entries[length - 1] ?? null, marks, belowImages: image === NO_BRACKET ? Infinity : image }
   }
 }

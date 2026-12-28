@@ -20,7 +20,7 @@ class SavedEntries {
   saveStarts({ tokens, brackets, bracketDepth }: InlineState): void {
     if (bracketDepth > this.entries.length) this.entries = new Int32Array(2 * bracketDepth)
     const { entries } = this
-    for (let at = 0; at < bracketDepth; at++) entries[at] = tokens[brackets[at]! + TOKEN_START]!
+    for (let at = 0; at < bracketDepth; at++) entries[at] = tokens[(brackets[at] ?? 0) + TOKEN_START] ?? 0
     this.length = bracketDepth
   }
 
@@ -151,9 +151,9 @@ export class ScanMark {
     const { saved } = this.brackets
     const starts = this.starts.saved
     for (let at = 0; at < saved.length; at++) {
-      const open = saved[at]!
+      const open = saved[at] ?? 0
       tokens[open] = TOKEN_OPEN
-      tokens[open + TOKEN_START] = starts[at]!
+      tokens[open + TOKEN_START] = starts[at] ?? 0
       tokens[open + TOKEN_B] = NONE
       tokens[open + TOKEN_C] = 0
     }

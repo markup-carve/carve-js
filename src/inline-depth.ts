@@ -162,18 +162,27 @@ function placeOf(mark: number, count: number): number {
   let high = count
   while (low < high) {
     const middle = (low + high) >> 1
-    if (DELIMITERS[middle]! > mark) high = middle
+    if ((DELIMITERS[middle] ?? 0) > mark) high = middle
     else low = middle + 1
   }
   return low
 }
 
+/** The places of the last marks between words. */
+function placesOf(slash: number, star: number, count: number): number {
+  return placeOf(slash, count) + PLACES * placeOf(star, count)
+}
+
+function isNoBracket(entryClass: number): boolean {
+  return entryClass < FLOOR || entryClass === DEAD
+}
+
 /** Lists the delimiters up to the entry `at` that are open above the innermost bracket there, and returns how many. */
 function listDelimiters({ depthClass, depthToken }: InlineState, at: number): number {
   let from = at
-  while (from > 0 && (depthClass[from - 1]! < FLOOR || depthClass[from - 1] === DEAD)) from--
+  while (from > 0 && isNoBracket(depthClass[from - 1] ?? DEAD)) from--
   let count = 0
-  for (; from < at; from++) if (depthClass[from] !== DEAD) DELIMITERS[count++] = depthToken[from]!
+  for (; from < at; from++) if (depthClass[from] !== DEAD) DELIMITERS[count++] = depthToken[from] ?? NONE
   return count
 }
 
@@ -185,28 +194,28 @@ export function openStack(state: InlineState): OpenStack {
   let at = list.start(depthLength)
   let count = listDelimiters(state, at)
   for (; at < depthLength; at++) {
-    const entryClass = depthClass[at]!
+    const entryClass = depthClass[at] ?? DEAD
     if (entryClass === DEAD) {
       list.skip(at)
       continue
     }
-    const code = entryClass + CLASSES * FORMS * (placeOf(depthSlash[at]!, count) + PLACES * placeOf(depthStar[at]!, count))
+    const code = entryClass + CLASSES * FORMS * placesOf(depthSlash[at] ?? NONE, depthStar[at] ?? NONE, count)
     if (entryClass < FLOOR) {
       list.add(at, DELIMITER, code, NONE, false)
-      DELIMITERS[count++] = depthToken[at]!
+      DELIMITERS[count++] = depthToken[at] ?? NONE
       continue
     }
     count = 0
     if (entryClass === NOTE_FLOOR) list.add(at, TEXT_NOTE, code, NONE, false)
     else addBracket(state, list, at, code)
   }
-  return list.stack(depthLength, placeOf(state.depthLastSlash, count) + PLACES * placeOf(state.depthLastStar, count))
+  return list.stack(depthLength, placesOf(state.depthLastSlash, state.depthLastStar, count))
 }
 
 function addBracket({ tokens, brackets }: InlineState, list: EntryList, at: number, code: number): void {
-  const open = brackets[list.bracketsBelow(at)]!
-  const form = tokens[open + TOKEN_A]!
-  list.add(at, BRACKET, code + CLASSES * form, tokens[open + TOKEN_START]!, form === OPEN_IMAGE)
+  const open = brackets[list.bracketsBelow(at)] ?? 0
+  const form = tokens[open + TOKEN_A] ?? 0
+  list.add(at, BRACKET, code + CLASSES * form, tokens[open + TOKEN_START] ?? NONE, form === OPEN_IMAGE)
 }
 
 /** A bare delimiter `token` (C2-I-051, C2-I-053). At the cap one that would open is text. */

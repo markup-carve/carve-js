@@ -50,7 +50,7 @@ export class FirstMark extends ScanMark {
     this.above = 0
     const { tokens, brackets } = state
     let at = state.bracketDepth
-    while (--at >= 0 && tokens[brackets[at]! + TOKEN_A] !== OPEN_FOOTNOTE) this.above++
+    while (--at >= 0 && tokens[(brackets[at] ?? 0) + TOKEN_A] !== OPEN_FOOTNOTE) this.above++
     const from = state.firstBase
     if (from === NONE || state.tokenLength - from > MOST_KEPT) this.keepNamed(tokens, 0)
     else this.keepFrom(tokens, from, state.tokenLength)
@@ -68,7 +68,7 @@ export class FirstMark extends ScanMark {
   hasOpenNote(notes: { has: (at: number) => boolean }): boolean {
     for (const open of this.brackets.saved) {
       const at = open - this.base
-      if (this.kept[at + TOKEN_A] === OPEN_FOOTNOTE && notes.has(this.kept[at + TOKEN_START]!)) return true
+      if (this.kept[at + TOKEN_A] === OPEN_FOOTNOTE && notes.has(this.kept[at + TOKEN_START] ?? NONE)) return true
     }
     return false
   }
