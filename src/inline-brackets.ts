@@ -34,7 +34,7 @@ export function openBracket(state: InlineState, start: number, end: number, form
   if (form === OPEN_FOOTNOTE) {
     state.notesOpen++
     state.passNotes.set(start, NONE)
-    if (state.closedNotes?.has(start) === true) state.noteRecord.start(start, state.end)
+    if (state.closedNotes?.has(start) === true) state.noteRecord.start(start, state.end, roomLeft(state))
   }
   if (form === OPEN_IMAGE) state.images.enter(start)
   if (form === OPEN_EXTENSION && state.noteRecord.on) state.noteRecord.openExtension(state.bracketDepth - 1)

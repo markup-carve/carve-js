@@ -21,6 +21,7 @@ import { IMAGE } from './inline-kinds.ts'
 import { BARE_MARKS, BRACED_MARKS, CHARACTER_CLASSES, CLASS_SMART_TRIGGER, DEPTH_CAP } from './inline-tables.ts'
 import { FirstMark } from './first-mark.ts'
 import { roomLeft } from './inline-depth.ts'
+import { NoteWalk, type Passes } from './note-walk.ts'
 import { ScanMark } from './scan-mark.ts'
 import { isSpaceOrTab } from './source.ts'
 import { TextNotes } from './text-notes.ts'
@@ -116,7 +117,7 @@ function resetScan(state: InlineState, mark: ScanMark, from: FirstMark | null): 
   state.noteInNote = false
   state.noteMayClose = false
   state.noteRecord.on = false
-  if (recordsBrackets(state)) state.noteRecord.startOpened((from ?? mark).pos, state.end)
+  if (recordsBrackets(state)) state.noteRecord.startOpened((from ?? mark).pos, state.end, state.bracketDepth, roomLeft(state))
   state.depthPeak = 0
   state.refusedFrom = Infinity
 }
@@ -544,6 +545,20 @@ function readPart(state: InlineState, mark: ScanMark, goal: number): number {
   return end === NONE ? readNotes(state, mark, state.end) : end
 }
 
+const PASSES: Passes = { reset: resetScan, step }
+
+/** Where the last read of the part from `mark` on settled a `%%` inside a note that closes, settles more of them in there. */
+function walkNote(state: InlineState, mark: ScanMark): void {
+  if (!state.images.partsInNotes || state.closedNotes === null) return
+  const at = state.images.settledNow
+  for (const [start, end] of state.passNotes) {
+    if (start < at && at < end) {
+      new NoteWalk(state, PASSES, start).walk(mark)
+      return
+    }
+  }
+}
+
 /**
  * Reads the part from `mark` on until its percent signs are settled (C2-I-074), or a `careful` part passes its bound, and
  * returns its end.
@@ -557,6 +572,7 @@ function settlePart(state: InlineState, mark: ScanMark, goal: number, careful: b
     if (state.images.stopped) return end
     if (!state.images.unsettled || !state.images.settles(readEnd(state, mark.pos, end, before))) return end
     if (careful && state.images.gaveUp) return end
+    walkNote(state, mark)
   }
 }
 

@@ -69,6 +69,11 @@ export class TextNotes extends OffsetSpans {
     into.push(...this.spans.keys())
   }
 
+  /** The starts of the notes in `[from, to)`, in source order. */
+  startsIn(from: number, to: number): number[] {
+    return [...this.spans.keys()].filter((start) => start >= from && start < to).sort((a, b) => a - b)
+  }
+
   /** An unclosed note was pushed during an earlier scan, even though its caret pair is now text. */
   wasUnclosed(start: number): boolean {
     return (this.spans.get(start) ?? this.around?.spans.get(start)) === start + 1

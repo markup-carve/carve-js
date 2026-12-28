@@ -565,6 +565,37 @@ export class AltImages {
     this.settledTo = Math.max(this.settledTo, at)
   }
 
+  /** Settles the `%%` at `at`, which a walk inside a note found outside every image. */
+  settleInNote(at: number): void {
+    this.settle(at)
+  }
+
+  /** Whether the pass kept a `%%` that no image covers so far. */
+  get hasLoose(): boolean {
+    return this.loose >= 0
+  }
+
+  /** The images that the pass formed. */
+  takeFormed(): readonly FormedImage[] {
+    return [...this.formed]
+  }
+
+  /** Whether an earlier pass tells that no image which is open at the last line start forms. */
+  outerStayOpen(): boolean {
+    const { line } = this
+    if (line === null) return false
+    return this.record.formsFrom(line) === Infinity || this.near.formsFrom(line) === Infinity
+  }
+
+  /** The first `%%` in front of `to` that a pass of the read kept and that none of the images `formed` holds, or -1. */
+  firstOutside(formed: readonly FormedImage[], to: number): number {
+    let first = Infinity
+    for (const at of [...this.earlier, ...this.kept]) {
+      if (at < first && at < to && !formed.some(({ start, end }) => start < at && at < end)) first = at
+    }
+    return first === Infinity ? -1 : first
+  }
+
   /** Whether the read kept a `%%`, so that `settles` has to look at it. */
   get unsettled(): boolean {
     return this.kept.length > 0 || this.earlier.size > 0
