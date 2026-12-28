@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { render } from '../src/index.ts'
 import { readLiterally } from './support/literal-percent.ts'
+import { LINEARITY_LIMIT, linearityExcess } from './support/linearity.ts'
 import { readsPerCharacter } from './support/reads.ts'
 
 const TEXT_NOTE = '![a %% ]\nx %% [^\n![b %% [[]](u)\n^[[^`]]`\n'
@@ -62,5 +63,12 @@ describe('carve#8723: images over several lines behind notes that never close', 
       expect(readsPerCharacter(group.repeat(190))).toBeLessThan(90)
       expect(readsPerCharacter(group.repeat(1600))).toBeLessThan(200)
     }
+  })
+
+  it('reads notes on their own in linear time', () => {
+    const notes = '[b/*]*^['
+    const small = notes.repeat(1500)
+    const large = notes.repeat(12_000)
+    expect(linearityExcess(() => render(small), () => render(large), 8)).toBeLessThan(LINEARITY_LIMIT)
   })
 })

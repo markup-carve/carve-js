@@ -10,6 +10,9 @@ const NO_EXTENSION = 255
 /** Stands for more brackets than may be open. */
 const ANY = 1 << 29
 
+// The numbers of a `WorstFall` that are kept per offset.
+const WORST_WIDTH = 6
+
 /**
  * How far the depth falls behind an offset at most, whatever becomes of each `%%` there: a comment takes the rest of its
  * line, and an atom that starts in it then reads as text up to the next line that starts outside every atom.
@@ -23,11 +26,25 @@ class WorstFall {
   private lineFall = 0
   private readonly text: string
 
-  /** Behind an offset where the text goes on outside every atom, the depth falls by `below`, and by `fall` at most. */
-  constructor(text: string, below = 0, fall = 0) {
+  constructor(text: string) {
     this.text = text
-    this.below = this.textBelow = this.lineBelow = below
-    this.fall = this.textFall = this.lineFall = fall
+  }
+
+  /** Keeps what holds at `at` in `states`, so that another reading can go back from there. */
+  save(states: Int32Array, at: number): void {
+    const place = at * WORST_WIDTH
+    states[place] = this.below
+    states[place + 1] = this.fall
+    states[place + 2] = this.textBelow
+    states[place + 3] = this.textFall
+    states[place + 4] = this.lineBelow
+    states[place + 5] = this.lineFall
+  }
+
+  restore(states: Int32Array, at: number): void {
+    const [below = 0, fall = 0, textBelow = 0, textFall = 0, lineBelow = 0, lineFall = 0] =
+      states.subarray(at * WORST_WIDTH, (at + 1) * WORST_WIDTH)
+    Object.assign(this, { below, fall, textBelow, textFall, lineBelow, lineFall })
   }
 
   /** Goes back over the character at `at`, where the bracket `step` was read and a `percent` sign that may be a comment. */
@@ -86,9 +103,8 @@ class BracketReading {
   /** Per offset, over the brackets from there on: how far the depth falls below where it starts, and from its highest point. */
   private below = new Int32Array(0)
   private fall = new Int32Array(0)
-  /** The same, whatever becomes of each `%%` behind the offset. */
-  private worstBelow = new Int32Array(0)
-  private worstFall = new Int32Array(0)
+  /** The `WorstFall` per offset, or null where nothing asks for it. */
+  private worst: Int32Array | null = null
 
   /** The reading starts at `start`, with the bracket of a note or, for all brackets of a content, with none. */
   start(start: number, length: number, note = true): void {
@@ -97,8 +113,6 @@ class BracketReading {
       this.above = new Uint8Array(length + 1)
       this.below = new Int32Array(length + 1)
       this.fall = new Int32Array(length + 1)
-      this.worstBelow = new Int32Array(length + 1)
-      this.worstFall = new Int32Array(length + 1)
     }
     this.from = start
     this.next = start
@@ -121,8 +135,8 @@ class BracketReading {
   }
 
   /** The reading ends at `end`: with the content `text`, or where `rest` reads the same from there on. */
-  finish(text: string, end: number, rest: BracketReading | null): void {
-    const { steps, below, fall, worstBelow, worstFall } = this
+  finish(text: string, end: number, rest: BracketReading | null, tellsWorst: boolean): void {
+    const { steps, below, fall } = this
     this.to = end
     steps.fill(0, this.next, end)
     below[end] = rest?.below[end] ?? 0
@@ -130,29 +144,25 @@ class BracketReading {
     this.delimiters = Math.max(this.delimiters, rest?.delimiters ?? 0)
     this.refused += rest?.refused ?? 0
     this.refusedExtension ||= rest?.refusedExtension ?? false
-    const worst = rest?.worstFrom(text, end) ?? new WorstFall(text)
-    worstBelow[end] = worst.below
-    worstFall[end] = worst.fall
     for (let at = end - 1; at >= this.from; at--) {
       fall[at] = Math.max(fall[at + 1]!, below[at + 1]!)
       below[at] = Math.max(0, below[at + 1]! - steps[at]!)
-      this.stepBack(worst, at)
-      worstBelow[at] = worst.below
-      worstFall[at] = worst.fall
     }
+    if (tellsWorst) this.finishWorst(text, end, rest)
+    else this.worst = null
   }
 
-  private stepBack(worst: WorstFall, at: number): void {
-    worst.back(at, this.steps[at]!, this.lines.has(at), this.percents.has(at))
-  }
-
-  /** The worst fall behind `from`, taken back from the next line that starts outside every atom. */
-  private worstFrom(text: string, from: number): WorstFall {
-    let at = from
-    while (at < this.to && !this.lines.has(at)) at++
-    const worst = new WorstFall(text, this.worstBelow[at], this.worstFall[at])
-    while (at > from) this.stepBack(worst, --at)
-    return worst
+  private finishWorst(text: string, end: number, rest: BracketReading | null): void {
+    const size = this.steps.length * WORST_WIDTH
+    const states = this.worst?.length === size ? this.worst : new Int32Array(size)
+    const worst = new WorstFall(text)
+    if (rest?.worst) worst.restore(rest.worst, end)
+    worst.save(states, end)
+    for (let at = end - 1; at >= this.from; at--) {
+      worst.back(at, this.steps[at]!, this.lines.has(at), this.percents.has(at))
+      worst.save(states, at)
+    }
+    this.worst = states
   }
 
   /** The reading holds only behind `at` from now on, where the text reads as it did. */
@@ -175,8 +185,9 @@ class BracketReading {
    * open behind it with `room` for more entries, whatever becomes of each `%%` there.
    */
   staysOpen(at: number, room: number, above: number): boolean {
-    return !this.refusedExtension && (this.worstBelow[at] ?? Infinity) <= above &&
-      (this.worstFall[at] ?? 0) + this.delimiters + this.refused < room
+    const place = at * WORST_WIDTH
+    return this.worst !== null && !this.refusedExtension && (this.worst[place] ?? Infinity) <= above &&
+      (this.worst[place + 1] ?? 0) + this.delimiters + this.refused < room
   }
 
   /** Whether the reading holds a bracket at `at`. */
@@ -208,6 +219,8 @@ const MOST_READINGS = 4
 export class NoteRecord {
   /** Whether a note that may close is open, so that its brackets are recorded. */
   on = false
+  /** Whether the readings also tell what holds whatever becomes of each `%%`, as parts that may end in notes ask. */
+  tellsWorst = false
   private current = new BracketReading()
   /** The readings up to the end of the content, and the last one that met one of them. */
   private readonly whole: BracketReading[] = []
@@ -230,7 +243,7 @@ export class NoteRecord {
 
   /** That pass came to the end of the content `text`. */
   finishOpened(text: string): void {
-    this.current.finish(text, text.length, null)
+    this.current.finish(text, text.length, null, this.tellsWorst)
     const last = this.opened
     this.opened = this.current
     this.current = last ?? this.spare.pop() ?? new BracketReading()
@@ -321,7 +334,7 @@ export class NoteRecord {
 
   /** The note stayed open to the end of the content `text`. */
   finish(text: string): void {
-    this.current.finish(text, text.length, null)
+    this.current.finish(text, text.length, null, this.tellsWorst)
     this.whole.push(this.current)
     this.current = (this.whole.length > MOST_READINGS ? this.whole.shift() : this.spare.pop()) ?? new BracketReading()
     this.on = false
@@ -336,7 +349,7 @@ export class NoteRecord {
 
   /** The note is open where its reading meets `rest`, at `at`. */
   join(text: string, at: number, rest: BracketReading): void {
-    this.current.finish(text, at, rest)
+    this.current.finish(text, at, rest, this.tellsWorst)
     const free = this.joined ?? this.spare.pop() ?? new BracketReading()
     this.joined = this.current
     this.current = free

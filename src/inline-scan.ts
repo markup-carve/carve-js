@@ -654,6 +654,7 @@ function readAnew(state: InlineState, partsInNotes: boolean, mayGuess: boolean):
   images.reset(state.text)
   images.partsInNotes = partsInNotes
   images.mayGuess = mayGuess
+  state.noteRecord.tellsWorst = partsInNotes
   forgetContent(state)
   if (partsInNotes) return readInParts(state, new ScanMark()) && confirmsNotes(state)
   readInReads(state)
