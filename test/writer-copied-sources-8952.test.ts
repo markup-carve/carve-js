@@ -174,6 +174,14 @@ describe('C2-W-117: the reports beside a text over a blank line (carve#8952)', (
     expect(lossesBeside('a\n\nb ')).toEqual(['/0/0/value', '/0/1'])
   })
 
+  it.each<[name: string, node: Inline, losses: string[]]>([
+    ['a line break that ends a mark', strong(text('s'), { type: 'soft_break' }), []],
+    ['a link around an empty mark', { type: 'link', href: 'ka', children: [strong(text(''))] }, ['/0/2/0']],
+  ])('names no %s', (_, node, losses) => {
+    expect(write(paragraph(split, text(' '), node, text(' z')))[1]).toEqual(['/0/0/value', ...losses])
+    expect(write(paragraph(split, text(' '), node))[1]).toEqual(['/0/0/value', ...losses])
+  })
+
   it('names a mention that is lost with its attributes', () => {
     const { diagnostics } = writeWithDiagnostics(tree(paragraph(split, { ...bob, attrs: { classes: ['x'] } } as Inline)))
     expect(diagnostics.map(({ path }) => path)).toEqual([
