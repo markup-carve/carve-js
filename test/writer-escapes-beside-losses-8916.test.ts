@@ -452,7 +452,7 @@ describe('a block behind a paragraph that is written as blank lines', () => {
 
   it('reports a node that is lost behind a text with a blank line', () => {
     expect(write(documentOf(paragraph(text('p\n\n'), { type: 'code', value: '' })))[1])
-      .toEqual([node('/children/0'), field('/children/0/children/0/value')])
+      .toEqual([field('/children/0/children/0/value'), node('/children/0/children/1')])
   })
 
   it('keeps the escapes of the content behind a text that holds the blank line', () => {

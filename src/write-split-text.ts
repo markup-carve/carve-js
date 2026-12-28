@@ -178,6 +178,17 @@ function grownField(read: Node, node: Node): 'target' | 'name' | undefined {
   return node.type === 'tag' && read.type === 'tag' && isLonger(read.name, node.name) ? 'name' : undefined
 }
 
+/** Whether no source gives `node` back: a value without a letter, or a line break that ends its block. */
+function writesNothing(node: Node, isLast: boolean): boolean {
+  if (node.type === 'soft_break') return isLast
+  return (node.type === 'code' || node.type === 'math' || node.type === 'raw_inline') && node.value === ''
+}
+
+/** An empty text is a child that the source can only lose. */
+function holdsChildren(node: Node): boolean {
+  return isInlineParent(node) && node.children.length > 0
+}
+
 /** The reports that the leaves get, by the path of the node, and the paths of those that they lose. */
 class SplitReports {
   readonly dropped = new Set<string>()
@@ -213,7 +224,7 @@ class SplitReports {
       if (placed === undefined) continue
       const { node, path } = placed
       if (leaf.texts.has(placed)) this.add(path, 'value')
-      else if (leaf.around.has(placed)) this.add(path)
+      else if (leaf.around.has(placed) || writesNothing(node, at === leaf.nodes.length - 1)) this.add(path)
       else if (node.type === 'code') this.settleCode(node, path)
       else if (node.type === 'citation_group') this.settleCitations(node, path)
       else if (!NAMED_ELSEWHERE.has(node.type)) this.settleNode(placed)
@@ -237,7 +248,9 @@ class SplitReports {
     if (range === undefined) return
     const key = keyOf(node, this.destinations)
     const isCopy = hasInlineSource(node)
-    if (this.reads.take(range, (read) => read.key === key && (!isCopy || read.start === range.start)) !== undefined) this.dropped.add(path)
+    const isSame = (read: ReadNode): boolean =>
+      read.key === key && (isCopy ? read.start === range.start : holdsChildren(read.node) === holdsChildren(node))
+    if (this.reads.take(range, isSame) !== undefined) this.dropped.add(path)
     else if (range.isWhole || (range.hasContent && this.hasField(node, path))) this.addLost(node, path, range)
   }
 
