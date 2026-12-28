@@ -226,7 +226,9 @@ export function takeOwnEscapes(w: Writer, group: LossyGroup): boolean {
   }
   const saved = steps.saveGroup(w, 0)
   writeWithOwn(w, group, leaves, textsToEscape(leaves, known))
-  const next = changedTexts(w, blocks, first, mark.entries, readCore)
+  // The same lines read as before, so another parse of them finds nothing.
+  const isSame = w.lines.length === saved.lines.length && w.lines.every((line, at) => line === saved.lines[at])
+  const next = isSame ? null : changedTexts(w, blocks, first, mark.entries, readCore)
   const broken = next === null ? null : brokenBeside(w, blocks, known, next)
   if (next === null || broken === null) {
     steps.restoreGroup(w, { ...saved, losses: markLosses(w) })
