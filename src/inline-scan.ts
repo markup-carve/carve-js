@@ -19,6 +19,7 @@ import {
 } from './inline-state.ts'
 import { IMAGE } from './inline-kinds.ts'
 import { BARE_MARKS, BRACED_MARKS, CHARACTER_CLASSES, CLASS_SMART_TRIGGER, DEPTH_CAP } from './inline-tables.ts'
+import { FirstMark } from './first-mark.ts'
 import { roomLeft } from './inline-depth.ts'
 import { ScanMark } from './scan-mark.ts'
 import { isSpaceOrTab } from './source.ts'
@@ -95,31 +96,22 @@ export function isPlainText(src: string, start: number, end: number): boolean {
 /** The start of a content. It is never saved to. */
 const START = new ScanMark()
 
-/** Whether this is a first pass over a part, which tells the parts behind of all brackets there. */
+/** Whether this is a first pass in parts that may end in notes. It tells the parts behind of all brackets there. */
 function recordsBrackets({ images, closedNotes }: InlineState): boolean {
-  return images.inParts && images.partsInNotes && closedNotes === null
+  return images.partsInNotes && closedNotes === null
 }
 
-/** Where a pass over the part behind `mark` starts: the first one goes on behind a code span that it read before. */
-function startOfPass({ closedNotes }: InlineState, mark: ScanMark): number {
-  return closedNotes === null ? Math.max(mark.pos, mark.firstFrom) : mark.pos
-}
-
-/** Where a first pass over a part comes to the end of the content, at `pos`, it tells of all brackets there. */
-function finishRecord(state: InlineState, pos: number): void {
-  if (pos === state.end && recordsBrackets(state)) state.noteRecord.finishOpened(state.text)
-}
-
-/** Sets the state back to `mark`. */
-function resetScan(state: InlineState, mark: ScanMark): void {
-  mark.restore(state)
-  state.notesOpen = 0
-  state.images.startPass(mark.openers)
+/** Sets the state back to `mark`, or for a first pass that goes on, to where it stood. */
+function resetScan(state: InlineState, mark: ScanMark, from: FirstMark | null): void {
+  if (from === null) mark.restore(state)
+  else from.goOn(state, mark)
+  state.images.startPass((from ?? mark).openers)
   state.mark = mark
   state.passNotes.clear()
   state.noteInNote = false
+  state.noteMayClose = false
   state.noteRecord.on = false
-  if (recordsBrackets(state)) state.noteRecord.startOpened(mark.pos, state.end)
+  if (recordsBrackets(state)) state.noteRecord.startOpened((from ?? mark).pos, state.end)
   state.depthPeak = 0
   state.refusedFrom = Infinity
 }
@@ -147,27 +139,19 @@ function forgetReads(state: InlineState): void {
   state.retriesLeft = VAIN_RETRIES
 }
 
-/** Whether no note that may close is open at `pos`, and no note that is text spans it. */
+/** Whether no note that may close is open at `pos`, and no note that is text spans it or may still close behind it. */
 function outsideNotes(state: InlineState, pos: number): boolean {
   if (state.notesOpen > 0 || state.textNotes === null) return state.notesOpen === 0
-  return state.images.partsInNotes && !state.textNotes.covers(pos)
+  return state.images.partsInNotes && !state.noteMayClose && !state.textNotes.covers(pos)
 }
 
 /**
  * Whether a part ends at `pos`: nothing behind it changes how the text in front reads, and the part holds something that
- * took or may take another read. A `%%` that is a comment whatever follows ends a read inside a note too, as long as no
- * caret pair stands in one: the note reads the same up to there whether it closes or not.
+ * took or may take another read.
  */
 function endsPart(state: InlineState, pos: number): boolean {
-  const { images } = state
-  if (pos < state.hiddenTo || images.undecidedAt(pos)) return false
-  if (!outsideNotes(state, pos)) return endsAtLoose(state)
-  return images.unsettled || images.settledBefore(pos) || state.caretInNote || state.closedNotes !== null
-}
-
-/** Whether a read ends in a note at a `%%` that is a comment whatever follows. */
-function endsAtLoose({ images, closedNotes, caretInNote }: InlineState): boolean {
-  return images.partsInNotes && closedNotes === null && !caretInNote && images.settlesLoose()
+  if (pos < state.hiddenTo || state.images.undecidedAt(pos) || !outsideNotes(state, pos)) return false
+  return state.images.unsettled || state.images.settledBefore(pos) || state.caretInNote || state.closedNotes !== null
 }
 
 /** Whether a part ends at the line start `pos` with images open that an earlier read tells to leave a `%%` in front out. */
@@ -175,15 +159,11 @@ function endsInImages(state: InlineState, pos: number): boolean {
   return state.images.undecidedAt(pos) && outsideNotes(state, pos) && state.images.staysLoose(pos)
 }
 
-/**
- * Whether the first pass may stop at the line start `pos` in notes that an earlier read tells to stay open while every
- * caret pair opens. The next pass finds whether they close with the caret pairs as brackets.
- */
+/** Whether the first pass may stop at the line start `pos` in notes that an earlier read tells to stay open there. */
 function endsInNotes(state: InlineState, pos: number): boolean {
   if (state.closedNotes !== null || state.notesOpen === 0 || !state.images.partsInNotes) return false
   if (!state.noteRecord.staysOpened(pos, roomLeft(state))) return false
   state.caretInNote = true
-  state.notesStayOpen = true
   return true
 }
 
@@ -206,12 +186,17 @@ function stopsAtLine(state: InlineState, pos: number): boolean {
   return endsInImages(state, pos) || endsInNotes(state, pos) || stopsShort(state)
 }
 
-/** Reads on from `mark` to the first end of a part at `goal` or behind it, or to the end, and returns the offset there. */
-function scanPass(state: InlineState, mark: ScanMark, goal: number): number {
+/**
+ * Reads on from `mark` to the first end of a part at `goal` or behind it, or to the end, and returns the offset there. A
+ * first pass goes on `from` where it stood. It leaves the end of the part to the later ones, so it stops at `goal` once
+ * at most `mostNotes` notes are open.
+ */
+function scanPass(state: InlineState, mark: ScanMark, goal: number, from: FirstMark | null = null, mostNotes = 0): number {
   const { text, end } = state
-  resetScan(state, mark)
-  let pos = startOfPass(state, mark)
-  while (pos < end && !(pos >= goal && endsPart(state, pos))) {
+  resetScan(state, mark, from)
+  const start = (from ?? mark).pos
+  let pos = start
+  while (pos < end && !(pos >= goal && ((from !== null && state.notesOpen <= mostNotes) || endsPart(state, pos)))) {
     const code = text.charCodeAt(pos)
     if (code >= ASCII) {
       state.bidi ||= code >= BIDI_FIRST && code <= BIDI_LAST && isBidiControl(code)
@@ -225,8 +210,8 @@ function scanPass(state: InlineState, mark: ScanMark, goal: number): number {
       pos++
     }
   }
-  state.charactersRead += pos - mark.pos
-  finishRecord(state, pos)
+  state.charactersRead += pos - start
+  if (pos === end && recordsBrackets(state)) state.noteRecord.finishOpened(text)
   return pos
 }
 
@@ -252,7 +237,7 @@ function narrowsNotes(state: InlineState): boolean {
       if (before === undefined) continue
       closedNotes.delete(start)
       addTextNote(state, start, before)
-      noteRecord.finish(state.end)
+      noteRecord.finish(state.text)
       changed = true
     } else if (before === undefined || before === NONE) {
       // A note that first closes in this pass closes too: a caret pair inside it opens nothing in the next.
@@ -280,10 +265,7 @@ function settleNote(state: InlineState, pos: number): void {
   if (state.notesOpen === 0) findHiddenNote(state, pos)
   const end = state.closedNotes?.get(pos)
   if (end === undefined || noteRecord.empty) return
-  if (settledClosing(state, pos, room) !== false) return
-  addTextNote(state, pos, end)
-  // Where the first pass stopped short, a caret pair behind may still close the note, and then the note spans that far.
-  state.spanUnknown ||= state.images.partsInNotes && state.stoppedShort && end === NONE
+  if (settledClosing(state, pos, room) === false) addTextNote(state, pos, end)
 }
 
 /** Whether the note at `pos` closes, or null where the reads of notes on their own are used up. */
@@ -319,7 +301,6 @@ function readAhead(state: InlineState, pos: number, into: AltImages, read: () =>
   state.images = images.ahead(into)
   const at = read()
   state.images = images
-  images.unsureTo = Math.max(images.unsureTo, into.unsureTo)
   into.leave()
   state.labelComments.length = labelComments
   Object.assign(state, {
@@ -371,8 +352,8 @@ function closesOnItsOwn(state: InlineState, pos: number, whole: boolean): boolea
       at = step(state, at)
     }
     closed = !noteRecord.on
-    if (rest !== null) noteRecord.join(at, rest)
-    else if (!closed) noteRecord.finish(end)
+    if (rest !== null) noteRecord.join(state.text, at, rest)
+    else if (!closed) noteRecord.finish(state.text)
     return at
   })
   state.passNotes.delete(pos)
@@ -393,83 +374,41 @@ function commentTextEnd({ text, end }: InlineState, at: number): number {
  * Reads the part of the content from `mark` on and settles its notes (C2-I-089): inside a note that closes, a caret pair
  * opens nothing. The notes that close with every caret pair read are taken first; a pass that reads them as text may
  * leave one unclosed, which is text from then on. Returns the end of the part, at `goal` or behind it, or NONE where a
- * later pass ran on to the end of the content: then the first one has to read that far too.
+ * later pass ran on past the first: then the first one has to read that far too, unless it stopped short of a part's end.
  */
 function readNotes(state: InlineState, mark: ScanMark, goal: number): number {
   const { images, noteRecord } = state
-  if (images.inParts && images.partsInNotes) noteRecord.holdBehind(Math.max(images.settledNow, images.unsureTo))
+  if (images.partsInNotes) noteRecord.holdBehind(Math.max(images.settledNow, images.unsureTo))
   else noteRecord.forget()
-  images.settledNow = -1
   images.startRead()
-  state.notesStayOpen = false
-  state.stoppedShort = false
-  state.spanUnknown = false
   state.closedNotes = null
   state.textNotes = null
   state.hiddenTo = 0
-  // Behind a code span that the first pass read across the start of the part, the later ones find the notes in it.
-  state.caretInNote = mark.firstFrom > mark.pos
-  if (state.caretInNote) images.caretInNote(mark.pos)
-  state.firstEnd = 0
+  state.caretInNote = false
+  if (images.partsInNotes) return readNotesFurther(state, mark, goal)
   const end = scanPass(state, mark, goal)
   return state.caretInNote ? settleNotes(state, mark, end) : finishNotes(state, end)
 }
 
-/** Up to two characters that may start a note, or an atom other than a code span. */
-const OPENS_ATOM = /^(?:[$<%{:@#!\\]|\[\^|\^\[|\][([{])/
-
 /** Settles the notes behind `mark` where the first pass ended at `first`, and returns what `readNotes` does. */
 function settleNotes(state: InlineState, mark: ScanMark, first: number): number {
-  state.stoppedShort = first < state.end && state.notesOpen > 0 && !state.notesStayOpen
-  const { images, stoppedShort: short } = state
+  const short = first < state.end && state.notesOpen > 0
   let end = first
-  state.firstEnd = first
   // A note that first formed in the last pass and holds a note is read once more, with the caret pairs in it as text.
   for (let pass = 0; pass < MAX_NOTE_PASSES + (state.noteInNote ? 1 : 0); pass++) {
     if (!narrowsNotes(state)) return finishNotes(state, end)
     const to = scanPass(state, mark, end)
-    if (state.spanUnknown) return NONE
-    if (to > end && !goesOnTo(state, mark, end, to)) return NONE
-    if (images.partsInNotes && to > first && (images.hidesPercent(first, to) || (short && state.text.slice(first, to).includes('^[')))) {
-      state.ranTo = to
-      return NONE
+    if (to > end) {
+      if (!short) return NONE
+      if (to === state.end) {
+        state.shortReadsLeft -= to - mark.pos
+        return NONE
+      }
+      state.images.caretInNote(end)
     }
     end = to
   }
   return short ? NONE : end
-}
-
-/**
- * Where the first pass, which ended at `firstEnd`, comes to if it goes on to `to`: a code span may take it further. NONE
- * where only that pass tells, as in front of a note, which it would find.
- */
-function firstReadsTo(state: InlineState, to: number): number {
-  const { text, tokenLength, tokenEnd, codeRunEnd, firstEnd } = state
-  let at = firstEnd
-  while (at < to && at !== NONE) {
-    if (text.charCodeAt(at) === BACKTICK) at = scanBacktick(state, at)
-    else at = OPENS_ATOM.test(text.slice(at, at + 2)) ? NONE : at + 1
-  }
-  Object.assign(state, { tokenLength, tokenEnd, codeRunEnd })
-  return at === NONE && state.noteRecord.startsLine(to) && !text.slice(firstEnd, to).includes('^[') ? to : at
-}
-
-/** Whether the part may end at `to`, where a later pass ended behind `end`: not at the end of the content. */
-function goesOnTo(state: InlineState, mark: ScanMark, end: number, to: number): boolean {
-  if (to === state.end) {
-    if (state.stoppedShort) state.shortReadsLeft -= to - mark.pos
-    return false
-  }
-  if (!state.stoppedShort || state.images.partsInNotes) {
-    state.firstEnd = firstReadsTo(state, to)
-    if (state.firstEnd === NONE) {
-      state.ranTo = to
-      return false
-    }
-  }
-  // The passes find the notes there ahead (`findHiddenNote`).
-  state.images.caretInNote(end)
-  return true
 }
 
 /** The notes up to `end` are settled, and the last pass tells later ones of its images. */
@@ -478,36 +417,87 @@ function finishNotes(state: InlineState, end: number): number {
   return end
 }
 
+/** The first pass ended at `end`: the later ones start from the notes that it read, and it may go on from there. */
+function keepFirst(state: InlineState, notes: Map<number, number>, end: number): void {
+  for (const [start, close] of state.passNotes) notes.set(start, close)
+  state.firstPass.save(state, end)
+}
+
+/**
+ * Does what `readNotes` does for parts that may end in notes. The first pass goes on from where it stood at the end of
+ * the part in front, and then as far as the later ones come, so that each reads what it would in the whole content.
+ */
+function readNotesFurther(state: InlineState, mark: ScanMark, goal: number): number {
+  const { first } = mark
+  const notes = new Map<number, number>()
+  // The later passes may stand in an image that this one closed, and the other way round.
+  if (first !== null) state.images.caretInNote(mark.pos)
+  let end = scanPass(state, mark, Math.max(goal, mark.pos + 1), first)
+  state.wentOn = first !== null || state.caretInNote
+  if (!state.wentOn) return finishNotes(state, end)
+  keepFirst(state, notes, end)
+  for (let left = LONGER_READS; left > 0; left--) {
+    const to = narrowNotes(state, mark, end, new Map(notes))
+    if (to === NONE) return NONE
+    const short = to <= state.firstPass.pos
+    if (short && staysAsRead(state)) return finishNotes(state, to)
+    state.closedNotes = null
+    state.textNotes = null
+    // Where a note that the first pass left open is text, it goes on to where that note closes or is known to stay open.
+    state.caretInNote = false
+    keepFirst(state, notes, scanPass(state, mark, short ? to + 1 : to, state.firstPass, short ? 0 : Infinity))
+    end = short ? state.firstPass.pos : to
+  }
+  return NONE
+}
+
+/** Runs the later passes from the notes that the first one read, and returns their end, or NONE where they settle nothing. */
+function narrowNotes(state: InlineState, mark: ScanMark, goal: number, notes: Map<number, number>): number {
+  state.closedNotes = notes
+  state.textNotes = null
+  let end = goal
+  for (let pass = 0; pass < MAX_NOTE_PASSES + (state.noteInNote ? 1 : 0); pass++) {
+    end = scanPass(state, mark, end)
+    if (!narrowsNotes(state)) return end
+  }
+  return NONE
+}
+
+/** Whether each note that is text and that the first pass still leaves open stays open in it: else it spans what it closes over. */
+function staysAsRead({ firstPass, textNotes, noteRecord, end }: InlineState): boolean {
+  if (textNotes === null || firstPass.pos === end) return true
+  if (!firstPass.openNotes.some((start) => textNotes.has(start))) return true
+  return noteRecord.staysOpened(firstPass.pos, firstPass.room, firstPass.above)
+}
+
 // So many parts may be tried once more in vain.
 const VAIN_RETRIES = 8
 
 // So often the first pass of a part reads on to where a later one ended.
 const LONGER_READS = 4
 
-/** Does what `readNotes` does, with a first pass that reads as far as the later ones. */
-function readAsFar(state: InlineState, mark: ScanMark, goal: number): number {
-  let end = NONE
-  state.ranTo = goal
-  for (let left = LONGER_READS; end === NONE && state.ranTo !== NONE && left > 0; left--) {
-    const to = state.ranTo
-    state.ranTo = NONE
-    end = readNotes(state, mark, to)
-  }
-  return end
+/**
+ * Does what `readPart` does for parts that may end in notes. A read that comes to the end of the content may tell that a
+ * note stays open, so that the part ends near its `goal` after all.
+ */
+function readPartFurther(state: InlineState, mark: ScanMark, goal: number): number {
+  const { end } = state
+  const first = readNotes(state, mark, goal)
+  if (first !== NONE && first < end) return first
+  const whole = first === NONE ? readNotes(state, mark, end) : first
+  if (goal >= end || state.textNotes === null || state.retriesLeft === 0) return whole
+  const again = readNotes(state, mark, goal)
+  if (again !== NONE && again < end) return again
+  state.retriesLeft--
+  return again === NONE ? readNotes(state, mark, end) : again
 }
 
 /** Reads the part of the content from `mark` on, at least to `goal`, and returns its end. */
 function readPart(state: InlineState, mark: ScanMark, goal: number): number {
-  const first = state.images.partsInNotes ? readAsFar(state, mark, goal) : readNotes(state, mark, goal)
-  if (first !== NONE) return first
+  if (state.images.partsInNotes) return readPartFurther(state, mark, goal)
+  const end = readNotes(state, mark, goal)
   // Most often a note is left open there, and the part takes the rest of the content.
-  const whole = readNotes(state, mark, state.end)
-  if (!state.images.inParts || !state.images.partsInNotes || goal >= whole || state.retriesLeft === 0) return whole
-  // That read may tell that the note stays open. It does so only until a `%%` behind the note is settled.
-  const again = readNotes(state, mark, goal)
-  if (again !== NONE && again < whole) return again
-  state.retriesLeft--
-  return again === NONE ? readNotes(state, mark, state.end) : again
+  return end === NONE ? readNotes(state, mark, state.end) : end
 }
 
 /**
@@ -550,9 +540,16 @@ function exceedsReads(state: InlineState, mark: ScanMark): boolean {
 // The careful parts may read each character this often, so that taking them back stays cheap.
 const READS_OF_CAREFUL_PART = 16
 
-/** Ends a part at `mark`, and records its notes that are text: what is settled behind may close one after all. */
+/**
+ * Ends a part at `mark`, keeps how the first pass stood there, and records its notes that are text: what is settled behind
+ * may close one after all.
+ */
 function endPartAt(state: InlineState, mark: ScanMark): void {
   state.images.endPart(mark.pos)
+  if (!state.images.partsInNotes) return
+  const { firstPass } = state
+  if (state.wentOn) state.firstPass = mark.first ?? new FirstMark()
+  mark.first = state.wentOn ? firstPass : null
   if (mark.pos < state.end) state.textNotes?.collect(state.endedInNotes)
 }
 
@@ -579,10 +576,43 @@ function readInParts(state: InlineState, mark: ScanMark, closed: ScanMark | null
     ahead -= Math.max(0, state.charactersRead - images.aside - before - readsOfPart * (mark.pos - pos))
     if (ahead < 0) {
       if (careful) return false
+      images.stopped = !images.mayGuess
+      if (images.stopped) return false
       goal = end
     }
   }
   return true
+}
+
+/**
+ * Reads the content. Where its percent signs take too many reads, it goes on in parts: first as carefully as the attempt
+ * that was open then, and where that takes too many reads too, less carefully.
+ */
+function readInReads(state: InlineState): void {
+  if (!exceedsReads(state, START)) return
+  const { images, end } = state
+  let mark = new ScanMark()
+  if (images.attempts) {
+    images.startCarefulParts()
+    const closed = new ScanMark()
+    if (readInParts(state, mark, closed) || mark.pos === end) return
+    mark = closed
+    images.endCarefulParts(mark.pos)
+    if (!exceedsReads(state, mark)) return
+  }
+  readInParts(state, mark)
+}
+
+/** Reads the content from its start on, and returns whether that takes no guess, unless `mayGuess`. */
+function readAnew(state: InlineState, partsInNotes: boolean, mayGuess: boolean): boolean {
+  const { images } = state
+  images.reset(state.text)
+  images.partsInNotes = partsInNotes
+  images.mayGuess = mayGuess
+  forgetContent(state)
+  if (partsInNotes) return readInParts(state, new ScanMark()) && confirmsNotes(state)
+  readInReads(state)
+  return !images.stopped
 }
 
 /**
@@ -591,61 +621,19 @@ function readInParts(state: InlineState, mark: ScanMark, closed: ScanMark | null
  * what the parts settled inside it does not hold.
  */
 function confirmsNotes(state: InlineState): boolean {
-  const { endedInNotes, passNotes } = state
+  const { endedInNotes, passNotes, images } = state
   if (endedInNotes.length === 0) return true
-  state.images.startPart()
+  images.startPart()
   settlePart(state, START, state.end, false)
-  return endedInNotes.every((start) => (passNotes.get(start) ?? NONE) === NONE)
+  return !images.stopped && endedInNotes.every((start) => (passNotes.get(start) ?? NONE) === NONE)
 }
 
 /**
- * Reads the content. Where its percent signs take too many reads, it goes on in parts: first as carefully as the attempt
- * that was open then, and where that takes too many reads too, less carefully. Returns where the part starts that would
- * need a guess, unless `mayGuess`, or null.
+ * Reads the content. Where its percent signs would take a guess, it is read in parts that may end in notes which stay
+ * open, and that counts only where it takes no guess at all.
  */
-function readInReads(state: InlineState): ScanMark | null {
-  const { images, end } = state
-  let mark = new ScanMark()
-  if (!exceedsReads(state, mark)) return null
-  if (images.attempts) {
-    images.startCarefulParts()
-    const closed = new ScanMark()
-    if (readInParts(state, mark, closed) || mark.pos === end) return null
-    mark = closed
-    images.endCarefulParts(mark.pos)
-    if (!exceedsReads(state, mark)) return null
-  }
-  return readInParts(state, mark) ? null : mark
-}
-
-/** Reads the content from its start on, with no part that ends in a note. */
-function readAnew(state: InlineState, mayGuess: boolean): ScanMark | null {
-  const { images } = state
-  images.partsInNotes = false
-  images.mayGuess = mayGuess
-  images.reset(state.text)
-  forgetContent(state)
-  return readInReads(state)
-}
-
-/**
- * Goes on from `mark`, where the read before would have to guess, with parts that may end in notes which stay open.
- * Returns whether that leaves no guess, or less than half of the text that the read before would guess in.
- */
-function readsFurther(state: InlineState, mark: ScanMark): boolean {
-  const { images, end } = state
-  const unread = end - images.guessedFrom
-  const guessesLess = (): boolean => 2 * (end - images.guessedFrom) < unread
-  images.goOnInNotes()
-  forgetReads(state)
-  readInParts(state, mark)
-  return guessesLess() && confirmsNotes(state) && guessesLess()
-}
-
-/** Reads the content. Parts that end in notes take over only where the allowance does not last without them. */
 function readContent(state: InlineState): void {
-  const mark = readAnew(state, state.cell)
-  if (mark !== null && !readsFurther(state, mark)) readAnew(state, true)
+  if (!readAnew(state, false, state.cell) && !readAnew(state, true, false)) readAnew(state, false, true)
 }
 
 /** The end of a read of `[from, to)` that started when the scan had read `before` characters. */

@@ -164,9 +164,7 @@ export class AltImages {
   inParts = false
   /** Whether a part may also end where only what an earlier read recorded tells what stays open. */
   partsInNotes = false
-  /** The first `%%` that was settled past the bounds, where the rule may have it in an image, or Infinity. */
-  guessedFrom = Infinity
-  /** Whether `%%` may be settled so at all. Otherwise the read stops there, and `stopped` tells. */
+  /** Whether `%%` may be settled past the bounds, where the rule may have them in an image. Otherwise the read stops there, and `stopped` tells. */
   mayGuess = true
   stopped = false
   private starts = new OpenLines()
@@ -198,7 +196,6 @@ export class AltImages {
     this.keptInFront = -1
     this.aside = 0
     this.inParts = false
-    this.guessedFrom = Infinity
     this.stopped = false
     this.inLabels.clear()
     this.forgetLines()
@@ -215,16 +212,6 @@ export class AltImages {
   readInParts(): void {
     this.touched = true
     this.inParts = true
-  }
-
-  /** The content goes on from the last part in parts that may end in notes. */
-  goOnInNotes(): void {
-    this.partsInNotes = true
-    this.mayGuess = true
-    this.stopped = false
-    this.guessedFrom = Infinity
-    this.forgetLines()
-    this.startPart()
   }
 
   /** A line starts outside every note. */
@@ -315,7 +302,7 @@ export class AltImages {
   endCarefulParts(pos: number): void {
     for (const at of [...this.comments].slice(this.contentBefore)) if (at >= pos) this.comments.delete(at)
     this.forgetLines()
-    this.guessedFrom = Infinity
+    this.stopped = false
     this.keptInFront = -1
     this.startPart()
     this.exact = this.exactBefore
@@ -605,7 +592,6 @@ export class AltImages {
     else if (this.hasty === 0 && !this.exact.isLast(this.charged(end))) this.settleExactly(misread, end)
     else {
       this.gaveUp = true
-      this.guessedFrom = Math.min(this.guessedFrom, misread[0]!)
       if (!this.mayGuess) {
         this.stopped = true
         return false

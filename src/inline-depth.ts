@@ -11,7 +11,7 @@ import { BRACKET, DELIMITER, EntryList, firstAbove, type OpenStack, TEXT_NOTE } 
 const SLASH_MARK = BRACED_MARKS.indexOf(BARE_MARKS[0]!)
 // Classes of a shadow entry: the braced marks, the two bare delimiters, an open bracket, an entry that left.
 const BARE_CLASS = BRACED_MARKS.length
-const FLOOR = BARE_CLASS + BARE_MARKS.length
+export const FLOOR = BARE_CLASS + BARE_MARKS.length
 const DEAD = FLOOR + 1
 // The `^[` of an unclosed note that a later pass reads as text: it bounds the entries above it as it did when pushed.
 const NOTE_FLOOR = DEAD + 1

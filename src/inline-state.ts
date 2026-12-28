@@ -5,6 +5,7 @@ import type { AttributeMemo } from './attributes.ts'
 import { EVENT_WIDTH } from './events.ts'
 import type { TextNotes } from './text-notes.ts'
 import { NoteRecord } from './note-record.ts'
+import { FirstMark } from './first-mark.ts'
 import type { ScanMark } from './scan-mark.ts'
 import { NO_CHARACTER } from './unicode.ts'
 
@@ -100,17 +101,13 @@ export interface InlineState extends AttributeMemo {
   textNotes: TextNotes | null
   /** Whether the first pass read a caret pair inside an open note. */
   caretInNote: boolean
-  /** Whether the first pass ended in notes that stay open while every caret pair opens. */
-  notesStayOpen: boolean
-  /** Whether it stopped in notes that it did not read to their close, and whether one of those turned out to be text. */
-  stoppedShort: boolean
   /** How far a note reaches that closes only as the passes read ahead: what is settled up to there may open it again. */
   hiddenTo: number
-  spanUnknown: boolean
-  /** Where the first pass comes to as it goes on to the end of the part. */
-  firstEnd: number
-  /** How far a later pass read past the first one, which then has to read that far too, or -1. */
-  ranTo: number
+  /** Whether the pass read a note as text that a `%%` behind it may still close. */
+  noteMayClose: boolean
+  /** How the first pass stands behind what it read of the part, and whether later ones followed it. */
+  firstPass: FirstMark
+  wentOn: boolean
   /** The notes that never close and that parts of the content ended in. */
   endedInNotes: number[]
   /** How many parts may still be tried once more in vain. */
@@ -219,12 +216,10 @@ function createState(): InlineState {
     closedNotes: null,
     textNotes: null,
     caretInNote: false,
-    notesStayOpen: false,
-    stoppedShort: false,
     hiddenTo: 0,
-    spanUnknown: false,
-    firstEnd: 0,
-    ranTo: NONE,
+    noteMayClose: false,
+    firstPass: new FirstMark(),
+    wentOn: false,
     endedInNotes: [],
     retriesLeft: 0,
     noteInNote: false,
