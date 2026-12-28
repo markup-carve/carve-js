@@ -219,13 +219,15 @@ class SplitReports {
    * go first: of two equal ones, a letter in front takes the outer one.
    */
   settle(leaf: SplitLeaf): void {
+    // An empty text writes nothing behind the last node.
+    const last = leaf.nodes.reduce((found, { node }, at) => node.type === 'text' && node.value === '' ? found : at, -1)
     for (let at = leaf.nodes.length - 1; at >= 0; at--) {
       const placed = leaf.nodes[at]
       if (placed === undefined) continue
       const { node, path } = placed
       if (leaf.texts.has(placed)) this.add(path, 'value')
       else if (leaf.around.has(placed) ||
-        writesNothing(node, placed.above?.node === leaf.node && at === leaf.nodes.length - 1)) this.add(path)
+        writesNothing(node, placed.above?.node === leaf.node && at === last)) this.add(path)
       else if (node.type === 'code') this.settleCode(node, path)
       else if (node.type === 'citation_group') this.settleCitations(node, path)
       else if (!NAMED_ELSEWHERE.has(node.type)) this.settleNode(placed)
