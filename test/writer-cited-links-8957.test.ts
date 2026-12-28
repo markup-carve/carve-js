@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest'
+import type { Block, DocumentNode, Inline } from '../src/ast.ts'
+import { parse, writeWithDiagnostics } from '../src/index.ts'
+import { LINEARITY_LIMIT, linearityExcess } from './support/linearity.ts'
+
+type Top = DocumentNode['children'][number]
+
+const text = (value: string): Inline => ({ type: 'text', value })
+const cited = (raw: string): Inline => ({ type: 'citation_group', raw, children: [{ type: 'citation', key: 'j', namespace: 'citation' }] })
+const link = (href: string, value = 'OK'): Inline => ({ type: 'link', href, children: [text(value)] })
+const shortcut: Inline = { type: 'link', key: 'r', namespace: 'link', refForm: 'shortcut', href: 'u', children: [text('r')] }
+const definition: Top = { type: 'link_reference_definition', key: 'r', namespace: 'link', href: 'u' }
+const paragraph = (...children: Inline[]): Block => ({ type: 'paragraph', children })
+const tree = (...children: Top[]): DocumentNode => ({ type: 'document', astVersion: '3.0', children })
+
+function write(document: DocumentNode): [line: string, losses: string[]] {
+  const { source, diagnostics } = writeWithDiagnostics(document)
+  return [source.split('\n')[0] ?? '', diagnostics.map(({ code, path }) => `${code} ${path}`)]
+}
+
+const lost = (...paths: string[]): string[] => paths.map((path) => `structure-unspellable ${path}`)
+const at = (...places: number[]): string[] => lost(...places.map((place) => `/children/0/children/${place}`))
+const nested = '[@k, \\] [OK](ka)]'
+
+describe('C2-W-117: a link beside a copied citation (carve#8957)', () => {
+  it.each<[string, Inline[], string, string[]]>([
+    ['whose source holds the same link', [cited(nested), link('ka')], `\\${nested}[OK](ka)`, at(0)],
+    ['without a link', [cited('[@k]'), link('ka')], '\\[@k][OK](ka)', at(0)],
+    ['that holds a link in balanced brackets', [cited('[@k, [OK](ka)]'), link('ka')], '\\[@k, [OK](ka)][OK](ka)', at(0)],
+    ['behind another citation', [cited('[@k]'), cited('[@k]'), link('ka')], '[@k]\\[@k][OK](ka)', at(0, 1)],
+    ['behind another one with a link', [cited(nested), cited(nested), link('ka')], `${nested}\\${nested}[OK](ka)`, at(0, 1)],
+    ['that opens in the citation before', [cited('[@k, '), cited('a]'), link('ka')], '\\[@k, a][OK](ka)', at(0, 1)],
+    ['between two links', [link('ka'), cited(nested), link('ka')], `[OK](ka)\\${nested}[OK](ka)`, at(1)],
+    ['in front of two links', [cited('[@k]'), link('ka'), link('ka')], '\\[@k][OK](ka)[OK](ka)', at(0)],
+    ['in a wrapper that is not written', [{ type: 'small_caps', children: [cited('[@k]')] }, link('ka')], '\\[@k][OK](ka)',
+      lost('/children/0/children/0', '/children/0/children/0/children/0')],
+    ['behind a shortcut reference', [shortcut, cited('[x]')], '[r]\\[x]', at(1)],
+  ])('keeps the link of a citation %s', (_, children, source, losses) => {
+    expect(write(tree(paragraph(...children), definition))).toEqual([source, losses])
+  })
+
+  it('keeps the link that the issue names in the read-back', () => {
+    const { source } = writeWithDiagnostics(tree(paragraph(cited(nested), link('ka'))))
+    const [read] = parse(source).children
+    expect(read?.type === 'paragraph' ? read.children.at(-1) : undefined).toMatchObject({ type: 'link', href: 'ka' })
+  })
+
+  it.each<[string, Inline[], string]>([
+    ['with a text between them', [cited('[@k]'), text('x'), link('ka')], '[@k]x[OK](ka)'],
+    ['that stands behind it', [link('ka'), cited('[@k]')], '[OK](ka)[@k]'],
+    ['whose source ends in a target', [cited('[@k](u)'), link('ka')], '[@k](u)[OK](ka)'],
+  ])('adds no backslash to a citation beside a link %s', (_, children, source) => {
+    expect(write(tree(paragraph(...children)))[0]).toBe(source)
+  })
+
+  it.each<[string, Inline[], string, string[]]>([
+    // The backslash would leave the bracket of the span to the closing one of the citation.
+    ['in a span', [{ type: 'span', attrs: { classes: ['s'] }, children: [cited(nested), link('ka')] }], `[${nested}[OK](ka)]{.s}`,
+      lost('/children/0/children/0/children/0', '/children/0/children/0/children/1')],
+    ['whose bracket opens inside of its source', [cited('see [@k]'), link('ka')], 'see [@k][OK](ka)', at(0, 1)],
+    ['whose source ends in a backslash', [cited('[@k]\\'), link('ka')], '[@k]\\[OK](ka)', at(0, 1)],
+    ['where a span would pay for it', [cited('[@k]'), link('ka'), { type: 'span', attrs: { classes: ['s'] }, children: [cited('x]')] }],
+      '\\[@k][OK](ka)[x]]{.s}', at(0).concat(lost('/children/0/children/2/children/0'))],
+  ])('reports the link of a citation %s', (_, children, source, losses) => {
+    expect(write(tree(paragraph(...children)))).toEqual([source, losses])
+  })
+
+  it('keeps the links beside one that no spelling keeps', () => {
+    const [good, bad] = [paragraph(cited('[@k]'), link('ka')), paragraph(cited('see [@k]'), link('kb'))]
+    const { source, diagnostics } = writeWithDiagnostics(tree(good, bad, good))
+    expect(source).toBe('\\[@k][OK](ka)\n\nsee [@k][OK](kb)\n\n\\[@k][OK](ka)\n')
+    expect(diagnostics.map(({ path }) => path)).toEqual(
+      ['/children/0/children/0', '/children/1/children/0', '/children/1/children/1', '/children/2/children/0'])
+  })
+
+  it('keeps such a link beside code spans that no source keeps apart', () => {
+    const code: Inline = { type: 'code', value: 'a' }
+    expect(write(tree(paragraph(cited('[@k]'), link('ka'), code, code, text('x'), link('kb')))))
+      .toEqual(['\\[@k][OK](ka)`aa`x[OK](kb)', at(0, 3)])
+  })
+
+  it('takes time linear in the citations', () => {
+    const pairs = (count: number): DocumentNode => tree(...Array.from({ length: count }, () => paragraph(cited(nested), link('ka'))))
+    const [small, large] = [pairs(20), pairs(160)]
+    expect(linearityExcess(() => writeWithDiagnostics(small), () => writeWithDiagnostics(large), 8)).toBeLessThan(LINEARITY_LIMIT)
+  }, 30_000)
+
+  it('leaves the tree as it is', () => {
+    const document = tree(paragraph(cited(nested), link('ka')))
+    const before = structuredClone(document)
+    writeWithDiagnostics(document)
+    expect(document).toEqual(before)
+  })
+})

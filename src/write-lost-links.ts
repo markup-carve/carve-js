@@ -7,6 +7,7 @@ import { buildSource } from './ast-blocks.ts'
 import { holdsBlankLine } from './write-check-placed.ts'
 import { combineStats } from './write-code-line-feed.ts'
 import { withJoinedCode, writesSlotOf } from './write-code-runs.ts'
+import { CopiedCitations, withEscapedCitations } from './write-cited-links.ts'
 import { CODE_LIKE } from './write-tables.ts'
 import { CONTEXT, lettersOf, pointerKey, shownOf } from './write-live-constructs.ts'
 import { lossOf } from './write-state.ts'
@@ -22,6 +23,8 @@ interface Pointer {
   isSpellable: boolean
   /** Whether it is an image whose alt text ends the block, so the report of a lost node around it stands for both (C2-W-124). */
   endsBlock: boolean
+  /** Whether it stands in the copied source of a citation. The tree holds no such node, so its loss counts as none. */
+  isCopied: boolean
   /** What it shows, or undefined where an extension writes its own source for a part of it. */
   text: string | undefined
   /** The number of letters in front of the node, and up to its end. */
@@ -68,25 +71,37 @@ class Shown {
   }
 }
 
-/** The pointers of `root`. Without `isPlaced` they have no paths, and what stands beside them is not read. */
-function pointersOf(root: DocumentNode, isPlaced: boolean): Pointers {
+/**
+ * The pointers of `root`. Without `isPlaced` they have no paths, and what stands beside them is not read. The copied
+ * source of a citation reads as markup in the output, so `copies` gives its nodes, and a link in it is told from one of
+ * the tree.
+ */
+function pointersOf(root: DocumentNode, isPlaced: boolean, copies?: CopiedCitations): Pointers {
   const byKey = new Map<string, Pointer[]>()
   const steps: (string | number)[] = ['']
   const shown = new Shown()
   const ranges: [pointer: Pointer, start: number, end: number][] = []
   let letters = ''
   let depth = 0
+  let isCopied = false
   const visitSlots = (node: Node): void => {
     forEachSlot(node, (nodes, step, single) => {
       if (nodes.length === 0 || !writesSlotOf(node, step)) return
       steps.push(step)
       nodes.forEach((child, at) => {
         if (!single) steps.push(at)
-        visit(child)
+        if (copies !== undefined && child.type === 'citation_group') visitCopy(copies.read(nodes, at))
+        else visit(child)
         if (!single) steps.pop()
       })
       steps.pop()
     }, SOURCE_ORDER, root.extensions)
+  }
+  const visitCopy = (copy: DocumentNode | undefined): void => {
+    if (copy === undefined) return
+    isCopied = true
+    visitSlots(copy)
+    isCopied = false
   }
   const visit = (node: Node): void => {
     const key = pointerKey(node)
@@ -100,8 +115,8 @@ function pointersOf(root: DocumentNode, isPlaced: boolean): Pointers {
     depth--
     const pointers = byKey.get(key) ?? []
     if (pointers.length === 0) byKey.set(key, pointers)
-    const pointer: Pointer = { path: isPlaced ? steps.join('/') : '', isSpellable: !hasNoSpelling(node), text: undefined,
-      endsBlock: node.type === 'image' && /\n[ \t\r]*\n/u.test(node.alt ?? ''), start, end: letters.length }
+    const pointer: Pointer = { path: isPlaced && !isCopied ? steps.join('/') : '', isSpellable: !hasNoSpelling(node), text: undefined,
+      isCopied, endsBlock: node.type === 'image' && /\n[ \t\r]*\n/u.test(node.alt ?? ''), start, end: letters.length }
     pointers.push(pointer)
     if (shown.sources === sources) ranges.push([pointer, from, shown.length])
   }
@@ -215,11 +230,14 @@ interface LostLinks {
   count: number
   /** The paths of those that no report covers. */
   silent: ReadonlySet<string>
+  /** The paths of those that `count` counts. */
+  paths: ReadonlySet<string>
 }
 
 /** The keys of `wanted` whose nodes are not the same ones in `found`. */
 function changedKeys(wanted: Pointers, found: Pointers): string[] {
   return [...wanted.byKey].flatMap(([key, pointers]) => {
+    if (pointers.every(({ isCopied }) => isCopied)) return []
     const back = found.byKey.get(key) ?? []
     const isSame = pointers.length === back.length && pointers.every((pointer, at) => {
       const other = back[at]
@@ -229,16 +247,22 @@ function changedKeys(wanted: Pointers, found: Pointers): string[] {
   })
 }
 
+/** The nodes of `pointers` that are no copied ones. */
+function ofTree(pointers: readonly Pointer[]): Pointer[] {
+  return pointers.filter(({ isCopied }) => !isCopied)
+}
+
 /** The links, images, references and definitions of `document` that the source of a write lacks or gives another text. */
-function lostLinks(document: DocumentNode, { output: { source, diagnostics }, read }: Written): LostLinks {
+function lostLinks(
+  document: DocumentNode, { output: { source, diagnostics }, read }: Written, copies: CopiedCitations): LostLinks {
   const silent = new Set<string>()
-  let count = 0
-  const own = pointersOf(document, false)
-  if (own.byKey.size === 0) return { count, silent }
+  const paths = new Set<string>()
+  const own = pointersOf(document, false, copies)
+  if (own.byKey.size === 0) return { count: 0, silent, paths }
   const back = read ?? buildSource(source, true).document
   const keys = changedKeys(own, pointersOf(back, false))
-  if (keys.length === 0) return { count, silent }
-  const wanted = pointersOf(document, true)
+  if (keys.length === 0) return { count: 0, silent, paths }
+  const wanted = pointersOf(document, true, copies)
   const found = pointersOf(back, true)
   const coverage = coveredPaths(document, diagnostics)
   const above = new Set(coverage.above)
@@ -246,17 +270,20 @@ function lostLinks(document: DocumentNode, { output: { source, diagnostics }, re
   for (const key of keys) {
     const pointers = wanted.byKey.get(key) ?? []
     const covered = new Set(pointers.filter((pointer) => isCovered(pointer, coverage)))
-    // A node with a report is the lost one, so the others come first.
-    const open = matched(pointers.filter((pointer) => !covered.has(pointer)), wanted.letters, found.byKey.get(key) ?? [], found.letters)
+    // A node with a report is the lost one, so the others come first. Where nothing tells a copied node from one of the
+    // tree, the copied one stays, so that no loss is silent.
+    const first = [...pointers.filter(({ isCopied }) => isCopied), ...ofTree(pointers).filter((pointer) => !covered.has(pointer))]
+    const open = matched(first, wanted.letters, found.byKey.get(key) ?? [], found.letters)
     const others = matched([...covered], wanted.letters, open.rest, found.letters)
-    count += [...open.lost, ...open.changed, ...others.lost, ...others.changed].filter(({ isSpellable }) => isSpellable).length
-    for (const { path } of [...open.lost, ...others.lost]) addAbove(path, above)
-    for (const { path } of open.lost) silent.add(path)
-    pushAll(unlike, open.changed)
+    const [openLost, openChanged] = [ofTree(open.lost), ofTree(open.changed)]
+    for (const { path, isSpellable } of [...openLost, ...openChanged, ...others.lost, ...others.changed]) if (isSpellable) paths.add(path)
+    for (const { path } of [...openLost, ...others.lost]) addAbove(path, above)
+    for (const { path } of openLost) silent.add(path)
+    pushAll(unlike, openChanged)
   }
   // A node with another text because a node in it is lost is no loss of its own.
   for (const { path } of unlike) if (!above.has(path)) silent.add(path)
-  return { count, silent }
+  return { count: paths.size, silent, paths }
 }
 
 /** Whether `entry` is about a field of one of the nodes at `paths`. All of these have their nodes in `children`. */
@@ -286,17 +313,113 @@ function withReports(document: DocumentNode, written: Written, silent: ReadonlyS
   return { ...written, output: { ...output, diagnostics: inDocumentOrder(document, [...kept, ...added]) } }
 }
 
+type Write = (document: DocumentNode, options: WriteOptions | undefined) => Written
+
+/** A write of a tree, and what it lost. */
+interface Attempt {
+  written: Written
+  lost: LostLinks
+}
+
+/** The write that is `kept`, with the work of the `other` one. */
+function withStats(kept: Written, other: Written): Written {
+  return { ...kept, stats: combineStats([other.stats, kept.stats]) }
+}
+
+/** A round writes the whole tree at most twice, so the cost stays linear. */
+const ROUNDS = 8
+
+/** The types that a lost link changes by itself, and those that only show text. */
+const UNCOUNTED: ReadonlySet<string> = new Set(['text', 'link', 'image', 'mention', 'smart_punctuation'])
+
+/** How many nodes of each type `root` holds. */
+function typeCounts(root: DocumentNode, copies?: CopiedCitations): Map<string, number> {
+  const counts = new Map<string, number>()
+  const pending: Node[] = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (!UNCOUNTED.has(node.type)) counts.set(node.type, (counts.get(node.type) ?? 0) + 1)
+    const parent = node
+    forEachSlot(node, (nodes, step) => {
+      if (!writesSlotOf(parent, step)) return
+      nodes.forEach((child, at) => {
+        const written = child.type === 'citation_group' ? copies?.read(nodes, at) : child
+        if (written !== undefined) pending.push(written)
+      })
+    }, SOURCE_ORDER, root.extensions)
+  }
+  return counts
+}
+
+/** Finds the citations of a tree whose copied brackets take in a link beside them, and writes them with a backslash in front. */
+class FreedLinks {
+  private readonly document: DocumentNode
+  private readonly write: (document: DocumentNode) => Written
+  private readonly copies: CopiedCitations
+  private wanted: ReadonlyMap<string, number> | undefined
+  private best: Attempt
+
+  constructor(document: DocumentNode, best: Attempt, copies: CopiedCitations, write: (document: DocumentNode) => Written) {
+    this.document = document
+    this.best = best
+    this.write = write
+    this.copies = copies
+  }
+
+  /** How many nodes of each type of the tree the source of `written` holds. */
+  private kept({ output, read }: Written): Map<string, number> {
+    const found = typeCounts(read ?? buildSource(output.source, true).document)
+    this.wanted ??= typeCounts(this.document, this.copies)
+    return new Map([...this.wanted].map(([type, count]) => [type, Math.min(count, found.get(type) ?? 0)]))
+  }
+
+  /** Writes the tree with the links at `paths` freed, and keeps that write where no other node pays for it. */
+  private take(paths: ReadonlySet<string>, limit: number): boolean {
+    const escaped = withEscapedCitations(this.document, paths)
+    if (escaped === undefined) return false
+    const written = this.write(escaped)
+    const { written: before } = this.best
+    const lost = lostLinks(escaped, written, new CopiedCitations(escaped))
+    const kept = this.kept(written)
+    const isBetter = lost.count <= limit && [...this.kept(before)].every(([type, count]) => count <= (kept.get(type) ?? 0))
+    this.best = isBetter ? { written: withStats(written, before), lost } : { ...this.best, written: withStats(before, written) }
+    return isBetter
+  }
+
+  /** The best write. Where some citations cannot take the backslash, the others are found by halves. */
+  find(): Attempt {
+    const parts = [[...this.best.lost.paths]]
+    let freed: string[] = []
+    for (let round = 0; round < ROUNDS; round++) {
+      const part = parts.shift()
+      if (part === undefined) break
+      const paths = [...freed, ...part]
+      if (this.take(new Set(paths), this.best.lost.count - 1)) {
+        freed = paths.filter((path) => !this.best.lost.paths.has(path))
+        // A backslash that freed no link goes again.
+        if (freed.length < paths.length) this.take(new Set(freed), this.best.lost.count)
+      } else if (part.length > 1) parts.push(part.slice(0, part.length >> 1), part.slice(part.length >> 1))
+    }
+    return this.best
+  }
+}
+
 /**
- * `written`, or the write with joined code spans where that one keeps more links, with a report for each link, image,
- * reference and definition of `document` that is lost.
+ * `written`, or the write with joined code spans or escaped citations where that one keeps more links, with a report for
+ * each link, image, reference and definition of `document` that is lost.
  */
-export function withKeptLinks(document: DocumentNode, options: WriteOptions | undefined, written: Written,
-  write: (document: DocumentNode, options: WriteOptions | undefined) => Written): Written {
-  const lost = lostLinks(document, written)
-  const joined = lost.count === 0 ? undefined : withJoinedCode(document, options, write)
-  if (joined === undefined) return withReports(document, written, lost.silent)
-  const lostJoined = lostLinks(document, joined)
-  return lostJoined.count < lost.count
-    ? { ...withReports(document, joined, lostJoined.silent), stats: combineStats([written.stats, joined.stats]) }
-    : { ...withReports(document, written, lost.silent), stats: combineStats([joined.stats, written.stats]) }
+export function withKeptLinks(document: DocumentNode, options: WriteOptions | undefined, written: Written, write: Write): Written {
+  const copies = new CopiedCitations(document)
+  let best: Attempt = { written, lost: lostLinks(document, written, copies) }
+  if (best.lost.count === 0) return withReports(document, written, best.lost.silent)
+  let writeBest = write
+  const joined = withJoinedCode(document, options, write)
+  if (joined !== undefined) {
+    const lost = lostLinks(document, joined, copies)
+    if (lost.count < best.lost.count) {
+      best = { written: withStats(joined, written), lost }
+      writeBest = (tree, settings) => withJoinedCode(tree, settings, write) ?? write(tree, settings)
+    } else best = { written: withStats(written, joined), lost: best.lost }
+  }
+  best = new FreedLinks(document, best, copies, (tree) => writeBest(tree, options)).find()
+  return withReports(document, best.written, best.lost.silent)
 }
