@@ -72,7 +72,6 @@ function firstLine(nodes: readonly Node[], line: Line): Line {
  */
 export function losesAttributeLine(node: ParagraphNode, keepsBreaks: boolean): boolean {
   const nodes = behindComments(node.children)
-  if (nodes.length === 0 && node.children.length > 0) return true
   const line = firstLine(nodes, 'blank')
   return line === 'cr' || (line === 'blank' && (keepsBreaks || isBlank(nodes, true)))
 }
@@ -80,19 +79,44 @@ export function losesAttributeLine(node: ParagraphNode, keepsBreaks: boolean): b
 /** The inline `nodes` behind the comment lines that open them: an attribute line in front of a comment belongs to what follows it. */
 function behindComments(nodes: readonly Node[]): readonly Node[] {
   let from = 0
-  for (let node = nodes[0]; node?.type === 'comment' && node.form === 'line'; node = nodes[from]) {
-    from += nodes[from + 1]?.type === 'soft_break' ? 2 : 1
+  let isComment = false
+  for (const [at, node] of nodes.entries()) {
+    if (node.type === 'soft_break') {
+      if (!isComment) break
+      from = at + 1
+      isComment = false
+    } else if (!isComment && lineBehind(node, 'blank', true) !== 'blank') {
+      if (node.type !== 'comment' || node.form !== 'line') break
+      isComment = true
+    }
   }
+  if (isComment) return []
   return from === 0 ? nodes : nodes.slice(from)
 }
 
-/** The soft breaks in the blank lines that open the inline `nodes`. The one break behind a lone CR goes with the CR. */
+/** The soft breaks of the inline `nodes`, each with what the line in front of it holds, and what the last line holds. */
+function readLines(nodes: readonly Node[]): { breaks: Node[], lines: Line[] } {
+  const breaks: Node[] = []
+  const lines: Line[] = ['blank']
+  for (const node of nodes) {
+    const at = lines.length - 1
+    if (node.type === 'soft_break') {
+      breaks.push(node)
+      lines.push('blank')
+    } else if (lines[at] !== 'content') lines[at] = lineBehind(node, lines[at]!, true)
+  }
+  return { breaks, lines }
+}
+
+/** The soft breaks in the blank lines that open and end the inline `nodes`. The one break beside a lone CR goes with the CR. */
 export function edgeBreaks(nodes: readonly Node[]): Node[] {
-  const end = nodes.findIndex((node) => !isBlank([node], true))
-  const edge = end < 0 ? nodes : nodes.slice(0, end)
-  const breaks = edge.filter(({ type }) => type === 'soft_break')
-  const isCrLine = end >= 0 && breaks.length === 1 && lineBehindAll(edge.slice(0, edge.indexOf(breaks[0]!)), 'blank', true) === 'cr'
-  return isCrLine ? [] : breaks
+  const { breaks, lines } = readLines(nodes)
+  const first = lines.indexOf('content')
+  if (first < 0) return breaks
+  const last = lines.lastIndexOf('content')
+  const opening = first === 1 && lines[0] === 'cr' ? [] : breaks.slice(0, first)
+  const ending = last === lines.length - 2 && lines[last + 1] === 'cr' ? [] : breaks.slice(last)
+  return [...opening, ...ending]
 }
 
 /** Whether a line of one CR is blank in a plain paragraph, in one with an attribute line, and behind the marker of a heading. */

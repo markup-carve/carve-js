@@ -175,7 +175,7 @@ function loseAttributes(w: RepairWriter, node: ParagraphNode): void {
 /** Reports the soft breaks in the blank lines that start and end the paragraph `node`. */
 function loseEdgeBreaks(w: RepairWriter, node: ParagraphNode): void {
   if (isLostWhole(w, node)) return
-  for (const child of [...edgeBreaks(node.children), ...edgeBreaks([...node.children].reverse())]) lose(w, child, null)
+  for (const child of edgeBreaks(node.children)) lose(w, child, null)
 }
 
 /**

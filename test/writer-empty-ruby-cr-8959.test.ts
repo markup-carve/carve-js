@@ -114,11 +114,23 @@ describe('an attribute line in front of a CR', () => {
     expect(write(section(paragraph(text('b'), { ...soft }, text('\r'))))).toEqual(['b\n\r\n', ['structure /0', 'field /0/0/2/value']])
   })
 
+  it('is reported in a section without the breaks beside two texts of a CR on one line', () => {
+    const crs = (): Inline[] => [text('\r'), text('\r')]
+    expect(write(section(paragraph(...crs(), { ...soft }, text('b'))))).toEqual(['\r\r\nb\n', ['structure /0', 'field /0/0/1/value']])
+    expect(write(section(paragraph(text('b'), { ...soft }, ...crs())))).toEqual(['b\n\r\r\n', ['structure /0', 'field /0/0/3/value']])
+    expect(write(section(paragraph({ ...soft }, ...crs(), { ...soft }, text('b')))))
+      .toEqual(['\n\r\r\nb\n', [...lost('/0', '/0/0/0'), 'field /0/0/1/value']])
+  })
+
   it('is reported in a section in front of a comment that nothing follows', () => {
     const comment = (): Inline => ({ type: 'comment', form: 'line', value: 'q' })
     expect(write(section(named(comment())))).toEqual(['{#x}\n%% q\n', ['structure /0', 'field /0/0/attrs']])
     expect(write(section(named({ ...soft }, comment(), { ...soft })))).toEqual(['{#x}\n%% q\n',
       ['structure /0', 'field /0/0/attrs', ...lost('/0/0/0', '/0/0/2')]])
+    expect(write(section(named(text(''), comment())))[1]).toContain('field /0/0/attrs')
+    expect(write(section(named(ruby, comment())))[1]).toContain('field /0/0/attrs')
+    expect(write(section(named(comment(), text('b'))))[1]).toContain('field /0/0/attrs')
+    expect(write(section(named(comment(), { ...soft }, ruby, comment())))[1]).toContain('field /0/0/attrs')
     expect(write(section(named(comment(), { ...soft }, text('b'))))).toEqual(['{#x}\n%% q\nb\n', lost('/0')])
     expect(parse('{#x}\n%% q\nb\n').children).toMatchObject([{ type: 'comment' }, { type: 'paragraph', attrs: { id: 'x' } }])
   })
