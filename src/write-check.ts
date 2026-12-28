@@ -776,7 +776,7 @@ export function compareBlocks(c: Check, es: readonly Node[], as: readonly Node[]
 }
 
 function compareRead(c: Check, es: readonly Node[], as: readonly Node[], owner: Node, absorbed: boolean): void {
-  es = withoutBlankParagraphs(c, readBlocks(c, es), as)
+  ;[es, as] = withoutBlankParagraphs(c, readBlocks(c, es), as)
   const end = alignedBlockEnd(c, es, as)
   if (end < es.length) {
     as = as.slice(0, as.length - es.length + end)

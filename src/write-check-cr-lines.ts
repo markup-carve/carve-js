@@ -2,7 +2,6 @@
 // that is alone in its paragraph.
 import { childNodes, isInlineParent, type Node, type TextNode } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
-import { holdsBlankLine } from './write-check-placed.ts'
 import type { Check } from './write-check-state.ts'
 
 const CR_LINE = /^[ \t]*\r$/u
@@ -70,29 +69,54 @@ function isEmptyParagraph(node: Node): boolean {
     node.children.every((child) => child.type === 'soft_break' || (child.type === 'text' && child.value === ''))
 }
 
-/** Whether a blank line in the content of `node` splits it: two breaks in a row, or a value that holds one. */
-function isSplit(node: Node): boolean {
-  return isInlineParent(node) && (holdsBlankLine(node) || node.children.some((child, at, { [at - 1]: before }) =>
-    (child.type === 'soft_break' && before?.type === 'soft_break') || isSplit(child)))
+/** The source of `node` as far as it decides which of its lines are blank. */
+function lineText(node: Node): string {
+  if (node.type === 'text') return node.value
+  if (node.type === 'soft_break') return '\n'
+  if (node.type === 'hard_break') return 'x\n'
+  if (isInlineParent(node)) return `x${node.children.map(lineText).join('')}x`
+  // C2-W-016: a code span holds no blank line.
+  return 'value' in node && node.type !== 'code' ? `x${node.value}x` : 'x'
+}
+
+/** The number of blocks that the blank lines in the content of `node` split it into. */
+function partCount(node: Node): number {
+  if (!isInlineParent(node)) return 1
+  const isBlank = node.children.map(lineText).join('').split('\n').map((line) => /^[ \t\r]*$/u.test(line))
+  return Math.max(1, isBlank.filter((blank, at) => !blank && isBlank[at - 1] !== false).length)
 }
 
 const isBlankParagraph = (node: Node): boolean => isBlankCrParagraph(node) || isEmptyParagraph(node)
 
+/** `as` without the blocks behind the first that a paragraph of `es` was split into, as far as `as` has more blocks than `es`. */
+function withoutSplitParts(es: readonly Node[], as: readonly Node[]): readonly Node[] {
+  let extra = as.length - es.length
+  if (extra <= 0) return as
+  const kept: Node[] = []
+  let from = 0
+  for (const node of es) {
+    const parts = Math.min(extra, partCount(node) - 1)
+    kept.push(...as.slice(from, from + 1))
+    from += 1 + parts
+    extra -= parts
+  }
+  return kept.concat(as.slice(from))
+}
+
 /**
- * `es` without the paragraphs of blank lines, which take no block of the parse `as`, so those below meet their own. A
- * paragraph that a blank line splits takes more than one: as many of the blank ones below it stay to meet its others.
+ * `es` without the paragraphs of blank lines, which take no block of the parse `as`, and `as` with one block for each
+ * paragraph that a blank line splits, so that the blocks below both meet their own.
  */
-export function withoutBlankParagraphs(c: Check, es: readonly Node[], as: readonly Node[]): readonly Node[] {
-  if (es.length <= as.length) return es
-  let extra = as.length - es.filter((node) => !isBlankParagraph(node)).length
-  const split = extra > 0 ? es.findIndex((node) => !isBlankParagraph(node) && isSplit(node)) : es.length
-  if (split < 0) return es
-  return es.filter((node, at) => {
-    if (!isBlankParagraph(node) || (at > split && extra-- > 0)) return true
+export function withoutBlankParagraphs(c: Check, es: readonly Node[], as: readonly Node[]): [readonly Node[], readonly Node[]] {
+  const kept = es.filter((node) => !isBlankParagraph(node))
+  if (kept.length === es.length) return [es, as]
+  const read = withoutSplitParts(kept, as)
+  if (es.length <= as.length && read.length === as.length) return [es, as]
+  for (const node of es) {
     if (isBlankCrParagraph(node)) loseBlankCrLines(c, node)
-    else loseEmptyParagraph(c, node)
-    return false
-  })
+    else if (isEmptyParagraph(node)) loseEmptyParagraph(c, node)
+  }
+  return [kept, read]
 }
 
 /**

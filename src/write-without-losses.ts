@@ -346,7 +346,8 @@ function writeAgain(w: Writer, group: Attempt, start: EarlyState, end: number, k
   const report = keepLosses(w, mark)
   steps.restoreEarlyState(w, start)
   const again = writeSettled(w, { ...group, writes: group.writes - 1 })
-  const isKept = again.isSettled ||
+  // A write that is only better than the one before it can still be worse than the first.
+  const isKept = again.isRead ||
     isBetter(w, mark, known, group.document.children.slice(group.from, end), group.first && !w.blankFirst)
   if (again.end === end && !steps.refused(w) && isKept) return again
   rollBackLosses(w, mark)

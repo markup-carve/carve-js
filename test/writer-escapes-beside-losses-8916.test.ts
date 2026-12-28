@@ -395,4 +395,43 @@ describe('a block behind a paragraph that is written as blank lines', () => {
     expect(write(documentOf(quote(blank(), blank(), split, paragraph(text('k')))))[1])
       .toEqual([lost, node('/children/0/children/1/children/0'), node('/children/0/children/2/children/2')])
   })
+
+  it('reports each such paragraph and no text that reads back beside a paragraph that an empty text splits', () => {
+    const split = paragraph(text('a'), softBreak, text(''), softBreak, text('b'))
+    const [source, reports] = write(documentOf(quote(blank(), blank(), split)))
+    expect(source).toBe('>\n>\n>\n>\n> a\n>\n> b\n')
+    expect(reports).toEqual([lost, node('/children/0/children/1/children/0'), node('/children/0/children/2/children/2')])
+  })
+
+  it('reports the child of each such paragraph behind a text that holds a blank line', () => {
+    const value = field('/children/0/children/0/children/0/value')
+    const first = (at: number): string => node(`/children/0/children/${at}/children/0`)
+    const split = (): Block => paragraph(text('p\n\nq'))
+    const empty = (): Block => paragraph(text(''))
+    expect(write(documentOf(quote(split(), blank(), empty(), empty())))[1]).toEqual([value, first(1), first(2), first(3)])
+    expect(write(documentOf(quote(split(), empty())))).toEqual(['> p\n>\n> q\n', [value, first(1)]])
+    expect(write(documentOf(quote(split(), empty(), empty())))).toEqual(['> p\n>\n> q\n', [value, first(1), first(2)]])
+  })
+
+  it('reports no block that reads back between a split paragraph and such a paragraph', () => {
+    const split = paragraph(text('x'), softBreak, softBreak, text('y'))
+    expect(write(documentOf(quote(split, { type: 'code_block', value: 'c\n' }, paragraph(text(''))))))
+      .toEqual(['> x\n>\n> y\n>\n> ```\n> c\n> ```\n', [node('/children/0/children/0/children/2'), node('/children/0/children/2/children/0')]])
+  })
+
+  it('reports the text of a heading that holds a blank line, not the heading', () => {
+    const split = heading(2, text('p\n\nq'))
+    expect(write(documentOf(quote(split)))).toEqual(['> == p\n>\n>    q\n', [field('/children/0/children/0/children/0/value')]])
+    expect(write(documentOf(quote(blank(), split, paragraph(text('k')))))[1])
+      .toEqual([lost, field('/children/0/children/1/children/0/value')])
+  })
+
+  it('keeps the escapes of a heading where a later write of its group loses them', () => {
+    const split = paragraph({ type: 'strong', children: [text('a'), softBreak, softBreak, text('d')] })
+    const [source, reports] = write(documentOf(quote(split, paragraph(), heading(2, text('w<==>')),
+      quote(paragraph(text(''), softBreak), paragraph(text('k'))))))
+    expect(source).toContain('> == w\\<\\==>\n')
+    expect(reports).toEqual([node('/children/0/children/0/children/0/children/2'), node('/children/0/children/1'),
+      node('/children/0/children/3/children/0/children/0'), node('/children/0/children/3/children/0/children/1')])
+  })
 })
