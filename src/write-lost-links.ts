@@ -1,8 +1,6 @@
 // C2-W-117: beside another loss the writer can leave a link as text without a report. The nodes that point at something are
 // compared with those of the parse of the source, and each lost one that no report covers gets its own.
-import {
-  type DocumentNode, forEachSlot, isBlockParent, isBreak, isInlineParent, isQualifiedExtension, type Node, nodeAt, SOURCE_ORDER,
-} from './ast.ts'
+import { type DocumentNode, forEachSlot, isBreak, isQualifiedExtension, type Node, nodeAt, SOURCE_ORDER } from './ast.ts'
 import { foldLabel } from './ast-attributes.ts'
 import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { buildSource } from './ast-blocks.ts'
@@ -122,10 +120,10 @@ function pointersOf(root: DocumentNode, isPlaced: boolean): Pointers {
 }
 
 /** Whether a report is at the node of a pointer or its target, or stands for it at a node above. */
-function isCovered({ path, endsBlock }: Pointer, { reported, lost, whole, around }: Covered): boolean {
-  const holders = endsBlock ? lost : whole
+function isCovered({ path, endsBlock }: Pointer, { reported, lost, around }: Covered): boolean {
   if (around.has(path) || reported.has(path) || [...TARGETS].some((field) => reported.has(`${path}/${field}`))) return true
-  for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1)) if (holders.has(path.slice(0, end))) return true
+  if (!endsBlock) return false
+  for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1)) if (lost.has(path.slice(0, end))) return true
   return false
 }
 
@@ -184,9 +182,8 @@ interface Written {
 
 interface Covered {
   reported: ReadonlySet<string>
-  /** The nodes that are lost, and those of them that are lost with what they hold. The content of most lost nodes is still written. */
+  /** The nodes that are lost as a whole. */
   lost: ReadonlySet<string>
-  whole: ReadonlySet<string>
   /** The nodes above a report, and those of them above that of a verbatim value. */
   above: ReadonlySet<string>
   around: ReadonlySet<string>
@@ -205,7 +202,6 @@ function addAbove(path: string, above: Set<string>): void {
 function coveredPaths(document: DocumentNode, diagnostics: readonly Diagnostic[]): Covered {
   const reported = new Set<string>()
   const lost = new Set<string>()
-  const whole = new Set<string>()
   const above = new Set<string>()
   const around = new Set<string>()
   for (const { code, path } of diagnostics) {
@@ -215,10 +211,9 @@ function coveredPaths(document: DocumentNode, diagnostics: readonly Diagnostic[]
     addAbove(path, above)
     const node = code === 'structure-unspellable' ? nodeAt(document, path) : null
     if (node !== null) lost.add(path)
-    if (node !== null && !isInlineParent(node) && !isBlockParent(node)) whole.add(path)
     if (node !== null && CODE_LIKE.has(node.type) && holdsBlankLine(node)) addAbove(path, around)
   }
-  return { reported, lost, whole, above, around }
+  return { reported, lost, above, around }
 }
 
 /** What the source of a write lacks of the nodes that point at something. */
