@@ -1,9 +1,10 @@
 // C2-W-002, C2-W-117: a loss that every spelling has ends the repair of its group, also for the texts beside it. A text
 // that does not read back there takes the escapes that it takes in its own line block, written without the lost parts.
-import { childNodes, type DocumentNode, forEachSlot, type Node, type TextNode, withContent } from './ast.ts'
+import { childNodes, type DocumentNode, forEachSlot, isBreak, type Node, type TextNode, withContent } from './ast.ts'
 import type { writeBlocks } from './write-block-sequence.ts'
 import type { coreReadback } from './write-extension-source.ts'
 import { type ChangedTexts, changedTexts, reportMovedText } from './write-moved-text.ts'
+import type { restoreEarlyState, saveEarlyState } from './write-plan-group.ts'
 import type { restoreGroup, saveGroup } from './write-repair-group.ts'
 import type { refused, resetLines, writeShieldedGroup } from './write-repair-state.ts'
 import { resetRewriteCache } from './write-rewrites.ts'
@@ -17,7 +18,9 @@ export interface OwnEscapeSteps {
   readonly readCore: typeof coreReadback
   readonly refused: typeof refused
   readonly resetLines: typeof resetLines
+  readonly restoreEarlyState: typeof restoreEarlyState
   readonly restoreGroup: typeof restoreGroup
+  readonly saveEarlyState: typeof saveEarlyState
   readonly saveGroup: typeof saveGroup
   readonly writeBlocks: typeof writeBlocks
   readonly writeShieldedGroup: typeof writeShieldedGroup
@@ -60,63 +63,114 @@ function heldNodes(w: Writer, nodes: readonly Node[]): Node[] {
   return held.filter((node, at) => node.type !== 'soft_break' || (at > 0 && held[at - 1]?.type !== 'soft_break'))
 }
 
+type Escapes = Map<TextNode, number[]>
+
+/** A line block that stands alone, with the text of the tree and the place in it for each text that had to change. */
+interface LoneLeaf {
+  readonly leaf: Node
+  readonly origins: ReadonlyMap<Node, { readonly text: TextNode, readonly shift: number }>
+}
+
+/** `text` without what the edges of its line and its line ends lose in every spelling, which would end the repair here too. */
+function heldText(text: TextNode, isFirst: boolean, isLast: boolean): { value: string, shift: number } {
+  let value = text.value.replace(/[\r\n]/gu, ' ')
+  if (isLast) value = value.replace(/[ \t]+$/u, '')
+  const held = isFirst ? value.replace(/^[ \t]+/u, '') : value
+  return { value: held, shift: value.length - held.length }
+}
+
 /** `leaf` without its lost parts and the comment lines in front of it, as a paragraph that stands alone. */
-function leafAlone(w: Writer, leaf: Node): Node {
+function leafAlone(w: Writer, leaf: Node): LoneLeaf {
   const children = heldNodes(w, childNodes(leaf))
   while (children[0]?.type === 'soft_break' || (children[0]?.type === 'comment' && children[1]?.type === 'soft_break')) children.shift()
   if (children.at(-1)?.type === 'soft_break') children.pop()
-  return withContent({ type: 'paragraph', children: [] }, children)
+  const origins = new Map<Node, { text: TextNode, shift: number }>()
+  const alone = children.map((node, at) => {
+    if (node.type !== 'text') return node
+    const before = children[at - 1]
+    const behind = children[at + 1]
+    const { value, shift } = heldText(node, before === undefined || isBreak(before), behind === undefined || isBreak(behind))
+    if (value === node.value) return node
+    const text: TextNode = { type: 'text', value }
+    origins.set(text, { text: node, shift })
+    return text
+  })
+  return { leaf: withContent({ type: 'paragraph', children: [] }, alone), origins }
 }
 
-type Escapes = Map<TextNode, number[]>
+/** Adds the escapes that the texts of `leaf` take where it stands alone to those of `texts` in `all`. */
+function addEscapesAlone(w: Writer, { steps, run, document }: LossyGroup, leaf: Node, texts: ReadonlySet<Node>, all: Escapes): void {
+  const { leaf: lone, origins } = leafAlone(w, leaf)
+  const alone = withContent(document, [lone])
+  if (alone.type !== 'document') return
+  resetRewriteCache()
+  steps.writeShieldedGroup(w, { ...run, stats: { ...run.stats, differences: [], work: [] }, compared: new Set() }, alone, 0, false)
+  if (steps.refused(w)) return
+  for (const [node, offsets] of w.escapes) {
+    const { text, shift } = origins.get(node) ?? { text: node, shift: 0 }
+    if (texts.has(text)) {
+      all.set(text, [...new Set([...all.get(text) ?? [], ...offsets.map((at) => at + shift)])].sort((x, y) => x - y))
+    }
+  }
+}
 
-/** The escapes that the texts of `leaf` take where it stands alone. The writer state is as before. */
-function escapesAlone(w: Writer, { steps, run, document }: LossyGroup, leaf: Node): Escapes {
+/** Writes each of `leaves` alone and then the group with the escapes that their texts took. The losses stay as they are. */
+function writeWithOwn(w: Writer, group: LossyGroup, leaves: readonly Node[], texts: ReadonlySet<Node>): void {
+  const { steps, blocks, mark } = group
+  const losses = keepLosses(w, mark)
   const saved = steps.saveGroup(w, 0)
-  const { stats } = run
-  const alone = withContent(document, [leafAlone(w, leaf)])
-  if (alone.type !== 'document') return new Map()
+  const all: Escapes = new Map(saved.escapes)
+  const early = steps.saveEarlyState(w)
+  for (const leaf of leaves) {
+    steps.restoreEarlyState(w, early)
+    addEscapesAlone(w, group, leaf, texts, all)
+  }
+  steps.restoreGroup(w, saved)
   resetRewriteCache()
   w.probes.clear()
-  w.escapes = new Map()
-  steps.writeShieldedGroup(w, { ...run, stats: { ...stats, differences: [], work: [] }, compared: new Set() }, alone, 0, false)
-  const taken: Escapes = steps.refused(w) ? new Map<TextNode, number[]>() : w.escapes
-  steps.restoreGroup(w, saved)
-  return taken
+  w.escapes = all
+  steps.resetLines(w)
+  steps.writeBlocks(w, blocks, '', 0, false)
+  rollBackLosses(w, mark)
+  losses()
 }
 
-/** `escapes` with those that `added` has for `texts`. */
-function withEscapes(escapes: Escapes, added: Escapes, texts: ReadonlySet<Node>): Escapes {
-  const all = new Map(escapes)
-  for (const [text, offsets] of added) {
-    if (!texts.has(text)) continue
-    all.set(text, [...new Set([...all.get(text) ?? [], ...offsets])].sort((a, b) => a - b))
-  }
-  return all
-}
-
-/** How far the nodes of `read` are from `counts`, over all types. */
-function distance(read: readonly Node[], counts: ReadonlyMap<string, number>): number {
-  const found = countTypes(read)
-  return [...new Set([...found.keys(), ...counts.keys()])]
-    .reduce((total, type) => total + Math.abs((found.get(type) ?? 0) - (counts.get(type) ?? 0)), 0)
-}
-
-function countTypes(nodes: readonly Node[]): Map<string, number> {
+/** How often each node stands in `nodes`, by its type and the kind of its smart punctuation. */
+export function countNodes(nodes: readonly Node[]): Map<string, number> {
   const counts = new Map<string, number>()
-  for (const { type } of writtenNodes(nodes)) if (type !== 'text') counts.set(type, (counts.get(type) ?? 0) + 1)
+  for (const node of writtenNodes(nodes)) {
+    if (node.type === 'text') continue
+    const key = node.type === 'smart_punctuation' ? `${node.type} ${node.kind}` : node.type
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
   return counts
+}
+
+/** What the lines of a lost block read back as, so that one more or less names none of the tree. */
+const STAND_INS: ReadonlySet<string> = new Set(['paragraph', 'soft_break'])
+
+/** Whether the nodes that `next` gives are no further from those of `blocks` than `known`, and none of theirs is lost. */
+function keepsNodes(blocks: readonly Node[], known: readonly Node[], next: readonly Node[]): boolean {
+  const [own, before, after] = [countNodes(blocks), countNodes(known), countNodes(next)]
+  let gain = 0
+  for (const key of new Set([...own.keys(), ...before.keys(), ...after.keys()])) {
+    const [count, had, has] = [own.get(key) ?? 0, before.get(key) ?? 0, after.get(key) ?? 0]
+    if (!STAND_INS.has(key) && has < Math.min(count, had)) return false
+    gain += Math.abs(had - count) - Math.abs(has - count)
+  }
+  return gain >= 0
 }
 
 const valueOf = (node: Node): string => node.type === 'text' ? node.value : ''
 
-/** Whether `next` gives more texts than `known`, loses none that it gave and has no more nodes that `blocks` do not have. */
+/** Whether `next` gives more texts than `known` and loses no text or node that it gave. */
 function isCloser(blocks: readonly Node[], known: ChangedTexts, next: ChangedTexts): boolean {
   // Of two equal texts either one can align, so their values count.
   const values = new Set([...known.texts].map(valueOf))
-  if (next.texts.size >= known.texts.size || [...next.texts].some((text) => !values.has(valueOf(text)))) return false
-  const counts = countTypes(blocks)
-  return distance(next.parsed.children, counts) <= distance(known.parsed.children, counts)
+  if (next.texts.size > known.texts.size || [...next.texts].some((text) => !values.has(valueOf(text)))) return false
+  // A text that changes still, as by a blank at its edge, can lose its smart punctuation at least.
+  if (next.texts.size === known.texts.size && next.smart.size >= known.smart.size) return false
+  return keepsNodes(blocks, known.parsed.children, next.parsed.children)
 }
 
 const spansIn = (nodes: readonly Node[]): number => writtenNodes(nodes).filter(({ type }) => CODE_LIKE.has(type)).length
@@ -165,12 +219,7 @@ export function takeOwnEscapes(w: Writer, group: LossyGroup): boolean {
   const leaves = known === null ? [] : changedLeaves(w, blocks, known)
   if (known === null || leaves.length === 0) return false
   const saved = steps.saveGroup(w, 0)
-  const losses = keepLosses(w, mark)
-  for (const leaf of leaves) w.escapes = withEscapes(w.escapes, escapesAlone(w, group, leaf), known.texts)
-  steps.resetLines(w)
-  steps.writeBlocks(w, blocks, '', 0, false)
-  rollBackLosses(w, mark)
-  losses()
+  writeWithOwn(w, group, leaves, known.texts)
   const next = changedTexts(w, blocks, first, mark.entries, readCore)
   const isTaken = next !== null && isCloser(blocks, known, next)
   if (isTaken) reportMovedText(w, blocks, first, mark.entries, readCore, run.compared ?? new Set())

@@ -2,10 +2,10 @@
 // beside it. The group is then judged, and written once more where it has to be, as the tree without what was lost.
 import { childNodes, type DocumentNode, isInlineParent, type Node } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
-import type { EarlyState, restoreEarlyState, saveEarlyState } from './write-plan-group.ts'
+import type { EarlyState } from './write-plan-group.ts'
 import type { readsBack } from './write-plan-readback.ts'
 import { LostNodes } from './write-lost-nodes.ts'
-import { type OwnEscapeSteps, takeOwnEscapes, writtenNodes } from './write-own-escapes.ts'
+import { countNodes, type OwnEscapeSteps, takeOwnEscapes, writtenNodes } from './write-own-escapes.ts'
 import { readbackParse } from './write-readback.ts'
 import type { repairBudget } from './write-repair-state.ts'
 import { resetRewriteCache } from './write-rewrites.ts'
@@ -18,8 +18,6 @@ import type { WriterRun } from './write.ts'
 export interface GroupSteps extends OwnEscapeSteps {
   readonly readsBack: typeof readsBack
   readonly repairBudget: typeof repairBudget
-  readonly restoreEarlyState: typeof restoreEarlyState
-  readonly saveEarlyState: typeof saveEarlyState
 }
 
 /** A part of the tree that no spelling holds, with the edit that takes it out and gives the way back. */
@@ -314,6 +312,17 @@ function writeSettled(w: Writer, group: Attempt): Written {
   return { end, isSettled, isRead: isRead || again?.isRead === true, parts: [...parts, ...again?.parts ?? []] }
 }
 
+/** Whether each node that the write behind `mark` lost and `known` does not have is of a type that its lines give too seldom. */
+function namesMissing(w: Writer, mark: LossMark, known: Ranks, blocks: readonly Node[], first: boolean): boolean {
+  const own = countNodes(blocks)
+  const read = countNodes(parsedLines(w, first).children)
+  return w.losses.nodes.slice(mark.entries).every((node, at) => {
+    const entry = w.losses.entries[mark.entries + at]
+    if (node === null || entry === undefined || known.get(node)?.has(stepOf(w, entry)) === true) return true
+    return isLostWhole(w, node) && (read.get(node.type) ?? 0) < (own.get(node.type) ?? 0)
+  })
+}
+
 /** Whether the write behind `mark`, which does not settle the group, is better than the `known` first one. */
 function isBetter(w: Writer, mark: LossMark, known: FirstLosses, blocks: readonly Node[], first: boolean): boolean {
   // The write beside leading breaks alone drops their blank lines, which is no gain by itself.
@@ -324,8 +333,8 @@ function isBetter(w: Writer, mark: LossMark, known: FirstLosses, blocks: readonl
   const whole = outline(blocks)
   if (!canStand && known.outline === whole) return false
   const read = readOutline(w, first)
-  // Of two writes that lose the same blocks and texts, the one with more reports is better.
-  return read === whole || (read === known.outline && !isKnown && !isHidden)
+  // Of two writes that lose the same blocks and texts, the one that also reports a lost block is better.
+  return read === whole || (read === known.outline && !isKnown && !isHidden && namesMissing(w, mark, known.ranks, blocks, first))
 }
 
 /** Writes the group again from `start`. Null, with the first write back, where the new one is neither settled nor better. */

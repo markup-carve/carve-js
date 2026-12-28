@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
 import { parse, parseWithLayout, treesEqual, writeWithDiagnostics } from '../src/index.ts'
+import { writeTreeWithStats } from '../src/write.ts'
 import { documentOf, paragraph } from './support/tree.ts'
 
 const ARROW = '\\<\\=\\=\\=\\>'
@@ -150,6 +151,35 @@ describe('a text beside a loss that splits or joins its block', () => {
     const line = (...children: Inline[]) => ({ type: 'line' as const, children })
     expect(write(documentOf({ type: 'line_block', children: [line(text('<===>')), line(code('a'), code('b'), text('<===>'))] })))
       .toEqual([`::: |\n${ARROW}\n\`ab\`${ARROW}\n:::\n`, [node('/children/0/children/1/children/1')]])
+  })
+
+  it('keeps the smart punctuation of the tree and reports the text that no escape helps', () => {
+    const sign: Inline = { type: 'smart_punctuation', kind: 'not_equal', glyph: '\u2260', source: '!=' }
+    expect(write(documentOf(quote(paragraph(text('x'), ...gap(), text('y')), paragraph(text('===>'), sign)))))
+      .toEqual(['> x\n>\n> y\n>\n> \\===>!=\n', [node('/children/0/children/0/children/2'), field('/children/0/children/1/children/0/value')]])
+  })
+
+  it('keeps the report of a level beside another loss', () => {
+    expect(write(documentOf(quote(paragraph(text('x'), ...gap(), text('y')), heading(9, text('z'))))))
+      .toEqual(['> x\n>\n> y\n>\n> ====== z\n', [node('/children/0/children/0/children/2'), field('/children/0/children/1/level')]])
+  })
+
+  it('reads back below a text that loses the blank in front of it', () => {
+    expect(write(documentOf(paragraph(text(' a'), softBreak, text('<===>')))))
+      .toEqual([` a\n${ARROW}\n`, [field('/children/0/children/0/value')]])
+    const [source, reports] = write(documentOf(quote(paragraph(text('x'), ...gap(), text('y')), paragraph(text(' <===>')))))
+    expect(source).toBe(`> x\n>\n> y\n>\n>  ${ARROW}\n`)
+    expect(reports).toEqual([node('/children/0/children/0/children/2'), field('/children/0/children/1/children/0/value')])
+  })
+
+  it('writes many such texts in linear work', () => {
+    const work = (count: number): number => {
+      const many = Array.from({ length: count }, (_, at) => paragraph(text(`<===> ${at}`)))
+      const { output, stats } = writeTreeWithStats(documentOf(quote(paragraph(text('x'), ...gap(), text('y')), ...many)), undefined)
+      expect(output.source).toContain(`${ARROW} ${count - 1}\n`)
+      return stats.parses
+    }
+    expect(work(200)).toBeLessThan(2.5 * work(100))
   })
 
   it('takes no escape where it reads back bare', () => {
