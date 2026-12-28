@@ -12,6 +12,8 @@ export class FirstMark extends ScanMark {
   above = 0
   /** How many more entries may be open. */
   room = 0
+  /** The last `%%` that the pass met and that is not settled, or -1. */
+  met = -1
   private readonly kept: number[] = []
 
   override save(state: InlineState, pos: number): void {

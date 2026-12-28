@@ -184,8 +184,9 @@ function findBidi(state: InlineState, from: number, to: number): void {
   if (!state.bidi) state.bidi = holdsBidiControl(state.text, from, to)
 }
 
-/** Whether the pass may stop at the line start `pos`. */
-function stopsAtLine(state: InlineState, pos: number): boolean {
+/** Whether the pass may stop at the line start `pos`, at `goal` or behind it. */
+function stopsAtLine(state: InlineState, pos: number, goal: number): boolean {
+  if (pos < goal) return false
   if (pos < state.hiddenTo) return false
   return endsInImages(state, pos) || endsInNotes(state, pos) || stopsShort(state)
 }
@@ -205,10 +206,14 @@ function scanFirst(state: InlineState, mark: ScanMark, goal: number, from: First
   return scanFrom(state, from.pos, goal, mostNotes)
 }
 
+function endsPass(state: InlineState, pos: number, mostNotes: number): boolean {
+  return state.notesOpen <= mostNotes || endsPart(state, pos)
+}
+
 function scanFrom(state: InlineState, start: number, goal: number, mostNotes: number): number {
   const { text, end } = state
   let pos = start
-  while (pos < end && !(pos >= goal && (state.notesOpen <= mostNotes || endsPart(state, pos)))) {
+  while (pos < end && !(pos >= goal && endsPass(state, pos, mostNotes))) {
     const code = text.charCodeAt(pos)
     if (code >= ASCII) {
       state.bidi ||= code >= BIDI_FIRST && code <= BIDI_LAST && isBidiControl(code)
@@ -217,7 +222,7 @@ function scanFrom(state: InlineState, start: number, goal: number, mostNotes: nu
       const next = SCANNERS[code]!(state, pos)
       if (next > pos + 1) findBidi(state, pos + 1, next)
       pos = next
-      if (code === LF && pos >= goal && stopsAtLine(state, pos)) break
+      if (code === LF && stopsAtLine(state, pos, goal)) break
     } else {
       pos++
     }
@@ -388,11 +393,11 @@ function commentTextEnd({ text, end }: InlineState, at: number): number {
  * leave one unclosed, which is text from then on. Returns the end of the part, at `goal` or behind it, or NONE where a
  * later pass ran on past the first: then the first one has to read that far too, unless it stopped short of a part's end.
  */
-function readNotes(state: InlineState, mark: ScanMark, goal: number): number {
+function readNotes(state: InlineState, mark: ScanMark, goal: number, again = false): number {
   const { images, noteRecord } = state
   if (images.partsInNotes) noteRecord.holdBehind(Math.max(images.settledNow, images.unsureTo))
   else noteRecord.forget()
-  images.startRead()
+  images.startRead(again)
   state.closedNotes = null
   state.textNotes = null
   state.hiddenTo = 0
@@ -433,6 +438,7 @@ function finishNotes(state: InlineState, end: number): number {
 function keepFirst(state: InlineState, notes: Map<number, number>, end: number): void {
   for (const [start, close] of state.passNotes) notes.set(start, close)
   state.firstPass.save(state, end)
+  state.firstPass.met = state.images.met
 }
 
 /**
@@ -452,22 +458,38 @@ function readNotesFurther(state: InlineState, mark: ScanMark, goal: number): num
   for (let left = LONGER_READS; left > 0; left--) {
     const to = narrowNotes(state, mark, end, new Map(notes))
     if (to === NONE) return NONE
-    const short = to <= state.firstPass.pos
-    if (short && staysAsRead(state)) return finishNotes(state, to)
-    state.closedNotes = null
-    state.textNotes = null
-    // Where a note that the first pass left open is text, it goes on to where that note closes or is known to stay open.
-    state.caretInNote = false
-    keepFirst(state, notes, scanFirst(state, mark, short ? to + 1 : to, state.firstPass, short ? 0 : Infinity))
-    end = short ? state.firstPass.pos : to
+    const { pos, met } = state.firstPass
+    if (to < pos && met >= to) {
+      // The first pass met a `%%` behind that may yet be a comment, so the later ones go on to where it stands.
+      end = pos
+      continue
+    }
+    if (to <= pos && staysAsRead(state)) return finishNotes(state, to)
+    end = readFirstOn(state, mark, to, notes)
   }
   return NONE
+}
+
+/**
+ * The later passes ended at `to`: the first one goes on up to there, or where it stands there and a note that it left open
+ * is text, to where that note closes or is known to stay open. Returns how far the later ones have to come next.
+ */
+function readFirstOn(state: InlineState, mark: ScanMark, to: number, notes: Map<number, number>): number {
+  const { firstPass } = state
+  const ahead = to > firstPass.pos
+  state.closedNotes = null
+  state.textNotes = null
+  state.caretInNote = false
+  const end = scanFirst(state, mark, ahead ? to : firstPass.pos + 1, firstPass, ahead ? Infinity : 0)
+  keepFirst(state, notes, end)
+  return ahead ? to : end
 }
 
 /** Runs the later passes from the notes that the first one read, and returns their end, or NONE where they settle nothing. */
 function narrowNotes(state: InlineState, mark: ScanMark, goal: number, notes: Map<number, number>): number {
   state.closedNotes = notes
   state.textNotes = null
+  state.hiddenTo = 0
   let end = goal
   for (let pass = 0; pass < MAX_NOTE_PASSES + (state.noteInNote ? 1 : 0); pass++) {
     end = scanPass(state, mark, end)
@@ -497,12 +519,12 @@ function readPartFurther(state: InlineState, mark: ScanMark, goal: number): numb
   const { end } = state
   const first = readNotes(state, mark, goal)
   if (first !== NONE && first < end) return first
-  const whole = first === NONE ? readNotes(state, mark, end) : first
+  const whole = first === NONE ? readNotes(state, mark, end, true) : first
   if (goal >= end || state.textNotes === null || state.retriesLeft === 0) return whole
-  const again = readNotes(state, mark, goal)
+  const again = readNotes(state, mark, goal, true)
   if (again !== NONE && again < end) return again
   state.retriesLeft--
-  return again === NONE ? readNotes(state, mark, end) : again
+  return again === NONE ? readNotes(state, mark, end, true) : again
 }
 
 /** Reads the part of the content from `mark` on, at least to `goal`, and returns its end. */
@@ -630,14 +652,14 @@ function readAnew(state: InlineState, partsInNotes: boolean, mayGuess: boolean):
 }
 
 /**
- * Where a part ended in a note, reads the content once more as a whole and settles what that shows outside an image.
- * Returns whether each of those notes is text then: a `%%` that was settled behind one may close it after all, and then
- * what the parts settled inside it does not hold.
+ * Reads the content once more as a whole, as if nothing were known of its notes, and settles what that shows outside an
+ * image. Returns whether each note that a part ended in is text then: a `%%` that was settled behind one may close it
+ * after all, and then what the parts settled inside it does not hold.
  */
 function confirmsNotes(state: InlineState): boolean {
   const { endedInNotes, passNotes, images } = state
-  if (endedInNotes.length === 0) return true
   images.startPart()
+  state.noteRecord.forget()
   settlePart(state, START, state.end, false)
   return !images.stopped && endedInNotes.every((start) => (passNotes.get(start) ?? NONE) === NONE)
 }

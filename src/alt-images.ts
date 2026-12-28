@@ -126,8 +126,8 @@ export class AltImages {
   /** How many of the open images opened in front of it, and the first one that opened behind it, or Infinity. */
   private covering = 0
   private behind = Infinity
-  /** From where on a kept `%%` may still stand in an image that the pass did not read to its end. */
-  private openFrom = Infinity
+  /** From where on a kept `%%` may stand in an image that is still open, or null where no earlier read told. */
+  private openFrom: number | null = null
   /** Where the read first met a caret pair whose brackets pair in a way that the notes still decide (C2-I-089). */
   private caretFrom = Infinity
   private text = ''
@@ -160,6 +160,8 @@ export class AltImages {
    * of the one that came furthest since, or of a later one that these two did not tell enough.
    */
   inParts = false
+  /** The last `%%` that the pass met and that is not settled, or -1. */
+  met = -1
   /** Whether a part may also end where only what an earlier read recorded tells what stays open. */
   partsInNotes = false
   /**
@@ -354,12 +356,15 @@ export class AltImages {
     this.pass = null
   }
 
-  startRead(): void {
+  /** Starts a read, or reads the same part `again`: what the passes of the first read kept counts too. */
+  startRead(again = false): void {
     if (!this.touched) return
+    const kept = again ? [...this.earlier, ...this.kept] : []
     this.caretFrom = Infinity
     this.unsureTo = -1
     this.kept.length = 0
     if (this.earlier.size > 0) this.earlier.clear()
+    for (const at of kept) this.earlier.add(at)
     if (!this.inParts || !this.partsInNotes) this.inLabels.clear()
   }
 
@@ -369,7 +374,7 @@ export class AltImages {
     this.passedComment = false
     this.keeping = openers
     this.loose = -1
-    this.openFrom = Infinity
+    this.openFrom = null
     this.untold = false
     this.formed.length = 0
     for (const at of this.kept) this.earlier.add(at)
@@ -380,6 +385,7 @@ export class AltImages {
     this.lines.start()
     if (this.cut.size > 0) this.cut.clear()
     this.cutTo = -1
+    this.met = -1
     this.starts.forget()
   }
 
@@ -467,6 +473,7 @@ export class AltImages {
       this.passedComment = true
       return false
     }
+    this.met = at
     if (this.hasCut(at)) return false
     return this.keeping > 0 || (at > this.caretFrom && this.inBounds(at))
   }
@@ -686,17 +693,21 @@ export class AltImages {
     }
   }
 
+  /** From where on the `%%` of a read that ended at `to` are left to a later one. A first pass may read on behind `to`. */
+  private leftFrom(to: number): number {
+    return Math.min(to, this.openFrom ?? (this.covering === 0 ? this.behind : Infinity))
+  }
+
   /**
    * Each `%%` that some pass of the read kept and that stands in no image, in source order. One that the last pass read
-   * in another atom still cuts a label in an earlier pass. One that an image may cover behind the end of the read, `to`,
-   * is left out.
+   * in another atom still cuts a label in an earlier pass.
+   * One that a read behind its end `to` decides is left out.
    */
   private misread(to: number): number[] {
     const { formed, earlier } = this
     const kept = earlier.size === 0 ? this.kept : [...new Set([...earlier, ...this.kept])].sort((a, b) => a - b)
     const outside: number[] = []
-    const mayForm = this.partsInNotes && to < this.text.length && this.covering === 0
-    const from = Math.min(this.openFrom, mayForm ? this.behind : Infinity)
+    const from = this.partsInNotes && to < this.text.length ? this.leftFrom(to) : Infinity
     let outermost = Infinity
     let next = formed.length - 1
     for (let index = kept.length - 1; index >= 0; index--) {

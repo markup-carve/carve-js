@@ -175,7 +175,7 @@ class BracketReading {
    * open behind it with `room` for more entries, whatever becomes of each `%%` there.
    */
   staysOpen(at: number, room: number, above: number): boolean {
-    return !this.refusedExtension && this.worstBelow[at]! <= above &&
+    return !this.refusedExtension && (this.worstBelow[at] ?? Infinity) <= above &&
       (this.worstFall[at] ?? 0) + this.delimiters + this.refused < room
   }
 
