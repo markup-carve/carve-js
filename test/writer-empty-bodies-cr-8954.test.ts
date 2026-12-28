@@ -97,6 +97,21 @@ it('keeps the marker of a heading of one CR in a footnote, where no comment can 
   expect(write(list([item(heading(text('\r')), a), item(a)]))).toEqual(['- a\n- a\n', lost('/0/0/0')])
 })
 
+it('keeps the attribute line in front of a CR where nothing else keeps the footnote', () => {
+  const named = (...children: Inline[]): Block => ({ ...paragraph(...children), attrs: { id: 'x' } }) as Block
+  const note = (...children: Block[]): Block => ({ type: 'footnote', namespace: 'footnote', key: 'n', children })
+  const kept = '[^n]: {#x}\n  \r\n'
+  const fields = (path: string): string[] => [`field ${path}/attrs`, `field ${path}/0/value`]
+  expect(write(note(named(text('\r'))))).toEqual([kept, fields('/0/0')])
+  expect(write(note(paragraph(soft), named(text('\r'))))).toEqual([kept, [...lost('/0/0', '/0/0/0'), ...fields('/0/1')]])
+  expect(write(note(cr, named(text('\r'))))).toEqual([kept, [...lost('/0/0', '/0/0/0'), ...fields('/0/1')]])
+  expect(write(note(named(soft, text('\r'))))[0]).toBe(kept)
+  expect(write(note({ type: 'section', children: [named(text('\r'))] }))[0]).toBe(kept)
+  expect(write(note({ ...cr, lang: 'de' } as Block))[0]).toBe('[^n]: {:de}\n  \r\n')
+  expect(parse(kept).children).toMatchObject([{ type: 'footnote' }])
+  expect(write(note(named(text('\r')), a))).toEqual(['[^n]: a\n', lost('/0/0')])
+})
+
 it('reports a paragraph with attributes, and not the CR in it', () => {
   const named = (child: Inline): Block => ({ ...paragraph(child), attrs: { id: 'x' } }) as Block
   expect(write(list([item(named(text('\r'))), item(a)]))).toEqual(['- %%\n- a\n', lost('/0/0', '/0/0/0')])

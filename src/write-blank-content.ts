@@ -52,17 +52,37 @@ function isBlank(nodes: readonly Node[], crs: boolean): boolean {
   return lineBehindAll(nodes, 'blank', crs) !== 'content'
 }
 
-/** Whether the block `node` writes nothing. `headingCrs`: `crs` for the line behind the marker of a heading. */
-function isBare(node: Block, crs: boolean, headingCrs: boolean): boolean {
-  if (node.type === 'paragraph') return node.caption === undefined && isBlank(node.children, crs)
-  if (node.type === 'heading') return isBlank(node.children, headingCrs)
-  if (node.type === 'list' || node.type === 'definition_list') return node.children.length === 0
-  return unwrapped(node)?.nodes.every((held) => isBare(held, crs, headingCrs)) ?? false
+/** Whether a line of one CR is blank in a plain paragraph, in one with an attribute line, and behind the marker of a heading. */
+interface CrLines {
+  plain: boolean
+  attributed: boolean
+  heading: boolean
 }
 
-/** No comment stands in for the content of a footnote (C2-W-057), so the marker of a heading there is written in front of a CR. */
-function headingCrsIn(host: Node, crs: boolean): boolean {
-  return crs && host.type !== 'footnote'
+/** Whether the block `node` writes nothing. */
+function isBare(node: Block, crs: CrLines): boolean {
+  if (node.type === 'paragraph') {
+    const isAttributed = node.attrs !== undefined || node.lang !== undefined
+    return node.caption === undefined && isBlank(node.children, isAttributed ? crs.attributed : crs.plain)
+  }
+  if (node.type === 'heading') return isBlank(node.children, crs.heading)
+  if (node.type === 'list' || node.type === 'definition_list') return node.children.length === 0
+  return unwrapped(node)?.nodes.every((held) => isBare(held, crs)) ?? false
+}
+
+/**
+ * The lines of one CR in the blocks of `host`. No comment stands in for the content of a footnote (C2-W-057): there the marker of a
+ * heading is written, and an attribute line where nothing else keeps the footnote.
+ */
+function crLinesIn(host: { type: Node['type'], children: readonly Block[] }, crs: boolean): CrLines {
+  const lines = { plain: crs, attributed: crs, heading: crs && host.type !== 'footnote' }
+  if (crs && host.type === 'footnote') lines.attributed = !host.children.every((block) => isBare(block, lines))
+  return lines
+}
+
+function areBare(host: { type: Node['type'], children: readonly Block[] }, crs: boolean): boolean {
+  const lines = crLinesIn(host, crs)
+  return host.children.every((block) => isBare(block, lines))
 }
 
 /** The blocks that the writer writes in the place of `node`, which has no form of its own, and the slot of them. */
@@ -74,12 +94,12 @@ function unwrapped(node: Block): { nodes: readonly Block[], step: string } | nul
 /** Whether `node` is an item, a description or a term that is left with no content. */
 export function isEmptyBody(node: Node, crs: boolean): node is BodyHost {
   if (!isHost(node)) return false
-  return node.type === 'definition_term' ? isBlank(node.children, crs) : node.children.every((block) => isBare(block, crs, crs))
+  return node.type === 'definition_term' ? isBlank(node.children, crs) : areBare(node, crs)
 }
 
 /** Whether `node` is a footnote without content, whose marker alone reads back as text. */
 export function isEmptyNote(node: Node, crs: boolean): boolean {
-  return node.type === 'footnote' && node.children.every((block) => isBare(block, crs, headingCrsIn(node, crs)))
+  return node.type === 'footnote' && areBare(node, crs)
 }
 
 /** The first `count` nodes of the list `nodes`, which stands in the slot `step` below a body. */
@@ -176,19 +196,19 @@ function openingBreaks(nodes: readonly Inline[], step: string, { inCaps, line, i
  */
 export function blankLeads(node: Node, crs: boolean): BlankLead[] {
   if (node.type !== 'list_item' && node.type !== 'definition_description' && node.type !== 'footnote') return []
-  const headingCrs = headingCrsIn(node, crs)
+  const lines = crLinesIn(node, crs)
   const leads: BlankLead[] = []
   let nodes: readonly Block[] = node.children
   let step = 'children'
   for (;;) {
-    const count = nodes.findIndex((block) => !isBare(block, crs, headingCrs))
+    const count = nodes.findIndex((block) => !isBare(block, lines))
     const first = nodes[count]
     if (first === undefined) return []
     if (count > 0) leads.push({ nodes, step, count })
     const own = unwrapped(first)
     if (own === null) {
       if ((first.type !== 'paragraph' && first.type !== 'heading') || startsPlain(first.children)) return leads
-      // A heading of CRs alone stands in a footnote, where its last CR is its content.
+      // A block of CRs alone stands in a footnote, where its last CR is its content.
       const taken = crs && !isBlank(first.children, crs)
       return [...leads, ...openingBreaks(first.children, `${step}/${count}/children`, { inCaps: false, line: 'blank', isCr: false }, taken)]
     }
