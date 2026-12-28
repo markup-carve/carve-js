@@ -556,14 +556,16 @@ function writeEscaped(...args: WriteArguments): Written {
 
 /** The write alone: where a loss moves text, the text can read back as a construct (write-live-text.ts). */
 function writeAsPlaced(...[document, options, ...rest]: WriteArguments): Written {
-  const unwritten = unwrittenFields(document, document.extensions)
+  // C2-W-057 fills the empty bodies of a supplied tree. The parse of a source comes with that source.
+  const crs = typeof rest[3] !== 'string'
+  const unwritten = unwrittenFields(document, document.extensions, crs)
   // The comments go first: a mark that is empty without them gives way.
   const write = (tree: DocumentNode, settings: WriteOptions | undefined) =>
-    writeInRounds(tree === document ? unwritten : unwrittenFields(tree, tree.extensions), [tree, settings, ...rest])
+    writeInRounds(tree === document ? unwritten : unwrittenFields(tree, tree.extensions, crs), [tree, settings, ...rest])
   const writeLines = (tree: DocumentNode, settings: WriteOptions | undefined) =>
     unwritten.lineBlockComments ? withoutLineComments(tree, settings, write) : write(tree, settings)
   const writeBodies = (tree: DocumentNode, settings: WriteOptions | undefined) =>
-    unwritten.blankBodies ? withFilledBodies(tree, settings, writeLines) : writeLines(tree, settings)
+    unwritten.blankBodies ? withFilledBodies(tree, settings, crs, writeLines) : writeLines(tree, settings)
   return withoutLostTitles(document, options, writeBodies)
 }
 

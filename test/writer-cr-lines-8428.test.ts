@@ -57,7 +57,8 @@ describe('a line that holds one CR', () => {
 
   it('reports nothing inside an expanded include', () => {
     const tree = parse('- \r\r\n- {{ a.crv }}', { includes: { resolver: () => ({ id: 'a.crv', text: 'z\r' }) } })
-    expect(writeWithDiagnostics(tree).diagnostics.map((entry) => entry.path)).toEqual(['/children/0/children/0/children/0/children/0'])
+    expect(writeWithDiagnostics(tree).diagnostics.map((entry) => entry.path)).toEqual([
+      '/children/0/children/0', '/children/0/children/0/children/0/children/0'])
   })
 
   it('keeps the loss of a soft break beside a line that keeps text', () => {

@@ -1,7 +1,7 @@
 // C2-W-057: an item, a description or a term without content is written as its marker and an empty line comment. The comment
 // stands in for the content before the write, so the read-back compares the list around it as it is written. The blank blocks
 // and line breaks that open any other body are taken out before the write, so its first content takes the place behind the
-// marker (C2-W-117).
+// marker (C2-W-117). In a supplied tree a line of one CR is such a break too, as the line ending takes the CR (C2-W-016).
 import {
   type Block, childNodes, type CommentNode, type DocumentNode, forEachSlot, isQualifiedExtension, type Node, nodeAt, type ParagraphNode,
 } from './ast.ts'
@@ -15,7 +15,7 @@ import { holdsFallback, lossOf } from './write-state.ts'
 import { unhostedLosses } from './write-unhosted-fields.ts'
 import type { WriteOptions, WriteOutput } from './write.ts'
 
-const BLANKS = /^[ \t]*$/u
+const BLANKS = /^[ \t]*(?:\r[ \t]*)?$/u
 /** The fields of a paragraph that is reported by what it holds. */
 const PLAIN_FIELDS: ReadonlySet<string> = new Set(['type', 'children', 'pos', 'id'])
 
@@ -33,22 +33,27 @@ interface BodyVisitor {
   opened: (leads: readonly BlankLead[], path: string) => void
 }
 
-/** Calls `found` with the path of each empty body below `node`, and of each body that blank blocks open. */
-function eachBlankBody(node: Node, path: string, found: BodyVisitor): void {
-  if (isEmptyBody(node)) return found.empty(node, path)
-  if (isEmptyNote(node)) found.emptyNote(path)
+/**
+ * Calls `found` with the path of each empty body below `node`, and of each body that blank blocks open.
+ * `crs`: whether a line of one CR is blank.
+ */
+function eachBlankBody(node: Node, path: string, crs: boolean, found: BodyVisitor): void {
+  if (isEmptyBody(node, crs)) return found.empty(node, path)
+  if (isEmptyNote(node, crs)) found.emptyNote(path)
   forEachSlot(node, (nodes, step, single) => {
     if (!isWritten(node, step)) return
-    nodes.forEach((child, at) => { eachBlankBody(child, single ? `${path}/${step}` : `${path}/${step}/${at}`, found) })
+    // C2-W-012: a caption is written on one line, where a CR between two blocks stays.
+    const inBody = crs && !step.startsWith('caption')
+    nodes.forEach((child, at) => { eachBlankBody(child, single ? `${path}/${step}` : `${path}/${step}/${at}`, inBody, found) })
   })
-  const leads = blankLeads(node)
+  const leads = blankLeads(node, crs)
   if (leads.length > 0) found.opened(leads, path)
 }
 
 /** The paths of the empty bodies, and of the blank blocks and line breaks that open a body. */
-function blankPlaces(document: DocumentNode): ReadonlySet<string> {
+function blankPlaces(document: DocumentNode, crs: boolean): ReadonlySet<string> {
   const paths = new Set<string>()
-  eachBlankBody(document, '', {
+  eachBlankBody(document, '', crs, {
     empty: (_, path) => { paths.add(path) },
     emptyNote: (path) => { paths.add(path) },
     opened: (leads, path) => {
@@ -65,9 +70,14 @@ function emptyComment(): CommentNode {
   return { type: 'comment', form: 'line', value: '' }
 }
 
-/** Whether the loss of `node` is that of its breaks and pairs, and not its own. */
+function holdsCr(node: Node): boolean {
+  return node.type === 'text' && node.value.includes('\r')
+}
+
+/** Whether the loss of `node` is that of its breaks, pairs and CRs, and not its own. */
 function losesContent(node: ParagraphNode): boolean {
-  return node.children.some(({ type }) => type !== 'text') && Object.keys(node).every((key) => PLAIN_FIELDS.has(key)) &&
+  return node.children.some((child) => child.type !== 'text' || holdsCr(child)) &&
+    Object.keys(node).every((key) => PLAIN_FIELDS.has(key)) &&
     node.children.every((child) => child.type !== 'text' || BLANKS.test(child.value))
 }
 
@@ -95,15 +105,20 @@ function heldBy(block: Block, path: string, inEmptyBody: boolean): string[] {
   }
   if (block.type !== 'paragraph' && block.type !== 'heading') return [path]
   const losesInline = block.type === 'paragraph' && losesContent(block)
-  return [...(losesInline && inEmptyBody ? [] : [path]), ...heldInline(block.children, `${path}/children`, losesInline)]
+  const slot = `${path}/children`
+  const crs = losesInline ? textsWith(block.children, slot, /\r/u) : []
+  return [...(losesInline && inEmptyBody ? [] : [path]), ...heldInline(block.children, slot, losesInline), ...crs]
 }
 
-/** The paths of the texts in the inline `nodes` at `slot` that hold a line feed. */
-function brokenTexts(nodes: readonly Node[], slot: string): string[] {
+/** The paths of the texts in the inline `nodes` at `slot` that hold a match of `pattern`. */
+function textsWith(nodes: readonly Node[], slot: string, pattern: RegExp): string[] {
   return nodes.flatMap((node, at) => {
-    if (node.type === 'text') return node.value.includes('\n') ? [`${slot}/${at}`] : []
-    if (node.type === 'inline_extension' && node.fallback !== undefined) return brokenTexts(node.fallback, `${slot}/${at}/fallback`)
-    return node.type === 'inline_extension' || node.type === 'small_caps' ? brokenTexts(node.children, `${slot}/${at}/children`) : []
+    if (node.type === 'text') return pattern.test(node.value) ? [`${slot}/${at}`] : []
+    if (node.type !== 'inline_extension' && node.type !== 'small_caps') return []
+    if (node.type === 'inline_extension' && node.fallback !== undefined) {
+      return textsWith(node.fallback, `${slot}/${at}/fallback`, pattern)
+    }
+    return textsWith(node.children, `${slot}/${at}/children`, pattern)
   })
 }
 
@@ -117,15 +132,15 @@ class FilledBodies {
   private readonly removed = new Set<string>()
   /** The paths of the empty bodies and of what they held, and of the blocks that are taken out with what they held. */
   private readonly lost = new Set<string>()
-  /** The paths of the texts that lost a line feed. */
+  /** The paths of the texts that lost a line feed or a CR. */
   private readonly broken = new Set<string>()
   /** The paths that stand for the comments, which the supplied tree does not have. */
   private readonly comments = new Set<string>()
 
-  constructor(source: DocumentNode) {
+  constructor(source: DocumentNode, crs: boolean) {
     this.source = source
     this.document = copySlotTree(source, false)
-    eachBlankBody(this.document, '', {
+    eachBlankBody(this.document, '', crs, {
       empty: (node, path) => { this.fill(node, path) },
       emptyNote: (path) => { this.lost.add(path) },
       opened: (leads, path) => { for (const lead of leads) this.open(lead, `${path}/${lead.step}`) },
@@ -164,7 +179,7 @@ class FilledBodies {
     const taken = nodes.slice(0, count)
     heldInline(taken, slot, true).forEach((path) => { this.lost.add(path) })
     if (inCaps) taken.forEach(({ type }, at) => { if (type === 'soft_break') this.lost.delete(`${slot}/${at}`) })
-    for (const path of brokenTexts(taken, slot)) this.broken.add(path)
+    for (const path of textsWith(taken, slot, /[\n\r]/u)) this.broken.add(path)
     if (text === null) return
     this.broken.add(`${slot}/${count}`)
     owned(nodes)[count] = text
@@ -212,25 +227,31 @@ class FilledBodies {
  * `document` without the sources that gave way to their fallback (C2-X-023), where that leaves a body empty or with a blank
  * start, or brings in such a body. `known` holds the blank places of `document`.
  */
-function withoutRefused(document: DocumentNode, diagnostics: readonly Diagnostic[], known: ReadonlySet<string>): DocumentNode | null {
+function withoutRefused(document: DocumentNode, diagnostics: readonly Diagnostic[], known: ReadonlySet<string>,
+  crs: boolean): DocumentNode | null {
   const refused = diagnostics.flatMap((entry) => {
     const node = holdsFallback(entry) && entry.path !== undefined ? nodeAt(document, entry.path) : null
     return node !== null && isQualifiedExtension(node) && node.source !== undefined ? [entry.path!] : []
   })
   if (refused.length === 0) return null
   const spelled = withoutSources(document, refused)
-  return [...blankPlaces(spelled)].every((path) => known.has(path)) ? null : spelled
+  const places = blankPlaces(spelled, crs)
+  // A place is gone where a paragraph that was left out is all that keeps its footnote now.
+  return places.size === known.size && [...places].every((path) => known.has(path)) ? null : spelled
 }
 
-/** Writes `document` with `write`, with an empty comment in each empty body and without the blank blocks that open one. */
-export function withFilledBodies<T extends { output: WriteOutput }>(document: DocumentNode, options: WriteOptions | undefined,
+/**
+ * Writes `document` with `write`, with an empty comment in each empty body and without the blank blocks that open one. `crs`:
+ * whether a line of one CR is blank.
+ */
+export function withFilledBodies<T extends { output: WriteOutput }>(document: DocumentNode, options: WriteOptions | undefined, crs: boolean,
   write: (document: DocumentNode, options: WriteOptions | undefined) => T): T {
-  const known = blankPlaces(document)
-  const bodies = known.size > 0 ? new FilledBodies(document) : null
+  const known = blankPlaces(document, crs)
+  const bodies = known.size > 0 ? new FilledBodies(document, crs) : null
   const written = bodies === null ? write(document, options) : write(bodies.document, bodies.options(options))
   const { diagnostics } = written.output
   bodies?.locate(diagnostics)
-  const spelled = withoutRefused(document, diagnostics, known)
-  if (spelled !== null) return withFilledBodies(spelled, options, write)
+  const spelled = withoutRefused(document, diagnostics, known, crs)
+  if (spelled !== null) return withFilledBodies(spelled, options, crs, write)
   return bodies === null ? written : { ...written, output: { ...written.output, diagnostics: bodies.losses(diagnostics) } }
 }
