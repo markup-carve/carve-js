@@ -220,22 +220,22 @@ export function parseEndsInText(c: Check, es: readonly Node[], as: readonly Node
   // C2-W-026, C2-W-092: the content ended at the start of a line, which opened a block.
   if (at.vi === 0 && at.i > 0 && isBreak(es[at.i - 1])) escapeLineStart(c, es, openerLine(es, at.i), owner)
   else if (CLOSING_MARKS.has(owner.type)) closedEarlyInText(c, es, at, owner)
-  else c.losses.push(endOfContentLoss(c, es, as, at) ?? [owner, null])
+  else c.losses.push(endOfContentLoss(c, es, as, at, owner) ?? [owner, null])
   return false
 }
 
 const BLANK_LINE = /[ \t\r]*\n[ \t\r]*\n/y
 
 /**
- * C2-W-020, C2-W-124: the loss of a text at the end of a leaf: a blank line in it, its last line feeds, which the line
- * ending of the leaf takes, or a blank text in a title that reads back empty. Null where the parse lost anything else.
+ * C2-W-020, C2-W-124: the loss of a text at the end of a leaf: its last line feeds, which the line ending of the leaf
+ * takes, a blank line in the last text of its owner, or a blank text in a title that reads back empty. Null where the parse
+ * lost anything else.
  */
-function endOfContentLoss(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor): [Node, string | null] | null {
+function endOfContentLoss(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor, owner: Node): [Node, string | null] | null {
   const text = es[at.i]
-  if (text?.type !== 'text') return null
+  if (text?.type !== 'text' || !es.slice(at.i + 1).every(holdsNothing)) return null
   BLANK_LINE.lastIndex = at.vi
-  if (BLANK_LINE.test(text.value)) return [text, 'value']
-  if (!es.slice(at.i + 1).every(holdsNothing)) return null
+  if (text === childNodes(owner).at(-1) && BLANK_LINE.test(text.value)) return [text, 'value']
   if (c.inTitle && as.length === 0 && /^[ \t]*$/u.test(text.value)) return [text, text.value === '' ? null : 'value']
   return text.value.includes('\n', at.vi) && /^[ \t\r\n]*$/u.test(text.value.slice(at.vi)) ? [text, 'value'] : null
 }

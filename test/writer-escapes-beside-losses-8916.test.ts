@@ -416,7 +416,7 @@ describe('a block behind a paragraph that is written as blank lines', () => {
   it('reports no block that reads back between a split paragraph and such a paragraph', () => {
     const split = paragraph(text('x'), softBreak, softBreak, text('y'))
     expect(write(documentOf(quote(split, { type: 'code_block', value: 'c\n' }, paragraph(text(''))))))
-      .toEqual(['> x\n>\n> y\n>\n> ```\n> c\n> ```\n', [node('/children/0/children/0/children/2'), node('/children/0/children/2/children/0')]])
+      .toEqual(['> x\n>\n> y\n>\n> ```\n> c\n> ```\n>\n>\n', [node('/children/0/children/0/children/2'), node('/children/0/children/2/children/0')]])
   })
 
   it('reports the text of a heading that holds a blank line, not the heading', () => {
@@ -433,5 +433,26 @@ describe('a block behind a paragraph that is written as blank lines', () => {
     expect(source).toContain('> == w\\<\\==>\n')
     expect(reports).toEqual([node('/children/0/children/0/children/0/children/2'), node('/children/0/children/1'),
       node('/children/0/children/3/children/0/children/0'), node('/children/0/children/3/children/0/children/1')])
+  })
+
+  it('keeps the escapes behind the blank line of a paragraph above such a paragraph', () => {
+    const split = paragraph(text('x'), softBreak, softBreak, { type: 'strong', children: [text('a*}b')] })
+    expect(write(documentOf(quote(split, blank())))[0]).toContain('> {*a\\*}b*}\n')
+  })
+
+  it('takes a line of two CRs and the value of a line comment for no blank line', () => {
+    const below = (): Block[] => [paragraph(text('p\n\nq')), blank()]
+    const last = [field('/children/0/children/2/children/0/value'), node('/children/0/children/3/children/0')]
+    const [source, reports] = write(documentOf(quote(paragraph(text('a\n\r\r\nb')), heading(2, text('w<==>')), ...below())))
+    expect(source).toContain('> == w\\<\\==>\n')
+    expect(reports).toEqual([field('/children/0/children/0/children/0/value'), ...last])
+    const comment: Inline = { type: 'comment', form: 'line', value: 'a\n\nb' }
+    expect(write(documentOf(quote(paragraph(text('a'), comment), { type: 'code_block', value: 'c\n' }, ...below())))[1])
+      .toEqual([field('/children/0/children/0/children/1/value'), ...last])
+  })
+
+  it('reports a node that is lost behind a text with a blank line', () => {
+    expect(write(documentOf(paragraph(text('p\n\n'), { type: 'code', value: '' })))[1])
+      .toEqual([node('/children/0'), field('/children/0/children/0/value')])
   })
 })

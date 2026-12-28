@@ -2,7 +2,9 @@
 // and compared with the tree they were written from. Where the parse reads a construct that the
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
-import { afterBlankCrLines, firstReadLine, isBlankCrParagraph, loseBlankCrLines, withoutBlankParagraphs } from './write-check-cr-lines.ts'
+import {
+  afterBlankCrLines, type AlignedBlocks, firstReadLine, isBlankCrParagraph, loseBlankCrLines, withoutBlankParagraphs,
+} from './write-check-cr-lines.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, CODE_LIKE, MARK, NOTE_PREFIX, OPEN_BRACE, REPAIR_MARKS } from './write-tables.ts'
 import { bracketChildren } from './write-bracket-run.ts'
 export { contentClosers } from './write-bracket-run.ts'
@@ -38,7 +40,7 @@ import {
 export { repairBracketContent, repairNestedClosers } from './write-check-stageb.ts'
 
 import {
-  contentFlag, hasOtherForm, endsLineWithCr, escapeLineStart,
+  contentFlag, contentFlags, hasOtherForm, endsLineWithCr, escapeLineStart,
 } from './write-check-openers.ts'
 export {
   openerOffsets, CLOSING_MARKS, BRACKETED, earlyLoneNoteBrackets, earlyTextNoteClosers,
@@ -738,16 +740,19 @@ function compareContent(c: Check, e: Node & { children: Node[] }, a: Node, consu
 }
 
 /** Compares the blocks `es` with their parse `as` in order. Returns false where the blocks behind cannot be compared. */
-function compareInOrder(c: Check, es: readonly Node[], as: readonly Node[], absorbed: boolean): boolean {
+function compareInOrder(c: Check, { es, as, split }: AlignedBlocks, absorbed: boolean): boolean {
   let read = 0
   for (let at = 0; at < es.length && read < as.length; at++) {
     // A lost block that reads as the last block of the one above is reported once, not with every container it joined.
     const takes = at === es.length - 1 ? absorbed : es.length - at > as.length - read && c.w.lost.has(es[at + 1]!)
-    if (!compareBlock(c, es[at]!, as[read++]!, takes)) {
-      if (as[read - 1]!.type !== 'paragraph') repairOpenedLine(c, childNodes(es[at]!), es[at]!, as[read - 1]!)
-      return resumeLeafLine(c, es[at], as, read - 1)
+    const block = as[read++]!
+    const parts = split.get(block)
+    const [roots, from] = parts === undefined ? [as, read - 1] : [parts, 0]
+    if (!compareBlock(c, es[at]!, block, takes)) {
+      if (block.type !== 'paragraph') repairOpenedLine(c, childNodes(es[at]!), es[at]!, block)
+      return resumeLeafLine(c, es[at], roots, from)
     }
-    resumeEndedLeaf(c, es[at], as, read - 1)
+    resumeEndedLeaf(c, es[at], roots, from)
     // Such lost blocks take no block of the parse, so the blocks behind them meet their own parse (C2-B-137).
     while (takes && es.length - at - 1 > as.length - read && c.w.lost.has(es[at + 1]!)) at++
   }
@@ -776,14 +781,17 @@ export function compareBlocks(c: Check, es: readonly Node[], as: readonly Node[]
 }
 
 function compareRead(c: Check, es: readonly Node[], as: readonly Node[], owner: Node, absorbed: boolean): void {
-  ;[es, as] = withoutBlankParagraphs(c, readBlocks(c, es), as)
+  const aligned = withoutBlankParagraphs(c, readBlocks(c, es), as, (node) => writeInlines(c.w, node.children, contentFlags(c, node)))
+  const { split } = aligned
+  es = aligned.es
+  as = aligned.as
   const end = alignedBlockEnd(c, es, as)
   if (end < es.length) {
     as = as.slice(0, as.length - es.length + end)
     es = es.slice(0, end)
   }
   const before = changes(c)
-  if (!compareInOrder(c, es, as, absorbed)) return
+  if (!compareInOrder(c, { es, as, split }, absorbed)) return
   // What a lost block was written as has its own count of blocks.
   if (es.length === as.length || changes(c) > before || es.some((e) => c.w.lost.has(e) || holdsLostBreak(c, e))) return
   if (absorbed && es.length < as.length) return

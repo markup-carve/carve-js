@@ -69,54 +69,61 @@ function isEmptyParagraph(node: Node): boolean {
     node.children.every((child) => child.type === 'soft_break' || (child.type === 'text' && child.value === ''))
 }
 
-/** The source of `node` as far as it decides which of its lines are blank. */
-function lineText(node: Node): string {
-  if (node.type === 'text') return node.value
-  if (node.type === 'soft_break') return '\n'
-  if (node.type === 'hard_break') return 'x\n'
-  if (isInlineParent(node)) return `x${node.children.map(lineText).join('')}x`
-  // C2-W-016: a code span holds no blank line.
-  return 'value' in node && node.type !== 'code' ? `x${node.value}x` : 'x'
-}
+const BLANK_LINE = /^[ \t]*\r?$/u
 
-/** The number of blocks that the blank lines in the content of `node` split it into. */
-function partCount(node: Node): number {
+type WriteContent = (node: Node & { children: Node[] }) => string
+
+/** The number of blocks that the blank lines in the written content of `node` split it into. */
+function partCount(node: Node, write: WriteContent): number {
   if (!isInlineParent(node)) return 1
-  const isBlank = node.children.map(lineText).join('').split('\n').map((line) => /^[ \t\r]*$/u.test(line))
+  const isBlank = write(node).split('\n').map((line) => BLANK_LINE.test(line))
   return Math.max(1, isBlank.filter((blank, at) => !blank && isBlank[at - 1] !== false).length)
 }
 
 const isBlankParagraph = (node: Node): boolean => isBlankCrParagraph(node) || isEmptyParagraph(node)
 
-/** `as` without the blocks behind the first that a paragraph of `es` was split into, as far as `as` has more blocks than `es`. */
-function withoutSplitParts(es: readonly Node[], as: readonly Node[]): readonly Node[] {
+/** Two lists of blocks that meet in order. */
+export interface AlignedBlocks {
+  readonly es: readonly Node[]
+  readonly as: readonly Node[]
+  /** The blocks that a blank line split off a paragraph, with the block of `as` they stand behind in front. */
+  readonly split: ReadonlyMap<Node, readonly Node[]>
+}
+
+/** `es` and `as` without the blocks that a blank line split off a paragraph, as far as `as` has more blocks than `es`. */
+function withoutSplitParts(es: readonly Node[], as: readonly Node[], write: WriteContent): AlignedBlocks {
+  const split = new Map<Node, readonly Node[]>()
   let extra = as.length - es.length
-  if (extra <= 0) return as
-  const kept: Node[] = []
+  if (extra <= 0) return { es, as, split }
+  const read: Node[] = []
   let from = 0
   for (const node of es) {
-    const parts = Math.min(extra, partCount(node) - 1)
-    kept.push(...as.slice(from, from + 1))
-    from += 1 + parts
-    extra -= parts
+    const first = as[from]
+    if (first === undefined) break
+    const behind = extra > 0 ? Math.min(extra, partCount(node, write) - 1) : 0
+    if (behind > 0) split.set(first, as.slice(from, from + 1 + behind))
+    read.push(first)
+    from += 1 + behind
+    extra -= behind
   }
-  return kept.concat(as.slice(from))
+  return { es, as: read.concat(as.slice(from)), split }
 }
 
 /**
  * `es` without the paragraphs of blank lines, which take no block of the parse `as`, and `as` with one block for each
  * paragraph that a blank line splits, so that the blocks below both meet their own.
  */
-export function withoutBlankParagraphs(c: Check, es: readonly Node[], as: readonly Node[]): [readonly Node[], readonly Node[]] {
+export function withoutBlankParagraphs(c: Check, es: readonly Node[], as: readonly Node[], write: WriteContent): AlignedBlocks {
   const kept = es.filter((node) => !isBlankParagraph(node))
-  if (kept.length === es.length) return [es, as]
-  const read = withoutSplitParts(kept, as)
-  if (es.length <= as.length && read.length === as.length) return [es, as]
+  const whole: AlignedBlocks = { es, as, split: new Map() }
+  if (kept.length === es.length) return whole
+  const aligned = withoutSplitParts(kept, as, write)
+  if (es.length <= as.length && aligned.split.size === 0) return whole
   for (const node of es) {
     if (isBlankCrParagraph(node)) loseBlankCrLines(c, node)
     else if (isEmptyParagraph(node)) loseEmptyParagraph(c, node)
   }
-  return [kept, read]
+  return aligned
 }
 
 /**
