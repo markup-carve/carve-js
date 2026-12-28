@@ -1,34 +1,100 @@
 // C2-W-117: the writer copies the source of a citation, and its brackets can take in the label of a link beside it. A
 // backslash in front of that source keeps the link.
 import { buildSource } from './ast-blocks.ts'
+import { pushAll } from './arrays.ts'
 import { type DocumentNode, forEachSlot, isQualifiedExtension, type Node, nodeAt, SOURCE_ORDER } from './ast.ts'
 import { writesSlotOf } from './write-code-runs.ts'
 import { linkKeysOf } from './write-live-constructs.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK } from './write-tables.ts'
 
-/** What the sources that a write copies for the citations of a tree read as. Those of neighbors read as one. */
+const BRACKETED: ReadonlySet<string> = new Set(['link', 'span', 'inline_footnote'])
+
+/** Whether `node` writes its content alone, so what stands beside it stands beside that content. */
+function isBare(node: Node): boolean {
+  if (node.type === 'text') return node.value === ''
+  return node.type === 'small_caps' || (node.type === 'inline_extension' && isQualifiedExtension(node) && node.source === undefined)
+}
+
+/** Stands in front of a copied source, which is read as inline content: no block opens behind it. */
+const IN_LINE = '\uE000'
+
+/** A text that can close a target or a label of the copied source in front of it. */
+const CLOSERS = /^[)\]]+$/u
+
+/**
+ * What the sources that a write copies for the citations of a tree read as. Those with nothing or only closing brackets
+ * between them read as one.
+ */
 export class CopiedCitations {
-  private readonly keys: ReadonlySet<string>
+  /** The tree, or a copy of it in which no citation stands twice. */
+  readonly document: DocumentNode
+  /** The source of each run of citations, by its first one. */
+  private readonly sources = new Map<Node, string>()
   private readonly known = new Map<string, DocumentNode>()
+  private readonly keys: ReadonlySet<string>
 
   constructor(document: DocumentNode) {
+    this.document = holdsCitation(document) ? copySlotTree(document) : document
     this.keys = linkKeysOf(document)
+    if (this.document !== document) this.collect()
   }
 
-  /** The parse of the run of citations that starts at `nodes[at]`, or undefined inside of one. */
-  read(nodes: readonly Node[], at: number): DocumentNode | undefined {
-    if (nodes[at - 1]?.type === 'citation_group') return undefined
-    let source = ''
-    for (let end = at; ; end++) {
-      const node = nodes[end]
-      if (node?.type !== 'citation_group') break
-      source += node.raw
+  private collect(): void {
+    let first: Node | undefined
+    let source: string[] = []
+    /** The closing brackets behind the last citation. */
+    let closers = ''
+    const end = (): void => {
+      if (first !== undefined) this.sources.set(first, source.join(''))
+      first = undefined
+      source = []
+      closers = ''
     }
-    const known = this.known.get(source) ?? buildSource(source, false, null, null, false, this.keys, null, false).document
+    const enter = (node: Node): void => {
+      if (node.type === 'citation_group') {
+        first ??= node
+        source.push(closers, node.raw)
+        closers = ''
+        return
+      }
+      if (node.type === 'text' && first !== undefined && CLOSERS.test(node.value)) {
+        closers += node.value
+        return
+      }
+      const bare = isBare(node)
+      if (!bare) end()
+      forEachSlot(node, (nodes, step) => { if (writesSlotOf(node, step)) nodes.forEach(enter) }, SOURCE_ORDER, this.document.extensions)
+      if (!bare) end()
+    }
+    enter(this.document)
+  }
+
+  /** The parse of the run of citations that starts at `node`, or undefined inside of one. */
+  read(node: Node): DocumentNode | undefined {
+    const source = this.sources.get(node)
+    if (source === undefined) return undefined
+    const known = this.known.get(source) ??
+      withoutMark(buildSource(IN_LINE + source, false, null, null, false, this.keys, null, false).document)
     this.known.set(source, known)
     return known
   }
+}
+
+function holdsCitation(document: DocumentNode): boolean {
+  const pending: Node[] = [document]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'citation_group') return true
+    forEachSlot(node, (nodes) => { pushAll(pending, nodes) }, SOURCE_ORDER, document.extensions)
+  }
+  return false
+}
+
+function withoutMark(document: DocumentNode): DocumentNode {
+  const [block] = document.children
+  const first = block?.type === 'paragraph' ? block.children[0] : undefined
+  if (first?.type === 'text' && first.value.startsWith(IN_LINE)) first.value = first.value.slice(IN_LINE.length)
+  return document
 }
 
 interface Citation {
@@ -68,14 +134,6 @@ function openerOf(run: readonly Citation[]): Citation | undefined {
 
 /** What makes a link, a reference or a span of the brackets in front of it. */
 const TAIL = /^[[({]/u
-
-const BRACKETED: ReadonlySet<string> = new Set(['link', 'span', 'inline_footnote'])
-
-/** Whether `node` writes its content alone, so what stands beside it stands beside that content. */
-function isBare(node: Node): boolean {
-  if (node.type === 'text') return node.value === ''
-  return node.type === 'small_caps' || (node.type === 'inline_extension' && isQualifiedExtension(node) && node.source === undefined)
-}
 
 /** Whether `node` writes its content in brackets. An escaped opener in it would leave its own bracket to the closer of that one. */
 function isBracketed(node: Node): boolean {

@@ -90,7 +90,7 @@ function pointersOf(root: DocumentNode, isPlaced: boolean, copies?: CopiedCitati
       steps.push(step)
       nodes.forEach((child, at) => {
         if (!single) steps.push(at)
-        if (copies !== undefined && child.type === 'citation_group') visitCopy(copies.read(nodes, at))
+        if (copies !== undefined && child.type === 'citation_group') visitCopy(copies.read(child))
         else visit(child)
         if (!single) steps.pop()
       })
@@ -257,12 +257,12 @@ function lostLinks(
   document: DocumentNode, { output: { source, diagnostics }, read }: Written, copies: CopiedCitations): LostLinks {
   const silent = new Set<string>()
   const paths = new Set<string>()
-  const own = pointersOf(document, false, copies)
+  const own = pointersOf(copies.document, false, copies)
   if (own.byKey.size === 0) return { count: 0, silent, paths }
   const back = read ?? buildSource(source, true).document
   const keys = changedKeys(own, pointersOf(back, false))
   if (keys.length === 0) return { count: 0, silent, paths }
-  const wanted = pointersOf(document, true, copies)
+  const wanted = pointersOf(copies.document, true, copies)
   const found = pointersOf(back, true)
   const coverage = coveredPaths(document, diagnostics)
   const above = new Set(coverage.above)
@@ -341,8 +341,8 @@ function typeCounts(root: DocumentNode, copies?: CopiedCitations): Map<string, n
     const parent = node
     forEachSlot(node, (nodes, step) => {
       if (!writesSlotOf(parent, step)) return
-      nodes.forEach((child, at) => {
-        const written = child.type === 'citation_group' ? copies?.read(nodes, at) : child
+      nodes.forEach((child) => {
+        const written = child.type === 'citation_group' ? copies?.read(child) : child
         if (written !== undefined) pending.push(written)
       })
     }, SOURCE_ORDER, root.extensions)
@@ -368,7 +368,7 @@ class FreedLinks {
   /** How many nodes of each type of the tree the source of `written` holds. */
   private kept({ output, read }: Written): Map<string, number> {
     const found = typeCounts(read ?? buildSource(output.source, true).document)
-    this.wanted ??= typeCounts(this.document, this.copies)
+    this.wanted ??= typeCounts(this.copies.document, this.copies)
     return new Map([...this.wanted].map(([type, count]) => [type, Math.min(count, found.get(type) ?? 0)]))
   }
 

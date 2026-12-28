@@ -59,7 +59,7 @@ describe('C2-W-117: a link beside a copied citation (carve#8957)', () => {
       lost('/children/0/children/0/children/0', '/children/0/children/0/children/1')],
     ['whose bracket opens inside of its source', [cited('see [@k]'), link('ka')], 'see [@k][OK](ka)', at(0, 1)],
     ['whose source ends in a backslash', [cited('[@k]\\'), link('ka')], '[@k]\\[OK](ka)', at(0, 1)],
-    ['where a span would pay for it', [cited('[@k]'), link('ka'), { type: 'span', attrs: { classes: ['s'] }, children: [cited('x]')] }],
+    ['but keeps it beside a span that reads as text in either form', [cited('[@k]'), link('ka'), { type: 'span', attrs: { classes: ['s'] }, children: [cited('x]')] }],
       '\\[@k][OK](ka)[x]]{.s}', at(0).concat(lost('/children/0/children/2/children/0'))],
   ])('reports the link of a citation %s', (_, children, source, losses) => {
     expect(write(tree(paragraph(...children)))).toEqual([source, losses])
@@ -77,6 +77,24 @@ describe('C2-W-117: a link beside a copied citation (carve#8957)', () => {
     const code: Inline = { type: 'code', value: 'a' }
     expect(write(tree(paragraph(cited('[@k]'), link('ka'), code, code, text('x'), link('kb')))))
       .toEqual(['\\[@k][OK](ka)`aa`x[OK](kb)', at(0, 3)])
+  })
+
+  it.each<[string, Inline[], string]>([
+    ['starts like a comment', [text('x'), cited(`%% ${nested}`), link('ka')], '/children/0/children/2'],
+    ['starts like a code block', [text('x'), cited(`\`\`\`${nested}`), link('ka')], '/children/0/children/2'],
+    ['stands in two citations around an empty text', [cited('[@k, \\] [OK]'), text(''), cited('(ka)]'), link('ka')], '/children/0/children/3'],
+    ['is closed by a text', [cited('[@k, \\] [OK](ka'), text(')'), cited(']'), link('ka')], '/children/0/children/3'],
+    ['goes on in a wrapper that is not written',
+      [cited('[@k, \\] [OK]'), { type: 'small_caps', children: [cited('(ka)]')] }, link('ka')], '/children/0/children/2'],
+  ])('is not silent about a link where a copied one %s', (_, children, path) => {
+    const { source, diagnostics } = writeWithDiagnostics(tree(paragraph(...children)))
+    const [read] = parse(source).children
+    const last = read?.type === 'paragraph' ? read.children.at(-1) : undefined
+    expect(last?.type === 'link' || diagnostics.some((entry) => entry.path === path)).toBe(true)
+  })
+
+  it('reports no definition where a copied source looks like one', () => {
+    expect(write(tree(paragraph(text('see '), cited('[r]: x')), definition))[1]).toEqual(at(1))
   })
 
   it('takes time linear in the citations', () => {
