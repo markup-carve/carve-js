@@ -93,13 +93,14 @@ class Search {
 
   /** The range of the first `value` that starts from `from` up to `to`. */
   find(value: string, from: number, to: number): [start: number, end: number] | undefined {
+    const near = this.source.slice(from, to + 1)
     const first = value.charAt(0)
-    for (let start = from; start <= to && start < this.source.length && this.left > 0; start++) {
-      this.left--
-      if (this.source[start] !== first) continue
-      const end = this.endOf(value, start)
+    for (let at = near.indexOf(first); at >= 0 && this.left > 0; at = near.indexOf(first, at + 1)) {
+      const start = from + at
+      const end = this.source.startsWith(value, start) ? start + value.length : this.endOf(value, start)
       if (end !== undefined) return [start, end]
     }
+    this.left -= near.length
     return undefined
   }
 
