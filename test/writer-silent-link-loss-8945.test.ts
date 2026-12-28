@@ -53,6 +53,43 @@ describe('C2-W-117: a link beside two code spans that no source keeps apart', ()
     expect(losses).toEqual(lost('/children/0/children/1'))
   })
 
+  it.each(['[text][nope]', '[text][two]'])('keeps a link around an image behind the text %s', (label) => {
+    const pair = reference('ref', 'u', { type: 'image', key: 'ref', namespace: 'link', refForm: 'full', src: 'u', alt: 'i' })
+    const [source, losses] = write(tree(paragraph(text(` ${label}`), pair), definition('ref', 'u'), definition('two', 'u')))
+    expect(source).toBe(` ${label.replaceAll('[', '\\[')}[![i][ref]][ref]\n\n[ref]: u\n\n[two]: u\n`)
+    expect(losses).toEqual(['field-unspellable /children/0/children/0/value'])
+  })
+
+  it('does not escape a shortcut reference to keep the link behind it', () => {
+    const two: Inline = { type: 'link', key: 'two', namespace: 'link', refForm: 'shortcut', href: 'u', children: [text('two')] }
+    const pair = reference('ref', 'u', { type: 'image', key: 'ref', namespace: 'link', refForm: 'full', src: 'u', alt: 'i' })
+    const [source] = write(tree(paragraph(...both, text('[[x][nope]'), two, pair), definition('ref', 'u'), definition('two', 'u')))
+    expect(source).toBe('`ab`\\[\\[x][nope][two][![i][ref]][ref]\n\n[ref]: u\n\n[two]: u\n')
+  })
+
+  it('does not take a reference with a key of another case for the shortcut reference', () => {
+    const two: Inline = { type: 'link', key: 'two', namespace: 'link', refForm: 'shortcut', href: 'u', children: [text('two')] }
+    const pair = reference('ref', 'u', { type: 'image', key: 'ref', namespace: 'link', refForm: 'full', src: 'u', alt: 'i' })
+    const document = tree(paragraph(...both, text('[[x][TWO]'), two, pair), definition('ref', 'u'), definition('two', 'u'), definition('TWO', 'wrong'))
+    const { source } = writeWithDiagnostics(document)
+    const read = JSON.stringify(parse(source).children[0])
+    expect(read).toContain('"href":"u"')
+    expect(read).toContain('"key":"two"')
+    expect(read).not.toContain('wrong')
+  })
+
+  it('keeps a span and an emphasis beside such a link', () => {
+    const picture = (key: string): Inline => ({ type: 'image', key, namespace: 'link', refForm: 'full', src: 'u', alt: 'i' })
+    const definitions = [definition('ref', 'u'), definition('two', 'u'), note]
+    const span: Inline = { type: 'span', attrs: { classes: ['s'] }, children: [text('][two]')] }
+    const pair = reference('ref', 'u', picture('ref'))
+    expect(write(tree(paragraph(...both, span, text('[[][f]'), pair), ...definitions))[0].split('\n')[0])
+      .toBe('`ab`[\\]\\[two\\]]{.s}\\[\\[]\\[f][![i][ref]][ref]')
+    const emphasis: Inline = { type: 'emphasis', children: [picture('two'), text('[text][two]')] }
+    expect(write(tree(paragraph(text('[![![z][a]'), emphasis, code('')), ...definitions))[0].split('\n')[0])
+      .toBe('\\[!\\[!\\[z][a]/![i][two]\\[text]\\[two]/``')
+  })
+
   const label = [...both, text('[z][a]'), link('legit', text('OK'))]
   it.each<[string, Block, string, string]>([
     ['a heading', { type: 'heading', level: 2, children: label }, '== `ab`\\[z]\\[a][OK](legit)\n', '/children/0/children/1'],

@@ -3,7 +3,7 @@
 import { type Attributes, attributeSink, emptyAttributes } from './ast-attributes.ts'
 import { buildSource } from './ast-blocks.ts'
 import {
-  type BlockExtensionNode, type DocumentNode, forEachSlot, type InlineExtensionNode, type Node, nodeAt, SOURCE_ORDER, SPEC_ORDER,
+  type BlockExtensionNode, type DocumentNode, forEachSlot, type InlineExtensionNode, type Node, SOURCE_ORDER, SPEC_ORDER,
 } from './ast.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { pushAll } from './arrays.ts'
@@ -12,9 +12,10 @@ import type { ExtensionSource } from './extensions/types.ts'
 import { ByteCursor } from './positions.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import {
-  attributeKeys, type Construct, constructsOf, CONTEXT, INLINE_TYPES, isReferenceTarget, lettersOf, type Place, pointerOf, referenceKey,
-  Reported, shownOf, verbatimKey,
+  attributeKeys, type Construct, constructsOf, CONTEXT, INLINE_TYPES, isReferenceTarget, lettersOf, type Place,
+  pointerCounts, pointerOf, referenceKey, Reported, shownOf, verbatimKey,
 } from './write-live-constructs.ts'
+import { type Losses, lossesOf, unescaped } from './write-live-losses.ts'
 import { openRanges, textMarks } from './write-live-marks.ts'
 import { Order, OrderPair } from './write-live-order.ts'
 import { TakenLines } from './write-live-taken.ts'
@@ -326,9 +327,12 @@ class Expected {
   /** The values of the tree that the write reports. What they read as is part of that report. */
   private readonly lost: string
   private readonly spelling: BlockSpelling
+  private readonly document: DocumentNode
+  private pointerNodes: Map<string, number> | undefined
 
   constructor(document: DocumentNode, { texts, reported }: Losses, spelling: BlockSpelling, read: DocumentNode) {
     this.lost = texts.join('\n')
+    this.document = document
     this.spelling = spelling
     const { sources, order } = this.add(document, reported, read)
     this.order = order
@@ -423,6 +427,13 @@ class Expected {
     const isHeld = this.heldNodes(read, new Set(live))
     for (const entry of byKey) if (!isTarget(entry)) pushAll(live, this.surplus(...entry, orders, isHeld))
     return { live, missing }
+  }
+
+  /** Whether fewer nodes of `read` than of the tree point at something, as a link or a footnote reference. */
+  lacksPointer(read: DocumentNode): boolean {
+    const found = pointerCounts(read)
+    this.pointerNodes ??= pointerCounts(this.document)
+    return [...this.pointerNodes].some(([key, count]) => (found.get(key) ?? 0) < count)
   }
 
   /** Whether `construct` is a reference to a definition of the tree. One without a definition is shown as text. */
@@ -681,10 +692,14 @@ function escapedReading(source: string, live: readonly Construct[], expected: Ex
   return offsets.length === 0 ? undefined : readingOf(withBackslashes(source, offsets), expected)
 }
 
+function marksFor(live: readonly Construct[]): readonly LinkMark[] {
+  return live.some(({ node }) => node.type === 'image') ? ['open', 'close', 'bang'] : ['open', 'close']
+}
+
 /** The safest of the ways to escape `reading`, or undefined where nothing in it takes a backslash. */
 function nextReading({ source, live }: Reading, expected: Expected): Reading | undefined {
   const active = live.filter((construct) => construct.active)
-  const marks: LinkMark[] = live.some(({ node }) => node.type === 'image') ? ['open', 'close', 'bang'] : ['open', 'close']
+  const marks = marksFor(live)
   let best: Reading | undefined
   for (const chosen of active.length === live.length ? [live] : [live, active]) {
     for (const mark of marks) {
@@ -725,46 +740,24 @@ function repeated(first: Reading, next: (reading: Reading) => Reading | undefine
 
 function safestReading(first: Reading, expected: Expected): Reading {
   const best = repeated(first, (reading) => nextReading(reading, expected))
-  return repeated(best, (reading) => blanketReading(reading, expected))
+  return withoutUndefined(first, repeated(best, (reading) => blanketReading(reading, expected)), expected)
 }
 
-/** `value` without the backslashes and blanks that its spelling can add. */
-export function unescaped(value: string): string {
-  return value.replaceAll(/[\\\s]+/gu, '')
-}
-
-/** The key of `node`, or its value, where a report names the node or that field. A text that lost a line feed keeps its escapes. */
-export function lostText(node: Node, field: 'value' | null): string[] {
-  if (field === null) return 'key' in node && node.key !== undefined ? [unescaped(node.key)] : []
-  if (!('value' in node) || (node.type === 'text' && node.value.includes('\n'))) return []
-  return [unescaped(String(node.value))]
-}
-
-/** What a write reports as lost. */
-export interface Losses {
-  /** The value or the key of each node with a report. */
-  texts: readonly string[]
-  reported: Reported
-}
-
-/** The nearest node of `path` with the rest of the path behind it. */
-function hostAt(document: DocumentNode, path: string): [Node, string] {
-  for (let end = path.length; end > 0; end = path.lastIndexOf('/', end - 1)) {
-    const node = nodeAt(document, path.slice(0, end))
-    if (node !== null) return [node, path.slice(end + 1)]
+/**
+ * `best`, or `first` with an escape of only what does not act on the page, where that gives more of the tree: a reference
+ * without a definition can take in the start of a link of the tree, which is back once that one is escaped.
+ */
+function withoutUndefined({ source, live }: Reading, best: Reading, expected: Expected): Reading {
+  if (best.missing === 0) return best
+  const inactive = live.filter((construct) => !construct.active)
+  if (inactive.length === 0 || inactive.length === live.length) return best
+  let fullest = best
+  for (const mark of marksFor(live)) {
+    const next = escapedReading(source, inactive, expected, mark)
+    // One that lacks a link can have escaped it. It would also keep the link repair behind this one from a better source.
+    if (next?.live.length === 0 && next.missing < fullest.missing && !expected.lacksPointer(next.read)) fullest = next
   }
-  return [document, path.slice(1)]
-}
-
-function lossesOf(document: DocumentNode, diagnostics: readonly Diagnostic[], hasMore: boolean): Losses {
-  const reported = new Reported(hasMore)
-  const texts = diagnostics.flatMap(({ path }) => {
-    if (path === undefined) return []
-    const [node, step] = hostAt(document, path)
-    reported.add(node, step === '' ? undefined : step)
-    return step === '' || step === 'value' ? lostText(node, step === '' ? null : step) : []
-  })
-  return { texts, reported }
+  return fullest
 }
 
 /**
