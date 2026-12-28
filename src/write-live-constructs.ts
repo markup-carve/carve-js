@@ -1,6 +1,8 @@
 // What a node of a tree gives a meaning by itself, and where a write names losses (write-live-text.ts).
 import { NODE_TABLE } from './ast-validate.ts'
-import type { Node } from './ast.ts'
+import { pushAll } from './arrays.ts'
+import { foldLabel } from './ast-attributes.ts'
+import { type DocumentNode, forEachSlot, type Node, SOURCE_ORDER } from './ast.ts'
 import type { SlotRange } from './write-live-order.ts'
 
 export const INLINE_TYPES: ReadonlySet<string> = new Set(NODE_TABLE.INLINES)
@@ -176,4 +178,25 @@ export function pointerOf(construct: Construct): string | undefined {
   const reference = referenceKey(construct)
   if (reference !== undefined) return verbatimKey(`${node.type} to`, reference.toLowerCase())
   return part === 'target' && !isReferenceTarget(construct) ? `${node.type} ${key}` : undefined
+}
+
+/** What `node` points at, by its type: the case of a key counts, as it does in the parser. */
+export function pointerKey(node: Node): string | undefined {
+  if (node.type === 'autolink') return `autolink ${node.href}`
+  if (node.type === 'footnote_ref' || node.type === 'link_reference_definition') return `${node.type} ${foldLabel(node.key)}`
+  if (node.type !== 'link' && node.type !== 'image') return undefined
+  if (node.key !== undefined) return `${node.type} to ${foldLabel(node.key)}`
+  return `${node.type} ${(node.type === 'link' ? node.href : node.src) ?? ''}`
+}
+
+/** How often the nodes of `root` point at each thing. */
+export function pointerCounts(root: DocumentNode): Map<string, number> {
+  const counts = new Map<string, number>()
+  const pending: Node[] = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const key = pointerKey(node)
+    if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1)
+    forEachSlot(node, (children) => { pushAll(pending, children) }, SOURCE_ORDER, root.extensions)
+  }
+  return counts
 }

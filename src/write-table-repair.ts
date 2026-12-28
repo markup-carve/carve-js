@@ -12,7 +12,7 @@ import {
   cellTable, contentCells, crossesRows, type FormRow, type FormTable, formTable, lossyRows, partsOf, RowLines, sameRow, type TablePart,
 } from './write-form-tables.ts'
 import { Reported } from './write-live-constructs.ts'
-import { type Losses, lostText } from './write-live-text.ts'
+import { type Losses, lostText } from './write-live-losses.ts'
 import { parseRepaired } from './write-readback.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { writtenWidths } from './write-spans.ts'

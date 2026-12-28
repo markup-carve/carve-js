@@ -9,7 +9,7 @@ import { joinedCellLosses, rowsOf, unnamedSpanLosses, withoutStandingSpans } fro
 import { withSettledCells } from './write-standing-cells.ts'
 import { CODE_LIKE, CODE_MARK, ESCAPE_MARK } from './write-tables.ts'
 import { isLineComment } from './write-authored-content.ts'
-import { unescaped } from './write-live-text.ts'
+import { unescaped } from './write-live-losses.ts'
 import { ByteCursor } from './positions.ts'
 import { substringsIn } from './substrings.ts'
 import { copySlotTree } from './write-slot-copy.ts'
