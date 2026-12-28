@@ -75,11 +75,37 @@ describe('a text beside a wrapper that no source closes', () => {
     expect(wordReports(...line)).toEqual(reports)
   })
 
+  it('reads back behind a ruby whose code spans join', () => {
+    const code = (value: string): Inline => ({ type: 'code', value })
+    const ruby: Inline = { type: 'ruby', pairs: [{ type: 'ruby_pair', base: [code('c'), code('c')], annotation: [text('a')] }] }
+    expect(write(documentOf(paragraph(code('a\nb'), ruby, long())))[0]).toContain(ARROW)
+  })
+
   it('gives up no written sign for the repair', () => {
     const atLeast: Inline = { type: 'smart_punctuation', kind: 'greater_than_or_equal', glyph: '≥', source: '>=' }
     const lost = paragraph(wrapped('superscript', long(), comment), wrapped('strong', arrow))
     const joined = paragraph(wrapped('superscript', long(), atLeast, text('abc'), comment))
     for (const blocks of [[joined], [lost, joined]]) expect(write(documentOf(...blocks))[0]).toMatch(/[^\\]>=abc/u)
+  })
+})
+
+describe('a text behind a line comment', () => {
+  const atEnd = (...behind: Inline[]): string => write(documentOf(paragraph(comment, ...behind)))[0]
+
+  it('takes its escapes where another node than a soft break ends the line', () => {
+    expect(atEnd({ type: 'hard_break' }, long())).toBe(`%% x\\\n${ARROW}\n`)
+    expect(atEnd({ type: 'code', value: 'a\nb' }, long())).toBe(`%% x\`a\nb\`${ARROW}\n`)
+    expect(atEnd({ type: 'ruby', pairs: [{ type: 'ruby_pair', base: [softBreak, text('x')], annotation: [text('x')] }] }, long()))
+      .toContain(ARROW)
+  })
+
+  it('takes them behind a line feed in the text itself', () => {
+    expect(atEnd(text('x\n<===>'))).toBe(`%% xx\n${ARROW}\n`)
+  })
+
+  it('takes them behind a blank at the end of a line, in a wrapper that loses its mark', () => {
+    expect(write(documentOf(paragraph(arrow, text(' '), wrapped('emphasis', softBreak, long(), comment)))))
+      .toEqual([`==> {/\n${ARROW} %% x/}\n`, [node('2'), field('2/children/2')]])
   })
 })
 

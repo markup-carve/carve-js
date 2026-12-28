@@ -1,8 +1,9 @@
 // C2-W-002, C2-W-117: a loss that every spelling has ends the repair of its group, also for the texts beside it. A text
 // that does not read back there takes the escapes that it takes in its own line block, written without the lost parts.
-import { childNodes, type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, type TextNode, withContent } from './ast.ts'
+import { childNodes, type DocumentNode, forEachSlot, isInlineParent, type Node, type TextNode, withContent } from './ast.ts'
 import type { writeBlocks } from './write-block-sequence.ts'
 import type { coreReadback } from './write-extension-source.ts'
+import { leafAlone } from './write-lone-leaf.ts'
 import { type ChangedTexts, changedTexts, reportMovedText } from './write-moved-text.ts'
 import type { restoreEarlyState, saveEarlyState } from './write-plan-group.ts'
 import type { restoreGroup, saveGroup } from './write-repair-group.ts'
@@ -53,68 +54,7 @@ export function writtenNodes(group: readonly Node[]): Node[] {
   return nodes
 }
 
-/** Whether a line comment takes what follows, up to the end of its line in the source (C2-I-024). */
-interface LineRest {
-  isTaken: boolean
-}
-
-/** `nodes` with one break for each run of them, as more end the line block. */
-function heldBreaks(nodes: readonly Node[]): Node[] {
-  return nodes.filter((node, at) => node.type !== 'soft_break' || nodes[at - 1]?.type !== 'soft_break')
-}
-
-/**
- * The nodes of a line block that a source holds. A wrapper that is lost, or that loses a mark to a line comment, gives its
- * content, whose breaks can end the line of that comment.
- */
-function heldNodes(w: Writer, nodes: readonly Node[], rest: LineRest): Node[] {
-  return nodes.flatMap((node): Node[] => {
-    if (node.type === 'soft_break') rest.isTaken = false
-    const isOpened = !rest.isTaken
-    const children = heldNodes(w, childNodes(node), rest)
-    const isWhole = isOpened && !rest.isTaken
-    if (node.type === 'comment' && node.form === 'line') rest.isTaken = true
-    if (children.length > 0 && (!isWhole || isLostWhole(w, node))) return children
-    if (!isOpened || (node.type === 'text' && node.value === '')) return []
-    if (node.type === 'text') return [node]
-    return isLostWhole(w, node) ? children : [withContent(node, heldBreaks(children))]
-  })
-}
-
 type Escapes = Map<TextNode, number[]>
-
-/** A line block that stands alone, with the text of the tree and the place in it for each text that had to change. */
-interface LoneLeaf {
-  readonly leaf: Node
-  readonly origins: ReadonlyMap<Node, { readonly text: TextNode, readonly shift: number }>
-}
-
-/** `text` without what the edges of its line and its line ends lose in every spelling, which would end the repair here too. */
-function heldText(text: TextNode, isFirst: boolean, isLast: boolean): { value: string, shift: number } {
-  let value = text.value.replace(/[\r\n]/gu, ' ')
-  if (isLast) value = value.replace(/[ \t]+$/u, '')
-  const held = isFirst ? value.replace(/^[ \t]+/u, '') : value
-  return { value: held, shift: value.length - held.length }
-}
-
-/** `leaf` without its lost parts and the comment lines in front of it, as a paragraph that stands alone. */
-function leafAlone(w: Writer, leaf: Node): LoneLeaf {
-  const children = heldBreaks(heldNodes(w, childNodes(leaf), { isTaken: false }))
-  while (children[0]?.type === 'soft_break' || (children[0]?.type === 'comment' && children[1]?.type === 'soft_break')) children.shift()
-  if (children.at(-1)?.type === 'soft_break') children.pop()
-  const origins = new Map<Node, { text: TextNode, shift: number }>()
-  const alone = children.map((node, at) => {
-    if (node.type !== 'text') return node
-    const before = children[at - 1]
-    const behind = children[at + 1]
-    const { value, shift } = heldText(node, before === undefined || isBreak(before), behind === undefined || isBreak(behind))
-    if (value === node.value) return node
-    const text: TextNode = { type: 'text', value }
-    origins.set(text, { text: node, shift })
-    return text
-  })
-  return { leaf: withContent({ type: 'paragraph', children: [] }, alone), origins }
-}
 
 /** Adds the escapes that the texts of `leaf` take where it stands alone to those of `texts` in `all`. */
 function addEscapesAlone(w: Writer, { steps, run, document }: LossyGroup, leaf: Node, texts: ReadonlySet<Node>, all: Escapes): void {
