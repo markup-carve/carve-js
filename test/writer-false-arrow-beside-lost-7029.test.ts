@@ -89,6 +89,23 @@ describe('a text beside a wrapper that no source closes', () => {
   })
 })
 
+describe('a sign that reads back as a text', () => {
+  const notEqual: Inline = { type: 'smart_punctuation', kind: 'not_equal', glyph: '≠', source: '!=' }
+
+  it('has the report, not the text that reads back beside it', () => {
+    const quote = (...children: Block[]): DocumentNode => documentOf({ type: 'block_quote', children })
+    expect(write(quote(paragraph(long()), paragraph(notEqual, arrow))))
+      .toEqual([`> ${ARROW}\n>\n> !===>\n`, [node('1/children/0')]])
+    expect(write(documentOf(paragraph(wrapped('strong', notEqual, arrow), long()))))
+      .toEqual([`*!===>*${ARROW}\n`, [node('0/children/0')]])
+  })
+
+  it('is kept by escapes of the text in front of it', () => {
+    const line = [comment, wrapped('superscript', softBreak, text('!=='), arrow)]
+    expect(write(documentOf(paragraph(...line)))).toEqual(['%% x{^\n\\!\\=\\===>^}\n', [node('0'), node('1')]])
+  })
+})
+
 describe('a text behind a line comment', () => {
   const atEnd = (...behind: Inline[]): string => write(documentOf(paragraph(comment, ...behind)))[0]
 

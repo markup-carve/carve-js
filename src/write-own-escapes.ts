@@ -141,7 +141,8 @@ function brokenBeside(w: Writer, blocks: readonly Node[], known: ChangedTexts, n
   const values = new Set([...known.texts].map(valueOf))
   if (next.texts.size > known.texts.size || [...next.texts].some((text) => !values.has(valueOf(text)))) return null
   // A text that changes still, as by a blank at its edge, can lose its smart punctuation at least.
-  if (next.texts.size === known.texts.size && next.smart.size >= known.smart.size) return null
+  if (next.texts.size === known.texts.size && next.smart.size >= known.smart.size &&
+    next.lostSigns.size >= known.lostSigns.size) return null
   const dropped = droppedNodes(blocks, known, next)
   if (dropped === null) return null
   const broken = dropped.size === 0 ? [] : brokenWrappers(w, blocks).filter((node) => dropped.has(keyOf(node)))
@@ -158,14 +159,16 @@ const NESTED_BRACKETS = /\[[^[\]]*\[/u
 
 /**
  * The line blocks with a changed text and no report. A later step escapes the constructs of a live text and of one whose
- * backticks form a span, and reports a line, but none of them escapes smart punctuation.
+ * backticks form a span, and reports a line, but none of them escapes smart punctuation. A text can also take a character
+ * of the smart punctuation behind it, and reads back itself.
  */
-function changedLeaves(w: Writer, blocks: readonly Node[], { texts, smart, parsed }: ChangedTexts): Node[] {
+function changedLeaves(w: Writer, blocks: readonly Node[], { texts, smart, lostSigns, parsed }: ChangedTexts): Node[] {
   const isStray = spansIn(parsed.children) > spansIn(blocks)
   return writtenNodes(blocks).filter((node) => {
     if (!LEAVES.has(node.type) || isLostWhole(w, node)) return false
-    const below = writtenNodes(childNodes(node)).filter((each) => each.type === 'text')
-    if (below.some((each) => smart.has(each))) return true
+    const nodes = writtenNodes(childNodes(node))
+    const below = nodes.filter((each) => each.type === 'text')
+    if (below.some((each) => smart.has(each)) || (below.length > 0 && nodes.some((each) => lostSigns.has(each)))) return true
     if (node.type === 'line' || (isStray && below.some(({ value }) => value.includes(CODE_MARK)))) return false
     const changed = below.filter((each) => texts.has(each))
     return changed.some(({ value }) => !ATTRIBUTE_TEXT.test(value)) && !changed.some(({ value }) => NESTED_BRACKETS.test(value))
@@ -187,6 +190,26 @@ function reportChanged(w: Writer, blocks: readonly Node[], leaves: readonly Node
   }
 }
 
+/** The texts that take their escapes: the changed ones, and all beside smart punctuation that reads back as a text. */
+function textsToEscape(leaves: readonly Node[], { texts, lostSigns }: ChangedTexts): ReadonlySet<Node> {
+  if (lostSigns.size === 0) return texts
+  const beside = leaves.map((leaf) => writtenNodes(childNodes(leaf))).filter((nodes) => nodes.some((node) => lostSigns.has(node)))
+  return new Set([...texts, ...beside.flat().filter(({ type }) => type === 'text')])
+}
+
+/** C2-W-117: reports the smart punctuation that reads back as a text, as far as the lines give too few of its kind. */
+function reportLostSigns(w: Writer, blocks: readonly Node[], { lostSigns, falseSigns, parsed }: ChangedTexts): void {
+  if (lostSigns.size === 0) return
+  const [own, read] = [countNodes(blocks), countNodes(parsed.children, falseSigns)]
+  for (const node of writtenNodes(blocks).reverse()) {
+    const key = keyOf(node)
+    const missing = (own.get(key) ?? 0) - (read.get(key) ?? 0)
+    if (!lostSigns.has(node) || missing <= 0) continue
+    own.set(key, (own.get(key) ?? 0) - 1)
+    if (!isLostWhole(w, node)) lose(w, node, null)
+  }
+}
+
 /**
  * Writes the group once more with the escapes that its changed texts take alone, and reports those that still give smart punctuation.
  * False where no more of them read back, with the lines as they were.
@@ -196,17 +219,23 @@ export function takeOwnEscapes(w: Writer, group: LossyGroup): boolean {
   const readCore = (node: Parameters<typeof coreReadback>[0]) => steps.readCore(node, w)
   const known = changedTexts(w, blocks, first, mark.entries, readCore)
   const leaves = known === null ? [] : changedLeaves(w, blocks, known)
-  if (known === null || leaves.length === 0) return false
+  if (known === null) return false
+  if (leaves.length === 0) {
+    reportLostSigns(w, blocks, known)
+    return false
+  }
   const saved = steps.saveGroup(w, 0)
-  writeWithOwn(w, group, leaves, known.texts)
+  writeWithOwn(w, group, leaves, textsToEscape(leaves, known))
   const next = changedTexts(w, blocks, first, mark.entries, readCore)
   const broken = next === null ? null : brokenBeside(w, blocks, known, next)
   if (next === null || broken === null) {
     steps.restoreGroup(w, { ...saved, losses: markLosses(w) })
     reportChanged(w, blocks, leaves, known.smart)
+    reportLostSigns(w, blocks, known)
     return false
   }
   for (const node of broken) lose(w, node, null)
+  reportLostSigns(w, blocks, next)
   reportMovedText(w, blocks, first, mark.entries, readCore, run.compared ?? new Set(), known.texts)
   reportChanged(w, blocks, leaves, next.smart)
   return true

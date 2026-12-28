@@ -207,6 +207,8 @@ class FieldReadback {
   readonly smart = new Set<Field>()
   /** The smart punctuation of the read tree that holds characters of a text. */
   readonly falseSigns = new Set<Node>()
+  /** The smart punctuation of the supplied tree with characters that read back as a text. */
+  readonly lostSigns = new Set<Node>()
   /** The fields that lost characters to a comment or to the end of a line, not to markup in a lost node. */
   readonly moved = new Set<Field>()
   /** The texts with a line feed that reads back as a break. */
@@ -223,6 +225,8 @@ class FieldReadback {
     this.read = read
     targets.forEach((target, at) => {
       this.compare(at, target)
+      const sign = written.signs[at]
+      if (sign && read.kinds[target] === TEXT) this.lostSigns.add(sign)
       this.checkNeighbors(at, target, targets)
     })
     this.findJoinedComments(targets)
@@ -237,8 +241,8 @@ class FieldReadback {
 
   private compare(at: number, target: number): void {
     const owner = this.written.owners[at]
-    if (owner === null || owner === undefined) return
     const kind = this.read.kinds[target]
+    if (owner === null || owner === undefined) return
     if (kind === this.written.kinds[at] || this.written.ends[at] === true) return
     this.changed.add(owner)
     if (kind === SMART && owner.type === 'text') this.addFalseSign(owner, this.read.signs[target])
@@ -348,6 +352,8 @@ export interface ChangedTexts {
   readonly smart: ReadonlySet<Node>
   /** The smart punctuation of `parsed` that these texts give, which can stand in for a lost one of the group. */
   readonly falseSigns: ReadonlySet<Node>
+  /** The smart punctuation of the group that `parsed` gives as a text. */
+  readonly lostSigns: ReadonlySet<Node>
   readonly parsed: DocumentNode
 }
 
@@ -356,8 +362,9 @@ export function changedTexts(w: MovedWriter, group: readonly Node[], first: bool
   readCore: CoreReader): ChangedTexts | null {
   const aligned = alignGroup(w, group, first, from, readCore)
   if (aligned === null) return null
-  const { changed, smart, falseSigns } = aligned.readback
-  return { texts: new Set([...changed].filter(({ type }) => type === 'text')), smart, falseSigns, parsed: aligned.parsed }
+  const { changed, smart, falseSigns, lostSigns } = aligned.readback
+  return { texts: new Set([...changed].filter(({ type }) => type === 'text')), smart, falseSigns, lostSigns,
+    parsed: aligned.parsed }
 }
 
 /**
