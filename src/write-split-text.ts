@@ -30,6 +30,8 @@ const NAMED_ELSEWHERE: ReadonlySet<string> = new Set([
 function keyOf(node: Node): string {
   const fields = new Map<string, unknown>(Object.entries(node))
   const name = hasInlineSource(node) ? node.source?.name : fields.get('name')
+  // The definition gives the destination of a reference.
+  if (fields.get('key') !== undefined) for (const field of ['href', 'src']) fields.delete(field)
   return JSON.stringify([node.type, name, ...FIELDS.map((field) => fields.get(field)), attributeKeys(node).sort()])
 }
 
@@ -135,6 +137,12 @@ class ReadNodes {
     return undefined
   }
 
+  /** Whether a node of the type of `leaf` starts in front of its content at `range`. */
+  startsIn(range: NodeRange, leaf: Node): boolean {
+    const found = this.nodes[this.lastUpTo(range.start)]
+    return found !== undefined && found.start >= range.before && found.node.type === leaf.type
+  }
+
   /** The index of the last node that starts at or before `start`. */
   private lastUpTo(start: number): number {
     let [low, high] = [0, this.nodes.length]
@@ -152,6 +160,12 @@ type Written = ReturnType<typeof withKeptLinks>
 /** The field of a node that takes in the letters behind it. */
 const GROWING: ReadonlyMap<string, string> = new Map([['mention', 'target'], ['tag', 'name']])
 
+/** Whether `read` is `node` with more letters in `field`. */
+function isLonger(read: Node, node: Node, field: string): boolean {
+  const [longer, value] = [read, node].map((each) => new Map<string, unknown>(Object.entries(each)).get(field))
+  return read.type === node.type && typeof longer === 'string' && typeof value === 'string' && longer.startsWith(value)
+}
+
 /** The reports that the leaves get, by the path of the node, and the paths of those that they lose. */
 class SplitReports {
   readonly dropped = new Set<string>()
@@ -159,8 +173,10 @@ class SplitReports {
   private readonly reported: ReadonlySet<string>
   private readonly ranges: NodeRanges
   private readonly reads: ReadNodes
+  private readonly leaves: ReadNodes
 
-  constructor(reported: ReadonlySet<string>, ranges: NodeRanges, reads: ReadNodes) {
+  constructor(reported: ReadonlySet<string>, ranges: NodeRanges, reads: ReadNodes, leaves: ReadNodes) {
+    this.leaves = leaves
     this.reported = reported
     this.ranges = ranges
     this.reads = reads
@@ -186,7 +202,14 @@ class SplitReports {
       else if (node.type === 'citation_group') this.settleCitations(node, path)
       else if (!NAMED_ELSEWHERE.has(node.type)) this.settleNode(placed, at > first)
     }
-    this.dropped.add(leaf.path)
+    if (this.isStanding(leaf.node)) this.dropped.add(leaf.path)
+  }
+
+  /** Whether the source still holds the start of `leaf`, as a heading. */
+  private isStanding(leaf: Node): boolean {
+    if (leaf.type === 'paragraph') return true
+    const range = this.ranges.of(leaf)
+    return range !== undefined && this.leaves.startsIn(range, leaf)
   }
 
   private settleNode({ node, path }: Placed, isBehind: boolean): void {
@@ -199,8 +222,10 @@ class SplitReports {
   }
 
   private addLost(node: Node, path: string, range: NodeRange): void {
+    if (Object.keys(node).some((name) => this.reported.has(`${path}/${name}`))) return
     const field = GROWING.get(node.type)
-    const isGrown = field !== undefined && this.reads.take(range, (read) => read.node.type === node.type) !== undefined
+    const isGrown = field !== undefined
+      && this.reads.take({ ...range, behind: Infinity }, (read) => isLonger(read.node, node, field)) !== undefined
     this.add(path, isGrown ? field : null)
   }
 
@@ -291,8 +316,9 @@ function withSplitTextReports(document: DocumentNode, written: Written): Written
   const reported = new Set(output.diagnostics.flatMap(({ path }) => path === undefined ? [] : [path]))
   const lost = new Set(all.flatMap(({ node, path }) => reported.has(path) ? [node] : []))
   const ranges = new NodeRanges(document, output.source, (node) => lost.has(node))
+  const blocks = readBelow.flatMap(({ node }) => INLINE_TYPES.has(node.type) ? [] : [node])
   const inline = readBelow.flatMap(({ node }) => INLINE_TYPES.has(node.type) ? [node] : [])
-  const reports = new SplitReports(reported, ranges, new ReadNodes(output.source, inline))
+  const reports = new SplitReports(reported, ranges, new ReadNodes(output.source, inline), new ReadNodes(output.source, blocks))
   for (const leaf of leaves) reports.settle(leaf)
   const around = reportedAround(leaves, reported)
   const containers = around.size === 0 ? undefined : new SplitContainers(ranges, output.source, back, readBelow, leaves)

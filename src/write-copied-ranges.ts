@@ -178,9 +178,24 @@ interface Range {
   node: Node
 }
 
+/** The start of the texts from the index `from` on, up to the end of the first `value` in them, or '' where they do not hold it. */
+function textUpTo(value: string, tokens: readonly Token[], from: number): string {
+  const limit = value.length + BESIDE
+  let text = ''
+  for (let at = from; tokens[at]?.node.type === 'text' && text.length < limit; at++) text += tokens[at]?.value.slice(0, limit) ?? ''
+  const found = text.indexOf(value)
+  return found < 0 ? '' : text.slice(0, found + value.length).trim()
+}
+
 /** Where each of `tokens` stands in `source`, or undefined where it is not found. */
 function rangesOf(tokens: readonly Token[], source: string): (Range | undefined)[] {
   const search = new Search(source)
+  // A reported source is found, unless the text behind it spells the same and stands there alone.
+  const isTaken = (at: number, own: string, from: number, [start, end]: [number, number]): boolean => {
+    if (!MARKS.test(source.slice(from, start))) return true
+    const text = textUpTo(own, tokens, at + 1 + (tokens[at]?.instead ?? 0))
+    return text !== '' && search.find(text, end, end + BESIDE) === undefined
+  }
   const ranges = Array<Range | undefined>(tokens.length).fill(undefined)
   let from = 0
   let reach = REACH
@@ -192,7 +207,7 @@ function rangesOf(tokens: readonly Token[], source: string): (Range | undefined)
     if (own === '') continue
     const isNear = kind === 'beside' || kind === 'reported'
     const range = search.find(own, from, from + (isNear ? BESIDE : reach))
-    if (isNear && (range === undefined || (kind === 'reported' && !MARKS.test(source.slice(from, range[0]))))) continue
+    if (isNear && (range === undefined || (kind === 'reported' && isTaken(at, own, from, range)))) continue
     if (range === undefined) {
       reach += 2 * own.length
       continue

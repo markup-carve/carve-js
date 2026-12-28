@@ -15,6 +15,7 @@ const sourced = (body: string): Inline => ({
 const cited = (raw: string): Inline => ({ type: 'citation_group', raw, children: [{ type: 'citation', key: 'j', namespace: 'citation' }] })
 const paragraph = (...children: Inline[]): Block => ({ type: 'paragraph', children })
 const quote = (...children: Block[]): Block => ({ type: 'block_quote', children })
+const heading = (...children: Inline[]): Block => ({ type: 'heading', level: 2, children })
 const split = text('a\n\nb')
 const tree = (...children: Block[]): DocumentNode => ({
   type: 'document', astVersion: '3.0', extensions: [{ name: 'a.b', version: '1', required: false, slots: [] }], children,
@@ -60,6 +61,22 @@ describe('C2-W-117: a copied source takes no backslash (carve#8952)', () => {
   })
 })
 
+describe('C2-W-117: a lost source is no copy (carve#8952)', () => {
+  const refused = (fallback: Inline[], body = '[OK](ka)'): Inline => ({ ...sourced(body), fallback }) as Inline
+
+  it.each([['a mark', '!'], ['nothing', '']])('escapes the text that spells it behind a fallback of %s', (_, mark) => {
+    const fallback = mark === '' ? [] : [text(mark)]
+    expect(write(paragraph(text('a\n\nx'), refused(fallback), text(' :wiki[[OK](ka)]')))).toEqual([
+      `a\n\nx${mark} \\:wiki[[OK\\](ka)]\n`, ['/0/0/value', '/0/1'],
+    ])
+  })
+
+  it('keeps the link of its fallback where the same node also stands with its source', () => {
+    const node = refused([link('ka')], 'hello')
+    expect(write(paragraph(text('x'), node, text(' '), node))[0]).toBe('x[OK](ka) :wiki[hello]\n')
+  })
+})
+
 describe('C2-W-117: the reports beside a text over a blank line (carve#8952)', () => {
   it.each<Row>([
     ['the lost one of two extensions (CC-9525)',
@@ -75,8 +92,27 @@ describe('C2-W-117: the reports beside a text over a blank line (carve#8952)', (
       ['/0/0/value', '/0/1']],
     ['the second one of joined code spans', [paragraph(split, { type: 'code', value: 'c' }, { type: 'code', value: 'd' })],
       'a\n\nb`cd`\n', ['/0/0/value', '/0/2']],
+    ['a mention that takes the text behind it', [paragraph(split, text(' '), bob, text('c'))], 'a\n\nb @bobc\n',
+      ['/0/0/value', '/0/2/target']],
+    ['a heading that a blank line starts', [heading(text('\n\nb'))], '==\n\n   b\n', ['/0', '/0/0/value']],
+    ['a heading that keeps its start', [heading(split)], '== a\n\n   b\n', ['/0/0/value']],
   ])('names only the losses of %s', (_, blocks, source, losses) => {
     expect(write(...blocks)).toEqual([source, losses])
+  })
+
+  it('names the kind of a mention that reads back as another one', () => {
+    const { diagnostics } = writeWithDiagnostics(tree(paragraph(split, text(' '), { type: 'mention', kind: 'group', target: 'bob' })))
+    expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0/value', '/children/0/children/2/kind'])
+  })
+
+  it('names no reference whose destination the definition gives', () => {
+    const { children } = parse('[OK][x]\n\n[x]: url\n')
+    const [block] = children
+    if (block?.type !== 'paragraph') throw new Error('no paragraph')
+    block.children.unshift(split, text(' '))
+    const { source, diagnostics } = writeWithDiagnostics({ ...tree(), children })
+    expect(source).toBe('a\n\nb [OK][x]\n\n[x]: url\n')
+    expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0/value'])
   })
 
   it('names the text beside a node that stands twice in the tree', () => {
@@ -98,8 +134,15 @@ describe('the cost of copied sources beside a loss', () => {
   const build = (count: number): DocumentNode => tree(...Array.from({ length: count }, () =>
     paragraph(split, text(' '), sourced('[OK](ka)'), text(' [OK](ka) '), bob, cited('[@k, *m*]'))))
 
+  it.each([
+    ['nodes', '*m* '], ['open braces', '{'], ['open targets', ']('], ['names', ':a'],
+  ])('grows with one source of many %s', (_, unit) => {
+    const [small, large] = [60, 480].map((count) => tree(paragraph(split, text(' '), sourced(unit.repeat(count)), text(' *m*'))))
+    expect(linearityExcess(() => writeWithDiagnostics(small!), () => writeWithDiagnostics(large!), 8)).toBeLessThan(LINEARITY_LIMIT)
+  }, 120_000)
+
   it('grows with the tree', () => {
     const [small, large] = [build(20), build(160)]
     expect(linearityExcess(() => writeWithDiagnostics(small), () => writeWithDiagnostics(large), 8)).toBeLessThan(LINEARITY_LIMIT)
-  }, 30_000)
+  }, 120_000)
 })

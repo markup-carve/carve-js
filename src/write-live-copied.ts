@@ -3,7 +3,7 @@
 import type { DocumentNode, Node } from './ast.ts'
 import { forEachSlot } from './ast.ts'
 import type { ExtensionSource } from './extensions/types.ts'
-import { ByteCursor, utf8Length } from './positions.ts'
+import { ByteCursor } from './positions.ts'
 import { type CopyRange, copyRanges, holdsCopies } from './write-copied-ranges.ts'
 import { type Construct, lettersOf, type Place, type Reported } from './write-live-constructs.ts'
 import { sourceForm } from './write-source-places.ts'
@@ -51,14 +51,20 @@ export class CopiedSources {
   }
 }
 
+function forEachNode(root: DocumentNode, visit: (node: Node) => void): void {
+  const pending: Node[] = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    visit(node)
+    forEachSlot(node, (nodes) => { for (const child of nodes) pending.push(child) }, undefined, root.extensions)
+  }
+}
+
 /** Where the inline extensions of `read` start in its source. */
 function startsOf(read: DocumentNode, source: string): ReadonlySet<number> {
   const bytes: number[] = []
-  const pending: Node[] = [read]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+  forEachNode(read, (node) => {
     if (node.type === 'inline_extension' && node.pos !== undefined) bytes.push(node.pos.startOffset)
-    forEachSlot(node, (nodes) => { for (const child of nodes) pending.push(child) }, undefined, read.extensions)
-  }
+  })
   const cursor = new ByteCursor(source)
   return new Set(bytes.sort((a, b) => a - b).map((at) => cursor.stringOffset(at)))
 }
@@ -76,12 +82,18 @@ export class Copies {
   private readonly reported: Reported
   private readonly hasAny: boolean
   private readonly found: ReadonlySet<Node>
+  /** The nodes that stand more than once in the tree, of which the source holds some. */
+  private readonly partial = new Set<Node>()
 
   constructor(document: DocumentNode, reported: Reported, source: string, read: DocumentNode) {
     this.document = document
     this.reported = reported
     this.hasAny = holdsCopies(document)
-    this.found = new Set(this.rangesIn(source, read).map(({ node }) => node))
+    const left = new Map<Node, number>()
+    for (const { node } of this.rangesIn(source, read)) left.set(node, (left.get(node) ?? 0) + 1)
+    if (left.size > 0) forEachNode(document, (node) => { if (left.has(node)) left.set(node, (left.get(node) ?? 0) - 1) })
+    for (const [node, count] of left) if (count < 0) this.partial.add(node)
+    this.found = new Set([...left.keys()].filter((node) => !this.partial.has(node)))
   }
 
   /** Where the copies stand in `source`, which reads as `read`. */
@@ -96,7 +108,7 @@ export class Copies {
 
   /** Whether the writer put the fallback of the inline extension `node` in the place of its source. */
   isLost(node: Node): boolean {
-    return node.type === 'inline_extension' && this.reported.has(node) && !this.found.has(node)
+    return node.type === 'inline_extension' && this.reported.has(node) && !this.found.has(node) && !this.partial.has(node)
   }
 }
 
@@ -107,20 +119,48 @@ export function constructsIn(all: readonly Construct[], ranges: readonly CopyRan
   const cursor = new ByteCursor(source)
   const placed = all.flatMap((construct) => construct.node.pos === undefined ? [] : [{ construct, pos: construct.node.pos }])
   let next = 0
+  let measured: CopyRange | undefined
+  let byteEnd = 0
   for (const { construct, pos } of placed.sort((a, b) => a.pos.startOffset - b.pos.startOffset)) {
     const start = cursor.stringOffset(pos.startOffset)
     while ((ranges[next]?.end ?? Infinity) <= start) next++
     const range = ranges[next]
     if (range === undefined) break
     if (start < range.start) continue
+    if (range !== measured) {
+      measured = range
+      byteEnd = cursor.byteOffset(range.end)
+    }
     // The extension itself is the copy. Attributes that a text spells behind it belong to that text.
     const isCopy = start === range.start && construct.node.type === 'inline_extension' && construct.part !== 'attribute'
-    if (isCopy || pos.endOffset - pos.startOffset <= utf8Length(source.slice(start, range.end))) found.add(construct)
+    if (isCopy || pos.endOffset <= byteEnd) found.add(construct)
   }
   return found
 }
 
+const CLOSERS: ReadonlyMap<string, string> = new Map([['](', ')'], ['][', ']'], ['{', '}']])
+
 /** What stays of an inline source without the targets, keys, attributes and names in it. */
 export function lettersOfSource(body: string): string {
-  return lettersOf(body.replaceAll(/\]\([^)]*\)|\]\[[^\]]*\]|\{[^}]*\}|:[\w.-]+(?=\[)/gu, ' '))
+  const openers = /\]\(|\]\[|\{|:[\w.-]+(?=\[)/gu
+  // No opener is closed behind the last one of its closers, so that each closer is missed once.
+  const missing = new Set<string>()
+  let kept = ''
+  let from = 0
+  for (let match = openers.exec(body); match !== null; match = openers.exec(body)) {
+    const closer = CLOSERS.get(match[0])
+    let end = openers.lastIndex
+    if (closer !== undefined) {
+      if (missing.has(closer)) continue
+      end = body.indexOf(closer, end) + 1
+      if (end === 0) {
+        missing.add(closer)
+        continue
+      }
+    }
+    kept += `${body.slice(from, match.index)} `
+    from = end
+    openers.lastIndex = end
+  }
+  return lettersOf(kept + body.slice(from))
 }
