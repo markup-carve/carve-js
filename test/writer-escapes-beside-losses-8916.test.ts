@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
 import { parse, parseWithLayout, treesEqual, writeWithDiagnostics } from '../src/index.ts'
+import { writeTreeWithStats } from '../src/write.ts'
 import { documentOf, paragraph } from './support/tree.ts'
 
 const ARROW = '\\<\\=\\=\\=\\>'
@@ -94,6 +95,130 @@ describe('a text beside a loss that no spelling avoids', () => {
   })
 })
 
+describe('a text beside a loss that splits or joins its block', () => {
+  const code = (value: string): Inline => ({ type: 'code', value })
+  const comment: Inline = { type: 'comment', form: 'line', value: ' c' }
+  const gap = (): Inline[] => [{ type: 'soft_break' }, { type: 'soft_break' }]
+  const undescribed = (...children: Block[]): Block =>
+    ({ type: 'definition_list', children: [{ type: 'definition_description', children }] })
+
+  it('reads back behind and in front of two soft breaks', () => {
+    expect(write(documentOf(paragraph(text('a'), ...gap(), text('<===>')))))
+      .toEqual([`a\n\n${ARROW}\n`, [node('/children/0/children/2')]])
+    expect(write(documentOf(paragraph(text('<===>'), ...gap(), text('a')))))
+      .toEqual([`${ARROW}\n\na\n`, [node('/children/0/children/2')]])
+    expect(write(documentOf(heading(2, text('a'), ...gap(), text('<===>')))))
+      .toEqual([`== a\n\n   ${ARROW}\n`, [node('/children/0/children/2')]])
+    expect(write(documentOf(heading(7, text('<===>'), ...gap(), text('!=')))))
+      .toEqual([`====== ${ARROW}\n\n       \\!=\n`, [field('/children/0/level'), node('/children/0/children/2')]])
+  })
+
+  it('reads back behind a line comment at the start of its block', () => {
+    expect(write(documentOf(paragraph(comment, softBreak, text('<===>')))))
+      .toEqual([`%%  c\n${ARROW}\n`, [node('/children/0/children/0')]])
+    expect(write(documentOf(loose(paragraph(text('x')), paragraph(comment, softBreak, text('<===>')))))[0])
+      .toBe(`- x\n\n  %%  c\n  ${ARROW}\n`)
+  })
+
+  it('reads back behind code spans that join', () => {
+    expect(write(documentOf(paragraph(code('a'), code('b'), text('<===>')))))
+      .toEqual([`\`ab\`${ARROW}\n`, [node('/children/0/children/1')]])
+    expect(write(documentOf(paragraph({ type: 'link', href: 'u', children: [code('a'), code('b'), text('<===>')] }))))
+      .toEqual([`[\`ab\`${ARROW}](u)\n`, [node('/children/0/children/0/children/1')]])
+  })
+
+  it('reads back in a description without a term', () => {
+    expect(write(documentOf(undescribed(arrow())))).toEqual([`: ${ARROW}\n`, [node('/children/0')]])
+    expect(write(documentOf(quote(undescribed(arrow()))))).toEqual([`> : ${ARROW}\n`, [node('/children/0/children/0')]])
+  })
+
+  it('reads back in another block than the loss', () => {
+    const split = paragraph(text('a'), ...gap(), text('b'))
+    expect(write(documentOf(quote(split, arrow(), paragraph(text('a -- b'))))))
+      .toEqual([`> a\n>\n> b\n>\n> ${ARROW}\n>\n> a -\\- b\n`, [node('/children/0/children/0/children/2')]])
+  })
+
+  it('reads back beside a lost block at the end of its group or of an item', () => {
+    const list: Block = { type: 'definition_list', children: [{ type: 'definition_term', children: [text('x')] },
+      { type: 'definition_description', children: [arrow()] }] }
+    expect(write(documentOf(list, paragraph()))).toEqual([`:: x\n: ${ARROW}\n`, [node('/children/1')]])
+    const items: Block = { type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [
+      { type: 'list_item', children: [arrow()] }, { type: 'list_item', children: [paragraph(text('a')), paragraph(softBreak)] }] }
+    expect(write(documentOf(items))[0]).toBe(`- ${ARROW}\n- a\n`)
+  })
+
+  it('reads back in a line block', () => {
+    const line = (...children: Inline[]) => ({ type: 'line' as const, children })
+    expect(write(documentOf({ type: 'line_block', children: [line(text('<===>')), line(code('a'), code('b'), text('<===>'))] })))
+      .toEqual([`::: |\n${ARROW}\n\`ab\`${ARROW}\n:::\n`, [node('/children/0/children/1/children/1')]])
+  })
+
+  it('keeps the smart punctuation of the tree and reports the text that no escape helps', () => {
+    const sign: Inline = { type: 'smart_punctuation', kind: 'not_equal', glyph: '\u2260', source: '!=' }
+    expect(write(documentOf(quote(paragraph(text('x'), ...gap(), text('y')), paragraph(text('===>'), sign)))))
+      .toEqual(['> x\n>\n> y\n>\n> \\===>!=\n', [node('/children/0/children/0/children/2'), field('/children/0/children/1/children/0/value')]])
+  })
+
+  it('reports the mark around a lost break where it stood around another content', () => {
+    const span: Inline = { type: 'span', attrs: { id: 'i' }, children: [text('<-->'), ...gap(), text('[z](u)')] }
+    const [source, reports] = write(documentOf(paragraph(text('a'), ...gap(), text('b')), paragraph(span)))
+    expect(source).toContain('[\\<-\\->\n\n')
+    expect(parse(source).children.flatMap((block) => block.type === 'paragraph' ? block.children : [])
+      .some(({ type }) => type === 'smart_punctuation' || type === 'link')).toBe(false)
+    expect(reports.some((report) => report.includes('/children/1/children/0'))).toBe(true)
+  })
+
+  it('keeps the report of a level beside another loss', () => {
+    expect(write(documentOf(quote(paragraph(text('x'), ...gap(), text('y')), heading(9, text('z'))))))
+      .toEqual(['> x\n>\n> y\n>\n> ====== z\n', [node('/children/0/children/0/children/2'), field('/children/0/children/1/level')]])
+  })
+
+  it('reads back below a text that loses the blank in front of it', () => {
+    expect(write(documentOf(paragraph(text(' a'), softBreak, text('<===>')))))
+      .toEqual([` a\n${ARROW}\n`, [field('/children/0/children/0/value')]])
+    const [source, reports] = write(documentOf(quote(paragraph(text('x'), ...gap(), text('y')), paragraph(text(' <===>')))))
+    expect(source).toBe(`> x\n>\n> y\n>\n>  ${ARROW}\n`)
+    expect(reports).toEqual([node('/children/0/children/0/children/2'), field('/children/0/children/1/children/0/value')])
+  })
+
+  it('takes back the report of a text that reads back after all', () => {
+    const broken = (own: string): Block => paragraph(text('a'), softBreak, softBreak, text(own))
+    const [source, losses] = write(documentOf(quote(broken('b -- c'), broken('y -- z'))))
+    expect(source).toBe('> a\n>\n> b -\\- c\n>\n> a\n>\n> y -\\- z\n')
+    expect(losses).toEqual([node('/children/0/children/0/children/2'), node('/children/0/children/1/children/2')])
+  })
+
+  it('reads back as a text like a comment behind one that loses its edge', () => {
+    const broken = paragraph(text('x'), softBreak, softBreak, text('y'))
+    expect(write(documentOf(quote(broken, paragraph(text(' a'), softBreak, text('{% i %}'))))))
+      .toEqual(['> x\n>\n> y\n>\n>  a\n> \\{% i %}\n',
+        [node('/children/0/children/0/children/2'), field('/children/0/children/1/children/0/value')]])
+  })
+
+  it('writes many such texts in linear work', () => {
+    const work = (count: number): number => {
+      const many = Array.from({ length: count }, (_, at) => paragraph(text(`<===> ${at}`)))
+      const { output, stats } = writeTreeWithStats(documentOf(quote(paragraph(text('x'), ...gap(), text('y')), ...many)), undefined)
+      expect(output.source).toContain(`${ARROW} ${count - 1}\n`)
+      return stats.parses
+    }
+    expect(work(200)).toBeLessThan(2.5 * work(100))
+  })
+
+  it('takes no escape where it reads back bare', () => {
+    expect(write(documentOf(paragraph(text('a, (b).'), ...gap(), text('c < d')))))
+      .toEqual(['a, (b).\n\nc < d\n', [node('/children/0/children/2')]])
+  })
+
+  it('leaves the tree as it was', () => {
+    const make = (): DocumentNode => documentOf(quote(paragraph(softBreak, comment, softBreak, text('<===>'), ...gap(),
+      code('a'), code('b'), text('!='))))
+    const tree = make()
+    write(tree)
+    expect(JSON.stringify(tree)).toBe(JSON.stringify(make()))
+  })
+})
+
 describe('several losses in one group', () => {
   it('reads back in a heading below the last level that starts with a soft break', () => {
     expect(write(documentOf(heading(9, softBreak, text('<===>')))))
@@ -165,6 +290,12 @@ describe('the write beside a loss', () => {
     const list: Block = { type: 'definition_list', children: [term,
       { type: 'definition_description', children: [paragraph(text('... a')), named, last] }] }
     expect(write(documentOf(list))[1]).toContain(node('/children/0'))
+  })
+
+  it('reports a list that no write gives, beside the loss of a level in it', () => {
+    const list: Block = { type: 'definition_list', children: [{ type: 'definition_term', children: [softBreak, text('a')] },
+      { type: 'definition_description', children: [heading(9, text('b'))] }] }
+    expect(write(documentOf(list))[1]).toEqual([node('/children/0'), field('/children/0/children/1/children/0/level')])
   })
 
   it('takes a write that reads back where the first one lost a whole block', () => {

@@ -3,7 +3,7 @@
 // by node finds only the first field that changed. Both trees are written as one run of characters and aligned instead.
 import { alignRuns } from './align-runs.ts'
 import { pushAll } from './arrays.ts'
-import { captionedFence, type CommentNode, forEachSlot, isBreak, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
+import { captionedFence, type CommentNode, type DocumentNode, forEachSlot, isBreak, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
 import { addFinding, type Diagnostic } from './diagnostics.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { parseRepaired } from './write-readback.ts'
@@ -26,6 +26,7 @@ const MAX_LENGTH = 200_000
 const TEXT = 0
 const COMMENT = 1
 const OTHER = 2
+const SMART = 3
 const LINE_FEED = 10
 /** The characters that the start or end of a line, or the marks of a comment, take from a text. */
 const LINE_CODES: ReadonlySet<number | undefined> = new Set([9, LINE_FEED, 13, 32, 37])
@@ -127,7 +128,7 @@ class CharacterRun {
     if (node.type === 'code_block' || node.type === 'raw_block') {
       this.addCode(VERBATIM, OTHER, null)
       this.addSlots(node)
-    } else if (spelled !== null) this.add(spelled, OTHER, null)
+    } else if (spelled !== null) this.add(spelled, node.type === 'smart_punctuation' ? SMART : OTHER, null)
     return spelled !== null
   }
 
@@ -193,6 +194,8 @@ class CharacterRun {
 /** How the fields of the supplied tree read back. */
 class FieldReadback {
   readonly changed = new Set<Field>()
+  /** The texts with characters that read back as smart punctuation. */
+  readonly smart = new Set<Field>()
   /** The fields that lost characters to a comment or to the end of a line, not to markup in a lost node. */
   readonly moved = new Set<Field>()
   /** The texts with a line feed that reads back as a break. */
@@ -227,6 +230,7 @@ class FieldReadback {
     const kind = this.read.kinds[target]
     if (kind === this.written.kinds[at] || this.written.ends[at] === true) return
     this.changed.add(owner)
+    if (kind === SMART && owner.type === 'text') this.smart.add(owner)
     const code = this.written.codes[at]
     if (kind === undefined && this.written.covered.has(owner)) return
     if (code === COMMENT_START) this.missing.add(owner)
@@ -252,15 +256,19 @@ class FieldReadback {
   }
 }
 
-/** Takes back the value losses of the texts in `compared` that surely read back as they were, unless no other loss stays. */
-function dropIntactTexts(w: RepairWriter, from: number, { changed, unsure }: FieldReadback, compared: ReadonlySet<Node | null>): void {
+/**
+ * Takes back the value losses of the texts in `compared` that surely read back as they were, unless no other loss stays.
+ * A text of `repaired` had changed characters before its last write, so having none now is sure enough.
+ */
+function dropIntactTexts(w: RepairWriter, from: number, { changed, unsure }: FieldReadback, compared: ReadonlySet<Node | null>,
+  repaired: ReadonlySet<Node>): void {
   const { steps } = w.losses
   const kept: [Diagnostic, Node | null][] = []
   const dropped: Node[] = []
   w.losses.entries.slice(from).forEach((entry, at) => {
     const node = w.losses.nodes[from + at] ?? null
     const intact = node?.type === 'text' && steps?.get(entry) === '/value' && compared.has(node) && !changed.has(node) &&
-      !unsure.has(node)
+      (repaired.has(node) || !unsure.has(node))
     if (intact) dropped.push(node)
     else kept.push([entry, node])
   })
@@ -293,26 +301,55 @@ function holdsFields(nodes: readonly Node[]): boolean {
   return false
 }
 
+/** How the fields of a group read back from its written lines. */
+interface GroupReadback {
+  readonly parsed: DocumentNode
+  readonly fields: ReadonlySet<Field | null>
+  readonly readback: FieldReadback
+}
+
+/** Aligns `group`, whose losses start at `from`, with its written lines. Null where they cannot be compared. */
+function alignGroup(w: MovedWriter, group: readonly Node[], first: boolean, from: number, readCore: CoreReader): GroupReadback | null {
+  if (!holdsFields(group)) return null
+  const structural = w.losses.nodes.slice(from).filter((node, at): node is Node =>
+    node !== null && w.losses.entries[from + at]?.code === 'structure-unspellable')
+  // The loss of the document stands for all of it.
+  if (structural.some(({ type }) => type === 'document')) return null
+  const parsed = parseRepaired(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
+  const read = new CharacterRun(parsed.children, readCore)
+  const written = new CharacterRun(group, readCore, new Set(structural), omittedFields(w, from), read.snippets)
+  if (written.full || read.full) return null
+  const targets = alignRuns(written.codes, read.codes)
+  if (targets === null) return null
+  return { parsed, fields: new Set(written.owners), readback: new FieldReadback(written, read, targets) }
+}
+
+/** The texts of a group that its written lines do not give back as text, those that give smart punctuation, and the readback. */
+export interface ChangedTexts {
+  readonly texts: ReadonlySet<Node>
+  readonly smart: ReadonlySet<Node>
+  readonly parsed: DocumentNode
+}
+
+/** The changed texts of `group`, whose losses start at `from`. Null where they cannot be compared. */
+export function changedTexts(w: MovedWriter, group: readonly Node[], first: boolean, from: number,
+  readCore: CoreReader): ChangedTexts | null {
+  const aligned = alignGroup(w, group, first, from, readCore)
+  if (aligned === null) return null
+  const { changed, smart } = aligned.readback
+  return { texts: new Set([...changed].filter(({ type }) => type === 'text')), smart, parsed: aligned.parsed }
+}
+
 /**
  * Reports each text and comment of `group`, whose losses start at `from`, that its written lines read back with another
  * value, and adds the fields it compared to `compared`. Returns the number of field losses it added.
  */
 export function reportMovedText(w: MovedWriter, group: readonly Node[], first: boolean, from: number, readCore: CoreReader,
-  compared: Set<Node>): number {
-  if (!holdsFields(group)) return 0
-  const structural = w.losses.nodes.slice(from).filter((node, at): node is Node =>
-    node !== null && w.losses.entries[from + at]?.code === 'structure-unspellable')
-  // The loss of the document stands for all of it.
-  if (structural.some(({ type }) => type === 'document')) return 0
-  const parsed = parseRepaired(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
-  const read = new CharacterRun(parsed.children, readCore)
-  const written = new CharacterRun(group, readCore, new Set(structural), omittedFields(w, from), read.snippets)
-  if (written.full || read.full) return 0
-  const targets = alignRuns(written.codes, read.codes)
-  if (targets === null) return 0
-  const readback = new FieldReadback(written, read, targets)
-  const fields = new Set(written.owners)
-  dropIntactTexts(w, from, readback, fields)
+  compared: Set<Node>, repaired: ReadonlySet<Node> = new Set()): number {
+  const aligned = alignGroup(w, group, first, from, readCore)
+  if (aligned === null) return 0
+  const { fields, readback } = aligned
+  dropIntactTexts(w, from, readback, fields, repaired)
   const { moved, broken, missing } = readback
   // `loseChangedTexts` names a text that only holds a line feed.
   for (const field of fields) if (field !== null && (moved.size > 0 || !broken.has(field))) compared.add(field)
