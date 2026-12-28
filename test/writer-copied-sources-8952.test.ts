@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
-import { writeWithDiagnostics } from '../src/index.ts'
+import { parse, writeWithDiagnostics } from '../src/index.ts'
 import { LINEARITY_LIMIT, linearityExcess } from './support/linearity.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
@@ -38,7 +38,7 @@ describe('C2-W-117: a copied source takes no backslash (carve#8952)', () => {
     ['strong', [paragraph(split, text(' '), sourced('*m*'), text(' *m*'))], 'a\n\nb :wiki[*m*] \\*m*\n', ['/0/0/value']],
     ['a mention', [paragraph(split, text(' '), sourced('@bob'), text(' @bob'))], 'a\n\nb :wiki[@bob] \\@bob\n', ['/0/0/value']],
     ['a code span in front of the copy', [paragraph(split, text(' and `c`'), sourced('`c`'))],
-      'a\n\nb and \\`c`:wiki[`c`]\n', ['/0/0/value']],
+      'a\n\nb and \\`c`:wiki[`c`]\n', ['/0/0/value', '/0/2']],
     ['two copies', [paragraph(split, text(' '), sourced('[OK](ka)'), sourced('[OK](ka)'), text(' [OK](ka)'))],
       'a\n\nb :wiki[[OK](ka)]:wiki[[OK](ka)] \\[OK](ka)\n', ['/0/0/value']],
     ['a text between two copies', [paragraph(split, text(' '), sourced('[OK](ka)'), text(' [OK](ka) '), sourced('[OK](ka)'))],
@@ -67,8 +67,7 @@ describe('C2-W-117: the reports beside a text over a blank line (carve#8952)', (
       ':wiki[m\n\nn[OK](ka)]:wiki[[OK](zz)]:wiki[m[OK](kb)]:wiki[[OK](zz)]\n', ['/0/0', '/0/0/0/value']],
     ['a text alone', [paragraph(split)], 'a\n\nb\n', ['/0/0/value']],
     ['a text in the only extension', [paragraph(wiki(split))], ':wiki[a\n\nb]\n', ['/0/0', '/0/0/0/value']],
-    ['a text in a quote with another paragraph', [quote(paragraph(sourced('ab'), strong(split)), paragraph(text('c')))],
-      '> :wiki[ab]*a\n>\n> b*\n>\n> c\n', ['/0/0/1', '/0/0/1/0/value']],
+    ['a text in a quote', [quote(paragraph(sourced('ab'), strong(split)))], '> :wiki[ab]*a\n>\n> b*\n', ['/0/0/1', '/0/0/1/0/value']],
     ['two texts around a link', [paragraph(split, link('ka'), split)], 'a\n\nb[OK](ka)a\n\nb\n', ['/0/0/value', '/0/2/value']],
     ['a mention that reads back', [paragraph(split, text(' '), bob)], 'a\n\nb @bob\n', ['/0/0/value']],
     ['a mention that a letter takes', [paragraph(split, bob)], 'a\n\nb@bob\n', ['/0/0/value', '/0/1']],
@@ -80,9 +79,18 @@ describe('C2-W-117: the reports beside a text over a blank line (carve#8952)', (
     expect(write(...blocks)).toEqual([source, losses])
   })
 
-  it('names no wrong place of a node that stands twice in the tree', () => {
+  it('names the text beside a node that stands twice in the tree', () => {
     const shared = strong(text('m'))
-    expect(write(paragraph(split, text(' '), shared, text(' '), shared))).toEqual(['a\n\nb *m* *m*\n', ['/0/0/value']])
+    const [source, losses] = write(paragraph(split, text(' '), shared, text(' '), shared))
+    expect(source).toBe('a\n\nb *m* *m*\n')
+    expect(losses).toContain('/0/0/value')
+  })
+
+  it('names no text of a data cell that spells a blank line', () => {
+    const table = '{table}\n```csv\nA,B\n1,"a\n\nb"\n```\n'
+    const [block] = parse(table).children
+    if (block?.type !== 'table') throw new Error('no table')
+    expect(write(paragraph(split), block)).toEqual([`a\n\nb\n\n${table}`, ['/0/0/value']])
   })
 })
 

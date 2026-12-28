@@ -2,7 +2,10 @@
 // around it is no loss, and no node behind the text that the source still holds.
 import { buildSource } from './ast-blocks.ts'
 import { pushAll } from './arrays.ts'
-import { childNodes, type CitationGroupNode, type CodeNode, type DocumentNode, forEachSlot, isBlockParent, isInlineParent, type Node, nodeAt } from './ast.ts'
+import {
+  childNodes, type CitationGroupNode, type CodeNode, type DocumentNode, forEachSlot, isBlockParent, isInlineParent, type Node, nodeAt,
+  type TextNode,
+} from './ast.ts'
 import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { ByteCursor } from './positions.ts'
 import { writesSlotOf } from './write-code-runs.ts'
@@ -34,6 +37,9 @@ function keyOf(node: Node): string {
 interface Placed {
   node: Node
   path: string
+  /** The node that holds this one in its `children`. */
+  above?: Placed | undefined
+  inCell?: boolean
 }
 
 /** The written nodes below `root`, the nodes around each one first. */
@@ -44,39 +50,49 @@ function placedBelow(document: DocumentNode, root: Placed): Placed[] {
     const { node, path } = next
     if (next !== root) found.push(next)
     const below: Placed[] = []
+    const inCell = next.inCell === true || node.type === 'table_cell'
     forEachSlot(node, (children, step, single) => {
       if (!writesSlotOf(node, step)) return
-      children.forEach((child, at) => { below.push({ node: child, path: single ? `${path}/${step}` : `${path}/${step}/${at}` }) })
+      const above = step === 'children' ? next : undefined
+      children.forEach((child, at) => {
+        below.push({ node: child, path: single ? `${path}/${step}` : `${path}/${step}/${at}`, above, inCell })
+      })
     }, undefined, document.extensions)
     pushAll(pending, below.reverse())
   }
   return found
 }
 
-function isSplitText({ node }: Placed): boolean {
+function isBlankText(node: Node): node is TextNode {
   return node.type === 'text' && BLANK_LINE.test(node.value)
 }
 
 /** A leaf block with a text over a blank line. */
 interface SplitLeaf extends Placed {
   nodes: Placed[]
-  /** The nodes that hold such a text or stand behind the first one. */
-  behind: ReadonlySet<Placed>
+  /** The texts over a blank line. */
+  texts: ReadonlySet<Placed>
+  /** The nodes around those texts. */
+  around: ReadonlySet<Placed>
 }
 
-function splitLeaves(document: DocumentNode, all: readonly Placed[]): SplitLeaf[] {
-  const leaves: SplitLeaf[] = []
-  for (const { node, path } of all) {
-    if (INLINE_TYPES.has(node.type) || !isInlineParent(node) || !node.children.some(holdsSplitText)) continue
-    const nodes = placedBelow(document, { node, path })
-    const first = nodes.findIndex(isSplitText)
-    if (first >= 0) leaves.push({ node, path, nodes, behind: new Set(nodes.filter((each, at) => at >= first || holdsSplitText(each.node))) })
+/** The leaves of the tree `all` that a text splits. The source reads as `read`: only a data cell spells a blank line in a text. */
+function splitLeaves(all: readonly Placed[], read: readonly Placed[]): SplitLeaf[] {
+  const spelled = new Set(read.flatMap(({ node }) => isBlankText(node) ? [node.value] : []))
+  const texts = new Set(all.filter(({ node, inCell }) => isBlankText(node) && !(inCell === true && spelled.has(node.value))))
+  const around = new Set<Placed>()
+  for (const { above } of texts) {
+    for (let at = above; at !== undefined && isInlineParent(at.node) && !around.has(at); at = at.above) {
+      around.add(at)
+      if (!INLINE_TYPES.has(at.node.type)) break
+    }
   }
-  return leaves
-}
-
-function holdsSplitText(node: Node): boolean {
-  return node.type === 'text' ? BLANK_LINE.test(node.value) : isInlineParent(node) && node.children.some(holdsSplitText)
+  return all.flatMap((placed, at) => {
+    if (INLINE_TYPES.has(placed.node.type) || !around.has(placed)) return []
+    let end = at + 1
+    while (all[end]?.path.startsWith(`${placed.path}/`) === true) end++
+    return [{ ...placed, nodes: all.slice(at + 1, end), texts, around }]
+  })
 }
 
 interface ReadNode {
@@ -159,13 +175,16 @@ class SplitReports {
    * go first: of two equal ones, a letter in front takes the outer one.
    */
   settle(leaf: SplitLeaf): void {
-    for (const placed of leaf.nodes.reverse()) {
+    const first = leaf.nodes.findIndex((placed) => leaf.texts.has(placed))
+    for (let at = leaf.nodes.length - 1; at >= 0; at--) {
+      const placed = leaf.nodes[at]
+      if (placed === undefined) continue
       const { node, path } = placed
-      if (isSplitText(placed)) this.add(path, 'value')
-      else if (holdsSplitText(node)) this.add(path)
+      if (leaf.texts.has(placed)) this.add(path, 'value')
+      else if (leaf.around.has(placed)) this.add(path)
       else if (node.type === 'code') this.settleCode(node, path)
       else if (node.type === 'citation_group') this.settleCitations(node, path)
-      else if (!NAMED_ELSEWHERE.has(node.type)) this.settleNode(placed, leaf.behind.has(placed))
+      else if (!NAMED_ELSEWHERE.has(node.type)) this.settleNode(placed, at > first)
     }
     this.dropped.add(leaf.path)
   }
@@ -211,10 +230,10 @@ class SplitContainers {
   private readonly split: ReadonlySet<Node>
   private readonly cursor: ByteCursor
 
-  constructor(ranges: NodeRanges, source: string, read: DocumentNode, leaves: readonly SplitLeaf[]) {
+  constructor(ranges: NodeRanges, source: string, read: DocumentNode, below: readonly Placed[], leaves: readonly SplitLeaf[]) {
     this.ranges = ranges
     this.read = read
-    this.reads = new ReadNodes(source, placedBelow(read, { node: read, path: '' }).flatMap(({ node }) => isBlockParent(node) ? [node] : []))
+    this.reads = new ReadNodes(source, below.flatMap(({ node }) => isBlockParent(node) ? [node] : []))
     this.split = new Set(leaves.map(({ node }) => node))
     this.cursor = new ByteCursor(source)
   }
@@ -222,7 +241,8 @@ class SplitContainers {
   /** Whether each block of `container` stands in the source, a split one as several, and no other block beside them. */
   isKept(container: Node): boolean {
     const range = this.ranges.of(container)
-    const read = container.type === 'document' ? this.read : range && this.reads.take(range, ({ node }) => node.type === container.type)?.node
+    const read = container.type === 'document' ? this.read
+      : range && this.reads.take(range, ({ node }) => node.type === container.type)?.node
     if (read === undefined) return false
     const found = blocksIn(read)
     let next = 0
@@ -264,17 +284,18 @@ function withSplitTextReports(document: DocumentNode, written: Written): Written
   const { output, read } = written
   if (output.diagnostics.length === 0 || !holdsBlankText(document)) return written
   const all = placedBelow(document, { node: document, path: '' })
-  const leaves = splitLeaves(document, all)
+  const back = read ?? buildSource(output.source, true).document
+  const readBelow = placedBelow(back, { node: back, path: '' })
+  const leaves = splitLeaves(all, readBelow)
   if (leaves.length === 0) return written
   const reported = new Set(output.diagnostics.flatMap(({ path }) => path === undefined ? [] : [path]))
   const lost = new Set(all.flatMap(({ node, path }) => reported.has(path) ? [node] : []))
-  const back = read ?? buildSource(output.source, true).document
   const ranges = new NodeRanges(document, output.source, (node) => lost.has(node))
-  const inline = placedBelow(back, { node: back, path: '' }).flatMap(({ node }) => INLINE_TYPES.has(node.type) ? [node] : [])
+  const inline = readBelow.flatMap(({ node }) => INLINE_TYPES.has(node.type) ? [node] : [])
   const reports = new SplitReports(reported, ranges, new ReadNodes(output.source, inline))
   for (const leaf of leaves) reports.settle(leaf)
   const around = reportedAround(leaves, reported)
-  const containers = around.size === 0 ? undefined : new SplitContainers(ranges, output.source, back, leaves)
+  const containers = around.size === 0 ? undefined : new SplitContainers(ranges, output.source, back, readBelow, leaves)
   for (const path of around) {
     const container = path === '' ? document : nodeAt(document, path)
     if (container !== null && containers?.isKept(container) === true) reports.dropped.add(path)
@@ -287,7 +308,7 @@ function withSplitTextReports(document: DocumentNode, written: Written): Written
 function holdsBlankText(root: DocumentNode): boolean {
   const pending: Node[] = [root]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (node.type === 'text' && BLANK_LINE.test(node.value)) return true
+    if (isBlankText(node)) return true
     forEachSlot(node, (nodes) => { pushAll(pending, nodes) }, undefined, root.extensions)
   }
   return false

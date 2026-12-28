@@ -234,6 +234,13 @@ function sharedBelow(place: Place, isCopied: boolean): Omit<Place, 'node' | 'run
   }
 }
 
+function enterPlace(place: Place, reported: Reported | undefined): void {
+  const { node, inCell } = place
+  place.range = node.pos ?? place.range
+  place.isReported ||= reported?.has(node) === true
+  if (inCell && (node.type === 'hard_break' || node.type === 'soft_break')) markSplit(place)
+}
+
 /** The constructs below `root` in document order, and the order of its letters. The source of a tree reads as `read`. */
 function constructs(root: DocumentNode, watch?: Watch, reported?: Reported, read?: DocumentNode):
   { all: Construct[], order: Order<Construct> } {
@@ -246,10 +253,8 @@ function constructs(root: DocumentNode, watch?: Watch, reported?: Reported, read
     isReported: reported?.hasMore === true, run: '', isInline: false, isBlank: false,
   }]
   for (let place = pending.pop(); place !== undefined; place = pending.pop()) {
-    const { node, isCopied, inCell } = place
-    place.range = node.pos ?? place.range
-    place.isReported ||= reported?.has(node) === true
-    if (inCell && (node.type === 'hard_break' || node.type === 'soft_break')) markSplit(place)
+    const { node, isCopied } = place
+    enterPlace(place, reported)
     const hasSource = !isCopied && watch?.sources.add(place, watch.copies) === true
     const found = constructsOf(place)
     const { order: { letters: { length: start } } } = letters

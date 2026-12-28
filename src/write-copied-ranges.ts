@@ -89,11 +89,7 @@ function tokensOf(document: DocumentNode, formKind: FormKind = () => undefined, 
     tokens.push(token)
     return token
   }
-  const enter = (node: Node): void => {
-    const isInline = INLINE_TYPES.has(node.type)
-    const from = tokens.length
-    if (!isInline) addAttributes(node)
-    add(node, leadOf(node), node.type === 'citation_group' ? 'copied' : 'other')
+  const addContent = (node: Node): void => {
     const kind = hasInlineSource(node) ? formKind(node) : undefined
     const form = kind === undefined ? undefined : addForm(node, kind)
     if (form !== undefined) {
@@ -103,6 +99,13 @@ function tokensOf(document: DocumentNode, formKind: FormKind = () => undefined, 
     } else if (node.type !== 'citation_group') {
       forEachSlot(node, (nodes, step) => { if (writesSlotOf(node, step)) nodes.forEach(enter) }, SOURCE_ORDER, document.extensions)
     }
+  }
+  const enter = (node: Node): void => {
+    const isInline = INLINE_TYPES.has(node.type)
+    const from = tokens.length
+    if (!isInline) addAttributes(node)
+    add(node, leadOf(node), node.type === 'citation_group' ? 'copied' : 'other')
+    addContent(node)
     if (isPointing(node)) add(node, targetOf(node), 'target')
     // The definition of a reference writes its tooltip.
     if ('tooltip' in node && !(isPointing(node) && node.key !== undefined)) add(node, node.tooltip ?? '', 'beside')

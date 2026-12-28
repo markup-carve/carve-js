@@ -48,14 +48,16 @@ it('does not report line feeds inside an include expansion it does not write', (
   expect(result.diagnostics).toEqual([])
 })
 
-it('keeps a wrapper report when a sibling has an independent loss', () => {
+it('reports the independent loss of a sibling and no wrapper', () => {
   const block = { type: 'paragraph', children: [
     { type: 'text', value: 'a\n\nb' },
     { type: 'text', value: 'c', metadata: { title: [{ type: 'text', value: 'title' }] } },
   ] } as Block
   const rows = writeWithDiagnostics(documentOf(block)).diagnostics
-  expect(rows.map(row => [row.code, row.path])).toContainEqual(['structure-unspellable', '/children/0'])
-  expect(rows.map(row => [row.code, row.path])).toContainEqual(['field-unspellable', '/children/0/children/0/value'])
+  expect(rows.map(row => [row.code, row.path])).toEqual([
+    ['field-unspellable', '/children/0/children/0/value'],
+    ['field-unspellable', '/children/0/children/1/metadata'],
+  ])
 })
 
 it('reports both fields of one text and no wrapper', () => {
@@ -67,20 +69,20 @@ it('reports both fields of one text and no wrapper', () => {
   ])
 })
 
-it('keeps a wrapper report when sibling emphasis does not read back', () => {
+it('reports no wrapper beside emphasis that reads back', () => {
   const block = { type: 'paragraph', children: [
     { type: 'text', value: 'a\n\nb' }, { type: 'emphasis', children: [{ type: 'text', value: 'c' }] },
   ] } as Block
   const rows = writeWithDiagnostics(documentOf(block)).diagnostics
-  expect(rows.map(row => [row.code, row.path])).toContainEqual(['structure-unspellable', '/children/0'])
+  expect(rows.map(row => [row.code, row.path])).toEqual([['field-unspellable', '/children/0/children/0/value']])
 })
 
-it('retains an independently lost empty sibling', () => {
+it('reports no wrapper beside an empty sibling', () => {
   const block = { type: 'paragraph', children: [
     { type: 'text', value: 'a\n\nb' }, { type: 'text', value: '' },
   ] } as Block
   const rows = writeWithDiagnostics(documentOf(block)).diagnostics
-  expect(rows.map(row => [row.code, row.path])).toContainEqual(['structure-unspellable', '/children/0'])
+  expect(rows.map(row => [row.code, row.path])).toEqual([['field-unspellable', '/children/0/children/0/value']])
 })
 
 it('does not attribute unwritten metadata text to the body loss', () => {
@@ -90,12 +92,12 @@ it('does not attribute unwritten metadata text to the body loss', () => {
   expect(rows.some(row => row.path?.includes('/metadata/'))).toBe(false)
 })
 
-it('keeps a structural loss when an adjacent text sibling merges', () => {
+it('reports no wrapper when an adjacent text sibling merges', () => {
   const block = { type: 'paragraph', children: [
     { type: 'text', value: 'a\n\nb' }, { type: 'text', value: 'x' },
   ] } as Block
   const rows = writeWithDiagnostics(documentOf(block)).diagnostics
-  expect(rows.map(row => [row.code, row.path])).toContainEqual(['structure-unspellable', '/children/0'])
+  expect(rows.map(row => [row.code, row.path])).toEqual([['field-unspellable', '/children/0/children/0/value']])
 })
 
 it('keeps a value loss on a line comment that remains a comment', () => {
@@ -110,10 +112,10 @@ it('keeps a value loss on a line comment that remains a comment', () => {
   ])
 })
 
-it('keeps a structural loss when sibling emphasis cannot form', () => {
+it('reports no wrapper beside emphasis around a space', () => {
   const block = { type: 'paragraph', children: [
     { type: 'text', value: 'a\n\nb' }, { type: 'emphasis', children: [{ type: 'text', value: ' ' }] },
   ] } as Block
   const rows = writeWithDiagnostics(documentOf(block)).diagnostics
-  expect(rows.map(row => [row.code, row.path])).toContainEqual(['structure-unspellable', '/children/0'])
+  expect(rows.map(row => [row.code, row.path])).toEqual([['field-unspellable', '/children/0/children/0/value']])
 })
