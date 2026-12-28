@@ -2,22 +2,22 @@
 import type { TableCellNode, TableNode, TableRowNode } from './ast.ts'
 import { isCompactEmptyColumn } from './ast-table.ts'
 import type { Walk } from './resolve.ts'
-import { ageCovered, coverBelow, hasMark, MarkedTableGrid, skipCovered } from './table-grid.ts'
+import { CountedPlacement, hasMark, MarkedTableGrid } from './table-grid.ts'
 
 /** The marks of one head row of a table without span marks, each at the column its cell starts in (C2-A-092). */
-function rowMarks<F extends 'align' | 'valign'>(row: TableRowNode, field: F, covered: number[], marks: TableCellNode[F][]): void {
-  let column = 0
+function rowMarks<F extends 'align' | 'valign'>(row: TableRowNode, field: F, placement: CountedPlacement, marks: TableCellNode[F][]): void {
   for (const cell of row.children) {
-    column = skipCovered(covered, column)
+    const column = placement.place(cell)
     const mark = cell[field]
     if (mark !== undefined) marks[column] = mark
-    column = coverBelow(covered, cell, column)
   }
-  ageCovered(covered, column)
+  placement.endRow()
 }
 
 /** The marks of one head row of a parsed table with span marks, where every cell starts at its index (C2-B-174). */
-function indexMarks<F extends 'align' | 'valign'>(row: TableRowNode, field: F, _covered: number[], marks: TableCellNode[F][]): void {
+function indexMarks<F extends 'align' | 'valign'>(
+  row: TableRowNode, field: F, _placement: CountedPlacement, marks: TableCellNode[F][],
+): void {
   row.children.forEach((cell, at) => {
     const mark = cell[field]
     if (mark !== undefined) marks[at] = mark
@@ -39,8 +39,8 @@ export function headMarks<F extends 'align' | 'valign'>(table: TableNode, field:
   const place = hasMark(table) ? indexMarks : rowMarks
   for (const group of table.children) {
     if (group.type !== 'table_head') continue
-    const covered: number[] = []
-    for (const row of group.children) if (row.type === 'table_row') place(row, field, covered, marks)
+    const placement = new CountedPlacement()
+    for (const row of group.children) if (row.type === 'table_row') place(row, field, placement, marks)
   }
   return marks
 }
