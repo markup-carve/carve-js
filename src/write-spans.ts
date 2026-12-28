@@ -2,6 +2,7 @@
 // written with the marks a parse reads back as that count. Marks the tree already holds stay as they
 // are. The rows hold the added mark cells while the writer runs and get their own cells back after it.
 import { treeKey } from './ast-json.ts'
+import type { SpanCuts } from './write-span-limit.ts'
 import { forEachSlot, INLINE_PARENTS, type Node, type TableCellNode, type TableNode, type TableRowNode } from './ast.ts'
 
 /** C2-W-145: the columns written for a count that no mark cell gives, `written_colspan` in `data/limits.json` of the specification. */
@@ -167,12 +168,14 @@ export function eachBlock(root: Node, visit: (node: Node) => void): void {
 }
 
 /** Adds the marks of C2-W-145 to every table of `document` whose counts lack them, or null for none. */
-export function addSpanMarks(document: Node): SpanMarks | null {
+export function addSpanMarks(document: Node, cuts: SpanCuts | null = null): SpanMarks | null {
   const covering = new Map<Node, TableCellNode>()
   const unspelled: TableCellNode[] = []
   const undo: [TableRowNode, TableCellNode[]][] = []
   eachBlock(document, (node) => {
-    if (node.type === 'table' && hasCounts(node)) markTable(node, covering, unspelled, undo)
+    if (node.type !== 'table' || !hasCounts(node)) return
+    cuts?.cut(node)
+    markTable(node, covering, unspelled, undo)
   })
   if (undo.length === 0 && unspelled.length === 0) return null
   return { covering, unspelled, restore: () => { for (const [row, cells] of undo) row.children = cells } }

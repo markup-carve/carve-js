@@ -1,6 +1,7 @@
 // C2-W-145: a column span that no mark cell of the tree gives is written as at most 1,000 columns, so that a small tree
-// gives no source that grows with the count. The cells hold the cut count while one write runs, before any step reads it.
-import type { DocumentNode, Node, TableCellNode, TableRowNode } from './ast.ts'
+// gives no source that grows with the count. The cells hold the cut count from the write of their table to the end of the
+// write. A step outside of that lays out its rows with `write-spans.ts`, which has the same limit.
+import type { DocumentNode, Node, TableCellNode, TableNode, TableRowNode } from './ast.ts'
 import { eachBlock, markedColumns, WRITTEN_COLSPAN } from './write-spans.ts'
 import { lose, type Writer } from './write-state.ts'
 
@@ -13,15 +14,19 @@ export function isWideCell(node: Node): node is TableCellNode & { colspan: numbe
 export class SpanCuts {
   private readonly counts = new Map<TableCellNode, number>()
 
-  constructor(document: DocumentNode) {
-    // The writer adds no marks to a document made of prose leaves either (write.ts).
-    if (document.children.every(({ type }) => type === 'paragraph' || type === 'heading')) return
-    eachBlock(document, (node) => { if (node.type === 'table_row') this.read(node) })
+  /** Cuts the counts of `table`, once the write comes to it. */
+  cut(table: TableNode): void {
+    for (const group of table.children) {
+      if (group.type === 'comment') continue
+      for (const row of group.children) if (row.type === 'table_row') this.cutRow(row)
+    }
   }
 
-  private read({ children }: TableRowNode): void {
+  private cutRow({ children }: TableRowNode): void {
     children.forEach((cell, at) => {
-      if (isWideCell(cell) && cell.span === undefined && !markedColumns(children, at, cell.colspan)) this.counts.set(cell, cell.colspan)
+      if (!isWideCell(cell) || cell.span !== undefined || markedColumns(children, at, cell.colspan)) return
+      this.counts.set(cell, cell.colspan)
+      cell.colspan = WRITTEN_COLSPAN
     })
   }
 
@@ -33,10 +38,8 @@ export class SpanCuts {
     return this.counts.size
   }
 
-  /** Runs `action` on the tree with the cut counts. */
-  whileCut<T>(action: () => T): T {
-    if (this.size === 0) return action()
-    for (const cell of this.counts.keys()) cell.colspan = WRITTEN_COLSPAN
+  /** Runs `action`, which cuts counts, and gives the tree its own ones back. */
+  restoreAfter<T>(action: () => T): T {
     try {
       return action()
     } finally {

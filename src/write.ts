@@ -435,7 +435,7 @@ function writeWithSpanMarks(w: Writer, run: WriterRun, document: DocumentNode, o
   if (document.children.every((node) => node.type === 'paragraph' || node.type === 'heading')) {
     return keepControlsAbove(w, document, writeDocument(w, run, document), original)
   }
-  const spans = addSpanMarks(document)
+  const spans = addSpanMarks(document, w.spanCuts)
   let source: string
   try {
     source = keepControlsAbove(w, document, writeDocument(w, run, document), original)
@@ -659,7 +659,7 @@ function writeOnce(document: DocumentNode, options: WriteOptions | undefined, pa
     }, 'plan', true, w.linkKeys, null, undefined, undefined, w.abbreviations, undefined, true, false).output.source,
     escapeLive: (tree, written, losses) => escapeLiveText(tree, written, losses, sourceSpelling),
   }) : null
-  const source = (w.spanCuts = new SpanCuts(document)).whileCut(() => {
+  const source = (w.spanCuts = new SpanCuts()).restoreAfter(() => {
     const written = writeTrimmed(w, run, document, original, apart, tables)
     referenceHrefLosses(w, document, written, linkKeys)
     if (check) loseChangedTexts(w, document, written, run.compared)
