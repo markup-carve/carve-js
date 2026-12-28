@@ -3,7 +3,7 @@
 import { type Attributes, attributeSink, emptyAttributes } from './ast-attributes.ts'
 import { buildSource } from './ast-blocks.ts'
 import {
-  type BlockExtensionNode, type DocumentNode, forEachSlot, type InlineExtensionNode, type Node, nodeAt, SOURCE_ORDER, SPEC_ORDER,
+  type BlockExtensionNode, type DocumentNode, forEachSlot, type InlineExtensionNode, type Node, SOURCE_ORDER, SPEC_ORDER,
 } from './ast.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { pushAll } from './arrays.ts'
@@ -15,6 +15,7 @@ import {
   attributeKeys, type Construct, constructsOf, CONTEXT, INLINE_TYPES, isReferenceTarget, lettersOf, type Place, pointerOf, referenceKey,
   Reported, shownOf, verbatimKey,
 } from './write-live-constructs.ts'
+import { type Losses, lossesOf, unescaped } from './write-live-losses.ts'
 import { openRanges, textMarks } from './write-live-marks.ts'
 import { Order, OrderPair } from './write-live-order.ts'
 import { TakenLines } from './write-live-taken.ts'
@@ -402,9 +403,8 @@ class Expected {
     return isReported
   }
 
-  /** The constructs of `read` that the tree does not hold, how many of the tree `read` lacks, and whether a link is one of them. */
-  compare({ all: read, order }: { all: readonly Construct[], order: Order<Construct> }):
-    { live: Construct[], missing: number, lacksPointer: boolean } {
+  /** The constructs of `read` that the tree does not hold, and how many of the tree `read` lacks. */
+  compare({ all: read, order }: { all: readonly Construct[], order: Order<Construct> }): { live: Construct[], missing: number } {
     const byKey = new Map<string, Construct[]>()
     for (const construct of read) {
       if (isReferenceTarget(construct)) continue
@@ -423,13 +423,13 @@ class Expected {
     const live = targets.flatMap(([key, found]) => this.surplus(key, found, orders))
     const isHeld = this.heldNodes(read, new Set(live))
     for (const entry of byKey) if (!isTarget(entry)) pushAll(live, this.surplus(...entry, orders, isHeld))
-    return { live, missing, lacksPointer: this.lacksPointer(read) }
+    return { live, missing }
   }
 
   /** Whether fewer links or images of `read` than of the tree point at something. */
-  private lacksPointer(read: readonly Construct[]): boolean {
+  lacksPointer(read: DocumentNode): boolean {
     const found = new Map<string, number>()
-    for (const construct of read) {
+    for (const construct of constructs(read).all) {
       const pointer = pointerOf(construct)
       if (pointer !== undefined) found.set(pointer, (found.get(pointer) ?? 0) + 1)
     }
@@ -636,13 +636,11 @@ interface Reading {
   active: number
   /** How many constructs of the tree it does not give. */
   missing: number
-  /** Whether it lacks a link or an image of the tree. */
-  lacksPointer: boolean
   read: DocumentNode
 }
 
 function readingOf(source: string, expected: Expected, read = buildSource(source, true).document): Reading {
-  const { live: found, missing, lacksPointer } = expected.compare(constructs(read))
+  const { live: found, missing } = expected.compare(constructs(read))
   const cursor = new ByteCursor(source)
   const live = found.filter((construct) => {
     const { active, range } = construct
@@ -650,7 +648,7 @@ function readingOf(source: string, expected: Expected, read = buildSource(source
     return active || range === undefined
       || !expected.isReported(construct, source.slice(cursor.stringOffset(range.startOffset), cursor.stringOffset(range.endOffset)))
   })
-  return { source, live, active: live.filter(({ active }) => active).length, missing, lacksPointer, read }
+  return { source, live, active: live.filter(({ active }) => active).length, missing, read }
 }
 
 function isSafer(next: Reading, than: Reading): boolean {
@@ -750,54 +748,16 @@ function safestReading(first: Reading, expected: Expected): Reading {
  * without a definition can take in the start of a link of the tree, which is back once that one is escaped.
  */
 function withoutUndefined({ source, live }: Reading, best: Reading, expected: Expected): Reading {
+  if (best.missing === 0) return best
   const inactive = live.filter((construct) => !construct.active)
   if (inactive.length === 0 || inactive.length === live.length) return best
   let fullest = best
   for (const mark of marksFor(live)) {
     const next = escapedReading(source, inactive, expected, mark)
     // One that lacks a link can have escaped it.
-    if (next?.live.length === 0 && !next.lacksPointer && next.missing < fullest.missing) fullest = next
+    if (next?.live.length === 0 && next.missing < fullest.missing && !expected.lacksPointer(next.read)) fullest = next
   }
   return fullest
-}
-
-/** `value` without the backslashes and blanks that its spelling can add. */
-export function unescaped(value: string): string {
-  return value.replaceAll(/[\\\s]+/gu, '')
-}
-
-/** The key of `node`, or its value, where a report names the node or that field. A text that lost a line feed keeps its escapes. */
-export function lostText(node: Node, field: 'value' | null): string[] {
-  if (field === null) return 'key' in node && node.key !== undefined ? [unescaped(node.key)] : []
-  if (!('value' in node) || (node.type === 'text' && node.value.includes('\n'))) return []
-  return [unescaped(String(node.value))]
-}
-
-/** What a write reports as lost. */
-export interface Losses {
-  /** The value or the key of each node with a report. */
-  texts: readonly string[]
-  reported: Reported
-}
-
-/** The nearest node of `path` with the rest of the path behind it. */
-function hostAt(document: DocumentNode, path: string): [Node, string] {
-  for (let end = path.length; end > 0; end = path.lastIndexOf('/', end - 1)) {
-    const node = nodeAt(document, path.slice(0, end))
-    if (node !== null) return [node, path.slice(end + 1)]
-  }
-  return [document, path.slice(1)]
-}
-
-function lossesOf(document: DocumentNode, diagnostics: readonly Diagnostic[], hasMore: boolean): Losses {
-  const reported = new Reported(hasMore)
-  const texts = diagnostics.flatMap(({ path }) => {
-    if (path === undefined) return []
-    const [node, step] = hostAt(document, path)
-    reported.add(node, step === '' ? undefined : step)
-    return step === '' || step === 'value' ? lostText(node, step === '' ? null : step) : []
-  })
-  return { texts, reported }
 }
 
 /**
