@@ -14,6 +14,7 @@ import { type NodeRange, NodeRanges } from './write-copied-ranges.ts'
 import { formKindOf, leftOutOf } from './write-live-copied.ts'
 import { attributeKeys, INLINE_TYPES } from './write-live-constructs.ts'
 import { hasInlineSource } from './write-source-places.ts'
+import { isUnmarked } from './write-split-lines.ts'
 import { withKeptLinks } from './write-lost-links.ts'
 import { lossOf } from './write-state.ts'
 
@@ -54,6 +55,8 @@ interface Placed {
   above?: Placed | undefined
   inCell?: boolean
   inLine?: boolean
+  /** Whether signs stand around it. */
+  inMark?: boolean
   /** Whether it is a text that ends its line in a line block or makes a blank line with a break beside it, or that break. */
   isBroken?: boolean
 }
@@ -96,11 +99,12 @@ function placedBelow(document: DocumentNode, root: Placed): Placed[] {
     const below: Placed[] = []
     const inCell = next.inCell === true || node.type === 'table_cell'
     const inLine = next.inLine === true || node.type === 'line'
+    const inMark = next.inMark === true || (INLINE_TYPES.has(node.type) && !isUnmarked(node) && node.type !== 'ruby_pair')
     forEachSlot(node, (children, step, single) => {
       if (!writesSlotOf(node, step)) return
       const above = step === 'children' ? next : undefined
       children.forEach((child, at) => {
-        below.push({ node: child, path: single ? `${path}/${step}` : `${path}/${step}/${at}`, above, inCell, inLine,
+        below.push({ node: child, path: single ? `${path}/${step}` : `${path}/${step}/${at}`, above, inCell, inLine, inMark,
           isBroken: inLine ? endsLine(child) : !inCell && isBrokenAt(children, at) })
       })
     }, undefined, document.extensions)
@@ -201,10 +205,15 @@ class ReadNodes {
   }
 }
 
+/** The characters that a parse replaces. */
+const CHANGED = /[\0\r\p{Cs}]/u
+
 /** Where the texts of a parse stand in its source. */
 class ReadTexts {
   private readonly source: string
   private readonly texts: { start: number, end: number }[] = []
+  /** The blanks between the letters beside a text. The texts without a letter between them share one gap. */
+  private gap = { before: -1, behind: -1, first: 0, blanks: '' }
 
   constructor(source: string, nodes: readonly Node[]) {
     this.source = source
@@ -218,6 +227,7 @@ class ReadTexts {
 
   /** Whether one text of the source holds `value` with its blanks at `range`. */
   hold(value: string, range: NodeRange): boolean {
+    if (CHANGED.test(value)) return false
     const letters = value.trim()
     if (letters === '') return value !== '' && this.holdBlanks(value, range)
     const start = range.start - value.indexOf(letters)
@@ -228,9 +238,12 @@ class ReadTexts {
 
   /** Between the letters beside the text stand marks and no other blank. */
   private holdBlanks(value: string, { before, behind }: NodeRange): boolean {
-    const gap = this.source.slice(before, behind)
-    const start = before + gap.indexOf(value)
-    return gap.replaceAll(/[^ \t\r\n]/gu, '') === value && start >= before && this.holds(start, start + value.length)
+    if (this.gap.before !== before || this.gap.behind !== behind) {
+      const gap = this.source.slice(before, behind)
+      this.gap = { before, behind, first: before + gap.search(/[ \t\r\n]/u), blanks: gap.replaceAll(/[^ \t\r\n]/gu, '') }
+    }
+    const { first, blanks } = this.gap
+    return blanks === value && this.source.startsWith(value, first) && this.holds(first, first + value.length)
   }
 
   private holds(start: number, end: number): boolean {
@@ -346,21 +359,10 @@ class SplitReports {
   }
 
   /** The text beside a break that makes a blank line stands for its loss, and one that the source holds is none. */
-  private settleBreak({ node, path, isBroken }: Placed): void {
-    if (!this.reported.has(path)) return
+  private settleBreak({ node, path, inLine, isBroken }: Placed): void {
+    // A hard break can keep its backslash and still end its line in a line block, which is its loss.
+    if (inLine === true || !this.reported.has(path)) return
     if (isBroken === true || this.isKept(node)) this.dropped.add(path)
-  }
-
-  /** Whether the text `nodes[at]` of a line block ends its line only with a break beside it, whose report stands for both. */
-  private isBesideFeed(nodes: readonly Placed[], at: number): boolean {
-    const placed = nodes[at]
-    if (placed?.node.type !== 'text') return false
-    const isLost = (next: Placed | undefined): boolean =>
-      next !== undefined && next.above === placed.above && isBreak(next.node) && this.reported.has(next.path)
-    let { value } = placed.node
-    if (isLost(nodes[at - 1])) value = value.replace(STARTS_WITH_FEED, '')
-    if (isLost(nodes[at + 1])) value = value.replace(ENDS_IN_FEED, '')
-    return !value.includes('\n')
   }
 
   /** Names the value of a text over a blank line, and takes back the reports of another one that the source holds as it is. */
@@ -369,7 +371,8 @@ class SplitReports {
     if (placed === undefined) return
     const { path } = placed
     if (texts.has(placed)) {
-      if (placed.inLine === true && this.isBesideFeed(nodes, at)) return
+      // C2-W-124: a line feed in a mark of a line block is the loss of the mark.
+      if (placed.inLine === true && placed.inMark === true && !isBlankText(node)) return
       // An empty text has no part that is left, so it can stay lost as a whole.
       if (!this.reported.has(path) || node.value !== '') this.nameField(path, 'value')
       return

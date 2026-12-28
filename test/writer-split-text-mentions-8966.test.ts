@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { writeWithDiagnostics } from '../src/index.ts'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
+import { LINEARITY_LIMIT, linearityExcess } from './support/linearity.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
 const mention = (target = 'bob', classes?: string[]): Inline =>
@@ -104,4 +105,25 @@ describe('a line of a line block', () => {
   it('names a text with a line feed of its own beside a break', () => {
     expect(writtenLine(text('a\nb'), soft, text('c'), mention())[1]).toEqual(['0/value', '1', '3'])
   })
+
+  it('names no text in a mark over two lines, which is the loss of the mark', () => {
+    expect(writtenLine(text('x'), strong(text('a\nb')), text(' '), mention()))
+      .toEqual(['::: |\nx{*a\nb*} @bob\n:::\n', ['1']])
+    expect(writtenLine({ type: 'small_caps', children: [text('a\nb'), mention()] }))
+      .toEqual(['::: |\na\nb@bob\n:::\n', ['0', '0/children/0/value', '0/children/1']])
+  })
+
+  it('keeps the report of a hard break in the middle of the line', () => {
+    expect(writtenLine(text('x '), hard, text('y\nz'), mention())).toEqual(['::: |\nx \\\ny\nz@bob\n:::\n', ['1', '2/value', '3']])
+  })
+})
+
+it('keeps the report of a text with a character that the parse replaces', () => {
+  expect(written(text('a\0b'), soft, text('\nb'))[1]).toEqual(['0/value', '2/value'])
+  expect(written(text('a\ud800b'), soft, text('\nb'))[1]).toEqual(['0/value', '2/value'])
+})
+
+it('takes time in step with the blank texts at the start', () => {
+  const run = (size: number) => (): unknown => written(...Array.from({ length: size }, () => text(' ')), text('a\n\nb'))
+  expect(linearityExcess(run(500), run(4000), 8)).toBeLessThan(LINEARITY_LIMIT)
 })
