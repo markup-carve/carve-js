@@ -101,15 +101,27 @@ describe('the columns of a row span', () => {
     expect(lines(html)).toEqual([`<tr>${td('a', 'left', ' rowspan="2"')}</tr>`, '<tr></tr>', `<tr>${td('b', 'left')}</tr>`, `<tr>${td('c', 'left')}</tr>`])
   })
 
+  /** The rows of a table that the renderer of an extension builds. */
+  function built(...groups: Fields[]): string[] {
+    const [table] = doc(COLUMNS, ...groups).children
+    const document = {
+      type: 'document', astVersion: '3.0', extensions: [{ name: 'test.box', version: '1', required: false, slots: [] }],
+      children: [{ type: 'block_extension', name: 'test.box', version: '1', children: [], fallback: [] }],
+    } as unknown as DocumentNode
+    return lines(render(document, { renderers: { 'test.box': { version: '1', render: (_, host) => host.blocks([table!]) } } }))
+  }
+  const mark = { type: 'table_cell', header: false, span: 'colspan', children: [] }
+
   it('count in the row without a mark of a table that a renderer builds', () => {
-    const mark = { type: 'table_cell', header: false, span: 'colspan', children: [] }
     const rows = [[cell('wide', { colspan: 2 }), cell('c')], [cell('a', { colspan: 2 }), mark, cell('d')]]
-    const [table] = doc(COLUMNS, group('table_body', rows, { rowHeadColumns: 2 })).children
-    const box = { type: 'block_extension', name: 'test.box', version: '1', children: [], fallback: [] }
-    const document = { type: 'document', astVersion: '3.0', extensions: [{ name: 'test.box', version: '1', required: false, slots: [] }], children: [box] }
-    const html = render(document as unknown as DocumentNode, { renderers: { 'test.box': { version: '1', render: (_, host) => host.blocks([table!]) } } })
-    expect(lines(html)).toEqual(['wide', 'a'].map((value, at) =>
-      `<tr><th colspan="2" scope="row" style="text-align: left;">${value}</th>${td(at === 0 ? 'c' : 'd', 'right')}</tr>`))
+    expect(built(group('table_body', rows, { rowHeadColumns: 2 }))).toEqual([['wide', 'c'], ['a', 'd']].map(([wide, last]) =>
+      `<tr><th colspan="2" scope="row" style="text-align: left;">${wide}</th>${td(last!, 'right')}</tr>`))
+  })
+
+  it('give the mark of a head cell to the column the cell is written in', () => {
+    const head = group('table_head', [[cell('w', { colspan: 2 }), cell('h', { valign: 'top' })]])
+    const rows = built(head, group('table_body', [[cell('x'), cell('y'), cell('z')], [cell('p', { colspan: 2 }), mark, cell('q')]]))
+    expect(rows[1]).toBe(`<tr>${td('x', 'left')}${td('y', 'center')}<td style="text-align: right; vertical-align: top;">z</td></tr>`)
   })
 
   it('stay apart behind a count of the largest safe integer', () => {

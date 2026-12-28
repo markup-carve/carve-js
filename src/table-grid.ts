@@ -34,7 +34,7 @@ function count(value: number | undefined): number {
 }
 
 /** Whether a cell of the table is a span mark. */
-export function hasMark(table: TableNode): boolean {
+function hasMark(table: TableNode): boolean {
   for (const group of table.children) {
     if (group.type === 'comment') continue
     for (const row of group.children) {
@@ -57,31 +57,27 @@ const LAST_COUNTED_COLUMN = Number.MAX_SAFE_INTEGER - 2 ** 32
 
 /**
  * Places the cells of one group in a table without a grid, row by row from left to right: by their counts in a row
- * without span marks (C2-A-093). The columns are kept as ranges, so the work does not grow with a count.
+ * without span marks (C2-A-093), and by their index in a row with marks, where each cell holds one slot (C2-A-092).
+ * The columns are kept as ranges, so the work does not grow with a count.
  */
 export class CountedPlacement {
   private readonly covered = new CoveredColumns()
-  private row = 0
+  private row = -1
   private column = 0
+  private marked = false
 
-  /** The column of the next cell of a row without span marks. */
-  place(cell: GridCell): number {
-    const from = this.covered.firstFree(this.column, this.row)
-    this.column = this.coverBelow(cell, from)
-    return from
-  }
-
-  /** The column of the next cell of a row with span marks, where each cell, a mark included, holds one slot. */
-  placeMarked(cell: GridCell): number {
-    const from = this.column++
-    if (cell.span === undefined) this.coverBelow(cell, from)
-    return from
-  }
-
-  /** Call it behind the last cell of each row. */
-  endRow(): void {
+  startRow(cells: readonly GridCell[]): void {
     this.row++
     this.column = 0
+    this.marked = cells.some((cell) => cell.span !== undefined)
+  }
+
+  /** The column of the next cell of the row. */
+  place(cell: GridCell): number {
+    const from = this.marked ? this.column : this.covered.firstFree(this.column, this.row)
+    const to = cell.span === undefined ? this.coverBelow(cell, from) : from + 1
+    this.column = this.marked ? from + 1 : to
+    return from
   }
 
   /** Covers the columns of a cell in the rows its count spans. Returns the first column behind them. */

@@ -129,15 +129,14 @@ function* rowHtml(
   if (grid !== undefined) {
     return `<tr${tag(r, row)}>${yield* markedRowHtml(r, cells, grid, layout, inHead, level)}</tr>`
   }
-  const marked = cells.some((cell) => cell.span !== undefined)
   let html = ''
+  placement.startRow(cells)
   for (const cell of cells) {
-    const column = marked ? placement.placeMarked(cell) : placement.place(cell)
+    const column = placement.place(cell)
     if (cell.span !== undefined) continue
     const part = cellHtml(r, cell, layout.columns[column], layout.headValign[column], inHead, level, column < layout.rowHeads)
     html += typeof part === 'string' ? part : yield* part
   }
-  placement.endRow()
   return `<tr${tag(r, row)}>${html}</tr>`
 }
 

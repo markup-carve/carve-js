@@ -1,47 +1,32 @@
 // The alignment each table column takes from its head and its column specification (C2-B-213, C2-A-089).
-import type { TableCellNode, TableNode, TableRowNode } from './ast.ts'
+import type { TableCellNode, TableNode } from './ast.ts'
 import { isCompactEmptyColumn } from './ast-table.ts'
 import type { Walk } from './resolve.ts'
-import { CountedPlacement, hasMark, MarkedTableGrid } from './table-grid.ts'
+import { CountedPlacement, MarkedTableGrid } from './table-grid.ts'
 
-/** The marks of one head row of a table without span marks, each at the column its cell starts in (C2-A-092). */
-function rowMarks<F extends 'align' | 'valign'>(row: TableRowNode, field: F, placement: CountedPlacement, marks: TableCellNode[F][]): void {
-  for (const cell of row.children) {
-    const column = placement.place(cell)
-    const mark = cell[field]
-    if (mark !== undefined) marks[column] = mark
+/** The cells of the head rows of a table without a grid, each with the column it is written in. */
+function headCells(table: TableNode): [TableCellNode, number][] {
+  const out: [TableCellNode, number][] = []
+  for (const group of table.children) {
+    if (group.type !== 'table_head') continue
+    const placement = new CountedPlacement()
+    for (const row of group.children) {
+      if (row.type !== 'table_row') continue
+      placement.startRow(row.children)
+      for (const cell of row.children) out.push([cell, placement.place(cell)])
+    }
   }
-  placement.endRow()
-}
-
-/** The marks of one head row of a parsed table with span marks, where every cell starts at its index (C2-B-174). */
-function indexMarks<F extends 'align' | 'valign'>(
-  row: TableRowNode, field: F, _placement: CountedPlacement, marks: TableCellNode[F][],
-): void {
-  row.children.forEach((cell, at) => {
-    const mark = cell[field]
-    if (mark !== undefined) marks[at] = mark
-  })
+  return out
 }
 
 /**
  * C2-B-213: the mark each column takes from the head, on one axis: that of the last head cell
  * that starts in the column and has one. A cell that spans several columns marks only the first.
- * `grid` places the cells of a supplied table with span marks; in a parsed one every cell starts at its index
- * (C2-B-174), and only a table without marks places them by their counts.
+ * `grid` places the cells of a supplied table with span marks; any other table is placed row by row, as it is written.
  */
 export function headMarks<F extends 'align' | 'valign'>(table: TableNode, field: F, grid: MarkedTableGrid | undefined): TableCellNode[F][] {
   const marks: TableCellNode[F][] = []
-  if (grid !== undefined) {
-    for (const [cell, column] of grid.headCells()) if (cell[field] !== undefined) marks[column] = cell[field]
-    return marks
-  }
-  const place = hasMark(table) ? indexMarks : rowMarks
-  for (const group of table.children) {
-    if (group.type !== 'table_head') continue
-    const placement = new CountedPlacement()
-    for (const row of group.children) if (row.type === 'table_row') place(row, field, placement, marks)
-  }
+  for (const [cell, column] of grid?.headCells() ?? headCells(table)) if (cell[field] !== undefined) marks[column] = cell[field]
   return marks
 }
 
