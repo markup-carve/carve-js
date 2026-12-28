@@ -6,6 +6,7 @@ import { format, formatWithDiagnostics, parse, writeWithDiagnostics } from '../s
 import { growthRatio } from './support/growth.ts'
 
 type Entry = DefinitionListNode['children'][number]
+type Top = DocumentNode['children'][number]
 
 const text = (value: string): Inline => ({ type: 'text', value })
 const soft: Inline = { type: 'soft_break' }
@@ -16,12 +17,13 @@ const list = (children: ListItemNode[], fields: Partial<ListNode> = {}): Block =
 const term = (...children: Inline[]): Entry => ({ type: 'definition_term', children })
 const description = (...children: Block[]): Entry => ({ type: 'definition_description', children })
 const definitions = (...children: Entry[]): Block => ({ type: 'definition_list', children })
-const documentOf = (...children: Block[]): DocumentNode => ({ type: 'document', astVersion: '3.0', children })
+const note = (...children: Block[]): Top => ({ type: 'footnote', namespace: 'footnote', key: 'n', children })
+const documentOf = (...children: Top[]): DocumentNode => ({ type: 'document', astVersion: '3.0', children })
 const a = paragraph(text('a'))
 const cr = paragraph(text('\r'))
 
 /** The source, and the code and path of each loss without `children`. */
-function write(...children: Block[]): [string, string[]] {
+function write(...children: Top[]): [string, string[]] {
   const document = documentOf(...children)
   const before = structuredClone(document)
   const { source, diagnostics } = writeWithDiagnostics(document)
@@ -88,7 +90,6 @@ it('names the footnote that holds one CR, and keeps the list in another', () => 
 
 it('keeps the marker of a heading of one CR in a footnote, where no comment can stand', () => {
   const heading = (...children: Inline[]): Block => ({ type: 'heading', level: 1, children })
-  const note = (...children: Block[]): Block => ({ type: 'footnote', namespace: 'footnote', key: 'n', children })
   expect(write(note(heading(text('\r'))))).toEqual(['[^n]: = \r\n', lost('/0/0')])
   expect(write(note(heading(text('\r')), a))).toEqual(['[^n]: = \r\n\n  a\n', lost('/0/0')])
   expect(write(note(heading(soft, text('\r')), a))[0]).toBe('[^n]: = \r\n\n  a\n')
@@ -99,7 +100,6 @@ it('keeps the marker of a heading of one CR in a footnote, where no comment can 
 
 it('keeps the attribute line in front of a CR where nothing else keeps the footnote', () => {
   const named = (...children: Inline[]): Block => ({ ...paragraph(...children), attrs: { id: 'x' } }) as Block
-  const note = (...children: Block[]): Block => ({ type: 'footnote', namespace: 'footnote', key: 'n', children })
   const kept = '[^n]: {#x}\n  \r\n'
   const fields = (path: string): string[] => [`field ${path}/attrs`, `field ${path}/0/value`]
   expect(write(note(named(text('\r'))))).toEqual([kept, fields('/0/0')])
