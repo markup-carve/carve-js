@@ -189,8 +189,10 @@ function brokenBeside(w: Writer, blocks: readonly Node[], known: ChangedTexts, n
 
 const spansIn = (nodes: readonly Node[]): number => writtenNodes(nodes).filter(({ type }) => CODE_LIKE.has(type)).length
 
-/** A text of attribute blocks alone, or of nested brackets, which `write-live-text.ts` escapes. */
-const LIVE_TEXT = /^(?:\{[^{}]*\})+$|\[[^[\]]*\[/u
+/** A text of attribute blocks alone, which `write-live-text.ts` escapes. */
+const ATTRIBUTE_TEXT = /^(?:\{[^{}]*\})+$/u
+/** Nested brackets, which it escapes too, with the text of a link that they take. */
+const NESTED_BRACKETS = /\[[^[\]]*\[/u
 
 /**
  * The line blocks with a changed text and no report. A later step escapes the constructs of a live text and of one whose
@@ -204,7 +206,7 @@ function changedLeaves(w: Writer, blocks: readonly Node[], { texts, smart, parse
     if (below.some((each) => smart.has(each))) return true
     if (node.type === 'line' || (isStray && below.some(({ value }) => value.includes(CODE_MARK)))) return false
     const changed = below.filter((each) => texts.has(each))
-    return changed.length > 0 && !changed.some(({ value }) => LIVE_TEXT.test(value))
+    return changed.some(({ value }) => !ATTRIBUTE_TEXT.test(value)) && !changed.some(({ value }) => NESTED_BRACKETS.test(value))
   })
 }
 
