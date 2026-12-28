@@ -135,7 +135,7 @@ function readBlocks(nodes: readonly Node[]): readonly Node[] {
   return changed ? read : nodes
 }
 
-/** The blocks of the written `group` as they read back once `loseLineEndCrs` reports the CR of each line end. */
+/** The blocks of the written `group` as they read back once `loseLineEnds` reports the CR of each line end. */
 export function withoutLineEndCrs(w: Pick<Writer, 'lines'>, group: readonly Node[], crEnds = hasLineEndCrs(w)): readonly Node[] {
   return crEnds ? readBlocks(group) : group
 }
@@ -144,31 +144,49 @@ export function hasLineEndCrs(w: Pick<Writer, 'lines'>): boolean {
   return countCrEnds(w.lines) > 0
 }
 
-/** C2-W-117: reports each CR at a line end of the written `group`, whose losses start at `from`, whatever its block reads as. */
-export function loseLineEndCrs(w: RepairWriter & Pick<Writer, 'lines'>, group: readonly Node[], from: number): void {
+/**
+ * C2-W-117: reports what the line ends of the written `group` take, whose losses start at `from`: each CR, and beside any loss the
+ * attribute lines in front of an empty line.
+ */
+export function loseLineEnds(w: RepairWriter & Pick<Writer, 'lines'>, group: readonly Node[], from: number): void {
+  loseLineEndCrs(w, group, from)
+  if (w.losses.entries.length > from) loseAttributeLines(w, group)
+}
+
+/** Reports each CR at a line end of `group`, whatever its block reads as. */
+function loseLineEndCrs(w: RepairWriter & Pick<Writer, 'lines'>, group: readonly Node[], from: number): void {
   if (countCrEnds(w.lines) === 0) return
   const structures = w.losses.nodes.slice(from).filter((_, at) => w.losses.entries[from + at]?.code === 'structure-unspellable')
   if (structures.some((node) => node === null || node.type === 'document')) return
   for (const node of lineEndCrs(group, new Set(structures as Node[]))) lose(w, node, 'value')
 }
 
+/** The blocks written in the place of `node`, which is lost, or null where it is written itself. */
+function writtenInPlace(w: RepairWriter, node: Node): readonly Node[] | null {
+  if (node.type === 'section') return node.children
+  return node.type === 'block_extension' && isLostWhole(w, node) ? node.fallback : null
+}
+
+function loseAttributes(w: RepairWriter, node: ParagraphNode): void {
+  if (node.attrs !== undefined) lose(w, node, 'attrs')
+  if (node.lang !== undefined) lose(w, node, 'lang')
+}
+
 /**
- * C2-W-117: reports the attributes of each paragraph of the written `group` that starts with an empty line. The comparison does not
- * reach them below a lost block, or beside one.
+ * Reports the attributes of each paragraph of `group` that starts with an empty line, in front of which its attribute line reads as
+ * text. The comparison does not reach them below a lost block, or beside one.
  */
-export function loseAttributeLines(w: RepairWriter, group: readonly Node[]): void {
+function loseAttributeLines(w: RepairWriter, group: readonly Node[]): void {
   const pending = group.map((node) => ({ node, inLost: false }))
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
     const { node } = entry
     if (node.type === 'paragraph') {
-      if (braceBlock(node) === '' || !losesAttributeLine(node, entry.inLost)) continue
-      if (node.attrs !== undefined) lose(w, node, 'attrs')
-      if (node.lang !== undefined) lose(w, node, 'lang')
+      if (braceBlock(node) !== '' && losesAttributeLine(node, entry.inLost)) loseAttributes(w, node)
       continue
     }
-    const isLost = node.type === 'section' || (node.type === 'block_extension' && isLostWhole(w, node))
-    if (node.type === 'table' || (writesSource(node) && !isLost)) continue
-    const inLost = entry.inLost || isLost
-    for (const child of node.type === 'block_extension' ? node.fallback : childNodes(node)) pending.push({ node: child, inLost })
+    const inPlace = writtenInPlace(w, node)
+    if (node.type === 'table' || (inPlace === null && writesSource(node))) continue
+    const inLost = entry.inLost || inPlace !== null
+    for (const child of inPlace ?? childNodes(node)) pending.push({ node: child, inLost })
   }
 }

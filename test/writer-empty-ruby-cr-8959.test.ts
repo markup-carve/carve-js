@@ -82,6 +82,17 @@ describe('an attribute line in front of a CR', () => {
     expect(write(section(named(ruby)))).toEqual(['{#x}\n', ['structure /0', 'field /0/0/attrs', 'structure /0/0/0']])
   })
 
+  it('is reported beside a lost heading and in the fallback of an extension', () => {
+    const heading: Block = { type: 'heading', level: 1, children: [text('\r')] }
+    expect(write(note(heading, named(cr)))[1]).toEqual(['structure /0/0', 'field /0/1/attrs', 'structure /0/1/0'])
+    const extension: Block = { type: 'block_extension', name: 'x.y', version: '1', children: [], fallback: [named(cr)] }
+    const { source, diagnostics } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [note(extension)],
+      extensions: [{ name: 'x.y', version: '1', required: false, slots: [] }] })
+    expect(source).toBe(KEPT)
+    expect(diagnostics.map(({ path }) => path?.replaceAll('/children', ''))).toEqual(
+      ['/0/0', '/0/0/fallback/0/attrs', '/0/0/fallback/0/0/value'])
+  })
+
   it('is reported with its language, and in a section of a section', () => {
     const both = { ...named(cr), lang: 'de' } as Block
     expect(write(note(section(section(both))))).toEqual(['[^n]: {#x :de}\n  \r\n',
