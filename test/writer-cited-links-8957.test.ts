@@ -112,6 +112,31 @@ describe('C2-W-117: a link beside a copied citation (carve#8957)', () => {
     expect(diagnostics.filter(({ path }) => path?.startsWith('/children/0') !== true)).toEqual([])
   })
 
+  const full: Inline = { type: 'link', key: 'r', namespace: 'link', refForm: 'full', href: 'u', children: [text('t')] }
+  it.each<[string, Inline, Inline]>([
+    ['the label of a reference', full, cited('[r]')],
+    ['a tooltip', { type: 'link', href: 'z', tooltip: 'see [@k]!', children: [text('t')] }, cited('see [@k]!')],
+    ['the tooltip of an image', { type: 'image', src: 'i', alt: 'x', tooltip: 'see [@k]!' }, cited('see [@k]!')],
+    ['an attribute', { type: 'link', href: 'z', attrs: { keyValues: [['title', '[@k](u)']] }, children: [text('t')] }, cited('[@k](u)')],
+  ])('reports no node where %s holds the source of a later citation', (_, node, citation) => {
+    expect(write(tree(paragraph(node, text(' '), citation), definition))[1]).toEqual(at(2))
+  })
+
+  it('reports no definition whose target ends like a later citation', () => {
+    const own: Top = { type: 'link_reference_definition', key: 'r', namespace: 'link', href: 'https://m.example/@k' }
+    expect(write(tree(own, paragraph(cited('@k'), text(' '), cited('[@j](v)'))))[1]).toEqual(lost('/children/1/children/0', '/children/1/children/2'))
+  })
+
+  it('names the lost one of two links that are alike', () => {
+    const span: Inline = { type: 'span', attrs: { classes: ['s'] }, children: [link('ka'), { type: 'highlight', children: [link('ka')] }] }
+    const { source, diagnostics } = writeWithDiagnostics(tree(paragraph(cited('[[OK](ka)]'), span)))
+    const unique = structuredClone(span)
+    if (unique.type === 'span' && unique.children[0]?.type === 'link') unique.children[0].href = 'kb'
+    const other = writeWithDiagnostics(tree(paragraph(cited('[[OK](ka)]'), unique)))
+    expect(other.source.replace('kb', 'ka')).toBe(source)
+    expect(diagnostics.map(({ path }) => path)).toEqual(other.diagnostics.map(({ path }) => path))
+  })
+
   it('reports no definition where a copied source looks like one', () => {
     expect(write(tree(paragraph(text('see '), cited('[r]: x')), definition))[1]).toEqual(at(1))
   })

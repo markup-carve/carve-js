@@ -8,7 +8,7 @@ import { holdsBlankLine } from './write-check-placed.ts'
 import { combineStats } from './write-code-line-feed.ts'
 import { withJoinedCode, writesSlotOf } from './write-code-runs.ts'
 import { withEscapedCitations } from './write-cited-links.ts'
-import { copiedIn, type IsCopied, NEVER } from './write-copied-ranges.ts'
+import { NO_COPIES, type Origins, originsOf } from './write-copied-ranges.ts'
 import { CODE_LIKE } from './write-tables.ts'
 import { CONTEXT, lettersOf, pointerKey, shownOf } from './write-live-constructs.ts'
 import { lossOf } from './write-state.ts'
@@ -20,6 +20,8 @@ const TARGETS: ReadonlySet<string> = new Set(['href', 'src', 'key'])
 /** A node that points at something, or defines what others point at. */
 interface Pointer {
   path: string
+  /** The node, or that of the tree which it is known to come from. */
+  node: Node
   /** Whether some source can hold its target. */
   isSpellable: boolean
   /** Whether it is an image whose alt text ends the block, so the report of a lost node around it stands for both (C2-W-124). */
@@ -83,10 +85,10 @@ class Shown {
 }
 
 /**
- * The pointers of `root` that are not `isCopied`. Without `isPlaced` they have no paths, and what stands beside them is
+ * The pointers of `root` that are not copied. Without `isPlaced` they have no paths, and what stands beside them is
  * not read.
  */
-function pointersOf(root: DocumentNode, isPlaced: boolean, isCopied = NEVER): Pointers {
+function pointersOf(root: DocumentNode, isPlaced: boolean, origins = NO_COPIES): Pointers {
   const byKey = new Map<string, Pointer[]>()
   const cited = new Set<string>()
   const steps: (string | number)[] = ['']
@@ -117,9 +119,9 @@ function pointersOf(root: DocumentNode, isPlaced: boolean, isCopied = NEVER): Po
     if (node.type !== 'text') visitSlots(node)
     if (key === undefined) return
     depth--
-    if (isCopied(node)) return
-    const pointer: Pointer = { path: isPlaced ? steps.join('/') : '', isSpellable: !hasNoSpelling(node), text: undefined,
-      endsBlock: endsBlock(node), start, end: letters.length }
+    if (origins.isCopied(node)) return
+    const pointer: Pointer = { path: isPlaced ? steps.join('/') : '', node: origins.ownerOf(node) ?? node,
+      isSpellable: !hasNoSpelling(node), text: undefined, endsBlock: endsBlock(node), start, end: letters.length }
     addPointer(byKey, key, pointer)
     if (shown.sources === sources) ranges.push([pointer, from, shown.length])
   }
@@ -184,6 +186,19 @@ function matched(wanted: readonly Pointer[], tree: string, found: readonly Point
   return { lost: left, changed: unlike.filter((pointer) => !lost.has(pointer)), rest }
 }
 
+/** Matches each of `found` with the one of `wanted` whose target it has, where that is known. The others stay for `matched`. */
+function placedOf(wanted: readonly Pointer[], found: readonly Pointer[]): Matched {
+  const nodes = new Set(wanted.map(({ node }) => node))
+  const back = new Map(found.filter(({ node }) => nodes.has(node)).map((pointer) => [pointer.node, pointer]))
+  if (back.size === 0) return { lost: wanted, changed: [], rest: found }
+  const placed = new Set(back.values())
+  return {
+    lost: wanted.filter(({ node }) => !back.has(node)),
+    changed: wanted.filter(({ node, text }) => text !== undefined && back.has(node) && back.get(node)?.text !== text),
+    rest: found.filter((pointer) => !placed.has(pointer)),
+  }
+}
+
 interface Written {
   output: WriteOutput
   stats: WriterStats
@@ -235,8 +250,7 @@ interface LostLinks {
   silent: ReadonlySet<string>
   /** The paths of those that `count` counts. */
   paths: ReadonlySet<string>
-  /** Which nodes of the source come from that of a citation. */
-  isCopied: IsCopied
+  origins: Origins
 }
 
 /** The keys of `wanted` whose nodes are not the same ones in `found`. */
@@ -256,13 +270,13 @@ function lostLinks(document: DocumentNode, { output: { source, diagnostics }, re
   const silent = new Set<string>()
   const paths = new Set<string>()
   const own = pointersOf(document, false)
-  if (own.byKey.size === 0) return { count: 0, silent, paths, isCopied: NEVER }
+  if (own.byKey.size === 0) return { count: 0, silent, paths, origins: NO_COPIES }
   const back = read ?? buildSource(source, true).document
-  const isCopied = copiedIn(document, own.cited, source)
-  const keys = changedKeys(own, pointersOf(back, false, isCopied))
-  if (keys.length === 0) return { count: 0, silent, paths, isCopied }
+  const origins = originsOf(document, own.cited, source)
+  const keys = changedKeys(own, pointersOf(back, false, origins))
+  if (keys.length === 0) return { count: 0, silent, paths, origins }
   const wanted = pointersOf(document, true)
-  const found = pointersOf(back, true, isCopied)
+  const found = pointersOf(back, true, origins)
   const coverage = coveredPaths(document, diagnostics)
   const above = new Set(coverage.above)
   const unlike: Pointer[] = []
@@ -270,16 +284,19 @@ function lostLinks(document: DocumentNode, { output: { source, diagnostics }, re
     const pointers = wanted.byKey.get(key) ?? []
     const covered = new Set(pointers.filter((pointer) => isCovered(pointer, coverage)))
     // A node with a report is the lost one, so the others come first.
-    const open = matched(pointers.filter((pointer) => !covered.has(pointer)), wanted.letters, found.byKey.get(key) ?? [], found.letters)
-    const others = matched([...covered], wanted.letters, open.rest, found.letters)
-    for (const { path, isSpellable } of [...open.lost, ...open.changed, ...others.lost, ...others.changed]) if (isSpellable) paths.add(path)
+    const placed = placedOf(pointers, found.byKey.get(key) ?? [])
+    const open = matched(placed.lost.filter((pointer) => !covered.has(pointer)), wanted.letters, placed.rest, found.letters)
+    const others = matched(placed.lost.filter((pointer) => covered.has(pointer)), wanted.letters, open.rest, found.letters)
+    for (const { path, isSpellable } of [placed.changed, open.lost, open.changed, others.lost, others.changed].flat()) {
+      if (isSpellable) paths.add(path)
+    }
     for (const { path } of [...open.lost, ...others.lost]) addAbove(path, above)
     for (const { path } of open.lost) silent.add(path)
-    pushAll(unlike, open.changed)
+    pushAll(unlike, [...placed.changed.filter((pointer) => !covered.has(pointer)), ...open.changed])
   }
   // A node with another text because a node in it is lost is no loss of its own.
   for (const { path } of unlike) if (!above.has(path)) silent.add(path)
-  return { count: paths.size, silent, paths, isCopied }
+  return { count: paths.size, silent, paths, origins }
 }
 
 /** Whether `entry` is about a field of one of the nodes at `paths`. All of these have their nodes in `children`. */
@@ -328,12 +345,12 @@ const ROUNDS = 8
 /** The types that a lost link changes by itself, and those that only show text. */
 const UNCOUNTED: ReadonlySet<string> = new Set(['text', 'link', 'image', 'mention', 'smart_punctuation'])
 
-/** How many nodes of each type `root` holds that are not `isCopied`. */
-function typeCounts(root: DocumentNode, isCopied = NEVER): Map<string, number> {
+/** How many nodes of each type `root` holds that are not copied. */
+function typeCounts(root: DocumentNode, origins = NO_COPIES): Map<string, number> {
   const counts = new Map<string, number>()
   const pending: Node[] = [root]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (!UNCOUNTED.has(node.type) && !isCopied(node)) counts.set(node.type, (counts.get(node.type) ?? 0) + 1)
+    if (!UNCOUNTED.has(node.type) && !origins.isCopied(node)) counts.set(node.type, (counts.get(node.type) ?? 0) + 1)
     const parent = node
     forEachSlot(node, (nodes, step) => { if (writesSlotOf(parent, step)) pushAll(pending, nodes) }, SOURCE_ORDER, root.extensions)
   }
@@ -355,7 +372,7 @@ class FreedLinks {
 
   /** How many nodes of each type of the tree the source of `written` holds. */
   private kept({ written: { output, read }, lost }: Attempt): Map<string, number> {
-    const found = typeCounts(read ?? buildSource(output.source, true).document, lost.isCopied)
+    const found = typeCounts(read ?? buildSource(output.source, true).document, lost.origins)
     this.wanted ??= typeCounts(this.document)
     return new Map([...this.wanted].map(([type, count]) => [type, Math.min(count, found.get(type) ?? 0)]))
   }
