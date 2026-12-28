@@ -53,23 +53,25 @@ function isBlank(nodes: readonly Node[], crs: boolean): boolean {
   return lineBehindAll(nodes, 'blank', crs) !== 'content'
 }
 
-/** The first line of the inline `nodes`, or 'broken' where a line break ends it without content. */
-function firstLine(nodes: readonly Node[], line: Line): Line | 'broken' {
+/** What the first line of the inline `nodes` holds. */
+function firstLine(nodes: readonly Node[], line: Line): Line {
   for (const node of nodes) {
-    if (node.type === 'soft_break') return 'broken'
-    const end = node.type === 'text' ? node.value.indexOf('\n') : -1
-    if (node.type === 'text' && end >= 0) return readText(node.value.slice(0, end), line, true).line === 'content' ? 'content' : 'broken'
     const held = inner(node)
-    const behind = held === null ? lineBehind(node, line, true) : firstLine(held.nodes, line)
-    if (behind === 'content' || behind === 'broken') return behind
-    line = behind
+    if (node.type === 'text') line = readText(node.value.split('\n', 1)[0]!, line, true).line
+    else if (held !== null) line = firstLine(held.nodes, line)
+    else if (node.type !== 'soft_break') line = lineBehind(node, line, true)
+    if (line === 'content' || breaksLine(node)) return line
   }
   return line
 }
 
-/** Whether the paragraph `node` starts with an empty line, in front of which its attribute line reads as text. */
-export function startsEmpty(node: ParagraphNode): boolean {
-  return firstLine(node.children, 'blank') !== 'content'
+/**
+ * Whether the attribute line of the paragraph `node` stands in front of an empty line, where it reads as text. The breaks that open
+ * a paragraph with content behind them count where `keepsBreaks`: elsewhere the writer may leave them out.
+ */
+export function losesAttributeLine(node: ParagraphNode, keepsBreaks: boolean): boolean {
+  const line = firstLine(node.children, 'blank')
+  return line === 'cr' || (line === 'blank' && (keepsBreaks || isBlank(node.children, true)))
 }
 
 /** Whether a line of one CR is blank in a plain paragraph, in one with an attribute line, and behind the marker of a heading. */

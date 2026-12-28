@@ -1,5 +1,5 @@
 // Plan groups, pairing, references, and ordered repair attempts.
-import { loseLineEndCrs, loseUncomparedLines } from './write-line-end-cr.ts'
+import { loseAttributeLines, loseLineEndCrs } from './write-line-end-cr.ts'
 import {
   ATTRIBUTE_QUOTE_TEXT, BRACKET_OPEN, CLOSE_BRACE, DOUBLE_DASH_RUN, DOUBLE_QUOTE, EDITORIAL_MARK, EDITORIAL_OPEN, EMPTY_LABEL_END,
   ESCAPED_DASH, ESCAPE_MARK, MARK, OPEN_BRACE, isBareMark,
@@ -293,8 +293,8 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
     spellPendingNotes(w, document, document.children.slice(from, end), first && !w.blankFirst, end, mark, false)
   }
   loseLineEndCrs(w, document.children.slice(from, end), mark.entries)
-  loseUncomparedLines(w, mark.entries)
   if (w.losses.entries.length > mark.entries) {
+    loseAttributeLines(w, document.children.slice(from, end))
     finishSettledLint(w, document.children.slice(from, end), first && !w.blankFirst, end, mark)
   }
   return end

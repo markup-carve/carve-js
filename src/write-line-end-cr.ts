@@ -2,8 +2,8 @@
 import { pushAll, pushReversed } from './arrays.ts'
 import { captionOf, childNodes, type CommentNode, type HeadingNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
-import { startsEmpty } from './write-blank-content.ts'
-import { lose, type RepairWriter, type Writer } from './write-state.ts'
+import { losesAttributeLine } from './write-blank-content.ts'
+import { isLostWhole, lose, type RepairWriter, type Writer } from './write-state.ts'
 import { countCrEnds } from './write-trim.ts'
 
 // C2-N-081, C2-X-023: these write their source instead of their children.
@@ -152,26 +152,23 @@ export function loseLineEndCrs(w: RepairWriter & Pick<Writer, 'lines'>, group: r
   for (const node of lineEndCrs(group, new Set(structures as Node[]))) lose(w, node, 'value')
 }
 
-/** The blocks that are written in the place of the lost `node`, which has no spelling of its own. */
-function writtenInPlace(node: Node): readonly Node[] {
-  if (node.type === 'block_extension') return node.fallback
-  return node.type === 'section' ? node.children : []
-}
-
 /**
- * C2-W-117: reports the attributes of each paragraph below a lost section or extension that starts with an empty line: its attribute
- * line reads as text there. The comparison does not reach below such a block. The losses of the written group start at `from`.
+ * C2-W-117: reports the attributes of each paragraph of the written `group` that starts with an empty line. The comparison does not
+ * reach them below a lost block, or beside one.
  */
-export function loseUncomparedLines(w: RepairWriter, from: number): void {
-  const pending: Node[] = w.losses.nodes.slice(from).flatMap((node, at) =>
-    node !== null && w.losses.entries[from + at]?.code === 'structure-unspellable' ? writtenInPlace(node) : [])
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    // A nested section is lost itself, so it is one of the blocks above.
-    if (writesSource(node) || node.type === 'table' || node.type === 'section') continue
-    if (node.type !== 'paragraph') pushAll(pending, childNodes(node))
-    else if (braceBlock(node) !== '' && startsEmpty(node)) {
+export function loseAttributeLines(w: RepairWriter, group: readonly Node[]): void {
+  const pending = group.map((node) => ({ node, inLost: false }))
+  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
+    const { node } = entry
+    if (node.type === 'paragraph') {
+      if (braceBlock(node) === '' || !losesAttributeLine(node, entry.inLost)) continue
       if (node.attrs !== undefined) lose(w, node, 'attrs')
       if (node.lang !== undefined) lose(w, node, 'lang')
+      continue
     }
+    const isLost = node.type === 'section' || (node.type === 'block_extension' && isLostWhole(w, node))
+    if (node.type === 'table' || (writesSource(node) && !isLost)) continue
+    const inLost = entry.inLost || isLost
+    for (const child of node.type === 'block_extension' ? node.fallback : childNodes(node)) pending.push({ node: child, inLost })
   }
 }
