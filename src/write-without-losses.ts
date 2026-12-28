@@ -1,6 +1,6 @@
 // C2-W-002, C2-W-117: a loss that every spelling has keeps its group from reading back, which stops the repair of the texts
 // beside it. The group is then judged, and written once more where it has to be, as the tree without what was lost.
-import { childNodes, type DocumentNode, forEachSlot, isInlineParent, type Node } from './ast.ts'
+import { childNodes, type DocumentNode, isInlineParent, type Node } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { EarlyState, restoreEarlyState, saveEarlyState } from './write-plan-group.ts'
 import type { readsBack } from './write-plan-readback.ts'
