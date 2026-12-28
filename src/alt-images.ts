@@ -565,6 +565,11 @@ export class AltImages {
     this.settledTo = Math.max(this.settledTo, at)
   }
 
+  /** Whether the read that ended at `end` left no `%%` to settle. */
+  settledIn(end: number): boolean {
+    return this.misread(end).length === 0
+  }
+
   /** Settles the `%%` at `at`, which a walk inside a note found outside every image. */
   settleInNote(at: number): void {
     this.settle(at)

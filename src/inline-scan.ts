@@ -532,7 +532,7 @@ function readPartFurther(state: InlineState, mark: ScanMark, goal: number): numb
   const first = readNotes(state, mark, goal)
   if (first !== NONE && first < end) return first
   const whole = first === NONE ? readNotes(state, mark, end, true) : first
-  if (goal >= end || state.textNotes === null || state.retriesLeft === 0) return whole
+  if (goal >= end || state.textNotes === null || state.retriesLeft === 0 || state.images.settledIn(whole)) return whole
   const again = readNotes(state, mark, goal, true)
   if (again !== NONE && again < end) return again
   state.retriesLeft--
