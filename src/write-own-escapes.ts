@@ -203,7 +203,8 @@ function changedLeaves(w: Writer, blocks: readonly Node[], { texts, smart, parse
     const below = writtenNodes(childNodes(node)).filter((each) => each.type === 'text')
     if (below.some((each) => smart.has(each))) return true
     if (node.type === 'line' || (isStray && below.some(({ value }) => value.includes(CODE_MARK)))) return false
-    return below.some((each) => texts.has(each) && !LIVE_TEXT.test(each.value))
+    const changed = below.filter((each) => texts.has(each))
+    return changed.length > 0 && !changed.some(({ value }) => LIVE_TEXT.test(value))
   })
 }
 
@@ -242,7 +243,7 @@ export function takeOwnEscapes(w: Writer, group: LossyGroup): boolean {
     return false
   }
   for (const node of broken) lose(w, node, null)
-  reportMovedText(w, blocks, first, mark.entries, readCore, run.compared ?? new Set())
+  reportMovedText(w, blocks, first, mark.entries, readCore, run.compared ?? new Set(), known.texts)
   reportChanged(w, blocks, leaves, next.smart)
   return true
 }

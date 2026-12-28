@@ -256,15 +256,19 @@ class FieldReadback {
   }
 }
 
-/** Takes back the value losses of the texts in `compared` that surely read back as they were, unless no other loss stays. */
-function dropIntactTexts(w: RepairWriter, from: number, { changed, unsure }: FieldReadback, compared: ReadonlySet<Node | null>): void {
+/**
+ * Takes back the value losses of the texts in `compared` that surely read back as they were, unless no other loss stays.
+ * A text of `repaired` had changed characters before its last write, so having none now is sure enough.
+ */
+function dropIntactTexts(w: RepairWriter, from: number, { changed, unsure }: FieldReadback, compared: ReadonlySet<Node | null>,
+  repaired: ReadonlySet<Node>): void {
   const { steps } = w.losses
   const kept: [Diagnostic, Node | null][] = []
   const dropped: Node[] = []
   w.losses.entries.slice(from).forEach((entry, at) => {
     const node = w.losses.nodes[from + at] ?? null
     const intact = node?.type === 'text' && steps?.get(entry) === '/value' && compared.has(node) && !changed.has(node) &&
-      !unsure.has(node)
+      (repaired.has(node) || !unsure.has(node))
     if (intact) dropped.push(node)
     else kept.push([entry, node])
   })
@@ -341,11 +345,11 @@ export function changedTexts(w: MovedWriter, group: readonly Node[], first: bool
  * value, and adds the fields it compared to `compared`. Returns the number of field losses it added.
  */
 export function reportMovedText(w: MovedWriter, group: readonly Node[], first: boolean, from: number, readCore: CoreReader,
-  compared: Set<Node>): number {
+  compared: Set<Node>, repaired: ReadonlySet<Node> = new Set()): number {
   const aligned = alignGroup(w, group, first, from, readCore)
   if (aligned === null) return 0
   const { fields, readback } = aligned
-  dropIntactTexts(w, from, readback, fields)
+  dropIntactTexts(w, from, readback, fields, repaired)
   const { moved, broken, missing } = readback
   // `loseChangedTexts` names a text that only holds a line feed.
   for (const field of fields) if (field !== null && (moved.size > 0 || !broken.has(field))) compared.add(field)

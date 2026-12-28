@@ -181,6 +181,13 @@ describe('a text beside a loss that splits or joins its block', () => {
     expect(reports).toEqual([node('/children/0/children/0/children/2'), field('/children/0/children/1/children/0/value')])
   })
 
+  it('takes back the report of a text that reads back after all', () => {
+    const broken = (own: string): Block => paragraph(text('a'), softBreak, softBreak, text(own))
+    const [source, losses] = write(documentOf(quote(broken('b -- c'), broken('y -- z'))))
+    expect(source).toBe('> a\n>\n> b -\\- c\n>\n> a\n>\n> y -\\- z\n')
+    expect(losses).toEqual([node('/children/0/children/0/children/2'), node('/children/0/children/1/children/2')])
+  })
+
   it('writes many such texts in linear work', () => {
     const work = (count: number): number => {
       const many = Array.from({ length: count }, (_, at) => paragraph(text(`<===> ${at}`)))
