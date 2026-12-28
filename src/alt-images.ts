@@ -580,10 +580,10 @@ export class AltImages {
     return [...this.formed]
   }
 
-  /** Whether an earlier pass tells that no image which is open at the last line start forms. */
-  outerStayOpen(): boolean {
+  /** Whether no image around the note at `note` formed so far, and an earlier pass tells that none forms behind the last line start. */
+  outerStayOpen(note: number): boolean {
     const { line } = this
-    if (line === null) return false
+    if (line === null || this.formed.some(({ start }) => start < note)) return false
     return this.record.formsFrom(line) === Infinity || this.near.formsFrom(line) === Infinity
   }
 

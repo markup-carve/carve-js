@@ -391,6 +391,12 @@ export class NoteRecord {
     return true
   }
 
+  /** Whether the last pass with every caret pair open had `depth` brackets open at `at`, and nothing but brackets counts. */
+  openedStandsAt(at: number, depth: number): boolean {
+    const { opened } = this
+    return opened?.meetsAt(at) === true && opened.plain && opened.depthAt(at) === depth
+  }
+
   /** Whether the last pass with every caret pair open tells what stands behind `at`. */
   openedMeets(at: number): boolean {
     return this.opened?.meetsAt(at) === true

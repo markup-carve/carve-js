@@ -4,6 +4,7 @@
 import type { InlineState } from './inline-state.ts'
 import { NONE, OPEN_FOOTNOTE, TOKEN_A, TOKEN_START } from './inline-state.ts'
 import { FirstMark } from './first-mark.ts'
+import { scanFootnoteOpen } from './inline-brackets.ts'
 import { roomLeft } from './inline-depth.ts'
 import { BRACE_CLOSE, COLON, LF } from './chars.ts'
 import { ScanMark } from './scan-mark.ts'
@@ -23,6 +24,28 @@ const FREE_IN_WALK = 1 << 12
 // The most notes in front that the walk checks at each step.
 const MOST_IN_FRONT = 16
 
+/** A pass beside the one in the note: where it starts next. */
+class Trail {
+  mark = new FirstMark()
+  next = new FirstMark()
+  /** The last place that the pass came to in front of the mark in the note: its next mark is made there. */
+  goal = NONE
+
+  /** The `%%` at `at` is settled next. */
+  advance(at: number): void {
+    const { mark, next } = this
+    if (next.pos === NONE || next.pos > at) return
+    this.mark = next
+    this.next = mark
+  }
+}
+
+/** Whether a pass may start at `pos`: nothing that it reads looks back at a token in front. */
+function mayStart({ text }: InlineState, pos: number): boolean {
+  const before = text.charCodeAt(pos - 1)
+  return before !== BRACE_CLOSE && before !== COLON
+}
+
 export class NoteWalk {
   private readonly state: InlineState
   private readonly passes: Passes
@@ -37,11 +60,17 @@ export class NoteWalk {
   /** Where the next pass inside the note starts, with no `%%` in front that is not settled, and the next such place. */
   private mark = new ScanMark()
   private next = new ScanMark()
-  /** The same for the pass in which every caret pair opens. */
-  private first = new FirstMark()
-  private nextFirst = new FirstMark()
-  /** The last place that this pass came to in front of the other one's mark: its next mark is made there. */
-  private firstTo = NONE
+  /** The same for the first pass, in which every caret pair opens. */
+  private readonly first = new Trail()
+  /** Where the first pass does not open the note, it closes only if it does with its caret pairs open, as `hidden` tells. */
+  private readonly hidden = new Trail()
+  private isHidden = false
+  /** How many image openers are open around the note. */
+  private around = 0
+  /** Where images are open around the note, the line start behind it that the passes read on to, or NONE. */
+  private behind = NONE
+  /** The notes that the first pass opened behind the start of the note. */
+  private readonly opened = new Set<number>()
 
   constructor(state: InlineState, passes: Passes, note: number) {
     this.state = state
@@ -65,7 +94,8 @@ export class NoteWalk {
       state.images.settleInNote(at)
     }
     state.noteRecord.on = false
-    this.mark.restore(state)
+    // The mark of the last pass keeps the tokens in front that an image dropped.
+    state.mark?.restore(state)
   }
 
   /** Reads up to the note, in the first pass and in the last one, and returns whether the walk may start there. */
@@ -79,12 +109,27 @@ export class NoteWalk {
     this.readAs(null, null)
     passes.reset(state, start, from)
     const first = this.readTo(from?.pos ?? start.pos, note)
-    this.first.save(state, first)
+    this.isHidden = first !== note || roomLeft(state) <= 0
+    if (this.hidesInFront(start.pos)) return false
+    this.first.mark.save(state, first)
     this.readAs(this.closedNotes, this.textNotes)
     passes.reset(state, start, null)
     if (this.readTo(start.pos, note) !== note || state.notesOpen > 0) return false
-    this.mark.save(state, passes.step(state, note))
+    this.mark.save(state, scanFootnoteOpen(state, note))
+    this.around = this.mark.openers
+    if (this.isHidden) this.hidden.mark.save(state, this.mark.pos)
     return state.notesOpen === 1
+  }
+
+  /**
+   * Whether a note from `from` on closes in front of the walk that the first pass, which stands there, did not open. What
+   * is settled behind it may open it again.
+   */
+  private hidesInFront(from: number): boolean {
+    const { state, note, closedNotes, textNotes } = this
+    return [...closedNotes.keys()].some((at) => {
+      return at >= from && at < note && !state.passNotes.has(at) && textNotes?.has(at) !== true
+    })
   }
 
   private readAs(closedNotes: Map<number, number> | null, textNotes: TextNotes | null): void {
@@ -102,10 +147,12 @@ export class NoteWalk {
   /** The first `%%` in the note that is to be settled, or NONE where there is none or the reading of the part may change. */
   private firstOutside(): number {
     const { state } = this
+    if (this.isHidden && !this.readHidden()) return NONE
     const close = this.readNote()
     if (close === NONE) return NONE
     const formed = state.images.takeFormed()
-    if (this.mark.openers > 0 && !this.outerStayOpen(close)) return NONE
+    this.behind = NONE
+    if (this.around > 0 && !this.outerStayOpen(close)) return NONE
     if (!this.readFirst(close)) return NONE
     return state.images.firstOutside(formed, close)
   }
@@ -142,9 +189,11 @@ export class NoteWalk {
     const lineEnd = state.text.indexOf('\n', close)
     if (lineEnd < 0) return this.closesNothing(close, state.end)
     if (state.text.slice(close, lineEnd).includes('^')) return false
-    this.readTo(close + 1, lineEnd + 1)
-    return state.images.outerStayOpen()
+    this.behind = this.readTo(close + 1, lineEnd + 1)
+    return state.images.outerStayOpen(this.note)
   }
+
+  /** Whether no bracket closes in `(from, to)`. */
   private closesNothing(from: number, to: number): boolean {
     return !this.state.text.slice(from + 1, to).includes(']')
   }
@@ -154,32 +203,59 @@ export class NoteWalk {
    * stay open there.
    */
   private readFirst(close: number): boolean {
-    const { state, passes, first, next } = this
-    const base = next.pos === NONE ? this.mark : next
+    const { state, next } = this
     this.readAs(null, null)
-    passes.reset(state, base, first)
-    const { firstTo } = this
-    this.nextFirst.pos = NONE
-    let pos = first.pos
-    while (pos < state.end && !this.mayStop(pos, close)) {
-      if (pos === firstTo && pos > first.pos) this.nextFirst.save(state, pos)
-      if (pos <= base.pos && this.mayStart(pos)) this.firstTo = pos
+    const from = this.first.mark.pos
+    const pos = this.readOn(this.first, next.pos === NONE ? this.mark : next, (at) => this.mayStop(at, close))
+    if (pos === state.end) state.noteRecord.finishOpened(state.text)
+    for (const at of this.opened) if (at >= from) this.opened.delete(at)
+    for (const at of state.passNotes.keys()) this.opened.add(at)
+    if (this.behind !== NONE && !this.meetsBehind(pos)) return false
+    return this.openedStay(pos)
+  }
+
+  /**
+   * Reads the note with its caret pairs open, as the scan does ahead of a pass for a note that the first one does not
+   * open. Returns whether it closes. A note inside it that the first pass opens reads in another way, so there is none.
+   */
+  private readHidden(): boolean {
+    const { state, note } = this
+    this.readAs(new Map(), null)
+    this.readOn(this.hidden, this.mark, () => (state.passNotes.get(note) ?? NONE) !== NONE)
+    if ((state.passNotes.get(note) ?? NONE) === NONE) return false
+    return ![...state.passNotes.keys()].some((at) => at !== note && this.opened.has(at))
+  }
+
+  /** Reads on along `trail` until `stops`, with the tokens behind those of `base`, and returns the offset there. */
+  private readOn(trail: Trail, base: ScanMark, stops: (pos: number) => boolean): number {
+    const { state, passes } = this
+    const { mark, goal } = trail
+    passes.reset(state, base, mark)
+    trail.next.pos = NONE
+    let { pos } = mark
+    while (pos < state.end && !stops(pos)) {
+      if (pos === goal && pos > mark.pos) trail.next.save(state, pos)
+      if (pos <= base.pos && mayStart(state, pos)) trail.goal = pos
       pos = passes.step(state, pos)
     }
-    state.charactersRead += pos - first.pos
-    if (pos === state.end) state.noteRecord.finishOpened(state.text)
-    return this.openedStay(pos)
+    state.charactersRead += pos - mark.pos
+    return pos
+  }
+
+  /**
+   * Whether the first pass stands at `pos`, the line start behind the note, as the last one did there. Else the notes
+   * behind may read in another way, and then so may the images around the note.
+   */
+  private meetsBehind(pos: number): boolean {
+    const { state, behind } = this
+    if (pos >= state.end) return true
+    return pos === behind && state.noteRecord.openedStandsAt(pos, state.bracketDepth)
   }
 
   /** Whether that pass may end at `pos`, where the record of the last one tells the rest. */
   private mayStop(pos: number, close: number): boolean {
+    if (this.behind !== NONE) return pos >= this.behind
     return pos > close && (this.unclosed.length === 0 || this.state.noteRecord.openedMeets(pos))
-  }
-
-  /** Whether a pass may start at `pos`: nothing that it reads looks back at a token in front. */
-  private mayStart(pos: number): boolean {
-    const before = this.state.text.charCodeAt(pos - 1)
-    return before !== BRACE_CLOSE && before !== COLON
   }
 
   private openedStay(pos: number): boolean {
@@ -212,11 +288,8 @@ export class NoteWalk {
       this.mark = this.next
       this.next = mark
     }
-    if (this.nextFirst.pos !== NONE && this.nextFirst.pos <= at) {
-      const { first } = this
-      this.first = this.nextFirst
-      this.nextFirst = first
-    }
-    return this.first.pos <= at
+    this.first.advance(at)
+    this.hidden.advance(at)
+    return this.first.mark.pos <= at
   }
 }
