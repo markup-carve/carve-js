@@ -1,8 +1,7 @@
 // markup-carve/carve#8966, C2-W-117: behind a blank line in a text, each lost mention has a report and no other node has one.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { writeWithDiagnostics } from '../src/index.ts'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
-import { LINEARITY_LIMIT, linearityExcess } from './support/linearity.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
 const mention = (target = 'bob', classes?: string[]): Inline =>
@@ -116,6 +115,10 @@ describe('a line of a line block', () => {
   it('keeps the report of a hard break in the middle of the line', () => {
     expect(writtenLine(text('x '), hard, text('y\nz'), mention())).toEqual(['::: |\nx \\\ny\nz@bob\n:::\n', ['1', '2/value', '3']])
   })
+
+  it('names no hard break at the end of the line, which reads back', () => {
+    expect(writtenLine(text('a\nb'), mention(), hard)).toEqual(['::: |\na\nb@bob\\\n:::\n', ['0/value', '1']])
+  })
 })
 
 it('keeps the report of a text with a character that the parse replaces', () => {
@@ -123,7 +126,19 @@ it('keeps the report of a text with a character that the parse replaces', () => 
   expect(written(text('a\ud800b'), soft, text('\nb'))[1]).toEqual(['0/value', '2/value'])
 })
 
-it('takes time in step with the blank texts at the start', () => {
-  const run = (size: number) => (): unknown => written(...Array.from({ length: size }, () => text(' ')), text('a\n\nb'))
-  expect(linearityExcess(run(500), run(4000), 8)).toBeLessThan(LINEARITY_LIMIT)
+it('names no text with a CR of its own that reads back', () => {
+  expect(written(text('a\rb'), soft, text('\nb'))).toEqual(['a\rb\n\nb\n', ['2/value']])
+})
+
+it('reads the blanks at the start once for all blank texts', () => {
+  const lettersRead = (size: number): number => {
+    const spy = vi.spyOn(String.prototype, 'replaceAll')
+    try {
+      written(...Array.from({ length: size }, () => text(' ')), text('a\n\nb'))
+      return spy.mock.contexts.reduce<number>((sum, value) => sum + String(value).length, 0)
+    } finally {
+      spy.mockRestore()
+    }
+  }
+  expect(lettersRead(800)).toBeLessThan(6 * lettersRead(200))
 })

@@ -205,8 +205,8 @@ class ReadNodes {
   }
 }
 
-/** The characters that a parse replaces. */
-const CHANGED = /[\0\r\p{Cs}]/u
+/** The characters that a parse replaces, and a CR that joins a line feed. */
+const CHANGED = /[\0\p{Cs}]|\r(?=\n|$)/u
 
 /** Where the texts of a parse stand in its source. */
 class ReadTexts {
@@ -244,6 +244,13 @@ class ReadTexts {
     }
     const { first, blanks } = this.gap
     return blanks === value && this.source.startsWith(value, first) && this.holds(first, first + value.length)
+  }
+
+  /** Whether a blank line stands between the letters beside `range`: none does where the writer drops the blanks that start a block. */
+  hasBlankLine({ before, behind }: NodeRange): boolean {
+    const feed = this.source.indexOf('\n', before)
+    const next = feed < 0 ? -1 : this.source.indexOf('\n', feed + 1)
+    return next >= 0 && next < behind
   }
 
   private holds(start: number, end: number): boolean {
@@ -324,14 +331,14 @@ class SplitReports {
   settle(leaf: SplitLeaf): void {
     // An empty text writes nothing behind the last node.
     const last = leaf.nodes.reduce((found, { node }, at) => node.type === 'text' && node.value === '' ? found : at, -1)
+    const isLast = (placed: Placed, at: number): boolean => placed.above?.node === leaf.node && at === last
     for (let at = leaf.nodes.length - 1; at >= 0; at--) {
       const placed = leaf.nodes[at]
       if (placed === undefined) continue
       const { node, path } = placed
       if (node.type === 'text') this.settleText(node, leaf, at)
-      else if (leaf.around.has(placed) ||
-        writesNothing(node, placed.above?.node === leaf.node && at === last)) this.add(path)
-      else if (isBreak(node)) this.settleBreak(placed)
+      else if (leaf.around.has(placed) || writesNothing(node, isLast(placed, at))) this.add(path)
+      else if (isBreak(node)) this.settleBreak(placed, isLast(placed, at))
       else if (node.type === 'code') this.settleCode(node, path)
       else if (node.type === 'citation_group') this.settleCitations(node, path)
       else if (!NAMED_ELSEWHERE.has(node.type)) this.settleNode(placed)
@@ -353,16 +360,17 @@ class SplitReports {
   }
 
   /** Whether the source holds a node of the type of `node`, which has no letters, between those beside it. */
-  private isKept(node: Node): boolean {
-    const range = this.ranges.of(node)
-    return range !== undefined && this.reads.take(range, (read) => read.node.type === node.type) !== undefined
+  private isKept(node: Node, range: NodeRange): boolean {
+    return this.reads.take(range, (read) => read.node.type === node.type) !== undefined
   }
 
   /** The text beside a break that makes a blank line stands for its loss, and one that the source holds is none. */
-  private settleBreak({ node, path, inLine, isBroken }: Placed): void {
-    // A hard break can keep its backslash and still end its line in a line block, which is its loss.
-    if (inLine === true || !this.reported.has(path)) return
-    if (isBroken === true || this.isKept(node)) this.dropped.add(path)
+  private settleBreak({ node, path, inLine, isBroken }: Placed, isLast: boolean): void {
+    // A hard break with content behind it can keep its backslash and still end its line in a line block, which is its loss.
+    if ((inLine === true && !isLast) || !this.reported.has(path)) return
+    const range = this.ranges.of(node)
+    if (range === undefined) return
+    if ((isBroken === true && this.texts.hasBlankLine(range)) || this.isKept(node, range)) this.dropped.add(path)
   }
 
   /** Names the value of a text over a blank line, and takes back the reports of another one that the source holds as it is. */
@@ -373,8 +381,8 @@ class SplitReports {
     if (texts.has(placed)) {
       // C2-W-124: a line feed in a mark of a line block is the loss of the mark.
       if (placed.inLine === true && placed.inMark === true && !isBlankText(node)) return
-      // An empty text has no part that is left, so it can stay lost as a whole.
-      if (!this.reported.has(path) || node.value !== '') this.nameField(path, 'value')
+      // An empty text has no value to lose: the second break beside it is the loss.
+      if (node.value !== '') this.nameField(path, 'value')
       return
     }
     if (!this.reported.has(path) && !this.reported.has(`${path}/value`)) return
