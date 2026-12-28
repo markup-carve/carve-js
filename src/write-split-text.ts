@@ -1,0 +1,308 @@
+// C2-W-117, C2-W-124: a text over a blank line ends its block in the source. The text loses its value then. The block
+// around it is no loss, and no node behind the text that the source still holds.
+import { buildSource } from './ast-blocks.ts'
+import { pushAll } from './arrays.ts'
+import { childNodes, type CitationGroupNode, type CodeNode, type DocumentNode, forEachSlot, isBlockParent, isInlineParent, type Node, nodeAt } from './ast.ts'
+import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
+import { ByteCursor } from './positions.ts'
+import { writesSlotOf } from './write-code-runs.ts'
+import { type NodeRange, NodeRanges } from './write-copied-ranges.ts'
+import { attributeKeys, INLINE_TYPES } from './write-live-constructs.ts'
+import { hasInlineSource } from './write-source-places.ts'
+import { withKeptLinks } from './write-lost-links.ts'
+import { lossOf } from './write-state.ts'
+
+const STRUCTURE = 'structure-unspellable'
+const BLANK_LINE = /\n[ \t\r]*\n/u
+
+/** The fields that tell a node from another one of its type. */
+const FIELDS = ['target', 'kind', 'key', 'href', 'src', 'format', 'display', 'value']
+
+/** The types that the writer joins, copies or writes as text, so their losses are named elsewhere. */
+const NAMED_ELSEWHERE: ReadonlySet<string> = new Set([
+  'text', 'soft_break', 'hard_break', 'non_breaking_space', 'smart_punctuation', 'comment', 'code', 'math', 'raw_inline',
+  'citation_group', 'citation', 'abbreviation', 'footnote_ref', 'small_caps', 'ruby', 'ruby_pair',
+])
+
+function keyOf(node: Node): string {
+  const fields = new Map<string, unknown>(Object.entries(node))
+  const name = hasInlineSource(node) ? node.source?.name : fields.get('name')
+  return JSON.stringify([node.type, name, ...FIELDS.map((field) => fields.get(field)), attributeKeys(node).sort()])
+}
+
+/** A node of a tree with its path. */
+interface Placed {
+  node: Node
+  path: string
+}
+
+/** The written nodes below `root`, the nodes around each one first. */
+function placedBelow(document: DocumentNode, root: Placed): Placed[] {
+  const found: Placed[] = []
+  const pending = [root]
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { node, path } = next
+    if (next !== root) found.push(next)
+    const below: Placed[] = []
+    forEachSlot(node, (children, step, single) => {
+      if (!writesSlotOf(node, step)) return
+      children.forEach((child, at) => { below.push({ node: child, path: single ? `${path}/${step}` : `${path}/${step}/${at}` }) })
+    }, undefined, document.extensions)
+    pushAll(pending, below.reverse())
+  }
+  return found
+}
+
+function isSplitText({ node }: Placed): boolean {
+  return node.type === 'text' && BLANK_LINE.test(node.value)
+}
+
+/** A leaf block with a text over a blank line. */
+interface SplitLeaf extends Placed {
+  nodes: Placed[]
+  /** The nodes that hold such a text or stand behind the first one. */
+  behind: ReadonlySet<Placed>
+}
+
+function splitLeaves(document: DocumentNode, all: readonly Placed[]): SplitLeaf[] {
+  const leaves: SplitLeaf[] = []
+  for (const { node, path } of all) {
+    if (INLINE_TYPES.has(node.type) || !isInlineParent(node) || !node.children.some(holdsSplitText)) continue
+    const nodes = placedBelow(document, { node, path })
+    const first = nodes.findIndex(isSplitText)
+    if (first >= 0) leaves.push({ node, path, nodes, behind: new Set(nodes.filter((each, at) => at >= first || holdsSplitText(each.node))) })
+  }
+  return leaves
+}
+
+function holdsSplitText(node: Node): boolean {
+  return node.type === 'text' ? BLANK_LINE.test(node.value) : isInlineParent(node) && node.children.some(holdsSplitText)
+}
+
+interface ReadNode {
+  node: Node
+  key: string
+  start: number
+  end: number
+  isTaken: boolean
+}
+
+/** How many nodes of the source are compared with one of the tree, so that the cost stays linear. */
+const CANDIDATES = 64
+
+/** Nodes of the parse of a source, in its order. */
+class ReadNodes {
+  private readonly nodes: ReadNode[] = []
+
+  constructor(source: string, nodes: readonly Node[]) {
+    const cursor = new ByteCursor(source)
+    for (const node of nodes) {
+      if (node.type === 'text' || node.pos === undefined) continue
+      const start = cursor.stringOffset(node.pos.startOffset)
+      this.nodes.push({ node, key: keyOf(node), start, end: node.pos.endOffset, isTaken: false })
+    }
+    this.nodes.sort((a, b) => a.end - b.end)
+    for (const node of this.nodes) node.end = cursor.stringOffset(node.end)
+    this.nodes.sort((a, b) => a.start - b.start || b.end - a.end)
+  }
+
+  /** Takes the innermost node of the source that stands at `range` and that `isSame` takes for the one of the tree. */
+  take(range: NodeRange, isSame: (read: ReadNode) => boolean): ReadNode | undefined {
+    const last = this.lastUpTo(range.start)
+    for (let at = last; at > last - CANDIDATES; at--) {
+      const found = this.nodes[at]
+      if (found === undefined || found.start < range.before) return undefined
+      if (found.isTaken || found.end < range.end || found.end > range.behind || !isSame(found)) continue
+      found.isTaken = true
+      return found
+    }
+    return undefined
+  }
+
+  /** The index of the last node that starts at or before `start`. */
+  private lastUpTo(start: number): number {
+    let [low, high] = [0, this.nodes.length]
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if ((this.nodes[middle]?.start ?? Infinity) <= start) low = middle + 1
+      else high = middle
+    }
+    return low - 1
+  }
+}
+
+type Written = ReturnType<typeof withKeptLinks>
+
+/** The field of a node that takes in the letters behind it. */
+const GROWING: ReadonlyMap<string, string> = new Map([['mention', 'target'], ['tag', 'name']])
+
+/** The reports that the leaves get, by the path of the node, and the paths of those that they lose. */
+class SplitReports {
+  readonly dropped = new Set<string>()
+  readonly added = new Map<string, string | null>()
+  private readonly reported: ReadonlySet<string>
+  private readonly ranges: NodeRanges
+  private readonly reads: ReadNodes
+
+  constructor(reported: ReadonlySet<string>, ranges: NodeRanges, reads: ReadNodes) {
+    this.reported = reported
+    this.ranges = ranges
+    this.reads = reads
+  }
+
+  private add(path: string, field: string | null = null): void {
+    if (!this.reported.has(path) && (field === null || !this.reported.has(`${path}/${field}`))) this.added.set(path, field)
+  }
+
+  /**
+   * Reports the texts over a blank line in `leaf` and the nodes that the source lacks behind the first one. The inner nodes
+   * go first: of two equal ones, a letter in front takes the outer one.
+   */
+  settle(leaf: SplitLeaf): void {
+    for (const placed of leaf.nodes.reverse()) {
+      const { node, path } = placed
+      if (isSplitText(placed)) this.add(path, 'value')
+      else if (holdsSplitText(node)) this.add(path)
+      else if (node.type === 'code') this.settleCode(node, path)
+      else if (node.type === 'citation_group') this.settleCitations(node, path)
+      else if (!NAMED_ELSEWHERE.has(node.type)) this.settleNode(placed, leaf.behind.has(placed))
+    }
+    this.dropped.add(leaf.path)
+  }
+
+  private settleNode({ node, path }: Placed, isBehind: boolean): void {
+    const range = this.ranges.of(node)
+    if (range === undefined) return
+    const key = keyOf(node)
+    const isCopy = hasInlineSource(node)
+    if (this.reads.take(range, (read) => read.key === key && (!isCopy || read.start === range.start)) !== undefined) this.dropped.add(path)
+    else if (range.isWhole && isBehind) this.addLost(node, path, range)
+  }
+
+  private addLost(node: Node, path: string, range: NodeRange): void {
+    const field = GROWING.get(node.type)
+    const isGrown = field !== undefined && this.reads.take(range, (read) => read.node.type === node.type) !== undefined
+    this.add(path, isGrown ? field : null)
+  }
+
+  /** The report of a citation group stands for the citations in it. */
+  private settleCitations({ children }: CitationGroupNode, path: string): void {
+    if (this.reported.has(path)) children.forEach((_, at) => { this.dropped.add(`${path}/children/${at}`) })
+  }
+
+  /** C2-W-112: the report of joined spans names those behind the first one. */
+  private settleCode(node: CodeNode, path: string): void {
+    const range = this.ranges.of(node)
+    const isFirst = (read: ReadNode): boolean => read.node.type === 'code' && read.node.value.startsWith(node.value)
+    if (range !== undefined && this.reads.take({ ...range, behind: Infinity }, isFirst) !== undefined) this.dropped.add(path)
+  }
+}
+
+/** The blocks in `node`, which a comment is none of. */
+function blocksIn(node: Node): Node[] {
+  return childNodes(node).filter(({ type }) => type !== 'comment')
+}
+
+/** Tells the containers that the source holds, but for the leaves in them that a text splits. */
+class SplitContainers {
+  private readonly ranges: NodeRanges
+  private readonly reads: ReadNodes
+  private readonly read: DocumentNode
+  private readonly split: ReadonlySet<Node>
+  private readonly cursor: ByteCursor
+
+  constructor(ranges: NodeRanges, source: string, read: DocumentNode, leaves: readonly SplitLeaf[]) {
+    this.ranges = ranges
+    this.read = read
+    this.reads = new ReadNodes(source, placedBelow(read, { node: read, path: '' }).flatMap(({ node }) => isBlockParent(node) ? [node] : []))
+    this.split = new Set(leaves.map(({ node }) => node))
+    this.cursor = new ByteCursor(source)
+  }
+
+  /** Whether each block of `container` stands in the source, a split one as several, and no other block beside them. */
+  isKept(container: Node): boolean {
+    const range = this.ranges.of(container)
+    const read = container.type === 'document' ? this.read : range && this.reads.take(range, ({ node }) => node.type === container.type)?.node
+    if (read === undefined) return false
+    const found = blocksIn(read)
+    let next = 0
+    for (const block of blocksIn(container)) {
+      const behind = this.ranges.of(block)?.behind
+      if (behind === undefined || found[next]?.type !== block.type) return false
+      const first = next
+      while (this.endOf(found[next]) <= behind) next++
+      if (next === first || (next > first + 1 && !this.split.has(block))) return false
+    }
+    return next === found.length
+  }
+
+  private endOf(node: Node | undefined): number {
+    return node?.pos === undefined ? Infinity : this.cursor.stringOffset(node.pos.endOffset)
+  }
+}
+
+/** The reported containers around `leaves`. */
+function reportedAround(leaves: readonly SplitLeaf[], reported: ReadonlySet<string>): Set<string> {
+  const around = new Set<string>()
+  const known = new Set<string>()
+  for (const { path } of leaves) {
+    for (let at = path; at !== '' && !known.has(at);) {
+      known.add(at)
+      at = at.slice(0, at.lastIndexOf('/'))
+      if (reported.has(at)) around.add(at)
+    }
+  }
+  return around
+}
+
+/** The write of `withKeptLinks`. The reports of a leaf that a text over a blank line splits stand at the nodes that are lost. */
+export function withLossReports(...args: Parameters<typeof withKeptLinks>): Written {
+  return withSplitTextReports(args[0], withKeptLinks(...args))
+}
+
+function withSplitTextReports(document: DocumentNode, written: Written): Written {
+  const { output, read } = written
+  if (output.diagnostics.length === 0 || !holdsBlankText(document)) return written
+  const all = placedBelow(document, { node: document, path: '' })
+  const leaves = splitLeaves(document, all)
+  if (leaves.length === 0) return written
+  const reported = new Set(output.diagnostics.flatMap(({ path }) => path === undefined ? [] : [path]))
+  const lost = new Set(all.flatMap(({ node, path }) => reported.has(path) ? [node] : []))
+  const back = read ?? buildSource(output.source, true).document
+  const ranges = new NodeRanges(document, output.source, (node) => lost.has(node))
+  const inline = placedBelow(back, { node: back, path: '' }).flatMap(({ node }) => INLINE_TYPES.has(node.type) ? [node] : [])
+  const reports = new SplitReports(reported, ranges, new ReadNodes(output.source, inline))
+  for (const leaf of leaves) reports.settle(leaf)
+  const around = reportedAround(leaves, reported)
+  const containers = around.size === 0 ? undefined : new SplitContainers(ranges, output.source, back, leaves)
+  for (const path of around) {
+    const container = path === '' ? document : nodeAt(document, path)
+    if (container !== null && containers?.isKept(container) === true) reports.dropped.add(path)
+  }
+  const kept = output.diagnostics.filter(({ code, path }) => code !== STRUCTURE || path === undefined || !reports.dropped.has(path))
+  return { ...written, output: { ...output, diagnostics: withLosses(document, kept, reports.added) } }
+}
+
+/** Whether a text of `root` holds a blank line. */
+function holdsBlankText(root: DocumentNode): boolean {
+  const pending: Node[] = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'text' && BLANK_LINE.test(node.value)) return true
+    forEachSlot(node, (nodes) => { pushAll(pending, nodes) }, undefined, root.extensions)
+  }
+  return false
+}
+
+function withLosses(document: DocumentNode, kept: Diagnostic[], added: ReadonlyMap<string, string | null>): Diagnostic[] {
+  if (added.size === 0) return kept
+  const losses: Diagnostic[] = []
+  walkPlaces(document, (frame, ordinal) => {
+    const place = placeOf(frame, ordinal)
+    const field = added.get(place.pointer)
+    if (field === undefined) return
+    const entry = lossOf(frame.node, field)
+    placeAt(entry, frame.node, place, field === null ? '' : `/${field}`)
+    losses.push(entry)
+  })
+  return inDocumentOrder(document, [...kept, ...losses])
+}

@@ -61,7 +61,7 @@ import { writableTree } from './write-writable.ts'
 import { withFilledBodies } from './write-empty-bodies.ts'
 import { withoutLostTitles } from './write-lost-titles.ts'
 import { type GroupSteps, writeGroupBesideLosses } from './write-without-losses.ts'
-import { withKeptLinks } from './write-lost-links.ts'
+import { withLossReports } from './write-split-text.ts'
 import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
 export interface LayoutEntry extends WriterFacts {
@@ -547,7 +547,7 @@ export function writeTreeWithStats(...args: WriteArguments): Written {
   const write = (tree: DocumentNode, settings: WriteOptions | undefined) =>
     withoutStrayCode(tree, repairTables, (copy) => writeEscaped(copy, settings, path, check, ...rest))
   const written = write(document, options)
-  return check && repairTables && written.output.diagnostics.length > 0 ? withKeptLinks(document, options, written, write) : written
+  return check && repairTables && written.output.diagnostics.length > 0 ? withLossReports(document, options, written, write) : written
 }
 
 function writeEscaped(...args: WriteArguments): Written {

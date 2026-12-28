@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest'
+import type { Block, DocumentNode, Inline } from '../src/ast.ts'
+import { writeWithDiagnostics } from '../src/index.ts'
+import { LINEARITY_LIMIT, linearityExcess } from './support/linearity.ts'
+
+const text = (value: string): Inline => ({ type: 'text', value })
+const link = (href: string): Inline => ({ type: 'link', href, children: [text('OK')] })
+const wiki = (...children: Inline[]): Inline => ({ type: 'inline_extension', name: 'wiki', children })
+const strong = (...children: Inline[]): Inline => ({ type: 'strong', children })
+const bob: Inline = { type: 'mention', kind: 'user', target: 'bob' }
+const sourced = (body: string): Inline => ({
+  type: 'inline_extension', name: 'a.b', version: '1', children: [], fallback: [text('q')],
+  source: { form: 'inline', name: 'wiki', body },
+})
+const cited = (raw: string): Inline => ({ type: 'citation_group', raw, children: [{ type: 'citation', key: 'j', namespace: 'citation' }] })
+const paragraph = (...children: Inline[]): Block => ({ type: 'paragraph', children })
+const quote = (...children: Block[]): Block => ({ type: 'block_quote', children })
+const split = text('a\n\nb')
+const tree = (...children: Block[]): DocumentNode => ({
+  type: 'document', astVersion: '3.0', extensions: [{ name: 'a.b', version: '1', required: false, slots: [] }], children,
+})
+
+/** The source, and the path of each loss without its `children` steps. A path to a field ends in its name. */
+function write(...blocks: Block[]): [source: string, losses: string[]] {
+  const { source, diagnostics } = writeWithDiagnostics(tree(...blocks))
+  return [source, diagnostics.map(({ code, path = '' }) => {
+    expect(code).toBe(/\/(?:value|target)$/u.test(path) ? 'field-unspellable' : 'structure-unspellable')
+    return path.replaceAll('/children', '')
+  })]
+}
+
+type Row = [name: string, blocks: Block[], source: string, losses: string[]]
+
+describe('C2-W-117: a copied source takes no backslash (carve#8952)', () => {
+  it.each<Row>([
+    ['a link behind the copy (CC-9527)', [paragraph(split, text(' '), sourced('[OK](ka)'), text(' [OK](ka)'))],
+      'a\n\nb :wiki[[OK](ka)] \\[OK](ka)\n', ['/0/0/value']],
+    ['strong', [paragraph(split, text(' '), sourced('*m*'), text(' *m*'))], 'a\n\nb :wiki[*m*] \\*m*\n', ['/0/0/value']],
+    ['a mention', [paragraph(split, text(' '), sourced('@bob'), text(' @bob'))], 'a\n\nb :wiki[@bob] \\@bob\n', ['/0/0/value']],
+    ['a code span in front of the copy', [paragraph(split, text(' and `c`'), sourced('`c`'))],
+      'a\n\nb and \\`c`:wiki[`c`]\n', ['/0/0/value']],
+    ['two copies', [paragraph(split, text(' '), sourced('[OK](ka)'), sourced('[OK](ka)'), text(' [OK](ka)'))],
+      'a\n\nb :wiki[[OK](ka)]:wiki[[OK](ka)] \\[OK](ka)\n', ['/0/0/value']],
+    ['a text between two copies', [paragraph(split, text(' '), sourced('[OK](ka)'), text(' [OK](ka) '), sourced('[OK](ka)'))],
+      'a\n\nb :wiki[[OK](ka)] \\[OK](ka) :wiki[[OK](ka)]\n', ['/0/0/value']],
+    ['a core extension with the same content',
+      [paragraph(split, text(' '), wiki(link('ka')), text(' '), sourced('[OK](ka)'), text(' [OK](ka)'))],
+      'a\n\nb :wiki[[OK](ka)] :wiki[[OK](ka)] \\[OK](ka)\n', ['/0/0/value']],
+    ['a copy over two lines of a quote', [quote(paragraph(split, text(' '), sourced('m\n*k*'), text(' *k*')))],
+      '> a\n>\n> b :wiki[m\n> *k*] \\*k*\n', ['/0/0/0/value']],
+    ['a lost copy in front', [paragraph(text('x'), sourced('[OK](ka)')), paragraph(split, text(' '), sourced('[OK](ka)'), text(' [OK](ka)'))],
+      'xq\n\na\n\nb :wiki[[OK](ka)] \\[OK](ka)\n', ['/0/1', '/1/0/value']],
+    ['a citation behind an equal link (CC-9531)',
+      [paragraph(text('a\n\nb [OK](ka) '), link('ka'), cited('[@k, [OK](ka)]'), text(' z'))],
+      'a\n\nb \\[OK](ka) [OK](ka)[@k, [OK](ka)] z\n', ['/0/0/value', '/0/2']],
+    ['a citation in front of the text', [paragraph(split, text(' '), cited('[@k, *m*]'), text(' *m*'))],
+      'a\n\nb [@k, *m*] \\*m*\n', ['/0/0/value', '/0/2']],
+  ])('escapes the text beside %s', (_, blocks, source, losses) => {
+    expect(write(...blocks)).toEqual([source, losses])
+  })
+})
+
+describe('C2-W-117: the reports beside a text over a blank line (carve#8952)', () => {
+  it.each<Row>([
+    ['the lost one of two extensions (CC-9525)',
+      [paragraph(wiki(text('m\n\nn'), link('ka')), sourced('[OK](zz)'), wiki(text('m'), link('kb')), sourced('[OK](zz)'))],
+      ':wiki[m\n\nn[OK](ka)]:wiki[[OK](zz)]:wiki[m[OK](kb)]:wiki[[OK](zz)]\n', ['/0/0', '/0/0/0/value']],
+    ['a text alone', [paragraph(split)], 'a\n\nb\n', ['/0/0/value']],
+    ['a text in the only extension', [paragraph(wiki(split))], ':wiki[a\n\nb]\n', ['/0/0', '/0/0/0/value']],
+    ['a text in a quote with another paragraph', [quote(paragraph(sourced('ab'), strong(split)), paragraph(text('c')))],
+      '> :wiki[ab]*a\n>\n> b*\n>\n> c\n', ['/0/0/1', '/0/0/1/0/value']],
+    ['two texts around a link', [paragraph(split, link('ka'), split)], 'a\n\nb[OK](ka)a\n\nb\n', ['/0/0/value', '/0/2/value']],
+    ['a mention that reads back', [paragraph(split, text(' '), bob)], 'a\n\nb @bob\n', ['/0/0/value']],
+    ['a mention that a letter takes', [paragraph(split, bob)], 'a\n\nb@bob\n', ['/0/0/value', '/0/1']],
+    ['the outer one of two equal extensions', [paragraph(split, wiki(wiki(text(' x '))))], 'a\n\nb:wiki[:wiki[ x ]]\n',
+      ['/0/0/value', '/0/1']],
+    ['the second one of joined code spans', [paragraph(split, { type: 'code', value: 'c' }, { type: 'code', value: 'd' })],
+      'a\n\nb`cd`\n', ['/0/0/value', '/0/2']],
+  ])('names only the losses of %s', (_, blocks, source, losses) => {
+    expect(write(...blocks)).toEqual([source, losses])
+  })
+
+  it('names no wrong place of a node that stands twice in the tree', () => {
+    const shared = strong(text('m'))
+    expect(write(paragraph(split, text(' '), shared, text(' '), shared))).toEqual(['a\n\nb *m* *m*\n', ['/0/0/value']])
+  })
+})
+
+describe('the cost of copied sources beside a loss', () => {
+  const build = (count: number): DocumentNode => tree(...Array.from({ length: count }, () =>
+    paragraph(split, text(' '), sourced('[OK](ka)'), text(' [OK](ka) '), bob, cited('[@k, *m*]'))))
+
+  it('grows with the tree', () => {
+    const [small, large] = [build(20), build(160)]
+    expect(linearityExcess(() => writeWithDiagnostics(small), () => writeWithDiagnostics(large), 8)).toBeLessThan(LINEARITY_LIMIT)
+  }, 30_000)
+})
