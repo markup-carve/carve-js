@@ -374,4 +374,20 @@ describe('a block behind a paragraph that is written as blank lines', () => {
       .toEqual([lost, node('/children/0/children/0/children/1'), node('/children/0/children/1/children/0'),
         field('/children/0/children/2/children/0/value')])
   })
+
+  it('keeps the report of a field whose attribute line stands above the blank lines', () => {
+    const empty: Block = { type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [] }
+    expect(write(documentOf(quote({ ...blank(), lang: 'en' }, paragraph(text('a')), empty)))[1])
+      .toEqual([field('/children/0/children/0/lang'), lost, node('/children/0/children/2')])
+    expect(write(documentOf(quote(blank(), { ...blank(), attrs: { id: 'i' } })))[1])
+      .toEqual([lost, field('/children/0/children/1/attrs'), node('/children/0/children/1/children/0')])
+  })
+
+  it('has no report beside a paragraph that two soft breaks split', () => {
+    const split = paragraph(text('x'), softBreak, softBreak, text('y'))
+    expect(write(documentOf(quote(paragraph(text('\r')), paragraph(text('a')), split, blank())))[1])
+      .toEqual([field('/children/0/children/0/children/0/value'), node('/children/0/children/2/children/2'), node('/children/0/children/3/children/0')])
+    expect(write(documentOf(quote(blank(), paragraph(text('a')), split, blank())))[1])
+      .toEqual([lost, node('/children/0/children/2/children/2'), node('/children/0/children/3/children/0')])
+  })
 })

@@ -1,6 +1,7 @@
 // C2-W-016: a line of one CR reads back as a blank line, which starts no paragraph and holds no text. So does a soft break
 // that is alone in its paragraph.
 import { childNodes, type Node, type TextNode } from './ast.ts'
+import { braceBlock } from './write-attributes.ts'
 import type { Check } from './write-check-state.ts'
 
 const CR_LINE = /^[ \t]*\r$/u
@@ -64,7 +65,7 @@ export function loseBlankCrLines(c: Check, node: Node): void {
 
 /** Whether `node` holds nothing but soft breaks and texts without a value, so that it is written as blank lines. */
 function isEmptyParagraph(node: Node): boolean {
-  return node.type === 'paragraph' && node.attrs === undefined &&
+  return node.type === 'paragraph' && braceBlock(node) === '' &&
     node.children.every((child) => child.type === 'soft_break' || (child.type === 'text' && child.value === ''))
 }
 
@@ -72,7 +73,7 @@ function isEmptyParagraph(node: Node): boolean {
 export function withoutBlankParagraphs(c: Check, es: readonly Node[], as: readonly Node[]): readonly Node[] {
   if (es.length <= as.length) return es
   const kept = es.filter((node) => !isBlankCrParagraph(node) && !isEmptyParagraph(node))
-  if (kept.length === es.length || kept.length < as.length) return es
+  if (kept.length === es.length) return es
   for (const node of es) {
     if (isBlankCrParagraph(node)) loseBlankCrLines(c, node)
     else if (isEmptyParagraph(node)) loseEmptyParagraph(c, node)
