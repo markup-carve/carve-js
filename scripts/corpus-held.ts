@@ -10,8 +10,6 @@ import type { Holds } from './holds.ts'
  */
 export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> =
   new Map<string, { fields: readonly string[], fix: string }>([
-  ...['CC-9087', 'CC-9088', 'CC-9089'].map((id) =>
-    [id, { fields: ['html'], fix: 'carve#8723, carve#8743: images behind notes and delimiters that stay open' }] as const),
   ...['CC-8310', 'CC-8311'].map((id) =>
     [id, { fields: ['diagnosticsComplete'], fix: 'carve#8855: the next pin reports the emphasis around math' }] as const),
   ['CC-1233', { fields: ['html'], fix: 'carve#8878: the next pin writes the attributes of a tab on its panel' }],
