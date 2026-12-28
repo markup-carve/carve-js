@@ -22,8 +22,10 @@ export interface Passes {
 // The walk may read each character that it passes this often, and so many characters besides.
 const READS_OF_WALK = 48
 const FREE_IN_WALK = 1 << 12
-// A note is followed so far behind its last closer. One that stays open would be read to the end of the content for nothing.
-const FAR_CLOSER = 1 << 9
+// A note is followed so far behind its last closer, and so many times its length up to there. One that stays open would be
+// read to the end of the content for nothing.
+const FREE_BEHIND = 1 << 9
+const LENGTHS_BEHIND = 4
 // The most notes in front that the walk checks at each step.
 const MOST_IN_FRONT = 16
 
@@ -105,7 +107,7 @@ export class NoteWalk {
   private mayGoOn(from: number): boolean {
     const { state } = this
     const read = state.charactersRead - from
-    return read <= FREE_IN_WALK + READS_OF_WALK * Math.max(0, this.mark.pos - this.note) &&
+    return read <= FREE_IN_WALK + READS_OF_WALK * (this.closer - this.note) &&
       state.walked + read <= FREE_IN_WALK + READS_OF_WALK * state.end
   }
 
@@ -192,7 +194,7 @@ export class NoteWalk {
     state.passNotes.set(note, NONE)
     noteRecord.resume(mark.pos, state.end)
     this.next.pos = NONE
-    const end = Math.min(state.end, this.closer + FAR_CLOSER)
+    const end = Math.min(state.end, this.closer + FREE_BEHIND + LENGTHS_BEHIND * (this.closer - note))
     let pos = mark.pos
     while (pos < end && state.notesOpen > 0) {
       const breaks = state.text.charCodeAt(pos) === LF

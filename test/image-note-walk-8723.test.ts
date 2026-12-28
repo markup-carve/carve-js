@@ -27,6 +27,12 @@ describe('carve#8723: images past the depth limit', () => {
     expect(images(OPEN_IMAGES.repeat(count))).toBe(197)
   })
 
+  it.each([140, 1000])('forms the images of 250 groups with a line of %i words behind each', (words) => {
+    const line = `${'word '.repeat(words)}x\n`
+    expect(images((TEXT_NOTE + line).repeat(250))).toBe(199)
+    expect(images((OPEN_NOTE + line).repeat(250))).toBe(198)
+  })
+
   // A part of 401 groups ends near its start after percent signs were settled up to the end of the content.
   it('counts what was settled far behind a part for it', () => {
     expect(readsPerCharacter(TEXT_NOTE.repeat(401))).toBeLessThan(100)

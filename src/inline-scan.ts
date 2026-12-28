@@ -144,6 +144,7 @@ function forgetReads(state: InlineState): void {
   state.endedInNotes.length = 0
   state.retriesLeft = VAIN_RETRIES
   state.walked = 0
+  state.walks = false
 }
 
 /** Whether no note that may close is open at `pos`, and no note that is text spans it or may still close behind it. */
