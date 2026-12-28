@@ -8,7 +8,7 @@ import {
 import { type Diagnostic, inDocumentOrder, type Place, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { pushAll, spliceAll } from './arrays.ts'
 import { type BlankLead, blankLeads, type BodyHost, type BreakLead, isEmptyBody, isEmptyNote } from './write-blank-content.ts'
-import { MovedLists, owned } from './write-moved-lists.ts'
+import { type LeavingOut, MovedLists, owned, withRefused } from './write-moved-lists.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { isWrittenSlot, withoutSources } from './write-source-places.ts'
 import { holdsFallback, lossOf } from './write-state.ts'
@@ -190,6 +190,11 @@ class FilledBodies {
     return this.lists.options(options)
   }
 
+  /** `written` with its left out sources at the paths of the source tree. */
+  located<T extends LeavingOut>(written: T): T {
+    return this.lists.located(this.document, written)
+  }
+
   /** Moves the paths of `diagnostics` from the copy to the source tree. */
   locate(diagnostics: readonly Diagnostic[]): void {
     for (const entry of diagnostics) {
@@ -228,7 +233,7 @@ class FilledBodies {
  * start, or brings in such a body. `known` holds the blank places of `document`.
  */
 function withoutRefused(document: DocumentNode, diagnostics: readonly Diagnostic[], known: ReadonlySet<string>,
-  crs: boolean): DocumentNode | null {
+  crs: boolean): { spelled: DocumentNode, refused: string[] } | null {
   const refused = diagnostics.flatMap((entry) => {
     const node = holdsFallback(entry) && entry.path !== undefined ? nodeAt(document, entry.path) : null
     return node !== null && isQualifiedExtension(node) && node.source !== undefined ? [entry.path!] : []
@@ -237,21 +242,21 @@ function withoutRefused(document: DocumentNode, diagnostics: readonly Diagnostic
   const spelled = withoutSources(document, refused)
   const places = blankPlaces(spelled, crs)
   // A place is gone where a paragraph that was left out is all that keeps its footnote now.
-  return places.size === known.size && [...places].every((path) => known.has(path)) ? null : spelled
+  return places.size === known.size && [...places].every((path) => known.has(path)) ? null : { spelled, refused }
 }
 
 /**
  * Writes `document` with `write`, with an empty comment in each empty body and without the blank blocks that open one. `crs`:
  * whether a line of one CR is blank.
  */
-export function withFilledBodies<T extends { output: WriteOutput }>(document: DocumentNode, options: WriteOptions | undefined, crs: boolean,
-  write: (document: DocumentNode, options: WriteOptions | undefined) => T): T {
+export function withFilledBodies<T extends LeavingOut & { output: WriteOutput }>(document: DocumentNode, options: WriteOptions | undefined,
+  crs: boolean, write: (document: DocumentNode, options: WriteOptions | undefined) => T): T {
   const known = blankPlaces(document, crs)
   const bodies = known.size > 0 ? new FilledBodies(document, crs) : null
-  const written = bodies === null ? write(document, options) : write(bodies.document, bodies.options(options))
+  const written = bodies === null ? write(document, options) : bodies.located(write(bodies.document, bodies.options(options)))
   const { diagnostics } = written.output
   bodies?.locate(diagnostics)
-  const spelled = withoutRefused(document, diagnostics, known, crs)
-  if (spelled !== null) return withFilledBodies(spelled, options, crs, write)
+  const again = withoutRefused(document, diagnostics, known, crs)
+  if (again !== null) return withRefused(withFilledBodies(again.spelled, options, crs, write), again.refused)
   return bodies === null ? written : { ...written, output: { ...written.output, diagnostics: bodies.losses(diagnostics) } }
 }

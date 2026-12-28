@@ -8,7 +8,6 @@ import {
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { pushAll } from './arrays.ts'
 import type { Diagnostic } from './diagnostics.ts'
-import type { ExtensionSource } from './extensions/types.ts'
 import { ByteCursor } from './positions.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import {
@@ -19,7 +18,7 @@ import { type Losses, lossesOf, unescaped } from './write-live-losses.ts'
 import { openRanges, textMarks } from './write-live-marks.ts'
 import { Order, OrderPair } from './write-live-order.ts'
 import { TakenLines } from './write-live-taken.ts'
-import { sourceForm } from './write-source-places.ts'
+import { type BlockSpelling, CopiedSources, Copies, constructsIn, leftOutOf, lettersOfSource, type SourceRun } from './write-live-copied.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, CODE_MARK, ESCAPE_MARK, OPEN_BRACE } from './write-tables.ts'
 
 const DIV_FENCE = ':::'
@@ -32,38 +31,6 @@ const ROUNDS = 8
 /** How many letters behind a construct still tell it where a loss changes the later ones. */
 const NEAR = 2
 
-/** The block source form of an extension, passed in because its module imports the writer. */
-type BlockSpelling = (source: ExtensionSource) => string | null
-
-/** The authored source that the writer copies for `node`: it can hold constructs that no node of the tree stands for. */
-function copiedSource(node: Node, spelling: BlockSpelling): string | null {
-  if (node.type === 'citation_group') return node.raw
-  if ((node.type !== 'inline_extension' && node.type !== 'block_extension') || node.source === undefined) return null
-  return node.source.form === 'inline' ? sourceForm(node.source) : spelling(node.source)
-}
-
-/** The sources that the writer copies for nodes of a tree. Those of inline neighbors read as one. */
-class CopiedSources {
-  readonly all: string[] = []
-  private last: Place | undefined
-  private readonly spelling: BlockSpelling
-
-  constructor(spelling: BlockSpelling) {
-    this.spelling = spelling
-  }
-
-  /** Adds the source of the node at `place`, if it has one. */
-  add(place: Place): boolean {
-    const source = copiedSource(place.node, this.spelling)
-    const isJoined = this.last !== undefined && this.last.above === place.above && place.node.type !== 'block_extension'
-    this.last = source === null || place.node.type === 'block_extension' ? undefined : place
-    if (source === null) return false
-    if (isJoined) this.all.push((this.all.pop() ?? '') + source)
-    else this.all.push(source)
-    return true
-  }
-}
-
 function markSplit(place: Place): void {
   for (let above = place.above; above?.inCell === true && !above.isSplit; above = above.above) above.isSplit = true
 }
@@ -72,6 +39,8 @@ function markSplit(place: Place): void {
 interface Watch {
   list: (nodes: readonly Node[]) => void
   sources: CopiedSources
+  /** The nodes of the tree whose source stands in the written one. */
+  copies: Copies
 }
 
 /** The texts of `nodes`, joined at the first of each run. What reads as nothing stands in a run too. */
@@ -98,11 +67,16 @@ function isExtension(node: Node): node is InlineExtensionNode | BlockExtensionNo
 }
 
 /** The only slot of `node` that is written: an extension that has no source gives way to its fallback (C2-A-175, C2-X-023). */
-function onlySlot(node: Node, reported: Reported | undefined): string | undefined {
-  if (!isExtension(node) || !(reported?.has(node) === true || node.source === undefined)) return undefined
+function onlySlot(node: Node, reported: Reported | undefined, copies: Copies | undefined): string | undefined {
+  if (!isExtension(node)) return undefined
+  if (copies?.isFound(node) === true) return NO_SLOT
+  if (reported?.has(node) !== true && node.source !== undefined) return undefined
   if (node.type === 'inline_extension' && !node.name.includes('.')) return undefined
   return node.fallback === undefined ? 'children' : 'fallback'
 }
+
+/** Stands for the slots of a node with a copied source, which none of them is written beside. */
+const NO_SLOT = ''
 
 /** `raw html` of the key `raw html <b>`, of which a text only spells the format. */
 function spellingOf({ key, part }: Construct): string {
@@ -139,6 +113,13 @@ class Letters {
     if (!INLINE_TYPES.has(node.type) && !isGone) this.mark(found)
     if (isGone && node.type !== 'text') return
     this.tail = (this.tail + this.show(place, found, taken).slice(-CONTEXT)).slice(-CONTEXT)
+  }
+
+  /** Adds the letters of the source of `node`. */
+  copy(node: Node): void {
+    if (node.type !== 'inline_extension' || node.source?.form !== 'inline') return
+    const letters = this.addLetters(lettersOfSource(node.source.body))
+    this.tail = (this.tail + letters.slice(-CONTEXT)).slice(-CONTEXT)
   }
 
   /** Adds what the node at `place` shows, and gives its letters. */
@@ -253,6 +234,13 @@ function sharedBelow(place: Place, isCopied: boolean): Omit<Place, 'node' | 'run
   }
 }
 
+function enterPlace(place: Place, reported: Reported | undefined): void {
+  const { node, inCell } = place
+  place.range = node.pos ?? place.range
+  place.isReported ||= reported?.has(node) === true
+  if (inCell && (node.type === 'hard_break' || node.type === 'soft_break')) markSplit(place)
+}
+
 /** The constructs below `root` in document order, and the order of its letters. The source of a tree reads as `read`. */
 function constructs(root: DocumentNode, watch?: Watch, reported?: Reported, read?: DocumentNode):
   { all: Construct[], order: Order<Construct> } {
@@ -265,21 +253,20 @@ function constructs(root: DocumentNode, watch?: Watch, reported?: Reported, read
     isReported: reported?.hasMore === true, run: '', isInline: false, isBlank: false,
   }]
   for (let place = pending.pop(); place !== undefined; place = pending.pop()) {
-    const { node, isCopied, inCell } = place
-    place.range = node.pos ?? place.range
-    place.isReported ||= reported?.has(node) === true
-    if (inCell && (node.type === 'hard_break' || node.type === 'soft_break')) markSplit(place)
-    const hasSource = !isCopied && watch?.sources.add(place) === true
+    const { node, isCopied } = place
+    enterPlace(place, reported)
+    const hasSource = !isCopied && watch?.sources.add(place, watch.copies) === true
     const found = constructsOf(place)
     const { order: { letters: { length: start } } } = letters
     letters.enter(place, found, lines.read(place, letters.tail))
+    if (watch?.copies.isFound(node) === true) letters.copy(node)
     for (const construct of found) {
       all.push(construct)
       starts.push(start)
     }
     const below: Place[] = []
     const shared = sharedBelow(place, isCopied || hasSource)
-    const only = onlySlot(node, reported)
+    const only = onlySlot(node, reported, watch?.copies)
     forEachSlot(node, (children, name) => {
       if (children.length === 0 || (only !== undefined && name !== only)) return
       watch?.list(children)
@@ -299,6 +286,9 @@ function constructs(root: DocumentNode, watch?: Watch, reported?: Reported, read
   })
   return { all, order: letters.order }
 }
+
+/** The losses with the extensions whose fallback is written for their source. */
+type CopyLosses = Losses & { leftOut?: ReadonlySet<Node> }
 
 /** How often the tree holds each construct. */
 class Expected {
@@ -330,14 +320,18 @@ class Expected {
   private readonly document: DocumentNode
   private pointerNodes: Map<string, number> | undefined
 
-  constructor(document: DocumentNode, { texts, reported }: Losses, spelling: BlockSpelling, read: DocumentNode) {
+  private readonly copies: Copies
+
+  constructor(document: DocumentNode, { texts, reported, leftOut = new Set() }: CopyLosses, spelling: BlockSpelling,
+    source: string, read: DocumentNode) {
     this.lost = texts.join('\n')
     this.document = document
     this.spelling = spelling
+    this.copies = new Copies(document, reported, leftOut, source, read)
     const { sources, order } = this.add(document, reported, read)
     this.order = order
-    for (const source of sources) {
-      this.add(buildSource(source, false).document)
+    for (const { source, isFound } of sources) {
+      this.add(buildSource(source, false).document, undefined, undefined, isFound)
       if (source.endsWith(BRACKET_CLOSE)) this.copiedTails.add(source.slice(source.lastIndexOf(BRACKET_OPEN)))
     }
   }
@@ -348,9 +342,11 @@ class Expected {
   }
 
   /** Adds what `root` holds, and gives its order and the sources that the writer copies for its nodes. */
-  private add(root: DocumentNode, reported?: Reported, read?: DocumentNode): { sources: string[], order: Order<Construct> } {
+  private add(root: DocumentNode, reported?: Reported, read?: DocumentNode, isApart = false):
+  { sources: readonly SourceRun[], order: Order<Construct> } {
     const sources = new CopiedSources(this.spelling)
-    const { all, order } = constructs(root, { list: (nodes) => { this.quote(nodes) }, sources }, reported, read)
+    const watch = { list: (nodes: readonly Node[]) => { this.quote(nodes) }, sources, copies: this.copies }
+    const { all, order } = constructs(root, watch, reported, read)
     for (const construct of all) {
       const { key, part, node, place, context, trail } = construct
       const pointer = pointerOf(construct)
@@ -359,7 +355,8 @@ class Expected {
       if (part === 'code') this.codeEnds.add(trail)
       this.typed.add(`${node.type} ${key}`)
       this.hasFootnote ||= node.type === 'footnote'
-      this.contexts.add(`${context} ${key}`).add(`${context.slice(0, NEAR)} ${key}`)
+      // A copy that is known by its place was read alone, so what stands behind it tells no other construct apart.
+      if (!isApart) this.contexts.add(`${context} ${key}`).add(`${context.slice(0, NEAR)} ${key}`)
       if (place.isSplit) this.split.add(key)
     }
     return { sources: sources.all, order }
@@ -406,8 +403,10 @@ class Expected {
     return isReported
   }
 
-  /** The constructs of `read` that the tree does not hold, and how many of the tree `read` lacks. */
-  compare({ all: read, order }: { all: readonly Construct[], order: Order<Construct> }): { live: Construct[], missing: number } {
+  /** The constructs of `root`, the parse of `source`, that the tree does not hold, and how many of the tree it lacks. */
+  compare(source: string, root: DocumentNode): { live: Construct[], missing: number } {
+    const { all: read, order } = constructs(root)
+    const copied = constructsIn(read, this.copies.rangesIn(source, root), source)
     const byKey = new Map<string, Construct[]>()
     for (const construct of read) {
       if (isReferenceTarget(construct)) continue
@@ -423,9 +422,9 @@ class Expected {
     const orders = new OrderPair(this.order, order)
     const isTarget = ([, [first]]: [string, Construct[]]): boolean => first?.part === 'target'
     const targets = [...byKey].filter(isTarget)
-    const live = targets.flatMap(([key, found]) => this.surplus(key, found, orders))
-    const isHeld = this.heldNodes(read, new Set(live))
-    for (const entry of byKey) if (!isTarget(entry)) pushAll(live, this.surplus(...entry, orders, isHeld))
+    const live = targets.flatMap(([key, found]) => this.surplus(key, found, copied, orders))
+    const isHeld = this.heldNodes(read, new Set(live), copied)
+    for (const entry of byKey) if (!isTarget(entry)) pushAll(live, this.surplus(...entry, copied, orders, isHeld))
     return { live, missing }
   }
 
@@ -442,15 +441,18 @@ class Expected {
     return key !== undefined && this.count(verbatimKey('link_reference_definition', key.toLowerCase())) > 0
   }
 
-  /** For each node of `read` that points at something, whether it is one that the tree holds. Those in `live` come last. */
-  private heldNodes(read: readonly Construct[], live: ReadonlySet<Construct>): Map<Node, boolean> {
+  /**
+   * For each node of `read` that points at something, whether it is one that the tree holds. Those in `copied` come first,
+   * those in `live` last.
+   */
+  private heldNodes(read: readonly Construct[], live: ReadonlySet<Construct>, copied: ReadonlySet<Construct>): Map<Node, boolean> {
     const groups = new Map<string, Construct[][]>()
     for (const construct of read) {
       const pointer = pointerOf(construct)
       if (pointer === undefined) continue
-      const ranks = groups.get(pointer) ?? [[], [], [], []]
+      const ranks = groups.get(pointer) ?? [[], [], [], [], []]
       groups.set(pointer, ranks)
-      ranks[live.has(construct) ? 3 : this.distance(construct)]?.push(construct)
+      ranks[copied.has(construct) ? 0 : live.has(construct) ? 4 : this.distance(construct) + 1]?.push(construct)
     }
     return new Map([...groups].flatMap(([pointer, ranks]) =>
       ranks.flat().map(({ node }, at): [Node, boolean] => [node, at < (this.pointers.get(pointer) ?? 0)])))
@@ -476,10 +478,11 @@ class Expected {
     return found.filter((construct) => spelled.has(construct))
   }
 
-  /** The constructs of `found` that the tree does not hold. `isHeld` tells it of the nodes that point at something. */
-  private surplus(
-    key: string, found: readonly Construct[], orders: OrderPair<Construct>, isHeld?: ReadonlyMap<Node, boolean>): readonly Construct[] {
-    const wanted = this.allowed(key)
+  /** The constructs of `all` that the tree does not hold. `isHeld` tells it of the nodes that point at something. */
+  private surplus(key: string, all: readonly Construct[], copied: ReadonlySet<Construct>, orders: OrderPair<Construct>,
+    isHeld?: ReadonlyMap<Node, boolean>): readonly Construct[] {
+    const found = copied.size === 0 ? all : all.filter((construct) => !copied.has(construct))
+    const wanted = Math.max(0, this.allowed(key) - all.length + found.length)
     if (wanted === 0) return found
     const spelled = this.spelledOf(found, orders)
     if (spelled.length > 0) return spelled
@@ -640,7 +643,7 @@ interface Reading {
 }
 
 function readingOf(source: string, expected: Expected, read = buildSource(source, true).document): Reading {
-  const { live: found, missing } = expected.compare(constructs(read))
+  const { live: found, missing } = expected.compare(source, read)
   const cursor = new ByteCursor(source)
   const live = found.filter((construct) => {
     const { active, range } = construct
@@ -768,15 +771,15 @@ export function escapeLiveText(document: DocumentNode, source: string, losses: L
   return withoutLive(document, source, losses, spelling).source
 }
 
-function withoutLive(document: DocumentNode, source: string, losses: Losses, spelling: BlockSpelling): Reading {
+function withoutLive(document: DocumentNode, source: string, losses: CopyLosses, spelling: BlockSpelling): Reading {
   const read = buildSource(source, true).document
-  const expected = new Expected(document, losses, spelling, read)
+  const expected = new Expected(document, losses, spelling, source, read)
   return safestReading(readingOf(source, expected, read), expected)
 }
 
 interface LossyWrite {
   output: { source: string, diagnostics: readonly Diagnostic[] }
-  stats: { droppedLosses?: number }
+  stats: { droppedLosses?: number, leftOut?: ReadonlySet<string> }
 }
 
 /**
@@ -788,6 +791,7 @@ export function withoutLiveText<Write extends LossyWrite>(
   const { output, stats } = written
   const hasMore = (stats.droppedLosses ?? 0) > 0
   if (output.diagnostics.length === 0 && !hasMore) return written
-  const { source, read } = withoutLive(document, output.source, lossesOf(document, output.diagnostics, hasMore), spelling)
+  const losses = { ...lossesOf(document, output.diagnostics, hasMore), leftOut: leftOutOf(document, stats.leftOut) }
+  const { source, read } = withoutLive(document, output.source, losses, spelling)
   return source === output.source ? { ...written, read } : { ...written, output: { ...output, source }, read }
 }

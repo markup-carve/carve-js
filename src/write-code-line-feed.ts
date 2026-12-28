@@ -347,6 +347,8 @@ export function combineStats(passes: readonly WriterStats[]): WriterStats {
   }
   const droppedLosses = passes[passes.length - 1]?.droppedLosses
   if (droppedLosses !== undefined) stats.droppedLosses = droppedLosses
+  const leftOut = passes[passes.length - 1]?.leftOut
+  if (leftOut !== undefined) stats.leftOut = leftOut
   stats.unsettledLint = passes.some((pass) => pass.unsettledLint === true)
   stats.joinedTexts = passes.flatMap((pass) => pass.joinedTexts ?? [])
   return stats
