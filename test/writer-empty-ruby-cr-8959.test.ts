@@ -78,6 +78,9 @@ describe('an attribute line in front of a CR', () => {
     expect(write(note(paragraph(soft), named(soft)))).toEqual(['[^n]: {#x}\n',
       [...lost('/0/0', '/0/0/0'), 'field /0/1/attrs', ...lost('/0/1/0')]])
     expect(write(note(named(soft), named(text('\r'))))[0]).toBe(KEPT)
+    expect(write(note(named(text(''))))).toEqual(['[^n]: {#x}\n', ['field /0/0/attrs']])
+    expect(write(note({ type: 'paragraph', lang: 'de', children: [text('')] }, paragraph(soft))))
+      .toEqual(['[^n]: {:de}\n', ['field /0/0/lang', ...lost('/0/1/0')]])
     expect(write(note(named(text(' '))))).toEqual(['[^n]:\n', lost('/0', '/0/0')])
   })
 

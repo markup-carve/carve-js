@@ -5,6 +5,7 @@ import {
   type Block, type DefinitionDescriptionNode, type DefinitionTermNode, type Inline, isQualifiedExtension, type ListItemNode, type Node,
   type ParagraphNode, type TextNode,
 } from './ast.ts'
+import { braceBlock } from './write-attributes.ts'
 import { omittedPair } from './write-pairs.ts'
 
 export type BodyHost = ListItemNode | DefinitionDescriptionNode | DefinitionTermNode
@@ -83,11 +84,17 @@ interface CrLines {
   keepsAttributes: boolean
 }
 
+/** Whether the attribute line of the blank paragraph `node` is written. One of blanks alone is left out with it. */
+function writesLine({ children }: ParagraphNode): boolean {
+  return children.some((child) => child.type !== 'text' || child.value.includes('\n')) ||
+    (children.length > 0 && children.every((child) => child.type === 'text' && child.value === ''))
+}
+
 /** Whether the block `node` writes nothing. */
 function isBare(node: Block, crs: CrLines): boolean {
   if (node.type === 'paragraph') {
-    const isAttributed = node.attrs !== undefined || node.lang !== undefined
-    if (isAttributed && crs.keepsAttributes && node.children.some(breaksLine)) return false
+    const isAttributed = (node.attrs !== undefined || node.lang !== undefined) && braceBlock(node) !== ''
+    if (isAttributed && crs.keepsAttributes && writesLine(node)) return false
     return node.caption === undefined && isBlank(node.children, isAttributed ? crs.attributed : crs.plain)
   }
   if (node.type === 'heading') return isBlank(node.children, crs.heading)
