@@ -58,6 +58,8 @@ export interface Check {
   parsedSpelled: SpelledCells | null
   /** The run of smart punctuation that was read last. */
   signRun?: SignRun
+  /** The leaf under comparison where a blank line splits it and its other blocks are known (`withoutBlankParagraphs`). */
+  splitLeaf: Node | null
   /** The node whose inline content is under comparison. */
   owner: Node | null
   /** The escapes among `escapes` that open a run of escapes in one round (`extendChains`), with the construct each one stops. */
@@ -168,7 +170,7 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
   return {
     w, stageB, rescueRound, readsBack: false, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(),
     misaligned: false, settlesByText: false, places: null, losses: [], structureMatches: null, group: null, readback: null, flags: 0,
-    spelled: null, parsedSpelled: null, owner: null, chains: [], source: null, bytes: null, ascii: null,
+    spelled: null, parsedSpelled: null, splitLeaf: null, owner: null, chains: [], source: null, bytes: null, ascii: null,
     lineEscapes: new Map(), ownEscapes: new Map(),
     boxed: null, openedLines: [],
     cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), labelBrackets: new Map(), textStarts: new Map(),

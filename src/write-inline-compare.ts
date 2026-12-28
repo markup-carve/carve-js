@@ -224,18 +224,22 @@ export function parseEndsInText(c: Check, es: readonly Node[], as: readonly Node
   return false
 }
 
-const BLANK_LINE = /[ \t\r]*\n[ \t\r]*\n/y
+/** Whether a blank line stands behind `from` in `value`, which `next` follows. */
+function opensBlankLine(value: string, from: number, next: Node | undefined): boolean {
+  return /^[ \t\r]*\n[ \t\r]*\n/u.test(next?.type === 'soft_break' ? `${value.slice(from)}\n` : value.slice(from))
+}
 
 /**
  * C2-W-020, C2-W-124: the loss of a text at the end of a leaf: its last line feeds, which the line ending of the leaf
- * takes, a blank line in the last text of its owner, or a blank text in a title that reads back empty. Null where the parse
+ * takes, a blank line that split its block, or a blank text in a title that reads back empty. Null where the parse
  * lost anything else.
  */
 function endOfContentLoss(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor, owner: Node): [Node, string | null] | null {
   const text = es[at.i]
-  if (text?.type !== 'text' || !es.slice(at.i + 1).every(holdsNothing)) return null
-  BLANK_LINE.lastIndex = at.vi
-  if (text === childNodes(owner).at(-1) && BLANK_LINE.test(text.value)) return [text, 'value']
+  if (text?.type !== 'text') return null
+  const isLast = es.slice(at.i + 1).every(holdsNothing)
+  if ((owner === c.splitLeaf || (isLast && c.w.besideLosses)) && opensBlankLine(text.value, at.vi, es[at.i + 1])) return [text, 'value']
+  if (!isLast) return null
   if (c.inTitle && as.length === 0 && /^[ \t]*$/u.test(text.value)) return [text, text.value === '' ? null : 'value']
   return text.value.includes('\n', at.vi) && /^[ \t\r\n]*$/u.test(text.value.slice(at.vi)) ? [text, 'value'] : null
 }

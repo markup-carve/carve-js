@@ -131,7 +131,7 @@ function withoutParts<T>(w: Writer, parts: readonly LostPart[], action: () => T)
     resetRewriteCache()
     w.probes.clear()
   }
-  const undo: (() => void)[] = []
+  const undo: (() => void)[] = [replaced(w, 'besideLosses', true)]
   try {
     for (const { remove } of parts) undo.push(remove())
     forget()
@@ -358,8 +358,8 @@ function writeAgain(w: Writer, group: Attempt, start: EarlyState, end: number, k
   const isFirst = group.first && !w.blankFirst
   // A write that is only better than the one before it can still lose a text that the first one gives.
   const givesTexts = (): boolean => {
-    const { texts } = readLines(w, blocks, isFirst)
-    return texts.length >= known.texts.length
+    const given = new Set(readLines(w, blocks, isFirst).texts)
+    return known.texts.every((value) => given.has(value))
   }
   const isKept = again.isRead || (again.isSettled && givesTexts()) || isBetter(w, mark, known, blocks, isFirst)
   if (again.end === end && !steps.refused(w) && isKept) return again

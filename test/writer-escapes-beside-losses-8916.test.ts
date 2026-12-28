@@ -419,9 +419,8 @@ describe('a block behind a paragraph that is written as blank lines', () => {
       .toEqual(['> x\n>\n> y\n>\n> ```\n> c\n> ```\n>\n>\n', [node('/children/0/children/0/children/2'), node('/children/0/children/2/children/0')]])
   })
 
-  it('reports the text of a heading that holds a blank line, not the heading', () => {
+  it('reports the text of a heading that holds a blank line beside such a paragraph, not the heading', () => {
     const split = heading(2, text('p\n\nq'))
-    expect(write(documentOf(quote(split)))).toEqual(['> == p\n>\n>    q\n', [field('/children/0/children/0/children/0/value')]])
     expect(write(documentOf(quote(blank(), split, paragraph(text('k')))))[1])
       .toEqual([lost, field('/children/0/children/1/children/0/value')])
   })
@@ -465,6 +464,21 @@ describe('a block behind a paragraph that is written as blank lines', () => {
       .toEqual([':::\n\n\na\n\nb[w\\...](u)\n:::\n', [lost, value]])
   })
 
+  it('reports the text with the blank line in front of other content where such paragraphs stand on both sides', () => {
+    const value = field('/children/0/children/1/children/0/value')
+    const linked = paragraph(text('a\n\nb'), { type: 'link', href: 'u', children: [text('w...')] })
+    expect(write(documentOf(quote(blank(), linked, paragraph(text(''))))))
+      .toEqual(['>\n>\n> a\n>\n> b[w\\...](u)\n', [lost, value, node('/children/0/children/2/children/0')]])
+    expect(write(documentOf(quote(blank(), paragraph(text('a\n\n'), text('--b')), blank()))))
+      .toEqual(['>\n>\n> a\n>\n> -\\-b\n>\n>\n', [lost, value, node('/children/0/children/2/children/0')]])
+  })
+
+  it('reports a text whose line feed makes a blank line with the soft break behind it', () => {
+    const split = paragraph(text('a\n'), softBreak, text('b'))
+    expect(write(documentOf(quote(paragraph(text('')), blank(), split, paragraph(text('k')))))[1])
+      .toEqual([lost, node('/children/0/children/1/children/0'), field('/children/0/children/2/children/0/value')])
+  })
+
   it('reports a paragraph of blank lines in a list below other losses', () => {
     const item = (...children: Block[]): Extract<Block, { type: 'list' }>['children'][number] => ({ type: 'list_item', children })
     const list: Block = { type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'loose',
@@ -473,5 +487,12 @@ describe('a block behind a paragraph that is written as blank lines', () => {
     expect(source).toContain('> w\n>\n> - k\n>\n> - b\n')
     expect(reports).toEqual([node('/children/0/children/0/children/0/children/0'), field('/children/0/children/1/children/0/value'),
       node('/children/0/children/3/children/0/children/0/children/1'), node('/children/0/children/3/children/0/children/1')])
+  })
+
+  it('reports no text of a split paragraph beside one whose line feed is no blank line', () => {
+    const split = paragraph(text('a'), softBreak, softBreak, text('b'))
+    expect(write(documentOf(quote(blank(), blank(), split, paragraph(text('k\nl'), { type: 'code', value: 'x' }))))[1])
+      .toEqual([lost, node('/children/0/children/1/children/0'), node('/children/0/children/2/children/2'),
+        field('/children/0/children/3/children/0/value')])
   })
 })

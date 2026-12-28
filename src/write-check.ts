@@ -739,6 +739,12 @@ function compareContent(c: Check, e: Node & { children: Node[] }, a: Node, consu
   c.stopNode = outer ?? c.stopNode
 }
 
+/** Notes whether a blank line splits `e` into `parts`, and returns where the content of `e` goes on then. */
+function enterSplit(c: Check, parts: readonly Node[] | undefined, e: Node): [readonly Node[], number] | null {
+  c.splitLeaf = parts === undefined ? null : e
+  return parts === undefined ? null : [parts, 0]
+}
+
 /** Compares the blocks `es` with their parse `as` in order. Returns false where the blocks behind cannot be compared. */
 function compareInOrder(c: Check, { es, as, split }: AlignedBlocks, absorbed: boolean): boolean {
   let read = 0
@@ -746,8 +752,7 @@ function compareInOrder(c: Check, { es, as, split }: AlignedBlocks, absorbed: bo
     // A lost block that reads as the last block of the one above is reported once, not with every container it joined.
     const takes = at === es.length - 1 ? absorbed : es.length - at > as.length - read && c.w.lost.has(es[at + 1]!)
     const block = as[read++]!
-    const parts = split.get(block)
-    const [roots, from] = parts === undefined ? [as, read - 1] : [parts, 0]
+    const [roots, from] = enterSplit(c, split.get(block), es[at]!) ?? [as, read - 1]
     if (!compareBlock(c, es[at]!, block, takes)) {
       if (block.type !== 'paragraph') repairOpenedLine(c, childNodes(es[at]!), es[at]!, block)
       return resumeLeafLine(c, es[at], roots, from)
@@ -782,7 +787,6 @@ export function compareBlocks(c: Check, es: readonly Node[], as: readonly Node[]
 
 function compareRead(c: Check, es: readonly Node[], as: readonly Node[], owner: Node, absorbed: boolean): void {
   const aligned = withoutBlankParagraphs(c, readBlocks(c, es), as, (node) => writeInlines(c.w, node.children, contentFlags(c, node)))
-  const { split } = aligned
   es = aligned.es
   as = aligned.as
   const end = alignedBlockEnd(c, es, as)
@@ -791,7 +795,7 @@ function compareRead(c: Check, es: readonly Node[], as: readonly Node[], owner: 
     es = es.slice(0, end)
   }
   const before = changes(c)
-  if (!compareInOrder(c, { es, as, split }, absorbed)) return
+  if (!compareInOrder(c, { ...aligned, es, as }, absorbed)) return
   // What a lost block was written as has its own count of blocks.
   if (es.length === as.length || changes(c) > before || es.some((e) => c.w.lost.has(e) || holdsLostBreak(c, e))) return
   if (absorbed && es.length < as.length) return

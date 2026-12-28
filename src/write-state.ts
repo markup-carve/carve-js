@@ -122,6 +122,8 @@ export interface PlanWriter {
   alignTables: boolean
   /** C2-W-005: the output starts with one blank line, because its first block reads differently on line 1 (C2-B-161). */
   blankFirst: boolean
+  /** The tree under write stands without what its first write lost and reported (`write-without-losses.ts`). */
+  besideLosses: boolean
   prewrittenAttributes: Node | null
   /** The term that opens the description list written last: its attribute line stands above the list (C2-W-117). */
   openingTerm: Node | null
@@ -396,7 +398,8 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     openColons: new Set(), starts: new Map(),
     attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),
     referenceHrefSample: new Map(), wrapPoints: null,
-    wrapStarts: null, lineBlanks: new Map(), alignTables, blankFirst: false, losses: { entries: [], nodes: [] }, lost: new LostNodes(),
+    wrapStarts: null, lineBlanks: new Map(), alignTables, blankFirst: false, besideLosses: false,
+    losses: { entries: [], nodes: [] }, lost: new LostNodes(),
     captionParts: new Map(), delimitedTables: new Set(), readComments: new Set(),
     lostKeys: new Map(), lineFeedValues: false,
     lossLog: [], colonRuns: new Map(), kindsBelow: new Map(), softBreakDivs: new Map(),
