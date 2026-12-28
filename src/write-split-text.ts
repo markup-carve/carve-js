@@ -11,6 +11,7 @@ import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from '
 import { ByteCursor } from './positions.ts'
 import { writesSlotOf } from './write-code-runs.ts'
 import { type NodeRange, NodeRanges } from './write-copied-ranges.ts'
+import { formKindOf, leftOutOf } from './write-live-copied.ts'
 import { attributeKeys, INLINE_TYPES } from './write-live-constructs.ts'
 import { hasInlineSource } from './write-source-places.ts'
 import { withKeptLinks } from './write-lost-links.ts'
@@ -186,11 +187,13 @@ class SplitReports {
   private readonly reads: ReadNodes
   private readonly leaves: ReadNodes
   private readonly destinations: ReadonlyMap<string, string>
+  private readonly leftOut: ReadonlySet<string> | undefined
 
-  constructor(reported: ReadonlySet<string>, ranges: NodeRanges, reads: ReadNodes, leaves: ReadNodes,
-    destinations: ReadonlyMap<string, string>) {
+  constructor(reported: ReadonlySet<string>, leftOut: ReadonlySet<string> | undefined, ranges: NodeRanges, reads: ReadNodes,
+    leaves: ReadNodes, destinations: ReadonlyMap<string, string>) {
     this.leaves = leaves
     this.destinations = destinations
+    this.leftOut = leftOut
     this.reported = reported
     this.ranges = ranges
     this.reads = reads
@@ -226,6 +229,10 @@ class SplitReports {
   }
 
   private settleNode({ node, path }: Placed): void {
+    if (this.leftOut?.has(path) === true) {
+      this.add(path)
+      return
+    }
     const range = this.ranges.of(node)
     if (range === undefined) return
     const key = keyOf(node, this.destinations)
@@ -332,12 +339,13 @@ function withSplitTextReports(document: DocumentNode, written: Written): Written
   if (leaves.length === 0) return written
   const reported = new Set(output.diagnostics.flatMap(({ path }) => path === undefined ? [] : [path]))
   const lost = new Set(all.flatMap(({ node, path }) => reported.has(path) ? [node] : []))
-  const ranges = new NodeRanges(document, output.source, (node) => lost.has(node))
+  const { leftOut } = written.stats
+  const ranges = new NodeRanges(document, output.source, formKindOf(leftOutOf(document, leftOut), (node) => lost.has(node)))
   const blocks = readBelow.flatMap(({ node }) => INLINE_TYPES.has(node.type) ? [] : [node])
   const inline = readBelow.flatMap(({ node }) => INLINE_TYPES.has(node.type) ? [node] : [])
   const destinations = destinationsIn(back)
   const readsOf = (nodes: readonly Node[]): ReadNodes => new ReadNodes(output.source, nodes, destinations)
-  const reports = new SplitReports(reported, ranges, readsOf(inline), readsOf(blocks), destinations)
+  const reports = new SplitReports(reported, leftOut, ranges, readsOf(inline), readsOf(blocks), destinations)
   for (const leaf of leaves) reports.settle(leaf)
   const around = reportedAround(leaves, reported)
   const containers = around.size === 0 ? undefined : new SplitContainers(ranges, output.source, back, readBelow, leaves)

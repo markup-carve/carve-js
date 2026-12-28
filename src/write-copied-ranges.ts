@@ -62,8 +62,8 @@ function leadOf(node: Node): string {
   return node.type === 'comment' ? node.value : shownOf(node)
 }
 
-/** Tells how the source form of an inline extension is searched, or that it is not. */
-type FormKind = (node: Node) => 'form' | 'reported' | undefined
+/** Tells how the source form of an inline extension is searched: `lost` where its fallback is written, and not at all by default. */
+export type FormKind = (node: Node) => 'form' | 'reported' | 'lost' | undefined
 
 /** The tokens of a node and those below it: from the index `from` up to `to`. */
 interface TokenSpan {
@@ -91,7 +91,11 @@ function tokensOf(document: DocumentNode, formKind: FormKind = () => undefined, 
   }
   const addContent = (node: Node): void => {
     const kind = hasInlineSource(node) ? formKind(node) : undefined
-    const form = kind === undefined ? undefined : addForm(node, kind)
+    if (kind === 'lost' && node.type === 'inline_extension') {
+      (node.fallback ?? node.children).forEach(enter)
+      return
+    }
+    const form = kind === undefined || kind === 'lost' ? undefined : addForm(node, kind)
     if (form !== undefined) {
       const { length } = tokens
       if (kind === 'reported' && node.type === 'inline_extension') (node.fallback ?? node.children).forEach(enter)
@@ -178,43 +182,9 @@ interface Range {
   node: Node
 }
 
-/** The start of the texts in `tokens` from the index `from` on. */
-function textFrom(tokens: readonly Token[], from: number, limit: number): string {
-  let text = ''
-  for (let at = from; tokens[at]?.node.type === 'text' && text.length < limit; at++) text += tokens[at]?.value.slice(0, limit) ?? ''
-  return text
-}
-
-const LEADING_MARKS = /^[^\p{L}\p{N}]+/u
-
-/**
- * Whether the source of the reported extension at the index `at` is not in `source`, where `range` holds an equal one that
- * belongs to a node behind it. Then its fallback or the text behind it stands in the `gap` in front of that one.
- */
-function isLeftOut(tokens: readonly Token[], at: number, own: string, gap: string, isBehind: (text: string) => boolean): boolean {
-  if (!MARKS.test(gap)) return true
-  const { instead = 0 } = tokens[at] ?? {}
-  const between = gap.replaceAll(ESCAPE_MARK, '')
-  const fallback = tokens.slice(at + 1, at + 1 + instead).map(({ value }) => value).join('').trim()
-  if (fallback !== '') return between.includes(fallback)
-  const text = textFrom(tokens, at + 1 + instead, own.length + BESIDE)
-  const found = text.indexOf(own)
-  const lead = found < 0 ? LEADING_MARKS.exec(text)?.[0] ?? '' : text.slice(0, found)
-  // Blanks and marks of another line or cell belong to blocks.
-  if (lead !== '' && !/[\n|]/u.test(between) && between.includes(lead)) return true
-  return found >= 0 && !isBehind(text.slice(0, found + own.length).trim())
-}
-
 /** Where each of `tokens` stands in `source`, or undefined where it is not found. */
 function rangesOf(tokens: readonly Token[], source: string): (Range | undefined)[] {
   const search = new Search(source)
-  // The blanks behind the last piece, which are no part of its range.
-  let blanks = ''
-  const isLost = (at: number, own: string, [start, end]: [number, number]): boolean => {
-    const gap = source.slice(from, start)
-    return isLeftOut(tokens, at, own, gap.startsWith(blanks) ? gap.slice(blanks.length) : gap,
-      (text) => search.find(text, end, end + BESIDE) !== undefined)
-  }
   const ranges = Array<Range | undefined>(tokens.length).fill(undefined)
   let from = 0
   let reach = REACH
@@ -223,20 +193,16 @@ function rangesOf(tokens: readonly Token[], source: string): (Range | undefined)
     if (at < next) continue
     // The blanks at the ends of a value can be dropped with its line.
     const own = value.trim()
-    if (own === '') {
-      blanks += value
-      continue
-    }
+    if (own === '') continue
     const isNear = kind === 'beside' || kind === 'reported'
     const range = search.find(own, from, from + (isNear ? BESIDE : reach))
-    if (isNear && (range === undefined || (kind === 'reported' && isLost(at, own, range)))) continue
+    if (isNear && (range === undefined || (kind === 'reported' && !MARKS.test(source.slice(from, range[0]))))) continue
     if (range === undefined) {
       reach += 2 * own.length
       continue
     }
     from = range[1]
     reach = REACH
-    blanks = value.slice(value.trimEnd().length)
     next = at + 1 + instead
     ranges[at] = { start: range[0], end: range[1], kind, node }
   }
@@ -253,10 +219,9 @@ function rangesOfKinds(tokens: readonly Token[], source: string, kinds: Readonly
   return rangesOf(tokens, source).filter((range): range is Range => range !== undefined && kinds.has(range.kind))
 }
 
-/** Where the inline sources that `document` holds stand in `source`. A reported extension can have its fallback there. */
-export function copyRanges(document: DocumentNode, source: string, isReported: (node: Node) => boolean): CopyRange[] {
-  const tokens = tokensOf(document, (node) => isReported(node) ? 'reported' : 'form')
-  return rangesOfKinds(tokens, source, IS_COPY)
+/** Where the inline sources that `document` holds stand in `source`. */
+export function copyRanges(document: DocumentNode, source: string, formKind: FormKind): CopyRange[] {
+  return rangesOfKinds(tokensOf(document, formKind), source, IS_COPY)
 }
 
 /** Where the content of a node stands in a source, and the ends of what stands beside it. */
@@ -276,17 +241,17 @@ export class NodeRanges {
   private readonly ranges: readonly (Range | undefined)[]
   private readonly before: number[] = []
   private readonly behind: number[] = []
-  /** How many tokens in front of each one are missing in the source. */
+  /** How many tokens in front of each one are missing in the source, but for attributes and tooltips. */
   private readonly missing: number[] = [0]
 
-  constructor(document: DocumentNode, source: string, isReported: (node: Node) => boolean) {
-    const tokens = tokensOf(document, (node) => isReported(node) ? 'reported' : 'form', this.spans)
+  constructor(document: DocumentNode, source: string, formKind: FormKind) {
+    const tokens = tokensOf(document, formKind, this.spans)
     this.ranges = rangesOf(tokens, source)
     let end = 0
     this.ranges.forEach((range, at) => {
       this.before.push(end)
       end = range?.end ?? end
-      const isMissing = range === undefined && tokens[at]?.value.trim() !== ''
+      const isMissing = range === undefined && tokens[at]?.kind !== 'beside' && tokens[at]?.value.trim() !== ''
       this.missing.push((this.missing[at] ?? 0) + (isMissing ? 1 : 0))
     })
     this.before.push(end)

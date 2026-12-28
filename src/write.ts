@@ -101,8 +101,8 @@ export interface WriterStats {
   droppedLosses?: number
   /** Whether a lint escape was given up for the group around it. */
   unsettledLint?: boolean
-  /** The losses that only `reportMovedText` found. */
-  movedLosses?: number
+  movedLosses?: number // the losses that only `reportMovedText` found
+  leftOut?: ReadonlySet<string> // the places of the extensions whose fallback is written for their source
   /** The places of the texts that a loss names and that were written as one with the texts beside them. */
   joinedTexts?: readonly string[]
 }
@@ -585,7 +585,7 @@ function writeInRounds(unwritten: Unwritten, [document, options, ...rest]: Write
     if (unwritten.places) pushAll(refused, unreadAfter(round, document, output, failed, documentScope(document, rest[2], rest[6])))
     if (refused.length === 0) {
       if (unwritten.fields) output.diagnostics = withUnhostedLosses(document, output.diagnostics, kept)
-      return { output, stats }
+      return { output, stats: { ...stats, leftOut: failed } }
     }
     for (const path of refused) failed.add(path)
   }

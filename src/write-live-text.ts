@@ -18,7 +18,7 @@ import { type Losses, lossesOf, unescaped } from './write-live-losses.ts'
 import { openRanges, textMarks } from './write-live-marks.ts'
 import { Order, OrderPair } from './write-live-order.ts'
 import { TakenLines } from './write-live-taken.ts'
-import { type BlockSpelling, CopiedSources, Copies, constructsIn, lettersOfSource, type SourceRun } from './write-live-copied.ts'
+import { type BlockSpelling, CopiedSources, Copies, constructsIn, leftOutOf, lettersOfSource, type SourceRun } from './write-live-copied.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, CODE_MARK, ESCAPE_MARK, OPEN_BRACE } from './write-tables.ts'
 
 const DIV_FENCE = ':::'
@@ -287,6 +287,9 @@ function constructs(root: DocumentNode, watch?: Watch, reported?: Reported, read
   return { all, order: letters.order }
 }
 
+/** The losses with the extensions whose fallback is written for their source. */
+type CopyLosses = Losses & { leftOut?: ReadonlySet<Node> }
+
 /** How often the tree holds each construct. */
 class Expected {
   private readonly counts = new Map<string, number>()
@@ -319,11 +322,12 @@ class Expected {
 
   private readonly copies: Copies
 
-  constructor(document: DocumentNode, { texts, reported }: Losses, spelling: BlockSpelling, source: string, read: DocumentNode) {
+  constructor(document: DocumentNode, { texts, reported, leftOut = new Set() }: CopyLosses, spelling: BlockSpelling,
+    source: string, read: DocumentNode) {
     this.lost = texts.join('\n')
     this.document = document
     this.spelling = spelling
-    this.copies = new Copies(document, reported, source, read)
+    this.copies = new Copies(document, reported, leftOut, source, read)
     const { sources, order } = this.add(document, reported, read)
     this.order = order
     for (const { source, isFound } of sources) {
@@ -767,7 +771,7 @@ export function escapeLiveText(document: DocumentNode, source: string, losses: L
   return withoutLive(document, source, losses, spelling).source
 }
 
-function withoutLive(document: DocumentNode, source: string, losses: Losses, spelling: BlockSpelling): Reading {
+function withoutLive(document: DocumentNode, source: string, losses: CopyLosses, spelling: BlockSpelling): Reading {
   const read = buildSource(source, true).document
   const expected = new Expected(document, losses, spelling, source, read)
   return safestReading(readingOf(source, expected, read), expected)
@@ -775,7 +779,7 @@ function withoutLive(document: DocumentNode, source: string, losses: Losses, spe
 
 interface LossyWrite {
   output: { source: string, diagnostics: readonly Diagnostic[] }
-  stats: { droppedLosses?: number }
+  stats: { droppedLosses?: number, leftOut?: ReadonlySet<string> }
 }
 
 /**
@@ -787,6 +791,7 @@ export function withoutLiveText<Write extends LossyWrite>(
   const { output, stats } = written
   const hasMore = (stats.droppedLosses ?? 0) > 0
   if (output.diagnostics.length === 0 && !hasMore) return written
-  const { source, read } = withoutLive(document, output.source, lossesOf(document, output.diagnostics, hasMore), spelling)
+  const losses = { ...lossesOf(document, output.diagnostics, hasMore), leftOut: leftOutOf(document, stats.leftOut) }
+  const { source, read } = withoutLive(document, output.source, losses, spelling)
   return source === output.source ? { ...written, read } : { ...written, output: { ...output, source }, read }
 }

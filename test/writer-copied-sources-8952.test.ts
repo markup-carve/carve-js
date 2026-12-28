@@ -81,10 +81,24 @@ describe('C2-W-117: a lost source is no copy (carve#8952)', () => {
       'a\n\nx! \\:wiki[[OK\\](ka)] :wiki[[OK](ka)]\n', ['/0/0/value', '/0/1']],
     ['a core extension', [paragraph(text('a\n\nx'), refused([text('!')]), text(' '), wiki(link('ka')), text(' [OK](ka)'))],
       'a\n\nx! :wiki[[OK](ka)] \\[OK](ka)\n', ['/0/0/value', '/0/1']],
+    ['one in strong', [paragraph(text('a\n\nx'), refused([], 'ab'), strong(refused([], 'ab')))],
+      'a\n\nx{*:wiki[ab]*}\n', ['/0/0/value', '/0/1']],
+    ['one in the next paragraph', [paragraph(text('a\n\nx'), refused([], 'ab')), paragraph(refused([], 'ab'))],
+      'a\n\nx\n\n:wiki[ab]\n', ['/0/0/value', '/0/1']],
+    ['one behind a backslash', [paragraph(text('a\n\nx'), refused([text('\\')], 'ab'), text(' '), refused([], 'ab'))],
+      'a\n\nx\\\\ :wiki[ab]\n', ['/0/0/value', '/0/1']],
     ['one with another fallback', [paragraph(split, refused([text('!')], 'ab'), refused([text('q')], 'ab'), bob)],
       'a\n\nb!:wiki[ab]@bob\n', ['/0/0/value', '/0/1']],
   ])('is named in front of %s', (_, blocks, source, losses) => {
     expect(write(...blocks)).toEqual([source, losses])
+  })
+
+  it.each([
+    ['a link', link('ka'), '[OK](ka)', ')'], ['strong', strong(text('s')), '*s*', '*'],
+    ['an extension', wiki(text('u')), ':wiki[u]', ']'],
+  ])('is not taken for one behind %s that ends in the mark of its fallback', (_, node, spelled, mark) => {
+    expect(write(paragraph(split, text(' '), node, refused([text(mark)], '*m*'), text(' *m* '))))
+      .toEqual([`a\n\nb ${spelled}:wiki[*m*] \\*m*\n`, ['/0/0/value']])
   })
 
   it('keeps the link of its fallback where the same node also stands with its source', () => {
@@ -121,6 +135,13 @@ describe('C2-W-117: the reports beside a text over a blank line (carve#8952)', (
   it('names the kind of a mention that reads back as another one', () => {
     const { diagnostics } = writeWithDiagnostics(tree(paragraph(split, text(' '), { type: 'mention', kind: 'group', target: 'bob' })))
     expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0/value', '/children/0/children/2/kind'])
+  })
+
+  it('names a mention that is lost with its attributes', () => {
+    const { diagnostics } = writeWithDiagnostics(tree(paragraph(split, { ...bob, attrs: { classes: ['x'] } } as Inline)))
+    expect(diagnostics.map(({ path }) => path)).toEqual([
+      '/children/0/children/0/value', '/children/0/children/1', '/children/0/children/1/attrs',
+    ])
   })
 
   it('names a mention that is lost with one of its fields', () => {

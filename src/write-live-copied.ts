@@ -1,10 +1,10 @@
 // C2-W-117: the writer copies the source of an extension as the tree holds it. What stands in such a copy is none of the
 // texts beside it, so it takes no backslash (write-live-text.ts).
 import type { DocumentNode, Node } from './ast.ts'
-import { forEachSlot } from './ast.ts'
+import { forEachSlot, nodeAt } from './ast.ts'
 import type { ExtensionSource } from './extensions/types.ts'
 import { ByteCursor } from './positions.ts'
-import { type CopyRange, copyRanges, holdsCopies } from './write-copied-ranges.ts'
+import { type CopyRange, copyRanges, type FormKind, holdsCopies } from './write-copied-ranges.ts'
 import { type Construct, lettersOf, type Place, type Reported } from './write-live-constructs.ts'
 import { sourceForm } from './write-source-places.ts'
 
@@ -59,6 +59,21 @@ function forEachNode(root: DocumentNode, visit: (node: Node) => void): void {
   }
 }
 
+/** The nodes at the places `paths`. One that also stands elsewhere, where its source can be written, is none of them. */
+export function leftOutOf(document: DocumentNode, paths: ReadonlySet<string> | undefined): ReadonlySet<Node> {
+  const left = new Map<Node, number>()
+  for (const path of paths ?? []) {
+    const node = nodeAt(document, path)
+    if (node?.type === 'inline_extension') left.set(node, (left.get(node) ?? 0) + 1)
+  }
+  if (left.size > 0) forEachNode(document, (node) => { if (left.has(node)) left.set(node, (left.get(node) ?? 0) - 1) })
+  return new Set([...left].flatMap(([node, count]) => count === 0 ? [node] : []))
+}
+
+export function formKindOf(leftOut: ReadonlySet<Node>, isReported: (node: Node) => boolean): FormKind {
+  return (node) => leftOut.has(node) ? 'lost' : isReported(node) ? 'reported' : 'form'
+}
+
 /** Where the inline extensions of `read` start in its source. */
 function startsOf(read: DocumentNode, source: string): ReadonlySet<number> {
   const bytes: number[] = []
@@ -80,13 +95,15 @@ function standing(copies: readonly CopyRange[], read: DocumentNode, source: stri
 export class Copies {
   private readonly document: DocumentNode
   private readonly reported: Reported
+  private readonly leftOut: ReadonlySet<Node>
   private readonly hasAny: boolean
   private readonly found: ReadonlySet<Node>
   /** The nodes that stand more than once in the tree, of which the source holds some. */
   private readonly partial = new Set<Node>()
 
-  constructor(document: DocumentNode, reported: Reported, source: string, read: DocumentNode) {
+  constructor(document: DocumentNode, reported: Reported, leftOut: ReadonlySet<Node>, source: string, read: DocumentNode) {
     this.document = document
+    this.leftOut = leftOut
     this.reported = reported
     this.hasAny = holdsCopies(document)
     const left = new Map<Node, number>()
@@ -99,7 +116,7 @@ export class Copies {
   /** Where the copies stand in `source`, which reads as `read`. */
   rangesIn(source: string, read: DocumentNode): readonly CopyRange[] {
     if (!this.hasAny) return []
-    return standing(copyRanges(this.document, source, (node) => this.reported.has(node)), read, source)
+    return standing(copyRanges(this.document, source, formKindOf(this.leftOut, (node) => this.reported.has(node))), read, source)
   }
 
   isFound(node: Node): boolean {
@@ -108,6 +125,7 @@ export class Copies {
 
   /** Whether the writer put the fallback of the inline extension `node` in the place of its source. */
   isLost(node: Node): boolean {
+    if (this.leftOut.has(node)) return true
     return node.type === 'inline_extension' && this.reported.has(node) && !this.found.has(node) && !this.partial.has(node)
   }
 }
