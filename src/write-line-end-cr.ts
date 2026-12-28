@@ -2,7 +2,7 @@
 import { pushAll, pushReversed } from './arrays.ts'
 import { captionOf, childNodes, type CommentNode, type HeadingNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
-import { losesAttributeLine } from './write-blank-content.ts'
+import { losesAttributeLine, edgeBreaks } from './write-blank-content.ts'
 import { isLostWhole, lose, type RepairWriter, type Writer } from './write-state.ts'
 import { countCrEnds } from './write-trim.ts'
 
@@ -172,27 +172,25 @@ function loseAttributes(w: RepairWriter, node: ParagraphNode): void {
   if (node.lang !== undefined) lose(w, node, 'lang')
 }
 
-/** Reports the soft breaks that start and end the paragraph `node`, which are blank lines around it. */
+/** Reports the soft breaks in the blank lines that start and end the paragraph `node`. */
 function loseEdgeBreaks(w: RepairWriter, node: ParagraphNode): void {
   if (isLostWhole(w, node)) return
-  const breaks = (nodes: readonly Node[]): readonly Node[] => {
-    const end = nodes.findIndex(({ type }) => type !== 'soft_break')
-    return end < 0 ? nodes : nodes.slice(0, end)
-  }
-  for (const child of [...breaks(node.children), ...breaks([...node.children].reverse())]) lose(w, child, null)
+  for (const child of [...edgeBreaks(node.children), ...edgeBreaks([...node.children].reverse())]) lose(w, child, null)
 }
 
 /**
  * Reports the attributes of each paragraph of `group` that starts with an empty line, in front of which its attribute line reads as
- * text, and below a lost block the breaks around a paragraph. The comparison does not reach them there, nor the attributes beside one.
+ * text, with the breaks around it, and those breaks below a lost block. The comparison does not reach them there, nor the
+ * attributes beside one.
  */
 function loseEdges(w: RepairWriter, group: readonly Node[]): void {
   const pending = group.map((node) => ({ node, inLost: false }))
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
     const { node } = entry
     if (node.type === 'paragraph') {
-      if (braceBlock(node) !== '' && losesAttributeLine(node, entry.inLost)) loseAttributes(w, node)
-      if (entry.inLost) loseEdgeBreaks(w, node)
+      const inFront = braceBlock(node) !== '' && losesAttributeLine(node, entry.inLost)
+      if (inFront) loseAttributes(w, node)
+      if (entry.inLost || inFront) loseEdgeBreaks(w, node)
       continue
     }
     const inPlace = writtenInPlace(w, node)

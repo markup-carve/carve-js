@@ -81,6 +81,7 @@ describe('an attribute line in front of a CR', () => {
     expect(write(note(named(text(''))))).toEqual(['[^n]: {#x}\n', ['field /0/0/attrs']])
     expect(write(note({ type: 'paragraph', lang: 'de', children: [text('')] }, paragraph(soft))))
       .toEqual(['[^n]: {:de}\n', ['field /0/0/lang', ...lost('/0/1/0')]])
+    expect(write(note(named({ ...soft }, { ...soft }, text(' '))))).toEqual(['[^n]: {#x}\n', ['field /0/0/attrs', ...lost('/0/0/0', '/0/0/1')]])
     expect(write(note(named(text(' '))))).toEqual(['[^n]:\n', lost('/0', '/0/0')])
   })
 
@@ -99,6 +100,27 @@ describe('an attribute line in front of a CR', () => {
     expect(write(section(paragraph(text('b'), { type: 'soft_break' }, { type: 'soft_break' }))))
       .toEqual(['b\n', lost('/0', '/0/0/1', '/0/0/2')])
     expect(write(section(paragraph({ type: 'soft_break' }, text('b'))))).toEqual(['\nb\n', lost('/0', '/0/0/0')])
+  })
+
+  it('is reported in a section with the breaks of each blank line at the edges', () => {
+    const caps: Inline = { type: 'small_caps', children: [text(' ')] }
+    for (const blank of [ruby, caps]) {
+      expect(write(section(paragraph({ ...soft }, blank, { ...soft }, text('b'))))[1])
+        .toEqual(expect.arrayContaining(lost('/0', '/0/0/0', '/0/0/2')))
+    }
+    expect(write(section(paragraph({ ...soft }, text('\r'), { ...soft }, text('b')))))
+      .toEqual(['\n\r\nb\n', [...lost('/0', '/0/0/0'), 'field /0/0/1/value', 'structure /0/0/2']])
+    expect(write(section(paragraph(text('\r'), { ...soft }, text('b'))))).toEqual(['\r\nb\n', ['structure /0', 'field /0/0/0/value']])
+    expect(write(section(paragraph(text('b'), { ...soft }, text('\r'))))).toEqual(['b\n\r\n', ['structure /0', 'field /0/0/2/value']])
+  })
+
+  it('is reported in a section in front of a comment that nothing follows', () => {
+    const comment = (): Inline => ({ type: 'comment', form: 'line', value: 'q' })
+    expect(write(section(named(comment())))).toEqual(['{#x}\n%% q\n', ['structure /0', 'field /0/0/attrs']])
+    expect(write(section(named({ ...soft }, comment(), { ...soft })))).toEqual(['{#x}\n%% q\n',
+      ['structure /0', 'field /0/0/attrs', ...lost('/0/0/0', '/0/0/2')]])
+    expect(write(section(named(comment(), { ...soft }, text('b'))))).toEqual(['{#x}\n%% q\nb\n', lost('/0')])
+    expect(parse('{#x}\n%% q\nb\n').children).toMatchObject([{ type: 'comment' }, { type: 'paragraph', attrs: { id: 'x' } }])
   })
 
   it('is reported beside a lost heading and in the fallback of an extension', () => {

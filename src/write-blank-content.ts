@@ -71,8 +71,28 @@ function firstLine(nodes: readonly Node[], line: Line): Line {
  * a paragraph with content behind them count where `keepsBreaks`: elsewhere the writer may leave them out.
  */
 export function losesAttributeLine(node: ParagraphNode, keepsBreaks: boolean): boolean {
-  const line = firstLine(node.children, 'blank')
-  return line === 'cr' || (line === 'blank' && (keepsBreaks || isBlank(node.children, true)))
+  const nodes = behindComments(node.children)
+  if (nodes.length === 0 && node.children.length > 0) return true
+  const line = firstLine(nodes, 'blank')
+  return line === 'cr' || (line === 'blank' && (keepsBreaks || isBlank(nodes, true)))
+}
+
+/** The inline `nodes` behind the comment lines that open them: an attribute line in front of a comment belongs to what follows it. */
+function behindComments(nodes: readonly Node[]): readonly Node[] {
+  let from = 0
+  for (let node = nodes[0]; node?.type === 'comment' && node.form === 'line'; node = nodes[from]) {
+    from += nodes[from + 1]?.type === 'soft_break' ? 2 : 1
+  }
+  return from === 0 ? nodes : nodes.slice(from)
+}
+
+/** The soft breaks in the blank lines that open the inline `nodes`. The one break behind a lone CR goes with the CR. */
+export function edgeBreaks(nodes: readonly Node[]): Node[] {
+  const end = nodes.findIndex((node) => !isBlank([node], true))
+  const edge = end < 0 ? nodes : nodes.slice(0, end)
+  const breaks = edge.filter(({ type }) => type === 'soft_break')
+  const isCrLine = end >= 0 && breaks.length === 1 && lineBehindAll(edge.slice(0, edge.indexOf(breaks[0]!)), 'blank', true) === 'cr'
+  return isCrLine ? [] : breaks
 }
 
 /** Whether a line of one CR is blank in a plain paragraph, in one with an attribute line, and behind the marker of a heading. */
