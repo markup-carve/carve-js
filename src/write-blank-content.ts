@@ -54,44 +54,60 @@ function isBlank(nodes: readonly Node[], crs: boolean): boolean {
   return lineBehindAll(nodes, 'blank', crs) !== 'content'
 }
 
-/** What the first line of the inline `nodes` holds. */
-function firstLine(nodes: readonly Node[], line: Line): Line {
+/** Whether `node` is a text without a line break. */
+function isOneLine(node: Node | undefined): node is TextNode {
+  return node?.type === 'text' && !node.value.includes('\n')
+}
+
+/** The inline `nodes` in the order they are written, without the nodes that write only their content: `null` ends a line. */
+function* written(nodes: readonly Node[]): Generator<Node | string | null> {
   for (const node of nodes) {
     const held = inner(node)
-    if (node.type === 'text') line = readText(node.value.split('\n', 1)[0]!, line, true).line
-    else if (held !== null) line = firstLine(held.nodes, line)
-    else if (node.type !== 'soft_break') line = lineBehind(node, line, true)
-    if (line === 'content' || breaksLine(node)) return line
+    if (held !== null) yield* written(held.nodes)
+    else if (node.type === 'soft_break') yield null
+    else if (node.type !== 'text') yield node
+    else {
+      for (const [at, line] of node.value.split('\n').entries()) {
+        if (at > 0) yield null
+        yield line
+      }
+    }
   }
-  return line
+}
+
+function behindPiece(piece: Node | string, line: Line): Line | 'comment' {
+  if (typeof piece === 'string') return readText(piece, line, true).line
+  return line === 'blank' && piece.type === 'comment' && piece.form === 'line' ? 'comment' : lineBehind(piece, line, true)
 }
 
 /**
- * Whether the attribute line of the paragraph `node` stands in front of an empty line, where it reads as text. The breaks that open
- * a paragraph with content behind them count where `keepsBreaks`: elsewhere the writer may leave them out.
+ * Whether the attribute line of the paragraph `node` stands in front of an empty line, where it reads as text. It belongs to what
+ * follows the comment lines behind it. The breaks that open a paragraph with content behind them count where `keepsBreaks`:
+ * elsewhere the writer may leave them out.
  */
-export function losesAttributeLine(node: ParagraphNode, keepsBreaks: boolean): boolean {
-  const nodes = behindComments(node.children)
-  const line = firstLine(nodes, 'blank')
-  return line === 'cr' || (line === 'blank' && (keepsBreaks || isBlank(nodes, true)))
+export function losesAttributeLine({ children }: ParagraphNode, keepsBreaks: boolean): boolean {
+  const [only] = children
+  if (children.length === 1 && isOneLine(only)) return readText(only.value, 'blank', true).line !== 'content'
+  return opensEmpty(children, keepsBreaks)
 }
 
-/** The inline `nodes` behind the comment lines that open them: an attribute line in front of a comment belongs to what follows it. */
-function behindComments(nodes: readonly Node[]): readonly Node[] {
-  let from = 0
-  let isComment = false
-  for (const [at, node] of nodes.entries()) {
-    if (node.type === 'soft_break') {
-      if (!isComment) break
-      from = at + 1
-      isComment = false
-    } else if (!isComment && lineBehind(node, 'blank', true) !== 'blank') {
-      if (node.type !== 'comment' || node.form !== 'line') break
-      isComment = true
+/** Whether the first line of the inline `nodes` behind their comment lines is empty. */
+function opensEmpty(nodes: readonly Node[], keepsBreaks: boolean): boolean {
+  let line: Line | 'comment' = 'blank'
+  let isFirst = true
+  for (const piece of written(nodes)) {
+    if (piece === null) {
+      if (line !== 'comment') {
+        if (keepsBreaks || (isFirst && line === 'cr')) return true
+        isFirst = false
+      }
+      line = 'blank'
+    } else if (line !== 'comment') {
+      line = behindPiece(piece, line)
+      if (line === 'content') return false
     }
   }
-  if (isComment) return []
-  return from === 0 ? nodes : nodes.slice(from)
+  return true
 }
 
 /** The soft breaks of the inline `nodes`, each with what the line in front of it holds, and what the last line holds. */
@@ -134,12 +150,21 @@ function writesLine({ children }: ParagraphNode): boolean {
     (children.length > 0 && children.every((child) => child.type === 'text' && child.value === ''))
 }
 
+const PLAIN_ID = /^[A-Za-z][A-Za-z0-9]*$/
+
+/** Whether the paragraph `node` has attributes or a language that its attribute line can spell. */
+export function hasAttributeLine(node: ParagraphNode): boolean {
+  if (node.attrs === undefined && node.lang === undefined) return false
+  // A plain id always has a spelling, so the block need not be built.
+  return PLAIN_ID.test(node.attrs?.id ?? '') || braceBlock(node) !== ''
+}
+
 /** Whether the block `node` writes nothing. */
 function isBare(node: Block, crs: CrLines): boolean {
   if (node.type === 'paragraph') {
-    const isAttributed = (node.attrs !== undefined || node.lang !== undefined) && braceBlock(node) !== ''
-    if (isAttributed && crs.keepsAttributes && writesLine(node)) return false
-    return node.caption === undefined && isBlank(node.children, isAttributed ? crs.attributed : crs.plain)
+    if (node.caption !== undefined || !isBlank(node.children, crs.plain)) return false
+    if (crs.keepsAttributes) return !(writesLine(node) && hasAttributeLine(node))
+    return crs.attributed === crs.plain || isBlank(node.children, crs.attributed) || !hasAttributeLine(node)
   }
   if (node.type === 'heading') return isBlank(node.children, crs.heading)
   if (node.type === 'list' || node.type === 'definition_list') return node.children.length === 0

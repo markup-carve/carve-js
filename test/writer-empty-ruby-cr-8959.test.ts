@@ -135,6 +135,25 @@ describe('an attribute line in front of a CR', () => {
     expect(parse('{#x}\n%% q\nb\n').children).toMatchObject([{ type: 'comment' }, { type: 'paragraph', attrs: { id: 'x' } }])
   })
 
+  it('is read line by line where small caps or a text hold the line breaks', () => {
+    const comment = (): Inline => ({ type: 'comment', form: 'line', value: 'q' })
+    const caps = (...children: Inline[]): Inline => ({ type: 'small_caps', children })
+    const attrs = 'field /0/0/attrs'
+    for (const kept of [[comment(), caps(text('b'), { ...soft }), text('b')], [comment(), caps({ ...soft }), text('b')],
+      [comment(), text('\n'), text('b')], [caps(comment(), { ...soft }), text('b')]]) {
+      const [source, reports] = write(section(named(...kept)))
+      expect(parse(source).children).toMatchObject([{ type: 'comment' }, { type: 'paragraph', attrs: { id: 'x' } }])
+      expect(reports).not.toContain(attrs)
+      expect(write(named(...kept))[1]).not.toContain('field /0/attrs')
+    }
+    for (const lostLine of [[caps({ ...soft }), comment(), { ...soft }, text('b')], [comment(), caps({ ...soft }), { ...soft }, text('b')],
+      [comment(), ruby, { ...soft }, caps(comment())], [text('\n'), comment(), { ...soft }, text('b')], [caps(comment())]]) {
+      const [source, reports] = write(section(named(...lostLine)))
+      expect(parse(source).children[0]).toMatchObject({ type: 'paragraph', children: [{ value: '{#x}' }] })
+      expect(reports).toContain(attrs)
+    }
+  })
+
   it('is reported beside a lost heading and in the fallback of an extension', () => {
     const heading: Block = { type: 'heading', level: 1, children: [text('\r')] }
     expect(write(note(heading, named(cr)))[1]).toEqual(['structure /0/0', 'field /0/1/attrs', 'structure /0/1/0'])

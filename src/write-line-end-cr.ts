@@ -1,8 +1,7 @@
 // C2-W-016: a CR at the end of a written line is read as part of the line ending, so no spelling keeps it.
 import { pushAll, pushReversed } from './arrays.ts'
 import { captionOf, childNodes, type CommentNode, type HeadingNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
-import { braceBlock } from './write-attributes.ts'
-import { losesAttributeLine, edgeBreaks } from './write-blank-content.ts'
+import { edgeBreaks, hasAttributeLine, losesAttributeLine } from './write-blank-content.ts'
 import { isLostWhole, lose, type RepairWriter, type Writer } from './write-state.ts'
 import { countCrEnds } from './write-trim.ts'
 
@@ -172,10 +171,23 @@ function loseAttributes(w: RepairWriter, node: ParagraphNode): void {
   if (node.lang !== undefined) lose(w, node, 'lang')
 }
 
+/** Whether the paragraph `node` of one text, so without a soft break, has its attributes reported. */
+function isReported(w: RepairWriter, node: ParagraphNode): boolean {
+  return node.children.length === 1 && node.children[0]!.type === 'text' && (node.attrs === undefined || w.lost.holds(node, 'attrs')) &&
+    (node.lang === undefined || w.lost.holds(node, 'lang'))
+}
+
 /** Reports the soft breaks in the blank lines that start and end the paragraph `node`. */
 function loseEdgeBreaks(w: RepairWriter, node: ParagraphNode): void {
   if (isLostWhole(w, node)) return
   for (const child of edgeBreaks(node.children)) lose(w, child, null)
+}
+
+function loseEdgesOf(w: RepairWriter, node: ParagraphNode, inLost: boolean): void {
+  if (isReported(w, node)) return
+  const inFront = hasAttributeLine(node) && losesAttributeLine(node, inLost)
+  if (inFront) loseAttributes(w, node)
+  if (inLost || inFront) loseEdgeBreaks(w, node)
 }
 
 /**
@@ -184,18 +196,19 @@ function loseEdgeBreaks(w: RepairWriter, node: ParagraphNode): void {
  * attributes beside one.
  */
 function loseEdges(w: RepairWriter, group: readonly Node[]): void {
-  const pending = group.map((node) => ({ node, inLost: false }))
-  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
-    const { node } = entry
+  const pending = [...group]
+  // The nodes from here on stand below a lost block. They are read first, so the rest of `pending` is not below one.
+  let lostFrom = Infinity
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const inLost = pending.length >= lostFrom
+    if (!inLost) lostFrom = Infinity
     if (node.type === 'paragraph') {
-      const inFront = braceBlock(node) !== '' && losesAttributeLine(node, entry.inLost)
-      if (inFront) loseAttributes(w, node)
-      if (entry.inLost || inFront) loseEdgeBreaks(w, node)
+      loseEdgesOf(w, node, inLost)
       continue
     }
     const inPlace = writtenInPlace(w, node)
     if (node.type === 'table' || (inPlace === null && writesSource(node))) continue
-    const inLost = entry.inLost || inPlace !== null
-    for (const child of inPlace ?? childNodes(node)) pending.push({ node: child, inLost })
+    if (!inLost && inPlace !== null) lostFrom = pending.length
+    pushAll(pending, inPlace ?? childNodes(node))
   }
 }
