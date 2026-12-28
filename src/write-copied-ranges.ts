@@ -233,6 +233,8 @@ export interface NodeRange {
   behind: number
   /** Whether all of it is found. */
   isWhole: boolean
+  /** The same but for attributes and tooltips. */
+  hasContent: boolean
 }
 
 /** Where the nodes of a tree stand in its source. */
@@ -241,8 +243,9 @@ export class NodeRanges {
   private readonly ranges: readonly (Range | undefined)[]
   private readonly before: number[] = []
   private readonly behind: number[] = []
-  /** How many tokens in front of each one are missing in the source, but for attributes and tooltips. */
+  /** How many tokens in front of each one are missing in the source, and how many of them are no attributes and tooltips. */
   private readonly missing: number[] = [0]
+  private readonly missingContent: number[] = [0]
 
   constructor(document: DocumentNode, source: string, formKind: FormKind) {
     const tokens = tokensOf(document, formKind, this.spans)
@@ -251,8 +254,9 @@ export class NodeRanges {
     this.ranges.forEach((range, at) => {
       this.before.push(end)
       end = range?.end ?? end
-      const isMissing = range === undefined && tokens[at]?.kind !== 'beside' && tokens[at]?.value.trim() !== ''
+      const isMissing = range === undefined && tokens[at]?.value.trim() !== ''
       this.missing.push((this.missing[at] ?? 0) + (isMissing ? 1 : 0))
+      this.missingContent.push((this.missingContent[at] ?? 0) + (isMissing && tokens[at]?.kind !== 'beside' ? 1 : 0))
     })
     this.before.push(end)
     let start = source.length
@@ -269,8 +273,9 @@ export class NodeRanges {
     const { from, to } = span
     const [start, end, before, behind] = [this.behind[from] ?? 0, this.before[to] ?? 0, this.before[from] ?? 0, this.behind[to] ?? 0]
     const isWhole = this.missing[from] === this.missing[to]
-    if (start < end) return { start, end, before, behind, isWhole }
-    return isWhole ? { start: behind, end: before, before, behind, isWhole } : undefined
+    const hasContent = this.missingContent[from] === this.missingContent[to]
+    if (start < end) return { start, end, before, behind, isWhole, hasContent }
+    return hasContent ? { start: behind, end: before, before, behind, isWhole, hasContent } : undefined
   }
 }
 

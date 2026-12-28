@@ -238,7 +238,7 @@ class SplitReports {
     const key = keyOf(node, this.destinations)
     const isCopy = hasInlineSource(node)
     if (this.reads.take(range, (read) => read.key === key && (!isCopy || read.start === range.start)) !== undefined) this.dropped.add(path)
-    else if (range.isWhole) this.addLost(node, path, range)
+    else if (range.isWhole || (range.hasContent && this.hasField(node, path))) this.addLost(node, path, range)
   }
 
   private addLost(node: Node, path: string, range: NodeRange): void {

@@ -4,7 +4,7 @@ import { type CodeNode, type DocumentNode, forEachSlot, isQualifiedExtension, ty
 import { spliceAll } from './arrays.ts'
 import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { joinsNextCode } from './write-code-span.ts'
-import { MovedLists, owned } from './write-moved-lists.ts'
+import { type LeavingOut, MovedLists, owned } from './write-moved-lists.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { lossOf } from './write-state.ts'
@@ -123,10 +123,10 @@ class JoinedCode {
 }
 
 /** Writes `document` with `write` as a tree with one span for each run of code spans, or undefined where it holds none. */
-export function withJoinedCode<T extends { output: WriteOutput }>(document: DocumentNode, options: WriteOptions | undefined,
+export function withJoinedCode<T extends LeavingOut & { output: WriteOutput }>(document: DocumentNode, options: WriteOptions | undefined,
   write: (document: DocumentNode, options: WriteOptions | undefined) => T): T | undefined {
   const code = new JoinedCode(document)
   if (!code.hasRuns) return undefined
-  const written = write(code.document, code.lists.options(options))
+  const written = code.lists.located(code.document, write(code.document, code.lists.options(options)))
   return { ...written, output: { ...written.output, diagnostics: code.losses(written.output.diagnostics) } }
 }

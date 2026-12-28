@@ -5,7 +5,7 @@ import { pushAll, spliceAll } from './arrays.ts'
 import { childNodes, type DocumentNode, forEachSlot, isQualifiedExtension, type Node, nodeAt, type TextNode } from './ast.ts'
 import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { isLineComment } from './write-authored-content.ts'
-import { MovedLists, owned } from './write-moved-lists.ts'
+import { type LeavingOut, MovedLists, owned, withRefused } from './write-moved-lists.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { holdsNothing } from './write-pairs.ts'
 import { isWrittenSlot, withoutSource, withoutSources } from './write-source-places.ts'
@@ -258,6 +258,11 @@ class LineBlockComments {
     this.lists.add(nodes, slot, kept.map(([, step]) => step))
   }
 
+  /** `written` with its left out sources at the paths of the source tree. */
+  located<T extends LeavingOut>(written: T): T {
+    return this.lists.located(this.document, written)
+  }
+
   /** `options` with the layout facts at the paths of the copy. */
   options(options: WriteOptions | undefined): WriteOptions | undefined {
     return this.lists.options(options)
@@ -298,13 +303,16 @@ function hidesComments(document: DocumentNode, path: string, left: boolean): boo
 }
 
 /** Writes `document` with `write`, without the line comments that its line blocks cannot hold. Each of them is a loss. */
-export function withoutLineComments<T extends { output: WriteOutput }>(document: DocumentNode, options: WriteOptions | undefined,
-  write: (document: DocumentNode, options: WriteOptions | undefined) => T): T {
+export function withoutLineComments<T extends LeavingOut & { output: WriteOutput }>(document: DocumentNode,
+  options: WriteOptions | undefined, write: (document: DocumentNode, options: WriteOptions | undefined) => T): T {
   const lines = LineBlockComments.of(document)
   let written = write(lines?.document ?? document, lines === null ? options : lines.options(options))
-  if (lines !== null) written = { ...written, output: { ...written.output, diagnostics: lines.losses(written.output.diagnostics) } }
+  if (lines !== null) {
+    const { output } = written
+    written = { ...lines.located(written), output: { ...output, diagnostics: lines.losses(output.diagnostics) } }
+  }
   // C2-X-023: a source that does not read back gives way to the fallback, which may hold comments or write nothing.
   const refused = written.output.diagnostics.flatMap(({ code, path }) =>
     code === 'structure-unspellable' && path !== undefined && hidesComments(document, path, lines !== null) ? [path] : [])
-  return refused.length === 0 ? written : withoutLineComments(withoutSources(document, refused), options, write)
+  return refused.length === 0 ? written : withRefused(withoutLineComments(withoutSources(document, refused), options, write), refused)
 }

@@ -101,6 +101,28 @@ describe('C2-W-117: a lost source is no copy (carve#8952)', () => {
       .toEqual([`a\n\nb ${spelled}:wiki[*m*] \\*m*\n`, ['/0/0/value']])
   })
 
+  it('is found in a line block that writes no comment', () => {
+    const line = (...children: Inline[]): Block => ({ type: 'line_block', children: [{ type: 'line', children }] })
+    const comment: Inline = { type: 'comment', form: 'line', value: 'n' }
+    expect(write(line(comment, text('b '), refused([text('!')], '*m*'), refused([text('k')], 'a]b'), text(' *m*')))).toEqual([
+      '::: |\nb :wiki[*m*]k \\*m*\n:::\n', ['/0/0/0', '/0/0/3'],
+    ])
+    expect(write(line(comment, text('a\n\nx'), refused([text('!')]), text(' '), refused([text('!')])))[1])
+      .toEqual(['/0/0/0', '/0/0/1/value', '/0/0/2'])
+  })
+
+  it.each([
+    ['an empty paragraph', paragraph()], ['a refused extension without a fallback', paragraph(refused([], 'a]b'))],
+  ])('is found in an item that starts with %s', (_, first) => {
+    const { diagnostics } = writeWithDiagnostics(tree({
+      type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight',
+      children: [{ type: 'list_item', children: [first, paragraph(text('a\n\nx'), refused([text('!')]), text(' '), refused([text('!')]))] }],
+    }))
+    const paths = diagnostics.map(({ path }) => path)
+    expect(paths).toContain('/children/0/children/0/children/1/children/1')
+    expect(paths).not.toContain('/children/0/children/0/children/1/children/3')
+  })
+
   it('keeps the link of its fallback where the same node also stands with its source', () => {
     const node = refused([link('ka')], 'hello')
     expect(write(paragraph(text('x'), node, text(' '), node))[0]).toBe('x[OK](ka) :wiki[hello]\n')
@@ -135,6 +157,11 @@ describe('C2-W-117: the reports beside a text over a blank line (carve#8952)', (
   it('names the kind of a mention that reads back as another one', () => {
     const { diagnostics } = writeWithDiagnostics(tree(paragraph(split, text(' '), { type: 'mention', kind: 'group', target: 'bob' })))
     expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0/value', '/children/0/children/2/kind'])
+  })
+
+  it('names no node that reads back without its empty class', () => {
+    const node = { ...strong(text('s')), attrs: { classes: [''] } } as Inline
+    expect(write(paragraph(split, text(' '), node, text(' z')))).toEqual(['a\n\nb *s*{class=""} z\n', ['/0/0/value']])
   })
 
   it('names a mention that is lost with its attributes', () => {

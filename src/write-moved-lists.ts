@@ -7,6 +7,16 @@ export function owned(nodes: readonly Node[]): Node[] {
   return nodes as Node[]
 }
 
+/** A write that knows the places of the extensions whose fallback is written for their source. */
+export interface LeavingOut {
+  stats: { leftOut?: ReadonlySet<string> }
+}
+
+/** `written` with the places `refused`, whose sources the written tree lacks, among those that are left out. */
+export function withRefused<Written extends LeavingOut>(written: Written, refused: readonly string[]): Written {
+  return { ...written, stats: { ...written.stats, leftOut: new Set([...written.stats.leftOut ?? [], ...refused]) } }
+}
+
 /** The lists of a copy whose nodes stand at another index, or come from another list, in the source tree. */
 export class MovedLists {
   /** For each changed list, the steps that led to its nodes. */
@@ -34,6 +44,13 @@ export class MovedLists {
       at = typeof at === 'object' && at !== null ? Reflect.get(at, token) : undefined
     }
     return mapped
+  }
+
+  /** `written`, whose left out sources stand at the paths of the written tree `document`, with them at those of the source tree. */
+  located<Written extends LeavingOut>(document: DocumentNode, written: Written): Written {
+    const { leftOut } = written.stats
+    if (leftOut === undefined || leftOut.size === 0) return written
+    return { ...written, stats: { ...written.stats, leftOut: new Set([...leftOut].map((path) => this.sourcePath(document, path))) } }
   }
 
   /** The path in the written tree of `path` in the source tree, or null for a node that is not in it. */
