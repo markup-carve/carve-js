@@ -1,7 +1,8 @@
 // C2-W-016: a line of one CR reads back as a blank line, which starts no paragraph and holds no text. So does a soft break
 // that is alone in its paragraph.
-import { childNodes, type Node, type TextNode } from './ast.ts'
+import { childNodes, isInlineParent, type Node, type TextNode } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
+import { holdsBlankLine } from './write-check-placed.ts'
 import type { Check } from './write-check-state.ts'
 
 const CR_LINE = /^[ \t]*\r$/u
@@ -69,16 +70,29 @@ function isEmptyParagraph(node: Node): boolean {
     node.children.every((child) => child.type === 'soft_break' || (child.type === 'text' && child.value === ''))
 }
 
-/** `es` without the paragraphs of blank lines, which take no block of the parse `as`, so those below meet their own. */
+/** Whether a blank line in the content of `node` splits it: two breaks in a row, or a value that holds one. */
+function isSplit(node: Node): boolean {
+  return isInlineParent(node) && (holdsBlankLine(node) || node.children.some((child, at, { [at - 1]: before }) =>
+    (child.type === 'soft_break' && before?.type === 'soft_break') || isSplit(child)))
+}
+
+const isBlankParagraph = (node: Node): boolean => isBlankCrParagraph(node) || isEmptyParagraph(node)
+
+/**
+ * `es` without the paragraphs of blank lines, which take no block of the parse `as`, so those below meet their own. A
+ * paragraph that a blank line splits takes more than one: as many of the blank ones below it stay to meet its others.
+ */
 export function withoutBlankParagraphs(c: Check, es: readonly Node[], as: readonly Node[]): readonly Node[] {
   if (es.length <= as.length) return es
-  const kept = es.filter((node) => !isBlankCrParagraph(node) && !isEmptyParagraph(node))
-  if (kept.length === es.length) return es
-  for (const node of es) {
+  let extra = as.length - es.filter((node) => !isBlankParagraph(node)).length
+  const split = extra > 0 ? es.findIndex((node) => !isBlankParagraph(node) && isSplit(node)) : es.length
+  if (split < 0) return es
+  return es.filter((node, at) => {
+    if (!isBlankParagraph(node) || (at > split && extra-- > 0)) return true
     if (isBlankCrParagraph(node)) loseBlankCrLines(c, node)
-    else if (isEmptyParagraph(node)) loseEmptyParagraph(c, node)
-  }
-  return kept
+    else loseEmptyParagraph(c, node)
+    return false
+  })
 }
 
 /**

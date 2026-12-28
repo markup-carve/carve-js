@@ -389,5 +389,10 @@ describe('a block behind a paragraph that is written as blank lines', () => {
       .toEqual([field('/children/0/children/0/children/0/value'), node('/children/0/children/2/children/2'), node('/children/0/children/3/children/0')])
     expect(write(documentOf(quote(blank(), paragraph(text('a')), split, blank())))[1])
       .toEqual([lost, node('/children/0/children/2/children/2'), node('/children/0/children/3/children/0')])
+    const below = [node('/children/0/children/0/children/2'), node('/children/0/children/1/children/0'), node('/children/0/children/2/children/0')]
+    expect(write(documentOf(quote(split, blank(), blank(), paragraph(text('k')))))[1]).toEqual(below)
+    expect(write(documentOf(quote(split, blank(), blank(), { type: 'code_block', value: 'c\n' })))[1]).toEqual(below)
+    expect(write(documentOf(quote(blank(), blank(), split, paragraph(text('k')))))[1])
+      .toEqual([lost, node('/children/0/children/1/children/0'), node('/children/0/children/2/children/2')])
   })
 })
