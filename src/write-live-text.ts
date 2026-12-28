@@ -402,8 +402,9 @@ class Expected {
     return isReported
   }
 
-  /** The constructs of `read` that the tree does not hold, and how many of the tree `read` lacks. */
-  compare({ all: read, order }: { all: readonly Construct[], order: Order<Construct> }): { live: Construct[], missing: number } {
+  /** The constructs of `read` that the tree does not hold, how many of the tree `read` lacks, and whether a link is one of them. */
+  compare({ all: read, order }: { all: readonly Construct[], order: Order<Construct> }):
+    { live: Construct[], missing: number, lacksPointer: boolean } {
     const byKey = new Map<string, Construct[]>()
     for (const construct of read) {
       if (isReferenceTarget(construct)) continue
@@ -422,7 +423,17 @@ class Expected {
     const live = targets.flatMap(([key, found]) => this.surplus(key, found, orders))
     const isHeld = this.heldNodes(read, new Set(live))
     for (const entry of byKey) if (!isTarget(entry)) pushAll(live, this.surplus(...entry, orders, isHeld))
-    return { live, missing }
+    return { live, missing, lacksPointer: this.lacksPointer(read) }
+  }
+
+  /** Whether fewer links or images of `read` than of the tree point at something. */
+  private lacksPointer(read: readonly Construct[]): boolean {
+    const found = new Map<string, number>()
+    for (const construct of read) {
+      const pointer = pointerOf(construct)
+      if (pointer !== undefined) found.set(pointer, (found.get(pointer) ?? 0) + 1)
+    }
+    return [...this.pointers].some(([pointer, count]) => (found.get(pointer) ?? 0) < count)
   }
 
   /** Whether `construct` is a reference to a definition of the tree. One without a definition is shown as text. */
@@ -625,11 +636,13 @@ interface Reading {
   active: number
   /** How many constructs of the tree it does not give. */
   missing: number
+  /** Whether it lacks a link or an image of the tree. */
+  lacksPointer: boolean
   read: DocumentNode
 }
 
 function readingOf(source: string, expected: Expected, read = buildSource(source, true).document): Reading {
-  const { live: found, missing } = expected.compare(constructs(read))
+  const { live: found, missing, lacksPointer } = expected.compare(constructs(read))
   const cursor = new ByteCursor(source)
   const live = found.filter((construct) => {
     const { active, range } = construct
@@ -637,7 +650,7 @@ function readingOf(source: string, expected: Expected, read = buildSource(source
     return active || range === undefined
       || !expected.isReported(construct, source.slice(cursor.stringOffset(range.startOffset), cursor.stringOffset(range.endOffset)))
   })
-  return { source, live, active: live.filter(({ active }) => active).length, missing, read }
+  return { source, live, active: live.filter(({ active }) => active).length, missing, lacksPointer, read }
 }
 
 function isSafer(next: Reading, than: Reading): boolean {
@@ -681,6 +694,24 @@ function escapedReading(source: string, live: readonly Construct[], expected: Ex
   return offsets.length === 0 ? undefined : readingOf(withBackslashes(source, offsets), expected)
 }
 
+/**
+ * `best`, or a safer way that escapes only what does not act on the page: a reference without a definition can take in the
+ * start of a link of the tree, which is back once that one is escaped.
+ */
+function withoutUndefined(
+  { source, live }: Pick<Reading, 'source' | 'live'>, expected: Expected, marks: readonly LinkMark[], best?: Reading): Reading | undefined {
+  const inactive = live.filter((construct) => !construct.active)
+  if (inactive.length === 0 || inactive.length === live.length) return best
+  let safest = best
+  for (const mark of marks) {
+    const next = escapedReading(source, inactive, expected, mark)
+    // One that leaves something live leads the next rounds to escape that link. One that lacks a link can have escaped it.
+    if (next?.live.length !== 0 || next.lacksPointer) continue
+    if (safest === undefined || isSafer(next, safest)) safest = next
+  }
+  return safest
+}
+
 /** The safest of the ways to escape `reading`, or undefined where nothing in it takes a backslash. */
 function nextReading({ source, live }: Reading, expected: Expected): Reading | undefined {
   const active = live.filter((construct) => construct.active)
@@ -692,15 +723,7 @@ function nextReading({ source, live }: Reading, expected: Expected): Reading | u
       if (next !== undefined && (best === undefined || isSafer(next, best))) best = next
     }
   }
-  if (active.length === 0 || active.length === live.length) return best
-  // A reference without a definition can take in the start of a link of the tree, which is back once that one is escaped.
-  const inactive = live.filter((construct) => !construct.active)
-  for (const mark of marks) {
-    const next = escapedReading(source, inactive, expected, mark)
-    // One that leaves something live could lead the next rounds to escape that link.
-    if (next?.live.length === 0 && (best === undefined || isSafer(next, best))) best = next
-  }
-  return best
+  return withoutUndefined({ source, live }, expected, marks, best)
 }
 
 /**

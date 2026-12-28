@@ -60,6 +60,13 @@ describe('C2-W-117: a link beside two code spans that no source keeps apart', ()
     expect(losses).toEqual(['field-unspellable /children/0/children/0/value'])
   })
 
+  it('does not escape a shortcut reference to keep the link behind it', () => {
+    const two: Inline = { type: 'link', key: 'two', namespace: 'link', refForm: 'shortcut', href: 'u', children: [text('two')] }
+    const pair = reference('ref', 'u', { type: 'image', key: 'ref', namespace: 'link', refForm: 'full', src: 'u', alt: 'i' })
+    const [source] = write(tree(paragraph(...both, text('[[x][nope]'), two, pair), definition('ref', 'u'), definition('two', 'u')))
+    expect(source).toBe('`ab`\\[\\[x][nope][two][![i][ref]][ref]\n\n[ref]: u\n\n[two]: u\n')
+  })
+
   const label = [...both, text('[z][a]'), link('legit', text('OK'))]
   it.each<[string, Block, string, string]>([
     ['a heading', { type: 'heading', level: 2, children: label }, '== `ab`\\[z]\\[a][OK](legit)\n', '/children/0/children/1'],
