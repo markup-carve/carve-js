@@ -131,7 +131,7 @@ function withoutParts<T>(w: Writer, parts: readonly LostPart[], action: () => T)
     resetRewriteCache()
     w.probes.clear()
   }
-  const undo: (() => void)[] = []
+  const undo: (() => void)[] = [replaced(w, 'besideLosses', true)]
   try {
     for (const { remove } of parts) undo.push(remove())
     forget()
@@ -164,6 +164,8 @@ interface FirstLosses {
   readonly parts: readonly LostPart[]
   /** The blocks and texts that its lines give. */
   readonly outline: string
+  /** The texts of the tree that its lines give. */
+  readonly texts: readonly string[]
 }
 
 /** Whether the write behind `mark` hides that the first one lost a block that holds blocks. */
@@ -215,11 +217,17 @@ function outline(nodes: readonly Node[]): string {
     .map((node) => node.type === 'text' ? node.value : `<${node.type}>`).join('')
 }
 
-/** The blocks and texts that the written lines give. */
-function readOutline(w: Writer, first: boolean): string {
+function textValues(nodes: readonly Node[]): string[] {
+  return writtenNodes(nodes).flatMap((node) => node.type === 'text' && node.value !== '' ? [node.value] : [])
+}
+
+/** The blocks and texts that the written lines give, and which texts of `blocks` are among them. */
+function readLines(w: Writer, blocks: readonly Node[], first: boolean): Pick<FirstLosses, 'outline' | 'texts'> {
   const before = w.work.chars
   try {
-    return outline(parsedLines(w, first).children)
+    const read = parsedLines(w, first).children
+    const given = new Set(textValues(read))
+    return { outline: outline(read), texts: textValues(blocks).filter((value) => given.has(value)) }
   } finally {
     w.work.spent += w.work.chars - before
   }
@@ -304,7 +312,7 @@ function writeSettled(w: Writer, group: Attempt): Written {
   const { isRead, again } = withoutParts(w, parts, () => {
     const reading = readingOf(w, steps, blocks, first && !w.blankFirst)
     const again = writes > 1 && needsWrite(reading, parts)
-      ? writeAgain(w, group, start, end, { ranks, parts, outline: readOutline(w, first && !w.blankFirst) }) : null
+      ? writeAgain(w, group, start, end, { ranks, parts, ...readLines(w, blocks, first && !w.blankFirst) }) : null
     return { isRead: reading === 'same', again }
   })
   const isSettled = isRead || again !== null
@@ -332,7 +340,7 @@ function isBetter(w: Writer, mark: LossMark, known: FirstLosses, blocks: readonl
   if (canStand && !isHidden) return true
   const whole = outline(blocks)
   if (!canStand && known.outline === whole) return false
-  const read = readOutline(w, first)
+  const { outline: read } = readLines(w, [], first)
   // Of two writes that lose the same blocks and texts, the one that also reports a lost block is better.
   return read === whole || (read === known.outline && !isKnown && !isHidden && namesMissing(w, mark, known.ranks, blocks, first))
 }
@@ -346,8 +354,14 @@ function writeAgain(w: Writer, group: Attempt, start: EarlyState, end: number, k
   const report = keepLosses(w, mark)
   steps.restoreEarlyState(w, start)
   const again = writeSettled(w, { ...group, writes: group.writes - 1 })
-  const isKept = again.isSettled ||
-    isBetter(w, mark, known, group.document.children.slice(group.from, end), group.first && !w.blankFirst)
+  const blocks = group.document.children.slice(group.from, end)
+  const isFirst = group.first && !w.blankFirst
+  // A write that is only better than the one before it can still lose a text that the first one gives.
+  const givesTexts = (): boolean => {
+    const given = new Set(readLines(w, blocks, isFirst).texts)
+    return known.texts.every((value) => given.has(value))
+  }
+  const isKept = again.isRead || (again.isSettled && givesTexts()) || isBetter(w, mark, known, blocks, isFirst)
   if (again.end === end && !steps.refused(w) && isKept) return again
   rollBackLosses(w, mark)
   report()

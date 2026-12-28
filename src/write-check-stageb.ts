@@ -597,7 +597,7 @@ export function resumeEndedLeaf(c: Check, e: Node | undefined, as: readonly Node
   const pos = a?.pos
   if (e === undefined || pos === undefined || a?.type !== 'paragraph' || at + 1 >= as.length) return
   // Only a parse with fewer lines than the tree paragraph's breaks ended early; others need no walk.
-  if (childNodes(e).filter(isBreak).length <= pos.endLine - pos.startLine) return
+  if (e !== c.splitLeaf && childNodes(e).filter(isBreak).length <= pos.endLine - pos.startLine) return
   resumeLines(c, e, pos.startLine, pos.endLine + 1, as.slice(at + 1))
 }
 
@@ -612,7 +612,7 @@ function resumeLines(c: Check, e: Node, base: number, min: number, roots: readon
   let line = base
   for (const [k, node] of children.entries()) {
     line += nodeBreaks(c, node)
-    if (!isBreak(node) || line < min || k + 1 === children.length) continue
+    if (!endsLine(c, node, e) || line < min || k + 1 === children.length) continue
     const found = lines.at(line)
     // C2-W-092: a line of a line block opened above has no opener of its own; it is one where it would interrupt `e`.
     if (found === 'opener' || (found === 'line' && interruptsParagraph(c, children, k + 1))) {
@@ -621,6 +621,11 @@ function resumeLines(c: Check, e: Node, base: number, min: number, roots: readon
     } else if (found === 'content') repairContentLine(c, children, k + 1, e)
     else if (found !== null && found !== 'line') return compareInlines(c, children.slice(k + 1), found, e)
   }
+}
+
+/** Whether `node` ends a line of `e`: a break, or in a split leaf also a text with a line feed at its end. */
+function endsLine(c: Check, node: Node, e: Node): boolean {
+  return isBreak(node) || (e === c.splitLeaf && node.type === 'text' && node.value.endsWith('\n'))
 }
 
 /** The line at `nodes[from]` opened a block in the parse; its opener takes the escape unless it holds one. */

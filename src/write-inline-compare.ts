@@ -220,17 +220,26 @@ export function parseEndsInText(c: Check, es: readonly Node[], as: readonly Node
   // C2-W-026, C2-W-092: the content ended at the start of a line, which opened a block.
   if (at.vi === 0 && at.i > 0 && isBreak(es[at.i - 1])) escapeLineStart(c, es, openerLine(es, at.i), owner)
   else if (CLOSING_MARKS.has(owner.type)) closedEarlyInText(c, es, at, owner)
-  else c.losses.push(endOfContentLoss(c, es, as, at) ?? [owner, null])
+  else c.losses.push(endOfContentLoss(c, es, as, at, owner) ?? [owner, null])
   return false
+}
+
+/** Whether a blank line stands behind `from` in `value`, which `next` follows. */
+function opensBlankLine(value: string, from: number, next: Node | undefined): boolean {
+  return /^[ \t\r]*\n[ \t\r]*\n/u.test(next?.type === 'soft_break' ? `${value.slice(from)}\n` : value.slice(from))
 }
 
 /**
  * C2-W-020, C2-W-124: the loss of a text at the end of a leaf: its last line feeds, which the line ending of the leaf
- * takes, or a blank text in a title that reads back empty. Null where the parse lost anything else.
+ * takes, a blank line that split its block, or a blank text in a title that reads back empty. Null where the parse
+ * lost anything else.
  */
-function endOfContentLoss(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor): [Node, string | null] | null {
+function endOfContentLoss(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor, owner: Node): [Node, string | null] | null {
   const text = es[at.i]
-  if (text?.type !== 'text' || !es.slice(at.i + 1).every(holdsNothing)) return null
+  if (text?.type !== 'text') return null
+  const isLast = es.slice(at.i + 1).every(holdsNothing)
+  if ((owner === c.splitLeaf || (isLast && c.w.besideLosses)) && opensBlankLine(text.value, at.vi, es[at.i + 1])) return [text, 'value']
+  if (!isLast) return null
   if (c.inTitle && as.length === 0 && /^[ \t]*$/u.test(text.value)) return [text, text.value === '' ? null : 'value']
   return text.value.includes('\n', at.vi) && /^[ \t\r\n]*$/u.test(text.value.slice(at.vi)) ? [text, 'value'] : null
 }
