@@ -88,8 +88,9 @@ describe('a supplied colspan past 1,000', () => {
     const source = `::: box\n| a |${' < |'.repeat(999)}\n:::\n`
     const document = parse(source, { extensions: [box] }) as DocumentNode
     expect(writeWithDiagnostics(document, { extensions: [box] })).toEqual({ source, diagnostics: [] })
-    const edited = JSON.parse(JSON.stringify(document), (_, value) => value?.colspan === 1000 ? { ...value, colspan: COUNT }
-      : Array.isArray(value) ? value.filter((node) => node?.span !== 'colspan') : value)
+    const edited = JSON.parse(JSON.stringify(document), (_, value: Fields | Fields[] | null): unknown =>
+      Array.isArray(value) ? value.filter((node) => node['span'] !== 'colspan')
+        : value?.['colspan'] === 1000 ? { ...value, colspan: COUNT } : value) as DocumentNode
     const { diagnostics } = writeWithDiagnostics(edited, { extensions: [box] })
     expect(diagnostics.map(({ path }) => path)).toContain('/children/0/fallback/0/children/0/children/0/children/0/colspan')
   })
@@ -141,6 +142,22 @@ describe('a supplied colspan past 1,000', () => {
     const [source, reports] = written(row(1000))
     expect(written(row(COUNT))).toEqual([source,
       [...reports, 'field-unspellable /children/0/children/0/children/0/children/4/colspan']])
+  })
+
+  // The two links are joined by a stray code span, so the reports of the cells behind them are placed by the source.
+  it.each<[string, (count: number) => Fields[], number]>([
+    ['behind a cell', (count) => [cell('v'), cell('w', { colspan: count })], 3],
+    ['with an alignment', (count) => [cell('w', { colspan: count, align: 'right' }), cell('p')], 2],
+  ])('adds only the count to the reports of a row with joined cells: %s', (_name, rest, at) => {
+    const link = (): Fields => ({ type: 'link', href: 'a`b', children: [text('x')] })
+    const joined = (): Fields => ({ ...cell(''), children: [{ type: 'cell_paragraph', children: [link()] }] })
+    const holder = (count: number): DocumentNode => doc(table([[joined(), joined(), ...rest(count)]], 1002))
+    const [source, reports] = written(holder(1000))
+    const [cut, cutReports] = written(holder(COUNT))
+    const count = `field-unspellable /children/0/children/0/children/0/children/${at}/colspan`
+    expect(cut).toBe(source)
+    expect(cutReports.filter((report) => report !== count)).toEqual(reports.filter((report) => report !== count))
+    expect(cutReports.filter((report) => report === count)).toHaveLength(1)
   })
 
   it('leaves the supplied tree as it is and throws from `write`', () => {
