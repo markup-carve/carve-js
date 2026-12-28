@@ -5,6 +5,7 @@ import type { DocumentNode, TableCellNode, TableRowNode } from './ast.ts'
 import { treeKey } from './ast-json.ts'
 import { type Diagnostic, inDocumentOrder } from './diagnostics.ts'
 import { cellLoss, Layouts, type PlacedRow, rowsOf } from './write-joined-cells.ts'
+import { isWideCell } from './write-span-limit.ts'
 import type { RowLayout } from './write-spans.ts'
 import { CELL_PIPE } from './write-tables.ts'
 
@@ -94,13 +95,15 @@ function correctionOf(placed: PlacedRow, read: TableRowNode, { whole, inside, fi
   if (layout === undefined || places === undefined) return undefined
   const cells = placed.row.children
   const backOf = (at: number): TableCellNode | undefined => read.children[places[at] ?? -1]
+  const [rows, columns] = [lengthsOf(layout.rowSpans), lengthsOf(layout.columnSpans)]
   const isStanding = (at: number, isSame: (own: TableCellNode, back: TableCellNode) => boolean): boolean => {
     const [own, back] = [cells[at], backOf(at)]
-    return own !== undefined && back !== undefined && isSame(own, back)
+    if (own === undefined || back === undefined) return false
+    // C2-W-145: the source holds a count past the limit as the columns that are written for it.
+    return isSame(isWideCell(own) ? { ...own, colspan: columns.get(at) ?? 1 } : own, back)
   }
   const moved = [...whole].flatMap(([at, reports]) => isStanding(at, isSameCell) ? reports : [])
   // A lost span has a report of its own. One that the cell gained from a `^` in another column has none.
-  const [rows, columns] = [lengthsOf(layout.rowSpans), lengthsOf(layout.columnSpans)]
   const isGrown = (at: number): boolean =>
     (backOf(at)?.rowspan ?? 1) > (rows.get(at) ?? 1) || (backOf(at)?.colspan ?? 1) > (columns.get(at) ?? 1)
   const content = [...inside].flatMap(([at, reports]) => isStanding(at, holdsContent) && !isGrown(at) ? reports : [])

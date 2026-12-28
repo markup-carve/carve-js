@@ -2,7 +2,11 @@
 // written with the marks a parse reads back as that count. Marks the tree already holds stay as they
 // are. The rows hold the added mark cells while the writer runs and get their own cells back after it.
 import { treeKey } from './ast-json.ts'
+import type { SpanCuts } from './write-span-limit.ts'
 import { forEachSlot, INLINE_PARENTS, type Node, type TableCellNode, type TableNode, type TableRowNode } from './ast.ts'
+
+/** C2-W-145: the columns written for a count that no mark cell gives, `written_colspan` in `data/limits.json` of the specification. */
+export const WRITTEN_COLSPAN = 1000
 
 const INLINE_ONLY: ReadonlySet<string> = new Set(INLINE_PARENTS)
 
@@ -41,7 +45,7 @@ function mark(span: 'colspan' | 'rowspan', cell: TableCellNode, covering: Map<No
 }
 
 /** Whether the `colspan - 1` cells behind `cells[at]` are its marks. */
-function markedColumns(cells: readonly TableCellNode[], at: number, colspan: number): boolean {
+export function markedColumns(cells: readonly TableCellNode[], at: number, colspan: number): boolean {
   for (let k = 1; k < colspan; k++) if (cells[at + k]?.span !== 'colspan') return false
   return true
 }
@@ -97,8 +101,10 @@ class GroupMarks {
     this.out.push(cell)
     const held = this.pending[this.column]
     if (cell.span === 'rowspan' && held?.marked === true) held.rows--
-    const colspan = cell.colspan ?? 1
-    const marked = cell.span !== undefined || colspan === 1 || markedColumns(cells, at, colspan)
+    const supplied = cell.colspan ?? 1
+    const marked = cell.span !== undefined || supplied === 1 || markedColumns(cells, at, supplied)
+    // A step behind the write lays out the rows of the tree with its supplied counts.
+    const colspan = marked ? supplied : Math.min(supplied, WRITTEN_COLSPAN)
     if (!marked) {
       for (let k = 1; k < colspan; k++) this.out.push(mark('colspan', cell, this.covering))
       this.added = true
@@ -152,17 +158,25 @@ export function writtenWidths(table: TableNode): ReadonlyMap<TableRowNode, numbe
   return widths
 }
 
+/** Calls `visit` for each node of the block skeleton of `root`. An inline parent cannot contain a table. */
+export function eachBlock(root: Node, visit: (node: Node) => void): void {
+  const stack: Node[] = [root]
+  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+    visit(node)
+    if (!INLINE_ONLY.has(node.type)) forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
+  }
+}
+
 /** Adds the marks of C2-W-145 to every table of `document` whose counts lack them, or null for none. */
-export function addSpanMarks(document: Node): SpanMarks | null {
+export function addSpanMarks(document: Node, cuts: SpanCuts | null = null): SpanMarks | null {
   const covering = new Map<Node, TableCellNode>()
   const unspelled: TableCellNode[] = []
   const undo: [TableRowNode, TableCellNode[]][] = []
-  const stack: Node[] = [document]
-  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
-    if (node.type === 'table' && hasCounts(node)) markTable(node, covering, unspelled, undo)
-    // An inline parent cannot contain a table. This keeps span discovery on the block skeleton.
-    if (!INLINE_ONLY.has(node.type)) forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
-  }
+  eachBlock(document, (node) => {
+    if (node.type !== 'table' || !hasCounts(node)) return
+    cuts?.cut(node)
+    markTable(node, covering, unspelled, undo)
+  })
   if (undo.length === 0 && unspelled.length === 0) return null
   return { covering, unspelled, restore: () => { for (const [row, cells] of undo) row.children = cells } }
 }

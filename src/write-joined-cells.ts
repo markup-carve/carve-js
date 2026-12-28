@@ -195,6 +195,10 @@ function standingSpans(layout: RowLayout, read: TableRowNode): ReadonlySet<numbe
     standing.delete(at)
     standing.delete(place)
   }
+  // C2-W-145: the marks that a count past the limit is written with do not give it.
+  for (const { at, marks } of layout.columnSpans) {
+    if ((layout.cells[layout.places[at] ?? -1]?.colspan ?? 1) > marks.length + 1) standing.delete(at)
+  }
   return standing
 }
 

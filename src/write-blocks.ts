@@ -660,7 +660,7 @@ function extensionSource(w: Writer, node: BlockExtensionNode, prefix: string): b
       source = { canonical: w.directSpelling || canonicalExtensionBody(node, w) }
       w.extensionSources.set(node, source)
     }
-    if (w.directSpelling || (source.canonical && (source.readsBack ??= sourceFormReadsBack(w, node, spelling)))) {
+    if (w.directSpelling || (source.canonical && (source.readsBack ??= readsBackAsSupplied(w, node, spelling)))) {
       w.plan?.opaqueBlocks.add(node)
       if (node.source?.form !== 'leaf') attributeLine(w, node, prefix)
       for (const line of spelling.trimEnd().split('\n')) emit(w, prefix, line)
@@ -670,6 +670,11 @@ function extensionSource(w: Writer, node: BlockExtensionNode, prefix: string): b
   return false
 }
 
+/** The source of an extension has no limit, so it is compared with the supplied counts. */
+function readsBackAsSupplied(w: Writer, node: BlockExtensionNode, spelling: string): boolean {
+  const readsBack = (): boolean => sourceFormReadsBack(w, node, spelling)
+  return w.spanCuts === null ? readsBack() : w.spanCuts.whileSupplied(node, readsBack)
+}
 
 function sourceFormReadsBack(w: Writer, node: BlockExtensionNode, spelling: string): boolean {
   if (matchesVerifiedSource(w, node, spelling)) return true
