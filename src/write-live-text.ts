@@ -754,7 +754,7 @@ function withoutUndefined({ source, live }: Reading, best: Reading, expected: Ex
   let fullest = best
   for (const mark of marksFor(live)) {
     const next = escapedReading(source, inactive, expected, mark)
-    // One that lacks a link can have escaped it, or read a text as another one.
+    // One that lacks a link can have escaped it. It would also keep the link repair behind this one from a better source.
     if (next?.live.length === 0 && next.missing < fullest.missing && !expected.lacksPointer(next.read)) fullest = next
   }
   return fullest
