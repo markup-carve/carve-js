@@ -180,6 +180,11 @@ export function pointerOf(construct: Construct): string | undefined {
   return part === 'target' && !isReferenceTarget(construct) ? `${node.type} ${key}` : undefined
 }
 
+/** The keys that `document` defines. A source that is read apart from it needs them for its shortcut references. */
+export function linkKeysOf(document: DocumentNode): ReadonlySet<string> {
+  return new Set(document.children.flatMap((node) => node.type === 'link_reference_definition' ? [foldLabel(node.key)] : []))
+}
+
 /** What `node` points at, by its type: the case of a key counts, as it does in the parser. */
 export function pointerKey(node: Node): string | undefined {
   if (node.type === 'autolink') return `autolink ${node.href}`
