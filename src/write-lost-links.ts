@@ -2,6 +2,7 @@
 // compared with those of the parse of the source, and each lost one that no report covers gets its own.
 import { type DocumentNode, forEachSlot, isBreak, isQualifiedExtension, type Node, nodeAt, SOURCE_ORDER } from './ast.ts'
 import { foldLabel } from './ast-attributes.ts'
+import { pushAll } from './arrays.ts'
 import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { buildSource } from './ast-blocks.ts'
 import { holdsBlankLine } from './write-check-placed.ts'
@@ -248,6 +249,8 @@ function lostLinks(document: DocumentNode, { output: { source, diagnostics }, re
   const wanted = pointersOf(document, true)
   const found = pointersOf(back, true)
   const coverage = coveredPaths(document, diagnostics)
+  const above = new Set(coverage.above)
+  const unlike: Pointer[] = []
   for (const key of keys) {
     const pointers = wanted.byKey.get(key) ?? []
     const covered = new Set(pointers.filter((pointer) => isCovered(pointer, coverage)))
@@ -255,9 +258,14 @@ function lostLinks(document: DocumentNode, { output: { source, diagnostics }, re
     const ranked = [...pointers.filter((pointer) => !covered.has(pointer)), ...covered]
     const { lost, changed } = matched(ranked, wanted.letters, found.byKey.get(key) ?? [], found.letters)
     count += [...lost, ...changed].filter(({ isSpellable }) => isSpellable).length
-    for (const pointer of lost) if (!covered.has(pointer)) silent.add(pointer.path)
-    for (const pointer of changed) if (!covered.has(pointer) && !coverage.above.has(pointer.path)) silent.add(pointer.path)
+    for (const pointer of lost) {
+      addAbove(pointer.path, above)
+      if (!covered.has(pointer)) silent.add(pointer.path)
+    }
+    pushAll(unlike, changed.filter((pointer) => !covered.has(pointer)))
   }
+  // A node with another text because a node in it is lost is no loss of its own.
+  for (const { path } of unlike) if (!above.has(path)) silent.add(path)
   return { count, silent }
 }
 
