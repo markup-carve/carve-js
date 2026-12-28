@@ -141,6 +141,8 @@ interface Matched {
   /** The nodes without one of the source, and those whose text is another one there. */
   lost: readonly Pointer[]
   changed: readonly Pointer[]
+  /** The nodes of the source that are none of the tree. */
+  rest: readonly Pointer[]
 }
 
 /** Matches each of `found`, in `source`, with one of `wanted`, in `tree`. */
@@ -171,7 +173,7 @@ function matched(wanted: readonly Pointer[], tree: string, found: readonly Point
   const unlike = left.filter(({ text }) => text !== undefined)
   for (const sides of BESIDE) pair(sides, false)
   const lost = new Set(left)
-  return { lost: left, changed: unlike.filter((pointer) => !lost.has(pointer)) }
+  return { lost: left, changed: unlike.filter((pointer) => !lost.has(pointer)), rest }
 }
 
 interface Written {
@@ -254,15 +256,13 @@ function lostLinks(document: DocumentNode, { output: { source, diagnostics }, re
   for (const key of keys) {
     const pointers = wanted.byKey.get(key) ?? []
     const covered = new Set(pointers.filter((pointer) => isCovered(pointer, coverage)))
-    // Where the letters do not tell which one is lost, it is a covered one.
-    const ranked = [...pointers.filter((pointer) => !covered.has(pointer)), ...covered]
-    const { lost, changed } = matched(ranked, wanted.letters, found.byKey.get(key) ?? [], found.letters)
-    count += [...lost, ...changed].filter(({ isSpellable }) => isSpellable).length
-    for (const pointer of lost) {
-      addAbove(pointer.path, above)
-      if (!covered.has(pointer)) silent.add(pointer.path)
-    }
-    pushAll(unlike, changed.filter((pointer) => !covered.has(pointer)))
+    // A node with a report is the lost one, so the others come first.
+    const open = matched(pointers.filter((pointer) => !covered.has(pointer)), wanted.letters, found.byKey.get(key) ?? [], found.letters)
+    const others = matched([...covered], wanted.letters, open.rest, found.letters)
+    count += [...open.lost, ...open.changed, ...others.lost, ...others.changed].filter(({ isSpellable }) => isSpellable).length
+    for (const { path } of [...open.lost, ...others.lost]) addAbove(path, above)
+    for (const { path } of open.lost) silent.add(path)
+    pushAll(unlike, open.changed)
   }
   // A node with another text because a node in it is lost is no loss of its own.
   for (const { path } of unlike) if (!above.has(path)) silent.add(path)

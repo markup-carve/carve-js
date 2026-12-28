@@ -186,6 +186,13 @@ describe('C2-W-117: the reports beside that of a lost link', () => {
       ['[`b`![q](u v)](u)`ab`\n', lost('/children/0/children/0/children/1', '/children/0/children/2')])
   })
 
+  it('names no image with the target and text of one that is reported', () => {
+    const same = image('u', 'a')
+    const group: Inline = { type: 'citation_group', raw: '`', children: [] }
+    const comment = (value: string): Inline => ({ type: 'comment', form: 'line', value })
+    expect(write(tree(paragraph(group, comment('hi`'), same, comment('q'), same)))[1]).not.toContain('structure-unspellable /children/0/children/2')
+  })
+
   it('names no field of a lost link, and those of the nodes in it', () => {
     const attrs = { keyValues: [['k', 'a\nb'] as [string, string]] }
     const node: Inline = { type: 'link', href: 'u v', attrs, children: [{ type: 'code', value: 'c', attrs }] }
