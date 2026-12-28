@@ -74,7 +74,8 @@ type Escapes = Map<TextNode, number[]>
 function escapesAlone(w: Writer, { steps, run, document }: LossyGroup, leaf: Node): Escapes {
   const saved = steps.saveGroup(w, 0)
   const { stats } = run
-  const alone = { ...document, children: [leafAlone(w, leaf)] } as DocumentNode
+  const alone = withContent(document, [leafAlone(w, leaf)])
+  if (alone.type !== 'document') return new Map()
   resetRewriteCache()
   w.probes.clear()
   w.escapes = new Map()
