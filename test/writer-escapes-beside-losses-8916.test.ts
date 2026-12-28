@@ -34,6 +34,40 @@ describe('a text beside a loss that no spelling avoids', () => {
     expect(write(documentOf(heading(2, text('<===>'), softBreak)))).toEqual([`== ${ARROW}\n`, [node('/children/0/children/1')]])
   })
 
+  it('reads back behind a soft break at the start of its paragraph', () => {
+    const lost = paragraph(softBreak, text('<===>'))
+    expect(write(documentOf(lost))).toEqual([`${ARROW}\n`, [node('/children/0/children/0')]])
+    expect(write(documentOf(paragraph(softBreak, softBreak, text('<===>'))))).toEqual([`${ARROW}\n`, [node('/children/0/children/1')]])
+    expect(write(documentOf(paragraph(softBreak, { type: 'strong', children: [text('<===>')] }))))
+      .toEqual([`*${ARROW}*\n`, [node('/children/0/children/0')]])
+    expect(write(documentOf(quote(paragraph(text('x')), lost))))
+      .toEqual([`> x\n>\n> ${ARROW}\n`, [node('/children/0/children/1/children/0')]])
+    expect(write(documentOf({ type: 'div', children: [lost] })))
+      .toEqual([`:::\n${ARROW}\n:::\n`, [node('/children/0/children/0/children/0')]])
+  })
+
+  it('keeps the attributes of a paragraph that starts with a soft break', () => {
+    expect(write(documentOf({ ...paragraph(softBreak, text('<===>')), attrs: { id: 'a' } })))
+      .toEqual([`{#a}\n${ARROW}\n`, [node('/children/0/children/0')]])
+  })
+
+  it('keeps the report of the attributes of a soft break', () => {
+    const named = (): Inline => ({ type: 'soft_break', attrs: { id: 'b' } })
+    const attrs = (at: number): string => field(`/children/0/children/${at}/attrs`)
+    expect(write(documentOf(paragraph(named(), softBreak, text('<===>')))))
+      .toEqual([`${ARROW}\n`, [attrs(0), node('/children/0/children/1')]])
+    expect(write(documentOf(paragraph(named(), named(), text('<===>'))))[1]).toEqual([attrs(0), node('/children/0/children/1')])
+    expect(write(documentOf(paragraph(named(), text('<===>'))))).toEqual([`${ARROW}\n`, [attrs(0)]])
+    expect(write(documentOf(paragraph(text('<===>'), named())))).toEqual([`${ARROW}\n`, [attrs(1)]])
+    expect(write(documentOf(paragraph(text('<===>'), named(), softBreak))))
+      .toEqual([`${ARROW}\n`, [attrs(1), node('/children/0/children/2')]])
+  })
+
+  it('keeps the blank line of a leading soft break where the text needs no more escapes', () => {
+    expect(write(documentOf(paragraph(softBreak, text('... a')))))
+      .toEqual(['\n\\... a\n', [node('/children/0/children/0')]])
+  })
+
   it('reads back in a loose list of one item', () => {
     expect(write(documentOf(loose(arrow())))).toEqual([`- ${ARROW}\n`, [field('/children/0/spacing')]])
   })
@@ -122,6 +156,43 @@ describe('the write beside a loss', () => {
     const { source } = writeWithDiagnostics(documentOf(quote(paragraph(), middle, paragraph(text('...a...')))))
     const [read] = parse(source).children
     expect(read?.type === 'block_quote' && read.children.at(-1)).toMatchObject({ children: [{ type: 'text', value: '...a...' }] })
+  })
+
+  it('hides no report of a block that still does not read back', () => {
+    const term = { type: 'definition_term' as const, children: [softBreak, softBreak, text('`c')] }
+    const named: Block = { ...paragraph(text('')), attrs: { id: 'a' } }
+    const last = paragraph(text('`c'), { type: 'soft_break', attrs: { id: 'b' } })
+    const list: Block = { type: 'definition_list', children: [term,
+      { type: 'definition_description', children: [paragraph(text('... a')), named, last] }] }
+    expect(write(documentOf(list))[1]).toContain(node('/children/0'))
+  })
+
+  it('takes a write that reads back where the first one lost a whole block', () => {
+    const term = { type: 'definition_term' as const, children: [softBreak, softBreak, text('`c')] }
+    const list: Block = { type: 'definition_list', children: [term,
+      { type: 'definition_description', children: [paragraph(text('# h')), paragraph()] }] }
+    expect(write(documentOf(list))).toEqual([':: `c\n: \\# h\n',
+      [node('/children/0/children/0/children/1'), node('/children/0/children/1/children/1')]])
+    const named: Block = { ...paragraph(softBreak, text('`c'), softBreak), attrs: { id: 'a' } }
+    expect(write(documentOf({ type: 'definition_list', children: [] }, named))[0]).toBe('{#a}\n`c\n')
+    expect(write(documentOf(quote(heading(2, text('<===>')), heading(2, text(''), softBreak))))[0]).toBe(`> == ${ARROW}\n`)
+  })
+
+  it('keeps a list whose term starts with two soft breaks beside other losses', () => {
+    const term = { type: 'definition_term' as const, children: [softBreak, softBreak, text('a')] }
+    const lines = paragraph({ type: 'soft_break', attrs: { id: 'b' } }, text('y'), softBreak, softBreak)
+    const { source } = writeWithDiagnostics(documentOf({ type: 'definition_list', children: [term,
+      { type: 'definition_description', children: [quote(lines, paragraph(text(''), softBreak))] }] }))
+    expect(source.startsWith(':: a\n: >')).toBe(true)
+    expect(parse(source).children).toMatchObject([{ type: 'definition_list' }])
+  })
+
+  it('reports an empty text with attributes beside a lost break by its attributes only', () => {
+    const empty: Inline = { type: 'text', value: '', attrs: { id: 'a' } }
+    expect(write(documentOf(quote(paragraph(softBreak, empty))))[1])
+      .toEqual([node('/children/0/children/0/children/0'), field('/children/0/children/0/children/1/attrs')])
+    expect(write(documentOf(quote(paragraph(empty, { type: 'soft_break', attrs: { id: 'b' } }))))[1])
+      .toEqual([field('/children/0/children/0/children/0/attrs'), field('/children/0/children/0/children/1/attrs')])
   })
 
   it('writes a frozen block', () => {

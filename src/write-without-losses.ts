@@ -31,8 +31,10 @@ interface LostPart {
   readonly node: Node
   readonly field: string | null
   readonly remove: () => () => void
-  /** Whether it is a soft break in front of its block, which no other spelling of the block helps (C2-W-088). */
+  /** Whether it is a soft break in front of its block. */
   readonly isLeading?: boolean
+  /** Whether it is such a break and no text stands behind it, so that another write of the block helps nothing. */
+  readonly isIdle?: boolean
   /** Whether it is a soft break at an edge of a block that is still one with it, as a heading with one in front is not. */
   readonly isOutside?: boolean
 }
@@ -69,6 +71,7 @@ function edgeBreaks(children: readonly Node[]): [leading: Breaks, trailing: Brea
 }
 
 const isEmptyText = (node: Node): boolean => node.type === 'text' && node.value === ''
+const standsForNoText = (node: Node): boolean => node.type === 'soft_break' || isEmptyText(node)
 
 /** What was lost of a `block` of `parent` that stands for no line: itself, the empty texts in it, or both. */
 function emptyLosses(w: Writer, parent: Node, block: Node): Node[] {
@@ -86,20 +89,27 @@ function linelessParts(w: Writer, parent: Node): LostPart[] {
   const isLeaf = LEAVES.has(parent.type)
   if (!isWrittenBelow(parent, 'children') || (!isLeaf && isInlineParent(parent))) return []
   // One report stands for a run of breaks. The report of a block that they break gives way to one of the run.
+  const holdsText = !children.every(standsForNoText)
+  const isGone = (node: Node): boolean => holdsText ? w.lost.has(node) : isLostWhole(w, node)
   const [leading, trailing] = isLeaf
-    ? edgeBreaks(children).map((run) => isLostWhole(w, parent) || run.some((node) => isLostWhole(w, node)) ? run : []) : []
+    ? edgeBreaks(children).map((run) => isLostWhole(w, parent) || run.some(isGone) ? run : []) : []
   const empty = isLeaf ? [] : children.filter((node) => emptyLosses(w, parent, node).length > 0)
   const gone = new Set([...leading ?? [], ...trailing ?? [], ...empty])
   const front = new Set(leading)
   const named = (run: Breaks = []): Breaks => {
     const lost = run.filter((node) => isLostWhole(w, node))
-    return lost.length > 0 ? lost : run.slice(0, 1)
+    return lost.length > 0 || run.some((node) => w.lost.has(node)) ? lost : run.slice(0, 1)
   }
   const holder = parent as Node & { children: Node[] }
   const reported = isLeaf ? [...named(leading), ...named(trailing)] : empty.flatMap((node) => emptyLosses(w, parent, node))
+  // A break without a report of its own can have lost a field, which has one.
+  const places = [...reported.map((node) => ({ node, field: null })),
+    ...[...gone].flatMap((node) =>
+      isLostWhole(w, node) || reported.includes(node) ? [] : w.lost.fieldsOf(node).map((field) => ({ node, field })))]
   // The first edit takes out all of them, and each has a report of its own.
-  return reported.map((node, at) => ({
-    node, field: null, isLeading: parent.type !== 'heading' && front.has(node),
+  return places.map(({ node, field }, at) => ({
+    node, field, isLeading: parent.type !== 'heading' && front.has(node),
+    isIdle: parent.type !== 'heading' && front.has(node) && !holdsText,
     isOutside: isLeaf && (parent.type !== 'heading' || !front.has(node)),
     remove: at > 0 ? () => () => {} : () => replaced(holder, 'children', holder.children.filter((child) => !gone.has(child))),
   }))
@@ -168,6 +178,20 @@ function lossRanks(w: Writer, mark: LossMark): Ranks {
   return ranks
 }
 
+/** What the first write of a group lost, and the parts that the next one goes without. */
+interface FirstLosses {
+  readonly ranks: Ranks
+  readonly parts: readonly LostPart[]
+  /** Whether its lines give all blocks and texts. */
+  readonly isWhole: boolean
+}
+
+/** Whether the write behind `mark` hides that the first one lost a block that holds blocks. */
+function hidesLoss(w: Writer, mark: LossMark, { ranks, parts }: FirstLosses): boolean {
+  const seen = new Set([...w.losses.nodes.slice(mark.entries), ...parts.map(({ node }) => node)])
+  return [...ranks.keys()].some((node) => node !== null && 'children' in node && !isInlineParent(node) && !seen.has(node))
+}
+
 /** Whether each loss behind `mark` is one of `known`, so that the write behind it lost nothing else. */
 function losesNoMore(w: Writer, mark: LossMark, known: Ranks): boolean {
   return w.losses.entries.slice(mark.entries).every((entry, at) =>
@@ -202,6 +226,25 @@ function hasRoom(w: Writer, { repairBudget }: GroupSteps, charged: number): bool
   return w.work.spent + 2 * Math.max(charged, size) <= repairBudget(w, size)
 }
 
+const parsedLines = (w: Writer, first: boolean): DocumentNode => readbackParse(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
+
+/** The blocks and texts of `nodes`, without the breaks, the empty leaves and the fields that can be lost. */
+function outline(nodes: readonly Node[]): string {
+  return writtenNodes(nodes)
+    .filter((node) => !standsForNoText(node) && !(LEAVES.has(node.type) && childNodes(node).every(standsForNoText)))
+    .map((node) => node.type === 'text' ? node.value : `<${node.type}>`).join('')
+}
+
+/** Whether the written lines still give all `blocks` and their texts. */
+function keepsOutline(w: Writer, blocks: readonly Node[], first: boolean): boolean {
+  const before = w.work.chars
+  try {
+    return outline(parsedLines(w, first).children) === outline(blocks)
+  } finally {
+    w.work.spent += w.work.chars - before
+  }
+}
+
 type Reading = 'same' | 'stray code' | 'other'
 
 /** How the written lines read beside the tree without the lost parts. */
@@ -210,8 +253,7 @@ function readingOf(w: Writer, { readsBack }: GroupSteps, blocks: readonly Node[]
   const before = w.work.chars
   try {
     if (readsBack(w, blocks, first)) return 'same'
-    const read = readbackParse(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
-    return spansIn(read.children) > spansIn(blocks) ? 'stray code' : 'other'
+    return spansIn(parsedLines(w, first).children) > spansIn(blocks) ? 'stray code' : 'other'
   } finally {
     w.work.spent += w.work.chars - before
   }
@@ -219,8 +261,7 @@ function readingOf(w: Writer, { readsBack }: GroupSteps, blocks: readonly Node[]
 
 /** Whether another write can help. The write of `write-stray-code.ts` escapes the backticks of a leaf that holds a loss. */
 function needsWrite(reading: Reading, parts: readonly LostPart[]): boolean {
-  return reading !== 'same' && parts.some(({ isLeading, isOutside }) =>
-    reading === 'other' ? isLeading !== true : isOutside !== true)
+  return reading !== 'same' && parts.some(({ isIdle, isOutside }) => reading === 'other' ? isIdle !== true : isOutside !== true)
 }
 
 /** How often a group is written at most: a loss can hide another one below it, which only the next write reports. */
@@ -256,7 +297,8 @@ function writeSettled(w: Writer, group: Attempt): { end: number, isSettled: bool
   const ranks = lossRanks(w, mark)
   const { isRead, isTaken } = withoutParts(w, parts, () => {
     const reading = readingOf(w, steps, blocks, first && !w.blankFirst)
-    const isTaken = writes > 1 && needsWrite(reading, parts) && writeAgain(w, group, start, end, ranks)
+    const isTaken = writes > 1 && needsWrite(reading, parts) &&
+      writeAgain(w, group, start, end, { ranks, parts, isWhole: keepsOutline(w, blocks, first && !w.blankFirst) })
     return { isRead: reading === 'same', isTaken }
   })
   if (isRead || isTaken) {
@@ -266,11 +308,16 @@ function writeSettled(w: Writer, group: Attempt): { end: number, isSettled: bool
   return { end, isSettled: isRead || isTaken }
 }
 
-/**
- * Writes the group again from `start`. False, with the first write back, where the new one is not settled and has a loss
- * that is not `known` from the first.
- */
-function writeAgain(w: Writer, group: Attempt, start: EarlyState, end: number, known: Ranks): boolean {
+/** Whether the write behind `mark`, which does not settle the group, is better than the `known` first one. */
+function isBetter(w: Writer, mark: LossMark, known: FirstLosses, blocks: readonly Node[], first: boolean): boolean {
+  // The write beside leading breaks alone drops their blank lines, which is no gain by itself.
+  const canStand = known.parts.some(({ isLeading }) => isLeading !== true) && losesNoMore(w, mark, known.ranks)
+  if (canStand && !hidesLoss(w, mark, known)) return true
+  return (canStand || !known.isWhole) && keepsOutline(w, blocks, first)
+}
+
+/** Writes the group again from `start`. False, with the first write back, where the new one is neither settled nor better. */
+function writeAgain(w: Writer, group: Attempt, start: EarlyState, end: number, known: FirstLosses): boolean {
   const { steps, run: { stats } } = group
   const mark = start.losses
   const { movedLosses = 0 } = stats
@@ -278,7 +325,9 @@ function writeAgain(w: Writer, group: Attempt, start: EarlyState, end: number, k
   const report = keepLosses(w, mark)
   steps.restoreEarlyState(w, start)
   const again = writeSettled(w, { ...group, writes: group.writes - 1 })
-  if (again.end === end && !steps.refused(w) && (again.isSettled || losesNoMore(w, mark, known))) return true
+  const isKept = again.isSettled ||
+    isBetter(w, mark, known, group.document.children.slice(group.from, end), group.first && !w.blankFirst)
+  if (again.end === end && !steps.refused(w) && isKept) return true
   rollBackLosses(w, mark)
   report()
   steps.restoreGroup(w, { ...saved, losses: markLosses(w) })
