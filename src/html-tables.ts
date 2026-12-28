@@ -9,7 +9,7 @@ import { attributes, type BlockWriter, type ContentWriter, type Pair, type Rende
 import { captionLine, isTextParagraph, line, paragraphHtml, tag, visibleBlocks, writeBlocks } from './html-block-core.ts'
 import { inlineHtml } from './html-inline.ts'
 import { headMarks } from './resolve-columns.ts'
-import { ageCovered, skipCovered, type MarkedTableGrid } from './table-grid.ts'
+import { CountedPlacement, type MarkedTableGrid } from './table-grid.ts'
 import { percentageText } from './decimal.ts'
 
 type TableGroup = TableHeadNode | TableBodyNode | TableFootNode
@@ -112,14 +112,9 @@ interface TableLayout {
   headValign: (string | undefined)[]
   /** The `rowHeadColumns` of the body being written (C2-B-230). */
   rowHeads: number
-  /** The column of each cell in a table with span marks, and the index of the next row to write. */
+  /** The column of each cell in a supplied table with span marks, and the index of the next row to write. */
   grid: MarkedTableGrid | undefined
   row: number
-}
-
-/** A marked row carries its own span placeholders. */
-function columnWidth(marked: boolean, colspan: number): number {
-  return marked ? 1 : colspan
 }
 
 /**
@@ -127,31 +122,21 @@ function columnWidth(marked: boolean, colspan: number): number {
  * (C2-A-092); a row with counts alone covers the positions its counts give (C2-A-093).
  */
 function* rowHtml(
-  r: Render, row: TableRowNode, layout: TableLayout, covered: number[], inHead: boolean, level: number,
+  r: Render, row: TableRowNode, layout: TableLayout, placement: CountedPlacement, inHead: boolean, level: number,
 ): ContentWriter<string> {
   const cells = row.children
   const grid = layout.grid
   if (grid !== undefined) {
     return `<tr${tag(r, row)}>${yield* markedRowHtml(r, cells, grid, layout, inHead, level)}</tr>`
   }
-  const marked = cells.some((cell) => cell.span !== undefined)
   let html = ''
-  let column = 0
+  placement.startRow(cells)
   for (const cell of cells) {
-    if (!marked) column = skipCovered(covered, column)
-    const colspan = cell.colspan ?? 1
-    if (cell.span === 'rowspan') {
-      // A marked row names its covered columns explicitly, so consume the prior row span here.
-      covered[column] = Math.max(0, (covered[column] ?? 0) - 1)
-    } else if (cell.span === undefined) {
-      const part = cellHtml(r, cell, layout.columns[column], layout.headValign[column], inHead, level, column < layout.rowHeads)
-      html += typeof part === 'string' ? part : yield* part
-      const below = (cell.rowspan ?? 1) - 1
-      for (let more = 0; more < colspan; more++) covered[column + more] = below
-    }
-    column += columnWidth(marked, colspan)
+    const column = placement.place(cell)
+    if (cell.span !== undefined) continue
+    const part = cellHtml(r, cell, layout.columns[column], layout.headValign[column], inHead, level, column < layout.rowHeads)
+    html += typeof part === 'string' ? part : yield* part
   }
-  if (!marked) ageCovered(covered, column)
   return `<tr${tag(r, row)}>${html}</tr>`
 }
 
@@ -170,9 +155,10 @@ function* markedRowHtml(
   return html
 }
 
-function* writeRows(r: Render, layout: TableLayout, group: TableGroup, level: number, covered: number[]): BlockWriter {
+function* writeRows(r: Render, layout: TableLayout, group: TableGroup, level: number): BlockWriter {
+  const placement = new CountedPlacement()
   for (const row of group.children) {
-    if (row.type === 'table_row') line(r, level, yield* rowHtml(r, row, layout, covered, group.type === 'table_head', level))
+    if (row.type === 'table_row') line(r, level, yield* rowHtml(r, row, layout, placement, group.type === 'table_head', level))
   }
 }
 
@@ -193,7 +179,7 @@ function* writeGroups(r: Render, layout: TableLayout, groups: readonly TableGrou
     const name = GROUP_ELEMENTS[group.type]
     layout.rowHeads = group.type === 'table_body' ? group.rowHeadColumns ?? 0 : 0
     line(r, level, `<${name}${tag(r, group)}>`)
-    yield* writeRows(r, layout, group, level + 1, [])
+    yield* writeRows(r, layout, group, level + 1)
     line(r, level, `</${name}>`)
   }
 }

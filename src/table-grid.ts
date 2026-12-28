@@ -34,7 +34,7 @@ function count(value: number | undefined): number {
 }
 
 /** Whether a cell of the table is a span mark. */
-export function hasMark(table: TableNode): boolean {
+function hasMark(table: TableNode): boolean {
   for (const group of table.children) {
     if (group.type === 'comment') continue
     for (const row of group.children) {
@@ -52,29 +52,41 @@ function markedColumns(cells: readonly GridCell[], at: number): number {
   return marked
 }
 
+/** A count reaches at most this column and each cell behind it takes one slot, so every column stays a safe integer. */
+const LAST_COUNTED_COLUMN = Number.MAX_SAFE_INTEGER - 2 ** 32
+
 /**
- * In a table without span marks (C2-A-093), moves `column` past the slots a row span from above still covers and uses
- * up one row of each. Returns the column the next cell starts in.
+ * Places the cells of one group in a table without a grid, row by row from left to right: by their counts in a row
+ * without span marks (C2-A-093), and by their index in a row with marks, where each cell holds one slot (C2-A-092).
+ * The columns are kept as ranges, so the work does not grow with a count.
  */
-export function skipCovered(covered: number[], column: number): number {
-  let at = column
-  for (let left = covered[at] ?? 0; left > 0; left = covered[at] ?? 0) covered[at++] = left - 1
-  return at
-}
+export class CountedPlacement {
+  private readonly covered = new CoveredColumns()
+  private row = -1
+  private column = 0
+  private marked = false
 
-/** Uses up one row of each span right of `column`, which no cell of the row reached; an empty row reaches none. */
-export function ageCovered(covered: number[], column: number): void {
-  for (let at = column; at < covered.length; at++) {
-    const left = covered[at] ?? 0
-    if (left > 0) covered[at] = left - 1
+  startRow(cells: readonly GridCell[]): void {
+    this.row++
+    this.column = 0
+    this.marked = cells.some((cell) => cell.span !== undefined)
   }
-}
 
-/** Records that the cell starting at `column` spans its rows below in each of its columns. */
-export function coverBelow(covered: number[], cell: TableCellNode, column: number): number {
-  const colspan = cell.colspan ?? 1
-  for (let more = 0; more < colspan; more++) covered[column + more] = (cell.rowspan ?? 1) - 1
-  return column + colspan
+  /** The column of the next cell of the row. */
+  place(cell: GridCell): number {
+    const from = this.marked ? this.column : this.covered.firstFree(this.column, this.row)
+    const to = cell.span === undefined ? this.coverBelow(cell, from) : from + 1
+    this.column = this.marked ? from + 1 : to
+    return from
+  }
+
+  /** Covers the columns of a cell in the rows its count spans. Returns the first column behind them. */
+  private coverBelow(cell: GridCell, from: number): number {
+    const to = from + Math.max(1, Math.min(Math.floor(count(cell.colspan)), LAST_COUNTED_COLUMN - from))
+    const rows = count(cell.rowspan)
+    if (rows > 1) this.covered.cover(from, to, this.row + rows - 1)
+    return to
+  }
 }
 
 /**
