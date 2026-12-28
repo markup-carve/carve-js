@@ -17,11 +17,14 @@ const LINE_START = /[\s>]/u
 /** How far behind the last piece the next one can start, but for the pieces left out between them. */
 const REACH = 1024
 
+/** The same for a tooltip or an attribute: one that is not written must not be found in a later text. */
+const BESIDE = 16
+
 /** How many characters a search may read for each one of the source, so that the cost stays linear. */
 const EFFORT = 16
 
 /** A target belongs to the link or image `node` of the tree. */
-type Kind = 'copied' | 'target' | 'other'
+type Kind = 'copied' | 'target' | 'beside' | 'other'
 
 interface Token {
   value: string
@@ -58,7 +61,11 @@ function tokensOf(document: DocumentNode): Token[] {
   const add = (node: Node, value: string, kind: Kind = 'other'): void => { if (value !== '') tokens.push({ value, kind, node }) }
   const addAttributes = (node: Node): void => {
     const { attrs } = node
-    for (const value of [attrs?.id, ...attrs?.classes ?? [], ...(attrs?.keyValues ?? []).map(([, own]) => own)]) add(node, value ?? '')
+    if (attrs === undefined || node.type === 'text') return
+    const { id, classes = [], keyValues = [] } = attrs
+    if (id !== undefined) add(node, `#${id}`, 'beside')
+    for (const name of classes) add(node, `.${name}`, 'beside')
+    for (const value of keyValues.flat()) add(node, value, 'beside')
   }
   const enter = (node: Node): void => {
     const isInline = INLINE_TYPES.has(node.type)
@@ -68,7 +75,8 @@ function tokensOf(document: DocumentNode): Token[] {
       forEachSlot(node, (nodes, step) => { if (writesSlotOf(node, step)) nodes.forEach(enter) }, SOURCE_ORDER, document.extensions)
     }
     if (isPointing(node)) add(node, targetOf(node), 'target')
-    if ('tooltip' in node) add(node, String(node.tooltip ?? ''))
+    // The definition of a reference writes its tooltip.
+    if ('tooltip' in node && !(isPointing(node) && node.key !== undefined)) add(node, node.tooltip ?? '', 'beside')
     if (isInline) addAttributes(node)
   }
   enter(document)
@@ -146,14 +154,15 @@ function rangesOf(tokens: readonly Token[], source: string): Range[] {
     // The blanks at the ends of a value can be dropped with its line.
     const own = value.trim()
     if (own === '') continue
-    const range = search.find(own, from, from + reach)
+    const range = search.find(own, from, from + (kind === 'beside' ? BESIDE : reach))
+    if (range === undefined && kind === 'beside') continue
     if (range === undefined) {
       reach += 2 * own.length
       continue
     }
     from = range[1]
     reach = REACH
-    if (kind !== 'other') ranges.push({ start: range[0], end: range[1], kind, node })
+    if (kind === 'copied' || kind === 'target') ranges.push({ start: range[0], end: range[1], kind, node })
   }
   return ranges
 }

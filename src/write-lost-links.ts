@@ -186,10 +186,15 @@ function matched(wanted: readonly Pointer[], tree: string, found: readonly Point
   return { lost: left, changed: unlike.filter((pointer) => !lost.has(pointer)), rest }
 }
 
-/** Matches each of `found` with the one of `wanted` whose target it has, where that is known. The others stay for `matched`. */
+/**
+ * Matches each of `found` with the one of `wanted` whose target it has, where that is known and the node stands once. The
+ * others stay for `matched`.
+ */
 function placedOf(wanted: readonly Pointer[], found: readonly Pointer[]): Matched {
-  const nodes = new Set(wanted.map(({ node }) => node))
-  const back = new Map(found.filter(({ node }) => nodes.has(node)).map((pointer) => [pointer.node, pointer]))
+  const nodes = new Set<Node>()
+  const shared = new Set<Node>()
+  for (const { node } of wanted) (nodes.has(node) ? shared : nodes).add(node)
+  const back = new Map(found.filter(({ node }) => nodes.has(node) && !shared.has(node)).map((pointer) => [pointer.node, pointer]))
   if (back.size === 0) return { lost: wanted, changed: [], rest: found }
   const placed = new Set(back.values())
   return {

@@ -127,6 +127,28 @@ describe('C2-W-117: a link beside a copied citation (carve#8957)', () => {
     expect(write(tree(own, paragraph(cited('@k'), text(' '), cited('[@j](v)'))))[1]).toEqual(lost('/children/1/children/0', '/children/1/children/2'))
   })
 
+  it.each<[string, Inline, Inline[], number[]]>([
+    // The definition writes the tooltip, not the reference.
+    ['the tooltip of a reference', { ...full, tooltip: 'guide' }, [text(' x '), cited('`'), link('ka'), cited('`'), text(' the guide '), link('ka')], [2, 3, 4]],
+    ['such a tooltip between two links', { ...full, tooltip: 'guide' },
+      [text(' '), link('ka', 'one'), text(' '), cited('[@k, [OK](ka)]'), text(' guide '), link('ka', 'two')], [4]],
+  ])('finds the links behind a text that holds %s', (_, reference, children, places) => {
+    expect(write(tree(paragraph(reference, ...children), { ...definition, tooltip: 'guide' } as Top))[1]).toEqual(at(...places))
+  })
+
+  it('finds the links behind a text that holds an attribute without a place', () => {
+    const lossy: Inline = { type: 'text', value: 'q', attrs: { classes: ['zed'] } }
+    const { diagnostics } = writeWithDiagnostics(
+      tree(paragraph(lossy), paragraph(link('ka', 'one'), text(' '), cited('[@k, [OK](ka)]'), text(' zed '), link('ka', 'two'))))
+    expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0/attrs', '/children/1/children/2'])
+  })
+
+  it('reports the lost one of two places of the same node', () => {
+    const shared = link('ka')
+    const { diagnostics } = writeWithDiagnostics(tree(paragraph(shared), paragraph(cited('`'), shared, cited('`'))))
+    expect(diagnostics.map(({ path }) => path)).toEqual(['/children/1/children/0', '/children/1/children/1', '/children/1/children/2'])
+  })
+
   it('names the lost one of two links that are alike', () => {
     const span: Inline = { type: 'span', attrs: { classes: ['s'] }, children: [link('ka'), { type: 'highlight', children: [link('ka')] }] }
     const { source, diagnostics } = writeWithDiagnostics(tree(paragraph(cited('[[OK](ka)]'), span)))
