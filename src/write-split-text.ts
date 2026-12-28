@@ -137,7 +137,8 @@ function splitLeaves(all: readonly Placed[], read: readonly Placed[]): SplitLeaf
 
 interface ReadNode {
   node: Node
-  key: string
+  /** Made when it is first compared. */
+  key?: string
   start: number
   end: number
   isTaken: boolean
@@ -150,12 +151,12 @@ const CANDIDATES = 64
 class ReadNodes {
   private readonly nodes: ReadNode[] = []
 
-  constructor(source: string, nodes: readonly Node[], destinations: ReadonlyMap<string, string>) {
+  constructor(source: string, nodes: readonly Node[]) {
     const cursor = new ByteCursor(source)
     for (const node of nodes) {
       if (node.type === 'text' || node.pos === undefined) continue
       const start = cursor.stringOffset(node.pos.startOffset)
-      this.nodes.push({ node, key: keyOf(node, destinations), start, end: node.pos.endOffset, isTaken: false })
+      this.nodes.push({ node, start, end: node.pos.endOffset, isTaken: false })
     }
     this.nodes.sort((a, b) => a.end - b.end)
     for (const node of this.nodes) node.end = cursor.stringOffset(node.end)
@@ -211,18 +212,18 @@ class ReadTexts {
   /** Whether one text of the source holds `value` with its blanks at `range`. */
   hold(value: string, range: NodeRange): boolean {
     const letters = value.trim()
-    if (letters === '') return this.holdBlanks(value, range)
+    if (letters === '') return value !== '' && this.holdBlanks(value, range)
     const start = range.start - value.indexOf(letters)
     const end = range.end + value.length - value.trimEnd().length
     return range.isWhole && start >= range.before && end <= range.behind && this.source.slice(start, range.start) + letters +
       this.source.slice(range.end, end) === value && this.holds(start, end)
   }
 
-  /** The marks of a node beside the blanks stand on one side of them at most. */
+  /** Between the letters beside the text stand marks and no other blank. */
   private holdBlanks(value: string, { before, behind }: NodeRange): boolean {
-    const { length } = value
-    return length > 0 && before + length <= behind && [before, behind - length].some((start) =>
-      this.source.startsWith(value, start) && this.holds(start, start + length))
+    const gap = this.source.slice(before, behind)
+    const start = before + gap.indexOf(value)
+    return gap.replaceAll(/[^ \t\r\n]/gu, '') === value && start >= before && this.holds(start, start + value.length)
   }
 
   private holds(start: number, end: number): boolean {
@@ -233,6 +234,16 @@ class ReadTexts {
       else high = middle
     }
     return (this.texts[low - 1]?.end ?? -1) >= end
+  }
+}
+
+/** Whether the letters of the next node from `nodes[at]` on, in the direction `step`, start at that side. */
+function startsWithLetter(nodes: readonly Placed[], at: number, step: 1 | -1): boolean {
+  for (let next = at + step; ; next += step) {
+    const node = nodes[next]?.node
+    if (node === undefined || isBreak(node) || node.type === 'mention' || node.type === 'tag') return true
+    if (isInlineParent(node) || (node.type === 'text' && node.value === '')) continue
+    return node.type === 'text' && (step === 1 ? /^[^ \t\r\n]/u : /[^ \t\r\n]$/u).test(node.value)
   }
 }
 
@@ -297,7 +308,7 @@ class SplitReports {
       const placed = leaf.nodes[at]
       if (placed === undefined) continue
       const { node, path } = placed
-      if (node.type === 'text') this.settleText(node, path, leaf.texts.has(placed))
+      if (node.type === 'text') this.settleText(node, leaf, at)
       else if (leaf.around.has(placed) ||
         writesNothing(node, placed.above?.node === leaf.node && at === last)) this.add(path)
       else if (isBreak(node)) this.settleBreak(placed)
@@ -334,8 +345,11 @@ class SplitReports {
   }
 
   /** Names the value of a text over a blank line, and takes back the reports of another one that the source holds as it is. */
-  private settleText(node: TextNode, path: string, isSplit: boolean): void {
-    if (isSplit) {
+  private settleText(node: TextNode, { nodes, texts }: SplitLeaf, at: number): void {
+    const placed = nodes[at]
+    if (placed === undefined) return
+    const { path } = placed
+    if (texts.has(placed)) {
       // An empty text has no part that is left, so it can stay lost as a whole.
       if (!this.reported.has(path) || node.value !== '') this.nameField(path, 'value')
       return
@@ -343,6 +357,8 @@ class SplitReports {
     if (!this.reported.has(path) && !this.reported.has(`${path}/value`)) return
     const range = this.ranges.of(node)
     if (range === undefined || !this.texts.hold(node.value, range)) return
+    // A blank beside a mark can be one of the node with that mark.
+    if (node.value.trim() === '' && !(startsWithLetter(nodes, at, 1) && startsWithLetter(nodes, at, -1))) return
     this.dropped.add(path)
     this.dropped.add(`${path}/value`)
   }
@@ -357,7 +373,8 @@ class SplitReports {
     const key = keyOf(node, this.destinations)
     const isCopy = hasInlineSource(node)
     const isSame = (read: ReadNode): boolean =>
-      read.key === key && (isCopy ? read.start === range.start : !holdsEmptyText(node) || childNodes(read.node).length > 0)
+      read.node.type === node.type && (read.key ??= keyOf(read.node, this.destinations)) === key &&
+      (isCopy ? read.start === range.start : !holdsEmptyText(node) || childNodes(read.node).length > 0)
     if (this.reads.take(range, isSame) !== undefined) this.dropped.add(path)
     else if (range.isWhole || (range.hasContent && this.hasField(node, path))) this.addLost(node, path, range)
   }
@@ -404,7 +421,7 @@ class SplitContainers {
   constructor(ranges: NodeRanges, source: string, read: DocumentNode, below: readonly Placed[], leaves: readonly SplitLeaf[]) {
     this.ranges = ranges
     this.read = read
-    this.reads = new ReadNodes(source, below.flatMap(({ node }) => isBlockParent(node) ? [node] : []), new Map())
+    this.reads = new ReadNodes(source, below.flatMap(({ node }) => isBlockParent(node) ? [node] : []))
     this.split = new Set(leaves.map(({ node }) => node))
     this.cursor = new ByteCursor(source)
   }
@@ -466,7 +483,7 @@ function withSplitTextReports(document: DocumentNode, written: Written): Written
   const blocks = readBelow.flatMap(({ node }) => INLINE_TYPES.has(node.type) ? [] : [node])
   const inline = readBelow.flatMap(({ node }) => INLINE_TYPES.has(node.type) ? [node] : [])
   const destinations = destinationsIn(back)
-  const readsOf = (nodes: readonly Node[]): ReadNodes => new ReadNodes(output.source, nodes, destinations)
+  const readsOf = (nodes: readonly Node[]): ReadNodes => new ReadNodes(output.source, nodes)
   const reports = new SplitReports(reported, leftOut, ranges, readsOf(inline), readsOf(blocks),
     new ReadTexts(output.source, inline), destinations)
   for (const leaf of leaves) reports.settle(leaf)

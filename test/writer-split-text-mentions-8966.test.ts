@@ -70,6 +70,11 @@ describe('a node behind the blank line', () => {
     expect(written(mention('amy'), text('a'), soft, text('b\n\nc'))[1]).toContain('1/value')
   })
 
+  it('keeps the report of a blank text at the start, not taking the blank in the mark behind it for it', () => {
+    expect(written(text(' '), { type: 'emphasis', children: [text(' d')] }, text('a\n'), soft, text('b')))
+      .toEqual([' {/ d/}a\n\nb\n', ['0/value', '2/value']])
+  })
+
   it('places texts and mentions behind characters of several bytes', () => {
     expect(written(text('ä😀\n\nb'), mention('bob', ['x']), text(' é '), mention()))
       .toEqual(['ä😀\n\nb@bob é @bob\n', ['0/value', '1', '1/attrs']])
