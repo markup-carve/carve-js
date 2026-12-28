@@ -101,6 +101,10 @@ function recordsBrackets({ images, closedNotes }: InlineState): boolean {
   return images.partsInNotes && closedNotes === null
 }
 
+function finishOpened(state: InlineState): void {
+  if (recordsBrackets(state)) state.noteRecord.finishOpened(state.text)
+}
+
 /** Sets the state back to `mark`, or for a first pass that goes on, to where it stood. */
 function resetScan(state: InlineState, mark: ScanMark, from: FirstMark | null): void {
   if (from === null) mark.restore(state)
@@ -186,17 +190,25 @@ function stopsAtLine(state: InlineState, pos: number): boolean {
   return endsInImages(state, pos) || endsInNotes(state, pos) || stopsShort(state)
 }
 
+/** Reads on from `mark` to the first end of a part at `goal` or behind it, or to the end, and returns the offset there. */
+function scanPass(state: InlineState, mark: ScanMark, goal: number): number {
+  resetScan(state, mark, null)
+  return scanFrom(state, mark.pos, goal, NONE)
+}
+
 /**
- * Reads on from `mark` to the first end of a part at `goal` or behind it, or to the end, and returns the offset there. A
- * first pass goes on `from` where it stood. It leaves the end of the part to the later ones, so it stops at `goal` once
- * at most `mostNotes` notes are open.
+ * The first pass goes on `from` where it stood. It leaves the end of the part to the later ones, so it stops at `goal`
+ * once at most `mostNotes` notes are open.
  */
-function scanPass(state: InlineState, mark: ScanMark, goal: number, from: FirstMark | null = null, mostNotes = 0): number {
-  const { text, end } = state
+function scanFirst(state: InlineState, mark: ScanMark, goal: number, from: FirstMark, mostNotes: number): number {
   resetScan(state, mark, from)
-  const start = (from ?? mark).pos
+  return scanFrom(state, from.pos, goal, mostNotes)
+}
+
+function scanFrom(state: InlineState, start: number, goal: number, mostNotes: number): number {
+  const { text, end } = state
   let pos = start
-  while (pos < end && !(pos >= goal && ((from !== null && state.notesOpen <= mostNotes) || endsPart(state, pos)))) {
+  while (pos < end && !(pos >= goal && (state.notesOpen <= mostNotes || endsPart(state, pos)))) {
     const code = text.charCodeAt(pos)
     if (code >= ASCII) {
       state.bidi ||= code >= BIDI_FIRST && code <= BIDI_LAST && isBidiControl(code)
@@ -211,7 +223,7 @@ function scanPass(state: InlineState, mark: ScanMark, goal: number, from: FirstM
     }
   }
   state.charactersRead += pos - start
-  if (pos === end && recordsBrackets(state)) state.noteRecord.finishOpened(text)
+  if (pos === end) finishOpened(state)
   return pos
 }
 
@@ -333,7 +345,7 @@ function findHiddenNote(state: InlineState, pos: number): void {
   const close = notes.get(pos) ?? NONE
   if (close === NONE) return
   closedNotes.set(pos, close)
-  state.hiddenTo = Math.max(state.hiddenTo, close + 1)
+  if (state.images.partsInNotes) state.hiddenTo = Math.max(state.hiddenTo, close + 1)
 }
 
 /**
@@ -432,7 +444,8 @@ function readNotesFurther(state: InlineState, mark: ScanMark, goal: number): num
   const notes = new Map<number, number>()
   // The later passes may stand in an image that this one closed, and the other way round.
   if (first !== null) state.images.caretInNote(mark.pos)
-  let end = scanPass(state, mark, Math.max(goal, mark.pos + 1), first)
+  const least = Math.max(goal, mark.pos + 1)
+  let end = first === null ? scanPass(state, mark, least) : scanFirst(state, mark, least, first, 0)
   state.wentOn = first !== null || state.caretInNote
   if (!state.wentOn) return finishNotes(state, end)
   keepFirst(state, notes, end)
@@ -445,7 +458,7 @@ function readNotesFurther(state: InlineState, mark: ScanMark, goal: number): num
     state.textNotes = null
     // Where a note that the first pass left open is text, it goes on to where that note closes or is known to stay open.
     state.caretInNote = false
-    keepFirst(state, notes, scanPass(state, mark, short ? to + 1 : to, state.firstPass, short ? 0 : Infinity))
+    keepFirst(state, notes, scanFirst(state, mark, short ? to + 1 : to, state.firstPass, short ? 0 : Infinity))
     end = short ? state.firstPass.pos : to
   }
   return NONE
@@ -508,6 +521,9 @@ function settlePart(state: InlineState, mark: ScanMark, goal: number, careful: b
   for (;;) {
     const before = state.charactersRead
     const end = readPart(state, mark, goal)
+    // Notes that the passes did not settle leave the part to a guess.
+    if (end === NONE) state.images.stopped = true
+    if (state.images.stopped) return end
     if (!state.images.unsettled || !state.images.settles(readEnd(state, mark.pos, end, before))) return end
     if (careful && state.images.gaveUp) return end
   }
@@ -574,12 +590,10 @@ function readInParts(state: InlineState, mark: ScanMark, closed: ScanMark | null
     if (careful && roomLeft(state) === DEPTH_CAP) closed.save(state, to)
     endPartAt(state, mark)
     ahead -= Math.max(0, state.charactersRead - images.aside - before - readsOfPart * (mark.pos - pos))
-    if (ahead < 0) {
-      if (careful) return false
-      images.stopped = !images.mayGuess
-      if (images.stopped) return false
-      goal = end
-    }
+    if (ahead >= 0) continue
+    images.stopped = !careful && !images.mayGuess
+    if (careful || images.stopped) return false
+    goal = end
   }
   return true
 }

@@ -145,11 +145,9 @@ export class AltImages {
   private readonly earlier = new Set<number>()
   private readonly inLabels = new Set<number>()
   /**
-   * In parts that may end in notes: each `%%` that a pass of the read met outside every atom, the ones of `earlier` in
-   * source order with the number of the next one that this pass comes to, and those of them that it read in an atom and
-   * that no image covers so far.
+   * In parts that may end in notes: the ones of `earlier` in source order, the number of the next one that this pass comes
+   * to, and those of them that it read in an atom and that no image covers so far.
    */
-  private readonly met = new Set<number>()
   private before: number[] = []
   private nextBefore = 0
   private readonly hiddenLoose: number[] = []
@@ -164,7 +162,10 @@ export class AltImages {
   inParts = false
   /** Whether a part may also end where only what an earlier read recorded tells what stays open. */
   partsInNotes = false
-  /** Whether `%%` may be settled past the bounds, where the rule may have them in an image. Otherwise the read stops there, and `stopped` tells. */
+  /**
+   * Whether `%%` may be settled past the bounds, where the rule may have them in an image. Otherwise the read stops there,
+   * and `stopped` tells.
+   */
   mayGuess = true
   stopped = false
   private starts = new OpenLines()
@@ -359,7 +360,6 @@ export class AltImages {
     this.unsureTo = -1
     this.kept.length = 0
     if (this.earlier.size > 0) this.earlier.clear()
-    if (this.met.size > 0) this.met.clear()
     if (!this.inParts || !this.partsInNotes) this.inLabels.clear()
   }
 
@@ -414,7 +414,6 @@ export class AltImages {
 
   /** Whether the `%%` at `at`, inside `brackets` open brackets and `delimiters` open delimiters, is text for now. */
   keeps(at: number, brackets: number, delimiters: number): boolean {
-    if (this.partsInNotes) this.met.add(at)
     if (!this.mayKeep(at)) {
       this.hides(at)
       this.forgetStarts(at)
@@ -440,7 +439,6 @@ export class AltImages {
   /** Whether the `%%` at `at` is text for now and does not cut the label it stands in. A comment in a label is one behind it. */
   keepsInLabel(at: number): boolean {
     if (this.cutsLabels) return false
-    if (this.partsInNotes) this.met.add(at)
     if (this.mayKeep(at) || (this.closing && this.texts === null && !this.comments.has(at))) return true
     this.touched = true
     this.cut.add(at)
@@ -511,17 +509,6 @@ export class AltImages {
   /** The first `%%` of the read that no image covers so far, or Infinity. */
   private get firstLoose(): number {
     return Math.min(this.hiddenLoose[0] ?? Infinity, this.loose < 0 ? Infinity : this.loose)
-  }
-
-  /** Whether a `%%` between `from` and `to` stood in an atom in each pass so far, so that a longer first one may meet it. */
-  hidesPercent(from: number, to: number): boolean {
-    for (let at = this.text.indexOf('%%', from); at >= 0 && at < to; at = this.text.indexOf('%%', at)) {
-      if (this.comments.has(at)) at = this.text.indexOf('\n', at)
-      else if (this.met.has(at)) at += 2
-      else return true
-      if (at < 0) return false
-    }
-    return false
   }
 
   enter(start: number): void {
