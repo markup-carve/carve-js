@@ -34,6 +34,11 @@ describe('C2-W-117: a link beside a copied citation (carve#8957)', () => {
     ['in front of two links', [cited('[@k]'), link('ka'), link('ka')], '\\[@k][OK](ka)[OK](ka)', at(0)],
     ['in a wrapper that is not written', [{ type: 'small_caps', children: [cited('[@k]')] }, link('ka')], '\\[@k][OK](ka)',
       lost('/children/0/children/0', '/children/0/children/0/children/0')],
+    ['with a closing bracket in a code span', [cited('[@k, `]`]'), link('ka')], '\\[@k, `]`][OK](ka)', at(0)],
+    ['with a closing bracket in an autolink', [cited('[@k, <http://a.b/]>]'), link('ka')], '\\[@k, <http://a.b/]>][OK](ka)', at(0)],
+    ['whose target is a text', [cited('[@k, \\] [OK]('), text('ka'), cited(')]'), link('ka')], '\\[@k, \\] \\[OK](ka)][OK](ka)', at(0, 2)],
+    ['around an empty pair', [cited('[@k, \\] [OK]'), { type: 'emphasis', children: [] }, cited('(ka)]'), link('ka')],
+      '\\[@k, \\] [OK]\\(ka)][OK](ka)', at(0, 1, 2)],
     ['behind a shortcut reference', [shortcut, cited('[x]')], '[r]\\[x]', at(1)],
   ])('keeps the link of a citation %s', (_, children, source, losses) => {
     expect(write(tree(paragraph(...children), definition))).toEqual([source, losses])
@@ -91,6 +96,20 @@ describe('C2-W-117: a link beside a copied citation (carve#8957)', () => {
     const [read] = parse(source).children
     const last = read?.type === 'paragraph' ? read.children.at(-1) : undefined
     expect(last?.type === 'link' || diagnostics.some((entry) => entry.path === path)).toBe(true)
+  })
+
+  it('reports a link whose text and neighbors match those of a copied one', () => {
+    const children = [text('OKOKOKOK'), cited('see [[OK](ka)]'), link('ka'), text('kakakaka')]
+    expect(write(tree(paragraph(...children)))).toEqual(['OKOKOKOKsee [[OK](ka)][OK](ka)kakakaka', at(1, 2)])
+  })
+
+  it.each<[string, Inline[], Inline[]]>([
+    ['reads as a comment', [cited('%% [OK](ka)')], [link('ka')]],
+    ['takes a backslash in front of its definition', [cited('[r]: x'), link('kb')], [shortcut]],
+  ])('reports no link in a later paragraph where a copied source %s', (_, first, second) => {
+    const { source, diagnostics } = writeWithDiagnostics(tree(paragraph(...first), paragraph(...second), definition))
+    expect(parse(source).children.at(-2)).toMatchObject({ type: 'paragraph', children: [{ type: 'link' }] })
+    expect(diagnostics.filter(({ path }) => path?.startsWith('/children/0') !== true)).toEqual([])
   })
 
   it('reports no definition where a copied source looks like one', () => {
