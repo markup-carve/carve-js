@@ -112,6 +112,22 @@ it('keeps the attribute line in front of a CR where nothing else keeps the footn
   expect(write(note(named(text('\r')), a))).toEqual(['[^n]: a\n', lost('/0/0')])
 })
 
+it('keeps that line where the source of the other content gives way to a blank fallback', () => {
+  const named = { ...cr, attrs: { id: 'x' } } as Block
+  const written = (...fallback: Block[]): [string, (string | undefined)[]] => {
+    const refused = { type: 'block_extension', name: 'x.y', version: '1', children: [], source: { form: 'fence', name: 'zz', body: 'q' },
+      fallback } as unknown as Block
+    const { source, diagnostics } = writeWithDiagnostics({ ...documentOf(note(named, refused)),
+      extensions: [{ name: 'x.y', version: '1', required: false, slots: [] }] })
+    expect(parse(source).children).toMatchObject([{ type: 'footnote' }])
+    return [source, diagnostics.map(({ path }) => path?.replaceAll('/children', ''))]
+  }
+  expect(written()).toEqual(['[^n]: {#x}\n  \r\n', ['/0/0/attrs', '/0/0/0/value', '/0/1']])
+  expect(written(paragraph(soft))).toEqual(['[^n]: {#x}\n  \r\n', ['/0/0/attrs', '/0/0/0/value', '/0/1', '/0/1/fallback/0/0']])
+  expect(written(cr)[1]).toEqual(['/0/0/attrs', '/0/0/0/value', '/0/1', '/0/1/fallback/0/0/value'])
+  expect(written(a)[0]).toBe('[^n]: a\n')
+})
+
 it('reports a paragraph with attributes, and not the CR in it', () => {
   const named = (child: Inline): Block => ({ ...paragraph(child), attrs: { id: 'x' } }) as Block
   expect(write(list([item(named(text('\r'))), item(a)]))).toEqual(['- %%\n- a\n', lost('/0/0', '/0/0/0')])

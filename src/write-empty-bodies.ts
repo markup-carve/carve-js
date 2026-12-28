@@ -235,7 +235,9 @@ function withoutRefused(document: DocumentNode, diagnostics: readonly Diagnostic
   })
   if (refused.length === 0) return null
   const spelled = withoutSources(document, refused)
-  return [...blankPlaces(spelled, crs)].every((path) => known.has(path)) ? null : spelled
+  const places = blankPlaces(spelled, crs)
+  // A place is gone where a paragraph that was left out is all that keeps its footnote now.
+  return places.size === known.size && [...places].every((path) => known.has(path)) ? null : spelled
 }
 
 /**
