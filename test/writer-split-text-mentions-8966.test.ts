@@ -1,7 +1,7 @@
 // markup-carve/carve#8966, C2-W-117: behind a blank line in a text, each lost mention has a report and no other node has one.
 import { describe, expect, it } from 'vitest'
 import { writeWithDiagnostics } from '../src/index.ts'
-import type { DocumentNode, Inline } from '../src/ast.ts'
+import type { Block, DocumentNode, Inline } from '../src/ast.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
 const mention = (target = 'bob', classes?: string[]): Inline =>
@@ -10,11 +10,20 @@ const strong = (...children: Inline[]): Inline => ({ type: 'strong', children })
 const soft: Inline = { type: 'soft_break' }
 const hard: Inline = { type: 'hard_break' }
 
+function writtenBlock(block: Block, prefix: string): [source: string, paths: string[]] {
+  const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [block] }
+  const { source, diagnostics } = writeWithDiagnostics(document)
+  return [source, diagnostics.map(({ path = '' }) => path.replace(prefix, ''))]
+}
+
 /** The source of a paragraph with `children`, and the paths of its reports below the paragraph. */
 function written(...children: Inline[]): [source: string, paths: string[]] {
-  const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }] }
-  const { source, diagnostics } = writeWithDiagnostics(document)
-  return [source, diagnostics.map(({ path = '' }) => path.replace('/children/0/children/', ''))]
+  return writtenBlock({ type: 'paragraph', children }, '/children/0/children/')
+}
+
+/** The source of a line block with one line, and the paths of its reports below that line. */
+function writtenLine(...children: Inline[]): [source: string, paths: string[]] {
+  return writtenBlock({ type: 'line_block', children: [{ type: 'line', children }] }, '/children/0/children/0/children/')
 }
 
 describe('the trees of the ticket', () => {
@@ -78,5 +87,21 @@ describe('a node behind the blank line', () => {
   it('places texts and mentions behind characters of several bytes', () => {
     expect(written(text('ä😀\n\nb'), mention('bob', ['x']), text(' é '), mention()))
       .toEqual(['ä😀\n\nb@bob é @bob\n', ['0/value', '1', '1/attrs']])
+  })
+})
+
+describe('a line of a line block', () => {
+  it('ends at one line feed of a text, and the lost mention behind it has a report', () => {
+    expect(writtenLine(text('a\n'), text('b'), mention())).toEqual(['::: |\na\nb@bob\n:::\n', ['0/value', '2']])
+  })
+
+  it('keeps the report of a break, which stands for the line feed of the text beside it', () => {
+    expect(writtenLine(text('a'), soft, text('\nb'), mention())).toEqual(['::: |\na\n\nb@bob\n:::\n', ['1', '2/value', '3']])
+    expect(writtenLine(strong(text('a'), soft, text('\nb')), text(' '), mention()))
+      .toEqual(['::: |\n*a\n\nb* @bob\n:::\n', ['0', '0/children/1']])
+  })
+
+  it('names a text with a line feed of its own beside a break', () => {
+    expect(writtenLine(text('a\nb'), soft, text('c'), mention())[1]).toEqual(['0/value', '1', '3'])
   })
 })

@@ -53,7 +53,8 @@ interface Placed {
   /** The node that holds this one in its `children`. */
   above?: Placed | undefined
   inCell?: boolean
-  /** Whether it is a text that makes a blank line with a break beside it, or that break between two lines. */
+  inLine?: boolean
+  /** Whether it is a text that ends its line in a line block or makes a blank line with a break beside it, or that break. */
   isBroken?: boolean
 }
 
@@ -80,6 +81,11 @@ function isBrokenAt(nodes: readonly Node[], at: number): boolean {
   return isInner && isBreak(nodes[at]) && (startsWithBlank(nodes, at) || endsInBlank(nodes, at))
 }
 
+/** Whether `node` ends the line of a line block that holds it. */
+function endsLine(node: Node): boolean {
+  return node.type === 'text' && node.value.includes('\n')
+}
+
 /** The written nodes below `root`, the nodes around each one first. */
 function placedBelow(document: DocumentNode, root: Placed): Placed[] {
   const found: Placed[] = []
@@ -89,12 +95,13 @@ function placedBelow(document: DocumentNode, root: Placed): Placed[] {
     if (next !== root) found.push(next)
     const below: Placed[] = []
     const inCell = next.inCell === true || node.type === 'table_cell'
+    const inLine = next.inLine === true || node.type === 'line'
     forEachSlot(node, (children, step, single) => {
       if (!writesSlotOf(node, step)) return
       const above = step === 'children' ? next : undefined
       children.forEach((child, at) => {
-        below.push({ node: child, path: single ? `${path}/${step}` : `${path}/${step}/${at}`, above, inCell,
-          isBroken: !inCell && isBrokenAt(children, at) })
+        below.push({ node: child, path: single ? `${path}/${step}` : `${path}/${step}/${at}`, above, inCell, inLine,
+          isBroken: inLine ? endsLine(child) : !inCell && isBrokenAt(children, at) })
       })
     }, undefined, document.extensions)
     pushAll(pending, below.reverse())
@@ -344,12 +351,25 @@ class SplitReports {
     if (isBroken === true || this.isKept(node)) this.dropped.add(path)
   }
 
+  /** Whether the text `nodes[at]` of a line block ends its line only with a break beside it, whose report stands for both. */
+  private isBesideFeed(nodes: readonly Placed[], at: number): boolean {
+    const placed = nodes[at]
+    if (placed?.node.type !== 'text') return false
+    const isLost = (next: Placed | undefined): boolean =>
+      next !== undefined && next.above === placed.above && isBreak(next.node) && this.reported.has(next.path)
+    let { value } = placed.node
+    if (isLost(nodes[at - 1])) value = value.replace(STARTS_WITH_FEED, '')
+    if (isLost(nodes[at + 1])) value = value.replace(ENDS_IN_FEED, '')
+    return !value.includes('\n')
+  }
+
   /** Names the value of a text over a blank line, and takes back the reports of another one that the source holds as it is. */
   private settleText(node: TextNode, { nodes, texts }: SplitLeaf, at: number): void {
     const placed = nodes[at]
     if (placed === undefined) return
     const { path } = placed
     if (texts.has(placed)) {
+      if (placed.inLine === true && this.isBesideFeed(nodes, at)) return
       // An empty text has no part that is left, so it can stay lost as a whole.
       if (!this.reported.has(path) || node.value !== '') this.nameField(path, 'value')
       return
@@ -498,15 +518,17 @@ function withSplitTextReports(document: DocumentNode, written: Written): Written
   return { ...written, output: { ...output, diagnostics: withLosses(document, kept, reports.added) } }
 }
 
-/** Whether a text of `root` holds a blank line. */
+/** Whether a text of `root` ends its block or its line. */
 function holdsBlankText(root: DocumentNode): boolean {
-  const pending: Node[] = [root]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (isBlankText(node)) return true
+  const pending: [node: Node, inLine: boolean][] = [[root, false]]
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const node = next[0]
+    const inLine = next[1] || node.type === 'line'
+    if (isBlankText(node) || (inLine && endsLine(node))) return true
     let isBroken = false
     forEachSlot(node, (nodes) => {
       isBroken ||= nodes.some((child, at) => child.type === 'text' && isBrokenAt(nodes, at))
-      pushAll(pending, nodes)
+      for (const child of nodes) pending.push([child, inLine])
     }, undefined, root.extensions)
     if (isBroken) return true
   }
