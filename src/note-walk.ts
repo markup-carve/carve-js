@@ -86,9 +86,22 @@ export class NoteWalk {
    */
   walk(start: ScanMark): void {
     const { state } = this
-    if (!this.enter(start)) return
     const from = state.charactersRead
-    while (state.charactersRead - from <= FREE_IN_WALK + READS_OF_WALK * (this.mark.pos - this.note)) {
+    if (this.mayGoOn(from) && this.enter(start)) this.settle(from)
+    state.walked += state.charactersRead - from
+  }
+
+  /** Whether the walk that started when the scan had read `from` characters may read on, alone and with those before it. */
+  private mayGoOn(from: number): boolean {
+    const { state } = this
+    const read = state.charactersRead - from
+    return read <= FREE_IN_WALK + READS_OF_WALK * Math.max(0, this.mark.pos - this.note) &&
+      state.walked + read <= FREE_IN_WALK + READS_OF_WALK * state.end
+  }
+
+  private settle(from: number): void {
+    const { state } = this
+    while (this.mayGoOn(from)) {
       const at = this.firstOutside()
       if (at === NONE || !this.goOn(at)) break
       state.images.settleInNote(at)

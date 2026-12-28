@@ -143,6 +143,7 @@ function forgetReads(state: InlineState): void {
   state.noteRecord.forget()
   state.endedInNotes.length = 0
   state.retriesLeft = VAIN_RETRIES
+  state.walked = 0
 }
 
 /** Whether no note that may close is open at `pos`, and no note that is text spans it or may still close behind it. */
@@ -630,13 +631,13 @@ function readInParts(state: InlineState, mark: ScanMark, closed: ScanMark | null
   let ahead = FREE_AHEAD + READS_AHEAD * end
   while (mark.pos < end) {
     const { pos } = mark
-    const before = state.charactersRead - images.aside
+    const before = state.charactersRead - images.aside - state.walked
     const to = settlePart(state, mark, goal, careful)
     if ((careful && images.gaveUp) || images.stopped) return false
     mark.save(state, to)
     if (careful && roomLeft(state) === DEPTH_CAP) closed.save(state, to)
     endPartAt(state, mark)
-    ahead -= Math.max(0, state.charactersRead - images.aside - before - readsOfPart * (mark.pos - pos))
+    ahead -= Math.max(0, state.charactersRead - images.aside - state.walked - before - readsOfPart * (mark.pos - pos))
     if (ahead >= 0) continue
     images.stopped = !careful && !images.mayGuess
     if (careful || images.stopped) return false
