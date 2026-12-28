@@ -178,6 +178,15 @@ describe('the write beside a loss', () => {
     expect(write(documentOf(quote(heading(2, text('<===>')), heading(2, text(''), softBreak))))[0]).toBe(`> == ${ARROW}\n`)
   })
 
+  it('keeps a list whose term starts with two soft breaks beside other losses', () => {
+    const term = { type: 'definition_term' as const, children: [softBreak, softBreak, text('a')] }
+    const lines = paragraph({ type: 'soft_break', attrs: { id: 'b' } }, text('y'), softBreak, softBreak)
+    const { source } = writeWithDiagnostics(documentOf({ type: 'definition_list', children: [term,
+      { type: 'definition_description', children: [quote(lines, paragraph(text(''), softBreak))] }] }))
+    expect(source.startsWith(':: a\n: >')).toBe(true)
+    expect(parse(source).children).toMatchObject([{ type: 'definition_list' }])
+  })
+
   it('reports an empty text with attributes beside a lost break by its attributes only', () => {
     const empty: Inline = { type: 'text', value: '', attrs: { id: 'a' } }
     expect(write(documentOf(quote(paragraph(softBreak, empty))))[1])

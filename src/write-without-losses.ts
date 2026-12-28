@@ -71,6 +71,7 @@ function edgeBreaks(children: readonly Node[]): [leading: Breaks, trailing: Brea
 }
 
 const isEmptyText = (node: Node): boolean => node.type === 'text' && node.value === ''
+const standsForNoText = (node: Node): boolean => node.type === 'soft_break' || isEmptyText(node)
 
 /** What was lost of a `block` of `parent` that stands for no line: itself, the empty texts in it, or both. */
 function emptyLosses(w: Writer, parent: Node, block: Node): Node[] {
@@ -88,7 +89,7 @@ function linelessParts(w: Writer, parent: Node): LostPart[] {
   const isLeaf = LEAVES.has(parent.type)
   if (!isWrittenBelow(parent, 'children') || (!isLeaf && isInlineParent(parent))) return []
   // One report stands for a run of breaks. The report of a block that they break gives way to one of the run.
-  const holdsText = children.some((node) => node.type !== 'soft_break' && !isEmptyText(node))
+  const holdsText = !children.every(standsForNoText)
   const isGone = (node: Node): boolean => holdsText ? w.lost.has(node) : isLostWhole(w, node)
   const [leading, trailing] = isLeaf
     ? edgeBreaks(children).map((run) => isLostWhole(w, parent) || run.some(isGone) ? run : []) : []
@@ -181,6 +182,8 @@ function lossRanks(w: Writer, mark: LossMark): Ranks {
 interface FirstLosses {
   readonly ranks: Ranks
   readonly parts: readonly LostPart[]
+  /** Whether its lines give all blocks and texts. */
+  readonly isWhole: boolean
 }
 
 /** Whether the write behind `mark` hides that the first one lost a block that holds blocks. */
@@ -225,9 +228,10 @@ function hasRoom(w: Writer, { repairBudget }: GroupSteps, charged: number): bool
 
 const parsedLines = (w: Writer, first: boolean): DocumentNode => readbackParse(w, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
 
-/** The blocks and texts of `nodes`, without the breaks and fields that can be lost. */
+/** The blocks and texts of `nodes`, without the breaks, the empty leaves and the fields that can be lost. */
 function outline(nodes: readonly Node[]): string {
-  return writtenNodes(nodes).filter((node) => node.type !== 'soft_break' && !isEmptyText(node))
+  return writtenNodes(nodes)
+    .filter((node) => !standsForNoText(node) && !(LEAVES.has(node.type) && childNodes(node).every(standsForNoText)))
     .map((node) => node.type === 'text' ? node.value : `<${node.type}>`).join('')
 }
 
@@ -293,9 +297,8 @@ function writeSettled(w: Writer, group: Attempt): { end: number, isSettled: bool
   const ranks = lossRanks(w, mark)
   const { isRead, isTaken } = withoutParts(w, parts, () => {
     const reading = readingOf(w, steps, blocks, first && !w.blankFirst)
-    // The write beside leading breaks alone drops their blank lines, so it is taken only where the group then reads back.
-    const known = parts.every(({ isLeading }) => isLeading === true) ? null : { ranks, parts }
-    const isTaken = writes > 1 && needsWrite(reading, parts) && writeAgain(w, group, start, end, known)
+    const isTaken = writes > 1 && needsWrite(reading, parts) &&
+      writeAgain(w, group, start, end, { ranks, parts, isWhole: keepsOutline(w, blocks, first && !w.blankFirst) })
     return { isRead: reading === 'same', isTaken }
   })
   if (isRead || isTaken) {
@@ -305,11 +308,16 @@ function writeSettled(w: Writer, group: Attempt): { end: number, isSettled: bool
   return { end, isSettled: isRead || isTaken }
 }
 
-/**
- * Writes the group again from `start`. False, with the first write back, where the new one is not settled and has a loss
- * that is not `known` from the first, or hides a lost block that does not read back, or `known` is null.
- */
-function writeAgain(w: Writer, group: Attempt, start: EarlyState, end: number, known: FirstLosses | null): boolean {
+/** Whether the write behind `mark`, which does not settle the group, is better than the `known` first one. */
+function isBetter(w: Writer, mark: LossMark, known: FirstLosses, blocks: readonly Node[], first: boolean): boolean {
+  // The write beside leading breaks alone drops their blank lines, which is no gain by itself.
+  const canStand = known.parts.some(({ isLeading }) => isLeading !== true) && losesNoMore(w, mark, known.ranks)
+  if (canStand && !hidesLoss(w, mark, known)) return true
+  return (canStand || !known.isWhole) && keepsOutline(w, blocks, first)
+}
+
+/** Writes the group again from `start`. False, with the first write back, where the new one is neither settled nor better. */
+function writeAgain(w: Writer, group: Attempt, start: EarlyState, end: number, known: FirstLosses): boolean {
   const { steps, run: { stats } } = group
   const mark = start.losses
   const { movedLosses = 0 } = stats
@@ -317,9 +325,8 @@ function writeAgain(w: Writer, group: Attempt, start: EarlyState, end: number, k
   const report = keepLosses(w, mark)
   steps.restoreEarlyState(w, start)
   const again = writeSettled(w, { ...group, writes: group.writes - 1 })
-  const isWhole = (): boolean => keepsOutline(w, group.document.children.slice(group.from, end), group.first && !w.blankFirst)
   const isKept = again.isSettled ||
-    (known !== null && losesNoMore(w, mark, known.ranks) && (!hidesLoss(w, mark, known) || isWhole()))
+    isBetter(w, mark, known, group.document.children.slice(group.from, end), group.first && !w.blankFirst)
   if (again.end === end && !steps.refused(w) && isKept) return true
   rollBackLosses(w, mark)
   report()
