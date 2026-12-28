@@ -24,7 +24,7 @@ import type { ExtensionDefinition } from './extensions/types.ts'
 import type { ClaimSpeller } from './extensions/claims.ts'
 import { NO_SCOPE, scopeOfTree, type SourceScope } from './source-scope.ts'
 import { holdsLineFeedValue } from './write-attributes.ts'
-import { blankLinesBetween, topPredecessors } from './write-block-sequence.ts'
+import { blankLinesBetween, topPredecessors, writeBlocks } from './write-block-sequence.ts'
 import { usesHardBreakOpener } from './write-hard-break-div.ts'
 import { CaretPairMemo } from './write-caret-memo.ts'
 import { parseWritten } from './write-check.ts'
@@ -39,7 +39,7 @@ import { readAbbreviations, readLayout, SourceTableRows } from './write-layout-s
 import { clearGroupChoices, restoreEarlyState, saveEarlyState } from './write-plan-group.ts'
 import { readsBack, resetRewriteCache } from './write-plan-readback.ts'
 import { restoreGroup, saveGroup } from './write-repair-group.ts'
-import { groupNodes, refused, repairBudget, WORK_FACTOR, WORK_FLOOR, writeShieldedGroup } from './write-repair-state.ts'
+import { groupNodes, refused, repairBudget, resetLines, WORK_FACTOR, WORK_FLOOR, writeShieldedGroup } from './write-repair-state.ts'
 import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
 import { coreReadback, sourceSpelling } from './write-extension-source.ts'
 import { PlacedFallbacks, refusePlaces } from './write-source-places.ts'
@@ -265,7 +265,8 @@ function writeRepeatedGroup(w: Writer, run: WriterRun, document: DocumentNode, f
 
 // Read when a group is written: the import cycle of these modules can still be loading here.
 const groupSteps = (): GroupSteps => ({
-  readsBack, refused, repairBudget, restoreEarlyState, restoreGroup, saveEarlyState, saveGroup, writeShieldedGroup,
+  readCore: coreReadback, readsBack, refused, repairBudget, resetLines, restoreEarlyState, restoreGroup, saveEarlyState,
+  saveGroup, writeBlocks, writeShieldedGroup,
 })
 
 function writeDocumentGroup(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
