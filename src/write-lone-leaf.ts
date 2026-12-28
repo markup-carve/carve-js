@@ -35,6 +35,8 @@ class HeldContent {
   private readonly w: Writer
   /** Whether a line comment takes what follows, up to the end of its line in the source (C2-I-024). */
   private inComment = false
+  /** Whether a comment took the first mark of a code span. The other one can pair again, also around a later comment. */
+  private isUnpaired = false
 
   constructor(w: Writer) {
     this.w = w
@@ -73,8 +75,13 @@ class HeldContent {
   }
 
   private heldAtom(node: Node): Node[] {
-    if (this.inComment) return isBreak(node) || holdsLineFeed(node) ? this.endComment() : []
-    this.inComment = node.type === 'comment' && node.form === 'line'
+    if (this.inComment) {
+      if (isBreak(node)) return this.endComment()
+      if (!holdsLineFeed(node)) return []
+      this.isUnpaired = true
+      return this.endComment()
+    }
+    this.inComment = !this.isUnpaired && node.type === 'comment' && node.form === 'line'
     return isLostWhole(this.w, node) ? [] : [node]
   }
 

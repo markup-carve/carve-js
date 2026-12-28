@@ -103,6 +103,11 @@ describe('a text behind a line comment', () => {
     expect(atEnd(text('x\n<===>'))).toBe(`%% xx\n${ARROW}\n`)
   })
 
+  it('takes them where the mark of a code span takes the mark of a later comment', () => {
+    const code = (value: string): Inline => ({ type: 'code', value })
+    expect(atEnd(code('a\nb'), comment, text('x'), code('c'), long())).toBe(`%% x\`a\nb\` %% xx\`c\`${ARROW}\n`)
+  })
+
   it('takes them behind a blank at the end of a line, in a wrapper that loses its mark', () => {
     expect(write(documentOf(paragraph(arrow, text(' '), wrapped('emphasis', softBreak, long(), comment)))))
       .toEqual([`==> {/\n${ARROW} %% x/}\n`, [node('2'), field('2/children/2')]])
