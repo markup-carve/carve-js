@@ -694,28 +694,14 @@ function escapedReading(source: string, live: readonly Construct[], expected: Ex
   return offsets.length === 0 ? undefined : readingOf(withBackslashes(source, offsets), expected)
 }
 
-/**
- * `best`, or a safer way that escapes only what does not act on the page: a reference without a definition can take in the
- * start of a link of the tree, which is back once that one is escaped.
- */
-function withoutUndefined(
-  { source, live }: Pick<Reading, 'source' | 'live'>, expected: Expected, marks: readonly LinkMark[], best?: Reading): Reading | undefined {
-  const inactive = live.filter((construct) => !construct.active)
-  if (inactive.length === 0 || inactive.length === live.length) return best
-  let safest = best
-  for (const mark of marks) {
-    const next = escapedReading(source, inactive, expected, mark)
-    // One that leaves something live leads the next rounds to escape that link. One that lacks a link can have escaped it.
-    if (next?.live.length !== 0 || next.lacksPointer) continue
-    if (safest === undefined || isSafer(next, safest)) safest = next
-  }
-  return safest
+function marksFor(live: readonly Construct[]): readonly LinkMark[] {
+  return live.some(({ node }) => node.type === 'image') ? ['open', 'close', 'bang'] : ['open', 'close']
 }
 
 /** The safest of the ways to escape `reading`, or undefined where nothing in it takes a backslash. */
 function nextReading({ source, live }: Reading, expected: Expected): Reading | undefined {
   const active = live.filter((construct) => construct.active)
-  const marks: LinkMark[] = live.some(({ node }) => node.type === 'image') ? ['open', 'close', 'bang'] : ['open', 'close']
+  const marks = marksFor(live)
   let best: Reading | undefined
   for (const chosen of active.length === live.length ? [live] : [live, active]) {
     for (const mark of marks) {
@@ -723,7 +709,7 @@ function nextReading({ source, live }: Reading, expected: Expected): Reading | u
       if (next !== undefined && (best === undefined || isSafer(next, best))) best = next
     }
   }
-  return withoutUndefined({ source, live }, expected, marks, best)
+  return best
 }
 
 /**
@@ -756,7 +742,23 @@ function repeated(first: Reading, next: (reading: Reading) => Reading | undefine
 
 function safestReading(first: Reading, expected: Expected): Reading {
   const best = repeated(first, (reading) => nextReading(reading, expected))
-  return repeated(best, (reading) => blanketReading(reading, expected))
+  return withoutUndefined(first, repeated(best, (reading) => blanketReading(reading, expected)), expected)
+}
+
+/**
+ * `best`, or `first` with an escape of only what does not act on the page, where that gives more of the tree: a reference
+ * without a definition can take in the start of a link of the tree, which is back once that one is escaped.
+ */
+function withoutUndefined({ source, live }: Reading, best: Reading, expected: Expected): Reading {
+  const inactive = live.filter((construct) => !construct.active)
+  if (inactive.length === 0 || inactive.length === live.length) return best
+  let fullest = best
+  for (const mark of marksFor(live)) {
+    const next = escapedReading(source, inactive, expected, mark)
+    // One that lacks a link can have escaped it.
+    if (next?.live.length === 0 && !next.lacksPointer && next.missing < fullest.missing) fullest = next
+  }
+  return fullest
 }
 
 /** `value` without the backslashes and blanks that its spelling can add. */

@@ -67,6 +67,18 @@ describe('C2-W-117: a link beside two code spans that no source keeps apart', ()
     expect(source).toBe('`ab`\\[\\[x][nope][two][![i][ref]][ref]\n\n[ref]: u\n\n[two]: u\n')
   })
 
+  it('keeps a span and an emphasis beside such a link', () => {
+    const picture = (key: string): Inline => ({ type: 'image', key, namespace: 'link', refForm: 'full', src: 'u', alt: 'i' })
+    const definitions = [definition('ref', 'u'), definition('two', 'u'), note]
+    const span: Inline = { type: 'span', attrs: { classes: ['s'] }, children: [text('][two]')] }
+    const pair = reference('ref', 'u', picture('ref'))
+    expect(write(tree(paragraph(...both, span, text('[[][f]'), pair), ...definitions))[0].split('\n')[0])
+      .toBe('`ab`[\\]\\[two\\]]{.s}\\[\\[]\\[f][![i][ref]][ref]')
+    const emphasis: Inline = { type: 'emphasis', children: [picture('two'), text('[text][two]')] }
+    expect(write(tree(paragraph(text('[![![z][a]'), emphasis, code('')), ...definitions))[0].split('\n')[0])
+      .toBe('\\[!\\[!\\[z][a]/![i][two]\\[text]\\[two]/``')
+  })
+
   const label = [...both, text('[z][a]'), link('legit', text('OK'))]
   it.each<[string, Block, string, string]>([
     ['a heading', { type: 'heading', level: 2, children: label }, '== `ab`\\[z]\\[a][OK](legit)\n', '/children/0/children/1'],
