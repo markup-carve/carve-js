@@ -53,14 +53,32 @@ export function writtenNodes(group: readonly Node[]): Node[] {
   return nodes
 }
 
-/** The nodes of a line block that a source holds: a lost wrapper gives its content, and a run of breaks gives one. */
-function heldNodes(w: Writer, nodes: readonly Node[]): Node[] {
-  const held = nodes.flatMap((node): Node[] => {
-    if (node.type === 'text') return node.value === '' ? [] : [node]
-    const children = heldNodes(w, childNodes(node))
-    return isLostWhole(w, node) ? children : [withContent(node, children)]
+/** Whether a line comment takes what follows, up to the end of its line in the source (C2-I-024). */
+interface LineRest {
+  isTaken: boolean
+}
+
+/** `nodes` with one break for each run of them, as more end the line block. */
+function heldBreaks(nodes: readonly Node[]): Node[] {
+  return nodes.filter((node, at) => node.type !== 'soft_break' || nodes[at - 1]?.type !== 'soft_break')
+}
+
+/**
+ * The nodes of a line block that a source holds. A wrapper that is lost, or that loses a mark to a line comment, gives its
+ * content, whose breaks can end the line of that comment.
+ */
+function heldNodes(w: Writer, nodes: readonly Node[], rest: LineRest): Node[] {
+  return nodes.flatMap((node): Node[] => {
+    if (node.type === 'soft_break') rest.isTaken = false
+    const isOpened = !rest.isTaken
+    const children = heldNodes(w, childNodes(node), rest)
+    const isWhole = isOpened && !rest.isTaken
+    if (node.type === 'comment' && node.form === 'line') rest.isTaken = true
+    if (children.length > 0 && (!isWhole || isLostWhole(w, node))) return children
+    if (!isOpened || (node.type === 'text' && node.value === '')) return []
+    if (node.type === 'text') return [node]
+    return isLostWhole(w, node) ? children : [withContent(node, heldBreaks(children))]
   })
-  return held.filter((node, at) => node.type !== 'soft_break' || (at > 0 && held[at - 1]?.type !== 'soft_break'))
 }
 
 type Escapes = Map<TextNode, number[]>
@@ -81,7 +99,7 @@ function heldText(text: TextNode, isFirst: boolean, isLast: boolean): { value: s
 
 /** `leaf` without its lost parts and the comment lines in front of it, as a paragraph that stands alone. */
 function leafAlone(w: Writer, leaf: Node): LoneLeaf {
-  const children = heldNodes(w, childNodes(leaf))
+  const children = heldBreaks(heldNodes(w, childNodes(leaf), { isTaken: false }))
   while (children[0]?.type === 'soft_break' || (children[0]?.type === 'comment' && children[1]?.type === 'soft_break')) children.shift()
   if (children.at(-1)?.type === 'soft_break') children.pop()
   const origins = new Map<Node, { text: TextNode, shift: number }>()
@@ -137,11 +155,11 @@ function writeWithOwn(w: Writer, group: LossyGroup, leaves: readonly Node[], tex
 
 const keyOf = (node: Node): string => node.type === 'smart_punctuation' ? `${node.type} ${node.kind}` : node.type
 
-/** How often each node stands in `nodes`, by its type and the kind of its smart punctuation. */
-export function countNodes(nodes: readonly Node[]): Map<string, number> {
+/** How often each node stands in `nodes`, by its type and the kind of its smart punctuation, without those in `skipped`. */
+export function countNodes(nodes: readonly Node[], skipped?: ReadonlySet<Node>): Map<string, number> {
   const counts = new Map<string, number>()
   for (const node of writtenNodes(nodes)) {
-    if (node.type !== 'text') counts.set(keyOf(node), (counts.get(keyOf(node)) ?? 0) + 1)
+    if (node.type !== 'text' && skipped?.has(node) !== true) counts.set(keyOf(node), (counts.get(keyOf(node)) ?? 0) + 1)
   }
   return counts
 }
@@ -149,11 +167,15 @@ export function countNodes(nodes: readonly Node[]): Map<string, number> {
 /** What the lines of a lost block read back as, so that one more or less names none of the tree. */
 const STAND_INS: ReadonlySet<string> = new Set(['paragraph', 'soft_break'])
 
-/** The keys of the nodes of `blocks` that `next` gives less often than `known`. Null where `next` is further from `blocks`. */
-function droppedNodes(blocks: readonly Node[], known: readonly Node[], next: readonly Node[]): Set<string> | null {
-  const [own, before, after] = [countNodes(blocks), countNodes(known), countNodes(next)]
+/**
+ * The keys of the nodes of `blocks` that `next` gives less often than `known`. Null where `next` is further from `blocks`.
+ * Smart punctuation that a text gives is one node too many, also where it could stand in for a lost one.
+ */
+function droppedNodes(blocks: readonly Node[], known: ChangedTexts, next: ChangedTexts): Set<string> | null {
+  const [own, before, after] = [countNodes(blocks), countNodes(known.parsed.children, known.falseSigns),
+    countNodes(next.parsed.children, next.falseSigns)]
   const dropped = new Set<string>()
-  let gain = 0
+  let gain = known.falseSigns.size - next.falseSigns.size
   for (const key of new Set([...own.keys(), ...before.keys(), ...after.keys()])) {
     const [count, had, has] = [own.get(key) ?? 0, before.get(key) ?? 0, after.get(key) ?? 0]
     if (!STAND_INS.has(key) && has < Math.min(count, had)) dropped.add(key)
@@ -180,7 +202,7 @@ function brokenBeside(w: Writer, blocks: readonly Node[], known: ChangedTexts, n
   if (next.texts.size > known.texts.size || [...next.texts].some((text) => !values.has(valueOf(text)))) return null
   // A text that changes still, as by a blank at its edge, can lose its smart punctuation at least.
   if (next.texts.size === known.texts.size && next.smart.size >= known.smart.size) return null
-  const dropped = droppedNodes(blocks, known.parsed.children, next.parsed.children)
+  const dropped = droppedNodes(blocks, known, next)
   if (dropped === null) return null
   const broken = dropped.size === 0 ? [] : brokenWrappers(w, blocks).filter((node) => dropped.has(keyOf(node)))
   const named = new Set(broken.map(keyOf))

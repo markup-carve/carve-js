@@ -11,6 +11,7 @@ import { LINE_HOLDERS } from './write-trim.ts'
 import { loseUnread, trimEnd, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
 
 type Field = TextNode | CommentNode
+type SmartPunctuationNode = Extract<Node, { type: 'smart_punctuation' }>
 type MovedWriter = RepairWriter & ReadbackWriter & Pick<Writer, 'lines'>
 
 type ExtensionNode = Extract<Node, { type: 'inline_extension' | 'block_extension' }>
@@ -56,6 +57,8 @@ class CharacterRun {
   readonly codes: number[] = []
   readonly kinds: number[] = []
   readonly owners: (Field | null)[] = []
+  /** The smart punctuation that each character stands in. */
+  readonly signs: (SmartPunctuationNode | null)[] = []
   /** The nodes with a structural loss, which the writer did not write in their own form. */
   private readonly lost: ReadonlySet<Node>
   /** The blanks at the end of a line that the writer drops without a report (C2-W-151). */
@@ -64,6 +67,7 @@ class CharacterRun {
   readonly covered = new Set<Field>()
   private inLostHolder = false
   private inSource = false
+  private sign: SmartPunctuationNode | null = null
   /** The run has more than `MAX_LENGTH` characters and stops there. */
   full = false
   private readonly readCore: CoreReader
@@ -92,6 +96,7 @@ class CharacterRun {
     this.codes.push(code)
     this.kinds.push(kind)
     this.owners.push(owner)
+    this.signs.push(this.sign)
     if (this.inLostHolder && owner !== null) this.covered.add(owner)
     this.ends.push(false)
   }
@@ -128,7 +133,11 @@ class CharacterRun {
     if (node.type === 'code_block' || node.type === 'raw_block') {
       this.addCode(VERBATIM, OTHER, null)
       this.addSlots(node)
-    } else if (spelled !== null) this.add(spelled, node.type === 'smart_punctuation' ? SMART : OTHER, null)
+    } else if (node.type === 'smart_punctuation') {
+      this.sign = node
+      this.add(node.source, SMART, null)
+      this.sign = null
+    } else if (spelled !== null) this.add(spelled, OTHER, null)
     return spelled !== null
   }
 
@@ -196,6 +205,8 @@ class FieldReadback {
   readonly changed = new Set<Field>()
   /** The texts with characters that read back as smart punctuation. */
   readonly smart = new Set<Field>()
+  /** The smart punctuation of the read tree that holds characters of a text. */
+  readonly falseSigns = new Set<Node>()
   /** The fields that lost characters to a comment or to the end of a line, not to markup in a lost node. */
   readonly moved = new Set<Field>()
   /** The texts with a line feed that reads back as a break. */
@@ -230,12 +241,17 @@ class FieldReadback {
     const kind = this.read.kinds[target]
     if (kind === this.written.kinds[at] || this.written.ends[at] === true) return
     this.changed.add(owner)
-    if (kind === SMART && owner.type === 'text') this.smart.add(owner)
+    if (kind === SMART && owner.type === 'text') this.addFalseSign(owner, this.read.signs[target])
     const code = this.written.codes[at]
     if (kind === undefined && this.written.covered.has(owner)) return
     if (code === COMMENT_START) this.missing.add(owner)
     if (owner.type === 'comment' || kind === COMMENT || (kind === undefined && LINE_CODES.has(code))) this.moved.add(owner)
     else if (code === LINE_FEED) this.broken.add(owner)
+  }
+
+  private addFalseSign(owner: TextNode, sign: Node | null | undefined): void {
+    this.smart.add(owner)
+    if (sign) this.falseSigns.add(sign)
   }
 
   /** A comment that also holds characters of another field has another value. */
@@ -258,22 +274,24 @@ class FieldReadback {
 
 /**
  * Takes back the value losses of the texts in `compared` that surely read back as they were, unless no other loss stays.
- * A text of `repaired` had changed characters before its last write, so having none now is sure enough.
+ * A text of `repaired` had changed characters before its last write, so having none now is sure enough, also for the loss of
+ * the whole text.
  */
 function dropIntactTexts(w: RepairWriter, from: number, { changed, unsure }: FieldReadback, compared: ReadonlySet<Node | null>,
   repaired: ReadonlySet<Node>): void {
   const { steps } = w.losses
   const kept: [Diagnostic, Node | null][] = []
-  const dropped: Node[] = []
+  const dropped: [Node, string | null][] = []
   w.losses.entries.slice(from).forEach((entry, at) => {
     const node = w.losses.nodes[from + at] ?? null
-    const intact = node?.type === 'text' && steps?.get(entry) === '/value' && compared.has(node) && !changed.has(node) &&
-      (repaired.has(node) || !unsure.has(node))
-    if (intact) dropped.push(node)
+    const isValue = steps?.get(entry) === '/value'
+    const isIntact = node?.type === 'text' && compared.has(node) && !changed.has(node) &&
+      (repaired.has(node) ? isValue || entry.code === 'structure-unspellable' : isValue && !unsure.has(node))
+    if (isIntact) dropped.push([node, isValue ? 'value' : null])
     else kept.push([entry, node])
   })
   if (dropped.length === 0 || kept.length === 0) return
-  for (const node of dropped) w.lost.drop(node, 'value')
+  for (const [node, place] of dropped) w.lost.drop(node, place)
   w.losses.entries.length = from
   w.losses.nodes.length = from
   for (const [entry, node] of kept) addFinding(w.losses, node, entry)
@@ -328,6 +346,8 @@ function alignGroup(w: MovedWriter, group: readonly Node[], first: boolean, from
 export interface ChangedTexts {
   readonly texts: ReadonlySet<Node>
   readonly smart: ReadonlySet<Node>
+  /** The smart punctuation of `parsed` that these texts give, which can stand in for a lost one of the group. */
+  readonly falseSigns: ReadonlySet<Node>
   readonly parsed: DocumentNode
 }
 
@@ -336,8 +356,8 @@ export function changedTexts(w: MovedWriter, group: readonly Node[], first: bool
   readCore: CoreReader): ChangedTexts | null {
   const aligned = alignGroup(w, group, first, from, readCore)
   if (aligned === null) return null
-  const { changed, smart } = aligned.readback
-  return { texts: new Set([...changed].filter(({ type }) => type === 'text')), smart, parsed: aligned.parsed }
+  const { changed, smart, falseSigns } = aligned.readback
+  return { texts: new Set([...changed].filter(({ type }) => type === 'text')), smart, falseSigns, parsed: aligned.parsed }
 }
 
 /**
