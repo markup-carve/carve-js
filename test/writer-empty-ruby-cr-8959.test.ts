@@ -73,6 +73,14 @@ describe('an attribute line in front of a CR', () => {
     expect(parse('[^n]: {#x}\n').children).toMatchObject([{ type: 'footnote' }])
   })
 
+  it('keeps the footnote in front of a line break where nothing else does', () => {
+    expect(write(note(named(soft), paragraph(ruby)))).toEqual(['[^n]: {#x}\n', ['field /0/0/attrs', ...lost('/0/0/0', '/0/1/0')]])
+    expect(write(note(paragraph(soft), named(soft)))).toEqual(['[^n]: {#x}\n',
+      [...lost('/0/0', '/0/0/0'), 'field /0/1/attrs', ...lost('/0/1/0')]])
+    expect(write(note(named(soft), named(text('\r'))))[0]).toBe(KEPT)
+    expect(write(note(named(text(' '))))).toEqual(['[^n]:\n', lost('/0', '/0/0')])
+  })
+
   it('is reported in a section', () => {
     const below = (path: string): string[] => [`structure ${path}`, `field ${path}/0/attrs`, `field ${path}/0/0/value`]
     expect(write(note(section(named(cr))))).toEqual([KEPT, below('/0/0')])
@@ -80,6 +88,14 @@ describe('an attribute line in front of a CR', () => {
     expect(write(section(named(cr)))).toEqual(['{#x}\n\r\n', below('/0')])
     expect(write({ type: 'block_quote', children: [section(named(cr))] })).toEqual(['> {#x}\n> \r\n', below('/0/0')])
     expect(write(section(named(ruby)))).toEqual(['{#x}\n', ['structure /0', 'field /0/0/attrs', 'structure /0/0/0']])
+  })
+
+  it('is reported in a section with the breaks around the paragraph', () => {
+    expect(write(note(section(named(text('\r'), soft)), paragraph(ruby)))).toEqual([KEPT,
+      ['structure /0/0', 'field /0/0/0/attrs', 'field /0/0/0/0/value', ...lost('/0/0/0/1', '/0/1/0')]])
+    expect(write(section(paragraph(text('b'), { type: 'soft_break' }, { type: 'soft_break' }))))
+      .toEqual(['b\n', lost('/0', '/0/0/1', '/0/0/2')])
+    expect(write(section(paragraph({ type: 'soft_break' }, text('b'))))).toEqual(['\nb\n', lost('/0', '/0/0/0')])
   })
 
   it('is reported beside a lost heading and in the fallback of an extension', () => {

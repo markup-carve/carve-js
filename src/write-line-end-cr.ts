@@ -146,11 +146,11 @@ export function hasLineEndCrs(w: Pick<Writer, 'lines'>): boolean {
 
 /**
  * C2-W-117: reports what the line ends of the written `group` take, whose losses start at `from`: each CR, and beside any loss the
- * attribute lines in front of an empty line.
+ * attribute lines in front of an empty line and the breaks at the edges of a paragraph.
  */
 export function loseLineEnds(w: RepairWriter & Pick<Writer, 'lines'>, group: readonly Node[], from: number): void {
   loseLineEndCrs(w, group, from)
-  if (w.losses.entries.length > from) loseAttributeLines(w, group)
+  if (w.losses.entries.length > from) loseEdges(w, group)
 }
 
 /** Reports each CR at a line end of `group`, whatever its block reads as. */
@@ -172,16 +172,27 @@ function loseAttributes(w: RepairWriter, node: ParagraphNode): void {
   if (node.lang !== undefined) lose(w, node, 'lang')
 }
 
+/** Reports the soft breaks that start and end the paragraph `node`, which are blank lines around it. */
+function loseEdgeBreaks(w: RepairWriter, node: ParagraphNode): void {
+  if (isLostWhole(w, node)) return
+  const breaks = (nodes: readonly Node[]): readonly Node[] => {
+    const end = nodes.findIndex(({ type }) => type !== 'soft_break')
+    return end < 0 ? nodes : nodes.slice(0, end)
+  }
+  for (const child of [...breaks(node.children), ...breaks([...node.children].reverse())]) lose(w, child, null)
+}
+
 /**
  * Reports the attributes of each paragraph of `group` that starts with an empty line, in front of which its attribute line reads as
- * text. The comparison does not reach them below a lost block, or beside one.
+ * text, and below a lost block the breaks around a paragraph. The comparison does not reach them there, nor the attributes beside one.
  */
-function loseAttributeLines(w: RepairWriter, group: readonly Node[]): void {
+function loseEdges(w: RepairWriter, group: readonly Node[]): void {
   const pending = group.map((node) => ({ node, inLost: false }))
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
     const { node } = entry
     if (node.type === 'paragraph') {
       if (braceBlock(node) !== '' && losesAttributeLine(node, entry.inLost)) loseAttributes(w, node)
+      if (entry.inLost) loseEdgeBreaks(w, node)
       continue
     }
     const inPlace = writtenInPlace(w, node)

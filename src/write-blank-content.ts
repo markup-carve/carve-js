@@ -79,12 +79,15 @@ interface CrLines {
   plain: boolean
   attributed: boolean
   heading: boolean
+  /** Whether an attribute line is content where only blank lines follow it, as it is written there. */
+  keepsAttributes: boolean
 }
 
 /** Whether the block `node` writes nothing. */
 function isBare(node: Block, crs: CrLines): boolean {
   if (node.type === 'paragraph') {
     const isAttributed = node.attrs !== undefined || node.lang !== undefined
+    if (isAttributed && crs.keepsAttributes && node.children.some(breaksLine)) return false
     return node.caption === undefined && isBlank(node.children, isAttributed ? crs.attributed : crs.plain)
   }
   if (node.type === 'heading') return isBlank(node.children, crs.heading)
@@ -94,12 +97,13 @@ function isBare(node: Block, crs: CrLines): boolean {
 
 /**
  * The lines of one CR in the blocks of `host`. No comment stands in for the content of a footnote (C2-W-057): there the marker of a
- * heading is written, and an attribute line where nothing else keeps the footnote.
+ * heading is written, and an attribute line where nothing else keeps the footnote, in front of a CR or else of a line break.
  */
 function crLinesIn(host: { type: Node['type'], children: readonly Block[] }, crs: boolean): CrLines {
-  const lines = { plain: crs, attributed: crs, heading: crs && host.type !== 'footnote' }
-  if (crs && host.type === 'footnote') lines.attributed = !host.children.every((block) => isBare(block, lines))
-  return lines
+  const lines = { plain: crs, attributed: crs, heading: crs && host.type !== 'footnote', keepsAttributes: false }
+  if (!crs || host.type !== 'footnote' || !host.children.every((block) => isBare(block, lines))) return lines
+  const inFront = { ...lines, attributed: false }
+  return host.children.every((block) => isBare(block, inFront)) ? { ...inFront, keepsAttributes: true } : inFront
 }
 
 function areBare(host: { type: Node['type'], children: readonly Block[] }, crs: boolean): boolean {
