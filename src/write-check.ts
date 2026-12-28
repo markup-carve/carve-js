@@ -2,7 +2,7 @@
 // and compared with the tree they were written from. Where the parse reads a construct that the
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
-import { afterBlankCrLines, firstReadLine, isBlankCrParagraph, loseBlankCrLines, withoutBlankCrParagraphs } from './write-check-cr-lines.ts'
+import { afterBlankCrLines, firstReadLine, isBlankCrParagraph, loseBlankCrLines, withoutBlankParagraphs } from './write-check-cr-lines.ts'
 import { BRACKET_CLOSE, BRACKET_OPEN, CODE_LIKE, MARK, NOTE_PREFIX, OPEN_BRACE, REPAIR_MARKS } from './write-tables.ts'
 import { bracketChildren } from './write-bracket-run.ts'
 export { contentClosers } from './write-bracket-run.ts'
@@ -776,7 +776,7 @@ export function compareBlocks(c: Check, es: readonly Node[], as: readonly Node[]
 }
 
 function compareRead(c: Check, es: readonly Node[], as: readonly Node[], owner: Node, absorbed: boolean): void {
-  es = withoutBlankCrParagraphs(c, readBlocks(c, es), as)
+  es = withoutBlankParagraphs(c, readBlocks(c, es), as)
   const end = alignedBlockEnd(c, es, as)
   if (end < es.length) {
     as = as.slice(0, as.length - es.length + end)

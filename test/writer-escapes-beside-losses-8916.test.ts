@@ -344,3 +344,55 @@ describe('the write beside a loss', () => {
     expect(write(documentOf(loose(arrow())), { layout })[0]).toBe(`- ${ARROW}\n`)
   })
 })
+
+describe('a block behind a paragraph that is written as blank lines', () => {
+  const blank = (): Block => paragraph(softBreak)
+  const lost = node('/children/0/children/0/children/0')
+  const cr = (at: number): string => field(`/children/0/children/1/children/${at}/value`)
+
+  it('has no report where it reads back', () => {
+    for (const content of [[text('a')], [text(''), text('a')], [{ type: 'strong', children: [text('a')] }], [text('a'), softBreak, text('b')]] as Inline[][]) {
+      expect(write(documentOf(quote(blank(), paragraph(...content))))[1]).toEqual([lost])
+      expect(write(documentOf({ type: 'div', children: [blank(), paragraph(...content)] }))[1]).toEqual([lost])
+    }
+    expect(write(documentOf(quote(paragraph(text('x')), blank(), paragraph(text('a'))))))
+      .toEqual(['> x\n>\n>\n>\n> a\n', [node('/children/0/children/1/children/0')]])
+  })
+
+  it('reports a CR at the end of its line at the value of the text', () => {
+    expect(write(documentOf(quote(blank(), paragraph(text(''), text('a\r')))))).toEqual(['>\n>\n> a\r\n', [lost, cr(1)]])
+    expect(write(documentOf(quote(blank(), paragraph(text('a\r')))))).toEqual(['>\n>\n> a\r\n', [lost, cr(0)]])
+    expect(write(documentOf(quote(blank(), paragraph(text('x'), text('a\r')))))[1]).toEqual([lost, cr(1)])
+    expect(write(documentOf(quote(blank(), paragraph(text('a\r'), softBreak, text('b')))))[1]).toEqual([lost, cr(0)])
+  })
+
+  it('has no report behind breaks beside empty texts, or behind several such paragraphs', () => {
+    expect(write(documentOf(quote(paragraph(softBreak, text('')), paragraph(text('a')))))[1]).toEqual([lost])
+    expect(write(documentOf(quote(paragraph(text(''), softBreak), paragraph(text('a')))))[1])
+      .toEqual([lost, node('/children/0/children/0/children/1')])
+    expect(write(documentOf(quote(paragraph(text(''), softBreak), blank(), paragraph(text('a\r')))))[1])
+      .toEqual([lost, node('/children/0/children/0/children/1'), node('/children/0/children/1/children/0'),
+        field('/children/0/children/2/children/0/value')])
+  })
+
+  it('keeps the report of a field whose attribute line stands above the blank lines', () => {
+    const empty: Block = { type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [] }
+    expect(write(documentOf(quote({ ...blank(), lang: 'en' }, paragraph(text('a')), empty)))[1])
+      .toEqual([field('/children/0/children/0/lang'), lost, node('/children/0/children/2')])
+    expect(write(documentOf(quote(blank(), { ...blank(), attrs: { id: 'i' } })))[1])
+      .toEqual([lost, field('/children/0/children/1/attrs'), node('/children/0/children/1/children/0')])
+  })
+
+  it('has no report beside a paragraph that two soft breaks split', () => {
+    const split = paragraph(text('x'), softBreak, softBreak, text('y'))
+    expect(write(documentOf(quote(paragraph(text('\r')), paragraph(text('a')), split, blank())))[1])
+      .toEqual([field('/children/0/children/0/children/0/value'), node('/children/0/children/2/children/2'), node('/children/0/children/3/children/0')])
+    expect(write(documentOf(quote(blank(), paragraph(text('a')), split, blank())))[1])
+      .toEqual([lost, node('/children/0/children/2/children/2'), node('/children/0/children/3/children/0')])
+    const below = [node('/children/0/children/0/children/2'), node('/children/0/children/1/children/0'), node('/children/0/children/2/children/0')]
+    expect(write(documentOf(quote(split, blank(), blank(), paragraph(text('k')))))[1]).toEqual(below)
+    expect(write(documentOf(quote(split, blank(), blank(), { type: 'code_block', value: 'c\n' })))[1]).toEqual(below)
+    expect(write(documentOf(quote(blank(), blank(), split, paragraph(text('k')))))[1])
+      .toEqual([lost, node('/children/0/children/1/children/0'), node('/children/0/children/2/children/2')])
+  })
+})
