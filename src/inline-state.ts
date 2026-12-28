@@ -119,6 +119,8 @@ export interface InlineState extends AttributeMemo {
   retriesLeft: number
   /** The characters that walks inside notes read (`NoteWalk`). */
   walked: number
+  /** Whether a walk inside a note reads. */
+  walks: boolean
   /** Whether a note formed in the last pass that holds a note. */
   noteInNote: boolean
   /** The brackets behind the note of `closedNotes` that is open at the scan (C2-I-089 with C2-I-118). */
@@ -232,6 +234,7 @@ function createState(): InlineState {
     endedInNotes: [],
     retriesLeft: 0,
     walked: 0,
+    walks: false,
     noteInNote: false,
     noteRecord: new NoteRecord(),
     ownReadsLeft: 0,

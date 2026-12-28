@@ -7,6 +7,7 @@ import { FirstMark } from './first-mark.ts'
 import { scanFootnoteOpen } from './inline-brackets.ts'
 import { roomLeft } from './inline-depth.ts'
 import { BRACE_CLOSE, COLON, LF } from './chars.ts'
+import { firstAbove } from './open-entries.ts'
 import { ScanMark } from './scan-mark.ts'
 import type { TextNotes } from './text-notes.ts'
 
@@ -21,6 +22,8 @@ export interface Passes {
 // The walk may read each character that it passes this often, and so many characters besides.
 const READS_OF_WALK = 48
 const FREE_IN_WALK = 1 << 12
+// A note is followed so far behind its last closer. One that stays open would be read to the end of the content for nothing.
+const FAR_CLOSER = 1 << 9
 // The most notes in front that the walk checks at each step.
 const MOST_IN_FRONT = 16
 
@@ -54,6 +57,8 @@ export class NoteWalk {
   private readonly inFront: number[] = []
   /** Those of them that never closed in the first pass. */
   private readonly unclosed: number[] = []
+  /** Where the note closed last. */
+  private closer: number
   /** What the last read of the part settled about the notes. */
   private readonly closedNotes: Map<number, number>
   private readonly textNotes: TextNotes | null
@@ -71,13 +76,14 @@ export class NoteWalk {
   private around = 0
   /** Where images are open around the note, the line start behind it that the passes read on to, or NONE. */
   private behind = NONE
-  /** The notes that the first pass opened behind the start of the note. */
-  private readonly opened = new Set<number>()
+  /** The notes that the first pass opened behind the start of the note, in their order. */
+  private readonly opened: number[] = []
 
   constructor(state: InlineState, passes: Passes, note: number) {
     this.state = state
     this.passes = passes
     this.note = note
+    this.closer = state.passNotes.get(note) ?? note
     this.closedNotes = state.closedNotes ?? new Map<number, number>()
     this.textNotes = state.textNotes
   }
@@ -89,7 +95,9 @@ export class NoteWalk {
   walk(start: ScanMark): void {
     const { state } = this
     const from = state.charactersRead
+    state.walks = true
     if (this.mayGoOn(from) && this.enter(start)) this.settleSigns(from)
+    state.walks = false
     state.walked += state.charactersRead - from
   }
 
@@ -168,11 +176,11 @@ export class NoteWalk {
     const formed = state.images.takeFormed()
     this.behind = NONE
     if (this.around > 0 && !this.outerStayOpen(close)) return NONE
-    if (!this.readFirst(close) || this.inHidden.some((at) => this.opened.has(at))) return NONE
+    if (!this.readFirst(close) || this.inHidden.some((at) => this.hasOpened(at))) return NONE
     return state.images.firstOutside(formed, close)
   }
 
-  /** Reads the note from the mark on, and returns the offset of its closer, or NONE where it stays open. */
+  /** Reads the note from the mark on, and returns the offset of its closer, or NONE where it stays open or that lies far behind. */
   private readNote(): number {
     const { state, note, mark, passes } = this
     const { images, noteRecord } = state
@@ -184,8 +192,9 @@ export class NoteWalk {
     state.passNotes.set(note, NONE)
     noteRecord.resume(mark.pos, state.end)
     this.next.pos = NONE
+    const end = Math.min(state.end, this.closer + FAR_CLOSER)
     let pos = mark.pos
-    while (pos < state.end && state.notesOpen > 0) {
+    while (pos < end && state.notesOpen > 0) {
       const breaks = state.text.charCodeAt(pos) === LF
       pos = passes.step(state, pos)
       if (!breaks || images.hasLoose) continue
@@ -195,6 +204,7 @@ export class NoteWalk {
     state.charactersRead += pos - mark.pos
     const close = state.passNotes.get(note) ?? NONE
     if (close === NONE) return NONE
+    this.closer = close
     return noteRecord.inFrontStayOpen(close) ? close : NONE
   }
 
@@ -223,10 +233,14 @@ export class NoteWalk {
     const from = this.first.mark.pos
     const pos = this.readOn(this.first, next.pos === NONE ? this.mark : next, (at) => this.mayStop(at, close))
     if (pos === state.end) state.noteRecord.finishOpened(state.text)
-    for (const at of this.opened) if (at >= from) this.opened.delete(at)
-    for (const at of state.passNotes.keys()) this.opened.add(at)
+    while ((this.opened.at(-1) ?? NONE) >= from) this.opened.pop()
+    for (const at of state.passNotes.keys()) if (at >= from) this.opened.push(at)
     if (this.behind !== NONE && !this.meetsBehind(pos)) return false
     return this.openedStay(pos)
+  }
+
+  private hasOpened(note: number): boolean {
+    return this.opened[firstAbove(this.opened, note) - 1] === note
   }
 
   /**

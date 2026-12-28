@@ -2,6 +2,7 @@
 // with each percent sign that is settled (C2-I-074, C2-I-089, C2-I-118).
 import { describe, expect, it } from 'vitest'
 import { render } from '../src/index.ts'
+import { LINEARITY_LIMIT, linearityExcess } from './support/linearity.ts'
 import { readsPerCharacter } from './support/reads.ts'
 
 const TEXT_NOTE = '![a %% ]\nx %% [^\n![b %% [[]](u)\n^[[^`]]`\n'
@@ -35,5 +36,12 @@ describe('carve#8723: images past the depth limit', () => {
     for (const group of [TEXT_NOTE, OPEN_NOTE, OPEN_IMAGES]) {
       expect(readsPerCharacter(group.repeat(800))).toBeLessThan(1.4 * readsPerCharacter(group.repeat(400)))
     }
+  })
+
+  it('settles the percent signs of a note with many tokens in linear time', () => {
+    const note = (count: number) => `^[x ${'x ^[a]\n'.repeat(count)}![q ]\n${'x %% ]\n'.repeat(count)}![k](u)\n`
+    const small = note(2000)
+    const large = note(16_000)
+    expect(linearityExcess(() => render(small), () => render(large), 8)).toBeLessThan(LINEARITY_LIMIT)
   })
 })

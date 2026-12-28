@@ -261,7 +261,8 @@ function closePair(state: InlineState, open: number, pos: number, kind: number):
   // Read the array behind the push, which may have replaced it.
   state.tokens[open + TOKEN_B] = close
   state.tokens[open + TOKEN_C] = kind
-  if (kind === INLINE_FOOTNOTE) caretPairsToText(state, open, close)
+  // A walk gives its tokens up, and it would come over those of the whole note once per step.
+  if (kind === INLINE_FOOTNOTE && !state.walks) caretPairsToText(state, open, close)
 }
 
 /**
