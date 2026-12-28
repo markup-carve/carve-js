@@ -2,11 +2,14 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { hasLinearMatcher, linearPattern, type Pattern } from '../lint/linear-patterns.ts'
+import { LINEARITY_LIMIT, linearityExcess } from './support/linearity.ts'
 
 const TABLES = readFileSync(join(import.meta.dirname, '../lint/data-tables.ts'), 'utf8')
 
+interface Compiled { source: string, flags: string, pattern: RegExp | Pattern }
+
 /** Every pattern the generated lint rules hold, as they hold it. */
-function compiled(): Array<{ source: string, flags: string, pattern: RegExp | Pattern }> {
+function compiled(): Compiled[] {
   const found = []
   const literal = '"(?:[^"\\\\]|\\\\.)*"'
   const line = new RegExp(`^const K\\d+ = (?:new RegExp\\((${literal}), "(\\w*)"\\)|linearPattern\\((${literal})\\))$`, 'gm')
@@ -27,27 +30,79 @@ function spans(match: RegExpExecArray | null): unknown {
   return { index: match.index, text: match[0], groups: { ...match.indices?.groups }, named: { ...match.groups } }
 }
 
+/** Runs the pattern over the whole text without keeping the matches, so that no collection of them is measured. */
 function run(pattern: RegExp | Pattern, text: string): number {
-  const started = performance.now()
-  if (!(pattern instanceof RegExp)) [...pattern.matchAll(text)].forEach(() => undefined)
-  else if (pattern.global) [...text.matchAll(pattern)].forEach(() => undefined)
-  else pattern.test(text)
-  return performance.now() - started
+  let matches = 0
+  if (pattern instanceof RegExp && !pattern.global) return Number(pattern.test(text))
+  for (const match of pattern instanceof RegExp ? text.matchAll(pattern) : pattern.matchAll(text)) matches += match.length
+  return matches
 }
 
-/** The times of a repeated shape when it grows past linear, else undefined. */
-function growth(pattern: RegExp | Pattern, make: (size: number) => string, stable: boolean): string | undefined {
-  if (stable) {
-    const small = Math.min(...Array.from({ length: 5 }, () => run(pattern, make(2048))))
-    const big = Math.min(...Array.from({ length: 5 }, () => run(pattern, make(16384))))
-    return big > 20 * Math.max(small, 0.1) && big > 10 ? `${small.toFixed(2)} ms to ${big.toFixed(1)} ms` : undefined
+/** Milliseconds of CPU time since `before`. */
+function cpuMs(before: NodeJS.CpuUsage): number {
+  const spent = process.cpuUsage(before)
+  return (spent.user + spent.system) / 1000
+}
+
+/** The input size of the first look and, unless the shape is slow, of the small side of the measurement. */
+const SIZE = 4096
+
+/** The large side is this many times longer: linear work reads an excess of about 1, quadratic work of about 8. */
+const FACTOR = 8
+
+/** Milliseconds of CPU time at `SIZE` that make a shape a suspect. Quadratic work takes over ten times as long. */
+const SUSPECT_MS = 0.5
+
+/** CPU time at `SIZE` from which a quarter of the size is measured: enough to read, and quadratic work costs a 16th. */
+const SLOW_MS = 5
+
+/** CPU time at `SIZE` that needs no measurement: cubic work takes seconds there and would take hours on the large side. */
+const HOPELESS_MS = 500
+
+/**
+ * The reading of a repeated shape when it grows past linear, else undefined. One run at `SIZE` only picks the
+ * suspects: load can add one but never hide one. The verdict is `linearityExcess`, which compares the CPU time of equal
+ * amounts of input in interleaved rounds.
+ */
+function growth(pattern: RegExp | Pattern, make: (size: number) => string): string | undefined {
+  const first = make(SIZE)
+  let fastest = Number.POSITIVE_INFINITY
+  // The first run may pay for compiling the pattern, so a suspect gets two more.
+  for (let again = 0; again < 3; again++) {
+    const before = process.cpuUsage()
+    run(pattern, first)
+    const ms = cpuMs(before)
+    if (ms < SUSPECT_MS) return undefined
+    if (ms > HOPELESS_MS) return `${ms.toFixed(0)} ms at ${SIZE} characters`
+    fastest = Math.min(fastest, ms)
   }
-  const small = Math.min(run(pattern, make(1024)), run(pattern, make(1024)))
-  if (small < 0.05) return undefined
-  let big = Math.min(run(pattern, make(4096)), run(pattern, make(4096)))
-  // A collection or a tier-up during one sample reads as growth; a real one stays when measured again.
-  for (let again = 0; again < 3 && big > 10 * Math.max(small, 0.1) && big > 3; again++) big = Math.min(big, run(pattern, make(4096)))
-  return big > 10 * Math.max(small, 0.1) && big > 3 ? `${small.toFixed(2)} ms to ${big.toFixed(1)} ms` : undefined
+  const size = fastest > SLOW_MS ? SIZE / 4 : SIZE
+  const small = make(size)
+  const large = make(size * FACTOR)
+  const excess = linearityExcess(() => run(pattern, small), () => run(pattern, large), FACTOR, 2)
+  return excess > LINEARITY_LIMIT ? `${excess.toFixed(1)} times linear` : undefined
+}
+
+/**
+ * The first line of one short unit repeated, built from the characters the pattern names, that it does not scan in
+ * linear time. One is enough: a quadratic pattern has many, and each takes a while to confirm.
+ */
+function slowShape({ source, flags, pattern }: Compiled): string | undefined {
+  const named = [...new Set(source.replace(/\\[dswbDSWB]/g, '').replace(/[A-Za-z0-9]/g, ''))]
+  const alphabet = ['a', ' ', '\t', ...named.filter((char) => char !== ' ').slice(0, 14)]
+  const units = alphabet.flatMap((first) => [first, ...alphabet.map((second) => first + second)])
+  for (const unit of units) {
+    for (const suffix of ['', ']', ']:', ')']) {
+      // A lead that is no space puts the run inside the line, where a lazy part before a trailing class rescans it.
+      for (const lead of ['', 'a']) {
+        const grew = growth(pattern, (size) => lead + unit.repeat(Math.ceil(size / unit.length)) + suffix)
+        if (grew !== undefined) {
+          return `/${source}/${flags} ${JSON.stringify(lead + unit)}${JSON.stringify(suffix)} ${grew}`
+        }
+      }
+    }
+  }
+  return undefined
 }
 
 /** A pseudo-random line of pieces; every fifteenth is a bracketed label with no inner `]`, the shape of a definition. */
@@ -93,26 +148,33 @@ describe('linear matchers for lint-model patterns (carve#6297)', () => {
     }
   })
 
-  // The class guard: a line of one short unit repeated, 2 KB against 16 KB, built from the characters each pattern
-  // names. Linear work grows 8 times; the three patterns above grew 40 to 70 times before their matchers.
+  // The class guard: linear patterns read an excess of about 1, the two controls below about 7 to 8.
   it('keeps every lint-model pattern linear on repeated short units', () => {
-    const suffixes = ['', ']', ']:', ')']
-    const slow: string[] = []
-    for (const { source, flags, pattern } of compiled()) {
-      const named = [...new Set(source.replace(/\\[dswbDSWB]/g, '').replace(/[A-Za-z0-9]/g, ''))]
-      const alphabet = ['a', ' ', '\t', ...named.filter((char) => char !== ' ').slice(0, 14)]
-      const units = alphabet.flatMap((first) => [first, ...alphabet.map((second) => first + second)])
-      for (const unit of units) {
-        for (const suffix of suffixes) {
-          // A lead that is no space puts the run inside the line, where a lazy part before a trailing class rescans it.
-          for (const lead of ['', 'a']) {
-            const grew = growth(pattern, (size) => lead + unit.repeat(Math.ceil(size / unit.length)) + suffix,
-              source.includes('(?<link>'))
-            if (grew !== undefined) slow.push(`/${source}/${flags} ${JSON.stringify(lead + unit)}${JSON.stringify(suffix)} ${grew}`)
-          }
-        }
-      }
-    }
-    expect(slow).toEqual([])
+    expect(compiled().map(slowShape).filter((shape) => shape !== undefined)).toEqual([])
   }, 300_000)
+
+  // The control: the guard has to name quadratic patterns, or its pass above means nothing.
+  it.each([
+    ['a lazy part before a trailing class', '^[ \\t]*(?:> [ \\t]*)*(?<c>[^\\n]*?)[ \\t]*$', ''],
+    ['a bracket run rescanned from each opener', '(?<link>\\[[^\\]\\n]+\\][ \\t]+\\((?<dest>[^)\\n]*)\\))', 'gd'],
+  ])('names a quadratic pattern: %s', (_name, source, flags) => {
+    expect(slowShape({ source, flags, pattern: new RegExp(source, flags) })).toContain('times linear')
+  }, 60_000)
+
+  it('names a pattern worse than quadratic without running the large side', () => {
+    const sizes: number[] = []
+    const pattern: Pattern = {
+      source: 'a',
+      test: () => false,
+      exec: () => null,
+      matchAll: (text) => {
+        sizes.push(text.length)
+        const before = process.cpuUsage()
+        while (cpuMs(before) < HOPELESS_MS + 100);
+        return []
+      },
+    }
+    expect(slowShape({ source: 'a', flags: '', pattern })).toContain(`ms at ${SIZE} characters`)
+    expect(sizes).toEqual([SIZE])
+  })
 })
