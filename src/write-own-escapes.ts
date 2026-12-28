@@ -1,6 +1,6 @@
 // C2-W-002, C2-W-117: a loss that every spelling has ends the repair of its group, also for the texts beside it. A text
 // that does not read back there takes the escapes that it takes in its own line block, written without the lost parts.
-import { childNodes, type DocumentNode, forEachSlot, isBreak, type Node, type TextNode, withContent } from './ast.ts'
+import { childNodes, type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, type TextNode, withContent } from './ast.ts'
 import type { writeBlocks } from './write-block-sequence.ts'
 import type { coreReadback } from './write-extension-source.ts'
 import { type ChangedTexts, changedTexts, reportMovedText } from './write-moved-text.ts'
@@ -135,13 +135,13 @@ function writeWithOwn(w: Writer, group: LossyGroup, leaves: readonly Node[], tex
   losses()
 }
 
+const keyOf = (node: Node): string => node.type === 'smart_punctuation' ? `${node.type} ${node.kind}` : node.type
+
 /** How often each node stands in `nodes`, by its type and the kind of its smart punctuation. */
 export function countNodes(nodes: readonly Node[]): Map<string, number> {
   const counts = new Map<string, number>()
   for (const node of writtenNodes(nodes)) {
-    if (node.type === 'text') continue
-    const key = node.type === 'smart_punctuation' ? `${node.type} ${node.kind}` : node.type
-    counts.set(key, (counts.get(key) ?? 0) + 1)
+    if (node.type !== 'text') counts.set(keyOf(node), (counts.get(keyOf(node)) ?? 0) + 1)
   }
   return counts
 }
@@ -149,28 +149,42 @@ export function countNodes(nodes: readonly Node[]): Map<string, number> {
 /** What the lines of a lost block read back as, so that one more or less names none of the tree. */
 const STAND_INS: ReadonlySet<string> = new Set(['paragraph', 'soft_break'])
 
-/** Whether the nodes that `next` gives are no further from those of `blocks` than `known`, and none of theirs is lost. */
-function keepsNodes(blocks: readonly Node[], known: readonly Node[], next: readonly Node[]): boolean {
+/** The keys of the nodes of `blocks` that `next` gives less often than `known`. Null where `next` is further from `blocks`. */
+function droppedNodes(blocks: readonly Node[], known: readonly Node[], next: readonly Node[]): Set<string> | null {
   const [own, before, after] = [countNodes(blocks), countNodes(known), countNodes(next)]
+  const dropped = new Set<string>()
   let gain = 0
   for (const key of new Set([...own.keys(), ...before.keys(), ...after.keys()])) {
     const [count, had, has] = [own.get(key) ?? 0, before.get(key) ?? 0, after.get(key) ?? 0]
-    if (!STAND_INS.has(key) && has < Math.min(count, had)) return false
+    if (!STAND_INS.has(key) && has < Math.min(count, had)) dropped.add(key)
     gain += Math.abs(had - count) - Math.abs(has - count)
   }
-  return gain >= 0
+  return gain >= 0 ? dropped : null
+}
+
+/** The inline nodes of `blocks` around a lost break, which ends their paragraph: no source gives them. */
+function brokenWrappers(w: Writer, blocks: readonly Node[]): Node[] {
+  return writtenNodes(blocks).filter((node) => !LEAVES.has(node.type) && isInlineParent(node) &&
+    childNodes(node).some((child) => child.type === 'soft_break' && isLostWhole(w, child)))
 }
 
 const valueOf = (node: Node): string => node.type === 'text' ? node.value : ''
 
-/** Whether `next` gives more texts than `known` and loses no text or node that it gave. */
-function isCloser(blocks: readonly Node[], known: ChangedTexts, next: ChangedTexts): boolean {
+/**
+ * Null where `next` does not give more texts than `known`, or loses a text or node that it gave. Otherwise the nodes that
+ * no source gives, of which `known` only seemed to give one: its mark stood around other content.
+ */
+function brokenBeside(w: Writer, blocks: readonly Node[], known: ChangedTexts, next: ChangedTexts): Node[] | null {
   // Of two equal texts either one can align, so their values count.
   const values = new Set([...known.texts].map(valueOf))
-  if (next.texts.size > known.texts.size || [...next.texts].some((text) => !values.has(valueOf(text)))) return false
+  if (next.texts.size > known.texts.size || [...next.texts].some((text) => !values.has(valueOf(text)))) return null
   // A text that changes still, as by a blank at its edge, can lose its smart punctuation at least.
-  if (next.texts.size === known.texts.size && next.smart.size >= known.smart.size) return false
-  return keepsNodes(blocks, known.parsed.children, next.parsed.children)
+  if (next.texts.size === known.texts.size && next.smart.size >= known.smart.size) return null
+  const dropped = droppedNodes(blocks, known.parsed.children, next.parsed.children)
+  if (dropped === null) return null
+  const broken = dropped.size === 0 ? [] : brokenWrappers(w, blocks).filter((node) => dropped.has(keyOf(node)))
+  const named = new Set(broken.map(keyOf))
+  return [...dropped].every((key) => named.has(key)) ? broken : null
 }
 
 const spansIn = (nodes: readonly Node[]): number => writtenNodes(nodes).filter(({ type }) => CODE_LIKE.has(type)).length
@@ -221,9 +235,14 @@ export function takeOwnEscapes(w: Writer, group: LossyGroup): boolean {
   const saved = steps.saveGroup(w, 0)
   writeWithOwn(w, group, leaves, known.texts)
   const next = changedTexts(w, blocks, first, mark.entries, readCore)
-  const isTaken = next !== null && isCloser(blocks, known, next)
-  if (isTaken) reportMovedText(w, blocks, first, mark.entries, readCore, run.compared ?? new Set())
-  else steps.restoreGroup(w, { ...saved, losses: markLosses(w) })
-  reportChanged(w, blocks, leaves, isTaken ? next.smart : known.smart)
-  return isTaken
+  const broken = next === null ? null : brokenBeside(w, blocks, known, next)
+  if (next === null || broken === null) {
+    steps.restoreGroup(w, { ...saved, losses: markLosses(w) })
+    reportChanged(w, blocks, leaves, known.smart)
+    return false
+  }
+  for (const node of broken) lose(w, node, null)
+  reportMovedText(w, blocks, first, mark.entries, readCore, run.compared ?? new Set())
+  reportChanged(w, blocks, leaves, next.smart)
+  return true
 }

@@ -159,6 +159,15 @@ describe('a text beside a loss that splits or joins its block', () => {
       .toEqual(['> x\n>\n> y\n>\n> \\===>!=\n', [node('/children/0/children/0/children/2'), field('/children/0/children/1/children/0/value')]])
   })
 
+  it('reports the mark around a lost break where it stood around another content', () => {
+    const span: Inline = { type: 'span', attrs: { id: 'i' }, children: [text('<-->'), ...gap(), text('[z](u)')] }
+    const [source, reports] = write(documentOf(paragraph(text('a'), ...gap(), text('b')), paragraph(span)))
+    expect(source).toContain('[\\<-\\->\n\n')
+    expect(parse(source).children.flatMap((block) => block.type === 'paragraph' ? block.children : [])
+      .some(({ type }) => type === 'smart_punctuation' || type === 'link')).toBe(false)
+    expect(reports.some((report) => report.includes('/children/1/children/0'))).toBe(true)
+  })
+
   it('keeps the report of a level beside another loss', () => {
     expect(write(documentOf(quote(paragraph(text('x'), ...gap(), text('y')), heading(9, text('z'))))))
       .toEqual(['> x\n>\n> y\n>\n> ====== z\n', [node('/children/0/children/0/children/2'), field('/children/0/children/1/level')]])
