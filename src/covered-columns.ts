@@ -1,4 +1,4 @@
-// The columns that row spans cover, for the grid of a table with span marks (C2-A-093).
+// The columns that row spans cover, for the placement of the cells of a table (C2-A-093).
 
 /** The columns `start` to before `end`, halved only where a range covers a part of them. */
 class Stretch {
