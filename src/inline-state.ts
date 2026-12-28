@@ -5,7 +5,7 @@ import type { AttributeMemo } from './attributes.ts'
 import { EVENT_WIDTH } from './events.ts'
 import type { TextNotes } from './text-notes.ts'
 import { NoteRecord } from './note-record.ts'
-import { FirstMark } from './first-mark.ts'
+import type { FirstMark } from './first-mark.ts'
 import type { ScanMark } from './scan-mark.ts'
 import { NO_CHARACTER } from './unicode.ts'
 
@@ -106,7 +106,7 @@ export interface InlineState extends AttributeMemo {
   /** Whether the pass read a note as text that a `%%` behind it may still close. */
   noteMayClose: boolean
   /** How the first pass stands behind what it read of the part, and whether later ones followed it. */
-  firstPass: FirstMark
+  firstPass: FirstMark | null
   wentOn: boolean
   /** The notes that never close and that parts of the content ended in. */
   endedInNotes: number[]
@@ -218,7 +218,7 @@ function createState(): InlineState {
     caretInNote: false,
     hiddenTo: 0,
     noteMayClose: false,
-    firstPass: new FirstMark(),
+    firstPass: null,
     wentOn: false,
     endedInNotes: [],
     retriesLeft: 0,

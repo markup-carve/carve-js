@@ -434,11 +434,17 @@ function finishNotes(state: InlineState, end: number): number {
   return end
 }
 
+/** How the first pass stands. Most contents need no such mark, so the first one that does makes it. */
+function firstPassOf(state: InlineState): FirstMark {
+  return state.firstPass ??= new FirstMark()
+}
+
 /** The first pass ended at `end`: the later ones start from the notes that it read, and it may go on from there. */
 function keepFirst(state: InlineState, notes: Map<number, number>, end: number): void {
   for (const [start, close] of state.passNotes) notes.set(start, close)
-  state.firstPass.save(state, end)
-  state.firstPass.met = state.images.met
+  const firstPass = firstPassOf(state)
+  firstPass.save(state, end)
+  firstPass.met = state.images.met
 }
 
 /**
@@ -458,7 +464,7 @@ function readNotesFurther(state: InlineState, mark: ScanMark, goal: number): num
   for (let left = LONGER_READS; left > 0; left--) {
     const to = narrowNotes(state, mark, end, new Map(notes))
     if (to === NONE) return NONE
-    const { pos, met } = state.firstPass
+    const { pos, met } = firstPassOf(state)
     if (to < pos && met >= to) {
       // The first pass met a `%%` behind that may yet be a comment, so the later ones go on to where it stands.
       end = pos
@@ -475,7 +481,7 @@ function readNotesFurther(state: InlineState, mark: ScanMark, goal: number): num
  * is text, to where that note closes or is known to stay open. Returns how far the later ones have to come next.
  */
 function readFirstOn(state: InlineState, mark: ScanMark, to: number, notes: Map<number, number>): number {
-  const { firstPass } = state
+  const firstPass = firstPassOf(state)
   const ahead = to > firstPass.pos
   state.closedNotes = null
   state.textNotes = null
@@ -499,7 +505,9 @@ function narrowNotes(state: InlineState, mark: ScanMark, goal: number, notes: Ma
 }
 
 /** Whether each note that is text and that the first pass still leaves open stays open in it: else it spans what it closes over. */
-function staysAsRead({ firstPass, textNotes, noteRecord, end }: InlineState): boolean {
+function staysAsRead(state: InlineState): boolean {
+  const { textNotes, noteRecord, end } = state
+  const firstPass = firstPassOf(state)
   if (textNotes === null || firstPass.pos === end) return true
   if (!firstPass.openNotes.some((start) => textNotes.has(start))) return true
   return noteRecord.staysOpened(firstPass.pos, firstPass.room, firstPass.above)
@@ -585,9 +593,9 @@ const READS_OF_CAREFUL_PART = 16
 function endPartAt(state: InlineState, mark: ScanMark): void {
   state.images.endPart(mark.pos)
   if (!state.images.partsInNotes) return
-  const { firstPass } = state
-  if (state.wentOn) state.firstPass = mark.first ?? new FirstMark()
-  mark.first = state.wentOn ? firstPass : null
+  const { first } = mark
+  mark.first = state.wentOn ? firstPassOf(state) : null
+  if (state.wentOn) state.firstPass = first
   if (mark.pos < state.end) state.textNotes?.collect(state.endedInNotes)
 }
 
