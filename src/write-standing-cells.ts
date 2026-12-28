@@ -4,7 +4,7 @@ import { pushAll } from './arrays.ts'
 import type { DocumentNode, TableCellNode, TableRowNode } from './ast.ts'
 import { treeKey } from './ast-json.ts'
 import { type Diagnostic, inDocumentOrder } from './diagnostics.ts'
-import { cellLoss, Layouts, type PlacedRow, rowsOf } from './write-joined-cells.ts'
+import { cellLoss, isCovered, Layouts, type PlacedRow, rowsOf } from './write-joined-cells.ts'
 import { isWideCell } from './write-span-limit.ts'
 import type { RowLayout } from './write-spans.ts'
 import { CELL_PIPE } from './write-tables.ts'
@@ -62,14 +62,37 @@ function placesInJoined({ cells, places }: RowLayout, read: readonly TableCellNo
   return place === cells.length ? places.map((written) => found.get(written)) : undefined
 }
 
+/** The places of `cells` by their content, undefined for a content that more than one of them has. */
+function singleContents(cells: readonly TableCellNode[]): Map<string, number | undefined> {
+  const places = new Map<string, number | undefined>()
+  for (const [at, { children }] of cells.entries()) {
+    const content = children.map(treeKey).join()
+    places.set(content, places.has(content) ? undefined : at)
+  }
+  return places
+}
+
+/** The cell that a `^` joins in the tree: its row, its place there, and how many rows the mark stands below it. */
+interface MarkOwner {
+  readonly row: number
+  readonly at: number
+  readonly below: number
+}
+
 /** The rows of a tree and those of its source. */
 class RowPlaces {
   private readonly layouts = new Layouts()
   private readonly found = new Map<number, (number | undefined)[] | undefined>()
-  /** The row and the place of the cell that each `^` joins in the tree, by the path of the mark. */
-  private owners: Map<string, { row: number, at: number }> | undefined
+  private readonly byContent = new Map<number, ReadonlyMap<number, number>>()
+  private owners: ReadonlyMap<string, MarkOwner> | undefined
 
-  constructor(private readonly held: readonly PlacedRow[], private readonly after: readonly PlacedRow[]) {}
+  private readonly held: readonly PlacedRow[]
+  private readonly after: readonly PlacedRow[]
+
+  constructor(held: readonly PlacedRow[], after: readonly PlacedRow[]) {
+    this.held = held
+    this.after = after
+  }
 
   layoutOf(row: number): RowLayout | undefined {
     const placed = this.held[row]
@@ -90,22 +113,50 @@ class RowPlaces {
     this.owners ??= this.ownersOfMarks()
     const owner = this.owners.get(`${this.held[row]?.path}/children/${at}`)
     if (owner === undefined) return false
-    const read = this.after[owner.row]?.row.children ?? []
-    const layout = this.layoutOf(owner.row)
-    const places = layout?.cells.length === read.length ? layout.places : this.joined(owner.row)
-    return places?.[owner.at] === place && (read[place]?.rowspan ?? 1) > row - owner.row
+    return (this.after[owner.row]?.row.children[place]?.rowspan ?? 1) > owner.below && this.placeOf(owner.row, owner.at) === place
   }
 
-  private ownersOfMarks(): Map<string, { row: number, at: number }> {
-    const owners = new Map<string, { row: number, at: number }>()
-    for (const row of this.held.keys()) {
-      for (const { at, marks } of this.layoutOf(row)?.rowSpans ?? []) {
-        for (const [step, mark] of marks.entries()) {
-          if (mark !== undefined) owners.set(`${this.held[row + 1 + step]?.path}/children/${mark}`, { row, at })
-        }
+  /** The place of a cell in its source. Where the pipes do not show it, its content does if no other cell of the row has the same. */
+  private placeOf(row: number, at: number): number | undefined {
+    const joined = this.joined(row)
+    if (joined !== undefined) return joined[at]
+    const [layout, read] = [this.layoutOf(row), this.after[row]?.row.children]
+    return this.placesByContent(row).get(at) ?? (layout?.cells.length === read?.length ? layout?.places[at] : undefined)
+  }
+
+  private placesByContent(row: number): ReadonlyMap<number, number> {
+    const known = this.byContent.get(row)
+    if (known !== undefined) return known
+    const places = new Map<number, number>()
+    const read = singleContents(this.after[row]?.row.children ?? [])
+    for (const [content, at] of singleContents(this.held[row]?.row.children ?? [])) {
+      const place = read.get(content)
+      if (at !== undefined && place !== undefined) places.set(at, place)
+    }
+    this.byContent.set(row, places)
+    return places
+  }
+
+  /** The owners by the paths of the marks. The rows of a table in a cell stand between those of the table around it. */
+  private ownersOfMarks(): Map<string, MarkOwner> {
+    const tables = new Map<string, number[]>()
+    for (const [row, { tablePath }] of this.held.entries()) {
+      const rows = tables.get(tablePath)
+      if (rows === undefined) tables.set(tablePath, [row])
+      else rows.push(row)
+    }
+    const owners = new Map<string, MarkOwner>()
+    for (const rows of tables.values()) for (const [index, row] of rows.entries()) this.addOwners(owners, rows, index, row)
+    return owners
+  }
+
+  private addOwners(owners: Map<string, MarkOwner>, rows: readonly number[], index: number, row: number): void {
+    for (const { at, marks } of this.layoutOf(row)?.rowSpans ?? []) {
+      for (const [step, mark] of marks.entries()) {
+        const marked = this.held[rows[index + 1 + step] ?? -1]
+        if (marked !== undefined && mark !== undefined) owners.set(`${marked.path}/children/${mark}`, { row, at, below: step + 1 })
       }
     }
-    return owners
   }
 }
 
@@ -167,19 +218,51 @@ function correctionOf(placed: PlacedRow, read: TableRowNode, { whole, inside, fi
   return { dropped: [...moved, ...content, ...same, ...covered], added: [...taken].flatMap((at) => cellLoss(placed, at, null)) }
 }
 
-/** The `reports` of a write whose source reads as `read()`, without those of cells that stand behind joined ones. */
-export function withoutStandingCells(document: DocumentNode, read: () => DocumentNode,
+/** The fields that no source holds at a `^` or a `<`. */
+const MARK_FIELDS: readonly (keyof TableCellNode)[] =
+  ['header', 'align', 'valign', 'scope', 'headerIds', 'attrs', 'lang', 'dir', 'metadata']
+const IN_MARK_FIELD = new RegExp(`^.*/children/\\d+/(?:${MARK_FIELDS.join('|')})(?=/)`, 'u')
+
+/** The reports of the own fields of span marks that no report names. That of the span of a mark does not count for them. */
+function unnamedMarkFields(held: readonly PlacedRow[], reports: readonly Diagnostic[]): Diagnostic[] {
+  const marks = held.flatMap((placed) => placed.row.children.flatMap((cell, at) => {
+    const fields = cell.span === undefined ? [] : MARK_FIELDS.filter((field) => cell[field] !== undefined && cell[field] !== false)
+    return fields.length === 0 ? [] : [{ placed, at, fields }]
+  }))
+  if (marks.length === 0) return []
+  const known = new Set<string | undefined>()
+  // A report can stand inside of a field.
+  for (const { path = '' } of reports) known.add(path).add(IN_MARK_FIELD.exec(path)?.[0])
+  return marks.flatMap(({ placed, at, fields }) => fields.flatMap((field) => {
+    const path = `${placed.path}/children/${at}/${field}`
+    return known.has(path) || isCovered(path, known) ? [] : cellLoss(placed, at, field)
+  }))
+}
+
+/**
+ * The `reports` of a write whose source reads as `read()`, without those of cells that stand behind joined ones, and with
+ * those of the fields that a span mark lost with them.
+ */
+export function withSettledCells(document: DocumentNode, read: () => DocumentNode,
   reports: readonly Diagnostic[]): readonly Diagnostic[] {
   if (reports.length === 0) return reports
   const held = rowsOf(document)
   if (held.length === 0) return reports
-  const rows = reportsByRow(new Set(held.map(({ path }) => path)), reports)
-  if (rows.size === 0) return reports
-  const after = rowsOf(read())
-  if (after.length !== held.length) return reports
-  const places = new RowPlaces(held, after)
+  const { dropped, added } = standingCells(held, read, reports)
+  const left = dropped.size === 0 ? reports : [...reports.filter((report) => !dropped.has(report)), ...added]
+  const fields = unnamedMarkFields(held, left)
+  return left === reports && fields.length === 0 ? reports : inDocumentOrder(document, [...left, ...fields])
+}
+
+/** The `reports` of cells that stand behind joined ones, and those that stand for them. */
+function standingCells(held: readonly PlacedRow[], read: () => DocumentNode,
+  reports: readonly Diagnostic[]): { dropped: ReadonlySet<Diagnostic>, added: readonly Diagnostic[] } {
   const dropped = new Set<Diagnostic>()
   const added: Diagnostic[] = []
+  const rows = reportsByRow(new Set(held.map(({ path }) => path)), reports)
+  const after = rows.size === 0 ? [] : rowsOf(read())
+  if (after.length !== held.length) return { dropped, added }
+  const places = new RowPlaces(held, after)
   for (const [at, placed] of held.entries()) {
     const found = rows.get(placed.path)
     const now = after[at]
@@ -187,6 +270,5 @@ export function withoutStandingCells(document: DocumentNode, read: () => Documen
     for (const report of correction?.dropped ?? []) dropped.add(report)
     pushAll(added, correction?.added ?? [])
   }
-  if (dropped.size === 0) return reports
-  return inDocumentOrder(document, [...reports.filter((report) => !dropped.has(report)), ...added])
+  return { dropped, added }
 }

@@ -105,7 +105,7 @@ function hasSameCells(rows: readonly PlacedRow[], others: readonly PlacedRow[]):
 }
 
 /** Whether a report names a node around `path`: it counts for what is below it. */
-function isCovered(path: string, known: ReadonlySet<string | undefined>): boolean {
+export function isCovered(path: string, known: ReadonlySet<string | undefined>): boolean {
   for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1)) if (known.has(path.slice(0, end))) return true
   return false
 }

@@ -6,7 +6,7 @@ import { type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, nod
 import { type Diagnostic, inDocumentOrder } from './diagnostics.ts'
 import { formKey } from './write-form-tables.ts'
 import { joinedCellLosses, rowsOf, unnamedSpanLosses, withoutStandingSpans } from './write-joined-cells.ts'
-import { withoutStandingCells } from './write-standing-cells.ts'
+import { withSettledCells } from './write-standing-cells.ts'
 import { CODE_LIKE, CODE_MARK, ESCAPE_MARK } from './write-tables.ts'
 import { isLineComment } from './write-authored-content.ts'
 import { unescaped } from './write-live-text.ts'
@@ -397,13 +397,13 @@ function writtenAgain<Written extends LossyWrite>(document: DocumentNode, whole:
   return escaped(isImproved)?.[0] ?? second[0]
 }
 
-/** The write of `document` without stray code spans, and without reports of table cells that stand in its source. */
+/** The write of `document` without stray code spans, and with the reports of table cells settled by its source. */
 export function withoutStrayCode<Written extends LossyWrite>(document: DocumentNode, whole: boolean,
   write: (tree: DocumentNode) => Written): Written {
   const written = writtenAgain(document, whole, write)
   // The reports of a part that is written on its own are left to its caller.
   if (!whole) return written
   const { diagnostics } = written.output
-  const left = withoutStandingCells(document, () => readOf(written), diagnostics)
+  const left = withSettledCells(document, () => readOf(written), diagnostics)
   return left === diagnostics ? written : { ...written, output: { ...written.output, diagnostics: left } }
 }

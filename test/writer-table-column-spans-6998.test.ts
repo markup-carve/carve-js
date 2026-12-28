@@ -169,6 +169,27 @@ describe('carve-js#7020: the reports of the marks in a joined row', () => {
     expect(losses).toEqual(expect.arrayContaining(['structure 0/1', 'structure 1/1']))
   })
 
+  it.each([{ metadata }, { attrs: { id: 'q' } }, { lang: 'de' }, { align: 'right' }, { header: true }])('names the field %j of a mark that a cell took in', (fields) => {
+    const [field = ''] = Object.keys(fields)
+    const left = written(4, [link(), words('w', { colspan: 2 }), { ...less(), ...fields }, link()], plain('p', 'q', 'r', 's'))
+    expect(left.losses).toEqual(['structure 0/0/0', 'structure 0/1', `field 0/2/${field}`, 'structure 0/3/0/0'])
+    const upper = written(4, [...plain('p', 'q', 'r'), spanning('u')], [link(), words('v'), link(), caret(fields)])
+    expect(upper.losses).toEqual(expect.arrayContaining([`field 1/3/${field}`, 'field 1/3/span']))
+  })
+
+  const tag = cell([{ type: 'tag', name: 'a|b' }])
+  const title = { metadata: { title: [{ type: 'text', value: 'a|b' }] } }
+
+  it.each([['a split cell gives its row back the width', [words('c', { rowspan: 2 }), tag]],
+    ['its metadata holds a pipe', [words('c', { rowspan: 2, ...title })]]])('names no `^` below its own cell where %s', (_, cells) => {
+    const row = [link(), link(), ...cells]
+    expect(written(row.length, row, [link(), link(), caret()]).losses).not.toContain('structure 1/2')
+  })
+
+  it('keeps the report of a `^` that moves below a cell with the content of its own', () => {
+    expect(written(3, [words('a'), words('c'), spanning('c')], [link(), link(), caret()]).losses).toContain('structure 1/2')
+  })
+
   it('keeps the report of the metadata of a `<` behind a joined cell', () => {
     const row = [link(), words('w', { colspan: 2 }), { ...less(), metadata }, link(), ...plain('x', 'y', 'z')]
     expect(written(7, row, plain('p', 'q', 'r', 's', 't', 'u', 'v')).losses)
