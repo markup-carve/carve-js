@@ -71,6 +71,22 @@ describe('C2-W-117: a lost source is no copy (carve#8952)', () => {
     ])
   })
 
+  it.each<Row>([
+    ['an equal one', [paragraph(text('a\n\nx'), refused([text('!')]), text(' '), refused([text('!')]))],
+      'a\n\nx! :wiki[[OK](ka)]\n', ['/0/0/value', '/0/1']],
+    ['an equal one, both without a fallback', [paragraph(text('a\n\nx'), refused([]), text(' '), refused([]))],
+      'a\n\nx :wiki[[OK](ka)]\n', ['/0/0/value', '/0/1']],
+    ['a text that spells it and an equal one',
+      [paragraph(text('a\n\nx'), refused([text('!')]), text(' :wiki[[OK](ka)] '), refused([text('!')]))],
+      'a\n\nx! \\:wiki[[OK\\](ka)] :wiki[[OK](ka)]\n', ['/0/0/value', '/0/1']],
+    ['a core extension', [paragraph(text('a\n\nx'), refused([text('!')]), text(' '), wiki(link('ka')), text(' [OK](ka)'))],
+      'a\n\nx! :wiki[[OK](ka)] \\[OK](ka)\n', ['/0/0/value', '/0/1']],
+    ['one with another fallback', [paragraph(split, refused([text('!')], 'ab'), refused([text('q')], 'ab'), bob)],
+      'a\n\nb!:wiki[ab]@bob\n', ['/0/0/value', '/0/1']],
+  ])('is named in front of %s', (_, blocks, source, losses) => {
+    expect(write(...blocks)).toEqual([source, losses])
+  })
+
   it('keeps the link of its fallback where the same node also stands with its source', () => {
     const node = refused([link('ka')], 'hello')
     expect(write(paragraph(text('x'), node, text(' '), node))[0]).toBe('x[OK](ka) :wiki[hello]\n')
@@ -94,6 +110,8 @@ describe('C2-W-117: the reports beside a text over a blank line (carve#8952)', (
       'a\n\nb`cd`\n', ['/0/0/value', '/0/2']],
     ['a mention that takes the text behind it', [paragraph(split, text(' '), bob, text('c'))], 'a\n\nb @bobc\n',
       ['/0/0/value', '/0/2/target']],
+    ['a mention that a letter takes in front of the text', [heading(bob, { ...bob }, split)], '== @bob@boba\n\n   b\n',
+      ['/0/1', '/0/2/value']],
     ['a heading that a blank line starts', [heading(text('\n\nb'))], '==\n\n   b\n', ['/0', '/0/0/value']],
     ['a heading that keeps its start', [heading(split)], '== a\n\n   b\n', ['/0/0/value']],
   ])('names only the losses of %s', (_, blocks, source, losses) => {
@@ -103,6 +121,25 @@ describe('C2-W-117: the reports beside a text over a blank line (carve#8952)', (
   it('names the kind of a mention that reads back as another one', () => {
     const { diagnostics } = writeWithDiagnostics(tree(paragraph(split, text(' '), { type: 'mention', kind: 'group', target: 'bob' })))
     expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0/value', '/children/0/children/2/kind'])
+  })
+
+  it('names a mention that is lost with one of its fields', () => {
+    const { diagnostics } = writeWithDiagnostics(tree(paragraph(split, text(' '), { type: 'mention', kind: 'group', target: 'a b' })))
+    expect(diagnostics.map(({ path }) => path)).toEqual([
+      '/children/0/children/0/value', '/children/0/children/2', '/children/0/children/2/kind',
+    ])
+  })
+
+  it('names a reference whose destination another one takes', () => {
+    const reference = (href: string): Inline => ({
+      type: 'link', href, key: 'x', namespace: 'link', refForm: 'full', children: [text('OK')],
+    })
+    const definition = parse('[x]: u1\n').children[0]
+    if (definition?.type !== 'link_reference_definition') throw new Error('no definition')
+    const { diagnostics } = writeWithDiagnostics({
+      ...tree(), children: [paragraph(split, text(' '), reference('u1'), text(' '), reference('u2')), definition],
+    })
+    expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0/value', '/children/0/children/4'])
   })
 
   it('names no reference whose destination the definition gives', () => {

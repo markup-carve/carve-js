@@ -2,6 +2,7 @@
 // around it is no loss, and no node behind the text that the source still holds.
 import { buildSource } from './ast-blocks.ts'
 import { pushAll } from './arrays.ts'
+import { foldLabel } from './ast-attributes.ts'
 import {
   childNodes, type CitationGroupNode, type CodeNode, type DocumentNode, forEachSlot, isBlockParent, isInlineParent, type Node, nodeAt,
   type TextNode,
@@ -18,8 +19,8 @@ import { lossOf } from './write-state.ts'
 const STRUCTURE = 'structure-unspellable'
 const BLANK_LINE = /\n[ \t\r]*\n/u
 
-/** The fields that tell a node from another one of its type. */
-const FIELDS = ['target', 'kind', 'key', 'href', 'src', 'format', 'display', 'value']
+/** The fields that tell a node from another one of its type, beside its name and its destination. */
+const FIELDS = ['type', 'target', 'kind', 'key', 'format', 'display', 'value']
 
 /** The types that the writer joins, copies or writes as text, so their losses are named elsewhere. */
 const NAMED_ELSEWHERE: ReadonlySet<string> = new Set([
@@ -27,12 +28,21 @@ const NAMED_ELSEWHERE: ReadonlySet<string> = new Set([
   'citation_group', 'citation', 'abbreviation', 'footnote_ref', 'small_caps', 'ruby', 'ruby_pair',
 ])
 
-function keyOf(node: Node): string {
-  const fields = new Map<string, unknown>(Object.entries(node))
-  const name = hasInlineSource(node) ? node.source?.name : fields.get('name')
-  // The definition gives the destination of a reference.
-  if (fields.get('key') !== undefined) for (const field of ['href', 'src']) fields.delete(field)
-  return JSON.stringify([node.type, name, ...FIELDS.map((field) => fields.get(field)), attributeKeys(node).sort()])
+/** Tells a node from another one of its type. The definitions of the source give the `destinations` of its references. */
+function keyOf(node: Node, destinations: ReadonlyMap<string, string>): string {
+  const name = hasInlineSource(node) ? node.source?.name : 'name' in node ? node.name : undefined
+  const target = node.type === 'link' ? node.href : node.type === 'image' ? node.src : undefined
+  const key = 'key' in node && typeof node.key === 'string' ? foldLabel(node.key) : undefined
+  const destination = target ?? (key === undefined ? undefined : destinations.get(key))
+  return JSON.stringify([name, destination, attributeKeys(node).sort()]) + JSON.stringify(node, FIELDS)
+}
+
+function destinationsIn(read: DocumentNode): ReadonlyMap<string, string> {
+  const found = new Map<string, string>()
+  for (const node of read.children) {
+    if (node.type === 'link_reference_definition' && !found.has(foldLabel(node.key))) found.set(foldLabel(node.key), node.href)
+  }
+  return found
 }
 
 /** A node of a tree with its path. */
@@ -112,12 +122,12 @@ const CANDIDATES = 64
 class ReadNodes {
   private readonly nodes: ReadNode[] = []
 
-  constructor(source: string, nodes: readonly Node[]) {
+  constructor(source: string, nodes: readonly Node[], destinations: ReadonlyMap<string, string>) {
     const cursor = new ByteCursor(source)
     for (const node of nodes) {
       if (node.type === 'text' || node.pos === undefined) continue
       const start = cursor.stringOffset(node.pos.startOffset)
-      this.nodes.push({ node, key: keyOf(node), start, end: node.pos.endOffset, isTaken: false })
+      this.nodes.push({ node, key: keyOf(node, destinations), start, end: node.pos.endOffset, isTaken: false })
     }
     this.nodes.sort((a, b) => a.end - b.end)
     for (const node of this.nodes) node.end = cursor.stringOffset(node.end)
@@ -157,13 +167,14 @@ class ReadNodes {
 
 type Written = ReturnType<typeof withKeptLinks>
 
-/** The field of a node that takes in the letters behind it. */
-const GROWING: ReadonlyMap<string, string> = new Map([['mention', 'target'], ['tag', 'name']])
+function isLonger(value: string, start: string): boolean {
+  return value.length > start.length && value.startsWith(start)
+}
 
-/** Whether `read` is `node` with more letters in `field`. */
-function isLonger(read: Node, node: Node, field: string): boolean {
-  const [longer, value] = [read, node].map((each) => new Map<string, unknown>(Object.entries(each)).get(field))
-  return read.type === node.type && typeof longer === 'string' && typeof value === 'string' && longer.startsWith(value)
+/** The field of `node` in which `read` holds more letters: those behind it. */
+function grownField(read: Node, node: Node): 'target' | 'name' | undefined {
+  if (node.type === 'mention' && read.type === 'mention') return isLonger(read.target, node.target) ? 'target' : undefined
+  return node.type === 'tag' && read.type === 'tag' && isLonger(read.name, node.name) ? 'name' : undefined
 }
 
 /** The reports that the leaves get, by the path of the node, and the paths of those that they lose. */
@@ -174,9 +185,12 @@ class SplitReports {
   private readonly ranges: NodeRanges
   private readonly reads: ReadNodes
   private readonly leaves: ReadNodes
+  private readonly destinations: ReadonlyMap<string, string>
 
-  constructor(reported: ReadonlySet<string>, ranges: NodeRanges, reads: ReadNodes, leaves: ReadNodes) {
+  constructor(reported: ReadonlySet<string>, ranges: NodeRanges, reads: ReadNodes, leaves: ReadNodes,
+    destinations: ReadonlyMap<string, string>) {
     this.leaves = leaves
+    this.destinations = destinations
     this.reported = reported
     this.ranges = ranges
     this.reads = reads
@@ -191,7 +205,6 @@ class SplitReports {
    * go first: of two equal ones, a letter in front takes the outer one.
    */
   settle(leaf: SplitLeaf): void {
-    const first = leaf.nodes.findIndex((placed) => leaf.texts.has(placed))
     for (let at = leaf.nodes.length - 1; at >= 0; at--) {
       const placed = leaf.nodes[at]
       if (placed === undefined) continue
@@ -200,7 +213,7 @@ class SplitReports {
       else if (leaf.around.has(placed)) this.add(path)
       else if (node.type === 'code') this.settleCode(node, path)
       else if (node.type === 'citation_group') this.settleCitations(node, path)
-      else if (!NAMED_ELSEWHERE.has(node.type)) this.settleNode(placed, at > first)
+      else if (!NAMED_ELSEWHERE.has(node.type)) this.settleNode(placed)
     }
     if (this.isStanding(leaf.node)) this.dropped.add(leaf.path)
   }
@@ -212,21 +225,25 @@ class SplitReports {
     return range !== undefined && this.leaves.startsIn(range, leaf)
   }
 
-  private settleNode({ node, path }: Placed, isBehind: boolean): void {
+  private settleNode({ node, path }: Placed): void {
     const range = this.ranges.of(node)
     if (range === undefined) return
-    const key = keyOf(node)
+    const key = keyOf(node, this.destinations)
     const isCopy = hasInlineSource(node)
     if (this.reads.take(range, (read) => read.key === key && (!isCopy || read.start === range.start)) !== undefined) this.dropped.add(path)
-    else if (range.isWhole && isBehind) this.addLost(node, path, range)
+    else if (range.isWhole) this.addLost(node, path, range)
   }
 
   private addLost(node: Node, path: string, range: NodeRange): void {
-    if (Object.keys(node).some((name) => this.reported.has(`${path}/${name}`))) return
-    const field = GROWING.get(node.type)
-    const isGrown = field !== undefined
-      && this.reads.take({ ...range, behind: Infinity }, (read) => isLonger(read.node, node, field)) !== undefined
-    this.add(path, isGrown ? field : null)
+    const around = { ...range, behind: Infinity }
+    const grown = this.reads.take(around, (read) => grownField(read.node, node) !== undefined)
+    if (grown !== undefined) this.add(path, grownField(grown.node, node))
+    else if (!this.hasField(node, path) || this.reads.take(around, (read) => read.node.type === node.type) === undefined) this.add(path)
+  }
+
+  /** Whether the loss of a field of `node` is reported. */
+  private hasField(node: Node, path: string): boolean {
+    return Object.keys(node).some((name) => this.reported.has(`${path}/${name}`))
   }
 
   /** The report of a citation group stands for the citations in it. */
@@ -258,7 +275,7 @@ class SplitContainers {
   constructor(ranges: NodeRanges, source: string, read: DocumentNode, below: readonly Placed[], leaves: readonly SplitLeaf[]) {
     this.ranges = ranges
     this.read = read
-    this.reads = new ReadNodes(source, below.flatMap(({ node }) => isBlockParent(node) ? [node] : []))
+    this.reads = new ReadNodes(source, below.flatMap(({ node }) => isBlockParent(node) ? [node] : []), new Map())
     this.split = new Set(leaves.map(({ node }) => node))
     this.cursor = new ByteCursor(source)
   }
@@ -318,7 +335,9 @@ function withSplitTextReports(document: DocumentNode, written: Written): Written
   const ranges = new NodeRanges(document, output.source, (node) => lost.has(node))
   const blocks = readBelow.flatMap(({ node }) => INLINE_TYPES.has(node.type) ? [] : [node])
   const inline = readBelow.flatMap(({ node }) => INLINE_TYPES.has(node.type) ? [node] : [])
-  const reports = new SplitReports(reported, ranges, new ReadNodes(output.source, inline), new ReadNodes(output.source, blocks))
+  const destinations = destinationsIn(back)
+  const readsOf = (nodes: readonly Node[]): ReadNodes => new ReadNodes(output.source, nodes, destinations)
+  const reports = new SplitReports(reported, ranges, readsOf(inline), readsOf(blocks), destinations)
   for (const leaf of leaves) reports.settle(leaf)
   const around = reportedAround(leaves, reported)
   const containers = around.size === 0 ? undefined : new SplitContainers(ranges, output.source, back, readBelow, leaves)

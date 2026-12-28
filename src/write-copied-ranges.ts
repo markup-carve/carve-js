@@ -178,23 +178,42 @@ interface Range {
   node: Node
 }
 
-/** The start of the texts from the index `from` on, up to the end of the first `value` in them, or '' where they do not hold it. */
-function textUpTo(value: string, tokens: readonly Token[], from: number): string {
-  const limit = value.length + BESIDE
+/** The start of the texts in `tokens` from the index `from` on. */
+function textFrom(tokens: readonly Token[], from: number, limit: number): string {
   let text = ''
   for (let at = from; tokens[at]?.node.type === 'text' && text.length < limit; at++) text += tokens[at]?.value.slice(0, limit) ?? ''
-  const found = text.indexOf(value)
-  return found < 0 ? '' : text.slice(0, found + value.length).trim()
+  return text
+}
+
+const LEADING_MARKS = /^[^\p{L}\p{N}]+/u
+
+/**
+ * Whether the source of the reported extension at the index `at` is not in `source`, where `range` holds an equal one that
+ * belongs to a node behind it. Then its fallback or the text behind it stands in the `gap` in front of that one.
+ */
+function isLeftOut(tokens: readonly Token[], at: number, own: string, gap: string, isBehind: (text: string) => boolean): boolean {
+  if (!MARKS.test(gap)) return true
+  const { instead = 0 } = tokens[at] ?? {}
+  const between = gap.replaceAll(ESCAPE_MARK, '')
+  const fallback = tokens.slice(at + 1, at + 1 + instead).map(({ value }) => value).join('').trim()
+  if (fallback !== '') return between.includes(fallback)
+  const text = textFrom(tokens, at + 1 + instead, own.length + BESIDE)
+  const found = text.indexOf(own)
+  const lead = found < 0 ? LEADING_MARKS.exec(text)?.[0] ?? '' : text.slice(0, found)
+  // Blanks and marks of another line or cell belong to blocks.
+  if (lead !== '' && !/[\n|]/u.test(between) && between.includes(lead)) return true
+  return found >= 0 && !isBehind(text.slice(0, found + own.length).trim())
 }
 
 /** Where each of `tokens` stands in `source`, or undefined where it is not found. */
 function rangesOf(tokens: readonly Token[], source: string): (Range | undefined)[] {
   const search = new Search(source)
-  // A reported source is found, unless the text behind it spells the same and stands there alone.
-  const isTaken = (at: number, own: string, from: number, [start, end]: [number, number]): boolean => {
-    if (!MARKS.test(source.slice(from, start))) return true
-    const text = textUpTo(own, tokens, at + 1 + (tokens[at]?.instead ?? 0))
-    return text !== '' && search.find(text, end, end + BESIDE) === undefined
+  // The blanks behind the last piece, which are no part of its range.
+  let blanks = ''
+  const isLost = (at: number, own: string, [start, end]: [number, number]): boolean => {
+    const gap = source.slice(from, start)
+    return isLeftOut(tokens, at, own, gap.startsWith(blanks) ? gap.slice(blanks.length) : gap,
+      (text) => search.find(text, end, end + BESIDE) !== undefined)
   }
   const ranges = Array<Range | undefined>(tokens.length).fill(undefined)
   let from = 0
@@ -204,16 +223,20 @@ function rangesOf(tokens: readonly Token[], source: string): (Range | undefined)
     if (at < next) continue
     // The blanks at the ends of a value can be dropped with its line.
     const own = value.trim()
-    if (own === '') continue
+    if (own === '') {
+      blanks += value
+      continue
+    }
     const isNear = kind === 'beside' || kind === 'reported'
     const range = search.find(own, from, from + (isNear ? BESIDE : reach))
-    if (isNear && (range === undefined || (kind === 'reported' && isTaken(at, own, from, range)))) continue
+    if (isNear && (range === undefined || (kind === 'reported' && isLost(at, own, range)))) continue
     if (range === undefined) {
       reach += 2 * own.length
       continue
     }
     from = range[1]
     reach = REACH
+    blanks = value.slice(value.trimEnd().length)
     next = at + 1 + instead
     ranges[at] = { start: range[0], end: range[1], kind, node }
   }
